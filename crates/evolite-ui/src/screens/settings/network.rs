@@ -36,7 +36,13 @@ pub(super) fn network(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Set
     // then evolite signs out of the wallet and opens that network's sign-in.
     let mainnet = cx.snap.network == evolite_api::Network::Mainnet;
     let mut net = usize::from(mainnet);
-    let net_line = if mainnet {
+    // TECH-mainnet-lock: on testnet, why the other network is off — and choosing it does nothing.
+    let locked = !crate::network_choice::can_open(evolite_api::Network::Mainnet);
+    let why = crate::i18n::t(crate::network_choice::MAINNET_LOCKED_WHY).into_owned();
+    let off = [None, (!mainnet && locked).then_some(why.as_str())];
+    let net_line = if !mainnet && locked {
+        crate::network_choice::MAINNET_LOCKED_WHY
+    } else if mainnet {
         tr!(
             "Mainnet means real DASH; this is a beta. Switching signs you out of the wallet and opens the other network’s sign-in."
         )
@@ -53,7 +59,8 @@ pub(super) fn network(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Set
             (
                 tr!("Network"),
                 net_line,
-                Control::Segmented(&["Testnet", "Mainnet"], &mut net),
+                // TECH-mainnet-lock: «Mainnet» drawn off while it may not be opened.
+                Control::SegmentedOff(&["Testnet", "Mainnet"], &mut net, &off),
             ),
             (
                 tr!("Core nodes"),
@@ -78,11 +85,14 @@ pub(super) fn network(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Set
         testnet_only(ui, a, cx.snap.network);
     }
     if net != usize::from(mainnet) {
-        state.switch_to = Some(if mainnet {
+        let to = if mainnet {
             evolite_api::Network::Testnet
         } else {
             evolite_api::Network::Mainnet
-        });
+        };
+        if crate::network_choice::can_open(to) {
+            state.switch_to = Some(to);
+        }
     }
     // the nodes behind the counts.
     match clicked {

@@ -170,6 +170,12 @@ impl Launch {
         // `--network`, else the last network chosen, else testnet (FEAT-0037, the customer's М3).
         let app_dir = crate::network_choice::app_dir(arg("--data-dir"), &base_dir());
         let network = crate::network_choice::start_network(arg("--network"), last(&app_dir));
+        // TECH-mainnet-lock: `--network mainnet` is refused, with why.
+        if arg("--network") == Some("mainnet")
+            && !crate::network_choice::can_open(evolite_api::Network::Mainnet)
+        {
+            eprintln!("{}", crate::network_choice::MAINNET_LOCKED_WHY);
+        }
         let real = CoreChoice::Real(data_dir(arg("--data-dir"), network));
         #[cfg(feature = "dev-tools")]
         let (core, screen, dev) = dev_args(args, &arg, real);
@@ -837,13 +843,16 @@ mod tests {
             Network::Testnet,
             "only the exact word"
         );
-        let l = launch("--network mainnet");
-        assert_eq!(l.network, Network::Mainnet);
-        let (main, test) = match (l.core, launch("").core) {
-            (CoreChoice::Real(main), CoreChoice::Real(test)) => (main, test),
-            #[cfg(demo_core)]
-            _ => panic!("the real core"),
-        };
+        // TECH-mainnet-lock: `--network mainnet` is refused while mainnet is locked.
+        assert_eq!(
+            launch("--network mainnet").network,
+            if crate::network_choice::MAINNET_LOCKED {
+                Network::Testnet
+            } else {
+                Network::Mainnet
+            }
+        );
+        let (main, test) = (network_dir(Network::Mainnet), network_dir(Network::Testnet));
         assert_ne!(main, test, "mainnet never shares testnet's folder");
         assert!(main.ends_with("evolite-mainnet"));
         // A folder given by hand is used as it is; inside, each network has its own files.

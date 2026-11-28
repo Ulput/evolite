@@ -270,11 +270,13 @@ impl App {
                 crate::cli::network_dir(other)
             }
         });
+        let other_wallets = other_dir
+            .as_deref()
+            .map_or(0, |d| evolite_core::wallets_on(d, other));
         let networks = network::Networks {
             own_dir: data_dir.clone(),
-            other_wallets: other_dir
-                .as_deref()
-                .map_or(0, |d| evolite_core::wallets_on(d, other)),
+            other_wallets,
+            other_wallets_read: other_wallets,
             other_dir,
             app_dir: app_dir.clone(),
             switched: launch.switched,
@@ -1525,6 +1527,8 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        // TECH-mainnet-lock r1: what is known of mainnet here, for every way into it.
+        crate::network_choice::set_mainnet_known(self.mainnet_known());
         let frame_started = std::time::Instant::now();
         self.forget_not_synced();
         self.egui_ctx.get_or_insert_with(|| ui.ctx().clone());

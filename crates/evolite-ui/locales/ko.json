@@ -1,4 +1,5 @@
 {
+  "Mainnet is unavailable for now: evolite is being updated for the new Dash Platform version": "Mainnet은 일시적으로 사용할 수 없습니다: evolite를 새 Dash Platform 버전에 맞게 업데이트하고 있습니다",
   "Spent {} of {} · until {} · {} by the earlier keys": "{1} 중 {0} 사용 · {2}까지 · 이전 키로 {3}",
   "Spent: checking… of {} · until {} · {} by the earlier keys": "사용: 확인 중… {} 중 · {}까지 · 이전 키로 {}",
   "Spent {} of {} · until {} · by the earlier keys: not known": "{1} 중 {0} 사용 · {2}까지 · 이전 키로: 알 수 없음",

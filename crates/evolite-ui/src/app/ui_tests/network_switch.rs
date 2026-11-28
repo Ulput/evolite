@@ -79,6 +79,12 @@ fn the_sign_in_screen_has_the_network_switch() {
 /// evolite starts again on it, at this window's place, marked as a switch.
 #[test]
 fn on_sign_in_the_other_network_opens_at_one_click() {
+    // TECH-mainnet-lock: the switch into mainnet is off while it is locked
+    // (`mainnet_is_locked_on_every_way_in`); this runs again once the lock is lifted.
+    if crate::network_choice::MAINNET_LOCKED {
+        eprintln!("skipped: MAINNET_LOCKED");
+        return;
+    }
     let (_turn, mut kit) = demo_app("unlock", "en");
     kit.run_steps(2);
     segment(&kit, "Network: Mainnet").expect("Mainnet").click();
@@ -108,6 +114,12 @@ fn on_sign_in_the_other_network_opens_at_one_click() {
 /// and go to mainnet» locks the wallet, then starts evolite again on mainnet.
 #[test]
 fn in_settings_the_other_network_asks_first_and_locks() {
+    // TECH-mainnet-lock: the switch into mainnet is off while it is locked
+    // (`mainnet_is_locked_on_every_way_in`); this runs again once the lock is lifted.
+    if crate::network_choice::MAINNET_LOCKED {
+        eprintln!("skipped: MAINNET_LOCKED");
+        return;
+    }
     let (_turn, mut kit) = demo_app("settings", "en");
     kit.run_steps(2);
     mainnet_in_settings(&kit).click();
@@ -344,6 +356,12 @@ fn only_the_wide_menu_has_a_logo_at_the_top() {
 /// the next start opens what works. Started, the last network is the new one.
 #[test]
 fn a_switch_whose_new_run_falls_keeps_this_window() {
+    // TECH-mainnet-lock: the switch into mainnet is off while it is locked
+    // (`mainnet_is_locked_on_every_way_in`); this runs again once the lock is lifted.
+    if crate::network_choice::MAINNET_LOCKED {
+        eprintln!("skipped: MAINNET_LOCKED");
+        return;
+    }
     let (_turn, mut kit) = demo_app("unlock", "en");
     let dir = std::env::temp_dir().join(format!("evolite-switch-falls-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -425,4 +443,130 @@ fn in_the_smallest_window_the_empty_network_shows_all_three_buttons() {
             "{lang}: «{import}» at {rect:?}, below the edge"
         );
     }
+}
+
+/// TECH-mainnet-lock: while mainnet is locked no way leads into it — the sign-in switch's
+/// «Mainnet» is off with why under it, Settings › Network's «Mainnet» says why and asks nothing,
+/// and `switch_network` itself (every way's end: the switch, Settings, «back» from a held
+/// folder, the dev presets) starts nothing. In en and ru.
+#[test]
+fn mainnet_is_locked_on_every_way_in() {
+    if !crate::network_choice::MAINNET_LOCKED {
+        return;
+    }
+    for (lang, why) in [
+        (
+            "en",
+            "Mainnet is unavailable for now: evolite is being updated for the new Dash Platform version",
+        ),
+        (
+            "ru",
+            "Mainnet временно недоступен: evolite обновляется под новую версию Dash Platform",
+        ),
+    ] {
+        let (turn, mut kit) = demo_app("unlock", lang);
+        // A first entry: no mainnet wallets here, not started from mainnet.
+        kit.state_mut().networks.other_wallets_read = 0;
+        kit.state_mut().networks.switched = false;
+        kit.run_steps(2);
+        let mainnet = kit
+            .query_all_by(|n| {
+                n.role() == Role::RadioButton && n.label().is_some_and(|l| l.contains("Mainnet"))
+            })
+            .next()
+            .expect("the switch's «Mainnet»");
+        assert!(mainnet.accesskit_node().is_disabled(), "{lang}: off");
+        assert!(has_words(&kit, why), "{lang}: why, under the switch");
+        mainnet.click();
+        kit.run_steps(3);
+        assert!(kit.state().restarted.is_none(), "{lang}: nothing started");
+        assert!(kit.state().net_switch.is_none(), "{lang}: no switch");
+        // The end of every way: refused.
+        let ctx = kit.ctx.clone();
+        kit.state_mut()
+            .switch_network(&ctx, evolite_api::Network::Mainnet, false);
+        assert!(
+            kit.state().net_switch.is_none(),
+            "{lang}: switch_network refuses"
+        );
+        drop(kit);
+        drop(turn);
+        // Settings › Network: why, and choosing «Mainnet» asks nothing.
+        let (_turn, mut kit) = demo_app("settings", lang);
+        kit.run_steps(2);
+        assert!(has_words(&kit, why), "{lang}: Settings say why");
+        kit.query_all_by_role_and_label(Role::RadioButton, "Mainnet")
+            .next()
+            .expect("Settings → Network: «Mainnet»")
+            .click();
+        kit.run_steps(3);
+        assert!(
+            kit.state().settings.switch_to.is_none(),
+            "{lang}: no question"
+        );
+        assert!(kit.state().restarted.is_none(), "{lang}: nothing started");
+    }
+}
+
+/// TECH-mainnet-lock r1 (the architect's (б)): where mainnet was used already — its folder has
+/// wallets, or this run was started by a switch from it — going back is allowed: the switch's
+/// «Mainnet» works and evolite starts again on it. A wallet on mainnet is never shut out of it
+/// by a switch to testnet.
+#[test]
+fn mainnet_used_here_can_be_gone_back_to() {
+    if !crate::network_choice::MAINNET_LOCKED {
+        eprintln!("skipped: not MAINNET_LOCKED");
+        return;
+    }
+    for (wallets, switched) in [(2, false), (0, true)] {
+        let (turn, mut kit) = demo_app("unlock", "en");
+        kit.state_mut().networks.other_wallets_read = wallets;
+        kit.state_mut().networks.switched = switched;
+        kit.run_steps(2);
+        let mainnet = kit
+            .query_all_by(|n| {
+                n.role() == Role::RadioButton && n.label().is_some_and(|l| l.contains("Mainnet"))
+            })
+            .next()
+            .expect("the switch's «Mainnet»");
+        assert!(
+            !mainnet.accesskit_node().is_disabled(),
+            "{wallets}, {switched}: on"
+        );
+        assert!(!has_words(
+            &kit,
+            "Mainnet is unavailable for now: evolite is being updated for the new Dash Platform version"
+        ));
+        mainnet.click();
+        wait_for(&mut kit, "started again", |k| k.state().restarted.is_some());
+        let again = kit.state().restarted.clone().unwrap();
+        assert!(again.iter().any(|a| a == "mainnet"), "{again:?}");
+        drop(kit);
+        drop(turn);
+    }
+}
+
+/// TECH-mainnet-lock r2 (the architect's Should): `--screen welcome-other` says the other network
+/// has three wallets, but its folder has none — the QA build (dev-tools on the real core) must not
+/// get a first entry into mainnet from a preset. Mainnet stays locked.
+#[test]
+fn a_preset_with_mainnet_wallets_opens_no_mainnet() {
+    if !crate::network_choice::MAINNET_LOCKED {
+        eprintln!("skipped: not MAINNET_LOCKED");
+        return;
+    }
+    let (_turn, mut kit) = demo_app("welcome-other", "en");
+    kit.run_steps(2);
+    assert_eq!(kit.state().networks.other_wallets, 3, "the preset");
+    assert_eq!(kit.state().networks.other_wallets_read, 0, "the folder");
+    assert!(!kit.state().mainnet_known());
+    assert!(!crate::network_choice::can_open(
+        evolite_api::Network::Mainnet
+    ));
+    let ctx = kit.ctx.clone();
+    kit.state_mut()
+        .switch_network(&ctx, evolite_api::Network::Mainnet, false);
+    kit.run_steps(3);
+    assert!(kit.state().net_switch.is_none(), "switch_network refuses");
+    assert!(kit.state().restarted.is_none(), "nothing started");
 }

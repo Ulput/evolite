@@ -88,17 +88,27 @@ pub fn network_switch(
     for ((network, icon, label, count), w) in items.into_iter().zip(widths) {
         let item = Rect::from_min_size(pos2(x, rect.top() + 4.0), vec2(w, 28.0));
         let on = network == here;
-        let resp = ui.interact(item, ui.id().with(("network-switch", icon)), Sense::click());
+        // TECH-mainnet-lock: a network that may not be opened now is off, with why on hover.
+        let open = on || crate::network_choice::can_open(network);
+        let sense = if open { Sense::click() } else { Sense::hover() };
+        let resp = ui.interact(item, ui.id().with(("network-switch", icon)), sense);
+        let resp = if open {
+            resp
+        } else {
+            resp.on_hover_text(
+                crate::i18n::t(crate::network_choice::MAINNET_LOCKED_WHY).into_owned(),
+            )
+        };
         // A network's name is a name: not translated, its own run in Arabic (AC-A8).
         let spoken = crate::i18n::spoken(&network_spoken(&crate::i18n::own(label), count));
         resp.widget_info(|| {
-            egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, on, &spoken)
+            egui::WidgetInfo::selected(egui::WidgetType::RadioButton, open, on, &spoken)
         });
         if on {
             ui.painter()
                 .rect_filled(item, CornerRadius::same(7), p.raised);
         }
-        let color = if on || resp.hovered() {
+        let color = if on || (open && resp.hovered()) {
             p.text
         } else {
             p.muted
@@ -122,7 +132,7 @@ pub fn network_switch(
                 p.muted,
             );
         }
-        if !on && resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+        if !on && open && resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
             chosen = Some(network);
         }
         x += w + 4.0;

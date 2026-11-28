@@ -30,6 +30,10 @@ pub(crate) struct Networks {
     pub other_dir: Option<PathBuf>,
     /// The other network's wallets in its folder, for the switch.
     pub other_wallets: usize,
+    /// TECH-mainnet-lock r2: [`Networks::other_wallets`] as read from the folder at start, for
+    /// [`App::mainnet_known`]. Dev presets (`--screen welcome-other`) change `other_wallets`, never
+    /// this, so a preset opens no first entry into mainnet.
+    pub other_wallets_read: usize,
     /// The app's common folder: `last-network` is written there; `None` in the demo.
     pub app_dir: Option<PathBuf>,
     /// This run was started by a switch.
@@ -76,10 +80,22 @@ pub(crate) fn name(network: Network) -> &'static str {
 }
 
 impl App {
+    /// TECH-mainnet-lock r1: whether mainnet was used on this computer — this run is on it, was
+    /// started by a switch (from the other one: mainnet), or its folder has wallets.
+    pub(crate) fn mainnet_known(&self) -> bool {
+        evolite_core::network::current() == Network::Mainnet
+            || self.networks.switched
+            || self.networks.other_wallets_read > 0
+    }
+
     /// Starts a switch to `to`. Refused, and said, when another window holds that network's
     /// folder (AC-T6е): nothing here is locked or touched then.
     pub(crate) fn switch_network(&mut self, ctx: &egui::Context, to: Network, unlocked: bool) {
         if self.net_switch.is_some() {
+            return;
+        }
+        // TECH-mainnet-lock: no way into mainnet while it is locked — each way says why.
+        if !network_choice::can_open(to) {
             return;
         }
         // The demo has no keys to lock: straight on.
@@ -216,7 +232,25 @@ impl App {
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-24.0, top))
             .show(ctx, |ui| {
-                crate::components::network_switch(ui, &mut self.a, here, counts)
+                ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
+                    let chosen = crate::components::network_switch(ui, &mut self.a, here, counts);
+                    // TECH-mainnet-lock: why the other network is off, under the switch.
+                    if !network_choice::can_open(other(here)) {
+                        let p = self.a.p;
+                        ui.add_space(6.0);
+                        ui.scope(|ui| {
+                            ui.set_max_width(260.0);
+                            ui.add(crate::components::para(
+                                network_choice::MAINNET_LOCKED_WHY,
+                                12.0,
+                                Weight::Regular,
+                                p.muted,
+                            ));
+                        });
+                    }
+                    chosen
+                })
+                .inner
             })
             .inner;
         if let Some(to) = chosen {

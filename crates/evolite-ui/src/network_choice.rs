@@ -37,10 +37,44 @@ pub fn write_last(dir: &Path, network: Network) -> std::io::Result<()> {
     )
 }
 
-/// The network a run opens: `--network`'s word when it names one, else the last chosen, else
-/// testnet.
+/// TECH-mainnet-lock (the customer, 2026-11-27): testnet moved to Platform 5.1 (protocol 15)
+/// and evolite moves to SDK 5.1; until then no way leads into mainnet — the switch on the
+/// sign-in screens, Settings › Network, «back» from a held folder, `--network mainnet`. A data
+/// folder already on mainnet (the last network chosen) is left as it is. `false` lifts it all.
+pub const MAINNET_LOCKED: bool = true;
+
+/// Why mainnet cannot be opened now, said under every way into it.
+pub const MAINNET_LOCKED_WHY: &str = tr!(
+    "Mainnet is unavailable for now: evolite is being updated for the new Dash Platform version"
+);
+
+/// r1 (the architect's (б)): mainnet was used on this computer — this run is on it, was started
+/// by a switch from it, or its folder has wallets. Then going back to it is allowed; only a
+/// first entry is locked (a wallet on mainnet is never shut out of it by a switch to testnet).
+/// The app says it each frame ([`set_mainnet_known`]).
+static MAINNET_KNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What the app knows of mainnet on this computer ([`MAINNET_KNOWN`]).
+pub fn set_mainnet_known(known: bool) {
+    MAINNET_KNOWN.store(known, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether `to` may be opened from here: not mainnet while [`MAINNET_LOCKED`], unless mainnet
+/// was used on this computer already ([`MAINNET_KNOWN`]).
+pub fn can_open(to: Network) -> bool {
+    allowed(to, MAINNET_KNOWN.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// [`can_open`] with what is known of mainnet given.
+fn allowed(to: Network, mainnet_known: bool) -> bool {
+    !(MAINNET_LOCKED && to == Network::Mainnet && !mainnet_known)
+}
+
+/// The network a run opens: `--network`'s word when it names one it may open ([`allowed`]:
+/// mainnet when it was the last one), else the last chosen, else testnet.
 pub fn start_network(flag: Option<&str>, last: Option<Network>) -> Network {
     flag.and_then(network_named)
+        .filter(|n| allowed(*n, last == Some(Network::Mainnet)))
         .or(last)
         .unwrap_or(Network::Testnet)
 }
@@ -144,9 +178,16 @@ mod tests {
     /// AC-T6а: `--network` first, then the last choice, then testnet.
     #[test]
     fn the_network_is_the_flag_then_the_last_choice_then_testnet() {
-        assert_eq!(start_network(Some("mainnet"), Some(Testnet)), Mainnet);
+        // TECH-mainnet-lock: `--network mainnet` is refused while mainnet is locked.
+        assert_eq!(
+            start_network(Some("mainnet"), Some(Testnet)),
+            if MAINNET_LOCKED { Testnet } else { Mainnet }
+        );
         assert_eq!(start_network(Some("testnet"), Some(Mainnet)), Testnet);
+        // A folder already on mainnet is left as it is (the customer's lock is of the ways in),
+        // and `--network mainnet` goes back to it (r1).
         assert_eq!(start_network(None, Some(Mainnet)), Mainnet);
+        assert_eq!(start_network(Some("mainnet"), Some(Mainnet)), Mainnet);
         assert_eq!(start_network(None, None), Testnet);
         assert_eq!(
             start_network(Some("main"), Some(Mainnet)),

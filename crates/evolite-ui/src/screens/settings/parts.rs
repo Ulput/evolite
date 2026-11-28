@@ -29,6 +29,9 @@ pub(super) fn heading(ui: &mut Ui, p: &Palette, title: &str, lead: Option<&str>)
 pub(super) enum Control<'a> {
     Toggle(&'a mut bool),
     Segmented(&'a [&'a str], &'a mut usize),
+    /// [`Control::Segmented`] whose items with `Some(why)` cannot be chosen: faded, why on
+    /// hover (TECH-mainnet-lock).
+    SegmentedOff(&'a [&'a str], &'a mut usize, &'a [Option<&'a str>]),
     /// A value with a chevron, e.g. "8 nodes ›".
     Value(&'a str, bool),
     /// A value only to read (no chevron, not clickable); `true`: in mono. Empty: nothing.
@@ -99,7 +102,10 @@ fn row(ui: &mut Ui, a: &mut Assets, title: &str, sub: &str, control: Control) ->
             // keys» in German), wrapped there instead of going out of the window.
             if matches!(
                 control,
-                Control::Buttons(..) | Control::Segmented(..) | Control::Text(..)
+                Control::Buttons(..)
+                    | Control::Segmented(..)
+                    | Control::SegmentedOff(..)
+                    | Control::Text(..)
             ) && ui.available_width() - control_width(ui, &control) - 20.0 < 300.0
             {
                 ui.spacing_mut().item_spacing.y = 12.0;
@@ -185,7 +191,7 @@ fn row(ui: &mut Ui, a: &mut Assets, title: &str, sub: &str, control: Control) ->
 fn control_width(ui: &Ui, control: &Control) -> f32 {
     match control {
         Control::Toggle(_) => 40.0,
-        Control::Segmented(items, _) => {
+        Control::Segmented(items, _) | Control::SegmentedOff(items, _, _) => {
             8.0 + items
                 .iter()
                 .map(|s| text_width(ui, s, sans(13.0, Weight::SemiBold)) + 24.0 + 4.0)
@@ -215,6 +221,10 @@ fn draw_control(ui: &mut Ui, a: &mut Assets, title: &str, control: Control) -> b
         }
         Control::Segmented(items, selected) => {
             segmented(ui, &p, items, selected, true);
+            false
+        }
+        Control::SegmentedOff(items, selected, off) => {
+            crate::components::segmented_with_off(ui, &p, items, selected, true, off);
             false
         }
         Control::Value(value, mono_value) => {
