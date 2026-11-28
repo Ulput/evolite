@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use dpp::dashcore::hashes::{Hash, hash160};
+use dpp::dashcore::hashes::hash160;
 use dpp::identity::identity_public_key::accessors::v0::IdentityPublicKeyGettersV0;
 use dpp::identity::identity_public_key::contract_bounds::ContractBounds;
 use dpp::identity::identity_public_key::v0::IdentityPublicKeyV0;

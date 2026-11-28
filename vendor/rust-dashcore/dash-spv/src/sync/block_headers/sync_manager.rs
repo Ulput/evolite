@@ -1,5 +1,5 @@
 use crate::error::SyncResult;
-use crate::network::{Message, MessageType, NetworkEvent, RequestSender};
+use crate::network::{InboundMessage, MessageType, NetworkEvent, NetworkManager};
 use crate::storage::{BlockHeaderStorage, MetadataStorage};
 use crate::sync::sync_manager::ensure_not_started;
 use crate::sync::{
@@ -8,7 +8,10 @@ use crate::sync::{
 };
 use async_trait::async_trait;
 use dashcore::network::message::NetworkMessage;
+use dashcore::network::message_blockdata::GetHeadersMessage;
 use dashcore::BlockHash;
+use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Timeout waiting for unsolicited header messages after a block announcement.
@@ -33,35 +36,22 @@ impl<H: BlockHeaderStorage, M: MetadataStorage> SyncManager for BlockHeadersMana
     }
 
     fn wanted_message_types(&self) -> &'static [MessageType] {
-        // evolite (SPV item 1б): ChainLocks too, for a block we don't store.
-        &[MessageType::Headers, MessageType::Inv, MessageType::CLSig]
+        &[MessageType::Headers, MessageType::Inv]
     }
 
     fn on_disconnect(&mut self) {
-        // Drop only per-peer in-flight bookkeeping. Segment topology and
-        // validated chain state per segment (current_tip_hash, current_height,
-        // buffered_headers, complete) are preserved so a reconnect can resume
-        // from where the disconnected peer left off without re-fetching headers
-        // we already have.
-        self.pipeline.clear_in_flight();
+        // Segment state is kept so a reconnect resumes where the peer left off; the
+        // network manager re-queues the in-flight requests itself.
         self.pending_announcements.clear();
-        // evolite (security): a resumed sync waits for its own announcements afresh.
-        self.announcements_wait_started = None;
+        // evolite (F6): a resumed sync waits for its own announcements afresh.
+        self.guards.announcements_wait_started = None;
         self.announced_peers.clear();
     }
 
-    fn on_peer_disconnect(&mut self) {
-        // Only the active sync path reissues header requests. Dropping the
-        // in-flight marker in any other state would strand the request rather
-        // than retry it, and would also mask the tip announcement a freshly
-        // connected peer gets while a catch-up request is outstanding.
-        if self.state() != SyncState::Syncing {
-            return;
-        }
-        self.pipeline.clear_in_flight();
-    }
-
-    async fn start_sync(&mut self, requests: &RequestSender) -> SyncResult<Vec<SyncEvent>> {
+    async fn start_sync(
+        &mut self,
+        network: &Arc<dyn NetworkManager>,
+    ) -> SyncResult<Vec<SyncEvent>> {
         ensure_not_started(self.state(), self.identifier())?;
         self.progress.set_state(SyncState::Syncing);
 
@@ -83,8 +73,7 @@ impl<H: BlockHeaderStorage, M: MetadataStorage> SyncManager for BlockHeadersMana
             // segment is marked complete and `send_pending` would skip it.
             // Reset it so a fresh GetHeaders is fired from the preserved
             // `current_tip_hash`. No-op if the tip is still mid-sync.
-            // evolite (SPV item 1б): with a locator, as the tip may be on a stale branch.
-            self.reset_tip_with_locator().await?;
+            self.pipeline.reset_tip_segment();
             tracing::info!(
                 "Resuming parallel header sync ({} segments, {} buffered)",
                 self.pipeline.segment_count(),
@@ -93,7 +82,7 @@ impl<H: BlockHeaderStorage, M: MetadataStorage> SyncManager for BlockHeadersMana
         }
 
         // Send initial batch of requests
-        let sent = self.pipeline.send_pending(requests)?;
+        let sent = self.pipeline.send_pending(network).await?;
         tracing::info!("Pipeline: sent {} initial requests", sent);
 
         Ok(vec![SyncEvent::SyncStart {
@@ -103,10 +92,11 @@ impl<H: BlockHeaderStorage, M: MetadataStorage> SyncManager for BlockHeadersMana
 
     async fn handle_message(
         &mut self,
-        msg: Message,
-        requests: &RequestSender,
+        peer: SocketAddr,
+        msg: InboundMessage,
+        network: &Arc<dyn NetworkManager>,
     ) -> SyncResult<Vec<SyncEvent>> {
-        match msg.inner() {
+        match &*msg {
             NetworkMessage::Headers(headers) => {
                 let hashed_headers: Vec<crate::types::HashedBlockHeader> =
                     if let Some(hashes) = msg.header_hashes() {
@@ -128,16 +118,11 @@ impl<H: BlockHeaderStorage, M: MetadataStorage> SyncManager for BlockHeadersMana
                         headers.iter().map(crate::types::HashedBlockHeader::from).collect()
                     };
                 // Always route through pipeline when initialized
-                self.handle_headers_pipeline(msg.peer_address(), &hashed_headers, requests).await
+                self.handle_headers_pipeline(peer, &hashed_headers, network).await
             }
 
             NetworkMessage::Inv(inv) => {
-                self.handle_inventory(inv, requests).await?;
-                Ok(vec![])
-            }
-
-            NetworkMessage::CLSig(chain_lock) => {
-                self.handle_chain_lock(msg.peer_address(), chain_lock, requests).await?;
+                self.handle_inventory(inv, network).await?;
                 Ok(vec![])
             }
 
@@ -148,27 +133,24 @@ impl<H: BlockHeaderStorage, M: MetadataStorage> SyncManager for BlockHeadersMana
     async fn handle_sync_event(
         &mut self,
         _event: &SyncEvent,
-        _requests: &RequestSender,
+        _network: &Arc<dyn NetworkManager>,
     ) -> SyncResult<Vec<SyncEvent>> {
         // BlockHeadersManager doesn't react to events from other managers
         Ok(vec![])
     }
 
-    async fn tick(&mut self, requests: &RequestSender) -> SyncResult<Vec<SyncEvent>> {
+    async fn tick(&mut self, network: &Arc<dyn NetworkManager>) -> SyncResult<Vec<SyncEvent>> {
         if !self.pipeline.is_initialized() {
             return Ok(vec![]);
         }
 
-        self.pipeline.handle_timeouts();
-
-        // During initial sync, send more requests and log progress
         if self.state() == SyncState::Syncing {
             // Take, refill, then store — the same order `handle_headers_pipeline`
             // uses, since draining can expose a segment the refill should pick
             // up in this pass rather than the next one.
             let ready_batches = self.pipeline.take_ready_to_store();
 
-            let sent = self.pipeline.send_pending(requests)?;
+            let sent = self.pipeline.send_pending(network).await?;
             if sent > 0 {
                 tracing::debug!("Tick: pipeline sent {} more requests", sent);
             }
@@ -182,7 +164,7 @@ impl<H: BlockHeaderStorage, M: MetadataStorage> SyncManager for BlockHeadersMana
             // arriving, until the app was restarted. Retrying on the 100ms tick
             // makes a missed promotion self-heal whatever caused it to be missed.
             let mut events = self.store_ready_batches(ready_batches).await?;
-            events.extend(self.finalize_sync_if_complete(requests).await?);
+            events.extend(self.finalize_sync_if_complete(network).await?);
             return Ok(events);
         }
 
@@ -205,9 +187,9 @@ impl<H: BlockHeaderStorage, M: MetadataStorage> SyncManager for BlockHeadersMana
                 );
 
                 // Reset tip segment and send requests via pipeline
-                // evolite (SPV item 1б): with a locator, as the tip may be on a stale branch.
-                self.reset_tip_with_locator().await?;
-                self.pipeline.send_pending(requests)?;
+                self.pipeline.reset_tip_segment();
+                self.refresh_tip_locator().await?;
+                self.pipeline.send_pending(network).await?;
 
                 for hash in stale {
                     self.pending_announcements.remove(&hash);
@@ -221,12 +203,10 @@ impl<H: BlockHeaderStorage, M: MetadataStorage> SyncManager for BlockHeadersMana
     async fn handle_network_event(
         &mut self,
         event: &NetworkEvent,
-        requests: &RequestSender,
+        network: &Arc<dyn NetworkManager>,
     ) -> SyncResult<Vec<SyncEvent>> {
         match event {
-            NetworkEvent::PeerConnected {
-                address,
-            } => {
+            NetworkEvent::PeerConnected(address) => {
                 // When synced, send GetHeaders to new peers so Dash Core learns our tip
                 // and sends header announcements instead of inv. Skip when the
                 // pipeline has an active catch-up request to avoid the empty
@@ -237,60 +217,62 @@ impl<H: BlockHeaderStorage, M: MetadataStorage> SyncManager for BlockHeadersMana
                     && !self.pipeline.tip_segment_has_pending_request()
                 {
                     let tip = self.tip().await?;
+                    // evolite (No. 5, SPV item 1б): our whole locator, not the tip's hash alone.
+                    let locator = self.locator().await?;
                     tracing::info!("Announcing tip {} to new peer {}", tip.height(), address);
-                    requests.request_block_headers_from_peer(*tip.hash(), *address)?;
+                    // Peer-pinned send: this must reach THIS peer so it learns our
+                    // tip, not whichever peer the router would otherwise pick.
+                    network
+                        .send_to(
+                            *address,
+                            NetworkMessage::GetHeaders(GetHeadersMessage::new(
+                                locator,
+                                BlockHash::all_zeros(),
+                            )),
+                        )
+                        .await;
                     self.announced_peers.insert(*address);
                 }
             }
-            NetworkEvent::PeerDisconnected {
-                address,
-            } => {
+            NetworkEvent::PeerDisconnected(address) => {
                 self.announced_peers.remove(address);
-                self.on_peer_disconnect();
-                if self.state() == SyncState::Syncing {
-                    // Reissue before returning to the task loop. A segment
-                    // rejects headers whose request it no longer tracks, so
-                    // leaving the resend to the next tick would open a window
-                    // in which a surviving peer's reply looks unsolicited.
-                    self.pipeline.send_pending(requests)?;
-                }
             }
             NetworkEvent::PeersUpdated {
-                connected_count,
                 addresses,
                 best_height,
             } => {
-                // evolite (BUG-281): whom to ask again on a stale tip, and how high they are.
-                self.peers = addresses.clone();
-                self.peers_best_height = *best_height;
-                if let Some(best_height) = best_height {
-                    self.progress.update_target_height(*best_height);
-                    let mut metadata_storage = self.metadata_storage.write().await;
-                    metadata_storage.store_last_target_height(*best_height).await?;
+                // evolite (BUG-281): whom to ask past a stale tip.
+                self.guards.peers = addresses.clone();
+                self.progress.update_target_height(*best_height);
+                // The height is only a restart hint, so a failed write must not skip the peer change.
+                if let Err(e) = self
+                    .metadata_storage
+                    .write()
+                    .await
+                    .store_last_target_height(self.progress.target_height())
+                    .await
+                {
+                    tracing::warn!("Failed to store the last target height: {}", e);
                 }
-                if *connected_count == 0 {
+                if addresses.is_empty() {
                     self.stop_sync();
-                } else if *connected_count > 0 {
+                } else {
                     if self.state() == SyncState::WaitingForConnections {
-                        return self.start_sync(requests).await;
+                        return self.start_sync(network).await;
                     }
                     // When already synced but behind peer height, request missing headers
-                    if self.state() == SyncState::Synced {
-                        if let Some(best_height) = best_height {
-                            if *best_height > self.progress.tip_height()
-                                && !self.pipeline.tip_segment_has_pending_request()
-                            {
-                                tracing::info!(
-                                    "Peer height {} > our height {}, requesting headers to catch up",
-                                    best_height,
-                                    self.progress.tip_height()
-                                );
-                                // Reset tip segment and send requests via pipeline
-                                // evolite (SPV item 1б): with a locator.
-                                self.reset_tip_with_locator().await?;
-                                self.pipeline.send_pending(requests)?;
-                            }
-                        }
+                    if self.state() == SyncState::Synced
+                        && *best_height > self.progress.tip_height()
+                        && !self.pipeline.tip_segment_has_pending_request()
+                    {
+                        tracing::info!(
+                            "Peer height {} > our height {}, requesting headers to catch up",
+                            best_height,
+                            self.progress.tip_height()
+                        );
+                        // Reset tip segment and send requests via pipeline
+                        self.pipeline.reset_tip_segment();
+                        self.pipeline.send_pending(network).await?;
                     }
                 }
             }

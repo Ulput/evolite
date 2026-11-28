@@ -171,7 +171,6 @@ pub fn listed<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use key_wallet::dashcore::hashes::Hash;
     use key_wallet::dashcore::{Address, TxOut};
 
     fn coin(n: u8, value: u64, confirmed: bool) -> Utxo {

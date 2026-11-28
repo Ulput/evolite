@@ -207,6 +207,19 @@ pub enum SearchStage {
     Balances { identity: u32, of: u32 },
 }
 
+/// BUG-345: why a pass stopped, for what «Search stopped» says — not «no connection» when the
+/// network did answer and this build could not read the answer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum SearchFailure {
+    /// The nodes did not answer (or the reason is not known).
+    #[default]
+    NoConnection,
+    /// The network answered, and the answer could not be read.
+    NotRead,
+    /// The network runs a Platform protocol newer than this build knows: update evolite.
+    NewerProtocol { network: u32, known: u32 },
+}
+
 /// The search's progress and its last whole pass.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct TokenSearch {
@@ -225,6 +238,8 @@ pub struct TokenSearch {
     /// The last pass the person asked for ("Find my tokens") failed; the list is the one of
     /// `done`. A failed pass in the background says nothing.
     pub failed: bool,
+    /// BUG-345: why the last pass stopped (with [`SearchState::NoNetwork`]).
+    pub failure: SearchFailure,
 }
 
 impl TokenSearch {
@@ -238,6 +253,7 @@ impl TokenSearch {
             left_secs: None,
             done: None,
             failed: false,
+            failure: SearchFailure::NoConnection,
         }
     }
 }

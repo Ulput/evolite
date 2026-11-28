@@ -1,6 +1,4 @@
 {
-  "Reading the app's request…": "جارٍ قراءة طلب التطبيق…",
-  "evolite reads the app's contract and its owner from Platform and checks the proofs. It can take up to half a minute.": "يقرأ evolite عقد التطبيق ومالكه من Platform ويتحقق من الإثباتات. قد يستغرق ذلك حتى نصف دقيقة.",
   "Spent {} of {} · until {} · {} by the earlier keys": "أُنفق {} من {} · حتى {} · {} بالمفاتيح السابقة",
   "Spent: checking… of {} · until {} · {} by the earlier keys": "أُنفق: جارٍ التحقق… من {} · حتى {} · {} بالمفاتيح السابقة",
   "Spent {} of {} · until {} · by the earlier keys: not known": "أُنفق {} من {} · حتى {} · بالمفاتيح السابقة: غير معروف",
@@ -3215,9 +3213,6 @@
   "Hide details": "إخفاء التفاصيل",
   "Nothing was spent. Try again; if it happens again, “Details” shows what Platform answered.": "لم يُنفق شيء. حاول مجددًا؛ وإن تكرر ذلك، يعرض «التفاصيل» ما أجابت به Platform.",
   "You can give or put up for sale one copy on the model's page in the Workshop.": "يمكنك إهداء نسخة واحدة أو عرضها للبيع من صفحة النموذج في «الورشة».",
-  "A label for the request (optional)": "وصف للطلب (اختياري)",
-  "For example, invoice No. 14": "مثلًا: فاتورة رقم 14",
-  "The payer and anyone with the link or the QR code will see it": "سيراه الدافع وكل من لديه الرابط أو رمز QR",
   "This is not a Dash address or @name": "هذا ليس عنوان Dash ولا ‎@اسمًا",
   "Model “{}” created": "تم إنشاء النموذج «{}»",
   "at most ≈ {}": "بحد أقصى ≈ {}",
@@ -3257,6 +3252,12 @@
   "The exact fee depends on the network's load; what came in is in History.": "تعتمد الرسوم الدقيقة على حمل الشبكة؛ وما وصل فعلًا تجده في السجل.",
   "Creation of the identity {} from the pool": "إنشاء الهوية {} من المجمّع",
   "Top-up of {} from the pool": "شحن {} من المجمّع",
+  "evolite is out of date: Dash Platform runs version {}, this evolite knows up to {}. Update evolite.": "إصدار evolite قديم: تعمل Dash Platform بالإصدار {}، ولا يعرف evolite هذا سوى الإصدارات حتى {}. حدّث evolite.",
+  "Reading the app's request…": "جارٍ قراءة طلب التطبيق…",
+  "evolite reads the app's contract and its owner from Platform and checks the proofs. It can take up to half a minute.": "يقرأ evolite عقد التطبيق ومالكه من Platform ويتحقق من الإثباتات. قد يستغرق ذلك حتى نصف دقيقة.",
+  "A label for the request (optional)": "وصف للطلب (اختياري)",
+  "For example, invoice No. 14": "مثلًا: فاتورة رقم 14",
+  "The payer and anyone with the link or the QR code will see it": "سيراه الدافع وكل من لديه الرابط أو رمز QR",
   "Could not read the contract {}: it may be newer than this version of evolite.": "تعذّرت قراءة العقد {}: ربما يكون أحدث من هذا الإصدار من evolite.",
   "Could not read the contract {} from Platform.": "تعذّرت قراءة العقد {} من Platform.",
   "You sign once: evolite writes the model — 1 record on the network.": "توقّع مرة واحدة: يكتب evolite النموذج — سجل واحد على الشبكة.",
@@ -3288,5 +3289,10 @@
   "Sign and change the price": "وقّع وغيّر السعر",
   "Sign and take off sale": "وقّع وأزِل من البيع",
   "The price changes only on No. {}. Until the record is on the network, a buyer sees the old price.": "يتغير السعر فقط لرقم {}. حتى يصل السجل إلى الشبكة، يرى المشتري السعر القديم.",
-  "Anyone can buy it — at once, without your confirmation. A gift takes the price off; after a sale the new owner sets the price.": "يمكن لأي شخص شراؤها — فورًا ودون تأكيدك. الإهداء يلغي السعر؛ بعد البيع يحدد المالك الجديد السعر."
+  "Anyone can buy it — at once, without your confirmation. A gift takes the price off; after a sale the new owner sets the price.": "يمكن لأي شخص شراؤها — فورًا ودون تأكيدك. الإهداء يلغي السعر؛ بعد البيع يحدد المالك الجديد السعر.",
+  "Could not find tokens: the network's answer could not be read. Showing what was found {} — balances may have changed.": "تعذّر العثور على الرموز: تعذّرت قراءة ردّ الشبكة. يُعرض ما عُثر عليه {} — قد تكون الأرصدة تغيّرت.",
+  "Could not find tokens: evolite is out of date. Showing what was found {} — balances may have changed.": "تعذّر العثور على الرموز: إصدار evolite قديم. يُعرض ما عُثر عليه {} — قد تكون الأرصدة تغيّرت.",
+  "Search stopped: the network's answer could not be read": "توقف البحث: تعذّرت قراءة ردّ الشبكة",
+  "Search stopped: evolite is out of date": "توقف البحث: إصدار evolite قديم",
+  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "ردّت الشبكة، لكن evolite لم يتمكن من قراءة الرد. أعد المحاولة لاحقًا؛ وإن تكرر ذلك، حدّث evolite."
 }

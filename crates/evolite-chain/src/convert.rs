@@ -154,7 +154,6 @@ pub fn payee(to: &str) -> Result<Address<NetworkUnchecked>, CoreError> {
 /// its inputs would stay reserved for nothing (R-4). `None`: an address not known yet, a
 /// contact's, which is always P2PKH.
 pub fn is_dust(to: Option<&Address>, amount: u64) -> bool {
-    use key_wallet::dashcore::hashes::Hash;
     use key_wallet::dashcore::{PubkeyHash, ScriptBuf};
     let script = match to {
         Some(address) => address.script_pubkey(),
@@ -1624,38 +1623,24 @@ pub fn take_in_past_the_gap(
     adopted
 }
 
-/// BUG-232 review r1 M1: the live wallet's coins of outputs that `records` (and the live
-/// wallet's own) read as paid out (role `Sent`): those key-wallet credited when a rescan read a
-/// chain-locked record again after its address was taken in (vendor
-/// `evolite-finalized-outputs.patch`). platform-wallet writes a coin to the store only from a new
-/// record's `Received`/`Change` outputs, so these are written by
-/// [`crate::chain::Chain::save_coins`].
-pub fn coins_of_sent_outputs(
+/// BUG-232 review r1 M1, PV15: the live wallet's coins of the outputs `owed` a rescan
+/// (`uncredited_outputs` before it), as key-wallet holds them — none made here, none for an
+/// outpoint it does not hold. On rust-dashcore 0.46 the rescan of a finalized record takes in
+/// its outputs to addresses derived since and corrects the record (upstream #1326, the held
+/// record: `keep-finalized-transactions` is on), so they are no longer `Sent` and are found by
+/// their outpoint, not by their role. platform-wallet writes a coin to the store only from a new
+/// record, so these are written by [`crate::chain::Chain::save_coins`].
+pub fn coins_of_owed(
     info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
-    records: &[TransactionRecord],
+    owed: &[key_wallet::dashcore::OutPoint],
 ) -> Vec<key_wallet::Utxo> {
     use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
-    let accounts = info.accounts();
-    let live: Vec<TransactionRecord> = accounts
-        .all_accounts()
-        .into_iter()
-        .flat_map(|a| a.transactions().values().cloned())
-        .collect();
-    let sent: std::collections::HashSet<key_wallet::dashcore::OutPoint> = records
-        .iter()
-        .chain(live.iter())
-        .flat_map(|r| {
-            r.output_details
-                .iter()
-                .filter(|d| d.role == OutputRole::Sent)
-                .map(move |d| key_wallet::dashcore::OutPoint::new(r.txid, d.index))
-        })
-        .collect();
-    let mut coins: Vec<key_wallet::Utxo> = accounts
+    let mut coins: Vec<key_wallet::Utxo> = info
+        .accounts()
         .all_funding_accounts()
         .into_iter()
         .flat_map(|a| a.utxos.values())
-        .filter(|u| sent.contains(&u.outpoint))
+        .filter(|u| owed.contains(&u.outpoint))
         .cloned()
         .collect();
     coins.sort_by_key(|u| u.outpoint);
@@ -2044,8 +2029,9 @@ pub fn fees(coins: usize) -> Fees {
         core_coins: Vec::new(),
         // The final coins: the snapshot's, once read (SPV item 3).
         lock_coins: Vec::new(),
-        // The latest protocol's, until the SDK says its own ([`lock_inputs_max`], Б2).
-        lock_inputs_max: lock_inputs_max(dpp::version::PlatformVersion::latest()),
+        // PV15: the network's known protocol's, until the SDK says its own ([`lock_inputs_max`],
+        // Б2).
+        lock_inputs_max: lock_inputs_max(crate::network::version_before_sdk()),
         credit_transfer: CREDIT_TRANSFER,
         credit_transfer_to_address: CREDIT_TRANSFER_TO_ADDRESS,
         nft_transfer: 30_000,
@@ -2067,9 +2053,9 @@ pub fn fees(coins: usize) -> Fees {
         // with a margin ([`Fees::name_on_top`]).
         name_regular: NAME_REGULAR,
         name_contested: 20_000_000,
-        // Until the SDK speaks its version, the latest protocol's fund; the vote's durations need
-        // the network too ([`contest_times`], set with every snapshot).
-        name_contest_fund: contest_fund(dpp::version::PlatformVersion::latest()),
+        // PV15: until the SDK speaks its version, the network's known protocol's fund; the vote's
+        // durations need the network too ([`contest_times`], set with every snapshot).
+        name_contest_fund: contest_fund(crate::network::version_before_sdk()),
         name_vote_secs: 0,
         name_join_secs: 0,
         add_key: 10_000,
@@ -2252,7 +2238,6 @@ mod tests {
 
     /// A coin of `value` duffs at `outpoint` (a txid of `seed`, output `vout`), confirmed.
     fn coin(seed: u8, vout: u32, value: u64) -> key_wallet::Utxo {
-        use key_wallet::dashcore::hashes::Hash;
         let address = Address::new(
             key_wallet::Network::Testnet,
             key_wallet::dashcore::address::Payload::PubkeyHash(
@@ -2791,7 +2776,7 @@ mod tests {
             None,
         ));
         let mut f = fees(0);
-        platform_fees(&mut f, dpp::version::PlatformVersion::latest(), &journal);
+        platform_fees(&mut f, crate::network::version_before_sdk(), &journal);
         assert_eq!(f.key_add_bound, 50_000, "a quarter over 40 000 a key");
         let screen = key_plan::fee(&[KeyRequest::DashPay], &f);
         let app_connect = key_plan::fee_of_keys(2, 0, &f);
@@ -2875,7 +2860,6 @@ mod tests {
     #[test]
     fn an_unlisted_change_of_ours_is_not_paid_out() {
         use key_wallet::dashcore::address::Payload;
-        use key_wallet::dashcore::hashes::Hash;
         use key_wallet::dashcore::{OutPoint, PubkeyHash, Transaction, TxIn, TxOut};
         use key_wallet::managed_account::transaction_record::OutputDetail;
         let address = |n: u8| {
@@ -2989,7 +2973,6 @@ mod tests {
     #[test]
     fn a_spend_of_an_unlisted_change_of_ours_is_ours_too() {
         use key_wallet::dashcore::address::Payload;
-        use key_wallet::dashcore::hashes::Hash;
         use key_wallet::dashcore::{OutPoint, PubkeyHash, Transaction, TxIn, TxOut};
         use key_wallet::managed_account::transaction_record::OutputDetail;
         let address = |n: u8| {
@@ -3138,7 +3121,6 @@ mod tests {
     #[test]
     fn a_contacts_payment_from_coins_we_sent_them_is_received() {
         use key_wallet::dashcore::address::Payload;
-        use key_wallet::dashcore::hashes::Hash;
         use key_wallet::dashcore::{OutPoint, PubkeyHash, Transaction, TxIn, TxOut};
         use key_wallet::managed_account::transaction_record::{InputDetail, OutputDetail};
         let address = |n: u8| {
@@ -3653,7 +3635,6 @@ mod tests {
     #[test]
     fn a_restored_payment_to_a_contact_with_change_is_sent_not_received() {
         use key_wallet::dashcore::address::Payload;
-        use key_wallet::dashcore::hashes::Hash;
         use key_wallet::dashcore::{OutPoint, PubkeyHash, ScriptBuf, Transaction, TxIn, TxOut};
         use key_wallet::managed_account::transaction_record::OutputDetail;
 
@@ -3961,32 +3942,22 @@ mod tests {
         assert_eq!(not_an_address(" yMrDQWqicXKL8xdJg23oYVVqKNtm5AwvXQ "), None);
     }
 
-    /// R-3: a witness address parses, and Dash has no witness outputs that a wallet could spend:
-    /// money sent there is gone. P2PKH and P2SH are the two kinds of Core address there are.
+    /// R-3: Dash has no witness outputs that a wallet could spend: money sent there is gone.
+    /// P2PKH and P2SH are the two kinds of Core address there are. rust-dashcore 0.46 has no
+    /// witness payload at all, so such an address is refused when it is read — the payee check
+    /// holds either way.
     #[test]
     fn pays_only_addresses_a_dash_wallet_can_spend() {
         use key_wallet::dashcore::address::Payload;
-        use key_wallet::dashcore::bech32::{self, ToBase32, Variant, u5};
-        use key_wallet::dashcore::hashes::Hash;
         use key_wallet::dashcore::{Network, ScriptHash};
-        // As an address of a testnet witness program is written: `td1…`. (The library prints them
-        // with `tb1`, which it does not read back.)
-        let witness = |version: u8, length: usize, variant| {
-            let mut data = vec![u5::try_from_u8(version).unwrap()];
-            data.extend(vec![1u8; length].to_base32());
-            bech32::encode("td", data, variant).unwrap()
-        };
+        // Testnet witness programs as they are written (`td1…`): v0 of 20 and 32 bytes, v1.
         for to in [
-            witness(0, 20, Variant::Bech32),
-            witness(0, 32, Variant::Bech32),
-            witness(1, 32, Variant::Bech32m),
+            "td1qqyqszqgpqyqszqgpqyqszqgpqyqszqgpu9kxkc",
+            "td1qqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqsjtyqhs",
+            "td1pqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqsxw2tf6",
         ] {
-            let parsed = to.parse::<Address<NetworkUnchecked>>();
-            assert!(
-                parsed.is_ok_and(|a| a.is_valid_for_network(Network::Testnet)),
-                "{to}"
-            );
-            assert_eq!(payee(&to).err(), Some(CoreError::BadAddress), "{to}");
+            assert!(to.parse::<Address<NetworkUnchecked>>().is_err(), "{to}");
+            assert_eq!(payee(to).err(), Some(CoreError::BadAddress), "{to}");
         }
         let script = ScriptHash::from_byte_array([3; 20]);
         let p2sh = Address::new(Network::Testnet, Payload::ScriptHash(script)).to_string();
@@ -3997,7 +3968,6 @@ mod tests {
     #[test]
     fn a_payment_below_the_dust_limit_is_too_small() {
         use key_wallet::dashcore::address::Payload;
-        use key_wallet::dashcore::hashes::Hash;
         use key_wallet::dashcore::{Network, PubkeyHash, ScriptHash};
         let p2pkh = Address::new(
             Network::Testnet,
@@ -4538,7 +4508,6 @@ mod kind_tests {
     #[test]
     fn a_transfer_to_our_own_address_names_it_and_what_came() {
         use key_wallet::dashcore::address::Payload;
-        use key_wallet::dashcore::hashes::Hash;
         use key_wallet::dashcore::{PubkeyHash, Transaction, TxIn};
         use key_wallet::managed_account::transaction_record::{InputDetail, OutputDetail};
 
@@ -4611,7 +4580,6 @@ mod kind_tests {
     #[test]
     fn a_coin_two_accounts_hold_is_spent_once_in_the_history() {
         use key_wallet::dashcore::address::Payload;
-        use key_wallet::dashcore::hashes::Hash;
         use key_wallet::dashcore::{OutPoint, PubkeyHash, Transaction, TxIn, TxOut, Txid};
         use key_wallet::managed_account::transaction_record::{InputDetail, OutputDetail};
 
@@ -4746,7 +4714,6 @@ mod kind_tests {
     fn detail(index: u32, role: OutputRole, value: u64) -> OutputDetail {
         use key_wallet::dashcore::PubkeyHash;
         use key_wallet::dashcore::address::Payload;
-        use key_wallet::dashcore::hashes::Hash;
         OutputDetail {
             index,
             role,
@@ -4845,7 +4812,6 @@ mod kind_tests {
 mod detail_tests {
     use super::*;
     use key_wallet::dashcore::address::Payload;
-    use key_wallet::dashcore::hashes::Hash;
     use key_wallet::dashcore::{BlockHash, OutPoint, PubkeyHash, Transaction, TxIn, TxOut, Txid};
     use key_wallet::managed_account::transaction_record::{InputDetail, OutputDetail};
     use key_wallet::transaction_checking::BlockInfo;
@@ -5546,7 +5512,6 @@ mod detail_tests {
 mod detail_cost {
     use super::*;
     use key_wallet::dashcore::address::Payload;
-    use key_wallet::dashcore::hashes::Hash;
     use key_wallet::dashcore::{OutPoint, PubkeyHash, Transaction, TxIn, TxOut, Txid};
     use key_wallet::managed_account::transaction_record::{InputDetail, OutputDetail};
     use std::time::Instant;
@@ -5653,7 +5618,6 @@ mod detail_cost {
 #[cfg(test)]
 mod coinjoin_tests {
     use super::*;
-    use key_wallet::dashcore::hashes::Hash;
     use key_wallet::dashcore::{OutPoint, Transaction, TxIn, TxOut, Txid};
     use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
     use key_wallet::wallet::managed_wallet_info::ManagedWalletInfo;
@@ -6377,7 +6341,6 @@ mod own_address_tests {
 #[cfg(test)]
 mod freeze_tests {
     use super::*;
-    use key_wallet::dashcore::hashes::Hash;
     use key_wallet::dashcore::{OutPoint, TxOut, Txid};
     use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
     use key_wallet::wallet::managed_wallet_info::ManagedWalletInfo;
@@ -6563,7 +6526,6 @@ mod gap_tests {
     /// addresses, the fee only, as the restart showed it.
     #[test]
     fn the_history_row_turns_into_a_self_transfer_in_the_same_run() {
-        use key_wallet::dashcore::hashes::Hash;
         use key_wallet::dashcore::{OutPoint, Transaction, TxIn, TxOut, Txid};
         use key_wallet::managed_account::transaction_record::{InputDetail, OutputDetail};
         let keys = super::super::keys_of(PHRASE).unwrap();
@@ -6715,7 +6677,6 @@ mod gap_tests {
 pub(crate) mod merge_slices_tests {
     use super::*;
     use key_wallet::dashcore::address::Payload;
-    use key_wallet::dashcore::hashes::Hash;
     use key_wallet::dashcore::{BlockHash, OutPoint, PubkeyHash, Transaction, TxIn, TxOut, Txid};
     use key_wallet::managed_account::transaction_record::{InputDetail, OutputDetail};
     use key_wallet::transaction_checking::BlockInfo;

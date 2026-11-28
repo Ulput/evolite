@@ -182,7 +182,13 @@ pub struct ContractCache {
     proved: Mutex<HashSet<Identifier>>,
     /// One flight per contract while the network is asked about it ([`fresh`], condition 7).
     flights: Mutex<HashMap<Identifier, Arc<tokio::sync::Mutex<()>>>>,
+    /// PV15 (the architect, 2026-11-27): the network's protocol as its SDK sees it now
+    /// ([`Self::set_protocol`]) — the row's `protocol`; none set, the newest this build knows.
+    protocol: Mutex<Option<ProtocolNow>>,
 }
+
+/// The network's protocol version, asked at each write (the SDK learns it from the answers).
+pub type ProtocolNow = Box<dyn Fn() -> u32 + Send + Sync>;
 
 impl ContractCache {
     /// The cache at `path`, opened at its first use.
@@ -194,7 +200,28 @@ impl ContractCache {
             decoded: Mutex::new(Decoded::default()),
             proved: Mutex::new(HashSet::new()),
             flights: Mutex::new(HashMap::new()),
+            protocol: Mutex::new(None),
         }
+    }
+
+    /// PV15: where the protocol of the rows written from now on comes from — the SDK of the
+    /// wallet manager in use (`sdk.protocol_version_number()`); set again with each manager.
+    pub fn set_protocol(&self, now: ProtocolNow) {
+        *self.protocol.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
+    }
+
+    /// The protocol a row is written at: the network's (mainnet may be on 14 while this build's
+    /// newest is 15), the newest known before the SDK is up. Only for reading the file by hand:
+    /// no code reads the column back.
+    fn protocol_now(&self) -> u32 {
+        self.protocol
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map_or(
+                dpp::version::PlatformVersion::latest().protocol_version,
+                |now| now(),
+            )
     }
 
     /// The flight of contract `id`: held while the network is asked about it.
@@ -289,7 +316,7 @@ impl ContractCache {
         now: i64,
         pass: Option<(&str, &[u8])>,
     ) -> Result<Vec<Cached>, String> {
-        let protocol = dpp::version::PlatformVersion::latest().protocol_version;
+        let protocol = self.protocol_now();
         let mut rows = Vec::with_capacity(contracts.len());
         for contract in &contracts {
             let bytes = crate::platform::tokens::info::contract_bytes(contract)?;

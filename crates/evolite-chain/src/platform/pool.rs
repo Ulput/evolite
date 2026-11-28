@@ -394,38 +394,13 @@ mod imp {
         let is_armed = pending.nullifiers.iter().any(|nullifier| {
             armed
                 .iter()
-                .any(|(n, anchor, _)| n == nullifier && *anchor == pending.anchor)
+                .any(|(n, anchor, _, _)| n == nullifier && *anchor == pending.anchor)
         });
         Ok(if is_armed {
             CreateNotes::Armed
         } else {
             CreateNotes::Released
         })
-    }
-
-    /// FEAT-0048 r1: reserves the unspent notes of `pending` again with its anchor and activity
-    /// (a restart dropped the reservation, not the transition), so platform-wallet's pass after
-    /// the next scan judges them as before. How many were armed again.
-    pub fn rearm_create<S: ShieldedStore>(
-        store: &mut S,
-        id: SubwalletId,
-        pending: &PendingCreate,
-    ) -> Result<usize, S::Error> {
-        let notes = store.get_all_notes(id)?;
-        let armed = store.stale_pending_spends(id)?;
-        let mut count = 0;
-        for nullifier in &pending.nullifiers {
-            let unspent = notes
-                .iter()
-                .any(|note| note.nullifier == *nullifier && !note.is_spent);
-            let is_armed = armed.iter().any(|(n, _, _)| n == nullifier);
-            if unspent && !is_armed {
-                store.mark_pending(id, nullifier)?;
-                store.set_pending_spend(id, nullifier, pending.anchor, pending.activity)?;
-                count += 1;
-            }
-        }
-        Ok(count)
     }
 
     impl Chain {
@@ -453,7 +428,7 @@ mod imp {
                 .stale_pending_spends(id)
                 .ok()?
                 .into_iter()
-                .filter(|(_, _, activity)| *activity == Some(row.id))
+                .filter(|(_, _, activity, _)| *activity == Some(row.id))
                 .collect();
             let anchor = mine.first()?.1;
             Some(PendingCreate {
@@ -462,7 +437,7 @@ mod imp {
                 anchor,
                 nullifiers: mine
                     .into_iter()
-                    .map(|(nullifier, _, _)| nullifier)
+                    .map(|(nullifier, _, _, _)| nullifier)
                     .collect(),
             })
         }
@@ -478,18 +453,6 @@ mod imp {
             let id = SubwalletId::new(wallet.wallet_id(), ACCOUNT);
             let store = coordinator.store().read().await;
             create_notes(&*store, id, pending).ok()
-        }
-
-        /// FEAT-0048 r1: [`rearm_create`] in the wallet's own pool store.
-        pub async fn rearm_pending_create(
-            &self,
-            wallet: &PlatformWallet,
-            pending: &PendingCreate,
-        ) -> Result<usize, String> {
-            let coordinator = self.coordinator().await?;
-            let id = SubwalletId::new(wallet.wallet_id(), ACCOUNT);
-            let mut store = coordinator.store().write().await;
-            rearm_create(&mut *store, id, pending).map_err(|e| e.to_string())
         }
 
         /// Connects the wallet's pool: the network-wide note store at `db` (once per run), the
@@ -907,6 +870,7 @@ mod imp {
                             0,
                             None,
                             None,
+                            None,
                         )
                         .await
                         .map_err(PoolError::of)
@@ -948,6 +912,7 @@ mod imp {
                         &CachedOrchardProver::new(),
                         None,
                         0,
+                        None,
                         None,
                         None,
                     )
@@ -1471,14 +1436,6 @@ impl Chain {
     ) -> Option<CreateNotes> {
         None
     }
-
-    pub async fn rearm_pending_create(
-        &self,
-        _: &PlatformWallet,
-        _: &PendingCreate,
-    ) -> Result<usize, String> {
-        Err(NO_POOL.into())
-    }
 }
 
 /// The pool's fees, in duffs, from Platform's own formulas at `version` — the ones its builders
@@ -1575,7 +1532,8 @@ mod tests {
     /// 2026-11-25).
     #[test]
     fn the_identity_from_the_pool_fee_covers_what_testnet_took() {
-        let version = dpp::version::PlatformVersion::latest();
+        // PV15: testnet's own protocol, as measured there.
+        let version = crate::network::version_known(evolite_api::Network::Testnet);
         let mut fees = crate::convert::fees(0);
         set_fees(&mut fees, version);
         let floor = dpp::shielded::compute_shielded_identity_create_fee(
@@ -1833,7 +1791,7 @@ mod address_kind_tests {
 /// FEAT-0048 r1: where an unproved creation's notes stand, on platform-wallet's own store.
 #[cfg(all(test, feature = "pool"))]
 mod pending_create_tests {
-    use super::imp::{create_notes, rearm_create};
+    use super::imp::create_notes;
     use super::{CreateNotes, PendingCreate};
     use platform_wallet::wallet::shielded::{
         InMemoryShieldedStore, ShieldedNote, ShieldedStore, SubwalletId,
@@ -1877,7 +1835,7 @@ mod pending_create_tests {
         for n in [21u8, 22] {
             store.mark_pending(id(), &[n; 32]).unwrap();
             store
-                .set_pending_spend(id(), &[n; 32], ANCHOR, ACTIVITY)
+                .set_pending_spend(id(), &[n; 32], ANCHOR, ACTIVITY, None)
                 .unwrap();
         }
         store
@@ -1907,6 +1865,95 @@ mod pending_create_tests {
         );
     }
 
+    /// PV15 decision 3: a creation from the pool cut short by a restart. platform-wallet 5.1's
+    /// own record (`PendingRedrive`, in its file store) keeps the notes reserved across it —
+    /// evolite arms nothing again: the plate reads «waiting» (Armed) after the restart as before
+    /// it, and once the transition is proved (its notes spent), Spent.
+    #[test]
+    fn a_restart_keeps_the_reservation_in_platform_wallets_own_record() {
+        use platform_wallet::wallet::shielded::FileBackedShieldedStore;
+        use platform_wallet::wallet::shielded::store::PendingRedrive;
+        let dir = std::env::temp_dir().join(format!("evolite-pv15-redrive-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("pool.sqlite");
+        {
+            let mut store = FileBackedShieldedStore::open_path(&path, 100).unwrap();
+            for n in [21, 22, 23] {
+                store.save_note(id(), &note(n)).unwrap();
+            }
+            for n in [21u8, 22] {
+                store.mark_pending(id(), &[n; 32]).unwrap();
+            }
+            store
+                .arm_redrive(
+                    id(),
+                    PendingRedrive {
+                        activity_id: ACTIVITY,
+                        anchor: ANCHOR,
+                        nullifiers: vec![[21; 32], [22; 32]],
+                        st_bytes: vec![1],
+                        attempts: 0,
+                        anchor_height: Some(100),
+                        identity_nonce_finalized: false,
+                        identity_user_abandoned: false,
+                    },
+                )
+                .unwrap();
+            assert_eq!(
+                create_notes(&store, id(), &pending()).unwrap(),
+                CreateNotes::Armed
+            );
+        }
+        // The restart: the store opened again.
+        let mut store = FileBackedShieldedStore::open_path(&path, 100).unwrap();
+        assert_eq!(
+            create_notes(&store, id(), &pending()).unwrap(),
+            CreateNotes::Armed,
+            "still reserved — by platform-wallet's own record"
+        );
+        for n in [21u8, 22] {
+            store.mark_spent(id(), &[n; 32]).unwrap();
+        }
+        assert_eq!(
+            create_notes(&store, id(), &pending()).unwrap(),
+            CreateNotes::Spent
+        );
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// PV15 (outcome under 5.1): platform-wallet freed the reservation while evolite was not
+    /// running (its record cleared: the anchor pruned) — the first read after the restart says
+    /// Released, with no reservation ever seen held in this run; the core then proves the slot
+    /// empty before «not delivered».
+    #[test]
+    fn a_release_during_downtime_reads_released_after_the_restart() {
+        use platform_wallet::wallet::shielded::FileBackedShieldedStore;
+        let dir =
+            std::env::temp_dir().join(format!("evolite-pv15-released-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("pool.sqlite");
+        {
+            let mut store = FileBackedShieldedStore::open_path(&path, 100).unwrap();
+            for n in [21, 22, 23] {
+                store.save_note(id(), &note(n)).unwrap();
+            }
+            // Freed with the notes unspent, as platform-wallet frees a pruned anchor's spend.
+            for n in [21u8, 22] {
+                store.clear_pending(id(), &[n; 32]).unwrap();
+            }
+        }
+        let store = FileBackedShieldedStore::open_path(&path, 100).unwrap();
+        assert_eq!(
+            create_notes(&store, id(), &pending()).unwrap(),
+            CreateNotes::Released
+        );
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A note the store no longer has (a rescan from scratch): nothing to say.
     #[test]
     fn a_missing_note_is_unknown() {
@@ -1915,38 +1962,6 @@ mod pending_create_tests {
         assert_eq!(
             create_notes(&store, id(), &pending()).unwrap(),
             CreateNotes::Unknown
-        );
-    }
-
-    /// A restart dropped the reservation: arming it again with the same anchor and activity
-    /// puts it back where platform-wallet's pass judges it; a spent note is not armed again,
-    /// and nor is another note.
-    #[test]
-    fn a_dropped_reservation_is_armed_again() {
-        let mut store = InMemoryShieldedStore::new();
-        for n in [21, 22, 23] {
-            store.save_note(id(), &note(n)).unwrap();
-        }
-        assert_eq!(
-            create_notes(&store, id(), &pending()).unwrap(),
-            CreateNotes::Released
-        );
-        assert_eq!(rearm_create(&mut store, id(), &pending()).unwrap(), 2);
-        assert_eq!(
-            create_notes(&store, id(), &pending()).unwrap(),
-            CreateNotes::Armed
-        );
-        let stale = store.stale_pending_spends(id()).unwrap();
-        assert!(
-            stale
-                .iter()
-                .all(|(_, anchor, activity)| *anchor == ANCHOR && *activity == Some(ACTIVITY))
-        );
-        assert_eq!(stale.len(), 2, "the third note is not touched");
-        assert_eq!(
-            rearm_create(&mut store, id(), &pending()).unwrap(),
-            0,
-            "once"
         );
     }
 }

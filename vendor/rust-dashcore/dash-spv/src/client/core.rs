@@ -99,7 +99,7 @@ pub(super) type SyncManagers<W> = Managers<
 /// The generic design is an intentional, beneficial architectural choice for a library.
 pub struct DashSpvClient<W: WalletInterface, N: NetworkManager> {
     pub(super) config: Arc<RwLock<ClientConfig>>,
-    pub(super) network: Arc<Mutex<N>>,
+    pub(super) network: Arc<N>,
     pub(super) storage: Arc<Mutex<DiskStorageManager>>,
     /// External wallet implementation (required)
     pub(super) wallet: Arc<RwLock<W>>,
@@ -123,8 +123,13 @@ pub(super) struct SyncLoop {
     /// Tells this loop apart from the ones `run` starts after it.
     pub(super) id: u64,
     pub(super) task: JoinHandle<()>,
-    /// Stops the loop and the event monitors it runs.
+    /// Stops the loop and the tasks that act on its events.
     pub(super) shutdown: CancellationToken,
+    /// The tasks delivering events to the handlers. They outlive the loop, so the
+    /// handlers also hear the peers the network drops while it stops.
+    pub(super) monitors: Vec<JoinHandle<()>>,
+    /// Stops `monitors`.
+    pub(super) monitor_shutdown: CancellationToken,
 }
 
 impl<W: WalletInterface, N: NetworkManager> Clone for DashSpvClient<W, N> {
@@ -186,11 +191,6 @@ impl<W: WalletInterface, N: NetworkManager> DashSpvClient<W, N> {
         self.storage.lock().await.clear().await?;
 
         self.sync_coordinator.lock().await.reset_progress();
-        if let Some(engine) = &self.masternode_engine {
-            let network = self.config.read().await.network;
-            let headers = self.storage.lock().await.block_headers();
-            *engine.write().await = MasternodeListEngine::new(network, headers);
-        }
 
         Ok(())
     }

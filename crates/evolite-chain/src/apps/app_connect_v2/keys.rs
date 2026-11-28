@@ -6,7 +6,7 @@
 //! a restore. The app receives the private keys inside the response, encrypted to its ephemeral
 //! key; the response document is public, the envelope is what keeps them the app's.
 
-use dpp::dashcore::hashes::{Hash, hash160, sha256d};
+use dpp::dashcore::hashes::{hash160, sha256d};
 use dpp::secp256k1::{PublicKey, SecretKey};
 use key_wallet::bip32::{ApplicationKeyPurpose, ChildNumber, DerivationPath};
 use zeroize::Zeroizing;
@@ -77,8 +77,13 @@ pub fn encryption_key_path(
         EncPurpose::Encryption => ApplicationKeyPurpose::Encryption,
         EncPurpose::Decryption => ApplicationKeyPurpose::Decryption,
     };
-    DerivationPath::application_encryption_path(network, identity_id, contract_id, purpose)
-        .extend([ChildNumber::Hardened { index: rotation }])
+    DerivationPath::application_encryption_path_without_rotation(
+        network,
+        identity_id,
+        contract_id,
+        purpose,
+    )
+    .extend([ChildNumber::Hardened { index: rotation }])
 }
 
 /// The private key at `path` of the phrase's wallet, as the envelope's slot takes it: kept in

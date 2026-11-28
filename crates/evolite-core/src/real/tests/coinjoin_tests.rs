@@ -9,7 +9,7 @@ use super::*;
 /// account missing, the plan would change before anything else.
 #[tokio::test]
 async fn the_unlock_keys_hold_coinjoin_account_0_and_sign_its_coins() {
-    use key_wallet::dashcore::hashes::{Hash, hash160};
+    use key_wallet::dashcore::hashes::hash160;
     use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
     use key_wallet::wallet::managed_wallet_info::coin_selection::SelectionStrategy;
     use key_wallet::wallet::managed_wallet_info::fee::FeeRate;
@@ -219,7 +219,6 @@ fn the_excess_is_quoted_and_must_be_agreed_to() {
         fee,
         excess,
     };
-    use key_wallet::dashcore::hashes::Hash;
     // An excess of 0.0049 DASH on a payment of 0.99 DASH needs a confirmation.
     let confirm = ops::mixed::quote(&plan(490_000, 226, 100_001_000), 99_000_000);
     assert_eq!(confirm.rule, MixedExcess::Confirm);

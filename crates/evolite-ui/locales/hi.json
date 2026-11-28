@@ -1,6 +1,4 @@
 {
-  "Reading the app's request…": "ऐप का अनुरोध पढ़ा जा रहा है…",
-  "evolite reads the app's contract and its owner from Platform and checks the proofs. It can take up to half a minute.": "evolite Platform से ऐप का कॉन्ट्रैक्ट और उसका मालिक पढ़ता है और प्रमाण जाँचता है। इसमें आधा मिनट तक लग सकता है।",
   "Spent {} of {} · until {} · {} by the earlier keys": "{1} में से {0} ख़र्च · {2} तक · पिछली कुंजियों से {3}",
   "Spent: checking… of {} · until {} · {} by the earlier keys": "ख़र्च: जाँच हो रही है… {} में से · {} तक · पिछली कुंजियों से {}",
   "Spent {} of {} · until {} · by the earlier keys: not known": "{1} में से {0} ख़र्च · {2} तक · पिछली कुंजियों से: पता नहीं",
@@ -3035,9 +3033,6 @@
   "Hide details": "विवरण छिपाएँ",
   "Nothing was spent. Try again; if it happens again, “Details” shows what Platform answered.": "कुछ भी ख़र्च नहीं हुआ। फिर कोशिश करें; अगर फिर से हो, तो «विवरण» दिखाता है कि Platform ने क्या जवाब दिया।",
   "You can give or put up for sale one copy on the model's page in the Workshop.": "एक प्रति आप «वर्कशॉप» में मॉडल के पेज पर उपहार में दे सकते हैं या बिक्री पर रख सकते हैं।",
-  "A label for the request (optional)": "अनुरोध का लेबल (वैकल्पिक)",
-  "For example, invoice No. 14": "उदाहरण के लिए, बिल नंबर 14",
-  "The payer and anyone with the link or the QR code will see it": "भुगतानकर्ता और लिंक या QR कोड वाला हर व्यक्ति इसे देखेगा",
   "This is not a Dash address or @name": "यह न Dash पता है, न @नाम",
   "Model “{}” created": "मॉडल “{}” बनाया गया",
   "at most ≈ {}": "अधिकतम ≈ {}",
@@ -3065,6 +3060,12 @@
   "The exact fee depends on the network's load; what came in is in History.": "सटीक शुल्क नेटवर्क के लोड पर निर्भर करता है; कितना आया, यह इतिहास में है।",
   "Creation of the identity {} from the pool": "पूल से पहचान {} का निर्माण",
   "Top-up of {} from the pool": "पूल से {} का टॉप-अप",
+  "evolite is out of date: Dash Platform runs version {}, this evolite knows up to {}. Update evolite.": "evolite पुराना हो गया है: Dash Platform संस्करण {} पर चल रहा है, यह evolite केवल {} तक के संस्करण जानता है। evolite को अपडेट करें।",
+  "Reading the app's request…": "ऐप का अनुरोध पढ़ा जा रहा है…",
+  "evolite reads the app's contract and its owner from Platform and checks the proofs. It can take up to half a minute.": "evolite Platform से ऐप का कॉन्ट्रैक्ट और उसका मालिक पढ़ता है और प्रमाण जाँचता है। इसमें आधा मिनट तक लग सकता है।",
+  "A label for the request (optional)": "अनुरोध का लेबल (वैकल्पिक)",
+  "For example, invoice No. 14": "उदाहरण के लिए, बिल नंबर 14",
+  "The payer and anyone with the link or the QR code will see it": "भुगतानकर्ता और लिंक या QR कोड वाला हर व्यक्ति इसे देखेगा",
   "Could not read the contract {}: it may be newer than this version of evolite.": "कॉन्ट्रैक्ट {} पढ़ा नहीं जा सका: शायद यह evolite के इस संस्करण से नया है।",
   "Could not read the contract {} from Platform.": "कॉन्ट्रैक्ट {} Platform से पढ़ा नहीं जा सका।",
   "You sign once: evolite writes the model — 1 record on the network.": "आप एक बार हस्ताक्षर करते हैं: evolite मॉडल लिखता है — नेटवर्क पर 1 रिकॉर्ड।",
@@ -3096,5 +3097,10 @@
   "Sign and change the price": "हस्ताक्षर करें और कीमत बदलें",
   "Sign and take off sale": "हस्ताक्षर करें और बिक्री से हटाएँ",
   "The price changes only on No. {}. Until the record is on the network, a buyer sees the old price.": "कीमत केवल नं. {} पर बदलती है। जब तक रिकॉर्ड नेटवर्क पर नहीं आता, खरीदार पुरानी कीमत देखता है।",
-  "Anyone can buy it — at once, without your confirmation. A gift takes the price off; after a sale the new owner sets the price.": "कोई भी इसे खरीद सकता है — तुरंत, आपकी पुष्टि के बिना। उपहार कीमत हटा देता है; बिक्री के बाद कीमत नया मालिक तय करता है।"
+  "Anyone can buy it — at once, without your confirmation. A gift takes the price off; after a sale the new owner sets the price.": "कोई भी इसे खरीद सकता है — तुरंत, आपकी पुष्टि के बिना। उपहार कीमत हटा देता है; बिक्री के बाद कीमत नया मालिक तय करता है।",
+  "Could not find tokens: the network's answer could not be read. Showing what was found {} — balances may have changed.": "टोकन नहीं मिल सके: नेटवर्क का जवाब पढ़ा नहीं जा सका। {} मिला हुआ दिखाया गया है — बैलेंस बदल गए हो सकते हैं।",
+  "Could not find tokens: evolite is out of date. Showing what was found {} — balances may have changed.": "टोकन नहीं मिल सके: evolite पुराना हो गया है। {} मिला हुआ दिखाया गया है — बैलेंस बदल गए हो सकते हैं।",
+  "Search stopped: the network's answer could not be read": "खोज रुक गई: नेटवर्क का जवाब पढ़ा नहीं जा सका",
+  "Search stopped: evolite is out of date": "खोज रुक गई: evolite पुराना हो गया है",
+  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "नेटवर्क ने जवाब दिया, लेकिन evolite उसे पढ़ नहीं सका। बाद में फिर कोशिश करें; अगर ऐसा बार-बार हो, तो evolite को अपडेट करें।"
 }

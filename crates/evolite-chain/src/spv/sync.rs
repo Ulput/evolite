@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use dash_spv::EventHandler;
 use dash_spv::network::NetworkEvent;
-use dash_spv::sync::{ProgressPercentage, SyncEvent, SyncProgress, SyncState};
+use dash_spv::{ProgressPercentage, SyncEvent, SyncProgress, SyncState};
 use key_wallet::dashcore::Txid;
 use platform_wallet::events::PlatformEventHandler;
 use serde::Serialize;
@@ -373,11 +373,9 @@ impl EventHandler for Reporter {
     }
 
     fn on_network_event(&self, event: &NetworkEvent) {
-        if let NetworkEvent::PeersUpdated {
-            connected_count, ..
-        } = event
-        {
-            let peers = *connected_count;
+        // rust-dashcore 0.46: the event lists the connected peers' addresses, not their count.
+        if let NetworkEvent::PeersUpdated { addresses, .. } = event {
+            let peers = addresses.len();
             self.update(|s| s.peers = peers);
         }
     }
@@ -838,7 +836,7 @@ mod address_pass_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dash_spv::sync::{BlockHeadersProgress, ChainLockProgress, MasternodesProgress};
+    use dash_spv::{BlockHeadersProgress, ChainLockProgress, MasternodesProgress};
 
     #[test]
     fn maps_progress_to_status() {
@@ -880,7 +878,7 @@ mod tests {
     /// BUG-60/61: where this run began each stage, and whether a node answered for the lists.
     #[test]
     fn remembers_where_the_run_began() {
-        use dash_spv::sync::FiltersProgress;
+        use dash_spv::FiltersProgress;
         let report = |tip: u32, buffered: u32, committed: u32, diffs: u32| {
             let mut headers = BlockHeadersProgress::default();
             headers.update_target_height(1_586_494);
@@ -926,7 +924,7 @@ mod tests {
     /// and only then at the birth − 1 — the start is the birth, not the genesis.
     #[test]
     fn a_restored_wallet_counts_its_filters_from_the_birth() {
-        use dash_spv::sync::FiltersProgress;
+        use dash_spv::FiltersProgress;
         let report = |committed: u32| {
             let mut headers = BlockHeadersProgress::default();
             headers.update_target_height(1_586_494);
@@ -978,7 +976,6 @@ mod tests {
     #[test]
     fn only_a_verified_instant_lock_counts() {
         use key_wallet::dashcore::InstantLock;
-        use key_wallet::dashcore::hashes::Hash;
         let published = Arc::new(Mutex::new(0));
         let count = published.clone();
         let locks = VerifiedLocks::default();
@@ -1017,7 +1014,6 @@ mod tests {
     /// The network's mempool passes through: only the newest locks are kept.
     #[test]
     fn verified_locks_keep_the_newest() {
-        use key_wallet::dashcore::hashes::Hash;
         let locks = VerifiedLocks::default();
         let txid = |n: usize| {
             let mut bytes = [0u8; 32];
@@ -1043,9 +1039,10 @@ mod tests {
             }),
         );
         reporter.on_network_event(&NetworkEvent::PeersUpdated {
-            connected_count: 5,
-            addresses: vec![],
-            best_height: None,
+            addresses: (1..=5)
+                .map(|i| std::net::SocketAddr::from(([10, 0, 0, i], 19999)))
+                .collect(),
+            best_height: 0,
         });
         reporter.on_error("boom");
         assert_eq!(*seen.lock().unwrap(), vec![5, 5]);

@@ -207,6 +207,7 @@ impl Real {
             history_read: None,
             pools_saved: None,
             held_since_kept: None,
+            held_since_at: None,
             gap_looked: None,
             past_the_gap_from: None,
             spend_ask: None,

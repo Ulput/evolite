@@ -1050,7 +1050,7 @@ pub fn key_owner(
     this: Option<&[u8; 33]>,
     apps: &[(u32, String)],
 ) -> Owner {
-    use key_wallet::dashcore::hashes::{Hash, hash160};
+    use key_wallet::dashcore::hashes::hash160;
     if let Some(public) = this {
         let mine = match kind {
             KeyType::ECDSA_SECP256K1 => data == public.as_slice(),
@@ -1172,7 +1172,7 @@ mod secret_tests {
     /// for ECDSA, by hash160; another key's bytes at that number give nothing.
     #[test]
     fn only_the_identitys_own_key_is_given() {
-        use key_wallet::dashcore::hashes::{Hash, hash160};
+        use key_wallet::dashcore::hashes::hash160;
         let keys = test_wallet();
         let (_, xprv, public) =
             derive_identity_auth_keypair(&keys, crate::network::dash(), 0, 2).unwrap();
@@ -1198,7 +1198,7 @@ mod secret_tests {
 #[cfg(test)]
 mod owner_tests {
     use super::*;
-    use key_wallet::dashcore::hashes::{Hash, hash160};
+    use key_wallet::dashcore::hashes::hash160;
 
     /// FEAT-0020 AC-T1: this wallet's key by its DIP-13 public key — whole for ECDSA, by
     /// hash160 for `ECDSA_HASH160`; an app's by the ids its sign-in left; anything else

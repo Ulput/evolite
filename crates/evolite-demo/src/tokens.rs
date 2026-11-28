@@ -226,6 +226,7 @@ pub fn demo_tokens(t: Timestamp) -> Tokens {
             left_secs: None,
             done: Some((t - 3 * 60 * 60, CONTRACTS)),
             failed: false,
+            failure: Default::default(),
         },
         hidden: Vec::new(),
         page: None,
@@ -396,6 +397,7 @@ pub fn step(search: &mut TokenSearch, secs: f32, now: Timestamp) -> bool {
             left_secs: None,
             done: Some((now, CONTRACTS)),
             failed: false,
+            failure: Default::default(),
         };
         return true;
     }

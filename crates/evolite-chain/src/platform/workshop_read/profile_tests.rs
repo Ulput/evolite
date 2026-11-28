@@ -9,7 +9,15 @@ use serde_json::{Value as Json, json};
 const SCHEMA: &str = include_str!("collection-v1.json");
 
 pub(crate) fn contract(documents: &Json, readonly: bool) -> Result<DataContract, String> {
-    let pv = PlatformVersion::latest();
+    contract_at(documents, readonly, PlatformVersion::latest())
+}
+
+/// [`contract`] decoded at `pv`.
+fn contract_at(
+    documents: &Json,
+    readonly: bool,
+    pv: &PlatformVersion,
+) -> Result<DataContract, String> {
     let mut config = serde_json::Map::new();
     if readonly {
         config.insert("readonly".into(), json!(true));
@@ -47,6 +55,22 @@ fn changed(change: impl FnOnce(&mut Json)) -> Result<Profile, Vec<Unfit>> {
     let mut s = schema();
     change(&mut s);
     profile(&contract(&s, true).expect("DPP takes the changed schema"))
+}
+
+/// PV15: the Workshop's collection decoded at 14 (mainnet's) and at 15 (testnet's) has the same
+/// profile — its read does not hang on the protocol.
+#[test]
+fn the_workshop_schema_fits_alike_at_14_and_15() {
+    let at = |p: u32| {
+        let pv = PlatformVersion::get(p).expect("a known protocol");
+        profile(&contract_at(&schema(), true, pv).expect("DPP takes it")).expect("it fits")
+    };
+    let (old, new) = (at(14), at(15));
+    assert_eq!(
+        (&old.model, &old.instance, &old.model_field, old.open),
+        (&new.model, &new.instance, &new.model_field, new.open)
+    );
+    assert!(old.limits.is_empty() && new.limits.is_empty());
 }
 
 /// AC-T-C3 (with FEAT-0038 AC-T-W1): what the Workshop makes fits with no limits, closed.

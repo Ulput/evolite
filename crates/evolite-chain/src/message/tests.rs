@@ -1,7 +1,6 @@
 use super::*;
 use key_wallet::dashcore::PublicKey;
 use key_wallet::dashcore::crypto::ecdsa::EcdsaRecSignature;
-use key_wallet::dashcore::hashes::Hash;
 use key_wallet::dashcore::sign_message::{from_slice, to_base64};
 
 const PHRASE: &str =

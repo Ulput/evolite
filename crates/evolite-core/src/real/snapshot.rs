@@ -892,21 +892,23 @@ impl Real {
             let state = turn::timed("state_count", wallet.state()).await;
             (
                 state.core_wallet.transaction_history().len(),
-                state
-                    .core_wallet
-                    .unconfirmed_transactions()
-                    .iter()
-                    .map(|tx| tx.txid())
-                    .collect::<Vec<_>>(),
+                evolite_chain::chain::unconfirmed_txids(&state.core_wallet),
             )
         };
         unconfirmed.sort();
         // BUG-279 r1/r2: the first sight of each unconfirmed spend kept for the mempool's
         // expiry, on a new record or a change of the unconfirmed ones (not only their number).
+        // BUG-279 on 5.1: and every HELD_CHECK_EVERY while any is unconfirmed, as the 24 h of
+        // one that just sits run out with nothing changing.
+        let due = !unconfirmed.is_empty()
+            && self
+                .held_since_at
+                .is_none_or(|at| at.elapsed() >= HELD_CHECK_EVERY);
         let kept = (id, live_count, unconfirmed);
-        if self.held_since_kept.as_ref() != Some(&kept) {
+        if self.held_since_kept.as_ref() != Some(&kept) || due {
             turn::timed("keep_held_since", self.chain.keep_held_since(&wallet)).await;
             self.held_since_kept = Some(kept);
+            self.held_since_at = Some(std::time::Instant::now());
         }
         // BUG-194: the pools as they are now, written to the store (platform-wallet does not):
         // first after the load, then on each new record.
@@ -919,6 +921,11 @@ impl Real {
             self.refresh_stored_history(id, live_count),
         )
         .await;
+        // PV15: an owed coin key-wallet holds now goes to the store in this pass, not only when
+        // its rescan ends: a close between the two would leave the store without it.
+        if self.gap_pending.iter().any(|(w, _)| *w == id) {
+            turn::timed("save_owed_coins", self.save_owed_coins(id, &wallet)).await;
+        }
         // BUG-232: a payment to an address of ours past the pools' gap, before History is read.
         turn::timed(
             "adopt_past_the_gap",
@@ -1665,26 +1672,49 @@ impl Real {
         let Some(wallet) = self.chain.wallet(&id).await else {
             return;
         };
-        let (coins, uncredited) = {
+        let saved = self.save_owed_coins(id, &wallet).await;
+        crate::diag::record(crate::diag::Record::PastTheGapCoins {
+            coins: saved as u32,
+        });
+        let uncredited = {
             let state = wallet.state().await;
             let all = self.merged_records(&state.core_wallet);
-            (
-                convert::coins_of_sent_outputs(&state.core_wallet, &all),
-                convert::uncredited_outputs(&state.core_wallet, &all),
-            )
+            convert::uncredited_outputs(&state.core_wallet, &all)
         };
-        crate::diag::record(crate::diag::Record::PastTheGapCoins {
-            coins: coins.len() as u32,
-        });
-        self.chain.save_coins(id, coins).await;
         // Review r2: those still with no coin are asked once more after the next start, then
-        // left; the others are done.
+        // left. One with its coin whose write failed stays owed: the next pass writes it.
         let uncredited: Vec<_> = uncredited.into_iter().map(|(o, _)| o).collect();
-        let (none, got) = super::settle_gap_pending(&mut self.gap_pending, &id, &uncredited);
-        let keys =
-            |v: Vec<key_wallet::dashcore::OutPoint>| v.iter().map(gap_key).collect::<Vec<_>>();
-        self.gap_scans.finished(&keys(got), true);
-        self.gap_scans.finished(&keys(none), false);
+        let none = super::settle_gap_none(&mut self.gap_pending, &id, &uncredited);
+        let keys: Vec<String> = none.iter().map(gap_key).collect();
+        self.gap_scans.finished(&keys, false);
+    }
+
+    /// PV15: `id`'s owed outputs whose coin key-wallet holds now ([`convert::coins_of_owed`]),
+    /// written to the store; only once the store took them are they let go (`gap_pending`) and
+    /// noted done (`gap-rescans.json`). A failed write keeps them owed for the next pass — the
+    /// same coin written twice is harmless. How many were written.
+    async fn save_owed_coins(&mut self, id: WalletId, wallet: &PlatformWallet) -> usize {
+        let owed: Vec<key_wallet::dashcore::OutPoint> = self
+            .gap_pending
+            .iter()
+            .filter(|(w, _)| *w == id)
+            .map(|(_, o)| *o)
+            .collect();
+        let coins = {
+            let state = wallet.state().await;
+            convert::coins_of_owed(&state.core_wallet, &owed)
+        };
+        if coins.is_empty() {
+            return 0;
+        }
+        let got: Vec<key_wallet::dashcore::OutPoint> = coins.iter().map(|c| c.outpoint).collect();
+        let saved = self.chain.save_coins(id, coins).await;
+        if !super::let_go_saved(&mut self.gap_pending, &id, &got, saved) {
+            return 0;
+        }
+        let keys: Vec<String> = got.iter().map(gap_key).collect();
+        self.gap_scans.finished(&keys, true);
+        got.len()
     }
 
     /// Rescans owed for payments that lost their block, and the lines waiting on one.
@@ -1729,19 +1759,6 @@ impl Real {
         // Read once, before a rescan is asked: a rescan asked below is owed in this snapshot.
         let status = self.chain.status();
         let sync_done = status.phase == sync::Phase::Synced;
-        // TECH-spv-prune: the stored masternode messages dash-spv pruned, once synced.
-        if sync_done && let Some(count) = self.chain.masternodes_pruned_since() {
-            crate::diag::record(crate::diag::Record::MnPruned { count });
-        }
-        // Review r1 S2: the quorums' statuses once synced, for QA to compare with the start's.
-        if sync_done
-            && let Some((verified, unverified)) = self.chain.masternode_quorums_once_synced()
-        {
-            crate::diag::record(crate::diag::Record::MnQuorums {
-                verified,
-                unverified,
-            });
-        }
         // BUG-221: owed until the wallet's filters are at the tip, not at its height now.
         let up_to = super::rescan_end(synced, &status);
         if let Some(lost) = lost_block {
@@ -2882,9 +2899,10 @@ pub(super) async fn fees_from(
         evolite_chain::convert::contest_times(&mut fees, sdk.version(), mainnet);
         fees.lock_inputs_max = evolite_chain::convert::lock_inputs_max(sdk.version());
     } else {
-        // A name contest's durations before the SDK is up: the latest protocol's (FEAT-0021).
-        let latest = dpp::version::PlatformVersion::latest();
-        evolite_chain::convert::contest_times(&mut fees, latest, mainnet);
+        // A name contest's durations before the SDK is up (FEAT-0021): PV15, the network's
+        // known protocol's, not this build's newest.
+        let known = evolite_chain::network::version_before_sdk();
+        evolite_chain::convert::contest_times(&mut fees, known, mainnet);
     }
     fees
 }

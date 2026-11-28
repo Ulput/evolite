@@ -1,6 +1,4 @@
 {
-  "Reading the app's request…": "앱의 요청을 읽는 중…",
-  "evolite reads the app's contract and its owner from Platform and checks the proofs. It can take up to half a minute.": "evolite가 Platform에서 앱의 컨트랙트와 소유자를 읽고 증명을 확인합니다. 최대 30초 정도 걸릴 수 있습니다.",
   "Spent {} of {} · until {} · {} by the earlier keys": "{1} 중 {0} 사용 · {2}까지 · 이전 키로 {3}",
   "Spent: checking… of {} · until {} · {} by the earlier keys": "사용: 확인 중… {} 중 · {}까지 · 이전 키로 {}",
   "Spent {} of {} · until {} · by the earlier keys: not known": "{1} 중 {0} 사용 · {2}까지 · 이전 키로: 알 수 없음",
@@ -2990,9 +2988,6 @@
   "Hide details": "자세히 숨기기",
   "Nothing was spent. Try again; if it happens again, “Details” shows what Platform answered.": "아무것도 쓰지 않았습니다. 다시 시도하세요. 다시 일어나면 «자세히»에서 Platform의 응답을 볼 수 있습니다.",
   "You can give or put up for sale one copy on the model's page in the Workshop.": "사본 하나는 «워크숍»의 모델 페이지에서 선물하거나 판매에 올릴 수 있습니다.",
-  "A label for the request (optional)": "요청 라벨(선택)",
-  "For example, invoice No. 14": "예: 청구서 14번",
-  "The payer and anyone with the link or the QR code will see it": "지불하는 사람과 링크나 QR 코드를 가진 모든 사람이 볼 수 있습니다",
   "This is not a Dash address or @name": "Dash 주소도 @이름도 아닙니다",
   "Model “{}” created": "모델 “{}” 생성됨",
   "at most ≈ {}": "최대 ≈ {}",
@@ -3017,6 +3012,12 @@
   "The exact fee depends on the network's load; what came in is in History.": "정확한 수수료는 네트워크 부하에 따라 다릅니다. 들어온 금액은 기록에 있습니다.",
   "Creation of the identity {} from the pool": "풀에서 아이덴티티 {} 생성",
   "Top-up of {} from the pool": "풀에서 {} 충전",
+  "evolite is out of date: Dash Platform runs version {}, this evolite knows up to {}. Update evolite.": "evolite가 오래되었습니다: Dash Platform은 버전 {}에서 실행 중이며, 이 evolite는 버전 {}까지만 지원합니다. evolite를 업데이트하세요.",
+  "Reading the app's request…": "앱의 요청을 읽는 중…",
+  "evolite reads the app's contract and its owner from Platform and checks the proofs. It can take up to half a minute.": "evolite가 Platform에서 앱의 컨트랙트와 소유자를 읽고 증명을 확인합니다. 최대 30초 정도 걸릴 수 있습니다.",
+  "A label for the request (optional)": "요청 라벨(선택)",
+  "For example, invoice No. 14": "예: 청구서 14번",
+  "The payer and anyone with the link or the QR code will see it": "지불하는 사람과 링크나 QR 코드를 가진 모든 사람이 볼 수 있습니다",
   "Could not read the contract {}: it may be newer than this version of evolite.": "컨트랙트 {}을(를) 읽지 못했습니다. 이 evolite 버전보다 새로운 것일 수 있습니다.",
   "Could not read the contract {} from Platform.": "컨트랙트 {}을(를) Platform에서 읽지 못했습니다.",
   "You sign once: evolite writes the model — 1 record on the network.": "한 번만 서명합니다: evolite가 모델을 기록합니다 — 네트워크에 기록 1건.",
@@ -3048,5 +3049,10 @@
   "Sign and change the price": "서명하고 가격 변경",
   "Sign and take off sale": "서명하고 판매 중단",
   "The price changes only on No. {}. Until the record is on the network, a buyer sees the old price.": "가격은 {}번에서만 바뀝니다. 기록이 네트워크에 올라가기 전까지 구매자에게는 이전 가격이 보입니다.",
-  "Anyone can buy it — at once, without your confirmation. A gift takes the price off; after a sale the new owner sets the price.": "누구나 바로 구매할 수 있으며 회원님의 확인이 필요 없습니다. 선물하면 가격이 해제되고, 판매 후에는 새 소유자가 가격을 정합니다."
+  "Anyone can buy it — at once, without your confirmation. A gift takes the price off; after a sale the new owner sets the price.": "누구나 바로 구매할 수 있으며 회원님의 확인이 필요 없습니다. 선물하면 가격이 해제되고, 판매 후에는 새 소유자가 가격을 정합니다.",
+  "Could not find tokens: the network's answer could not be read. Showing what was found {} — balances may have changed.": "토큰을 찾을 수 없습니다: 네트워크의 응답을 읽을 수 없었습니다. {}에 찾은 항목을 표시합니다 — 잔액이 바뀌었을 수 있습니다.",
+  "Could not find tokens: evolite is out of date. Showing what was found {} — balances may have changed.": "토큰을 찾을 수 없습니다: evolite가 오래되었습니다. {}에 찾은 항목을 표시합니다 — 잔액이 바뀌었을 수 있습니다.",
+  "Search stopped: the network's answer could not be read": "검색이 중단됨: 네트워크의 응답을 읽을 수 없었습니다",
+  "Search stopped: evolite is out of date": "검색이 중단됨: evolite가 오래되었습니다",
+  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "네트워크가 응답했지만 evolite가 응답을 읽을 수 없었습니다. 나중에 다시 시도하세요. 계속 발생하면 evolite를 업데이트하세요."
 }

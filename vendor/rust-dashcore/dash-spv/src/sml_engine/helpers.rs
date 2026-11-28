@@ -19,93 +19,39 @@ const QUORUM_WALK_BACK_ACTIVE_WINDOWS: u32 = 4;
 /// reaches (h-4c, DIP-24), so its base must be at least that old.
 const QRINFO_BASE_CYCLES_BEHIND: u32 = 4;
 
-/// Blocks a quorum of `llmq_type` stays active for.
-fn active_window(llmq_type: LLMQType) -> CoreBlockHeight {
-    let params = llmq_type.params();
-    params.signing_active_quorum_count.saturating_mul(params.dkg_params.interval)
-}
-
 impl<H: BlockHeaderStorage> MasternodeListEngine<H> {
     /// The list the next QRInfo at `tip` diffs from: the newest one at or below
     /// its h-4c cycle. `None` sends it without a base.
     pub fn qr_info_base_list(&self, tip: CoreBlockHeight) -> Option<&MasternodeList> {
-        let interval = self.network.isd_llmq_type().params().dkg_params.interval;
-        if interval == 0 {
-            return None;
-        }
-        let reach = (tip - tip % interval).checked_sub(QRINFO_BASE_CYCLES_BEHIND * interval)?;
+        let isd_type = self.network.isd_llmq_type();
+        let reach = isd_type
+            .get_cycle_base_height(tip)
+            .checked_sub(QRINFO_BASE_CYCLES_BEHIND * isd_type.dkg_interval())?;
         self.masternode_lists.range(..=reach).next_back().map(|(_, list)| list)
     }
 
     /// How far below the newest list the engine still reads a list: the QRInfo
     /// base and quarters, the work block of every active quorum, and Platform's
     /// walk-back.
-    fn retention_window(&self) -> CoreBlockHeight {
-        retention_window(self.network)
+    pub(super) fn retention_window(&self) -> CoreBlockHeight {
+        let rotation_interval = self.network.isd_llmq_type().dkg_interval();
+        let qr_info = (QRINFO_BASE_CYCLES_BEHIND + 1).saturating_mul(rotation_interval);
+        let platform = self
+            .network
+            .platform_type()
+            .active_window()
+            .saturating_mul(QUORUM_WALK_BACK_ACTIVE_WINDOWS);
+        let member_lists = self
+            .network
+            .enabled_llmq_types()
+            .into_iter()
+            .filter(|llmq_type| !llmq_type.is_rotating_quorum_type())
+            .map(|llmq_type| llmq_type.active_window().saturating_add(QUORUM_MEMBER_LIST_OFFSET))
+            .max()
+            .unwrap_or_default();
+        qr_info.max(platform).max(member_lists)
     }
 
-    /// evolite (TECH-spv-prune, review r1 S2): the newest list's quorums,
-    /// verified and not, for the embedder's journal.
-    pub(crate) fn quorum_counts(&self) -> (usize, usize) {
-        let Some(list) = self.latest_masternode_list() else {
-            return (0, 0);
-        };
-        let mut counts = (0, 0);
-        for quorums in list.quorums.values() {
-            for quorum in quorums.values() {
-                if quorum.verified == LLMQEntryVerificationStatus::Verified {
-                    counts.0 += 1;
-                } else {
-                    counts.1 += 1;
-                }
-            }
-        }
-        counts
-    }
-
-    /// evolite (TECH-spv-prune): after `qr_info` was fed, if it was built from
-    /// genesis (every base is genesis or none), forgets the lists it did not
-    /// build, so the requests that follow take their bases only from its lists
-    /// or newer ones and the stored messages before it stop being anyone's
-    /// base. The work-block lists come back through the usual requests.
-    /// Answers whether it cut.
-    pub(crate) async fn cut_at_qr_info_from_genesis(
-        &mut self,
-        qr_info: &dashcore::network::message_qrinfo::QRInfo,
-    ) -> bool {
-        use dashcore::hashes::Hash;
-        for base in crate::storage::qr_info_bases(qr_info) {
-            if base != dashcore::BlockHash::all_zeros()
-                && self.height_if_known(&base).await != Some(0)
-            {
-                return false;
-            }
-        }
-        let built = crate::storage::qr_info_built(qr_info);
-        self.masternode_lists.retain(|_, list| built.contains(&list.block_hash));
-        true
-    }
-}
-
-/// How far below the newest list `network`'s engine still reads a list (see
-/// [`MasternodeListEngine::retention_window`]); the stored messages building a
-/// list in it are kept (evolite, TECH-spv-prune).
-pub(crate) fn retention_window(network: dashcore::Network) -> CoreBlockHeight {
-    let rotation_interval = network.isd_llmq_type().params().dkg_params.interval;
-    let qr_info = (QRINFO_BASE_CYCLES_BEHIND + 1).saturating_mul(rotation_interval);
-    let platform =
-        active_window(network.platform_type()).saturating_mul(QUORUM_WALK_BACK_ACTIVE_WINDOWS);
-    let member_lists = network
-        .enabled_llmq_types()
-        .into_iter()
-        .filter(|llmq_type| !llmq_type.is_rotating_quorum_type())
-        .map(|llmq_type| active_window(llmq_type).saturating_add(QUORUM_MEMBER_LIST_OFFSET))
-        .max()
-        .unwrap_or_default();
-    qr_info.max(platform).max(member_lists)
-}
-
-impl<H: BlockHeaderStorage> MasternodeListEngine<H> {
     /// Once a diff on `base` moved the tip, drops the lists below the retention
     /// window, keeping `base` and the next QRInfo's base, and their cycles.
     pub(super) async fn prune_after_extending(&mut self, base: CoreBlockHeight) {
@@ -118,6 +64,8 @@ impl<H: BlockHeaderStorage> MasternodeListEngine<H> {
         let floor = tip.saturating_sub(self.retention_window()).min(base).min(qr_info_base);
         let before = self.masternode_lists.len();
         self.masternode_lists.retain(|height, _| *height >= floor);
+        let lists = &self.masternode_lists;
+        self.coinbase_chain_locks.retain(|height, _| lists.contains_key(height));
         if self.masternode_lists.len() == before {
             return;
         }
@@ -140,20 +88,25 @@ impl<H: BlockHeaderStorage> MasternodeListEngine<H> {
     pub(crate) async fn truncate_above(&mut self, height: CoreBlockHeight) {
         if let Some(above) = height.checked_add(1) {
             self.masternode_lists.split_off(&above);
+            self.coinbase_chain_locks.split_off(&above);
         }
 
-        let mining_window_end = self.network.isd_llmq_type().params().dkg_params.mining_window_end;
+        let isd_type = self.network.isd_llmq_type();
         let mut dropped = BTreeSet::new();
         for cycle_hash in self.rotated_quorums_per_cycle.keys() {
             let mined_below = self
                 .height_if_known(cycle_hash)
                 .await
-                .is_some_and(|base| base.saturating_add(mining_window_end) <= height);
+                .is_some_and(|base| isd_type.dkg_window_at_cycle(base).mining_end <= height);
             if !mined_below {
                 dropped.insert(*cycle_hash);
             }
         }
         self.rotated_quorums_per_cycle.retain(|hash, _| !dropped.contains(hash));
+
+        if self.latest_coinbase.as_ref().is_some_and(|coinbase| coinbase.height > height) {
+            self.latest_coinbase = None;
+        }
     }
 
     /// Sets the verification status of a quorum in every list holding it.
@@ -200,7 +153,7 @@ impl<H: BlockHeaderStorage> MasternodeListEngine<H> {
         height: CoreBlockHeight,
     ) -> Option<(CoreBlockHeight, &QualifiedQuorumEntry)> {
         let floor = height.saturating_sub(
-            active_window(llmq_type).saturating_mul(QUORUM_WALK_BACK_ACTIVE_WINDOWS),
+            llmq_type.active_window().saturating_mul(QUORUM_WALK_BACK_ACTIVE_WINDOWS),
         );
 
         self.masternode_lists.range(floor..=height).rev().find_map(|(_, list)| {
@@ -216,8 +169,6 @@ impl<H: BlockHeaderStorage> MasternodeListEngine<H> {
 #[cfg(test)]
 mod tests {
     use std::slice;
-
-    use dashcore::hashes::Hash;
 
     use super::*;
     use crate::sml_engine::test_support::TestEngine;
@@ -340,10 +291,7 @@ mod tests {
     /// still resolves. This bounds a miss instead of scanning every accumulated list.
     #[test]
     fn does_not_walk_below_active_window_floor() {
-        let params = PLATFORM_TYPE.params();
-        let span = params.signing_active_quorum_count
-            * params.dkg_params.interval
-            * QUORUM_WALK_BACK_ACTIVE_WINDOWS;
+        let span = PLATFORM_TYPE.active_window() * QUORUM_WALK_BACK_ACTIVE_WINDOWS;
         let height = span + 5_000;
         let floor = height - span;
 
@@ -377,7 +325,6 @@ mod tests {
 mod shared_map_tests {
     use super::tests::{quorum_entry, PLATFORM_TYPE};
     use crate::sml_engine::test_support::TestEngine;
-    use dashcore::hashes::Hash;
     use dashcore::network::message_sml::MnListDiff;
     use dashcore::prelude::CoreBlockHeight;
     use dashcore::sml::llmq_entry_verification::{
@@ -477,7 +424,9 @@ mod prune_tests {
     use super::*;
     use crate::sml_engine::test_support::TestEngine;
     use dashcore::network::message_sml::MnListDiff;
+    use dashcore::transaction::special_transaction::coinbase::CoinbasePayload;
     use dashcore::{BlockHash, Network};
+    use test_case::test_case;
 
     const TIP: CoreBlockHeight = 1_000_000;
     /// Within the window at `TIP` and below the next QRInfo's h-4c reach.
@@ -514,10 +463,16 @@ mod prune_tests {
     /// the dropped blocks may answer for them: the lists above the fork go, and
     /// so does a rotated cycle whose base left the chain or whose commitments
     /// could have been mined above the fork.
+    #[test_case(TIP - 1, true; "keeps a coinbase below the fork")]
+    #[test_case(TIP, true; "keeps a coinbase at the fork")]
+    #[test_case(TIP + 1, false; "drops a coinbase above the fork")]
     #[tokio::test]
-    async fn truncating_above_a_fork_drops_what_the_dropped_blocks_built() {
+    async fn truncating_above_a_fork_drops_what_the_dropped_blocks_built(
+        coinbase_height: CoreBlockHeight,
+        coinbase_kept: bool,
+    ) {
         let fork = TIP;
-        let window_end = Network::Mainnet.isd_llmq_type().params().dkg_params.mining_window_end;
+        let window_end = Network::Mainnet.isd_llmq_type().dkg_window_at_cycle(0).mining_end;
         let mut engine = TestEngine::dummy_with_lists(&[fork - 100, fork, fork + 1, fork + 50]);
         let mined_below = fork - window_end;
         let mined_above = mined_below + 1;
@@ -529,8 +484,11 @@ mod prune_tests {
         for height in [fork + 1, left_the_chain, fork + 50] {
             engine.forget_block(&BlockHash::dummy(height));
         }
+        engine.latest_coinbase = Some(CoinbasePayload::dummy(coinbase_height));
 
         engine.truncate_above(fork).await;
+
+        assert_eq!(engine.latest_coinbase.is_some(), coinbase_kept);
 
         assert_eq!(heights(&engine), vec![fork - 100, fork]);
         assert_eq!(

@@ -41,7 +41,7 @@ simple-signer = { workspace = true }
 platform-encryption = { workspace = true }
 # The wallet's history straight from platform-wallet's store (read only): the store keeps it, but
 # platform-wallet does not load it back into the wallet after a restart. Same version as the store.
-rusqlite = "0.38"
+rusqlite = "0.41"
 # The store's record format: bincode (Platform's fork, its version) of key-wallet's TransactionRecord.
 bincode = { package = "grovedb-bincode", version = "=2.1.0", features = ["serde"] }
 # key-wallet's signer traits are async_trait ones.

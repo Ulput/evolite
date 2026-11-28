@@ -416,12 +416,47 @@ pub fn profile_from_document(doc: &dpp::document::Document) -> DashPayProfile {
         avatar_hash: bytes("avatarHash").and_then(|b| <[u8; 32]>::try_from(b).ok()),
         avatar_fingerprint: bytes("avatarFingerprint").and_then(|b| <[u8; 8]>::try_from(b).ok()),
         public_message,
+        // platform-wallet 5.1: the payment addresses a profile may publish, as the document has
+        // them (evolite reads none of them yet).
+        core_payment_address: bytes("corePaymentAddress").map(<[u8]>::to_vec),
+        platform_payment_address: bytes("platformPaymentAddress").map(<[u8]>::to_vec),
+        shielded_address: bytes("shieldedAddress").map(<[u8]>::to_vec),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PV15 decision 2: the payment addresses another wallet published come back from the
+    /// profile document byte for byte (evolite shows none of them, and keeps them all).
+    #[test]
+    fn another_wallets_payment_addresses_are_read_byte_for_byte() {
+        use dpp::document::{Document, DocumentV0};
+        use dpp::platform_value::Value;
+        let core = [vec![0x00], vec![0xC1; 20]].concat();
+        let platform = [vec![0x01], vec![0xD2; 20]].concat();
+        let shielded = vec![0xE3; 43];
+        let properties = [
+            ("displayName", Value::Text("Bob".into())),
+            ("corePaymentAddress", Value::Bytes(core.clone())),
+            ("platformPaymentAddress", Value::Bytes(platform.clone())),
+            ("shieldedAddress", Value::Bytes(shielded.clone())),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+        let doc: Document = DocumentV0 {
+            properties,
+            ..Default::default()
+        }
+        .into();
+        let read = profile_from_document(&doc);
+        assert_eq!(read.display_name.as_deref(), Some("Bob"));
+        assert_eq!(read.core_payment_address, Some(core));
+        assert_eq!(read.platform_payment_address, Some(platform));
+        assert_eq!(read.shielded_address, Some(shielded));
+    }
     use evolite_api::{Chain, Proof};
 
     /// BUG-13: a request is held back by what platform-wallet has for the sending identity.

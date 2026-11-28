@@ -1,6 +1,4 @@
 {
-  "Reading the app's request…": "Đang đọc yêu cầu của ứng dụng…",
-  "evolite reads the app's contract and its owner from Platform and checks the proofs. It can take up to half a minute.": "evolite đọc hợp đồng của ứng dụng và chủ sở hữu của nó từ Platform và kiểm tra các bằng chứng. Việc này có thể mất đến nửa phút.",
   "Spent {} of {} · until {} · {} by the earlier keys": "Đã chi {} trên {} · đến {} · {} bởi các khóa trước",
   "Spent: checking… of {} · until {} · {} by the earlier keys": "Đã chi: đang kiểm tra… trên {} · đến {} · {} bởi các khóa trước",
   "Spent {} of {} · until {} · by the earlier keys: not known": "Đã chi {} trên {} · đến {} · bởi các khóa trước: không rõ",
@@ -2990,9 +2988,6 @@
   "Hide details": "Ẩn chi tiết",
   "Nothing was spent. Try again; if it happens again, “Details” shows what Platform answered.": "Chưa chi gì. Hãy thử lại; nếu lại xảy ra, «Chi tiết» cho thấy Platform đã trả lời gì.",
   "You can give or put up for sale one copy on the model's page in the Workshop.": "Bạn có thể tặng hoặc rao bán một bản trên trang của mẫu trong «Xưởng».",
-  "A label for the request (optional)": "Nhãn cho yêu cầu (không bắt buộc)",
-  "For example, invoice No. 14": "Ví dụ: hóa đơn số 14",
-  "The payer and anyone with the link or the QR code will see it": "Người trả và bất kỳ ai có liên kết hoặc mã QR đều sẽ thấy",
   "This is not a Dash address or @name": "Đây không phải địa chỉ Dash hay @tên",
   "Model “{}” created": "Đã tạo mẫu “{}”",
   "at most ≈ {}": "tối đa ≈ {}",
@@ -3017,6 +3012,12 @@
   "The exact fee depends on the network's load; what came in is in History.": "Phí chính xác phụ thuộc vào tải của mạng; số đã nhận có trong Lịch sử.",
   "Creation of the identity {} from the pool": "Tạo danh tính {} từ pool",
   "Top-up of {} from the pool": "Nạp cho {} từ pool",
+  "evolite is out of date: Dash Platform runs version {}, this evolite knows up to {}. Update evolite.": "evolite đã lỗi thời: Dash Platform đang chạy phiên bản {}, còn evolite này chỉ biết đến phiên bản {}. Hãy cập nhật evolite.",
+  "Reading the app's request…": "Đang đọc yêu cầu của ứng dụng…",
+  "evolite reads the app's contract and its owner from Platform and checks the proofs. It can take up to half a minute.": "evolite đọc hợp đồng của ứng dụng và chủ sở hữu của nó từ Platform và kiểm tra các bằng chứng. Việc này có thể mất đến nửa phút.",
+  "A label for the request (optional)": "Nhãn cho yêu cầu (không bắt buộc)",
+  "For example, invoice No. 14": "Ví dụ: hóa đơn số 14",
+  "The payer and anyone with the link or the QR code will see it": "Người trả và bất kỳ ai có liên kết hoặc mã QR đều sẽ thấy",
   "Could not read the contract {}: it may be newer than this version of evolite.": "Không đọc được hợp đồng {}: có thể nó mới hơn phiên bản evolite này.",
   "Could not read the contract {} from Platform.": "Không đọc được hợp đồng {} từ Platform.",
   "You sign once: evolite writes the model — 1 record on the network.": "Bạn ký một lần: evolite ghi mẫu — 1 bản ghi trên mạng.",
@@ -3048,5 +3049,10 @@
   "Sign and change the price": "Ký và đổi giá",
   "Sign and take off sale": "Ký và gỡ bán",
   "The price changes only on No. {}. Until the record is on the network, a buyer sees the old price.": "Giá chỉ thay đổi ở số {}. Cho đến khi bản ghi lên mạng, người mua vẫn thấy giá cũ.",
-  "Anyone can buy it — at once, without your confirmation. A gift takes the price off; after a sale the new owner sets the price.": "Ai cũng có thể mua — ngay lập tức, không cần bạn xác nhận. Tặng sẽ gỡ giá; sau khi bán, chủ mới đặt giá."
+  "Anyone can buy it — at once, without your confirmation. A gift takes the price off; after a sale the new owner sets the price.": "Ai cũng có thể mua — ngay lập tức, không cần bạn xác nhận. Tặng sẽ gỡ giá; sau khi bán, chủ mới đặt giá.",
+  "Could not find tokens: the network's answer could not be read. Showing what was found {} — balances may have changed.": "Không tìm được token: không đọc được câu trả lời của mạng. Đang hiển thị những gì đã tìm thấy {} — số dư có thể đã thay đổi.",
+  "Could not find tokens: evolite is out of date. Showing what was found {} — balances may have changed.": "Không tìm được token: evolite đã lỗi thời. Đang hiển thị những gì đã tìm thấy {} — số dư có thể đã thay đổi.",
+  "Search stopped: the network's answer could not be read": "Tìm kiếm bị gián đoạn: không đọc được câu trả lời của mạng",
+  "Search stopped: evolite is out of date": "Tìm kiếm bị gián đoạn: evolite đã lỗi thời",
+  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "Mạng đã trả lời, nhưng evolite không đọc được câu trả lời. Hãy thử lại sau; nếu cứ tiếp tục xảy ra, hãy cập nhật evolite."
 }

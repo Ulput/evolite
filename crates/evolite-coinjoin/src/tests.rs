@@ -1,7 +1,6 @@
 //! The rounds of coins on made-up chains of transactions, by Dash Core's rule (FEAT-0030 AC-T1).
 
 use super::*;
-use dashcore::hashes::Hash;
 use dashcore::{PubkeyHash, ScriptBuf, TxIn, TxOut};
 use std::collections::HashSet;
 

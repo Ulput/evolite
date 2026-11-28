@@ -195,6 +195,7 @@ impl Chain {
                 &address_signer,
                 &lock_signer,
                 None,
+                None,
             )
             .await
             .map_err(|e| e.to_string())?;
@@ -263,7 +264,6 @@ mod tests {
     }
 
     fn lock(n: u8, made_here: bool) -> FundLock {
-        use key_wallet::dashcore::hashes::Hash;
         FundLock {
             txid: format!("{n:02x}").repeat(32),
             out_point: key_wallet::dashcore::OutPoint::new(

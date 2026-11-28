@@ -19,6 +19,40 @@ fn contract(n: u8, decimals: u8) -> Arc<DataContract> {
     ))
 }
 
+/// PV15 (b): a row says the network's protocol as the SDK sees it at the write — 14 on mainnet
+/// while this build's newest is 15 — and the newest known before one is set.
+#[test]
+fn a_row_says_the_networks_protocol() {
+    let path = folder("protocol");
+    let cache = ContractCache::new(path.clone());
+    let row = |n: u8| -> u32 {
+        Connection::open(&path)
+            .unwrap()
+            .query_row(
+                "SELECT protocol FROM contract WHERE id = ?1",
+                params![[n; 32].as_slice()],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    cache.put(contract(21, 0), 1).unwrap();
+    assert_eq!(
+        row(21),
+        dpp::version::PlatformVersion::latest().protocol_version,
+        "no SDK yet"
+    );
+    let seen = Arc::new(std::sync::atomic::AtomicU32::new(14));
+    let now = seen.clone();
+    cache.set_protocol(Box::new(move || {
+        now.load(std::sync::atomic::Ordering::Relaxed)
+    }));
+    cache.put(contract(22, 0), 1).unwrap();
+    assert_eq!(row(22), 14, "mainnet on 14");
+    seen.store(15, std::sync::atomic::Ordering::Relaxed);
+    cache.put(contract(23, 0), 1).unwrap();
+    assert_eq!(row(23), 15, "asked at each write: the network moved to 15");
+}
+
 /// A contract put in is read back, by this cache (proved in this run) and by another opened on
 /// the same file later — the next start — as the same version, not proved.
 #[test]

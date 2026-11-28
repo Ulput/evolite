@@ -139,7 +139,6 @@ impl Mined {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use key_wallet::dashcore::hashes::Hash;
 
     /// A payment in, told apart by its lock time.
     fn record(seed: u8, context: TransactionContext) -> TransactionRecord {

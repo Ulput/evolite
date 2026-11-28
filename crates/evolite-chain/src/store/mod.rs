@@ -185,7 +185,10 @@ struct Tracked {
 /// platform-wallet's persister: the SQLite one (`P`) for everything, plus the backfill record and
 /// the spent-coin claims (see the module).
 pub struct Store<P> {
-    inner: P,
+    /// `None` once [`Self::close`]d: the file is let go even while a handle on this store is
+    /// still held (5.1: parts of platform-wallet outlive its manager), and the next open of it
+    /// in this process is not refused.
+    inner: std::sync::RwLock<Option<P>>,
     db: PathBuf,
     file: PathBuf,
     wallets: Mutex<BTreeMap<WalletId, Tracked>>,
@@ -200,11 +203,54 @@ impl<P> Store<P> {
     pub fn new(inner: P, db: PathBuf) -> Self {
         Self {
             file: backfill_file(&db),
-            inner,
+            inner: std::sync::RwLock::new(Some(inner)),
             db,
             wallets: Mutex::new(BTreeMap::new()),
             writing: Mutex::new(()),
         }
+    }
+
+    /// Closes the store's file (one persister per file in a process): what platform-wallet still
+    /// holds of this store after a stop writes nothing more — refused, never put on a second
+    /// handle of the same file. Returned so it is dropped outside the lock.
+    pub fn close(&self) -> Option<P> {
+        self.inner.write().unwrap_or_else(|e| e.into_inner()).take()
+    }
+
+    /// The store's file is still open here.
+    pub fn is_open(&self) -> bool {
+        self.inner
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
+    }
+
+    /// `f` on the open store; refused once it is closed.
+    fn with<R>(
+        &self,
+        f: impl FnOnce(&P) -> Result<R, PersistenceError>,
+    ) -> Result<R, PersistenceError> {
+        match self
+            .inner
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            Some(inner) => f(inner),
+            None => Err(PersistenceError::backend(format!(
+                "the store {} is closed",
+                self.db.display()
+            ))),
+        }
+    }
+
+    /// What the open store says of itself; a closed one claims nothing.
+    fn says(&self, f: impl FnOnce(&P) -> bool) -> bool {
+        self.inner
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .is_some_and(f)
     }
 
     /// The store's file (BUG-273: what is read straight from it, read only).
@@ -371,15 +417,19 @@ fn judge(
 /// instead of SQLite — except the backfill record's (see the module).
 impl<P: PlatformWalletPersistence> PlatformWalletPersistence for Store<P> {
     fn store_commits_inline(&self) -> bool {
-        self.inner.store_commits_inline()
+        self.says(P::store_commits_inline)
     }
 
     fn persistence_capabilities(&self) -> PersistenceCapabilities {
-        self.inner.persistence_capabilities()
+        self.inner
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map_or(PersistenceCapabilities::NONE, P::persistence_capabilities)
     }
 
     fn store_transient_is_reissuable(&self) -> bool {
-        self.inner.store_transient_is_reissuable()
+        self.says(P::store_transient_is_reissuable)
     }
 
     fn stores_dashpay_backfill(&self) -> bool {
@@ -387,7 +437,7 @@ impl<P: PlatformWalletPersistence> PlatformWalletPersistence for Store<P> {
     }
 
     fn persists_durably(&self) -> bool {
-        self.inner.persists_durably()
+        self.says(P::persists_durably)
     }
 
     fn store(
@@ -408,13 +458,13 @@ impl<P: PlatformWalletPersistence> PlatformWalletPersistence for Store<P> {
         }
         let round = Round::of(&changeset);
         // SQLite first: the record vouches for the cursor of a committed round only.
-        self.inner.store(wallet_id, changeset)?;
+        self.with(|inner| inner.store(wallet_id, changeset))?;
         self.committed(&wallet_id, round);
         Ok(())
     }
 
     fn flush(&self, wallet_id: WalletId) -> Result<(), PersistenceError> {
-        self.inner.flush(wallet_id)
+        self.with(|inner| inner.flush(wallet_id))
     }
 
     fn persist_tracked_masternodes(
@@ -422,18 +472,22 @@ impl<P: PlatformWalletPersistence> PlatformWalletPersistence for Store<P> {
         network: Network,
         records: &[TrackedMasternode],
     ) -> Result<(), PersistenceError> {
-        self.inner.persist_tracked_masternodes(network, records)
+        self.with(|inner| inner.persist_tracked_masternodes(network, records))
     }
 
     fn load_tracked_masternodes(
         &self,
         network: Network,
     ) -> Result<Vec<TrackedMasternode>, PersistenceError> {
-        self.inner.load_tracked_masternodes(network)
+        self.with(|inner| inner.load_tracked_masternodes(network))
     }
 
     fn load(&self) -> Result<ClientStartState, PersistenceError> {
-        let mut state = self.inner.load()?;
+        if !plain() {
+            // PV15: before the wallets are read, so key-wallet loads these coins as its own.
+            self.restore_record_coins();
+        }
+        let mut state = self.with(P::load)?;
         if plain() {
             return Ok(state);
         }
@@ -473,14 +527,14 @@ impl<P: PlatformWalletPersistence> PlatformWalletPersistence for Store<P> {
         wallet_id: WalletId,
         txid: &Txid,
     ) -> Result<Option<TransactionRecord>, PersistenceError> {
-        self.inner.get_core_tx_record(wallet_id, txid)
+        self.with(|inner| inner.get_core_tx_record(wallet_id, txid))
     }
 
     fn list_wallet_core_txids(
         &self,
         wallet_id: WalletId,
     ) -> Result<Option<Vec<ListedCoreTxid>>, PersistenceError> {
-        self.inner.list_wallet_core_txids(wallet_id)
+        self.with(|inner| inner.list_wallet_core_txids(wallet_id))
     }
 
     fn get_dpns_name_state(
@@ -489,8 +543,9 @@ impl<P: PlatformWalletPersistence> PlatformWalletPersistence for Store<P> {
         wallet_identity_id: &Identifier,
         normalized_label: &str,
     ) -> Result<Option<DpnsNameStateEntry>, PersistenceError> {
-        self.inner
-            .get_dpns_name_state(wallet_id, wallet_identity_id, normalized_label)
+        self.with(|inner| {
+            inner.get_dpns_name_state(wallet_id, wallet_identity_id, normalized_label)
+        })
     }
 }
 
@@ -504,12 +559,12 @@ impl<P: PlatformWalletPersistence> Store<P> {
         let round = crate::convert::one_per_transaction(core.records.iter());
         core.records = round
             .into_iter()
-            .map(
-                |record| match self.inner.get_core_tx_record(wallet_id, &record.txid) {
+            .map(|record| {
+                match self.with(|inner| inner.get_core_tx_record(wallet_id, &record.txid)) {
                     Ok(Some(stored)) => crate::convert::merge_slices(&stored, &record),
                     _ => record,
-                },
-            )
+                }
+            })
             .collect();
     }
 }
@@ -593,6 +648,121 @@ fn spent_outpoints(db: &Path, wallet: &WalletId) -> Result<BTreeSet<OutPoint>, S
 }
 
 /// `core_utxos` rows with this `spent`; the outpoint is the store's bincode of it.
+impl<P: PlatformWalletPersistence> Store<P> {
+    /// PV15 (No. 11 dropped: upstream #1326 takes in a finalized transaction's outputs to
+    /// addresses derived since, on the rescan, and corrects its record). The bridge writes the
+    /// corrected record's row at once, but our SQLite store writes a coin only from `new_utxos`:
+    /// closed before evolite saved the coin (`Chain::save_coins`), the row says the output is
+    /// ours, no coin row exists, and a rescan gives nothing (the record already owns it). Such
+    /// coins are written back here, from the store's own records, by [`record_coins`]: one
+    /// changeset for each wallet, the count in the journal (no outpoint: the journal keeps no
+    /// txid). A store that does not read restores nothing.
+    fn restore_record_coins(&self) {
+        let Ok(wallets) = wallet_ids(&self.db) else {
+            return;
+        };
+        for id in wallets {
+            let Ok(coins) = record_coins(&self.db, &id) else {
+                continue;
+            };
+            if coins.is_empty() {
+                continue;
+            }
+            let restored = coins.len() as u32;
+            let changeset = PlatformWalletChangeSet {
+                core: Some(CoreChangeSet {
+                    new_utxos: coins,
+                    ..CoreChangeSet::default()
+                }),
+                ..PlatformWalletChangeSet::default()
+            };
+            let written = self.with(|p| p.store(id, changeset)).is_ok();
+            crate::diag::record(crate::diag::Record::RecordCoinsRestored { restored, written });
+        }
+    }
+}
+
+/// The wallets the store keeps records of (the only ones a coin can be written back for).
+fn wallet_ids(db: &Path) -> Result<Vec<WalletId>, String> {
+    let conn = crate::spv::chain::open_read_only(db)?;
+    let mut stmt = conn
+        .prepare("SELECT DISTINCT wallet_id FROM core_transactions")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |row| row.get::<_, Vec<u8>>(0))
+        .map_err(|e| e.to_string())?;
+    Ok(rows
+        .filter_map(Result::ok)
+        .filter_map(|id| <WalletId>::try_from(id.as_slice()).ok())
+        .collect())
+}
+
+/// The coins `wallet`'s stored records prove ours that the store has no row of, by upstream's
+/// own rules (platform-wallet 5.1 `core_bridge.rs`: `derive_new_utxos` and
+/// `utxo_credit_verdicts_from_wallet`):
+/// - the record finalized (in a chainlocked block): a coin of it can no longer be undone;
+/// - not a contact's watch-only slice (`is_contact_watch_only`);
+/// - each output the record itself classifies `Received` or `Change` (its role as stored: no
+///   role is worked out again here), with its address;
+/// - no row of that outpoint in the store, spent or not (a spent row is the store's spent mark),
+///   and no stored record spends it;
+/// - value and script from the record's own transaction, the height from its block.
+pub(crate) fn record_coins(db: &Path, wallet: &WalletId) -> Result<Vec<key_wallet::Utxo>, String> {
+    use key_wallet::managed_account::transaction_record::OutputRole;
+    use key_wallet::transaction_checking::TransactionContext;
+    let conn = crate::spv::chain::open_read_only(db)?;
+    let records = crate::spv::chain::stored_records(&conn, wallet)?;
+    drop(conn);
+    let rows: BTreeSet<OutPoint> = outpoints(db, wallet, true)?
+        .into_iter()
+        .chain(outpoints(db, wallet, false)?)
+        .collect();
+    let spent: BTreeSet<OutPoint> = records
+        .iter()
+        .flat_map(|r| r.transaction.input.iter().map(|i| i.previous_output))
+        .collect();
+    let mut coins = Vec::new();
+    for record in &records {
+        if !record.context.is_chain_locked() || record.account_type.is_contact_owned() {
+            continue;
+        }
+        let height = record.context.block_info().map(|b| b.height());
+        let Some(height) = height else {
+            continue;
+        };
+        let owns_any_input = !record.input_details.is_empty();
+        for detail in &record.output_details {
+            if !matches!(detail.role, OutputRole::Received | OutputRole::Change) {
+                continue;
+            }
+            let outpoint = OutPoint::new(record.txid, detail.index);
+            if rows.contains(&outpoint) || spent.contains(&outpoint) {
+                continue;
+            }
+            let (Some(txout), Some(address)) = (
+                record.transaction.output.get(detail.index as usize),
+                detail.address.clone(),
+            ) else {
+                continue;
+            };
+            let mut coin = key_wallet::Utxo::new(
+                outpoint,
+                txout.clone(),
+                address,
+                height,
+                record.transaction.is_coin_base(),
+            );
+            coin.is_confirmed = matches!(
+                record.context,
+                TransactionContext::InBlock(_) | TransactionContext::InChainLockedBlock(_)
+            );
+            coin.is_trusted = matches!(detail.role, OutputRole::Change) && owns_any_input;
+            coins.push(coin);
+        }
+    }
+    Ok(coins)
+}
+
 fn outpoints(db: &Path, wallet: &WalletId, spent: bool) -> Result<BTreeSet<OutPoint>, String> {
     use rusqlite::OpenFlags;
     let conn = rusqlite::Connection::open_with_flags(

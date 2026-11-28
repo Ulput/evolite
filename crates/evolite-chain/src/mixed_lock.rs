@@ -87,7 +87,6 @@ pub fn check_lock(tx: &Transaction, coins: &[Utxo], credit: &ScriptBuf) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
-    use key_wallet::dashcore::hashes::Hash;
     use key_wallet::dashcore::{Address, OutPoint, PubkeyHash, Txid};
 
     fn address(n: u8) -> Address {

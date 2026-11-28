@@ -5,7 +5,6 @@ use super::*;
 #[test]
 fn a_payment_spends_only_final_coins() {
     use key_wallet::dashcore::address::Payload;
-    use key_wallet::dashcore::hashes::Hash;
     use key_wallet::dashcore::{Network, OutPoint, PubkeyHash, TxOut, Txid};
     let address = Address::new(
         Network::Testnet,
@@ -42,7 +41,6 @@ fn a_payment_spends_only_final_coins() {
 #[test]
 fn a_payment_is_built_at_its_fee_rate() {
     use key_wallet::dashcore::address::Payload;
-    use key_wallet::dashcore::hashes::Hash;
     use key_wallet::dashcore::{Network, OutPoint, PubkeyHash, TxOut, Txid};
     let address = Address::new(
         Network::Testnet,
@@ -102,7 +100,6 @@ use std::time::{Duration, Instant};
 /// this folder's store; an unconsumed row, another wallet's row, or no row says nothing.
 #[test]
 fn consumed_locks_are_this_wallets_consumed_rows() {
-    use key_wallet::dashcore::hashes::Hash;
     use key_wallet::dashcore::{OutPoint, Txid, consensus};
     // The store's own encoding (r2): bincode, the length 32, the txid, the vout as a varint.
     let stored = |outpoint: &OutPoint| {
@@ -321,7 +318,6 @@ fn store_contexts() {
 #[test]
 fn a_stored_slice_gets_the_wallets_own_outputs_back() {
     use key_wallet::dashcore::address::Payload;
-    use key_wallet::dashcore::hashes::Hash;
     use key_wallet::dashcore::{PubkeyHash, Transaction, TxIn, TxOut};
     use key_wallet::managed_account::transaction_record::{
         InputDetail, OutputDetail, OutputRole, TransactionDirection, TransactionRecord,
@@ -1698,7 +1694,6 @@ async fn the_wallet_opened_with_a_passphrase_has_its_keys_addresses() {
 /// the store only, no SPV client, a public test phrase.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_payment_takes_no_coin_with_an_unverified_instant_lock() {
-    use key_wallet::dashcore::hashes::Hash;
     use key_wallet::dashcore::{OutPoint, TxOut, Txid};
     let dir = std::env::temp_dir().join(format!("evolite-unverified-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -1944,6 +1939,7 @@ async fn address_funding_fee() {
                 &address_signer,
                 &lock_signer,
                 None,
+                None,
             )
             .await;
         if let Err(e) = result {
@@ -2051,7 +2047,6 @@ async fn identity_verify_contract_read() {
 /// store only, a public test phrase.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_build_that_panics_or_times_out_leaves_no_coin_frozen() {
-    use key_wallet::dashcore::hashes::Hash;
     use key_wallet::dashcore::{OutPoint, TxOut, Txid};
     let dir = std::env::temp_dir().join(format!("evolite-thaw-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -2612,7 +2607,6 @@ fn a_signed_payment_pays_each_recipient_as_asked() {
 /// phrase), nothing sent. The total over the coins is refused before anything is signed.
 #[tokio::test(flavor = "multi_thread")]
 async fn three_recipients_are_one_transaction_with_change() {
-    use key_wallet::dashcore::hashes::Hash;
     use key_wallet::dashcore::{OutPoint, TxOut, Txid};
     let dir = std::env::temp_dir().join(format!("evolite-many-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

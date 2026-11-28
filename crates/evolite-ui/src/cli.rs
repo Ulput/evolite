@@ -274,6 +274,7 @@ pub const PRESETS: &[&str] = &[
     "workshop-model-page-actions",
     "workshop-sale-done-actions",
     "tokens", "tokens-first-search", "tokens-first-count", "tokens-balances", "tokens-again", "tokens-no-network-first", "tokens-pause", "tokens-no-network", "tokens-refresh-failed",
+    "tokens-not-read", "tokens-newer",
     "tokens-empty", "tokens-all-hidden", "tokens-send", "tokens-review", "tokens-add", "tokens-mainnet",
     "tokens-send-address", "tokens-send-more", "tokens-send-credits", "tokens-send-unknown",
     "tokens-add-one", "tokens-add-many", "tokens-add-none", "tokens-add-hidden",
@@ -599,6 +600,8 @@ fn dev_args<'a>(
                 | "tokens-pause"
                 | "tokens-no-network"
                 | "tokens-refresh-failed"
+                | "tokens-not-read"
+                | "tokens-newer"
                 | "tokens-empty"
                 | "tokens-send"
                 | "tokens-review"

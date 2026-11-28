@@ -268,7 +268,7 @@ impl PausePreset {
 
 /// The `--screen` presets of the tokens screen that change the snapshot (design T1, T5, T4, T4b,
 /// T3, T7).
-const TOKEN_STATES: [&str; 16] = [
+const TOKEN_STATES: [&str; 18] = [
     "tokens-review",
     "tokens-send-credits",
     "tokens-first-search",
@@ -279,6 +279,8 @@ const TOKEN_STATES: [&str; 16] = [
     "tokens-pause",
     "tokens-no-network",
     "tokens-refresh-failed",
+    "tokens-not-read",
+    "tokens-newer",
     "tokens-empty",
     "tokens-all-hidden",
     "tokens-mainnet",
@@ -2456,6 +2458,7 @@ fn tokens_state(s: &mut evolite_api::Snapshot, name: &str) {
         left_secs: Some(60),
         done: None,
         failed: false,
+        failure: Default::default(),
     };
     match name {
         "tokens-first-search" => {
@@ -2507,6 +2510,23 @@ fn tokens_state(s: &mut evolite_api::Snapshot, name: &str) {
             w.tokens.rows.clear();
             w.tokens.search = TokenSearch {
                 left_secs: None,
+                ..first(SearchState::NoNetwork)
+            };
+        }
+        // BUG-345: stopped, the network answered and its answer was not read / is of a newer
+        // protocol — not «no connection».
+        "tokens-not-read" | "tokens-newer" => {
+            w.tokens.rows.clear();
+            w.tokens.search = TokenSearch {
+                left_secs: None,
+                failure: if name == "tokens-newer" {
+                    evolite_api::tokens::SearchFailure::NewerProtocol {
+                        network: 16,
+                        known: 15,
+                    }
+                } else {
+                    evolite_api::tokens::SearchFailure::NotRead
+                },
                 ..first(SearchState::NoNetwork)
             };
         }

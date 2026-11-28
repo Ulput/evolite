@@ -1,6 +1,4 @@
 {
-  "Reading the app's request…": "Читаємо запит застосунку…",
-  "evolite reads the app's contract and its owner from Platform and checks the proofs. It can take up to half a minute.": "evolite читає з Platform контракт застосунку та його власника й перевіряє докази. Це може тривати до пів хвилини.",
   "Spent {} of {} · until {} · {} by the earlier keys": "Витрачено {} з {} · до {} · {} попередніми ключами",
   "Spent: checking… of {} · until {} · {} by the earlier keys": "Витрачено: перевіряємо… з {} · до {} · {} попередніми ключами",
   "Spent {} of {} · until {} · by the earlier keys: not known": "Витрачено {} з {} · до {} · попередніми ключами: невідомо",
@@ -3125,9 +3123,6 @@
   "Hide details": "Сховати подробиці",
   "Nothing was spent. Try again; if it happens again, “Details” shows what Platform answered.": "Нічого не витрачено. Спробуйте знову; якщо повториться, у «Докладно» — що відповіла Platform.",
   "You can give or put up for sale one copy on the model's page in the Workshop.": "Подарувати або виставити на продаж один примірник можна на сторінці моделі в «Майстерні».",
-  "A label for the request (optional)": "Підпис до запиту (необов’язково)",
-  "For example, invoice No. 14": "Наприклад, рахунок № 14",
-  "The payer and anyone with the link or the QR code will see it": "Його побачать платник і всі, у кого буде посилання або QR",
   "This is not a Dash address or @name": "Це не адреса Dash і не @ім’я",
   "Model “{}” created": "Створено модель «{}»",
   "at most ≈ {}": "не більше ≈ {}",
@@ -3161,6 +3156,12 @@
   "The exact fee depends on the network's load; what came in is in History.": "Точна плата залежить від навантаження мережі; скільки надійшло — в Історії.",
   "Creation of the identity {} from the pool": "Створення ідентичності {} з пулу",
   "Top-up of {} from the pool": "Поповнення {} з пулу",
+  "evolite is out of date: Dash Platform runs version {}, this evolite knows up to {}. Update evolite.": "evolite застарів: Dash Platform працює на версії {}, а цей evolite знає версії лише до {}. Оновіть evolite.",
+  "Reading the app's request…": "Читаємо запит застосунку…",
+  "evolite reads the app's contract and its owner from Platform and checks the proofs. It can take up to half a minute.": "evolite читає з Platform контракт застосунку та його власника й перевіряє докази. Це може тривати до пів хвилини.",
+  "A label for the request (optional)": "Підпис до запиту (необов’язково)",
+  "For example, invoice No. 14": "Наприклад, рахунок № 14",
+  "The payer and anyone with the link or the QR code will see it": "Його побачать платник і всі, у кого буде посилання або QR",
   "Could not read the contract {}: it may be newer than this version of evolite.": "Не вдалося прочитати контракт {}: можливо, він новіший за цю версію evolite.",
   "Could not read the contract {} from Platform.": "Не вдалося прочитати контракт {} з Platform.",
   "You sign once: evolite writes the model — 1 record on the network.": "Підпишете один раз: evolite запише модель — 1 запис у мережі.",
@@ -3192,5 +3193,10 @@
   "Sign and change the price": "Підписати й змінити ціну",
   "Sign and take off sale": "Підписати й зняти з продажу",
   "The price changes only on No. {}. Until the record is on the network, a buyer sees the old price.": "Ціна змінюється лише в № {}. Поки запис не в мережі, покупець бачить стару ціну.",
-  "Anyone can buy it — at once, without your confirmation. A gift takes the price off; after a sale the new owner sets the price.": "Купити може будь-хто — одразу, без вашого підтвердження. Подарунок знімає ціну; після продажу ціну призначає новий власник."
+  "Anyone can buy it — at once, without your confirmation. A gift takes the price off; after a sale the new owner sets the price.": "Купити може будь-хто — одразу, без вашого підтвердження. Подарунок знімає ціну; після продажу ціну призначає новий власник.",
+  "Could not find tokens: the network's answer could not be read. Showing what was found {} — balances may have changed.": "Не вдалося знайти токени: відповідь мережі не вдалося прочитати. Показано знайдене {} — баланси могли змінитися.",
+  "Could not find tokens: evolite is out of date. Showing what was found {} — balances may have changed.": "Не вдалося знайти токени: evolite застарів. Показано знайдене {} — баланси могли змінитися.",
+  "Search stopped: the network's answer could not be read": "Пошук перервано: відповідь мережі не вдалося прочитати",
+  "Search stopped: evolite is out of date": "Пошук перервано: evolite застарів",
+  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "Мережа відповіла, але evolite не зміг прочитати відповідь. Повторіть пізніше; якщо це повторюється, оновіть evolite."
 }

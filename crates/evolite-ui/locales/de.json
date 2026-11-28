@@ -1,6 +1,4 @@
 {
-  "Reading the app's request…": "Die Anfrage der App wird gelesen…",
-  "evolite reads the app's contract and its owner from Platform and checks the proofs. It can take up to half a minute.": "evolite liest den Vertrag der App und seinen Eigentümer von Platform und prüft die Nachweise. Das kann bis zu einer halben Minute dauern.",
   "Spent {} of {} · until {} · {} by the earlier keys": "{} von {} ausgegeben · bis {} · {} mit den früheren Schlüsseln",
   "Spent: checking… of {} · until {} · {} by the earlier keys": "Ausgegeben: wird geprüft… von {} · bis {} · {} mit den früheren Schlüsseln",
   "Spent {} of {} · until {} · by the earlier keys: not known": "{} von {} ausgegeben · bis {} · mit den früheren Schlüsseln: nicht bekannt",
@@ -3035,9 +3033,6 @@
   "Hide details": "Details ausblenden",
   "Nothing was spent. Try again; if it happens again, “Details” shows what Platform answered.": "Es wurde nichts ausgegeben. Versuchen Sie es erneut; geschieht es wieder, zeigt «Details», was Platform geantwortet hat.",
   "You can give or put up for sale one copy on the model's page in the Workshop.": "Eine Kopie können Sie auf der Seite des Modells in der «Werkstatt» verschenken oder zum Verkauf anbieten.",
-  "A label for the request (optional)": "Beschriftung der Anfrage (optional)",
-  "For example, invoice No. 14": "Zum Beispiel Rechnung Nr. 14",
-  "The payer and anyone with the link or the QR code will see it": "Der Zahler und alle mit dem Link oder dem QR-Code sehen sie",
   "This is not a Dash address or @name": "Das ist keine Dash-Adresse und kein @Name",
   "Model “{}” created": "Modell „{}“ erstellt",
   "at most ≈ {}": "höchstens ≈ {}",
@@ -3065,6 +3060,12 @@
   "The exact fee depends on the network's load; what came in is in History.": "Die genaue Gebühr hängt von der Netzauslastung ab; was ankam, steht im Verlauf.",
   "Creation of the identity {} from the pool": "Erstellung der Identität {} aus dem Pool",
   "Top-up of {} from the pool": "Aufladung von {} aus dem Pool",
+  "evolite is out of date: Dash Platform runs version {}, this evolite knows up to {}. Update evolite.": "evolite ist veraltet: Dash Platform läuft mit Version {}, dieses evolite kennt nur Versionen bis {}. Aktualisiere evolite.",
+  "Reading the app's request…": "Die Anfrage der App wird gelesen…",
+  "evolite reads the app's contract and its owner from Platform and checks the proofs. It can take up to half a minute.": "evolite liest den Vertrag der App und seinen Eigentümer von Platform und prüft die Nachweise. Das kann bis zu einer halben Minute dauern.",
+  "A label for the request (optional)": "Beschriftung der Anfrage (optional)",
+  "For example, invoice No. 14": "Zum Beispiel Rechnung Nr. 14",
+  "The payer and anyone with the link or the QR code will see it": "Der Zahler und alle mit dem Link oder dem QR-Code sehen sie",
   "Could not read the contract {}: it may be newer than this version of evolite.": "Der Vertrag {} konnte nicht gelesen werden: Er ist vielleicht neuer als diese Version von evolite.",
   "Could not read the contract {} from Platform.": "Der Vertrag {} konnte nicht aus Platform gelesen werden.",
   "You sign once: evolite writes the model — 1 record on the network.": "Sie signieren einmal: evolite schreibt das Modell — 1 Eintrag im Netzwerk.",
@@ -3096,5 +3097,10 @@
   "Sign and change the price": "Signieren und Preis ändern",
   "Sign and take off sale": "Signieren und vom Verkauf nehmen",
   "The price changes only on No. {}. Until the record is on the network, a buyer sees the old price.": "Der Preis ändert sich nur bei Nr. {}. Bis der Eintrag im Netzwerk ist, sieht ein Käufer den alten Preis.",
-  "Anyone can buy it — at once, without your confirmation. A gift takes the price off; after a sale the new owner sets the price.": "Jeder kann es kaufen — sofort, ohne deine Bestätigung. Ein Geschenk nimmt den Preis weg; nach dem Verkauf legt der neue Besitzer den Preis fest."
+  "Anyone can buy it — at once, without your confirmation. A gift takes the price off; after a sale the new owner sets the price.": "Jeder kann es kaufen — sofort, ohne deine Bestätigung. Ein Geschenk nimmt den Preis weg; nach dem Verkauf legt der neue Besitzer den Preis fest.",
+  "Could not find tokens: the network's answer could not be read. Showing what was found {} — balances may have changed.": "Tokens nicht gefunden: Die Antwort des Netzes konnte nicht gelesen werden. Gezeigt wird, was {} gefunden wurde — die Guthaben können sich geändert haben.",
+  "Could not find tokens: evolite is out of date. Showing what was found {} — balances may have changed.": "Tokens nicht gefunden: evolite ist veraltet. Gezeigt wird, was {} gefunden wurde — die Guthaben können sich geändert haben.",
+  "Search stopped: the network's answer could not be read": "Suche unterbrochen: Die Antwort des Netzes konnte nicht gelesen werden",
+  "Search stopped: evolite is out of date": "Suche unterbrochen: evolite ist veraltet",
+  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "Das Netz hat geantwortet, aber evolite konnte die Antwort nicht lesen. Versuche es später noch einmal; wenn es weiter passiert, aktualisiere evolite."
 }

@@ -533,7 +533,13 @@ pub(super) mod tests {
     /// more (AC-T3). The limits are the version tables'.
     #[test]
     fn the_plans_fees_and_limits_are_the_protocols() {
-        let version = PlatformVersion::latest();
+        // PV15: at each network's protocol (mainnet 14, testnet 15), not only this build's newest.
+        for network in [evolite_api::Network::Mainnet, evolite_api::Network::Testnet] {
+            plans_fees_and_limits_at(crate::network::version_known(network));
+        }
+    }
+
+    fn plans_fees_and_limits_at(version: &PlatformVersion) {
         for inputs in 1..=plan::MAX_INPUTS {
             assert!(
                 plan::AddressMove::Transfer.fee(inputs)

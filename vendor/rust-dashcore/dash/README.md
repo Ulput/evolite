@@ -1,0 +1,1 @@
+Not the `dash` crate: only the test fixtures of rust-dashcore v0.46.1 (`tests/data/test_DML_diffs/`, from tag 3905d948) that the copied `dash-spv` tests include by relative path. The crate itself comes from the tag.

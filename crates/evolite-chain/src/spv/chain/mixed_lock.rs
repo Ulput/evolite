@@ -133,6 +133,8 @@ impl Chain {
             wallet.core().abandon_transaction(&signed).await;
             return Err("The lock could not be kept before sending: nothing was sent".into());
         }
+        // BUG-279 on 5.1: our own send is never expired as a peer's frozen spend.
+        self.mark_own(signed.transaction().txid());
         match wallet.core().broadcast_finalized_transaction(&signed).await {
             Ok(_) => Ok(MixedLock {
                 out_point,
@@ -420,7 +422,6 @@ impl Chain {
 mod tests {
     use super::super::addresses::tests::{open_on, store_paths};
     use super::*;
-    use key_wallet::dashcore::hashes::Hash;
     use key_wallet::dashcore::{PubkeyHash, TxOut, Txid};
 
     /// The funding address a test lock credits, and whether it is marked used.

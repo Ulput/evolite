@@ -1,40 +1,31 @@
-use super::manager::PipelineMode;
+use super::manager::{DiffOutcome, PipelineMode};
+use super::pipeline::{DiffKind, MNLISTDIFF_DEADLINE};
 use crate::error::SyncResult;
-use crate::network::{Message, MessageType, RequestSender};
+use crate::network::{InboundMessage, MessageType, NetworkManager};
 use crate::storage::BlockHeaderStorage;
-use crate::sync::download_coordinator::{AdaptiveTimeout, ReplyTimes};
 use crate::sync::{
     ManagerIdentifier, MasternodesManager, SyncEvent, SyncManager, SyncManagerProgress, SyncState,
 };
 use crate::SyncError;
 use async_trait::async_trait;
 use dashcore::network::message::NetworkMessage;
+use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// The first QRInfo attempt's timeout. Round-robin peer selection in the network
-/// manager rotates peers on every send, so a short first timeout fails over fast
-/// when one peer drops the request silently.
-const QRINFO_FIRST_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// evolite (TECH-spv-peers): every retry waits 3× the median QRInfo reply, within
-/// 10..=20 s (15 s while no reply is known), instead of the old 30 s then 60 s on
-/// the same ladder: each retry goes to another peer. Two timeouts in a row double
-/// the 20 s, up to 60 s (r1: QRInfo is megabytes, and a network slower than 20 s
-/// everywhere must still get its list): with peers that all take 35 s the third
-/// attempt waits 40 s and gets it.
-const QRINFO_RETRY_TIMEOUT: AdaptiveTimeout = AdaptiveTimeout {
-    factor: 3,
-    min: Duration::from_secs(10),
-    max: Duration::from_secs(20),
-    initial: Duration::from_secs(15),
-    min_samples: 1,
-    escalate_after: 2,
-    ceiling: Duration::from_secs(60),
-};
+/// Per-attempt timeout schedule for QRInfo, indexed by the in-flight attempt's
+/// retry count (0 = initial send, N = N-th retry). Round-robin peer selection in
+/// the network manager rotates peers naturally on every send, so a short first
+/// timeout fails over fast when one peer drops the request silently while the
+/// later, longer timeouts give a slow but responsive network room to answer.
+///
+/// Total worst-case wall clock if every attempt times out:
+/// `sum(QRINFO_TIMEOUT_SCHEDULE_SECS) = 100s`.
+const QRINFO_TIMEOUT_SCHEDULE_SECS: [u64; 3] = [10, 30, 60];
 
 /// Maximum number of in-flight attempts (initial send plus retries) before
-/// giving up: four peers in turn.
-const MAX_RETRY_ATTEMPTS: u8 = 4;
+/// giving up. Equal to `QRINFO_TIMEOUT_SCHEDULE_SECS.len()`.
+const MAX_RETRY_ATTEMPTS: u8 = QRINFO_TIMEOUT_SCHEDULE_SECS.len() as u8;
 
 /// How long the manager may sit in `Syncing` with no QRInfo in flight and an empty
 /// MnListDiff pipeline before `tick` re-dispatches a QRInfo.
@@ -44,20 +35,19 @@ const MAX_RETRY_ATTEMPTS: u8 = 4;
 /// again and masternode sync is stranded for the life of the process - which also
 /// strands InstantSend verification and every other masternode-list consumer.
 ///
-/// It and the retry ladder can never overlap: the ladder only runs while the slot
+/// Chosen shorter than the full retry ladder (`sum(QRINFO_TIMEOUT_SCHEDULE_SECS)
+/// = 100s`) because the two can never overlap: the ladder only runs while the slot
 /// is occupied, the watchdog only while it is empty.
 const QRINFO_STALL_WATCHDOG: Duration = Duration::from_secs(60);
 
-/// Returns the timeout for the in-flight QRInfo attempt with the given retry count,
-/// given the QRInfo replies seen so far (`times`).
+/// Returns the timeout for the in-flight QRInfo attempt with the given retry count.
 ///
-/// `retry_count == 0` is the initial send.
-fn qrinfo_timeout_for(retry_count: u8, times: &ReplyTimes) -> Duration {
-    if retry_count == 0 {
-        QRINFO_FIRST_TIMEOUT
-    } else {
-        QRINFO_RETRY_TIMEOUT.timeout(times)
-    }
+/// `retry_count == 0` is the initial send; values past the last entry clamp to
+/// the slowest schedule slot. `MAX_RETRY_ATTEMPTS` already prevents going past
+/// the array, but the clamp is defensive in case the constants drift.
+fn qrinfo_timeout_for(retry_count: u8) -> Duration {
+    let idx = (retry_count as usize).min(QRINFO_TIMEOUT_SCHEDULE_SECS.len() - 1);
+    Duration::from_secs(QRINFO_TIMEOUT_SCHEDULE_SECS[idx])
 }
 
 #[async_trait]
@@ -79,41 +69,29 @@ impl<H: BlockHeaderStorage> SyncManager for MasternodesManager<H> {
     }
 
     fn wanted_message_types(&self) -> &'static [MessageType] {
-        &[MessageType::MnListDiff, MessageType::QRInfo]
+        &[MessageType::MnListDiff, MessageType::QrInfo]
     }
 
-    /// Keep the masternode work across a disconnect and invalidate only the
-    /// peer-bound network slots. See `MasternodeSyncState::requeue_in_flight`.
+    /// The QRInfo slot is left armed on purpose: it has its own timeout ladder in `tick`.
     fn on_disconnect(&mut self) {
-        self.sync_state.requeue_in_flight();
         // A fresh peer set earns a fresh retry budget, and the dedup guard must not
         // reject a response for a tip whose earlier attempt died with the old peer.
         self.sync_state.qrinfo_retry_count = 0;
         self.sync_state.last_processed_qrinfo_tip = None;
-    }
-
-    fn on_peer_disconnect(&mut self) {
-        // The QRInfo request is tracked outside the pipeline with its own
-        // escalating timeout and attempt budget, so it is left to that path.
-        self.sync_state.requeue_in_flight();
+        self.sync_state.given_up_tip = None;
+        self.sync_state.forget_given_up_work_lists();
     }
 
     async fn handle_message(
         &mut self,
-        msg: Message,
-        requests: &RequestSender,
+        peer: SocketAddr,
+        msg: InboundMessage,
+        network: &Arc<dyn NetworkManager>,
     ) -> SyncResult<Vec<SyncEvent>> {
-        match msg.inner() {
+        match &*msg {
             NetworkMessage::QRInfo(qr_info) => {
                 if !self.sync_state.should_process_qrinfo(qr_info) {
                     return Ok(vec![]);
-                }
-                // evolite (TECH-spv-peers): how long the answer took, for the retry timeout.
-                if let Some(in_flight) = &self.sync_state.qrinfo_in_flight {
-                    QRINFO_RETRY_TIMEOUT.answered(
-                        &mut self.sync_state.qrinfo_times,
-                        in_flight.wait_start.elapsed(),
-                    );
                 }
                 tracing::info!("Processing QRInfo message");
 
@@ -122,63 +100,22 @@ impl<H: BlockHeaderStorage> SyncManager for MasternodesManager<H> {
                     Ok(qr_info_result) => qr_info_result,
                     Err(e) => {
                         tracing::error!("QRInfo feed into engine failed: {}", e);
-                        // evolite (BUG-283): a rotated commitment its own coinbase-checked tip
-                        // list does not hold is served by no honest peer: banned, as invalid
-                        // headers are. The retry below goes to another peer. The ban's line
-                        // names the quorum and the tip's height (review r1, Should), so an
-                        // honest peer banned this way would show in the first report.
-                        if bans_its_peer(&e) {
-                            let tip = qr_info.mn_list_diff_tip.block_hash;
-                            let tip_height = engine.height_if_known(&tip).await;
-                            if let crate::sml_engine::FeedError::Refused(
-                                dashcore::sml::quorum_validation_error::QuorumValidationError::CommitmentNotInTipList {
-                                    llmq_type,
-                                    quorum_hash,
-                                },
-                            ) = &e
-                            {
-                                tracing::warn!(
-                                    peer = %msg.peer_address(),
-                                    llmq_type = %llmq_type,
-                                    quorum_hash = %quorum_hash,
-                                    tip = %tip,
-                                    tip_height = ?tip_height,
-                                    "Banning the peer: a QRInfo commitment is not in its tip list"
-                                );
-                            }
-                            let _ = requests.ban_peer(msg.peer_address(), &format!("QRInfo: {e}"));
-                        }
                         drop(engine);
                         // The response is unusable, but the request slot has to stay
-                        // occupied. It is the only thing arming `tick`'s retry
-                        // ladder, so releasing it here - as this handler used to,
-                        // before the fallible steps - leaves the manager `Syncing`
-                        // with no QRInfo in flight and an empty diff pipeline, a
-                        // combination `tick` has no branch for. Masternode sync then
-                        // never resumes for the life of the process, taking
-                        // InstantSend verification and every other masternode-list
-                        // consumer with it. Flag the attempt instead: `tick` rotates
-                        // to the next peer, and the existing budget still gives up on
-                        // a deterministically-bad response after MAX_RETRY_ATTEMPTS.
+                        // occupied. It arms `tick`'s retry ladder, so releasing it
+                        // here, before the fallible steps, leaves the manager
+                        // `Syncing` with no QRInfo in flight and an empty diff
+                        // pipeline, which only the stall watchdog recovers from, a
+                        // minute later. Flag the attempt instead: `tick` rotates to
+                        // the next peer, and the existing budget still gives up on a
+                        // deterministically-bad response after MAX_RETRY_ATTEMPTS.
                         self.sync_state.qrinfo_rejected();
                         return Err(SyncError::MasternodeSyncFailed(e.to_string()));
                     }
                 };
 
-                // evolite (TECH-spv-prune): a QRInfo from genesis cuts the stored
-                // chain; before the requests below take their bases.
-                engine.cut_at_qr_info_from_genesis(qr_info).await;
                 let request_pairs = engine.readable_missing_work_block_list_requests().await;
-                let tip_height = engine.height_if_known(&qr_info.mn_list_diff_tip.block_hash).await;
                 drop(engine);
-
-                if let Some(height) = tip_height {
-                    if let Err(e) = self.store_qr_info(height, qr_info).await {
-                        tracing::warn!(
-                            "Could not store QRInfo at {height}, a restart syncs it again: {e}"
-                        );
-                    }
-                }
 
                 tracing::info!(
                     "QRInfo processed: stored_cycle_height={:?}, rotated_quorum_count={}/{}, fully_verified_count={}",
@@ -187,15 +124,8 @@ impl<H: BlockHeaderStorage> SyncManager for MasternodesManager<H> {
                     qr_info_result.expected_rotated_quorum_count,
                     qr_info_result.fully_verified_count,
                 );
-                // If every rotated quorum in this QRInfo ended up Verified,
-                // mark the cycle validated so `next_pipeline_mode` will
-                // return `Incremental` for every subsequent header in this
-                // cycle. No more QRInfo requests for this cycle until the
-                // next boundary.
-                if qr_info_result.all_fully_verified() {
-                    if let Some(ref stored_cycle_height) = qr_info_result.stored_cycle_height {
-                        self.mark_cycle_validated(*stored_cycle_height);
-                    }
+                if let Some(height) = qr_info_result.complete_cycle_height {
+                    self.mark_cycle_validated(height);
                 }
 
                 // The historical diffs that follow a QRInfo run under QuorumValidation.
@@ -219,54 +149,50 @@ impl<H: BlockHeaderStorage> SyncManager for MasternodesManager<H> {
                 self.sync_state.last_processed_qrinfo_tip =
                     Some(qr_info.mn_list_diff_tip.block_hash);
                 self.sync_state.qrinfo_received();
-                self.sync_state.mnlistdiff_pipeline.queue_requests(request_pairs);
-                self.sync_state.mnlistdiff_pipeline.send_pending(requests)?;
+                self.sync_state.forget_given_up_work_lists();
+                self.sync_state
+                    .mnlistdiff_pipeline
+                    .queue_requests(DiffKind::WorkBlockList, request_pairs, Instant::now(), network)
+                    .await;
+                self.sync_state.mnlistdiff_pipeline.send_pending(network).await?;
 
                 self.progress.bump_last_activity();
 
                 // If no pending requests, complete
                 if !self.sync_state.has_pending_requests() {
-                    return self.complete_pipeline(requests).await;
+                    return self.complete_pipeline(network).await;
                 }
             }
 
             NetworkMessage::MnListDiff(diff) => {
-                // Check if this diff matches an in-flight request
-                if !self.sync_state.mnlistdiff_pipeline.match_response(diff) {
+                let Some(kind) = self.sync_state.mnlistdiff_pipeline.match_response(diff) else {
                     tracing::debug!("Received unexpected MnListDiff for {}", diff.block_hash);
                     return Ok(vec![]);
-                }
+                };
 
                 tracing::debug!("Processing MnListDiff message for {}", diff.block_hash);
 
                 let mut engine = self.engine.write().await;
-                let Some(target_height) = engine.height_if_known(&diff.block_hash).await else {
-                    drop(engine);
-                    tracing::warn!(
-                        "Height not found for MnListDiff block {}, requeuing for retry",
-                        diff.block_hash
-                    );
-                    self.sync_state.mnlistdiff_pipeline.requeue(diff);
-                    self.sync_state.mnlistdiff_pipeline.send_pending(requests)?;
-                    return Ok(vec![]);
-                };
-                // Only a tip update builds on the newest list. The work-block
-                // lists it may ask for below build on older ones.
-                let extends_tip = engine
-                    .latest_masternode_list()
-                    .is_some_and(|list| list.block_hash == diff.base_block_hash);
-                let apply_ok = match engine.apply_diff((**diff).clone()).await {
-                    Ok(_) => {
-                        tracing::debug!("Applied MnListDiff at height {}", target_height);
-                        true
+                let outcome = match engine.apply_diff((**diff).clone()).await {
+                    Ok(()) => {
+                        tracing::debug!("Applied MnListDiff for {}", diff.block_hash);
+                        DiffOutcome::Applied
                     }
-                    Err(e) => {
+                    Err(e) if e.blames_peer() => {
+                        drop(engine);
+                        // Kept wanted. The ban closes the connection and the broker sends
+                        // the request to another peer.
                         tracing::warn!(
-                            "Failed to apply MnListDiff at height {}: {}",
-                            target_height,
+                            "Banning {} for an MnListDiff the engine refused: {}",
+                            peer,
                             e
                         );
-                        false
+                        network.ban_peer(peer).await;
+                        return Err(SyncError::MasternodeSyncFailed(e.to_string()));
+                    }
+                    Err(e) => {
+                        tracing::warn!("Giving up MnListDiff for {}: {}", diff.block_hash, e);
+                        DiffOutcome::GivenUp
                     }
                 };
                 // A tip update can bring a quorum whose work block lies below
@@ -274,47 +200,27 @@ impl<H: BlockHeaderStorage> SyncManager for MasternodesManager<H> {
                 // first quorum after a start does. Fetch those lists now, as
                 // the QRInfo path does, instead of leaving the quorum
                 // `Skipped(MissedList)` until the next QRInfo, a rotation cycle
-                // later. The pipeline completes only once they are applied.
-                let work_block_lists = if apply_ok && extends_tip {
-                    engine.missing_work_block_list_requests_for(diff).await
-                } else {
-                    Vec::new()
-                };
+                // later. The pipeline completes only once they are applied or
+                // given up.
+                let work_block_lists =
+                    if outcome == DiffOutcome::Applied && kind == DiffKind::TipUpdate {
+                        let mut lists = engine.missing_work_block_list_requests_for(diff).await;
+                        lists.extend(self.sync_state.retry_given_up_work_lists(&engine).await);
+                        lists
+                    } else {
+                        Vec::new()
+                    };
                 drop(engine);
 
-                if apply_ok {
-                    if let Err(e) = self.store_diff(target_height, diff).await {
-                        tracing::warn!(
-                            "Could not store MnListDiff at {target_height}, a restart syncs it \
-                             again: {e}"
-                        );
-                    }
-                }
-
-                self.progress.add_diffs_processed(1);
-                self.sync_state.mnlistdiff_pipeline.receive(diff);
+                let now = Instant::now();
                 if !work_block_lists.is_empty() {
-                    self.sync_state.mnlistdiff_pipeline.queue_requests(work_block_lists);
+                    self.sync_state
+                        .mnlistdiff_pipeline
+                        .queue_requests(DiffKind::WorkBlockList, work_block_lists, now, network)
+                        .await;
+                    self.sync_state.mnlistdiff_pipeline.send_pending(network).await?;
                 }
-                self.sync_state.mnlistdiff_pipeline.send_pending(requests)?;
-
-                // Check if all responses received
-                if self.sync_state.mnlistdiff_pipeline.is_complete() {
-                    // In `Incremental` mode, a failed tip update means the engine
-                    // state is unchanged. Skip completion to avoid emitting a
-                    // spurious `MasternodeStateUpdated` for stale state. The next
-                    // `BlockHeadersStored` event will re-drive an incremental update.
-                    // A failed work-block list leaves the tip it was fetched for
-                    // applied, so that pipeline still completes.
-                    if !apply_ok
-                        && extends_tip
-                        && matches!(self.sync_state.pipeline_mode, PipelineMode::Incremental)
-                    {
-                        return Ok(vec![]);
-                    }
-                    tracing::info!("All MnListDiff responses received");
-                    return self.complete_pipeline(requests).await;
-                }
+                return self.settle_diff(diff.block_hash, outcome, now, network).await;
             }
 
             _ => {}
@@ -326,7 +232,7 @@ impl<H: BlockHeaderStorage> SyncManager for MasternodesManager<H> {
     async fn handle_sync_event(
         &mut self,
         event: &SyncEvent,
-        requests: &RequestSender,
+        network: &Arc<dyn NetworkManager>,
     ) -> SyncResult<Vec<SyncEvent>> {
         // Track block header tip height as headers come in
         if let SyncEvent::BlockHeadersStored {
@@ -375,8 +281,8 @@ impl<H: BlockHeaderStorage> SyncManager for MasternodesManager<H> {
                             self.progress.current_height()
                         );
                         self.sync_state.qrinfo_retry_count = 0;
-                        self.sync_state.clear_pending();
-                        return self.send_qrinfo_for_tip(requests).await;
+                        self.sync_state.clear_pending(network).await;
+                        return self.send_qrinfo_for_tip(network).await;
                     }
                     PipelineMode::Incremental => {
                         tracing::debug!(
@@ -384,7 +290,7 @@ impl<H: BlockHeaderStorage> SyncManager for MasternodesManager<H> {
                             tip_height,
                             self.progress.current_height()
                         );
-                        return self.send_tip_mnlistdiff_update(requests).await;
+                        return self.send_tip_mnlistdiff_update(Instant::now(), network).await;
                     }
                 }
             }
@@ -457,11 +363,11 @@ impl<H: BlockHeaderStorage> SyncManager for MasternodesManager<H> {
                                 return Ok(vec![]);
                             }
                             self.sync_state.qrinfo_retry_count = 0;
-                            self.sync_state.clear_pending();
-                            return self.send_qrinfo_for_tip(requests).await;
+                            self.sync_state.clear_pending(network).await;
+                            return self.send_qrinfo_for_tip(network).await;
                         }
                         PipelineMode::Incremental => {
-                            return self.send_tip_mnlistdiff_update(requests).await;
+                            return self.send_tip_mnlistdiff_update(Instant::now(), network).await;
                         }
                     }
                 }
@@ -470,18 +376,42 @@ impl<H: BlockHeaderStorage> SyncManager for MasternodesManager<H> {
                     self.progress.block_header_tip_height()
                 );
                 self.sync_state.qrinfo_retry_count = 0;
-                self.sync_state.clear_pending();
-                return self.send_qrinfo_for_tip(requests).await;
+                self.sync_state.clear_pending(network).await;
+                return self.send_qrinfo_for_tip(network).await;
             }
         }
 
         Ok(vec![])
     }
 
-    async fn tick(&mut self, requests: &RequestSender) -> SyncResult<Vec<SyncEvent>> {
+    async fn tick(&mut self, network: &Arc<dyn NetworkManager>) -> SyncResult<Vec<SyncEvent>> {
+        self.tick_at(Instant::now(), network).await
+    }
+
+    fn progress(&self) -> SyncManagerProgress {
+        SyncManagerProgress::Masternodes(self.progress.clone())
+    }
+}
+
+impl<H: BlockHeaderStorage> MasternodesManager<H> {
+    /// `tick` at a given time, so tests can pass a future instant to reach the diff deadline.
+    /// The trait `tick` passes `Instant::now()`.
+    pub(super) async fn tick_at(
+        &mut self,
+        now: Instant,
+        network: &Arc<dyn NetworkManager>,
+    ) -> SyncResult<Vec<SyncEvent>> {
         // Handle ticks for both Syncing (initial) and Synced (incremental updates)
         if !matches!(self.state(), SyncState::Syncing | SyncState::Synced) {
             return Ok(vec![]);
+        }
+
+        if self
+            .sync_state
+            .given_up_tip
+            .is_some_and(|(_, at)| now.saturating_duration_since(at) > MNLISTDIFF_DEADLINE)
+        {
+            self.sync_state.given_up_tip = None;
         }
 
         // If Synced with no pending requests, check whether new headers arrived
@@ -498,33 +428,27 @@ impl<H: BlockHeaderStorage> SyncManager for MasternodesManager<H> {
                     } => {
                         if self.sync_state.qrinfo_in_flight.is_none() {
                             self.sync_state.qrinfo_retry_count = 0;
-                            self.sync_state.clear_pending();
-                            return self.send_qrinfo_for_tip(requests).await;
+                            self.sync_state.clear_pending(network).await;
+                            return self.send_qrinfo_for_tip(network).await;
                         }
                     }
                     PipelineMode::Incremental => {
-                        return self.send_tip_mnlistdiff_update(requests).await;
+                        return self.send_tip_mnlistdiff_update(now, network).await;
                     }
                 }
             }
             return Ok(vec![]);
         }
 
+        // The broker does not track QRInfo, so its timeout/retry lives here.
         // Check for a QRInfo attempt that is over: either the peer never answered
         // (timeout), or it answered with something the engine rejected. Both
         // consumed an attempt without producing any state, so both retry against
         // the next peer on the same budget. A rejected response skips the
         // remaining timeout - that peer has already had its turn.
         if let Some(in_flight) = self.sync_state.qrinfo_in_flight {
-            let timeout = qrinfo_timeout_for(
-                self.sync_state.qrinfo_retry_count,
-                &self.sync_state.qrinfo_times,
-            );
-            let timed_out = in_flight.wait_start.elapsed() > timeout;
-            // evolite (TECH-spv-peers r1): a timeout counts, so a slow network raises it.
-            if timed_out && !in_flight.rejected {
-                QRINFO_RETRY_TIMEOUT.timed_out(&mut self.sync_state.qrinfo_times, timeout);
-            }
+            let timeout = qrinfo_timeout_for(self.sync_state.qrinfo_retry_count);
+            let timed_out = now.saturating_duration_since(in_flight.wait_start) > timeout;
             if timed_out || in_flight.rejected {
                 if self.sync_state.qrinfo_retry_count < MAX_RETRY_ATTEMPTS - 1 {
                     if in_flight.rejected {
@@ -540,119 +464,92 @@ impl<H: BlockHeaderStorage> SyncManager for MasternodesManager<H> {
                         );
                     }
                     self.sync_state.qrinfo_retry_count += 1;
-                    self.sync_state.clear_pending();
-                    return self.send_qrinfo_for_tip(requests).await;
+                    self.sync_state.clear_pending(network).await;
+                    return self.send_qrinfo_for_tip(network).await;
                 } else {
                     tracing::warn!(
                         attempts = MAX_RETRY_ATTEMPTS,
                         last_attempt_rejected = in_flight.rejected,
-                        "QRInfo failed on every attempt, skipping masternode sync"
+                        "QRInfo failed on every attempt, giving up this round"
                     );
-                    self.sync_state.clear_pending();
-                    return self.complete_pipeline(requests).await;
+                    self.sync_state.clear_pending(network).await;
+                    return self.complete_pipeline(network).await;
                 }
             }
             return Ok(vec![]);
         }
 
-        // Check for MnListDiff timeouts via pipeline. Gate on outstanding work
-        // rather than in-flight requests: a peer disconnect requeues in-flight
-        // items as pending, and this send is the only path that reissues them.
+        // Re-declare outstanding MnListDiff work. The broker paces and retries it but never
+        // gives a request up, so diffs past their deadline are given up here first.
         if !self.sync_state.mnlistdiff_pipeline.is_complete() {
-            self.sync_state.mnlistdiff_pipeline.handle_timeouts();
-
-            // Send any re-queued requests
-            self.sync_state.mnlistdiff_pipeline.send_pending(requests)?;
-
-            // Check if complete after handling timeouts
-            if self.sync_state.mnlistdiff_pipeline.is_complete() {
-                tracing::info!("MnListDiff pipeline complete");
-                return self.complete_pipeline(requests).await;
-            }
+            let events = self.give_up_expired_diffs(now, network).await?;
+            self.sync_state.mnlistdiff_pipeline.send_pending(network).await?;
+            return Ok(events);
         }
 
         // Stall watchdog. `Syncing` with no QRInfo in flight and an empty diff
         // pipeline is a dead state: nothing outstanding will ever call back, and
         // every branch above is gated on one of those two, so no code path can move
-        // this manager again. The known routes in are `send_qrinfo_for_tip`'s early
-        // returns - no stored tip, or a tip at genesis - which return `Ok` without
-        // dispatching after the caller has already cleared the slot. (A peerless
-        // send is not such a route: `request_qr_info` pushes onto an unbounded
-        // channel and only errors once the channel is closed, so it fails later in
-        // the network task with the slot still armed for the timeout ladder.) The
-        // watchdog also covers any future path that drops the slot without
-        // dispatching. It cannot race the retry ladder above, which only runs
-        // while the slot is occupied.
+        // this manager again. The known routes in are a QRInfo budget spent on an
+        // empty engine, which stays `Syncing` rather than enter `Error`, and
+        // `send_qrinfo_for_tip`'s early returns (no stored tip, or a tip at
+        // genesis), which return `Ok` without dispatching after the caller has
+        // already cleared the slot. (A peerless send is not such a route:
+        // `request_qr_info` pushes onto an unbounded channel and only errors once
+        // the channel is closed, so it fails later in the network task with the
+        // slot still armed for the timeout ladder.) The watchdog also covers any
+        // future path that drops the slot without dispatching. It cannot race the
+        // retry ladder above, which only runs while the slot is occupied.
         if self.state() == SyncState::Syncing
             && self.sync_state.qrinfo_in_flight.is_none()
             && self.sync_state.mnlistdiff_pipeline.is_complete()
-            && self
-                .sync_state
-                .last_qrinfo_dispatch
-                .is_some_and(|dispatched| dispatched.elapsed() > QRINFO_STALL_WATCHDOG)
+            && self.sync_state.last_qrinfo_dispatch.is_some_and(|dispatched| {
+                now.saturating_duration_since(dispatched) > QRINFO_STALL_WATCHDOG
+            })
         {
             tracing::warn!(
                 stalled_for_secs = self
                     .sync_state
                     .last_qrinfo_dispatch
-                    .map(|d| d.elapsed().as_secs())
+                    .map(|d| now.saturating_duration_since(d).as_secs())
                     .unwrap_or_default(),
                 "Masternode sync stalled in Syncing with nothing in flight, re-dispatching QRInfo"
             );
             // Re-stamp before dispatching so a dispatch that returns without
             // sending (no stored tip, tip at genesis) re-arms the watchdog for
             // another full interval instead of retrying on every 100ms tick.
-            self.sync_state.last_qrinfo_dispatch = Some(Instant::now());
+            self.sync_state.last_qrinfo_dispatch = Some(now);
             self.sync_state.qrinfo_retry_count = 0;
-            self.sync_state.clear_pending();
-            return self.send_qrinfo_for_tip(requests).await;
+            self.sync_state.clear_pending(network).await;
+            return self.send_qrinfo_for_tip(network).await;
         }
 
         Ok(vec![])
     }
-
-    fn progress(&self) -> SyncManagerProgress {
-        SyncManagerProgress::Masternodes(self.progress.clone())
-    }
-}
-
-/// evolite (BUG-283): whether a refused QRInfo bans the peer that sent it: only a rotated
-/// commitment its own coinbase-checked tip list does not hold, which no honest peer serves. Any
-/// other refusal may be a gap of ours (a block or a base list not held yet): retried elsewhere.
-fn bans_its_peer(
-    error: &crate::sml_engine::FeedError<
-        dashcore::sml::quorum_validation_error::QuorumValidationError,
-    >,
-) -> bool {
-    matches!(
-        error,
-        crate::sml_engine::FeedError::Refused(
-            dashcore::sml::quorum_validation_error::QuorumValidationError::CommitmentNotInTipList { .. }
-        )
-    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::manager::{MasternodeSyncState, QRInfoInFlight};
+    use super::super::pipeline::{DiffKind, MNLISTDIFF_DEADLINE};
     use super::{
-        qrinfo_timeout_for, MAX_RETRY_ATTEMPTS, QRINFO_RETRY_TIMEOUT, QRINFO_STALL_WATCHDOG,
+        qrinfo_timeout_for, MAX_RETRY_ATTEMPTS, QRINFO_STALL_WATCHDOG, QRINFO_TIMEOUT_SCHEDULE_SECS,
     };
-    use crate::network::{Message, NetworkRequest, RequestSender};
+    use crate::network::{InboundMessage, NetworkManager, RequestKey};
     use crate::sml_engine::test_support::quorum_entry;
     use crate::sml_engine::MasternodeListEngine;
     use crate::storage::{
         BlockHeaderStorage, DiskStorageManager, PersistentBlockHeaderStorage, StorageManager,
     };
-    use crate::sync::download_coordinator::ReplyTimes;
     use crate::sync::{MasternodesManager, SyncEvent, SyncManager, SyncState};
+    use crate::test_utils::{test_socket_address, MockNetworkManager};
     use crate::types::HashedBlockHeader;
-    use crate::{ClientConfig, SyncError};
+    use crate::SyncError;
     use dashcore::block::Header;
     use dashcore::bls_sig_utils::{BLSPublicKey, BLSSignature};
     use dashcore::network::message::NetworkMessage;
     use dashcore::network::message_qrinfo::QRInfo;
-    use dashcore::network::message_sml::{GetMnListDiff, MnListDiff, QuorumCLSigObject};
+    use dashcore::network::message_sml::{MnListDiff, QuorumCLSigObject};
     use dashcore::sml::llmq_entry_verification::{
         LLMQEntryVerificationSkipStatus, LLMQEntryVerificationStatus,
     };
@@ -660,57 +557,39 @@ mod tests {
     use dashcore::sml::masternode_list::MasternodeList;
     use dashcore::transaction::special_transaction::quorum_commitment::QuorumEntry;
     use dashcore::{BlockHash, Network, QuorumHash};
-    use dashcore_hashes::Hash;
     use std::collections::BTreeMap;
+    use std::net::SocketAddr;
     use std::sync::Arc;
     use std::time::Duration;
     use std::time::Instant;
-    use test_case::test_case;
-    use tokio::sync::{mpsc, RwLock};
+    use tokio::sync::RwLock;
 
-    /// evolite (TECH-spv-peers): the first attempt fails over fast; every retry, on the next
-    /// peer, waits 3× the median QRInfo reply within 10..=20 s, 15 s while none is known; the
-    /// whole budget stays well under the old 100 s.
+    /// The QRInfo retry budget escalates: a tight first timeout fails over
+    /// fast when one peer drops the request silently, while later attempts
+    /// get progressively more headroom so a genuinely slow but responsive
+    /// network still gets to answer.
     #[test]
     fn test_qrinfo_timeout_schedule() {
-        let mut times = ReplyTimes::default();
-        assert_eq!(qrinfo_timeout_for(0, &times).as_secs(), 10);
-        assert_eq!(qrinfo_timeout_for(1, &times).as_secs(), 15, "none known yet");
-        times.record(Duration::from_secs(2));
-        assert_eq!(qrinfo_timeout_for(1, &times).as_secs(), 10, "3 × 2 s, at least 10");
-        times.record(Duration::from_secs(5));
-        times.record(Duration::from_secs(6));
-        assert_eq!(qrinfo_timeout_for(2, &times).as_secs(), 15, "3 × the median 5 s");
-        for _ in 0..10 {
-            times.record(Duration::from_secs(40));
-        }
-        assert_eq!(qrinfo_timeout_for(3, &times).as_secs(), 20, "at most 20");
-        assert_eq!(qrinfo_timeout_for(0, &times).as_secs(), 10, "the first stays fast");
-        let worst: u64 =
-            (0..MAX_RETRY_ATTEMPTS).map(|n| qrinfo_timeout_for(n, &times).as_secs()).sum();
-        assert!(worst <= 70 && worst < 100, "the budget: {worst} s");
-    }
+        assert_eq!(QRINFO_TIMEOUT_SCHEDULE_SECS.len(), MAX_RETRY_ATTEMPTS as usize);
 
-    /// evolite (TECH-spv-peers r1, Must 1): when every peer takes 35 s to answer a QRInfo
-    /// (megabytes on a slow link), the timeouts raise the retry's ceiling and an attempt
-    /// within the budget waits long enough to get it.
-    #[test]
-    fn a_qrinfo_slower_than_twenty_seconds_still_comes() {
-        let mut times = ReplyTimes::default();
-        let reply = Duration::from_secs(35);
-        let mut got = None;
-        for attempt in 0..MAX_RETRY_ATTEMPTS {
-            let timeout = qrinfo_timeout_for(attempt, &times);
-            if reply <= timeout {
-                QRINFO_RETRY_TIMEOUT.answered(&mut times, reply);
-                got = Some(attempt);
-                break;
-            }
-            QRINFO_RETRY_TIMEOUT.timed_out(&mut times, timeout);
-        }
-        assert!(got.is_some(), "the list comes within the four attempts");
-        // And the next round starts high enough for it at the first retry.
-        assert!(qrinfo_timeout_for(1, &times) >= reply);
+        // First attempt fails over fast so a single bad peer does not block sync.
+        assert_eq!(qrinfo_timeout_for(0).as_secs(), 10);
+
+        // Schedule escalates monotonically so a slow but responsive network
+        // still gets enough time to answer.
+        let schedule: Vec<u64> =
+            (0..MAX_RETRY_ATTEMPTS).map(|n| qrinfo_timeout_for(n).as_secs()).collect();
+        assert!(
+            schedule.windows(2).all(|w| w[0] <= w[1]),
+            "timeout schedule must be non-decreasing, got {:?}",
+            schedule
+        );
+
+        // Out-of-range retry counts must clamp to the slowest slot rather than
+        // panic, in case the constants drift relative to MAX_RETRY_ATTEMPTS.
+        let last = *QRINFO_TIMEOUT_SCHEDULE_SECS.last().unwrap();
+        assert_eq!(qrinfo_timeout_for(MAX_RETRY_ATTEMPTS).as_secs(), last);
+        assert_eq!(qrinfo_timeout_for(u8::MAX).as_secs(), last);
     }
 
     /// `should_process_qrinfo` is the dedup gate at the QRInfo handler entry. It
@@ -805,15 +684,11 @@ mod tests {
     /// `tip`, then fire the initial QRInfo so it sits in `Syncing` with a real
     /// in-flight request, exactly as a fresh wallet does once headers catch up.
     ///
-    /// Returns the manager, the `RequestSender`, the matching receiver (the caller
-    /// must bind it - the channel closes when it drops), and the tip hash the
-    /// in-flight request was made for. A response has to echo that hash to get
-    /// past `should_process_qrinfo`. The initial `GetQRInfo` is drained from the
-    /// receiver so callers only see what they trigger themselves.
+    /// The returned tip hash must be echoed by a response to pass
+    /// `should_process_qrinfo`. The initial `GetQRInfo` is cleared from the mock.
     async fn syncing_manager_awaiting_qrinfo(
         tip: u32,
-    ) -> (TestMasternodesManager, RequestSender, mpsc::UnboundedReceiver<NetworkRequest>, BlockHash)
-    {
+    ) -> (TestMasternodesManager, Arc<dyn NetworkManager>, Arc<MockNetworkManager>, BlockHash) {
         let storage = DiskStorageManager::with_temp_dir().await.unwrap();
         let block_headers = storage.block_headers();
         block_headers
@@ -840,59 +715,31 @@ mod tests {
         .await;
         manager.progress.update_block_header_tip_height(tip);
 
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let requests = RequestSender::new(tx);
-        manager.send_qrinfo_for_tip(&requests).await.expect("initial QRInfo dispatch succeeds");
+        let mock = Arc::new(MockNetworkManager::new());
+        let network: Arc<dyn NetworkManager> = mock.clone();
+        manager.send_qrinfo_for_tip(&network).await.expect("initial QRInfo dispatch succeeds");
         assert_eq!(manager.state(), SyncState::Syncing);
         let tip_hash = manager.sync_state.qrinfo_in_flight.expect("QRInfo in flight").tip;
-        rx.try_recv().expect("initial GetQRInfo is queued");
-        (manager, requests, rx, tip_hash)
-    }
-
-    /// Diffs are stored only until the sync reaches the tip. Once synced,
-    /// nothing is, and the next start catches up from the last stored message.
-    #[test_case(SyncState::Syncing, true; "while syncing")]
-    #[test_case(SyncState::Synced, false; "once synced")]
-    #[tokio::test]
-    async fn a_diff_is_stored_only_until_the_sync_reaches_the_tip(state: SyncState, stored: bool) {
-        let dir = tempfile::TempDir::new().unwrap();
-        let storage =
-            DiskStorageManager::new(&ClientConfig::testnet().with_storage_path(dir.path()))
-                .await
-                .unwrap();
-        let (mut manager, engine, requests, _rx, hashes) =
-            manager_after_a_tip_update_request(&storage, true, |hashes| {
-                vec![MasternodeList::empty(hashes[TIP as usize], TIP)]
-            })
-            .await;
-        manager.set_state(state);
-
-        let diff = MnListDiff {
-            base_block_hash: hashes[TIP as usize],
-            block_hash: hashes[TIP as usize + 1],
-            ..MnListDiff::dummy_between(0, 0)
-        };
-        deliver(&mut manager, &requests, diff).await;
-
-        assert!(engine.read().await.masternode_lists.contains_key(&(TIP + 1)));
-        let file = dir.path().join("masternodes").join(format!("diff_{}.dat", TIP + 1));
-        assert_eq!(file.exists(), stored);
+        assert!(
+            mock.sent_messages().await.iter().any(|m| matches!(m, NetworkMessage::GetQRInfo(_))),
+            "initial GetQRInfo is queued"
+        );
+        mock.clear_sent().await;
+        (manager, network, mock, tip_hash)
     }
 
     /// A synced manager over `storage`, whose header chain runs to `TIP + 1`
     /// and whose engine holds the lists `lists` builds from the block hashes,
-    /// once it sent the tip update from `TIP` to `TIP + 1`. With
-    /// `store_diffs`, it stores diffs in `storage`. Returns the manager, its
+    /// once it sent the tip update from `TIP` to `TIP + 1`. Returns the manager, its
     /// engine, the request channel, and the block hash at each height.
     async fn manager_after_a_tip_update_request(
         storage: &DiskStorageManager,
-        store_diffs: bool,
         lists: impl FnOnce(&[BlockHash]) -> Vec<MasternodeList>,
     ) -> (
         MasternodesManager<PersistentBlockHeaderStorage>,
         Arc<RwLock<MasternodeListEngine<PersistentBlockHeaderStorage>>>,
-        RequestSender,
-        mpsc::UnboundedReceiver<NetworkRequest>,
+        Arc<dyn NetworkManager>,
+        Arc<MockNetworkManager>,
         Vec<BlockHash>,
     ) {
         let headers = Header::dummy_batch(0..TIP + 2);
@@ -912,39 +759,34 @@ mod tests {
             engine.masternode_lists.insert(list.known_height, list);
         }
         let engine = Arc::new(RwLock::new(engine));
-        let mut manager = MasternodesManager::new(
-            block_headers,
-            Arc::clone(&engine),
-            Network::Regtest,
-            store_diffs.then(|| storage.masternodes()),
-        )
-        .await;
+        let mut manager =
+            MasternodesManager::new(block_headers, Arc::clone(&engine), Network::Regtest, None)
+                .await;
         manager.set_state(SyncState::Synced);
         manager.progress.update_block_header_tip_height(TIP + 1);
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let requests = RequestSender::new(tx);
-        manager.send_tip_mnlistdiff_update(&requests).await.unwrap();
-        rx.try_recv().expect("the tip update is sent");
-        (manager, engine, requests, rx, hashes)
+        let mock = Arc::new(MockNetworkManager::new());
+        let network: Arc<dyn NetworkManager> = mock.clone();
+        manager.send_tip_mnlistdiff_update(Instant::now(), &network).await.unwrap();
+        assert_eq!(diff_requests(&mock).await.len(), 1, "the tip update is sent");
+        (manager, engine, network, mock, hashes)
     }
 
     /// A synced manager that sent a tip update from `TIP` to `TIP + 1`, whose
     /// response brings a non-rotating quorum mined at `MINED`. The base list
     /// already holds an older unverified quorum mined at `OLD_MINED`, and the
     /// engine holds no list at either quorum's work block, only one at
-    /// `OLDER`. Returns the manager, its engine, the request channel, the
-    /// response, and the block hash at each height.
+    /// `OLDER`.
     async fn manager_awaiting_a_tip_update_with_a_new_quorum() -> (
         MasternodesManager<PersistentBlockHeaderStorage>,
         Arc<RwLock<MasternodeListEngine<PersistentBlockHeaderStorage>>>,
-        RequestSender,
-        mpsc::UnboundedReceiver<NetworkRequest>,
+        Arc<dyn NetworkManager>,
+        Arc<MockNetworkManager>,
         MnListDiff,
         Vec<BlockHash>,
     ) {
         let storage = DiskStorageManager::with_temp_dir().await.unwrap();
-        let (manager, engine, requests, rx, hashes) =
-            manager_after_a_tip_update_request(&storage, false, |hashes| {
+        let (manager, engine, network, mock, hashes) =
+            manager_after_a_tip_update_request(&storage, |hashes| {
                 let old = Arc::new(test_quorum(hashes[OLD_MINED as usize]).into());
                 let quorums = BTreeMap::from([(
                     LLMQType::LlmqtypeTest,
@@ -968,7 +810,7 @@ mod tests {
             }],
             ..MnListDiff::dummy_between(0, 0)
         };
-        (manager, engine, requests, rx, tip_update, hashes)
+        (manager, engine, network, mock, tip_update, hashes)
     }
 
     const OLDER: u32 = 70;
@@ -996,30 +838,37 @@ mod tests {
         QuorumHash::from_byte_array(hashes[height as usize].to_byte_array())
     }
 
-    /// The work-block list request the manager sent next, if any.
-    fn next_diff_request(
-        rx: &mut mpsc::UnboundedReceiver<NetworkRequest>,
-    ) -> Option<(BlockHash, BlockHash)> {
-        match rx.try_recv() {
-            Ok(NetworkRequest::SendMessage(NetworkMessage::GetMnListD(GetMnListDiff {
-                base_block_hash,
-                block_hash,
-            }))) => Some((base_block_hash, block_hash)),
-            _ => None,
-        }
+    /// Drains the `(base, target)` MnListDiff requests sent so far.
+    async fn diff_requests(mock: &MockNetworkManager) -> Vec<(BlockHash, BlockHash)> {
+        let requests = mock
+            .sent_messages()
+            .await
+            .into_iter()
+            .filter_map(|msg| match msg {
+                NetworkMessage::GetMnListD(get) => Some((get.base_block_hash, get.block_hash)),
+                _ => None,
+            })
+            .collect();
+        mock.clear_sent().await;
+        requests
     }
 
     async fn deliver(
         manager: &mut MasternodesManager<PersistentBlockHeaderStorage>,
-        requests: &RequestSender,
+        network: &Arc<dyn NetworkManager>,
         diff: MnListDiff,
     ) -> Vec<SyncEvent> {
-        let peer = "127.0.0.1:19999".parse().unwrap();
+        deliver_from(manager, network, test_socket_address(1), diff).await
+    }
+
+    async fn deliver_from(
+        manager: &mut MasternodesManager<PersistentBlockHeaderStorage>,
+        network: &Arc<dyn NetworkManager>,
+        peer: SocketAddr,
+        diff: MnListDiff,
+    ) -> Vec<SyncEvent> {
         manager
-            .handle_message(
-                Message::new(peer, NetworkMessage::MnListDiff(Box::new(diff))),
-                requests,
-            )
+            .handle_message(peer, NetworkMessage::MnListDiff(Box::new(diff)).into(), network)
             .await
             .unwrap()
     }
@@ -1032,11 +881,11 @@ mod tests {
     /// the update did not bring is left to the QRInfo path.
     #[tokio::test]
     async fn a_tip_update_fetches_the_work_block_list_of_a_quorum_it_brings() {
-        let (mut manager, engine, requests, mut rx, tip_update, hashes) =
+        let (mut manager, engine, network, mock, tip_update, hashes) =
             manager_awaiting_a_tip_update_with_a_new_quorum().await;
         let work = MINED - QUORUM_MEMBER_LIST_OFFSET;
 
-        let events = deliver(&mut manager, &requests, tip_update).await;
+        let events = deliver(&mut manager, &network, tip_update).await;
 
         assert_eq!(
             engine.read().await.latest_masternode_list().unwrap().quorums[&LLMQType::LlmqtypeTest]
@@ -1046,21 +895,20 @@ mod tests {
             "the tip list cannot verify the quorum without its work-block list"
         );
         assert!(events.is_empty(), "the update must not complete before the work-block list");
-        let request = next_diff_request(&mut rx);
+        let requests = diff_requests(&mock).await;
         assert_eq!(
-            request,
-            Some((hashes[OLDER as usize], hashes[work as usize])),
-            "the tip update must ask for the new quorum's work-block list"
+            requests,
+            vec![(hashes[OLDER as usize], hashes[work as usize])],
+            "the tip update must ask for the new quorum's work-block list, not the older one's"
         );
-        assert_eq!(next_diff_request(&mut rx), None, "the older quorum is not asked for");
 
-        let (base_block_hash, block_hash) = request.unwrap();
+        let (base_block_hash, block_hash) = requests[0];
         let work_list = MnListDiff {
             base_block_hash,
             block_hash,
             ..MnListDiff::dummy_between(0, 0)
         };
-        let events = deliver(&mut manager, &requests, work_list).await;
+        let events = deliver(&mut manager, &network, work_list).await;
 
         let engine = engine.read().await;
         let status = &engine.latest_masternode_list().unwrap().quorums[&LLMQType::LlmqtypeTest]
@@ -1084,44 +932,147 @@ mod tests {
             ),
             "the update completes at the tip once the work-block list is applied, got {events:?}"
         );
-        assert!(rx.try_recv().is_err(), "nothing more to fetch");
+        assert!(diff_requests(&mock).await.is_empty(), "nothing more to fetch");
     }
 
-    /// A tip update the engine rejects leaves the state unchanged, so it
-    /// publishes nothing and asks for no work-block list.
+    /// A refused tip update changes nothing, so it publishes nothing and asks for no work-block
+    /// list. A missing ChainLock signature can come from our own activation heights, so the
+    /// update is given up without banning the peer.
     #[tokio::test]
-    async fn a_failed_tip_update_publishes_nothing() {
-        let (mut manager, engine, requests, mut rx, tip_update, _hashes) =
+    async fn a_refused_tip_update_is_given_up_without_a_ban() {
+        let (mut manager, engine, network, mock, tip_update, hashes) =
             manager_awaiting_a_tip_update_with_a_new_quorum().await;
-        let rejected = MnListDiff {
+        let target = hashes[TIP as usize + 1];
+        let refused = MnListDiff {
             // A new quorum needs a ChainLock signature to be applied.
             quorums_chainlock_signatures: Vec::new(),
             ..tip_update
         };
 
-        let events = deliver(&mut manager, &requests, rejected).await;
+        let events = deliver(&mut manager, &network, refused).await;
 
+        assert!(events.is_empty(), "a given-up tip update publishes nothing, got {events:?}");
+        assert_eq!(mock.released_keys().await, vec![RequestKey::MnListDiff(target)]);
         assert_eq!(engine.read().await.latest_masternode_list().unwrap().known_height, TIP);
-        assert!(events.is_empty(), "a rejected tip update must not complete, got {events:?}");
-        assert!(rx.try_recv().is_err(), "a rejected tip update asks for nothing");
+        assert!(diff_requests(&mock).await.is_empty(), "a refused tip update asks for nothing");
+        assert!(mock.banned_peers().await.is_empty(), "the peer is not proven wrong");
+    }
+
+    /// A work-block list with a ChainLock signature for a quorum it does not contain contradicts
+    /// itself, so its peer is banned. The list stays wanted, and another peer's answer completes
+    /// the tip update.
+    #[tokio::test]
+    async fn a_work_block_list_that_contradicts_itself_bans_its_peer() {
+        let (mut manager, _engine, network, mock, tip_update, _hashes) =
+            manager_awaiting_a_tip_update_with_a_new_quorum().await;
+        deliver(&mut manager, &network, tip_update).await;
+        let (base_block_hash, block_hash) =
+            *diff_requests(&mock).await.first().expect("the work-block list is asked for");
+        let contradictory = MnListDiff {
+            base_block_hash,
+            block_hash,
+            quorums_chainlock_signatures: vec![QuorumCLSigObject {
+                signature: BLSSignature::from([2; 96]),
+                index_set: vec![0],
+            }],
+            ..MnListDiff::dummy_between(0, 0)
+        };
+
+        let result = manager
+            .handle_message(
+                test_socket_address(1),
+                NetworkMessage::MnListDiff(Box::new(contradictory)).into(),
+                &network,
+            )
+            .await;
+
+        assert!(matches!(result, Err(SyncError::MasternodeSyncFailed(_))), "got {result:?}");
+        assert_eq!(mock.banned_peers().await, vec![test_socket_address(1)]);
+        assert!(
+            !mock.released_keys().await.contains(&RequestKey::MnListDiff(block_hash)),
+            "the work-block list must stay at the broker"
+        );
+
+        let honest = MnListDiff {
+            base_block_hash,
+            block_hash,
+            ..MnListDiff::dummy_between(0, 0)
+        };
+        let events = deliver_from(&mut manager, &network, test_socket_address(2), honest).await;
+        assert!(
+            matches!(
+                events.as_slice(),
+                [SyncEvent::MasternodeStateUpdated { height, .. }] if *height == TIP + 1
+            ),
+            "the honest answer completes the tip update, got {events:?}"
+        );
+    }
+
+    /// A tip update that fails on our side, here because the engine dropped its base list, is
+    /// given up without blaming the peer. It is not asked for again on every tick, only once
+    /// the header tip moves.
+    #[tokio::test]
+    async fn a_tip_update_given_up_is_not_asked_again_until_the_tip_moves() {
+        let storage = DiskStorageManager::with_temp_dir().await.unwrap();
+        let (mut manager, engine, network, mock, hashes) =
+            manager_after_a_tip_update_request(&storage, |hashes| {
+                vec![
+                    MasternodeList::empty(hashes[OLDER as usize], OLDER),
+                    MasternodeList::empty(hashes[TIP as usize], TIP),
+                ]
+            })
+            .await;
+        engine.write().await.masternode_lists.remove(&TIP);
+        let tip_update = MnListDiff {
+            base_block_hash: hashes[TIP as usize],
+            block_hash: hashes[TIP as usize + 1],
+            ..MnListDiff::dummy_between(0, 0)
+        };
+
+        deliver(&mut manager, &network, tip_update).await;
+        assert!(mock.banned_peers().await.is_empty(), "a gap of ours is not the peer's fault");
+
+        manager.tick(&network).await.unwrap();
+        assert!(diff_requests(&mock).await.is_empty(), "the given-up tip is not asked again");
+
+        let next = announce_tip(&mut manager, &network, TIP + 2).await;
+        assert_eq!(
+            diff_requests(&mock).await,
+            vec![(hashes[OLDER as usize], next)],
+            "a new tip is asked for from the newest list left"
+        );
     }
 
     /// A work-block list that fails to apply leaves the tip update it was
     /// fetched for applied, so the update still completes.
     #[tokio::test]
     async fn a_tip_update_completes_when_its_work_block_list_fails() {
-        let (mut manager, _engine, requests, mut rx, tip_update, hashes) =
+        let (mut manager, engine, network, mock, tip_update, hashes) =
             manager_awaiting_a_tip_update_with_a_new_quorum().await;
-        deliver(&mut manager, &requests, tip_update).await;
-        let (_, block_hash) = next_diff_request(&mut rx).expect("the work-block list is asked for");
+        deliver(&mut manager, &network, tip_update).await;
+        let (base_block_hash, block_hash) =
+            *diff_requests(&mock).await.first().expect("the work-block list is asked for");
 
-        let unusable = MnListDiff {
-            // No list at this base, so the engine cannot apply it.
+        let from_another_base = MnListDiff {
             base_block_hash: hashes[1],
             block_hash,
             ..MnListDiff::dummy_between(0, 0)
         };
-        let events = deliver(&mut manager, &requests, unusable).await;
+        let events = deliver(&mut manager, &network, from_another_base).await;
+        assert!(events.is_empty(), "a diff from another base answers nothing, got {events:?}");
+        assert!(
+            !manager.sync_state.mnlistdiff_pipeline.is_complete(),
+            "the work-block list is still wanted"
+        );
+
+        // Remove the base list so the engine cannot apply the work-block list.
+        engine.write().await.masternode_lists.remove(&OLDER);
+        let unusable = MnListDiff {
+            base_block_hash,
+            block_hash,
+            ..MnListDiff::dummy_between(0, 0)
+        };
+        let events = deliver(&mut manager, &network, unusable).await;
 
         assert!(
             matches!(
@@ -1132,22 +1083,149 @@ mod tests {
         );
     }
 
-    /// evolite (BUG-283): a commitment off the tip list bans its peer; a refusal that may be a
-    /// gap of ours does not.
-    #[test]
-    fn only_a_commitment_off_the_tip_list_bans_the_peer() {
-        use crate::sml_engine::FeedError;
-        use dashcore::hashes::Hash;
-        use dashcore::sml::error::SmlError;
-        use dashcore::sml::llmq_type::LLMQType;
-        use dashcore::sml::quorum_validation_error::QuorumValidationError as E;
-        let off = E::CommitmentNotInTipList {
-            llmq_type: LLMQType::Llmqtype60_75,
-            quorum_hash: dashcore::QuorumHash::from_byte_array([1; 32]),
+    /// A diff no peer answers is given up at its deadline and released from the broker, which
+    /// would otherwise retry it forever. A given-up work-block list lets its tip update
+    /// complete. A given-up tip update publishes nothing.
+    #[tokio::test]
+    async fn an_unanswered_diff_is_given_up_at_its_deadline() {
+        let (mut manager, _engine, network, mock, tip_update, _hashes) =
+            manager_awaiting_a_tip_update_with_a_new_quorum().await;
+        let before_queued = Instant::now();
+        deliver(&mut manager, &network, tip_update).await;
+        let after_queued = Instant::now();
+        let (_, work_target) =
+            *diff_requests(&mock).await.first().expect("the work-block list is asked for");
+
+        let events = manager.tick_at(before_queued + MNLISTDIFF_DEADLINE, &network).await.unwrap();
+        assert!(events.is_empty(), "not given up before its deadline, got {events:?}");
+        assert!(!manager.sync_state.mnlistdiff_pipeline.is_complete());
+
+        let events = manager
+            .tick_at(after_queued + MNLISTDIFF_DEADLINE + Duration::from_secs(1), &network)
+            .await
+            .unwrap();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [SyncEvent::MasternodeStateUpdated { height, .. }] if *height == TIP + 1
+            ),
+            "the tip update completes once its work-block list is given up, got {events:?}"
+        );
+        assert!(mock.released_keys().await.contains(&RequestKey::MnListDiff(work_target)));
+        assert!(mock.banned_peers().await.is_empty(), "silence is not a refusal");
+        assert_eq!(manager.progress.diffs_processed(), 1, "a silent minute is not progress");
+
+        let storage = DiskStorageManager::with_temp_dir().await.unwrap();
+        let (mut manager, _engine, network, mock, hashes) =
+            manager_after_a_tip_update_request(&storage, |hashes| {
+                vec![MasternodeList::empty(hashes[TIP as usize], TIP)]
+            })
+            .await;
+        let given_up_at = Instant::now() + MNLISTDIFF_DEADLINE + Duration::from_secs(1);
+        let target = hashes[TIP as usize + 1];
+
+        let events = manager.tick_at(given_up_at, &network).await.unwrap();
+        assert!(events.is_empty(), "a given-up tip update publishes nothing, got {events:?}");
+        assert_eq!(mock.released_keys().await, vec![RequestKey::MnListDiff(target)]);
+
+        // The header tip stays put, like on a chain with no new blocks, so the given-up tip
+        // update is asked for again only after its own deadline passes.
+        manager.tick(&network).await.unwrap();
+        assert!(diff_requests(&mock).await.is_empty(), "not asked for again at once");
+        manager
+            .tick_at(given_up_at + MNLISTDIFF_DEADLINE + Duration::from_secs(1), &network)
+            .await
+            .unwrap();
+        assert_eq!(diff_requests(&mock).await, vec![(hashes[TIP as usize], target)]);
+    }
+
+    /// Stores the header at `height` and tells the manager it is the new
+    /// tip. Returns its hash.
+    async fn announce_tip(
+        manager: &mut MasternodesManager<PersistentBlockHeaderStorage>,
+        network: &Arc<dyn NetworkManager>,
+        height: u32,
+    ) -> BlockHash {
+        let header = Header::dummy(height);
+        manager
+            .header_storage
+            .write()
+            .await
+            .store_headers(&[HashedBlockHeader::from(&header)])
+            .await
+            .unwrap();
+        manager
+            .handle_sync_event(
+                &SyncEvent::BlockHeadersStored {
+                    tip_height: height,
+                },
+                network,
+            )
+            .await
+            .unwrap();
+        header.block_hash()
+    }
+
+    /// Stores the header at `height`, lets the manager request the tip update to it, and
+    /// delivers an empty one. Returns the diffs requested after it applies, and its events.
+    async fn apply_an_empty_tip_update_to(
+        manager: &mut MasternodesManager<PersistentBlockHeaderStorage>,
+        network: &Arc<dyn NetworkManager>,
+        mock: &MockNetworkManager,
+        height: u32,
+    ) -> (Vec<(BlockHash, BlockHash)>, Vec<SyncEvent>) {
+        let tip = announce_tip(manager, network, height).await;
+        let [(base_block_hash, block_hash)] = diff_requests(mock).await[..] else {
+            panic!("the tip update to {height} must be asked for alone");
         };
-        assert!(super::bans_its_peer(&FeedError::Refused(off)));
-        let gap = E::SMLError(SmlError::MissingStartMasternodeList(BlockHash::all_zeros()));
-        assert!(!super::bans_its_peer(&FeedError::Refused(gap)));
+        assert_eq!(block_hash, tip);
+        let tip_update = MnListDiff {
+            base_block_hash,
+            block_hash,
+            ..MnListDiff::dummy_between(0, 0)
+        };
+        let events = deliver(manager, network, tip_update).await;
+        (diff_requests(mock).await, events)
+    }
+
+    /// A given-up work-block list leaves its quorum unverified, and a tip update only fetches
+    /// lists for the quorums it brings. So the next applied tip update retries the given-up list,
+    /// but not lists that were never asked for. A list is retried once. Given up a second time,
+    /// it waits for the next QRInfo.
+    #[tokio::test]
+    async fn a_given_up_work_block_list_is_retried_once() {
+        let (mut manager, _engine, network, mock, tip_update, hashes) =
+            manager_awaiting_a_tip_update_with_a_new_quorum().await;
+        let work_list =
+            (hashes[OLDER as usize], hashes[(MINED - QUORUM_MEMBER_LIST_OFFSET) as usize]);
+        deliver(&mut manager, &network, tip_update).await;
+        assert_eq!(diff_requests(&mock).await, vec![work_list]);
+        let events = manager
+            .tick_at(Instant::now() + MNLISTDIFF_DEADLINE + Duration::from_secs(1), &network)
+            .await
+            .unwrap();
+        assert_eq!(events.len(), 1, "the tip update completes once its list is given up");
+
+        let (requests, events) =
+            apply_an_empty_tip_update_to(&mut manager, &network, &mock, TIP + 2).await;
+        assert_eq!(requests, vec![work_list], "the given-up list is retried");
+        assert!(events.is_empty(), "the tip update waits for the list, got {events:?}");
+        let events = manager
+            .tick_at(Instant::now() + MNLISTDIFF_DEADLINE + Duration::from_secs(1), &network)
+            .await
+            .unwrap();
+        assert_eq!(events.len(), 1, "the tip update completes once its list is given up");
+
+        let (requests, events) =
+            apply_an_empty_tip_update_to(&mut manager, &network, &mock, TIP + 3).await;
+        assert!(requests.is_empty(), "a list is retried once only, got {requests:?}");
+        assert!(
+            matches!(
+                events.as_slice(),
+                [SyncEvent::MasternodeStateUpdated { height, .. }] if *height == TIP + 3
+            ),
+            "got {events:?}"
+        );
     }
 
     /// A QRInfo the engine rejects must not release the request slot.
@@ -1168,14 +1246,15 @@ mod tests {
     /// `MAX_RETRY_ATTEMPTS` dispatches, not silently and not never.
     #[tokio::test]
     async fn test_rejected_qrinfo_retries_against_another_peer_then_gives_up() {
-        let (mut manager, requests, mut rx, tip_hash) = syncing_manager_awaiting_qrinfo(200).await;
-        let peer = "127.0.0.1:19999".parse().unwrap();
-        let bad_response =
-            || Message::new(peer, NetworkMessage::QRInfo(Box::new(qrinfo_with_tip_hash(tip_hash))));
+        let (mut manager, network, mock, tip_hash) = syncing_manager_awaiting_qrinfo(200).await;
+        let peer = test_socket_address(1);
+        let bad_response = || {
+            InboundMessage::new(NetworkMessage::QRInfo(Box::new(qrinfo_with_tip_hash(tip_hash))))
+        };
 
         for attempt in 0..MAX_RETRY_ATTEMPTS - 1 {
             let err = manager
-                .handle_message(bad_response(), &requests)
+                .handle_message(peer, bad_response(), &network)
                 .await
                 .expect_err("the engine must reject this filler QRInfo");
             assert!(
@@ -1194,30 +1273,32 @@ mod tests {
                 "the handler must not consume budget itself; `tick` owns the counter"
             );
 
-            manager.tick(&requests).await.expect("tick retries the rejected attempt");
+            manager.tick(&network).await.expect("tick retries the rejected attempt");
             assert_eq!(manager.sync_state.qrinfo_retry_count, attempt + 1);
             assert!(
-                matches!(
-                    rx.try_recv().expect("tick must dispatch a retry GetQRInfo"),
-                    NetworkRequest::SendMessage(NetworkMessage::GetQRInfo(_))
-                ),
-                "the retry must be a GetQRInfo"
+                mock.sent_messages()
+                    .await
+                    .iter()
+                    .any(|m| matches!(m, NetworkMessage::GetQRInfo(_))),
+                "tick must dispatch a retry GetQRInfo"
             );
             assert!(
                 !manager.sync_state.qrinfo_in_flight.expect("slot re-armed").rejected,
                 "the retry must start as a clean attempt"
             );
+            mock.clear_sent().await;
         }
 
         // Budget spent. The last rejection must terminate rather than dispatch
-        // again, and must not park the manager in `Syncing` forever.
+        // again. On an empty engine it leaves the manager `Syncing` with nothing
+        // in flight, since nothing leaves `Error`.
         manager
-            .handle_message(bad_response(), &requests)
+            .handle_message(peer, bad_response(), &network)
             .await
             .expect_err("the engine must reject this filler QRInfo");
-        let _ = manager.tick(&requests).await;
+        manager.tick(&network).await.expect("giving up is not a tick error");
         assert!(
-            rx.try_recv().is_err(),
+            !mock.sent_messages().await.iter().any(|m| matches!(m, NetworkMessage::GetQRInfo(_))),
             "the retry budget must stop dispatching after MAX_RETRY_ATTEMPTS"
         );
         assert_eq!(
@@ -1225,10 +1306,12 @@ mod tests {
             MAX_RETRY_ATTEMPTS as u32,
             "exactly MAX_RETRY_ATTEMPTS dispatches: the initial one plus its retries"
         );
-        assert_ne!(
-            manager.state(),
-            SyncState::Syncing,
-            "giving up must resolve the state, not leave it silently Syncing"
+        assert!(manager.engine.read().await.masternode_lists.is_empty());
+        assert_eq!(manager.state(), SyncState::Syncing, "giving up must not end in Error");
+        assert!(manager.sync_state.qrinfo_in_flight.is_none());
+        assert!(
+            manager.sync_state.mnlistdiff_pipeline.is_complete(),
+            "nothing is left in flight, the state the stall watchdog restarts from"
         );
     }
 
@@ -1240,17 +1323,17 @@ mod tests {
     /// other exit.
     #[tokio::test]
     async fn test_tick_watchdog_redispatches_after_stall() {
-        let (mut manager, requests, mut rx, _) = syncing_manager_awaiting_qrinfo(200).await;
+        let (mut manager, network, mock, _) = syncing_manager_awaiting_qrinfo(200).await;
 
         // Strand the manager the way a dispatch failure would.
-        manager.sync_state.clear_pending();
+        manager.sync_state.clear_pending(&network).await;
         assert_eq!(manager.state(), SyncState::Syncing);
         assert!(manager.sync_state.qrinfo_in_flight.is_none());
         assert!(manager.sync_state.mnlistdiff_pipeline.is_complete());
 
-        manager.tick(&requests).await.expect("tick succeeds");
+        manager.tick(&network).await.expect("tick succeeds");
         assert!(
-            rx.try_recv().is_err(),
+            !mock.sent_messages().await.iter().any(|m| matches!(m, NetworkMessage::GetQRInfo(_))),
             "the watchdog must stay quiet until its interval has elapsed"
         );
 
@@ -1260,12 +1343,9 @@ mod tests {
                 .expect("test host uptime must exceed the watchdog interval"),
         );
 
-        manager.tick(&requests).await.expect("the watchdog re-dispatch succeeds");
+        manager.tick(&network).await.expect("the watchdog re-dispatch succeeds");
         assert!(
-            matches!(
-                rx.try_recv().expect("the watchdog must re-dispatch a GetQRInfo"),
-                NetworkRequest::SendMessage(NetworkMessage::GetQRInfo(_))
-            ),
+            mock.sent_messages().await.iter().any(|m| matches!(m, NetworkMessage::GetQRInfo(_))),
             "the watchdog must re-dispatch a GetQRInfo"
         );
         assert!(
@@ -1282,24 +1362,22 @@ mod tests {
     /// `pipeline_mode`, forcing a full QRInfo re-run on every reconnect.
     #[tokio::test]
     async fn test_on_disconnect_requeues_instead_of_clearing() {
-        let (mut manager, requests, _rx, tip_hash) = syncing_manager_awaiting_qrinfo(200).await;
+        let (mut manager, network, mock, tip_hash) = syncing_manager_awaiting_qrinfo(200).await;
 
         let base = BlockHash::from_slice(&[0x11; 32]).unwrap();
         let target = BlockHash::from_slice(&[0x22; 32]).unwrap();
-        manager.sync_state.mnlistdiff_pipeline.queue_requests(vec![(base, target)]);
-        manager.sync_state.mnlistdiff_pipeline.send_pending(&requests).expect("send succeeds");
-        assert_eq!(manager.sync_state.mnlistdiff_pipeline.active_count(), 1);
+        manager
+            .sync_state
+            .mnlistdiff_pipeline
+            .queue_requests(DiffKind::WorkBlockList, vec![(base, target)], Instant::now(), &network)
+            .await;
+        manager.sync_state.mnlistdiff_pipeline.send_pending(&network).await.expect("send succeeds");
 
         manager.on_disconnect();
 
-        assert_eq!(
-            manager.sync_state.mnlistdiff_pipeline.active_count(),
-            0,
-            "the dead peer's network slot must be released"
-        );
         assert!(
             !manager.sync_state.mnlistdiff_pipeline.is_complete(),
-            "but the request itself must survive, back in the pending queue"
+            "the request itself must survive; the broker reissues it"
         );
         assert_eq!(
             manager.sync_state.qrinfo_in_flight.map(|in_flight| in_flight.tip),
@@ -1314,6 +1392,22 @@ mod tests {
             manager.sync_state.last_processed_qrinfo_tip, None,
             "the dedup guard must not reject the reconnect's response"
         );
+
+        // A reconnect restarts the sync from a fresh QRInfo and drops the diff. It must be
+        // released too, or the broker keeps retrying it and kicks every peer whose answer we
+        // ignore.
+        manager.stop_sync();
+        manager
+            .handle_sync_event(
+                &SyncEvent::BlockHeaderSyncComplete {
+                    tip_height: 200,
+                },
+                &network,
+            )
+            .await
+            .expect("the restart succeeds");
+        assert!(manager.sync_state.mnlistdiff_pipeline.is_complete());
+        assert_eq!(mock.requests_in_play().await, 0, "the dropped diff must be released");
     }
 
     /// `tick` must reissue MnListDiff requests that a disconnect moved back to
@@ -1321,30 +1415,32 @@ mod tests {
     /// response handler, and after a disconnect no response is coming.
     #[tokio::test]
     async fn test_tick_reissues_requeued_mnlistdiffs() {
-        let (mut manager, requests, mut rx, _) = syncing_manager_awaiting_qrinfo(200).await;
+        let (mut manager, network, mock, _) = syncing_manager_awaiting_qrinfo(200).await;
         manager.sync_state.qrinfo_received();
 
         let base = BlockHash::from_slice(&[0x11; 32]).unwrap();
         let target = BlockHash::from_slice(&[0x22; 32]).unwrap();
-        manager.sync_state.mnlistdiff_pipeline.queue_requests(vec![(base, target)]);
-        manager.sync_state.mnlistdiff_pipeline.send_pending(&requests).expect("send succeeds");
-        while rx.try_recv().is_ok() {}
+        manager
+            .sync_state
+            .mnlistdiff_pipeline
+            .queue_requests(DiffKind::WorkBlockList, vec![(base, target)], Instant::now(), &network)
+            .await;
+        manager.sync_state.mnlistdiff_pipeline.send_pending(&network).await.expect("send succeeds");
+        mock.clear_sent().await;
 
         manager.on_disconnect();
-        assert_eq!(manager.sync_state.mnlistdiff_pipeline.active_count(), 0);
-
-        manager.tick(&requests).await.expect("tick reissues the requeued request");
         assert!(
-            matches!(
-                rx.try_recv().expect("tick must reissue the GetMnListDiff"),
-                NetworkRequest::SendMessage(NetworkMessage::GetMnListD(_))
-            ),
-            "the reissued request must be a GetMnListDiff"
+            !manager.sync_state.mnlistdiff_pipeline.is_complete(),
+            "the disconnect must leave the request outstanding, not drop it"
         );
-        assert_eq!(
-            manager.sync_state.mnlistdiff_pipeline.active_count(),
-            1,
-            "the reissued request must be tracked in flight again"
+        // The broker drops a keyed duplicate while the original is in play; releasing
+        // the slots mirrors what it does on a real disconnect.
+        mock.release_requests_in_play().await;
+
+        manager.tick(&network).await.expect("tick reissues the requeued request");
+        assert!(
+            mock.sent_messages().await.iter().any(|m| matches!(m, NetworkMessage::GetMnListD(_))),
+            "tick must reissue the GetMnListDiff"
         );
     }
 }

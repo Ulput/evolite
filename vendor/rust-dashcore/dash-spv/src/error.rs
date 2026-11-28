@@ -65,6 +65,9 @@ pub enum NetworkError {
 
     #[error("Address parse error: {0}")]
     AddressParse(String),
+
+    #[error("V2 handshake failed: {0}")]
+    V2HandshakeFailed(String),
 }
 
 /// Storage-related errors.
@@ -115,6 +118,9 @@ pub enum ValidationError {
 
     #[error("Invalid InstantLock: {0}")]
     InvalidInstantLock(String),
+
+    #[error("Missing quorum data to decide the InstantLock")]
+    MissingQuorumData,
 
     #[error("Invalid signature: {0}")]
     InvalidSignature(String),

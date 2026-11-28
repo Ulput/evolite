@@ -152,16 +152,10 @@ fn read_failed(
 }
 
 /// BUG-323 r1 (Should 1): Platform answered and evolite could not take the answer — a protocol,
-/// decoding, version or proof error, by the error's type names; not a timeout or an unreachable
-/// node. Only then «perhaps newer than this evolite».
+/// decoding, version or proof error; not a timeout or an unreachable node. Only then «perhaps
+/// newer than this evolite». BUG-345 r1: the one reading of a failure, as the token search's.
 pub(in crate::real) fn undecoded(debug: &str) -> bool {
-    crate::diag::error_kind_of_debug(debug)
-        .split('/')
-        .any(|name| {
-            ["Protocol", "Decod", "Version", "Proof"]
-                .iter()
-                .any(|w| name.contains(w))
-        })
+    evolite_chain::read_failure::ReadFailure::of(debug).answered()
 }
 
 /// [`read_failed`] for what [`Chain::connect_facts`](evolite_chain::chain::Chain) says.

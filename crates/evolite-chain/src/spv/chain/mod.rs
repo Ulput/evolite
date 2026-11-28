@@ -15,6 +15,7 @@ mod contract_write;
 mod contracts;
 mod funding_keys;
 mod held_spends;
+pub use held_spends::unconfirmed_txids;
 mod identities;
 pub mod mixed_lock;
 mod nft_series;
@@ -91,10 +92,6 @@ pub struct Chain {
     starting: tokio::sync::Mutex<()>,
     /// The SPV client runs (the manager in `manager` syncs): read without waiting for its lock.
     running: AtomicBool,
-    /// TECH-spv-prune: dash-spv's pruned count last journaled ([`Self::masternodes_pruned_since`]).
-    mn_pruned_seen: std::sync::atomic::AtomicUsize,
-    /// TECH-spv-prune review r1 S2: the synced quorum counts were journaled.
-    mn_quorums_told: AtomicBool,
     /// The store is open and its wallets are loaded: a manager is in `manager`, maybe before
     /// its SPV client starts (BUG-25: that took 12 s in a release build and half a minute or
     /// more in a debug one, and the wallet's identities, balance and history waited for it).
@@ -211,8 +208,6 @@ impl Default for Chain {
             manager: tokio::sync::Mutex::new(None),
             starting: tokio::sync::Mutex::new(()),
             running: AtomicBool::new(false),
-            mn_pruned_seen: std::sync::atomic::AtomicUsize::new(0),
-            mn_quorums_told: AtomicBool::new(false),
             store_open: AtomicBool::new(false),
             #[cfg(feature = "pool")]
             last_pool: Mutex::new(None),
@@ -277,6 +272,81 @@ struct WorkshopPicture {
 /// answers the UI says [`evolite_api::CoreError::NotSynced`] for it.
 pub const NOT_READY: &str =
     "the masternode lists are not in yet: Platform's proofs cannot be checked";
+
+/// 5.1: the network runs a Platform protocol newer than this build knows, as the SDK says it —
+/// a node's answer it could not read ([`dash_sdk::error::StaleNodeError::NewerProtocolVersion`]),
+/// or the request's end once every node answered so (`Error::Config`, «update the SDK»). The
+/// SDK says it only once a proved answer showed the newer version. `(network, known)`, from our
+/// error's text (every Platform failure reaches the core as text).
+pub fn newer_protocol(text: &str) -> Option<(u32, u32)> {
+    fn number_after(text: &str, marker: &str) -> Option<u32> {
+        let rest = &text[text.find(marker)? + marker.len()..];
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        digits.parse().ok()
+    }
+    // `StaleNodeError::NewerProtocolVersion`.
+    if text.contains("newer than this SDK knows (") {
+        return Some((
+            number_after(text, "a network at protocol version ")?,
+            number_after(text, "newer than this SDK knows (")?,
+        ));
+    }
+    // `Error::into_exhausted_error`'s `Config`.
+    if text.contains("this SDK knows protocol versions up to ") {
+        return Some((
+            number_after(text, "the network runs protocol version ")?,
+            number_after(text, "this SDK knows protocol versions up to ")?,
+        ));
+    }
+    None
+}
+
+/// The SDK's own error for an answer of a network on `network` that this build (`known`) could
+/// not read, as platform-wallet passes it on and we keep it (text): for the core's tests.
+#[cfg(any(test, feature = "test-support"))]
+pub fn newer_protocol_error_text(network: u32, known: u32) -> String {
+    let stale = dash_sdk::Error::StaleNode(dash_sdk::error::StaleNodeError::NewerProtocolVersion {
+        supported_protocol_version: known,
+        network_protocol_version: network,
+        error: Box::new(drive_proof_verifier::Error::ResponseDecodeError {
+            error: "unknown element type".into(),
+        }),
+    });
+    platform_wallet::PlatformWalletError::Sdk(stale).to_string()
+}
+
+#[cfg(test)]
+mod newer_protocol_tests {
+    /// A node's answer this build could not read, the network proved on 16: the SDK's own error,
+    /// as platform-wallet passes it on. Mutant: `newer_protocol` → `None` → the core's test of
+    /// «evolite is out of date» goes red too.
+    #[test]
+    fn the_sdks_newer_protocol_error_is_read() {
+        let text = super::newer_protocol_error_text(16, 15);
+        assert_eq!(super::newer_protocol(&text), Some((16, 15)), "{text}");
+        // Every node answered so: the SDK's last word (`into_exhausted_error`, crate-private).
+        let exhausted = dash_sdk::Error::Config(
+            "the network runs protocol version 16, and this SDK knows protocol versions up to 15: \
+             it cannot read every answer of the newer version, and could read no answer to this \
+             request; update the SDK to a release that knows protocol version 16"
+                .into(),
+        )
+        .to_string();
+        assert_eq!(
+            super::newer_protocol(&exhausted),
+            Some((16, 15)),
+            "{exhausted}"
+        );
+        // A node behind, or any other failure: not «out of date».
+        let behind = dash_sdk::Error::StaleNode(dash_sdk::error::StaleNodeError::ProtocolVersion {
+            expected_protocol_version: 15,
+            received_protocol_version: 14,
+        })
+        .to_string();
+        assert_eq!(super::newer_protocol(&behind), None, "{behind}");
+        assert_eq!(super::newer_protocol(super::NOT_READY), None);
+    }
+}
 
 /// The network has this very transition in its cache of seen ones (gRPC `AlreadyExists`, "tx
 /// already exists in cache"): it said nothing of whether Platform took it.
@@ -579,19 +649,20 @@ impl Chain {
     }
 
     /// BUG-232 review r1 M1: coins key-wallet credited outside a new record
-    /// ([`crate::convert::coins_of_sent_outputs`]) to the store, so a restart has them; the store
-    /// finds their account by the address (the pools first, [`Self::save_pools`]).
-    pub async fn save_coins(&self, id: WalletId, coins: Vec<key_wallet::Utxo>) {
+    /// ([`crate::convert::coins_of_owed`]) to the store, so a restart has them; the store
+    /// finds their account by the address (the pools first, [`Self::save_pools`]). Whether the
+    /// store took them (PV15: what is owed is let go only then); no store open: not taken.
+    pub async fn save_coins(&self, id: WalletId, coins: Vec<key_wallet::Utxo>) -> bool {
         let Some(store) = self
             .persister
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
         else {
-            return;
+            return false;
         };
         if coins.is_empty() {
-            return;
+            return true;
         }
         let changeset = platform_wallet::changeset::PlatformWalletChangeSet {
             core: Some(platform_wallet::changeset::CoreChangeSet {
@@ -605,8 +676,13 @@ impl Chain {
             store.store(id, changeset).map_err(|e| format!("{e:?}"))
         })
         .await;
-        if let Ok(Err(e)) = saved {
-            crate::diag::platform_failed("save_coins", &e);
+        match saved {
+            Ok(Ok(())) => true,
+            Ok(Err(e)) => {
+                crate::diag::platform_failed("save_coins", &e);
+                false
+            }
+            Err(_) => false,
         }
     }
 
@@ -781,11 +857,19 @@ impl Chain {
                 ))
             })
             .clone();
-        manager.sdk().set_context_provider(SpvContextProvider::new(
-            manager.spv_arc(),
-            self.status.clone(),
-            Some(contracts),
-        ));
+        // PV15: its rows say the network's protocol, as this manager's SDK sees it.
+        let sdk = manager.sdk_arc();
+        contracts.set_protocol(Box::new(move || sdk.protocol_version_number()));
+        // Platform 5.1: refused (another network, or proofs off), the SDK would keep its earlier
+        // provider and check proofs against it — the store does not open then.
+        manager
+            .sdk()
+            .set_context_provider(SpvContextProvider::new(
+                manager.spv_arc(),
+                self.status.clone(),
+                Some(contracts),
+            ))
+            .map_err(|e| e.to_string())?;
         manager
             .load_from_persistor()
             .await
@@ -817,6 +901,7 @@ impl Chain {
             s.error = None;
             s.begin_run();
         });
+        let started = std::time::Instant::now();
         let result = async {
             // "Own node": that node alone, or no sync at all — never DNS seeds instead.
             let own = crate::node::load(&paths.core_node);
@@ -851,14 +936,9 @@ impl Chain {
             Ok(manager) => {
                 *self.manager.lock().await = Some(manager);
                 self.running.store(true, Ordering::Relaxed);
-                // TECH-spv-prune: how long the start's storage and masternode replay took.
-                let stats = dash_spv::masternode_storage_stats();
+                // How long the start took: the store opened and the client spawned.
                 crate::diag::record(crate::diag::Record::SpvStart {
-                    storage_ms: stats.storage_ms,
-                    load_engine_ms: stats.load_engine_ms,
-                    messages: stats.messages as u32,
-                    verified: stats.quorums_at_start.0 as u32,
-                    unverified: stats.quorums_at_start.1 as u32,
+                    storage_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
                 });
                 Ok(())
             }
@@ -871,22 +951,6 @@ impl Chain {
                 Err(error)
             }
         }
-    }
-
-    /// TECH-spv-prune review r1 S2: the newest list's quorums (verified, not) once the first
-    /// masternode sync of the process completed, the first time it is asked after that.
-    pub fn masternode_quorums_once_synced(&self) -> Option<(u32, u32)> {
-        let (verified, unverified) = dash_spv::masternode_storage_stats().quorums_synced?;
-        (!self.mn_quorums_told.swap(true, Ordering::Relaxed))
-            .then_some((verified as u32, unverified as u32))
-    }
-
-    /// TECH-spv-prune: the stored masternode messages dash-spv pruned since this was last
-    /// asked, if any.
-    pub fn masternodes_pruned_since(&self) -> Option<u32> {
-        let now = dash_spv::masternode_storage_stats().pruned;
-        let before = self.mn_pruned_seen.swap(now, Ordering::Relaxed);
-        (now > before).then(|| (now - before) as u32)
     }
 
     /// Started: the store is open and the SPV client runs.
@@ -907,8 +971,9 @@ impl Chain {
         if self.store_open.swap(false, Ordering::Relaxed)
             && let Some(manager) = self.manager.lock().await.take()
         {
-            self.let_persister_go();
+            let store = self.let_persister_go();
             tear_down(&manager).await;
+            close(store);
         }
     }
 
@@ -998,7 +1063,7 @@ impl Chain {
             self.open_refusal_account(&wallet, seed).await;
             // BUG-273: a wallet restored from the store, before its first sync.
             self.mark_funding_keys_used(&wallet).await;
-            // BUG-279: its unconfirmed spends the store kept, held again for expiry.
+            // BUG-279: held-since.json in step (platform-wallet replayed its unconfirmed sends), and what ran out expired.
             self.hold_stored_spends(&wallet).await;
             return Ok((id, wallet));
         }
@@ -1464,6 +1529,8 @@ impl Chain {
         let fee = signed.fee();
         let txid = signed.transaction().txid().to_string();
         let sent = paid_to_all(signed.transaction(), recipients);
+        // BUG-279 on 5.1: our own send is never expired as a peer's frozen spend.
+        self.mark_own(signed.transaction().txid());
         match wallet.core().broadcast_finalized_transaction(&signed).await {
             Ok(_) => Ok(Paid {
                 txid,
@@ -1518,6 +1585,8 @@ impl Chain {
         }
         let fee = signed.fee();
         let txid = signed.transaction().txid().to_string();
+        // BUG-279 on 5.1: our own send is never expired as a peer's frozen spend.
+        self.mark_own(signed.transaction().txid());
         match wallet.core().broadcast_finalized_transaction(&signed).await {
             Ok(_) => Ok(Paid {
                 txid,
@@ -1547,18 +1616,30 @@ impl Chain {
         self.running.store(false, Ordering::Relaxed);
         self.store_open.store(false, Ordering::Relaxed);
         if let Some(manager) = manager {
-            self.let_persister_go();
+            let store = self.let_persister_go();
             tear_down(&manager).await;
+            close(store);
         }
     }
 
     /// Our handle on the store goes with the manager's (BUG-194 `save_pools`): one kept would
     /// hold the file open, and the next open of it would be refused (one persister per file).
-    fn let_persister_go(&self) {
+    /// Given back so the caller closes it once the manager is torn down ([`close`]).
+    fn let_persister_go(&self) -> Option<Arc<crate::store::Store<SqlitePersister>>> {
         self.persister
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .take();
+            .take()
+    }
+}
+
+/// 5.1: the store's file is closed once its manager is torn down, whoever in platform-wallet
+/// still holds a handle on the store (one did after every stop, and the next open of the file
+/// in this process — a test's restart, lock → unlock, another wallet — was refused «already
+/// open»). Closed after the teardown, so the teardown's own writes still land.
+fn close(store: Option<Arc<crate::store::Store<SqlitePersister>>>) {
+    if let Some(store) = store {
+        drop(store.close());
     }
 }
 

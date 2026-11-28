@@ -2,6 +2,9 @@
 
 mod block;
 mod chainlock;
+// evolite (BUG-257): the DGW check on real mainnet headers.
+#[cfg(test)]
+mod dgw_tests;
 mod filter;
 mod header;
 mod instantlock;

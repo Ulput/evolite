@@ -234,6 +234,7 @@ impl Chain {
         // Signed as the identity whose claim was checked, even if "Act as" moved on since
         // (FEAT-0021 r2 Should 3, as BUG-13).
         let (identity, signer) = Self::signing(wallet, keys, as_identity).await?;
+        // PV15 decision 1: the HIGH key found here signs, and only it ([`OneKey`]).
         let key = identity
             .public_keys()
             .values()
@@ -248,6 +249,7 @@ impl Chain {
             })
             .ok_or(tr!("The identity has no HIGH key from your phrase: there is nothing to sign the link with"))?
             .id();
+        let only = crate::key_signer::OneKey::new(&signer, key);
         let sdk = self.sdk().await?;
         let normalized = evolite_common::dpns::normalized(&label.to_lowercase());
         let query = DocumentQuery::new(contract.clone(), "identityVerify")
@@ -286,8 +288,7 @@ impl Chain {
                     "identityVerify",
                     &doc,
                     &identity_verify_json(label, url),
-                    key,
-                    &signer,
+                    &only,
                 )
                 .await
                 .map(|_| ()),
@@ -298,19 +299,12 @@ impl Chain {
                     "identityVerify",
                     &identity_verify_json(label, url),
                     None,
-                    &signer,
+                    &only,
                 )
                 .await
                 .map(|_| ()),
             (Some(doc), None) => documents
-                .delete_document_with_signer(
-                    &id,
-                    &contract_id,
-                    "identityVerify",
-                    &doc,
-                    key,
-                    &signer,
-                )
+                .delete_document_with_signer(&id, &contract_id, "identityVerify", &doc, &only)
                 .await
                 .map(|_| ()),
             (None, None) => Ok(()),

@@ -265,7 +265,6 @@ mod tests {
     /// BUG-160: a stopped funding holds a new one back until its «Continue» fails in this run.
     #[test]
     fn a_failed_continue_does_not_hold_a_new_funding_back() {
-        use key_wallet::dashcore::hashes::Hash;
         let lock = FundLock {
             txid: "ab".repeat(32),
             out_point: key_wallet::dashcore::OutPoint::new(

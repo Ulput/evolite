@@ -223,9 +223,11 @@ impl Chain {
         response: &Response,
     ) -> Result<[u8; 32], String> {
         use dpp::document::DocumentV0Getters;
-        let (_, signer) = who
+        let (key, signer) = who
             .signer(Purpose::AUTHENTICATION, SecurityLevel::HIGH)
             .ok_or(tr!("The identity has no HIGH key from your phrase: there is nothing to sign the answer to the app with"))?;
+        // PV15 decision 1: that key and only it ([`OneKey`]): never one App Connect added.
+        let only = crate::key_signer::OneKey::new(&signer, key.id());
         let document = wallet
             .identity()
             .create_document_with_signer(
@@ -234,7 +236,7 @@ impl Chain {
                 RESPONSE_TYPE,
                 &response_json(response),
                 None,
-                &signer,
+                &only,
             )
             .await
             .map_err(|e| e.to_string())?;
@@ -250,9 +252,11 @@ impl Chain {
         document: [u8; 32],
         response: &Response,
     ) -> Result<(), String> {
+        // PV15 decision 1: its HIGH key and only it ([`OneKey`]).
         let (key, signer) = who
             .signer(Purpose::AUTHENTICATION, SecurityLevel::HIGH)
             .ok_or(tr!("The identity has no HIGH key from your phrase: there is nothing to sign the answer to the app with"))?;
+        let only = crate::key_signer::OneKey::new(&signer, key.id());
         wallet
             .identity()
             .delete_document_by_values_with_signer(
@@ -261,8 +265,7 @@ impl Chain {
                 RESPONSE_TYPE,
                 &Identifier::from(document),
                 &response_json(response),
-                key.id(),
-                &signer,
+                &only,
             )
             .await
             .map(|_| ())

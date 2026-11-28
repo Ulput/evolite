@@ -445,7 +445,7 @@ fn network(at: u64, what: What, identity: &str, key: String) -> Entry {
 /// A `domain` document: the name it registered, when the identity owns the document. Before
 /// DPNS v3 `records.identity` need not be the owner, and a name passed on keeps it: a
 /// registration that was someone else's is no line of ours.
-fn name(doc: &Document, me: &Identifier, identity: &str) -> Option<Entry> {
+pub(crate) fn name(doc: &Document, me: &Identifier, identity: &str) -> Option<Entry> {
     if doc.owner_id() != *me {
         return None;
     }

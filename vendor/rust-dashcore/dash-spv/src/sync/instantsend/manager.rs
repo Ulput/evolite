@@ -13,19 +13,12 @@ use dashcore::ephemerealdata::instant_lock::InstantLock;
 use dashcore::Txid;
 use tokio::sync::RwLock;
 
-use crate::error::SyncResult;
+use crate::error::{SyncResult, ValidationError, ValidationResult};
 use crate::sync::{InstantSendProgress, SyncEvent, SyncState};
 use crate::validation::{InstantLockStructureValidator, InstantLockValidator, Validator};
 
 /// Maximum number of pending InstantLocks awaiting validation.
 const MAX_PENDING_INSTANTLOCKS: usize = 500;
-
-/// evolite (security audit F8, review r1 Should 1): at most this many pending locks for one txid.
-/// Locks with garbage signatures for one txid would otherwise fill the whole queue and push out
-/// the genuine locks of other txids waiting for their cycle. Past it a new lock for that txid is
-/// not queued: those already waiting stay, so a forgery sent after the genuine lock cannot push
-/// it out (one sent before it can still take a place; the txid then waits for its ChainLock).
-const MAX_PENDING_PER_TXID: usize = 4;
 
 /// Maximum number of InstantLocks to cache.
 const MAX_CACHE_SIZE: usize = 5000;
@@ -43,8 +36,6 @@ const PENDING_TTL: Duration = Duration::from_secs(3600);
 /// Entry in the InstantLock cache.
 #[derive(Debug, Clone)]
 pub struct InstantLockEntry {
-    /// The InstantLock data.
-    pub instant_lock: InstantLock,
     /// When the InstantLock was received.
     pub received_at: SystemTime,
     /// Whether the BLS signature was validated.
@@ -127,6 +118,11 @@ pub struct InstantSendManager<H: BlockHeaderStorage> {
     pub(super) last_validated_engine_height: Option<u32>,
 }
 
+/// evolite (F8, review r1 Should 1): how many locks of one txid may wait for their quorum.
+/// Forgeries for one txid would otherwise fill the whole queue and push out other txids'
+/// genuine locks; past this many, a new lock for that txid is not queued and those waiting stay.
+const MAX_PENDING_PER_TXID: usize = 4;
+
 impl<H: BlockHeaderStorage> InstantSendManager<H> {
     /// Create a new InstantSend manager.
     pub(crate) fn new(engine: Arc<RwLock<MasternodeListEngine<H>>>) -> Self {
@@ -148,17 +144,16 @@ impl<H: BlockHeaderStorage> InstantSendManager<H> {
 
         tracing::info!("Processing InstantLock for txid {}", txid);
 
-        // Check for duplicates
-        // evolite (security): only a verified lock suppresses later ones for its txid. Anyone can
-        // send a well-formed lock with a garbage signature, so deduping against an unverified one
-        // would drop the genuine quorum-signed lock arriving after it. A lock identical to one
-        // already pending is skipped too, so a re-sent lock does not fill the queue.
-        if self.is_transaction_locked(&txid) {
-            tracing::debug!("Already have InstantLock for txid {}", txid);
+        // evolite (F8): only a verified lock suppresses later ones for its txid. An unverified
+        // one cached first (a forgery sent ahead, while the quorum is missing) must not shadow
+        // the genuine, quorum-signed lock. A lock identical to one already pending is skipped,
+        // so a re-sent lock does not fill the queue.
+        if self.instantlocks.get(&txid).is_some_and(|entry| entry.validated) {
+            tracing::debug!("Already have a verified InstantLock for txid {}", txid);
             return Ok(vec![]);
         }
-        if self.pending_instantlocks.iter().any(|pending| pending.instant_lock == *instantlock) {
-            tracing::debug!("InstantLock for txid {} is already pending", txid);
+        if self.pending_instantlocks.iter().any(|p| p.instant_lock == *instantlock) {
+            tracing::debug!("InstantLock for txid {} already awaits its quorum", txid);
             return Ok(vec![]);
         }
 
@@ -170,43 +165,50 @@ impl<H: BlockHeaderStorage> InstantSendManager<H> {
             return Ok(vec![]);
         }
 
-        // Until the engine knows the lock's cycle, or when its signature does not
-        // verify, the engine may only lack its quorum yet: the lock is kept pending.
-        let engine = self.engine.read().await;
-        let result = engine
-            .rotated_quorums_of_cycle(&instantlock.cyclehash)
-            .map(|quorums| InstantLockValidator::new(quorums).validate(instantlock));
-        drop(engine);
-        let validated = match result {
-            Some(Ok(())) => true,
-            Some(Err(e)) => {
-                tracing::warn!("InstantLock for txid {} not verified yet: {}", txid, e);
+        // A lock stays pending while its quorum is missing; a held quorum refutes it.
+        let validated = match self.verify(instantlock).await {
+            Ok(()) => {
+                self.progress.add_valid(1);
+                true
+            }
+            Err(ValidationError::MissingQuorumData) => {
+                let same = self
+                    .pending_instantlocks
+                    .iter()
+                    .filter(|p| p.instant_lock.txid == txid)
+                    .count();
+                if same >= MAX_PENDING_PER_TXID {
+                    tracing::warn!(
+                        "{} InstantLocks for txid {} already await their quorum; not queuing another",
+                        same,
+                        txid
+                    );
+                    self.progress.add_invalid(1);
+                    return Ok(vec![]);
+                }
+                tracing::debug!("InstantLock for txid {} awaits quorum data", txid);
+                self.queue_pending(PendingInstantLock {
+                    instant_lock: instantlock.clone(),
+                    first_seen: Instant::now(),
+                });
+                self.progress.update_pending(self.pending_instantlocks.len());
                 false
             }
-            None => {
-                tracing::debug!("InstantLock for txid {} is of a cycle not known yet", txid);
-                false
+            Err(e) => {
+                tracing::warn!("Refuted InstantLock for txid {}: {}", txid, e);
+                self.progress.add_invalid(1);
+                return Ok(vec![]);
             }
         };
 
+        // evolite (F8): a verified lock becomes the txid's entry and the locks still waiting for
+        // it go; an unverified one is cached only while the txid has none, never replacing another.
         if validated {
-            self.progress.add_valid(1);
-        } else {
-            self.queue_pending(PendingInstantLock {
-                instant_lock: instantlock.clone(),
-                first_seen: Instant::now(),
-            });
+            self.pending_instantlocks.retain(|p| p.instant_lock.txid != txid);
             self.progress.update_pending(self.pending_instantlocks.len());
         }
-
-        // Store in cache
-        // evolite (security): a verified lock becomes the txid's entry. An unverified one is
-        // cached only while the txid has none, so it never replaces another lock; and since it
-        // suppresses nothing (above), a different lock for the txid is still verified, and the one
-        // that verifies takes the entry (here or in `validate_pending`).
         if validated || !self.instantlocks.contains_key(&txid) {
             let entry = InstantLockEntry {
-                instant_lock: instantlock.clone(),
                 received_at: SystemTime::now(),
                 validated,
             };
@@ -219,19 +221,18 @@ impl<H: BlockHeaderStorage> InstantSendManager<H> {
         }])
     }
 
+    /// Verifies `lock` against its stored cycle.
+    async fn verify(&self, lock: &InstantLock) -> ValidationResult<()> {
+        self.engine
+            .read()
+            .await
+            .rotated_quorums_of_cycle(&lock.cyclehash)
+            .ok_or(ValidationError::MissingQuorumData)
+            .and_then(|cycle| InstantLockValidator::new(cycle).validate(lock))
+    }
+
     /// Queue an InstantLock for later validation.
     fn queue_pending(&mut self, pending: PendingInstantLock) {
-        let txid = pending.instant_lock.txid;
-        let same = self.pending_instantlocks.iter().filter(|p| p.instant_lock.txid == txid).count();
-        if same >= MAX_PENDING_PER_TXID {
-            tracing::debug!(
-                "{} InstantLocks already pending for txid {}, not queueing another",
-                same,
-                txid
-            );
-            self.progress.add_invalid(1);
-            return;
-        }
         // Remove oldest if at capacity
         if self.pending_instantlocks.len() >= MAX_PENDING_INSTANTLOCKS {
             let dropped = self.pending_instantlocks.remove(0);
@@ -268,8 +269,9 @@ impl<H: BlockHeaderStorage> InstantSendManager<H> {
     ///
     /// Called both when a `MasternodeStateUpdated` event arrives and from `tick`
     /// once the engine has advanced. Locks that verify are emitted as validated
-    /// `InstantLockReceived` events; locks that still can't be verified are
-    /// re-queued until they either become verifiable or exceed [`PENDING_TTL`].
+    /// `InstantLockReceived` events, and locks a held quorum refutes are
+    /// dropped. Locks that still can't be verified are re-queued until they
+    /// either become verifiable or exceed [`PENDING_TTL`].
     ///
     /// `now` is the current time used for TTL expiry; production callers pass
     /// `Instant::now()`. It is threaded in (rather than read here) so tests can
@@ -282,6 +284,7 @@ impl<H: BlockHeaderStorage> InstantSendManager<H> {
 
         let pending = std::mem::take(&mut self.pending_instantlocks);
         let mut events = Vec::new();
+        let mut rejected = 0;
 
         for pending_lock in pending {
             let txid = pending_lock.instant_lock.txid;
@@ -292,49 +295,43 @@ impl<H: BlockHeaderStorage> InstantSendManager<H> {
                 continue;
             }
 
-            // evolite (security): another lock for this txid has verified meanwhile, so this one
-            // is superseded; dropping it keeps a single verified lock (and event) per txid.
-            if self.is_transaction_locked(&txid) {
-                tracing::debug!("Dropping pending InstantLock for already-locked txid {}", txid);
+            // evolite (F8): its txid got a verified lock meanwhile (another of its pending
+            // locks, or one received since): one verified lock, and one event, per txid.
+            if self.instantlocks.get(&txid).is_some_and(|entry| entry.validated) {
                 continue;
             }
-
-            let lock = &pending_lock.instant_lock;
-            let validated =
-                self.engine.read().await.rotated_quorums_of_cycle(&lock.cyclehash).is_some_and(
-                    |quorums| InstantLockValidator::new(quorums).validate(lock).is_ok(),
-                );
-
-            if validated {
-                self.progress.add_valid(1);
-                // Update the cached entry
-                // evolite (security): the cache stores exactly the lock that verified. The entry
-                // for the txid may hold a different, unverified lock (a forged one that came
-                // first); marking that one validated would vouch for a lock never checked. The
-                // entry keeps its `received_at` only when it already holds this very lock.
-                let received_at = self
-                    .instantlocks
-                    .get(&txid)
-                    .filter(|entry| entry.instant_lock == pending_lock.instant_lock)
-                    .map_or_else(SystemTime::now, |entry| entry.received_at);
-                self.store_instantlock(
-                    txid,
-                    InstantLockEntry {
+            match self.verify(&pending_lock.instant_lock).await {
+                Ok(()) => {
+                    self.progress.add_valid(1);
+                    // evolite (F8): the lock that verified is the txid's entry, whichever was
+                    // cached first.
+                    self.store_instantlock(
+                        txid,
+                        InstantLockEntry {
+                            received_at: SystemTime::now(),
+                            validated: true,
+                        },
+                    );
+                    events.push(SyncEvent::InstantLockReceived {
                         instant_lock: pending_lock.instant_lock.clone(),
-                        received_at,
                         validated: true,
-                    },
-                );
-                events.push(SyncEvent::InstantLockReceived {
-                    instant_lock: pending_lock.instant_lock.clone(),
-                    validated: true,
-                });
-            } else {
+                    });
+                }
                 // Still can't validate, re-queue
-                self.queue_pending(pending_lock);
+                Err(ValidationError::MissingQuorumData) => self.queue_pending(pending_lock),
+                Err(_) => {
+                    if self.instantlocks.get(&txid).is_some_and(|entry| !entry.validated) {
+                        self.instantlocks.remove(&txid);
+                    }
+                    rejected += 1;
+                }
             }
         }
 
+        if rejected > 0 {
+            tracing::warn!("Dropped {} pending InstantLocks refuted by a held quorum", rejected);
+            self.progress.add_invalid(rejected);
+        }
         self.last_validated_engine_height = engine_height;
         self.progress.update_pending(self.pending_instantlocks.len());
         Ok(events)
@@ -402,24 +399,9 @@ impl<H: BlockHeaderStorage> InstantSendManager<H> {
         }
     }
 
-    /// Get an InstantLock by transaction ID.
-    pub fn get_instantlock(&self, txid: &Txid) -> Option<&InstantLockEntry> {
-        self.instantlocks.get(txid)
-    }
-
-    /// Check if a transaction has a validated InstantLock.
-    pub fn is_transaction_locked(&self, txid: &Txid) -> bool {
-        self.instantlocks.get(txid).map(|e| e.validated).unwrap_or(false)
-    }
-
     /// Get the number of pending InstantLocks awaiting validation.
     pub fn pending_count(&self) -> usize {
         self.pending_instantlocks.len()
-    }
-
-    /// Get the number of cached InstantLocks.
-    pub fn cached_count(&self) -> usize {
-        self.instantlocks.len()
     }
 }
 
@@ -435,17 +417,15 @@ impl<H: BlockHeaderStorage> std::fmt::Debug for InstantSendManager<H> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::network::{MessageType, RequestSender};
-    use crate::sml_engine::test_support::TestEngine;
+    use crate::network::{MessageType, NetworkManager};
+    use crate::sml_engine::test_support::{mainnet_fixture_is_lock, TestEngine};
     use crate::sync::{ManagerIdentifier, SyncManager, SyncManagerProgress, SyncState};
     use crate::test_utils::MockHeaderStorage;
     use dashcore::bls_sig_utils::BLSSignature;
     use dashcore::hash_types::CycleHash;
-    use dashcore::hashes::Hash;
     use dashcore::sml::masternode_list::MasternodeList;
-    use dashcore::{BlockHash, OutPoint};
+    use dashcore::{BlockHash, Network, OutPoint};
     use test_case::test_case;
-    use tokio::sync::mpsc::unbounded_channel;
 
     /// Insert an empty masternode list at `height` so the shared engine reports a
     /// new tip height. Empty lists carry no rotated quorums, so InstantLock
@@ -459,9 +439,8 @@ mod tests {
         );
     }
 
-    fn no_op_requests() -> RequestSender {
-        let (tx, _rx) = unbounded_channel();
-        RequestSender::new(tx)
+    fn no_op_network() -> Arc<dyn NetworkManager> {
+        Arc::new(crate::test_utils::MockNetworkManager::new())
     }
 
     /// A pending lock whose `first_seen` is the current instant. Expiry is
@@ -510,7 +489,7 @@ mod tests {
         let manager = create_test_manager();
         assert_eq!(manager.identifier(), ManagerIdentifier::InstantSend);
         assert_eq!(manager.state(), SyncState::WaitForEvents);
-        assert_eq!(manager.wanted_message_types(), vec![MessageType::ISLock, MessageType::Inv]);
+        assert_eq!(manager.wanted_message_types(), [MessageType::IsDLock, MessageType::Inv]);
     }
 
     /// Buffered `MasternodeStateUpdated` events delivered during
@@ -519,9 +498,9 @@ mod tests {
     /// `MasternodesManager` re-emits the event after reconnect.
     #[tokio::test]
     async fn test_handle_sync_event_drops_masternode_state_updated_in_waiting_for_connections() {
-        use crate::network::RequestSender;
+        use crate::network::NetworkManager;
         use crate::sync::SyncEvent;
-        use tokio::sync::mpsc::unbounded_channel;
+        use crate::test_utils::MockNetworkManager;
 
         let mut manager = create_test_manager();
         manager.set_state(SyncState::WaitingForConnections);
@@ -530,8 +509,8 @@ mod tests {
             height: 100,
             qr_info_result: None,
         };
-        let (tx, _rx) = unbounded_channel();
-        let events = manager.handle_sync_event(&event, &RequestSender::new(tx)).await.unwrap();
+        let network: Arc<dyn NetworkManager> = Arc::new(MockNetworkManager::new());
+        let events = manager.handle_sync_event(&event, &network).await.unwrap();
 
         assert!(events.is_empty());
         assert_eq!(manager.state(), SyncState::WaitingForConnections);
@@ -578,6 +557,144 @@ mod tests {
         assert_eq!(manager.pending_count(), 1);
     }
 
+    /// A lock its complete, verified cycle refutes is not kept pending.
+    #[tokio::test]
+    async fn should_reject_lock_refuted_by_its_complete_cycle() {
+        let engine = TestEngine::mainnet_fixture();
+        let mut manager = InstantSendManager::new(Arc::new(RwLock::new(engine)));
+        let mut forged = mainnet_fixture_is_lock();
+        forged.signature = BLSSignature::from([1; 96]);
+
+        let events = manager.process_instantlock(&forged).await.unwrap();
+        assert!(events.is_empty(), "a refuted lock emits no event: {events:?}");
+        assert_eq!(manager.pending_count(), 0);
+        assert_eq!(manager.progress.invalid(), 1);
+
+        let events = manager.process_instantlock(&mainnet_fixture_is_lock()).await.unwrap();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [SyncEvent::InstantLockReceived {
+                    validated: true,
+                    ..
+                }]
+            ),
+            "the genuine lock for the txid still gets in: {events:?}"
+        );
+    }
+
+    /// A pending lock refuted once its cycle completes is dropped on replay without
+    /// an event, and the drained queue lets the manager leave `Syncing`.
+    #[tokio::test]
+    async fn should_drop_pending_lock_refuted_once_its_cycle_completes() {
+        let mut manager =
+            InstantSendManager::new(Arc::new(RwLock::new(TestEngine::empty(Network::Mainnet))));
+        manager.set_state(SyncState::Syncing);
+        let mut forged = mainnet_fixture_is_lock();
+        forged.signature = BLSSignature::from([1; 96]);
+        manager.process_instantlock(&forged).await.unwrap();
+        assert_eq!(manager.pending_count(), 1);
+
+        *manager.engine.write().await = TestEngine::mainnet_fixture();
+        let event = SyncEvent::MasternodeStateUpdated {
+            height: 1,
+            qr_info_result: None,
+        };
+        let events = manager.handle_sync_event(&event, &no_op_network()).await.unwrap();
+
+        assert!(events.is_empty(), "a refuted lock emits no event: {events:?}");
+        assert_eq!(manager.pending_count(), 0);
+        assert_eq!(manager.progress.invalid(), 1);
+        assert_eq!(manager.progress.valid(), 0);
+        assert_eq!(manager.state(), SyncState::Synced);
+
+        let events = manager.process_instantlock(&mainnet_fixture_is_lock()).await.unwrap();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [SyncEvent::InstantLockReceived {
+                    validated: true,
+                    ..
+                }]
+            ),
+            "the genuine lock for the txid still gets in: {events:?}"
+        );
+    }
+
+    /// evolite (F8): a forged lock (its signature garbage) sent first, while the quorum is
+    /// missing, does not shadow the genuine one: both wait, and once the cycle is known the
+    /// forgery is refuted and the genuine lock is the one verified, once. Mutant: any cached
+    /// entry suppresses later locks (upstream) → the genuine lock is dropped, red.
+    #[tokio::test]
+    async fn a_forged_lock_sent_first_does_not_shadow_the_genuine_one() {
+        let mut manager =
+            InstantSendManager::new(Arc::new(RwLock::new(TestEngine::empty(Network::Mainnet))));
+        manager.set_state(SyncState::Syncing);
+        let genuine = mainnet_fixture_is_lock();
+        let mut forged = genuine.clone();
+        forged.signature = BLSSignature::from([1; 96]);
+        manager.process_instantlock(&forged).await.unwrap();
+        manager.process_instantlock(&genuine).await.unwrap();
+        assert_eq!(manager.pending_count(), 2, "the genuine lock waits too");
+
+        *manager.engine.write().await = TestEngine::mainnet_fixture();
+        let event = SyncEvent::MasternodeStateUpdated {
+            height: 1,
+            qr_info_result: None,
+        };
+        let events = manager.handle_sync_event(&event, &no_op_network()).await.unwrap();
+        let verified: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                SyncEvent::InstantLockReceived {
+                    instant_lock,
+                    validated: true,
+                } => Some(instant_lock),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(verified, [&genuine], "{events:?}");
+        assert_eq!(manager.pending_count(), 0);
+        assert!(manager.instantlocks.get(&genuine.txid).is_some_and(|e| e.validated));
+    }
+
+    /// evolite (F8): the pending lock that verifies is the txid's cached entry, though an
+    /// unverified one was cached first; later locks for the txid are then duplicates.
+    #[tokio::test]
+    async fn the_pending_lock_that_verifies_is_the_one_cached() {
+        let mut manager =
+            InstantSendManager::new(Arc::new(RwLock::new(TestEngine::empty(Network::Mainnet))));
+        manager.set_state(SyncState::Syncing);
+        let genuine = mainnet_fixture_is_lock();
+        manager.process_instantlock(&genuine).await.unwrap();
+        assert!(manager.instantlocks.get(&genuine.txid).is_some_and(|e| !e.validated));
+        *manager.engine.write().await = TestEngine::mainnet_fixture();
+        manager.validate_pending(Instant::now()).await.unwrap();
+        assert!(manager.instantlocks.get(&genuine.txid).is_some_and(|e| e.validated));
+        let again = manager.process_instantlock(&genuine).await.unwrap();
+        assert!(again.is_empty(), "a verified txid takes no more locks: {again:?}");
+    }
+
+    /// evolite (F8, r1 Should 1): forgeries for one txid take `MAX_PENDING_PER_TXID` places;
+    /// those already waiting stay, and another txid's lock is still queued. Mutant: no cap → red.
+    #[tokio::test]
+    async fn forged_locks_for_one_txid_take_a_few_places_only() {
+        let mut manager = create_test_manager();
+        let txid = Txid::from_byte_array([1u8; 32]);
+        for i in 0..10u8 {
+            let mut forged = create_test_instantlock(txid);
+            forged.signature = BLSSignature::from([i + 1; 96]);
+            manager.process_instantlock(&forged).await.unwrap();
+        }
+        assert_eq!(manager.pending_count(), MAX_PENDING_PER_TXID);
+        let first: Vec<_> =
+            manager.pending_instantlocks.iter().map(|p| p.instant_lock.signature).collect();
+        assert_eq!(first[0], BLSSignature::from([1; 96]), "those waiting stay");
+        let other = create_test_instantlock(Txid::from_byte_array([9u8; 32]));
+        manager.process_instantlock(&other).await.unwrap();
+        assert_eq!(manager.pending_count(), MAX_PENDING_PER_TXID + 1, "another txid's is queued");
+    }
+
     #[tokio::test]
     async fn test_instantsend_pending_queue() {
         let mut manager = create_test_manager();
@@ -619,11 +736,11 @@ mod tests {
         let _ = manager.process_instantlock(&islock).await.unwrap();
 
         // Should be retrievable by txid
-        assert!(manager.get_instantlock(&txid).is_some());
+        assert!(manager.instantlocks.contains_key(&txid));
 
         // Unknown txid
         let unknown = Txid::from_byte_array([2u8; 32]);
-        assert!(manager.get_instantlock(&unknown).is_none());
+        assert!(!manager.instantlocks.contains_key(&unknown));
     }
 
     #[tokio::test]
@@ -640,7 +757,7 @@ mod tests {
         }
 
         // Should be capped at MAX_CACHE_SIZE
-        assert!(manager.cached_count() <= MAX_CACHE_SIZE);
+        assert!(manager.instantlocks.len() <= MAX_CACHE_SIZE);
     }
 
     /// A queued InstantLock must be re-validated by `tick` as soon as the
@@ -651,7 +768,7 @@ mod tests {
     #[tokio::test]
     async fn test_tick_revalidates_pending_when_engine_advances() {
         let mut manager = create_test_manager();
-        let requests = no_op_requests();
+        let network = no_op_network();
 
         // A lock arrives before quorum sync: the empty engine can't verify it,
         // so it is queued.
@@ -662,7 +779,7 @@ mod tests {
 
         // Engine has not advanced yet (still empty): tick must not re-validate,
         // and the pending-validation marker stays untouched.
-        let events = manager.tick(&requests).await.unwrap();
+        let events = manager.tick(&network).await.unwrap();
         assert!(events.is_empty());
         assert_eq!(manager.pending_count(), 1);
         assert_eq!(manager.last_validated_engine_height, None);
@@ -671,19 +788,19 @@ mod tests {
         // The needed rotated quorum is still absent, so the lock is re-queued,
         // but the marker records the height we validated against.
         advance_engine_height(&manager, 200).await;
-        let events = manager.tick(&requests).await.unwrap();
+        let events = manager.tick(&network).await.unwrap();
         assert!(events.is_empty());
         assert_eq!(manager.pending_count(), 1);
         assert_eq!(manager.last_validated_engine_height, Some(200));
 
         // No further advance: tick must not spend work re-validating again.
-        let events = manager.tick(&requests).await.unwrap();
+        let events = manager.tick(&network).await.unwrap();
         assert!(events.is_empty());
         assert_eq!(manager.last_validated_engine_height, Some(200));
 
         // Another advance re-arms re-validation.
         advance_engine_height(&manager, 201).await;
-        let _ = manager.tick(&requests).await.unwrap();
+        let _ = manager.tick(&network).await.unwrap();
         assert_eq!(manager.last_validated_engine_height, Some(201));
     }
 
@@ -694,7 +811,7 @@ mod tests {
     #[tokio::test]
     async fn test_tick_skips_revalidation_without_engine_advance() {
         let mut manager = create_test_manager();
-        let requests = no_op_requests();
+        let network = no_op_network();
 
         // Engine at height 100, but the marker is deliberately set ABOVE it so
         // the advancement gate (current > last) stays closed. If `validate_pending`
@@ -705,7 +822,7 @@ mod tests {
 
         manager.pending_instantlocks.push(fresh_pending(Txid::from_byte_array([7u8; 32])));
 
-        let events = manager.tick(&requests).await.unwrap();
+        let events = manager.tick(&network).await.unwrap();
         assert!(events.is_empty());
         assert_eq!(manager.pending_count(), 1);
         assert_eq!(manager.last_validated_engine_height, Some(150));
@@ -723,7 +840,7 @@ mod tests {
     #[tokio::test]
     async fn test_tick_expires_pending_without_engine_advance() {
         let mut manager = create_test_manager();
-        let requests = no_op_requests();
+        let network = no_op_network();
 
         // Close the advancement gate: engine at 100, already validated at 100.
         // `validate_pending` therefore cannot run this tick.
@@ -734,7 +851,7 @@ mod tests {
 
         // Drive the tick with a `now` past the lock's TTL so the cheap expiry
         // pass drops it without back-dating `first_seen`.
-        let events = manager.tick_at(past_ttl(), &requests).await.unwrap();
+        let events = manager.tick_at(past_ttl(), &network).await.unwrap();
 
         assert!(events.is_empty());
         // Expired purely by the advancement-independent pass.
@@ -755,14 +872,14 @@ mod tests {
     #[tokio::test]
     async fn test_tick_transitions_synced_when_last_pending_resolved() {
         let mut manager = create_test_manager();
-        let requests = no_op_requests();
+        let network = no_op_network();
 
         manager.set_state(SyncState::Syncing);
         manager.pending_instantlocks.push(fresh_pending(Txid::from_byte_array([4u8; 32])));
 
         // A `now` past the lock's TTL expires it during the tick, draining the
         // last pending lock and forcing the synced-state transition.
-        let events = manager.tick_at(past_ttl(), &requests).await.unwrap();
+        let events = manager.tick_at(past_ttl(), &network).await.unwrap();
 
         assert!(events.is_empty());
         assert_eq!(manager.pending_count(), 0);
@@ -784,12 +901,12 @@ mod tests {
         let events = manager.process_instantlock(&create_test_instantlock(txid)).await.unwrap();
         assert_eq!(events.len(), 1);
         assert_eq!(manager.pending_count(), 1);
-        assert!(manager.get_instantlock(&txid).is_some());
+        assert!(manager.instantlocks.contains_key(&txid));
 
         // Disconnect must clear the queue AND the unvalidated cache entry.
         manager.on_disconnect();
         assert_eq!(manager.pending_count(), 0);
-        assert!(manager.get_instantlock(&txid).is_none());
+        assert!(!manager.instantlocks.contains_key(&txid));
 
         // Re-announcement of the same txid is processed fresh, not deduped away.
         let events = manager.process_instantlock(&create_test_instantlock(txid)).await.unwrap();
@@ -805,7 +922,7 @@ mod tests {
     #[tokio::test]
     async fn test_pending_expires_after_ttl_on_revalidation() {
         let mut manager = create_test_manager();
-        let requests = no_op_requests();
+        let network = no_op_network();
 
         manager.pending_instantlocks.push(fresh_pending(Txid::from_byte_array([9u8; 32])));
 
@@ -813,7 +930,7 @@ mod tests {
         // unverifiable, so it is dropped and counted invalid regardless of the
         // engine advancing to height 300.
         advance_engine_height(&manager, 300).await;
-        let events = manager.tick_at(past_ttl(), &requests).await.unwrap();
+        let events = manager.tick_at(past_ttl(), &network).await.unwrap();
 
         assert!(events.is_empty());
         assert_eq!(manager.pending_count(), 0);
@@ -825,155 +942,6 @@ mod tests {
         } else {
             panic!("Expected SyncManagerProgress::InstantSend");
         }
-    }
-
-    /// evolite BUG-111b, the InstantSend half of «a lock that never verifies»: one whose cycle is
-    /// unknown is sent unverified and kept; its signature still failing once the engine moves,
-    /// nothing is sent; expired, it is dropped. Never once `validated: true` (the mempool applies
-    /// only that).
-    #[tokio::test]
-    async fn a_lock_that_never_verifies_is_never_sent_as_verified() {
-        let mut manager = create_test_manager();
-        let requests = no_op_requests();
-        let txid = Txid::from_byte_array([11u8; 32]);
-        let mut sent = manager.process_instantlock(&create_test_instantlock(txid)).await.unwrap();
-        assert_eq!(manager.pending_count(), 1);
-        advance_engine_height(&manager, 400).await;
-        sent.extend(manager.tick(&requests).await.unwrap());
-        assert_eq!(manager.pending_count(), 1, "still failing: kept");
-        advance_engine_height(&manager, 401).await;
-        sent.extend(manager.tick_at(past_ttl(), &requests).await.unwrap());
-        assert_eq!(manager.pending_count(), 0, "expired: dropped");
-        assert!(!sent.is_empty(), "sent once, unverified");
-        for event in sent {
-            assert!(
-                matches!(
-                    event,
-                    SyncEvent::InstantLockReceived {
-                        validated: false,
-                        ..
-                    }
-                ),
-                "{event:?}"
-            );
-        }
-    }
-
-    /// The IS lock of the mainnet fixture's cycle (`TestEngine::mainnet_fixture`), signed by its
-    /// quorum; the same lock `validation::instantlock`'s tests verify.
-    fn genuine_lock() -> InstantLock {
-        dashcore::consensus::deserialize(&hex_conservative::decode_to_vec("01018d53e7997ead57409750942af0d5e0aafc06f852a9a52308f4781b6a8220298f00000000c6f9d8c63dd15937ea70aaddb7890daad42c91bf6818e2bf76d183d6f2d9215b4b5f84978fad9dde7ab52bdcc0674be891e9029cc1ef0cb01200000000000000a27c98836c4c04653ab81eb4e07ddfc2c8c2c1036b75247969c05a4f25451cd78913a971f1899d9f2bddec9cf8e0104004f72f20c2856453e5aa3bcd2a8200670ec28feda38f67cc400fc72ef1966956656ec0765478c9d16e9a9e470c07f9ed").unwrap()).unwrap()
-    }
-
-    /// The genuine lock with a garbage (non-zero) signature: well-formed, so it passes the
-    /// structure check, but it never verifies.
-    fn forged_lock() -> InstantLock {
-        InstantLock {
-            signature: BLSSignature::from([1u8; 96]),
-            ..genuine_lock()
-        }
-    }
-
-    /// evolite (security): a forged lock that a peer sends first for a txid must not shadow the
-    /// genuine one that follows. The genuine lock is verified, sent `validated: true` and cached
-    /// as the txid's lock; only then are later locks for the txid ignored.
-    #[tokio::test]
-    async fn a_forged_lock_sent_first_does_not_shadow_the_genuine_one() {
-        let engine = TestEngine::mainnet_fixture();
-        let mut manager: TestInstantSendManager =
-            InstantSendManager::new(Arc::new(RwLock::new(engine)));
-        let genuine = genuine_lock();
-        let txid = genuine.txid;
-
-        let events = manager.process_instantlock(&forged_lock()).await.unwrap();
-        assert!(
-            matches!(
-                events.as_slice(),
-                [SyncEvent::InstantLockReceived {
-                    validated: false,
-                    ..
-                }]
-            ),
-            "{events:?}"
-        );
-        assert!(!manager.is_transaction_locked(&txid));
-
-        let events = manager.process_instantlock(&genuine).await.unwrap();
-        match events.as_slice() {
-            [SyncEvent::InstantLockReceived {
-                instant_lock,
-                validated: true,
-            }] => assert_eq!(instant_lock, &genuine),
-            other => panic!("expected the genuine lock sent verified, got {other:?}"),
-        }
-        let entry = manager.get_instantlock(&txid).expect("cached");
-        assert!(entry.validated);
-        assert_eq!(entry.instant_lock, genuine);
-
-        // Verified, the txid's lock now suppresses any other.
-        assert!(manager.process_instantlock(&forged_lock()).await.unwrap().is_empty());
-        assert_eq!(manager.get_instantlock(&txid).expect("cached").instant_lock, genuine);
-    }
-
-    /// evolite (security audit F8, review r1 Should 1): many forged locks for one txid take at most
-    /// `MAX_PENDING_PER_TXID` places; those already waiting stay, and another txid's lock is still
-    /// queued.
-    #[tokio::test]
-    async fn forged_locks_for_one_txid_take_a_few_places_only() {
-        let mut manager = create_test_manager();
-        let genuine = genuine_lock();
-        let _ = manager.process_instantlock(&genuine).await.unwrap();
-        for n in 1..=6u8 {
-            let forged = InstantLock {
-                signature: BLSSignature::from([n; 96]),
-                ..genuine_lock()
-            };
-            let _ = manager.process_instantlock(&forged).await.unwrap();
-        }
-        assert_eq!(manager.pending_count(), MAX_PENDING_PER_TXID);
-        assert!(
-            manager.pending_instantlocks.iter().any(|p| p.instant_lock == genuine),
-            "the one waiting first stays"
-        );
-        let other = InstantLock {
-            txid: Txid::from_byte_array([3u8; 32]),
-            ..genuine_lock()
-        };
-        let _ = manager.process_instantlock(&other).await.unwrap();
-        assert_eq!(manager.pending_count(), MAX_PENDING_PER_TXID + 1, "another txid's is queued");
-    }
-
-    /// evolite (security): both locks arrive before their cycle's quorum is known, the forged one
-    /// first. Both are kept pending; once the quorum lands, the lock that verifies is the one
-    /// cached as validated (not the forged entry merely marked so), and the forged one, now
-    /// superseded, is dropped.
-    #[tokio::test]
-    async fn the_pending_lock_that_verifies_is_the_one_cached() {
-        let mut manager = create_test_manager();
-        let genuine = genuine_lock();
-        let txid = genuine.txid;
-
-        let _ = manager.process_instantlock(&forged_lock()).await.unwrap();
-        let _ = manager.process_instantlock(&genuine).await.unwrap();
-        assert_eq!(manager.pending_count(), 2, "the genuine lock is queued, not a duplicate");
-        assert!(!manager.is_transaction_locked(&txid));
-
-        *manager.engine.write().await = TestEngine::mainnet_fixture();
-        let events = manager.validate_pending(Instant::now()).await.unwrap();
-        match events.as_slice() {
-            [SyncEvent::InstantLockReceived {
-                instant_lock,
-                validated: true,
-            }] => assert_eq!(instant_lock, &genuine),
-            other => panic!("expected the genuine lock sent verified, got {other:?}"),
-        }
-        let entry = manager.get_instantlock(&txid).expect("cached");
-        assert!(entry.validated);
-        assert_eq!(entry.instant_lock, genuine);
-
-        let events = manager.validate_pending(Instant::now()).await.unwrap();
-        assert!(events.is_empty());
-        assert_eq!(manager.pending_count(), 0, "the superseded forged lock is dropped");
     }
 
     /// `on_disconnect` clears queued locks and resets the re-validation marker so

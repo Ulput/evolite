@@ -265,7 +265,6 @@ async fn app_links_are_checked_before_anything_is_signed() {
 /// counted them twice and would have let a payment of more than the wallet has through.
 #[test]
 fn a_coin_two_accounts_hold_does_not_pay_twice() {
-    use key_wallet::dashcore::hashes::Hash;
     use key_wallet::wallet::managed_wallet_info::ManagedWalletInfo;
     use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
     let keys = keys_of(PHRASE).unwrap();
@@ -333,7 +332,6 @@ async fn a_dust_payment_is_refused_before_it_is_built() {
 /// a contact's payment, which the library funds with any coin, waits for others' coins.
 #[test]
 fn a_payment_waits_for_coins_that_are_not_final() {
-    use key_wallet::dashcore::hashes::Hash;
     use key_wallet::wallet::ManagedWalletInfo;
     let keys = keys_of(PHRASE).unwrap();
     let wallet = |coins: &[(u8, u64, bool, bool)]| {
@@ -397,7 +395,6 @@ fn a_payment_waits_for_coins_that_are_not_final() {
 
 /// `(value, in a block, InstantSend-locked, own change)` of each coin.
 fn wallet_of_coins(coins: &[(u64, bool, bool, bool)]) -> key_wallet::wallet::ManagedWalletInfo {
-    use key_wallet::dashcore::hashes::Hash;
     let keys = keys_of(PHRASE).unwrap();
     let mut info = key_wallet::wallet::ManagedWalletInfo::from_wallet(&keys, 0);
     let address = key_wallet::dashcore::Address::new(
@@ -570,7 +567,6 @@ fn an_own_spend_is_a_line_only_when_it_went_through() {
 /// A wallet whose BIP44 account 0 holds `coins` (value, final) at its own first address: coins a
 /// payment can sign for (SPV Б2, item 3). Not final: InstantSend-marked by a lock not verified.
 fn wallet_of_own_coins(coins: &[(u64, bool)]) -> key_wallet::wallet::ManagedWalletInfo {
-    use key_wallet::dashcore::hashes::Hash;
     use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
     let keys = keys_of(PHRASE).unwrap();
     let mut info = key_wallet::wallet::ManagedWalletInfo::from_wallet(&keys, 0);

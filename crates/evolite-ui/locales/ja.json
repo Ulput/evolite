@@ -1,6 +1,4 @@
 {
-  "Reading the app's request…": "アプリのリクエストを読み込んでいます…",
-  "evolite reads the app's contract and its owner from Platform and checks the proofs. It can take up to half a minute.": "evolite は Platform からアプリのコントラクトとその所有者を読み込み、証明を確認しています。最大 30 秒ほどかかることがあります。",
   "Spent {} of {} · until {} · {} by the earlier keys": "{1} のうち {0} 使用 · {2} まで · 以前の鍵で {3}",
   "Spent: checking… of {} · until {} · {} by the earlier keys": "使用：確認中… {} のうち · {} まで · 以前の鍵で {}",
   "Spent {} of {} · until {} · by the earlier keys: not known": "{1} のうち {0} 使用 · {2} まで · 以前の鍵で：不明",
@@ -2990,9 +2988,6 @@
   "Hide details": "詳細を隠す",
   "Nothing was spent. Try again; if it happens again, “Details” shows what Platform answered.": "何も使われていません。再試行してください。再び起きる場合は「詳細」に Platform の応答が表示されます。",
   "You can give or put up for sale one copy on the model's page in the Workshop.": "1 部ずつなら「ワークショップ」のモデルのページで贈ったり販売に出したりできます。",
-  "A label for the request (optional)": "リクエストのラベル（任意）",
-  "For example, invoice No. 14": "例：請求書 No. 14",
-  "The payer and anyone with the link or the QR code will see it": "支払う人と、リンクや QR コードを持つ人全員に表示されます",
   "This is not a Dash address or @name": "Dash アドレスでも @名前 でもありません",
   "Model “{}” created": "モデル「{}」を作成しました",
   "at most ≈ {}": "最大 ≈ {}",
@@ -3017,6 +3012,12 @@
   "The exact fee depends on the network's load; what came in is in History.": "正確な手数料はネットワークの負荷によります。届いた額は「履歴」にあります。",
   "Creation of the identity {} from the pool": "プールからアイデンティティ {} を作成",
   "Top-up of {} from the pool": "プールから {} にチャージ",
+  "evolite is out of date: Dash Platform runs version {}, this evolite knows up to {}. Update evolite.": "evolite が古くなっています: Dash Platform はバージョン {} で動作していますが、この evolite が対応しているのは {} までです。evolite を更新してください。",
+  "Reading the app's request…": "アプリのリクエストを読み込んでいます…",
+  "evolite reads the app's contract and its owner from Platform and checks the proofs. It can take up to half a minute.": "evolite は Platform からアプリのコントラクトとその所有者を読み込み、証明を確認しています。最大 30 秒ほどかかることがあります。",
+  "A label for the request (optional)": "リクエストのラベル（任意）",
+  "For example, invoice No. 14": "例：請求書 No. 14",
+  "The payer and anyone with the link or the QR code will see it": "支払う人と、リンクや QR コードを持つ人全員に表示されます",
   "Could not read the contract {}: it may be newer than this version of evolite.": "コントラクト {} を読み込めませんでした。この evolite のバージョンより新しい可能性があります。",
   "Could not read the contract {} from Platform.": "コントラクト {} を Platform から読み込めませんでした。",
   "You sign once: evolite writes the model — 1 record on the network.": "署名は一度だけ: evolite がモデルを書き込みます — ネットワーク上の記録 1 件。",
@@ -3048,5 +3049,10 @@
   "Sign and change the price": "署名して価格を変更",
   "Sign and take off sale": "署名して販売を取り下げる",
   "The price changes only on No. {}. Until the record is on the network, a buyer sees the old price.": "価格が変わるのは No. {} だけです。記録がネットワークに載るまで、買い手には以前の価格が表示されます。",
-  "Anyone can buy it — at once, without your confirmation. A gift takes the price off; after a sale the new owner sets the price.": "誰でもすぐに購入できます。あなたの確認は不要です。贈ると価格は外れます。販売後は新しい所有者が価格を決めます。"
+  "Anyone can buy it — at once, without your confirmation. A gift takes the price off; after a sale the new owner sets the price.": "誰でもすぐに購入できます。あなたの確認は不要です。贈ると価格は外れます。販売後は新しい所有者が価格を決めます。",
+  "Could not find tokens: the network's answer could not be read. Showing what was found {} — balances may have changed.": "トークンを見つけられません: ネットワークの応答を読み取れませんでした。{} に見つかったものを表示しています — 残高は変わっている可能性があります。",
+  "Could not find tokens: evolite is out of date. Showing what was found {} — balances may have changed.": "トークンを見つけられません: evolite が古くなっています。{} に見つかったものを表示しています — 残高は変わっている可能性があります。",
+  "Search stopped: the network's answer could not be read": "検索が中断しました: ネットワークの応答を読み取れませんでした",
+  "Search stopped: evolite is out of date": "検索が中断しました: evolite が古くなっています",
+  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "ネットワークは応答しましたが、evolite はその応答を読み取れませんでした。後でもう一度お試しください。繰り返し起きる場合は evolite を更新してください。"
 }

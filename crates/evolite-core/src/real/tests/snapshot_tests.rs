@@ -412,25 +412,39 @@ fn a_rescan_past_the_gap_waits_for_the_sync_and_is_asked_once() {
     assert_eq!(take_past_the_gap(&mut pending, &wallet, true), None, "once");
 }
 
-/// BUG-232 review r2 S1: when one wallet's rescan for coins is done, only its own outputs are
-/// settled — those that got a coin and those still without one; another wallet's stay owed.
+/// BUG-232 review r2 S1, PV15: when one wallet's rescan for coins is done, only its own outputs
+/// still with no coin are let go; one that got its coin stays owed until the store took it
+/// (`save_owed_coins`), and another wallet's stay owed. Mutant: the got ones let go too → red.
 #[test]
 fn a_rescan_for_coins_settles_only_its_own_wallets_outputs() {
-    use key_wallet::dashcore::hashes::Hash;
     use key_wallet::dashcore::{OutPoint, Txid};
     let (a, b): (WalletId, WalletId) = ([1; 32], [2; 32]);
     let out = |n: u8| OutPoint::new(Txid::from_byte_array([n; 32]), 1);
     let mut pending = vec![(a, out(1)), (b, out(2)), (b, out(3))];
-    let (none, got) = settle_gap_pending(&mut pending, &b, &[out(3)]);
-    assert_eq!((none, got), (vec![out(3)], vec![out(2)]));
-    assert_eq!(pending, vec![(a, out(1))], "the other wallet's stays owed");
-    let (none, got) = settle_gap_pending(&mut pending, &b, &[]);
-    assert!(none.is_empty() && got.is_empty(), "nothing of b's left");
+    assert_eq!(settle_gap_none(&mut pending, &b, &[out(3)]), vec![out(3)]);
     assert_eq!(
-        settle_gap_pending(&mut pending, &a, &[]),
-        (vec![], vec![out(1)])
+        pending,
+        vec![(a, out(1)), (b, out(2))],
+        "the other wallet's, and b's got coin not yet in the store, stay owed"
     );
-    assert!(pending.is_empty());
+    assert!(settle_gap_none(&mut pending, &b, &[]).is_empty());
+    assert_eq!(settle_gap_none(&mut pending, &a, &[out(1)]), vec![out(1)]);
+    assert_eq!(pending, vec![(b, out(2))]);
+}
+
+/// PV15: an owed output whose coin the store did not take stays owed, so the next pass writes it
+/// again; once taken it is let go, and only its own wallet's. Mutant: let go before the store
+/// said so (whatever `saved`) → red.
+#[test]
+fn an_owed_coin_the_store_did_not_take_stays_owed() {
+    use key_wallet::dashcore::{OutPoint, Txid};
+    let (a, b): (WalletId, WalletId) = ([1; 32], [2; 32]);
+    let out = |n: u8| OutPoint::new(Txid::from_byte_array([n; 32]), 1);
+    let mut pending = vec![(a, out(1)), (b, out(1)), (b, out(2))];
+    assert!(!let_go_saved(&mut pending, &b, &[out(1)], false));
+    assert_eq!(pending.len(), 3, "the write failed: still owed");
+    assert!(let_go_saved(&mut pending, &b, &[out(1)], true));
+    assert_eq!(pending, vec![(a, out(1)), (b, out(2))]);
 }
 
 /// BUG-269: a Workshop model's picture, read from Platform on a copy that did not make it (no

@@ -19,6 +19,7 @@ pub mod mixed_pay;
 pub use evolite_coinjoin as coinjoin;
 pub mod network;
 mod platform;
+pub mod read_failure;
 mod spv;
 pub mod store;
 
@@ -45,7 +46,8 @@ pub fn seed_from(
     passphrase: &str,
 ) -> Result<zeroize::Zeroizing<[u8; 64]>, CoreError> {
     let mnemonic = Mnemonic::from_phrase(phrase).map_err(|_| CoreError::BadPhrase)?;
-    Ok(zeroize::Zeroizing::new(mnemonic.to_seed(passphrase)))
+    // rust-dashcore 0.46: the seed comes zeroizing already.
+    Ok(mnemonic.to_seed(passphrase))
 }
 
 /// Signing keys from the seed; key-wallet's `Wallet` signs Core transactions itself.

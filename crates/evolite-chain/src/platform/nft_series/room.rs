@@ -146,8 +146,10 @@ mod tests {
     use super::*;
     use crate::nft_series::image::FIELD;
 
-    fn pv() -> &'static PlatformVersion {
-        PlatformVersion::latest()
+    /// PV15: mainnet's protocol (14) and testnet's (15) — a model's write is measured at the
+    /// network's, and the room holds at both.
+    fn pvs() -> [&'static PlatformVersion; 2] {
+        [14, 15].map(|p| PlatformVersion::get(p).expect("a known protocol"))
     }
 
     /// Picture bytes of `len` split as `pack` stores them: one field, or parts of [`FIELD`].
@@ -166,33 +168,41 @@ mod tests {
     async fn long_four_byte_texts_leave_less_room_and_the_room_still_fits() {
         let name = "𝕏".repeat(64);
         let description = "😀".repeat(280);
-        let room = picture_room(&name, &description, 1_000_000, ImageType::Jpeg, pv())
+        for pv in pvs() {
+            let room = picture_room(&name, &description, 1_000_000, ImageType::Jpeg, pv)
+                .await
+                .unwrap();
+            assert!(room < PARTS_TOTAL, "{room}");
+            let size = model_write_size(
+                &name,
+                &description,
+                1_000_000,
+                ImageType::Jpeg,
+                &parts_of(room),
+                pv,
+            )
             .await
             .unwrap();
-        assert!(room < PARTS_TOTAL, "{room}");
-        let size = model_write_size(
-            &name,
-            &description,
-            1_000_000,
-            ImageType::Jpeg,
-            &parts_of(room),
-            pv(),
-        )
-        .await
-        .unwrap();
-        assert!(size <= MAX_TRANSITION, "{size} for a picture of {room}");
+            let at = pv.protocol_version;
+            assert!(
+                size <= MAX_TRANSITION,
+                "{size} for a picture of {room} at {at}"
+            );
+        }
     }
 
     /// Short texts: the room is the full 19 000, and a picture of 19 000 in four parts fits.
     #[tokio::test]
     async fn short_texts_have_the_full_room() {
-        let room = picture_room("Pin", "A pin", 10, ImageType::Png, pv())
-            .await
-            .unwrap();
-        assert_eq!(room, PARTS_TOTAL);
-        let size = model_write_size("Pin", "A pin", 10, ImageType::Png, &parts_of(room), pv())
-            .await
-            .unwrap();
-        assert!(size <= MAX_TRANSITION, "{size}");
+        for pv in pvs() {
+            let room = picture_room("Pin", "A pin", 10, ImageType::Png, pv)
+                .await
+                .unwrap();
+            assert_eq!(room, PARTS_TOTAL, "at {}", pv.protocol_version);
+            let size = model_write_size("Pin", "A pin", 10, ImageType::Png, &parts_of(room), pv)
+                .await
+                .unwrap();
+            assert!(size <= MAX_TRANSITION, "{size} at {}", pv.protocol_version);
+        }
     }
 }

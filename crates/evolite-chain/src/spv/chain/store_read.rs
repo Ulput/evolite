@@ -41,7 +41,7 @@ pub fn stored_own(
     Ok(own_scripts(&open_read_only(store)?, wallet))
 }
 
-pub(super) fn open_read_only(store: &std::path::Path) -> Result<rusqlite::Connection, String> {
+pub(crate) fn open_read_only(store: &std::path::Path) -> Result<rusqlite::Connection, String> {
     use rusqlite::OpenFlags;
     rusqlite::Connection::open_with_flags(
         store,
@@ -109,7 +109,7 @@ pub fn used_funding_scripts(
 }
 
 /// The store's records as written, one per transaction.
-pub(super) fn stored_records(
+pub(crate) fn stored_records(
     conn: &rusqlite::Connection,
     wallet: &WalletId,
 ) -> Result<Vec<key_wallet::managed_account::transaction_record::TransactionRecord>, String> {
@@ -148,7 +148,6 @@ pub fn consumed_locks(
     store: &std::path::Path,
     wallet: &WalletId,
 ) -> Result<HashSet<String>, String> {
-    use key_wallet::dashcore::hashes::Hash;
     use rusqlite::OpenFlags;
     let conn = rusqlite::Connection::open_with_flags(
         store,

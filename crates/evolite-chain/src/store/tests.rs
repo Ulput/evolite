@@ -213,6 +213,41 @@ fn every_method_goes_to_the_sqlite_store_and_the_record_is_kept() {
     let _ = std::fs::remove_dir_all(db.parent().unwrap());
 }
 
+/// 5.1 (the store's file held after a stop): a handle on the store kept past its manager — as
+/// parts of platform-wallet 5.1 keep one — held the file, and the same file opened again in this
+/// process was refused «already open» (a restart, lock → unlock, another wallet). Closed, the
+/// file opens again and what it has reads back; the kept handle writes nothing more. Mutant:
+/// `close` letting nothing go → the second open is refused.
+#[test]
+fn a_closed_store_opens_again_in_this_process_while_a_handle_is_kept() {
+    use platform_wallet_storage::sqlite::{SqlitePersister, SqlitePersisterConfig};
+    let db = folder("reopen");
+    let open_sqlite = || SqlitePersister::open(SqlitePersisterConfig::new(db.clone()));
+    let first = std::sync::Arc::new(Store::new(open_sqlite().unwrap(), db.clone()));
+    first
+        .persist_tracked_masternodes(Network::Testnet, &[])
+        .unwrap();
+    let kept = std::sync::Arc::clone(&first);
+    assert!(open_sqlite().is_err(), "held: a second open is refused");
+    drop(first.close());
+    drop(first);
+    assert!(!kept.is_open());
+    let again = Store::new(open_sqlite().expect("closed: it opens again"), db.clone());
+    assert!(again.load().is_ok(), "what it has reads back");
+    assert!(
+        again
+            .load_tracked_masternodes(Network::Testnet)
+            .unwrap()
+            .is_empty(),
+        "the masternodes it kept"
+    );
+    assert!(kept.flush(ID).is_err(), "the kept handle writes nothing");
+    assert!(kept.load().is_err());
+    drop(again);
+    drop(kept);
+    let _ = std::fs::remove_dir_all(db.parent().unwrap());
+}
+
 /// A backfill scanned back up to where it started is taken back after a restart: the contact it
 /// covers is not rewound to again (no pass over the filters at each start).
 #[test]
@@ -326,7 +361,14 @@ fn a_round_sqlite_refused_leaves_the_record_as_it_was() {
     let db = folder("refused");
     let store = backfilled(&db);
     let before = std::fs::read(backfill_file(&db)).unwrap();
-    store.inner.fail.store(true, Ordering::Relaxed);
+    store
+        .inner
+        .read()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .fail
+        .store(true, Ordering::Relaxed);
     assert!(
         store
             .store(
@@ -343,7 +385,14 @@ fn a_round_sqlite_refused_leaves_the_record_as_it_was() {
     };
     assert!(store.store(ID, empty.clone()).is_err());
     assert_eq!(std::fs::read(backfill_file(&db)).unwrap(), before);
-    store.inner.fail.store(false, Ordering::Relaxed);
+    store
+        .inner
+        .read()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .fail
+        .store(false, Ordering::Relaxed);
     store.store(ID, empty).unwrap();
     assert!(!backfill_file(&db).exists(), "an empty record is none");
     let _ = std::fs::remove_dir_all(db.parent().unwrap());
@@ -1439,22 +1488,32 @@ async fn a_coin_to_an_account_registered_after_its_tx_is_credited_on_the_rescan(
     }
 }
 
-/// BUG-232 review r1 M1, qa-f29's tx1 end to end: our coin spent to another wallet with the
-/// change 3 past the change pool, both chain-locked, so the change was read as paid out. The
-/// change is taken in, the rescan reads tx1's block again, and key-wallet credits its coin
-/// (vendor `evolite-finalized-outputs.patch`); [`crate::convert::coins_of_sent_outputs`] finds it,
-/// and the store keeps it (`Chain::save_coins`'s changeset), so a restart has it.
-#[tokio::test]
-async fn a_change_taken_in_past_the_gap_gets_its_coin_on_the_rescan_and_the_store_keeps_it() {
-    use key_wallet::dashcore::{BlockHash, Transaction, TxIn, TxOut};
+/// BUG-232 review r1 M1, qa-f29's tx1: our coin spent to another wallet with the change 3 past
+/// the change pool, both chain-locked, so the change was read as paid out; its address taken in.
+/// The wallet before the rescan, with tx1, the change's outpoint, and tx1's chain-locked context.
+struct PastTheGap {
+    keys: key_wallet::wallet::Wallet,
+    info: key_wallet::wallet::ManagedWalletInfo,
+    funding: key_wallet::dashcore::Transaction,
+    tx1: key_wallet::dashcore::Transaction,
+    coin: OutPoint,
+}
+
+const CHANGE: u64 = 980_000;
+
+fn chain_locked(h: u32) -> key_wallet::transaction_checking::TransactionContext {
+    use key_wallet::dashcore::BlockHash;
+    use key_wallet::transaction_checking::{BlockInfo, TransactionContext};
+    TransactionContext::InChainLockedBlock(BlockInfo::new(h, BlockHash::from([h as u8; 32]), 0))
+}
+
+async fn past_the_gap() -> PastTheGap {
+    use key_wallet::dashcore::{Transaction, TxIn, TxOut};
     use key_wallet::managed_account::address_pool::{AddressPoolType, KeySource};
     use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
-    use key_wallet::transaction_checking::{
-        BlockInfo, TransactionContext, WalletTransactionChecker,
-    };
+    use key_wallet::transaction_checking::WalletTransactionChecker;
     use key_wallet::wallet::ManagedWalletInfo;
     use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
-    const CHANGE: u64 = 980_000;
     let mut keys = crate::keys_of(
         "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
     )
@@ -1486,9 +1545,6 @@ async fn a_change_taken_in_past_the_gap_gets_its_coin_on_the_rescan_and_the_stor
         ))
         .unwrap();
         pool.address_at_index(index).unwrap()
-    };
-    let chain_locked = |h: u32| {
-        TransactionContext::InChainLockedBlock(BlockInfo::new(h, BlockHash::from([h as u8; 32]), 0))
     };
     let pay = |from: OutPoint, to: Vec<(&key_wallet::dashcore::Address, u64)>| Transaction {
         version: 2,
@@ -1528,37 +1584,223 @@ async fn a_change_taken_in_past_the_gap_gets_its_coin_on_the_rescan_and_the_stor
         vec![change.clone()]
     );
     let coin = OutPoint::new(tx1.txid(), 1);
-    // Before its rescan (and after a close then, the pool as the store has it, the address
-    // used): its rescan is owed, from tx1's block.
+    PastTheGap {
+        keys,
+        info,
+        funding,
+        tx1,
+        coin,
+    }
+}
+
+impl PastTheGap {
+    /// The rescan: tx1's block again. Upstream #1326 credits the change and corrects tx1's
+    /// record (the held one: `keep-finalized-transactions`).
+    async fn rescan(&mut self) {
+        use key_wallet::transaction_checking::WalletTransactionChecker;
+        self.info
+            .check_core_transaction(&self.tx1, chain_locked(20), &mut self.keys, true, true)
+            .await;
+    }
+
+    /// The wallet's live record of `txid`.
+    fn record(&self, txid: Txid) -> TransactionRecord {
+        use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
+        self.info
+            .accounts()
+            .all_accounts()
+            .into_iter()
+            .find_map(|a| a.transactions().get(&txid).cloned())
+            .expect("a live record")
+    }
+}
+
+/// The wallet's BIP44 account and its pools (the change's address taken in among them) in
+/// `store`, so a restart rebuilds the wallet with its coins.
+fn register(store: &Store<platform_wallet_storage::sqlite::SqlitePersister>, gap: &PastTheGap) {
+    use key_wallet::account::{AccountType, StandardAccountType};
+    store
+        .store(
+            ID,
+            PlatformWalletChangeSet {
+                account_registrations: vec![platform_wallet::changeset::AccountRegistrationEntry {
+                    account_type: AccountType::Standard {
+                        index: 0,
+                        standard_account_type: StandardAccountType::BIP44Account,
+                    },
+                    account_xpub: gap.keys.accounts.standard_bip44_accounts[&0].account_xpub,
+                }],
+                account_address_pools: crate::convert::pool_entries(&gap.info),
+                ..PlatformWalletChangeSet::default()
+            },
+        )
+        .unwrap();
+}
+
+/// The store at `db` opened again, as the app does at its next start, through our [`Store`]:
+/// the wallet's coin of `coin`, if any, and its balance.
+fn restarted(db: &Path, coin: OutPoint) -> (Option<key_wallet::Utxo>, u64) {
+    use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
+    let sqlite = platform_wallet_storage::sqlite::SqlitePersister::open(
+        platform_wallet_storage::sqlite::SqlitePersisterConfig::new(db.to_path_buf()),
+    )
+    .unwrap();
+    let store = Store::new(sqlite, db.to_path_buf());
+    let mut loaded = store.load().unwrap();
+    let mut info = loaded.wallets.remove(&ID).unwrap().wallet_info;
+    info.update_balance();
+    let held = info
+        .accounts
+        .all_funding_accounts()
+        .into_iter()
+        .find_map(|a| a.utxos.get(&coin).cloned());
+    (held, info.balance().total())
+}
+
+/// BUG-232 review r1 M1 end to end, PV15: the rescan gives the change its coin in key-wallet
+/// (upstream #1326); the coin of the outpoint owed is found there by its outpoint — tx1's record
+/// is corrected, no output of it is `Sent` any more — and the store keeps it: after a restart it
+/// is there, unspent. Mutant: the coins found by the role `Sent` again → red.
+#[tokio::test]
+async fn a_change_taken_in_past_the_gap_gets_its_coin_on_the_rescan_and_the_store_keeps_it() {
+    use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
+    let mut gap = past_the_gap().await;
+    let coin = gap.coin;
+    // Before its rescan: owed, from tx1's block; no coin yet.
     assert_eq!(
-        crate::convert::uncredited_outputs(&info, &[]),
+        crate::convert::uncredited_outputs(&gap.info, &[]),
         vec![(coin, 20)]
     );
-    assert!(crate::convert::coins_of_sent_outputs(&info, &[]).is_empty());
-    // The rescan: tx1's block again.
-    info.check_core_transaction(&tx1, chain_locked(20), &mut keys, true, true)
-        .await;
-    assert_eq!(info.balance().total(), CHANGE, "the change's coin");
+    assert!(crate::convert::coins_of_owed(&gap.info, &[coin]).is_empty());
+    gap.rescan().await;
+    assert_eq!(gap.info.balance().total(), CHANGE, "the change's coin");
     assert!(
-        crate::convert::uncredited_outputs(&info, &[]).is_empty(),
+        crate::convert::uncredited_outputs(&gap.info, &[]).is_empty(),
         "nothing owed"
     );
-    let coins = crate::convert::coins_of_sent_outputs(&info, &[]);
+    let coins = crate::convert::coins_of_owed(&gap.info, &[coin]);
     assert_eq!(
         coins.iter().map(|c| c.outpoint).collect::<Vec<_>>(),
         vec![coin]
     );
+    assert!(
+        crate::convert::coins_of_owed(&gap.info, &[OutPoint::new(gap.tx1.txid(), 0)]).is_empty(),
+        "an output not ours: no coin made"
+    );
     let (db, store) = real_store("past-the-gap");
+    register(&store, &gap);
     store
         .store(
             ID,
             core_round(CoreChangeSet {
+                records: vec![gap.record(gap.funding.txid()), gap.record(gap.tx1.txid())],
                 new_utxos: coins,
                 ..CoreChangeSet::default()
             }),
         )
         .unwrap();
     assert_eq!(is_spent(&db, coin), Some(false), "kept, unspent");
+    drop(store);
+    let (held, balance) = restarted(&db, coin);
+    assert!(held.is_some(), "after a restart");
+    assert_eq!(balance, CHANGE);
+    assert_eq!(is_spent(&db, coin), Some(false));
+    let _ = std::fs::remove_dir_all(db.parent().unwrap());
+}
+
+/// PV15, the architect's (iii): closed after the rescan corrected tx1's row (the bridge writes
+/// it at once) and before evolite wrote the coin. A rescan would not give it again (the record
+/// owns it already); the store's own records prove it ours, so it is written back when the store
+/// opens, before the wallet is read: after the restart it is there, unspent, in the balance.
+#[tokio::test]
+async fn a_change_closed_on_before_its_coin_was_written_is_there_after_a_restart() {
+    let mut gap = past_the_gap().await;
+    let coin = gap.coin;
+    gap.rescan().await;
+    let (db, store) = real_store("record-coin");
+    register(&store, &gap);
+    store
+        .store(
+            ID,
+            core_round(CoreChangeSet {
+                records: vec![gap.record(gap.funding.txid()), gap.record(gap.tx1.txid())],
+                ..CoreChangeSet::default()
+            }),
+        )
+        .unwrap();
+    assert_eq!(
+        is_spent(&db, coin),
+        None,
+        "no coin row: the close came first"
+    );
+    assert_eq!(
+        record_coins(&db, &ID)
+            .unwrap()
+            .iter()
+            .map(|c| c.outpoint)
+            .collect::<Vec<_>>(),
+        vec![coin]
+    );
+    drop(store);
+    let (held, balance) = restarted(&db, coin);
+    let held = held.expect("the coin after the restart");
+    assert_eq!(held.txout.value, CHANGE);
+    assert!(held.is_confirmed);
+    assert_eq!(balance, CHANGE);
+    assert_eq!(is_spent(&db, coin), Some(false), "written back unspent");
+    assert!(record_coins(&db, &ID).unwrap().is_empty(), "once");
+    let _ = std::fs::remove_dir_all(db.parent().unwrap());
+}
+
+/// PV15 (iii): no coin is written back for an output a stored record spends, nor for one of a
+/// record not finalized (in a block not chainlocked: it may still be undone). Mutants: the spent
+/// check off; the finality check off → red.
+#[tokio::test]
+async fn no_coin_is_written_back_when_spent_or_not_final() {
+    use key_wallet::transaction_checking::{BlockInfo, TransactionContext};
+    let mut gap = past_the_gap().await;
+    let coin = gap.coin;
+    gap.rescan().await;
+    let tx1 = gap.record(gap.tx1.txid());
+
+    // Spent by a stored record: tx2 spends the change.
+    let mut tx2 = tx1.clone();
+    tx2.transaction.input[0].previous_output = coin;
+    tx2.transaction.output.truncate(1);
+    tx2.txid = tx2.transaction.txid();
+    tx2.output_details.clear();
+    let (db, store) = real_store("record-coin-spent");
+    store
+        .store(
+            ID,
+            core_round(CoreChangeSet {
+                records: vec![tx1.clone(), tx2],
+                ..CoreChangeSet::default()
+            }),
+        )
+        .unwrap();
+    assert!(record_coins(&db, &ID).unwrap().is_empty(), "spent");
+    drop(store);
+    let _ = std::fs::remove_dir_all(db.parent().unwrap());
+
+    // In a block, not chainlocked.
+    let mut unlocked = tx1;
+    unlocked.context = TransactionContext::InBlock(BlockInfo::new(
+        20,
+        key_wallet::dashcore::BlockHash::from([20; 32]),
+        0,
+    ));
+    let (db, store) = real_store("record-coin-unlocked");
+    store
+        .store(
+            ID,
+            core_round(CoreChangeSet {
+                records: vec![unlocked],
+                ..CoreChangeSet::default()
+            }),
+        )
+        .unwrap();
+    assert!(record_coins(&db, &ID).unwrap().is_empty(), "not final");
     drop(store);
     let _ = std::fs::remove_dir_all(db.parent().unwrap());
 }
@@ -1644,7 +1886,7 @@ async fn a_change_spent_by_a_record_we_have_is_owed_nothing() {
     info.check_core_transaction(&tx1, chain_locked(20), &mut keys, true, true)
         .await;
     assert_eq!(info.balance().total(), 979_700);
-    assert!(crate::convert::coins_of_sent_outputs(&info, &[]).is_empty());
+    assert!(crate::convert::coins_of_owed(&info, &[OutPoint::new(tx1.txid(), 1)]).is_empty());
 }
 
 /// BUG-237: the row the store keeps for a transaction, read back from the SQLite store.

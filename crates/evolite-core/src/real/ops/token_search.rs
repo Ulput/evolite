@@ -20,7 +20,8 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
 use std::time::Instant;
 
-use evolite_api::tokens::{SearchStage, SearchState, TokenInfo, TokenSearch};
+use evolite_api::tokens::{SearchFailure, SearchStage, SearchState, TokenInfo, TokenSearch};
+use evolite_chain::read_failure::ReadFailure;
 use evolite_chain::tokens::crawl::{Cache, Limits};
 use evolite_chain::tokens::{pace, run, store};
 use evolite_local::wallet_tokens::{Origin, Tracked, WalletTokens};
@@ -99,6 +100,7 @@ impl Search {
             left_secs: None,
             done,
             failed: false,
+            failure: SearchFailure::NoConnection,
         };
         Search {
             state: Arc::new(Mutex::new(state)),
@@ -438,6 +440,7 @@ impl Real {
             // batch 39: «0 of 800» after «Retry»).
             state.left_secs = None;
             state.failed = false;
+            state.failure = SearchFailure::NoConnection;
         }
         let run_id = search.run.fetch_add(1, Ordering::Relaxed) + 1;
         let current = search.run.clone();
@@ -465,6 +468,7 @@ impl Real {
         tokio::spawn(async move {
             while !chain.platform_ready() {
                 if !live() {
+                    end_line("stopped", None, (0, 0, 0), 0);
                     return;
                 }
                 tokio::time::sleep(Duration::from_secs(1)).await;
@@ -473,6 +477,7 @@ impl Real {
             let waited = Instant::now();
             while !identities_found.load(Ordering::Relaxed) && waited.elapsed() < IDENTITIES_WAIT {
                 if !live() {
+                    end_line("stopped", None, (0, 0, 0), 0);
                     return;
                 }
                 tokio::time::sleep(Duration::from_secs(1)).await;
@@ -607,6 +612,14 @@ impl Real {
             }
             drop(found_tx);
             let Ok(mut balances) = worker.await else {
+                // BUG-345: the balances' worker gone (a panic) — said, and the pass is not left
+                // «searching» for ever.
+                end_line("lost", None, (cache.ids.len() as u32, 0, 0), now_ms());
+                set(&state, |s| {
+                    s.state = SearchState::NoNetwork;
+                    s.failed = asked;
+                });
+                refresh();
                 return;
             };
             let tokens: Vec<String> = cache
@@ -660,13 +673,19 @@ impl Real {
                 run::Ended::Done | run::Ended::Stopped => Ok(()),
                 run::Ended::Failed(e) => Err(e.clone()),
             };
+            // BUG-345: every pass says how it ended; a failure its kind, never its text.
+            let (outcome, why) = ended_as(&ended, &result, live());
+            let failure = match (&ended, &result) {
+                (run::Ended::Failed(e), _) | (_, Err(e)) => search_failure(e),
+                _ => SearchFailure::NoConnection,
+            };
+            end_line(
+                outcome,
+                why,
+                (total, tokens.len() as u32, identities.len() as u32),
+                now_ms(),
+            );
             if matches!(ended, run::Ended::Done) {
-                diag::record(Record::TokenSearchEnd {
-                    contracts: total,
-                    tokens: tokens.len() as u32,
-                    identities: identities.len() as u32,
-                    ms: now_ms(),
-                });
                 // FEAT-0031 C5 (review condition 4): what the contracts cache holds after it.
                 if let Some(cache) = chain.contracts() {
                     let (rows, bytes) = cache.counts();
@@ -694,6 +713,7 @@ impl Real {
                         s.state = SearchState::NoNetwork;
                         // A failed pass in the background says nothing (TokenSearch::failed).
                         s.failed = asked;
+                        s.failure = failure;
                     }
                 }
             });
@@ -755,6 +775,59 @@ impl Real {
 }
 
 /// The journal's line for a stage of the contracts that ended.
+/// BUG-345: how a pass of the search ended (`outcome`, a failure's kind), with its contracts,
+/// tokens and identities. Counts only.
+fn end_line(
+    outcome: &'static str,
+    why: Option<&'static str>,
+    (contracts, tokens, identities): (u32, u32, u32),
+    ms: u64,
+) {
+    diag::record(Record::TokenSearchEnd {
+        outcome,
+        why,
+        contracts,
+        tokens,
+        identities,
+        ms,
+    });
+}
+
+/// BUG-345: how a pass ended, as its journal line says it: what the screen shows from the same
+/// two (a failure of the contracts or of the balances is «no connection»).
+fn ended_as(
+    ended: &run::Ended,
+    balances: &Result<(), String>,
+    live: bool,
+) -> (&'static str, Option<&'static str>) {
+    match (ended, balances) {
+        _ if !live => ("stopped", None),
+        (run::Ended::Done, Ok(())) => ("done", None),
+        (run::Ended::Done, Err(e)) => ("balances_failed", Some(failure_kind(e))),
+        (run::Ended::Stopped, _) => ("stopped", None),
+        (run::Ended::Failed(e), _) => ("failed", Some(failure_kind(e))),
+    }
+}
+
+/// BUG-345: what the screen says of a failed pass — the network's answer could not be read, or
+/// its protocol is newer than this build's, is not «no connection». The one reading of a
+/// failure ([`ReadFailure`], r1).
+pub(in crate::real) fn search_failure(e: &str) -> SearchFailure {
+    match ReadFailure::of(e) {
+        ReadFailure::NewerProtocol { network, known } => {
+            SearchFailure::NewerProtocol { network, known }
+        }
+        ReadFailure::NotRead => SearchFailure::NotRead,
+        _ => SearchFailure::NoConnection,
+    }
+}
+
+/// BUG-345: the kind of a search's failure for the journal — its text may name a contract or an
+/// identity.
+pub(in crate::real) fn failure_kind(e: &str) -> &'static str {
+    ReadFailure::of(e).kind()
+}
+
 fn stage_line(p: &run::Progress) {
     diag::record(Record::TokenSearchStage {
         stage: p.stage.name(),
@@ -772,6 +845,75 @@ mod tests {
             std::env::temp_dir().join(format!("evolite-search-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
+    }
+
+    /// BUG-345: «Search interrupted: no connection» at «175 of 175» left no line in the journal —
+    /// a pass that failed said nothing. Each way a pass ends has its line, a failure its kind and
+    /// never its text. Mutant: a failed pass said as `done` → red.
+    #[test]
+    fn every_end_of_a_pass_says_how_it_ended() {
+        let newer = chain::newer_protocol_error_text(16, 15);
+        let ok = Ok(());
+        assert_eq!(
+            ended_as(&run::Ended::Failed(newer.clone()), &ok, true),
+            ("failed", Some("newer_protocol"))
+        );
+        assert_eq!(
+            ended_as(&run::Ended::Failed("deadline".into()), &ok, true),
+            ("failed", Some("timed_out"))
+        );
+        assert_eq!(
+            ended_as(&run::Ended::Failed("no nodes".into()), &ok, true),
+            ("failed", Some("no_nodes"))
+        );
+        assert_eq!(
+            ended_as(&run::Ended::Done, &Err("connection refused".into()), true),
+            ("balances_failed", Some("other"))
+        );
+        assert_eq!(ended_as(&run::Ended::Done, &ok, true), ("done", None));
+        assert_eq!(ended_as(&run::Ended::Stopped, &ok, true), ("stopped", None));
+        assert_eq!(
+            ended_as(&run::Ended::Failed(newer.clone()), &ok, false),
+            ("stopped", None),
+            "a lock or a newer pass"
+        );
+        // And the screen: not «no connection» when the network did answer.
+        assert_eq!(
+            search_failure(&newer),
+            SearchFailure::NewerProtocol {
+                network: 16,
+                known: 15
+            }
+        );
+        assert_eq!(
+            search_failure("proof error: could not decode the contract"),
+            SearchFailure::NotRead
+        );
+        assert_eq!(search_failure("deadline"), SearchFailure::NoConnection);
+    }
+
+    /// BUG-345 r1 (the class): one error reads as one kind on every screen — the token search's
+    /// journal and card, and App Connect's «perhaps newer than this evolite» — from the one
+    /// reading in evolite-chain. Mutant: App Connect's own words back in `undecoded` → red.
+    #[test]
+    fn one_error_reads_the_same_on_every_screen() {
+        for (text, kind) in evolite_chain::read_failure::samples() {
+            let (_, why) = ended_as(&run::Ended::Failed(text.clone()), &Ok(()), true);
+            assert_eq!(why, Some(kind.kind()), "the journal: {text}");
+            let card = match kind {
+                ReadFailure::NewerProtocol { network, known } => {
+                    SearchFailure::NewerProtocol { network, known }
+                }
+                ReadFailure::NotRead => SearchFailure::NotRead,
+                _ => SearchFailure::NoConnection,
+            };
+            assert_eq!(search_failure(&text), card, "the card: {text}");
+            assert_eq!(
+                crate::real::ops::app_connect2::undecoded(&text),
+                kind.answered(),
+                "App Connect: {text}"
+            );
+        }
     }
 
     #[test]

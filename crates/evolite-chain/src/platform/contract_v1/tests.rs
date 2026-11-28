@@ -12,7 +12,7 @@ use super::rules::{KeywordRefusal, Refusal};
 use super::*;
 
 /// Testnet's protocol when the probe ran (2026-11-19): 14, read after a proved answer (the
-/// SDK's seed before one is 13).
+/// SDK's seed before one is 13). PV15: mainnet's still; testnet is on 15 since 2026-11-26.
 fn testnet() -> &'static PlatformVersion {
     PlatformVersion::get(14).unwrap()
 }
@@ -316,12 +316,12 @@ fn the_version_is_the_networks() {
 }
 
 /// Before protocol 9 a registration cost nothing; from it on, the parts add up to Platform's
-/// `registration_cost`, at testnet's protocol and the newest.
+/// `registration_cost`, at 14 (mainnet's, the probe's) and at 15 (testnet's since 2026-11-26).
 #[test]
 fn the_parts_add_up_to_platforms_cost_at_each_version() {
     let mut draft = templates::nft_collection(Some("Probe collection".into()));
     draft.keywords = words(&["nft"]);
-    for pv in [testnet(), PlatformVersion::latest()] {
+    for pv in [testnet(), PlatformVersion::get(15).unwrap()] {
         let built = build(&draft, owner(), pv).unwrap();
         let fee = fee::estimate(&built, pv).unwrap();
         assert_eq!(

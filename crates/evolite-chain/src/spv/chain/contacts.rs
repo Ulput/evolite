@@ -317,22 +317,14 @@ impl Chain {
             let _ = view.sync_profiles().await;
             has_profile = has().await;
         }
-        let (avatar_url, avatar_bytes) = match avatar {
-            Some((url, bytes)) => (Some(url), Some(bytes)),
-            None => (None, None),
-        };
-        let input = ProfileUpdate {
-            display_name: Some(display).filter(|s| !s.is_empty()),
-            public_message: Some(about).filter(|s| !s.is_empty()),
-            avatar_url,
-            avatar_bytes,
-        };
+        let input = profile_update(display, about, avatar);
         let written = if has_profile {
-            view.update_profile_with_external_signer(&me.id(), input, &signer)
+            wallet
+                .write_dashpay_profile(&me.id(), input, &signer, false)
                 .await
         } else {
-            match view
-                .create_profile_with_external_signer(&me.id(), input.clone(), &signer)
+            match wallet
+                .write_dashpay_profile(&me.id(), input.clone(), &signer, true)
                 .await
             {
                 // BUG-243 (6): refused as a second profile — ours landed after all (a read
@@ -340,7 +332,8 @@ impl Chain {
                 Err(e) if profile_exists(&e.to_string()) => {
                     let _ = view.sync_profiles().await;
                     if has().await {
-                        view.update_profile_with_external_signer(&me.id(), input, &signer)
+                        wallet
+                            .write_dashpay_profile(&me.id(), input, &signer, false)
                             .await
                     } else {
                         Err(e)
@@ -700,7 +693,6 @@ impl Chain {
         to: Identifier,
     ) -> Result<Vec<SentRequest>, String> {
         use dash_sdk::platform::FetchMany;
-        use dpp::document::DocumentV0Getters;
         self.ready()?;
         let sdk = self.sdk().await?;
         let contract = std::sync::Arc::new(
@@ -717,13 +709,7 @@ impl Chain {
         Ok(found
             .into_values()
             .flatten()
-            .filter_map(|d| {
-                let number = |field: &str| d.properties().get(field)?.to_integer::<u32>().ok();
-                Some(SentRequest {
-                    sender_key: number("senderKeyIndex")?,
-                    account_reference: number("accountReference")?,
-                })
-            })
+            .filter_map(|d| sent_request(&d))
             .collect())
     }
 
@@ -763,6 +749,16 @@ impl Chain {
 
 /// Our `contactRequest` documents to `to` (FEAT-0020-resend): by DashPay's `ownerIdUserId`
 /// index, both equal, no order (checked offline, `query_index_tests`).
+/// A `contactRequest` document of ours: the key it was signed with and its account reference.
+pub(crate) fn sent_request(d: &dpp::document::Document) -> Option<SentRequest> {
+    use dpp::document::DocumentV0Getters;
+    let number = |field: &str| d.properties().get(field)?.to_integer::<u32>().ok();
+    Some(SentRequest {
+        sender_key: number("senderKeyIndex")?,
+        account_reference: number("accountReference")?,
+    })
+}
+
 pub(crate) fn sent_to_query(
     contract: std::sync::Arc<dpp::data_contract::DataContract>,
     owner: Identifier,
@@ -897,5 +893,58 @@ mod next_address_tests {
         let mut after = their_account();
         let next = next_contact_address(&mut after, std::slice::from_ref(&first)).expect("next");
         assert_ne!(next, first, "a new address once the first is paid");
+    }
+}
+
+/// What evolite's profile edit writes: the name, the words and the avatar as typed (an empty
+/// one cleared). platform-wallet 5.1: a profile may publish payment addresses — evolite
+/// publishes none and leaves the ones another wallet published as they are (`Keep`: the SDK
+/// overlays only what is set onto the document on Platform; PV15 decision 2).
+pub(crate) fn profile_update(
+    display: String,
+    about: String,
+    avatar: Option<(String, Vec<u8>)>,
+) -> ProfileUpdate {
+    let (avatar_url, avatar_bytes) = match avatar {
+        Some((url, bytes)) => (Some(url), Some(bytes)),
+        None => (None, None),
+    };
+    ProfileUpdate {
+        display_name: Some(display).filter(|s| !s.is_empty()),
+        public_message: Some(about).filter(|s| !s.is_empty()),
+        avatar_url,
+        avatar_bytes,
+        core_payment_address: platform_wallet::PaymentAddressUpdate::Keep,
+        platform_payment_address: platform_wallet::PaymentAddressUpdate::Keep,
+        shielded_address: platform_wallet::PaymentAddressUpdate::Keep,
+    }
+}
+
+#[cfg(test)]
+mod profile_update_tests {
+    use super::*;
+
+    /// PV15 decision 2: an edit of the name or the avatar never touches the payment addresses a
+    /// profile publishes — each is `Keep`, never `Set` or `Remove`. Mutant: `Remove` for one.
+    #[test]
+    fn a_profile_edit_keeps_the_payment_addresses() {
+        use platform_wallet::PaymentAddressUpdate::Keep;
+        for update in [
+            profile_update("Alice".into(), String::new(), None),
+            profile_update(
+                String::new(),
+                "words".into(),
+                Some(("https://i.imgur.com/a.png".into(), vec![1, 2, 3])),
+            ),
+        ] {
+            assert_eq!(
+                (
+                    &update.core_payment_address,
+                    &update.platform_payment_address,
+                    &update.shielded_address
+                ),
+                (&Keep, &Keep, &Keep)
+            );
+        }
     }
 }

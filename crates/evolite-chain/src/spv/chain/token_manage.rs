@@ -528,8 +528,10 @@ impl Chain {
                 .await
                 .map_err(err)?
             {
-                ConfigUpdateResult::Document(doc)
-                | ConfigUpdateResult::GroupActionWithDocument(_, doc) => done(Some(&doc), None),
+                ConfigUpdateResult::Document(doc) => done(Some(&doc), None),
+                // 5.1: none while the group action is still open (a proposal or a
+                // co-signature that does not close it).
+                ConfigUpdateResult::GroupActionWithDocument(_, doc) => done(doc.as_ref(), None),
             },
         })
     }

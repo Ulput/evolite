@@ -1,6 +1,4 @@
 {
-  "Reading the app's request…": "Lendo o pedido do app…",
-  "evolite reads the app's contract and its owner from Platform and checks the proofs. It can take up to half a minute.": "O evolite lê na Platform o contrato do app e o dono dele e verifica as provas. Pode levar até meio minuto.",
   "Spent {} of {} · until {} · {} by the earlier keys": "Gasto {} de {} · até {} · {} pelas chaves anteriores",
   "Spent: checking… of {} · until {} · {} by the earlier keys": "Gasto: verificando… de {} · até {} · {} pelas chaves anteriores",
   "Spent {} of {} · until {} · by the earlier keys: not known": "Gasto {} de {} · até {} · pelas chaves anteriores: não se sabe",
@@ -3076,9 +3074,6 @@
   "Hide details": "Ocultar detalhes",
   "Nothing was spent. Try again; if it happens again, “Details” shows what Platform answered.": "Nada foi gasto. Tente de novo; se acontecer outra vez, «Detalhes» mostra o que o Platform respondeu.",
   "You can give or put up for sale one copy on the model's page in the Workshop.": "Você pode presentear ou pôr à venda uma cópia na página do modelo na «Oficina».",
-  "A label for the request (optional)": "Legenda do pedido (opcional)",
-  "For example, invoice No. 14": "Por exemplo, fatura nº 14",
-  "The payer and anyone with the link or the QR code will see it": "Quem pagar e qualquer pessoa com o link ou o código QR vai ver",
   "This is not a Dash address or @name": "Isto não é um endereço Dash nem um @nome",
   "Model “{}” created": "Modelo “{}” criado",
   "at most ≈ {}": "no máximo ≈ {}",
@@ -3106,6 +3101,12 @@
   "The exact fee depends on the network's load; what came in is in History.": "A taxa exata depende da carga da rede; o que entrou está no Histórico.",
   "Creation of the identity {} from the pool": "Criação da identidade {} a partir do pool",
   "Top-up of {} from the pool": "Recarga de {} a partir do pool",
+  "evolite is out of date: Dash Platform runs version {}, this evolite knows up to {}. Update evolite.": "O evolite está desatualizado: a Dash Platform roda a versão {}, e este evolite só conhece até a {}. Atualize o evolite.",
+  "Reading the app's request…": "Lendo o pedido do app…",
+  "evolite reads the app's contract and its owner from Platform and checks the proofs. It can take up to half a minute.": "O evolite lê na Platform o contrato do app e o dono dele e verifica as provas. Pode levar até meio minuto.",
+  "A label for the request (optional)": "Legenda do pedido (opcional)",
+  "For example, invoice No. 14": "Por exemplo, fatura nº 14",
+  "The payer and anyone with the link or the QR code will see it": "Quem pagar e qualquer pessoa com o link ou o código QR vai ver",
   "Could not read the contract {}: it may be newer than this version of evolite.": "Não foi possível ler o contrato {}: talvez ele seja mais novo que esta versão do evolite.",
   "Could not read the contract {} from Platform.": "Não foi possível ler o contrato {} da Platform.",
   "You sign once: evolite writes the model — 1 record on the network.": "Você assina uma vez: o evolite grava o modelo — 1 registro na rede.",
@@ -3137,5 +3138,10 @@
   "Sign and change the price": "Assinar e mudar o preço",
   "Sign and take off sale": "Assinar e tirar da venda",
   "The price changes only on No. {}. Until the record is on the network, a buyer sees the old price.": "O preço muda só no Nº {}. Até o registro estar na rede, um comprador vê o preço antigo.",
-  "Anyone can buy it — at once, without your confirmation. A gift takes the price off; after a sale the new owner sets the price.": "Qualquer pessoa pode comprá-la — na hora, sem a sua confirmação. Um presente tira o preço; depois da venda, o novo dono define o preço."
+  "Anyone can buy it — at once, without your confirmation. A gift takes the price off; after a sale the new owner sets the price.": "Qualquer pessoa pode comprá-la — na hora, sem a sua confirmação. Um presente tira o preço; depois da venda, o novo dono define o preço.",
+  "Could not find tokens: the network's answer could not be read. Showing what was found {} — balances may have changed.": "Não foi possível encontrar os tokens: não foi possível ler a resposta da rede. Mostrando o que foi encontrado {} — os saldos podem ter mudado.",
+  "Could not find tokens: evolite is out of date. Showing what was found {} — balances may have changed.": "Não foi possível encontrar os tokens: o evolite está desatualizado. Mostrando o que foi encontrado {} — os saldos podem ter mudado.",
+  "Search stopped: the network's answer could not be read": "Busca interrompida: não foi possível ler a resposta da rede",
+  "Search stopped: evolite is out of date": "Busca interrompida: o evolite está desatualizado",
+  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "A rede respondeu, mas o evolite não conseguiu ler a resposta. Tente de novo mais tarde; se continuar acontecendo, atualize o evolite."
 }

@@ -9,7 +9,6 @@ use dashcore::bls_sig_utils::BLSSignature;
 use dashcore::ephemerealdata::chain_lock::ChainLock;
 use dashcore::ephemerealdata::instant_lock::InstantLock;
 use dashcore::hash_types::CycleHash;
-use dashcore::hashes::Hash;
 use dashcore::opcodes;
 use dashcore::{
     BlockHash, CompactTarget, OutPoint, PublicKey, ScriptBuf, TxIn, TxMerkleNode, TxOut, Txid,
@@ -23,6 +22,7 @@ use key_wallet::transaction_checking::{TransactionRouter, TransactionType};
 use key_wallet::wallet::managed_wallet_info::transaction_building::AccountTypePreference;
 use key_wallet::AccountType;
 use std::collections::BTreeSet;
+use test_case::test_case;
 
 fn make_block(txdata: Vec<Transaction>, seed: u8, time: u32) -> Block {
     Block {
@@ -441,7 +441,20 @@ async fn test_block_confirming_known_mempool_tx_emits_updated_record() {
     }
 }
 
+/// Where the credit output of the fixture's asset lock pays.
+#[derive(Clone, Copy, PartialEq)]
+enum AssetLockCredit {
+    External,
+    /// The wallet's own shielded top-up address, which keeps the asset lock
+    /// relevant to the wallet after its funding coin is spent.
+    WalletTopUp,
+}
+
+/// A wallet holding, from the mempool, an asset lock that spends a whole BIP44
+/// coin with no change, so the funding account matches it only by the coin its
+/// mempool sighting already removed.
 async fn setup_known_mempool_spend_only_asset_lock(
+    credit: AssetLockCredit,
 ) -> (WalletManager<ManagedWalletInfo>, WalletId, Transaction, OutPoint, BTreeSet<WalletId>) {
     let (mut manager, wallet_id, _default_addr) = setup_manager_with_wallet();
 
@@ -482,10 +495,24 @@ async fn setup_known_mempool_spend_only_asset_lock(
         "funding UTXO must be confirmed before the spend"
     );
 
-    let external_address = Address::p2pkh(
-        &PublicKey::from_slice(&[2u8; 33]).expect("valid external public key"),
-        key_wallet::Network::Testnet,
-    );
+    let credit_script = match credit {
+        AssetLockCredit::External => Address::p2pkh(
+            &PublicKey::from_slice(&[2u8; 33]).expect("valid external public key"),
+            key_wallet::Network::Testnet,
+        )
+        .script_pubkey(),
+        AssetLockCredit::WalletTopUp => {
+            let info = manager.get_wallet_info(&wallet_id).expect("wallet info");
+            let account =
+                info.accounts.asset_lock_shielded_address_topup.as_ref().expect("top-up account");
+            match account.managed_account_type() {
+                ManagedAccountType::AssetLockShieldedAddressTopUp {
+                    addresses,
+                } => addresses.address_at_index(0).expect("top-up address 0").script_pubkey(),
+                other => panic!("expected shielded top-up account, got {other:?}"),
+            }
+        }
+    };
     let regular_external_script =
         Builder::new().push_opcode(opcodes::all::OP_RETURN).push_slice([0x52u8; 20]).into_script();
     let asset_lock_tx = Transaction {
@@ -504,7 +531,7 @@ async fn setup_known_mempool_spend_only_asset_lock(
         special_transaction_payload: Some(TransactionPayload::AssetLockPayloadType(
             AssetLockPayload::new(vec![TxOut {
                 value: TX_AMOUNT - 1_000,
-                script_pubkey: external_address.script_pubkey(),
+                script_pubkey: credit_script.clone(),
             }]),
         )),
     };
@@ -518,9 +545,10 @@ async fn setup_known_mempool_spend_only_asset_lock(
         !monitored_scripts.contains(&regular_external_script),
         "regular AssetLock output must not pay the wallet"
     );
-    assert!(
-        !monitored_scripts.contains(&external_address.script_pubkey()),
-        "AssetLock credit output must not pay the wallet"
+    assert_eq!(
+        monitored_scripts.contains(&credit_script),
+        credit == AssetLockCredit::WalletTopUp,
+        "AssetLock credit output must pay the wallet only for a wallet top-up"
     );
 
     let mempool_result = manager.process_mempool_transaction(&asset_lock_tx, None).await;
@@ -562,10 +590,35 @@ async fn setup_known_mempool_spend_only_asset_lock(
     (manager, wallet_id, asset_lock_tx, funding_outpoint, wallets)
 }
 
+#[test_case(AssetLockCredit::External, 1 ; "external credit")]
+#[test_case(AssetLockCredit::WalletTopUp, 2 ; "wallet top-up credit")]
 #[tokio::test]
-async fn test_block_promotes_known_mempool_asset_lock_spending_wallet_utxo() {
+async fn test_block_promotes_known_mempool_asset_lock_spending_wallet_utxo(
+    credit: AssetLockCredit,
+    expected_updated: usize,
+) {
     let (mut manager, wallet_id, asset_lock_tx, funding_outpoint, wallets) =
-        setup_known_mempool_spend_only_asset_lock().await;
+        setup_known_mempool_spend_only_asset_lock(credit).await;
+
+    manager
+        .process_mempool_instant_send_lock(&asset_lock_tx, dummy_instant_lock(asset_lock_tx.txid()))
+        .await;
+    let locked_context = &manager
+        .get_wallet_info(&wallet_id)
+        .expect("wallet info")
+        .accounts
+        .standard_bip44_accounts
+        .get(&0)
+        .expect("BIP44 account 0")
+        .transactions()
+        .get(&asset_lock_tx.txid())
+        .expect("mempool record must remain stored")
+        .context;
+    assert!(
+        matches!(locked_context, TransactionContext::InstantSend(_)),
+        "known spend-only transaction must take its InstantSend lock, got {locked_context:?}"
+    );
+
     let mut rx = manager.subscribe_events();
     let block = make_block(vec![asset_lock_tx.clone()], 0x45, 4_100);
 
@@ -609,14 +662,19 @@ async fn test_block_promotes_known_mempool_asset_lock_spending_wallet_utxo() {
     );
     let updated =
         updated.unwrap_or_else(|| panic!("BlockProcessed update expected: {block_events:?}"));
-    assert_eq!(updated.len(), 1);
-    assert_eq!(updated[0].txid, asset_lock_tx.txid());
+    assert_eq!(updated.len(), expected_updated);
+    assert!(updated.iter().all(|record| record.txid == asset_lock_tx.txid()));
 }
 
+#[test_case(AssetLockCredit::External, 1 ; "external credit")]
+#[test_case(AssetLockCredit::WalletTopUp, 2 ; "wallet top-up credit")]
 #[tokio::test]
-async fn test_chainlocked_block_promotes_known_mempool_spend_only_transaction() {
+async fn test_chainlocked_block_promotes_known_mempool_spend_only_transaction(
+    credit: AssetLockCredit,
+    expected_updated: usize,
+) {
     let (mut manager, wallet_id, asset_lock_tx, _funding_outpoint, wallets) =
-        setup_known_mempool_spend_only_asset_lock().await;
+        setup_known_mempool_spend_only_asset_lock(credit).await;
     manager.apply_chain_lock(ChainLock::dummy(500));
     let mut rx = manager.subscribe_events();
     let block = make_block(vec![asset_lock_tx.clone()], 0x46, 4_200);
@@ -636,11 +694,11 @@ async fn test_chainlocked_block_promotes_known_mempool_spend_only_transaction() 
         .unwrap_or_else(|| panic!("chainlocked BlockProcessed update expected: {events:?}"));
 
     assert_eq!(block_result.existing_txids, vec![asset_lock_tx.txid()]);
-    assert_eq!(updated.len(), 1);
-    assert!(matches!(
-        updated[0].context,
+    assert_eq!(updated.len(), expected_updated);
+    assert!(updated.iter().all(|record| matches!(
+        record.context,
         TransactionContext::InChainLockedBlock(info) if info.height() == 401
-    ));
+    )));
 
     let account = manager
         .get_wallet_info(&wallet_id)
@@ -666,7 +724,7 @@ async fn test_chainlocked_block_promotes_known_mempool_spend_only_transaction() 
 #[tokio::test]
 async fn test_spend_only_promotion_never_demotes_chainlocked_context() {
     let (mut manager, wallet_id, asset_lock_tx, _funding_outpoint, wallets) =
-        setup_known_mempool_spend_only_asset_lock().await;
+        setup_known_mempool_spend_only_asset_lock(AssetLockCredit::External).await;
     manager.apply_chain_lock(ChainLock::dummy(500));
     let chainlocked_block = make_block(vec![asset_lock_tx.clone()], 0x47, 4_300);
     manager
@@ -736,7 +794,7 @@ async fn test_block_does_not_promote_unknown_irrelevant_transaction() {
 #[tokio::test]
 async fn test_spend_only_block_promotion_is_idempotent() {
     let (mut manager, _wallet_id, asset_lock_tx, _funding_outpoint, wallets) =
-        setup_known_mempool_spend_only_asset_lock().await;
+        setup_known_mempool_spend_only_asset_lock(AssetLockCredit::External).await;
     let block = make_block(vec![asset_lock_tx.clone()], 0x4a, 4_600);
     let mut rx = manager.subscribe_events();
 
@@ -751,7 +809,7 @@ async fn test_spend_only_block_promotion_is_idempotent() {
 
     let second = manager.process_block_for_wallets(&block, block.block_hash(), 401, &wallets).await;
     assert!(second.new_txids.is_empty());
-    assert!(second.existing_txids.is_empty());
+    assert_eq!(second.existing_txids, vec![asset_lock_tx.txid()]);
     assert_no_events(&mut rx);
 }
 
@@ -2368,4 +2426,101 @@ async fn late_funding_block_publishes_spender_correction() {
         manager.process_block_for_wallets(&fund_block, fund_block.block_hash(), 1, &wallets).await;
         assert_no_events(&mut rx);
     }
+}
+
+/// evolite (No. 20, BUG-279): an abandon tells the store. A mempool spend of our coin that
+/// never settles is abandoned (evolite's clock decides it is dead); the manager emits
+/// `TransactionsSwept` naming the spend and the coin it released, so the store's mirror sets the
+/// coin `spent = 0` and deletes the phantom row. An abandon that removes nothing emits nothing.
+/// Mutant: no event from the abandon → red.
+#[tokio::test]
+async fn an_abandon_sends_the_sweep_with_the_coin_released() {
+    let (mut manager, wallet_id, addr) = setup_manager_with_wallet();
+    let funding = Transaction {
+        version: 2,
+        lock_time: 0,
+        input: vec![TxIn {
+            previous_output: OutPoint {
+                txid: Txid::from_byte_array([0x7a; 32]),
+                vout: 0,
+            },
+            script_sig: ScriptBuf::new(),
+            sequence: u32::MAX,
+            witness: Witness::default(),
+        }],
+        output: vec![TxOut {
+            value: 500_000,
+            script_pubkey: addr.script_pubkey(),
+        }],
+        special_transaction_payload: None,
+    };
+    let funding_block = make_block(vec![funding.clone()], 0x7a, 3000);
+    let wallets = BTreeSet::from([wallet_id]);
+    manager
+        .process_block_for_wallets(&funding_block, funding_block.block_hash(), 100, &wallets)
+        .await;
+    let coin = OutPoint {
+        txid: funding.txid(),
+        vout: 0,
+    };
+    let stuck = Transaction {
+        version: 2,
+        lock_time: 0,
+        input: vec![TxIn {
+            previous_output: coin,
+            script_sig: ScriptBuf::new(),
+            sequence: u32::MAX,
+            witness: Witness::default(),
+        }],
+        output: vec![TxOut {
+            value: 490_000,
+            script_pubkey: addr.script_pubkey(),
+        }],
+        special_transaction_payload: None,
+    };
+    manager.process_mempool_transaction(&stuck, None).await;
+    let mut rx = manager.subscribe_events();
+
+    let none = manager.abandon_transaction(
+        &wallet_id,
+        Txid::from_byte_array([0x01; 32]),
+        &BTreeMap::new(),
+    );
+    assert!(none.is_some_and(|outcome| outcome.is_empty()));
+    assert!(drain_events(&mut rx).is_empty(), "nothing removed, nothing said");
+
+    let outcome = manager.abandon_transaction(&wallet_id, stuck.txid(), &BTreeMap::new()).unwrap();
+    assert!(!outcome.is_empty());
+    let events = drain_events(&mut rx);
+    let swept = events
+        .iter()
+        .find_map(|event| match event {
+            WalletEvent::TransactionsSwept {
+                wallet_id: wid,
+                txids,
+                superseded_by,
+                winner_mined_height,
+                released_outpoints,
+                ..
+            } => Some((
+                *wid,
+                txids.clone(),
+                *superseded_by,
+                *winner_mined_height,
+                released_outpoints.clone(),
+            )),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("an abandon must emit a sweep, got {:?}", events));
+    assert_eq!(swept, (wallet_id, vec![stuck.txid()], stuck.txid(), None, vec![coin]));
+    let held = |manager: &WalletManager<ManagedWalletInfo>| {
+        manager.get_wallet_info(&wallet_id).unwrap().utxos().iter().any(|u| u.outpoint == coin)
+    };
+    assert!(!held(&manager), "released for a rescan, not credited again");
+    // What evolite's rescan from the coin's height does: the funding block read again gives
+    // the coin back in the same run (the architect's condition 1).
+    manager
+        .process_block_for_wallets(&funding_block, funding_block.block_hash(), 100, &wallets)
+        .await;
+    assert!(held(&manager), "the rescan finds the coin again");
 }

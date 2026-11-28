@@ -41,28 +41,6 @@ impl From<&PendingRecord> for PendingCreate {
     }
 }
 
-/// r1 Must 1: the wallets whose pending creation this run has seen reserved in the pool. Only a
-/// reservation seen held and then gone, with the notes unspent, is platform-wallet's proof
-/// that the transition can never execute; a restart drops reservations without one.
-static SEEN_ARMED: std::sync::Mutex<std::collections::BTreeSet<String>> =
-    std::sync::Mutex::new(std::collections::BTreeSet::new());
-
-fn seen_armed(wallet: &str) -> bool {
-    SEEN_ARMED
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .contains(wallet)
-}
-
-fn set_seen_armed(wallet: &str, seen: bool) {
-    let mut set = SEEN_ARMED.lock().unwrap_or_else(|e| e.into_inner());
-    if seen {
-        set.insert(wallet.to_owned());
-    } else {
-        set.remove(wallet);
-    }
-}
-
 /// The record of a creation from the pool handed to the network, kept until its outcome is known.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(in crate::real) struct PoolIdentityRecord {
@@ -91,6 +69,27 @@ pub(in crate::real) struct PoolIdentityRecord {
     pub not_delivered: bool,
 }
 
+/// PV15: whether the identity is in the record's slot — the wallet's own list, or Platform's
+/// proved answer. A read that did not answer is `NotKnown`, never «not made».
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(in crate::real) enum Slot {
+    Made,
+    /// Platform proved there is no identity in the slot.
+    NotMade,
+    NotKnown,
+}
+
+/// PV15: the slot from the wallet's own list (`listed`) and, when it was asked, Platform's
+/// proved read (`proved`): listed — made; otherwise only a proved answer says made or not.
+pub(in crate::real) fn slot_from(listed: bool, proved: Option<Result<bool, String>>) -> Slot {
+    match (listed, proved) {
+        (true, _) => Slot::Made,
+        (false, Some(Ok(true))) => Slot::Made,
+        (false, Some(Ok(false))) => Slot::NotMade,
+        (false, Some(Err(_)) | None) => Slot::NotKnown,
+    }
+}
+
 /// What became of a creation from the pool, as this computer sees it now.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(in crate::real) enum Outcome {
@@ -101,21 +100,21 @@ pub(in crate::real) enum Outcome {
     Refused(u64),
     /// Neither yet: not «failed» (BUG-243), nothing is sent again.
     Waiting,
-    /// r1 Must 1: proved never to execute: the reservation of its notes, seen held in this run,
-    /// was freed with the notes unspent — platform-wallet frees it so only once Platform has
-    /// pruned the transition's anchor, after which it can never execute.
+    /// r1 Must 1, PV15: proved never to execute: its notes freed and unspent — platform-wallet
+    /// 5.1 frees them (its PendingRedrive record, kept across restarts) only once Platform has
+    /// pruned the transition's anchor, after which it can never execute — and Platform proved
+    /// no identity in its slot.
     NotDelivered,
 }
 
-/// `made`: an identity is in the record's slot. `refund`: the credits on its refusal address
-/// now, when the address is known. `notes`: where the transition's notes stand in the pool
-/// store, `seen_armed`: their reservation was seen held in this run.
+/// `slot`: the identity in the record's slot ([`Slot`]). `refund`: the credits on its refusal
+/// address now, when the address is known. `notes`: where the transition's notes stand in the
+/// pool store, as read in this run once the pool is connected (`None`: not read).
 pub(in crate::real) fn outcome(
     record: &PoolIdentityRecord,
-    made: bool,
+    slot: Slot,
     refund: Option<u64>,
     notes: Option<CreateNotes>,
-    seen_armed: bool,
 ) -> Outcome {
     if let Some(seen) = record.refused {
         // A sync that has not read the address again yet shows less: the last seen stays.
@@ -123,8 +122,11 @@ pub(in crate::real) fn outcome(
     }
     match refund {
         Some(credits) if credits > record.before => Outcome::Refused(credits),
-        _ if made => Outcome::Made,
-        _ if record.pending.is_some() && seen_armed && notes == Some(CreateNotes::Released) => {
+        _ if slot == Slot::Made => Outcome::Made,
+        _ if record.pending.is_some()
+            && slot == Slot::NotMade
+            && notes == Some(CreateNotes::Released) =>
+        {
             Outcome::NotDelivered
         }
         _ => Outcome::Waiting,
@@ -202,36 +204,50 @@ impl Real {
         if record.not_delivered {
             return Some(shown(&record));
         }
-        // r1 Must 1: the transition's notes. Held: platform-wallet judges them after each scan.
-        // Free again but not seen held in this run (a restart dropped the reservation, proving
-        // nothing): held again, to be judged the same way.
+        // r1 Must 1: the transition's notes, read for the plate. Held: platform-wallet judges
+        // them after each scan. PV15 decision 3: platform-wallet 5.1 keeps the reservation across
+        // a restart itself (its PendingRedrive record) and decides when to free the notes —
+        // evolite never holds them again (that could lock what 5.1 freed).
         let notes = match &record.pending {
             Some(pending) => {
                 let pending = PendingCreate::from(pending);
-                let notes = self.chain.pending_create_notes(wallet, &pending).await;
-                match notes {
-                    Some(CreateNotes::Armed) => set_seen_armed(&self.wallet, true),
-                    Some(CreateNotes::Released) if !seen_armed(&self.wallet) => {
-                        if let Err(e) = self.chain.rearm_pending_create(wallet, &pending).await {
-                            crate::diag::platform_failed("pool_identity_rearm", &e);
-                        }
-                    }
-                    _ => {}
-                }
-                notes
+                // PV15 (the architect, condition 1): this run's read, from the pool connected
+                // for this wallet (platform-wallet's redrive records loaded) — `None` when it is
+                // not. Never a fallback: no last lines, no cache, no earlier run's notes. A
+                // «Released» that is not this run's read could take a creation still in flight
+                // for one 5.1 freed. The mutant «Released from a fallback» survives on this line
+                // on purpose (it needs a live Chain): the rule is in outcome()'s table, and a
+                // wrong Released still needs Platform's proved empty slot (condition 2).
+                self.chain.pending_create_notes(wallet, &pending).await
             }
             None => None,
         };
-        let made = self
+        let listed = self
             .chain
             .identity_in_slot(wallet, record.slot)
             .await
             .is_some();
+        // PV15: «not made» is Platform's proved answer, asked only when it decides (a pending
+        // creation whose notes were freed); the keys locked — not known.
+        let proved = if !listed && record.pending.is_some() && notes == Some(CreateNotes::Released)
+        {
+            let keys = self.unlocked.as_ref().and_then(|u| u.keys.clone());
+            Some(match keys {
+                Some(keys) => self
+                    .chain
+                    .slot_identity_proved(&keys, record.slot)
+                    .await
+                    .map(|found| found.is_some()),
+                None => Err("the wallet is locked".into()),
+            })
+        } else {
+            None
+        };
+        let slot = slot_from(listed, proved);
         let refund = self.chain.refusal_credits(wallet, record.slot).await;
-        match outcome(&record, made, refund, notes, seen_armed(&self.wallet)) {
+        match outcome(&record, slot, refund, notes) {
             Outcome::Made => {
                 let _ = std::fs::remove_file(&path);
-                set_seen_armed(&self.wallet, false);
                 None
             }
             Outcome::NotDelivered => {
@@ -239,7 +255,6 @@ impl Real {
                 if let Err(e) = write_record(&path, &record) {
                     crate::diag::platform_failed("pool_identity_record", &e);
                 }
-                set_seen_armed(&self.wallet, false);
                 Some(shown(&record))
             }
             Outcome::Refused(credits) => {
@@ -313,8 +328,6 @@ impl Real {
                     .into(),
             ));
         }
-        // r1 Must 1: what a former creation's reservation showed says nothing of this one.
-        set_seen_armed(&self.wallet, false);
         let needed = fees.name_credits_needed();
         let exit_credits = super::pool::positive_credits(exit)?;
         let (id, keys, seed) = self.pool_move()?;
@@ -563,19 +576,19 @@ mod tests {
     #[test]
     fn an_unproved_creation_waits_until_its_slot_answers() {
         assert_eq!(
-            outcome(&record(0, None), false, None, None, false),
+            outcome(&record(0, None), Slot::NotMade, None, None),
             Outcome::Waiting
         );
         assert_eq!(
-            outcome(&record(0, None), false, Some(0), None, false),
+            outcome(&record(0, None), Slot::NotMade, Some(0), None),
             Outcome::Waiting
         );
         assert_eq!(
-            outcome(&record(0, None), true, Some(0), None, false),
+            outcome(&record(0, None), Slot::Made, Some(0), None),
             Outcome::Made
         );
         assert_eq!(
-            outcome(&record(0, None), true, None, None, false),
+            outcome(&record(0, None), Slot::Made, None, None),
             Outcome::Made
         );
     }
@@ -586,24 +599,24 @@ mod tests {
     #[test]
     fn a_refusal_is_the_money_back_on_its_own_address() {
         assert_eq!(
-            outcome(&record(0, None), false, Some(2_900_000_000), None, false),
+            outcome(&record(0, None), Slot::NotMade, Some(2_900_000_000), None),
             Outcome::Refused(2_900_000_000)
         );
         assert_eq!(
-            outcome(&record(5_000, None), false, Some(5_000), None, false),
+            outcome(&record(5_000, None), Slot::NotMade, Some(5_000), None),
             Outcome::Waiting
         );
         assert_eq!(
-            outcome(&record(5_000, None), false, Some(9_000), None, false),
+            outcome(&record(5_000, None), Slot::NotMade, Some(9_000), None),
             Outcome::Refused(9_000)
         );
         let seen = record(0, Some(2_900_000_000));
         assert_eq!(
-            outcome(&seen, false, Some(0), None, false),
+            outcome(&seen, Slot::NotMade, Some(0), None),
             Outcome::Refused(2_900_000_000)
         );
         assert_eq!(
-            outcome(&seen, true, None, None, false),
+            outcome(&seen, Slot::Made, None, None),
             Outcome::Refused(2_900_000_000)
         );
     }
@@ -628,43 +641,40 @@ mod tests {
         }
     }
 
-    /// r1 Must 1, «lost»: the reservation seen held in this run, then freed with the notes
-    /// unspent (platform-wallet frees it so only once the anchor is pruned): not delivered.
+    /// r1 Must 1, «lost», PV15: the notes freed and unspent (platform-wallet 5.1 frees them only
+    /// once the anchor is pruned — also while evolite was not running, never seen held in this
+    /// run) and Platform proved the slot empty: not delivered.
     #[test]
     fn a_creation_that_never_reached_the_network_is_proved_not_delivered() {
         let released = Some(CreateNotes::Released);
         assert_eq!(
-            outcome(&sent(true), false, Some(0), released, true),
+            outcome(&sent(true), Slot::NotMade, Some(0), released),
             Outcome::NotDelivered
         );
     }
 
     /// r1 Must 1: everything short of that proof waits — the notes spent and no identity yet
-    /// (it landed, the identity follows), still held, freed by a restart (not seen held in this
-    /// run), not in the store, or no reservation was read at the send.
+    /// (it landed, the identity follows), still held, not in the store, not read, or no
+    /// reservation was read at the send.
     #[test]
     fn anything_short_of_the_proof_waits() {
         let wait =
-            |record: &PoolIdentityRecord, notes, seen| outcome(record, false, Some(0), notes, seen);
+            |record: &PoolIdentityRecord, notes| outcome(record, Slot::NotMade, Some(0), notes);
         assert_eq!(
-            wait(&sent(true), Some(CreateNotes::Spent), true),
+            wait(&sent(true), Some(CreateNotes::Spent)),
             Outcome::Waiting
         );
         assert_eq!(
-            wait(&sent(true), Some(CreateNotes::Armed), true),
+            wait(&sent(true), Some(CreateNotes::Armed)),
             Outcome::Waiting
         );
         assert_eq!(
-            wait(&sent(true), Some(CreateNotes::Released), false),
+            wait(&sent(true), Some(CreateNotes::Unknown)),
             Outcome::Waiting
         );
+        assert_eq!(wait(&sent(true), None), Outcome::Waiting);
         assert_eq!(
-            wait(&sent(true), Some(CreateNotes::Unknown), true),
-            Outcome::Waiting
-        );
-        assert_eq!(wait(&sent(true), None, true), Outcome::Waiting);
-        assert_eq!(
-            wait(&sent(false), Some(CreateNotes::Released), true),
+            wait(&sent(false), Some(CreateNotes::Released)),
             Outcome::Waiting
         );
     }
@@ -674,12 +684,50 @@ mod tests {
     fn the_identity_or_a_refusal_comes_before_not_delivered() {
         let released = Some(CreateNotes::Released);
         assert_eq!(
-            outcome(&sent(true), true, Some(0), released, true),
+            outcome(&sent(true), Slot::Made, Some(0), released),
             Outcome::Made
         );
         assert_eq!(
-            outcome(&sent(true), false, Some(10), released, true),
+            outcome(&sent(true), Slot::NotMade, Some(10), released),
             Outcome::Refused(10)
+        );
+    }
+
+    /// PV15: freed notes alone are not enough — the slot must be proved empty. A read that
+    /// did not answer (or a locked wallet) waits; so does an identity listed or proved there.
+    /// Mutant: «not made» from the wallet's list alone (`slot_from` NotMade for any unlisted).
+    #[test]
+    fn not_delivered_needs_the_slot_proved_empty() {
+        let released = Some(CreateNotes::Released);
+        let at = |slot| outcome(&sent(true), slot, Some(0), released);
+        assert_eq!(at(slot_from(false, Some(Ok(false)))), Outcome::NotDelivered);
+        assert_eq!(
+            at(slot_from(false, Some(Err("timeout".into())))),
+            Outcome::Waiting
+        );
+        assert_eq!(at(slot_from(false, None)), Outcome::Waiting);
+        assert_eq!(at(slot_from(false, Some(Ok(true)))), Outcome::Made);
+        assert_eq!(at(slot_from(true, Some(Ok(false)))), Outcome::Made);
+        // Not read in this run (the pool not connected), or not in the store: waits.
+        for notes in [None, Some(CreateNotes::Unknown), Some(CreateNotes::Armed)] {
+            assert_eq!(
+                outcome(&sent(true), Slot::NotMade, Some(0), notes),
+                Outcome::Waiting
+            );
+        }
+        // Spent: it landed — made, or the identity follows; never «not delivered».
+        assert_eq!(
+            outcome(
+                &sent(true),
+                Slot::NotMade,
+                Some(0),
+                Some(CreateNotes::Spent)
+            ),
+            Outcome::Waiting
+        );
+        assert_eq!(
+            outcome(&sent(true), Slot::Made, Some(0), Some(CreateNotes::Spent)),
+            Outcome::Made
         );
     }
 

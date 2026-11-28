@@ -1,8 +1,7 @@
-use rayon::prelude::*;
 use std::time::Instant;
 
 use dashcore::block::Header;
-use dashcore::consensus::Params;
+use dashcore::pow::{bits_meet_required, next_work_required};
 use dashcore::Network;
 
 use crate::error::{ValidationError, ValidationResult};
@@ -12,7 +11,7 @@ use crate::validation::Validator;
 /// Checks a batch of headers for continuity, proof of work and the difficulty Dash Core
 /// requires. Headers without enough history before them are not checked for difficulty.
 pub struct BlockHeaderValidator {
-    params: &'static Params,
+    network: Network,
     /// The stored headers the batch extends, oldest first.
     ancestors: Vec<Header>,
     /// Height of the last of `ancestors`.
@@ -24,7 +23,7 @@ impl BlockHeaderValidator {
     /// `tip_height`.
     pub fn new(network: Network, ancestors: Vec<Header>, tip_height: u32) -> Self {
         Self {
-            params: Params::new(network),
+            network,
             ancestors,
             tip_height,
         }
@@ -43,8 +42,8 @@ impl Validator<&[HashedBlockHeader]> for BlockHeaderValidator {
             .chain(hashed_headers.iter().map(|h| *h.header()))
             .collect();
 
-        // Check continuity of i-1 to i, PoW and difficulty of i in parallel
-        let check = |(i, header): (usize, &HashedBlockHeader)| -> ValidationResult<()> {
+        // Check PoW of i and continuity of i-1 to i
+        hashed_headers.iter().enumerate().try_for_each(|(i, header)| {
             // For the first header, skip chain continuity check since we don't have i-1 here
             if i > 0 && header.header().prev_blockhash != *hashed_headers[i - 1].hash() {
                 return Err(ValidationError::InvalidHeaderChain(format!(
@@ -62,10 +61,11 @@ impl Validator<&[HashedBlockHeader]> for BlockHeaderValidator {
             let height = self.tip_height + 1 + i as u32;
             let window = &chain[..self.ancestors.len() + i];
             let bits = header.header().bits;
-            let required = self.params.next_work_required(window, height - 1, header.header().time);
+            let required =
+                next_work_required(self.network, window, height - 1, header.header().time);
 
-            if let Some(required) =
-                required.filter(|required| !self.params.bits_meet_required(height, bits, *required))
+            if let Some(required) = required
+                .filter(|required| !bits_meet_required(self.network, height, bits, *required))
             {
                 return Err(ValidationError::InvalidDifficulty {
                     height,
@@ -74,16 +74,7 @@ impl Validator<&[HashedBlockHeader]> for BlockHeaderValidator {
                 });
             }
             Ok(())
-        };
-        // evolite (BUG-305): the first bad header's error, by its place in the batch. The check
-        // stays parallel; `try_for_each` returned whichever error a thread met first, so the
-        // same batch was refused with another height and other numbers from run to run (the
-        // decision was the same: refused). The log and a ban's reason now name the first one.
-        if let Some(error) =
-            hashed_headers.par_iter().enumerate().find_map_first(|item| check(item).err())
-        {
-            return Err(error);
-        }
+        })?;
 
         tracing::trace!(
             "Header chain validation passed for {} headers, duration: {:?}",
@@ -98,7 +89,6 @@ impl Validator<&[HashedBlockHeader]> for BlockHeaderValidator {
 #[cfg(test)]
 mod tests {
     use dashcore::{constants::genesis_block, BlockHash, Header, Network};
-    use dashcore_hashes::Hash;
 
     use super::*;
 
@@ -127,28 +117,6 @@ mod tests {
 
         let headers = hashed(Header::dummy_chain(10, BlockHash::all_zeros()));
         assert!(validator.validate(&headers).is_ok());
-    }
-
-    /// evolite (BUG-305, test of the class): a batch bad at its 4th and 8th headers (the 4th
-    /// and the 8th don't connect, so the 5th and 9th don't either) is refused, every time, with
-    /// the 4th's error: the first by its place, whatever the threads meet first. 2000 times:
-    /// with `try_for_each` 200 were not always enough to see another one.
-    #[test]
-    fn a_batch_is_refused_with_its_first_bad_headers_error() {
-        let validator = BlockHeaderValidator::new(Network::Regtest, vec![], 0);
-        let mut headers = Header::dummy_chain(10, BlockHash::all_zeros());
-        headers[3].prev_blockhash = BlockHash::all_zeros();
-        headers[7].prev_blockhash = BlockHash::all_zeros();
-        let batch = hashed(headers);
-        let first = format!("Header {:?} does not connect to {:?}", batch[2], batch[3]);
-        for run in 0..2000 {
-            match validator.validate(&batch) {
-                Err(ValidationError::InvalidHeaderChain(message)) => {
-                    assert_eq!(message, first, "run {run}: not the first bad header")
-                }
-                other => panic!("run {run}: expected the chain refused, got {other:?}"),
-            }
-        }
     }
 
     #[test]

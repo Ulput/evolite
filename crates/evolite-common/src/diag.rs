@@ -74,25 +74,11 @@ pub enum Record {
         chainlocked: bool,
         peers: u32,
     },
-    /// TECH-spv-prune: the SPV client started: opening its storage and replaying the stored
-    /// masternode messages into the engine took this long, with this many messages; the newest
-    /// list's quorums after the replay, verified and not (review r1 S2).
+    /// The SPV client started: its start (storage opened, the client spawned) took this long.
+    /// rust-dashcore 0.46 (PV15): no masternode replay of ours to count — TECH-spv-prune is
+    /// dropped — and platform-wallet does not show the engine's quorums.
     SpvStart {
         storage_ms: u64,
-        load_engine_ms: u64,
-        messages: u32,
-        verified: u32,
-        unverified: u32,
-    },
-    /// TECH-spv-prune review r1 S2: the newest list's quorums once the first masternode sync
-    /// of the run completed, verified and not.
-    MnQuorums {
-        verified: u32,
-        unverified: u32,
-    },
-    /// TECH-spv-prune: stored masternode messages the replay no longer needs were deleted.
-    MnPruned {
-        count: u32,
     },
     /// A new sync error, scrubbed.
     SyncError {
@@ -242,6 +228,23 @@ pub enum Record {
         accounts: u32,
         found: u32,
         secs: u64,
+    },
+    /// BUG-279 on rust-dashcore 0.46: unconfirmed spends not ours held our coins 24 h and were
+    /// abandoned: how many were due, how many removed anything, how many coins came free, whether
+    /// a rescan was asked for them and whether the store's records were read. No txid.
+    HeldExpired {
+        due: u32,
+        abandoned: u32,
+        released: u32,
+        rescan: bool,
+        store_read: bool,
+    },
+    /// PV15: coins a finalized stored record proves ours that the store had no row of, written
+    /// back before the wallets were read (`Store::restore_record_coins`): how many, and whether
+    /// the store took them. No outpoint.
+    RecordCoinsRestored {
+        restored: u32,
+        written: bool,
     },
     /// BUG-232 review r1 M1: the rescan after addresses were taken in past the gap is done; how
     /// many coins of outputs once read as paid out the wallet has, written to the store.
@@ -438,8 +441,13 @@ pub enum Record {
         ms: u64,
     },
     /// A pass of the token search ended: the network's contracts, the token ids among them, the
-    /// identities whose balances were asked, and its ms. Counts only.
+    /// identities whose balances were asked, and its ms. Counts only. BUG-345: every pass says
+    /// how it ended — `done`, `failed` (the contracts), `balances_failed`, `stopped` (a lock,
+    /// another wallet, a newer pass), `lost` (its balances' worker gone) — and a failure its
+    /// kind (`why`), never its text (it may name a contract or an identity).
     TokenSearchEnd {
+        outcome: &'static str,
+        why: Option<&'static str>,
         contracts: u32,
         tokens: u32,
         identities: u32,
@@ -529,21 +537,7 @@ impl Record {
                 "backtrace": scrub(backtrace),
             }),
             Record::StartFailed { text } => json!({"k": "start_failed", "text": scrub(text)}),
-            Record::SpvStart {
-                storage_ms,
-                load_engine_ms,
-                messages,
-                verified,
-                unverified,
-            } => json!({
-                "k": "spv_start", "storageMs": storage_ms, "loadEngineMs": load_engine_ms,
-                "messages": messages, "verified": verified, "unverified": unverified,
-            }),
-            Record::MnQuorums {
-                verified,
-                unverified,
-            } => json!({"k": "mn_quorums", "verified": verified, "unverified": unverified}),
-            Record::MnPruned { count } => json!({"k": "mn_pruned", "count": count}),
+            Record::SpvStart { storage_ms } => json!({"k": "spv_start", "storageMs": storage_ms}),
             Record::Platform { op, error } => {
                 json!({"k": "platform", "op": op, "error": error})
             }
@@ -606,6 +600,19 @@ impl Record {
             } => json!({
                 "k": "past_the_gap", "adopted": adopted, "changeUsed": change_used,
                 "changeMade": change_made,
+            }),
+            Record::HeldExpired {
+                due,
+                abandoned,
+                released,
+                rescan,
+                store_read,
+            } => json!({
+                "k": "held_expired", "due": due, "abandoned": abandoned, "released": released,
+                "rescan": rescan, "storeRead": store_read,
+            }),
+            Record::RecordCoinsRestored { restored, written } => json!({
+                "k": "record_coins_restored", "restored": restored, "written": written,
             }),
             Record::PastTheGapCoins { coins } => json!({
                 "k": "past_the_gap_coins", "coins": coins,
@@ -788,13 +795,15 @@ impl Record {
                 "protocol": protocol, "ms": ms, "recovered": recovered,
             }),
             Record::TokenSearchEnd {
+                outcome,
+                why,
                 contracts,
                 tokens,
                 identities,
                 ms,
             } => json!({
-                "k": "token_search_end", "contracts": contracts, "tokens": tokens,
-                "identities": identities, "ms": ms,
+                "k": "token_search_end", "outcome": outcome, "why": why, "contracts": contracts,
+                "tokens": tokens, "identities": identities, "ms": ms,
             }),
         }
     }
@@ -1163,6 +1172,23 @@ fn fresh_test_lock() -> std::sync::MutexGuard<'static, ()> {
 mod tests {
     use super::*;
 
+    /// BUG-279 on 0.46: an expiry pass is journaled as its counts and two flags, nothing else.
+    #[test]
+    fn a_held_expiry_is_its_counts_only() {
+        let line = Record::HeldExpired {
+            due: 2,
+            abandoned: 1,
+            released: 3,
+            rescan: true,
+            store_read: false,
+        }
+        .line(UNIX_EPOCH);
+        assert!(
+            line.contains(r#""k":"held_expired","due":2,"abandoned":1,"released":3,"rescan":true,"storeRead":false"#),
+            "{line}"
+        );
+    }
+
     /// BUG-323: a failed read of an App Connect request is journaled as its stage, the error's
     /// kind and the protocol version — never the group's or contract's id, never the text.
     #[test]
@@ -1318,6 +1344,18 @@ mod tests {
         }
     }
 
+    /// PV15: the SPV start's line is how long the start took, nothing else (the masternode
+    /// replay's counts went with TECH-spv-prune).
+    #[test]
+    fn the_spv_start_line_is_its_milliseconds_only() {
+        let fields = Record::SpvStart { storage_ms: 840 }.fields();
+        let mut names: Vec<_> = fields.as_object().unwrap().keys().cloned().collect();
+        names.sort();
+        assert_eq!(names, ["k", "storageMs"], "{fields}");
+        assert_eq!(fields["k"], "spv_start");
+        assert_eq!(fields["storageMs"], 840);
+    }
+
     /// BUG-136: the token search's lines are counts and ms, nothing of the wallet.
     #[test]
     fn the_token_search_lines_are_counts_only() {
@@ -1327,6 +1365,8 @@ mod tests {
             ms: 61_000,
         };
         let end = Record::TokenSearchEnd {
+            outcome: "failed",
+            why: Some("timed_out"),
             contracts: 4_190,
             tokens: 1_322,
             identities: 8,
@@ -1373,7 +1413,15 @@ mod tests {
             (
                 end,
                 "token_search_end",
-                &["contracts", "identities", "k", "ms", "tokens"][..],
+                &[
+                    "contracts",
+                    "identities",
+                    "k",
+                    "ms",
+                    "outcome",
+                    "tokens",
+                    "why",
+                ][..],
             ),
         ] {
             let fields = record.fields();

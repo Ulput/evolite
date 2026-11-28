@@ -144,6 +144,35 @@ fn on_mainnet_the_tokens_screen_follows_the_matrix() {
     assert!(!has_text(&kit, "Evo Coffee"), "no rows");
 }
 
+/// BUG-345: «Search interrupted: no connection» at «175 of 175» while the network did answer —
+/// a pass that stopped on an answer it could not read, or of a newer protocol, says that, and
+/// what to do; never «no connection». Mutant: `stopped_title` always «no connection» → red.
+#[test]
+fn a_search_stopped_by_an_answer_not_read_does_not_say_no_connection() {
+    for (preset, title, why) in [
+        (
+            "tokens-not-read",
+            "Search stopped: the network's answer could not be read",
+            "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.",
+        ),
+        (
+            "tokens-newer",
+            "Search stopped: evolite is out of date",
+            "evolite is out of date: Dash Platform runs version 16, this evolite knows up to 15. Update evolite.",
+        ),
+    ] {
+        let (_turn, mut kit) = demo_app(preset, "en");
+        kit.run_steps(3);
+        assert!(has_text(&kit, title), "{preset}: «{title}»");
+        assert!(has_words(&kit, why), "{preset}: «{why}»");
+        assert!(
+            !has_text(&kit, "Search stopped: no connection to the network"),
+            "{preset}: not «no connection»"
+        );
+        assert!(!button(&kit, "Retry now").accesskit_node().is_disabled());
+    }
+}
+
 /// AC-D2, AC-D3: the first search, its pause and no network, with «Find my tokens» off while
 /// it runs and «Add a token» always on.
 #[test]

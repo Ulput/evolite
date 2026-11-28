@@ -169,11 +169,22 @@ mod contract_tests {
     }
 }
 
-/// A proved contract as `tokens.json` keeps it (FEAT-0019 АРХ-2): Platform's own serialization.
+/// PV15 (the architect, 2026-11-27): the version the kept contracts are written and read at —
+/// a format on this computer's disk, not the reading of an answer: the newest this build knows,
+/// never the network's, which reads all the formats before it. At 15 a client's format is still
+/// 1, as at 14 (Drive alone stores 2, «compiled»: `contract_storage_serialization_version`), so
+/// the rows are the same bytes at both today. A later protocol's newer format would not be read
+/// by an older build: allowed, the store of 5.1 only goes forward anyway.
+pub fn storage_version() -> &'static dpp::version::PlatformVersion {
+    dpp::version::PlatformVersion::latest()
+}
+
+/// A proved contract as `tokens.json` keeps it (FEAT-0019 АРХ-2): Platform's own serialization,
+/// at [`storage_version`].
 pub fn contract_bytes(contract: &DataContract) -> Result<Vec<u8>, String> {
     use dpp::serialization::PlatformSerializableWithPlatformVersion;
     contract
-        .serialize_to_bytes_with_platform_version(dpp::version::PlatformVersion::latest())
+        .serialize_to_bytes_with_platform_version(storage_version())
         .map_err(|e| e.to_string())
 }
 
@@ -182,15 +193,12 @@ pub fn contract_bytes(contract: &DataContract) -> Result<Vec<u8>, String> {
 /// check at the newest version would refuse a contract lawful at the network's (the cache
 /// would read it from the network forever, a token would vanish), and the bytes are not trusted
 /// anyway — a disk is not a proof: what is read from here is never written with (C5 condition
-/// 1), and a proof made with another contract does not meet the signed root.
+/// 1), and a proof made with another contract does not meet the signed root. PV15: at
+/// [`storage_version`], still without the full check — 15's rules (the decoding budget, 1 MiB)
+/// do not drop a contract proved at 14; a row that does not decode is «not kept», read again.
 pub fn contract_from_bytes(bytes: &[u8]) -> Option<DataContract> {
     use dpp::serialization::PlatformDeserializableWithPotentialValidationFromVersionedStructureUntrusted;
-    DataContract::versioned_deserialize_untrusted(
-        bytes,
-        false,
-        dpp::version::PlatformVersion::latest(),
-    )
-    .ok()
+    DataContract::versioned_deserialize_untrusted(bytes, false, storage_version()).ok()
 }
 
 #[cfg(test)]
@@ -209,5 +217,63 @@ mod bytes_tests {
             contract_from_bytes(&bytes[..bytes.len() / 2]).is_none(),
             "cut short"
         );
+    }
+
+    /// PV15 (the architect's conditions): a row written as the build of 5.0 wrote it — at 14 — is
+    /// read by this build; a row at 15 too, the same bytes (a client's format is 1 at both); and
+    /// one read and kept again at [`storage_version`] is the same contract, its bytes stable from
+    /// then on. A token contract and a Workshop collection.
+    #[test]
+    fn kept_contracts_of_14_and_of_15_are_read_back_whole() {
+        use dpp::data_contract::accessors::v0::DataContractV0Getters as _;
+        use dpp::serialization::PlatformSerializableWithPlatformVersion;
+        let at = |p: u32| dpp::version::PlatformVersion::get(p).expect("a known protocol");
+        for protocol in [14, 15] {
+            let collection = crate::platform::contract_v1::build(
+                &crate::platform::contract_v1::templates::nft_collection(Some("Pins".into())),
+                [5; 32].into(),
+                at(protocol),
+            )
+            .expect("the collection")
+            .contract;
+            for contract in [
+                test_contract([3; 32], [9; 32], &[("coffee", 2)]),
+                collection,
+            ] {
+                let kept = contract
+                    .serialize_to_bytes_with_platform_version(at(protocol))
+                    .expect("written");
+                // A client's format at 15 is 14's (Drive alone stores format 2): the same bytes.
+                assert_eq!(
+                    contract
+                        .serialize_to_bytes_with_platform_version(at(14))
+                        .unwrap(),
+                    contract
+                        .serialize_to_bytes_with_platform_version(at(15))
+                        .unwrap(),
+                    "at {protocol}"
+                );
+                let back = contract_from_bytes(&kept)
+                    .unwrap_or_else(|| panic!("a row written at {protocol} is read"));
+                let same = |c: &DataContract| {
+                    (
+                        c.id(),
+                        c.version(),
+                        c.owner_id(),
+                        c.document_types().keys().cloned().collect::<Vec<_>>(),
+                        tokens_of(c),
+                    )
+                };
+                assert_eq!(same(&back), same(&contract), "at {protocol}");
+                let again = contract_bytes(&back).expect("kept again");
+                let twice = contract_from_bytes(&again).expect("read again");
+                assert_eq!(
+                    same(&twice),
+                    same(&contract),
+                    "{protocol} → storage: nothing lost"
+                );
+                assert_eq!(contract_bytes(&twice).unwrap(), again, "stable once kept");
+            }
+        }
     }
 }

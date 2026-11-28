@@ -599,6 +599,321 @@ mod tests {
         std::thread::sleep(Duration::from_secs(10));
     }
 
+    /// PV15 (plan step 5): the Workshop's prices measured again at protocol 15, through the core
+    /// as the app writes. The wallet: a COPY of developer 3's probe wallet (`EVOLITE_PV15_DIR`,
+    /// its password in `EVOLITE_PV15_PASSWORD_FILE`); never a QA wallet nor werner555. Without
+    /// `EVOLITE_PV15_MEASURE=1` it only reads: balances, the Core address, the identities. With
+    /// it (the customer's «да», 2026-11-27): `EVOLITE_PV15_TOP_UP` duffs from Core into the first
+    /// identity when set; a new collection; a model of a small picture with 1 copy (the
+    /// contract's first) and one of ≈ 5 000 stored bytes with 1 copy; 3 more copies; a price;
+    /// off sale (a transfer to oneself); a gift to the wallet's second identity; a delete. Each
+    /// History line's amount is what Platform took. Spends ≈ 0.21 tDASH.
+    /// `cargo test -p evolite-core live_workshop_prices_pv15 -- --ignored --nocapture`
+    #[test]
+    #[ignore = "testnet; with EVOLITE_PV15_MEASURE=1 spends ≈ 0.21 tDASH of the wallet given"]
+    fn live_workshop_prices_pv15() {
+        use evolite_api::contracts::ContractDraft;
+        use evolite_api::series::{NewModel, SeriesKind, SeriesTarget};
+        use evolite_api::{Activity, Wallet};
+        let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k}"));
+        let dir = std::path::PathBuf::from(var("EVOLITE_PV15_DIR"));
+        let password = std::fs::read_to_string(var("EVOLITE_PV15_PASSWORD_FILE"))
+            .unwrap()
+            .trim()
+            .to_owned();
+        let measure = std::env::var("EVOLITE_PV15_MEASURE").is_ok_and(|v| v == "1");
+        let core = Core::real(dir, ArtOptions::default(), || {});
+        core.send(Command::Unlock {
+            password: Password::new(password.clone()),
+        });
+        let mut wallet = wait_for(&core, 60, |e| match e {
+            Event::Snapshot(s) => {
+                let w = s.wallet.as_ref()?;
+                (s.sync.stage == SyncStage::Done
+                    && w.identity_search == evolite_api::IdentitySearch::Done
+                    && !w.identities.is_empty())
+                .then(|| w.clone())
+            }
+            _ => None,
+        });
+        // The balances read from Platform after the lookup: the last snapshot of 20 s.
+        let settle = |core: &Core, wallet: &mut Wallet, secs: u64| {
+            let until = Instant::now() + Duration::from_secs(secs);
+            while Instant::now() < until {
+                for event in core.events() {
+                    if let Event::Snapshot(s) = event
+                        && let Some(w) = s.wallet
+                    {
+                        *wallet = w;
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        };
+        settle(&core, &mut wallet, 20);
+        println!(
+            "core {} duffs · credits {} duffs · Core address {}",
+            wallet.balances.core, wallet.balances.credits, wallet.core_address
+        );
+        for i in &wallet.identities {
+            println!("identity slot {}: {}", i.slot, i.id);
+        }
+        if !measure {
+            drop(core);
+            std::thread::sleep(Duration::from_secs(10));
+            return;
+        }
+        let owner = wallet
+            .identities
+            .iter()
+            .find(|i| i.slot == 0)
+            .unwrap()
+            .id
+            .clone();
+        let other = wallet
+            .identities
+            .iter()
+            .find(|i| i.slot != 0)
+            .map(|i| i.id.clone());
+        let spend = |op: Spend| Command::Spend {
+            op,
+            password: Some(Password::new(password.clone())),
+            ask: 0,
+            large_confirmed: false,
+        };
+        let done = |core: &Core, what: DoneWhat, label: &str| {
+            let started = Instant::now();
+            let r = wait_for(core, 15, |e| match e {
+                Event::Done {
+                    what: w, result, ..
+                } if *w == what => Some(result.clone()),
+                _ => None,
+            });
+            println!("{label}: {r:?} in {}s", started.elapsed().as_secs());
+            r.expect(label);
+        };
+        // The History lines a step added, with their amounts: what Platform took.
+        let seen: std::cell::RefCell<std::collections::HashSet<u64>> =
+            std::cell::RefCell::new(wallet.activity.iter().map(|a| a.id).collect());
+        let lines = |core: &Core, wallet: &mut Wallet, label: &str| -> Vec<Activity> {
+            let before = wallet.balances.credits;
+            settle(core, wallet, 15);
+            let mut seen = seen.borrow_mut();
+            let new: Vec<Activity> = wallet
+                .activity
+                .iter()
+                .filter(|a| seen.insert(a.id))
+                .cloned()
+                .collect();
+            for a in &new {
+                let unknown = a.detail.as_ref().is_some_and(|d| d.cost_unknown);
+                println!(
+                    "  {label}: {:?} · {} duffs{}",
+                    a.kind,
+                    a.amount,
+                    if unknown { " (cost not known)" } else { "" }
+                );
+            }
+            println!(
+                "  {label}: credits {before} → {} ({} duffs)",
+                wallet.balances.credits,
+                before as i128 - wallet.balances.credits as i128
+            );
+            new
+        };
+        if let Some(amount) = std::env::var("EVOLITE_PV15_TOP_UP")
+            .ok()
+            .and_then(|v| v.parse::<i64>().ok())
+        {
+            core.send(spend(Spend::TopUpIdentity { amount }));
+            done(&core, DoneWhat::TopUp, "top-up");
+            lines(&core, &mut wallet, "top-up");
+        }
+        // The collection, as «New collection» asks for it.
+        let draft = ContractDraft::NftCollection {
+            description: Some("evolite PV15 probe".into()),
+            keywords: Vec::new(),
+            main_contract: None,
+        };
+        core.send(Command::CheckContract {
+            identity: owner.clone(),
+            draft: draft.clone(),
+        });
+        let check = wait_for(&core, 5, |e| match e {
+            Event::ContractChecked { result, .. } => Some(result.clone()),
+            _ => None,
+        })
+        .expect("a check");
+        println!("collection check: {check:?}");
+        let fee = check.fee.as_ref().expect("a fee").total();
+        // `EVOLITE_PV15_CONTRACT`: a collection of the identity's already, none registered —
+        // its copies are not its first (the check above is free: the estimate at 15 still).
+        let contract = match std::env::var("EVOLITE_PV15_CONTRACT") {
+            Ok(contract) => {
+                println!("collection {contract}: kept, estimate at 15 {fee}");
+                contract
+            }
+            Err(_) => {
+                assert!(check.refusal.is_none());
+                core.send(spend(Spend::RegisterContract {
+                    identity: owner.clone(),
+                    draft,
+                    fee_max: fee,
+                }));
+                // Its `Done` comes in the same batch as `ContractRegistered`: one wait for both
+                // (a wait returns at its find and drops the rest — the first run lost it).
+                let mut registered = None;
+                let result = wait_for(&core, 15, |e| match e {
+                    Event::ContractRegistered { id, charged, .. } => {
+                        registered = Some((id.clone(), *charged));
+                        None
+                    }
+                    Event::Done {
+                        what: DoneWhat::Contract,
+                        result,
+                        ..
+                    } => Some(result.clone()),
+                    _ => None,
+                });
+                println!("collection: {result:?}");
+                result.expect("registered");
+                let (contract, charged) = registered.expect("its id");
+                println!("collection {contract}: estimate {fee} · charged {charged:?}");
+                lines(&core, &mut wallet, "collection");
+                contract
+            }
+        };
+        // A picture of `len` bytes of noise in an SVG: it does not pack smaller.
+        let picture = |len: usize| -> Vec<u8> {
+            let mut x: u64 = 0x2545_f491_4f6c_dd1d;
+            let noise: String = (0..len)
+                .map(|_| {
+                    x ^= x << 13;
+                    x ^= x >> 7;
+                    x ^= x << 17;
+                    char::from(
+                        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+                            [(x % 62) as usize],
+                    )
+                })
+                .collect();
+            format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><desc>{noise}</desc><rect width="8" height="8" fill="#1c75bc"/></svg>"##
+            )
+            .into_bytes()
+        };
+        let plan_model = |core: &Core, model: &NewModel| {
+            core.send(Command::PlanModel {
+                identity: owner.clone(),
+                contract: contract.clone(),
+                model: model.clone(),
+                mint: 1,
+            });
+            wait_for(core, 5, |e| match e {
+                Event::ModelPlanned { result } => Some(result.clone()),
+                _ => None,
+            })
+            .expect("a plan")
+        };
+        // The newest series of the collection: the model just written.
+        let newest = |wallet: &Wallet| -> SeriesTarget {
+            wallet
+                .series
+                .iter()
+                .rev()
+                .find(|x| x.target.contract == contract)
+                .map(|x| x.target.clone())
+                .expect("a series of the collection")
+        };
+        let mut targets = Vec::new();
+        for (name, len) in [("PV15 small", 0usize), ("PV15 large", 4_900)] {
+            let mut model = NewModel {
+                name: name.into(),
+                description: "evolite PV15 probe".into(),
+                supply: 10,
+                image: picture(len),
+            };
+            let mut plan = plan_model(&core, &model);
+            // ≈ 5 000 stored bytes, as the first probe's picture.
+            for _ in 0..4 {
+                let stored = plan.model.as_ref().map_or(0, |m| m.stored);
+                if len == 0 || (4_900..=5_100).contains(&stored) {
+                    break;
+                }
+                let grown = model.image.len() as i64 + 5_000 - stored as i64;
+                model.image = picture(grown.max(1) as usize - 120);
+                plan = plan_model(&core, &model);
+            }
+            println!("{name} plan: {plan:?}");
+            assert!(plan.refusal.is_none(), "{name}");
+            core.send(spend(Spend::CreateModel {
+                identity: owner.clone(),
+                contract: contract.clone(),
+                model,
+                mint: 1,
+                fee_max: plan.total,
+            }));
+            done(&core, DoneWhat::Series, name);
+            lines(&core, &mut wallet, name);
+            targets.push(newest(&wallet));
+        }
+        let small = targets[0].clone();
+        let mut steps = vec![
+            ("3 copies", SeriesKind::Mint { count: 3 }),
+            (
+                "price on 1",
+                SeriesKind::Price {
+                    count: 1,
+                    price: 1_000_000,
+                },
+            ),
+            (
+                "off sale 1",
+                SeriesKind::Unprice {
+                    count: 1,
+                    price: None,
+                },
+            ),
+        ];
+        if let Some(to) = other {
+            steps.push((
+                "gift 1",
+                SeriesKind::Gift {
+                    count: 1,
+                    to,
+                    copy: None,
+                },
+            ));
+        }
+        steps.push(("delete 1", SeriesKind::Delete { count: 1 }));
+        for (what, kind) in steps {
+            core.send(Command::PlanSeries {
+                target: small.clone(),
+                kind: kind.clone(),
+            });
+            let plan = wait_for(&core, 5, |e| match e {
+                Event::SeriesPlanned { result, .. } => Some(result.clone()),
+                _ => None,
+            })
+            .expect("a plan");
+            println!(
+                "{what} plan: serials {:?}, per write {}, total {} duffs, refusal {:?}",
+                plan.serials, plan.per_write, plan.total, plan.refusal
+            );
+            assert!(plan.refusal.is_none(), "{what}");
+            core.send(spend(Spend::NftBatch {
+                target: small.clone(),
+                kind,
+                fee_max: plan.total,
+            }));
+            done(&core, DoneWhat::Series, what);
+            lines(&core, &mut wallet, what);
+        }
+
+        drop(core);
+        std::thread::sleep(Duration::from_secs(10));
+    }
+
     /// FEAT-0048 T-1 on testnet: on a COPY of qa-data, its wallet «Основной» (never werner555):
     /// into the pool 0.05 when it holds under 0.04, then one identity from the pool with the
     /// 0.03 exit, then one plain name from its credits. Prints the transition's real fee (the

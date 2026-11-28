@@ -88,6 +88,9 @@ const NO_VAULT: &str = tr!("There is no wallet on this computer");
 fn network() -> &'static str {
     crate::network::name()
 }
+/// BUG-279 on 5.1: how often `held-since.json` is looked at while a spend is unconfirmed, so a
+/// peer's spend that never settles is abandoned within this of its 24 h.
+const HELD_CHECK_EVERY: Duration = Duration::from_secs(10 * 60);
 /// After a failed start (offline at launch, say) the client is tried again this often.
 const RETRY_START: Duration = Duration::from_secs(30);
 /// How long making a wallet waits for a chain start under way: the new wallet's birth height
@@ -163,6 +166,10 @@ pub(in crate::real) fn platform_failure(text: String) -> CoreError {
     let lower = text.to_lowercase();
     if text == chain::NOT_READY {
         CoreError::NotSynced
+    } else if let evolite_chain::read_failure::ReadFailure::NewerProtocol { network, known } =
+        evolite_chain::read_failure::ReadFailure::of(&text)
+    {
+        out_of_date((network, known))
     } else if about_keys(&text) {
         CoreError::KeysChanged
     } else if text.contains(chain::name_credits_unknown_text()) {
@@ -176,9 +183,36 @@ pub(in crate::real) fn platform_failure(text: String) -> CoreError {
     }
 }
 
+/// 5.1: the network runs a Platform protocol newer than this evolite knows — an honest «update
+/// evolite», not Platform's words for an answer it could not read. Nothing else helps: another
+/// node answers alike.
+fn out_of_date((network, known): (u32, u32)) -> CoreError {
+    CoreError::NotAvailable(format!(
+        tr!(
+            "evolite is out of date: Dash Platform runs version {}, this evolite knows up to {}. Update evolite."
+        ),
+        network, known
+    ))
+}
+
 #[cfg(test)]
 mod platform_failure_tests {
     use super::*;
+
+    /// 5.1: a write or a read on a network whose protocol is newer than this build knows says
+    /// «evolite is out of date», for the SDK's error as platform-wallet passes it on. Mutant:
+    /// the branch in `platform_failure` gone → Platform's words instead.
+    #[test]
+    fn a_newer_network_says_evolite_is_out_of_date() {
+        let text = chain::newer_protocol_error_text(16, 15);
+        let said = CoreError::NotAvailable(
+            "evolite is out of date: Dash Platform runs version 16, this evolite knows up to 15. \
+             Update evolite."
+                .into(),
+        );
+        assert_eq!(platform_failure(text.clone()), said, "a write");
+        assert_eq!(read_failure(text), said, "a read");
+    }
 
     /// TECH-platform-errors: one table for every write, by Platform's own words. Before, «… is
     /// not enough to pay … fee» was `NotEnough` only for DashPay, a key's refusal was not
@@ -222,6 +256,10 @@ mod platform_failure_tests {
 fn read_failure(e: String) -> CoreError {
     if e == chain::NOT_READY {
         CoreError::NotSynced
+    } else if let evolite_chain::read_failure::ReadFailure::NewerProtocol { network, known } =
+        evolite_chain::read_failure::ReadFailure::of(&e)
+    {
+        out_of_date((network, known))
     } else {
         CoreError::Failed(e)
     }
@@ -659,6 +697,9 @@ struct Real {
     /// `held-since.json` was last kept in step ([`Chain::keep_held_since`]): a set that changes
     /// while its size stays (one settled, another seen) is kept in step too.
     held_since_kept: Option<(WalletId, usize, Vec<key_wallet::dashcore::Txid>)>,
+    /// BUG-279 on 5.1: when `held-since.json` was last kept in step, so an unconfirmed spend that
+    /// just sits is looked at every [`HELD_CHECK_EVERY`] and expires on time.
+    held_since_at: Option<std::time::Instant>,
     /// BUG-232: the wallet and its counts of records (live, stored) when its outputs not known
     /// as ours were last looked for past its pools' gap ([`Self::adopt_past_the_gap`]).
     gap_looked: Option<(WalletId, usize, usize)>,
@@ -670,7 +711,7 @@ struct Real {
     spend_ask: Option<u64>,
     /// BUG-232 review r1: outputs of ours with no coin yet whose rescan is owed now
     /// ([`convert::uncredited_outputs`]), each with its wallet (review r2 S1); noted in
-    /// `gap-rescans.json` when that wallet's rescan is done ([`settle_gap_pending`]), forgotten
+    /// `gap-rescans.json` once the store took its coin ([`Self::save_owed_coins`]) or its rescan gave none ([`settle_gap_none`]), forgotten
     /// with the lock (owed again at the next start).
     gap_pending: Vec<(WalletId, key_wallet::dashcore::OutPoint)>,
     /// Core payments of this run: who they went to, and those the history does not show yet.
@@ -920,24 +961,38 @@ fn note_past_the_gap(pending: &mut Option<(WalletId, u32)>, wallet: WalletId, fr
     });
 }
 
-/// BUG-232 review r2 S1: `wallet`'s outputs owed a rescan for their coin, taken out of `pending`
-/// once its rescan is done and split into those still with no coin (in `uncredited`) and those
-/// that got one; another wallet's stay where they are.
-fn settle_gap_pending(
+/// PV15: `wallet`'s owed outputs `got` (their coins written) let go of `pending`, but only when
+/// the store took them (`saved`): a failed write keeps them owed, so the next pass writes them
+/// again. Whether they were let go.
+fn let_go_saved(
+    pending: &mut Vec<(WalletId, key_wallet::dashcore::OutPoint)>,
+    wallet: &WalletId,
+    got: &[key_wallet::dashcore::OutPoint],
+    saved: bool,
+) -> bool {
+    if saved {
+        pending.retain(|(w, o)| w != wallet || !got.contains(o));
+    }
+    saved
+}
+
+/// BUG-232 review r2 S1, PV15: once `wallet`'s rescan is done, its owed outputs still with no
+/// coin (in `uncredited`) are taken out of `pending` and returned; those whose coin was got stay
+/// until the store took it (`save_owed_coins`), and another wallet's stay where they are.
+fn settle_gap_none(
     pending: &mut Vec<(WalletId, key_wallet::dashcore::OutPoint)>,
     wallet: &WalletId,
     uncredited: &[key_wallet::dashcore::OutPoint],
-) -> (
-    Vec<key_wallet::dashcore::OutPoint>,
-    Vec<key_wallet::dashcore::OutPoint>,
-) {
-    let (mine, others): (Vec<_>, Vec<_>) = std::mem::take(pending)
-        .into_iter()
-        .partition(|(w, _)| w == wallet);
-    *pending = others;
-    mine.into_iter()
-        .map(|(_, o)| o)
-        .partition(|o| uncredited.contains(o))
+) -> Vec<key_wallet::dashcore::OutPoint> {
+    let mut none = Vec::new();
+    pending.retain(|(w, o)| {
+        let gone = w == wallet && uncredited.contains(o);
+        if gone {
+            none.push(*o);
+        }
+        !gone
+    });
+    none
 }
 
 /// The height [`note_past_the_gap`] noted for `wallet`, taken when the filters are synced.

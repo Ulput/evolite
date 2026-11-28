@@ -10,7 +10,6 @@ mod lockfile;
 mod masternode;
 mod metadata;
 mod migrator;
-mod peers;
 mod segments;
 
 use crate::error::StorageResult;
@@ -20,10 +19,7 @@ use crate::types::{HashedBlock, HashedBlockHeader};
 use crate::ClientConfig;
 use async_trait::async_trait;
 use dashcore::hash_types::FilterHeader;
-use dashcore::network::message_qrinfo::QRInfo;
-use dashcore::network::message_sml::MnListDiff;
 use dashcore::prelude::CoreBlockHeight;
-use dashcore::Network;
 use serde::de::DeserializeOwned;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -37,15 +33,8 @@ pub use crate::storage::block_headers::{
 pub use crate::storage::blocks::{BlockStorage, PersistentBlockStorage};
 pub use crate::storage::filter_headers::{FilterHeaderStorage, PersistentFilterHeaderStorage};
 pub use crate::storage::filters::{FilterStorage, PersistentFilterStorage};
-#[cfg(test)]
-pub(crate) use crate::storage::masternode::QRINFO_CUT_AT;
-pub use crate::storage::masternode::{masternode_storage_stats, MasternodeStorageStats};
-pub(crate) use crate::storage::masternode::{
-    note_storage_open, note_synced_quorums, qr_info_bases, qr_info_built,
-};
 pub use crate::storage::masternode::{MasternodeStorage, PersistentMasternodeStorage};
 pub use crate::storage::metadata::{MetadataStorage, PersistentMetadataStorage};
-pub use crate::storage::peers::{PeerStorage, PersistentPeerStorage};
 
 #[async_trait]
 pub trait PersistentStorage: Sized {
@@ -72,7 +61,7 @@ pub trait StorageManager:
     async fn clear(&mut self) -> StorageResult<()>;
 
     /// Drops the block headers, filter headers, filters, blocks and masternode
-    /// messages above `height`.
+    /// engine snapshots above `height`.
     async fn truncate_above(&mut self, height: u32) -> StorageResult<()>;
 
     /// Starts the background tasks, restarting them after a [`Self::stop`].
@@ -106,7 +95,6 @@ pub trait StorageManager:
 /// until [`StorageManager::stop`] or drop.
 pub struct DiskStorageManager {
     storage_path: PathBuf,
-    network: Network,
 
     block_headers: Arc<RwLock<PersistentBlockHeaderStorage>>,
     filter_headers: Arc<RwLock<PersistentFilterHeaderStorage>>,
@@ -161,7 +149,6 @@ impl DiskStorageManager {
 
         Ok(Self {
             storage_path: storage_path.clone(),
-            network: config.network,
 
             filter_headers: Arc::new(RwLock::new(
                 PersistentFilterHeaderStorage::open(&storage_path).await?,
@@ -175,7 +162,7 @@ impl DiskStorageManager {
                     Arc::clone(&block_headers),
                     config.network,
                 )
-                .await?,
+                .await,
             )),
             block_headers,
 
@@ -239,6 +226,7 @@ impl DiskStorageManager {
         let _ = self.filters.write().await.persist(storage_path).await;
         let _ = self.blocks.write().await.persist(storage_path).await;
         let _ = self.metadata.write().await.persist(storage_path).await;
+        let _ = self.masternodes.write().await.persist().await;
     }
 }
 
@@ -252,11 +240,20 @@ impl Drop for DiskStorageManager {
 #[async_trait]
 impl StorageManager for DiskStorageManager {
     async fn truncate_above(&mut self, height: u32) -> StorageResult<()> {
-        BlockHeaderStorage::truncate_above(self, height).await?;
-        FilterHeaderStorage::truncate_above(self, height).await?;
-        FilterStorage::truncate_above(self, height).await?;
-        BlockStorage::truncate_above(self, height).await?;
-        MasternodeStorage::truncate_above(self, height).await
+        let chain = async {
+            BlockHeaderStorage::truncate_above(self, height).await?;
+            FilterHeaderStorage::truncate_above(self, height).await?;
+            FilterStorage::truncate_above(self, height).await?;
+            BlockStorage::truncate_above(self, height).await
+        }
+        .await;
+
+        // The engine goes last, as it looks rotated cycles up in the headers,
+        // and even when the chain fails part way, so it never holds lists
+        // above the stored tip.
+        let masternodes = MasternodeStorage::truncate_above(self, height).await;
+
+        chain.and(masternodes)
     }
 
     async fn clear(&mut self) -> StorageResult<()> {
@@ -293,14 +290,7 @@ impl StorageManager for DiskStorageManager {
         self.filters = Arc::new(RwLock::new(PersistentFilterStorage::open(storage_path).await?));
         self.blocks = Arc::new(RwLock::new(PersistentBlockStorage::open(storage_path).await?));
         self.metadata = Arc::new(RwLock::new(PersistentMetadataStorage::open(storage_path).await?));
-        self.masternodes = Arc::new(RwLock::new(
-            PersistentMasternodeStorage::open(
-                storage_path,
-                Arc::clone(&self.block_headers),
-                self.network,
-            )
-            .await?,
-        ));
+        self.masternodes.write().await.clear(Arc::clone(&self.block_headers)).await;
 
         if worker_was_running {
             self.start_worker().await;
@@ -376,10 +366,6 @@ impl BlockHeaderStorage for DiskStorageManager {
         self.block_headers.read().await.get_start_height().await
     }
 
-    async fn get_stored_headers_len(&self) -> u32 {
-        self.block_headers.read().await.get_stored_headers_len().await
-    }
-
     async fn get_header_height_by_hash(
         &self,
         hash: &dashcore::BlockHash,
@@ -394,10 +380,6 @@ impl BlockHeaderStorage for DiskStorageManager {
 
 #[async_trait]
 impl FilterHeaderStorage for DiskStorageManager {
-    async fn store_filter_headers(&mut self, headers: &[FilterHeader]) -> StorageResult<()> {
-        self.filter_headers.write().await.store_filter_headers(headers).await
-    }
-
     async fn store_filter_headers_at_height(
         &mut self,
         headers: &[FilterHeader],
@@ -489,22 +471,6 @@ impl metadata::MetadataStorage for DiskStorageManager {
 
 #[async_trait]
 impl masternode::MasternodeStorage for DiskStorageManager {
-    async fn store_diff(
-        &mut self,
-        height: CoreBlockHeight,
-        diff: &MnListDiff,
-    ) -> StorageResult<()> {
-        self.masternodes.write().await.store_diff(height, diff).await
-    }
-
-    async fn store_qr_info(
-        &mut self,
-        height: CoreBlockHeight,
-        qr_info: &QRInfo,
-    ) -> StorageResult<()> {
-        self.masternodes.write().await.store_qr_info(height, qr_info).await
-    }
-
     async fn truncate_above(&mut self, height: CoreBlockHeight) -> StorageResult<()> {
         self.masternodes.write().await.truncate_above(height).await
     }
@@ -641,7 +607,8 @@ mod tests {
             storage: &DiskStorageManager,
             headers: &[HashedBlockHeader],
         ) -> StorageResult<()> {
-            assert_eq!(storage.get_stored_headers_len().await, headers.len() as u32);
+            assert_eq!(storage.get_start_height().await, Some(CHECKPOINT_HEIGHT));
+            assert_eq!(storage.get_tip_height().await, Some(CHECKPOINT_HEIGHT + 99));
 
             let header_at_base = storage.get_header(CHECKPOINT_HEIGHT).await?;
             assert_eq!(header_at_base, Some(headers[0].clone()));
@@ -767,9 +734,12 @@ mod tests {
         let storage2 = DiskStorageManager::new(&config).await;
         assert!(storage2.is_err(), "Second storage manager should fail");
 
-        // Lock file removed when storage drops
+        // Lock file removed when storage drops (on Unix: elsewhere it stays, see `LockFile`)
         drop(storage1);
+        #[cfg(unix)]
         assert!(!lock_path.exists(), "Lock file should be removed after storage drops");
+        #[cfg(not(unix))]
+        assert!(lock_path.exists(), "Lock file should stay after storage drops");
 
         // Can reopen storage after previous one dropped
         let storage3 = DiskStorageManager::new(&config).await;

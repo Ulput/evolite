@@ -20,7 +20,8 @@ use egui::{
     Align, CornerRadius, Layout, Margin, Rect, RichText, Sense, Stroke, StrokeKind, Ui, vec2,
 };
 use evolite_api::tokens::{
-    SearchStage, SearchState, Sender, TokenInfo, TokenOrigin, TokenRefusal, TokenRow, TokenSearch,
+    SearchFailure, SearchStage, SearchState, Sender, TokenInfo, TokenOrigin, TokenRefusal,
+    TokenRow, TokenSearch,
 };
 use evolite_api::{Command, CoreError, KeyKind, KeyLevel, KeyPurpose, ResolvedName, Wallet};
 
@@ -642,6 +643,32 @@ pub(crate) fn searching_words(search: &TokenSearch) -> &'static str {
 
 /// T4's words: «Checked N of M» once M is known; before that, the line above says how many
 /// were read, and no total is made up.
+/// BUG-345: «Search stopped» and why — the connection only when the nodes did not answer.
+fn stopped_title(search: &TokenSearch) -> &'static str {
+    match search.failure {
+        SearchFailure::NoConnection => tr!("Search stopped: no connection to the network"),
+        SearchFailure::NotRead => tr!("Search stopped: the network's answer could not be read"),
+        SearchFailure::NewerProtocol { .. } => tr!("Search stopped: evolite is out of date"),
+    }
+}
+
+/// BUG-345: under the title, what to do: wait for the connection, retry later, or update.
+fn stopped_why(search: &TokenSearch) -> String {
+    match search.failure {
+        SearchFailure::NoConnection => stopped_words(search),
+        SearchFailure::NotRead => tr!(
+            "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite."
+        )
+        .to_owned(),
+        SearchFailure::NewerProtocol { network, known } => format!(
+            tr!(
+                "evolite is out of date: Dash Platform runs version {}, this evolite knows up to {}. Update evolite."
+            ),
+            network, known
+        ),
+    }
+}
+
 pub(crate) fn stopped_words(search: &TokenSearch) -> String {
     let again = tr!(
         "Once the connection is back, the search goes on from the same place — no need to start over."
@@ -714,12 +741,7 @@ fn no_network(ui: &mut Ui, a: &mut Assets, search: &TokenSearch) -> bool {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             tile(ui, a, "warning", p.accent);
-            ui.label(txt(
-                tr!("Search stopped: no connection to the network"),
-                16.0,
-                Weight::SemiBold,
-                p.text,
-            ));
+            ui.label(txt(stopped_title(search), 16.0, Weight::SemiBold, p.text));
         });
         // The part checked stays shown, muted (review 3c).
         // Stopped: the bar stands, even while the share is unknown.
@@ -738,7 +760,7 @@ fn no_network(ui: &mut Ui, a: &mut Assets, search: &TokenSearch) -> bool {
             Weight::Regular,
             p.muted,
         ));
-        para(ui, &stopped_words(search), 12.0, p.muted, None);
+        para(ui, &stopped_why(search), 12.0, p.muted, None);
         retry = button(ui, a, tr!("Retry now"), ButtonKind::Secondary, None).clicked();
     });
     retry
@@ -752,12 +774,27 @@ fn refresh_failed(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, search: &TokenSearc
         .done
         .map(|(at, _)| text::when(at, cx.now))
         .unwrap_or_default();
-    let line = format!(
-        tr!(
-            "Could not find tokens: the network's nodes do not answer. Showing what was found {} — balances may have changed."
+    // BUG-345: why, as the pass ended — not «nodes do not answer» when they did.
+    let line = match search.failure {
+        SearchFailure::NoConnection => format!(
+            tr!(
+                "Could not find tokens: the network's nodes do not answer. Showing what was found {} — balances may have changed."
+            ),
+            when
         ),
-        when
-    );
+        SearchFailure::NotRead => format!(
+            tr!(
+                "Could not find tokens: the network's answer could not be read. Showing what was found {} — balances may have changed."
+            ),
+            when
+        ),
+        SearchFailure::NewerProtocol { .. } => format!(
+            tr!(
+                "Could not find tokens: evolite is out of date. Showing what was found {} — balances may have changed."
+            ),
+            when
+        ),
+    };
     let mut retry = false;
     egui::Frame::new()
         .fill(p.raised)
@@ -1229,6 +1266,7 @@ mod progress_tests {
             left_secs,
             done: None,
             failed: false,
+            failure: Default::default(),
         }
     }
 

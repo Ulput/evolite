@@ -223,74 +223,88 @@ mod estimate_tests {
         }
     }
 
+    /// The protocol versions of both networks as this build knows them.
+    fn versions() -> [&'static PlatformVersion; 2] {
+        [evolite_api::Network::Testnet, evolite_api::Network::Mainnet]
+            .map(crate::network::version_known)
+    }
+
     /// AC-T11: the estimate is what `rewards_in_interval` gives from the creation's cycle start or
     /// the last claim, on sets of moments; a fixed amount pays each whole interval passed.
     #[test]
     fn the_estimate_is_platforms_count() {
-        let pv = PlatformVersion::latest();
-        let d = every_minute(DistributionFunction::FixedAmount { amount: 10 });
-        // Created at 1:30: the cycle starts at 1:00; at 5:20, 2:00…5:00 are paid: 4 payouts.
-        let first = estimate(&d, Time(90_000), None, &at(320_000), pv).unwrap();
-        assert_eq!(first.at_least, 40);
-        assert!(!first.capped);
-        // Claimed at 4:00: 5:00 only.
-        let next = estimate(&d, Time(90_000), Some(Time(4 * MINUTE)), &at(320_000), pv).unwrap();
-        assert_eq!(next.at_least, 10);
-        // Claimed at 5:00: nothing before 6:00.
-        let none = estimate(&d, Time(90_000), Some(Time(5 * MINUTE)), &at(359_999), pv).unwrap();
-        assert_eq!(none.at_least, 0);
-        // The same calls, side by side, on a growing function.
-        let linear = every_minute(DistributionFunction::Linear {
-            a: 1,
-            d: 1,
-            start_step: None,
-            starting_amount: 5,
-            min_value: None,
-            max_value: None,
-        });
-        for (created, last, now) in [
-            (0, None, 10 * MINUTE),
-            (30_000, Some(3 * MINUTE), 7 * MINUTE + 1),
-            (MINUTE, Some(2 * MINUTE), 2 * MINUTE),
-        ] {
-            let kind = linear.distribution_type();
-            let start_cycle = Time(created).cycle_start(kind.interval()).unwrap();
-            let start = last.map(Time).unwrap_or(start_cycle);
-            let current = linear.current_interval(&at(now));
-            let until = kind.max_cycle_moment(start, current, 128, pv).unwrap();
-            let platform = kind
-                .rewards_in_interval::<fn(RangeInclusive<EpochIndex>) -> Option<_>>(
-                    start_cycle,
-                    start,
-                    until,
-                    None,
-                    pv,
-                )
-                .unwrap();
-            let ours = estimate(&linear, Time(created), last.map(Time), &at(now), pv).unwrap();
-            assert_eq!(ours.at_least, platform, "{created} {last:?} {now}");
+        // PV15: on each network's own protocol (testnet 15, mainnet 14), not this build's
+        // newest.
+        for pv in versions() {
+            let d = every_minute(DistributionFunction::FixedAmount { amount: 10 });
+            // Created at 1:30: the cycle starts at 1:00; at 5:20, 2:00…5:00 are paid: 4 payouts.
+            let first = estimate(&d, Time(90_000), None, &at(320_000), pv).unwrap();
+            assert_eq!(first.at_least, 40);
+            assert!(!first.capped);
+            // Claimed at 4:00: 5:00 only.
+            let next =
+                estimate(&d, Time(90_000), Some(Time(4 * MINUTE)), &at(320_000), pv).unwrap();
+            assert_eq!(next.at_least, 10);
+            // Claimed at 5:00: nothing before 6:00.
+            let none =
+                estimate(&d, Time(90_000), Some(Time(5 * MINUTE)), &at(359_999), pv).unwrap();
+            assert_eq!(none.at_least, 0);
+            // The same calls, side by side, on a growing function.
+            let linear = every_minute(DistributionFunction::Linear {
+                a: 1,
+                d: 1,
+                start_step: None,
+                starting_amount: 5,
+                min_value: None,
+                max_value: None,
+            });
+            for (created, last, now) in [
+                (0, None, 10 * MINUTE),
+                (30_000, Some(3 * MINUTE), 7 * MINUTE + 1),
+                (MINUTE, Some(2 * MINUTE), 2 * MINUTE),
+            ] {
+                let kind = linear.distribution_type();
+                let start_cycle = Time(created).cycle_start(kind.interval()).unwrap();
+                let start = last.map(Time).unwrap_or(start_cycle);
+                let current = linear.current_interval(&at(now));
+                let until = kind.max_cycle_moment(start, current, 128, pv).unwrap();
+                let platform = kind
+                    .rewards_in_interval::<fn(RangeInclusive<EpochIndex>) -> Option<_>>(
+                        start_cycle,
+                        start,
+                        until,
+                        None,
+                        pv,
+                    )
+                    .unwrap();
+                let ours = estimate(&linear, Time(created), last.map(Time), &at(now), pv).unwrap();
+                assert_eq!(ours.at_least, platform, "{created} {last:?} {now}");
+            }
         }
     }
 
     /// T-2.1: more cycles than one claim pays: capped, and more stays to claim.
     #[test]
     fn more_cycles_than_one_claim_pays_are_capped() {
-        let pv = PlatformVersion::latest();
-        let max = pv.system_limits.max_token_redemption_cycles as u64;
-        let linear = every_minute(DistributionFunction::Linear {
-            a: 0,
-            d: 1,
-            start_step: None,
-            starting_amount: 1,
-            min_value: None,
-            max_value: None,
-        });
-        let within = estimate(&linear, Time(0), None, &at(max * MINUTE), pv).unwrap();
-        assert!(!within.capped, "{within:?}");
-        let over = estimate(&linear, Time(0), None, &at((max + 10) * MINUTE), pv).unwrap();
-        assert!(over.capped);
-        assert_eq!(over.max_cycles as u64, max);
-        assert_eq!(over.at_least, max, "one a cycle, at most {max} cycles");
+        // PV15: on each network's own protocol (testnet 15, mainnet 14), not this build's
+        // newest.
+        for pv in versions() {
+            let max = pv.system_limits.max_token_redemption_cycles as u64;
+            let linear = every_minute(DistributionFunction::Linear {
+                a: 0,
+                d: 1,
+                start_step: None,
+                starting_amount: 1,
+                min_value: None,
+                max_value: None,
+            });
+            let within = estimate(&linear, Time(0), None, &at(max * MINUTE), pv).unwrap();
+            assert!(!within.capped, "{within:?}");
+            let over = estimate(&linear, Time(0), None, &at((max + 10) * MINUTE), pv).unwrap();
+            assert!(over.capped);
+            assert_eq!(over.max_cycles as u64, max);
+            assert_eq!(over.at_least, max, "one a cycle, at most {max} cycles");
+        }
     }
 
     /// R-15, R-20: only the recipient claims; nobody claims a distribution to evonodes here.

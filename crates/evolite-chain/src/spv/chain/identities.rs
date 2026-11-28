@@ -300,6 +300,14 @@ impl Chain {
         keys: &key_wallet::Wallet,
         names_read: &mut HashSet<Identifier>,
     ) -> Result<Discovery, String> {
+        // PV15 (the architect): the master key lives for the whole walk, inside this call only.
+        // platform-wallet derives each probe's key hash from it as the network walk goes
+        // (`discover_from_master`, discovery.rs:226/231), so it cannot go before the `.await`
+        // without a walk of our own (its gap limit, folding and DPNS, duplicated). Its
+        // `discover()` needs no master but only a wallet holding its seed, and one reopened from
+        // the store holds none here. `ExtendedPrivKey` is wiped on Drop (key-wallet bip32.rs:361);
+        // it is in no field and no closure that outlives this call, and `keys` exists only while
+        // the wallet is open: a locked wallet starts no search.
         let master = keys
             .derive_extended_private_key(&DerivationPath::master())
             .map_err(|e| e.to_string())?;
@@ -312,8 +320,10 @@ impl Chain {
                 },
                 &master,
             )
-            .await
-            .map_err(|e| e.to_string())?;
+            .await;
+        // Gone (and wiped) before the names are read: nothing below needs it.
+        drop(master);
+        let found = found.map_err(|e| e.to_string())?;
         let (incomplete, known) = {
             let state = wallet.state().await;
             let manager = &state.identity_manager;
@@ -533,6 +543,39 @@ impl Chain {
 
     /// FEAT-0048: the wallet's identity in DIP-9 slot `index`, named or not, as the store knows
     /// it (a search of the phrase's identities puts it there).
+    /// PV15 (a creation from the pool under 5.1): whether Platform has an identity in slot
+    /// `slot` of this phrase — proved. `Ok(None)` is Platform's proof there is none (nothing
+    /// answers to the hash of the slot's MASTER key 0, the key the search of the phrase's
+    /// identities asks for: FEAT-0048 AC-T-2); `Err`, a read that did not answer.
+    pub async fn slot_identity_proved(
+        &self,
+        keys: &key_wallet::Wallet,
+        slot: u32,
+    ) -> Result<Option<Identifier>, String> {
+        use dash_sdk::platform::Fetch;
+        use dash_sdk::platform::types::identity::PublicKeyHash;
+        use dpp::identity::accessors::IdentityGettersV0;
+        // The master key only for the hash, dropped — and wiped (key-wallet's `ExtendedPrivKey`
+        // zeroizes on drop) — before the network read, not kept across it (SEC-5).
+        let hash = {
+            let master = keys
+                .derive_extended_private_key(&DerivationPath::master())
+                .map_err(|e| e.to_string())?;
+            platform_wallet::wallet::identity::network::derive_identity_auth_key_hash_from_master(
+                &master,
+                crate::network::dash(),
+                slot,
+                0,
+            )
+            .map_err(|e| e.to_string())?
+        };
+        let sdk = self.sdk().await?;
+        dpp::identity::Identity::fetch(&sdk, PublicKeyHash(hash))
+            .await
+            .map(|found| found.map(|identity| identity.id()))
+            .map_err(|e| e.to_string())
+    }
+
     pub async fn identity_in_slot(
         &self,
         wallet: &PlatformWallet,

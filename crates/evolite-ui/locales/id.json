@@ -1,6 +1,4 @@
 {
-  "Reading the app's request…": "Membaca permintaan aplikasi…",
-  "evolite reads the app's contract and its owner from Platform and checks the proofs. It can take up to half a minute.": "evolite membaca kontrak aplikasi dan pemiliknya dari Platform serta memeriksa buktinya. Ini bisa memakan waktu hingga setengah menit.",
   "Spent {} of {} · until {} · {} by the earlier keys": "Terpakai {} dari {} · sampai {} · {} oleh kunci sebelumnya",
   "Spent: checking… of {} · until {} · {} by the earlier keys": "Terpakai: memeriksa… dari {} · sampai {} · {} oleh kunci sebelumnya",
   "Spent {} of {} · until {} · by the earlier keys: not known": "Terpakai {} dari {} · sampai {} · oleh kunci sebelumnya: tidak diketahui",
@@ -2990,9 +2988,6 @@
   "Hide details": "Sembunyikan detail",
   "Nothing was spent. Try again; if it happens again, “Details” shows what Platform answered.": "Tidak ada yang dibelanjakan. Coba lagi; jika terjadi lagi, «Detail» menunjukkan jawaban Platform.",
   "You can give or put up for sale one copy on the model's page in the Workshop.": "Satu salinan dapat Anda hadiahkan atau jual di halaman model di «Bengkel».",
-  "A label for the request (optional)": "Label permintaan (opsional)",
-  "For example, invoice No. 14": "Misalnya, faktur No. 14",
-  "The payer and anyone with the link or the QR code will see it": "Pembayar dan siapa pun yang memiliki tautan atau kode QR akan melihatnya",
   "This is not a Dash address or @name": "Ini bukan alamat Dash maupun @nama",
   "Model “{}” created": "Model “{}” dibuat",
   "at most ≈ {}": "paling banyak ≈ {}",
@@ -3017,6 +3012,12 @@
   "The exact fee depends on the network's load; what came in is in History.": "Biaya pastinya bergantung pada beban jaringan; yang masuk ada di Riwayat.",
   "Creation of the identity {} from the pool": "Pembuatan identitas {} dari pool",
   "Top-up of {} from the pool": "Isi ulang {} dari pool",
+  "evolite is out of date: Dash Platform runs version {}, this evolite knows up to {}. Update evolite.": "evolite sudah usang: Dash Platform berjalan di versi {}, evolite ini hanya mengenal hingga versi {}. Perbarui evolite.",
+  "Reading the app's request…": "Membaca permintaan aplikasi…",
+  "evolite reads the app's contract and its owner from Platform and checks the proofs. It can take up to half a minute.": "evolite membaca kontrak aplikasi dan pemiliknya dari Platform serta memeriksa buktinya. Ini bisa memakan waktu hingga setengah menit.",
+  "A label for the request (optional)": "Label permintaan (opsional)",
+  "For example, invoice No. 14": "Misalnya, faktur No. 14",
+  "The payer and anyone with the link or the QR code will see it": "Pembayar dan siapa pun yang memiliki tautan atau kode QR akan melihatnya",
   "Could not read the contract {}: it may be newer than this version of evolite.": "Kontrak {} tidak dapat dibaca: mungkin lebih baru dari versi evolite ini.",
   "Could not read the contract {} from Platform.": "Kontrak {} tidak dapat dibaca dari Platform.",
   "You sign once: evolite writes the model — 1 record on the network.": "Anda menandatangani sekali: evolite menulis model — 1 catatan di jaringan.",
@@ -3048,5 +3049,10 @@
   "Sign and change the price": "Tanda tangani dan ubah harga",
   "Sign and take off sale": "Tanda tangani dan tarik dari penjualan",
   "The price changes only on No. {}. Until the record is on the network, a buyer sees the old price.": "Harga hanya berubah pada No. {}. Sampai catatan ada di jaringan, pembeli melihat harga lama.",
-  "Anyone can buy it — at once, without your confirmation. A gift takes the price off; after a sale the new owner sets the price.": "Siapa pun bisa membelinya — langsung, tanpa konfirmasi Anda. Hadiah menghapus harganya; setelah terjual, pemilik baru yang menentukan harga."
+  "Anyone can buy it — at once, without your confirmation. A gift takes the price off; after a sale the new owner sets the price.": "Siapa pun bisa membelinya — langsung, tanpa konfirmasi Anda. Hadiah menghapus harganya; setelah terjual, pemilik baru yang menentukan harga.",
+  "Could not find tokens: the network's answer could not be read. Showing what was found {} — balances may have changed.": "Token tidak dapat ditemukan: jawaban jaringan tidak dapat dibaca. Menampilkan yang ditemukan {} — saldo mungkin sudah berubah.",
+  "Could not find tokens: evolite is out of date. Showing what was found {} — balances may have changed.": "Token tidak dapat ditemukan: evolite sudah usang. Menampilkan yang ditemukan {} — saldo mungkin sudah berubah.",
+  "Search stopped: the network's answer could not be read": "Pencarian terhenti: jawaban jaringan tidak dapat dibaca",
+  "Search stopped: evolite is out of date": "Pencarian terhenti: evolite sudah usang",
+  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "Jaringan menjawab, tetapi evolite tidak dapat membaca jawabannya. Coba lagi nanti; jika terus terjadi, perbarui evolite."
 }

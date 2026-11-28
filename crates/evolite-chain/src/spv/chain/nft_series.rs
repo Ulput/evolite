@@ -181,7 +181,8 @@ impl Chain {
     }
 
     /// The signer of `owner` and its HIGH key of this phrase (the instances' writes: their type
-    /// asks HIGH, platform-wallet's document writes take one).
+    /// asks HIGH): each write signs with that key alone ([`OneKey`], PV15 decision 1); none —
+    /// said in words before anything is signed.
     async fn nft_signer(
         wallet: &PlatformWallet,
         keys: &key_wallet::Wallet,
@@ -217,7 +218,8 @@ impl Chain {
         packed: &crate::platform::nft_series::image::Packed,
     ) -> Result<Identifier, String> {
         self.nft_contract(contract).await?;
-        let (signer, _) = Self::nft_signer(wallet, keys, owner).await?;
+        let (signer, key) = Self::nft_signer(wallet, keys, owner).await?;
+        let only = crate::key_signer::OneKey::new(&signer, key);
         let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
         let mut doc = serde_json::json!({
             "name": name,
@@ -234,7 +236,7 @@ impl Chain {
         }
         wallet
             .identity()
-            .create_document_with_signer(owner, &contract, "image", &doc.to_string(), None, &signer)
+            .create_document_with_signer(owner, &contract, "image", &doc.to_string(), None, &only)
             .await
             .map(|d| d.id())
             .map_err(|e| e.to_string())
@@ -271,12 +273,13 @@ impl Chain {
         contract: Identifier,
         main: Identifier,
     ) -> Result<Identifier, String> {
-        let (signer, _) = Self::nft_signer(wallet, keys, owner).await?;
+        let (signer, key) = Self::nft_signer(wallet, keys, owner).await?;
+        let only = crate::key_signer::OneKey::new(&signer, key);
         let json =
             serde_json::json!({ "mainContract": main.to_string(Encoding::Base58) }).to_string();
         wallet
             .identity()
-            .create_document_with_signer(owner, &contract, "collectionInfo", &json, None, &signer)
+            .create_document_with_signer(owner, &contract, "collectionInfo", &json, None, &only)
             .await
             .map(|d| d.id())
             .map_err(|e| e.to_string())
@@ -293,7 +296,8 @@ impl Chain {
         serial: u32,
     ) -> Result<Identifier, String> {
         self.nft_contract(contract).await?;
-        let (signer, _) = Self::nft_signer(wallet, keys, owner).await?;
+        let (signer, key) = Self::nft_signer(wallet, keys, owner).await?;
+        let only = crate::key_signer::OneKey::new(&signer, key);
         let json = serde_json::json!({
             "imageId": model.to_string(Encoding::Base58),
             "serial": serial,
@@ -301,7 +305,7 @@ impl Chain {
         .to_string();
         wallet
             .identity()
-            .create_document_with_signer(owner, &contract, NFT, &json, None, &signer)
+            .create_document_with_signer(owner, &contract, NFT, &json, None, &only)
             .await
             .map(|d| d.id())
             .map_err(|e| e.to_string())
@@ -324,9 +328,10 @@ impl Chain {
         }
         self.nft_contract(contract).await?;
         let (signer, key) = Self::nft_signer(wallet, keys, owner).await?;
+        let only = crate::key_signer::OneKey::new(&signer, key);
         wallet
             .identity()
-            .set_document_price_with_signer(owner, &contract, NFT, &doc, price, key, &signer)
+            .set_document_price_with_signer(owner, &contract, NFT, &doc, price, &only)
             .await
             .map(|_| ())
             .map_err(|e| e.to_string())
@@ -346,9 +351,10 @@ impl Chain {
     ) -> Result<(), String> {
         self.nft_contract(contract).await?;
         let (signer, key) = Self::nft_signer(wallet, keys, owner).await?;
+        let only = crate::key_signer::OneKey::new(&signer, key);
         wallet
             .identity()
-            .transfer_document_with_signer(owner, &contract, NFT, &doc, &to, key, &signer)
+            .transfer_document_with_signer(owner, &contract, NFT, &doc, &to, &only)
             .await
             .map(|_| ())
             .map_err(|e| e.to_string())
@@ -365,9 +371,10 @@ impl Chain {
     ) -> Result<(), String> {
         self.nft_contract(contract).await?;
         let (signer, key) = Self::nft_signer(wallet, keys, owner).await?;
+        let only = crate::key_signer::OneKey::new(&signer, key);
         wallet
             .identity()
-            .delete_document_with_signer(owner, &contract, NFT, &doc, key, &signer)
+            .delete_document_with_signer(owner, &contract, NFT, &doc, &only)
             .await
             .map(|_| ())
             .map_err(|e| e.to_string())

@@ -199,7 +199,6 @@ pub fn check_signed(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use key_wallet::dashcore::hashes::Hash;
     use key_wallet::dashcore::{OutPoint, PubkeyHash, TxOut, Txid};
 
     fn address(n: u8) -> Address {

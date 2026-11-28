@@ -40,8 +40,7 @@ static NO_CHECKPOINTS: CheckpointManager = CheckpointManager {
 /// A known block and the [`CHECKPOINT_HEADERS`] - 1 headers before it.
 #[derive(Debug, Clone)]
 pub struct Checkpoint {
-    /// evolite FEAT-0037 shim: platform-wallet 575d961 reads `.height` (aca0202 API).
-    pub height: u32,
+    height: u32,
     headers: Vec<HashedBlockHeader>,
 }
 
@@ -144,12 +143,6 @@ impl CheckpointManager {
     /// The highest checkpoint at or below `height`.
     pub fn last_checkpoint_before_height(&self, height: u32) -> Option<&Checkpoint> {
         self.checkpoints.range(..=height).next_back().map(|(_, checkpoint)| checkpoint)
-    }
-
-    /// evolite FEAT-0037 shim: the highest checkpoint, as aca0202 named it (platform-wallet
-    /// 575d961 `wallet_lifecycle.rs`).
-    pub fn last_checkpoint(&self) -> Option<&Checkpoint> {
-        self.checkpoints.values().next_back()
     }
 
     /// All the checkpoints, lowest first.
