@@ -248,6 +248,15 @@ fn name_pool_identities(history: &mut [Activity], identities: &[IdentityChoice])
     }
 }
 
+/// BUG-347: the pool's lines as every list shows them — described ([`describe_pool_lines`]) and
+/// an identity of ours by its `@name` ([`name_pool_identities`]). One step for both lists the
+/// lines go to: History, and the pool's own «Pool operations», which showed the id where
+/// History showed the name.
+fn pool_lines_shown(lines: &mut [Activity], identities: &[IdentityChoice]) {
+    describe_pool_lines(lines);
+    name_pool_identities(lines, identities);
+}
+
 /// Puts on an asset lock's line what [`identity::lock_line`] found: whom it was for, whether
 /// Platform took it, and for a card how many credits a top-up from this computer added (FR-3)
 /// and which identity to open (AC-T5). The amount is asked of the status just set, not of the
@@ -602,7 +611,7 @@ impl Real {
         self.chain.note_wallet_synced(Some(synced));
         // default-ok: not read: `platform_address_read` says «—», not 0 (BUG-91)
         let (platform_address, platform_credits) = platform.unwrap_or_default();
-        let (pool, unfinished_shield, connecting_pool) = self.read_pool(id, &own_core).await;
+        let (mut pool, unfinished_shield, connecting_pool) = self.read_pool(id, &own_core).await;
         let mut fees = turn::timed("fees_now", self.fees_now(coins)).await;
         fees.core_coins = convert::core_coins(coin_values);
         fees.lock_coins = convert::core_coins(lock_values);
@@ -619,6 +628,10 @@ impl Real {
                     holds_back,
                 }
             });
+        // BUG-347: the pool's own list as History shows it, named and described in place.
+        if let Some(pool) = pool.as_mut() {
+            pool_lines_shown(&mut pool.operations, &identities);
+        }
         // The pool's own operations are in the history too (only the owner sees them), and a
         // Core asset lock made for the pool says so instead of "Transfer to Platform".
         if let Some(pool) = &pool {
@@ -627,8 +640,8 @@ impl Real {
             // Not connected yet (a start): what the file keeps, not nothing (BUG-103).
             history.extend(self.pool_history.kept());
         }
-        describe_pool_lines(&mut history);
-        name_pool_identities(&mut history, &identities);
+        // What the file keeps (no pool yet) the same way; the pool's lines are already.
+        pool_lines_shown(&mut history, &identities);
         // BUG-275: the payouts' origins as the network proved them, on any copy.
         {
             let (spent, by_operation) = pool
@@ -2201,6 +2214,63 @@ fn budgets_due(dropped: bool, since: Option<Duration>) -> bool {
 #[cfg(test)]
 mod budgets_due_tests {
     use super::*;
+
+    /// BUG-347: a top-up from the pool into an identity of ours reads by its `@name` and opens
+    /// it — on the pool's own list as in History (the same step, twice is the same); one with no
+    /// name keeps its id; another's id stays as it is.
+    #[test]
+    fn the_pools_lines_name_our_identity_as_history_does() {
+        let line = |identity: &str| Activity {
+            id: 7,
+            kind: ActivityKind::PoolToIdentity {
+                identity: identity.into(),
+                creates: false,
+            },
+            chain: evolite_api::Chain::Platform,
+            at: 0,
+            amount: -214_359,
+            proof: evolite_api::Proof::Proved,
+            txid: None,
+            fee: Some(114_359),
+            block: None,
+            address: None,
+            layers: 1,
+            flow: evolite_api::Flow::Out,
+            key: String::new(),
+            detail: None,
+            note: None,
+            rate: None,
+            tax_transfer: false,
+        };
+        let ours = |id: &str, name: Option<&str>| IdentityChoice {
+            id: id.into(),
+            name: name.map(Into::into),
+            ..IdentityChoice::default()
+        };
+        let identities = [
+            ours("4ZdNFMMidA", Some("qa-kestrel-1108b")),
+            ours("Gnoname", None),
+        ];
+        let mut lines = vec![line("4ZdNFMMidA"), line("Gnoname"), line("Hstranger")];
+        pool_lines_shown(&mut lines, &identities);
+        let again = lines.clone();
+        pool_lines_shown(&mut lines, &identities);
+        assert_eq!(lines, again, "twice is once");
+        let shown: Vec<_> = lines
+            .iter()
+            .map(|a| match &a.kind {
+                ActivityKind::PoolToIdentity { identity, .. } => identity.clone(),
+                _ => String::new(),
+            })
+            .collect();
+        assert_eq!(shown, ["@qa-kestrel-1108b", "Gnoname", "Hstranger"]);
+        let opens = lines[0]
+            .detail
+            .as_deref()
+            .and_then(|d| d.identity.as_ref())
+            .map(|i| i.id.clone());
+        assert_eq!(opens.as_deref(), Some("4ZdNFMMidA"), "its card opens it");
+    }
 
     /// FEAT-0057 П3 (the architect): a failed read raises the flag, a read that answers clears
     /// it, and another identity shown clears it.
