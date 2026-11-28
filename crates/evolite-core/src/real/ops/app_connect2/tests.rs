@@ -244,8 +244,9 @@ fn a_disconnected_app_stays_until_removed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// R2: a request with the connection of a kept sign-in renews it, told with what its primary key
-/// spent; another connection, none, or a disconnected sign-in is no renewal.
+/// R2: a request with the connection of a kept sign-in renews it, told with what its keys spent
+/// together (BUG-301 r2: all of them read, or not known); another connection, none, or a
+/// disconnected sign-in is no renewal.
 #[test]
 fn a_request_of_the_same_connection_is_a_renewal() {
     let kept = app(vec![stored(8, NOW_MS + 1)]);
@@ -254,7 +255,6 @@ fn a_request_of_the_same_connection_is_a_renewal() {
     assert_eq!(
         renewal(&kept, Some(&same), &reads),
         Some(Renewal {
-            budget: 50_000_000,
             limit: 50_000_000,
             spent: None,
             until: ((NOW_MS + 1) / 1_000) as Timestamp,
@@ -270,6 +270,25 @@ fn a_request_of_the_same_connection_is_a_renewal() {
     assert_eq!(
         renewal(&kept, Some(&same), &reads).and_then(|r| r.spent),
         Some(2_000_000)
+    );
+    // BUG-301 r2: two keys — one read is not what both spent; both read, the sum.
+    let both = app(vec![stored(8, NOW_MS + 1), stored(9, NOW_MS + 1)]);
+    assert_eq!(
+        renewal(&both, Some(&same), &reads).and_then(|r| r.spent),
+        None,
+        "key 9 not read"
+    );
+    reads.insert(
+        ("C".to_owned(), "I".to_owned(), 9),
+        KeyRead {
+            remaining: Some(49_000_000_000),
+            disabled: false,
+        },
+    );
+    assert_eq!(
+        renewal(&both, Some(&same), &reads).map(|r| (r.limit, r.spent)),
+        Some((100_000_000, Some(3_000_000))),
+        "2 + 1 of 50 + 50 million duffs"
     );
     assert_eq!(renewal(&kept, Some(&[1u8; 16]), &reads), None);
     assert_eq!(renewal(&kept, None, &reads), None);

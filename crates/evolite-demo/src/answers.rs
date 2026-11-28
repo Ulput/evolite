@@ -347,10 +347,11 @@ fn connect2_example(identity: String, wallet: &Wallet, renews: bool) -> AppReque
         limits: SessionLimits::wallet(),
         // A renewal: the identity already has keys of the new kind, so no warning (R2).
         breaks_old_clients: !renews,
+        // BUG-301 r2: the connection's limit chosen before (0.01 + 0.005) is less than the
+        // app asks (0.51), as on Yappr: the renewal selects it.
         renews: renews.then_some(Renewal {
-            budget: 50_000_000,
-            limit: 51_000_000,
-            spent: Some(2_000_000),
+            limit: 1_500_000,
+            spent: Some(200_000),
             until: end,
         }),
         created_at: evolite_common::now() - 60,

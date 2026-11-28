@@ -417,13 +417,20 @@ pub(in crate::real) fn renewal(
         return None;
     }
     let primary = session.keys.first()?;
-    let read = reads.get(&(app.contract.clone(), app.identity.clone(), primary.id));
+    // BUG-301 r2: what every key spent, together; one not read — not known.
+    let spent = session
+        .keys
+        .iter()
+        .map(|k| {
+            reads
+                .get(&(app.contract.clone(), app.identity.clone(), k.id))
+                .and_then(|r| r.remaining)
+                .map(|left| k.budget.saturating_sub(left))
+        })
+        .sum::<Option<u64>>();
     Some(Renewal {
-        budget: duffs(primary.budget),
         limit: duffs(session.keys.iter().map(|k| k.budget).sum()),
-        spent: read
-            .and_then(|r| r.remaining)
-            .map(|left| duffs(primary.budget.saturating_sub(left))),
+        spent: spent.map(duffs),
         until: (primary.expires_at / 1_000) as Timestamp,
     })
 }

@@ -371,7 +371,6 @@ fn a_renewal_selects_the_limit_chosen_before() {
     let mut renewal = first.clone();
     let AppRequestKind::Connect2 { renews, .. } = &mut renewal.kind;
     *renews = Some(Renewal {
-        budget: 1_500_000,
         limit: 1_500_000,
         spent: Some(0),
         until: NOW + 90 * DAY,

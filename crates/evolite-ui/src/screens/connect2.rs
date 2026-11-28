@@ -478,7 +478,8 @@ fn renewal_note(ui: &mut Ui, a: &mut Assets, app: &str, old: &Renewal) {
                 ),
                 app,
                 spent,
-                dash(old.budget),
+                // BUG-301 r2: of the connection's limit, not of its first key's budget.
+                dash(old.limit),
                 text::date_long(old.until)
             ))
         ),

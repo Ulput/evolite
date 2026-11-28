@@ -1307,11 +1307,12 @@ pub enum AppBinding {
 /// The connection a sign-in renews (the same `CONNECTION_ID`): its primary key as it stands.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Renewal {
-    pub budget: Duffs,
     /// BUG-301: the connection's limit as the person chose it last — all its keys' budgets
     /// together. A renewal selects it, not what the app asks; more only by choice.
     pub limit: Duffs,
-    /// What Platform last said was spent; `None` until read.
+    /// BUG-301 r2: what all the connection's keys spent, as Platform last said; `None` until
+    /// every one of them is read (never a part shown as the whole). The renewal note says
+    /// «spent X of `limit`» — the first key's own budget is no longer told apart.
     pub spent: Option<Duffs>,
     pub until: Timestamp,
 }

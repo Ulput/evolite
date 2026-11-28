@@ -556,6 +556,82 @@ fn a_failed_read_says_which_and_opens_the_link_again() {
     assert!(kit.state().requests.refused.is_none());
 }
 
+/// BUG-301 r2: the demo's renewal (`connect-renew`) is Yappr's — the limit chosen before, 0.015,
+/// less than the app asks (0.51): that is selected and said, and the renewal note tells what was
+/// spent of the connection's limit, not of its first key's budget.
+#[test]
+fn the_demos_renewal_selects_the_limit_before_and_tells_it() {
+    let (_turn, mut kit) = demo_app("connect-renew", "en");
+    wait_for(&mut kit, "the renewal", |kit| {
+        kit.state().requests.open.is_some()
+    });
+    kit.run_steps(3);
+    assert!(has_words(&kit, "Your limit before"), "the explanation");
+    // As the note writes it: without trailing zeros.
+    let dash = |d| {
+        format!(
+            "of {} {}",
+            crate::format::short_number(d),
+            crate::format::unit_name()
+        )
+    };
+    let of = dash(1_500_000);
+    // The renewal note's own words (the Apps screen behind has other connections' limits).
+    let note = kit
+        .query_all_by(|n| {
+            n.value()
+                .is_some_and(|v| v.contains("will be disabled in the same identity update"))
+        })
+        .next()
+        .and_then(|n| n.value())
+        .expect("the renewal note");
+    assert!(note.contains(&of), "the note: «{of}» in «{note}»");
+    assert!(
+        !note.contains(&dash(50_000_000)),
+        "not the first key's budget: «{note}»"
+    );
+}
+
+/// BUG-301 r3: the preset itself guarded — QA saw 0.51 twice while the demo's renewal had its old
+/// limit equal to what the app asks, and «the limit chosen before» could not be told from «what
+/// the app asks». The old limit is less than the request and holds what was spent, and the grant
+/// is that limit. Mutant: the renewal's limit not taken (`budget.min(old.limit)` → `budget`) →
+/// red.
+#[test]
+fn the_renewal_preset_keeps_its_old_limit_apart_from_the_request() {
+    let (_turn, mut kit) = demo_app("connect-renew", "en");
+    wait_for(&mut kit, "the renewal", |kit| {
+        kit.state().requests.open.is_some()
+    });
+    kit.run_steps(3);
+    let state = &kit.state().requests;
+    let request = state.open.clone().expect("the request");
+    let evolite_api::AppRequestKind::Connect2 {
+        sessions, renews, ..
+    } = &request.kind;
+    let old = renews.clone().expect("a renewal");
+    let asked: evolite_api::Duffs = sessions.iter().map(|s| s.budget).sum();
+    assert!(
+        old.limit > 0 && old.limit < asked,
+        "the preset: the old limit {} apart from the request {asked}",
+        old.limit
+    );
+    assert!(
+        old.spent.is_none_or(|s| s <= old.limit),
+        "the preset: what was spent {:?} within the old limit {}",
+        old.spent,
+        old.limit
+    );
+    let grant =
+        crate::screens::connect2::grant(&request, &state.choice, chrono::Local::now().timestamp())
+            .expect("a grant");
+    let chosen: evolite_api::Duffs = grant.keys.iter().flatten().map(|(b, _)| b).sum();
+    assert_eq!(
+        chosen, old.limit,
+        "the limit chosen before, not the request"
+    );
+}
+
 /// BUG-334: a link being read says so at once — «Reading the app's request…», with «Cancel» —
 /// for the 10–30 s Platform takes. r1: a read left (A) whose answer comes after the next read
 /// (B) started is dropped and B's request opens; «Open» in the paste window reads, then the
