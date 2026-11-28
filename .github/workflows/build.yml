@@ -65,9 +65,10 @@ jobs:
           path: evolite-rust
       # Р1 (review r1, WIP point 2): a release with no release keys built in would never believe
       # an update notice. A tag build fails until RELEASE_KEYS in evolite-api holds the published
-      # keys.
+      # keys. A demo tag (v…-demo.N) is built without them (the customer, 2026-11-29): a demo
+      # release offers no trusted update notice.
       - name: Release keys built in
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-demo.')
         run: |
           if grep -Eq 'pub const RELEASE_KEYS: &\[&str\] = &\[\];' evolite-rust/crates/evolite-api/src/lib.rs; then
             echo "::error::RELEASE_KEYS in crates/evolite-api/src/lib.rs is empty: add the release keys before tagging"

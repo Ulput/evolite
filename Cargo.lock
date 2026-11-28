@@ -2663,7 +2663,7 @@ dependencies = [
 
 [[package]]
 name = "evolite-api"
-version = "1.0.0"
+version = "1.0.0-demo.2"
 dependencies = [
  "lz4_flex",
  "unicode-normalization",
@@ -2672,7 +2672,7 @@ dependencies = [
 
 [[package]]
 name = "evolite-art"
-version = "1.0.0"
+version = "1.0.0-demo.2"
 dependencies = [
  "evolite-api",
  "evolite-common",
@@ -2682,7 +2682,7 @@ dependencies = [
 
 [[package]]
 name = "evolite-chain"
-version = "1.0.0"
+version = "1.0.0-demo.2"
 dependencies = [
  "aes-gcm",
  "async-trait",
@@ -2720,14 +2720,14 @@ dependencies = [
 
 [[package]]
 name = "evolite-coinjoin"
-version = "1.0.0"
+version = "1.0.0-demo.2"
 dependencies = [
  "dashcore",
 ]
 
 [[package]]
 name = "evolite-common"
-version = "1.0.0"
+version = "1.0.0-demo.2"
 dependencies = [
  "evolite-api",
  "serde_json",
@@ -2738,7 +2738,7 @@ dependencies = [
 
 [[package]]
 name = "evolite-core"
-version = "1.0.0"
+version = "1.0.0-demo.2"
 dependencies = [
  "dpp",
  "evolite-api",
@@ -2763,7 +2763,7 @@ dependencies = [
 
 [[package]]
 name = "evolite-demo"
-version = "1.0.0"
+version = "1.0.0-demo.2"
 dependencies = [
  "evolite-api",
  "evolite-art",
@@ -2774,7 +2774,7 @@ dependencies = [
 
 [[package]]
 name = "evolite-local"
-version = "1.0.0"
+version = "1.0.0-demo.2"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -2796,7 +2796,7 @@ dependencies = [
 
 [[package]]
 name = "evolite-memlock"
-version = "1.0.0"
+version = "1.0.0-demo.2"
 dependencies = [
  "evolite-common",
  "libc",
@@ -2805,7 +2805,7 @@ dependencies = [
 
 [[package]]
 name = "evolite-render"
-version = "1.0.0"
+version = "1.0.0-demo.2"
 dependencies = [
  "color_quant",
  "crc32fast",
@@ -2827,7 +2827,7 @@ dependencies = [
 
 [[package]]
 name = "evolite-ui"
-version = "1.0.0"
+version = "1.0.0-demo.2"
 dependencies = [
  "arboard",
  "chrono",
