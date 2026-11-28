@@ -7,9 +7,13 @@
 use super::*;
 use evolite_api::{CoreError, SyncStage};
 
-fn set_stage(kit: &mut Kit, stage: SyncStage) {
-    if let Some(s) = kit.state_mut().snapshot.as_mut() {
-        s.sync.stage = stage;
+/// The snapshot's sync at `stage`, set again every frame through [`draw_edited`]: a demo
+/// snapshot coming meanwhile would take it back (TECH-kittest-snapshot-guard).
+fn at_stage(stage: SyncStage) -> impl Fn(&mut App) {
+    move |app| {
+        if let Some(s) = app.snapshot.as_mut() {
+            s.sync.stage = stage;
+        }
     }
 }
 
@@ -23,14 +27,12 @@ fn refused_then_synced(
 ) {
     let (_turn, mut kit) = demo_app(preset, "en");
     kit.run_steps(3);
-    set_stage(&mut kit, SyncStage::Filters);
-    kit.run_steps(2);
+    draw_edited(&mut kit, 2, at_stage(SyncStage::Filters));
     refuse(kit.state_mut());
-    kit.run_steps(3);
+    draw_edited(&mut kit, 3, at_stage(SyncStage::Filters));
     assert!(has_words(&kit, words), "{preset}: «{words}» while it syncs");
     // The sync ends; nothing typed or pressed.
-    set_stage(&mut kit, SyncStage::Done);
-    kit.run_steps(3);
+    draw_edited(&mut kit, 3, at_stage(SyncStage::Done));
     assert!(
         !has_words(&kit, words),
         "{preset}: «{words}» left on screen after the sync ended"

@@ -244,20 +244,23 @@ fn the_missing_keys_open_one_dialog_from_contacts() {
 
 /// FEAT-0050 r1, question 3: in Simple mode «Add the missing keys» opens the keys screen with
 /// its dialog too — the keys screen is otherwise Advanced only, and without the keys signing in
-/// to apps and NFTs break. Mutant: Simple sends every key change back → red.
+/// to apps and NFTs break. Contacts asks it from FEAT-0057 П2's block («Add keys · ≈ fee»),
+/// Identity from the warning («Add the missing keys»). Mutant: Simple sends every key change
+/// back → red.
 #[test]
 fn in_simple_mode_the_missing_keys_still_open_their_dialog() {
-    for preset in ["contacts", "identity"] {
+    for (preset, add) in [
+        ("contacts", "Add keys · ≈"),
+        ("identity", "Add the missing keys"),
+    ] {
         let (_turn, mut kit) = demo_app(preset, "en");
         kit.set_size(egui::vec2(1280.0, 1000.0));
         kit.state_mut().settings.set("advanced", false);
         settle(&mut kit);
-        show_edited(&mut kit, 2, "the warning", without_decryption, |k| {
-            has_words(k, NO_DECRYPTION)
+        show_edited(&mut kit, 2, "the button", without_decryption, |k| {
+            button_starting(k, add).is_some()
         });
-        button_starting(&kit, "Add the missing keys")
-            .expect("the button")
-            .click();
+        button_starting(&kit, add).expect("the button").click();
         show_edited(&mut kit, 2, "the keys screen", without_decryption, |k| {
             k.state().screen == Screen::IdentityKeys
         });
@@ -425,6 +428,8 @@ fn read_now(app: &mut crate::app::App) {
 #[test]
 fn keys_kept_from_before_are_not_checked_and_wait_for_the_read() {
     let (_turn, mut kit) = demo_app("identity", "en");
+    // The keys' card on Identity is Advanced only (FEAT-0050).
+    kit.state_mut().settings.set("advanced", true);
     settle(&mut kit);
     show_edited(&mut kit, 2, "kept from before", kept_from_before, |k| {
         has_words(k, NO_DECRYPTION)

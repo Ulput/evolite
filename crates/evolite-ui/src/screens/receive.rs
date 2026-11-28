@@ -807,6 +807,8 @@ fn earlier_window(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ReceiveF
             let before = list.search.clone();
             let mut clear = false;
             let typed = !list.search.is_empty();
+            // No label above it (the mockup): its hint is its name for a screen reader and Tab.
+            crate::a11y::name_next_field(ui, tr!("Search by address"));
             crate::components::text_field(
                 ui,
                 &p,
