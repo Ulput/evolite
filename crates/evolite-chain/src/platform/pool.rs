@@ -1868,7 +1868,9 @@ mod pending_create_tests {
     /// PV15 decision 3: a creation from the pool cut short by a restart. platform-wallet 5.1's
     /// own record (`PendingRedrive`, in its file store) keeps the notes reserved across it —
     /// evolite arms nothing again: the plate reads «waiting» (Armed) after the restart as before
-    /// it, and once the transition is proved (its notes spent), Spent.
+    /// it, and once the transition is proved (its notes spent), Spent. The store keeps the
+    /// record and its reservations, not the notes: those come back with the pool's rescan, and
+    /// until then the read is Unknown (never «not delivered»).
     #[test]
     fn a_restart_keeps_the_reservation_in_platform_wallets_own_record() {
         use platform_wallet::wallet::shielded::FileBackedShieldedStore;
@@ -1882,8 +1884,12 @@ mod pending_create_tests {
             for n in [21, 22, 23] {
                 store.save_note(id(), &note(n)).unwrap();
             }
+            // As platform-wallet's spend does: the reservation, its anchor, then the record.
             for n in [21u8, 22] {
                 store.mark_pending(id(), &[n; 32]).unwrap();
+                store
+                    .set_pending_spend(id(), &[n; 32], ANCHOR, ACTIVITY, Some(100))
+                    .unwrap();
             }
             store
                 .arm_redrive(
@@ -1905,8 +1911,16 @@ mod pending_create_tests {
                 CreateNotes::Armed
             );
         }
-        // The restart: the store opened again.
+        // The restart: the store opened again, the notes not read back yet.
         let mut store = FileBackedShieldedStore::open_path(&path, 100).unwrap();
+        assert_eq!(
+            create_notes(&store, id(), &pending()).unwrap(),
+            CreateNotes::Unknown,
+            "before the rescan"
+        );
+        for n in [21, 22, 23] {
+            store.save_note(id(), &note(n)).unwrap();
+        }
         assert_eq!(
             create_notes(&store, id(), &pending()).unwrap(),
             CreateNotes::Armed,
@@ -1926,7 +1940,8 @@ mod pending_create_tests {
     /// PV15 (outcome under 5.1): platform-wallet freed the reservation while evolite was not
     /// running (its record cleared: the anchor pruned) — the first read after the restart says
     /// Released, with no reservation ever seen held in this run; the core then proves the slot
-    /// empty before «not delivered».
+    /// empty before «not delivered». The notes come back with the pool's rescan (the store
+    /// does not keep them); before it, Unknown.
     #[test]
     fn a_release_during_downtime_reads_released_after_the_restart() {
         use platform_wallet::wallet::shielded::FileBackedShieldedStore;
@@ -1945,7 +1960,15 @@ mod pending_create_tests {
                 store.clear_pending(id(), &[n; 32]).unwrap();
             }
         }
-        let store = FileBackedShieldedStore::open_path(&path, 100).unwrap();
+        let mut store = FileBackedShieldedStore::open_path(&path, 100).unwrap();
+        assert_eq!(
+            create_notes(&store, id(), &pending()).unwrap(),
+            CreateNotes::Unknown,
+            "before the rescan"
+        );
+        for n in [21, 22, 23] {
+            store.save_note(id(), &note(n)).unwrap();
+        }
         assert_eq!(
             create_notes(&store, id(), &pending()).unwrap(),
             CreateNotes::Released
