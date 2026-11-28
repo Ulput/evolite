@@ -97,6 +97,9 @@ pub struct App {
     workshop: screens::workshop::WorkshopState,
     settings: screens::settings::SettingsState,
     create_identity: screens::create_identity::CreateIdentityForm,
+    /// BUG-351: whether the last frame's snapshot had the sync done — a payment refused «wait for
+    /// the sync to finish» while it ran is let go of once it ends ([`App::forget_not_synced`]).
+    sync_was_done: bool,
     /// FEAT-0020 K1.
     identity_keys: screens::identity::KeysState,
     unlock: screens::unlock::UnlockForm,
@@ -329,6 +332,7 @@ impl App {
             workshop: Default::default(),
             settings: screens::settings::SettingsState::new(launch.dark, Section::Network, false),
             create_identity: Default::default(),
+            sync_was_done: false,
             identity_keys: Default::default(),
             #[cfg(feature = "dev-tools")]
             dev: dev::DevState::new(&launch.dev, launch.screen),
@@ -910,6 +914,9 @@ impl App {
                 Event::Sent { id, result } => self.send.on_sent(*id, result),
                 Event::PaymentPreview { to, result } => self.send.on_preview(to, result),
                 Event::Coins { ask, result } => {
+                    // TECH-bug-prevention (г): the 300 coins of a many-coins preset.
+                    #[cfg(feature = "dev-tools")]
+                    let result = &self.dev_coins(result);
                     // Each takes only the answer to its own ask (BUG-201).
                     self.send.on_coins(*ask, result);
                     self.receive.on_coins(*ask, result);
@@ -1453,6 +1460,60 @@ fn start_again(ctx: &egui::Context) {
     }
 }
 
+impl App {
+    /// BUG-351 (В3, the class of BUG-266 for the paid forms): when the sync ends, a payment the
+    /// core refused «wait for the sync to finish» (`CoreError::NotSynced`) while it ran is no
+    /// longer said as if it held — in Send, the top-up, a new identity, a name and the pool's
+    /// moves. Nothing is sent again (they are payments): the form is as before the press, and
+    /// pressing again sends. A refusal that comes once the sync is done stays.
+    fn forget_not_synced(&mut self) {
+        use evolite_api::CoreError;
+        let done = self
+            .snapshot
+            .as_ref()
+            .is_some_and(|s| s.sync.stage == evolite_api::SyncStage::Done);
+        let ended = done && !self.sync_was_done;
+        self.sync_was_done = done;
+        if !ended {
+            return;
+        }
+        // Every flow's own answer (the windows that show it from their flow).
+        crate::components::spend_flow::note_sync_ended();
+        let not_synced = |r: &Result<(), CoreError>| matches!(r, Err(CoreError::NotSynced));
+        if matches!(self.send.result, Some(Err(CoreError::NotSynced))) {
+            self.send.result = None;
+        }
+        if self
+            .identity
+            .top_up_result
+            .as_ref()
+            .is_some_and(|(_, r)| not_synced(r))
+        {
+            self.identity.top_up_result = None;
+        }
+        if let Some(form) = self.identity.adding_name.as_mut()
+            && form.result.as_ref().is_some_and(not_synced)
+        {
+            form.result = None;
+        }
+        if self.create_identity.result.as_ref().is_some_and(not_synced) {
+            self.create_identity.result = None;
+        }
+        if self
+            .pool
+            .result
+            .as_ref()
+            .is_some_and(|(_, r)| not_synced(r))
+        {
+            self.pool.result = None;
+        }
+        // The windows that keep the answer out of their flow (r1 Should): a contact request.
+        if self.contacts.result.as_ref().is_some_and(not_synced) {
+            self.contacts.result = None;
+        }
+    }
+}
+
 impl eframe::App for App {
     /// The phrase does not outlive the app on the clipboard.
     fn on_exit(&mut self) {
@@ -1464,6 +1525,7 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let frame_started = std::time::Instant::now();
+        self.forget_not_synced();
         self.egui_ctx.get_or_insert_with(|| ui.ctx().clone());
         crate::clipboard::set_wipe_copies(self.settings.is_on("clipboard"));
         crate::clipboard::tick(ui.ctx());

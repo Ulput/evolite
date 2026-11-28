@@ -57,6 +57,13 @@ pub use mock::WRONG_PASSWORD as DEMO_WRONG_PASSWORD;
 /// The test key the demo core shows as a private key (FEAT-0020 AC-T16).
 #[cfg(any(feature = "demo", not(feature = "real"), test))]
 pub use mock::{DEMO_KEY_HEX, DEMO_KEY_WIF};
+/// TECH-bug-prevention (г): the demo's 300 coins for the many-coins presets.
+#[cfg(any(feature = "demo", not(feature = "real"), test))]
+pub mod demo_coins {
+    pub use crate::mock::{
+        MANY_COINS, MANY_COINS_MIXING, MANY_COINS_ROUNDS, many_coin_outpoint, many_coins,
+    };
+}
 pub mod price;
 
 /// FEAT-0044: checking a signed message — no wallet, no unlock (the architect, answer 4).

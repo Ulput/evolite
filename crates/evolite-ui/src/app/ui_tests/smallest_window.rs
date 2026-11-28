@@ -875,6 +875,85 @@ fn long_identities_fit_at_every_width_ar() {
     long_identities_at_every_width("ar");
 }
 
+/// TECH-bug-prevention (г), TEAM.md §8d-3 (a hard preset): 300 coins, part of them in the CoinJoin
+/// account at different rounds, on «Coins» (the dialog, 40 ticked over many addresses), on Send
+/// (40 chosen) and on the Overview — at every sweep size: the coins all come, and no words are cut,
+/// drawn over others or past the window.
+fn many_coins_at_every_width(lang: &str) {
+    let mut wrong = Vec::new();
+    for preset in ["coins-many", "send-coins-many", "overview-coins-many"] {
+        for (w, h) in SWEEP_SIZES {
+            let (_turn, mut kit) = demo_app(preset, lang);
+            kit.set_size(egui::vec2(w, h));
+            if preset != "overview-coins-many" {
+                wait_for(&mut kit, "the 300 coins", |k| {
+                    k.state().send.coins.coins.as_ref().is_some_and(|c| {
+                        c.as_ref()
+                            .is_ok_and(|c| c.len() == evolite_core::demo_coins::MANY_COINS)
+                    })
+                });
+            }
+            quiet(&mut kit, |_| {});
+            for t in text_trouble(&kit).into_iter().chain(too_wide(&kit)) {
+                wrong.push(format!("{preset} @{w}x{h}: {t}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{lang}:\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn many_coins_fit_at_every_width_en() {
+    many_coins_at_every_width("en");
+}
+
+#[test]
+fn many_coins_fit_at_every_width_ru() {
+    many_coins_at_every_width("ru");
+}
+
+/// TECH-bug-prevention (г): the many-coins presets are what they say — 300 coins, the CoinJoin
+/// account's part among them at 0 to 3 of 4 rounds, 40 chosen on Send; the Overview's balances
+/// made of them.
+#[test]
+fn the_many_coins_presets_hold_many_coins() {
+    use evolite_core::demo_coins::{MANY_COINS, MANY_COINS_MIXING, MANY_COINS_ROUNDS};
+    let (_turn, mut kit) = demo_app("send-coins-many", "en");
+    wait_for(&mut kit, "the 300 coins", |k| {
+        k.state().send.coins.coins.is_some()
+    });
+    let coins = kit.state().send.coins.coins.clone().unwrap().unwrap();
+    assert_eq!(coins.len(), MANY_COINS);
+    let mixing: Vec<_> = coins.iter().filter_map(|c| c.mixing).collect();
+    assert_eq!(mixing.len(), MANY_COINS_MIXING);
+    let rounds: std::collections::BTreeSet<u8> = mixing.iter().map(|(r, _)| *r).collect();
+    assert_eq!(
+        rounds.len(),
+        MANY_COINS_ROUNDS as usize,
+        "every round from 0 to 3: {rounds:?}"
+    );
+    let addresses: std::collections::BTreeSet<&str> =
+        coins.iter().map(|c| c.address.as_str()).collect();
+    assert_eq!(addresses.len(), 30);
+    assert_eq!(kit.state().send.coins.chosen.len(), 40);
+    drop(kit);
+    drop(_turn);
+    let (_turn, kit) = demo_app("overview-coins-many", "en");
+    let w = kit
+        .state()
+        .snapshot
+        .as_ref()
+        .and_then(|s| s.wallet.clone())
+        .expect("a wallet");
+    let ordinary: evolite_api::Duffs = coins
+        .iter()
+        .filter(|c| c.mixing.is_none())
+        .map(|c| c.value)
+        .sum();
+    assert_eq!(w.balances.core, ordinary);
+    assert!(w.balances.mixed.is_some_and(|m| m.unfinished > 0));
+}
+
 /// FEAT-0054 r1 Must 3: a group tile whose picture waits for «Show» (an issuer not trusted, a
 /// source not chosen) keeps «Picture from …» and «Show» under its «×N», never drawn over it — at
 /// the medium widths, in every language of the check.

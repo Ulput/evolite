@@ -1776,6 +1776,61 @@ pub fn demo_coins(t: Timestamp) -> Vec<Coin> {
 
 /// The example's fully mixed coins (FEAT-0030): what «Mixed» pays from — 1.00001 and twice
 /// 0.100001 DASH.
+/// TECH-bug-prevention (г), TEAM.md §8d-3 (a hard preset): how many coins [`many_coins`] has.
+pub const MANY_COINS: usize = 300;
+/// Of them, in the CoinJoin account and not through all the rounds yet (`mixing`).
+pub const MANY_COINS_MIXING: usize = 80;
+/// The rounds a coin needs in [`many_coins`].
+pub const MANY_COINS_ROUNDS: u8 = 4;
+
+/// TECH-bug-prevention (г): a wallet of [`MANY_COINS`] coins over 30 addresses — most of them
+/// ordinary, of many sizes, a few not confirmed or held; [`MANY_COINS_MIXING`] in the CoinJoin
+/// account, denominations at 0 to 3 of [`MANY_COINS_ROUNDS`] rounds. The n-th coin's outpoint is
+/// `<n as 64 hex digits>:<n % 3>` ([`many_coin_outpoint`]).
+pub fn many_coins(t: Timestamp) -> Vec<Coin> {
+    const ADDRESSES: [&str; 6] = [
+        "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f2c",
+        "yPq8RkT2vW6nX4mB9cJ3hL7sD5fG1aZ8e4k",
+        "yMrDQWqicXKL8xdJg23oYVVqKNtm5AwvXQ",
+        "yTq2Lm8Rk4Vx9Pw3Bn7Hc5Jd1Fs6Gz0Aa",
+        "yNw5Gh8Jk2Lm4Pq6Rs8Tv1Wx3Yz5Ab7Cd",
+        "yQe4Rt6Yu8Io0Pa2Sd4Fg6Hj8Kl1Zx3Cv",
+    ];
+    const DENOMINATIONS: [Duffs; 4] = [100_001_000, 10_000_100, 1_000_010, 100_001];
+    (0..MANY_COINS)
+        .map(|n| {
+            let mixing = n >= MANY_COINS - MANY_COINS_MIXING;
+            let value = if mixing {
+                DENOMINATIONS[n % DENOMINATIONS.len()]
+            } else {
+                // From dust to a few DASH: 0.00001 × (1 … 997 × 7^k).
+                1_000 * (1 + (n as Duffs * 7_919) % 997) * [1, 7, 49, 343][n % 4]
+            };
+            let state = match n % 50 {
+                7 => CoinState::Unconfirmed,
+                23 => CoinState::Reserved,
+                _ => CoinState::Final,
+            };
+            Coin {
+                outpoint: many_coin_outpoint(n),
+                value,
+                // 30 addresses: the six above, each with five derivation suffixes.
+                address: format!("{}{}", ADDRESSES[n % 6], (n / 6) % 5),
+                from_contact: (n % 41 == 0).then(|| "@alice".into()),
+                state,
+                at: Some(t - 600 * (n as Timestamp + 1)),
+                mixing: mixing
+                    .then_some(((n % MANY_COINS_ROUNDS as usize) as u8, MANY_COINS_ROUNDS)),
+            }
+        })
+        .collect()
+}
+
+/// The outpoint of [`many_coins`]'s n-th coin.
+pub fn many_coin_outpoint(n: usize) -> String {
+    format!("{n:064x}:{}", n % 3)
+}
+
 pub const MIXED_SPENDABLE: [Duffs; 3] = [100_001_000, 10_000_100, 10_000_100];
 
 /// The usual fee of a payment from `n` mixed coins, one output and no change: 1 duff a byte.

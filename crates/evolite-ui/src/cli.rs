@@ -234,6 +234,7 @@ pub const PRESETS: &[&str] = &[
     "send-coins", "send-coins-chosen", "send-coins-name", "send-coins-confirm", "coins-manual",
     "coins-auto", "coins-not-enough", "coins-spent", "send-lookalike", "send-confirm-tall",
     "overview-mixed", "send-mixed", "coins-mixed", "coins-mixed-refused", "activity-mixed",
+    "coins-many", "send-coins-many", "overview-coins-many",
     "activity-mixing", "activity-mixing-advanced", "activity-mixing-day", "activity-mixing-card",
     "overview-mixing",
     "send-unsignable", "send-unsignable-short",
@@ -342,6 +343,7 @@ fn dev_args<'a>(
                 | "sync-platform"
                 | "sync-platform-short"
                 | "overview-mixed"
+                | "overview-coins-many"
                 | "overview-mixed-unchecked"
                 | "overview-mixing"
                 | "fund-address"
@@ -455,7 +457,9 @@ fn dev_args<'a>(
                 | "send-mixed-changed"
                 | "send-mixed-refused-confirm"
                 | "coins-mixed"
-                | "coins-mixed-refused",
+                | "coins-mixed-refused"
+                | "coins-many"
+                | "send-coins-many",
             ),
         ) => Screen::Send,
         (None, Some("receive" | "receive-fiat")) => Screen::Receive,

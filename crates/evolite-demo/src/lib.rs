@@ -69,6 +69,8 @@ const DEMO_CHECK: [(usize, [&str; 3], usize); 4] = [
 
 mod answers;
 mod demo;
+/// TECH-bug-prevention (г): the 300 coins of the many-coins presets.
+pub use demo::{MANY_COINS, MANY_COINS_MIXING, MANY_COINS_ROUNDS, many_coin_outpoint, many_coins};
 mod tokens;
 mod workshop;
 

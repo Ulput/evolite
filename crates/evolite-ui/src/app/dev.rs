@@ -130,6 +130,10 @@ pub(super) struct DevState {
     /// BUG-262 (`no-identity-*`): the wallet with no identity, in each snapshot; the Workshop's
     /// on the advanced level.
     no_identity_preset: Option<&'static str>,
+    /// TECH-bug-prevention (г), TEAM.md §8d-3 (`coins-many`, `send-coins-many`,
+    /// `overview-coins-many`): the demo's 300 coins, part of them in the CoinJoin account
+    /// (`evolite_core::demo_coins::many_coins`), for «Coins» and in each snapshot's balances.
+    many_coins_preset: bool,
     /// FEAT-0052 (`activity-mixing*`, `overview-mixing`): yesterday's day of mixing
     /// ([`screens::activity_mixing::example_day`]) in each snapshot.
     mixing_preset: Option<&'static str>,
@@ -348,6 +352,7 @@ impl DevState {
                 .into_iter()
                 .find(|name| dev.preset(name)),
             mixing_preset: MIXING_FRAMES.into_iter().find(|name| dev.preset(name)),
+            many_coins_preset: MANY_COINS_PRESETS.into_iter().any(|name| dev.preset(name)),
             no_identity_preset: [
                 "no-identity-contacts",
                 "no-identity-tokens",
@@ -471,6 +476,43 @@ impl DevState {
     }
 }
 
+/// TECH-bug-prevention (г): the presets over the demo's 300 coins.
+const MANY_COINS_PRESETS: [&str; 3] = ["coins-many", "send-coins-many", "overview-coins-many"];
+
+/// TECH-bug-prevention (г): the wallet's balances as its 300 coins make them — Core the ordinary
+/// ones, the CoinJoin account's unfinished part the ones in the mixing, over 30 addresses.
+fn many_coins_balances(w: &mut evolite_api::Wallet) {
+    let coins = evolite_core::demo_coins::many_coins(chrono::Local::now().timestamp());
+    let (mixing, ordinary): (Vec<_>, Vec<_>) = coins.iter().partition(|c| c.mixing.is_some());
+    w.balances.core = ordinary.iter().map(|c| c.value).sum();
+    w.balances.core_addresses = 30;
+    let unfinished = mixing.iter().map(|c| c.value).sum();
+    let mixed = w.balances.mixed.get_or_insert(evolite_api::Mixed {
+        spendable: 0,
+        unfinished: 0,
+        checking: 0,
+        rounds_needed: evolite_core::demo_coins::MANY_COINS_ROUNDS,
+        max: 0,
+    });
+    mixed.unfinished = unfinished;
+    mixed.rounds_needed = evolite_core::demo_coins::MANY_COINS_ROUNDS;
+}
+
+impl App {
+    /// TECH-bug-prevention (г): the core's coins, or the demo's 300 under a many-coins preset.
+    pub(super) fn dev_coins(
+        &self,
+        result: &Result<Vec<evolite_api::Coin>, evolite_api::CoreError>,
+    ) -> Result<Vec<evolite_api::Coin>, evolite_api::CoreError> {
+        if self.dev.many_coins_preset && result.is_ok() {
+            return Ok(evolite_core::demo_coins::many_coins(
+                chrono::Local::now().timestamp(),
+            ));
+        }
+        result.clone()
+    }
+}
+
 impl App {
     /// `--open`: the real wallet is open and synced (or there is no wallet to open), and has
     /// been for `EVOLITE_SHOT_SETTLE` seconds (15 by default) — names, pictures and balances come
@@ -553,6 +595,11 @@ impl App {
     }
 
     pub(super) fn dev_snapshot(&mut self, ctx: &egui::Context) {
+        if self.dev.many_coins_preset
+            && let Some(w) = self.snapshot.as_mut().and_then(|s| s.wallet.as_mut())
+        {
+            many_coins_balances(w);
+        }
         if let Some(which) = self.dev.mixing_preset
             && let Some(s) = self.snapshot.as_mut()
         {
@@ -1297,7 +1344,7 @@ impl App {
             // `--screen send-pool-unread` / `send-pool-unknown`: from the pool, to an address: the card,
             // the line under the row, «Left» and the button (BUG-113).
             // FEAT-0013: «Coins» on Send (F1–F3, P1) and its dialog (CC1–CC4), over the demo's
-            // coins (`evolite_demo::demo::demo_coins`: n-th coin `<n repeated>:<n % 3>`).
+            // coins (`evolite_core::demo_coins::demo_coins`: n-th coin `<n repeated>:<n % 3>`).
             let coin = |n: u8| format!("{}:{}", format!("{n:02x}").repeat(32), n % 3);
             let coins_preset = [
                 ("send-coins", &[][..], 0, false),
@@ -1313,6 +1360,9 @@ impl App {
                 // FEAT-0030 CC-M1, CC-M2: a coin not fully mixed alone, and with an ordinary one.
                 ("coins-mixed", &[10u8][..], 500_000, true),
                 ("coins-mixed-refused", &[4u8, 10][..], 500_000, true),
+                // TECH-bug-prevention (г): over 300 coins (`many_coins`), the chosen ones below.
+                ("coins-many", &[][..], 50_000_000, true),
+                ("send-coins-many", &[][..], 50_000_000, false),
             ];
             if let Some((name, chosen, amount, dialog)) =
                 coins_preset.into_iter().find(|(n, ..)| preset(n))
@@ -1335,8 +1385,14 @@ impl App {
                 } else {
                     String::new()
                 };
-                let set: std::collections::BTreeSet<String> =
+                let mut set: std::collections::BTreeSet<String> =
                     chosen.iter().map(|n| coin(*n)).collect();
+                if matches!(name, "coins-many" | "send-coins-many") {
+                    // 40 ordinary ones, over many addresses.
+                    set = (0..40)
+                        .map(evolite_core::demo_coins::many_coin_outpoint)
+                        .collect();
+                }
                 if dialog {
                     self.send.coins.dialog = true;
                     self.send.coins.manual = name != "coins-auto";

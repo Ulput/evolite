@@ -28,6 +28,33 @@ thread_local! {
     static MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// BUG-351 r1 Should: how many times the sync has ended in this run ([`note_sync_ended`]). A flow
+/// answered «wait for the sync to finish» before the latest end has that answer let go of.
+#[cfg(not(test))]
+static SYNC_ENDS: AtomicU64 = AtomicU64::new(0);
+#[cfg(test)]
+thread_local! {
+    /// Per test thread: each test's app is its own run.
+    static SYNC_ENDS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+fn sync_ends() -> u64 {
+    #[cfg(not(test))]
+    return SYNC_ENDS.load(Ordering::Relaxed);
+    #[cfg(test)]
+    return SYNC_ENDS.with(|s| s.get());
+}
+
+/// BUG-351 r1 Should: the sync has just ended (the app, on the stage turning Done). Every flow's
+/// «wait for the sync to finish» answer from before is no longer said as if it held: the flow is
+/// as before the press (nothing is sent again), whatever window keeps it.
+pub fn note_sync_ended() {
+    #[cfg(not(test))]
+    SYNC_ENDS.fetch_add(1, Ordering::Relaxed);
+    #[cfg(test)]
+    SYNC_ENDS.with(|s| s.set(s.get() + 1));
+}
+
 /// Flows alive on this thread (tests): made and not dropped yet.
 #[cfg(all(test, demo_core, feature = "dev-tools"))]
 pub fn made() -> usize {
@@ -82,6 +109,8 @@ pub struct SpendFlow<S> {
     stage: Stage<S>,
     /// BUG-318: the payer's credits as the window last showed them while nothing was sent.
     credits: std::cell::Cell<Option<super::Credits>>,
+    /// BUG-351 r1: [`sync_ends`] when the answer came.
+    answered_at: u64,
     /// The wallet password typed for it ([`SpendPassword`]).
     pub password: SpendPassword,
 }
@@ -93,6 +122,7 @@ impl<S> Default for SpendFlow<S> {
         Self {
             stage: Stage::Idle,
             credits: std::cell::Cell::new(None),
+            answered_at: 0,
             password: SpendPassword::default(),
         }
     }
@@ -106,9 +136,21 @@ impl<S> Drop for SpendFlow<S> {
 }
 
 impl<S> SpendFlow<S> {
-    /// The action may be pressed: nothing sent, or the last one answered «wrong password».
+    /// The action may be pressed: nothing sent, or the last one answered «wrong password», or
+    /// «wait for the sync» before the sync ended (BUG-351).
     pub fn can_act(&self) -> bool {
-        matches!(self.stage, Stage::Idle)
+        matches!(self.stage, Stage::Idle) || self.not_synced_before_the_end()
+    }
+
+    /// BUG-351 r1 Should: answered «wait for the sync to finish», and the sync has ended since.
+    fn not_synced_before_the_end(&self) -> bool {
+        matches!(
+            self.stage,
+            Stage::Answered {
+                result: Err(CoreError::NotSynced),
+                ..
+            }
+        ) && self.answered_at < sync_ends()
     }
 
     /// Sent, its answer awaited.
@@ -131,6 +173,9 @@ impl<S> SpendFlow<S> {
 
     /// The figures shown when it was signed, while it waits or once answered.
     pub fn signed(&self) -> Option<&S> {
+        if self.not_synced_before_the_end() {
+            return None;
+        }
         match &self.stage {
             Stage::Idle => None,
             Stage::Waiting { signed, .. } | Stage::Answered { signed, .. } => Some(signed),
@@ -139,6 +184,9 @@ impl<S> SpendFlow<S> {
 
     /// The core's answer, once there.
     pub fn result(&self) -> Option<&Result<(), CoreError>> {
+        if self.not_synced_before_the_end() {
+            return None;
+        }
         match &self.stage {
             Stage::Answered { result, .. } => Some(result),
             _ => None,
@@ -200,6 +248,7 @@ impl<S> SpendFlow<S> {
             self.password.on_answer(result);
         } else {
             self.password.forget();
+            self.answered_at = sync_ends();
             self.stage = Stage::Answered {
                 signed,
                 result: result.clone(),
@@ -216,6 +265,10 @@ impl<S> SpendFlow<S> {
     where
         S: Clone,
     {
+        if self.not_synced_before_the_end() {
+            self.stage = Stage::Idle;
+            return None;
+        }
         match std::mem::replace(&mut self.stage, Stage::Idle) {
             Stage::Answered { signed, result } => {
                 if !self.can_again_after(&result) {
@@ -251,6 +304,8 @@ impl<S> SpendFlow<S> {
     /// A stage set directly: the `--screen` frames and tests.
     #[cfg(any(test, feature = "dev-tools"))]
     pub fn set_stage(&mut self, stage: Stage<S>) {
+        // As an answer that came now (BUG-351 r1).
+        self.answered_at = sync_ends();
         self.stage = stage;
     }
 
@@ -265,6 +320,47 @@ impl<S> SpendFlow<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// BUG-351 r1 Should, the class at the flow every paid window keeps: an answer «wait for the
+    /// sync to finish» from before the sync ended is let go of — the flow may act again, no
+    /// answer or figures are said, and a window that takes it out gets none; nothing is sent
+    /// again. One that comes after the end stays, and so does any other answer. Mutant: the end
+    /// not looked at — red.
+    #[test]
+    fn a_not_synced_answer_is_let_go_of_when_the_sync_ends() {
+        super::super::set_rule_for_test(None);
+        let answered = |result: Result<(), CoreError>| {
+            let mut flow = SpendFlow::<u8>::default();
+            let Some(Command::Spend { ask, .. }) =
+                flow.command(Spend::TopUpIdentity { amount: 1_000 }, false, 7)
+            else {
+                panic!("sent");
+            };
+            assert!(flow.on_done(Some(ask), &result));
+            flow
+        };
+        let mut before = answered(Err(CoreError::NotSynced));
+        let mut other = answered(Err(CoreError::NotEnough));
+        assert!(
+            !before.can_act() && before.result().is_some(),
+            "said while it syncs"
+        );
+        note_sync_ended();
+        assert!(before.can_act(), "may be pressed again");
+        assert!(
+            before.result().is_none() && before.signed().is_none(),
+            "not said"
+        );
+        assert!(before.take_result().is_none(), "none to take out");
+        assert!(!before.waiting(), "nothing sent again");
+        assert!(
+            other.result().is_some() && !other.can_act(),
+            "another answer stays"
+        );
+        assert!(other.take_result().is_some());
+        let after = answered(Err(CoreError::NotSynced));
+        assert!(after.result().is_some(), "one after the end stays");
+    }
 
     /// FEAT-0004 AC-T7 (the flow every spend goes through): a spend of more than the threshold
     /// is not sent until ticked, and then goes with `large_confirmed`; another amount takes the

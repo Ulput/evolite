@@ -94,6 +94,7 @@ mod spend_flows;
 mod spoken_words;
 mod summary;
 mod sync;
+mod sync_ends;
 mod tab_sweep;
 mod tax_category;
 mod token_actions;
