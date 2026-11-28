@@ -181,13 +181,23 @@ impl SeriesForm {
 
     /// The number typed in «How many», 0 while there is none.
     fn typed_count(&self) -> u32 {
-        // A count shown: none typed is none to sign.
-        self.how_many
-            .trim()
-            .parse()
-            .ok()
-            .filter(|n| *n > 0)
-            .unwrap_or(0)
+        // A count shown: none typed is none to sign. A change of price has no «How many» (its
+        // group is the count): not the field's hint.
+        if matches!(self.action, Action::Reprice { .. }) {
+            return 0;
+        }
+        self.count().unwrap_or(0)
+    }
+
+    /// BUG-353: «How many» as it reads — its hint «1» while empty (BUG-259 left it empty, so a
+    /// «1» typed ahead of the cursor did not make «12»), else the number typed; `None` for no
+    /// number. The field showed «1» and the window waited for one to be typed.
+    fn count(&self) -> Option<u32> {
+        let typed = self.how_many.trim();
+        if typed.is_empty() {
+            return Some(1);
+        }
+        typed.parse().ok().filter(|n| *n > 0)
     }
 
     /// The series the form makes now; `None` while «How many», «To» or the price is not filled.
@@ -200,7 +210,7 @@ impl SeriesForm {
                 price: credits_of(price)?,
             });
         }
-        let count: u32 = self.how_many.trim().parse().ok().filter(|n| *n > 0)?;
+        let count: u32 = self.count()?;
         match self.action {
             Action::Sell => Some(SeriesKind::Price {
                 count,
@@ -1820,7 +1830,7 @@ pub(crate) fn series_dialog(
                     how_many(ui, a, form, have.free, true);
                 }
                 price_field(ui, &p, form, tr!("Price per copy"));
-                let count: u32 = form.how_many.trim().parse().unwrap_or(0);
+                let count: u32 = form.count().unwrap_or(0);
                 if let Some(price) = form.typed_price().filter(|_| count > 0) {
                     kv_row_fit(
                         ui,

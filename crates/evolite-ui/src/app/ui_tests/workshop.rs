@@ -528,6 +528,31 @@ fn how_many_takes_what_is_typed_at_once() {
     );
 }
 
+/// BUG-353: «How many» left as it opens — empty, its hint «1» — is 1: the plan of one is asked
+/// at once, its estimate comes and the button says 1. It waited for a «1» to be typed (QA: 45 s,
+/// «Sign and issue 0», no «Calculating…»).
+#[test]
+fn how_many_left_empty_is_its_hint_one() {
+    let (_turn, mut kit) = demo_app("workshop-model-page", "en");
+    wait_for(&mut kit, "W7", |kit| has_text(kit, "You have"));
+    wait_for(&mut kit, "the numbers", |kit| {
+        !button(kit, "Issue more").accesskit_node().is_disabled()
+    });
+    button(&kit, "Issue more").click();
+    wait_for(&mut kit, "the window", |kit| {
+        kit.query_by_role_and_label(Role::TextInput, "How many")
+            .is_some()
+    });
+    wait_for(&mut kit, "the plan of one", |kit| {
+        has_words(kit, "at most ≈")
+    });
+    assert!(has_words(&kit, "1 record"), "one record");
+    assert!(
+        kit.query_by_label("Sign and issue 1").is_some(),
+        "the button says the hint's 1"
+    );
+}
+
 /// UC-8, W8: «Give…» — how many of the free copies, to whom; the core's plan; the summary
 /// pinned over the password with the records and their fee; «Sign and give 2» waits for it.
 #[test]
@@ -981,7 +1006,8 @@ fn copies_put_up_for_sale_show_in_prices() {
     wait_for(&mut kit, "S2", |kit| has_text(kit, "Put up for sale"));
     assert!(has_words(&kit, "“Winter tram” · free 8"));
     assert!(
-        button(&kit, "Sign and put up 0")
+        // BUG-353: «How many» empty is its hint, 1.
+        button(&kit, "Sign and put up 1")
             .accesskit_node()
             .is_disabled(),
         "no price: nothing asked"
