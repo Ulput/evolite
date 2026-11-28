@@ -243,6 +243,7 @@ pub const PRESETS: &[&str] = &[
     "overview-mixed-unchecked", "send-mixed-name", "send-mixed-refused", "send-mixed-confirm",
     "send-mixed-agree", "send-mixed-changed", "send-mixed-refused-confirm",
     "receive", "receive-fiat",
+    "receive-earlier", "receive-earlier-all", "receive-earlier-search", "receive-earlier-none",
     "activity-fiat", "activity-card-fiat", "activity-card-fiat-old", "activity-apps", "activity-tokens",
     "identity", "identity-unfinished", "identity-created", "top-up-stopped", "top-up-awaiting",
     "edit-profile", "edit-profile-password", "edit-profile-imgur-page",
@@ -462,7 +463,17 @@ fn dev_args<'a>(
                 | "send-coins-many",
             ),
         ) => Screen::Send,
-        (None, Some("receive" | "receive-fiat")) => Screen::Receive,
+        (
+            None,
+            Some(
+                "receive"
+                | "receive-fiat"
+                | "receive-earlier"
+                | "receive-earlier-all"
+                | "receive-earlier-search"
+                | "receive-earlier-none",
+            ),
+        ) => Screen::Receive,
         // BUG-204, BUG-212: a file of the wallet set aside, on the screen of its banner.
         (None, Some("history-set-aside" | "top-ups-set-aside")) => Screen::Activity,
         (None, Some("overview-set-aside" | "backup-set-aside")) => Screen::Overview,

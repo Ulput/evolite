@@ -485,6 +485,10 @@ pub struct Detail {
     /// of this computer's own (another device, a restore). The row shows «—» and «fee: no
     /// record», and the line is in no total: unknown is not zero.
     pub cost_unknown: bool,
+    /// FEAT-0053 R-1: [`Activity::address`] is an address of the wallet's CoinJoin account (a
+    /// denomination's, a collateral's): «Receive» › «Earlier addresses» leaves it out. Set by the
+    /// core from the transaction's own outputs, so a restart and another copy say the same.
+    pub coinjoin_address: bool,
     /// FEAT-0056 (А-3): every recipient of a payment out, from the transaction itself (another
     /// copy, a restore see them alike), in its outputs' order — BUG-322: a payment to one too,
     /// what that one got exactly whether or not the fee is known. «A payment to several» is two

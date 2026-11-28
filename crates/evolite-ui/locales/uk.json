@@ -815,7 +815,6 @@
   "Checking the recipient…": "Перевіряємо одержувача…",
   "Checking…": "Перевіряємо…",
   "Clear journal": "Очистити журнал",
-  "Click to copy the address": "Натисніть, щоб скопіювати адресу",
   "Clipboard": "Буфер обміну",
   "Close": "Закрити",
   "Close the first window and this one opens the wallet by itself in a few seconds.": "Закрийте перше вікно — і це за кілька секунд саме відкриє гаманець.",
@@ -3206,5 +3205,18 @@
   "Add keys · ≈ {}": "Додати ключі · ≈ {}",
   "Without a name you are found only by id": "Без імені вас знайдуть лише за id",
   "First add the DashPay keys": "Спочатку додайте ключі DashPay",
-  "could not check": "не вдалося перевірити"
+  "could not check": "не вдалося перевірити",
+  "Show all ({})": "Показати всі ({})",
+  "Search by address": "Пошук за адресою",
+  "No address matches": "Адресу не знайдено",
+  "Copy. For new payments it is better to give a new address.": "Скопіювати. Для нових платежів краще дати нову адресу.",
+  "Show more": "Показати ще",
+  "{} address · newest first|{} addresses · newest first": {
+    "one": "{} адреса · нові зверху",
+    "few": "{} адреси · нові зверху",
+    "many": "{} адрес · нові зверху",
+    "other": "{} адреси · нові зверху"
+  },
+  "We search by any part: the start, the end or the middle": "Шукаємо за будь-якою частиною: з початку, з кінця або з середини",
+  "Earlier addresses · {}": "Попередні адреси · {}"
 }

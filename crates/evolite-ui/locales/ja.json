@@ -773,7 +773,6 @@
   "Checking the recipient…": "受取人を確認中…",
   "Checking…": "確認中…",
   "Clear journal": "ログを消去",
-  "Click to copy the address": "クリックでアドレスをコピー",
   "Clipboard": "クリップボード",
   "Close": "閉じる",
   "Close the first window and this one opens the wallet by itself in a few seconds.": "最初のウィンドウを閉じると、数秒後にこのウィンドウが自動でウォレットを開きます。",
@@ -3062,5 +3061,15 @@
   "Add keys · ≈ {}": "鍵を追加 · ≈ {}",
   "Without a name you are found only by id": "名前がないと ID でしか見つけてもらえません",
   "First add the DashPay keys": "先に DashPay の鍵を追加してください",
-  "could not check": "確認できませんでした"
+  "could not check": "確認できませんでした",
+  "Show all ({})": "すべて表示 ({})",
+  "Search by address": "アドレスで検索",
+  "No address matches": "アドレスが見つかりません",
+  "Copy. For new payments it is better to give a new address.": "コピー。新しい支払いには新しいアドレスを渡すのがおすすめです。",
+  "Show more": "さらに表示",
+  "{} address · newest first|{} addresses · newest first": {
+    "other": "{} 件のアドレス · 新しい順"
+  },
+  "We search by any part: the start, the end or the middle": "アドレスのどの部分でも検索できます：先頭、末尾、途中",
+  "Earlier addresses · {}": "以前のアドレス · {}"
 }

@@ -36,6 +36,7 @@ mod credits_after;
 mod dialog_keys;
 mod dialog_scroll;
 mod dialogs;
+mod earlier_addresses;
 mod fee_choice;
 mod fiat;
 mod focus;

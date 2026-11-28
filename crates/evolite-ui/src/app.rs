@@ -834,6 +834,7 @@ impl App {
                     self.name_unnamed(snapshot);
                     self.notify_changes(ctx, snapshot);
                     self.history.new_snapshot();
+                    self.receive.new_snapshot();
                     self.snapshot = Some((**snapshot).clone());
                     // Shown with its default name until the rename lands — and always under
                     // `--open`, which writes nothing (a wallet made by the core alone, e.g. a

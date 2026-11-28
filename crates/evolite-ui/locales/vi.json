@@ -773,7 +773,6 @@
   "Checking the recipient…": "Đang kiểm tra người nhận…",
   "Checking…": "Đang kiểm tra…",
   "Clear journal": "Xóa nhật ký",
-  "Click to copy the address": "Nhấp để sao chép địa chỉ",
   "Clipboard": "Bộ nhớ tạm",
   "Close": "Đóng",
   "Close the first window and this one opens the wallet by itself in a few seconds.": "Đóng cửa sổ đầu tiên, cửa sổ này sẽ tự mở ví sau vài giây.",
@@ -3062,5 +3061,15 @@
   "Add keys · ≈ {}": "Thêm khóa · ≈ {}",
   "Without a name you are found only by id": "Không có tên, người khác chỉ tìm được bạn qua id",
   "First add the DashPay keys": "Hãy thêm khóa DashPay trước",
-  "could not check": "không kiểm tra được"
+  "could not check": "không kiểm tra được",
+  "Show all ({})": "Hiện tất cả ({})",
+  "Search by address": "Tìm theo địa chỉ",
+  "No address matches": "Không tìm thấy địa chỉ",
+  "Copy. For new payments it is better to give a new address.": "Sao chép. Với các khoản thanh toán mới, nên đưa một địa chỉ mới.",
+  "Show more": "Hiện thêm",
+  "{} address · newest first|{} addresses · newest first": {
+    "other": "{} địa chỉ · mới nhất ở trên"
+  },
+  "We search by any part: the start, the end or the middle": "Tìm theo bất kỳ phần nào: đầu, cuối hoặc giữa",
+  "Earlier addresses · {}": "Địa chỉ trước đây · {}"
 }

@@ -787,7 +787,6 @@
   "Checking the recipient…": "Alıcı kontrol ediliyor…",
   "Checking…": "Kontrol ediliyor…",
   "Clear journal": "Günlüğü temizle",
-  "Click to copy the address": "Adresi kopyalamak için tıklayın",
   "Clipboard": "Pano",
   "Close": "Kapat",
   "Close the first window and this one opens the wallet by itself in a few seconds.": "İlk pencereyi kapatın; bu pencere birkaç saniye içinde cüzdanı kendisi açar.",
@@ -3110,5 +3109,16 @@
   "Add keys · ≈ {}": "Anahtar ekle · ≈ {}",
   "Without a name you are found only by id": "Ad olmadan sizi yalnızca kimlikle bulurlar",
   "First add the DashPay keys": "Önce DashPay anahtarlarını ekleyin",
-  "could not check": "kontrol edilemedi"
+  "could not check": "kontrol edilemedi",
+  "Show all ({})": "Tümünü göster ({})",
+  "Search by address": "Adrese göre ara",
+  "No address matches": "Adres bulunamadı",
+  "Copy. For new payments it is better to give a new address.": "Kopyala. Yeni ödemeler için yeni bir adres vermek daha iyidir.",
+  "Show more": "Daha fazla göster",
+  "{} address · newest first|{} addresses · newest first": {
+    "one": "{} adres · en yeniler üstte",
+    "other": "{} adres · en yeniler üstte"
+  },
+  "We search by any part: the start, the end or the middle": "Herhangi bir kısmıyla ararız: başı, sonu veya ortası",
+  "Earlier addresses · {}": "Önceki adresler · {}"
 }

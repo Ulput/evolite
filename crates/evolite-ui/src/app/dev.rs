@@ -210,6 +210,8 @@ pub(super) struct DevState {
     long_note: bool,
     /// The unlock presets of FEAT-0002: the wallets' wrong passwords as the core would send them.
     pause_preset: Option<PausePreset>,
+    /// `--screen receive-earlier…` (FEAT-0053 step 0): 37 earlier addresses, 4 of them CoinJoin.
+    earlier_preset: bool,
     /// The clock the screens read, stopped at the start: a countdown in a screenshot shows
     /// the time its preset names (designer, Q-D5).
     pub(super) frozen_now: Option<chrono::DateTime<chrono::Local>>,
@@ -395,6 +397,7 @@ impl DevState {
                 || dev.preset("fund-address-recovered"),
             fund_recovered_preset: dev.preset("fund-address-recovered"),
             tokens_preset: TOKEN_STATES.into_iter().find(|name| dev.preset(name)),
+            earlier_preset: EARLIER_PRESETS.into_iter().any(|name| dev.preset(name)),
             fee_unknown_preset: dev.preset("activity-fee-unknown"),
             no_encryption_preset: dev.preset("identity-keys-no-encryption")
                 || dev.preset("contacts-no-encryption"),
@@ -599,6 +602,16 @@ impl App {
             && let Some(w) = self.snapshot.as_mut().and_then(|s| s.wallet.as_mut())
         {
             many_coins_balances(w);
+        }
+        if self.dev.earlier_preset
+            && let Some(w) = self.snapshot.as_mut().and_then(|s| s.wallet.as_mut())
+            && !w.activity.iter().any(|a| a.id == EARLIER_IDS)
+        {
+            let had = screens::receive::past_addresses(&w.activity, &w.core_address).len();
+            let now = chrono::Local::now().timestamp();
+            w.activity
+                .extend(earlier_lines(now, EARLIER_SHOWN.saturating_sub(had)));
+            w.activity.sort_by_key(|a| std::cmp::Reverse(a.at));
         }
         if let Some(which) = self.dev.mixing_preset
             && let Some(s) = self.snapshot.as_mut()
@@ -1428,6 +1441,22 @@ impl App {
                 if preset("send-fiat-stale") {
                     self.send.amount = crate::format::input_text(25_000_000);
                 }
+            }
+            // FEAT-0053 step 0: the whole list, a search that finds (A3: an address's end) and
+            // one that does not.
+            let search = [
+                ("receive-earlier-all", ""),
+                ("receive-earlier-search", "9f2c"),
+                ("receive-earlier-none", "zzzz"),
+            ]
+            .into_iter()
+            .find(|(name, _)| preset(name));
+            self.receive.scroll_to_end = preset("receive-earlier").then_some(0.0);
+            if let Some((_, typed)) = search {
+                self.receive.earlier = Some(screens::receive::EarlierList {
+                    search: typed.into(),
+                    ..Default::default()
+                });
             }
             if preset("receive-fiat") {
                 self.receive.in_currency = true;
@@ -2381,6 +2410,94 @@ fn pool_identity_state(s: &mut evolite_api::Snapshot, which: &str) {
 
 /// The first id of [`contest_lines`]: the demo's History has them once.
 const CLAIM_IDS: u64 = 9_021_000;
+
+/// FEAT-0053 step 0: the presets of «Earlier addresses» — the tile, the whole list, a search
+/// with a match and one without.
+pub(super) const EARLIER_PRESETS: [&str; 4] = [
+    "receive-earlier",
+    "receive-earlier-all",
+    "receive-earlier-search",
+    "receive-earlier-none",
+];
+
+/// The first id of [`earlier_lines`].
+const EARLIER_IDS: u64 = 9_031_000;
+
+/// How many earlier addresses the presets show (A1): 37 the wallet received at, 4 of them its
+/// CoinJoin account's, left out.
+pub(super) const EARLIER_SHOWN: usize = 33;
+
+/// Which of [`earlier_lines`]' addresses are the CoinJoin account's (R-1).
+pub(super) const EARLIER_COINJOIN: [usize; 4] = [3, 11, 19, 30];
+
+/// The `n`-th made-up testnet address of the presets: `y` and 33 base58 characters, the same
+/// each run. A3: the third ends in «9f2c», the sixth has «xk3» in its middle.
+pub(super) fn earlier_address(n: usize) -> String {
+    const B58: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    let mut seed = (n as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let mut s: Vec<u8> = (0..33)
+        .map(|_| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            B58[(seed % B58.len() as u64) as usize]
+        })
+        .collect();
+    if n == 2 {
+        s[29..].copy_from_slice(b"9f2c");
+    }
+    if n == 5 {
+        s[14..17].copy_from_slice(b"xk3");
+    }
+    format!("y{}", String::from_utf8(s).unwrap_or_default())
+}
+
+/// `ordinary` payments in to as many earlier addresses, and one to each of the 4 CoinJoin ones
+/// (R-1), newest first: a payment every 7 hours back from `now`.
+fn earlier_lines(now: i64, ordinary: usize) -> Vec<evolite_api::Activity> {
+    use evolite_api::{Activity, ActivityKind, Chain, Confirm, Detail, Flow, Proof, layer};
+    let all = ordinary + EARLIER_COINJOIN.len();
+    let mut ordinary_left = ordinary;
+    (0..all.max(EARLIER_COINJOIN.iter().max().map_or(0, |m| m + 1)))
+        .filter_map(|n| {
+            let coinjoin = EARLIER_COINJOIN.contains(&n);
+            if !coinjoin {
+                if ordinary_left == 0 {
+                    return None;
+                }
+                ordinary_left -= 1;
+            }
+            let address = earlier_address(n);
+            let amount = 1_000_000 * (n as i64 % 7 + 1);
+            let block = 1_500_000 - n as u32;
+            let txid = format!("{:064x}", EARLIER_IDS + n as u64);
+            Some(Activity {
+                id: EARLIER_IDS + n as u64,
+                kind: ActivityKind::Received { from: None },
+                chain: Chain::Core,
+                at: now - 7 * 3_600 * (n as i64 + 1),
+                amount,
+                proof: Proof::ChainLock,
+                key: format!("core:{txid}"),
+                txid: Some(txid),
+                fee: None,
+                block: Some(block),
+                address: Some(address.clone()),
+                layers: layer::CORE,
+                flow: Flow::In,
+                detail: Some(Box::new(Detail {
+                    confirm: Some(Confirm::ChainLock { block }),
+                    own_to: vec![(address, amount)],
+                    coinjoin_address: coinjoin,
+                    ..Default::default()
+                })),
+                note: None,
+                rate: None,
+                tax_transfer: false,
+            })
+        })
+        .collect()
+}
 
 /// History's lines of the names preset (FEAT-0021 N6): the claims on @nakamoto-dev and @bob, the
 /// write and the fund paid, and @bob's result, nothing paid.

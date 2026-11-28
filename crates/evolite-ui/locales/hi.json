@@ -787,7 +787,6 @@
   "Checking the recipient…": "प्राप्तकर्ता जाँचा जा रहा है…",
   "Checking…": "जाँच हो रही है…",
   "Clear journal": "लॉग साफ़ करें",
-  "Click to copy the address": "पता कॉपी करने के लिए क्लिक करें",
   "Clipboard": "क्लिपबोर्ड",
   "Close": "बंद करें",
   "Close the first window and this one opens the wallet by itself in a few seconds.": "पहली विंडो बंद करें, यह विंडो कुछ सेकंड में ख़ुद वॉलेट खोल देगी।",
@@ -3110,5 +3109,16 @@
   "Add keys · ≈ {}": "कुंजियाँ जोड़ें · ≈ {}",
   "Without a name you are found only by id": "नाम के बिना आपको केवल आईडी से ढूँढा जा सकता है",
   "First add the DashPay keys": "पहले DashPay कुंजियाँ जोड़ें",
-  "could not check": "जाँच नहीं हो सकी"
+  "could not check": "जाँच नहीं हो सकी",
+  "Show all ({})": "सभी दिखाएँ ({})",
+  "Search by address": "पते से खोजें",
+  "No address matches": "पता नहीं मिला",
+  "Copy. For new payments it is better to give a new address.": "कॉपी करें। नए भुगतानों के लिए नया पता देना बेहतर है।",
+  "Show more": "और दिखाएँ",
+  "{} address · newest first|{} addresses · newest first": {
+    "one": "{} पता · नए सबसे ऊपर",
+    "other": "{} पते · नए सबसे ऊपर"
+  },
+  "We search by any part: the start, the end or the middle": "हम किसी भी हिस्से से खोजते हैं: शुरुआत, अंत या बीच से",
+  "Earlier addresses · {}": "पिछले पते · {}"
 }

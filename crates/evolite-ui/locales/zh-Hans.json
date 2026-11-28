@@ -773,7 +773,6 @@
   "Checking the recipient…": "正在核对收款人…",
   "Checking…": "正在检查…",
   "Clear journal": "清除日志",
-  "Click to copy the address": "点击复制地址",
   "Clipboard": "剪贴板",
   "Close": "关闭",
   "Close the first window and this one opens the wallet by itself in a few seconds.": "关闭第一个窗口，几秒后此窗口会自动打开钱包。",
@@ -3062,5 +3061,15 @@
   "Add keys · ≈ {}": "添加密钥 · ≈ {}",
   "Without a name you are found only by id": "没有名称时，别人只能通过 ID 找到你",
   "First add the DashPay keys": "请先添加 DashPay 密钥",
-  "could not check": "无法检查"
+  "could not check": "无法检查",
+  "Show all ({})": "显示全部 ({})",
+  "Search by address": "按地址搜索",
+  "No address matches": "未找到地址",
+  "Copy. For new payments it is better to give a new address.": "复制。新的付款最好提供新地址。",
+  "Show more": "显示更多",
+  "{} address · newest first|{} addresses · newest first": {
+    "other": "{} 个地址 · 最新的在上"
+  },
+  "We search by any part: the start, the end or the middle": "可按任意部分搜索：开头、结尾或中间",
+  "Earlier addresses · {}": "以前的地址 · {}"
 }

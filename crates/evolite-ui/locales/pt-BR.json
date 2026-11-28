@@ -801,7 +801,6 @@
   "Checking the recipient…": "Verificando o destinatário…",
   "Checking…": "Verificando…",
   "Clear journal": "Limpar registro",
-  "Click to copy the address": "Clique para copiar o endereço",
   "Clipboard": "Área de transferência",
   "Close": "Fechar",
   "Close the first window and this one opens the wallet by itself in a few seconds.": "Feche a primeira janela e esta abrirá a carteira sozinha em alguns segundos.",
@@ -3151,5 +3150,17 @@
   "Add keys · ≈ {}": "Adicionar chaves · ≈ {}",
   "Without a name you are found only by id": "Sem nome, só te encontram pelo id",
   "First add the DashPay keys": "Primeiro adicione as chaves do DashPay",
-  "could not check": "não foi possível verificar"
+  "could not check": "não foi possível verificar",
+  "Show all ({})": "Mostrar todos ({})",
+  "Search by address": "Pesquisar por endereço",
+  "No address matches": "Endereço não encontrado",
+  "Copy. For new payments it is better to give a new address.": "Copiar. Para novos pagamentos, é melhor dar um endereço novo.",
+  "Show more": "Mostrar mais",
+  "{} address · newest first|{} addresses · newest first": {
+    "one": "{} endereço · os mais novos primeiro",
+    "many": "{} de endereços · os mais novos primeiro",
+    "other": "{} endereços · os mais novos primeiro"
+  },
+  "We search by any part: the start, the end or the middle": "Buscamos por qualquer parte: o início, o fim ou o meio",
+  "Earlier addresses · {}": "Endereços anteriores · {}"
 }

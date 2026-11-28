@@ -100,6 +100,42 @@ pub struct ReceiveForm {
     /// What the coins were last asked for: the history's length, the Core balance, whether it
     /// is checked in this sync, the address shown.
     coins_for: Option<CoinsFor>,
+    /// FEAT-0053 UC-2: the whole list of «Earlier addresses», open over the screen.
+    pub earlier: Option<EarlierList>,
+    /// `--screen receive-earlier` (FEAT-0053 step 0): the screen held at its end, the tile and
+    /// «Show all (n)» in the window, as `about-end` holds Settings: the offset of the end, from
+    /// the last frame's sizes.
+    pub scroll_to_end: Option<f32>,
+    /// FEAT-0053: the earlier addresses worked out once a snapshot, not each frame (the tile
+    /// and the whole list read the same).
+    snapshot: u64,
+    past: Option<(PastKey, std::rc::Rc<[PastAddress]>)>,
+}
+
+/// What the earlier addresses were worked out from: the snapshot, its lines cheaply (their
+/// number and ids — a wallet changed under the same snapshot, as the presets and the tests do)
+/// and the address shown above, which the list leaves out.
+#[derive(PartialEq)]
+struct PastKey {
+    snapshot: u64,
+    lines: (usize, u64),
+    current: String,
+}
+
+/// FEAT-0053 UC-2, UC-3: the whole list — what is typed in its search and how many rows show.
+#[derive(Debug, PartialEq)]
+pub struct EarlierList {
+    pub search: String,
+    pub shown: usize,
+}
+
+impl Default for EarlierList {
+    fn default() -> Self {
+        Self {
+            search: String::new(),
+            shown: EARLIER_PAGE,
+        }
+    }
 }
 
 /// What Receive's coins were asked for: the history's length, the Core balance, whether it is
@@ -120,11 +156,43 @@ fn coins_for(w: &Wallet) -> CoinsFor {
 const COINS_ASKS: u64 = 1 << 48;
 
 impl ReceiveForm {
+    /// A new snapshot came (App calls it): the earlier addresses are worked out again.
+    pub fn new_snapshot(&mut self) {
+        self.snapshot = self.snapshot.wrapping_add(1);
+    }
+
+    /// The earlier addresses for `current` (`past_addresses`), from the last time when neither
+    /// the snapshot nor its lines changed.
+    pub(crate) fn past(
+        &mut self,
+        history: &[Activity],
+        current: &str,
+    ) -> std::rc::Rc<[PastAddress]> {
+        let key = PastKey {
+            snapshot: self.snapshot,
+            lines: (
+                history.len(),
+                history.iter().fold(0, |x, a| x.rotate_left(1) ^ a.id),
+            ),
+            current: current.to_owned(),
+        };
+        match &self.past {
+            Some((k, past)) if *k == key => past.clone(),
+            _ => {
+                let past: std::rc::Rc<[PastAddress]> = past_addresses(history, current).into();
+                self.past = Some((key, past.clone()));
+                past
+            }
+        }
+    }
+
     /// The person left the screen (App calls it): coming back, "Request an amount" starts
     /// empty — what was typed (a mistake too) does not wait there (BUG-39 №10).
     pub fn leave(&mut self) {
         self.amount.clear();
         self.fiat.clear();
+        self.earlier = None;
+        self.scroll_to_end = None;
         // FEAT-0057 П6 (UC-6.3): the label goes with the amount.
         self.label.clear();
     }
@@ -343,6 +411,7 @@ pub fn receive(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ReceiveForm
     let p = a.p;
     let all = targets(cx.wallet(), cx.snap.network);
     form.target = form.target.min(all.len() - 1);
+    earlier_window(ui, a, cx, form, &all[form.target]);
     if let Some(ask) = form.ask_coins(coins_for(cx.wallet())) {
         cx.send(ask);
     }
@@ -350,8 +419,11 @@ pub fn receive(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ReceiveForm
     page_header(ui, a, tr!("Receive"), None, |_, _| {});
     // Its own scroll, as the other screens have (BUG-48): «Earlier addresses» goes on under
     // the bottom edge at 1024×768 (BUG-72).
-    egui::ScrollArea::vertical()
-        .auto_shrink(false)
+    let mut scroll = egui::ScrollArea::vertical().auto_shrink(false);
+    if let Some(end) = form.scroll_to_end {
+        scroll = scroll.vertical_scroll_offset(end);
+    }
+    let out = scroll
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 24.0;
             ui.horizontal(|ui| {
@@ -517,9 +589,9 @@ pub fn receive(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ReceiveForm
 
             // "Old addresses keep working": here they are, with what is left on each.
             let past = if t.uri {
-                past_addresses(&cx.wallet().activity, &t.value)
+                form.past(&cx.wallet().activity, &t.value)
             } else {
-                Vec::new()
+                std::rc::Rc::from([])
             };
             if !past.is_empty() {
                 let now = cx.now;
@@ -527,6 +599,7 @@ pub fn receive(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ReceiveForm
                 let checked = cx.wallet().balances.core_as_of.is_none();
                 let coins = form.coins.as_deref();
                 let width = ui.available_width();
+                let mut open_all = false;
                 crate::components::list_card_with(
                     ui,
                     a,
@@ -541,63 +614,294 @@ pub fn receive(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ReceiveForm
                         // hover (designer's r1).
                         ui.add_space(-1.0);
                         for old in past.iter().take(PAST_SHOWN) {
-                            let left = left_on(&old.address, coins);
-                            let shown = left.map_or_else(
-                                || "—".to_string(),
-                                crate::format::balance,
-                            );
-                            // A click copies it: "Copied" stands in the line under it for a moment.
-                            let detail =
-                                if crate::clipboard::just_copied(ui.ctx(), copy_id(&old.address)) {
-                                    tr!("Copied").to_string()
-                                } else {
-                                    format!(
-                                        "{} · {}",
-                                        crate::text::plural(
-                                            old.payments,
-                                            tr!("payment"),
-                                            tr!("payments")
-                                        ),
-                                        crate::text::when(old.last, now)
-                                    )
-                                };
-                            let row = tx_row_clickable(
-                                ui,
-                                a,
-                                &TxRow {
-                                    icon: "receive",
-                                    title: &crate::text::whole(&old.address),
-                                    detail: &detail,
-                                    proof: None,
-                                    amount: &shown,
-                                    alert: None,
-                                    quiet: false,
- core_chip: false,
- neutral: None,
-                                    note: None,
-                                    fiat: None,
-                                    dim_amount: left.is_none() || !checked,
-                                    name: None,
-                                },
-                            );
-                            if row
-                                .on_hover_text(
-                                    crate::i18n::t(tr!("Click to copy the address")).into_owned(),
-                                )
-                                .clicked()
-                            {
-                                crate::clipboard::copy_answered(
-                                    ui.ctx(),
-                                    old.address.clone(),
-                                    copy_id(&old.address),
-                                );
-                            }
+                            past_row(ui, a, old, coins, checked, now);
+                        }
+                        // UC-1: more than the tile holds — the whole list, counted.
+                        if past.len() > PAST_SHOWN {
+                            ui.add_space(4.0);
+                            let label = format!(tr!("Show all ({})"), past.len());
+                            open_all = crate::components::text_action(ui, a, "chevron-down", &label)
+                                .clicked();
                         }
                     },
                 );
+                if open_all {
+                    form.earlier = Some(EarlierList::default());
+                }
             }
         });
+    // Kept at the end next frame: what is there to scroll, from this frame's sizes.
+    if form.scroll_to_end.is_some() {
+        form.scroll_to_end = Some((out.content_size.y - out.inner_rect.height()).max(0.0));
+    }
 }
+
+/// One earlier address in a list: the address (whole when the line has room, else shortened in
+/// its middle — FEAT-0051 R-5, whole under the pointer and in its name), its payments and when
+/// the last came, what is left on it (BUG-201). A click copies it (UC-4).
+fn past_row(
+    ui: &mut Ui,
+    a: &mut Assets,
+    old: &PastAddress,
+    coins: Option<&[Coin]>,
+    checked: bool,
+    now: chrono::DateTime<chrono::Local>,
+) {
+    let left = left_on(&old.address, coins);
+    let shown = left.map_or_else(|| "—".to_string(), crate::format::balance);
+    // A click copies it: "Copied" stands in the line under it for a moment.
+    let detail = if crate::clipboard::just_copied(ui.ctx(), copy_id(&old.address)) {
+        tr!("Copied").to_string()
+    } else {
+        format!(
+            "{} · {}",
+            crate::text::plural(old.payments, tr!("payment"), tr!("payments")),
+            crate::text::when(old.last, now)
+        )
+    };
+    let row = tx_row_clickable(
+        ui,
+        a,
+        &TxRow {
+            icon: "receive",
+            title: &crate::text::whole(&old.address),
+            detail: &detail,
+            proof: None,
+            amount: &shown,
+            alert: None,
+            quiet: false,
+            core_chip: false,
+            neutral: None,
+            note: None,
+            fiat: None,
+            dim_amount: left.is_none() || !checked,
+            name: None,
+        },
+    );
+    // A4 (the customer): copying an old address is allowed, a new one is better.
+    if row
+        .on_hover_text(
+            crate::i18n::t(tr!(
+                "Copy. For new payments it is better to give a new address."
+            ))
+            .into_owned(),
+        )
+        .clicked()
+    {
+        crate::clipboard::copy_answered(ui.ctx(), old.address.clone(), copy_id(&old.address));
+    }
+}
+
+/// How many rows the whole list adds at a time (UC-2).
+pub(crate) const EARLIER_PAGE: usize = 20;
+
+/// UC-3, R-5: what a search looks for — its letters and digits (Latin only: an address has no
+/// other), the case left aside; spaces and anything else typed do not count.
+pub(crate) fn search_key(typed: &str) -> String {
+    typed
+        .trim()
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+/// The earlier addresses a search keeps: those with `key` anywhere in them — at the start, the
+/// end or the middle; all of them for an empty search. Newest first, as `past` is.
+pub(crate) fn searched<'a>(past: &'a [PastAddress], key: &str) -> Vec<&'a PastAddress> {
+    past.iter()
+        .filter(|p| key.is_empty() || p.address.to_ascii_lowercase().contains(key))
+        .collect()
+}
+
+/// FEAT-0053 UC-2…UC-4, the approved mockup (2026-11-28): «Earlier addresses» whole, a window of
+/// 536 over the screen. Its header says how many, newest first (one line at a low window); the
+/// search by any part of the address is pinned under it, the rows scroll under the search, 20
+/// at a time with «Show more» at their end; the footer pinned: «Shown X of N» and «Close». A
+/// search that keeps none: «No address matches» and where it looks.
+fn earlier_window(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ReceiveForm, t: &Target) {
+    if form.earlier.is_none() {
+        return;
+    }
+    let past = if t.uri {
+        form.past(&cx.wallet().activity, &t.value)
+    } else {
+        std::rc::Rc::from([])
+    };
+    let now = cx.now;
+    let checked = cx.wallet().balances.core_as_of.is_none();
+    let p = a.p;
+    let ReceiveForm { coins, earlier, .. } = form;
+    let coins = coins.as_deref();
+    let Some(list) = earlier.as_mut() else {
+        return;
+    };
+    let total = past.len();
+    let found = searched(&past, &search_key(&list.search));
+    let shown = found.len().min(list.shown);
+    // A low window (800 × 440): the title and the count on one line, more room for the rows.
+    let low = ui.ctx().content_rect().height() < EARLIER_LOW;
+    let closed = crate::components::dialog_with_header_and_footer(
+        ui,
+        a,
+        "receive-earlier",
+        EARLIER_WIDTH,
+        |ui, a| {
+            let (boxr, _) = ui.allocate_exact_size(egui::vec2(36.0, 36.0), egui::Sense::hover());
+            crate::components::paint_icon_box(ui, a, boxr, 12, "receive", 20.0, p.text);
+            let room = (ui.available_width() - crate::components::CROSS - 10.0).max(0.0);
+            ui.vertical(|ui| {
+                ui.set_max_width(room);
+                ui.spacing_mut().item_spacing.y = 2.0;
+                if low {
+                    let title = format!(
+                        tr!("Earlier addresses · {}"),
+                        crate::format::count(total as u64)
+                    );
+                    ui.add(crate::components::para(&title, 20.0, Weight::Bold, p.text));
+                } else {
+                    ui.add(crate::components::para(
+                        tr!("Earlier addresses"),
+                        20.0,
+                        Weight::Bold,
+                        p.text,
+                    ));
+                    let under = crate::text::plural_in(
+                        total as u32,
+                        tr!("{} address · newest first"),
+                        tr!("{} addresses · newest first"),
+                    );
+                    ui.add(crate::components::para(
+                        &under,
+                        13.0,
+                        Weight::Regular,
+                        p.muted,
+                    ));
+                }
+            });
+        },
+        |ui, a, part| {
+            if part == crate::components::Part::Footer {
+                let mut close = false;
+                ui.horizontal(|ui| {
+                    let counted = format!(
+                        tr!("Shown {} of {}"),
+                        crate::format::count(shown as u64),
+                        crate::format::count(total as u64)
+                    );
+                    ui.label(txt(&counted, 13.0, Weight::Regular, p.muted));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if crate::components::button(ui, a, tr!("Close"), ButtonKind::Ghost, None)
+                            .clicked()
+                        {
+                            close = true;
+                        }
+                    });
+                });
+                return close;
+            }
+            if part != crate::components::Part::Middle {
+                return false;
+            }
+            ui.spacing_mut().item_spacing.y = 8.0;
+            let before = list.search.clone();
+            let mut clear = false;
+            let typed = !list.search.is_empty();
+            crate::components::text_field(
+                ui,
+                &p,
+                "receive-earlier-search",
+                &mut list.search,
+                tr!("Search by address"),
+                crate::components::FieldKind::Text,
+                |ui| {
+                    if typed {
+                        let img = a.icons.icon("close", p.muted, &p, 16.0);
+                        let cross = ui
+                            .add(egui::Button::image(img).frame(false))
+                            .on_hover_text(crate::i18n::t(tr!("Clear the search")).into_owned());
+                        crate::components::named(
+                            &cross,
+                            egui::WidgetType::Button,
+                            true,
+                            tr!("Clear the search"),
+                        );
+                        clear = cross.clicked();
+                    }
+                },
+            );
+            if clear {
+                list.search.clear();
+            }
+            if list.search != before {
+                list.shown = EARLIER_PAGE;
+            }
+            if found.is_empty() {
+                ui.add_space(24.0);
+                ui.vertical_centered(|ui| {
+                    let img = a.icons.icon("search", p.muted, &p, 28.0);
+                    ui.add(img);
+                    ui.add(crate::components::para(
+                        tr!("No address matches"),
+                        14.0,
+                        Weight::SemiBold,
+                        p.text,
+                    ));
+                    ui.add(crate::components::para(
+                        tr!("We search by any part: the start, the end or the middle"),
+                        13.0,
+                        Weight::Regular,
+                        p.muted,
+                    ));
+                });
+                ui.add_space(24.0);
+                return false;
+            }
+            // The rows scroll under the search, which stays put (the mockup): no lower than
+            // the window, leaving the footer its room.
+            let screen = ui.ctx().content_rect();
+            let room =
+                (screen.bottom() - ui.cursor().top() - EARLIER_FOOTER_ROOM).max(EARLIER_ROW * 2.0);
+            egui::ScrollArea::vertical()
+                .id_salt("receive-earlier-rows")
+                .max_height(room)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    for old in found.iter().take(list.shown) {
+                        past_row(ui, a, old, coins, checked, now);
+                    }
+                    if found.len() > list.shown {
+                        ui.add_space(8.0);
+                        ui.vertical_centered(|ui| {
+                            if crate::components::button(
+                                ui,
+                                a,
+                                tr!("Show more"),
+                                ButtonKind::Secondary,
+                                None,
+                            )
+                            .clicked()
+                            {
+                                list.shown += EARLIER_PAGE;
+                            }
+                        });
+                    }
+                });
+            false
+        },
+    );
+    if closed {
+        form.earlier = None;
+    }
+}
+
+/// The whole list's window: its width (the mockup), the height under which its header takes one
+/// line, a row's height and the room left under the rows for the footer and the window's edge.
+const EARLIER_WIDTH: f32 = 536.0;
+const EARLIER_LOW: f32 = 560.0;
+const EARLIER_ROW: f32 = 54.0;
+const EARLIER_FOOTER_ROOM: f32 = 120.0;
 
 /// How many earlier addresses "Receive" lists: the latest ones.
 const PAST_SHOWN: usize = 5;
@@ -626,12 +930,21 @@ pub(crate) fn left_on(address: &str, coins: Option<&[Coin]>) -> Option<Duffs> {
 
 /// Our Core addresses that received payments, newest first, without `current` (shown above).
 /// A transfer between our own addresses counts for the address it came to (BUG-33).
+/// FEAT-0053 R-1: never an address of the CoinJoin account — one line saying so is enough.
 pub(crate) fn past_addresses(history: &[Activity], current: &str) -> Vec<PastAddress> {
+    let coinjoin: std::collections::HashSet<&str> = history
+        .iter()
+        .filter(|act| act.detail.as_ref().is_some_and(|d| d.coinjoin_address))
+        .filter_map(|act| act.address.as_deref())
+        .collect();
     let mut out: Vec<PastAddress> = Vec::new();
     for act in history {
         let (Chain::Core, Some(address)) = (act.chain, &act.address) else {
             continue;
         };
+        if coinjoin.contains(address.as_str()) {
+            continue;
+        }
         let amount = match act.kind {
             ActivityKind::Received { .. } => act.amount,
             ActivityKind::SelfTransfer { moved } | ActivityKind::IdentityTransfer { moved, .. } => {
@@ -869,7 +1182,9 @@ mod tests {
         );
     }
 
-    use super::{PastAddress, left_on, past_addresses, payment_uri};
+    use super::{
+        PastAddress, ReceiveForm, left_on, past_addresses, payment_uri, search_key, searched,
+    };
     use evolite_api::{Activity, ActivityKind, Chain, Proof};
 
     /// FEAT-0008 AC-T10: 25 USD at 30.78 ask for 0.81221572 DASH; the link carries DASH only.
@@ -912,6 +1227,53 @@ mod tests {
         );
         assert_eq!(payment_uri("yX", Some(300_000_000), ""), "dash:yX?amount=3");
         assert_eq!(payment_uri("yX", Some(1), ""), "dash:yX?amount=0.00000001");
+    }
+
+    /// FEAT-0053 (review r1): the earlier addresses are worked out once a snapshot — the same
+    /// list each frame; again for a new snapshot, for lines changed under the same one and for
+    /// another address shown. Mutants: worked out each frame, or never again — red.
+    #[test]
+    fn earlier_addresses_are_worked_out_once_a_snapshot() {
+        let line = |id, at, address: &str| Activity {
+            id,
+            kind: ActivityKind::Received { from: None },
+            chain: Chain::Core,
+            at,
+            amount: 100,
+            proof: Proof::ChainLock,
+            txid: None,
+            fee: None,
+            block: None,
+            address: Some(address.into()),
+            layers: evolite_api::layer::CORE,
+            flow: evolite_api::Flow::In,
+            key: String::new(),
+            detail: None,
+            note: None,
+            rate: None,
+            tax_transfer: false,
+        };
+        let mut form = ReceiveForm::default();
+        let mut history = vec![line(1, 10, "yA"), line(2, 20, "yB")];
+        let first = form.past(&history, "yNow");
+        assert_eq!(first.len(), 2);
+        assert!(
+            std::rc::Rc::ptr_eq(&first, &form.past(&history, "yNow")),
+            "the same frame after frame"
+        );
+
+        form.new_snapshot();
+        let again = form.past(&history, "yNow");
+        assert!(!std::rc::Rc::ptr_eq(&first, &again), "a new snapshot");
+        assert_eq!(*first, *again);
+
+        history.push(line(3, 30, "yC"));
+        assert_eq!(
+            form.past(&history, "yNow").len(),
+            3,
+            "a line put in under the same snapshot"
+        );
+        assert_eq!(form.past(&history, "yA").len(), 2, "another address shown");
     }
 
     #[test]
@@ -1035,6 +1397,75 @@ mod tests {
         assert_eq!(left_on("yA", Some(&coins)), Some(50_000), "the remainder");
         assert_eq!(left_on("yB", Some(&coins)), Some(0), "nothing left: 0");
         assert_eq!(left_on("yA", None), None, "the coins not listed yet");
+    }
+
+    /// FEAT-0053 R-1: an address of the CoinJoin account is never an earlier address — not even
+    /// when another line to it says nothing (one line marking it is enough). Mutant: the mark
+    /// not read → red.
+    #[test]
+    fn a_coinjoin_address_is_no_earlier_address() {
+        let line = |id, at, address: &str, coinjoin: Option<bool>| Activity {
+            id,
+            kind: ActivityKind::Received { from: None },
+            chain: Chain::Core,
+            at,
+            amount: 100_001,
+            proof: Proof::ChainLock,
+            txid: None,
+            fee: None,
+            block: None,
+            address: Some(address.into()),
+            layers: evolite_api::layer::CORE,
+            flow: evolite_api::Flow::In,
+            key: String::new(),
+            detail: coinjoin.map(|c| {
+                Box::new(evolite_api::Detail {
+                    coinjoin_address: c,
+                    ..Default::default()
+                })
+            }),
+            note: None,
+            rate: None,
+            tax_transfer: false,
+        };
+        let history = [
+            line(1, 10, "yCore", Some(false)),
+            line(2, 20, "yJoin", Some(true)),
+            line(3, 30, "yJoin", None),
+            line(4, 40, "yOld", None),
+        ];
+        let listed: Vec<String> = past_addresses(&history, "yNow")
+            .into_iter()
+            .map(|p| p.address)
+            .collect();
+        assert_eq!(listed, ["yOld", "yCore"]);
+    }
+
+    /// FEAT-0053 UC-3, R-5: a search keeps the addresses with its letters and digits anywhere in
+    /// them, the case aside, spaces at its ends dropped; an empty one keeps all, newest first.
+    /// Mutants: the case kept, or only the start matched → red.
+    #[test]
+    fn a_search_finds_a_part_of_an_address_anywhere() {
+        let past = |address: &str| PastAddress {
+            address: address.into(),
+            received: 1,
+            payments: 1,
+            last: 0,
+        };
+        let all = [past("yAbc9f2c"), past("yQwxk3Rty"), past("y9F2Dzz1")];
+        let found = |typed: &str| -> Vec<&str> {
+            searched(&all, &search_key(typed))
+                .into_iter()
+                .map(|p| p.address.as_str())
+                .collect()
+        };
+        assert_eq!(found("9f2c"), ["yAbc9f2c"], "its end");
+        assert_eq!(found(" XK3 "), ["yQwxk3Rty"], "its middle, the case aside");
+        assert_eq!(found("yabc"), ["yAbc9f2c"], "its start");
+        assert_eq!(found("9f2"), ["yAbc9f2c", "y9F2Dzz1"]);
+        assert_eq!(found("zzzz"), Vec::<&str>::new(), "none");
+        assert_eq!(found("  ").len(), 3, "an empty search keeps all");
+        assert_eq!(search_key(" 9F-2c "), "9f2c", "only letters and digits");
     }
 
     /// The coins are asked for again when a payment may have moved them, with an ask of

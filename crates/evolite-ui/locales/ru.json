@@ -762,7 +762,6 @@
   "Checking the recipient…": "Проверяем получателя…",
   "Checking…": "Проверяем…",
   "Clear journal": "Очистить журнал",
-  "Click to copy the address": "Нажмите, чтобы скопировать адрес",
   "Clipboard": "Буфер обмена",
   "Close": "Закрыть",
   "Close the first window and this one opens the wallet by itself in a few seconds.": "Закроете первое окно — это откроет кошелёк само, через несколько секунд.",
@@ -3168,5 +3167,17 @@
   "Add keys · ≈ {}": "Добавить ключи · ≈ {}",
   "Without a name you are found only by id": "Без имени вас найдут только по id",
   "First add the DashPay keys": "Сначала добавьте ключи DashPay",
-  "could not check": "не удалось проверить"
+  "could not check": "не удалось проверить",
+  "Show all ({})": "Показать все ({})",
+  "Search by address": "Поиск по адресу",
+  "No address matches": "Адрес не найден",
+  "Copy. For new payments it is better to give a new address.": "Скопировать. Для новых платежей лучше дать новый адрес.",
+  "Show more": "Показать ещё",
+  "{} address · newest first|{} addresses · newest first": {
+    "one": "{} адрес · новые сверху",
+    "few": "{} адреса · новые сверху",
+    "many": "{} адресов · новые сверху"
+  },
+  "We search by any part: the start, the end or the middle": "Ищем по любой части: с начала, с конца или из середины",
+  "Earlier addresses · {}": "Прошлые адреса · {}"
 }

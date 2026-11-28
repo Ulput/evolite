@@ -744,10 +744,24 @@ pub fn mark_mixing(
 ) {
     use evolite_api::layer::MIXED;
     use evolite_coinjoin::{is_collateral, is_denominated};
-    if coinjoin.is_empty() || record.transaction_type != TransactionType::Standard {
+    if coinjoin.is_empty() {
         return;
     }
     let on_coinjoin = |a: Option<&Address>| a.is_some_and(|a| coinjoin.contains(a));
+    // FEAT-0053 R-1: the line's own address, which «Earlier addresses» lists, is a CoinJoin
+    // one — by the transaction's outputs, any type of it.
+    if let Some(at) = act.address.as_deref() {
+        let on = record.output_details.iter().any(|o| {
+            on_coinjoin(o.address.as_ref())
+                && o.address.as_ref().is_some_and(|a| a.to_string() == at)
+        });
+        if let Some(d) = act.detail.as_deref_mut() {
+            d.coinjoin_address = on;
+        }
+    }
+    if record.transaction_type != TransactionType::Standard {
+        return;
+    }
     let ours_in: Vec<u64> = record.input_details.iter().map(|d| d.value).collect();
     let owned: Vec<_> = record
         .output_details
@@ -6281,6 +6295,58 @@ mod coinjoin_tests {
             act.kind
         );
         assert_eq!(act.layers, CORE, "an ordinary payment stays Core");
+    }
+
+    /// FEAT-0053 R-1 (§8d-1: from the transaction alone, so a restart and another copy say the
+    /// same): a payment in to a CoinJoin address, and a move of our own to one that is not a
+    /// preparation, mark their address as CoinJoin; a payment in to a Core address does not.
+    /// Mutant: the mark never set → red.
+    #[test]
+    fn a_line_to_a_coinjoin_address_says_so() {
+        let info = info();
+        let core_at = address(&info, false, 0);
+        let cj = address(&info, true, 2);
+        let mut txs = Txs::default();
+        let marked = |act: &Activity| act.detail.as_ref().is_some_and(|d| d.coinjoin_address);
+
+        txs.tx(vec![foreign(50)], vec![(D, cj.clone())]);
+        let act = line_of(
+            &info,
+            txs.made.last().unwrap().clone(),
+            vec![],
+            vec![(0, OutputRole::Received, cj.clone(), D)],
+        );
+        assert!(
+            matches!(act.kind, ActivityKind::Received { .. }),
+            "{:?}",
+            act.kind
+        );
+        assert_eq!(act.address.as_deref(), Some(cj.to_string().as_str()));
+        assert!(marked(&act), "a payment in to a CoinJoin address");
+
+        txs.tx(vec![foreign(51)], vec![(30_000, cj.clone())]);
+        let act = line_of(
+            &info,
+            txs.made.last().unwrap().clone(),
+            vec![(0, 50_000, core_at.clone())],
+            vec![(0, OutputRole::Received, cj.clone(), 30_000)],
+        );
+        assert!(
+            matches!(act.kind, ActivityKind::SelfTransfer { .. }),
+            "{:?}",
+            act.kind
+        );
+        assert!(marked(&act), "a move of our own to a CoinJoin address");
+
+        txs.tx(vec![foreign(52)], vec![(D, core_at.clone())]);
+        let act = line_of(
+            &info,
+            txs.made.last().unwrap().clone(),
+            vec![],
+            vec![(0, OutputRole::Received, core_at.clone(), D)],
+        );
+        assert_eq!(act.address.as_deref(), Some(core_at.to_string().as_str()));
+        assert!(!marked(&act), "a payment in to a Core address");
     }
 }
 

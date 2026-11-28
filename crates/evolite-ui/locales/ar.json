@@ -843,7 +843,6 @@
   "Checking the recipient…": "جارٍ التحقق من المستلم…",
   "Checking…": "جارٍ التحقق…",
   "Clear journal": "مسح السجل",
-  "Click to copy the address": "انقر لنسخ العنوان",
   "Clipboard": "الحافظة",
   "Close": "إغلاق",
   "Close the first window and this one opens the wallet by itself in a few seconds.": "أغلق النافذة الأولى وستفتح هذه المحفظة تلقائيًا خلال ثوانٍ.",
@@ -3302,5 +3301,20 @@
   "Add keys · ≈ {}": "إضافة المفاتيح · ≈ {}",
   "Without a name you are found only by id": "بدون اسم لن يجدك أحد إلا بالمعرّف",
   "First add the DashPay keys": "أضف مفاتيح DashPay أولًا",
-  "could not check": "تعذّر التحقق"
+  "could not check": "تعذّر التحقق",
+  "Show all ({})": "عرض الكل ({})",
+  "Search by address": "البحث حسب العنوان",
+  "No address matches": "لم يُعثر على العنوان",
+  "Copy. For new payments it is better to give a new address.": "نسخ. للمدفوعات الجديدة يُفضَّل إعطاء عنوان جديد.",
+  "Show more": "عرض المزيد",
+  "{} address · newest first|{} addresses · newest first": {
+    "zero": "{} عنوان · الأحدث أولًا",
+    "one": "عنوان واحد · الأحدث أولًا",
+    "two": "عنوانان · الأحدث أولًا",
+    "few": "{} عناوين · الأحدث أولًا",
+    "many": "{} عنوانًا · الأحدث أولًا",
+    "other": "{} عنوان · الأحدث أولًا"
+  },
+  "We search by any part: the start, the end or the middle": "نبحث بأي جزء: البداية أو النهاية أو الوسط",
+  "Earlier addresses · {}": "العناوين السابقة · {}"
 }
