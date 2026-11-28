@@ -76,11 +76,16 @@ fn a_top_up_done_offers_no_second_one_of_the_same_amount() {
         "as signed: {after}"
     );
     assert!(!button(&kit, "Top up again").accesskit_node().is_disabled());
+    // BUG-346 r1 nit: a source kept from a top-up sent before is not the next one's.
+    if let Some(form) = &mut kit.state_mut().identity.top_up {
+        form.sent_from = Some(crate::screens::identity::TopUpFrom::Core);
+    }
     button(&kit, "Top up again").click();
     kit.run_steps(3);
     let form = kit.state().identity.top_up.as_ref().expect("the form");
     assert!(form.amount.is_empty(), "an empty field: {:?}", form.amount);
     assert!(form.signed.is_none());
+    assert_eq!(form.sent_from, None, "the source by the order again");
     assert!(
         !has_text(&kit, &top_up_label()),
         "nothing to sign until an amount is typed"

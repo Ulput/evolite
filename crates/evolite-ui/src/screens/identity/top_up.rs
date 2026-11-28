@@ -291,8 +291,10 @@ pub(super) fn top_up_dialog(
         },
     );
     if again {
-        // «Top up again»: a new top-up from an empty field, on the balances of now.
+        // «Top up again»: a new top-up from an empty field, on the balances of now — and from the
+        // source by the order again (BUG-346 r1 nit: a source kept from before is not this one's).
         form.signed = None;
+        form.sent_from = None;
         form.amount.clear();
         form.suggested = None;
         state.top_up_result = None;
