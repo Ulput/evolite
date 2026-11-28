@@ -163,8 +163,10 @@ impl<S> SpendFlow<S> {
     /// while nothing is sent. They drop while a write runs (a name's preorder is charged before
     /// its domain; a balance pass reads them meanwhile): «now» taken again would take the fee
     /// off twice. Every window asks it each frame, so the last idle frame's is what was signed.
+    /// BUG-355: a «wait for the sync to finish» answer let go of (BUG-351) is as idle — the
+    /// figure taken before the sync would be signed again, though the sync may have changed it.
     pub fn credits(&self, now: super::Credits) -> super::Credits {
-        if matches!(self.stage, Stage::Idle) {
+        if self.can_act() {
             self.credits.set(Some(now));
             return now;
         }
@@ -360,6 +362,37 @@ mod tests {
         assert!(other.take_result().is_some());
         let after = answered(Err(CoreError::NotSynced));
         assert!(after.result().is_some(), "one after the end stays");
+    }
+
+    /// BUG-355 (BUG-318 × BUG-351): once a «wait for the sync to finish» answer is let go of at
+    /// the sync's end, the flow shows the payer's credits of now, and the next press holds those
+    /// — not the ones taken before the sync. Before the end, and while a send runs, the signed
+    /// ones are held. Mutant: only Idle takes them — red.
+    #[test]
+    fn after_the_sync_ends_a_not_synced_flow_shows_the_credits_of_now() {
+        super::super::set_rule_for_test(None);
+        let c = |n| super::super::Credits::signed(Some(n));
+        let mut flow = SpendFlow::<u8>::default();
+        assert_eq!(flow.credits(c(100)), c(100), "idle: now");
+        let Some(Command::Spend { ask, .. }) =
+            flow.command(Spend::TopUpIdentity { amount: 1_000 }, false, 7)
+        else {
+            panic!("sent");
+        };
+        assert_eq!(flow.credits(c(90)), c(100), "held while it runs");
+        assert!(flow.on_done(Some(ask), &Err(CoreError::NotSynced)));
+        assert_eq!(flow.credits(c(80)), c(100), "held while it syncs");
+        note_sync_ended();
+        assert_eq!(flow.credits(c(120)), c(120), "the sync ended: now");
+        assert!(
+            flow.command(Spend::TopUpIdentity { amount: 1_000 }, false, 7)
+                .is_some()
+        );
+        assert_eq!(
+            flow.credits(c(50)),
+            c(120),
+            "the press holds what was shown"
+        );
     }
 
     /// FEAT-0004 AC-T7 (the flow every spend goes through): a spend of more than the threshold
