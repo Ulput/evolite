@@ -747,8 +747,6 @@ impl Chain {
     }
 }
 
-/// Our `contactRequest` documents to `to` (FEAT-0020-resend): by DashPay's `ownerIdUserId`
-/// index, both equal, no order (checked offline, `query_index_tests`).
 /// A `contactRequest` document of ours: the key it was signed with and its account reference.
 pub(crate) fn sent_request(d: &dpp::document::Document) -> Option<SentRequest> {
     use dpp::document::DocumentV0Getters;
@@ -759,6 +757,8 @@ pub(crate) fn sent_request(d: &dpp::document::Document) -> Option<SentRequest> {
     })
 }
 
+/// Our `contactRequest` documents to `to` (FEAT-0020-resend): by DashPay's `ownerIdUserId`
+/// index, both equal, no order (checked offline, `query_index_tests`).
 pub(crate) fn sent_to_query(
     contract: std::sync::Arc<dpp::data_contract::DataContract>,
     owner: Identifier,

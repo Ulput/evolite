@@ -7,11 +7,7 @@ Platform 5.1 (`v5.1.0`, 3dce832) pins rust-dashcore at tag **v0.46.1** (3905d948
 
 Every other rust-dashcore crate (dashcore, key-wallet, hashes, …) comes from the tag (this workspace's `[workspace.dependencies]`). The copies are 3905d948's files with evolite's patches on top; each patch below says why, its tests and mutants, and when to remove it.
 
-`0.45-patches/` holds the 22 patches of the old copy (0dcdd823, rust-dashcore 0.45) as reference while they are ported. It goes once the port is done.
-
 ## Patches
-
-*(Being ported. Each patch gets its own section here: why, what it does, tests, mutants, when to remove.)*
 
 | No. | Patch | Crate | State |
 |---|---|---|---|
@@ -153,3 +149,4 @@ All the state and limits of evolite's header-sync patches are in `dash-spv/src/s
   - closed between the two, the bridge has already written the corrected row and a rescan gives nothing: when the store opens, before the wallets are read, `Store::restore_record_coins` writes back the coins a finalized stored record proves ours (`record_coins`, upstream's `derive_new_utxos` and `utxo_credit_verdicts_from_wallet` rules), the count in the journal (`record_coins_restored`).
 - **Tests** (`evolite-chain` `store::tests`, `evolite-core` `snapshot_tests`): the rescan's coin kept and there after a restart; a close before the write, the coin back after the restart; no coin when a stored record spends it or the record is not final; a failed write stays owed; a rescan settles only its own wallet's. **Mutants**, each red: the coins found by `Sent` again; let go before the store took them; the spent check off; the finality check off.
 - **On each platform-wallet upgrade** (architect, review of `d4738fb8`): `record_coins` reads every record at every store open and counts a spent coin as spent by its `core_utxos` row; check that the new storage still keeps those rows (a purge of spent rows would let a spent coin be written back).
+- **On each SDK upgrade** (architect, PV15 batch r1): `newer_protocol_tests` copies by hand the `Config` text of `into_exhausted_error` (private to rs-sdk); check it word for word against the new `rs-sdk/src/error.rs`.
