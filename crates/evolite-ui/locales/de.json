@@ -3121,5 +3121,7 @@
     "other": "{} Adressen · neueste zuerst"
   },
   "We search by any part: the start, the end or the middle": "Wir suchen nach jedem Teil: Anfang, Ende oder Mitte",
-  "Earlier addresses · {}": "Frühere Adressen · {}"
+  "Earlier addresses · {}": "Frühere Adressen · {}",
+  "Always shown from": "Immer anzeigen von",
+  "Its pictures are drawn without asking": "Seine Bilder werden ohne Nachfrage gezeigt"
 }

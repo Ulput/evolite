@@ -212,6 +212,18 @@ impl Real {
             .map_err(|e| CoreError::NotAvailable(e.to_string()))
     }
 
+    /// BUG-359: «Remove» — `issuer`'s pictures wait for «Show» again, kept so.
+    pub(in crate::real) fn forget_issuer(&self, issuer: &str) -> Result<(), CoreError> {
+        let issuer = issuer.trim();
+        self.trusted_issuers
+            .update(|all| {
+                let before = all.len();
+                all.retain(|i| i != issuer);
+                ((), all.len() != before)
+            })
+            .map_err(|e| CoreError::NotAvailable(e.to_string()))
+    }
+
     /// FEAT-0054: the collection `id` added by hand no longer shown.
     pub(in crate::real) fn remove_collection(&self, id: &str) -> Result<(), CoreError> {
         self.added_collections

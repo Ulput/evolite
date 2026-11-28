@@ -3072,5 +3072,7 @@
     "other": "주소 {}개 · 최신순"
   },
   "We search by any part: the start, the end or the middle": "주소의 어느 부분으로든 찾습니다: 처음, 끝 또는 중간",
-  "Earlier addresses · {}": "이전 주소 · {}"
+  "Earlier addresses · {}": "이전 주소 · {}",
+  "Always shown from": "항상 표시하는 발행자",
+  "Its pictures are drawn without asking": "이 발행자의 그림은 묻지 않고 표시됩니다"
 }

@@ -3072,5 +3072,7 @@
     "other": "{} 件のアドレス · 新しい順"
   },
   "We search by any part: the start, the end or the middle": "アドレスのどの部分でも検索できます：先頭、末尾、途中",
-  "Earlier addresses · {}": "以前のアドレス · {}"
+  "Earlier addresses · {}": "以前のアドレス · {}",
+  "Always shown from": "常に表示する発行者",
+  "Its pictures are drawn without asking": "この発行者の画像は確認なしで表示されます"
 }

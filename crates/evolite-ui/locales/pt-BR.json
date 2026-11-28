@@ -3163,5 +3163,7 @@
     "other": "{} endereços · os mais novos primeiro"
   },
   "We search by any part: the start, the end or the middle": "Buscamos por qualquer parte: o início, o fim ou o meio",
-  "Earlier addresses · {}": "Endereços anteriores · {}"
+  "Earlier addresses · {}": "Endereços anteriores · {}",
+  "Always shown from": "Sempre mostrar de",
+  "Its pictures are drawn without asking": "Suas imagens aparecem sem perguntar"
 }

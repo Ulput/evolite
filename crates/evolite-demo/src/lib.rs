@@ -506,6 +506,19 @@ impl Mock {
                     ask: None,
                 }
             }
+            Command::ForgetIssuer { issuer } => {
+                if let Some(wallet) = &mut self.snapshot.wallet
+                    && wallet.trusted_issuers.contains(&issuer)
+                {
+                    wallet.trusted_issuers.retain(|i| *i != issuer);
+                    changed = true;
+                }
+                Event::Done {
+                    what: DoneWhat::Collection,
+                    result: Ok(()),
+                    ask: None,
+                }
+            }
             Command::TrustIssuer { issuer } => {
                 if let Some(wallet) = &mut self.snapshot.wallet
                     && !wallet.trusted_issuers.contains(&issuer)

@@ -745,7 +745,15 @@ impl SettingsState {
     }
 }
 
-pub fn settings(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut SettingsState) {
+/// `trusted`: the issuers the settings keep as «Always show from …» (BUG-359: «Remove» in
+/// Appearance takes one from them and from the wallet).
+pub fn settings(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    state: &mut SettingsState,
+    trusted: &mut std::collections::HashSet<String>,
+) {
     let wallet = cx.wallet();
     let p = a.p;
     ui.horizontal_top(|ui| {
@@ -794,7 +802,10 @@ pub fn settings(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut SettingsS
                         );
                         backup(ui, a, state, wallet, origin)
                     }
-                    Section::Appearance => appearance(ui, a, state, cx.snap.fiat.as_ref()),
+                    Section::Appearance => {
+                        appearance(ui, a, state, cx.snap.fiat.as_ref());
+                        appearance::trusted_issuers(ui, a, cx, trusted);
+                    }
                     Section::Notifications => notifications(ui, a, state),
                     Section::Advanced => advanced::advanced(ui, a, state),
                     Section::About => about(ui, a, state, cx.snap.update.as_ref()),

@@ -3072,5 +3072,7 @@
     "other": "{} alamat · terbaru di atas"
   },
   "We search by any part: the start, the end or the middle": "Kami mencari bagian mana pun: awal, akhir, atau tengah",
-  "Earlier addresses · {}": "Alamat sebelumnya · {}"
+  "Earlier addresses · {}": "Alamat sebelumnya · {}",
+  "Always shown from": "Selalu tampilkan dari",
+  "Its pictures are drawn without asking": "Gambarnya ditampilkan tanpa bertanya"
 }

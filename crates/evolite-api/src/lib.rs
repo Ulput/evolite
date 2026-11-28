@@ -2799,6 +2799,11 @@ pub enum Command {
     TrustIssuer {
         issuer: String,
     },
+    /// BUG-359: «Remove» under Settings › Appearance › «Always shown from» — `issuer`'s pictures
+    /// wait for «Show» again; the wallet keeps it no more. `Done { what: DoneWhat::Collection }`.
+    ForgetIssuer {
+        issuer: String,
+    },
     /// Read the shown identity `identity` (base58) from Platform again, now: its keys with their
     /// state (FEAT-0020 АРХ-4: platform-wallet keeps no keys on disk, so a key another wallet
     /// disabled looks acting until then). `Done { what: DoneWhat::KeysRead }`; the new snapshot

@@ -3180,5 +3180,7 @@
     "many": "{} адресов · новые сверху"
   },
   "We search by any part: the start, the end or the middle": "Ищем по любой части: с начала, с конца или из середины",
-  "Earlier addresses · {}": "Прошлые адреса · {}"
+  "Earlier addresses · {}": "Прошлые адреса · {}",
+  "Always shown from": "Всегда показывать от",
+  "Its pictures are drawn without asking": "Его картинки показываются без вопроса"
 }

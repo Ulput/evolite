@@ -3121,5 +3121,7 @@
     "other": "{} adres · en yeniler üstte"
   },
   "We search by any part: the start, the end or the middle": "Herhangi bir kısmıyla ararız: başı, sonu veya ortası",
-  "Earlier addresses · {}": "Önceki adresler · {}"
+  "Earlier addresses · {}": "Önceki adresler · {}",
+  "Always shown from": "Her zaman gösterilenler",
+  "Its pictures are drawn without asking": "Resimleri sormadan gösterilir"
 }

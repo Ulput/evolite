@@ -3317,5 +3317,7 @@
     "other": "{} عنوان · الأحدث أولًا"
   },
   "We search by any part: the start, the end or the middle": "نبحث بأي جزء: البداية أو النهاية أو الوسط",
-  "Earlier addresses · {}": "العناوين السابقة · {}"
+  "Earlier addresses · {}": "العناوين السابقة · {}",
+  "Always shown from": "العرض دائمًا من",
+  "Its pictures are drawn without asking": "تُعرض صوره دون سؤال"
 }

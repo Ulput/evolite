@@ -84,9 +84,12 @@ pub struct CollectionState {
     pub preset_pin: Option<Option<CopyAct>>,
     /// The pictures, drawn by the core at the size of the cards.
     pub art: ArtCache,
-    /// Settings → Collection: a picture from an issuer not trusted waits for "Show".
+    /// Settings › Appearance › «Ask before showing»: a picture from an issuer not trusted waits
+    /// for "Show".
     pub ask_unknown: bool,
-    /// Issuers whose pictures are drawn without asking ("Always show from …").
+    /// Issuers whose pictures are drawn without asking ("Always show from …"), kept in the
+    /// settings; the wallet keeps them too ([`evolite_api::Wallet::trusted_issuers`]) — «Remove»
+    /// in Settings › Appearance takes them from both (BUG-359).
     pub trusted: HashSet<String>,
     /// NFTs whose picture the person asked to see.
     pub shown: HashSet<String>,

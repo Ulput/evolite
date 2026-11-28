@@ -151,6 +151,51 @@ pub(super) fn appearance(
     *state.toggle("nft-ask-unknown") = ask;
 }
 
+/// BUG-359: under «Ask before showing», the issuers whose pictures are drawn without asking —
+/// the wallet's and the settings' («Always show from …») — each with «Remove», which takes it
+/// from both: kept in one only, it would come back from the other. None: no list.
+pub(super) fn trusted_issuers(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut crate::context::Ctx,
+    trusted: &mut std::collections::HashSet<String>,
+) {
+    let all: std::collections::BTreeSet<String> = cx
+        .wallet()
+        .trusted_issuers
+        .iter()
+        .chain(trusted.iter())
+        .cloned()
+        .collect();
+    if all.is_empty() {
+        return;
+    }
+    let names: Vec<String> = all
+        .iter()
+        .map(|id| {
+            crate::i18n::own(&crate::components::fit_id(id, &|s: &str| {
+                s.chars().count() <= 24
+            }))
+        })
+        .collect();
+    let rows = names
+        .iter()
+        .map(|name| {
+            (
+                name.as_str(),
+                tr!("Its pictures are drawn without asking"),
+                Control::Button(tr!("Remove"), crate::components::ButtonKind::Secondary),
+            )
+        })
+        .collect();
+    if let Some(i) = group(ui, a, tr!("Always shown from"), rows)
+        && let Some(issuer) = all.into_iter().nth(i)
+    {
+        trusted.remove(&issuer);
+        cx.send(evolite_api::Command::ForgetIssuer { issuer });
+    }
+}
+
 /// "Interface language": the fifteen languages by their own names, the current one marked; a
 /// choice applies at once and is kept in `settings.json`.
 pub(super) fn lang_dialog(ui: &mut Ui, a: &mut Assets, state: &mut SettingsState) {

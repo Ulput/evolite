@@ -594,7 +594,12 @@ fn from_rows(
         .collect();
     // BUG-354: the pool connected but holding less than a top-up from it needs — shown in the
     // list, off, with why, so the list opens and says it (it did nothing before).
-    let pool_short = from != TopUpFrom::Pool && w.pool.address.is_some() && !pool_has(w);
+    // BUG-354 on 5.1 (QA): the pool not read yet (connecting, or connected and never read) — in
+    // the list too, off, «Reading the pool…»: the arrow never promises a choice and does nothing.
+    let pool_reading =
+        w.pool.connecting || (w.pool.address.is_some() && w.pool.checked_at.is_none());
+    let pool_short =
+        from != TopUpFrom::Pool && (w.pool.address.is_some() || pool_reading) && !pool_has(w);
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
         field_label(ui, &p, tr!("From"));
@@ -619,18 +624,17 @@ fn from_rows(
                 ui.add_enabled_ui(false, |ui| {
                     crate::components::select_row(ui, a, icon, title, Some(&value));
                 });
-                let needed = pool_needed(w);
-                notice(
-                    ui,
-                    a,
-                    "info",
-                    p.muted,
-                    &format!(
+                let why = if pool_reading {
+                    tr!("Reading the pool on Platform — the first time takes a few minutes")
+                        .to_owned()
+                } else {
+                    format!(
                         tr!("Not enough in the pool: {} are needed, there are {}."),
-                        crate::format::amount(needed),
+                        crate::format::amount(pool_needed(w)),
                         crate::format::amount(w.balances.shielded)
-                    ),
-                );
+                    )
+                };
+                notice(ui, a, "info", p.muted, &why);
             }
         }
     });

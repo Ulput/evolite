@@ -2152,9 +2152,13 @@ impl eframe::App for App {
                                     &mut self.tokens,
                                 )
                             }),
-                            Screen::Settings => {
-                                screens::settings::settings(ui, a, &mut cx, &mut self.settings)
-                            }
+                            Screen::Settings => screens::settings::settings(
+                                ui,
+                                a,
+                                &mut cx,
+                                &mut self.settings,
+                                &mut self.collection.trusted,
+                            ),
                             Screen::CreateIdentity => screens::create_identity::create_identity(
                                 ui,
                                 a,

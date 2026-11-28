@@ -902,3 +902,45 @@ fn the_pool_is_enough_by_one_threshold() {
         "and is not said short"
     );
 }
+
+/// BUG-354 on 5.1 (QA): the pool not read yet — connecting, no balance known. «From» opens all
+/// the same: the pool in the list, off, «Reading the pool…»; pressing it keeps Core. Mutant: the
+/// pool being read not counted — the list does not open, red.
+#[test]
+fn the_top_ups_sources_open_while_the_pool_is_read() {
+    let (_turn, mut kit) = demo_app("top-up", "en");
+    with_wallet(&mut kit, |w| {
+        w.pool.address = None;
+        w.pool.connecting = true;
+        w.pool.checked_at = None;
+        w.balances.shielded = 0;
+        w.balances.mixed = None;
+    });
+    kit.run_steps(3);
+    let from = |kit: &Kit| kit.state().identity.top_up.as_ref().and_then(|f| f.from);
+    kit.query_all_by(|n| {
+        n.role() == Role::ComboBox
+            && n.label()
+                .is_some_and(|l| l.starts_with("From the Core wallet"))
+    })
+    .next()
+    .expect("«From the Core wallet»")
+    .click();
+    kit.run_steps(3);
+    assert!(
+        has_words(&kit, "Reading the pool on Platform"),
+        "the pool in the list, being read"
+    );
+    kit.query_all_by(|n| {
+        n.role() == Role::ComboBox && n.label().is_some_and(|l| l.starts_with("From the pool"))
+    })
+    .next()
+    .expect("«From the pool» in the list")
+    .click();
+    kit.run_steps(3);
+    assert_ne!(
+        from(&kit),
+        Some(crate::screens::identity::TopUpFrom::Pool),
+        "a pool being read is not chosen"
+    );
+}

@@ -3072,5 +3072,7 @@
     "other": "{} địa chỉ · mới nhất ở trên"
   },
   "We search by any part: the start, the end or the middle": "Tìm theo bất kỳ phần nào: đầu, cuối hoặc giữa",
-  "Earlier addresses · {}": "Địa chỉ trước đây · {}"
+  "Earlier addresses · {}": "Địa chỉ trước đây · {}",
+  "Always shown from": "Luôn hiện từ",
+  "Its pictures are drawn without asking": "Hình của bên này được hiện mà không hỏi"
 }

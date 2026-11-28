@@ -389,3 +389,51 @@ fn an_own_models_card_says_where_one_copy_is_given_now() {
     open_djembe(&mut kit);
     assert!(has_words(&kit, NOW), "its own model");
 }
+
+/// BUG-359: «Always show from …» can be taken back. Settings › Appearance lists the issuer under
+/// «Always shown from»; «Remove» takes it from the wallet and from the settings, the list goes,
+/// and its pictures wait for «Show» again. Mutants: only one of the two cleaned — red.
+#[test]
+fn an_issuer_always_shown_is_removed_from_both_in_settings() {
+    let (_turn, mut kit) = demo_app("appearance", "en");
+    // The list is under the Collection group: in the window, not below it.
+    kit.set_size(egui::vec2(1024.0, 1200.0));
+    kit.state().core.send(evolite_api::Command::TrustIssuer {
+        issuer: ISSUER.into(),
+    });
+    kit.state_mut().collection.trusted.insert(ISSUER.into());
+    let in_wallet = |kit: &Kit| {
+        kit.state()
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.wallet.as_ref())
+            .is_some_and(|w| w.trusted_issuers.iter().any(|i| i == ISSUER))
+    };
+    wait_for(&mut kit, "the wallet's issuer", |kit| in_wallet(kit));
+    wait_for(&mut kit, "the issuer listed", |kit| {
+        has_words(kit, &ISSUER[..4])
+    });
+    button(&kit, "Remove").click();
+    wait_for(&mut kit, "gone from the wallet", |kit| !in_wallet(kit));
+    assert!(
+        !kit.state().collection.trusted.contains(ISSUER),
+        "gone from the settings"
+    );
+    kit.run_steps(3);
+    assert!(!has_words(&kit, &ISSUER[..4]), "the list goes");
+    let wallet = kit
+        .state()
+        .snapshot
+        .as_ref()
+        .and_then(|s| s.wallet.clone())
+        .expect("the wallet");
+    let mut nft = wallet.nfts.first().cloned().expect("an NFT");
+    nft.issuer = ISSUER.into();
+    nft.chosen = false;
+    assert!(
+        kit.state()
+            .collection
+            .waits_for_consent(&nft, &wallet.trusted_issuers),
+        "its pictures wait for «Show» again"
+    );
+}

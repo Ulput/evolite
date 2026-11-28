@@ -3121,5 +3121,7 @@
     "other": "{} पते · नए सबसे ऊपर"
   },
   "We search by any part: the start, the end or the middle": "हम किसी भी हिस्से से खोजते हैं: शुरुआत, अंत या बीच से",
-  "Earlier addresses · {}": "पिछले पते · {}"
+  "Earlier addresses · {}": "पिछले पते · {}",
+  "Always shown from": "हमेशा दिखाएँ",
+  "Its pictures are drawn without asking": "इसकी तस्वीरें बिना पूछे दिखती हैं"
 }

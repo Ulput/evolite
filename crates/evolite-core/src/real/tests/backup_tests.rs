@@ -529,3 +529,24 @@ async fn a_backup_setting_that_does_not_read_is_not_quietly_off() {
     assert!(core_at(&dir, TEST_WALLET).auto_backup_view().is_some());
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// BUG-359: «Remove» an issuer always shown — the wallet's file has it no more, so a restart (a
+/// new reading of the file) shows its pictures only on «Show»; another issuer stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_issuer_stays_removed_after_a_restart() {
+    let mut core = unlocked("forget-issuer").await;
+    assert_eq!(core.trust_issuer(ISSUER), Ok(()));
+    assert_eq!(core.trust_issuer(COLLECTION), Ok(()));
+    match core
+        .handle(Command::ForgetIssuer {
+            issuer: ISSUER.into(),
+        })
+        .await
+    {
+        (Some(Event::Done { result: Ok(()), .. }), _) => {}
+        other => panic!("{:?}", debug(&other.0)),
+    }
+    let again =
+        evolite_local::json_file::Store::<Vec<String>>::new(core.paths.trusted_issuers.clone());
+    assert_eq!(again.read(Clone::clone), vec![COLLECTION.to_owned()]);
+}

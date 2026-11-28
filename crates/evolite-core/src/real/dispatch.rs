@@ -774,6 +774,11 @@ impl Real {
                 result: self.trust_issuer(&issuer),
                 ask: None,
             },
+            Command::ForgetIssuer { issuer } => Event::Done {
+                what: DoneWhat::Collection,
+                result: self.forget_issuer(&issuer),
+                ask: None,
+            },
             // FEAT-0057 П1 (А-1): every identity's credits at the next round.
             Command::ReadAllCredits => {
                 // r1 (Must): woken only when that round reads them all — once a minute.
