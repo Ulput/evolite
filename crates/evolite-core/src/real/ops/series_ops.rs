@@ -135,7 +135,9 @@ async fn plan_of(
     if busy {
         return Ok(refused(SeriesRefusal::SeriesRunning));
     }
-    if !Chain::nft_keys_ready(wallet, keys, &owner).await {
+    // BUG-358: every read of the plan timed by a name of its own — a slow one says which in
+    // the journal (`stuck_step` / `slow_step`: the name and its milliseconds, nothing else).
+    if !turn::timed("plan_keys", Chain::nft_keys_ready(wallet, keys, &owner)).await {
         return Ok(refused(SeriesRefusal::NoKey));
     }
     if matches!(
@@ -146,7 +148,7 @@ async fn plan_of(
     }
     let mut to = None;
     if let SeriesKind::Gift { to: who, .. } = kind {
-        let Ok(found) = recipient_id(chain, who).await else {
+        let Ok(found) = turn::timed("plan_recipient", recipient_id(chain, who)).await else {
             return Ok(refused(SeriesRefusal::NoRecipient));
         };
         let found =
@@ -161,13 +163,11 @@ async fn plan_of(
     let mut first = false;
     let items: Vec<(u32, Option<Identifier>)> = match kind {
         SeriesKind::Mint { count } => {
-            let supply = chain
-                .nft_model_supply(contract, model)
+            let supply = turn::timed("plan_supply", chain.nft_model_supply(contract, model))
                 .await
                 .map_err(failed)?
                 .ok_or(CoreError::Failed("no such model".into()))?;
-            let top = chain
-                .nft_max_serial(contract, model)
+            let top = turn::timed("plan_max_serial", chain.nft_max_serial(contract, model))
                 .await
                 .map_err(failed)?;
             first = top.is_none();
@@ -193,10 +193,12 @@ async fn plan_of(
             let mut after = pick.first_after();
             let mut ended = false;
             for _ in 0..MAX_PAGES {
-                let page = chain
-                    .nft_serial_page(contract, model, after, pick.descending(), PAGE)
-                    .await
-                    .map_err(failed)?;
+                let page = turn::timed(
+                    "plan_page",
+                    chain.nft_serial_page(contract, model, after, pick.descending(), PAGE),
+                )
+                .await
+                .map_err(failed)?;
                 let enough = plan::take_from_page(&page, pick, &owner, want, &mut taken);
                 ended = (page.len() as u32) < PAGE;
                 after = page.last().map(|i| i.serial);
@@ -226,8 +228,7 @@ async fn plan_of(
     let one = total
         .div_ceil(items.len().max(1) as u64)
         .max(per_write_of(kind));
-    let credits = chain
-        .identity_credits(wallet, &owner, true)
+    let credits = turn::timed("plan_credits", chain.identity_credits(wallet, &owner, true))
         .await
         .ok_or(CoreError::Failed("the credits were not read".into()))?;
     let refusal = (credits < total).then(|| SeriesRefusal::NotEnoughCredits {
@@ -422,10 +423,13 @@ async fn plan_model_of(
     }
     // R-21: the room of this very write, measured for its name and description.
     let kind = image::image_type(&model.image).unwrap_or(ImageType::Png);
-    let room = chain
-        .nft_picture_room(&model.name, &model.description, model.supply, kind)
-        .await
-        .map_err(CoreError::Failed)?;
+    // BUG-358 r1: the model's plan's reads by name too — the room asks the network's version.
+    let room = turn::timed(
+        "plan_room",
+        chain.nft_picture_room(&model.name, &model.description, model.supply, kind),
+    )
+    .await
+    .map_err(CoreError::Failed)?;
     let picture = check_picture(&model.image, room);
     // What W5 shows is what is written: the stripped picture, kept to draw.
     let check = picture.check.map(|mut check| {
@@ -438,15 +442,14 @@ async fn plan_model_of(
         Ok(p) => p,
         Err(r) => return no(r, check),
     };
-    if !Chain::nft_keys_ready(wallet, keys, &owner).await {
+    if !turn::timed("plan_keys", Chain::nft_keys_ready(wallet, keys, &owner)).await {
         return no(SeriesRefusal::NoKey, check);
     }
     let image_fee = per_write::image(packed.stored());
     // BUG-259: a new model's first instance is the contract's first of it.
     let mints = per_write::mint_total(true, u64::from(mint));
     let total = image_fee.saturating_add(mints);
-    let credits = chain
-        .identity_credits(wallet, &owner, true)
+    let credits = turn::timed("plan_credits", chain.identity_credits(wallet, &owner, true))
         .await
         .ok_or(CoreError::Failed("the credits were not read".into()))?;
     let refusal = (credits < total).then(|| SeriesRefusal::NotEnoughCredits {
@@ -917,6 +920,47 @@ pub(in crate::real) fn item_state(state: State) -> ItemState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// BUG-358: every network read of a series' plan is timed by a name of its own, so a slow
+    /// one says which in the journal (QA: 14 s with no line between the command and its end).
+    #[test]
+    fn every_read_of_a_plan_is_timed_by_name() {
+        // r1: the model's plan (W5) as the series' — each with the reads it has.
+        for (plan, reads) in [("async fn plan_of(", 6), ("async fn plan_model_of(", 3)] {
+            assert_eq!(timed_reads(plan), reads, "{plan}: its reads found");
+        }
+    }
+
+    /// How many network reads `plan`'s body has; each must be in a `turn::timed("plan_…")`.
+    fn timed_reads(plan: &str) -> usize {
+        let code = include_str!("series_ops.rs");
+        let from = code.find(plan).expect("the plan");
+        let end = code[from..].find("\n}").expect("its end");
+        let body = &code[from..from + end];
+        let mut seen = 0;
+        for read in [
+            "Chain::nft_keys_ready(",
+            "recipient_id(chain",
+            "chain.nft_model_supply(",
+            "chain.nft_max_serial(",
+            "chain.nft_serial_page(",
+            "chain.nft_picture_room(",
+            "chain.identity_credits(",
+        ] {
+            for (at, _) in body.match_indices(read) {
+                seen += 1;
+                // The statement it is in, from the last `;`, `{` or `}` before it.
+                let start = body[..at].rfind([';', '{', '}']).map_or(0, |i| i + 1);
+                let statement = &body[start..at];
+                assert!(
+                    statement.contains("turn::timed(") && statement.contains("\"plan_"),
+                    "{plan} {read} not timed: {}",
+                    statement.trim()
+                );
+            }
+        }
+        seen
+    }
 
     /// BUG-259: a model written has its own History line — what its write took by the credits
     /// read around it (BUG-303's rule), else its estimate marked not known; keyed by the model.

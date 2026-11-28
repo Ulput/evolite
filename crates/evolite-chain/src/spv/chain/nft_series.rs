@@ -43,9 +43,12 @@ fn by_model(model: &Identifier) -> WhereClause {
 }
 
 impl Chain {
-    /// The collection's contract, proved in this run: a write is checked against it.
+    /// The collection's contract, proved in this run: a write is checked against it. BUG-358:
+    /// timed apart from the documents' query — its version may be asked of the network.
     async fn nft_contract(&self, contract: Identifier) -> Result<Arc<DataContract>, String> {
-        self.fresh_proved(contract).await.map(|c| c.contract)
+        crate::spv::turn::timed("nft_contract", self.fresh_proved(contract))
+            .await
+            .map(|c| c.contract)
     }
 
     /// The highest serial of `model` the network holds, proved: one request by `byImageSerial`
@@ -95,7 +98,8 @@ impl Chain {
                 ascending: !descending,
             })
             .with_limit(limit.min(PAGE));
-        let found = Document::fetch_many(&sdk, query)
+        // BUG-358: the query alone, its contract read before.
+        let found = crate::spv::turn::timed("nft_page_query", Document::fetch_many(&sdk, query))
             .await
             .map_err(|e| e.to_string())?;
         let mut page: Vec<Instance> = found.values().flatten().filter_map(instance).collect();
@@ -148,7 +152,7 @@ impl Chain {
             .map_err(|e| e.to_string())?
             .with_document_id(&model)
             .with_limit(1);
-        let found = Document::fetch_many(&sdk, query)
+        let found = crate::spv::turn::timed("nft_supply_query", Document::fetch_many(&sdk, query))
             .await
             .map_err(|e| e.to_string())?;
         Ok(found.values().flatten().find_map(|d| {
