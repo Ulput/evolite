@@ -128,6 +128,64 @@ fn the_one_copys_price_is_changed() {
     assert!(has_words(&kit, "for sale · 0.7500 DASH"));
 }
 
+/// BUG-318 (BUG-186's rule for every summary), the one copy's window from the Collection: the
+/// price change is signed with «Credits: now › at least …»; the write runs and the credits drop
+/// meanwhile (a balance pass reads the identity charged) — the line stays what it was signed
+/// with until the core answers. Mutant: `series_dialog`'s `held_credits` the live credits → the
+/// line follows the dropped credits.
+#[test]
+fn the_one_copys_credits_stay_as_signed_while_the_price_change_runs() {
+    let (_turn, mut kit) = demo_app("collection", "en");
+    open_pin(&mut kit);
+    press(&mut kit, "Change the price…");
+    wait_for(&mut kit, "S4", |kit| {
+        has_words(kit, "“Orange pin” · No. 1 · 0.5000 DASH")
+    });
+    retype(&mut kit, "New price per copy", "0.75");
+    wait_for_plan(&mut kit, "1 record");
+    let line = |kit: &Kit| {
+        painted_texts(kit)
+            .into_iter()
+            .find(|t| t.contains(" › at least "))
+    };
+    let signed = line(&kit).expect("«Credits: now › at least …» before the signature");
+    sign(&mut kit, "Sign and change the price");
+    kit.run_steps(1);
+    // Sent, its answer to come; the identity charged meanwhile.
+    kit.state_mut()
+        .collection
+        .series
+        .as_mut()
+        .expect("the window, its write under way")
+        .flow
+        .set_stage(crate::components::spend_flow::Stage::Waiting {
+            ask: 999_999,
+            signed: (),
+        });
+    let credits = kit
+        .state()
+        .snapshot
+        .as_ref()
+        .and_then(|s| s.wallet.as_ref())
+        .map(|w| w.balances.credits)
+        .expect("a wallet");
+    let dropped = credits / 2;
+    super::identity_pool::with_wallet(&mut kit, move |w| w.balances.credits = dropped);
+    kit.run_steps(3);
+    assert_eq!(
+        line(&kit).as_deref(),
+        Some(signed.as_str()),
+        "while it runs"
+    );
+    let now = crate::format::balance(dropped);
+    assert!(
+        !painted_texts(&kit)
+            .iter()
+            .any(|t| t.starts_with(&format!("{now} ›"))),
+        "not reckoned again from {now}"
+    );
+}
+
 /// UC-13, S5 on one copy: no «Which», no «How many»; taken off, the card offers «Sell…».
 #[test]
 fn the_one_copy_taken_off_sale_can_be_sold_again() {
