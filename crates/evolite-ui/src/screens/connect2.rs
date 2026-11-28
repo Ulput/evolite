@@ -841,7 +841,8 @@ pub fn request(
                     &p,
                     "app-connect-amount",
                     &mut state.choice.amount,
-                    "0.25",
+                    // BUG-341: an example in the chosen unit and format, as the presets beside.
+                    &number(25_000_000),
                     FieldKind::Amount,
                     |_| {},
                 );

@@ -189,6 +189,7 @@ impl Real {
             contact_accounts_for: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             contact_accounts_busy: Arc::new(AtomicBool::new(false)),
             identities_found: Arc::new(AtomicBool::new(false)),
+            identities_read: Default::default(),
             identities_complete: Arc::new(AtomicBool::new(false)),
             identity_search: Default::default(),
             discovery_run: Default::default(),

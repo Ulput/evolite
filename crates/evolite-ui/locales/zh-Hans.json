@@ -253,7 +253,6 @@
   "Some of the coins are not confirmed by the network yet — wait for a block": "部分币尚未被网络确认 — 请等待一个区块",
   "View the keys": "查看密钥",
   "Could not find out whether the operation went through — look again before repeating it": "无法确定操作是否已完成 — 请先再次查看，然后再重复",
-  "DashPay needs this wallet's keys on the identity first: “Enable DashPay…” below": "DashPay 需要先在身份上有此钱包的密钥：见下方「启用 DashPay…」",
   "DashPay takes the encryption key with the lowest number — here key {} of another wallet or an app, so contacts do not work in evolite. Enabling DashPay adds this wallet's pair and disables that key.": "DashPay 使用编号最小的加密密钥——这里是其他钱包或应用的密钥 {}，因此联系人在 evolite 中无法使用。启用 DashPay 会添加此钱包的密钥对并停用该密钥。",
   "DashPay takes the encryption key with the lowest number. Now that is key {} of another wallet or an app — contacts would not work here. Enabling DashPay adds this wallet's pair and disables {}. That wallet or app may lose access to its encrypted data.": "DashPay 使用编号最小的加密密钥。现在是其他钱包或应用的密钥 {}——联系人在这里无法使用。启用 DashPay 会添加此钱包的密钥对并停用 {}。那个钱包或应用可能无法再访问其加密数据。",
   "DashPay uses this key": "DashPay 使用此密钥",
@@ -3054,5 +3053,14 @@
   "Could not find tokens: evolite is out of date. Showing what was found {} — balances may have changed.": "无法查找代币：evolite 已过时。显示的是 {} 找到的内容 — 余额可能已变化。",
   "Search stopped: the network's answer could not be read": "搜索已中断：无法读取网络的回复",
   "Search stopped: evolite is out of date": "搜索已中断：evolite 已过时",
-  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "网络已回复，但 evolite 无法读取该回复。请稍后重试；如果反复出现，请更新 evolite。"
+  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "网络已回复，但 evolite 无法读取该回复。请稍后重试；如果反复出现，请更新 evolite。",
+  "Could not read the identity from Platform: the keys shown are from before": "无法从 Platform 读取身份：显示的密钥是之前的",
+  "Waiting for the identity to be read from Platform: the keys shown are from before": "正在等待从 Platform 读取身份：显示的密钥是之前的",
+  "What DashPay contacts need · {}": "DashPay 联系人需要什么 · {}",
+  "{} of 3": "{} / 3",
+  "DashPay keys": "DashPay 密钥",
+  "Add keys · ≈ {}": "添加密钥 · ≈ {}",
+  "Without a name you are found only by id": "没有名称时，别人只能通过 ID 找到你",
+  "First add the DashPay keys": "请先添加 DashPay 密钥",
+  "could not check": "无法检查"
 }

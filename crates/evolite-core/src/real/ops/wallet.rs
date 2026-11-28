@@ -309,6 +309,11 @@ impl Real {
         }
         self.credits_checked.store(false, Ordering::Relaxed);
         self.credits_failed.store(false, Ordering::Relaxed);
+        // BUG-338: the next wallet's identities are read again before they are «checked».
+        *self
+            .identities_read
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Default::default();
         // BUG-320 p. 2: the key of the pool's note tags goes with the keys (and with a removal,
         // which locks first); until the next unlock the pool's history ties lines by id only.
         self.chain.forget_pool_tags();

@@ -1111,7 +1111,11 @@ impl App {
                     what: DoneWhat::KeysRead,
                     result,
                     ..
-                } => self.identity_keys.on_read(result.clone()),
+                } => {
+                    self.identity_keys.on_read(result.clone());
+                    // FEAT-0057 П2 r2: Contacts' «Check again» is answered too.
+                    self.contacts.on_keys_read();
+                }
                 // FEAT-0020-resend: whichever window sent it.
                 // FEAT-0020-resend: the window whose request it answers (`ask`), only.
                 Event::Done {
@@ -2198,8 +2202,8 @@ impl eframe::App for App {
                 self.identity.open_for(id);
             }
         }
-        if cx.take_enable_dashpay() {
-            self.identity_keys.open_enable_dashpay();
+        if cx.take_add_name() {
+            self.identity.open_add_name();
         }
         if cx.take_add_missing_keys()
             && let Some(id) = snapshot.wallet.as_ref().and_then(|w| w.identity.as_ref())

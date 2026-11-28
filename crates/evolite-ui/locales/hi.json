@@ -254,7 +254,6 @@
   "Some of the coins are not confirmed by the network yet — wait for a block": "कुछ सिक्कों की नेटवर्क ने अभी पुष्टि नहीं की है — एक ब्लॉक का इंतज़ार करें",
   "View the keys": "कुंजियाँ देखें",
   "Could not find out whether the operation went through — look again before repeating it": "पता नहीं चल सका कि कार्रवाई हुई या नहीं — दोहराने से पहले फिर से देखें",
-  "DashPay needs this wallet's keys on the identity first: “Enable DashPay…” below": "DashPay को पहले पहचान पर इस वॉलेट की कुंजियाँ चाहिए: नीचे «DashPay चालू करें…»",
   "DashPay takes the encryption key with the lowest number — here key {} of another wallet or an app, so contacts do not work in evolite. Enabling DashPay adds this wallet's pair and disables that key.": "DashPay सबसे छोटे नंबर वाली एन्क्रिप्शन कुंजी लेता है — यहाँ वह दूसरे वॉलेट या ऐप की कुंजी {} है, इसलिए evolite में संपर्क काम नहीं करते। DashPay चालू करने से इस वॉलेट की जोड़ी जुड़ती है और वह कुंजी बंद होती है।",
   "DashPay takes the encryption key with the lowest number. Now that is key {} of another wallet or an app — contacts would not work here. Enabling DashPay adds this wallet's pair and disables {}. That wallet or app may lose access to its encrypted data.": "DashPay सबसे छोटे नंबर वाली एन्क्रिप्शन कुंजी लेता है। अभी वह दूसरे वॉलेट या ऐप की कुंजी {} है — यहाँ संपर्क काम नहीं करेंगे। DashPay चालू करने से इस वॉलेट की जोड़ी जुड़ती है और {} बंद होती है। वह वॉलेट या ऐप अपने एन्क्रिप्टेड डेटा तक पहुँच खो सकता है।",
   "DashPay uses this key": "DashPay यह कुंजी इस्तेमाल करता है",
@@ -3102,5 +3101,14 @@
   "Could not find tokens: evolite is out of date. Showing what was found {} — balances may have changed.": "टोकन नहीं मिल सके: evolite पुराना हो गया है। {} मिला हुआ दिखाया गया है — बैलेंस बदल गए हो सकते हैं।",
   "Search stopped: the network's answer could not be read": "खोज रुक गई: नेटवर्क का जवाब पढ़ा नहीं जा सका",
   "Search stopped: evolite is out of date": "खोज रुक गई: evolite पुराना हो गया है",
-  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "नेटवर्क ने जवाब दिया, लेकिन evolite उसे पढ़ नहीं सका। बाद में फिर कोशिश करें; अगर ऐसा बार-बार हो, तो evolite को अपडेट करें।"
+  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "नेटवर्क ने जवाब दिया, लेकिन evolite उसे पढ़ नहीं सका। बाद में फिर कोशिश करें; अगर ऐसा बार-बार हो, तो evolite को अपडेट करें।",
+  "Could not read the identity from Platform: the keys shown are from before": "Platform से पहचान नहीं पढ़ी जा सकी: दिखाई गई कुंजियाँ पहले की हैं",
+  "Waiting for the identity to be read from Platform: the keys shown are from before": "Platform से पहचान पढ़े जाने की प्रतीक्षा: दिखाई गई कुंजियाँ पहले की हैं",
+  "What DashPay contacts need · {}": "DashPay संपर्कों के लिए क्या चाहिए · {}",
+  "{} of 3": "3 में से {}",
+  "DashPay keys": "DashPay कुंजियाँ",
+  "Add keys · ≈ {}": "कुंजियाँ जोड़ें · ≈ {}",
+  "Without a name you are found only by id": "नाम के बिना आपको केवल आईडी से ढूँढा जा सकता है",
+  "First add the DashPay keys": "पहले DashPay कुंजियाँ जोड़ें",
+  "could not check": "जाँच नहीं हो सकी"
 }

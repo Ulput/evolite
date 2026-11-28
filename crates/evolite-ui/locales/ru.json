@@ -255,7 +255,6 @@
   "Some of the coins are not confirmed by the network yet — wait for a block": "Часть монет ещё не подтверждена сетью — подождите блок",
   "View the keys": "Посмотреть ключи",
   "Could not find out whether the operation went through — look again before repeating it": "Не удалось узнать, прошла ли операция — посмотрите ещё раз, прежде чем повторять",
-  "DashPay needs this wallet's keys on the identity first: “Enable DashPay…” below": "Для DashPay сначала нужны ключи этого кошелька на личности: «Включить DashPay…» ниже",
   "DashPay takes the encryption key with the lowest number — here key {} of another wallet or an app, so contacts do not work in evolite. Enabling DashPay adds this wallet's pair and disables that key.": "DashPay берёт ключ шифрования с наименьшим номером — здесь это ключ {} другого кошелька или приложения, поэтому контакты в evolite не работают. Включить DashPay — добавить свою пару и отключить этот ключ.",
   "DashPay takes the encryption key with the lowest number. Now that is key {} of another wallet or an app — contacts would not work here. Enabling DashPay adds this wallet's pair and disables {}. That wallet or app may lose access to its encrypted data.": "DashPay берёт ключ шифрования с наименьшим номером. Сейчас это ключ {} другого кошелька или приложения — контакты здесь работать не будут. Включить DashPay — добавить свою пару и отключить {}. Тот кошелёк или приложение может потерять доступ к своим зашифрованным данным.",
   "DashPay uses this key": "DashPay использует этот ключ",
@@ -3160,5 +3159,14 @@
   "Could not find tokens: evolite is out of date. Showing what was found {} — balances may have changed.": "Не удалось найти токены: evolite устарел. Показано найденное {} — балансы могли измениться.",
   "Search stopped: the network's answer could not be read": "Поиск прерван: ответ сети не удалось прочитать",
   "Search stopped: evolite is out of date": "Поиск прерван: evolite устарел",
-  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "Сеть ответила, но evolite не смог прочитать ответ. Повторите позже; если это повторяется, обновите evolite."
+  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "Сеть ответила, но evolite не смог прочитать ответ. Повторите позже; если это повторяется, обновите evolite.",
+  "Could not read the identity from Platform: the keys shown are from before": "Не удалось прочитать личность с Platform: показаны ключи, известные раньше",
+  "Waiting for the identity to be read from Platform: the keys shown are from before": "Ждём чтения личности с Platform: показаны ключи, известные раньше",
+  "What DashPay contacts need · {}": "Что нужно для контактов DashPay · {}",
+  "{} of 3": "{} из 3",
+  "DashPay keys": "Ключи DashPay",
+  "Add keys · ≈ {}": "Добавить ключи · ≈ {}",
+  "Without a name you are found only by id": "Без имени вас найдут только по id",
+  "First add the DashPay keys": "Сначала добавьте ключи DashPay",
+  "could not check": "не удалось проверить"
 }

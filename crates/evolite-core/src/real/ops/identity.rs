@@ -816,6 +816,7 @@ impl Real {
         let chain = self.chain.clone();
         let search = self.identity_search.clone();
         let found = self.identities_found.clone();
+        let read = self.identities_read.clone();
         let complete = self.identities_complete.clone();
         let refresh = self.refresher();
         let budgets = super::app_connect2::AppBudgets {
@@ -884,12 +885,23 @@ impl Real {
                 if !wallet_identity_ids(&wallet).await.is_empty() {
                     start_balances();
                 }
-                let (chain, refresh) = (chain.clone(), refresh.clone());
+                let (chain, refresh, read) = (chain.clone(), refresh.clone(), read.clone());
                 tokio::spawn(async move {
-                    if chain.refresh_known_identities(&wallet).await > 0 {
+                    let (done, failed) = chain.refresh_known_identities_read(&wallet).await;
+                    // BUG-338 r1: those not read say so, not «waiting».
+                    crate::real::note_identities_failed(
+                        &read,
+                        failed.iter().map(|id| id.to_string(Encoding::Base58)),
+                    );
+                    if !failed.is_empty() {
                         // AC-T4: one line, no id; what was known stays.
                         crate::diag::platform_failed("identity_refresh", "failed");
                     }
+                    // BUG-338: those read are «checked» from now on.
+                    crate::real::note_identities_read(
+                        &read,
+                        done.iter().map(|id| id.to_string(Encoding::Base58)),
+                    );
                     refresh();
                 });
             }

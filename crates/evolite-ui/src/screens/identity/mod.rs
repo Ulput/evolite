@@ -13,10 +13,7 @@ pub(crate) mod resend;
 mod top_up;
 
 pub use add_name::*;
-pub use keys::{
-    KeysState, enable_dashpay_card, identity_keys, identity_named, missing_keys_notice,
-    needs_dashpay,
-};
+pub use keys::{KeysState, identity_keys, identity_named, needs_dashpay};
 pub use profile::*;
 pub use top_up::*;
 
@@ -575,11 +572,17 @@ fn profile(
             );
             kv_row(ui, &p, tr!("Made"), &created, value.clone());
         }
+        // BUG-338: what the wallet kept, until Platform is read in this run.
+        let revision = if id.read {
+            id.revision.to_string()
+        } else {
+            format!(tr!("{} · not checked yet"), id.revision)
+        };
         kv_row(
             ui,
             &p,
             tr!("Revision"),
-            &id.revision.to_string(),
+            &revision,
             style(UI.weight(Weight::Medium).mono()),
         );
         kv_row(ui, &p, tr!("Source"), &id.key_source, value);
@@ -821,6 +824,11 @@ fn no_identity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, wallet: &Wallet, searc
 impl IdentityState {
     /// "Top up the identity" opens (from Identity or from Overview). The last top-up's answer
     /// stays only while that top-up is running.
+    /// FEAT-0057 П2: «Add a name», asked from another screen.
+    pub fn open_add_name(&mut self) {
+        self.adding_name = Some(NameForm::default());
+    }
+
     pub fn open_top_up(&mut self) {
         if self.topping_up().is_none() {
             self.top_up_result = None;

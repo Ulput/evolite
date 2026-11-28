@@ -253,7 +253,6 @@
   "Some of the coins are not confirmed by the network yet — wait for a block": "Sebagian koin belum dikonfirmasi jaringan — tunggu satu blok",
   "View the keys": "Lihat kunci",
   "Could not find out whether the operation went through — look again before repeating it": "Tidak dapat diketahui apakah operasi berhasil — periksa sekali lagi sebelum mengulanginya",
-  "DashPay needs this wallet's keys on the identity first: “Enable DashPay…” below": "DashPay perlu kunci dompet ini pada identitas lebih dulu: «Aktifkan DashPay…» di bawah",
   "DashPay takes the encryption key with the lowest number — here key {} of another wallet or an app, so contacts do not work in evolite. Enabling DashPay adds this wallet's pair and disables that key.": "DashPay memakai kunci enkripsi dengan nomor terkecil — di sini kunci {} milik dompet atau aplikasi lain, jadi kontak tidak berfungsi di evolite. Mengaktifkan DashPay menambahkan pasangan dompet ini dan menonaktifkan kunci itu.",
   "DashPay takes the encryption key with the lowest number. Now that is key {} of another wallet or an app — contacts would not work here. Enabling DashPay adds this wallet's pair and disables {}. That wallet or app may lose access to its encrypted data.": "DashPay memakai kunci enkripsi dengan nomor terkecil. Sekarang itu kunci {} milik dompet atau aplikasi lain — kontak tidak akan berfungsi di sini. Mengaktifkan DashPay menambahkan pasangan dompet ini dan menonaktifkan {}. Dompet atau aplikasi itu bisa kehilangan akses ke data terenkripsinya.",
   "DashPay uses this key": "DashPay memakai kunci ini",
@@ -3054,5 +3053,14 @@
   "Could not find tokens: evolite is out of date. Showing what was found {} — balances may have changed.": "Token tidak dapat ditemukan: evolite sudah usang. Menampilkan yang ditemukan {} — saldo mungkin sudah berubah.",
   "Search stopped: the network's answer could not be read": "Pencarian terhenti: jawaban jaringan tidak dapat dibaca",
   "Search stopped: evolite is out of date": "Pencarian terhenti: evolite sudah usang",
-  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "Jaringan menjawab, tetapi evolite tidak dapat membaca jawabannya. Coba lagi nanti; jika terus terjadi, perbarui evolite."
+  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "Jaringan menjawab, tetapi evolite tidak dapat membaca jawabannya. Coba lagi nanti; jika terus terjadi, perbarui evolite.",
+  "Could not read the identity from Platform: the keys shown are from before": "Identitas tidak dapat dibaca dari Platform: kunci yang ditampilkan adalah yang sebelumnya",
+  "Waiting for the identity to be read from Platform: the keys shown are from before": "Menunggu identitas dibaca dari Platform: kunci yang ditampilkan adalah yang sebelumnya",
+  "What DashPay contacts need · {}": "Yang dibutuhkan kontak DashPay · {}",
+  "{} of 3": "{} dari 3",
+  "DashPay keys": "Kunci DashPay",
+  "Add keys · ≈ {}": "Tambahkan kunci · ≈ {}",
+  "Without a name you are found only by id": "Tanpa nama, Anda hanya ditemukan lewat id",
+  "First add the DashPay keys": "Tambahkan kunci DashPay dulu",
+  "could not check": "tidak dapat diperiksa"
 }

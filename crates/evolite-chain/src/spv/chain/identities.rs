@@ -274,13 +274,17 @@ impl Chain {
     /// which platform-wallet otherwise reads only after an operation of this computer. One proved
     /// request each; one that fails leaves that identity as it was. How many failed.
     pub async fn refresh_known_identities(&self, wallet: &PlatformWallet) -> usize {
-        let ids: Vec<Identifier> = {
-            let state = wallet.state().await;
-            of_wallet(&state.identity_manager, wallet.wallet_id())
-                .map(|m| m.identity.id())
-                .collect()
-        };
-        refresh_each(&ids, |id| {
+        self.refresh_known_identities_read(wallet).await.1.len()
+    }
+
+    /// BUG-338: [`Self::refresh_known_identities`], answering which identities were read now,
+    /// and which were not.
+    pub async fn refresh_known_identities_read(
+        &self,
+        wallet: &PlatformWallet,
+    ) -> (Vec<Identifier>, Vec<Identifier>) {
+        let ids = self.known_identities(wallet).await;
+        let read: Vec<Identifier> = each_at_once(&ids, |id| {
             let wallet = wallet.clone();
             async move {
                 wallet
@@ -292,6 +296,23 @@ impl Chain {
             }
         })
         .await
+        .into_iter()
+        .filter(|(_, r)| r.is_ok())
+        .map(|(id, _)| id)
+        .collect();
+        let failed = ids.into_iter().filter(|id| !read.contains(id)).collect();
+        (read, failed)
+    }
+
+    /// This wallet's identities as platform-wallet keeps them.
+    async fn known_identities(&self, wallet: &PlatformWallet) -> Vec<Identifier> {
+        let ids: Vec<Identifier> = {
+            let state = wallet.state().await;
+            of_wallet(&state.identity_manager, wallet.wallet_id())
+                .map(|m| m.identity.id())
+                .collect()
+        };
+        ids
     }
 
     pub async fn discover_identities_again(
@@ -1147,6 +1168,7 @@ impl Chain {
 
 /// Asks `refresh` of each identity once, in order; one that fails does not stop the others
 /// (BUG-175 AC-T4). How many failed.
+#[cfg(test)]
 pub(super) async fn refresh_each<F, Fut>(ids: &[Identifier], refresh: F) -> usize
 where
     F: Fn(Identifier) -> Fut,

@@ -253,7 +253,6 @@
   "Some of the coins are not confirmed by the network yet — wait for a block": "一部のコインはまだネットワークで承認されていません — ブロックを待ってください",
   "View the keys": "鍵を見る",
   "Could not find out whether the operation went through — look again before repeating it": "操作が完了したかどうか確認できませんでした — 繰り返す前に、もう一度確認してください",
-  "DashPay needs this wallet's keys on the identity first: “Enable DashPay…” below": "DashPay には、まずアイデンティティにこのウォレットの鍵が必要です：下の「DashPay を有効にする…」",
   "DashPay takes the encryption key with the lowest number — here key {} of another wallet or an app, so contacts do not work in evolite. Enabling DashPay adds this wallet's pair and disables that key.": "DashPay は番号がいちばん小さい暗号化鍵を使います。ここでは別のウォレットやアプリの鍵 {} なので、evolite では連絡先が使えません。DashPay を有効にすると、このウォレットのペアを追加してその鍵を無効にします。",
   "DashPay takes the encryption key with the lowest number. Now that is key {} of another wallet or an app — contacts would not work here. Enabling DashPay adds this wallet's pair and disables {}. That wallet or app may lose access to its encrypted data.": "DashPay は番号がいちばん小さい暗号化鍵を使います。今は別のウォレットやアプリの鍵 {} です。このままでは連絡先は使えません。DashPay を有効にすると、このウォレットのペアを追加して {} を無効にします。そのウォレットやアプリは暗号化されたデータにアクセスできなくなるおそれがあります。",
   "DashPay uses this key": "DashPay はこの鍵を使います",
@@ -3054,5 +3053,14 @@
   "Could not find tokens: evolite is out of date. Showing what was found {} — balances may have changed.": "トークンを見つけられません: evolite が古くなっています。{} に見つかったものを表示しています — 残高は変わっている可能性があります。",
   "Search stopped: the network's answer could not be read": "検索が中断しました: ネットワークの応答を読み取れませんでした",
   "Search stopped: evolite is out of date": "検索が中断しました: evolite が古くなっています",
-  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "ネットワークは応答しましたが、evolite はその応答を読み取れませんでした。後でもう一度お試しください。繰り返し起きる場合は evolite を更新してください。"
+  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "ネットワークは応答しましたが、evolite はその応答を読み取れませんでした。後でもう一度お試しください。繰り返し起きる場合は evolite を更新してください。",
+  "Could not read the identity from Platform: the keys shown are from before": "Platform からアイデンティティを読み込めませんでした：表示中の鍵は以前のものです",
+  "Waiting for the identity to be read from Platform: the keys shown are from before": "Platform からアイデンティティを読み込むのを待っています：表示中の鍵は以前のものです",
+  "What DashPay contacts need · {}": "DashPay の連絡先に必要なもの · {}",
+  "{} of 3": "{} / 3",
+  "DashPay keys": "DashPay の鍵",
+  "Add keys · ≈ {}": "鍵を追加 · ≈ {}",
+  "Without a name you are found only by id": "名前がないと ID でしか見つけてもらえません",
+  "First add the DashPay keys": "先に DashPay の鍵を追加してください",
+  "could not check": "確認できませんでした"
 }

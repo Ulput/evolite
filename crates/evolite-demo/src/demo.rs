@@ -1033,6 +1033,8 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
             created_at: t - 17 * day,
             created_block: 1_271_004,
             revision: 3,
+            read: true,
+            read_failed: false,
             key_source: tr!("evolite · DIP-13 keys, identity 0").into(),
             names: vec![
                 DpnsName {

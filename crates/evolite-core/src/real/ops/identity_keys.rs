@@ -276,6 +276,7 @@ impl Real {
             open.keys.clone(),
         );
         let debt = self.resend_debt.clone();
+        let read = self.identities_read.clone();
         self.answer_later("task:read_identity_keys", async move {
             let result = async {
                 let wallet = loaded(&chain, &wallet_id).await?;
@@ -285,6 +286,8 @@ impl Real {
                     .await
                     .map(|_| ())
                     .map_err(|e| CoreError::Failed(e.to_string()))?;
+                // BUG-338: read now — «checked».
+                crate::real::note_identities_read(&read, [identity.clone()]);
                 // BUG-184 p. 2: a change whose outcome was not known, now shown: its line.
                 let pending = unclear.waits(&identity, |w| matches!(w, sent::Watch::Keys(_)));
                 if let (true, Some(keys)) = (pending, keys.as_ref())
@@ -304,6 +307,10 @@ impl Real {
                 Ok(())
             }
             .await;
+            // BUG-338 r1: a failed read is said as such, with «Try again».
+            if result.is_err() {
+                crate::real::note_identities_failed(&read, [identity.clone()]);
+            }
             refresh();
             Event::Done {
                 what: DoneWhat::KeysRead,

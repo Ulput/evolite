@@ -253,7 +253,6 @@
   "Some of the coins are not confirmed by the network yet — wait for a block": "일부 코인이 아직 네트워크에서 확인되지 않았습니다 — 블록을 기다리세요",
   "View the keys": "키 보기",
   "Could not find out whether the operation went through — look again before repeating it": "작업이 처리되었는지 확인하지 못했습니다 — 다시 하기 전에 한 번 더 확인하세요",
-  "DashPay needs this wallet's keys on the identity first: “Enable DashPay…” below": "DashPay에는 먼저 아이덴티티에 이 지갑의 키가 필요합니다: 아래 «DashPay 활성화…»",
   "DashPay takes the encryption key with the lowest number — here key {} of another wallet or an app, so contacts do not work in evolite. Enabling DashPay adds this wallet's pair and disables that key.": "DashPay는 번호가 가장 작은 암호화 키를 사용합니다 — 여기서는 다른 지갑이나 앱의 키 {}이므로 evolite에서 연락처가 작동하지 않습니다. DashPay를 활성화하면 이 지갑의 쌍을 추가하고 그 키를 비활성화합니다.",
   "DashPay takes the encryption key with the lowest number. Now that is key {} of another wallet or an app — contacts would not work here. Enabling DashPay adds this wallet's pair and disables {}. That wallet or app may lose access to its encrypted data.": "DashPay는 번호가 가장 작은 암호화 키를 사용합니다. 지금은 다른 지갑이나 앱의 키 {}입니다 — 여기서는 연락처가 작동하지 않습니다. DashPay를 활성화하면 이 지갑의 쌍을 추가하고 {}을(를) 비활성화합니다. 그 지갑이나 앱은 암호화된 데이터에 접근하지 못할 수 있습니다.",
   "DashPay uses this key": "DashPay가 이 키를 사용합니다",
@@ -3054,5 +3053,14 @@
   "Could not find tokens: evolite is out of date. Showing what was found {} — balances may have changed.": "토큰을 찾을 수 없습니다: evolite가 오래되었습니다. {}에 찾은 항목을 표시합니다 — 잔액이 바뀌었을 수 있습니다.",
   "Search stopped: the network's answer could not be read": "검색이 중단됨: 네트워크의 응답을 읽을 수 없었습니다",
   "Search stopped: evolite is out of date": "검색이 중단됨: evolite가 오래되었습니다",
-  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "네트워크가 응답했지만 evolite가 응답을 읽을 수 없었습니다. 나중에 다시 시도하세요. 계속 발생하면 evolite를 업데이트하세요."
+  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "네트워크가 응답했지만 evolite가 응답을 읽을 수 없었습니다. 나중에 다시 시도하세요. 계속 발생하면 evolite를 업데이트하세요.",
+  "Could not read the identity from Platform: the keys shown are from before": "Platform에서 아이덴티티를 읽지 못했습니다: 표시된 키는 이전 것입니다",
+  "Waiting for the identity to be read from Platform: the keys shown are from before": "Platform에서 아이덴티티를 읽기를 기다리는 중: 표시된 키는 이전 것입니다",
+  "What DashPay contacts need · {}": "DashPay 연락처에 필요한 것 · {}",
+  "{} of 3": "3개 중 {}개",
+  "DashPay keys": "DashPay 키",
+  "Add keys · ≈ {}": "키 추가 · ≈ {}",
+  "Without a name you are found only by id": "이름이 없으면 ID로만 찾을 수 있습니다",
+  "First add the DashPay keys": "먼저 DashPay 키를 추가하세요",
+  "could not check": "확인할 수 없음"
 }

@@ -460,10 +460,10 @@ fn k1_reads_the_identity_again_on_each_visit() {
     });
 }
 
-/// K7, AC-D8: an identity without keys DashPay can use gets «Enable DashPay…» on Contacts in
-/// place of the list; it opens K1 with «For DashPay» chosen, and K1 shows the same card.
+/// K7, AC-D8, FEAT-0057 П2: an identity without keys DashPay can use gets «Add keys» on
+/// Contacts, above the list; it opens K1 with one update that adds DashPay's pair.
 #[test]
-fn contacts_enable_dashpay_opens_k1_with_the_pair_chosen() {
+fn contacts_add_keys_opens_k1_with_the_pair() {
     let (_turn, mut kit) = demo_app("contacts", "en");
     kit.set_size(egui::vec2(1280.0, 1000.0));
     settle(&mut kit);
@@ -478,24 +478,30 @@ fn contacts_enable_dashpay_opens_k1_with_the_pair_chosen() {
                 .retain(|k| k.purpose != evolite_api::KeyPurpose::Encryption);
         }
     };
-    show_edited(&mut kit, 2, "the card", strip, |k| {
-        has_words(k, "DashPay contacts for")
+    show_edited(&mut kit, 2, "the block", strip, |k| {
+        has_words(k, "What DashPay contacts need")
     });
-    assert!(
-        !has_words(&kit, "Contacts · "),
-        "the card in place of the list"
-    );
-    button(&kit, "Enable DashPay…").click();
+    assert!(has_words(&kit, "Contacts · "), "the list stays, under it");
+    kit.query_all_by(|n| {
+        n.role() == Role::Button && n.label().is_some_and(|l| l.starts_with("Add keys · ≈"))
+    })
+    .next()
+    .expect("«Add keys»")
+    .click();
     wait_for(&mut kit, "K1", |k| k.state().screen == Screen::IdentityKeys);
     kit.run_steps(3);
-    let chosen = kit
+    let missing = kit
         .state()
         .identity_keys
         .change
         .as_ref()
-        .and_then(|c| c.chosen);
-    assert_eq!(chosen, Some(evolite_api::key_plan::KeyRequest::DashPay));
-    assert!(has_text(&kit, "Add a key"));
+        .map(|c| c.missing.clone());
+    assert_eq!(
+        missing,
+        Some(vec![evolite_api::key_plan::KeyRequest::DashPay])
+    );
+    assert!(has_text(&kit, "Add the missing keys"));
+    assert!(has_words(&kit, "For DashPay"));
 }
 
 /// AC-T18: K1 with no place to go back to (a cold start on its preset) goes to Identity, its

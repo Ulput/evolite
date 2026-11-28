@@ -80,7 +80,8 @@ impl KeyChange {
     /// BUG-286, BUG-298: «Add the missing keys» for an identity with `keys`.
     pub fn add_missing(keys: &[IdentityKey]) -> Self {
         let mut change = Self::new(ChangeKind::AddMissing);
-        change.missing = key_plan::missing_for_other_wallets(keys);
+        // FEAT-0057 П2: with DashPay's pair when DashPay does not work here, in the same update.
+        change.missing = key_plan::keys_to_add(keys);
         change
     }
 
@@ -720,19 +721,22 @@ fn summary(
                     style(UI),
                 );
             }
-            // Each missing purpose with its key's number and level (one key each, in order).
+            // Each missing purpose with its keys' numbers and level, in order: DashPay's pair is
+            // two keys (FEAT-0057 П2), the others one.
             ChangeKind::AddMissing => {
+                let mut added = plan.add.iter();
                 let keys = change
                     .missing
                     .iter()
-                    .zip(&plan.add)
-                    .map(|(r, k)| {
-                        format!(
+                    .filter_map(|r| {
+                        let mine: Vec<_> = added.by_ref().take(r.keys()).collect();
+                        let first = mine.first()?;
+                        Some(format!(
                             "{} · {} · {}",
-                            k.id,
+                            list(&mut mine.iter().map(|k| k.id)),
                             purpose_words(*r).0,
-                            text::key_level(k.level)
-                        )
+                            text::key_level(first.level)
+                        ))
                     })
                     .collect::<Vec<_>>()
                     .join(", ");

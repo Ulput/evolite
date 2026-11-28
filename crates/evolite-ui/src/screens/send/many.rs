@@ -380,12 +380,14 @@ pub(super) fn rows_card(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, mv: &M
                             let shown = mv.amounts[i].map_or("—".into(), crate::format::amount);
                             ui.label(txt(&shown, 15.0, Weight::Medium, p.text));
                         } else {
+                            // BUG-341: the hint in the chosen unit and format, as the one
+                            // recipient's field has it («0,0000» in ru), not «0.00».
                             changed |= text_field(
                                 ui,
                                 &p,
                                 &format!("many-amount-{i}"),
                                 &mut row.amount,
-                                "0.00",
+                                &crate::format::input_text(0),
                                 FieldKind::Amount,
                                 |_| {},
                             )

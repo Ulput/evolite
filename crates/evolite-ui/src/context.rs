@@ -27,8 +27,8 @@ pub struct Ctx<'a> {
     pay: Option<Pay>,
     /// The Identity screen asked for with "Top up the identity" open.
     top_up: bool,
-    /// FEAT-0020 K7: the keys screen asked for with «For DashPay» chosen.
-    enable_dashpay: bool,
+    /// FEAT-0057 П2: «Add a name» asked from Contacts.
+    add_name: bool,
     /// BUG-286, BUG-298: the keys screen asked for with «Add the missing keys» open.
     add_missing_keys: bool,
     /// BUG-286, BUG-298: the identities whose missing keys' warning got «Not now» (the wallet's
@@ -108,7 +108,7 @@ impl<'a> Ctx<'a> {
             go,
             pay: None,
             top_up: false,
-            enable_dashpay: false,
+            add_name: false,
             add_missing_keys: false,
             keys_not_now: Default::default(),
             keys_not_now_chosen: None,
@@ -275,16 +275,16 @@ impl<'a> Ctx<'a> {
         std::mem::take(&mut self.top_up)
     }
 
-    /// FEAT-0020 K7: opens the identity's keys with DashPay's pair to add (Contacts'
-    /// «Enable DashPay…»).
-    pub fn enable_dashpay(&mut self) {
-        self.enable_dashpay = true;
-        self.go(Screen::IdentityKeys);
+    /// FEAT-0057 П2 (UC-2.1): «Add a name» from Contacts' block — the identity's screen with its
+    /// «Add a name» open.
+    pub fn add_name(&mut self) {
+        self.add_name = true;
+        self.go(Screen::Identity);
     }
 
-    /// Whether [`Self::enable_dashpay`] was asked this frame.
-    pub fn take_enable_dashpay(&mut self) -> bool {
-        std::mem::take(&mut self.enable_dashpay)
+    /// Whether [`Self::add_name`] was asked this frame.
+    pub fn take_add_name(&mut self) -> bool {
+        std::mem::take(&mut self.add_name)
     }
 
     /// BUG-286, BUG-298: opens the identity's keys with «Add the missing keys» (the warning's

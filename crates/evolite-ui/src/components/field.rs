@@ -315,6 +315,61 @@ fn unit_switch(ui: &mut Ui, p: &Palette, unit: UnitChoice<'_>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// BUG-341, the class: no amount field has a decimal number written out as its hint — it
+    /// would show «0.00» in a language that writes «0,00», and in the wrong unit. A hint with
+    /// a decimal mark comes from `format` (`input_text`, `short_number`), whole counts («0»)
+    /// need none. Every source file of the crate is read.
+    #[test]
+    fn no_amount_field_writes_out_a_decimal_hint() {
+        fn files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).expect("the sources").flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    files(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        let mut all = Vec::new();
+        files(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut all,
+        );
+        let decimal = |s: &str| {
+            let mut parts = s.splitn(2, ['.', ',']);
+            let (a, b) = (parts.next().unwrap_or(""), parts.next());
+            !a.is_empty()
+                && a.chars().all(|c| c.is_ascii_digit())
+                && b.is_some_and(|b| !b.is_empty() && b.chars().all(|c| c.is_ascii_digit()))
+        };
+        let mut found = Vec::new();
+        for path in all {
+            let text = std::fs::read_to_string(&path).expect("a source");
+            for (at, _) in text.match_indices("FieldKind::Amount") {
+                // Not this test's own words.
+                if text[..at].ends_with('"') {
+                    continue;
+                }
+                // The arguments of the call it closes: from its `text_field(` on, in the same
+                // function.
+                let call = &text[..at];
+                let Some(start) = call.rfind("text_field(") else {
+                    continue;
+                };
+                if call[start..].contains("fn ") {
+                    continue;
+                }
+                for quoted in call[start..].split('"').skip(1).step_by(2) {
+                    if decimal(quoted) {
+                        found.push(format!("{}: \"{quoted}\"", path.display()));
+                    }
+                }
+            }
+        }
+        assert!(found.is_empty(), "{found:?}");
+    }
+
     use super::*;
     use egui::text_edit::TextEditState;
 

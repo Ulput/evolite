@@ -231,6 +231,19 @@ pub fn missing_for_other_wallets(keys: &[IdentityKey]) -> Vec<KeyRequest> {
         .collect()
 }
 
+/// FEAT-0057 П2 (UC-2.2): what one update adds for DashPay to work here and for other wallets
+/// to take the identity as ready — [`missing_for_other_wallets`], with DashPay's pair in place
+/// of the lone DECRYPTION when DashPay does not work here (K7: the pair brings a DECRYPTION
+/// key too; a DECRYPTION alone would leave it not working). Empty: nothing to add.
+pub fn keys_to_add(keys: &[IdentityKey]) -> Vec<KeyRequest> {
+    let mut add = missing_for_other_wallets(keys);
+    if !has(keys, KeyRequest::DashPay) {
+        add.retain(|r| *r != KeyRequest::DashPayDecryption);
+        add.push(KeyRequest::DashPay);
+    }
+    add
+}
+
 /// FEAT-0057 П1 (R-1.2): what `keys` let this wallet do, by the same rule as
 /// [`missing_for_other_wallets`] — `None` while whose a key is is not known (no second parse of
 /// the keys: «not known» is not «missing», BUG-243).
@@ -532,6 +545,34 @@ mod tests {
         let mut unknown = evolite();
         unknown[2].owner = KeyOwner::Unknown;
         assert_eq!(ready(&unknown), None, "not known is not missing");
+    }
+
+    /// FEAT-0057 П2 (UC-2.2): what Contacts' «Add keys» adds in one update — nothing for
+    /// evolite's six; the lone DECRYPTION when DashPay works; DashPay's pair, not a DECRYPTION
+    /// alone, when it does not (the sign-in key too when there is none); the plan takes it.
+    #[test]
+    fn contacts_add_the_pair_when_dashpay_does_not_work() {
+        assert!(keys_to_add(&evolite()).is_empty());
+        assert_eq!(
+            keys_to_add(&imported()),
+            vec![KeyRequest::DashPayDecryption]
+        );
+        let mut no_pair = evolite();
+        no_pair.retain(|k| k.purpose != KeyPurpose::Encryption);
+        assert_eq!(keys_to_add(&no_pair), vec![KeyRequest::DashPay]);
+        let plan = plan(&no_pair, &keys_to_add(&no_pair), &[]).expect("a plan");
+        assert_eq!(plan.add.len(), 2, "the pair: {plan:?}");
+        no_pair.retain(|k| k.level != KeyLevel::High);
+        assert_eq!(
+            keys_to_add(&no_pair),
+            vec![KeyRequest::SignIn, KeyRequest::DashPay]
+        );
+        let plan = super::plan(&no_pair, &keys_to_add(&no_pair), &[]).expect("a plan");
+        assert_eq!(
+            plan.add.len(),
+            3,
+            "sign-in and the pair, one update: {plan:?}"
+        );
     }
 
     /// BUG-286, BUG-298: what other wallets need, in one update.

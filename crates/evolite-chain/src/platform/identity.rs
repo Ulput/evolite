@@ -177,6 +177,9 @@ pub fn to_api(managed: &ManagedIdentity) -> Identity {
         created_at: 0,
         created_block: 0,
         revision: identity.revision() as u32,
+        // `Real` says whether it was read in this run (BUG-338).
+        read: false,
+        read_failed: false,
         key_source: managed
             .identity_index
             .map_or(tr!("not from this phrase").into(), |i| {

@@ -253,7 +253,6 @@
   "Some of the coins are not confirmed by the network yet — wait for a block": "Một phần đồng xu chưa được mạng xác nhận — hãy chờ một khối",
   "View the keys": "Xem các khóa",
   "Could not find out whether the operation went through — look again before repeating it": "Không thể biết thao tác đã thực hiện hay chưa — hãy xem lại trước khi lặp lại",
-  "DashPay needs this wallet's keys on the identity first: “Enable DashPay…” below": "DashPay trước hết cần khóa của ví này trên danh tính: «Bật DashPay…» bên dưới",
   "DashPay takes the encryption key with the lowest number — here key {} of another wallet or an app, so contacts do not work in evolite. Enabling DashPay adds this wallet's pair and disables that key.": "DashPay dùng khóa mã hóa có số nhỏ nhất — ở đây là khóa {} của ví hoặc ứng dụng khác, nên liên hệ không hoạt động trong evolite. Bật DashPay sẽ thêm cặp của ví này và vô hiệu hóa khóa đó.",
   "DashPay takes the encryption key with the lowest number. Now that is key {} of another wallet or an app — contacts would not work here. Enabling DashPay adds this wallet's pair and disables {}. That wallet or app may lose access to its encrypted data.": "DashPay dùng khóa mã hóa có số nhỏ nhất. Hiện đó là khóa {} của ví hoặc ứng dụng khác — liên hệ sẽ không hoạt động ở đây. Bật DashPay sẽ thêm cặp của ví này và vô hiệu hóa {}. Ví hoặc ứng dụng đó có thể mất quyền truy cập dữ liệu đã mã hóa của nó.",
   "DashPay uses this key": "DashPay dùng khóa này",
@@ -3054,5 +3053,14 @@
   "Could not find tokens: evolite is out of date. Showing what was found {} — balances may have changed.": "Không tìm được token: evolite đã lỗi thời. Đang hiển thị những gì đã tìm thấy {} — số dư có thể đã thay đổi.",
   "Search stopped: the network's answer could not be read": "Tìm kiếm bị gián đoạn: không đọc được câu trả lời của mạng",
   "Search stopped: evolite is out of date": "Tìm kiếm bị gián đoạn: evolite đã lỗi thời",
-  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "Mạng đã trả lời, nhưng evolite không đọc được câu trả lời. Hãy thử lại sau; nếu cứ tiếp tục xảy ra, hãy cập nhật evolite."
+  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "Mạng đã trả lời, nhưng evolite không đọc được câu trả lời. Hãy thử lại sau; nếu cứ tiếp tục xảy ra, hãy cập nhật evolite.",
+  "Could not read the identity from Platform: the keys shown are from before": "Không đọc được danh tính từ Platform: các khóa hiển thị là từ trước",
+  "Waiting for the identity to be read from Platform: the keys shown are from before": "Đang chờ đọc danh tính từ Platform: các khóa hiển thị là từ trước",
+  "What DashPay contacts need · {}": "Những gì liên hệ DashPay cần · {}",
+  "{} of 3": "{} trên 3",
+  "DashPay keys": "Khóa DashPay",
+  "Add keys · ≈ {}": "Thêm khóa · ≈ {}",
+  "Without a name you are found only by id": "Không có tên, người khác chỉ tìm được bạn qua id",
+  "First add the DashPay keys": "Hãy thêm khóa DashPay trước",
+  "could not check": "không kiểm tra được"
 }

@@ -1218,6 +1218,15 @@ impl Real {
     /// (FEAT-0021, AC-T3): a contested name platform-wallet lists once sent is still in its vote.
     fn identity_of(&self, m: &ManagedIdentity) -> Identity {
         let mut api = identity::to_api(m);
+        // BUG-338: read from Platform in this run, or what the wallet kept.
+        {
+            let state = self
+                .identities_read
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            api.read = state.read.contains(&api.id);
+            api.read_failed = !api.read && state.failed.contains(&api.id);
+        }
         let requests = self.name_requests.load();
         name_requests::apply(&mut api.names, &api.id, &requests, now());
         api

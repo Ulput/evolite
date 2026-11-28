@@ -975,6 +975,13 @@ pub struct Identity {
     pub created_at: Timestamp,
     pub created_block: u32,
     pub revision: u32,
+    /// BUG-338: the revision and keys were read from Platform in this run. `false`: what the
+    /// wallet kept from before (a fresh copy, before the sync and the identities' read) — the
+    /// screens say «not checked yet», and a key change waits for the read (§8d).
+    pub read: bool,
+    /// BUG-338 r1: not read, and the reads of this run failed (the unlock's and «Identity»'s):
+    /// the screens say so and offer to read again, not «waiting».
+    pub read_failed: bool,
     /// Where the keys come from, e.g. DIP-13 identity 0.
     pub key_source: String,
     pub names: Vec<DpnsName>,

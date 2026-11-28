@@ -170,12 +170,13 @@ fn without_decryption(app: &mut crate::app::App) {
 
 const NO_DECRYPTION: &str = "the identity has no DashPay decryption key";
 
-/// BUG-286 п. 2(а), §8d: on Contacts and Identity, at 1024 and at 800 × 440, the warning and its
-/// button are on screen, within the window; with the decryption key, none. «Not now» hides it
-/// and is the wallet's setting, by identity. Mutant: `missing_keys` empty → no warning.
+/// BUG-286 п. 2(а), §8d: on Identity, at 1024 and at 800 × 440, the warning and its button are
+/// on screen, within the window; with the decryption key, none. «Not now» hides it and is the
+/// wallet's setting, by identity. Mutant: `missing_keys` empty → no warning. (Contacts has
+/// FEAT-0057 П2's block in its place: `contacts_needs`.)
 #[test]
-fn a_missing_decryption_key_is_said_on_contacts_and_identity() {
-    for preset in ["contacts", "identity"] {
+fn a_missing_decryption_key_is_said_on_identity() {
+    for preset in ["identity"] {
         for size in [egui::vec2(1024.0, 768.0), egui::vec2(800.0, 440.0)] {
             let (_turn, mut kit) = demo_app(preset, "en");
             kit.set_size(size);
@@ -210,17 +211,17 @@ fn a_missing_decryption_key_is_said_on_contacts_and_identity() {
     }
 }
 
-/// BUG-286, BUG-298: «Add the missing keys» on Contacts opens the keys screen with one dialog
+/// BUG-286, BUG-298, FEAT-0057 П2: «Add keys» on Contacts opens the keys screen with one dialog
 /// of what is missing, not K5's choice.
 #[test]
 fn the_missing_keys_open_one_dialog_from_contacts() {
     let (_turn, mut kit) = demo_app("contacts", "en");
     kit.set_size(egui::vec2(1280.0, 1000.0));
     settle(&mut kit);
-    show_edited(&mut kit, 2, "the warning", without_decryption, |k| {
-        has_words(k, NO_DECRYPTION)
+    show_edited(&mut kit, 2, "the block", without_decryption, |k| {
+        button_starting(k, "Add keys · ≈").is_some()
     });
-    button_starting(&kit, "Add the missing keys")
+    button_starting(&kit, "Add keys · ≈")
         .expect("the button")
         .click();
     show_edited(&mut kit, 2, "K1", without_decryption, |k| {
@@ -309,11 +310,12 @@ fn without_a_sign_in_key_the_workshop_says_it_before_creating() {
 }
 
 /// BUG-286 r1 Should 1: «Not now» covers what was missing then. The decryption key's warning
-/// put off, then the sign-in key goes too: the warning is back on Contacts, saying it.
+/// put off, then the sign-in key goes too: the warning is back on Identity, saying it.
+/// (Contacts has FEAT-0057 П2's block, with no «Not now»: R-2.5.)
 /// Mutant: «Not now» by identity alone (`not_now_covers` true for any entry) → it stays hidden.
 #[test]
 fn not_now_for_one_key_does_not_hide_another_missing_later() {
-    let (_turn, mut kit) = demo_app("contacts", "en");
+    let (_turn, mut kit) = demo_app("identity", "en");
     kit.set_size(egui::vec2(1280.0, 1000.0));
     settle(&mut kit);
     show_edited(&mut kit, 2, "the warning", without_decryption, |k| {
@@ -388,4 +390,109 @@ fn a_dash_key_link_without_a_sign_in_key_is_refused_before_anything() {
     assert!(has_words(&kit, "no sign-in key (HIGH): add one in Keys"));
     assert_eq!(credits(&kit), credits_before, "nothing spent");
     assert_eq!(identity(&kit).keys, keys_before, "no key added");
+}
+
+/// The demo identity as a fresh copy shows it before the sync: kept from before, not read from
+/// Platform in this run — and another wallet's, without a decryption key, so a key is missing.
+fn kept_from_before(app: &mut crate::app::App) {
+    without_decryption(app);
+    if let Some(id) = app
+        .snapshot
+        .as_mut()
+        .and_then(|s| s.wallet.as_mut())
+        .and_then(|w| w.identity.as_mut())
+    {
+        id.read = false;
+    }
+}
+
+/// The same, read from Platform in this run.
+fn read_now(app: &mut crate::app::App) {
+    without_decryption(app);
+    if let Some(id) = app
+        .snapshot
+        .as_mut()
+        .and_then(|s| s.wallet.as_mut())
+        .and_then(|w| w.identity.as_mut())
+    {
+        id.read = true;
+    }
+}
+
+/// BUG-338: until the identity is read from Platform in this run, Identity says its revision
+/// and keys are «not checked yet», and no key change starts on them — «Add the missing keys»
+/// and the keys screen's «+ Add a key» are off, with why. Read, all is as before.
+#[test]
+fn keys_kept_from_before_are_not_checked_and_wait_for_the_read() {
+    let (_turn, mut kit) = demo_app("identity", "en");
+    settle(&mut kit);
+    show_edited(&mut kit, 2, "kept from before", kept_from_before, |k| {
+        has_words(k, NO_DECRYPTION)
+    });
+    let revision = identity(&kit).revision;
+    assert!(
+        has_words(&kit, &format!("{revision} · not checked yet")),
+        "the revision"
+    );
+    let keys = identity(&kit).keys.len();
+    assert!(
+        has_words(&kit, &format!("{keys} · not checked yet")),
+        "the keys' count"
+    );
+    let add = button_starting(&kit, "Add the missing keys").expect("the button");
+    assert!(add.accesskit_node().is_disabled(), "waits for the read");
+    // Read: the same identity, checked — the button works, no «not checked».
+    show_edited(&mut kit, 2, "read", read_now, |k| {
+        has_words(k, NO_DECRYPTION) && !has_words(k, "not checked yet")
+    });
+    assert!(!has_words(&kit, "not checked yet"));
+    let add = button_starting(&kit, "Add the missing keys").expect("the button");
+    assert!(!add.accesskit_node().is_disabled());
+    // The keys screen: «+ Add a key» off while not read.
+    let mut keys_kit = kit;
+    keys_kit.state_mut().screen = Screen::IdentityKeys;
+    show_edited(
+        &mut keys_kit,
+        2,
+        "kept from before",
+        kept_from_before,
+        |k| has_words(k, NO_DECRYPTION),
+    );
+    let add = keys_kit.get_by_role_and_label(Role::Button, "+ Add a key");
+    assert!(add.accesskit_node().is_disabled(), "K1 waits for the read");
+}
+
+/// BUG-338 r1: when the reads of this run failed, the card says so and offers «Try again» —
+/// not «waiting» beside K1's error; while only waiting, no «Try again».
+#[test]
+fn a_failed_read_offers_to_read_again() {
+    let (_turn, mut kit) = demo_app("identity", "en");
+    settle(&mut kit);
+    show_edited(&mut kit, 2, "waiting", kept_from_before, |k| {
+        has_words(k, NO_DECRYPTION)
+    });
+    assert!(
+        kit.query_all_by_role_and_label(Role::Button, "Try again")
+            .next()
+            .is_none(),
+        "waiting: nothing to try again"
+    );
+    let failed = |app: &mut crate::app::App| {
+        kept_from_before(app);
+        if let Some(id) = app
+            .snapshot
+            .as_mut()
+            .and_then(|s| s.wallet.as_mut())
+            .and_then(|w| w.identity.as_mut())
+        {
+            id.read_failed = true;
+        }
+    };
+    show_edited(&mut kit, 2, "failed", failed, |k| {
+        k.query_all_by_role_and_label(Role::Button, "Try again")
+            .next()
+            .is_some()
+    });
+    let add = button_starting(&kit, "Add the missing keys").expect("the button");
+    assert!(add.accesskit_node().is_disabled(), "still not on old keys");
 }

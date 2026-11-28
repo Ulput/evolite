@@ -254,7 +254,6 @@
   "Some of the coins are not confirmed by the network yet — wait for a block": "Ein Teil der Münzen ist vom Netzwerk noch nicht bestätigt — warte auf einen Block",
   "View the keys": "Schlüssel ansehen",
   "Could not find out whether the operation went through — look again before repeating it": "Es ließ sich nicht feststellen, ob der Vorgang durchgegangen ist — sieh noch einmal nach, bevor du ihn wiederholst",
-  "DashPay needs this wallet's keys on the identity first: “Enable DashPay…” below": "DashPay braucht zuerst die Schlüssel dieser Wallet auf der Identität: «DashPay aktivieren…» unten",
   "DashPay takes the encryption key with the lowest number — here key {} of another wallet or an app, so contacts do not work in evolite. Enabling DashPay adds this wallet's pair and disables that key.": "DashPay nimmt den Verschlüsselungsschlüssel mit der niedrigsten Nummer – hier Schlüssel {} einer anderen Wallet oder App, daher funktionieren Kontakte in evolite nicht. DashPay aktivieren fügt das Paar dieser Wallet hinzu und deaktiviert diesen Schlüssel.",
   "DashPay takes the encryption key with the lowest number. Now that is key {} of another wallet or an app — contacts would not work here. Enabling DashPay adds this wallet's pair and disables {}. That wallet or app may lose access to its encrypted data.": "DashPay nimmt den Verschlüsselungsschlüssel mit der niedrigsten Nummer. Jetzt ist das Schlüssel {} einer anderen Wallet oder App – Kontakte würden hier nicht funktionieren. DashPay aktivieren fügt das Paar dieser Wallet hinzu und deaktiviert {}. Diese Wallet oder App kann den Zugriff auf ihre verschlüsselten Daten verlieren.",
   "DashPay uses this key": "DashPay verwendet diesen Schlüssel",
@@ -3102,5 +3101,14 @@
   "Could not find tokens: evolite is out of date. Showing what was found {} — balances may have changed.": "Tokens nicht gefunden: evolite ist veraltet. Gezeigt wird, was {} gefunden wurde — die Guthaben können sich geändert haben.",
   "Search stopped: the network's answer could not be read": "Suche unterbrochen: Die Antwort des Netzes konnte nicht gelesen werden",
   "Search stopped: evolite is out of date": "Suche unterbrochen: evolite ist veraltet",
-  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "Das Netz hat geantwortet, aber evolite konnte die Antwort nicht lesen. Versuche es später noch einmal; wenn es weiter passiert, aktualisiere evolite."
+  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "Das Netz hat geantwortet, aber evolite konnte die Antwort nicht lesen. Versuche es später noch einmal; wenn es weiter passiert, aktualisiere evolite.",
+  "Could not read the identity from Platform: the keys shown are from before": "Die Identität konnte nicht von Platform gelesen werden: die gezeigten Schlüssel sind von früher",
+  "Waiting for the identity to be read from Platform: the keys shown are from before": "Warten, bis die Identität von Platform gelesen ist: die gezeigten Schlüssel sind von früher",
+  "What DashPay contacts need · {}": "Was DashPay-Kontakte brauchen · {}",
+  "{} of 3": "{} von 3",
+  "DashPay keys": "DashPay-Schlüssel",
+  "Add keys · ≈ {}": "Schlüssel hinzufügen · ≈ {}",
+  "Without a name you are found only by id": "Ohne Namen findet man Sie nur über die ID",
+  "First add the DashPay keys": "Fügen Sie zuerst die DashPay-Schlüssel hinzu",
+  "could not check": "konnte nicht geprüft werden"
 }

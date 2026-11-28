@@ -79,7 +79,12 @@ pub(super) fn keys_summary(
     width: f32,
     cell: &mut RowCell,
 ) -> bool {
-    let count = id.keys.len().to_string();
+    // BUG-338: the keys the wallet kept, until Platform is read in this run.
+    let count = if id.read {
+        id.keys.len().to_string()
+    } else {
+        format!(tr!("{} · not checked yet"), id.keys.len())
+    };
     let mut manage = false;
     list_card_in(ui, a, cell, width, (tr!("Keys"), &count), |ui, a| {
         let p = a.p;
@@ -309,31 +314,40 @@ pub fn identity_keys(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Keys
             use super::key_change::{ChangeKind, KeyChange};
             // The designer's header: «+ Add a key» and «Replace the main key», off where the
             // main key is not this wallet's (nothing could sign the change).
-            let ours = id
-                .active_keys()
-                .any(|k| k.level == KeyLevel::Master && k.owner == KeyOwner::This);
-            if crate::components::button_enabled(
+            // BUG-338: and not on keys kept from before, until Platform is read (a change on
+            // an old revision is refused, and pays for nothing).
+            let ours = id.read
+                && id
+                    .active_keys()
+                    .any(|k| k.level == KeyLevel::Master && k.owner == KeyOwner::This);
+            let add = crate::components::button_enabled(
                 ui,
                 a,
                 tr!("+ Add a key"),
                 ButtonKind::Primary,
                 None,
                 ours,
-            )
-            .clicked()
-            {
+            );
+            if !id.read {
+                add.clone().on_disabled_hover_text(waiting_for_the_read(id));
+            }
+            if add.clicked() {
                 state.open_change(KeyChange::new(ChangeKind::Add));
             }
-            if crate::components::button_enabled(
+            let replace = crate::components::button_enabled(
                 ui,
                 a,
                 tr!("Replace the main key"),
                 ButtonKind::Secondary,
                 None,
                 ours,
-            )
-            .clicked()
-            {
+            );
+            if !id.read {
+                replace
+                    .clone()
+                    .on_disabled_hover_text(waiting_for_the_read(id));
+            }
+            if replace.clicked() {
                 state.open_change(KeyChange::new(ChangeKind::ReplaceMaster));
             }
         });
@@ -349,8 +363,11 @@ pub fn identity_keys(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Keys
         state.open_enable_dashpay();
     }
     // BUG-286, BUG-298: here always, «Not now» or not: this is where keys are added.
-    if missing_keys_card(ui, a, id, cx.wallet(), false) == Some(MissingKeys::Add) {
-        state.open_add_missing(&id.keys);
+    match missing_keys_card(ui, a, id, cx.wallet(), false) {
+        Some(MissingKeys::Add) => state.open_add_missing(&id.keys),
+        // BUG-338 r1: read again, «checking…» meanwhile.
+        Some(MissingKeys::ReadAgain) => state.read_for = None,
+        _ => {}
     }
     if state.changed {
         notice(
@@ -476,14 +493,19 @@ pub fn enable_dashpay_card(
         };
         ui.add(crate::components::para(&why, 13.0, Weight::Regular, p.muted).line_height(18.0));
         ui.horizontal(|ui| {
-            clicked = crate::components::button(
+            // BUG-338: a key change waits for the identity's read.
+            let enable = crate::components::button_enabled(
                 ui,
                 a,
                 tr!("Enable DashPay…"),
                 ButtonKind::Secondary,
                 None,
-            )
-            .clicked();
+                id.read,
+            );
+            if !id.read {
+                enable.clone().on_disabled_hover_text(waiting_for_the_read(id));
+            }
+            clicked = enable.clicked();
             ui.label(txt(
                 &format!(tr!("≈ {} in credits"), crate::format::amount(fee)),
                 12.0,
@@ -500,6 +522,8 @@ pub fn enable_dashpay_card(
 pub enum MissingKeys {
     Add,
     NotNow,
+    /// BUG-338 r1: the identity's reads failed: read it again.
+    ReadAgain,
 }
 
 /// BUG-286, BUG-298: what `id` lacks for other wallets, when there is something and DashPay
@@ -593,18 +617,28 @@ pub fn missing_keys_card(
                     tr!("Add the missing keys · ≈ {}"),
                     crate::format::amount(fee)
                 );
-                if crate::components::button_enabled(
+                // BUG-338: not on keys kept from before — the identity is read first.
+                let add = crate::components::button_enabled(
                     ui,
                     a,
                     &label,
                     ButtonKind::Secondary,
                     None,
-                    !short,
-                )
-                .clicked()
-                {
+                    !short && id.read,
+                );
+                if !id.read {
+                    add.clone().on_disabled_hover_text(waiting_for_the_read(id));
+                }
+                if add.clicked() {
                     clicked = Some(MissingKeys::Add);
                 }
+            }
+            // BUG-338 r1: the reads failed — the way to read again is here.
+            if id.read_failed
+                && crate::components::button(ui, a, tr!("Try again"), ButtonKind::Ghost, None)
+                    .clicked()
+            {
+                clicked = Some(MissingKeys::ReadAgain);
             }
             if not_now
                 && crate::components::button(ui, a, tr!("Not now"), ButtonKind::Ghost, None)
@@ -628,6 +662,17 @@ pub fn missing_keys_card(
     clicked
 }
 
+/// BUG-338: why a key change waits — the identity is not read from Platform in this run yet.
+fn waiting_for_the_read(id: &Identity) -> String {
+    crate::i18n::t(if id.read_failed {
+        // r1: the reads failed — said, not «waiting» beside K1's error.
+        tr!("Could not read the identity from Platform: the keys shown are from before")
+    } else {
+        tr!("Waiting for the identity to be read from Platform: the keys shown are from before")
+    })
+    .into_owned()
+}
+
 /// The warning on a screen other than the keys one (Contacts, Identity): hidden after «Not
 /// now»; its button opens the keys screen with the dialog.
 pub fn missing_keys_notice(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, id: &Identity) {
@@ -639,6 +684,9 @@ pub fn missing_keys_notice(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, id: &Ident
     match missing_keys_card(ui, a, id, wallet, true) {
         Some(MissingKeys::Add) => cx.add_missing_keys(),
         Some(MissingKeys::NotNow) => cx.choose_keys_not_now(&id.id, missing),
+        Some(MissingKeys::ReadAgain) => cx.send(Command::ReadIdentityKeys {
+            identity: id.id.clone(),
+        }),
         None => {}
     }
 }

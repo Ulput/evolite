@@ -644,6 +644,9 @@ struct Real {
     /// The phrase's identities were looked up this session: until then a tracked lock may
     /// belong to an identity Platform already made, and is not shown as unfinished.
     identities_found: Arc<AtomicBool>,
+    /// BUG-338: the identities whose revision and keys were read from Platform in this run,
+    /// base58 — the others show what the wallet kept, «not checked yet».
+    identities_read: IdentitiesRead,
     /// That lookup was complete: every slot answered (BUG-9). Until then a lock without its
     /// identity may belong to one in an unanswered slot.
     identities_complete: Arc<AtomicBool>,
@@ -1040,5 +1043,40 @@ impl Real {
     /// guard is dropped.
     pub(crate) fn work(&self, kind: PlatformWork) -> works::Working {
         self.works.start(kind)
+    }
+}
+
+/// BUG-338: the identities read from Platform in this run ([`Real`]'s `identities_read`), and
+/// (r1) those whose reads failed and none succeeded since.
+#[derive(Default)]
+pub(in crate::real) struct ReadState {
+    pub read: std::collections::HashSet<String>,
+    pub failed: std::collections::HashSet<String>,
+}
+
+pub(in crate::real) type IdentitiesRead = Arc<std::sync::Mutex<ReadState>>;
+
+/// BUG-338: `ids` were read from Platform just now.
+pub(in crate::real) fn note_identities_read(
+    read: &IdentitiesRead,
+    ids: impl IntoIterator<Item = String>,
+) {
+    let mut state = read.lock().unwrap_or_else(|e| e.into_inner());
+    for id in ids {
+        state.failed.remove(&id);
+        state.read.insert(id);
+    }
+}
+
+/// BUG-338 r1: the reads of `ids` failed; one read before in this run stays read.
+pub(in crate::real) fn note_identities_failed(
+    read: &IdentitiesRead,
+    ids: impl IntoIterator<Item = String>,
+) {
+    let mut state = read.lock().unwrap_or_else(|e| e.into_inner());
+    for id in ids {
+        if !state.read.contains(&id) {
+            state.failed.insert(id);
+        }
     }
 }

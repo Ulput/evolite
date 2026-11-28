@@ -75,6 +75,13 @@ pub struct ContactsState {
     ask: bool,
     /// «My QR» is open (FR-8).
     pub my_qr: bool,
+    /// FEAT-0057 П2 (R-2.2): DashPay's keys are missing — requests and «Accept» cannot work.
+    pub keys_missing: bool,
+    /// П2 r2: how many times «Check again» asked the core to read the identity's keys.
+    pub reads_asked: u32,
+    /// П2 r2 nit: the identity whose keys «Check again» asked for, until the core answers
+    /// ([`Self::on_keys_read`]): its row says «checking…», not the failure it is retrying.
+    pub read_asked: Option<String>,
     /// FEAT-0020-resend: what the shown identity owes, this frame (R-9, R-11).
     owed: Option<evolite_api::Resend>,
     /// FEAT-0020-resend R-9: «Send the request again» from a contact's card.
@@ -100,6 +107,12 @@ pub struct AddContact {
 }
 
 impl ContactsState {
+    /// П2 r2 nit: the core answered a read of the identity's keys: the row says what it found
+    /// again («could not check» if this one failed too).
+    pub fn on_keys_read(&mut self) {
+        self.read_asked = None;
+    }
+
     /// The core's answer to `Spend::ResendRequests`, if it is this screen's window's (`ask`).
     pub fn on_resent(&mut self, ask: Option<u64>, result: &Result<(), CoreError>) -> bool {
         self.resend
@@ -258,6 +271,226 @@ pub(crate) fn about_shown(
     })
 }
 
+/// FEAT-0057 П2 (R-2.2): DashPay cannot send or answer a request from `id` here — its pair does
+/// not work here (K7), or the identity has no key of this wallet to sign with (R-1.2, 1). Only
+/// once whose the keys are is known: «not known» is not «missing» (BUG-243).
+pub fn keys_missing(id: &evolite_api::Identity) -> bool {
+    // П2 r2: only the keys read in this run (BUG-338); kept from before, nothing is turned off.
+    id.read
+        && evolite_api::key_plan::ready(&id.keys)
+            .is_some_and(|r| !r.ours || crate::screens::identity::needs_dashpay(id))
+}
+
+/// П2 r2 nit: the row as shown — «checking…» while «Check again» waits for its answer (`asked`),
+/// the read not in yet.
+pub fn keys_row_shown(id: &evolite_api::Identity, asked: bool) -> KeysRow {
+    match keys_row(id) {
+        KeysRow::CouldNotCheck if asked => KeysRow::Checking,
+        row => row,
+    }
+}
+
+/// П2 r2: what the «DashPay keys» row says — from the keys read in this run only (BUG-338's
+/// `Identity::read`): kept from before, «checking…» (no «no», no «Add keys»); the reads of this
+/// run failed, «could not check» with «Check again».
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum KeysRow {
+    Checking,
+    CouldNotCheck,
+    Yes,
+    No,
+}
+
+pub fn keys_row(id: &evolite_api::Identity) -> KeysRow {
+    if !id.read {
+        return if id.read_failed {
+            KeysRow::CouldNotCheck
+        } else {
+            KeysRow::Checking
+        };
+    }
+    match evolite_api::key_plan::ready(&id.keys) {
+        None => KeysRow::Checking,
+        Some(ready) if keys_ready(id, &ready) => KeysRow::Yes,
+        Some(_) => KeysRow::No,
+    }
+}
+
+/// FEAT-0057 П2 (R-2.1): the «DashPay keys» row says «yes» — none of R-1.2's states 1–3 (a key
+/// of this wallet, the sign-in key, a DECRYPTION key) and DashPay works here.
+fn keys_ready(id: &evolite_api::Identity, ready: &evolite_api::IdentityReady) -> bool {
+    ready.ours && ready.sign_in && ready.dashpay && !crate::screens::identity::needs_dashpay(id)
+}
+
+/// FEAT-0057 П2: one row of the block — what, its state word, and its action on the right.
+fn need_row(
+    ui: &mut Ui,
+    p: &crate::theme::Palette,
+    what: &str,
+    (state, ink): (&str, egui::Color32),
+    action: Option<&mut dyn FnMut(&mut Ui)>,
+) {
+    ui.horizontal(|ui| {
+        ui.set_min_height(34.0);
+        ui.label(txt(what, 13.0, Weight::Medium, p.text));
+        ui.label(txt("·", 13.0, Weight::Regular, p.muted));
+        ui.label(txt(state, 13.0, Weight::Regular, ink));
+        if let Some(action) = action {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| action(ui));
+        }
+    });
+}
+
+/// FEAT-0057 П2 (UC-2.1): «What DashPay contacts need · @x» and «N of 3» — the identity, its
+/// name, DashPay's keys, each missing one with its way: «Add a name», «Add keys · ≈ fee» (one
+/// update, BUG-286/298's path: UC-2.2), or why it cannot be done here (R-2.3), or the credits
+/// it needs with «Top up» (R-2.4). Nothing when all is there (UC-2.3, no «Not now»: R-2.5), and
+/// nothing before the keys are read (§8d: no «no» before it is known).
+fn needs_block(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    id: &evolite_api::Identity,
+    (reads_asked, read_asked): (&mut u32, &mut Option<String>),
+) {
+    use evolite_api::key_plan;
+    let named = id.name().is_some();
+    let row = keys_row_shown(id, read_asked.as_deref() == Some(id.id.as_str()));
+    let keys_ok = row == KeysRow::Yes;
+    // П2 r2: a name there and the keys only being checked — nothing to say yet.
+    if named && matches!(row, KeysRow::Yes | KeysRow::Checking) {
+        return;
+    }
+    let p = a.p;
+    let wallet = cx.wallet();
+    let add = key_plan::keys_to_add(&id.keys);
+    let fee = key_plan::fee(&add, &wallet.fees);
+    let plan = key_plan::plan(&id.keys, &add, &[]);
+    let short = wallet.balances.credits_checked && fee > wallet.balances.credits;
+    let me = crate::screens::identity::identity_named(id);
+    let done = 1 + usize::from(named) + usize::from(keys_ok);
+    let (mut add_name, mut add_keys, mut top_up, mut read_again) = (false, false, false, false);
+    card(&p, Margin::same(20)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 6.0;
+        ui.horizontal(|ui| {
+            ui.label(txt(
+                &format!(tr!("What DashPay contacts need · {}"), me),
+                14.0,
+                Weight::SemiBold,
+                p.text,
+            ));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(txt(
+                    &format!(tr!("{} of 3"), done),
+                    13.0,
+                    Weight::Medium,
+                    p.muted,
+                ));
+            });
+        });
+        let yes = (tr!("yes"), p.muted);
+        let no = (tr!("no"), p.danger);
+        need_row(ui, &p, tr!("Identity"), yes, None);
+        let mut name_action = |ui: &mut Ui| {
+            add_name = button(ui, a, tr!("Add a name"), ButtonKind::Secondary, None).clicked();
+        };
+        if named {
+            need_row(ui, &p, tr!("Name"), yes, None);
+        } else {
+            need_row(ui, &p, tr!("Name"), no, Some(&mut name_action));
+        }
+        if !named {
+            ui.add(crate::components::para(
+                tr!("Without a name you are found only by id"),
+                12.0,
+                Weight::Regular,
+                p.muted,
+            ));
+        }
+        match row {
+            KeysRow::Yes => need_row(ui, &p, tr!("DashPay keys"), yes, None),
+            // П2 r2: kept from before — not «no» on keys that may have changed since.
+            KeysRow::Checking => need_row(
+                ui,
+                &p,
+                tr!("DashPay keys"),
+                (tr!("checking…"), p.muted),
+                None,
+            ),
+            KeysRow::CouldNotCheck => {
+                let mut again = |ui: &mut Ui| {
+                    read_again =
+                        button(ui, a, tr!("Check again"), ButtonKind::Secondary, None).clicked();
+                };
+                need_row(
+                    ui,
+                    &p,
+                    tr!("DashPay keys"),
+                    (tr!("could not check"), p.danger),
+                    Some(&mut again),
+                );
+            }
+            KeysRow::No => {
+                let mut add = |ui: &mut Ui| {
+                    if plan.is_ok() {
+                        let label = format!(tr!("Add keys · ≈ {}"), crate::format::amount(fee));
+                        add_keys =
+                            button_enabled(ui, a, &label, ButtonKind::Secondary, None, !short)
+                                .clicked();
+                    }
+                };
+                need_row(ui, &p, tr!("DashPay keys"), no, Some(&mut add));
+            }
+        }
+        if row == KeysRow::No {
+            match &plan {
+                // R-2.3: another wallet's main key — the explanation, not the button.
+                Err(refusal) => {
+                    ui.add(
+                        crate::components::para(
+                            &evolite_core::key_refusal::words(refusal),
+                            12.0,
+                            Weight::Regular,
+                            p.muted,
+                        )
+                        .line_height(16.0),
+                    );
+                }
+                Ok(_) if short => {
+                    ui.horizontal(|ui| {
+                        ui.label(txt(
+                            &format!(tr!("≈ {} of credits needed"), crate::format::amount(fee)),
+                            12.0,
+                            Weight::Regular,
+                            p.danger,
+                        ));
+                        top_up = button(ui, a, tr!("Top up"), ButtonKind::Ghost, None).clicked();
+                    });
+                }
+                Ok(_) => {}
+            }
+        }
+    });
+    if add_name {
+        cx.add_name();
+    }
+    if add_keys {
+        cx.add_missing_keys();
+    }
+    if top_up {
+        cx.top_up();
+    }
+    // П2 r2 (BUG-338's way): the identity read from Platform again.
+    if read_again {
+        *reads_asked += 1;
+        *read_asked = Some(id.id.clone());
+        cx.send(Command::ReadIdentityKeys {
+            identity: id.id.clone(),
+        });
+    }
+}
+
 /// A request's date; not known — said so, never another date in its place (BUG-292, §8d).
 fn day_or_unknown(at: Option<evolite_api::Timestamp>, now: DateTime<Local>) -> String {
     at.map_or_else(|| tr!("time unknown").into(), |at| text::when(at, now))
@@ -358,13 +591,11 @@ pub fn contacts(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut ContactsS
     ui.spacing_mut().item_spacing.y = 22.0;
     page_header(ui, a, tr!("Contacts"), None, |ui, a| {
         let has_identity = wallet.identity.is_some();
-        // FEAT-0020: without DashPay's keys of this wallet a request cannot go (the designer).
-        let dashpay = wallet
-            .identity
-            .as_ref()
-            .is_some_and(|id| !crate::screens::identity::needs_dashpay(id));
+        // FEAT-0020, FEAT-0057 П2 (R-2.2): without DashPay's keys of this wallet a request
+        // cannot go.
+        let dashpay = wallet.identity.as_ref().is_some_and(|id| !keys_missing(id));
         let why = if has_identity {
-            tr!("DashPay needs this wallet's keys on the identity first: “Enable DashPay…” below")
+            tr!("First add the DashPay keys")
         } else {
             tr!("An identity is needed first: it signs the request")
         };
@@ -456,19 +687,17 @@ pub fn contacts(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut ContactsS
             )
             .line_height(21.0),
         );
-        // FEAT-0020 K7: without keys DashPay can use, the list is the way to enable it.
-        if let Some(id) = wallet.identity.as_ref()
-            && crate::screens::identity::needs_dashpay(id)
-        {
-            let me = crate::screens::identity::identity_named(id);
-            if crate::screens::identity::enable_dashpay_card(ui, a, id, &me, &wallet.fees) {
-                cx.enable_dashpay();
-            }
-            return;
-        }
-        // BUG-286, BUG-298: DashPay works here, but other wallets do not see the contacts.
+        // FEAT-0057 П2: what contacts need, in place of K7's card and BUG-286's warning; the
+        // list stays under it, its buttons off without the keys (R-2.2).
+        state.keys_missing = wallet.identity.as_ref().is_some_and(keys_missing);
         if let Some(id) = wallet.identity.as_ref() {
-            crate::screens::identity::missing_keys_notice(ui, a, cx, id);
+            needs_block(
+                ui,
+                a,
+                cx,
+                id,
+                (&mut state.reads_asked, &mut state.read_asked),
+            );
         }
         state.forget_not_enough_after_top_up(
             known_credits(wallet),
@@ -753,8 +982,15 @@ fn row(
         let r = Rect::from_min_size(pos2(bx, cy - 20.5), vec2(*w, 41.0));
         // A child UI: placing the button must not move the parent's cursor.
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
-        let enabled = !state.waiting();
+        // FEAT-0057 П2 (R-2.2): no answer goes without DashPay's keys.
+        let no_keys = *label == tr!("Accept") && state.keys_missing;
+        let enabled = !state.waiting() && !no_keys;
         let mut resp = button_enabled(&mut child, a, label, *kind, Some(*w), enabled);
+        if no_keys {
+            resp = resp.on_disabled_hover_text(
+                crate::i18n::t(tr!("First add the DashPay keys")).into_owned(),
+            );
+        }
         if *label == tr!("Hide") {
             resp = hide_hint(&child, resp);
         }

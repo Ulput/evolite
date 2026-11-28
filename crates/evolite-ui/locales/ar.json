@@ -258,7 +258,6 @@
   "Some of the coins are not confirmed by the network yet — wait for a block": "بعض العملات لم تؤكدها الشبكة بعد — انتظر كتلة",
   "View the keys": "عرض المفاتيح",
   "Could not find out whether the operation went through — look again before repeating it": "تعذّر معرفة ما إذا تمّت العملية — راجع مرة أخرى قبل تكرارها",
-  "DashPay needs this wallet's keys on the identity first: “Enable DashPay…” below": "يحتاج DashPay أولًا إلى مفاتيح هذه المحفظة على الهوية: «تفعيل DashPay…» أدناه",
   "DashPay takes the encryption key with the lowest number — here key {} of another wallet or an app, so contacts do not work in evolite. Enabling DashPay adds this wallet's pair and disables that key.": "يأخذ DashPay مفتاح التشفير ذا الرقم الأصغر — وهنا هو المفتاح {} لمحفظة أو تطبيق آخر، لذا لا تعمل جهات الاتصال في evolite. تفعيل DashPay يضيف زوج هذه المحفظة ويعطّل ذلك المفتاح.",
   "DashPay takes the encryption key with the lowest number. Now that is key {} of another wallet or an app — contacts would not work here. Enabling DashPay adds this wallet's pair and disables {}. That wallet or app may lose access to its encrypted data.": "يأخذ DashPay مفتاح التشفير ذا الرقم الأصغر. وهو الآن المفتاح {} لمحفظة أو تطبيق آخر — لن تعمل جهات الاتصال هنا. تفعيل DashPay يضيف زوج هذه المحفظة ويعطّل {}. قد تفقد تلك المحفظة أو ذلك التطبيق الوصول إلى بياناته المشفّرة.",
   "DashPay uses this key": "يستخدم DashPay هذا المفتاح",
@@ -3294,5 +3293,14 @@
   "Could not find tokens: evolite is out of date. Showing what was found {} — balances may have changed.": "تعذّر العثور على الرموز: إصدار evolite قديم. يُعرض ما عُثر عليه {} — قد تكون الأرصدة تغيّرت.",
   "Search stopped: the network's answer could not be read": "توقف البحث: تعذّرت قراءة ردّ الشبكة",
   "Search stopped: evolite is out of date": "توقف البحث: إصدار evolite قديم",
-  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "ردّت الشبكة، لكن evolite لم يتمكن من قراءة الرد. أعد المحاولة لاحقًا؛ وإن تكرر ذلك، حدّث evolite."
+  "The network answered, but evolite could not read the answer. Retry later; if it keeps happening, update evolite.": "ردّت الشبكة، لكن evolite لم يتمكن من قراءة الرد. أعد المحاولة لاحقًا؛ وإن تكرر ذلك، حدّث evolite.",
+  "Could not read the identity from Platform: the keys shown are from before": "تعذّرت قراءة الهوية من Platform: المفاتيح المعروضة من قبل",
+  "Waiting for the identity to be read from Platform: the keys shown are from before": "بانتظار قراءة الهوية من Platform: المفاتيح المعروضة من قبل",
+  "What DashPay contacts need · {}": "ما تحتاجه جهات اتصال DashPay · {}",
+  "{} of 3": "{} من 3",
+  "DashPay keys": "مفاتيح DashPay",
+  "Add keys · ≈ {}": "إضافة المفاتيح · ≈ {}",
+  "Without a name you are found only by id": "بدون اسم لن يجدك أحد إلا بالمعرّف",
+  "First add the DashPay keys": "أضف مفاتيح DashPay أولًا",
+  "could not check": "تعذّر التحقق"
 }
