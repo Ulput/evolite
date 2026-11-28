@@ -1084,8 +1084,9 @@ fn a_price_is_changed_on_the_same_copies() {
     retype(&mut kit, "New price per copy", "1");
     kit.run_steps(4);
     assert!(has_text(&kit, "The same price"));
+    // BUG-352 r1: before its plan, the row's 4 — not «Sign and change 0».
     assert!(
-        button(&kit, "Sign and change 0")
+        button(&kit, "Sign and change 4")
             .accesskit_node()
             .is_disabled()
     );
@@ -1108,6 +1109,45 @@ fn a_price_is_changed_on_the_same_copies() {
         !has_text(&kit, "1.0000 DASH"),
         "no copy is left at the old price"
     );
+}
+
+/// BUG-352: one copy left at a price — «Change the price» on its row is W10's window of that
+/// copy: its number, «Will be» alone (no «If all are bought»), no count on the button. It was a
+/// series of one («If all are bought», «Sign and change 1»).
+#[test]
+fn one_copy_at_a_price_changes_as_one_copy() {
+    let (_turn, mut kit) = demo_app("workshop-model-page", "en");
+    model_page_read(&mut kit);
+    button(&kit, "Take off 4").click();
+    wait_for(&mut kit, "S5", |kit| {
+        has_words(kit, "“Winter tram” · for sale 4")
+    });
+    wait_for_plan(&mut kit, "4 records");
+    retype(&mut kit, "How many", "3");
+    wait_for(&mut kit, "the plan of three", |kit| {
+        has_words(kit, "3 records")
+    });
+    sign(&mut kit, "Sign and take off 3");
+    wait_for(&mut kit, "the plate", |kit| {
+        has_text(kit, "Taken off sale 3 of 3")
+    });
+    wait_for(&mut kit, "one left at the price", |kit| {
+        has_words(kit, "1 copy · no. 3")
+    });
+    button(&kit, "Change the price").click();
+    wait_for(&mut kit, "the window of No. 3", |kit| {
+        has_words(kit, "“Winter tram” · No. 3 · 1.0000 DASH")
+    });
+    retype(&mut kit, "New price per copy", "0.7");
+    wait_for(&mut kit, "its plan", |kit| has_words(kit, "at most ≈"));
+    assert!(has_words(&kit, "0.7000 DASH per copy"), "will be");
+    assert!(!has_words(&kit, "If all are bought"), "one copy: no «all»");
+    assert!(has_words(&kit, "The price changes only on No. 3"));
+    assert!(
+        kit.query_by_label("Sign and change the price").is_some(),
+        "no count on the button"
+    );
+    assert!(kit.query_by_label("Sign and change 1").is_none());
 }
 
 /// UC-9, AC-A7, W9 S5: «Take off 4» opens on its price with all four; two taken off go from

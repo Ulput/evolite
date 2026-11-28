@@ -588,7 +588,20 @@ pub(super) fn page(
         state.series = Some(SeriesForm::new(Action::Sell, target.clone()));
     }
     match asked {
-        Some(PriceAct::Change(from)) => {
+        // BUG-352: one copy at the price is W10's window of that copy — its number, no «If all
+        // are bought», no count on the button — not a series of 1.
+        Some(PriceAct::Change(from, Some(serial))) => {
+            let copy = OneCopy {
+                serial,
+                price: Some(from),
+            };
+            state.series = Some(SeriesForm::one(
+                Action::Reprice { from },
+                target.clone(),
+                copy,
+            ));
+        }
+        Some(PriceAct::Change(from, None)) => {
             state.series = Some(SeriesForm::new(Action::Reprice { from }, target.clone()));
         }
         Some(PriceAct::TakeOff(price, count)) => {
@@ -1098,8 +1111,9 @@ type Signed = (u32, Option<(Duffs, Duffs)>, Option<Spend>, Option<String>);
 /// What a row of «Prices» asked for (W9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PriceAct {
-    /// S4 «Change the price» of the copies at this price.
-    Change(Duffs),
+    /// S4 «Change the price» of the copies at this price; the one copy's number when it is
+    /// alone at it (BUG-352: then W10's window of one copy).
+    Change(Duffs, Option<u32>),
     /// S5 «Take off {n}»: this many at this price.
     TakeOff(Duffs, u32),
 }
@@ -1183,7 +1197,8 @@ fn prices(
                     asked = Some(PriceAct::TakeOff(*price, n));
                 }
                 if price_action(ui, a, tr!("Change the price"), !running).clicked() && !running {
-                    asked = Some(PriceAct::Change(*price));
+                    let alone = (serials.len() == 1).then(|| serials[0]);
+                    asked = Some(PriceAct::Change(*price, alone));
                 }
             };
             let price_words = |ui: &mut Ui| {
@@ -1633,7 +1648,14 @@ pub(crate) fn series_dialog(
         (_, Some(Err(e)), _) => (0, None, None, Some(crate::text::error_text(e))),
         // BUG-259: the plan of what is typed not here yet — the button says the number typed,
         // not «0» until the field loses focus.
-        _ => (form.typed_count(), None, None, Some(String::new())),
+        // BUG-352 r1: a change of price counts its row's copies — not «Sign and change 0».
+        _ => {
+            let count = match form.action {
+                Action::Reprice { from } => by_price.get(&from).map_or(0, |s| s.len() as u32),
+                _ => form.typed_count(),
+            };
+            (count, None, None, Some(String::new()))
+        }
     };
     if let Some(op) = &op {
         // FEAT-0004 FR-7: the large spend's tick from the start, in the summary.
