@@ -778,3 +778,127 @@ fn a_long_pool_balance_stays_on_one_line_and_is_said_in_full() {
         "a hidden amount says nothing of itself"
     );
 }
+
+/// BUG-354: the top-up from Core with the pool connected but holding less than a top-up from it
+/// needs (QA: 0.00069296): «From» opens, and the pool is in the list, off, with why. Pressing it
+/// keeps Core. Before, the list did not open at all. Mutant: the list opens only with a source
+/// that can pay — red.
+#[test]
+fn the_top_ups_sources_open_with_a_pool_too_small_said() {
+    let (_turn, mut kit) = demo_app("top-up", "en");
+    with_wallet(&mut kit, |w| {
+        w.pool.address = Some("tdash1zexample".into());
+        w.balances.shielded = 69_296;
+        w.balances.mixed = None;
+    });
+    kit.run_steps(3);
+    let from = |kit: &Kit| kit.state().identity.top_up.as_ref().and_then(|f| f.from);
+    kit.query_all_by(|n| {
+        n.role() == Role::ComboBox
+            && n.label()
+                .is_some_and(|l| l.starts_with("From the Core wallet"))
+    })
+    .next()
+    .expect("«From the Core wallet»")
+    .click();
+    kit.run_steps(3);
+    assert!(
+        has_words(&kit, "Not enough in the pool:"),
+        "the pool in the list, with why"
+    );
+    let pool = kit
+        .query_all_by(|n| {
+            n.role() == Role::ComboBox && n.label().is_some_and(|l| l.starts_with("From the pool"))
+        })
+        .next()
+        .expect("«From the pool» in the list");
+    pool.click();
+    kit.run_steps(3);
+    assert_ne!(
+        from(&kit),
+        Some(crate::screens::identity::TopUpFrom::Pool),
+        "a pool too small is not chosen"
+    );
+}
+
+/// BUG-354 r1 Should: one threshold for «the pool can pay» and for the words saying it cannot —
+/// the fee and one duff. At the fee itself: off, «needed» is the fee and a duff. Just above it
+/// (more than the fee, less than the fee and a Core lock's minimum, where the two parted): the
+/// pool pays and is the source, no «not enough». Mutant: the words with a lock's minimum — red.
+#[test]
+fn the_pool_is_enough_by_one_threshold() {
+    let (_turn, mut kit) = demo_app("top-up", "en");
+    let fees = kit
+        .state()
+        .snapshot
+        .as_ref()
+        .and_then(|s| s.wallet.as_ref())
+        .map(|w| w.fees.clone())
+        .expect("a wallet");
+    let fee = fees.pool_top_up;
+    assert!(
+        fees.top_up_amount_least() > 1_000,
+        "a value between the two exists"
+    );
+    let pool = |kit: &mut Kit, shielded| {
+        with_wallet(kit, move |w| {
+            w.pool.address = Some("tdash1zexample".into());
+            w.balances.shielded = shielded;
+            w.balances.mixed = None;
+        });
+        kit.run_steps(3);
+    };
+    pool(&mut kit, fee);
+    kit.query_all_by(|n| {
+        n.role() == Role::ComboBox
+            && n.label()
+                .is_some_and(|l| l.starts_with("From the Core wallet"))
+    })
+    .next()
+    .expect("«From the Core wallet»")
+    .click();
+    kit.run_steps(3);
+    let needed = format!(
+        "Not enough in the pool: {} are needed",
+        crate::format::amount(fee + 1)
+    );
+    assert!(has_words(&kit, &needed), "«{needed}»");
+    drop(kit);
+    drop(_turn);
+    let (_turn, mut kit) = demo_app("top-up", "en");
+    pool(&mut kit, fee + 1_000);
+    let combo = |kit: &Kit, name: &str| {
+        kit.query_all_by(|n| {
+            n.role() == Role::ComboBox && n.label().is_some_and(|l| l.starts_with(name))
+        })
+        .next()
+        .is_some()
+    };
+    if combo(&kit, "From the Core wallet") {
+        kit.query_all_by(|n| {
+            n.role() == Role::ComboBox
+                && n.label()
+                    .is_some_and(|l| l.starts_with("From the Core wallet"))
+        })
+        .next()
+        .expect("«From the Core wallet»")
+        .click();
+        kit.run_steps(3);
+        assert!(!has_words(&kit, "Not enough in the pool"), "not said short");
+        kit.query_all_by(|n| {
+            n.role() == Role::ComboBox && n.label().is_some_and(|l| l.starts_with("From the pool"))
+        })
+        .next()
+        .expect("«From the pool» in the list")
+        .click();
+        kit.run_steps(3);
+    }
+    assert!(
+        combo(&kit, "From the pool"),
+        "the pool pays: it is the source"
+    );
+    assert!(
+        !has_words(&kit, "Not enough in the pool"),
+        "and is not said short"
+    );
+}

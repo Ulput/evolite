@@ -516,8 +516,15 @@ pub enum TopUpFrom {
     Core,
 }
 
+/// What the pool must hold for a top-up from it: its fee and at least one duff (a top-up from
+/// the pool takes no asset lock, so no lock minimum). BUG-354 r1: the one threshold of the choice
+/// ([`pool_has`]) and of the words saying why not.
+fn pool_needed(w: &Wallet) -> Duffs {
+    w.fees.pool_top_up + 1
+}
+
 fn pool_has(w: &Wallet) -> bool {
-    w.pool.address.is_some() && w.balances.shielded > w.fees.pool_top_up
+    w.pool.address.is_some() && w.balances.shielded >= pool_needed(w)
 }
 
 fn mixed_has(w: &Wallet) -> Duffs {
@@ -585,13 +592,16 @@ fn from_rows(
                 }
         })
         .collect();
+    // BUG-354: the pool connected but holding less than a top-up from it needs — shown in the
+    // list, off, with why, so the list opens and says it (it did nothing before).
+    let pool_short = from != TopUpFrom::Pool && w.pool.address.is_some() && !pool_has(w);
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
         field_label(ui, &p, tr!("From"));
         let (icon, title, value) = row(from);
         if crate::components::select_row(ui, a, icon, title, Some(&value)).clicked()
             && !busy
-            && !others.is_empty()
+            && (!others.is_empty() || pool_short)
         {
             form.sources_open = !form.sources_open;
         }
@@ -603,6 +613,24 @@ fn from_rows(
                     form.sent_from = None;
                     form.sources_open = false;
                 }
+            }
+            if pool_short {
+                let (icon, title, value) = row(TopUpFrom::Pool);
+                ui.add_enabled_ui(false, |ui| {
+                    crate::components::select_row(ui, a, icon, title, Some(&value));
+                });
+                let needed = pool_needed(w);
+                notice(
+                    ui,
+                    a,
+                    "info",
+                    p.muted,
+                    &format!(
+                        tr!("Not enough in the pool: {} are needed, there are {}."),
+                        crate::format::amount(needed),
+                        crate::format::amount(w.balances.shielded)
+                    ),
+                );
             }
         }
     });
