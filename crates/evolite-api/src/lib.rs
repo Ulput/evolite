@@ -1950,10 +1950,61 @@ pub struct SetAside {
     pub path: String,
 }
 
+/// FEAT-0070: one of the wallet's masternodes, as the checked masternode list and the wallet's
+/// own provider transactions show it. View only (R-6).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Masternode {
+    /// The proTxHash, as explorers show it (hex).
+    pub pro_tx: String,
+    pub kind: MasternodeKind,
+    /// The service address (`ip:port`), when known.
+    pub service: Option<String>,
+    pub status: MasternodeStatus,
+    /// The payout address, from the registration (`None`: not ours to read, or a script with
+    /// no address).
+    pub payout: Option<String>,
+    /// The collateral (`txid:vout`), from the registration.
+    pub collateral: Option<String>,
+    /// The last reward to the payout address in this wallet's history: when, and how much.
+    pub last_reward: Option<(Timestamp, Duffs)>,
+    /// Found only by a voting key of this wallet (no registration of ours): FEAT-0026's vote.
+    pub voting_only: bool,
+}
+
+/// FEAT-0070: a regular masternode (1000 DASH) or an evonode (4000 DASH).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MasternodeKind {
+    Regular,
+    Evonode,
+}
+
+/// FEAT-0070: a masternode's state in the checked masternode list. A light client sees no PoSe
+/// score and no payment queue — only valid or not.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MasternodeStatus {
+    /// In the list and valid: «Active».
+    Active,
+    /// In the list and not valid: «PoSe banned».
+    PoseBanned,
+    /// Revoked by its operator (a revocation of ours seen): «Revoked».
+    Revoked,
+    /// Registered, and not in the checked list yet: the list is not as high as the
+    /// registration (r1 Must). Its collateral stays protected.
+    Pending,
+    /// Not in the list any more (the collateral spent, or removed), the list being as high as
+    /// the registration.
+    Retired,
+    /// The masternode list is not loaded yet: never «Active» meanwhile.
+    Unknown,
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct Wallet {
     /// FEAT-0045 step 2: its automatic copies, while they are on.
     pub auto_backup: Option<backup::AutoBackup>,
+    /// FEAT-0070: the wallet's masternodes (by its provider transactions, or its voting keys in
+    /// the checked masternode list). Empty: no «Masternodes» section (R-2).
+    pub masternodes: Vec<Masternode>,
     pub balances: Balances,
     /// Newest first.
     pub activity: Vec<Activity>,

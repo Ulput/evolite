@@ -574,6 +574,44 @@ impl Real {
             .map(|r| r.name.clone())
     }
 
+    /// FEAT-0070: the wallet's masternodes, read again only when the masternode list's height
+    /// or the stored history moved (one copy of the list each time); R-7: their number in the
+    /// journal, nothing else.
+    async fn shown_masternodes(&mut self, id: &WalletId) -> Vec<evolite_api::Masternode> {
+        let key = (
+            self.chain.status().masternodes.map(|m| m.height),
+            self.chain.stored_history().len(),
+        );
+        if let Some((seen, found)) = &self.masternodes
+            && *seen == key
+        {
+            return found.clone();
+        }
+        let Some(wallet) = self.chain.wallet(id).await else {
+            return Vec::new();
+        };
+        let found = turn::timed("masternodes", self.chain.masternodes(&wallet)).await;
+        let counts = |nodes: &[evolite_api::Masternode]| {
+            (
+                nodes.len(),
+                nodes
+                    .iter()
+                    .filter(|m| m.status == evolite_api::MasternodeStatus::Active)
+                    .count(),
+            )
+        };
+        let before = self.masternodes.as_ref().map(|(_, was)| counts(was));
+        if before != Some(counts(&found)) && !found.is_empty() {
+            let (n, active) = counts(&found);
+            crate::diag::record(crate::diag::Record::Masternodes {
+                found: n as u32,
+                active: active as u32,
+            });
+        }
+        self.masternodes = Some((key, found.clone()));
+        found
+    }
+
     #[allow(
         clippy::too_many_lines,
         reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
@@ -764,7 +802,9 @@ impl Real {
             count_checked(balance.is_some(), &status_before, &self.chain.status()),
             now(),
         );
+        let masternodes = self.shown_masternodes(&id).await;
         let mut shown_wallet = Wallet {
+            masternodes,
             auto_backup: self.auto_backup_view(),
             bip39_passphrase: self.unlocked.as_ref().is_some_and(|u| u.passphrase),
             password_each_send: self.password_each_send,

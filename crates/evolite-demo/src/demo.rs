@@ -398,6 +398,8 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
     use ActivityKind::*;
     Wallet {
         auto_backup: None,
+        // FEAT-0070: the demo's masternodes come with the UI step (preset `masternodes`).
+        masternodes: Vec::new(),
         balances: Balances {
             core: 841_200_000,
             core_as_of: None,

@@ -480,6 +480,12 @@ pub enum Record {
         ms: u64,
         recovered: bool,
     },
+    /// FEAT-0070 R-7: the wallet's masternodes read again: how many, and how many are active.
+    /// Never a proTxHash, an address, a collateral or an amount.
+    Masternodes {
+        found: u32,
+        active: u32,
+    },
     /// A name search for the suggestions ended (FEAT-0039, AC-A8): how many names, and whether
     /// they came from the session's cache without asking the network. Never the text typed,
     /// the names or the pictures' addresses.
@@ -791,6 +797,9 @@ impl Record {
             }),
             Record::ContractsCached { rows, bytes } => json!({
                 "k": "contracts_cached", "rows": rows, "bytes": bytes,
+            }),
+            Record::Masternodes { found, active } => json!({
+                "k": "masternodes", "found": found, "active": active,
             }),
             Record::ContractRegistered {
                 types,
@@ -1367,6 +1376,21 @@ mod tests {
         assert_eq!(names, ["k", "storageMs"], "{fields}");
         assert_eq!(fields["k"], "spv_start");
         assert_eq!(fields["storageMs"], 840);
+    }
+
+    /// FEAT-0070 R-7, AC-T8: the masternodes' line is two counts — no proTxHash, address,
+    /// collateral or amount.
+    #[test]
+    fn the_masternodes_line_is_counts_only() {
+        let fields = Record::Masternodes {
+            found: 2,
+            active: 1,
+        }
+        .fields();
+        let mut keys: Vec<_> = fields.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        assert_eq!(keys, ["active", "found", "k"], "{fields}");
+        assert_eq!(fields["k"], "masternodes");
     }
 
     /// BUG-136: the token search's lines are counts and ms, nothing of the wallet.

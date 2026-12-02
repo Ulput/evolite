@@ -467,6 +467,10 @@ struct Parked {
     fund_resume_failed: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
 }
 
+/// FEAT-0070: what the masternodes were read at: the masternode list's height and the stored
+/// history's length.
+type MasternodesKey = (Option<u32>, usize);
+
 struct Real {
     paths: Paths,
     /// This core's wallet: its folder in `wallets/<network>/`.
@@ -570,6 +574,9 @@ struct Real {
     disk: Option<(tokio::time::Instant, u64)>,
     /// The Core and DAPI nodes, and when they were asked.
     nodes: Option<(tokio::time::Instant, Vec<NodeInfo>, Vec<NodeInfo>)>,
+    /// FEAT-0070: the wallet's masternodes, read again when the masternode list's height or the
+    /// stored history moves (`(list height, stored records)`).
+    masternodes: Option<(MasternodesKey, Vec<evolite_api::Masternode>)>,
     /// When payments still out of a block were first seen, kept between runs.
     mempool: mempool::MempoolSeen,
     /// The block each Core transaction was seen in, for one the wallet took out of it (BUG-64).
