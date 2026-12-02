@@ -31,7 +31,7 @@ fn signed(message: &str, compressed: bool) -> (String, String) {
     )
 }
 
-/// AC-T-S2 (AC-A1, AC-A3): dash-qt's format — a signature checks against its address; another
+/// Dash-qt's format — a signature checks against its address; another
 /// message, or what is no signature, each say so.
 #[test]
 fn a_signature_is_checked_as_dash_qt_does() {
@@ -50,7 +50,7 @@ fn a_signature_is_checked_as_dash_qt_does() {
         ),
         Ok(Verified::Valid)
     );
-    // AC-A7 (R-8): the bytes exactly — a space or a line break more is another message.
+    // The bytes exactly — a space or a line break more is another message.
     for other in [
         format!("{MESSAGE} "),
         format!("{MESSAGE}\r\n"),
@@ -79,7 +79,7 @@ fn a_signature_is_checked_as_dash_qt_does() {
     );
 }
 
-/// FEAT-0044 review r1, Should: an outside implementation's signature — dashj's
+/// Should: an outside implementation's signature — dashj's
 /// `ECKeyTest.verifyMessage` (the vector platform-wallet checks too): «hello» signed for a mainnet
 /// address. A change of dashcore's prefix («DarkCoin Signed Message») or of its encoding breaks
 /// this test, not only our own round trip.
@@ -98,7 +98,7 @@ fn dashj_signature_verifies() {
     );
 }
 
-/// AC-T-S4, AC-A9 (R-12): an address of the other network says which; a P2SH one has no
+/// AC-T-S4, AC-A9: an address of the other network says which; a P2SH one has no
 /// signatures; what is no address says so.
 #[test]
 fn an_address_of_another_network_or_kind_is_said() {
@@ -122,7 +122,7 @@ fn an_address_of_another_network_or_kind_is_said() {
     );
 }
 
-/// AC-T-S3: a signature by an uncompressed key (header 27–30, older wallets) checks against the
+/// A signature by an uncompressed key (header 27–30, older wallets) checks against the
 /// uncompressed key's address and not the compressed one's; a header out of range (26, 35) is no
 /// signature.
 #[test]

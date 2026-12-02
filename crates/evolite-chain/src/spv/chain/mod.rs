@@ -67,7 +67,7 @@ use crate::sync::{Phase, Reporter, SyncStatus, VerifiedLocks};
 use crate::{dashpay, identity};
 
 /// The SQLite store with the DashPay backfill record and the spent-coin claims it does not keep
-/// (BUG-77, [`crate::store`]).
+/// ([`crate::store`]).
 type Manager = PlatformWalletManager<crate::store::Store<SqlitePersister>>;
 
 /// Where the chain side keeps its files.
@@ -79,7 +79,7 @@ pub struct ChainPaths {
     pub store: PathBuf,
     /// "Own node": Core's only peer, read at the start ([`crate::node`]).
     pub core_node: PathBuf,
-    /// BUG-279 r1: when each unconfirmed spend the wallet holds was first seen, txid → seconds
+    /// When each unconfirmed spend the wallet holds was first seen, txid → seconds
     /// since 1970, so the mempool's 24 h count from then across restarts ([`held_spends`]).
     pub held_since: PathBuf,
 }
@@ -88,22 +88,22 @@ pub struct Chain {
     manager: tokio::sync::Mutex<Option<Arc<Manager>>>,
     /// Held while [`Chain::start`] builds the manager, and by [`Chain::stop`]: one start at a
     /// time, and a stop waits for a start under way. [`Chain::manager`] waits for neither
-    /// (BUG-24: every command stood in line for the whole start).
+    /// (every command stood in line for the whole start).
     starting: tokio::sync::Mutex<()>,
     /// The SPV client runs (the manager in `manager` syncs): read without waiting for its lock.
     running: AtomicBool,
     /// The store is open and its wallets are loaded: a manager is in `manager`, maybe before
-    /// its SPV client starts (BUG-25: that took 12 s in a release build and half a minute or
+    /// its SPV client starts (that took 12 s in a release build and half a minute or
     /// more in a debug one, and the wallet's identities, balance and history waited for it).
     store_open: AtomicBool,
-    /// The pool as last read, with its wallet: shown while a read has to wait (BUG-105).
+    /// The pool as last read, with its wallet: shown while a read has to wait.
     #[cfg(feature = "pool")]
     pub(crate) last_pool: Mutex<Option<(WalletId, crate::platform::pool::PoolView)>>,
-    /// BUG-320 p. 2: each connected wallet's key of its note tags
+    /// Each connected wallet's key of its note tags
     /// (`evolite_local::pool_history::tag_key`), from the seed at the connection; in memory only.
     #[cfg(feature = "pool")]
     pub(crate) pool_tag_keys: Mutex<HashMap<WalletId, zeroize::Zeroizing<[u8; 32]>>>,
-    /// BUG-240 r4 (R3): told after a pool pass that failed on something passing; the pool's
+    /// Told after a pool pass that failed on something passing; the pool's
     /// task makes one early pass (`connect_pool`).
     pub(crate) pool_retry: Arc<tokio::sync::Notify>,
     /// Its core has been replaced: a start not yet made is not made.
@@ -113,70 +113,68 @@ pub struct Chain {
     /// the lock has no ChainLock proof yet (platform-wallet then leaves its status as it was).
     /// Until the app closes.
     top_up_notes: Mutex<HashMap<key_wallet::dashcore::OutPoint, TopUpNote>>,
-    /// Transactions whose InstantLock was verified (R-1): the rest are not shown as InstantSend.
+    /// Transactions whose InstantLock was verified: the rest are not shown as InstantSend.
     instant_locks: VerifiedLocks,
-    /// BUG-273 r1: the wallets whose asset-lock funding keys could not be checked against the
+    /// The wallets whose asset-lock funding keys could not be checked against the
     /// store: no new asset lock for them until a read succeeds.
     funding_keys_unchecked: std::sync::Mutex<std::collections::BTreeSet<WalletId>>,
-    /// BUG-279 r1: [`ChainPaths::held_since`] of the store open.
+    /// [`ChainPaths::held_since`] of the store open.
     held_since: Mutex<Option<PathBuf>>,
-    /// BUG-260: the wallet's records as the store keeps them, read by the core after each new
+    /// The wallet's records as the store keeps them, read by the core after each new
     /// record (`set_stored_history`): rounds are counted over them and the ones in memory.
     stored_history: std::sync::Mutex<
         Arc<Vec<key_wallet::managed_account::transaction_record::TransactionRecord>>,
     >,
     /// The store the manager writes through, kept to write the address pools platform-wallet
-    /// leaves out (BUG-194, [`Self::save_pools`]).
+    /// leaves out ([`Self::save_pools`]).
     persister: Mutex<Option<Arc<crate::store::Store<SqlitePersister>>>>,
     /// SPV item 3: the coins this chain locked for platform-wallet's builders not to take (not
     /// final), with how many builds under way hold each: [`crate::convert::freeze_unfinal`].
     frozen: Arc<Mutex<Frozen>>,
-    /// The network's contracts kept on this computer (FEAT-0031 C5), opened with the store.
+    /// The network's contracts kept on this computer, opened with the store.
     contracts: Mutex<Option<Arc<crate::platform::contracts::ContractCache>>>,
     /// W7 «Given»: which model a Workshop copy is of — read once, kept (it never changes).
     pub(crate) instance_models: Mutex<std::collections::HashMap<Identifier, Identifier>>,
-    /// BUG-269: the Workshop's model pictures read this run, to draw ([`Self::workshop_picture`]).
+    /// The Workshop's model pictures read this run, to draw ([`Self::workshop_picture`]).
     workshop_pictures: Mutex<Vec<WorkshopPicture>>,
-    /// FEAT-0054 r2: each collection's model documents, read once a run for the Collection.
+    /// Each collection's model documents, read once a run for the Collection.
     pub(crate) nft_models:
         crate::platform::workshop_read::model_cache::ModelCache<Arc<Vec<dpp::document::Document>>>,
-    /// FEAT-0054 r2: at most [`NFT_READS`] identities' NFT lists read at once.
+    /// At most [`NFT_READS`] identities' NFT lists read at once.
     pub(crate) nft_reads: tokio::sync::Semaphore,
-    /// BUG-321 r2: the passes in a row each gift's contract was not read, for this run
+    /// The passes in a row each gift's contract was not read, for this run
     /// (`workshop_read::search::of_the_standard`).
     pub(crate) nft_not_read: Mutex<std::collections::HashMap<String, u8>>,
-    /// Platform reads past [`Self::ready`]: the ones that would go to the network (BUG-78).
+    /// Platform reads past [`Self::ready`]: the ones that would go to the network.
     #[cfg(any(test, feature = "test-support"))]
     pub proof_reads: std::sync::atomic::AtomicUsize,
-    /// Starts asked ([`Self::mark_starting`]) and stops made: which path restarts the chain
-    /// (BUG-76).
+    /// Starts asked ([`Self::mark_starting`]) and stops made: which path restarts the chain.
     #[cfg(any(test, feature = "test-support"))]
     pub starts: std::sync::atomic::AtomicUsize,
     #[cfg(any(test, feature = "test-support"))]
     pub stops: std::sync::atomic::AtomicUsize,
-    /// DashPay scans asked of this chain: an onboarding's import goes through the parked one
-    /// (BUG-76 r1).
+    /// DashPay scans asked of this chain: an onboarding's import goes through the parked one.
     #[cfg(any(test, feature = "test-support"))]
     pub dashpay_scans: std::sync::atomic::AtomicUsize,
 }
 
-/// BUG-240 r4 (R1): how often the SDK asks another node before a read fails. Its own default is
+/// How often the SDK asks another node before a read fails. Its own default is
 /// 3; the pool's scan reads its notes in many long chunks, and on testnet one chunk spent all
 /// three on nodes a block or two behind and failed the whole pass (QA batch 45). A broadcast
 /// tried again elsewhere is the same signed transition with the same nonce: no second write. The
 /// waits stay capped by `sent::run` and `names::within`.
 const PLATFORM_RETRIES: usize = 8;
 
-/// BUG-240 r4 (R1b): how many blocks a node's answer may be behind the highest height seen
+/// How many blocks a node's answer may be behind the highest height seen
 /// before the SDK calls the node stale and asks another. The SDK's own is 1; on testnet nearly
 /// every node is 2–3 behind and the pool's scan asked again and again until a chunk failed the
 /// pass. With 6, QA's three first scans of a fresh copy all finished (batch 48). The answer is
 /// still proved against the quorum that signed it, only up to six blocks (under a minute)
-/// older; a read right after a write of ours counts «not seen» as not known (BUG-243). Never
+/// older; a read right after a write of ours counts «not seen» as not known. Never
 /// `with_time_tolerance(None)`: the signed time within 31 minutes is the absolute guard.
 pub(crate) const PLATFORM_HEIGHT_TOLERANCE: u64 = 6;
 
-/// The SDK for `network`, with this app's request rules (BUG-240 r4).
+/// The SDK for `network`, with this app's request rules.
 fn sdk_builder(network: evolite_api::Network) -> SdkBuilder {
     let builder = match network {
         evolite_api::Network::Testnet => SdkBuilder::new_testnet(),
@@ -190,16 +188,16 @@ fn sdk_builder(network: evolite_api::Network) -> SdkBuilder {
         .with_height_tolerance(Some(PLATFORM_HEIGHT_TOLERANCE))
 }
 
-/// BUG-240 r3 (A): each wallet's pool passes in this run, as [`SyncStatus`] keeps them.
+/// Each wallet's pool passes in this run, as [`SyncStatus`] keeps them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PoolCounts {
     pub passed: std::collections::BTreeMap<[u8; 32], u64>,
     pub failed: std::collections::BTreeMap<[u8; 32], (u32, &'static str)>,
-    /// BUG-240 r4 (R2): the passes failed on something passing, counted apart.
+    /// The passes failed on something passing, counted apart.
     pub waited: std::collections::BTreeMap<[u8; 32], (u32, &'static str)>,
 }
 
-/// FEAT-0054 r2: how many identities' NFT lists are read at the same time.
+/// How many identities' NFT lists are read at the same time.
 pub const NFT_READS: usize = 3;
 
 impl Default for Chain {
@@ -258,10 +256,10 @@ pub enum CreditPayee {
 /// "already in the cache" ([`is_cached_duplicate`]).
 const SAME_TRANSITION_RETRIES: u16 = 2;
 
-/// BUG-269: how many model pictures the Workshop keeps to draw — a collection page's worth.
+/// How many model pictures the Workshop keeps to draw — a collection page's worth.
 const WORKSHOP_PICTURES: usize = 64;
 
-/// BUG-269: a model's picture as stored, by its key.
+/// A model's picture as stored, by its key.
 struct WorkshopPicture {
     key: String,
     bytes: Arc<[u8]>,
@@ -361,7 +359,7 @@ pub fn is_cached_duplicate(error: &platform_wallet::PlatformWalletError) -> bool
 /// could not keep that as "taken, consumption unknown": its SQLite store does not attest
 /// `WALLET_RESTORE`, which that record requires (platform-wallet 575d961,
 /// `mark_asset_lock_consumption_unknown` in `asset_lock/tracking.rs:348`, called from
-/// `identity/orchestration.rs:379`; BUG-7, seen on testnet). The answer is otherwise lost
+/// `identity/orchestration.rs:379`; seen on testnet). The answer is otherwise lost
 /// in a generic "failed to persist state"; Core finality is proved, Platform took the lock.
 pub fn is_taken_with_chain_lock(error: &platform_wallet::PlatformWalletError) -> bool {
     matches!(
@@ -371,13 +369,13 @@ pub fn is_taken_with_chain_lock(error: &platform_wallet::PlatformWalletError) ->
     )
 }
 
-/// The answer when a name was not started because the identity's credits could not be read
-/// (BUG-97); the core passes it on as is (`identity_failure`, `core_failure`).
+/// The answer when a name was not started because the identity's credits could not be read; the
+/// core passes it on as is (`identity_failure`, `core_failure`).
 pub fn name_credits_unknown_text() -> &'static str {
     tr!("The identity's credits are not read yet: nothing is charged until they are")
 }
 
-/// Whether a name may start (BUG-97): `needed` duffs ([`evolite_api::Fees::name_credits_needed`])
+/// Whether a name may start: `needed` duffs ([`evolite_api::Fees::name_credits_needed`])
 /// against `credits`, in credits as Platform keeps them. Unknown credits refuse as well: the
 /// preorder would be charged at the risk of a domain refused. The word "insufficient" makes it
 /// `CoreError::NotEnough`, as the same words from Platform do.
@@ -432,7 +430,7 @@ pub fn top_up_identity_unknown_text() -> &'static str {
     )
 }
 
-/// FEAT-0056: one recipient of a Core payment: its address and amount. `all`: the row «All»
+/// One recipient of a Core payment: its address and amount. `all`: the row «All»
 /// (UC-2) — at least `amount` (the rest less the fee shown), with chosen coins all of them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Recipient {
@@ -441,7 +439,7 @@ pub struct Recipient {
     pub all: bool,
 }
 
-/// FEAT-0056: one recipient as the core asks for it: an address, or a DashPay contact with the
+/// One recipient as the core asks for it: an address, or a DashPay contact with the
 /// address its preview showed (`shown`) and its addresses paid before (`paid`, `contact_paid`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Payee {
@@ -455,16 +453,16 @@ pub enum Payee {
     },
 }
 
-/// FEAT-0056 А-2: the largest signed payment sent — Dash Core's `MAX_STANDARD_TX_SIZE`. Above
+/// The largest signed payment sent — Dash Core's `MAX_STANDARD_TX_SIZE`. Above
 /// it the network would not relay it: abandoned, nothing sent.
 pub const MAX_SIGNED_SIZE: usize = 100_000;
 
-/// FEAT-0056 А-2: what a payment too large is refused with, before the password or after signing.
+/// What a payment too large is refused with, before the password or after signing.
 pub fn too_large_text() -> &'static str {
     tr!("The payment is too large — remove recipients or coins")
 }
 
-/// FEAT-0056 А-1: whether a signed payment's `outputs` (script, value) pay `recipients` as
+/// Whether a signed payment's `outputs` (script, value) pay `recipients` as
 /// asked. BIP-69 orders the outputs, so they are matched by script, never by place:
 /// - each recipient's script (a script twice, R-4: its rows summed) gets exactly its amount —
 ///   a group with the row «All», at least that;
@@ -511,16 +509,16 @@ pub struct Paid {
     pub txid: String,
     pub fee: u64,
     /// What the recipient gets: the amount asked, or with «Max» of chosen coins what is left of
-    /// them after the fee (FEAT-0013).
+    /// them after the fee.
     pub sent: u64,
     /// The broadcaster saw the network accept it; `false`: maybe sent, not resent.
     pub relayed: bool,
 }
 
 /// A payment of `amount` to `to`, not yet funded: of final coins only (in a block or
-/// InstantSend-locked), as an InstantSend lock of this payment needs them too (R-5).
+/// InstantSend-locked), as an InstantSend lock of this payment needs them too.
 ///
-/// FEAT-0040: at `fee_rate` duffs per kB when given (a Core payment to an address, the advanced
+/// At `fee_rate` duffs per kB when given (a Core payment to an address, the advanced
 /// features on); else the normal rate, the builder's own.
 pub fn payment_builder(to: &Address, amount: u64, fee_rate: Option<u64>) -> TransactionBuilder {
     multi_payment_builder(
@@ -533,8 +531,8 @@ pub fn payment_builder(to: &Address, amount: u64, fee_rate: Option<u64>) -> Tran
     )
 }
 
-/// FEAT-0056: [`payment_builder`] with an output for each recipient (one transaction, one fee,
-/// R-2); a recipient twice is two outputs (R-4).
+/// [`payment_builder`] with an output for each recipient (one transaction, one fee,
+/// R-2); a recipient twice is two outputs.
 pub fn multi_payment_builder(
     recipients: &[Recipient],
     fee_rate: Option<u64>,
@@ -552,14 +550,14 @@ pub fn multi_payment_builder(
     }
 }
 
-/// FEAT-0040 R-7: whether a payment signed with `fee` pays more than the `shown` «at most» —
+/// Whether a payment signed with `fee` pays more than the `shown` «at most» —
 /// with change up to the dust limit that goes to the fee allowed (the architect: else a payment
 /// whose change is dust would be refused each time though nothing changed).
 pub fn fee_grew(fee: u64, shown: Option<u64>) -> bool {
     shown.is_some_and(|shown| fee > shown.saturating_add(evolite_api::coin_plan::DUST as u64))
 }
 
-/// FEAT-0040 R-7: what a payment whose fee grew past the one shown is refused with.
+/// What a payment whose fee grew past the one shown is refused with.
 pub fn fee_changed_text() -> &'static str {
     tr!("The fee changed — check the payment again")
 }
@@ -615,7 +613,7 @@ async fn thaw_in(
 
 impl Chain {
     /// Writes the address pools of `wallet`'s coin-bearing accounts to the store, with which
-    /// addresses are used (BUG-194): platform-wallet writes a pool only when it registers the
+    /// addresses are used: platform-wallet writes a pool only when it registers the
     /// account, so the store's table ended at the first gap window (index 0–29), every later
     /// change address unknown to the history after a restart and every used flag lost. The
     /// store upserts the rows and keeps `used` once set. A failed write is journaled; the next
@@ -648,10 +646,10 @@ impl Chain {
         }
     }
 
-    /// BUG-232 review r1 M1: coins key-wallet credited outside a new record
+    /// Coins key-wallet credited outside a new record
     /// ([`crate::convert::coins_of_owed`]) to the store, so a restart has them; the store
     /// finds their account by the address (the pools first, [`Self::save_pools`]). Whether the
-    /// store took them (PV15: what is owed is let go only then); no store open: not taken.
+    /// store took them (what is owed is let go only then); no store open: not taken.
     pub async fn save_coins(&self, id: WalletId, coins: Vec<key_wallet::Utxo>) -> bool {
         let Some(store) = self
             .persister
@@ -686,8 +684,8 @@ impl Chain {
         }
     }
 
-    /// Whether the InstantLock of `txid` was verified in this run (R-1, BUG-26).
-    /// BUG-260: the wallet's stored records, as the core last read them.
+    /// Whether the InstantLock of `txid` was verified in this run.
+    /// The wallet's stored records, as the core last read them.
     pub fn set_stored_history(
         &self,
         records: Arc<Vec<key_wallet::managed_account::transaction_record::TransactionRecord>>,
@@ -698,7 +696,7 @@ impl Chain {
             .unwrap_or_else(|e| e.into_inner()) = records;
     }
 
-    /// BUG-260: the wallet's stored records, as the core last read them.
+    /// The wallet's stored records, as the core last read them.
     pub fn stored_history(
         &self,
     ) -> Arc<Vec<key_wallet::managed_account::transaction_record::TransactionRecord>> {
@@ -734,7 +732,7 @@ impl Chain {
                 keep_trusted,
                 &mut held,
             );
-            // TECH-finality-journal: counts of coins only. Only a payment to a contact keeps our
+            // Counts of coins only. Only a payment to a contact keeps our
             // own change; every other build is an asset lock.
             crate::diag::record(crate::diag::Record::FinalCoins {
                 build: if keep_trusted {
@@ -750,7 +748,7 @@ impl Chain {
             frozen
         };
         // Thawed however the build ends: a panic in it or its future dropped (a timeout, a
-        // cancelled task) thaws from the guard's drop (review r1 Should 1).
+        // cancelled task) thaws from the guard's drop.
         let guard = Thaw {
             wallet: Some(wallet.clone()),
             held: self.frozen.clone(),
@@ -761,7 +759,7 @@ impl Chain {
         answer
     }
 
-    /// The bytes of `txid`'s InstantLock verified in this run, while kept (BUG-173: the wallet
+    /// The bytes of `txid`'s InstantLock verified in this run, while kept (the wallet
     /// keeps its own across a restart).
     pub fn instant_lock_bytes(&self, txid: &key_wallet::dashcore::Txid) -> Option<Vec<u8>> {
         self.instant_locks.bytes(txid)
@@ -774,9 +772,9 @@ impl Chain {
             .clone()
     }
 
-    /// BUG-240 r3 (A): what this run knows of each wallet's pool passes — the last success and
+    /// What this run knows of each wallet's pool passes — the last success and
     /// the failures in a row since — for the chain that follows a wallet switch. In memory only:
-    /// after a restart a pool is «not known» until a pass (r2).
+    /// after a restart a pool is «not known» until a pass.
     pub fn pool_counts(&self) -> PoolCounts {
         let status = self.status.lock().unwrap_or_else(|e| e.into_inner());
         PoolCounts {
@@ -786,7 +784,7 @@ impl Chain {
         }
     }
 
-    /// BUG-240 r3 (A): takes on what the chain before knew of each wallet's pool passes, so a
+    /// Takes on what the chain before knew of each wallet's pool passes, so a
     /// wallet switch does not start its count over (QA batch 43: three failures, each after a
     /// switch, each counted as the first).
     pub fn carry_pool_counts(&self, counts: PoolCounts) {
@@ -796,7 +794,7 @@ impl Chain {
         status.pool_waited.extend(counts.waited);
     }
 
-    /// BUG-162: the open wallet's own synced height (none: no wallet open), which says whether
+    /// The open wallet's own synced height (none: no wallet open), which says whether
     /// its coins are known ([`crate::convert::coins_known`]).
     pub fn note_wallet_synced(&self, height: Option<u32>) {
         self.status
@@ -813,7 +811,7 @@ impl Chain {
         handler: Arc<dyn PlatformEventHandler>,
     ) -> Result<Arc<Manager>, String> {
         let store = paths.store.as_path();
-        // One persister per file (BUG-65 r1): an open store is taken, never opened again.
+        // One persister per file: an open store is taken, never opened again.
         debug_assert!(!self.store_open(), "the store is open already");
         // The context provider needs the manager's SPV client, the manager needs the SDK:
         // the SDK is built with a placeholder and gets ours once the manager exists.
@@ -825,9 +823,9 @@ impl Chain {
             crate::folders::create(dir).map_err(|e| e.to_string())?;
         }
         // The record and the claims are read in `load_from_persistor` below: before the SPV
-        // client starts (BUG-77).
+        // client starts.
         let opened = SqlitePersister::open(SqlitePersisterConfig::new(store.to_path_buf()));
-        // Kept through the tries to start again, so the words on screen do not blink (BUG-94).
+        // Kept through the tries to start again, so the words on screen do not blink.
         self.status
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -846,7 +844,7 @@ impl Chain {
             persister,
             handler,
         ));
-        // FEAT-0031 C5: the network's contracts, shared by its wallets, beside the SPV data.
+        // The network's contracts, shared by its wallets, beside the SPV data.
         let contracts = self
             .contracts
             .lock()
@@ -857,7 +855,7 @@ impl Chain {
                 ))
             })
             .clone();
-        // PV15: its rows say the network's protocol, as this manager's SDK sees it.
+        // Its rows say the network's protocol, as this manager's SDK sees it.
         let sdk = manager.sdk_arc();
         contracts.set_protocol(Box::new(move || sdk.protocol_version_number()));
         // Platform 5.1: refused (another network, or proofs off), the SDK would keep its earlier
@@ -875,7 +873,7 @@ impl Chain {
             .await
             .map_err(|e| e.to_string())?;
         // What the store has is shown at once: the SPV client opens the stored headers and
-        // filters next, which takes far longer (BUG-25). What needs the client waits for
+        // filters next, which takes far longer. What needs the client waits for
         // [`Self::running`]; what needs proofs, for the masternode lists.
         *self.manager.lock().await = Some(manager.clone());
         self.store_open.store(true, Ordering::Relaxed);
@@ -911,7 +909,7 @@ impl Chain {
                 None => None,
             };
             let handler: Arc<dyn PlatformEventHandler> = Arc::new(reporter.clone());
-            // A store opened ahead (BUG-65) is this wallet's: its handler reports to the same
+            // A store opened ahead is this wallet's: its handler reports to the same
             // status as `reporter` would.
             let opened = self
                 .manager
@@ -966,7 +964,7 @@ impl Chain {
 
     /// A store opened for a client that did not start is let go as a stop lets it go,
     /// wallets and all: the next try opens it anew (one persister per file), and the open
-    /// wallet goes into that one (BUG-25 r1).
+    /// wallet goes into that one.
     pub async fn let_store_go(&self) {
         if self.store_open.swap(false, Ordering::Relaxed)
             && let Some(manager) = self.manager.lock().await.take()
@@ -977,7 +975,7 @@ impl Chain {
         }
     }
 
-    /// The store at `paths` opened alone, ahead of the SPV client (BUG-65): what it has is read
+    /// The store at `paths` opened alone, ahead of the SPV client: what it has is read
     /// at once while the client still waits for the chain before it to let the shared SPV files
     /// go. [`Self::start`] then takes this store. Nothing when open, running or retired; a
     /// failure leaves the opening to [`Self::start`].
@@ -1038,7 +1036,7 @@ impl Chain {
             .ok_or_else(|| "the chain is not started".to_owned())
     }
 
-    /// FEAT-0042: the public key of BIP44 account 0 of Core of wallet `id`, as platform-wallet
+    /// The public key of BIP44 account 0 of Core of wallet `id`, as platform-wallet
     /// keeps it (no private key read): `xpub…` on mainnet, `tpub…` on testnet. `None`: not
     /// loaded yet.
     pub async fn account_xpub(&self, id: &WalletId) -> Option<String> {
@@ -1050,7 +1048,7 @@ impl Chain {
         Some(account.account_xpub.to_string())
     }
 
-    /// The wallet of `seed` (FEAT-0041: the phrase's with its passphrase): the one saved in the
+    /// The wallet of `seed` (the phrase's with its passphrase): the one saved in the
     /// store if it is there (no rescan), otherwise a new entry scanned from `birth_height`.
     pub async fn open_wallet(
         &self,
@@ -1061,9 +1059,10 @@ impl Chain {
         let id = wallet_id_of(seed)?;
         if let Some(wallet) = manager.get_wallet(&id).await {
             self.open_refusal_account(&wallet, seed).await;
-            // BUG-273: a wallet restored from the store, before its first sync.
+            // A wallet restored from the store, before its first sync.
             self.mark_funding_keys_used(&wallet).await;
-            // BUG-279: held-since.json in step (platform-wallet replayed its unconfirmed sends), and what ran out expired.
+            // Held-since.json in step (platform-wallet replayed its unconfirmed sends), and what
+            // ran out expired.
             self.hold_stored_spends(&wallet).await;
             return Ok((id, wallet));
         }
@@ -1077,13 +1076,13 @@ impl Chain {
             .await
             .map_err(|e| e.to_string())?;
         self.open_refusal_account(&wallet, seed).await;
-        // BUG-162: what the running client did before was for no wallet; this one's own pass
+        // What the running client did before was for no wallet; this one's own pass
         // decides from now on.
         self.status
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .wallet_attached();
-        // BUG-273: a wallet made now has nothing used yet; marked all the same, the one rule.
+        // A wallet made now has nothing used yet; marked all the same, the one rule.
         self.mark_funding_keys_used(&wallet).await;
         Ok((wallet.wallet_id(), wallet))
     }
@@ -1147,7 +1146,7 @@ impl Chain {
         Ok(self.manager().await?.sdk_arc())
     }
 
-    /// BUG-266: the network's protocol as a proved, signed answer showed it — learned now with
+    /// The network's protocol as a proved, signed answer showed it — learned now with
     /// one proved read (the current epoch) when this run has none yet. The SDK learns it from any
     /// proved answer, but a check that read nothing proved before (credits from the store) found
     /// it unknown and said «wait for the sync» long after the sync. `None` only when the read
@@ -1164,7 +1163,7 @@ impl Chain {
         sdk.protocol_version_info().verified_version
     }
 
-    /// BUG-269: keeps the picture of a model document just read, to draw by its key: the
+    /// Keeps the picture of a model document just read, to draw by its key: the
     /// renderer otherwise had it only in the run that made the model.
     pub fn keep_workshop_picture(&self, doc: &dpp::document::Document) {
         let Some((key, bytes, deflated)) = crate::platform::workshop_read::model_picture(doc)
@@ -1186,7 +1185,7 @@ impl Chain {
         }
     }
 
-    /// BUG-269: a model's picture read this run, by its key: its stored bytes and whether they
+    /// A model's picture read this run, by its key: its stored bytes and whether they
     /// are raw deflate.
     pub fn workshop_picture(&self, key: &str) -> Option<(Arc<[u8]>, bool)> {
         self.workshop_pictures
@@ -1206,7 +1205,7 @@ impl Chain {
     /// A read of Platform data may go out: [`Self::platform_ready`], else [`NOT_READY`] without
     /// asking anyone. Before the masternode lists are in, our provider has no quorum key, the
     /// proof fails, and the SDK bans the node it asked and the next ones it retries on — on
-    /// every start, 15–20 DAPI nodes (BUG-78). Every proved read here starts with it, so a
+    /// every start, 15–20 DAPI nodes. Every proved read here starts with it, so a
     /// caller that forgets [`Self::until_platform_ready`] costs nothing.
     pub fn ready(&self) -> Result<(), String> {
         if !self.platform_ready() {
@@ -1226,7 +1225,7 @@ impl Chain {
 
     /// Is this DPNS label free (proved)? `label` is already normalized by [`crate::dpns`].
     pub async fn name_available(&self, label: &str) -> Result<bool, String> {
-        // TECH-read-deadlines (audit Д9): as every proved read, not before the lists (BUG-78).
+        // As every proved read, not before the lists.
         self.ready()?;
         self.sdk()
             .await?
@@ -1282,7 +1281,7 @@ impl Chain {
         ))
     }
 
-    /// FEAT-0049 r1, r2: where a withdrawal to the wallet's own Core balance goes — the next
+    /// Where a withdrawal to the wallet's own Core balance goes — the next
     /// unused address of the BIP44 account's change chain, not the one «Receive» shows,
     /// reserved until the payout so no other withdrawal and no payment's change takes it
     /// ([`crate::change_reserve`]).
@@ -1300,7 +1299,7 @@ impl Chain {
         crate::change_reserve::reserve(&mut info.core_wallet, xpub, crate::change_reserve::now())
     }
 
-    /// FEAT-0049 r2: the change addresses of withdrawals still on their way, reserved again
+    /// The change addresses of withdrawals still on their way, reserved again
     /// (after a restart, and kept fresh). How many are reserved.
     pub async fn hold_change_addresses(
         &self,
@@ -1318,7 +1317,7 @@ impl Chain {
         }
     }
 
-    /// FEAT-0049 r2: a withdrawal refused for sure gives its change address back.
+    /// A withdrawal refused for sure gives its change address back.
     pub async fn release_change_address(&self, wallet: &PlatformWallet, address: &str) {
         let mut manager = wallet.wallet_manager().write().await;
         if let Some((_, info)) = manager.get_wallet_and_info_mut(&wallet.wallet_id()) {
@@ -1367,7 +1366,7 @@ impl Chain {
         self.manager().await.ok()?.get_wallet(id).await
     }
 
-    /// The payment to `to`, built and signed, not sent. With `chosen` (FEAT-0013) only those
+    /// The payment to `to`, built and signed, not sent. With `chosen` only those
     /// coins are candidates — largest first, or with `all` every one of them and no change — and
     /// the signed transaction is checked against them before anything is sent (R-6, АРХ-2).
     #[cfg(test)]
@@ -1383,15 +1382,15 @@ impl Chain {
         let one = [Recipient {
             to: to.clone(),
             amount,
-            // «Max» of chosen coins: at least `amount`, as before (FEAT-0013).
+            // «Max» of chosen coins: at least `amount`, as before.
             all: chosen.is_some_and(|c| c.all()),
         }];
         self.funded_many(wallet, keys, &one, chosen, fee_rate).await
     }
 
-    /// FEAT-0056: the payment to `recipients`, one transaction, built and signed, not sent. Checked
+    /// The payment to `recipients`, one transaction, built and signed, not sent. Checked
     /// before anything is sent (А-1, А-2): it pays each recipient as asked
-    /// ([`pays_as_asked`]), takes only the chosen coins (FEAT-0013), and is not larger than the
+    /// ([`pays_as_asked`]), takes only the chosen coins, and is not larger than the
     /// network relays ([`MAX_SIGNED_SIZE`]); else abandoned, its coins back at once.
     async fn funded_many(
         &self,
@@ -1403,12 +1402,12 @@ impl Chain {
     ) -> Result<platform_wallet::SignedCoreTransaction, String> {
         use key_wallet::wallet::managed_wallet_info::coin_selection::SelectionStrategy;
         // The candidates are ours to give, and the accounts only keep the books (`true`): left to
-        // itself the builder takes any coin marked locked, verified or not (BUG-111).
+        // itself the builder takes any coin marked locked, verified or not.
         let coins = crate::convert::payable_coins(&wallet.state().await.core_wallet, |txid| {
             self.instant_lock_verified(txid)
         });
-        // Coins of the mixing account not fully mixed go only alone, chosen by hand (FEAT-0030
-        // AC-A6); then that account signs them too, and the change goes to the first source.
+        // Coins of the mixing account not fully mixed go only alone, chosen by hand; then that
+        // account signs them too, and the change goes to the first source.
         let mut sources = SEND_FUNDING_SOURCES.to_vec();
         let builder = match chosen {
             None => multi_payment_builder(recipients, fee_rate).add_inputs(coins),
@@ -1507,7 +1506,7 @@ impl Chain {
         self.pay_many(wallet, keys, &one, chosen, fees).await
     }
 
-    /// FEAT-0056: [`Self::pay`] to several recipients, one transaction. `sent` is what all of
+    /// [`Self::pay`] to several recipients, one transaction. `sent` is what all of
     /// them get together («To recipients»).
     pub async fn pay_many(
         &self,
@@ -1520,7 +1519,7 @@ impl Chain {
         let signed = self
             .funded_many(wallet, keys, recipients, chosen, fee_rate)
             .await?;
-        // FEAT-0040 R-7 (AC-T-F4): the coins moved since the last look and the fee grew past
+        // The coins moved since the last look and the fee grew past
         // what it showed — not sent, the coins it reserved back at once.
         if fee_grew(signed.fee(), fee_shown) {
             wallet.core().abandon_transaction(&signed).await;
@@ -1529,7 +1528,7 @@ impl Chain {
         let fee = signed.fee();
         let txid = signed.transaction().txid().to_string();
         let sent = paid_to_all(signed.transaction(), recipients);
-        // BUG-279 on 5.1: our own send is never expired as a peer's frozen spend.
+        // On 5.1: our own send is never expired as a peer's frozen spend.
         self.mark_own(signed.transaction().txid());
         match wallet.core().broadcast_finalized_transaction(&signed).await {
             Ok(_) => Ok(Paid {
@@ -1551,7 +1550,7 @@ impl Chain {
     }
 
     /// Builds, signs (with `keys`) and broadcasts a payment of exactly `amount` to `to` from the
-    /// mixed coins of `plan` (FEAT-0030 phase A): the CoinJoin account alone, its other coins not
+    /// mixed coins of `plan`: the CoinJoin account alone, its other coins not
     /// offered (`reservation_only`), at the fee rate that burns the excess
     /// ([`crate::mixed_pay::burning_rate`]). The CoinJoin account has no change address, so
     /// the builder cannot give change there. The signed transaction is checked
@@ -1585,7 +1584,7 @@ impl Chain {
         }
         let fee = signed.fee();
         let txid = signed.transaction().txid().to_string();
-        // BUG-279 on 5.1: our own send is never expired as a peer's frozen spend.
+        // On 5.1: our own send is never expired as a peer's frozen spend.
         self.mark_own(signed.transaction().txid());
         match wallet.core().broadcast_finalized_transaction(&signed).await {
             Ok(_) => Ok(Paid {
@@ -1622,7 +1621,7 @@ impl Chain {
         }
     }
 
-    /// Our handle on the store goes with the manager's (BUG-194 `save_pools`): one kept would
+    /// Our handle on the store goes with the manager's (`save_pools`): one kept would
     /// hold the file open, and the next open of it would be refused (one persister per file).
     /// Given back so the caller closes it once the manager is torn down ([`close`]).
     fn let_persister_go(&self) -> Option<Arc<crate::store::Store<SqlitePersister>>> {
@@ -1672,8 +1671,8 @@ fn paid_to_all(tx: &key_wallet::dashcore::Transaction, recipients: &[Recipient])
         .sum()
 }
 
-/// key-wallet's id of the wallet a seed makes (from its root public key; not secret). FEAT-0041
-/// R-12: by the seed, so one phrase with two passphrases is two wallets.
+/// key-wallet's id of the wallet a seed makes (from its root public key; not secret). By the
+/// seed, so one phrase with two passphrases is two wallets.
 pub fn wallet_id_of(seed: &[u8; 64]) -> Result<WalletId, String> {
     crate::keys_from(seed)
         .map(|wallet| wallet.compute_wallet_id())
@@ -1683,7 +1682,7 @@ pub fn wallet_id_of(seed: &[u8; 64]) -> Result<WalletId, String> {
 /// The SPV client's configuration: `network`, its store at `storage`, and either `own_node`
 /// alone (R-14: never DNS seeds instead) or [`CORE_PEERS`] peers found by the client. Since 5.1
 /// dash-spv picks them as it likes, with no limit per subnet: evolite's `peers` patch was not
-/// carried to v0.46.1 (PV15 No. 8, `vendor/rust-dashcore/EVOLITE.md`).
+/// carried to v0.46.1 (No. 8 of `vendor/rust-dashcore/EVOLITE.md`).
 pub(crate) fn client_config(
     network: key_wallet::Network,
     storage: std::path::PathBuf,

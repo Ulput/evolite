@@ -1,12 +1,11 @@
-//! What registering a contract costs, before the password (FEAT-0038 AC-T-W2, FEAT-0019
-//! AC-T15): Platform's registration cost exactly, part by part as the screen shows it, and the
-//! storage and processing on top with room to spare. The estimate is never below what the
-//! network takes.
+//! What registering a contract costs, before the password: Platform's registration cost exactly,
+//! part by part as the screen shows it, and the storage and processing on top with room to spare.
+//! The estimate is never below what the network takes.
 //!
 //! Calibration, live on testnet (protocol 14):
-//! - the FEAT-0038 probe's collection: `registration_cost` 0.19, 2 349 bytes, 0.00163897 on top
+//! - the «Workshop» probe's collection: `registration_cost` 0.19, 2 349 bytes, 0.00163897 on top
 //!   (about 69 800 credits a byte);
-//! - FEAT-0019's token probe: 0.40, 401 bytes, 0.00186311 on top (with `SetPrices`).
+//! - the token probe: 0.40, 401 bytes, 0.00186311 on top (with `SetPrices`).
 
 use dpp::balances::credits::Credits;
 use dpp::data_contract::accessors::v0::DataContractV0Getters;

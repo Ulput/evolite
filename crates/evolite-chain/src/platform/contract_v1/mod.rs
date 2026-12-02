@@ -1,5 +1,5 @@
-//! A data contract of evolite's own, made and paid for by the wallet (FEAT-0038 «Workshop»
-//! collections, FEAT-0019 T-4 tokens): one module for both. A [`Draft`] is built into a V1
+//! A data contract of evolite's own, made and paid for by the wallet («Workshop»
+//! collections, tokens): one module for both. A [`Draft`] is built into a V1
 //! contract the way platform-wallet builds it before it signs, checked by DPP at the
 //! **network's** protocol version, read after a proved answer (before one the SDK holds its
 //! seed: 14 on every network since 5.1, while testnet runs 15 and mainnet 14), and by the rules

@@ -1,4 +1,4 @@
-//! Reads back from Platform what the wallet's identities did there (BUG-58, R-33): their DPNS
+//! Reads back from Platform what the wallet's identities did there: their DPNS
 //! names, the contact requests they sent, their DashPay profile and their withdrawals, as
 //! journal entries (`Source::Network`) for [`journal::merge`]. Every read is proved (the
 //! context provider holds DPNS, DashPay and Withdrawals) and spends nothing. Contact requests
@@ -30,10 +30,10 @@ use crate::journal::{Entry, Kind, Reply, Source, What, WithdrawalStatus};
 /// Documents per page; Platform answers at most 100.
 const PAGE: u32 = 100;
 
-/// How many identities are read at once (SYNC-5).
+/// How many identities are read at once.
 const AT_ONCE: usize = 4;
 
-/// What one pass read (SYNC-5): the entries, the marks to keep once they are written, and
+/// What one pass read: the entries, the marks to keep once they are written, and
 /// counts for the journal's `history_pass` line. An identity whose read failed keeps its marks
 /// as they were, and its entries are read again by the next pass.
 #[derive(Debug, Default)]
@@ -70,10 +70,10 @@ pub struct IdentityMarks {
     pub profile_revision: u64,
     /// The withdrawals were read with their `transactionIndex`. Marks written before it was
     /// kept say no: everything is read again once, or a finished withdrawal (whose
-    /// `$updatedAt` no longer moves) could never find its payout (FEAT-0005b).
+    /// `$updatedAt` no longer moves) could never find its payout.
     #[serde(default)]
     pub withdrawal_indexes: bool,
-    /// BUG-291: the identity's revision when its keys were last read, and each key's number with
+    /// The identity's revision when its keys were last read, and each key's number with
     /// whether it is disabled — what a change made elsewhere is told against. None before the
     /// first read (marks written before it was kept, another copy, «Sync again»): then it is
     /// written without a line, what was before it not being known.
@@ -83,7 +83,7 @@ pub struct IdentityMarks {
     pub keys: Option<BTreeMap<u32, bool>>,
 }
 
-/// BUG-291: what changed in an identity's keys since `base` (revision, number → disabled), as
+/// What changed in an identity's keys since `base` (revision, number → disabled), as
 /// read now: the numbers added and the numbers disabled. None — no line — with no base yet (the
 /// first read writes it silently), at the same revision, or when nothing of the keys moved.
 pub fn keys_diff(
@@ -108,7 +108,7 @@ pub fn keys_diff(
     (!added.is_empty() || !disabled.is_empty()).then_some((added, disabled))
 }
 
-/// BUG-291: the line of a change of `identity`'s keys made elsewhere, noticed `at`: keyed by the
+/// The line of a change of `identity`'s keys made elsewhere, noticed `at`: keyed by the
 /// revision (a repeat is not a second line), no sum — what it cost is not known.
 pub fn keys_changed(
     identity: &str,
@@ -134,7 +134,7 @@ pub fn keys_changed(
 
 impl Marks {
     /// The file's marks; none (read everything) when it is missing or unreadable — and an
-    /// unreadable one is set aside, not written over (BUG-235).
+    /// unreadable one is set aside, not written over.
     pub fn load(path: &Path) -> Self {
         crate::json_file::read_cache(path, |bytes| {
             serde_json::from_slice::<Marks>(bytes)
@@ -156,10 +156,10 @@ impl Marks {
 /// entries are written. `names`: `@name`s known for identities (base58 → label), for whom a
 /// contact request went to. `named`: the (identity, label) pairs the journal has names for — an
 /// identity whose names the identity search found are all there is not asked for its names
-/// again (SYNC-5: the search read the same documents).
+/// again (the search read the same documents).
 ///
-/// Up to [`AT_ONCE`] identities at a time; one that fails does not stop the others (SYNC-5:
-/// before, one node's failure held every identity's History back to the next pass).
+/// Up to [`AT_ONCE`] identities at a time; one that fails does not stop the others (before, one
+/// node's failure held every identity's History back to the next pass).
 pub async fn read(
     chain: &Chain,
     wallet: &PlatformWallet,
@@ -256,7 +256,7 @@ pub async fn read(
 }
 
 /// Whether the identity `b58`'s names the search found (`labels`) are all in the journal
-/// (`named`): then its names are not asked again (SYNC-5).
+/// (`named`): then its names are not asked again.
 fn names_known<'a>(
     b58: &str,
     mut labels: impl Iterator<Item = &'a str>,
@@ -266,7 +266,7 @@ fn names_known<'a>(
 }
 
 /// One identity's read into the pass: its entries and new marks, or — failed — its marks as they
-/// were, so the next pass reads it again, and the others go on (SYNC-5).
+/// were, so the next pass reads it again, and the others go on.
 fn take(
     pass: &mut Pass,
     b58: String,
@@ -327,7 +327,7 @@ async fn read_identity(
         }
         new.profile_revision = revision;
     }
-    // BUG-291: the identity itself, proved — its revision and keys against the base kept.
+    // The identity itself, proved — its revision and keys against the base kept.
     *requests += 1;
     let identity = dpp::identity::Identity::fetch(sdk, me)
         .await
@@ -458,7 +458,7 @@ pub(crate) fn name(doc: &Document, me: &Identifier, identity: &str) -> Option<En
         key,
     );
     entry.block = doc.created_at_block_height();
-    // BUG-176: the document carries no fee; one registered here comes with its entry.
+    // The document carries no fee; one registered here comes with its entry.
     entry.cost_known = false;
     Some(entry)
 }
@@ -521,7 +521,7 @@ struct Requests {
 }
 
 impl Requests {
-    /// One line per request and direction (BUG-58, the analyst's rules): ours to them, theirs
+    /// One line per request and direction (the analyst's rules): ours to them, theirs
     /// to us, each with how it stands. Both ways, the later one answered the earlier one.
     fn entries(
         &self,
@@ -562,7 +562,7 @@ impl Requests {
     }
 }
 
-/// Pairs each finished withdrawal with its payout on Core (FEAT-0005 АРХ-2, AC-T4), by the only
+/// Pairs each finished withdrawal with its payout on Core, by the only
 /// proof there is: the document's `transactionIndex` equals the asset unlock's index and the
 /// output goes to the document's address (`outputScript` as the address the entry keeps; one
 /// address per script). Never by amount or time. Both lines then point at each other; the
@@ -649,7 +649,7 @@ fn shown_name(b58: &str, names: &std::collections::HashMap<String, Option<String
     }
 }
 
-/// BUG-69: a contact request's line names both sides as well as the wallet knows them now, not
+/// A contact request's line names both sides as well as the wallet knows them now, not
 /// as they were named when Platform was read: the other side by `named` (an identity of ours
 /// with its name, or a contact's `@name`), taken from the line's key (`cr:<ours>:<to>`,
 /// `cri:<from>:<ours>`) — a request read before the name was known showed a short id for good —
@@ -690,7 +690,7 @@ pub fn name_request_sides(
 }
 
 /// The key of our contact request to `to` sent as `me`: `cr:<ours>:<to>`. The entry written
-/// when it is sent here has it at once (BUG-13), so the read of Platform finds that line by key
+/// when it is sent here has it at once, so the read of Platform finds that line by key
 /// and never adds a second one, however `to` is named by then.
 pub fn request_key(me: &Identifier, to: &Identifier) -> String {
     format!(
@@ -724,7 +724,7 @@ pub fn sent_request(
 }
 
 /// The entry for our answer to the request from `from` (`who`, as the screen names them), sent
-/// here as `me` at `at` for `spent` duffs (BUG-198): an answer is our contact request back, so it
+/// here as `me` at `at` for `spent` duffs: an answer is our contact request back, so it
 /// takes that request's key ([`request_key`]); the read of Platform finds it by key and the two
 /// are one line, «Contact accepted», with what it cost here.
 pub fn accepted_request(
@@ -765,7 +765,7 @@ fn contact_request(
         &me.to_string(Encoding::Base58),
         key,
     );
-    // BUG-176: ours, its fee unknown here; one sent from this computer comes with its entry.
+    // Ours, its fee unknown here; one sent from this computer comes with its entry.
     entry.cost_known = false;
     entry
 }
@@ -778,7 +778,7 @@ mod tests {
         pairs.iter().copied().collect()
     }
 
-    /// BUG-291 (the architect's class): a change of keys made elsewhere, told against the base —
+    /// A change of keys made elsewhere, told against the base —
     /// none on the first read (it is written silently: what was before is not known), none at
     /// the same revision, a key added and another disabled both in one line. Mutant: «the
     /// first read gives a line» is red.
@@ -808,7 +808,7 @@ mod tests {
         assert!(!line.cost_known && line.spent == 0, "no sum");
     }
 
-    /// BUG-291: the base survives a restart in `platform-sync.json`: read back, the same keys at
+    /// The base survives a restart in `platform-sync.json`: read back, the same keys at
     /// the same revision tell nothing again; marks written before the base was kept have none.
     #[test]
     fn the_keys_base_survives_a_restart() {
@@ -838,7 +838,7 @@ mod tests {
     }
     use evolite_api::{Activity, ActivityKind, Chain, Flow, Proof};
 
-    /// SYNC-5: an identity whose found names are all in the journal is not asked for them again;
+    /// An identity whose found names are all in the journal is not asked for them again;
     /// one with a name the journal lacks is.
     #[test]
     fn names_the_search_found_and_the_journal_has_are_not_asked_again() {
@@ -856,7 +856,7 @@ mod tests {
         );
     }
 
-    /// SYNC-5: one identity's failure keeps its marks as they were and leaves the others' read.
+    /// One identity's failure keeps its marks as they were and leaves the others' read.
     #[test]
     fn one_failure_keeps_its_marks_and_the_others_go_on() {
         let old = IdentityMarks {
@@ -944,7 +944,7 @@ mod tests {
         act.detail.as_deref().and_then(|d| d.link.as_deref())
     }
 
-    /// AC-T4: two withdrawals of one amount, one day, one address go to their own payouts, by
+    /// Two withdrawals of one amount, one day, one address go to their own payouts, by
     /// the index alone; the payouts name the identity.
     #[test]
     fn equal_withdrawals_find_their_own_payouts_by_index() {
@@ -974,7 +974,7 @@ mod tests {
         assert_eq!(from.and_then(|i| i.name).as_deref(), Some("kestrel"));
     }
 
-    /// AC-T4: an index that is another one's, an address that is not the document's, a document
+    /// An index that is another one's, an address that is not the document's, a document
     /// without an index or not finished by the last proved read: no pair, however alike.
     #[test]
     fn nothing_pairs_without_the_same_index_and_address() {
@@ -1051,7 +1051,7 @@ mod tests {
         let entry = contact_request(&me, &to, 1_700_000_000_123, &names);
         assert_eq!(entry.at, 1_700_000_000);
         assert_eq!(entry.source, Source::Network);
-        // BUG-58 r1 must 1: the pair only, no account reference.
+        // The pair only, no account reference.
         let me_b58 = me.to_string(Encoding::Base58);
         assert_eq!(entry.key, Some(format!("cr:{me_b58}:{to_b58}")));
         let What::ContactRequest { to: shown } = &entry.what else {
@@ -1063,7 +1063,7 @@ mod tests {
         assert_eq!(entry.what, What::ContactRequest { to: "@bob".into() });
     }
 
-    /// BUG-58 r1 should 4: a name whose document someone else owns (registered before DPNS v3
+    /// A name whose document someone else owns (registered before DPNS v3
     /// with our identity in `records.identity`, or passed on to us) is no registration of ours.
     #[test]
     fn only_a_name_the_identity_owns_is_its_registration() {
@@ -1091,7 +1091,7 @@ mod tests {
         assert_eq!(name(&doc(Identifier::from([2u8; 32])), &me, "me"), None);
     }
 
-    /// BUG-58 part 2 (the analyst's rules): a request to us is a line of its own, keyed apart
+    /// A request to us is a line of its own, keyed apart
     /// from ours, and both ways the later request answered the earlier one.
     #[test]
     fn requests_both_ways_say_who_answered() {
@@ -1162,7 +1162,7 @@ mod tests {
         assert_eq!(crate::journal::activity(w).amount, 0);
     }
 
-    /// BUG-69: a request read from Platform before a name was known (a short id for good)
+    /// A request read from Platform before a name was known (a short id for good)
     /// names both sides as the wallet knows them now; the identity of ours only when the
     /// wallet has several; a side no one has named keeps what the line had.
     #[test]
@@ -1223,7 +1223,7 @@ mod tests {
         assert_eq!(ours.as_deref(), Some("@werner555"));
     }
 
-    /// BUG-13 with BUG-58: a request between two identities of one wallet, sent here, is one
+    /// A request between two identities of one wallet, sent here, is one
     /// line for the sender (its cost kept) and one for the receiver, however the read of
     /// Platform names them — then four once the other answers, never a repeat of one.
     #[test]
@@ -1298,7 +1298,7 @@ mod tests {
         assert_eq!(local[1].reply, Some(Reply::Accepted));
     }
 
-    /// BUG-198 AC-T1: our answer written here and the same request read from Platform are one
+    /// Our answer written here and the same request read from Platform are one
     /// line, with what it cost here.
     #[test]
     fn an_answer_and_its_document_are_one_line() {

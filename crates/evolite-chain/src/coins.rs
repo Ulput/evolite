@@ -1,4 +1,4 @@
-//! The coins a person chooses for a Core payment (FEAT-0013, the customer's path 2): listed
+//! The coins a person chooses for a Core payment (the customer's path 2): listed
 //! from the wallet without the network, kept to the chosen set before the payment is built,
 //! and checked against the signed transaction before it is sent.
 
@@ -7,7 +7,7 @@ use key_wallet::Utxo;
 use key_wallet::dashcore::{OutPoint, Txid};
 use std::collections::HashSet;
 
-/// The most inputs a payment may have: key-wallet's `MAX_STANDARD_TX_INPUTS` (R-12).
+/// The most inputs a payment may have: key-wallet's `MAX_STANDARD_TX_INPUTS`.
 pub const MAX_COINS: usize = 500;
 
 /// A coin's outpoint as the interface names it: `txid:vout`.
@@ -24,10 +24,9 @@ pub enum ChoiceError {
     TooMany(usize),
     /// A chosen coin is spent, gone, or no longer final (UC-4, R-10): its outpoint.
     Gone(String),
-    /// The signed payment did not take what was chosen, or would pay less than asked: not sent
-    /// (R-6).
+    /// The signed payment did not take what was chosen, or would pay less than asked: not sent.
     Changed,
-    /// Coins of the mixing account not fully mixed together with ordinary ones (FEAT-0030 AC-A6):
+    /// Coins of the mixing account not fully mixed together with ordinary ones:
     /// together they would show the link.
     MixedWithOrdinary,
 }
@@ -90,7 +89,7 @@ pub fn within(payable: Vec<Utxo>, chosen: &[String]) -> Result<Vec<Utxo>, Choice
     Ok(coins)
 }
 
-/// [`within`] over two kinds of coin (FEAT-0030 AC-A6): the ordinary payable ones and
+/// [`within`] over two kinds of coin: the ordinary payable ones and
 /// `unfinished`, the mixing account's final coins that have not been through all the rounds. The
 /// chosen coins must all be of one kind; `true` with them when they are the unfinished ones.
 pub fn within_apart(
@@ -132,7 +131,7 @@ pub fn inputs_kept<'a>(
 /// The coins as «Coins» lists them: every coin of the paying accounts, each once.
 ///
 /// - `account_of`: for each coin, the contact whose DashPay account holds it, if any.
-/// - `verified`: whether a txid's InstantLock was checked in this run (BUG-111).
+/// - `verified`: whether a txid's InstantLock was checked in this run.
 /// - `at`: when the wallet saw a txid, if it knows.
 pub fn listed<'a>(
     coins: impl IntoIterator<Item = (&'a Utxo, Option<String>)>,
@@ -285,7 +284,7 @@ mod tests {
         assert_eq!(list[2].outpoint, outpoint_text(&final_one.outpoint));
     }
 
-    /// FEAT-0030 AC-A6: not fully mixed coins go only with others like them; a choice of both
+    /// Not fully mixed coins go only with others like them; a choice of both
     /// kinds is refused before anything is built.
     #[test]
     fn unfinished_mixed_coins_go_apart_from_ordinary_ones() {

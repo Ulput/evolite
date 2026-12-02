@@ -1,4 +1,4 @@
-//! A model's picture as the «Workshop» writes it (FEAT-0038 UC-5, FEAT-0031 R-5): its type by
+//! A model's picture as the «Workshop» writes it: its type by
 //! its first bytes, an SVG refused if it can run anything or reach out, packed with raw deflate
 //! when that is smaller (checked by unpacking it again), and stored in the «image» field or,
 //! larger, in up to four parts. No network.
@@ -14,7 +14,7 @@ pub const FIELD: usize = 5_120;
 pub const PARTS: usize = 4;
 
 /// All the parts together, leaving room in the 20 480 bytes of one write for the name, the
-/// description and the signature (FEAT-0031: «about 19 KB»).
+/// description and the signature («about 19 KB»).
 pub const PARTS_TOTAL: usize = 19_000;
 
 /// `imageType` of the profile.

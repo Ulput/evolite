@@ -1,12 +1,12 @@
-//! FEAT-0048 step 2: the mixed-coin asset lock, handed to platform-wallet. The transaction and
+//! The mixed-coin asset lock, handed to platform-wallet. The transaction and
 //! its check are `crate::mixed_lock`; here the credit key, the signature, the registration and
-//! the broadcast (`docs/tasks/features/FEAT-0048/step2-design.md`).
+//! the broadcast.
 //!
 //! The order is the architect's (М-2): the lock is built and signed, registered as tracked
 //! (`recover_asset_lock_blocking`) BEFORE it is broadcast, then broadcast; the caller then hands
 //! it on with `AssetLockFunding::FromExistingAssetLock`, and platform-wallet waits for its
 //! InstantSend or ChainLock proof and resumes it after a cut. A broadcast that definitely did not
-//! go is untracked again; one whose outcome is unclear stays (BUG-243).
+//! go is untracked again; one whose outcome is unclear stays.
 
 use super::*;
 use key_wallet::Utxo;
@@ -58,7 +58,7 @@ pub struct MixedLock {
     pub credit: u64,
     /// The Core fee.
     pub fee: u64,
-    /// The broadcast's outcome was proved (`false`: not known — never sent again, BUG-243).
+    /// The broadcast's outcome was proved (`false`: not known — never sent again).
     pub relayed: bool,
 }
 
@@ -67,7 +67,7 @@ pub struct MixedLock {
 const COINJOIN_ACCOUNT: u32 = 0;
 
 impl Chain {
-    /// FEAT-0048 step 2: locks exactly `coins` (fully mixed denominations, chosen by the caller)
+    /// Locks exactly `coins` (fully mixed denominations, chosen by the caller)
     /// for `purpose`, registers the lock as tracked and broadcasts it. `Err`: nothing went to the
     /// network, the coins are free and the lock untracked. Runs only inside the job that holds
     /// the identity's or the pool's busy flag: no «Continue» of a lock can run meanwhile, so no
@@ -80,11 +80,11 @@ impl Chain {
         coins: &[Utxo],
         purpose: MixedLockFor,
     ) -> Result<MixedLock, String> {
-        // BUG-273: no new asset lock while this wallet's funding keys are unchecked.
+        // No new asset lock while this wallet's funding keys are unchecked.
         self.require_funding_keys(wallet).await?;
         let credit_address = self.take_credit_address(wallet, keys, purpose).await?;
         let script = credit_address.script_pubkey();
-        // r1: the same lock built unsigned and checked first (its fee under the ceiling):
+        // The same lock built unsigned and checked first (its fee under the ceiling):
         // nothing is signed or reserved for a lock that would be refused.
         let (dry, _, _) = crate::mixed_lock::lock_builder(coins, script.clone())
             .build_unsigned_reserved()
@@ -133,7 +133,7 @@ impl Chain {
             wallet.core().abandon_transaction(&signed).await;
             return Err("The lock could not be kept before sending: nothing was sent".into());
         }
-        // BUG-279 on 5.1: our own send is never expired as a peer's frozen spend.
+        // On 5.1: our own send is never expired as a peer's frozen spend.
         self.mark_own(signed.transaction().txid());
         match wallet.core().broadcast_finalized_transaction(&signed).await {
             Ok(_) => Ok(MixedLock {
@@ -164,7 +164,7 @@ impl Chain {
                 self.untrack_unsent_lock(wallet, &out_point).await?;
                 Err(e.to_string())
             }
-            // Anything else may have reached a node: held, never resent (BUG-243).
+            // Anything else may have reached a node: held, never resent.
             Err(_) => Ok(MixedLock {
                 out_point,
                 credit,
@@ -609,7 +609,7 @@ mod tests {
         again.stop().await;
     }
 
-    /// BUG-273 (the architect, for step 2): a mixed-coin lock is refused like any new asset lock
+    /// A mixed-coin lock is refused like any new asset lock
     /// while the wallet's funding keys could not be checked against the store, before a key is
     /// taken or a coin reserved.
     #[tokio::test(flavor = "multi_thread")]

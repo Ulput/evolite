@@ -34,7 +34,7 @@ pub enum Refusal {
     Invalid(String),
 }
 
-/// Why the keywords are refused (FEAT-0019 АРХ-13, Platform's rules).
+/// Why the keywords are refused (Platform's rules).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KeywordRefusal {
     /// More than [`MAX_KEYWORDS`].

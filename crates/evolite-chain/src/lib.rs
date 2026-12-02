@@ -2,7 +2,7 @@
 //! the store, and what is read from or sent to Platform.
 
 #![forbid(unsafe_code)]
-// TECH-quality-stage1: a panic in the core is a lost operation — no unwrap/expect outside tests
+// a panic in the core is a lost operation — no unwrap/expect outside tests
 // (clippy.toml allows them there); each kept one says why it cannot fail.
 #![warn(clippy::unwrap_used, clippy::expect_used)]
 
@@ -18,7 +18,7 @@ pub mod key_signer;
 pub mod message;
 pub mod mixed_lock;
 pub mod mixed_pay;
-/// Denominations, rounds and the excess rule of mixed coins (FEAT-0030), for the core.
+/// Denominations, rounds and the excess rule of mixed coins, for the core.
 pub use evolite_coinjoin as coinjoin;
 pub mod network;
 mod platform;
@@ -39,11 +39,11 @@ use evolite_common::{diag, dpns, layers};
 use evolite_local::{folders, journal, json_file, node, pending};
 use key_wallet::mnemonic::Mnemonic;
 
-/// FEAT-0041 R-4: **the one way** from a phrase to its BIP-39 seed, with its passphrase (empty:
-/// none, the same seed as before FEAT-0041). Everything else — the signing keys, the wallet's id,
-/// platform-wallet's wallet, identities, DashPay, the pool, App Connect, the notes' key — is
-/// built from this seed, never from the phrase (`no_seed_but_from_the_passphrase`). bip39 NFKDs
-/// the passphrase itself (its `unicode-normalization`).
+/// **the one way** from a phrase to its BIP-39 seed, with its passphrase (empty: none, the same
+/// seed as before the passphrase). Everything else — the signing keys, the wallet's id,
+/// platform-wallet's wallet, identities, DashPay, the pool, App Connect, the notes' key — is built
+/// from this seed, never from the phrase (`no_seed_but_from_the_passphrase`). bip39 NFKDs the
+/// passphrase itself (its `unicode-normalization`).
 pub fn seed_from(
     phrase: &str,
     passphrase: &str,

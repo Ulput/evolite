@@ -1,4 +1,4 @@
-//! FEAT-0049 r2: the change addresses withdrawals from the pool go to, reserved until the payout
+//! The change addresses withdrawals from the pool go to, reserved until the payout
 //! comes. key-wallet hands out a change address as "next unused" — not used until the network
 //! shows a payment to it. A withdrawal from the pool is paid out minutes later (an asset unlock),
 //! and meanwhile the same address would go to the next withdrawal or to the change of a Core

@@ -1,4 +1,4 @@
-//! BUG-222 r2: every query of ours on a system contract is one Drive takes: an index of the
+//! Every query of ours on a system contract is one Drive takes: an index of the
 //! contract serves it. Checked offline with Drive's own choice of index, as the node makes it;
 //! a query no index serves is refused there every time (`InvalidArgument`), whatever the node.
 
@@ -20,8 +20,8 @@ fn contract(which: SystemDataContract) -> Arc<DataContract> {
 
 /// The index Drive picks for `query`, or why none serves it. Then the path query Drive builds
 /// from it, as the node does before it runs one: that checks the conditions' shapes and the
-/// range and order combinations, which the choice of index does not (review r2).
-/// PV15: at each network's protocol (mainnet 14, testnet 15), the same index.
+/// range and order combinations, which the choice of index does not.
+/// At each network's protocol (mainnet 14, testnet 15), the same index.
 fn served(query: &DocumentQuery) -> Result<String, String> {
     let drive = DriveDocumentQuery::try_from(query).map_err(|e| format!("{e:?}"))?;
     let mut chosen = None;
@@ -84,7 +84,7 @@ fn the_token_history_queries_are_served_by_an_index() {
     }
 }
 
-/// The query of before BUG-222 r2: the freezes by date alone. No index of `freeze` starts with
+/// The query of before: the freezes by date alone. No index of `freeze` starts with
 /// `tokenId` then `$createdAt`: refused, as testnet refused it on every token page.
 #[test]
 fn the_freezes_by_date_alone_are_refused() {
@@ -114,7 +114,7 @@ fn the_dashpay_dpns_and_withdrawal_queries_are_served_by_an_index() {
             super::contacts::contact_request_query(dashpay.clone(), field, ME),
         );
     }
-    // FEAT-0020-resend: our requests to one contact, by the pair.
+    // Our requests to one contact, by the pair.
     assert_eq!(
         ok(
             "contactRequest by the pair",
@@ -138,7 +138,7 @@ fn the_dashpay_dpns_and_withdrawal_queries_are_served_by_an_index() {
     );
 }
 
-/// PV15: testnet runs protocol 15 (DPNS v3, DashPay v3), mainnet 14 (DPNS v2, DashPay v2). At
+/// Testnet runs protocol 15 (DPNS v3, DashPay v3), mainnet 14 (DPNS v2, DashPay v2). At
 /// each network's protocol, its own contracts serve our DPNS and DashPay queries, and the
 /// documents we read — a profile, a contact request, a domain — written in that version's
 /// format read back through our parsers. Mutant: the profile's parser reading `displayName`

@@ -209,7 +209,7 @@ fn name_history(
         };
         match &mut act.kind {
             ActivityKind::Received { from: from @ None } => *from = Some(payee.clone()),
-            // FEAT-0056: a payment to several is named recipient by recipient, by address
+            // A payment to several is named recipient by recipient, by address
             // (`convert::name_contact_payments`): its first one need not be this contact.
             ActivityKind::Sent { to }
                 if act.detail.as_deref().is_none_or(|d| d.sent_to.len() < 2) =>
@@ -269,7 +269,7 @@ pub fn fetches_picture(state: ContactState) -> bool {
 /// from hidden senders left out. `names`: DPNS labels known for identities; `avatar`: the
 /// picture key for an identity, when the core has it; `paid_at`: when the wallet's history has
 /// the transaction with this txid (DashPay keeps payments by txid, without a time).
-/// FEAT-0057 П5 (R-5.1): an established contact's two dates — our request to them, theirs to us —
+/// An established contact's two dates — our request to them, theirs to us —
 /// as each side wrote it in Platform (milliseconds).
 pub fn contact_dates(contact: &platform_wallet::EstablishedContact) -> (Option<u64>, Option<u64>) {
     (
@@ -371,7 +371,7 @@ pub fn contacts_of(
 }
 
 /// Where `to` stands among `managed`'s contacts in platform-wallet's state at this moment —
-/// what a new contact request is checked against (BUG-13), not a snapshot of whichever
+/// what a new contact request is checked against, not a snapshot of whichever
 /// identity was shown when it was made. Hiding is not looked at: a hidden contact made is
 /// still among the established ones, and a hidden request to us is `Incoming` — ours may go.
 pub fn standing(managed: &ManagedIdentity, to: &Identifier) -> Option<ContactState> {
@@ -428,7 +428,7 @@ pub fn profile_from_document(doc: &dpp::document::Document) -> DashPayProfile {
 mod tests {
     use super::*;
 
-    /// PV15 decision 2: the payment addresses another wallet published come back from the
+    /// The payment addresses another wallet published come back from the
     /// profile document byte for byte (evolite shows none of them, and keeps them all).
     #[test]
     fn another_wallets_payment_addresses_are_read_byte_for_byte() {
@@ -459,8 +459,8 @@ mod tests {
     }
     use evolite_api::{Chain, Proof};
 
-    /// BUG-13: a request is held back by what platform-wallet has for the sending identity.
-    /// FEAT-0057 П5, A5.1: «You added» is our request's time, «They added» theirs — not the other
+    /// A request is held back by what platform-wallet has for the sending identity.
+    /// «You added» is our request's time, «They added» theirs — not the other
     /// way round (the mutant: swapped).
     #[test]
     fn a_contacts_two_dates_are_each_sides_request() {

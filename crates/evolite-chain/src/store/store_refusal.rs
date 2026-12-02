@@ -1,4 +1,4 @@
-//! The words for the person when the store refuses a folder (BUG-94).
+//! The words for the person when the store refuses a folder.
 
 use std::path::Path;
 

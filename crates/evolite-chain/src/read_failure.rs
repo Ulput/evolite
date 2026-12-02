@@ -1,4 +1,4 @@
-//! BUG-345 r1 (Should): one reading of a Platform failure for every screen and the journal.
+//! One reading of a Platform failure for every screen and the journal.
 //! Every failure reaches the core as text: the error's `{:?}` form (App Connect's reads) or its
 //! `Display` (the token search, writes). Before, the token search and App Connect each looked
 //! for their own words in it, and one error could be «not read» on one screen and «newer» on
@@ -35,7 +35,7 @@ impl ReadFailure {
         if text == "no nodes" {
             return ReadFailure::NoNodes;
         }
-        // The type names first (BUG-323 r1): a decoding error is not a timeout whatever its
+        // The type names first: a decoding error is not a timeout whatever its
         // words.
         let names = evolite_common::diag::error_kind_of_debug(text);
         let lower = text.to_lowercase();
@@ -145,7 +145,7 @@ pub fn samples() -> Vec<(String, ReadFailure)> {
 mod tests {
     use super::*;
 
-    /// BUG-345 r1: the SDK's errors read as one kind each, in both of their forms. Mutant: the
+    /// The SDK's errors read as one kind each, in both of their forms. Mutant: the
     /// type names no longer read (`Protocol`, `Proof` …) → red.
     #[test]
     fn each_error_reads_as_one_kind() {

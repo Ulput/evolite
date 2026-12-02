@@ -1,4 +1,4 @@
-//! A payment from «Mixed» (FEAT-0030 phase A, AC-T4): only fully mixed coins of the CoinJoin
+//! A payment from «Mixed»: only fully mixed coins of the CoinJoin
 //! account, chosen here, and no change. Mixed coins give no change — change would link them back
 //! — so the recipient gets exactly the amount and what the coins hold over it goes to the miners
 //! as the fee (the customer, арх-30-1, as Dash Core does). key-wallet's builder burns on its own
@@ -174,7 +174,7 @@ pub fn burning_rate(to: &Address, amount: u64, plan: &MixedPlan) -> Result<FeeRa
     }
 }
 
-/// The signed payment from «Mixed», checked before anything is sent (AC-T4, as FEAT-0013's
+/// The signed payment from «Mixed», checked before anything is sent (AC-T4, as the
 /// АРХ-2): its inputs are exactly the coins of `plan`, it has one output, to `to`, worth exactly
 /// `amount`. Its fee is then the coins less the amount: the fee and the excess shown, to the
 /// duff. No change, so nothing goes back to an address of the CoinJoin account.
@@ -299,7 +299,7 @@ mod tests {
         assert_eq!(plan(&[], 1), Err(MixedShort::NotEnough { available: 0 }));
     }
 
-    /// AC-T4: the check after signing passes the payment built from the plan and catches an
+    /// The check after signing passes the payment built from the plan and catches an
     /// extra input, an extra output (change) and another amount — such a payment is abandoned,
     /// never sent.
     #[test]

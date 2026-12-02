@@ -24,7 +24,7 @@ use crate::sync::SyncStatus;
 
 /// The system contracts served from the protocol's own definitions. Withdrawals: the proof of a
 /// withdrawal from the shielded pool is checked against it. AppConnect (protocol 14): the
-/// `loginKeyResponse` of an App Connect v2 sign-in (FEAT-0023).
+/// `loginKeyResponse` of an App Connect v2 sign-in.
 const SYSTEM: [SystemDataContract; 4] = [
     SystemDataContract::DPNS,
     SystemDataContract::Dashpay,
@@ -33,7 +33,7 @@ const SYSTEM: [SystemDataContract; 4] = [
 ];
 
 /// Core block height at which Platform activated (the `mn_rr` locked height) on `network`, as the
-/// SDK's own trusted provider and Dash Evo Tool have it (R-6). It happened once: fixed, never
+/// SDK's own trusted provider and Dash Evo Tool have it. It happened once: fixed, never
 /// asked of the network (an SPV client cannot ask it anyway).
 pub(crate) fn platform_activation_height(network: evolite_api::Network) -> CoreBlockHeight {
     match network {
@@ -54,7 +54,7 @@ pub struct SpvContextProvider {
     /// Contracts the SDK fetched (with proofs) and handed back to us, and those the chain
     /// registered on putting them into the cache: proved in this run.
     registered: Arc<Mutex<HashMap<Identifier, Arc<DataContract>>>>,
-    /// The network's contracts kept on this computer (FEAT-0031 C5): asked last, never waited for.
+    /// The network's contracts kept on this computer: asked last, never waited for.
     contracts: Option<Arc<crate::platform::contracts::ContractCache>>,
 }
 
@@ -108,7 +108,7 @@ fn system_contract(
     Ok(Some(contract))
 }
 
-/// The configuration of token `token_id` from the contracts registered (FEAT-0019 АРХ-2): the SDK
+/// The configuration of token `token_id` from the contracts registered: the SDK
 /// asks for it to check a token transition's proof, and the contract, proved when it came in, has it.
 fn token_configuration(
     registered: &HashMap<Identifier, Arc<DataContract>>,
@@ -142,7 +142,7 @@ impl ContextProvider for SpvContextProvider {
         {
             return Ok(Some(contract));
         }
-        // FEAT-0031 C5: then the cache, without waiting for a write (`None`: the SDK reads it).
+        // Then the cache, without waiting for a write (`None`: the SDK reads it).
         Ok(self
             .contracts
             .as_ref()
@@ -167,7 +167,7 @@ impl ContextProvider for SpvContextProvider {
         ) {
             return Ok(Some(config));
         }
-        // FEAT-0031 C5 (review condition 2): then the cache's, checked against the contract's
+        // Then the cache's, checked against the contract's
         // own token id at that position.
         Ok(self
             .contracts
@@ -204,7 +204,7 @@ impl ContextProvider for SpvContextProvider {
     }
 
     fn get_platform_activation_height(&self) -> Result<CoreBlockHeight, ContextProviderError> {
-        // The process's network, chosen once at the start (FEAT-0037).
+        // The process's network, chosen once at the start.
         Ok(platform_activation_height(crate::network::current()))
     }
 }
@@ -239,7 +239,7 @@ impl ContextProvider for NotYet {
     }
 
     fn get_platform_activation_height(&self) -> Result<CoreBlockHeight, ContextProviderError> {
-        // The process's network, chosen once at the start (FEAT-0037).
+        // The process's network, chosen once at the start.
         Ok(platform_activation_height(crate::network::current()))
     }
 }
@@ -273,7 +273,7 @@ mod tests {
         assert!(Arc::ptr_eq(&contract, &again));
         let dashpay = SystemDataContract::Dashpay.id();
         assert!(system_contract(&cache, &dashpay, v14).unwrap().is_some());
-        // FEAT-0023: App Connect v2 publishes its response in this one.
+        // App Connect v2 publishes its response in this one.
         let app_connect = SystemDataContract::AppConnect.id();
         assert!(
             system_contract(&cache, &app_connect, v14)

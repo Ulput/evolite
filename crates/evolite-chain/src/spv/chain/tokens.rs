@@ -1,4 +1,4 @@
-//! Platform tokens read with proofs (FEAT-0019 part 3): a token or a contract by its id, and the
+//! Platform tokens read with proofs: a token or a contract by its id, and the
 //! contracts that carry a keyword. Each contract found is registered with the provider, so a
 //! later proof about its tokens (balances, a transfer) is checked against it (АРХ-2).
 
@@ -144,7 +144,7 @@ impl Chain {
 /// Contracts one keyword search reads at most.
 const KEYWORD_PAGE: u32 = 100;
 
-/// A keyword Platform keeps: 3 to 50 characters, lower case (FEAT-0019 АРХ-5). Another one is
+/// A keyword Platform keeps: 3 to 50 characters, lower case. Another one is
 /// not asked: nothing could match it.
 fn keyword_ok(keyword: &str) -> bool {
     (3..=50).contains(&keyword.chars().count()) && keyword.to_lowercase() == keyword
@@ -171,7 +171,7 @@ pub struct Facts {
     pub balances: std::collections::HashMap<String, u64>,
     pub paused: std::collections::HashMap<String, bool>,
     pub frozen: std::collections::HashMap<String, bool>,
-    /// What this identity may claim of each token (FEAT-0019 T-2.1, T-2.2); a token with nothing
+    /// What this identity may claim of each token (T-2.2); a token with nothing
     /// to claim has no entry.
     pub claims: std::collections::HashMap<String, super::token_actions::Claimable>,
     /// Each token's price and what may still be made of it (T-2.4); read at `read_ms`.
@@ -212,7 +212,7 @@ impl Chain {
         let sdk = self.sdk().await?;
         for batch in ids.chunks(PER_REQUEST) {
             self.ready()?;
-            // TokenReader R1 (SYNC-3): a batch's three reads at once, not one after another —
+            // TokenReader R1: a batch's three reads at once, not one after another —
             // a slow Platform costs the slowest of them, not their sum.
             let balances = TokenAmount::fetch_many(
                 &sdk,
@@ -266,7 +266,7 @@ pub type CrawlTokens = Vec<String>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CrawlFailure {
     /// A node asked to slow down (429, `ResourceExhausted`): wait this long. The node is not
-    /// held against (BUG-78): the search's requests turn the SDK's ban off.
+    /// held against: the search's requests turn the SDK's ban off.
     Slow(std::time::Duration),
     /// No complete answer within [`CRAWL_TIMEOUT`]: the search asks the same place again with
     /// a smaller page (architect's decision on batch 39).
@@ -349,7 +349,7 @@ impl Chain {
         settings.timeout = Some(CRAWL_TIMEOUT);
         let id = |bytes: &[u8; 32]| Identifier::from(*bytes);
         let mut found = Found::default();
-        // The contracts read with their proofs, for the cache (FEAT-0031 C5).
+        // The contracts read with their proofs, for the cache.
         let mut proved: Vec<Arc<DataContract>> = Vec::new();
         // A contract read with its proof: what the crawl keeps of it, and its tokens found.
         let mut read = |id: Identifier, contract: &DataContract| {
@@ -430,7 +430,7 @@ impl Chain {
                 Reply::Contracts(reads)
             }
         };
-        // FEAT-0031 C5: every contract the pass read with its proof is known to the provider now,
+        // Every contract the pass read with its proof is known to the provider now,
         // and kept by the caller with where the pass stands, in one transaction (condition 10).
         for contract in &proved {
             self.register(contract);
@@ -548,7 +548,7 @@ impl Chain {
         })
     }
 
-    /// The nonce of `identity` with `contract`, proved (BUG-205 r1 M1): every token write of the
+    /// The nonce of `identity` with `contract`, proved: every token write of the
     /// identity on a token of that contract moves it — from this device or another — and
     /// nothing else does, not anyone's transfer of the token to it. 0 before its first write.
     /// Its value only (`IDENTITY_NONCE_VALUE_FILTER`), not the missing-revision bits.

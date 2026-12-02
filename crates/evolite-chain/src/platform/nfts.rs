@@ -1,6 +1,6 @@
-//! The NFTs of the wallet's identities (FEAT-0055), each identity's list asked for in the
+//! The NFTs of the wallet's identities, each identity's list asked for in the
 //! background and kept; a snapshot shows the last ones found and asks again after [`REFRESH`].
-//! FEAT-0054: they are the instances the identity holds in collections of the evolite standard
+//! They are the instances the identity holds in collections of the evolite standard
 //! ([`crate::chain::Chain::standard_nfts`]); no partner contract is read any more.
 
 use evolite_api::{Nft, NftsStatus};
@@ -11,12 +11,12 @@ use std::time::{Duration, Instant};
 /// How often the list is asked for again while the wallet is open.
 const REFRESH: Duration = Duration::from_secs(60);
 /// How long an ask may take: Platform that does not answer is a failure to show with its
-/// reason, never an endless "Loading" (BUG-10); the list is asked for again after [`REFRESH`].
+/// reason, never an endless "Loading"; the list is asked for again after [`REFRESH`].
 pub const ASK_TIMEOUT: Duration = Duration::from_secs(60);
 /// An ask still "running" this long after it started is taken as lost (its task ended
 /// without an answer): the next snapshot asks again.
 const ASK_LOST: Duration = Duration::from_secs(90);
-/// FEAT-0054 (TEAM.md §8d-4): «Try again» asks no more often than this after the last ask.
+/// «Try again» asks no more often than this after the last ask.
 pub const RETRY_MIN: Duration = Duration::from_secs(30);
 
 /// Why the list did not come: Platform gave no answer within [`ASK_TIMEOUT`].
@@ -31,19 +31,19 @@ struct List {
     status: NftsStatus,
     asked: Option<Instant>,
     running: bool,
-    /// BUG-306: the identity's collections changed while its ask ran — that answer read the
+    /// The identity's collections changed while its ask ran — that answer read the
     /// old ones, so the list is asked again when it comes.
     again: bool,
 }
 
 #[derive(Default)]
 struct State {
-    /// FEAT-0055: every identity's own list, by its id (base58).
+    /// Every identity's own list, by its id (base58).
     lists: HashMap<String, List>,
 }
 
 /// The NFTs of the wallet's identities, each identity's list kept between snapshots
-/// (FEAT-0055: the Collection shows them all together).
+/// (the Collection shows them all together).
 #[derive(Clone, Default)]
 pub struct Nfts(Arc<Mutex<State>>);
 
@@ -53,7 +53,7 @@ impl Nfts {
     }
 
     /// The lists of `owners` (base58, in this order) together, where they stand as one, and each
-    /// one's own state (FEAT-0055 r1). As one: a failed list says so (what it found before
+    /// one's own state. As one: a failed list says so (what it found before
     /// stays), else one still on its way is «Loading» (what the others found is shown
     /// meanwhile), else «Ready». No owners: no identity. An owner never asked for is on its way.
     /// The lists of identities not in `owners` are dropped (r1: another or a deleted wallet's
@@ -121,7 +121,7 @@ impl Nfts {
             if list.running {
                 continue;
             }
-            // FEAT-0054: at once if the last ask is RETRY_MIN old, else as soon as it is.
+            // At once if the last ask is RETRY_MIN old, else as soon as it is.
             list.asked = list.asked.and_then(|at| {
                 let wait = RETRY_MIN.checked_sub(at.elapsed())?;
                 Instant::now().checked_sub(REFRESH.checked_sub(wait)?)
@@ -132,7 +132,7 @@ impl Nfts {
         }
     }
 
-    /// BUG-306: the identities' own collections were found (the Workshop's search ended): every
+    /// The identities' own collections were found (the Workshop's search ended): every
     /// list is asked again at the next snapshot — one asked meanwhile, when its answer comes —
     /// and an empty one stays «Looking» until then, not «no NFTs» read from no collections.
     pub fn collections_changed(&self) {
@@ -149,7 +149,7 @@ impl Nfts {
         }
     }
 
-    /// The answer to an ask for `owner`: the NFTs it holds (FEAT-0054: the evolite standard's,
+    /// The answer to an ask for `owner`: the NFTs it holds (the evolite standard's,
     /// [`crate::chain::Chain::standard_nfts`]).
     pub fn found(&self, owner: &str, result: Result<Vec<Nft>, String>) {
         let mut state = self.state();
@@ -165,7 +165,7 @@ impl Nfts {
             }
             Err(e) => list.status = NftsStatus::Failed(e),
         }
-        // BUG-306: read from the collections known before the change: asked again now, and an
+        // Read from the collections known before the change: asked again now, and an
         // empty answer is no «none» yet.
         if std::mem::take(&mut list.again) {
             list.asked = None;
@@ -199,7 +199,7 @@ mod tests {
         }
     }
 
-    /// BUG-10: an ask that never answers does not leave the Collection on "Loading" for good.
+    /// An ask that never answers does not leave the Collection on "Loading" for good.
     #[test]
     fn a_lost_ask_fails_and_is_asked_again() {
         let nfts = Nfts::default();
@@ -230,7 +230,7 @@ mod tests {
         assert!(!nfts.due(owner));
     }
 
-    /// BUG-306: the own collections found after a list was read from none — the list is asked
+    /// The own collections found after a list was read from none — the list is asked
     /// again at once, stays «Looking» meanwhile; one asked while they were being found is asked
     /// again when its (old) answer comes, and its empty answer is not «no NFTs».
     #[test]
@@ -267,7 +267,7 @@ mod tests {
         assert!(!nfts.due(owner), "an ask runs: none beside it");
         nfts.found(owner, Err(no_answer().into()));
         assert!(!nfts.due(owner), "the next one after REFRESH");
-        // FEAT-0054: not again within RETRY_MIN of the last ask…
+        // Not again within RETRY_MIN of the last ask…
         nfts.ask_now();
         assert!(!nfts.due(owner), "not within 30 s of the last ask");
         // …at once when it is that old.
@@ -287,8 +287,8 @@ mod tests {
         assert_eq!(shown().0.len(), 1);
     }
 
-    /// FEAT-0055: two identities' asks run side by side; each answer goes into its own list,
-    /// the Collection shows both together, and each one's own state (r1).
+    /// Two identities' asks run side by side; each answer goes into its own list,
+    /// the Collection shows both together, and each one's own state.
     #[test]
     fn each_identity_has_its_own_list_and_the_collection_shows_them_together() {
         let nfts = Nfts::default();
@@ -313,7 +313,7 @@ mod tests {
             (list.len(), status),
             (2, NftsStatus::Failed("network".into()))
         );
-        // r1: under the first one's chip its own state — ready, not the other's failure.
+        // Under the first one's chip its own state — ready, not the other's failure.
         assert_eq!(
             each,
             vec![
@@ -329,7 +329,7 @@ mod tests {
         assert!(nfts.shown(&["dave".to_string()]).0.is_empty());
     }
 
-    /// FEAT-0055 r1 (TEAM.md §8d В1): another wallet opens — its identities are other ones; the
+    /// Another wallet opens — its identities are other ones; the
     /// first wallet's lists are dropped from memory, and a late answer for them is too.
     #[test]
     fn another_wallets_identities_drop_the_first_ones_lists() {

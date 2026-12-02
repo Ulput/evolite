@@ -169,7 +169,7 @@ mod contract_tests {
     }
 }
 
-/// PV15 (the architect, 2026-11-27): the version the kept contracts are written and read at —
+/// The version the kept contracts are written and read at —
 /// a format on this computer's disk, not the reading of an answer: the newest this build knows,
 /// never the network's, which reads all the formats before it. At 15 a client's format is still
 /// 1, as at 14 (Drive alone stores 2, «compiled»: `contract_storage_serialization_version`), so
@@ -179,7 +179,7 @@ pub fn storage_version() -> &'static dpp::version::PlatformVersion {
     dpp::version::PlatformVersion::latest()
 }
 
-/// A proved contract as `tokens.json` keeps it (FEAT-0019 АРХ-2): Platform's own serialization,
+/// A proved contract as `tokens.json` keeps it: Platform's own serialization,
 /// at [`storage_version`].
 pub fn contract_bytes(contract: &DataContract) -> Result<Vec<u8>, String> {
     use dpp::serialization::PlatformSerializableWithPlatformVersion;
@@ -189,11 +189,11 @@ pub fn contract_bytes(contract: &DataContract) -> Result<Vec<u8>, String> {
 }
 
 /// A contract kept by [`contract_bytes`]; `None` when the bytes are not one. Decoded as untrusted
-/// but **without** DPP's full schema check, whatever its features (FEAT-0038 V1 r1 Must 2): the
+/// but **without** DPP's full schema check, whatever its features: the
 /// check at the newest version would refuse a contract lawful at the network's (the cache
 /// would read it from the network forever, a token would vanish), and the bytes are not trusted
 /// anyway — a disk is not a proof: what is read from here is never written with (C5 condition
-/// 1), and a proof made with another contract does not meet the signed root. PV15: at
+/// 1), and a proof made with another contract does not meet the signed root. At
 /// [`storage_version`], still without the full check — 15's rules (the decoding budget, 1 MiB)
 /// do not drop a contract proved at 14; a row that does not decode is «not kept», read again.
 pub fn contract_from_bytes(bytes: &[u8]) -> Option<DataContract> {
@@ -219,7 +219,7 @@ mod bytes_tests {
         );
     }
 
-    /// PV15 (the architect's conditions): a row written as the build of 5.0 wrote it — at 14 — is
+    /// A row written as the build of 5.0 wrote it — at 14 — is
     /// read by this build; a row at 15 too, the same bytes (a client's format is 1 at both); and
     /// one read and kept again at [`storage_version`] is the same contract, its bytes stable from
     /// then on. A token contract and a Workshop collection.

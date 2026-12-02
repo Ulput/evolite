@@ -1,4 +1,4 @@
-//! FEAT-0046: «Broadcast again» — the same signed bytes of a stuck payment of this wallet sent to
+//! «Broadcast again» — the same signed bytes of a stuck payment of this wallet sent to
 //! the nodes once more. Nothing is signed or spent anew: the txid is the same, so no second
 //! payment can come of it. dash-spv already does this every 10 minutes while evolite runs; the
 //! button is mostly for after a restart.
@@ -12,15 +12,14 @@ use super::Chain;
 /// Why a payment was not broadcast again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RebroadcastError {
-    /// No Core node is connected: nothing is tried (AC-T-T5).
+    /// No Core node is connected: nothing is tried.
     NoPeers,
     /// The wallet keeps no such transaction (its store was cleared, or it was abandoned — an
     /// abandoned one has no record left).
     NotFound,
-    /// Not one that is broadcast again: incoming, an asset lock, a withdrawal, a mixing round
-    /// (R-5, AC-T-T3).
+    /// Not one that is broadcast again: incoming, an asset lock, a withdrawal, a mixing round.
     NotOurs,
-    /// Another transaction of the wallet spends one of its coins: it was replaced (AC-T-T4).
+    /// Another transaction of the wallet spends one of its coins: it was replaced.
     Replaced,
     /// It is in a block already (review r1, Could 1): a frame with an older snapshot asked.
     Confirmed,
@@ -28,7 +27,7 @@ pub enum RebroadcastError {
     Failed(String),
 }
 
-/// AC-T-T4: whether another transaction of `all` spends one of `record`'s coins — then `record`
+/// Whether another transaction of `all` spends one of `record`'s coins — then `record`
 /// was replaced, and broadcasting it again would be a double spend the network refuses.
 pub fn replaced(record: &TransactionRecord, all: &[&TransactionRecord]) -> bool {
     let txid = record.transaction.txid();
@@ -45,7 +44,7 @@ pub fn replaced(record: &TransactionRecord, all: &[&TransactionRecord]) -> bool 
 }
 
 impl Chain {
-    /// FEAT-0046: sends the transaction `txid` of `wallet` to the nodes again, as it was signed.
+    /// Sends the transaction `txid` of `wallet` to the nodes again, as it was signed.
     /// Accepted and «not sure» are one for the person: broadcast (the architect, answer 4).
     pub async fn rebroadcast(
         &self,

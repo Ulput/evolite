@@ -17,7 +17,7 @@ use platform_wallet::{ManagedIdentity, derive_identity_auth_keypair};
 
 /// A new identity's keys: (id, purpose, level). DashPay needs ENCRYPTION to send contact
 /// requests and DECRYPTION to read them; TRANSFER moves credits.
-/// FEAT-0048: how many keys a new identity is made with (the pool fee grows with them).
+/// How many keys a new identity is made with (the pool fee grows with them).
 pub const NEW_IDENTITY_KEY_COUNT: usize = KEYS.len();
 
 const KEYS: [(u32, Purpose, SecurityLevel); 6] = [
@@ -129,12 +129,12 @@ pub fn to_api(managed: &ManagedIdentity) -> Identity {
             label: n.label.clone(),
             primary: i == 0,
             // A contested name platform-wallet lists as soon as it is sent: the core lays its own
-            // request over this (`name_requests::apply`, FEAT-0021 AC-T3).
+            // request over this (`name_requests::apply`).
             state: evolite_api::NameState::Registered,
             contest: None,
         })
         .collect();
-    // Disabled keys too, with when (FEAT-0020 АРХ-4): the keys screen shows them as such;
+    // Disabled keys too, with when: the keys screen shows them as such;
     // every «has a key for …» goes by `Identity::active_keys`.
     let keys = identity
         .public_keys()
@@ -177,7 +177,7 @@ pub fn to_api(managed: &ManagedIdentity) -> Identity {
         created_at: 0,
         created_block: 0,
         revision: identity.revision() as u32,
-        // `Real` says whether it was read in this run (BUG-338).
+        // `Real` says whether it was read in this run.
         read: false,
         read_failed: false,
         key_source: managed
@@ -191,7 +191,7 @@ pub fn to_api(managed: &ManagedIdentity) -> Identity {
         // As the choice of identities counts it (`Real::wallet`). Every caller picks the
         // wallet's identities with a slot only (`wallet_id == Some(id) &&
         // identity_index.is_some()`, as `platform_history`): one without would read as slot 0
-        // and be mixed with identity 0 in the top-up account and «Continue» (review r1, Should 2).
+        // and be mixed with identity 0 in the top-up account and «Continue».
         // default-ok: never none here: the callers pick identities with a slot only
         slot: managed.identity_index.unwrap_or_default(),
     }
@@ -292,7 +292,7 @@ const TOP_UP_GAP: usize = key_wallet::gap_limit::DEFAULT_SPECIAL_GAP_LIMIT as us
 const TOP_UP_MOST: usize = key_wallet::gap_limit::MAX_GAP_LIMIT as usize;
 
 /// The DIP-9 top-up addresses (`IdentityTopUp { registration_index: slot }`) of the wallet's
-/// identity slots, as scripts, derived from the open keys (BUG-57 follow-up). platform-wallet
+/// identity slots, as scripts, derived from the open keys. platform-wallet
 /// makes that account only when it builds a top-up, and a restore from the phrase has none,
 /// so [`lock_for`] cannot tell a restored top-up from another lock. Only public data is kept
 /// (the account xpub and its addresses); nothing is written to the wallet or the store.
@@ -418,7 +418,7 @@ pub struct Tracked {
     pub consumed: bool,
 }
 
-/// How the History shows a Core asset lock (`txid`), BUG-57: the identity it funded (`@name`,
+/// How the History shows a Core asset lock (`txid`): the identity it funded (`@name`,
 /// else the id; empty when not known), whether it registered it, and whether Platform took it.
 /// `paid`: [`lock_for`]; `tracked`: platform-wallet's entry, if it still has one; `consumed`:
 /// this data folder's store keeps the lock as consumed ([`crate::chain::consumed_locks`]);
@@ -470,7 +470,7 @@ pub fn lock_line(
             // Only what platform-wallet knows was consumed: tracked so, or kept so in this
             // folder's store (it keeps consumed rows for good, and does not reload them). Not
             // tracked says nothing: a lock built in another data folder, or one whose
-            // transaction was swept, is not tracked either (BUG-57 r1).
+            // transaction was swept, is not tracked either.
             let taken = consumed || tracked.is_some_and(|t| t.consumed);
             (
                 // default-ok: display only: unknown identity; credits say unknown
@@ -483,8 +483,8 @@ pub fn lock_line(
     }
 }
 
-/// The DPNS label a new identity is to get: `None` for no name or one of only spaces
-/// (FEAT-0014 R-7); a contested one is refused before any money moves.
+/// The DPNS label a new identity is to get: `None` for no name or one of only spaces; a contested
+/// one is refused before any money moves.
 pub fn new_identity_label(name: Option<&str>) -> Result<Option<String>, CoreError> {
     let Some(name) = name.map(str::trim).filter(|n| !n.is_empty()) else {
         return Ok(None);
@@ -499,9 +499,9 @@ pub fn new_identity_label(name: Option<&str>) -> Result<Option<String>, CoreErro
 }
 
 /// Keeps the name slot `index` is being made with, so a run cut short finishes it. A nameless
-/// identity keeps none (R-7) and drops one an earlier attempt in the same slot left there (one
+/// identity keeps none and drops one an earlier attempt in the same slot left there (one
 /// that failed before its lock): `nameless_slot` would take the slot for one cut short and
-/// «Continue» would register that old name (review r1 should 1).
+/// «Continue» would register that old name.
 pub fn remember_name(
     pending: &crate::pending::PendingNames,
     index: u32,
@@ -525,7 +525,7 @@ pub fn choose_created(
 
 /// "Continue" finished the identity of slot `index`: no name is pending for it any more, and
 /// it is the one actions go from, as one made at once (analyst-44): the banner the form put up
-/// waits for this choice (review r1 should 2).
+/// waits for this choice.
 pub fn finish_resumed(
     pending: &crate::pending::PendingNames,
     wallet: key_wallet_manager::WalletId,
@@ -602,7 +602,7 @@ mod tests {
         assert_ne!(registered, registered_by(&other).unwrap());
     }
 
-    /// BUG-57: a lock says whether it made the identity or topped it up, and whether Platform
+    /// A lock says whether it made the identity or topped it up, and whether Platform
     /// took it — "not added" only for the lock Identity offers to continue; once Platform took
     /// it the same line says "added".
     #[test]
@@ -681,7 +681,7 @@ mod tests {
             lock_line(&topup, Some(LockFor::TopUp(3)), None, true, false, &mine),
             ("@bob".into(), false, Credits::Added)
         );
-        // Not tracked and no consumed row here (r1 must): built in another data folder, or its
+        // Not tracked and no consumed row here: built in another data folder, or its
         // transaction swept — @bob's, but not said to be added.
         assert_eq!(
             lock_line(&topup, Some(LockFor::TopUp(3)), None, false, false, &mine),
@@ -722,7 +722,7 @@ mod tests {
 
     const PHRASE: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 
-    /// BUG-57: the wallet's own funding accounts tell what a lock is for, without
+    /// The wallet's own funding accounts tell what a lock is for, without
     /// platform-wallet's tracking (gone for a finished lock after a restart): the top-up of
     /// slot 2's identity, a registration, or neither.
     #[test]
@@ -816,7 +816,7 @@ mod tests {
         }
     }
 
-    /// BUG-57 follow-up: a wallet restored from the phrase has no top-up account (platform-wallet
+    /// A wallet restored from the phrase has no top-up account (platform-wallet
     /// makes one only to build a top-up), yet its past top-ups get their identity — by the
     /// top-up addresses of the found identities' slots, the very ones platform-wallet pays —
     /// and stay `Unknown` until the store says Platform took them.
@@ -953,7 +953,7 @@ mod tests {
         assert_eq!(t.lock_for(&chain[2]), None);
     }
 
-    /// FEAT-0014 AC-T2: an empty name (after trimming) is no name; a name is checked as
+    /// An empty name (after trimming) is no name; a name is checked as
     /// before, a contested one refused before any money moves.
     #[test]
     fn an_empty_name_makes_a_nameless_identity() {
@@ -971,12 +971,11 @@ mod tests {
         ));
     }
 
-    /// FEAT-0014 AC-T2, R-7, review r1 should 1: a nameless identity keeps no name in
+    /// A nameless identity keeps no name in
     /// `pending-names.json` — none of its own, and not the one an earlier named attempt in the
     /// same slot left there (it failed before its lock) — so after a restart `nameless_slot`
     /// (which looks only at the slots kept there) finds nothing and «Creation stopped» with the
-    /// old name is not shown; other slots stay; a named one is kept until its name is in DPNS
-    /// (AC-T3).
+    /// old name is not shown; other slots stay; a named one is kept until its name is in DPNS.
     #[test]
     fn a_nameless_identity_keeps_no_pending_name() {
         let dir = std::env::temp_dir().join(format!("evolite-f14-pending-{}", std::process::id()));
@@ -1014,7 +1013,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// FEAT-0014 AC-T4 (analyst-44): once made, the new identity is the chosen one — the same
+    /// Once made, the new identity is the chosen one — the same
     /// choice `ChooseIdentity` makes; a failure leaves the choice alone.
     #[test]
     fn the_new_identity_is_chosen_only_once_made() {
@@ -1029,11 +1028,11 @@ mod tests {
     }
 }
 
-/// Whose a key of an identity is (FEAT-0020 АРХ-1, AC-T1).
+/// Whose a key of an identity is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Owner {
     /// This phrase's DIP-13 key of the identity's slot, by the key's number: it can sign and be
-    /// shown (R-10).
+    /// shown.
     This,
     /// An app's, by the key ids its sign-in left on this computer (`connected_apps`): App
     /// Connect v2 keys come from per-sign-in paths, not from the identity's slot.
@@ -1069,7 +1068,7 @@ pub fn key_owner(
         .map_or(Owner::Other, |(_, app)| Owner::App(app.clone()))
 }
 
-/// A private key as it is shown (FEAT-0020 R-10): WIF, compressed, with the network's prefix
+/// A private key as it is shown: WIF, compressed, with the network's prefix
 /// (testnet 239, mainnet 204 as Dash Core), and the 32 bytes in hex. Wiped when dropped.
 pub struct SecretWords {
     pub wif: zeroize::Zeroizing<String>,
@@ -1119,7 +1118,7 @@ mod secret_tests {
         .unwrap()
     }
 
-    /// FEAT-0048 AC-T-2: an identity created from the pool in slot `s` has the keys of slot
+    /// An identity created from the pool in slot `s` has the keys of slot
     /// `s`, so a restored phrase finds it as any other: its MASTER key 0 hashes to what the
     /// search of the phrase's identities asks Platform for at that slot.
     #[test]
@@ -1150,7 +1149,7 @@ mod secret_tests {
         );
     }
 
-    /// FEAT-0020 AC-T10: WIF and hex of a known key on both networks (Dash Core's prefixes:
+    /// WIF and hex of a known key on both networks (Dash Core's prefixes:
     /// testnet 239 as Bitcoin's testnet, mainnet 204).
     #[test]
     fn wif_and_hex_on_both_networks() {
@@ -1171,7 +1170,7 @@ mod secret_tests {
         assert_eq!(back.to_bytes(), one.to_vec());
     }
 
-    /// FEAT-0020 AC-T10: the key shown is the one whose public key is the identity's — whole
+    /// The key shown is the one whose public key is the identity's — whole
     /// for ECDSA, by hash160; another key's bytes at that number give nothing.
     #[test]
     fn only_the_identitys_own_key_is_given() {
@@ -1203,7 +1202,7 @@ mod owner_tests {
     use super::*;
     use key_wallet::dashcore::hashes::hash160;
 
-    /// FEAT-0020 AC-T1: this wallet's key by its DIP-13 public key — whole for ECDSA, by
+    /// This wallet's key by its DIP-13 public key — whole for ECDSA, by
     /// hash160 for `ECDSA_HASH160`; an app's by the ids its sign-in left; anything else
     /// another's, also a key of the right number whose bytes differ.
     #[test]
@@ -1245,7 +1244,7 @@ mod owner_tests {
     }
 }
 
-/// BUG-290: the keys of `identity` that App Connect v2 registered from this phrase for an app's
+/// The keys of `identity` that App Connect v2 registered from this phrase for an app's
 /// encryption pair, with the contract each is bound to: an app's keys, made by this wallet —
 /// never «another wallet's». Found by the phrase alone, so after a restore too.
 pub fn app_encryption_keys(
@@ -1275,9 +1274,9 @@ pub fn app_encryption_keys(
         .collect()
 }
 
-/// This phrase's DIP-13 public keys of identity slot `slot` at the numbers `ids` (FEAT-0020
-/// АРХ-1): what [`key_owner`] compares an identity's keys with. Needs the open wallet; derived
-/// once per identity and revision by the caller.
+/// This phrase's DIP-13 public keys of identity slot `slot` at the numbers `ids`: what
+/// [`key_owner`] compares an identity's keys with. Needs the open wallet; derived once per identity
+/// and revision by the caller.
 pub fn this_wallet_keys(
     keys: &key_wallet::Wallet,
     slot: u32,

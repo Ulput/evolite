@@ -1,4 +1,4 @@
-//! The wallet's own search of the network for tokens (FEAT-0019 UC-1а, R-11), as a state that
+//! The wallet's own search of the network for tokens, as a state that
 //! says what to ask next and takes the answers. No network here: the caller asks Platform with
 //! proofs (`getDataContractsByRange`, `getDataContractsLatestVersions`, the contracts) and hands
 //! back only what was proved. The whole state is [`Cache`], kept on disk between runs, so a pass
@@ -550,7 +550,7 @@ mod tests {
         cache.begin();
         run(&mut cache, &mut net, 100);
         // Two new contracts, one with a token; contract 5 updated with a second token; contract
-        // 3 (no tokens) updated, read again as an update may bring a token (Should 1).
+        // 3 (no tokens) updated, read again as an update may bring a token.
         net.contracts.insert(id(8), (1, None));
         net.contracts.insert(id(9), (1, Some("T9".into())));
         net.contracts.insert(id(5), (2, Some("T5+".into())));

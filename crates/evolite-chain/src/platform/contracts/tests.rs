@@ -19,7 +19,7 @@ fn contract(n: u8, decimals: u8) -> Arc<DataContract> {
     ))
 }
 
-/// PV15 (b): a row says the network's protocol as the SDK sees it at the write — 14 on mainnet
+/// A row says the network's protocol as the SDK sees it at the write — 14 on mainnet
 /// while this build's newest is 15 — and the newest known before one is set.
 #[test]
 fn a_row_says_the_networks_protocol() {
@@ -301,7 +301,7 @@ fn a_page_and_its_pass_are_kept_together_or_not_at_all() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap().parent().unwrap());
 }
 
-/// FEAT-0031 stage 1: only the contracts that fit the NFT profile are listed, each checked
+/// Only the contracts that fit the NFT profile are listed, each checked
 /// once and its verdict kept (the next cache on the same file decodes nothing); a contract put
 /// again with a new body is checked again.
 #[test]

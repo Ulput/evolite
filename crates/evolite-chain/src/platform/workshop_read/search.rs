@@ -1,4 +1,4 @@
-//! FEAT-0054 part 2 (the architect's «Поправка», 2026-11-22): the collections an identity got NFTs
+//! The collections an identity got NFTs
 //! of without making them — from DocumentHistory, which the evolite standard's `nft` keeps
 //! (`keepsTransferHistory`, `keepsPurchaseHistory`): a `transfer` to it (index `to`:
 //! `toIdentityId`, `$createdAt`) and a `purchase` by it (index `buyer`: `$ownerId`,
@@ -33,7 +33,7 @@ pub struct Found {
     /// Contracts the identity bought an NFT of: a source it chose (its pictures drawn at once).
     #[serde(default)]
     pub bought: BTreeSet<String>,
-    /// BUG-330: the gifts to the identity were read from the start with BUG-321's History
+    /// The gifts to the identity were read from the start with the History
     /// lines. A cursor kept before (`false` in an older file) had passed gifts that never got a
     /// line, so they are read once more from the start; the `nftrecv:` key keeps each one line.
     #[serde(default)]
@@ -78,7 +78,7 @@ pub fn query(
     Ok(query)
 }
 
-/// BUG-321: a `transfer` to `identity` as a gift it got — its document, contract, instance,
+/// A `transfer` to `identity` as a gift it got — its document, contract, instance,
 /// giver (base58) and time (ms). `None` for one it made to itself («Take off sale» is a
 /// transfer to oneself: never «Received») or one to another.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,7 +111,7 @@ pub fn received_of(doc: &Document, identity: Identifier) -> Option<Received> {
     })
 }
 
-/// BUG-321 r2 Should (the architect): passes in a row a contract may be not read before it is
+/// Passes in a row a contract may be not read before it is
 /// taken as no NFT's until a restart — one never read would hold the identity's whole search
 /// (and the Collection) for good.
 pub const NOT_READ_PASSES: u8 = 3;
@@ -120,7 +120,7 @@ pub const NOT_READ_PASSES: u8 = 3;
 /// and the contracts given up on in it.
 pub type Kept = (Vec<Received>, Vec<String>);
 
-/// BUG-321 r1: of `gifts`, those of collections of the standard, by `fits` (a contract's
+/// Of `gifts`, those of collections of the standard, by `fits` (a contract's
 /// verdict, `None` when it was not read now). One not read fails the whole pass: the cursor
 /// stays and the gift is read again — skipped, the cursor would move past it and its line
 /// would never come (the key keeps it one line when it does). r2: `not_read` counts the passes
@@ -223,7 +223,7 @@ mod tests {
     /// The cursor moves to the newest time read, a contract is kept once, the kinds apart.
     #[test]
     fn what_is_found_is_added_and_the_cursor_moves() {
-        // A cursor whose gifts were read from the start already (BUG-330).
+        // A cursor whose gifts were read from the start already.
         let mut found = Found {
             gifts_from_start: true,
             ..Found::default()

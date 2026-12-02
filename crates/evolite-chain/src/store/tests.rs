@@ -605,7 +605,7 @@ fn only_coins_spent_in_a_block_are_claimed() {
     assert_eq!(claims.not_in_block, 2);
 }
 
-/// BUG-77 workarounds r1 should 1: a spend in a block without a ChainLock is not claimed. If
+/// A spend in a block without a ChainLock is not claimed. If
 /// that block is reorganized out while the store still holds its spender `InBlock`, a claim made
 /// at every start would hide the coin until a resync; only a ChainLock makes the spend final.
 #[test]
@@ -844,7 +844,7 @@ async fn the_load_claims_coins_spent_in_a_block_and_never_a_mempool_send() {
     let _ = std::fs::remove_dir_all(db.parent().unwrap());
 }
 
-/// BUG-64's rescan lowers the cursor with no record: the record keeps vouching for what it
+/// the rescan lowers the cursor with no record: the record keeps vouching for what it
 /// covered (those blocks were scanned with the contacts watched), the app stopped in the middle
 /// of the rescan or not. The rescan's own state (`mined.json`, the owed rescan) is not here.
 #[test]
@@ -873,7 +873,7 @@ fn a_rescan_without_a_record_keeps_the_record() {
     let _ = std::fs::remove_dir_all(db.parent().unwrap());
 }
 
-/// BUG-99, as the store of pass 13 held it: a contact's backfill brought the funding of a coin
+/// As the store of pass 13 held it: a contact's backfill brought the funding of a coin
 /// again, and the store wrote it back unspent. Its spender is in a block under the last ChainLock
 /// (`InBlock` for good: a catch-up never tells the record of the lock), so the coin is gone: the
 /// load neither counts it nor lets a later pass credit it.
@@ -1084,7 +1084,7 @@ fn is_spent(db: &Path, coin: OutPoint) -> Option<bool> {
     (spent || unspent).then_some(spent)
 }
 
-/// BUG-99b: a pass brings a coin's funding again after the coin was spent. The wallet did not
+/// A pass brings a coin's funding again after the coin was spent. The wallet did not
 /// credit it and says so, whichever the reason; the row stays spent. In the same round a coin
 /// the wallet did credit is written as ever.
 #[test]
@@ -1241,7 +1241,7 @@ fn a_swept_funding_that_comes_back_lands_unspent() {
     let _ = std::fs::remove_dir_all(db.parent().unwrap());
 }
 
-/// The branch BUG-99 added and only tested with `spent = 0`: a row already spent, spender in a
+/// The branch added once and only tested with `spent = 0`: a row already spent, spender in a
 /// block at or under the last ChainLock, is claimed; one block above it is not.
 #[test]
 fn a_spent_row_with_its_spender_under_the_chain_lock_is_claimed() {
@@ -1256,7 +1256,7 @@ fn a_spent_row_with_its_spender_under_the_chain_lock_is_claimed() {
     assert_eq!(claims.not_in_block, 1);
 }
 
-/// BUG-194 AC-T3а: the pools platform-wallet leaves out are written through our store — change
+/// The pools platform-wallet leaves out are written through our store — change
 /// past the first gap window (index 35 here), with its used flag — and an older snapshot does
 /// not take a used flag back.
 #[test]
@@ -1387,10 +1387,10 @@ fn pools_past_the_first_window_are_written_with_their_used_flags() {
     let _ = std::fs::remove_dir_all(db.parent().unwrap());
 }
 
-/// BUG-221 (the architect's p. 2): a payment between two identities of one wallet, recorded
-/// by its BIP44 input before the receiving DashPay account was registered; the account comes
-/// later (the DashPay sync), and the block is processed again (the contacts' rescan,
-/// BUG-150). The coin on the new account must be credited, chain-locked block or not.
+/// A payment between two identities of one wallet, recorded by its BIP44 input before the receiving
+/// DashPay account was registered; the account comes later (the DashPay sync), and the block is
+/// processed again (the contacts' rescan). The coin on the new account must be credited,
+/// chain-locked block or not.
 #[tokio::test]
 async fn a_coin_to_an_account_registered_after_its_tx_is_credited_on_the_rescan() {
     use key_wallet::dashcore::{BlockHash, Transaction, TxIn, TxOut};
@@ -1488,7 +1488,7 @@ async fn a_coin_to_an_account_registered_after_its_tx_is_credited_on_the_rescan(
     }
 }
 
-/// BUG-232 review r1 M1, qa-f29's tx1: our coin spent to another wallet with the change 3 past
+/// Qa-f29's tx1: our coin spent to another wallet with the change 3 past
 /// the change pool, both chain-locked, so the change was read as paid out; its address taken in.
 /// The wallet before the rescan, with tx1, the change's outpoint, and tx1's chain-locked context.
 struct PastTheGap {
@@ -1657,7 +1657,7 @@ fn restarted(db: &Path, coin: OutPoint) -> (Option<key_wallet::Utxo>, u64) {
     (held, info.balance().total())
 }
 
-/// BUG-232 review r1 M1 end to end, PV15: the rescan gives the change its coin in key-wallet
+/// End to end: the rescan gives the change its coin in key-wallet
 /// (upstream #1326); the coin of the outpoint owed is found there by its outpoint — tx1's record
 /// is corrected, no output of it is `Sent` any more — and the store keeps it: after a restart it
 /// is there, unspent. Mutant: the coins found by the role `Sent` again → red.
@@ -1708,7 +1708,7 @@ async fn a_change_taken_in_past_the_gap_gets_its_coin_on_the_rescan_and_the_stor
     let _ = std::fs::remove_dir_all(db.parent().unwrap());
 }
 
-/// PV15, the architect's (iii): closed after the rescan corrected tx1's row (the bridge writes
+/// The architect's (iii): closed after the rescan corrected tx1's row (the bridge writes
 /// it at once) and before evolite wrote the coin. A rescan would not give it again (the record
 /// owns it already); the store's own records prove it ours, so it is written back when the store
 /// opens, before the wallet is read: after the restart it is there, unspent, in the balance.
@@ -1752,7 +1752,7 @@ async fn a_change_closed_on_before_its_coin_was_written_is_there_after_a_restart
     let _ = std::fs::remove_dir_all(db.parent().unwrap());
 }
 
-/// PV15 (iii): no coin is written back for an output a stored record spends, nor for one of a
+/// No coin is written back for an output a stored record spends, nor for one of a
 /// record not finalized (in a block not chainlocked: it may still be undone). Mutants: the spent
 /// check off; the finality check off → red.
 #[tokio::test]
@@ -1889,7 +1889,7 @@ async fn a_change_spent_by_a_record_we_have_is_owed_nothing() {
     assert!(crate::convert::coins_of_owed(&info, &[OutPoint::new(tx1.txid(), 1)]).is_empty());
 }
 
-/// BUG-237: the row the store keeps for a transaction, read back from the SQLite store.
+/// The row the store keeps for a transaction, read back from the SQLite store.
 fn stored_row(
     store: &Store<platform_wallet_storage::sqlite::SqlitePersister>,
     txid: Txid,
@@ -1907,7 +1907,7 @@ fn records_round(records: Vec<TransactionRecord>) -> PlatformWalletChangeSet {
     })
 }
 
-/// BUG-237: the spending account's slice, then a rescan's DashPay slice in a later round — the
+/// The spending account's slice, then a rescan's DashPay slice in a later round — the
 /// row keeps the change (it was replaced by the DashPay slice alone: «Sent −0,1452581»).
 #[test]
 fn a_later_slice_does_not_write_over_the_stored_one() {
@@ -1933,7 +1933,7 @@ fn a_later_slice_does_not_write_over_the_stored_one() {
     assert_eq!(stored_row(&store, bip44.txid).output_details.len(), 2);
 }
 
-/// BUG-237 (the architect's condition 1): two slices of one transaction in ONE round give one
+/// Two slices of one transaction in ONE round give one
 /// row with both — the second does not write over the first in the same write.
 #[test]
 fn two_slices_in_one_round_are_one_row() {
@@ -1953,7 +1953,7 @@ fn two_slices_in_one_round_are_one_row() {
     assert_eq!(stored_row(&store, bip44.txid).output_details.len(), 2);
 }
 
-/// BUG-237: after a restart the merged row reads back whole — History's record of it is the
+/// After a restart the merged row reads back whole — History's record of it is the
 /// same, and the store's coins (where the balances come from) are not touched by the merge.
 #[test]
 fn a_merged_row_reads_back_the_same_after_a_restart() {
@@ -1988,7 +1988,7 @@ fn a_merged_row_reads_back_the_same_after_a_restart() {
     );
 }
 
-/// BUG-242 (platform #5716): an asset lock's transaction as the wallet records it when it is sent,
+/// An asset lock's transaction as the wallet records it when it is sent,
 /// and as it comes back after a resume — its record re-emitted with its block and no output
 /// details (the funding transaction re-inserted without the account's classification). `vout 0`
 /// is the credit burn, `vout 1` our change.
@@ -2054,7 +2054,7 @@ fn stored_height(db: &Path, txid: Txid) -> Option<u32> {
     .map(|h| h as u32)
 }
 
-/// BUG-242 test 1: the change of an asset lock sent before a close is in the store unconfirmed;
+/// The change of an asset lock sent before a close is in the store unconfirmed;
 /// after the resume its record comes back in a block with no output details (#5716's case). Our
 /// SQLite store takes a coin's confirmation from its transaction's height, not from the record's
 /// details: the change loads confirmed at that height, and is spent as final.
@@ -2143,7 +2143,7 @@ fn a_resumed_asset_locks_change_is_confirmed_by_its_record_in_a_block() {
     let _ = std::fs::remove_dir_all(db.parent().unwrap());
 }
 
-/// BUG-242 test 2 (the architect's): the app closed before the round with the change reached the
+/// The app closed before the round with the change reached the
 /// store — #5716's window between the send and the InstantLock. The store then has no record of
 /// the asset lock and no coin. Our store loads no records into the wallet, so after the resume the
 /// transaction comes as new: key-wallet classifies it, credits the change, and the record it emits

@@ -1,6 +1,6 @@
 //! What is read from Platform and sent to it: identities, DashPay, NFTs, its history and the
 //! shielded pool.
-// TECH-quality-stage1: bytes from elsewhere — indexing that can panic is said why it cannot.
+// Bytes from elsewhere — indexing that can panic is said why it cannot.
 #![warn(clippy::indexing_slicing)]
 
 pub mod contract_v1;
@@ -16,6 +16,6 @@ pub mod pool;
 pub mod pool_payout;
 pub mod token_history;
 pub mod workshop_read;
-// The real core asks the network with these from FEAT-0019 part 3; this goes then.
+// The real core is to ask the network with these once tokens are read from it; this goes then.
 #[allow(dead_code)]
 pub mod tokens;
