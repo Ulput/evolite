@@ -10,7 +10,7 @@ use evolite_chain::app_connect_v2;
 use super::app_connect2;
 use super::identity::own_spend;
 use crate::real::connected_apps::App;
-use crate::real::{AppJob, Real, journal, loaded, now};
+use crate::real::{AppJob, Real, journal, loaded, now, sent};
 
 /// A request evolite no longer has.
 fn out_of_date() -> CoreError {
@@ -127,7 +127,7 @@ impl Real {
             return Err(super::identity_keys::identity_busy());
         };
         let (chain, apps, refresh) = (self.chain.clone(), self.apps.clone(), self.refresher());
-        let journal = self.journal.clone();
+        let (journal, unclear) = (self.journal.clone(), self.unclear.clone());
         let contract = contract.to_owned();
         self.answer_later("task:disconnect_app", async move {
             let result = async {
@@ -137,6 +137,13 @@ impl Real {
                     .await
                     .map_err(CoreError::NotAvailable)?;
                 let me = app_connect2::base58(&who.id_bytes());
+                // BUG-363 (review 2026-12-02 M7): a change of this identity's keys not known to
+                // have gone through may still land — signed again now, paid twice.
+                if unclear.keys_on_their_way(&me) {
+                    return Err(CoreError::NotAvailable(
+                        tr!("The earlier change of keys may still go through: wait two minutes, then look at the keys again").into(),
+                    ));
+                }
                 let app = apps
                     .get(&contract, &me)
                     .filter(|a| a.session.is_some())
@@ -147,13 +154,68 @@ impl Real {
                 let acting = Some(me.clone());
                 let who_id = who.id;
                 let before = chain.identity_credits(&wallet, &who_id, false).await;
-                let done = app_connect2::disconnect(&chain, &wallet, &keys, who, &app, &apps).await;
+                let label = app_connect2::app_label(&app);
+                let kind = journal::Kind::AppDisconnect { app: label };
+                let ids = app_connect2::session_keys(&app, &who);
+                let who = if ids.is_empty() {
+                    who
+                } else {
+                    // BUG-363 (M7): the MASTER-signed change by the one rule
+                    // (TECH-after-send-outcome): an error after the send has the identity read
+                    // again — its keys off, done; else not known, kept, a repeat waits.
+                    // Moved into the send's own task: it holds the private halves of the keys.
+                    let send = {
+                        let (chain, wallet, keys) = (chain.clone(), wallet.clone(), keys.clone());
+                        let ids = ids.clone();
+                        async move {
+                            chain
+                                .send_key_update(&wallet, &keys, &who, Vec::new(), ids)
+                                .await
+                        }
+                    };
+                    let outcome = sent::run(
+                        send,
+                        sent::SEND_WAIT,
+                        |e: &String| sent::refused_before(e),
+                        || async { chain.sign_in_identity(&wallet, &keys).await.ok() },
+                        |again: &evolite_chain::app_chain::SignInIdentity| {
+                            app_connect2::all_off(&ids, &again.keys)
+                        },
+                    )
+                    .await;
+                    match outcome {
+                        sent::Outcome::Done(again) | sent::Outcome::Shown(again) => again,
+                        sent::Outcome::Refused(e) => {
+                            return Err(super::dashpay::dashpay_failure(e));
+                        }
+                        sent::Outcome::Unclear { late } => {
+                            let pending = sent::Pending::new(
+                                me.clone(),
+                                sent::Watch::Answer,
+                                Some(kind),
+                                before,
+                                acting,
+                            );
+                            let (chain, wallet, apps) =
+                                (chain.clone(), wallet.clone(), apps.clone());
+                            return Err(unclear.not_known(
+                                pending,
+                                late,
+                                journal.clone(),
+                                move |_, p| async move {
+                                    // Its late success: the app off the list, as a done one.
+                                    let _ = apps.put(app_connect2::disconnected(app, now()));
+                                    sent::line_after(chain, wallet, who_id, None, p).await
+                                },
+                            ));
+                        }
+                    }
+                };
+                let done = app_connect2::finish_disconnect(&chain, &wallet, &who, &app, &apps).await;
                 let after = match done {
                     Ok(()) => chain.identity_credits(&wallet, &who_id, true).await,
                     Err(_) => None,
                 };
-                let label = app_connect2::app_label(&app);
-                let kind = journal::Kind::AppDisconnect { app: label };
                 if let Some(line) = own_spend(&done, kind, before, after, acting) {
                     journal.add(line);
                 }

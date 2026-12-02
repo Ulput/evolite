@@ -115,6 +115,11 @@ impl Real {
                 tr!("Payments from a Platform address are not available on mainnet yet").into(),
             ));
         }
+        // BUG-363: an earlier payment from the addresses not known to have gone through may
+        // still land: another now could pay twice.
+        if self.unclear.credits_on_their_way(sent::ADDRESSES) {
+            return Err(sent::payment_on_its_way());
+        }
         if self.address_busy.swap(true, Ordering::SeqCst) {
             return Err(CoreError::NotAvailable(
                 tr!("A payment from the Platform address is on its way: wait for its answer first")
@@ -123,6 +128,7 @@ impl Real {
         }
         // Lowered on every way out of the task, a panic too (review r1, Should 1).
         let busy = Busy(self.address_busy.clone());
+        let unclear = self.unclear.clone();
         let chain = self.chain.clone();
         let dirty = self.dirty.clone();
         let journal = self.journal.clone();
@@ -196,14 +202,73 @@ impl Real {
                             .into(),
                     ));
                 }
+                // BUG-363 (code review 2026-12-02 H1): by the one rule (TECH-after-send-outcome).
+                // An error after the send is not «failed»: the addresses read again, proved,
+                // lower by what the payee receives show it done; else not known — kept, its late
+                // answer writes its line, and a repeat waits its quiet.
+                let held: u64 = credits_now.iter().sum();
+                let send = {
+                    let (chain, wallet, keys) = (chain.clone(), wallet.clone(), keys.clone());
+                    let (plan, balances) = (plan.clone(), balances.clone());
+                    async move {
+                        chain
+                            .address_pay(&wallet, &keys, payee, &plan, &balances)
+                            .await
+                    }
+                };
+                let outcome = sent::run(
+                    send,
+                    sent::SEND_WAIT,
+                    |e: &String| sent::refused_before(e),
+                    || async {
+                        chain
+                            .address_balances_now(&wallet)
+                            .await
+                            .ok()
+                            .map(|now| now.iter().map(|(_, c)| *c).sum::<u64>())
+                    },
+                    |now: &u64| sent::credits_down(Some(held), *now, plan.receives),
+                )
+                .await;
                 let AddressPaid {
                     before,
                     after,
                     document,
-                } = chain
-                    .address_pay(&wallet, &keys, payee, &plan, &balances)
-                    .await
-                    .map_err(dashpay_failure)?;
+                } = match outcome {
+                    sent::Outcome::Done(paid) => paid,
+                    sent::Outcome::Shown(after) => AddressPaid {
+                        before: held,
+                        after,
+                        document: None,
+                    },
+                    sent::Outcome::Refused(e) => return Err(dashpay_failure(e)),
+                    sent::Outcome::Unclear { late } => {
+                        let pending = sent::Pending::new(
+                            sent::ADDRESSES.to_owned(),
+                            sent::Watch::Credits,
+                            None,
+                            Some(held),
+                            None,
+                        );
+                        let (what, least) = (what.clone(), plan.spent());
+                        let moved = (plan.receives / evolite_api::address_plan::CREDITS_PER_DUFF) as Duffs;
+                        return Err(unclear.not_known(
+                            pending,
+                            late,
+                            journal.clone(),
+                            move |paid: AddressPaid, _| async move {
+                                journal::Entry {
+                                    at: now(),
+                                    what,
+                                    spent: duffs_up(paid.before.saturating_sub(paid.after).max(least)),
+                                    moved,
+                                    key: paid.document,
+                                    ..Default::default()
+                                }
+                            },
+                        ));
+                    }
+                };
                 // What left the addresses; the plan's fee when the read back did not move yet.
                 let spent = duffs_up(before.saturating_sub(after).max(plan.spent()));
                 let moved = (plan.receives / evolite_api::address_plan::CREDITS_PER_DUFF) as Duffs;
@@ -229,10 +294,12 @@ impl Real {
                 relayed: true,
             });
             drop(busy);
-            sending
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .answered(key, result.is_ok(), now());
+            // BUG-363: not known is maybe taken — «being sent» stays until its line comes.
+            sending.lock().unwrap_or_else(|e| e.into_inner()).answered(
+                key,
+                matches!(result, Ok(_) | Err(CoreError::Unclear)),
+                now(),
+            );
             dirty.store(true, Ordering::Relaxed);
             Event::Sent {
                 id: payment,

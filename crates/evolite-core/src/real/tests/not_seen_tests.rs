@@ -250,3 +250,214 @@ fn every_site_guards_before_its_write_and_keeps_what_it_did_not_see() {
         "(6) profile kept",
     );
 }
+
+/// BUG-363: one payment of credits by the one rule, over the real `sent::run` and `Unclear`:
+/// the payer's balance `before`, the send ending with `error` after it went out (`None`: done),
+/// the balance read again `now`. Returns the payment's answer and whether a repeat now is held.
+async fn credits_payment(
+    unclear: &sent::Unclear,
+    before: u64,
+    error: Option<&'static str>,
+    now: u64,
+) -> (Result<(), CoreError>, bool) {
+    const AMOUNT: u64 = 2_000;
+    if unclear.credits_on_their_way("me") {
+        return (Err(sent::payment_on_its_way()), true);
+    }
+    let send = async move {
+        match error {
+            Some(e) => Err(e.to_owned()),
+            None => Ok(()),
+        }
+    };
+    let outcome = sent::run(
+        send,
+        sent::SEND_WAIT,
+        |e: &String| sent::refused_before(e),
+        || async move { Some(now) },
+        |now: &u64| sent::credits_down(Some(before), *now, AMOUNT),
+    )
+    .await;
+    let answer = match outcome {
+        sent::Outcome::Done(()) | sent::Outcome::Shown(_) => Ok(()),
+        sent::Outcome::Refused(e) => Err(crate::real::platform_failure(e)),
+        sent::Outcome::Unclear { late } => Err(unclear.not_known(
+            sent::Pending::new(
+                "me".into(),
+                sent::Watch::Credits,
+                None,
+                Some(before),
+                Some("me".into()),
+            ),
+            late,
+            std::sync::Arc::new(journal::Journal::new(
+                std::env::temp_dir().join("evolite-test-bug363-unused.json"),
+            )),
+            |(), p| async move {
+                journal::Entry {
+                    identity: p.acting,
+                    ..Default::default()
+                }
+            },
+        )),
+    };
+    (answer, unclear.credits_on_their_way("me"))
+}
+
+/// BUG-363 (code review 2026-12-02 H1): a transfer of credits whose send timed out after it
+/// went out, the balance read again not lower — «not known» (`Unclear`), never «failed»; the
+/// person presses «Send» again: held, no second payment signed with the next nonce. The read
+/// showing the balance lower by the amount — done; a refusal before the send — failed, and a
+/// repeat may go. Mutants: the after-send error answered as failed; the guard removed; the read
+/// never showing it — red.
+#[tokio::test]
+async fn a_credits_payment_timed_out_after_its_send_is_unclear_and_not_repeated() {
+    let unclear = sent::Unclear::default();
+    let timeout = Some("Timeout: request timed out after 30s");
+    let (first, held) = credits_payment(&unclear, 10_000, timeout, 10_000).await;
+    assert_eq!(first, Err(CoreError::Unclear), "not known, not failed");
+    assert!(held, "the repeat waits");
+    let (again, _) = credits_payment(&unclear, 10_000, None, 7_000).await;
+    assert!(
+        matches!(again, Err(CoreError::NotAvailable(_))),
+        "held, not paid again: {again:?}"
+    );
+
+    let shown = sent::Unclear::default();
+    let (done, held) = credits_payment(&shown, 10_000, timeout, 7_900).await;
+    assert_eq!(done, Ok(()), "the read shows it gone: done");
+    assert!(!held);
+
+    let refused = sent::Unclear::default();
+    let not_enough = Some("Current credits balance 1 is not enough to pay 2 fee");
+    let (no, held) = credits_payment(&refused, 10_000, not_enough, 10_000).await;
+    assert_eq!(no, Err(CoreError::NotEnough), "refused before it went out");
+    assert!(!held, "a refusal holds nothing");
+}
+
+#[test]
+fn credits_are_down_only_by_the_amount_at_least() {
+    assert!(sent::credits_down(Some(10), 8, 2));
+    assert!(!sent::credits_down(Some(10), 9, 2));
+    assert!(!sent::credits_down(None, 0, 2), "not known before: never");
+}
+
+/// BUG-363: both payments of credits by the one rule in their text — the guard before the send,
+/// the send through `sent::run`, an after-send error kept as not known; «being sent» kept for
+/// it. Mutant: the old `.map_err(dashpay_failure)?` on the send — red.
+#[test]
+fn payments_of_credits_guard_before_and_keep_what_they_do_not_know() {
+    let identity = include_str!("../ops/identity.rs").replace("\r\n", "\n");
+    let credits = body(&identity, "fn send_credits(");
+    let credits = &credits[..credits.find("\n    }\n").unwrap_or(credits.len())];
+    before(
+        credits,
+        "unclear.credits_on_their_way(&acting)",
+        ".send_credits(",
+        "credits guard",
+    );
+    before(
+        credits,
+        ".send_credits(",
+        "sent::run(",
+        "credits by the one rule",
+    );
+    before(credits, "sent::run(", "unclear.not_known(", "credits kept");
+    assert!(
+        credits.contains("matches!(result, Ok(_) | Err(CoreError::Unclear))"),
+        "credits: «being sent» dropped as refused"
+    );
+    let addresses = include_str!("../ops/addresses.rs").replace("\r\n", "\n");
+    let pay = body(&addresses, "fn send_from_addresses(");
+    let pay = &pay[..pay.find("\n    }\n").unwrap_or(pay.len())];
+    before(
+        pay,
+        "self.unclear.credits_on_their_way(sent::ADDRESSES)",
+        ".address_pay(",
+        "addresses guard",
+    );
+    before(
+        pay,
+        ".address_pay(",
+        "sent::run(",
+        "addresses by the one rule",
+    );
+    before(pay, "sent::run(", "unclear.not_known(", "addresses kept");
+    assert!(
+        pay.contains("matches!(result, Ok(_) | Err(CoreError::Unclear))"),
+        "addresses: «being sent» dropped as refused"
+    );
+    for (f, what) in [(credits, "credits"), (pay, "addresses")] {
+        assert!(
+            !f.contains(".map_err(dashpay_failure)?;\n                // `send_credits` read")
+                && !f.contains(".address_pay(&wallet, &keys, payee, &plan, &balances)\n                    .await\n                    .map_err(dashpay_failure)?"),
+            "{what}: an after-send error answered as failed"
+        );
+    }
+}
+
+/// BUG-363 (review 2026-12-02 M7): «Disconnect» whose MASTER-signed change of keys is not known
+/// to have gone through holds the next change of the identity's keys — another «Disconnect»,
+/// App Connect, the keys screen. Mutant: `keys_on_their_way` blind to a disconnect — red.
+#[test]
+fn a_disconnect_not_known_holds_the_next_change_of_keys() {
+    let kind = journal::Kind::AppDisconnect { app: "app".into() };
+    let writes = paid_writes(sent::Watch::Answer, Some(kind), |u| {
+        u.keys_on_their_way("me")
+    });
+    assert_eq!(writes, 1, "the keys disabled once");
+}
+
+/// BUG-363 (review M4): a registration of a name sent and not known — «Unclear», not «failed»
+/// (the person repeating it would read «@x is taken» of their own name); its guard before the
+/// «free?» read and before the write. Mutants: the bare `return Err(e)`; the guard after
+/// `.name_available(` — red.
+#[test]
+fn a_name_registration_not_known_is_unclear_and_guarded_before_free() {
+    let identity = include_str!("../ops/identity.rs").replace("\r\n", "\n");
+    let add = body(&identity, "fn add_name(");
+    let add = &add[..add.find("\n    }\n").unwrap_or(add.len())];
+    before(
+        add,
+        "unclear.on_their_way(&acting, |p| claims(",
+        ".name_available(",
+        "name guard before «free?»",
+    );
+    before(
+        add,
+        ".add_name(",
+        "return Err(unclear.not_seen(",
+        "name: Unclear",
+    );
+    assert!(
+        !add.contains("return Err(e);"),
+        "name: an after-send error answered as failed"
+    );
+}
+
+/// BUG-363 (M7): «Disconnect» in its text — the guard before the signature, the change by the
+/// one rule, kept when not known. Mutant: the old `.map_err(dashpay_failure)?` — red.
+#[test]
+fn a_disconnect_guards_before_and_keeps_what_it_does_not_know() {
+    let jobs = include_str!("../ops/app_jobs.rs").replace("\r\n", "\n");
+    let f = body(&jobs, "fn disconnect_app(");
+    let f = &f[..f.find("\n    }\n").unwrap_or(f.len())];
+    before(
+        f,
+        "unclear.keys_on_their_way(&me)",
+        ".send_key_update(",
+        "disconnect guard",
+    );
+    before(
+        f,
+        ".send_key_update(",
+        "sent::run(",
+        "disconnect by the one rule",
+    );
+    before(f, "sent::run(", "unclear.not_known(", "disconnect kept");
+    let apps = include_str!("../ops/app_connect2.rs").replace("\r\n", "\n");
+    assert!(
+        !apps.contains(".send_key_update(wallet, keys, &who, Vec::new(), ids)"),
+        "the unguarded disconnect is gone"
+    );
+}

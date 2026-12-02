@@ -3074,5 +3074,6 @@
   "We search by any part: the start, the end or the middle": "주소의 어느 부분으로든 찾습니다: 처음, 끝 또는 중간",
   "Earlier addresses · {}": "이전 주소 · {}",
   "Always shown from": "항상 표시하는 발행자",
-  "Its pictures are drawn without asking": "이 발행자의 그림은 묻지 않고 표시됩니다"
+  "Its pictures are drawn without asking": "이 발행자의 그림은 묻지 않고 표시됩니다",
+  "The earlier payment may still go through: wait two minutes, then look at the History": "이전 결제가 아직 처리될 수 있습니다. 2분 기다린 후 기록을 확인하세요"
 }

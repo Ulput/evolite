@@ -3074,5 +3074,6 @@
   "We search by any part: the start, the end or the middle": "アドレスのどの部分でも検索できます：先頭、末尾、途中",
   "Earlier addresses · {}": "以前のアドレス · {}",
   "Always shown from": "常に表示する発行者",
-  "Its pictures are drawn without asking": "この発行者の画像は確認なしで表示されます"
+  "Its pictures are drawn without asking": "この発行者の画像は確認なしで表示されます",
+  "The earlier payment may still go through: wait two minutes, then look at the History": "前回の支払いがまだ完了する可能性があります。2分待ってから履歴を確認してください"
 }
