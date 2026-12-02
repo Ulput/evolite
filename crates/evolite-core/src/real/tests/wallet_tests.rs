@@ -1504,3 +1504,42 @@ async fn signing_a_message_waits_for_the_switch_and_a_short_message() {
     );
     assert_eq!(entry(&mut core, &id).wrong_tries, 0, "before the password");
 }
+
+/// BUG-365: a vault that could not be read is not a deleted wallet — only «not found» lets the
+/// folder go. `Path::exists` said false for any error, and the cleanup removed the folder with
+/// its vault (a network drive, an access rule, an antivirus holding `wallet.json`).
+#[test]
+fn a_vault_not_read_is_not_a_deleted_wallet() {
+    use std::io::{Error, ErrorKind};
+    assert!(vault_gone(Ok(false)), "not found: a deletion's leftover");
+    assert!(!vault_gone(Ok(true)), "there");
+    for kind in [
+        ErrorKind::PermissionDenied,
+        ErrorKind::Other,
+        ErrorKind::TimedOut,
+    ] {
+        assert!(!vault_gone(Err(Error::from(kind))), "{kind:?}: kept");
+    }
+}
+
+/// BUG-365: the start's sweep of `wallets/<network>/` takes only a wallet's folder (its name as
+/// `wallets::new_id` makes it) with no vault — not one the person put there, not the one about
+/// to open, not one with its vault.
+#[test]
+fn only_a_wallets_folder_without_its_vault_is_swept() {
+    let dir = fresh_dir("sweep-leftovers");
+    let net = wallets::network_dir(&dir);
+    for name in ["0badf00d", "1badf00d", "cafe0001", "my-backup"] {
+        std::fs::create_dir_all(net.join(name)).unwrap();
+    }
+    std::fs::write(net.join("1badf00d").join("wallet.json"), b"{}").unwrap();
+    clear_other_leftovers(&dir, "cafe0001");
+    assert!(!net.join("0badf00d").exists(), "a deletion's leftover goes");
+    assert!(net.join("1badf00d").exists(), "a wallet stays");
+    assert!(net.join("cafe0001").exists(), "the one opening stays");
+    assert!(
+        net.join("my-backup").exists(),
+        "not a wallet's folder: not ours to remove"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

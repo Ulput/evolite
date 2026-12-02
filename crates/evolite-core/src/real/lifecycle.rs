@@ -607,6 +607,13 @@ pub fn lock_data_dir(data_dir: &std::path::Path) -> std::io::Result<Option<std::
     }
 }
 
+/// BUG-365: whether a wallet's vault is known to be gone — the system says «not found». An
+/// error reading it (a network drive, an access rule, an antivirus holding the file) is not
+/// «gone»: `Path::exists` said false for any error, and the folder went with its vault.
+pub(super) fn vault_gone(probe: std::io::Result<bool>) -> bool {
+    matches!(probe, Ok(false))
+}
+
 /// A wallet folder without its vault is what a deletion left: the store, names,
 /// journal and contacts' addresses of a wallet no longer here. Removed before a store opens
 /// over them — tried for a while, since tasks of the deleted wallet may still be letting go.
@@ -615,7 +622,8 @@ pub(super) async fn clear_leftovers(paths: &Paths) -> bool {
     let Some(folder) = paths.vault.parent() else {
         return true;
     };
-    if paths.vault.exists() || !folder.exists() {
+    // BUG-365: only a vault known to be gone; one that could not be read keeps the folder.
+    if !vault_gone(paths.vault.try_exists()) || !folder.exists() {
         return true;
     }
     for _ in 0..40 {
@@ -696,16 +704,21 @@ pub(super) fn opening_wallet(data_dir: &std::path::Path) -> String {
 
 /// What deleted wallets (or onboardings left halfway) left in `wallets/<network>/`: folders
 /// without a vault, other than `keep` — the one about to open. Best effort: a folder still held
-/// is tried again at the next start or switch.
+/// is tried again at the next start or switch. BUG-365: only a wallet's folder by its name
+/// ([`wallets::is_id`]) — not one the person put there — and only with its vault known to be
+/// gone, not unread.
 pub(super) fn clear_other_leftovers(data_dir: &std::path::Path, keep: &str) {
     let Ok(entries) = std::fs::read_dir(wallets::network_dir(data_dir)) else {
         return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
+        let name = entry.file_name();
+        let name = name.to_str();
         if path.is_dir()
-            && entry.file_name().to_str() != Some(keep)
-            && !path.join("wallet.json").exists()
+            && name.is_some_and(wallets::is_id)
+            && name != Some(keep)
+            && vault_gone(path.join("wallet.json").try_exists())
         {
             let _ = std::fs::remove_dir_all(&path);
         }
