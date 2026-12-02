@@ -13,7 +13,7 @@ sha2 = { version = "0.10", default-features = false }
 # ("t", then "k", ...).
 serde_json = { version = "1", features = ["preserve_order"] }
 zeroize = "1"
-# Payment notes count characters as a person sees them (extended grapheme clusters, FEAT-0003).
+# Payment notes count characters as a person sees them (extended grapheme clusters).
 unicode-segmentation = "1"
 
 [lints]

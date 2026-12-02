@@ -43,14 +43,14 @@ pub struct Build {
     /// "Own node" is set: whether, never which.
     pub own_node: bool,
     pub demo: bool,
-    /// SEC-8 (Пр3): the build's features that matter: `dev-tools`, or empty.
+    /// The build's features that matter: `dev-tools`, or empty.
     pub features: &'static str,
     /// What `spv-network.log` holds (dev-tools builds): `network`, dash-spv's peer lines;
-    /// `custom`, the filter `EVOLITE_SPV_LOG` gave (BUG-221 trace); `none` in other builds.
+    /// `custom`, the filter `EVOLITE_SPV_LOG` gave; `none` in other builds.
     pub spv_log: &'static str,
 }
 
-/// An amount in duffs as the journal writes it (BUG-216): two significant digits, the rest
+/// An amount in duffs as the journal writes it: two significant digits, the rest
 /// zeros (125 342 101 → 120 000 000). The size stays for a report; the exact sum, which with
 /// the time finds a transaction on the chain, does not.
 pub fn rough(duffs: i64) -> i64 {
@@ -75,8 +75,8 @@ pub enum Record {
         peers: u32,
     },
     /// The SPV client started: its start (storage opened, the client spawned) took this long.
-    /// rust-dashcore 0.46 (PV15): no masternode replay of ours to count — TECH-spv-prune is
-    /// dropped — and platform-wallet does not show the engine's quorums.
+    /// rust-dashcore 0.46: no masternode replay of ours to count — the pruning of it is gone —
+    /// and platform-wallet does not show the engine's quorums.
     SpvStart {
         storage_ms: u64,
     },
@@ -103,13 +103,13 @@ pub enum Record {
     Screen {
         name: &'static str,
     },
-    /// BUG-71: in the first second of a screen, a kind of input that can scroll it came. Both are
+    /// In the first second of a screen, a kind of input that can scroll it came. Both are
     /// names fixed in the code: the screen's and the input's.
     ScrollMoved {
         screen: &'static str,
         cause: &'static str,
     },
-    /// BUG-71: in its first second, before the person scrolled it, a screen's main area left its
+    /// In its first second, before the person scrolled it, a screen's main area left its
     /// top by `px` points. The screen's name and a number.
     ScrollShift {
         screen: &'static str,
@@ -141,7 +141,7 @@ pub enum Record {
         op: &'static str,
         error: String,
     },
-    /// BUG-323: a proved read of an App Connect request failed: its stage (`group`, `contract`,
+    /// A proved read of an App Connect request failed: its stage (`group`, `contract`,
     /// `enc_keys`), the error's kind (type names only) and the protocol version the SDK saw —
     /// never the id or the error's text.
     ConnectRead {
@@ -149,7 +149,7 @@ pub enum Record {
         error: String,
         protocol: Option<u32>,
     },
-    /// BUG-350 (review nit): an app's spending is not known because one of its session keys has
+    /// An app's spending is not known because one of its session keys has
     /// no read budget — so QA tells it from «the app spent nothing». Once a run per key; the key's
     /// number only, no amount, no app, no identity.
     AppSpentUnknown {
@@ -168,7 +168,7 @@ pub enum Record {
     /// The last run ended without closing its window (a crash, a reset): the saved window
     /// size and placement were dropped, so a maximized window does not open again at once.
     WindowReset,
-    /// BUG-231 R-6: a payment to a contact was refused before the password because its channel
+    /// A payment to a contact was refused before the password because its channel
     /// is broken (its request points to a disabled key). No name, no id.
     ContactChannelBroken,
     /// Р1: an update check, by what came of it (`newer`, `same`, or why nothing was believed:
@@ -178,25 +178,25 @@ pub enum Record {
         result: &'static str,
         date: Option<String>,
     },
-    /// SEC-7: the warning before the phrase was shown on Linux, for this kind of session:
+    /// The warning before the phrase was shown on Linux, for this kind of session:
     /// `x11`, `wayland` or `unknown`. Never a word of the phrase.
     PhraseWarning {
         session: &'static str,
     },
-    /// What the load did with a wallet's saved DashPay backfill record (BUG-77): `kept`, `none`
+    /// What the load did with a wallet's saved DashPay backfill record: `kept`, `none`
     /// or `rejected_*` and why, and how many contacts the record taken back covers.
     Backfill {
         outcome: &'static str,
         contacts: u32,
     },
-    /// The store's spent coins claimed at the load (BUG-77): claimed, spent but with no spender
+    /// The store's spent coins claimed at the load: claimed, spent but with no spender
     /// in a block (not claimed), and claimed but still among the wallet's coins.
     SpentClaims {
         claimed: u32,
         not_in_block: u32,
         still_held: u32,
     },
-    /// The wallet's coins by kind of account (BUG-150): `when` at the unlock before the network and
+    /// The wallet's coins by kind of account: `when` at the unlock before the network and
     /// after the first filter pass; how many and their sum in duffs. Numbers only.
     Coins {
         when: &'static str,
@@ -204,11 +204,11 @@ pub enum Record {
         bip32: (u32, u64),
         dashpay: (u32, u64),
         coinjoin: (u32, u64),
-        /// After the unlock's move of contacts' coins out of account 0 (`unlock_rehomed`, BUG-148):
+        /// After the unlock's move of contacts' coins out of account 0 (`unlock_rehomed`):
         /// how many it moved. None on the other lines.
         moved: Option<u32>,
     },
-    /// A page of a token's history read (FEAT-0019 T-1.8): which side (`to`, `from`), why
+    /// A page of a token's history read: which side (`to`, `from`), why
     /// (`moved`: a balance moved; `asked`: History asked) and how many documents it had. Only
     /// counts: no token, identity, document id or amount.
     TokenHistory {
@@ -216,20 +216,20 @@ pub enum Record {
         why: &'static str,
         docs: u32,
     },
-    /// A rescan asked for the contacts' receiving accounts (BUG-221, SYNC-7): for how many, and
+    /// A rescan asked for the contacts' receiving accounts: for how many, and
     /// from which height (where the earliest of their contacts begins, else the birth).
     DashpayRescan {
         accounts: u32,
         from_height: u32,
     },
-    /// A rescan from the birth for the contacts' receiving accounts ran to its end (BUG-150): for
+    /// A rescan from the birth for the contacts' receiving accounts ran to its end: for
     /// how many accounts, how many history records it brought, how long it took.
     RescanDone {
         accounts: u32,
         found: u32,
         secs: u64,
     },
-    /// BUG-279 on rust-dashcore 0.46: unconfirmed spends not ours held our coins 24 h and were
+    /// On rust-dashcore 0.46: unconfirmed spends not ours held our coins 24 h and were
     /// abandoned: how many were due, how many removed anything, how many coins came free, whether
     /// a rescan was asked for them and whether the store's records were read. No txid.
     HeldExpired {
@@ -239,19 +239,19 @@ pub enum Record {
         rescan: bool,
         store_read: bool,
     },
-    /// PV15: coins a finalized stored record proves ours that the store had no row of, written
+    /// Coins a finalized stored record proves ours that the store had no row of, written
     /// back before the wallets were read (`Store::restore_record_coins`): how many, and whether
     /// the store took them. No outpoint.
     RecordCoinsRestored {
         restored: u32,
         written: bool,
     },
-    /// BUG-232 review r1 M1: the rescan after addresses were taken in past the gap is done; how
+    /// The rescan after addresses were taken in past the gap is done; how
     /// many coins of outputs once read as paid out the wallet has, written to the store.
     PastTheGapCoins {
         coins: u32,
     },
-    /// BUG-232: outputs paid to addresses of ours past the pools' gap were taken in: how many,
+    /// Outputs paid to addresses of ours past the pools' gap were taken in: how many,
     /// and the BIP44 account 0's change pool after it, its highest used and highest made index
     /// (counts only, no address).
     PastTheGap {
@@ -259,10 +259,10 @@ pub enum Record {
         change_used: u32,
         change_made: u32,
     },
-    /// A spend's price (TECH-price-check): the kind of spend, what the form promised, what was
+    /// A spend's price: the kind of spend, what the form promised, what was
     /// taken (`None`: not known, or refused), whether the balance covered the promise, and `ok` or
     /// the refusal's code; and the balance the core judged it by when it read one anew (`held`,
-    /// BUG-141: the form may have planned from a balance the core then proved smaller). Only the
+    /// the form may have planned from a balance the core then proved smaller). Only the
     /// price and that balance: no address, name, amount sent or text of the network.
     Price {
         what: &'static str,
@@ -276,7 +276,7 @@ pub enum Record {
     SyncStale {
         minutes: u32,
     },
-    /// SPV item 3 (TECH-finality-journal): a build of platform-wallet's own (`asset_lock` or
+    /// SPV item 3: a build of platform-wallet's own (`asset_lock` or
     /// `contact_pay`) began with the coins not final frozen — how many coins were in a block,
     /// InstantSend-locked by a lock verified in this run, locked by one not verified, and how many
     /// it froze. Counts of coins only: no txid, no amount.
@@ -288,16 +288,16 @@ pub enum Record {
         frozen: u32,
     },
     /// The InstantLock of one of the wallet's own transactions was verified in this run, so long
-    /// after the unlock (TECH-finality-journal). No txid.
+    /// after the unlock. No txid.
     OwnIslockVerified {
         since_unlock_s: u64,
     },
-    /// At the unlock: how many of the wallet's InstantLocks were kept from before (BUG-173), each
-    /// read «Confirmed · checking» until verified again (TECH-finality-journal).
+    /// At the unlock: how many of the wallet's InstantLocks were kept from before, each
+    /// read «Confirmed · checking» until verified again.
     KeptIslocks {
         count: u32,
     },
-    /// BUG-260: the CoinJoin account's denominations by their rounds — counts of coins only, no
+    /// The CoinJoin account's denominations by their rounds — counts of coins only, no
     /// amounts and no outpoints — written when they change: a «Mixed» lower than another wallet's
     /// is seen without a copy of the store.
     MixedRounds {
@@ -306,17 +306,17 @@ pub enum Record {
         full: u32,
         unknown: u32,
     },
-    /// «Mode» switched to Advanced or Simple (FEAT-0040…0046): only that, as 1 or 0.
+    /// «Mode» switched to Advanced or Simple: only that, as 1 or 0.
     AdvancedFeatures {
         on: bool,
     },
     /// Whether the open wallet's phrase and seed are locked to RAM, out of the page file
-    /// (SEC-5, `evolite-memlock`): once a run; when not, why (`quota` or `other`).
+    /// (`evolite-memlock`): once a run; when not, why (`quota` or `other`).
     Memlock {
         ok: bool,
         error: &'static str,
     },
-    /// The first fresh picture of an area since the unlock (the sync-speed plan §4, SYNC-0):
+    /// The first fresh picture of an area since the unlock (the sync-speed plan §4):
     /// `what` (identities, balances, names, contacts_named, token_rows, nfts, history, pool),
     /// seconds since the unlock, and from this computer's store or the network ([`fresh`]).
     Fresh {
@@ -325,13 +325,13 @@ pub enum Record {
         from: &'static str,
     },
     /// Platform's proved reads may go, so long after the unlock; by quorums from the disk or
-    /// the network (SYNC-0). Once per unlock.
+    /// the network. Once per unlock.
     PlatformReady {
         since_unlock_s: u64,
         quorums: &'static str,
     },
     /// A pass reading the Platform history: identities, queries sent, how long, and how many
-    /// identities failed (SYNC-0). Counts only.
+    /// identities failed. Counts only.
     HistoryPass {
         identities: u32,
         requests: u32,
@@ -344,8 +344,8 @@ pub enum Record {
         cached: u32,
         ms: u64,
     },
-    /// FEAT-0020-resend: a batch of contact requests sent again stopped — numbers only, no ids
-    /// or names (AC-T9).
+    /// A batch of contact requests sent again stopped — numbers only, no ids
+    /// or names.
     ContactResend {
         asked: u32,
         sent: u32,
@@ -354,10 +354,10 @@ pub enum Record {
         version_full: u32,
         unclear: u32,
     },
-    /// BUG-240: one read of the shielded pool, when it differs from the last one written —
+    /// One read of the shielded pool, when it differs from the last one written —
     /// numbers only, no address or note: the ledger's state (`ready`, `restore_incomplete`,
     /// `unbound`, `error`), whether the wallet's account is among its accounts, its spendable
-    /// credits (rough, BUG-216), the unspent notes read from the store and their sum (rough), and
+    /// credits (rough), the unspent notes read from the store and their sum (rough), and
     /// whether those came fresh or, the store busy, from the last read (`notes`: `fresh` /
     /// `cache`), the last scanned index and where the balance comes from (`scanned`,
     /// `restored`, `none`).
@@ -371,13 +371,13 @@ pub enum Record {
         source: &'static str,
         notes: &'static str,
     },
-    /// BUG-240 r2: a pass of the pool's background scan ended — how many wallets it scanned
+    /// A pass of the pool's background scan ended — how many wallets it scanned
     /// (`ok`), skipped and failed, the notes it found and the entries it scanned, and the kind of
     /// a failure (`timeout`, `not_ready`, `quorum_wait`, `proof`, `network`, `other`; never its
     /// words).
-    /// BUG-240 r3: `repeated` — how many more passes ended the same way after this line was
+    /// `repeated` — how many more passes ended the same way after this line was
     /// first written (written again with it when the outcome changes; 0 on the first).
-    /// BUG-240 r4: `stale_retries` — the SDK's retries for a node behind since the last pass
+    /// `stale_retries` — the SDK's retries for a node behind since the last pass
     /// (all Platform reads in that time, the pass's mostly); `None` where they are not counted
     /// (builds without dev-tools install no `tracing` subscriber).
     PoolPass {
@@ -390,17 +390,17 @@ pub enum Record {
         repeated: u32,
         stale_retries: Option<u32>,
     },
-    /// The token rows' facts read: tokens, queries, how long (SYNC-0).
+    /// The token rows' facts read: tokens, queries, how long.
     TokenFacts {
         tokens: u32,
         requests: u32,
         ms: u64,
     },
-    /// A token's page read, how long (SYNC-0).
+    /// A token's page read, how long.
     TokenPage {
         ms: u64,
     },
-    /// A funding of the Platform address went to Platform (BUG-171, QA's AC-T5): by which proof
+    /// A funding of the Platform address went to Platform (QA checks it): by which proof
     /// of its lock (`instant` or `chain`), the duffs locked and what the address gained (`None`:
     /// not known, or refused) — what Platform kept is the difference. Kinds and amounts only:
     /// no txid, no address.
@@ -409,14 +409,14 @@ pub enum Record {
         locked: evolite_api::Duffs,
         credited: Option<evolite_api::Duffs>,
     },
-    /// FEAT-0048 r1 Should 1: an identity created from the pool: the exit (one of the network's
+    /// An identity created from the pool: the exit (one of the network's
     /// fixed amounts) and the fee Platform took from it, exact — the shown fee is tuned by
     /// these. No id, no name.
     IdentityFromPoolFee {
         exit: evolite_api::Duffs,
         fee: evolite_api::Duffs,
     },
-    /// A stage of the token search ended (BUG-136, the architect's measure): its name, fixed in
+    /// A stage of the token search ended (the architect's measure): its name, fixed in
     /// the code (`pages`, `ids`, `versions`, `contracts`, `balances`), its requests and its ms.
     /// Counts only: no id, no token, no amount.
     TokenSearchStage {
@@ -424,7 +424,7 @@ pub enum Record {
         requests: u32,
         ms: u64,
     },
-    /// A «Workshop» series run ended (FEAT-0038): its writes and how they stand, and its ms.
+    /// A «Workshop» series run ended: its writes and how they stand, and its ms.
     /// Numbers only: no id, no serial.
     SeriesEnded {
         total: u32,
@@ -441,7 +441,7 @@ pub enum Record {
         ms: u64,
     },
     /// A pass of the token search ended: the network's contracts, the token ids among them, the
-    /// identities whose balances were asked, and its ms. Counts only. BUG-345: every pass says
+    /// identities whose balances were asked, and its ms. Counts only. Every pass says
     /// how it ended — `done`, `failed` (the contracts), `balances_failed`, `stopped` (a lock,
     /// another wallet, a newer pass), `lost` (its balances' worker gone) — and a failure its
     /// kind (`why`), never its text (it may name a contract or an identity).
@@ -453,13 +453,13 @@ pub enum Record {
         identities: u32,
         ms: u64,
     },
-    /// The network's contracts kept on this computer after a pass (FEAT-0031 C5): how many,
+    /// The network's contracts kept on this computer after a pass: how many,
     /// and the bytes of their bodies. Counts only.
     ContractsCached {
         rows: u64,
         bytes: u64,
     },
-    /// A contract registered by the wallet (FEAT-0038 module V1), for the fee's calibration:
+    /// A contract registered by the wallet, for the fee's calibration:
     /// its document types, indexes and keywords, its size, the estimate and what was charged
     /// (duffs; `None` when the read after it failed), the protocol, the ms, and whether it was
     /// found after a lost answer. Numbers only: no contract id, no owner.
@@ -474,7 +474,7 @@ pub enum Record {
         ms: u64,
         recovered: bool,
     },
-    /// A name search for the suggestions ended (FEAT-0039, AC-A8): how many names, and whether
+    /// A name search for the suggestions ended: how many names, and whether
     /// they came from the session's cache without asking the network. Never the text typed,
     /// the names or the pictures' addresses.
     NameSearch {
@@ -578,7 +578,7 @@ impl Record {
                 coinjoin,
                 moved,
             } => {
-                // Sums rough (BUG-216): an exact one finds the wallet's coins on the chain.
+                // Sums rough: an exact one finds the wallet's coins on the chain.
                 let mut fields = json!({
                     "k": "coins", "when": when,
                     "bip44": [bip44.0, rough(bip44.1 as i64)], "bip32": [bip32.0, rough(bip32.1 as i64)],
@@ -637,7 +637,7 @@ impl Record {
                 reason,
                 held,
             } => json!({
-                // The balance rough (BUG-216); the price itself is a fee.
+                // The balance rough; the price itself is a fee.
                 "k": "price", "what": what, "declared": declared, "actual": actual,
                 "enough": enough, "reason": reason, "held": (*held).map(rough),
             }),
@@ -751,7 +751,7 @@ impl Record {
                 locked,
                 credited,
             } => json!({
-                // The amounts rough (BUG-216); what Platform kept, a fee, exact.
+                // The amounts rough; what Platform kept, a fee, exact.
                 "k": "address_fund", "proof": proof, "locked": rough(*locked),
                 "credited": (*credited).map(rough),
                 "kept": (*credited).map(|c| locked.saturating_sub(c)),
@@ -949,22 +949,22 @@ pub fn init(dir: &Path) {
     }
 }
 
-/// BUG-240 r4: the SDK's retries for a node behind since they were last taken.
+/// The SDK's retries for a node behind since they were last taken.
 static STALE_RETRIES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 /// Whether anything counts them (a dev-tools build's `tracing` layer).
 static STALE_COUNTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// BUG-240 r4: from now on the SDK's retries for a node behind are counted ([`stale_retry`]).
+/// From now on the SDK's retries for a node behind are counted ([`stale_retry`]).
 pub fn count_stale_retries() {
     STALE_COUNTED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// BUG-240 r4: the SDK asked another node, this one behind.
+/// The SDK asked another node, this one behind.
 pub fn stale_retry() {
     STALE_RETRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// BUG-240 r4: the retries for a node behind since the last call; `None` when not counted.
+/// The retries for a node behind since the last call; `None` when not counted.
 pub fn take_stale_retries() -> Option<u32> {
     STALE_COUNTED
         .load(std::sync::atomic::Ordering::Relaxed)
@@ -1103,7 +1103,7 @@ impl Writer {
     }
 }
 
-/// The unlock's clock and the (area, source) pairs said since (SYNC-0): one process, one open
+/// The unlock's clock and the (area, source) pairs said since: one process, one open
 /// wallet at a time.
 /// The unlock's instant and the (area, source) pairs said since.
 type FreshState = Option<(
@@ -1146,7 +1146,7 @@ fn fresh_once(what: &'static str, from: &'static str) -> bool {
     true
 }
 
-/// Platform's proved reads may go now (SYNC-0): `quorums` from the `disk` or the `network`. Once
+/// Platform's proved reads may go now: `quorums` from the `disk` or the `network`. Once
 /// per unlock.
 pub fn platform_ready(quorums: &'static str) {
     let since = {
@@ -1176,7 +1176,7 @@ fn fresh_test_lock() -> std::sync::MutexGuard<'static, ()> {
 mod tests {
     use super::*;
 
-    /// BUG-279 on 0.46: an expiry pass is journaled as its counts and two flags, nothing else.
+    /// On 0.46: an expiry pass is journaled as its counts and two flags, nothing else.
     #[test]
     fn a_held_expiry_is_its_counts_only() {
         let line = Record::HeldExpired {
@@ -1193,7 +1193,7 @@ mod tests {
         );
     }
 
-    /// BUG-323: a failed read of an App Connect request is journaled as its stage, the error's
+    /// A failed read of an App Connect request is journaled as its stage, the error's
     /// kind and the protocol version — never the group's or contract's id, never the text.
     #[test]
     fn a_connect_read_is_its_stage_kind_and_protocol_only() {
@@ -1210,7 +1210,7 @@ mod tests {
         assert!(!line.contains("8mjm") && !line.contains("bad"), "{line}");
     }
 
-    /// BUG-350: an app's spending not known is journaled as the key's number only.
+    /// An app's spending not known is journaled as the key's number only.
     #[test]
     fn an_unknown_apps_spending_is_the_key_number_only() {
         let line = Record::AppSpentUnknown { key: 9 }.line(UNIX_EPOCH);
@@ -1220,7 +1220,7 @@ mod tests {
         );
     }
 
-    /// FEAT-0019 T-1.8: a page of a token's history is journaled as counts only — no token,
+    /// A page of a token's history is journaled as counts only — no token,
     /// identity, document id or amount can be in its line.
     #[test]
     fn a_token_history_page_is_counts_only() {
@@ -1276,7 +1276,7 @@ mod tests {
         assert_eq!(civil(11_016), (2000, 2, 29));
     }
 
-    /// BUG-148: the coins line after the unlock's move carries how many moved; the other coins
+    /// The coins line after the unlock's move carries how many moved; the other coins
     /// lines read as before, without it. Numbers only.
     #[test]
     fn a_coins_line_says_how_many_moved_only_after_the_move() {
@@ -1295,7 +1295,7 @@ mod tests {
         assert!(!coins("unlock", None).line(UNIX_EPOCH).contains("moved"));
     }
 
-    /// BUG-71: a shift line is the screen's name and a number of points, nothing else.
+    /// A shift line is the screen's name and a number of points, nothing else.
     #[test]
     fn a_shift_line_is_the_screen_and_the_points_only() {
         let record = Record::ScrollShift {
@@ -1312,7 +1312,7 @@ mod tests {
         assert_eq!(line.as_object().unwrap().len(), 4, "{line}");
     }
 
-    /// BUG-71: a scroll line is the screen and the cause, names of the code, nothing else.
+    /// A scroll line is the screen and the cause, names of the code, nothing else.
     #[test]
     fn a_scroll_line_is_the_screen_and_the_cause_only() {
         let record = Record::ScrollMoved {
@@ -1348,8 +1348,8 @@ mod tests {
         }
     }
 
-    /// PV15: the SPV start's line is how long the start took, nothing else (the masternode
-    /// replay's counts went with TECH-spv-prune).
+    /// The SPV start's line is how long the start took, nothing else (the masternode
+    /// replay's counts went with its pruning).
     #[test]
     fn the_spv_start_line_is_its_milliseconds_only() {
         let fields = Record::SpvStart { storage_ms: 840 }.fields();
@@ -1360,7 +1360,7 @@ mod tests {
         assert_eq!(fields["storageMs"], 840);
     }
 
-    /// BUG-136: the token search's lines are counts and ms, nothing of the wallet.
+    /// The token search's lines are counts and ms, nothing of the wallet.
     #[test]
     fn the_token_search_lines_are_counts_only() {
         let stage = Record::TokenSearchStage {
@@ -1436,7 +1436,7 @@ mod tests {
         }
     }
 
-    /// FEAT-0039 AC-A8: a name search's line is a count and a flag, nothing typed.
+    /// A name search's line is a count and a flag, nothing typed.
     #[test]
     fn the_name_search_line_is_a_count_and_a_flag() {
         let fields = Record::NameSearch {
@@ -1468,7 +1468,7 @@ mod tests {
         assert!(!line.contains("192.168"), "{line}");
     }
 
-    /// AC-T3: a price record holds its five fields, and none of them can hold text of the
+    /// A price record holds its five fields, and none of them can hold text of the
     /// person's: the names are the code's, the rest are numbers and a flag.
     #[test]
     fn a_price_record_is_only_the_price() {
@@ -1500,7 +1500,7 @@ mod tests {
         assert!(value["actual"].is_null());
     }
 
-    /// BUG-171 (QA's AC-T5): the funding line says the lock's proof and the amounts, and holds
+    /// The funding line says the lock's proof and the amounts, and holds
     /// nothing else — no txid, no address.
     #[test]
     fn an_address_fund_record_is_the_proof_and_the_amounts() {
@@ -1525,7 +1525,7 @@ mod tests {
         );
         assert_eq!(value["k"], "address_fund");
         assert_eq!(value["proof"], "chain");
-        // BUG-216: the amounts rough, what Platform kept (a fee) exact.
+        // The amounts rough, what Platform kept (a fee) exact.
         assert_eq!(value["locked"], 110_000);
         assert_eq!(value["credited"], 97_000);
         assert_eq!(value["kept"], 14_936);
@@ -1535,7 +1535,7 @@ mod tests {
         );
     }
 
-    /// TECH-finality-journal: the three lines of the coins' finality, each its own kind with
+    /// The three lines of the coins' finality, each its own kind with
     /// its counts and nothing else — no txid, no amount.
     #[test]
     fn the_finality_lines_are_counts_only() {
@@ -1606,7 +1606,7 @@ mod tests {
         }
     }
 
-    /// BUG-216: two significant digits, either sign; small amounts as they are.
+    /// Two significant digits, either sign; small amounts as they are.
     #[test]
     fn an_amount_in_the_journal_is_rough() {
         assert_eq!(rough(125_342_101), 120_000_000);
@@ -1616,7 +1616,7 @@ mod tests {
         assert_eq!(rough(i64::MAX) / 10_i64.pow(17), 92);
     }
 
-    /// BUG-216: no exact balance or sum of coins in the journal.
+    /// No exact balance or sum of coins in the journal.
     #[test]
     fn coins_and_a_price_have_no_exact_sums() {
         let coins = Record::Coins {
@@ -1649,7 +1649,7 @@ mod tests {
         );
     }
 
-    /// SEC-5: the memlock line is whether it held and, when not, why; no address.
+    /// The memlock line is whether it held and, when not, why; no address.
     #[test]
     fn the_memlock_line_is_ok_or_why() {
         let ok = Record::Memlock {
@@ -1672,7 +1672,7 @@ mod tests {
         );
     }
 
-    /// SYNC-0: `fresh` says each area and source once per unlock; a new unlock says it again.
+    /// `fresh` says each area and source once per unlock; a new unlock says it again.
     #[test]
     fn fresh_is_said_once_per_area_and_source_until_the_next_unlock() {
         let _guard = fresh_test_lock();
@@ -1687,7 +1687,7 @@ mod tests {
         assert!(fresh_once("history_test", "store"), "again after an unlock");
     }
 
-    /// SYNC-0: the sync-speed plan's lines hold their counts and names only.
+    /// The sync-speed plan's lines hold their counts and names only.
     #[test]
     fn the_sync_speed_lines_are_counts_only() {
         for (record, keys) in [

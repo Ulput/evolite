@@ -1,4 +1,4 @@
-//! What a payment note may hold (FEAT-0003, AC-T2): the same rules for the form that takes it
+//! What a payment note may hold: the same rules for the form that takes it
 //! and for the core that keeps it. A note is one line of 1–140 extended grapheme clusters (what
 //! a person sees as one character: an emoji with its modifiers, an Arabic letter with its
 //! marks) and at most 1024 bytes of UTF-8. Control characters and the characters that override

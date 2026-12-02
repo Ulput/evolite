@@ -1,5 +1,5 @@
-//! FEAT-0020: a change of an identity's keys refused before the password, in words — the same
-//! from the real core and the demo (R-2, R-3, AC-T2).
+//! A change of an identity's keys refused before the password, in words — the same
+//! from the real core and the demo.
 
 use evolite_api::key_plan::KeyRefusal;
 

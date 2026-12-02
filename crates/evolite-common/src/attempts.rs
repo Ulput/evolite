@@ -1,18 +1,18 @@
-//! Wrong passwords in a row and the pause after them (FEAT-0002): the scale, and the count of
+//! Wrong passwords in a row and the pause after them: the scale, and the count of
 //! each wallet in memory. Both cores keep it — the real one also in the wallet's folder
 //! (`evolite-local`'s `secrets/attempts.rs`), so a restart does not end a pause. Every password
-//! of a wallet counts, a spend's too (FEAT-0004, R-31); only a spend that asks none does not.
+//! of a wallet counts, a spend's too; only a spend that asks none does not.
 //!
 //! The clocks are parameters: `now` is the wall clock in Unix seconds, `at` the process's
 //! monotonic one. On the disk only the wall clock means anything (it outlives the process); a
 //! pause read from it is never longer than its step, so a clock set back does not stretch it,
 //! and one set forward ends it early (accepted, UC-8). The end cut down to one step is written
-//! back (R-31 item 4): read again later it does not move on with the clock, so a pause only
+//! back: read again later it does not move on with the clock, so a pause only
 //! ever gets shorter. Within one process the monotonic clock also ends a pause after its step
-//! when the wall clock was set back, and keeps it when the wall clock was set forward (R-31).
+//! when the wall clock was set back, and keeps it when the wall clock was set forward.
 //!
-//! Not tied to `Unlock`: a password check of another kind (FEAT-0004, the payment password of
-//! BUG-42's `spend_gate`) can count by the same scale in a [`Ledger`] of its own.
+//! Not tied to `Unlock`: a password check of another kind (the payment password of
+//! the `spend_gate`) can count by the same scale in a [`Ledger`] of its own.
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -45,7 +45,7 @@ pub struct Tries {
 impl Tries {
     /// The end of the pause at `now`, if one lasts: `wait_until`, but never further away than
     /// the step of `failures` — a clock set back, or a file from elsewhere, cannot make it longer.
-    /// An end further away is cut down in `self` (R-31 item 4), so it stays where it was cut
+    /// An end further away is cut down in `self`, so it stays where it was cut
     /// and does not move on with `now`; the caller writes the cut count down.
     pub fn until(&mut self, now: u64) -> Option<u64> {
         let step_end = now.saturating_add(pause_after(self.failures));
@@ -328,7 +328,7 @@ mod tests {
         assert_eq!(ledger.until("a", NOW - DAY + 301, later), None);
     }
 
-    /// Must 1: the cut end is kept, so later reads count down to it instead of moving with the
+    /// The cut end is kept, so later reads count down to it instead of moving with the
     /// clock, and it is never moved further away again.
     #[test]
     fn a_pause_cut_by_a_clock_set_back_counts_down_and_never_grows() {
@@ -346,7 +346,7 @@ mod tests {
         assert_eq!(t.failures, 8, "the count is kept");
     }
 
-    /// Must 2: within the process, with the wall second turned over but less than a second
+    /// Within the process, with the wall second turned over but less than a second
     /// gone by the monotonic clock, the end is still the wall clock's own (not a second later).
     #[test]
     fn the_end_of_a_pause_does_not_wobble_with_the_seconds_of_the_two_clocks() {
