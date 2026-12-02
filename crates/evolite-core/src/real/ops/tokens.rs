@@ -1063,6 +1063,7 @@ pub(in crate::real) async fn earlier_settled(
     me_id: Identifier,
     info: &TokenInfo,
 ) -> Result<(), CoreError> {
+    unread_holds(unclear, me, &info.token_id)?;
     let Some(earlier) = unclear.of_token(me, &info.token_id) else {
         return Ok(());
     };
@@ -1141,6 +1142,20 @@ enum Earlier {
     /// Nothing landed, the quiet has passed, and two reads [`sent::NO_GAP`] apart say so: it
     /// did not.
     NotLanded,
+}
+
+/// BUG-364: an earlier write of `me` with `token` whose nonce before it was not read holds a
+/// repeat until its late answer: nothing read can show it did not land (two transfers, two
+/// purchases, two mints otherwise).
+pub(in crate::real) fn unread_holds(
+    unclear: &sent::Unclear,
+    me: &str,
+    token: &str,
+) -> Result<(), CoreError> {
+    match unclear.of_token(me, token).map(|p| p.watch) {
+        Some(sent::Watch::TokenUnread { .. }) => Err(CoreError::Unclear),
+        _ => Ok(()),
+    }
 }
 
 /// [`Earlier`] from how long ago its send ended (`None`: it runs), the nonce before it (`n0`),
@@ -1802,5 +1817,42 @@ mod earlier_tests {
                 "{name}: its wait not by its token"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod unread_tests {
+    use super::*;
+
+    /// BUG-364 (the review's H2): a token write whose nonce before it was not read was kept as
+    /// a bare `Answer`, which the guard of a repeat (`of_token`) did not see — an unclear send,
+    /// then the same transfer, purchase or mint again went out. Now it holds the repeat until
+    /// its late answer; a write whose nonce was read goes on to the reads as before. Mutant:
+    /// `of_token` not finding `TokenUnread` → red.
+    #[test]
+    fn an_unclear_token_write_without_its_nonce_holds_a_repeat() {
+        let unclear = sent::Unclear::default();
+        let unread = sent::token_watch("T", "C", None, None);
+        unclear.keep(sent::Pending::new("me".into(), unread, None, None, None));
+        assert_eq!(
+            unread_holds(&unclear, "me", "T"),
+            Err(CoreError::Unclear),
+            "the same token again: held"
+        );
+        assert_eq!(unread_holds(&unclear, "me", "U"), Ok(()), "another token");
+        assert_eq!(
+            unread_holds(&unclear, "other", "T"),
+            Ok(()),
+            "another identity"
+        );
+        let read = sent::Unclear::default();
+        let watch = sent::token_watch("T", "C", Some(3), None);
+        read.keep(sent::Pending::new("me".into(), watch, None, None, None));
+        assert_eq!(
+            unread_holds(&read, "me", "T"),
+            Ok(()),
+            "its nonce read: decided by the reads"
+        );
+        assert!(read.of_token("me", "T").is_some());
     }
 }
