@@ -229,6 +229,8 @@ jobs:
     name: coverage
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/dev') }}
     runs-on: ubuntu-24.04
+    # A hung instrumented test would hold the runner for GitHub's six hours otherwise.
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
