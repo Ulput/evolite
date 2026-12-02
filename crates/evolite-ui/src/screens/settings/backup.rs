@@ -317,6 +317,10 @@ pub fn check_reminder(
 /// · Check the phrase: the password, then four words of the phrase by number, each picked
 /// from three. The core asks and checks; the phrase never comes here, and a wrong word is
 /// named by its number only.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub(super) fn check_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut SettingsState) {
     let p = a.p;
     let Some(form) = &mut state.check else {
@@ -574,6 +578,10 @@ pub(super) fn check_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mu
 }
 
 /// 17 · Show the phrase: a warning, the wallet password, "Show for 60 seconds".
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub(super) fn phrase_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut SettingsState) {
     let p = a.p;
     // SEC-7: on Linux the phrase the password opened waits behind the warning, which takes

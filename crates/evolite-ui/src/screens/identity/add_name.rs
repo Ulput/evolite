@@ -8,6 +8,10 @@ use crate::components::Part;
 /// (FEAT-0021) goes through «Check the name request» (N2) — the write and the fund on lines of
 /// their own, the vote's times, and the fund «not returned» before the password — and is then
 /// in the masternode vote (N3).
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub(super) fn add_name_dialog(
     ui: &mut Ui,
     a: &mut Assets,

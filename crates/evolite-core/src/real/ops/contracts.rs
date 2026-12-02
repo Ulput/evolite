@@ -431,6 +431,10 @@ impl Real {
 
     /// `Spend::RegisterContract`, past the password: one change of the identity at a time
     /// (FEAT-0038 AC-T-W5). `Event::ContractRegistered`, then `Done { what: Contract }`.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     pub(in crate::real) fn register_contract(
         &self,
         identity: String,

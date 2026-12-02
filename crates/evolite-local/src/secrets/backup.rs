@@ -43,6 +43,10 @@ pub struct BackupKey {
 }
 
 impl BackupKey {
+    #[allow(
+        clippy::expect_used,
+        reason = "fixed key and output lengths: cannot fail"
+    )]
     pub fn of(seed: &[u8]) -> Self {
         let hk = hkdf::Hkdf::<sha2::Sha256>::new(Some(SALT), seed);
         let mut key = Zeroizing::new([0u8; 32]);
@@ -302,6 +306,10 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
 
 /// The file's bytes for `contents` of the wallet `key` on `network`; an error only when the
 /// system gives no random bytes for the nonce (review r1, Could).
+#[allow(
+    clippy::expect_used,
+    reason = "our own structs serialise; AES-256 takes the 32-byte key; the nonce is 12 bytes"
+)]
 pub fn seal(key: &BackupKey, network: &str, contents: &Contents) -> Result<Vec<u8>, &'static str> {
     let mut nonce = [0u8; 12];
     getrandom::fill(&mut nonce).map_err(|_| "no random bytes")?;
@@ -345,6 +353,10 @@ pub fn header(bytes: &[u8]) -> Option<Header> {
 
 /// What `bytes` hold, if they are a file of the wallet `key` on `network`: checked in the order
 /// a person can act on — not a backup, too new, another network, another wallet, then the tag.
+#[allow(
+    clippy::expect_used,
+    reason = "fixed key and output lengths: cannot fail"
+)]
 pub fn open(key: &BackupKey, network: &str, bytes: &[u8]) -> Result<Contents, OpenError> {
     let e = envelope(bytes).ok_or(OpenError::Damaged)?;
     if e.version > VERSION {

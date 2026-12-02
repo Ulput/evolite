@@ -2,6 +2,10 @@
 //! the phrase or a key is shown, `ReadOnly` (the system's own) after. AppKit makes windows on
 //! the main thread only, so this test has its own `main` (`harness = false`). Elsewhere it does
 //! nothing. Nothing is drawn: the window is never shown.
+#![allow(
+    clippy::print_stdout,
+    reason = "a test with its own main (harness = false) says it passed on the console"
+)]
 
 #[cfg(target_os = "macos")]
 #[path = "../src/capture/macos.rs"]
@@ -49,16 +53,12 @@ fn the_window_is_left_out_of_captures_while_asked() {
     );
 
     // SAFETY: a live view, on the main thread.
-    assert!(
-        unsafe { macos::set_sharing(ns_view, true) },
-        "the phrase shown"
-    );
+    let left_out = unsafe { macos::set_sharing(ns_view, true) };
+    assert!(left_out, "the phrase shown");
     assert_eq!(window.sharingType(), NSWindowSharingType::None);
     // SAFETY: as above.
-    assert!(
-        unsafe { macos::set_sharing(ns_view, false) },
-        "the phrase gone"
-    );
+    let back = unsafe { macos::set_sharing(ns_view, false) };
+    assert!(back, "the phrase gone");
     assert_eq!(window.sharingType(), NSWindowSharingType::ReadOnly);
 
     // A view in no window: nothing to set, and it says so.

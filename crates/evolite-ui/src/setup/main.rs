@@ -10,7 +10,11 @@
 //!
 //! It asks for no administrator or root rights (the Windows manifest says `asInvoker`) and
 //! touches only the user's own folders (and `HKEY_CURRENT_USER` on Windows).
-
+#![allow(
+    clippy::print_stderr,
+    clippy::print_stdout,
+    reason = "a developer's example or the installer's entry point: its own command line"
+)]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 /// Marks interface text, as in evolite: the English literal is the catalogs' key

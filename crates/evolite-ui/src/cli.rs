@@ -306,6 +306,10 @@ pub const PRESETS: &[&str] = &[
 /// `--screen`, `--open`, `--demo`, `--screenshot` and `--window`: the core (the demo for a
 /// screen, unless `--open` asks for the real wallet), the screen and its preset.
 #[cfg(feature = "dev-tools")]
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn dev_args<'a>(
     args: &'a [String],
     arg: &dyn Fn(&str) -> Option<&'a str>,

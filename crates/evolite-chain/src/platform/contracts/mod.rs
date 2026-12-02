@@ -302,6 +302,10 @@ impl ContractCache {
 
     /// Keeps a contract that came with a proof, checked `now` (unix seconds): its row, its tokens,
     /// proved for this run. The only way a contract gets in.
+    #[allow(
+        clippy::expect_used,
+        reason = "each expect's message is the invariant that holds there"
+    )]
     pub fn put(&self, contract: Arc<DataContract>, now: i64) -> Result<Cached, String> {
         self.put_with_pass(vec![contract], now, None)
             .map(|mut kept| kept.pop().expect("one put, one kept"))

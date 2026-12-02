@@ -319,6 +319,10 @@ fn list_button(
 
 /// The list under the button. True when it closes (a choice, Esc, a click elsewhere).
 #[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn list(
     ui: &mut Ui,
     a: &mut Assets,

@@ -2,6 +2,9 @@
 //! the store, and what is read from or sent to Platform.
 
 #![forbid(unsafe_code)]
+// TECH-quality-stage1: a panic in the core is a lost operation — no unwrap/expect outside tests
+// (clippy.toml allows them there); each kept one says why it cannot fail.
+#![warn(clippy::unwrap_used, clippy::expect_used)]
 
 #[macro_use]
 extern crate evolite_common;

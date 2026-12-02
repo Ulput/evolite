@@ -27,6 +27,11 @@ fn busy_refusal(op: &Spend) -> CoreError {
 
 impl Real {
     /// A spend past [`Real::spend_gate`], answered as each operation always was.
+    #[allow(
+        clippy::cognitive_complexity,
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     async fn spend(&mut self, op: Spend) -> (Option<Event>, bool) {
         let event = match op {
             Spend::Send {
@@ -513,6 +518,10 @@ impl Real {
         (event, changed)
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     pub(super) async fn handle(&mut self, command: Command) -> (Option<Event>, bool) {
         let event = match command {
             Command::NewPhrase { words } => return self.new_phrase(words),

@@ -121,6 +121,7 @@ struct Sid(PSID);
 
 // SAFETY: the SID is written once, before it is shared, and only read afterwards.
 unsafe impl Send for Sid {}
+// SAFETY: as for `Send` above: written once before it is shared, read only afterwards.
 unsafe impl Sync for Sid {}
 
 /// The container's SID, creating its profile on the first start on this machine.
@@ -367,6 +368,10 @@ impl Sandboxed {
 
 /// Starts `program args` in the sandbox, with `memory` as the job's cap; `win32k_off` also
 /// takes away the window and graphics system calls.
+#[allow(
+    clippy::print_stdout,
+    reason = "debug builds only: BUG-168's test reads the worker id"
+)]
 pub fn spawn(
     program: &Path,
     args: &[impl AsRef<OsStr>],

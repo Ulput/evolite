@@ -1,6 +1,10 @@
 //! The commit this build is from, for the journal and problem reports (`EVOLITE_COMMIT`);
 //! `unknown` outside a git checkout. `demo_core`: the demo core is in this build — with
 //! `dev-tools`, or without `real`, where it is the only core.
+#![allow(
+    clippy::print_stdout,
+    reason = "a build script speaks to cargo on stdout"
+)]
 
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(demo_core)");

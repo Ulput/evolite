@@ -23,6 +23,10 @@ fn threads(limits: &Limits) -> usize {
 
 /// The turn's frames, each packed by the thread that drew it: a frame is unpacked only for the
 /// moment it is drawn and packed.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+)]
 pub(crate) fn render(bytes: &[u8], limits: &Limits) -> Result<PackedArt, RenderError> {
     let model = parse::parse(bytes)?;
     let frame = draw::Frame::of(&model);

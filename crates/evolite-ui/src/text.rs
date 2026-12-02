@@ -701,6 +701,10 @@ pub fn activity_title_in(a: &Activity, book: &[SavedAddress]) -> String {
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn activity_title(a: &Activity) -> String {
     match &a.kind {
         // A contact: by its @name, or a short id when it has none.

@@ -347,6 +347,10 @@ impl Chain {
 
     /// Takes `op` on the token at `position` of `contract` as the shown identity. Platform checks
     /// the rights again; the screen checked them on a fresh contract just before.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     pub async fn issuer_act(
         &self,
         wallet: &platform_wallet::PlatformWallet,

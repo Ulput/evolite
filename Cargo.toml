@@ -56,6 +56,24 @@ unused_must_use = "deny"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+# TECH-quality-stage1 (the architect's proposal, 2026-12-02): a few rules beyond the default set,
+# each for a reason. CI runs clippy with `-D warnings`: a «warn» is red there too, so an existing
+# case is allowed on its item with the reason in it (as the rule above says).
+# Debugging and stubs never reach a release.
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+# Every `unsafe` block says why it is sound (`// SAFETY:`); evolite-memlock holds most of them.
+undocumented_unsafe_blocks = "deny"
+# In a release, output goes to the journal (the privacy rule); entry points allow it themselves.
+print_stdout = "warn"
+print_stderr = "warn"
+# Signals for review, at the thresholds in clippy.toml.
+too_many_lines = "warn"
+cognitive_complexity = "warn"
+# unwrap_used / expect_used (evolite-core, -chain, -local) and indexing_slicing
+# (evolite-chain's platform/, evolite-render) are set in those crates: workspace lints are the
+# same for every crate.
 
 # PV15 (Platform 5.1, rust-dashcore v0.46.1): only dash-spv and key-wallet-manager are evolite's
 # own copies, carrying the patches the architect kept (docs/tasks/reviews/PV15-vendor-patches.md);

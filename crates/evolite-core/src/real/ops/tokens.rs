@@ -858,6 +858,10 @@ impl Real {
     /// refusals before the password are the screen's (`send_refusal`, AC-T3); here only what
     /// cannot be sent at all. Answered with `Done { what: DoneWhat::SendToken }`; the sender's
     /// balance is taken from the proved answer.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     pub(in crate::real) fn send_token(&self, token_id: String, to: String, amount: u64) -> Event {
         let refused = |e| Event::Done {
             what: DoneWhat::SendToken,

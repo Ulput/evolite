@@ -17,6 +17,10 @@ use egui::Ui;
 use evolite_api::{Command, CoreError, Password};
 use zeroize::Zeroize;
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub(super) fn security(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut SettingsState) {
     let p = a.p;
     heading(

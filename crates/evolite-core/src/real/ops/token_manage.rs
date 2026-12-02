@@ -295,6 +295,10 @@ pub(in crate::real) fn change_item(
 }
 
 /// Whether `me` may take `op` on the fresh `config` now, as Platform would (T-3.1, R-24).
+#[allow(
+    clippy::expect_used,
+    reason = "each expect's message is the invariant that holds there"
+)]
 pub(in crate::real) fn may_take(
     op: &IssuerOp,
     config: &TokenConfiguration,
@@ -522,6 +526,10 @@ impl Real {
 
     /// Spend::IssuerAction (T-3): checked again on a fresh contract, then signed. The History
     /// line takes its key from the action's document when Platform wrote one (Q5).
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     pub(in crate::real) fn issuer_action(&self, token_id: String, op: IssuerOp) -> Event {
         let refused = |e| Event::Done {
             what: DoneWhat::IssuerAction,

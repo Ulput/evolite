@@ -527,6 +527,9 @@ mod tests {
     #[test]
     fn a_click_on_a_results_note_gives_its_contest_once() {
         use windows_sys::Win32::UI::Shell::NIN_BALLOONUSERCLICK;
+        // SAFETY: the procedure with a null window and the callback message: a balloon click
+        // returns before the window is used, anything else finds no original procedure in a
+        // test (none was put in its place) and returns 0.
         let send = |lparam: isize| unsafe {
             windows::proc(std::ptr::null_mut(), windows::CALLBACK, 0, lparam)
         };

@@ -421,6 +421,10 @@ impl Balances {
 impl Real {
     /// "Find my tokens" (`asked`), or the daily pass: one pass in the background, unless one is
     /// under way. Only the snapshots answer.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     pub(in crate::real) fn find_my_tokens(&self, asked: bool) -> (Option<Event>, bool) {
         let Some(file) = self.tokens.file.clone() else {
             return (None, false);

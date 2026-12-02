@@ -213,6 +213,10 @@ impl App {
 
     /// [`Self::new`] with NFT pictures drawn and kept as `art` says; the UI tests pass
     /// [`evolite_core::ArtOptions::off`].
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     pub(crate) fn with_art(
         cc: &eframe::CreationContext<'_>,
         launch: Launch,
@@ -799,6 +803,11 @@ impl App {
     }
 
     /// Hands each answer from the core to whoever asked.
+    #[allow(
+        clippy::cognitive_complexity,
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     fn take_events(&mut self, ctx: &egui::Context) {
         for event in self.core.events() {
             #[cfg(test)]
@@ -1571,6 +1580,11 @@ impl eframe::App for App {
         self.save_prefs();
     }
 
+    #[allow(
+        clippy::cognitive_complexity,
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         // TECH-mainnet-lock r1: what is known of mainnet here, for every way into it.
         crate::network_choice::set_mainnet_known(self.mainnet_known());

@@ -77,6 +77,10 @@ impl Real {
 }
 
 /// The core's thread: a tokio runtime, the sync client, and the command loop.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn run(
     inbox: Receiver<Command>,
     out: Sender<Event>,

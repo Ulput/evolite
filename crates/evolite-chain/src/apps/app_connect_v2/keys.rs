@@ -14,6 +14,10 @@ use zeroize::Zeroizing;
 use super::EncPurpose;
 
 /// HKDF-SHA256 of `ikm` with `salt` and the parts of `info`, 32 bytes.
+#[allow(
+    clippy::expect_used,
+    reason = "fixed key and output lengths: cannot fail"
+)]
 pub(crate) fn hkdf(ikm: &[u8], salt: &[u8], info: &[&[u8]]) -> Zeroizing<[u8; 32]> {
     let mut out = Zeroizing::new([0u8; 32]);
     ::hkdf::Hkdf::<sha2::Sha256>::new(Some(salt), ikm)

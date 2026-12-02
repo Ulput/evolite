@@ -167,6 +167,11 @@ pub(super) fn click_at(kit: &mut Kit, at: egui::Pos2) {
 }
 
 #[test]
+#[allow(
+    clippy::cognitive_complexity,
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn a_paying_dialog_never_offers_to_pay_again_after_it_went_through() {
     let mut wrong = Vec::new();
     let mut paid = 0;

@@ -262,6 +262,10 @@ impl crate::screen_state::ScreenState for IdentityState {
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn identity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut IdentityState) {
     let wallet = cx.wallet();
     let mut asked: Vec<Command> = Vec::new();

@@ -196,6 +196,10 @@ struct BufferJson {
 }
 
 /// The JSON and BIN chunks of a GLB container, checked against its own lengths.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+)]
 fn chunks(bytes: &[u8]) -> Result<(&[u8], &[u8]), RenderError> {
     let u32_at = |at: usize| -> Result<usize, RenderError> {
         let b = bytes.get(at..at + 4).ok_or(invalid("not a GLB"))?;
@@ -301,6 +305,10 @@ impl<'a> View<'a> {
     }
 
     /// Element `i`, the first `width` components, as floats (normalized when the file says).
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    )]
     fn get(&self, i: usize) -> [f32; 4] {
         let size = component_size(self.component).unwrap_or(4);
         let mut out = [0.0; 4];
@@ -327,6 +335,10 @@ impl<'a> View<'a> {
         out
     }
 
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    )]
     fn index(&self, i: usize) -> usize {
         let at = self.start + i * self.stride;
         let b = &self.bin[at..];
@@ -348,6 +360,10 @@ const IDENTITY: Mat4 = [
 ];
 
 /// Column-major, as glTF writes them: `m[column][row]`.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+)]
 fn mul(a: &Mat4, b: &Mat4) -> Mat4 {
     let mut out = [[0.0; 4]; 4];
     for (c, column) in out.iter_mut().enumerate() {
@@ -358,6 +374,10 @@ fn mul(a: &Mat4, b: &Mat4) -> Mat4 {
     out
 }
 
+#[allow(
+    clippy::indexing_slicing,
+    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+)]
 fn local(node: &NodeJson) -> Mat4 {
     if let Some(m) = node.matrix {
         let mut out = [[0.0; 4]; 4];
@@ -394,6 +414,10 @@ fn local(node: &NodeJson) -> Mat4 {
     ]
 }
 
+#[allow(
+    clippy::indexing_slicing,
+    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+)]
 fn apply(m: &Mat4, p: [f32; 4]) -> [f32; 3] {
     let mut out = [0.0; 3];
     for (r, value) in out.iter_mut().enumerate() {
@@ -438,6 +462,10 @@ fn material(json: &MaterialJson) -> Material {
     }
 }
 
+#[allow(
+    clippy::indexing_slicing,
+    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+)]
 pub(crate) fn parse(bytes: &[u8]) -> Result<Model, RenderError> {
     let (json, bin) = chunks(bytes)?;
     let gltf: Gltf = serde_json::from_slice(json).map_err(|_| invalid("not a GLB"))?;

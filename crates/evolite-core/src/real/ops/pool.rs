@@ -6,6 +6,10 @@ impl Real {
     /// Connects the open wallet's shielded pool once per run, in the background. The
     /// first time needs the seed (the viewing keys are saved then), so only an unlocked
     /// wallet; a failure is tried again a minute later.
+    #[allow(
+        clippy::print_stderr,
+        reason = "the pool connection failing, for a developer's console; no wallet data in the message"
+    )]
     pub(in crate::real) fn connect_pool(&self) {
         if !cfg!(feature = "pool") {
             return;

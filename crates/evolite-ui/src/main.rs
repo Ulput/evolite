@@ -8,7 +8,11 @@
 //! With the `dev-tools` feature, for screenshots and checks: `--demo` (the mock with the Figma
 //! example), `--screen NAME` (a screen in a Figma state, over the mock), `--open NAME` (the same
 //! over the real wallet), `--screenshot out.png`, `--window WxH`, `--zoom <f>` (the app drawn f times larger, for 2× marketing shots).
-
+#![allow(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "an entry point: its own messages before the journal is up and for the command line"
+)]
 // A release build is a windowed program on Windows: no console opens with it. What it would have
 // printed goes to the journal, and a start that fails says so in a message box.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]

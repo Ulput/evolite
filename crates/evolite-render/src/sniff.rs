@@ -13,6 +13,10 @@ pub enum Format {
 
 /// `None`: not on the white list (glTF as JSON with outside files included). A gzip file is
 /// unpacked before this is asked ([`crate::render`]).
+#[allow(
+    clippy::indexing_slicing,
+    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+)]
 pub fn sniff(bytes: &[u8]) -> Option<Format> {
     if bytes.starts_with(b"glTF\x02\0\0\0") {
         return Some(Format::Glb);

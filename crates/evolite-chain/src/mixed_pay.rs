@@ -45,6 +45,10 @@ pub fn usual_fee(inputs: usize) -> u64 {
 /// The coins among `spendable` (fully mixed, final) that pay `amount` and its fee with the least
 /// excess; none of them could be left out. Mixed coins are denominations, so going from the
 /// largest down finds it nearly always; an extra pass drops any coin not needed after all.
+#[allow(
+    clippy::expect_used,
+    reason = "each expect's message is the invariant that holds there"
+)]
 pub fn plan(spendable: &[Utxo], amount: u64) -> Result<MixedPlan, MixedShort> {
     let mut coins: Vec<&Utxo> = spendable.iter().collect();
     coins.sort_by_key(|c| std::cmp::Reverse(c.value()));

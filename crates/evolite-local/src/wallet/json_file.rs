@@ -224,6 +224,10 @@ where
     }
 
     /// `look` at what the file holds; a missing file, or one set aside, holds the default.
+    #[allow(
+        clippy::expect_used,
+        reason = "the file is loaded before any read or change"
+    )]
     pub fn read<R>(&self, look: impl FnOnce(&T) -> R) -> R {
         let mut inner = self.lock();
         self.load(&mut inner);
@@ -235,6 +239,10 @@ where
     /// is on the disk. Nothing is written when `change` says nothing changed (`false`), nor
     /// into a file set aside. `change` runs under this store's lock: it must not use the same
     /// store (that would wait for itself).
+    #[allow(
+        clippy::expect_used,
+        reason = "the file is loaded before any read or change"
+    )]
     pub fn update<R>(&self, change: impl FnOnce(&mut T) -> (R, bool)) -> Result<R, StoreError> {
         let mut inner = self.lock();
         self.load(&mut inner);
@@ -255,6 +263,10 @@ where
     /// journal's rule, BUG-58 r2): the next change writes it then, and until then what is read
     /// has it. The second half of the answer is whether the file now has everything. Refused,
     /// as any change, while the file is set aside.
+    #[allow(
+        clippy::expect_used,
+        reason = "the file is loaded before any read or change"
+    )]
     pub fn update_kept<R>(
         &self,
         change: impl FnOnce(&mut T) -> (R, bool),

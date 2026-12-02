@@ -229,6 +229,10 @@ impl Real {
     /// [`Command::SuggestNames`]: from the cache at once when it has the answer, else from the
     /// network within [`WAIT`] — then the strangers' profile names in a second answer, and with
     /// the switch on their pictures as they come.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     pub(in crate::real) fn suggest_names(&mut self, prefix: String, seq: u64) -> Option<Event> {
         let answer = move |result| Event::NameSuggestions { seq, result };
         let Some(prefix) = evolite_common::dpns::search_key(&prefix)

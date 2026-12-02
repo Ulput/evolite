@@ -1,6 +1,11 @@
 //! A stand-alone worker, for the crate's own tests (the app runs the worker from its own
 //! executable with `--render-worker`). The `--test-*` modes misbehave on purpose, so the tests
 //! can check that the client survives them.
+#![allow(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "an entry point: its own messages before the journal is up and for the command line"
+)]
 
 use std::io::{Read, Write};
 use std::process::ExitCode;

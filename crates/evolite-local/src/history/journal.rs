@@ -915,6 +915,10 @@ impl Journal {
     /// written over (BUG-204): the line waits in memory, shown, until the file is back or started
     /// over (review r1, Should 1).
     /// Returns the line's id ([`give_lines`]): fixed for good, so a note can go to it.
+    #[allow(
+        clippy::expect_used,
+        reason = "each expect's message is the invariant that holds there"
+    )]
     pub fn add(&self, entry: Entry) -> Option<u64> {
         let mut entry = Some(entry);
         let kept = self.store.update_kept(|e| {
@@ -936,6 +940,10 @@ impl Journal {
     /// BUG-307: `entry` in place of the one of its key, or added when there is none — a series'
     /// line written again as it goes stays one line, its number in History (notes) kept.
     /// Whether the file changed.
+    #[allow(
+        clippy::expect_used,
+        reason = "each expect's message is the invariant that holds there"
+    )]
     pub fn put(&self, entry: Entry) -> bool {
         let Some(key) = entry.key.clone() else {
             return self.add(entry).is_some();
@@ -971,6 +979,10 @@ impl Journal {
     /// The entry keyed `key` changed by `change` (FEAT-0038: a registration «in transit» found,
     /// or known not to have landed — `change` returns `false` to take the entry out). Whether
     /// one was there.
+    #[allow(
+        clippy::expect_used,
+        reason = "each expect's message is the invariant that holds there"
+    )]
     pub fn settle(&self, key: &str, change: impl FnOnce(&mut Entry) -> bool) -> bool {
         let mut change = Some(change);
         self.store
@@ -1080,6 +1092,10 @@ fn line_id(entry: &Entry) -> u64 {
 
 /// An entry as a line of the history: on Platform, proved (it was written only once Platform
 /// accepted it, or read from a proved document).
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn activity(entry: &Entry) -> Activity {
     let kind = match (&entry.kind, &entry.what) {
         (Some(Kind::AppConnect { app, renewal }), _) if *renewal => {

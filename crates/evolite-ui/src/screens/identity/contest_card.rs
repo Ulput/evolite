@@ -9,6 +9,10 @@ use crate::components::{Part, dialog_with_summary};
 use evolite_api::NameState;
 
 /// The card, when one is open. Closes itself when its name is no longer the shown identity's.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub(super) fn contest_card(
     ui: &mut Ui,
     a: &mut Assets,

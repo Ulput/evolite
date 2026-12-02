@@ -452,6 +452,10 @@ fn kinds(ticked: &[&Coin]) -> (bool, bool) {
 
 /// The hand-picked part of the dialog: its bar, what is ticked, the list, and the group of coins
 /// not fully mixed (FEAT-0030 AC-A6). What the footer says.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn manual_part(
     ui: &mut Ui,
     a: &mut Assets,

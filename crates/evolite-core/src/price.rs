@@ -82,6 +82,10 @@ pub fn declared(op: &Spend, seen: &Seen, app_cost: Duffs) -> Declared {
 }
 
 /// [`declared`] on `network`: a Platform address is told by that network's prefix (BUG-211).
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -> Declared {
     let fees = &seen.fees;
     let covers = |have: Duffs, moved: Duffs, price: Duffs| moved.saturating_add(price) <= have;

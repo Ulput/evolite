@@ -310,6 +310,10 @@ impl Real {
     /// `name-requests.json` once in. `link` (АРХ-6), checked already, is written after the claim
     /// as a document of its own; if that write fails the claim stays in and the request keeps the
     /// link «not written» for its retry, which pays only the link (AC-T12).
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     async fn claim_name(
         &self,
         label: String,

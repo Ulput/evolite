@@ -3,6 +3,10 @@
 //! executable's icon on Windows). Run after changing the SVG:
 //!
 //!   cargo run -p evolite-ui --example app_icon
+#![allow(
+    clippy::print_stdout,
+    reason = "a developer's example or the installer's entry point: its own command line"
+)]
 
 use std::path::Path;
 

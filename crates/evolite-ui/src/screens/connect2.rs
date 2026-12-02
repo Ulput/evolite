@@ -487,6 +487,10 @@ fn renewal_note(ui: &mut Ui, a: &mut Assets, app: &str, old: &Renewal) {
 }
 
 /// The request dialog (A1, A1b; R2 for a renewal). Returns what the person picked.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn request(
     ui: &mut Ui,
     a: &mut Assets,

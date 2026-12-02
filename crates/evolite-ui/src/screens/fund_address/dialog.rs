@@ -34,6 +34,10 @@ pub(super) fn plan_of(form: &FundForm, wallet: &Wallet) -> Option<Result<FundPla
 }
 
 /// The dialog while `state.form` is open. Sends `FundAddress` from the review.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn fund_dialog(
     ui: &mut Ui,
     a: &mut Assets,

@@ -485,6 +485,10 @@ pub enum Record {
 
 impl Record {
     /// The JSON line, without the time.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     fn fields(&self) -> serde_json::Value {
         use serde_json::json;
         match self {

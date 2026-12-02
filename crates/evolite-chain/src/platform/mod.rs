@@ -1,5 +1,7 @@
 //! What is read from Platform and sent to it: identities, DashPay, NFTs, its history and the
 //! shielded pool.
+// TECH-quality-stage1: bytes from elsewhere — indexing that can panic is said why it cannot.
+#![warn(clippy::indexing_slicing)]
 
 pub mod contract_v1;
 pub mod contracts;

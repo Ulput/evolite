@@ -364,6 +364,10 @@ fn linked(mut detail: Option<Box<Detail>>, to: u64, payout: Option<u32>) -> Opti
 }
 
 /// The example wallet from the Figma screens, with times relative to `t`.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn demo_wallet(t: Timestamp) -> Wallet {
     let min = 60;
     let hour = 60 * min;

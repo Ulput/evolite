@@ -267,6 +267,10 @@ pub(crate) fn dialog_seen(ctx: &egui::Context) -> Option<DialogSeen> {
 
 /// The dialogs with a header: the cross stands at `cross` of the header's height.
 #[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn header_dialog(
     ui: &mut Ui,
     a: &mut Assets,

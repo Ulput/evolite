@@ -548,6 +548,7 @@ mod imp {
     fn statvfs(path: &Path) -> Option<(u64, u64)> {
         use std::os::unix::ffi::OsStrExt;
         let c = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+        // SAFETY: statvfs is plain C data; all-zero bytes are a valid value of it.
         let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
         // SAFETY: a NUL-terminated path and a zeroed structure the call fills.
         if unsafe { libc::statvfs(c.as_ptr(), &mut s) } != 0 {

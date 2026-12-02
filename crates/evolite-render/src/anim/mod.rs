@@ -156,6 +156,10 @@ fn span(timings: &[Timing], cap_ms: u64) -> (u64, bool) {
 
 /// The frames of an animated SVG, or `None` when there is nothing to animate (then it is a
 /// still). Every frame is drawn through [`svg::parse`] and [`svg::tree`], like a still.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+)]
 pub(crate) fn frames(
     text: &str,
     xml: &Document,

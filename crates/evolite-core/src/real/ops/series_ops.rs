@@ -604,6 +604,14 @@ impl Real {
 
     /// `Spend::NftBatch`, `ContinueSeries` or `CreateModel`, past the password: the series in
     /// the background, one change of the identity at a time (R-8, AC-T-W5).
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
+    #[allow(
+        clippy::expect_used,
+        reason = "each expect's message is the invariant that holds there"
+    )]
     pub(in crate::real) fn run_series(
         &self,
         start: Start,

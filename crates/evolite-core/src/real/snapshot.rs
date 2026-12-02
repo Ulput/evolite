@@ -574,6 +574,10 @@ impl Real {
             .map(|r| r.name.clone())
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     pub(super) async fn wallet(&mut self, id: WalletId, meta: VaultMeta) -> Wallet {
         // BUG-162: how far this wallet itself is synced — its coins are known by that, not by
         // the client's filters, which may have reached the tip before the wallet joined.
@@ -848,6 +852,10 @@ impl Real {
     }
 
     /// Everything a snapshot takes from the wallet's own state, under one read of it.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     async fn read_wallet(&mut self, id: WalletId) -> WalletRead {
         let found = turn::timed("wallet_lookup", self.chain.wallet(&id)).await;
         let Some(wallet) = found else {

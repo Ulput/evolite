@@ -70,6 +70,10 @@ impl Sizer {
 
     /// The limits for the request `pass` makes now: `base` with its sized part no larger than
     /// the size now.
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    )]
     fn limits(&self, pass: &Pass, base: Limits) -> Limits {
         let size = SIZES[self.at];
         match pass {
@@ -86,6 +90,10 @@ impl Sizer {
     }
 
     /// An answer to a sized request: the new size when it grew.
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    )]
     fn answered(&mut self) -> Option<u32> {
         self.streak += 1;
         if self.streak < GROW_AFTER || self.at + 1 == SIZES.len() {
@@ -98,6 +106,10 @@ impl Sizer {
 
     /// A timeout of a request for `asked` items: the new size, or `None` when it asked for the
     /// smallest size or less already (then the timeout is a failure).
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    )]
     fn timed_out(&mut self, asked: u32) -> Option<u32> {
         self.streak = 0;
         if asked <= SIZES[0] {

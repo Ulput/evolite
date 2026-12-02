@@ -318,6 +318,10 @@ impl DevState {
         self.screenshot.is_some()
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     pub(super) fn new(dev: &DevLaunch, screen: Screen) -> Self {
         let real_preset = ["activity-card", "edit-profile", "contact-profile"]
             .into_iter()
@@ -611,6 +615,11 @@ impl App {
         }
     }
 
+    #[allow(
+        clippy::cognitive_complexity,
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     pub(super) fn dev_snapshot(&mut self, ctx: &egui::Context) {
         if self.dev.many_coins_preset
             && let Some(w) = self.snapshot.as_mut().and_then(|s| s.wallet.as_mut())
@@ -1068,6 +1077,11 @@ impl App {
 
     /// `--screen <name>`: the screen's forms and dialogs in their Figma state, before the
     /// settings saved in the data folder are read (`--open` reads them too).
+    #[allow(
+        clippy::cognitive_complexity,
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     pub(super) fn apply_presets(&mut self, ctx: &egui::Context, dev: &DevLaunch, demo: bool) {
         let real_shot = dev.real_shot;
         let preset = |name: &str| dev.preset(name);

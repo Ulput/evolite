@@ -43,6 +43,10 @@ const PENDING_WAIT: Timestamp = 7 * 24 * 60 * 60;
 const CLOCK_SLACK: Timestamp = 2 * 60;
 
 /// The notes key of a wallet: from its seed, never from the password.
+#[allow(
+    clippy::expect_used,
+    reason = "fixed key and output lengths: cannot fail"
+)]
 pub fn key_of(seed: &[u8], wallet_id: &str) -> Zeroizing<[u8; 32]> {
     let mut key = Zeroizing::new([0u8; 32]);
     hkdf::Hkdf::<sha2::Sha256>::new(Some(wallet_id.as_bytes()), seed)
@@ -319,6 +323,10 @@ impl Notes {
         serde_json::from_slice(&plain).ok()
     }
 
+    #[allow(
+        clippy::expect_used,
+        reason = "no wallet without the OS random generator: stopping loudly is right"
+    )]
     fn encrypt(&self, all: &BTreeMap<String, Note>) -> Vec<u8> {
         let mut nonce = [0u8; 12];
         getrandom::fill(&mut nonce).expect("the OS random generator is available");
@@ -326,6 +334,10 @@ impl Notes {
     }
 
     /// The file's bytes for `all` under `nonce` ([`Self::encrypt`] takes a fresh one each time).
+    #[allow(
+        clippy::expect_used,
+        reason = "our own structs serialise; AES-256 takes the 32-byte key; the nonce is 12 bytes"
+    )]
     fn encrypt_with(&self, all: &BTreeMap<String, Note>, nonce: [u8; 12]) -> Vec<u8> {
         let plain = Zeroizing::new(serde_json::to_vec(all).expect("notes serialize"));
         let cipher = Aes256Gcm::new_from_slice(self.key.as_ref()).expect("a 32-byte key");

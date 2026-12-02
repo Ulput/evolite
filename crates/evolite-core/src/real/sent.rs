@@ -86,6 +86,10 @@ pub(in crate::real) async fn refused_line(
 
 /// The History line of a write that went through after all (BUG-145): its cost from the credits
 /// before (kept) and after (read now); `kind` from the late answer, else the kept one.
+#[allow(
+    clippy::expect_used,
+    reason = "each expect's message is the invariant that holds there"
+)]
 pub(in crate::real) async fn line_after(
     chain: Arc<Chain>,
     wallet: Arc<platform_wallet::PlatformWallet>,

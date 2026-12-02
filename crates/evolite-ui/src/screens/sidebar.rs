@@ -72,6 +72,10 @@ fn more_items(ctx: &egui::Context) -> Vec<(Screen, &'static str, &'static str)> 
 /// Sidebar 248 px (a rail of 76 px below 1280, `theme::Breakpoint`): logo, the wallet switcher
 /// (Figma 26), the items of [`NAV`], sync widget, network and settings. Below [`LOW_MENU`] high
 /// without the logo and with closer items. `menu`: the wallet menu is open.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn sidebar(
     ui: &mut Ui,
     a: &mut Assets,

@@ -162,6 +162,10 @@ fn dialog_width(ui: &Ui) -> f32 {
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub(super) fn send_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut TokensState) {
     let payer_credits = crate::components::Credits::of(cx.wallet());
     let p = a.p;

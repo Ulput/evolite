@@ -155,6 +155,10 @@ impl Real {
     /// takes up to a minute and the loop must go on sending snapshots. Never resent: a payment
     /// with no answer may still go through. "Password for every send" is checked before, by
     /// [`Real::spend_gate`].
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     pub(in crate::real) async fn send(
         &mut self,
         payment: u64,
@@ -349,6 +353,10 @@ impl Real {
     /// one its preview showed, checked again before signing. Built off the loop, as [`Self::send`];
     /// once the network answered (took it, or no clear answer), every contact address of it goes
     /// to `contact_paid` for good, before the answer goes to the screen.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     pub(in crate::real) async fn send_many(
         &mut self,
         payment: u64,

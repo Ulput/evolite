@@ -307,6 +307,10 @@ impl Real {
     /// take, a locked wallet, the pool not connected or busy, an identity being made or one
     /// cut short, a creation from the pool whose outcome is not known yet. The answer comes
     /// later (`Done { what: Identity }`).
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     pub(in crate::real) async fn create_identity_from_pool(
         &mut self,
         name: Option<&str>,
