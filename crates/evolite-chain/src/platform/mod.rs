@@ -9,6 +9,7 @@ pub mod identity;
 pub mod lock_status;
 pub mod nft_series;
 pub mod nfts;
+pub mod outcome;
 pub mod platform_history;
 pub mod pool;
 pub mod pool_payout;

@@ -150,6 +150,89 @@ pub(in crate::real) fn refused_before(text: &str) -> bool {
         )
 }
 
+/// FEAT-0066: what [`Unclear::settle_held`] settles and with what: the held payment's ticket,
+/// the payment it answered `Unclear`, the network, the journal, where the outcome goes, and how
+/// often it is judged.
+pub(in crate::real) struct Settling {
+    pub(in crate::real) ticket: u64,
+    pub(in crate::real) payment: u64,
+    pub(in crate::real) side: Arc<dyn Judge>,
+    pub(in crate::real) journal: Arc<journal::Journal>,
+    pub(in crate::real) out: std::sync::mpsc::Sender<Event>,
+    pub(in crate::real) every: Duration,
+}
+
+/// FEAT-0066: how often a held payment is judged again.
+pub(in crate::real) const JUDGE_EVERY: Duration = Duration::from_secs(60);
+
+/// FEAT-0066: how many times its very bytes are sent again while its nonce is free.
+pub(in crate::real) const RESENDS: u32 = 10;
+
+/// FEAT-0066: how many judgments before the proofs are given up for the old rule (an hour).
+const JUDGE_ROUNDS: u32 = 60;
+
+/// A boxed future of a [`Judge`]'s.
+pub(in crate::real) type Asked<'a, T> = std::pin::Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// FEAT-0066: what settling a held payment asks of the network — the chain in the app, a fake in
+/// the tests.
+pub(in crate::real) trait Judge: Send + Sync {
+    fn judge<'a>(
+        &'a self,
+        held: &'a evolite_chain::outcome::Held,
+        before: Option<u64>,
+    ) -> Asked<'a, evolite_chain::outcome::Judged>;
+    /// Its very bytes, sent again; the answer does not matter: the next judgment reads it.
+    fn resend<'a>(&'a self, held: &'a evolite_chain::outcome::Held) -> Asked<'a, ()>;
+    /// Proved not done: a fee it may have cost, its line.
+    fn refused<'a>(
+        &'a self,
+        held: &'a evolite_chain::outcome::Held,
+        pending: Pending,
+        journal: &'a journal::Journal,
+    ) -> Asked<'a, ()>;
+}
+
+/// The chain as [`Judge`].
+pub(in crate::real) struct OnChain {
+    pub(in crate::real) chain: Arc<Chain>,
+    pub(in crate::real) wallet: Arc<platform_wallet::PlatformWallet>,
+}
+
+impl Judge for OnChain {
+    fn judge<'a>(
+        &'a self,
+        held: &'a evolite_chain::outcome::Held,
+        before: Option<u64>,
+    ) -> Asked<'a, evolite_chain::outcome::Judged> {
+        Box::pin(self.chain.judge(held, before))
+    }
+
+    fn resend<'a>(&'a self, held: &'a evolite_chain::outcome::Held) -> Asked<'a, ()> {
+        Box::pin(async move {
+            let _ = self.chain.broadcast_held(&self.wallet, held).await;
+        })
+    }
+
+    fn refused<'a>(
+        &'a self,
+        held: &'a evolite_chain::outcome::Held,
+        pending: Pending,
+        journal: &'a journal::Journal,
+    ) -> Asked<'a, ()> {
+        Box::pin(refused_line(
+            &self.chain,
+            &self.wallet,
+            held.from,
+            pending.before,
+            String::new(),
+            // default-ok: a payment of credits always keeps who pays; without it the line names no one
+            pending.acting.unwrap_or_default(),
+            journal,
+        ))
+    }
+}
+
 /// BUG-363: the payer of a payment from the wallet's Platform addresses, as [`Pending`] names it
 /// (they are the wallet's, not an identity's).
 pub(in crate::real) const ADDRESSES: &str = "platform-addresses";
@@ -354,6 +437,9 @@ pub(in crate::real) struct Pending {
     ended: Option<std::time::Instant>,
     /// BUG-243 (7): when a read past its quiet first showed nothing landed.
     no_since: Option<std::time::Instant>,
+    /// FEAT-0066: the payment signed by evolite and kept, judged by the network's proofs
+    /// ([`Unclear::settle_held`]); while it is, it is on its way whatever its quiet.
+    held: Option<Arc<evolite_chain::outcome::Held>>,
 }
 
 impl Pending {
@@ -374,7 +460,14 @@ impl Pending {
             running: false,
             ended: None,
             no_since: None,
+            held: None,
         }
+    }
+
+    /// FEAT-0066: with its signed transition kept, for the proofs to judge.
+    pub(in crate::real) fn holding(mut self, held: Arc<evolite_chain::outcome::Held>) -> Self {
+        self.held = Some(held);
+        self
     }
 
     /// BUG-243 (7): how long since a read past its quiet first showed nothing landed.
@@ -470,7 +563,7 @@ impl Unclear {
         self.held().1.iter().any(|p| {
             p.identity == identity
                 && of(p)
-                && (p.running || p.quiet_for().is_some_and(|q| q < QUIET))
+                && (p.running || p.held.is_some() || p.quiet_for().is_some_and(|q| q < QUIET))
         })
     }
 
@@ -569,6 +662,22 @@ impl Unclear {
         E: Send + 'static,
         F: Future<Output = journal::Entry> + Send,
     {
+        self.not_known_ticket(pending, late, journal, line).1
+    }
+
+    /// [`Self::not_known`], with the ticket it is kept under (FEAT-0066: for its judge).
+    pub(in crate::real) fn not_known_ticket<T, E, F>(
+        &self,
+        pending: Pending,
+        late: Option<tokio::task::JoinHandle<Result<T, E>>>,
+        journal: Arc<journal::Journal>,
+        line: impl FnOnce(T, Pending) -> F + Send + 'static,
+    ) -> (u64, CoreError)
+    where
+        T: Send + 'static,
+        E: Send + 'static,
+        F: Future<Output = journal::Entry> + Send,
+    {
         let mut pending = pending;
         pending.running = late.is_some();
         pending.ended = late.is_none().then(std::time::Instant::now);
@@ -576,7 +685,7 @@ impl Unclear {
         if let Some(late) = late {
             self.settle_late(ticket, late, journal, line);
         }
-        CoreError::Unclear
+        (ticket, CoreError::Unclear)
     }
 
     /// The lock: what was not known is forgotten (BUG-184) — but a write whose send still runs
@@ -585,9 +694,117 @@ impl Unclear {
     /// less than [`QUIET`] ago (review r2 M1: a repeat after unlock is signed with the next nonce,
     /// and both could land).
     pub(in crate::real) fn forget(&self) {
+        // FEAT-0066: a held payment is judged by proofs, not by a quiet: kept until they decide.
         self.held()
             .1
-            .retain(|p| p.running || p.quiet_for().is_some_and(|q| q < QUIET));
+            .retain(|p| p.running || p.held.is_some() || p.quiet_for().is_some_and(|q| q < QUIET));
+    }
+
+    /// FEAT-0066: the held payment of `ticket` judged no more — the proofs cannot decide it
+    /// (R-5): from now on the old rule, its quiet from now.
+    fn unhold(&self, ticket: u64) {
+        if let Some(p) = self.held().1.iter_mut().find(|p| p.ticket == ticket) {
+            p.held = None;
+            p.running = false;
+            p.ended = Some(std::time::Instant::now());
+        }
+    }
+
+    /// Whether the write of `ticket` still waits.
+    fn waits_ticket(&self, ticket: u64) -> bool {
+        self.held().1.iter().any(|p| p.ticket == ticket)
+    }
+
+    /// FEAT-0066 stage A: settles the held payment `ticket` (answered `Unclear` as payment
+    /// `payment`) by the network's proofs — judged now, then every [`JUDGE_EVERY`]:
+    /// - done: its line (`line`), «Settled: done»;
+    /// - not done: a fee it may have cost, «Settled: not done» — a new payment may go;
+    /// - its nonce still free: its very bytes sent again, at most [`RESENDS`] times, never a
+    ///   new signature (a repeat with the next nonce is what pays twice);
+    /// - not decided by proofs: the old rule from now (its quiet), «Settled: not known».
+    ///
+    /// Its own late answer settles it too (`settle_late`): then this stops.
+    pub(in crate::real) fn settle_held<J, F>(&self, settling: Settling, line: J)
+    where
+        J: Fn(Pending) -> F + Send + Sync + 'static,
+        F: Future<Output = Option<journal::Entry>> + Send,
+    {
+        let Settling {
+            ticket,
+            payment,
+            side,
+            journal,
+            out,
+            every,
+        } = settling;
+        let unclear = self.clone();
+        tokio::spawn(async move {
+            let mut resends = 0;
+            for round in 0..JUDGE_ROUNDS {
+                if round > 0 {
+                    tokio::time::sleep(every).await;
+                }
+                if !unclear.waits_ticket(ticket) {
+                    // Settled by its late answer meanwhile.
+                    return;
+                }
+                let Some(held) = unclear
+                    .held()
+                    .1
+                    .iter()
+                    .find(|p| p.ticket == ticket)
+                    .and_then(|p| p.held.clone().map(|h| (h, p.before)))
+                else {
+                    return;
+                };
+                let judged = side.judge(&held.0, held.1).await;
+                crate::diag::platform_failed("credits_outcome", judged.kind());
+                use evolite_chain::outcome::Judged;
+                let settled = match judged {
+                    Judged::Done => {
+                        if let Some(pending) = unclear.take(ticket)
+                            && let Some(entry) = line(pending).await
+                            && journal.folder_there()
+                        {
+                            journal.add(entry);
+                        }
+                        Some(evolite_api::Settled::Done)
+                    }
+                    Judged::NotDone => {
+                        if let Some(pending) = unclear.take(ticket) {
+                            side.refused(&held.0, pending, &journal).await;
+                        }
+                        Some(evolite_api::Settled::NotDone)
+                    }
+                    Judged::MayLand => {
+                        if resends < RESENDS {
+                            resends += 1;
+                            crate::diag::platform_failed("credits_resend", "Sent");
+                            side.resend(&held.0).await;
+                        }
+                        None
+                    }
+                    Judged::Checking => None,
+                    Judged::UnclearWhich | Judged::Unsupported => {
+                        unclear.unhold(ticket);
+                        Some(evolite_api::Settled::NotKnown)
+                    }
+                };
+                if let Some(outcome) = settled {
+                    let _ = out.send(Event::Settled {
+                        id: payment,
+                        outcome,
+                    });
+                    return;
+                }
+            }
+            // Past every round: not decided; the old rule from now.
+            unclear.unhold(ticket);
+            let _ = out.send(Event::Settled {
+                id: payment,
+                outcome: evolite_api::Settled::NotKnown,
+            });
+        });
     }
 
     /// The send of `ticket` still running past the wait: if it ends with a success while its

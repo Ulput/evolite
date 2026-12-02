@@ -929,6 +929,7 @@ impl App {
                     }
                 }
                 Event::Sent { id, result } => self.send.on_sent(*id, result),
+                Event::Settled { .. } => {}
                 Event::PaymentPreview { to, result } => self.send.on_preview(to, result),
                 Event::Coins { ask, result } => {
                     // TECH-bug-prevention (г): the 300 coins of a many-coins preset.

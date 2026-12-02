@@ -3487,6 +3487,18 @@ pub enum PicturesOff {
     NoSandbox,
 }
 
+/// FEAT-0066: what the proofs show of a payment whose answer was lost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Settled {
+    /// It went through: as a payment answered done.
+    Done,
+    /// It did not and never will: it may be asked again (a new one, with the password).
+    NotDone,
+    /// Not decided by the proofs (credits came in at the same time, a kind the network does not
+    /// judge): still «not known», and not repeated while it may land.
+    NotKnown,
+}
+
 /// Which operation an [`Event::Done`] answers. The screens match on it without a catch-all: a new
 /// kind of answer has to be given a place (R-10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3688,6 +3700,12 @@ pub enum Event {
     Sent {
         id: u64,
         result: Result<SentPayment, CoreError>,
+    },
+    /// FEAT-0066: the proved outcome of payment `id`, answered [`CoreError::Unclear`] before:
+    /// the core judged it by the network's proofs (stage A: a payment of credits).
+    Settled {
+        id: u64,
+        outcome: Settled,
     },
     /// The answer to `DrawArt`. `partial`: the first frame of an animation, the whole of it
     /// comes in a later `Art`.

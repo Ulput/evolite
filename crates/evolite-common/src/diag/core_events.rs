@@ -253,6 +253,15 @@ pub fn answer(event: &Event) -> Option<Record> {
         Event::BackupRestored(r) => ("backup_restored", backup_outcome(r)),
         Event::IdentityKeyRevealed(r) => ("identity_key_revealed", outcome(r)),
         Event::Sent { result: r, .. } => ("sent", outcome(r)),
+        // FEAT-0066 (R-6): only the outcome, nothing of the payment.
+        Event::Settled { outcome: o, .. } => (
+            "settled",
+            match o {
+                evolite_api::Settled::Done => "done",
+                evolite_api::Settled::NotDone => "not_done",
+                evolite_api::Settled::NotKnown => "not_known",
+            },
+        ),
         Event::NameChecked { result, .. } => ("name_checked", outcome(result)),
         // How it ended only: no label, no identity (FEAT-0021).
         Event::NameContestEnded { result, .. } => (

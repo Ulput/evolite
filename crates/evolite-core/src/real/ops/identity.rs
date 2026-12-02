@@ -743,6 +743,7 @@ impl Real {
         // and signs as it even if the choice moves while it runs, and refuses if it is gone.
         let pinned = self.shown_now(id);
         let unclear = self.unclear.clone();
+        let out = self.out.clone();
         self.answer_later("task:send_credits", async move {
             let result = async {
                 let wallet = loaded(&chain, &id).await?;
@@ -777,13 +778,18 @@ impl Real {
                 // An error after the send is not «failed»: the credits read again, proved, lower
                 // by the amount show it done; else it is not known — kept, its late answer writes
                 // its line, and a repeat waits its quiet.
+                // FEAT-0066: signed here and kept, not inside platform-wallet: sent again it is
+                // these very bytes, its nonce the same — at most one lands. A failure to sign
+                // is a refusal before anything went out.
+                let held = Arc::new(
+                    chain
+                        .sign_credits(&wallet, &keys, &me, payee, credits)
+                        .await
+                        .map_err(dashpay_failure)?,
+                );
                 let send = {
-                    let (chain, wallet, keys) = (chain.clone(), wallet.clone(), keys.clone());
-                    async move {
-                        chain
-                            .send_credits(&wallet, &keys, &me, payee, credits)
-                            .await
-                    }
+                    let (chain, wallet, held) = (chain.clone(), wallet.clone(), held.clone());
+                    async move { chain.broadcast_held(&wallet, &held).await }
                 };
                 let outcome = sent::run(
                     send,
@@ -803,24 +809,54 @@ impl Real {
                             None,
                             before,
                             Some(acting.clone()),
-                        );
-                        let (chain, wallet, what) = (chain.clone(), wallet.clone(), what.clone());
-                        return Err(unclear.not_known(
+                        )
+                        .holding(held.clone());
+                        // Its History line, once: by its late answer or by the proofs.
+                        let line = {
+                            let (chain, wallet, what) =
+                                (chain.clone(), wallet.clone(), what.clone());
+                            move |p: sent::Pending| {
+                                let (chain, wallet, what) =
+                                    (chain.clone(), wallet.clone(), what.clone());
+                                async move {
+                                    let after = chain.identity_credits(&wallet, &me, true).await;
+                                    journal::Entry {
+                                        at: now(),
+                                        what,
+                                        spent: spent_credits(p.before, after).unwrap_or(amount),
+                                        moved: amount,
+                                        identity: p.acting,
+                                        ..Default::default()
+                                    }
+                                }
+                            }
+                        };
+                        let late_line = line.clone();
+                        let (ticket, unknown) = unclear.not_known_ticket(
                             pending,
                             late,
                             journal.clone(),
-                            move |(), p| async move {
-                                let after = chain.identity_credits(&wallet, &me, true).await;
-                                journal::Entry {
-                                    at: now(),
-                                    what,
-                                    spent: spent_credits(p.before, after).unwrap_or(amount),
-                                    moved: amount,
-                                    identity: p.acting,
-                                    ..Default::default()
-                                }
+                            move |(), p| late_line(p),
+                        );
+                        // FEAT-0066: judged by the network's proofs from now.
+                        unclear.settle_held(
+                            sent::Settling {
+                                ticket,
+                                payment,
+                                side: Arc::new(sent::OnChain {
+                                    chain: chain.clone(),
+                                    wallet: wallet.clone(),
+                                }),
+                                journal: journal.clone(),
+                                out,
+                                every: sent::JUDGE_EVERY,
                             },
-                        ));
+                            move |p| {
+                                let line = line.clone();
+                                async move { Some(line(p).await) }
+                            },
+                        );
+                        return Err(unknown);
                     }
                 }
                 // `send_credits` read the balance back: the difference is the amount and fee.

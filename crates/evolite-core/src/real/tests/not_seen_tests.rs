@@ -353,16 +353,34 @@ fn payments_of_credits_guard_before_and_keep_what_they_do_not_know() {
     before(
         credits,
         "unclear.credits_on_their_way(&acting)",
-        ".send_credits(",
+        ".sign_credits(",
         "credits guard",
+    );
+    // FEAT-0066: signed and kept first, then the kept bytes sent by the one rule.
+    before(
+        credits,
+        ".sign_credits(",
+        ".broadcast_held(",
+        "credits held",
     );
     before(
         credits,
-        ".send_credits(",
+        ".broadcast_held(",
         "sent::run(",
         "credits by the one rule",
     );
-    before(credits, "sent::run(", "unclear.not_known(", "credits kept");
+    before(
+        credits,
+        "sent::run(",
+        "unclear.not_known_ticket(",
+        "credits kept",
+    );
+    before(
+        credits,
+        ".holding(held.clone())",
+        "unclear.settle_held(",
+        "credits judged by proofs",
+    );
     assert!(
         credits.contains("matches!(result, Ok(_) | Err(CoreError::Unclear))"),
         "credits: «being sent» dropped as refused"
@@ -460,4 +478,209 @@ fn a_disconnect_guards_before_and_keeps_what_it_does_not_know() {
         !apps.contains(".send_key_update(wallet, keys, &who, Vec::new(), ids)"),
         "the unguarded disconnect is gone"
     );
+}
+
+/// FEAT-0066: a network that answers the judgments in `answers` (the last one again), and keeps
+/// what was sent again and what was refused.
+struct Network {
+    answers: Vec<evolite_chain::outcome::Judged>,
+    asked: std::sync::Mutex<usize>,
+    resent: std::sync::Mutex<Vec<Arc<dpp::state_transition::StateTransition>>>,
+    refused: std::sync::Mutex<u32>,
+}
+
+impl Network {
+    fn answering(answers: &[evolite_chain::outcome::Judged]) -> Arc<Self> {
+        Arc::new(Self {
+            answers: answers.to_vec(),
+            asked: Default::default(),
+            resent: Default::default(),
+            refused: Default::default(),
+        })
+    }
+}
+
+impl sent::Judge for Network {
+    fn judge<'a>(
+        &'a self,
+        _: &'a evolite_chain::outcome::Held,
+        _: Option<u64>,
+    ) -> sent::Asked<'a, evolite_chain::outcome::Judged> {
+        let mut asked = self.asked.lock().unwrap();
+        let answer = self.answers[(*asked).min(self.answers.len() - 1)];
+        *asked += 1;
+        Box::pin(async move { answer })
+    }
+
+    fn resend<'a>(&'a self, held: &'a evolite_chain::outcome::Held) -> sent::Asked<'a, ()> {
+        self.resent.lock().unwrap().push(held.transition.clone());
+        Box::pin(async {})
+    }
+
+    fn refused<'a>(
+        &'a self,
+        _: &'a evolite_chain::outcome::Held,
+        _: sent::Pending,
+        _: &'a journal::Journal,
+    ) -> sent::Asked<'a, ()> {
+        *self.refused.lock().unwrap() += 1;
+        Box::pin(async {})
+    }
+}
+
+fn held_payment() -> Arc<evolite_chain::outcome::Held> {
+    use dpp::state_transition::identity_credit_transfer_transition::IdentityCreditTransferTransition;
+    Arc::new(evolite_chain::outcome::Held {
+        transition: Arc::new(
+            dpp::state_transition::StateTransition::IdentityCreditTransfer(
+                IdentityCreditTransferTransition::V0(Default::default()),
+            ),
+        ),
+        from: dpp::prelude::Identifier::from([4u8; 32]),
+        amount: 2_000,
+        effect: evolite_chain::outcome::Effect::Transfer,
+    })
+}
+
+/// A held payment answered `Unclear`, judged by `network` every millisecond: what was said,
+/// how many lines were written, and the `Unclear` it is kept in.
+fn settled_by(network: Arc<Network>, name: &str) -> (evolite_api::Settled, usize, sent::Unclear) {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let unclear = sent::Unclear::default();
+    let dir = std::env::temp_dir().join(format!("evolite-test-f66-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let journal = Arc::new(journal::Journal::new(dir.join("platform-history.json")));
+    let lines = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (out, answers) = std::sync::mpsc::channel();
+    rt.block_on(async {
+        let pending = sent::Pending::new(
+            "me".into(),
+            sent::Watch::Credits,
+            None,
+            Some(10_000),
+            Some("me".into()),
+        )
+        .holding(held_payment());
+        let (ticket, unknown) = unclear.not_known_ticket(
+            pending,
+            None::<tokio::task::JoinHandle<Result<(), String>>>,
+            journal.clone(),
+            |(), _| async { journal::Entry::default() },
+        );
+        assert_eq!(unknown, CoreError::Unclear);
+        let counted = lines.clone();
+        unclear.settle_held(
+            sent::Settling {
+                ticket,
+                payment: 7,
+                side: network,
+                journal: journal.clone(),
+                out,
+                every: std::time::Duration::from_millis(1),
+            },
+            move |_| {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async { None }
+            },
+        );
+    });
+    let said = answers
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("settled");
+    let Event::Settled { id, outcome } = said else {
+        panic!("{said:?}")
+    };
+    assert_eq!(id, 7, "the payment it answers");
+    let _ = std::fs::remove_dir_all(&dir);
+    (
+        outcome,
+        lines.load(std::sync::atomic::Ordering::SeqCst),
+        unclear,
+    )
+}
+
+/// FEAT-0066 AC-T 4, AC-A1: its nonce still free twice, then taken with the result there — its
+/// very bytes sent again each time (the same transition, no new signature), then «done», its line
+/// once, nothing kept. Mutant: a resend that signs anew (another transition) — red.
+#[test]
+fn a_held_payment_is_sent_again_as_it_is_until_proved_done() {
+    use evolite_chain::outcome::Judged::*;
+    let network = Network::answering(&[MayLand, MayLand, Done]);
+    let (said, lines, unclear) = settled_by(network.clone(), "done");
+    assert_eq!(said, evolite_api::Settled::Done);
+    assert_eq!(lines, 1, "its line once");
+    let resent = network.resent.lock().unwrap();
+    assert_eq!(resent.len(), 2);
+    let first = held_payment();
+    assert!(
+        resent.iter().all(|t| **t == *first.transition),
+        "the very same transition"
+    );
+    assert!(!unclear.credits_on_their_way("me"), "settled: nothing held");
+}
+
+/// FEAT-0066 AC-T 4: never more than RESENDS sends again; past every judgment, «not known» and
+/// the old rule (its quiet) from then.
+#[test]
+fn a_held_payment_is_sent_again_ten_times_at_most() {
+    use evolite_chain::outcome::Judged::*;
+    let network = Network::answering(&[MayLand]);
+    let (said, _, unclear) = settled_by(network.clone(), "cap");
+    assert_eq!(said, evolite_api::Settled::NotKnown);
+    assert_eq!(network.resent.lock().unwrap().len() as u32, sent::RESENDS);
+    assert!(unclear.credits_on_their_way("me"), "its quiet from now");
+}
+
+/// FEAT-0066 AC-A2: proved not done — its fee line asked for, «not done», the guard lifted: a
+/// new payment may go. Mutant: not done kept as on its way — red.
+#[test]
+fn a_held_payment_proved_not_done_lets_a_new_one_go() {
+    use evolite_chain::outcome::Judged::*;
+    let network = Network::answering(&[NotDone]);
+    let (said, lines, unclear) = settled_by(network.clone(), "not-done");
+    assert_eq!(said, evolite_api::Settled::NotDone);
+    assert_eq!(lines, 0);
+    assert_eq!(
+        *network.refused.lock().unwrap(),
+        1,
+        "the fee it may have cost"
+    );
+    assert!(!unclear.credits_on_their_way("me"), "a new payment may go");
+}
+
+/// FEAT-0066 AC-T 3, R-5: what the proofs cannot decide — «not known», and the old rule: held
+/// back for its quiet, as before FEAT-0066.
+#[test]
+fn a_held_payment_the_proofs_cannot_decide_keeps_the_old_rule() {
+    use evolite_chain::outcome::Judged::*;
+    for answer in [Unsupported, UnclearWhich] {
+        let (said, lines, unclear) = settled_by(Network::answering(&[answer]), "old-rule");
+        assert_eq!(said, evolite_api::Settled::NotKnown, "{answer:?}");
+        assert_eq!(lines, 0);
+        assert!(unclear.credits_on_their_way("me"), "{answer:?}: its quiet");
+    }
+}
+
+/// FEAT-0066 AC-T 5: while a payment is held for the proofs, a repeat of its payer waits — past
+/// its quiet, and after the lock. Mutant: `on_their_way` or `forget` blind to `held` — red.
+#[test]
+fn a_held_payment_holds_its_repeat_past_the_quiet_and_the_lock() {
+    let unclear = sent::Unclear::default();
+    let mut pending = sent::Pending::new(
+        "me".into(),
+        sent::Watch::Credits,
+        None,
+        Some(10_000),
+        Some("me".into()),
+    )
+    .holding(held_payment());
+    pending.aged(sent::QUIET * 3, None);
+    unclear.keep(pending);
+    assert!(unclear.credits_on_their_way("me"), "past its quiet");
+    unclear.forget();
+    assert!(unclear.credits_on_their_way("me"), "after the lock");
 }
