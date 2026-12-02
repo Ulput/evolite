@@ -22,6 +22,7 @@ mod platform;
 pub mod read_failure;
 pub mod shared_collateral;
 pub mod shared_inputs;
+pub mod shared_terms;
 mod spv;
 pub mod store;
 
