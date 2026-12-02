@@ -170,7 +170,7 @@ jobs:
           repo="https://github.com/$GITHUB_REPOSITORY"
           jq -n --arg version "$version" --arg date "$(date -u +%F)" \
             --arg notes "$repo/releases/tag/$GITHUB_REF_NAME" \
-            --arg verify "$repo/blob/main/docs/verify.md" \
+            --arg verify "$repo/blob/master/docs/verify.md" \
             '{version: $version, date: $date, notes_url: $notes, verify_url: $verify, critical: false}' \
             > dist/latest.json
           # The sums where the key holder compares them with the draft's (Р2).
@@ -181,6 +181,12 @@ jobs:
             echo '```'
             echo "latest.json: \`$(sha256sum dist/latest.json | cut -d' ' -f1)\`"
           } >> "$GITHUB_STEP_SUMMARY"
+          # A demo tag is not signed (the customer, 2026-11-29): its notes point at SHA256SUMS only.
+          if [[ "$GITHUB_REF_NAME" == *-demo.* ]]; then
+            check="SHA256SUMS; a demo release is not signed, there is no SHA256SUMS.minisig"
+          else
+            check="SHA256SUMS and its signature, SHA256SUMS.minisig"
+          fi
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
             --title "evolite $GITHUB_REF_NAME" --draft \
-            --notes "evolite $GITHUB_REF_NAME: the installers for Windows, Linux and macOS (x86_64 and ARM64). Before installing, check the installer: docs/verify.md in the repository says how (SHA256SUMS and its signature, SHA256SUMS.minisig). The installers are not code-signed: Windows SmartScreen warns about an unknown publisher, and on macOS open the installer with right-click → Open once the check passed."
+            --notes "evolite $GITHUB_REF_NAME: the installers for Windows, Linux and macOS (x86_64 and ARM64). Before installing, check the installer: docs/verify.md in the repository says how ($check). The installers are not code-signed: Windows SmartScreen warns about an unknown publisher, and on macOS open the installer with right-click → Open once the check passed."

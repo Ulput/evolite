@@ -36,14 +36,19 @@ cargo run --bin evolite --features dev-tools -- --open activity --data-dir <fold
   (15 by default).
 - `--screenshot <file.png>` — save the window once everything is drawn, then exit.
 - `--window <W>x<H>` — the window size in points, for screenshots of small screens.
+- `--zoom <f>` — the app drawn `f` times larger (0.5 to 4) with the layout as at 1×:
+  `--window 1280x800 --zoom 2` saves a 2560 × 1600 shot.
+- `--stop-after <step>` — the real core ends the process after that step of an operation, for
+  QA to continue it after a restart (`asset-lock`, BUG-160).
 
 Screens: `welcome`, `overview`, `send`, `receive`, `activity`, `identity`, `create-identity`,
 `contacts`, `shielded`, `apps`, `collection`, `settings`, `probe` (a check of writing systems);
 with dialogs and states open — for example `send-confirm`, `activity-card`,
-`identity-unfinished`, `add-contact`, `shield`, `connect`, `sign`, `gift`, `phrase`,
+`identity-unfinished`, `add-contact`, `shield`, `connect`, `gift`, `phrase`,
 `appearance`, `about`, `report`, `wallets`, `wallet-menu`, `wallet-switch`; onboarding steps —
-`create`, `verify`, `password`, `restore`, `dashpay`, `sync`. The full list is in
-`crates/evolite-ui/src/cli.rs`.
+`create`, `verify`, `password`, `restore`, `dashpay`, `sync`. The full list is
+`cli::PRESETS` in `crates/evolite-ui/src/cli.rs`: the Tab sweep goes through it, and a test fails
+for a preset the code knows that is not in it. An unknown name opens Welcome.
 
 Screenshots are not kept in git: the app takes them itself (`--screen … --screenshot …`).
 
@@ -80,6 +85,7 @@ Three checks, one per system, each running its commands in this order:
 |---|---|
 | `linux` | `cargo fmt --all --check` |
 | | `cargo clippy --workspace --all-targets --locked --features evolite-ui/dev-tools -- -D warnings` |
+| | `bash scripts/release-deps-guard.sh` (the release carries none of dpp's test-only packages; jsonschema only through dash-sdk → dpp, `draft202012` only, no network or TLS under it; all six release targets) |
 | | `cargo test --workspace --locked` |
 | | `cargo test --workspace --locked --features evolite-ui/dev-tools` |
 | | `umask 0002 && cargo test --workspace --locked private_folders` (Linux and macOS: the folders evolite makes pass the check of the wallet's database, BUG-94) |
@@ -110,13 +116,15 @@ lints ask for.
 
 ## Architecture
 
-Nine crates in one workspace; the boundary between the interface and the wallet is the types in
+Eleven crates in one workspace; the boundary between the interface and the wallet is the types in
 `evolite-api`.
 
 | Crate | What is inside | What is not there |
 |---|---|---|
 | `crates/evolite-api` | Commands (`Command`), answers (`Event`), a snapshot of everything the screens show (`Snapshot`). Amounts are in duffs, times in Unix seconds. The phrase and the password have their own types: they are never printed and are wiped (`zeroize`). | Logic, and a type for a private key: keys never leave the core. |
 | `crates/evolite-common` | What every part of the core shares, with no Platform stack: the network this process runs on, the diagnostic journal, the rules of names, payment notes and phrases, which balances a line of history moves. | The wallet's files, the chain. |
+| `crates/evolite-coinjoin` | CoinJoin, phase A (FEAT-0030): denominations, rounds of mixing, which transactions are mixing ones — to show and spend coins mixed elsewhere. Depends only on `dashcore` (R-1). | Mixing itself (phase B). |
+| `crates/evolite-memlock` | The open wallet's phrase and seed in memory locked in RAM, out of the page and hibernation files (SEC-5). The one core crate with `unsafe`. | Anything else. |
 | `crates/evolite-art` | NFT pictures and avatars for the core: asks the sandboxed renderer, keeps what it drew. | Decoding: that is `evolite-render`, in its own process. |
 | `crates/evolite-demo` | The demo core: the example wallet from Figma behind the same commands. | Keys, the network. |
 | `crates/evolite-local` | The files of a wallet's folder: the vault, the list of wallets, what the wallet did, notes, the small JSON files. | The chain, Platform. |
@@ -126,8 +134,9 @@ Nine crates in one workspace; the boundary between the interface and the wallet 
 | `crates/evolite-ui` | Screens in egui (the `evolite` binary), the renderer without window code (`evolite-renderer`, placed alongside) and the installer (`evolite-setup`). | Keys, the network, the wallet's files on disk. |
 
 Dependencies point one way: `evolite-ui` → `evolite-core` → `evolite-chain` → `evolite-local`;
-`evolite-art` and `evolite-demo` take `evolite-render`; `evolite-common` and `evolite-api` are at
-the bottom. `evolite-ui` sees only `evolite-api`, `evolite-core` and `evolite-render`.
+`evolite-chain` also takes `evolite-art`, `evolite-render` and `evolite-coinjoin`; `evolite-core`
+takes `evolite-memlock` (with `real`); `evolite-art` and `evolite-demo` take `evolite-render`;
+`evolite-common` and `evolite-api` are at the bottom. `evolite-ui` sees only `evolite-api`, `evolite-core` and `evolite-render`.
 
 A screen receives `Ctx` — the latest snapshot, the time and a place for commands. Commands go to
 the core after the frame, answers arrive as events and wake the interface; a frame never waits for
@@ -138,7 +147,8 @@ built, and everything builds in seconds. `pool` (default in `evolite-ui`) — th
 Orchard proofs are a noticeable part of a clean build. `dev-tools` (`evolite-ui`, off by
 default) — the screenshot flags, the mockup presets, the script probe and the demo core beside the
 real one; the release and the installer are built without it. In `evolite-core` the demo core is
-the `demo` feature, which `dev-tools` turns on.
+the `demo` feature, which `dev-tools` turns on, with `dev-stops` (`evolite-core`, `evolite-chain`:
+`--stop-after`). `evolite-chain` has `test-support` for the core's tests (never in the app).
 
 ### Interface
 

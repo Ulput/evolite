@@ -1,16 +1,16 @@
 # The core on platform-wallet
 
 evolite's core runs on `platform-wallet` and `platform-wallet-storage` from dashpay/platform —
-the same crates Dash Evo Tool runs on. Testnet by default; mainnet only with `--network mainnet`,
-for checks with small amounts (open risk: `docs/architecture/notes.md`, R-6). The pins and what the
-machine needs: `docs/platform.md`.
+the same crates Dash Evo Tool runs on, from Dash Platform 5.1 (tag `v5.1.0`; rust-dashcore
+`v0.46.1`). The network: `--network`, else the last one chosen (`last-network`), else testnet;
+mainnet is locked for now (TECH-mainnet-lock, `network_choice::MAINNET_LOCKED`). The pins and what
+the machine needs: `docs/platform.md`.
 
-Compared with the earlier pin `0dcdd82`, `aca0202` lacks the Dark Gravity Wave header difficulty
-check and six more dash-spv commits. The Platform 5.0.1 fixes for a network with mixed versions
-(dashpay/platform#5561, #5560) are missing too — this matters for mainnet, not for testnet.
+On `v0.46.1` dash-spv checks the Dark Gravity Wave header difficulty itself (#1304), and the
+Platform 5.0.1 fixes for a network with mixed versions are in 5.1.0. `dash-spv` and
+`key-wallet-manager` are evolite's own copies with its 7 patches: `vendor/rust-dashcore/EVOLITE.md`.
 
-clang is **not needed** on Windows: X11 in rust-dashcore `aca0202` is written in C, and its copy in
-`vendor/rs-x11-hash` builds with the MSVC compiler (see `vendor/rs-x11-hash/EVOLITE.md`).
+clang is **not needed** on Windows: X11 comes from `dash-pow` (dashpay/base-sdk), written in Rust.
 
 ## Where things are
 
@@ -19,7 +19,7 @@ clang is **not needed** on Windows: X11 in rust-dashcore `aca0202` is written in
 | The wallet manager, its SPV client, payments, identities, names, contacts | `crates/evolite-chain/src/spv/chain/` |
 | Quorum keys from our SPV, system contracts (`SpvContextProvider`) | `crates/evolite-chain/src/spv/provider.rs` |
 | Name rules, shared by the demo and the real core | `crates/evolite-common/src/dpns.rs` |
-| Identity keys, DashPay crypto (`SeedCrypto`), Jembe NFTs, the pool | `crates/evolite-chain/src/platform/` |
+| Identity keys, DashPay crypto (`SeedCrypto`), NFTs of the evolite standard and the Workshop (`workshop_read/`, `nft_series/`, `contract_v1/`), the contract cache (`contracts/`), tokens (`tokens/`, `token_history`), the pool (`pool_payout`), asset-lock state (`lock_status`, `fund_intents`) | `crates/evolite-chain/src/platform/` |
 | Operations and the core's state | `crates/evolite-core/src/real/` |
 | The store | `wallets/<network>/<id>/platform-wallet.db`, public data only |
 
@@ -52,7 +52,8 @@ Core payments (`finalize_transaction` + `broadcast_finalized_transaction`); our 
   in DET: MASTER, HIGH, CRITICAL, TRANSFER, and ENCRYPTION and DECRYPTION for DashPay. Our
   `AssetLockSigner` signs the asset lock, Platform's `SimpleSigner` the transitions; private keys
   live only in these signers for the duration of the operation.
-- Contested names are refused with an explanation (they need a masternode vote).
+- Contested names (FEAT-0021) go to the masternode vote: `spv/chain/contests.rs`, `NameState` /
+  `NameContest` in `evolite-api`; a fund that changed under a contest is `CoreError::ContestFundChanged`.
 - Resuming: platform-wallet keeps the asset lock in the store until Platform takes it; before
   locking the money the core writes the name it was for into `pending-names.json` in the wallet's
   folder (the slot and the name, nothing secret). `Command::ResumeIdentity` continues
@@ -67,8 +68,10 @@ Core payments (`finalize_transaction` + `broadcast_finalized_transaction`); our 
 - "Send" from "Credits" (the shown identity's TRANSFER key): to `@name` — a credit transfer; to
   `tdash1…` — credits to a Platform address; to a Core address — a withdrawal (masternodes pay it
   out after a few blocks).
-- `Source` has only Core, Credits and Pool: a payment from a Platform address is not there. The
-  Platform address can fund a shield (`ShieldSource::PlatformAddress`).
+- `Source` is `Core`, `Mixed` (the CoinJoin account's mixed coins, FEAT-0030), `Credits`, `Pool`
+  and `PlatformAddress` (FEAT-0015: to a Platform address a transfer, to this wallet's Core
+  address a withdrawal, to one of its identities a top-up). The Platform address can also fund a
+  shield (`ShieldSource::PlatformAddress`).
 
 **DashPay.**
 - Background `dashpay_sync` (requests both ways, profiles, payments, every 15 s) starts with the
@@ -81,13 +84,12 @@ Core payments (`finalize_transaction` + `broadcast_finalized_transaction`); our 
   if the hash from the profile matches, and drawn by the sandboxed renderer. The download tells the
   picture's host the computer's address — as with any DashPay client.
 
-**Jembe NFTs** (display only; "Give" is refused by the real core).
-- The `jembe-nft` contract on testnet is `8WdoxVsS2gh8enEhzSZPtGSxmbDs4SDadeLzqoRt3b3A`. A `gift`
-  is a numbered copy; a `giftModel` holds the title, description, picture (raw deflate; format 1 =
-  SVG, 2 = GLB), `imageHash` — the SHA-256 of the uncompressed picture, and the edition size.
-- The core reads the shown identity's gifts with proofs, then the models by id. The picture is
-  unpacked in the core only to check the hash (pure Rust, with a size limit); the sandboxed
-  renderer draws it.
+**NFTs** (FEAT-0054): the copies the identities hold in collections of the evolite standard
+(`Chain::standard_nfts`, `platform/workshop_read/chain.rs`); no partner contract is read any more
+(the Jembe contract was dropped). The picture is unpacked in the core only to check its hash
+(pure Rust, with a size limit); the sandboxed renderer draws it. Issuing, giving and selling
+copies go through the Workshop (`Spend::NftBatch`, `CreateModel`, `ContinueSeries`); the old
+«Give» (`Spend::GiftNft`) is refused by the real core (`NO_GIFTS`).
 
 The private pool: `docs/architecture/shielded-pool.md`; apps:
 `docs/architecture/apps-signing.md`.
@@ -105,4 +107,4 @@ Dates of the first pass; the tests are `#[ignore]` and named `live_*` (`docs/dev
 | 2026-10-30, `live_resume_identity_after_a_restart` | a lock and a "crash", finished after a restart |
 | 2026-10-30, `live_credits_move_to_an_address_and_a_name` | credits to a Platform address and to a name. The withdrawal to Core was not checked in this pass |
 | 2026-10-30, `live_dashpay_profile_and_request` | a profile with a picture, a request. Acceptance and paying a contact need a second party |
-| 2026-10-31, `live_jembe_gifts` | 3 gifts; all pictures matched their `imageHash` |
+| 2026-10-31, `live_jembe_gifts` | 3 gifts; all pictures matched their `imageHash` (history: the core no longer reads Jembe) |

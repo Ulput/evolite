@@ -1,19 +1,26 @@
 # Dash Platform in evolite: the stack
 
-The pins are in the root `Cargo.toml`: dashpay/platform `575d961` (v5.1-dev of 2026-10-26, the
-revision Dash Evo Tool runs) and the rust-dashcore it pins, `aca0202`. How the core uses them:
-`docs/platform-wallet.md`.
+The pins are in the root `Cargo.toml`: dashpay/platform tag `v5.1.0` (`3dce832`, Dash Platform
+5.1) and the rust-dashcore it pins, tag `v0.46.1` (`3905d948`). Testnet runs Platform protocol 15,
+mainnet 14; the core reads both. How the core uses them: `docs/platform-wallet.md`.
 
 ## How it is built
 
-- `dash-sdk` (features `dpns-contract`, `dashpay-contract` and `wallet`, without default features —
+- `dash-sdk` (features `dpns-contract`, `dashpay-contract`, `app-connect-contract` and `wallet`,
+  without default features —
   they bring mocks and test vectors) + `dapi-grpc` with the `client` feature (only dash-sdk's
   default features enable it).
 - `platform-wallet` + `dpp` with the `ed25519-dalek` feature: platform-wallet uses
   `dpp::ed25519_dalek` but does not enable the feature — in their workspace a neighbouring crate
   enables it.
-- X11 from rust-dashcore `aca0202` is C: `[patch.crates-io]` takes `vendor/rs-x11-hash`, which
-  builds with MSVC.
+- **evolite's copy of two rust-dashcore crates.** `dash-spv` and `key-wallet-manager` come from
+  `vendor/rust-dashcore` (`[patch."https://github.com/dashpay/rust-dashcore"]` in the root
+  `Cargo.toml`): the tag's files with evolite's 7 patches on top. Each patch — why, tests,
+  mutants, when to remove it — is in `vendor/rust-dashcore/EVOLITE.md`. Every other
+  rust-dashcore crate comes from the tag. The patches stay evolite's: no PR goes upstream (the
+  customer, 2026-11-27).
+- X11 is Rust (`dash-pow`, dashpay/base-sdk), no C compiler needed; the root `Cargo.toml` builds
+  it optimised in debug too (`[profile.dev.package.dash-pow]`).
 
 ## What the machine needs
 
@@ -31,13 +38,31 @@ revision Dash Evo Tool runs) and the rust-dashcore it pins, `aca0202`. How the c
 
 Platform proofs are verified with quorum BLS keys. evolite takes them from its own dash-spv
 (`crates/evolite-chain/src/spv/provider.rs`, `SpvContextProvider`): verified masternode lists, no
-HTTPS service to trust. The system contracts (DPNS, DashPay, Withdrawals) come from `dpp`; other
-contracts the SDK fetches itself, with proofs.
+HTTPS service to trust. The system contracts (DPNS, DashPay, Withdrawals, AppConnect) come from
+`dpp` at the network's protocol version; other contracts the SDK fetches itself, with proofs, and
+after the ones it registered the provider asks the network's contract cache kept on this computer
+(`platform/contracts`, `contracts.db`, FEAT-0031 C5).
+
+## Networks and protocol versions
+
+Testnet runs Platform protocol 15, mainnet 14; this build knows both
+(`evolite_chain::network::version_known`). A network on a protocol newer than the build knows is
+said as «evolite is out of date» (`ReadFailure::NewerProtocol`), not as a failed read.
+
+Mainnet is locked until the 5.1 check on mainnet (TECH-mainnet-lock):
+`network_choice::MAINNET_LOCKED` in `crates/evolite-ui/src/network_choice.rs`. `can_open` keeps a
+first entry into mainnet shut: the switch and Settings › Network say why (`MAINNET_LOCKED_WHY`);
+`--network mainnet` has no effect — the run opens the last network chosen (mainnet only if the
+data folder was already on it, else testnet) and prints the reason to the console. A data folder
+already on mainnet keeps working.
 
 ## Moving the pins
 
-The pin moved from rust-dashcore `0dcdd82` (with the Dark Gravity Wave check of headers) to
-`aca0202` when the core moved onto platform-wallet. dashpay/platform#5637, which was to bring it
-back, was closed unmerged on 2026-11-03; its commits went into #5726, merged into `v5.1-dev`
-(rust-dashcore `7329126e`). The move is task E1-1: `docs/architecture/answers-analyst.md`,
-АРХ-E1-3.
+The last move (PV15, November 2026) took the stack to Platform `v5.1.0` / rust-dashcore
+`v0.46.1`: the decisions are in `docs/tasks/reviews/PV15-*.md`. Dark Gravity Wave is checked
+upstream (#1304); evolite keeps a test of it, no patch. On each move:
+
+- port or drop each patch of `vendor/rust-dashcore/EVOLITE.md` (its section says when it goes);
+- run the upgrade checklist there (the spent rows of `core_utxos`, the copied
+  `into_exhausted_error` text);
+- `scripts/release-deps-guard.sh` must stay green on all six targets.

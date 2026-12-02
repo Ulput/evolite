@@ -220,18 +220,36 @@ The second renderer costs size: wgpu made the installer 21.5 MB (was 14.9) and t
 
 ## Publishing a release
 
-A tag `v*` pushed to GitHub runs `.github/workflows/build.yml` for the tag, and once all six
-builds pass, its `release` job publishes them as a GitHub release (a pre-release while evolite is a
-testnet demo): `evolite-setup-<system>-<architecture>[.exe]` and `SHA256SUMS`.
+A tag `v*` pushed to GitHub runs `.github/workflows/build.yml` for the tag. Once all six builds
+pass, its `release` job makes a **draft** GitHub release — nothing is public yet — with
+`evolite-setup-<system>-<architecture>[.exe]`, `SHA256SUMS` and `latest.json` (what the app's
+update check reads: version, date, notes and verify links, `"critical": false`). The job prints
+the sums of `SHA256SUMS` and `latest.json` in its summary.
+
+Two kinds of tag:
+
+- **A demo tag, `v…-demo.N`** (testnet demos, as `v1.0.0-demo.1` and `v1.0.0-demo.2`): built
+  without release keys (the customer, 2026-11-29). Nothing is signed; the draft is published as
+  it is. The way to check a demo installer is its sum in `SHA256SUMS` (`docs/verify.md`), and a
+  demo build trusts no update notice.
+- **Any other tag `v*`** (from the beta on): the build fails while `RELEASE_KEYS` in
+  `crates/evolite-api/src/lib.rs` is empty — the keys are built in before the first such tag.
+  The holder of the signing key then, offline:
+  1. compares the sums in the job's summary with the draft's files;
+  2. for a release that fixes a security problem, sets `"critical": true` in `latest.json` (the
+     app then shows a notice on the Overview) and replaces the draft's file with it;
+  3. signs `SHA256SUMS` and `latest.json` with minisign and uploads both `.minisig` files;
+  4. only then publishes the draft. A draft without `latest.json.minisig` is never published.
 
 ```
-git tag v0.1.0
-git push origin v0.1.0
+git tag v1.0.0-demo.3
+git push origin v1.0.0-demo.3
 ```
 
-If a build fails, nothing is published: fix it, move the tag (`git tag -f v0.1.0`,
-`git push -f origin v0.1.0`) or take the next version. The installers are not code-signed
-(SmartScreen on Windows, Gatekeeper on macOS warn about them); the release notes say so.
+If a build fails, nothing is made: fix it, move the tag (`git tag -f …`, `git push -f origin …`)
+or take the next version. The installers are not code-signed (SmartScreen on Windows,
+Gatekeeper on macOS warn about them); the release notes say so. How a person checks an
+installer: `docs/verify.md`.
 
 ## Languages
 
@@ -264,6 +282,8 @@ them (`i18n::use_catalogs`). A test checks that every language has every string 
 
 ## Not done yet
 
+- **Release signing with minisign**: the process is there (above) and the app checks a signed
+  `latest.json`, but no release key is published yet: the demos are unsigned.
 - **Code signing**: Authenticode on Windows (SmartScreen warns on first download); on macOS
   signing and notarization — until then Gatekeeper asks to confirm the first start (Control-click
   → Open). Appending the payload to a signed Mach-O breaks its signature: a signed macOS
