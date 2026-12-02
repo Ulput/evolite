@@ -3075,5 +3075,6 @@
   "Earlier addresses · {}": "이전 주소 · {}",
   "Always shown from": "항상 표시하는 발행자",
   "Its pictures are drawn without asking": "이 발행자의 그림은 묻지 않고 표시됩니다",
-  "The earlier payment may still go through: wait two minutes, then look at the History": "이전 결제가 아직 처리될 수 있습니다. 2분 기다린 후 기록을 확인하세요"
+  "The earlier payment may still go through: wait two minutes, then look at the History": "이전 결제가 아직 처리될 수 있습니다. 2분 기다린 후 기록을 확인하세요",
+  "This coin is a masternode's collateral: spending it stops the node": "이 코인은 마스터노드의 담보입니다: 사용하면 노드가 작동을 멈춥니다"
 }

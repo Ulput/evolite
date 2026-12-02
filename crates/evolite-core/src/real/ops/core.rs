@@ -714,6 +714,14 @@ impl Real {
         let extra = evolite_api::extra_outputs_fee(outputs.saturating_sub(1));
         let (payable, unfinished) = {
             let state = wallet.state().await;
+            // FEAT-0070 R-4: a masternode's collateral chosen by hand is refused unless on
+            // purpose (the warning «the node stops» was shown).
+            let collateral = convert::collateral_for(self.chain.collateral(), Some(choice));
+            if !choice.allows_collateral()
+                && convert::chosen_collateral(&state.core_wallet, &collateral, choice.outpoints())
+            {
+                return Err(CoreError::CollateralChosen);
+            }
             let verified =
                 |txid: &key_wallet::dashcore::Txid| self.chain.instant_lock_verified(txid);
             let unfinished: Vec<_> =
@@ -723,7 +731,8 @@ impl Real {
                     .filter(|u| !u.is_locked && convert::coin_is_final(u, verified))
                     .collect();
             (
-                convert::payable_coins(&state.core_wallet, verified),
+                // FEAT-0070 R-4: a collateral only when chosen on purpose.
+                convert::payable_coins(&state.core_wallet, verified, &collateral),
                 unfinished,
             )
         };

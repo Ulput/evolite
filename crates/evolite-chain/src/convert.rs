@@ -1348,13 +1348,18 @@ pub fn freeze_unfinal(
     info: &mut key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
     verified: impl Fn(&key_wallet::dashcore::Txid) -> bool,
     keep_trusted: bool,
+    collateral: &Collateral,
     held: &mut std::collections::HashMap<key_wallet::dashcore::OutPoint, u32>,
 ) -> Vec<key_wallet::dashcore::OutPoint> {
     use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
     let mut frozen = std::collections::BTreeSet::new();
     for account in info.accounts_mut().all_funding_accounts_mut() {
         for utxo in account.utxos.values_mut() {
-            if coin_is_final(utxo, &verified) || (keep_trusted && utxo.is_trusted) {
+            // FEAT-0070 R-4: a masternode's collateral is locked for platform-wallet's builders
+            // (an asset lock from the wallet's balance) as a coin not final is.
+            if (coin_is_final(utxo, &verified) || (keep_trusted && utxo.is_trusted))
+                && !collateral.guards(utxo)
+            {
                 continue;
             }
             // Ours already (this build's copy in another account, or another build's): held.
@@ -1409,13 +1414,91 @@ pub fn thaw(
     info.update_balance();
 }
 
+/// FEAT-0070 R-4: one duff of DASH.
+const DUFFS_PER_DASH: u64 = 100_000_000;
+
+/// FEAT-0070 R-4 (the architect, «soft» protection): a coin of exactly a masternode's collateral
+/// (1000 DASH) or an evonode's (4000 DASH) looks like one, though no registration of ours names it
+/// (a node whose keys are not from this phrase: key-wallet keeps no ProRegTx of a collateral alone).
+pub fn looks_like_collateral(duffs: u64) -> bool {
+    duffs == 1_000 * DUFFS_PER_DASH || duffs == 4_000 * DUFFS_PER_DASH
+}
+
+/// FEAT-0070 R-4: the coins that hold a masternode up — the collateral outpoints of the wallet's
+/// own nodes (`known`, from the masternode list) and any coin that looks like one — and those of
+/// them the person chose on purpose, warned that the node stops (`allowed`). Asked at every
+/// build, never kept as a flag on the coin: a lock does not outlive a restart or a rescan.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Collateral {
+    known: std::collections::BTreeSet<key_wallet::dashcore::OutPoint>,
+    allowed: std::collections::BTreeSet<key_wallet::dashcore::OutPoint>,
+}
+
+impl Collateral {
+    pub fn new(known: std::collections::BTreeSet<key_wallet::dashcore::OutPoint>) -> Self {
+        Self {
+            known,
+            allowed: Default::default(),
+        }
+    }
+
+    /// The same, with `chosen` taken on purpose (`CoinChoice` with `allow_collateral`).
+    pub fn allowing(
+        mut self,
+        chosen: impl IntoIterator<Item = key_wallet::dashcore::OutPoint>,
+    ) -> Self {
+        self.allowed.extend(chosen);
+        self
+    }
+
+    /// Whether `outpoint` of `duffs` holds a node up: a known collateral or one that looks like it.
+    pub fn holds(&self, outpoint: &key_wallet::dashcore::OutPoint, duffs: u64) -> bool {
+        self.known.contains(outpoint) || looks_like_collateral(duffs)
+    }
+
+    /// Whether a payment must leave `utxo` alone: it holds a node up and was not chosen on purpose.
+    pub fn guards(&self, utxo: &key_wallet::Utxo) -> bool {
+        !self.allowed.contains(&utxo.outpoint) && self.holds(&utxo.outpoint, utxo.value())
+    }
+}
+
+/// FEAT-0070 R-4: whether a coin of `chosen` (`txid:vout`) holds a node up — a collateral chosen
+/// by hand, which the core takes only on purpose.
+pub fn chosen_collateral(
+    info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
+    collateral: &Collateral,
+    chosen: &[String],
+) -> bool {
+    coins_once(info).iter().any(|u| {
+        let id = u.outpoint.to_string();
+        chosen.contains(&id) && collateral.holds(&u.outpoint, u.value())
+    })
+}
+
+/// FEAT-0070 R-4: `collateral`, with the chosen coins taken on purpose when `choice` says so.
+pub fn collateral_for(
+    collateral: Collateral,
+    choice: Option<&evolite_api::CoinChoice>,
+) -> Collateral {
+    match choice.filter(|c| c.allows_collateral()) {
+        Some(c) => collateral.allowing(
+            c.outpoints()
+                .iter()
+                .filter_map(|o| o.parse::<key_wallet::dashcore::OutPoint>().ok()),
+        ),
+        None => collateral,
+    }
+}
+
 /// The coins a payment may take: of the accounts of `SEND_FUNDING_SOURCES` at index 0, each once,
 /// and final ([`coin_is_final`]). Coins of another account could not be signed for. Nor a
 /// coin its account does not derive the address of (BUG-142, [`unsignable`]): a copy another
-/// account holds as its own is taken instead.
+/// account holds as its own is taken instead. FEAT-0070 R-4: nor a masternode's collateral,
+/// unless chosen on purpose ([`Collateral::guards`]) — for «Max» too.
 pub fn payable_coins(
     info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
     verified: impl Fn(&key_wallet::dashcore::Txid) -> bool,
+    collateral: &Collateral,
 ) -> Vec<key_wallet::Utxo> {
     use key_wallet::account::ManagedAccountTrait;
     let mut seen = std::collections::HashSet::new();
@@ -1426,7 +1509,9 @@ pub fn payable_coins(
                 .values()
                 .filter(move |u| account.address_derivation_path(&u.address).is_some())
         })
-        .filter(|utxo| coin_is_final(utxo, &verified) && seen.insert(utxo.outpoint))
+        .filter(|utxo| {
+            coin_is_final(utxo, &verified) && !collateral.guards(utxo) && seen.insert(utxo.outpoint)
+        })
         .cloned()
         .collect()
 }
@@ -5797,7 +5882,7 @@ mod coinjoin_tests {
         assert_eq!(coin_kinds(&info)[2], (1, 100_000));
         assert_eq!(unsignable(&info), 0, "in its own account: signed for");
         assert_eq!(core_balance(&info), 5_100_000, "the balance the same");
-        let payable = payable_coins(&info, |_| true);
+        let payable = payable_coins(&info, |_| true, &Collateral::default());
         assert!(payable.iter().any(|u| u.outpoint == filed.outpoint));
         assert_eq!(rehome_filed_coins(&mut info), 0, "nothing left to move");
     }
@@ -5831,13 +5916,138 @@ mod coinjoin_tests {
             account.utxos.insert(filed.outpoint, filed.clone());
         }
         assert_eq!(core_balance(&info), 5_100_000, "the wallet's all the same");
-        let payable = payable_coins(&info, |_| true);
+        let payable = payable_coins(&info, |_| true, &Collateral::default());
         assert_eq!(
             payable.iter().map(|u| u.outpoint).collect::<Vec<_>>(),
             vec![mine.outpoint],
             "only what can be signed for"
         );
         assert_eq!(unsignable(&info), 100_000);
+    }
+
+    /// FEAT-0070 AC-T 5: exactly a masternode's (1000 DASH) or an evonode's (4000 DASH) collateral
+    /// looks like one; a duff off either does not.
+    #[test]
+    fn a_coin_of_exactly_a_collateral_looks_like_one() {
+        assert!(looks_like_collateral(100_000_000_000));
+        assert!(looks_like_collateral(400_000_000_000));
+        assert!(!looks_like_collateral(99_999_000_000), "999.99");
+        assert!(!looks_like_collateral(100_000_000_001));
+        assert!(!looks_like_collateral(0));
+    }
+
+    /// The wallet with three coins of its own: 5 DASH, one of 1000 DASH (looks like a collateral)
+    /// and one of 7 DASH the masternode list names as a collateral.
+    fn with_collaterals() -> (ManagedWalletInfo, [OutPoint; 3]) {
+        let mut info = info();
+        let own = address(&info, false, 0);
+        let coins = [
+            utxo(
+                OutPoint::new(Txid::from_byte_array([1; 32]), 0),
+                500_000_000,
+                &own,
+            ),
+            utxo(
+                OutPoint::new(Txid::from_byte_array([2; 32]), 0),
+                100_000_000_000,
+                &own,
+            ),
+            utxo(
+                OutPoint::new(Txid::from_byte_array([3; 32]), 0),
+                700_000_000,
+                &own,
+            ),
+        ];
+        let account = info
+            .accounts_mut()
+            .standard_bip44_accounts
+            .get_mut(&0)
+            .unwrap();
+        for coin in &coins {
+            account.utxos.insert(coin.outpoint, coin.clone());
+        }
+        (info, coins.map(|c| c.outpoint))
+    }
+
+    /// FEAT-0070 AC-T 3, AC-A2: a payment — «Max» too — never takes a masternode's collateral,
+    /// known by the list or looking like one; chosen on purpose, it may. Mutant: the filter in
+    /// `payable_coins` gone — red.
+    #[test]
+    fn a_payment_leaves_a_collateral_alone_unless_chosen_on_purpose() {
+        let (info, [plain, lookalike, known]) = with_collaterals();
+        let collateral = Collateral::new([known].into());
+        let payable = |c: &Collateral| {
+            payable_coins(&info, |_| true, c)
+                .iter()
+                .map(|u| u.outpoint)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(payable(&collateral), vec![plain], "neither collateral");
+        let mut chosen = payable(&collateral.clone().allowing([known]));
+        chosen.sort();
+        let mut want = vec![plain, known];
+        want.sort();
+        assert_eq!(chosen, want, "the known one, taken on purpose");
+        assert!(chosen_collateral(&info, &collateral, &[known.to_string()]));
+        assert!(chosen_collateral(
+            &info,
+            &collateral,
+            &[lookalike.to_string()]
+        ));
+        assert!(!chosen_collateral(&info, &collateral, &[plain.to_string()]));
+    }
+
+    /// FEAT-0070 AC-T 3: before platform-wallet's builders (an asset lock from the wallet's
+    /// balance: identity, pool, top-up) a collateral is locked as a coin not final is, and given
+    /// back after. Mutant: no lock in `freeze_unfinal` — red.
+    #[test]
+    fn a_collateral_is_locked_for_the_asset_lock_builders() {
+        let (mut info, [plain, lookalike, known]) = with_collaterals();
+        let collateral = Collateral::new([known].into());
+        let mut held = std::collections::HashMap::new();
+        let mut frozen = freeze_unfinal(&mut info, |_| true, false, &collateral, &mut held);
+        frozen.sort();
+        let mut want = vec![lookalike, known];
+        want.sort();
+        assert_eq!(frozen, want, "both collaterals, not the plain coin");
+        let locked = |info: &ManagedWalletInfo, o: &OutPoint| {
+            info.accounts().standard_bip44_accounts[&0].utxos[o].is_locked
+        };
+        assert!(locked(&info, &known) && locked(&info, &lookalike));
+        assert!(!locked(&info, &plain));
+        thaw(&mut info, &frozen, &mut held);
+        assert!(
+            !locked(&info, &known) && !locked(&info, &lookalike),
+            "given back"
+        );
+    }
+
+    /// FEAT-0070 AC-T 4: a choice with `allow_collateral` takes its collateral on purpose; the
+    /// same choice without the flag does not. Mutant: the flag ignored — red.
+    #[test]
+    fn only_a_choice_on_purpose_takes_a_collateral() {
+        let (info, [_, _, known]) = with_collaterals();
+        let choice = |allow: bool| evolite_api::CoinChoice::Within {
+            coins: vec![known.to_string()],
+            all: true,
+            allow_collateral: allow,
+        };
+        let takes = |allow: bool| {
+            let c = collateral_for(Collateral::new([known].into()), Some(&choice(allow)));
+            payable_coins(&info, |_| true, &c)
+                .iter()
+                .any(|u| u.outpoint == known)
+        };
+        assert!(takes(true), "on purpose");
+        assert!(!takes(false), "not on purpose");
+        assert!(!takes_without_choice(&info, known));
+    }
+
+    fn takes_without_choice(info: &ManagedWalletInfo, known: OutPoint) -> bool {
+        let c = collateral_for(Collateral::new([known].into()), None);
+        payable_coins(info, |_| true, &c)
+            .iter()
+            .any(|u| u.outpoint == known)
     }
 
     /// A peer can relay an unconfirmed transaction paying the wallet more than `MAX_MONEY` (any
@@ -5926,7 +6136,7 @@ mod coinjoin_tests {
         }
         assert_eq!(core_balance(&info), 5_000_000);
         assert_eq!(coins_once(&info).len(), 1);
-        let payable = payable_coins(&info, |_| true);
+        let payable = payable_coins(&info, |_| true, &Collateral::default());
         assert!(payable.iter().all(|c| c.outpoint != mixed.outpoint));
         let coins = mixed_coins(&info, &[], |_| true);
         assert_eq!(coins.len(), 1);
@@ -6474,7 +6684,13 @@ mod freeze_tests {
         let (mut info, [confirmed, verified, unverified, change, reserved]) = wallet();
         let is_verified = |txid: &Txid| *txid == verified.txid;
         let mut held = HashMap::new();
-        let frozen = freeze_unfinal(&mut info, is_verified, false, &mut held);
+        let frozen = freeze_unfinal(
+            &mut info,
+            is_verified,
+            false,
+            &Collateral::default(),
+            &mut held,
+        );
         let mut want = vec![unverified, change];
         want.sort();
         assert_eq!(frozen, want);
@@ -6496,7 +6712,13 @@ mod freeze_tests {
     fn a_contact_payment_keeps_our_change() {
         let (mut info, [_, verified, unverified, _, _]) = wallet();
         let mut held = HashMap::new();
-        let frozen = freeze_unfinal(&mut info, |t| *t == verified.txid, true, &mut held);
+        let frozen = freeze_unfinal(
+            &mut info,
+            |t| *t == verified.txid,
+            true,
+            &Collateral::default(),
+            &mut held,
+        );
         assert_eq!(frozen, vec![unverified]);
     }
 
@@ -6505,8 +6727,20 @@ mod freeze_tests {
     fn a_coin_two_builds_hold_is_freed_by_the_last() {
         let (mut info, [_, verified, unverified, _, _]) = wallet();
         let mut held = HashMap::new();
-        let first = freeze_unfinal(&mut info, |t| *t == verified.txid, true, &mut held);
-        let second = freeze_unfinal(&mut info, |t| *t == verified.txid, true, &mut held);
+        let first = freeze_unfinal(
+            &mut info,
+            |t| *t == verified.txid,
+            true,
+            &Collateral::default(),
+            &mut held,
+        );
+        let second = freeze_unfinal(
+            &mut info,
+            |t| *t == verified.txid,
+            true,
+            &Collateral::default(),
+            &mut held,
+        );
         assert_eq!(first, second);
         thaw(&mut info, &first, &mut held);
         assert!(

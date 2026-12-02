@@ -3075,5 +3075,6 @@
   "Earlier addresses · {}": "以前のアドレス · {}",
   "Always shown from": "常に表示する発行者",
   "Its pictures are drawn without asking": "この発行者の画像は確認なしで表示されます",
-  "The earlier payment may still go through: wait two minutes, then look at the History": "前回の支払いがまだ完了する可能性があります。2分待ってから履歴を確認してください"
+  "The earlier payment may still go through: wait two minutes, then look at the History": "前回の支払いがまだ完了する可能性があります。2分待ってから履歴を確認してください",
+  "This coin is a masternode's collateral: spending it stops the node": "このコインはマスターノードの担保です。使うとノードが停止します"
 }

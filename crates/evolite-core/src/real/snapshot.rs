@@ -1077,9 +1077,11 @@ impl Real {
             coins: utxos.len(),
             addresses: holding.len(),
             coin_values: utxos.iter().map(|u| u.value()).collect(),
-            lock_values: convert::payable_coins(&state.core_wallet, |txid| {
-                self.chain.instant_lock_verified(txid)
-            })
+            lock_values: convert::payable_coins(
+                &state.core_wallet,
+                |txid| self.chain.instant_lock_verified(txid),
+                &self.chain.collateral(),
+            )
             .iter()
             .map(|u| u.value())
             .collect(),

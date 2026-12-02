@@ -3183,5 +3183,6 @@
   "Earlier addresses · {}": "Прошлые адреса · {}",
   "Always shown from": "Всегда показывать от",
   "Its pictures are drawn without asking": "Его картинки показываются без вопроса",
-  "The earlier payment may still go through: wait two minutes, then look at the History": "Прошлый платёж ещё может пройти: подождите две минуты, затем посмотрите «Историю»"
+  "The earlier payment may still go through: wait two minutes, then look at the History": "Прошлый платёж ещё может пройти: подождите две минуты, затем посмотрите «Историю»",
+  "This coin is a masternode's collateral: spending it stops the node": "Эта монета — залог мастерноды: если её потратить, нода перестанет работать"
 }

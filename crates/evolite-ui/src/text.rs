@@ -1482,6 +1482,10 @@ pub fn error_text(e: &CoreError) -> String {
             .trim_end_matches('.')
             .to_owned(),
         CoreError::MixedExcess { excess, suggested } => mixed_excess_words(*excess, *suggested),
+        // FEAT-0070 R-4: a masternode's collateral chosen without the warning.
+        CoreError::CollateralChosen => {
+            tr!("This coin is a masternode's collateral: spending it stops the node").into()
+        }
         // FEAT-0021: a claim on a contested name refused before anything was sent.
         CoreError::ContestFundChanged { fund } => {
             crate::screens::identity::contest::fund_changed(*fund)

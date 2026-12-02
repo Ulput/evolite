@@ -122,6 +122,7 @@ impl CoinPick {
         (!self.chosen.is_empty()).then(|| CoinChoice::Within {
             coins: self.chosen.iter().cloned().collect(),
             all,
+            allow_collateral: false,
         })
     }
 

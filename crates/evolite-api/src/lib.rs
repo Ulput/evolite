@@ -2260,6 +2260,10 @@ pub enum CoinChoice {
         /// «Max»: every chosen coin, no change; the amount is what is left after the fee.
         /// Else the payment takes what it needs from them, largest first.
         all: bool,
+        /// FEAT-0070 R-4: a masternode's collateral among `coins` is taken on purpose — the
+        /// person was warned the node stops. Without it the core refuses
+        /// ([`CoreError::CollateralChosen`]).
+        allow_collateral: bool,
     },
 }
 
@@ -2273,6 +2277,15 @@ impl CoinChoice {
     pub fn all(&self) -> bool {
         match self {
             CoinChoice::Within { all, .. } => *all,
+        }
+    }
+
+    /// FEAT-0070 R-4: a collateral among the chosen coins is taken on purpose.
+    pub fn allows_collateral(&self) -> bool {
+        match self {
+            CoinChoice::Within {
+                allow_collateral, ..
+            } => *allow_collateral,
         }
     }
 }
@@ -3466,6 +3479,9 @@ pub enum CoreError {
         excess: Duffs,
         suggested: Option<Duffs>,
     },
+    /// FEAT-0070 R-4: a masternode's collateral was among the coins chosen, not on purpose
+    /// (`CoinChoice::allows_collateral`): nothing was signed.
+    CollateralChosen,
     /// A contested name's fund is now `fund`, not the one agreed to: nothing was sent; ask again
     /// (FEAT-0021 R-2).
     ContestFundChanged {

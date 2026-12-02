@@ -3075,5 +3075,6 @@
   "Earlier addresses · {}": "以前的地址 · {}",
   "Always shown from": "始终显示来自",
   "Its pictures are drawn without asking": "其图片无需询问即显示",
-  "The earlier payment may still go through: wait two minutes, then look at the History": "之前的付款可能仍会完成：请等待两分钟，然后查看历史记录"
+  "The earlier payment may still go through: wait two minutes, then look at the History": "之前的付款可能仍会完成：请等待两分钟，然后查看历史记录",
+  "This coin is a masternode's collateral: spending it stops the node": "这枚币是主节点的抵押：花掉它，节点就会停止工作"
 }

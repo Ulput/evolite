@@ -3164,5 +3164,6 @@
   "Earlier addresses · {}": "Adresses précédentes · {}",
   "Always shown from": "Toujours afficher de",
   "Its pictures are drawn without asking": "Ses images s’affichent sans demander",
-  "The earlier payment may still go through: wait two minutes, then look at the History": "Le paiement précédent peut encore aboutir : attendez deux minutes, puis regardez l’Historique"
+  "The earlier payment may still go through: wait two minutes, then look at the History": "Le paiement précédent peut encore aboutir : attendez deux minutes, puis regardez l’Historique",
+  "This coin is a masternode's collateral: spending it stops the node": "Cette pièce est la garantie d’un masternode : la dépenser arrête le nœud"
 }

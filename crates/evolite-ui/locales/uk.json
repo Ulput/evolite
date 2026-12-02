@@ -3222,5 +3222,6 @@
   "Earlier addresses · {}": "Попередні адреси · {}",
   "Always shown from": "Завжди показувати від",
   "Its pictures are drawn without asking": "Його зображення показуються без запиту",
-  "The earlier payment may still go through: wait two minutes, then look at the History": "Попередній платіж ще може пройти: зачекайте дві хвилини, потім перегляньте «Історію»"
+  "The earlier payment may still go through: wait two minutes, then look at the History": "Попередній платіж ще може пройти: зачекайте дві хвилини, потім перегляньте «Історію»",
+  "This coin is a masternode's collateral: spending it stops the node": "Ця монета — застава мастерноди: якщо її витратити, нода перестане працювати"
 }

@@ -429,6 +429,7 @@ pub fn reason(error: &CoreError) -> &'static str {
         | CoreError::PicturesOff(_)
         | CoreError::MixedExcess { .. }
         | CoreError::ContestFundChanged { .. }
+        | CoreError::CollateralChosen
         | CoreError::NameUnavailable(_)
         | CoreError::TokenPriceGrew => "refused",
     }

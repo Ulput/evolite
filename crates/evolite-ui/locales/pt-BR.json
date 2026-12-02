@@ -3166,5 +3166,6 @@
   "Earlier addresses · {}": "Endereços anteriores · {}",
   "Always shown from": "Sempre mostrar de",
   "Its pictures are drawn without asking": "Suas imagens aparecem sem perguntar",
-  "The earlier payment may still go through: wait two minutes, then look at the History": "O pagamento anterior ainda pode ser concluído: aguarde dois minutos e depois veja o Histórico"
+  "The earlier payment may still go through: wait two minutes, then look at the History": "O pagamento anterior ainda pode ser concluído: aguarde dois minutos e depois veja o Histórico",
+  "This coin is a masternode's collateral: spending it stops the node": "Esta moeda é a garantia de um masternode: gastá-la faz o nó parar de funcionar"
 }

@@ -2032,6 +2032,7 @@
   "This app is no longer in the list",
   "This balance does not cover even the fee ({})",
   "This build of evolite has no private pool",
+  "This coin is a masternode's collateral: spending it stops the node",
   "This contact cannot pay you until you send them a new request.",
   "This contract is not an NFT collection of the evolite standard",
   "This file is for {}",

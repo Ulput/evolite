@@ -179,6 +179,7 @@ pub fn error_kind(error: &CoreError) -> &'static str {
         // The excess itself stays out (FEAT-0030 AC-T11).
         CoreError::MixedExcess { .. } => "mixed_excess",
         CoreError::ContestFundChanged { .. } => "contest_fund_changed",
+        CoreError::CollateralChosen => "collateral_chosen",
         CoreError::NameUnavailable(_) => "name_unavailable",
     }
 }

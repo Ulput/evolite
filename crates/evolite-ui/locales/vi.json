@@ -3075,5 +3075,6 @@
   "Earlier addresses · {}": "Địa chỉ trước đây · {}",
   "Always shown from": "Luôn hiện từ",
   "Its pictures are drawn without asking": "Hình của bên này được hiện mà không hỏi",
-  "The earlier payment may still go through: wait two minutes, then look at the History": "Khoản thanh toán trước vẫn có thể được thực hiện: hãy đợi hai phút rồi xem Lịch sử"
+  "The earlier payment may still go through: wait two minutes, then look at the History": "Khoản thanh toán trước vẫn có thể được thực hiện: hãy đợi hai phút rồi xem Lịch sử",
+  "This coin is a masternode's collateral: spending it stops the node": "Đồng này là tài sản thế chấp của masternode: tiêu nó thì node ngừng hoạt động"
 }

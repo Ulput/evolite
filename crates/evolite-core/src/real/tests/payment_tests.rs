@@ -603,7 +603,7 @@ fn wallet_of_own_coins(coins: &[(u64, bool)]) -> key_wallet::wallet::ManagedWall
 fn a_lock_of_too_many_small_coins_is_refused_with_the_number() {
     use crate::real::ops::lock_coins::lock_coins_allow;
     let small = wallet_of_own_coins(&[(10_000, true); 150]);
-    let refused = lock_coins_allow(&small, 1_000_000, |_| true, 100);
+    let refused = lock_coins_allow(&small, 1_000_000, |_| true, 100, &Default::default());
     match refused {
         Err(CoreError::NotAvailable(words)) => {
             assert!(words.contains("more than 90 coins"), "{words}");
@@ -612,9 +612,12 @@ fn a_lock_of_too_many_small_coins_is_refused_with_the_number() {
         other => panic!("{other:?}"),
     }
     let large = wallet_of_own_coins(&[(5_000_000, true), (3_000_000, true)]);
-    assert_eq!(lock_coins_allow(&large, 6_000_000, |_| true, 100), Ok(()));
     assert_eq!(
-        lock_coins_allow(&large, 9_000_000, |_| true, 100),
+        lock_coins_allow(&large, 6_000_000, |_| true, 100, &Default::default()),
+        Ok(())
+    );
+    assert_eq!(
+        lock_coins_allow(&large, 9_000_000, |_| true, 100, &Default::default()),
         Err(CoreError::NotEnough)
     );
 }
@@ -627,13 +630,19 @@ fn a_lock_waits_when_only_unverified_coins_would_make_it() {
     use crate::real::ops::lock_coins::lock_coins_allow;
     let info = wallet_of_own_coins(&[(1_000_000, true), (5_000_000, false)]);
     assert_eq!(
-        lock_coins_allow(&info, 3_000_000, |_| false, 100),
+        lock_coins_allow(&info, 3_000_000, |_| false, 100, &Default::default()),
         Err(CoreError::NotAvailable(
             crate::lock_words::NOT_FINAL_YET.into()
         ))
     );
-    assert_eq!(lock_coins_allow(&info, 3_000_000, |_| true, 100), Ok(()));
-    assert_eq!(lock_coins_allow(&info, 500_000, |_| false, 100), Ok(()));
+    assert_eq!(
+        lock_coins_allow(&info, 3_000_000, |_| true, 100, &Default::default()),
+        Ok(())
+    );
+    assert_eq!(
+        lock_coins_allow(&info, 500_000, |_| false, 100, &Default::default()),
+        Ok(())
+    );
 }
 
 /// Б2 AC-T2 and AC-T4: each of the four paths checks the lock it would make, as it reckons it;
