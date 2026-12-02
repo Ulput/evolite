@@ -7,7 +7,7 @@
 //!
 //! With the `dev-tools` feature, for screenshots and checks: `--demo` (the mock with the Figma
 //! example), `--screen NAME` (a screen in a Figma state, over the mock), `--open NAME` (the same
-//! over the real wallet), `--screenshot out.png`, `--window WxH`.
+//! over the real wallet), `--screenshot out.png`, `--window WxH`, `--zoom <f>` (the app drawn f times larger, for 2× marketing shots).
 
 // A release build is a windowed program on Windows: no console opens with it. What it would have
 // printed goes to the journal, and a start that fails says so in a message box.
@@ -138,6 +138,11 @@ fn main() {
     let window = launch.dev.window;
     #[cfg(not(feature = "dev-tools"))]
     let window: Option<[f32; 2]> = None;
+    // `--zoom`: a window drawn larger than the person's is not remembered for the next run.
+    #[cfg(feature = "dev-tools")]
+    let zoom = launch.dev.zoom;
+    #[cfg(not(feature = "dev-tools"))]
+    let zoom: Option<f32> = None;
     // The smallest window fits a 1280 × 720 screen at 150 % (853 points wide) and a 1366 × 768
     // one at 150 % (512 high, less the taskbar and the title bar); screens scroll below that
     // height, and below 1280 wide the menu is a rail (responsive spec R2).
@@ -166,8 +171,9 @@ fn main() {
     }
     let options = eframe::NativeOptions {
         viewport,
-        // A size asked for is not overridden by the one remembered from the last run.
-        persist_window: window.is_none() && at.is_none(),
+        // A size asked for is not overridden by the one remembered from the last run, and a
+        // zoomed run's window is not remembered.
+        persist_window: window.is_none() && at.is_none() && zoom.is_none(),
         renderer: eframe::Renderer::Wgpu,
         wgpu_options: window::wgpu_options(),
         ..Default::default()

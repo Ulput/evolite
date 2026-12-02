@@ -77,6 +77,8 @@ pub(super) struct DevState {
     /// `--screenshot <file.png>`: save the window after a few frames and quit (for checks on
     /// other systems, where there is no way to capture the window from outside).
     screenshot: Option<String>,
+    /// `--zoom`: egui's memory, which keeps the zoom, is not saved for the next run.
+    pub(super) zoomed: bool,
     frames: u32,
     /// When the picture is due and whether it was asked for (`--open` waits for the wallet).
     shot_wait: crate::shot::ShotWait,
@@ -311,12 +313,18 @@ enum CorePreset {
 const DEMO_OTHER: &str = "5e6f7a8b";
 
 impl DevState {
+    /// A `--screenshot` run: the picture is taken from the window.
+    pub(super) fn shooting(&self) -> bool {
+        self.screenshot.is_some()
+    }
+
     pub(super) fn new(dev: &DevLaunch, screen: Screen) -> Self {
         let real_preset = ["activity-card", "edit-profile", "contact-profile"]
             .into_iter()
             .find(|name| dev.preset(name) && dev.real_shot);
         Self {
             screenshot: dev.screenshot.clone(),
+            zoomed: dev.zoom.is_some(),
             frames: 0,
             shot_wait: Default::default(),
             started: std::time::Instant::now(),

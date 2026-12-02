@@ -138,6 +138,9 @@ pub struct DevLaunch {
     pub real_shot: bool,
     /// `--window <W>x<H>`: the window's size in points, for screenshots of small screens.
     pub window: Option<[f32; 2]>,
+    /// `--zoom <f>`: the app drawn `f` times larger (0.5 to 4), the layout as at 1×: with
+    /// `--window 1280x800 --zoom 2` a screenshot of 2560 × 1600 pixels (marketing shots).
+    pub zoom: Option<f32>,
     /// `--stop-after <step>`: the real core ends the process after that step of an operation,
     /// for QA to continue it every time (BUG-160). `main` knows the steps.
     pub stop_after: Option<String>,
@@ -732,14 +735,34 @@ fn dev_args<'a>(
             let (w, h) = s.split_once('x')?;
             Some([w.parse().ok()?, h.parse().ok()?])
         }),
+        zoom: arg("--zoom").and_then(zoom_named),
         stop_after: arg("--stop-after").map(str::to_owned),
     };
     (core, screen, dev)
 }
 
+/// `--zoom`'s word: a number from 0.5 to 4; anything else is no zoom.
+#[cfg(feature = "dev-tools")]
+fn zoom_named(word: &str) -> Option<f32> {
+    word.parse::<f32>().ok().filter(|f| (0.5..=4.0).contains(f))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `--zoom`: a number from 0.5 to 4, else none — never a 0 or a NaN given to egui.
+    #[cfg(feature = "dev-tools")]
+    #[test]
+    fn the_zoom_flag_takes_a_number_from_half_to_four() {
+        assert_eq!(zoom_named("2"), Some(2.0));
+        assert_eq!(zoom_named("1.5"), Some(1.5));
+        assert_eq!(zoom_named("0.5"), Some(0.5));
+        assert_eq!(zoom_named("4"), Some(4.0));
+        for bad in ["0", "-1", "4.5", "NaN", "inf", "two", ""] {
+            assert_eq!(zoom_named(bad), None, "{bad}");
+        }
+    }
 
     /// A preset named in `dev_args` or `apply_presets` is in [`PRESETS`], which the Tab sweep
     /// goes through: a new one cannot drop out of it unseen.

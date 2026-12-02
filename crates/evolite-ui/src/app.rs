@@ -247,6 +247,11 @@ impl App {
             #[cfg(demo_core)]
             CoreChoice::Mock => false,
         };
+        // `--zoom` first: `--window`'s size is in points, so the window grows with it.
+        #[cfg(feature = "dev-tools")]
+        if let Some(zoom) = launch.dev.zoom {
+            cc.egui_ctx.set_zoom_factor(zoom);
+        }
         // `--window`: Windows may open the window maximized whatever size was asked for.
         #[cfg(feature = "dev-tools")]
         if let Some([w, h]) = launch.dev.window {
@@ -1527,6 +1532,37 @@ impl App {
 }
 
 impl eframe::App for App {
+    /// egui keeps its zoom in the memory eframe saves: a `--zoom` run (dev-tools) would leave the
+    /// next ordinary run zoomed (screenshot-zoom r1). Its memory is not saved.
+    fn persist_egui_memory(&self) -> bool {
+        #[cfg(feature = "dev-tools")]
+        if self.dev.zoomed {
+            return false;
+        }
+        true
+    }
+
+    /// `--screenshot` (dev-tools): the picture does not depend on where the mouse happens to be
+    /// — a window larger than the screen lies under it, and a hover or a tooltip on whatever it
+    /// points at would be in the shot. The pointer is gone for the whole run.
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        #[cfg(feature = "dev-tools")]
+        if self.dev.shooting() {
+            raw.events.retain(|e| {
+                !matches!(
+                    e,
+                    egui::Event::PointerMoved(_)
+                        | egui::Event::MouseMoved(_)
+                        | egui::Event::PointerButton { .. }
+                        | egui::Event::MouseWheel { .. }
+                )
+            });
+            raw.events.push(egui::Event::PointerGone);
+        }
+        #[cfg(not(feature = "dev-tools"))]
+        let _ = raw;
+    }
+
     /// The phrase does not outlive the app on the clipboard.
     fn on_exit(&mut self) {
         if let Some(ctx) = &self.egui_ctx {
