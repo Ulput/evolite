@@ -154,6 +154,24 @@ pub(in crate::real) fn refused_before(text: &str) -> bool {
         )
 }
 
+/// BUG-363: the payer of a payment from the wallet's Platform addresses, as [`Pending`] names it
+/// (they are the wallet's, not an identity's).
+pub(in crate::real) const ADDRESSES: &str = "platform-addresses";
+
+/// BUG-363: whether a balance read again, proved (`now`), shows a payment of `amount` gone from
+/// what it was before it (`before`): lower by at least the amount. Not known before: never.
+pub(in crate::real) fn credits_down(before: Option<u64>, now: u64, amount: u64) -> bool {
+    before.is_some_and(|before| now.saturating_add(amount) <= before)
+}
+
+/// BUG-363: a payment of credits that may still land, refused: wait for it first.
+pub(in crate::real) fn payment_on_its_way() -> CoreError {
+    CoreError::NotAvailable(
+        tr!("The earlier payment may still go through: wait two minutes, then look at the History")
+            .into(),
+    )
+}
+
 /// What a read that shows an unclear write done looks for.
 #[derive(Clone, Debug)]
 pub(in crate::real) enum Watch {
@@ -185,6 +203,10 @@ pub(in crate::real) enum Watch {
     Link { label: String },
     /// BUG-243: the identity's DashPay profile.
     Profile,
+    /// BUG-363: a payment of credits — a transfer or a withdrawal of an identity's, or one from
+    /// the wallet's Platform addresses ([`ADDRESSES`]). Settled by its own late answer; while
+    /// it may land no other payment of the same payer goes ([`Unclear::credits_on_their_way`]).
+    Credits,
     /// FEAT-0038 module V1 (r1 Must 1): a contract registered by identity `owner`, its id
     /// made from the identity's nonce after `nonce`; a proved read of those ids settles it.
     Contract { owner: String, nonce: u64 },
@@ -441,7 +463,10 @@ impl Unclear {
     pub(in crate::real) fn keys_on_their_way(&self, identity: &str) -> bool {
         self.on_their_way(identity, |p| {
             matches!(p.watch, Watch::Keys(_))
-                || matches!(p.kind, Some(journal::Kind::AppConnect { .. }))
+                || matches!(
+                    p.kind,
+                    Some(journal::Kind::AppConnect { .. } | journal::Kind::AppDisconnect { .. })
+                )
         })
     }
 
@@ -481,6 +506,13 @@ impl Unclear {
         pending.ended = Some(std::time::Instant::now());
         self.keep(pending);
         CoreError::Unclear
+    }
+
+    /// BUG-363: whether a payment of credits by `payer` (an identity, or [`ADDRESSES`]) not
+    /// known to have gone through may still land: its send runs, or ended less than [`QUIET`]
+    /// ago. Another one now would be signed with the next nonce, and both could land.
+    pub(in crate::real) fn credits_on_their_way(&self, payer: &str) -> bool {
+        self.on_their_way(payer, |p| matches!(p.watch, Watch::Credits))
     }
 
     /// The first write of `identity` on `token` that waits, as it is (BUG-205).
@@ -617,6 +649,7 @@ impl Watch {
             Watch::Link { .. } => "link",
             Watch::Profile => "profile",
             Watch::Contract { .. } => "contract",
+            Watch::Credits => "credits",
         }
     }
 }

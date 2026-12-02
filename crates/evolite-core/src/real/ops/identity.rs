@@ -235,43 +235,54 @@ impl Real {
         // and signs as it even if the choice moves while it runs, and refuses if it is gone.
         let pinned = self.shown_now(id);
         self.answer_later("task:add_name", async move {
-            let free = {
-                let label = label.clone();
-                super::names::within(&chain, |c| async move { c.name_available(&label).await })
-            };
-            let result = match free.await {
-                Ok(false) => Err(CoreError::NotAvailable(format!(
-                    tr!("The name @{label} is already taken"),
-                    label = label
-                ))),
-                Err(e) => Err(read_failure(e)),
-                Ok(true) => async {
-                    let wallet = chain.wallet(&id).await.ok_or(NOT_LOADED)?;
-                    let (acting, me) = pinned_acting(&wallet, pinned)
-                        .await
-                        .ok_or_else(|| tr!("The wallet has no identity").to_string())?;
-                    // BUG-243 (1): an earlier request of this name not known to have gone
-                    // through may still land, and «free» read meanwhile may be a node behind.
-                    if unclear.on_their_way(&acting, |p| claims(&p.watch, &label)) {
-                        return Err(name_may_land_text().to_string());
+            let result = async {
+                let wallet = chain
+                    .wallet(&id)
+                    .await
+                    .ok_or_else(|| identity_failure(NOT_LOADED.to_string()))?;
+                let (acting, me) = pinned_acting(&wallet, pinned).await.ok_or_else(|| {
+                    identity_failure(tr!("The wallet has no identity").to_string())
+                })?;
+                // BUG-243 (1), BUG-363 (review 2026-12-02 M4): an earlier request of this name
+                // not known to have gone through may still land — asked before «free?»: read
+                // meanwhile it says «taken» of the person's own name.
+                if unclear.on_their_way(&acting, |p| claims(&p.watch, &label)) {
+                    return Err(name_on_its_way());
+                }
+                let free = {
+                    let label = label.clone();
+                    super::names::within(&chain, |c| async move { c.name_available(&label).await })
+                };
+                match free.await {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        return Err(CoreError::NotAvailable(format!(
+                            tr!("The name @{label} is already taken"),
+                            label = label
+                        )));
                     }
+                    Err(e) => return Err(read_failure(e)),
+                }
+                {
                     let before = chain.identity_credits(&wallet, &me, false).await;
                     if let Err(e) = chain
                         .add_name(&wallet, &keys, &me, &label, needed, None)
                         .await
                     {
-                        if !sent::refused_before(&e) {
-                            let _ = unclear.not_seen(sent::Pending::new(
-                                acting.clone(),
-                                sent::Watch::Name {
-                                    label: label.clone(),
-                                },
-                                None,
-                                before,
-                                Some(acting.clone()),
-                            ));
+                        if sent::refused_before(&e) {
+                            return Err(identity_failure(e));
                         }
-                        return Err(e);
+                        // BUG-363: sent, outcome not known — «Unclear», never «failed»: kept
+                        // for the read that shows it, and a repeat waits its quiet.
+                        return Err(unclear.not_seen(sent::Pending::new(
+                            acting.clone(),
+                            sent::Watch::Name {
+                                label: label.clone(),
+                            },
+                            None,
+                            before,
+                            Some(acting.clone()),
+                        )));
                     }
                     // In the history, with what it cost: the next name is estimated from it.
                     let after = chain.identity_credits(&wallet, &me, true).await;
@@ -286,11 +297,10 @@ impl Real {
                         identity: Some(acting),
                         ..Default::default()
                     });
-                    Ok::<(), String>(())
+                    Ok::<(), CoreError>(())
                 }
-                .await
-                .map_err(identity_failure),
-            };
+            }
+            .await;
             drop(busy);
             refresh();
             Event::Done {
@@ -736,6 +746,7 @@ impl Real {
         // BUG-206: the identity the screen shows when the command comes: the task checks, pays
         // and signs as it even if the choice moves while it runs, and refuses if it is gone.
         let pinned = self.shown_now(id);
+        let unclear = self.unclear.clone();
         self.answer_later("task:send_credits", async move {
             let result = async {
                 let wallet = loaded(&chain, &id).await?;
@@ -745,6 +756,11 @@ impl Real {
                         .ok_or(CoreError::NotAvailable(
                             tr!("The wallet has no identity").into(),
                         ))?;
+                // BUG-363: an earlier payment of this identity not known to have gone through
+                // may still land: another now, signed with the next nonce, could pay twice.
+                if unclear.credits_on_their_way(&acting) {
+                    return Err(sent::payment_on_its_way());
+                }
                 let before = chain.identity_credits(&wallet, &me, false).await;
                 let payee = match to {
                     To::Ready(payee) => payee,
@@ -761,10 +777,56 @@ impl Real {
                         Err(e) => return Err(read_failure(e)),
                     },
                 };
-                chain
-                    .send_credits(&wallet, &keys, &me, payee, credits)
-                    .await
-                    .map_err(dashpay_failure)?;
+                // BUG-363 (code review 2026-12-02 H1): by the one rule (TECH-after-send-outcome).
+                // An error after the send is not «failed»: the credits read again, proved, lower
+                // by the amount show it done; else it is not known — kept, its late answer writes
+                // its line, and a repeat waits its quiet.
+                let send = {
+                    let (chain, wallet, keys) = (chain.clone(), wallet.clone(), keys.clone());
+                    async move {
+                        chain
+                            .send_credits(&wallet, &keys, &me, payee, credits)
+                            .await
+                    }
+                };
+                let outcome = sent::run(
+                    send,
+                    sent::SEND_WAIT,
+                    |e: &String| sent::refused_before(e),
+                    || async { chain.identity_credits(&wallet, &me, true).await },
+                    |now: &u64| sent::credits_down(before, *now, credits),
+                )
+                .await;
+                match outcome {
+                    sent::Outcome::Done(()) | sent::Outcome::Shown(_) => {}
+                    sent::Outcome::Refused(e) => return Err(dashpay_failure(e)),
+                    sent::Outcome::Unclear { late } => {
+                        let pending = sent::Pending::new(
+                            acting.clone(),
+                            sent::Watch::Credits,
+                            None,
+                            before,
+                            Some(acting.clone()),
+                        );
+                        let (chain, wallet, what) = (chain.clone(), wallet.clone(), what.clone());
+                        return Err(unclear.not_known(
+                            pending,
+                            late,
+                            journal.clone(),
+                            move |(), p| async move {
+                                let after = chain.identity_credits(&wallet, &me, true).await;
+                                journal::Entry {
+                                    at: now(),
+                                    what,
+                                    spent: spent_credits(p.before, after).unwrap_or(amount),
+                                    moved: amount,
+                                    identity: p.acting,
+                                    ..Default::default()
+                                }
+                            },
+                        ));
+                    }
+                }
                 // `send_credits` read the balance back: the difference is the amount and fee.
                 let after = chain.identity_credits(&wallet, &me, false).await;
                 let line = journal.add(journal::Entry {
@@ -789,10 +851,12 @@ impl Real {
                 fee: 0,
                 relayed: true,
             });
-            sending
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .answered(key, result.is_ok(), now());
+            // BUG-363: not known is maybe taken — «being sent» stays until its line comes.
+            sending.lock().unwrap_or_else(|e| e.into_inner()).answered(
+                key,
+                matches!(result, Ok(_) | Err(CoreError::Unclear)),
+                now(),
+            );
             dirty.store(true, Ordering::Relaxed);
             Event::Sent {
                 id: payment,

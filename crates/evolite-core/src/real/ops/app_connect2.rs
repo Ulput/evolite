@@ -1153,28 +1153,38 @@ pub(in crate::real) async fn read_budgets(
 /// "Disconnect" of a v2 sign-in, as `who` (read just now): its live session keys disabled
 /// (MASTER-signed), never its encryption keys; its response deleted, best effort; the app off
 /// the list.
-pub(in crate::real) async fn disconnect(
+/// The live session keys of `app` on `who` («Disconnect» disables them): none, nothing to pay.
+pub(in crate::real) fn session_keys(
+    app: &App,
+    who: &evolite_chain::app_chain::SignInIdentity,
+) -> Vec<u32> {
+    // default-ok: no session: no session keys to disable
+    let session = app.session.clone().unwrap_or_default();
+    live_session_keys(&session, &who.keys)
+}
+
+/// BUG-363: whether every key of `ids` is off on the identity read again (`keys`).
+pub(in crate::real) fn all_off(ids: &[u32], keys: &[IdentityPublicKey]) -> bool {
+    ids.iter().all(|id| {
+        keys.iter()
+            .any(|k| k.id() == *id && k.disabled_at().is_some())
+    })
+}
+
+/// «Disconnect» after its keys are off (`who` read after the change): its response deleted,
+/// best effort, the app marked off the list.
+pub(in crate::real) async fn finish_disconnect(
     chain: &evolite_chain::chain::Chain,
     wallet: &platform_wallet::PlatformWallet,
-    keys: &key_wallet::Wallet,
-    who: evolite_chain::app_chain::SignInIdentity,
+    who: &evolite_chain::app_chain::SignInIdentity,
     app: &App,
     apps: &crate::real::connected_apps::ConnectedApps,
 ) -> Result<(), CoreError> {
-    // default-ok: no session: no session keys to disable
+    // default-ok: no session: no response to delete
     let session = app.session.clone().unwrap_or_default();
-    let ids = live_session_keys(&session, &who.keys);
-    let who = if ids.is_empty() {
-        who
-    } else {
-        chain
-            .send_key_update(wallet, keys, &who, Vec::new(), ids)
-            .await
-            .map_err(dashpay_failure)?
-    };
     if let Some((document, values)) = session.response.as_ref().and_then(stored_response) {
         let _ = chain
-            .delete_connect_response(wallet, &who, document, &values)
+            .delete_connect_response(wallet, who, document, &values)
             .await;
     }
     // The record stays, marked, until "Remove from the list" (D2).
