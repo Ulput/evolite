@@ -30,7 +30,7 @@ mod tokens;
 pub use contacts::*;
 pub use contracts::WriteToken;
 pub use identities::*;
-pub use masternodes::wallet_masternodes;
+pub use masternodes::{MasternodesRead, Mine, fork_v24, list_has_v3, wallet_masternodes};
 pub use store_read::*;
 pub use token_actions::{Bought, BuyRefused, ClaimDoc, Claimable, Every, Offer, Perpetual};
 pub use token_manage::{IssuerDoc, IssuerDocKind, IssuerDone, IssuerOp};

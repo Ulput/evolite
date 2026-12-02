@@ -26,6 +26,10 @@ pub struct MasternodesProgress {
     rotation_cycles: u32,
     /// The last time a mnlistdiff was stored/processed or the last manager state change.
     last_activity: Instant,
+    /// evolite No. 22: the payload version of the newest coinbase whose proof the engine
+    /// checked (`MasternodeListEngine::latest_coinbase`, set only with a validator). `None`:
+    /// none checked yet.
+    coinbase_version: Option<u16>,
 }
 
 impl Default for MasternodesProgress {
@@ -40,6 +44,7 @@ impl Default for MasternodesProgress {
             validated_cycles: 0,
             rotation_cycles: 0,
             last_activity: Instant::now(),
+            coinbase_version: None,
         }
     }
 }
@@ -92,6 +97,16 @@ impl MasternodesProgress {
     pub fn set_state(&mut self, state: SyncState) {
         self.state = state;
         self.bump_last_activity();
+    }
+
+    /// evolite No. 22: the payload version of the newest checked coinbase.
+    pub fn coinbase_version(&self) -> Option<u16> {
+        self.coinbase_version
+    }
+
+    /// evolite No. 22: set from the engine's newest checked coinbase.
+    pub fn update_coinbase_version(&mut self, version: Option<u16>) {
+        self.coinbase_version = version;
     }
 
     /// Update the current height (last successfully processed height).

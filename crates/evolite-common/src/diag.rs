@@ -485,6 +485,12 @@ pub enum Record {
     Masternodes {
         found: u32,
         active: u32,
+        shares: u32,
+    },
+    /// FEAT-0071: Dash Core v24 seen active, and by which checked signal (`masternode_list`,
+    /// `coinbase`) — never a value of it.
+    CoreV24 {
+        by: &'static str,
     },
     /// A name search for the suggestions ended (FEAT-0039, AC-A8): how many names, and whether
     /// they came from the session's cache without asking the network. Never the text typed,
@@ -798,9 +804,14 @@ impl Record {
             Record::ContractsCached { rows, bytes } => json!({
                 "k": "contracts_cached", "rows": rows, "bytes": bytes,
             }),
-            Record::Masternodes { found, active } => json!({
-                "k": "masternodes", "found": found, "active": active,
+            Record::Masternodes {
+                found,
+                active,
+                shares,
+            } => json!({
+                "k": "masternodes", "found": found, "active": active, "shares": shares,
             }),
+            Record::CoreV24 { by } => json!({ "k": "core_v24", "by": by }),
             Record::ContractRegistered {
                 types,
                 indexes,
@@ -1385,11 +1396,12 @@ mod tests {
         let fields = Record::Masternodes {
             found: 2,
             active: 1,
+            shares: 1,
         }
         .fields();
         let mut keys: Vec<_> = fields.as_object().unwrap().keys().cloned().collect();
         keys.sort();
-        assert_eq!(keys, ["active", "found", "k"], "{fields}");
+        assert_eq!(keys, ["active", "found", "k", "shares"], "{fields}");
         assert_eq!(fields["k"], "masternodes");
     }
 

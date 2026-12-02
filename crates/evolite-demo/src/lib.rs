@@ -2730,6 +2730,7 @@ pub fn run(
         snapshot: Snapshot {
             network: evolite_common::network::current(),
             sync: synced(),
+            core_v24: Default::default(),
             vault: VaultState::Unlocked,
             wallet: Some(demo_wallet(now())),
             demo: true,
@@ -2802,6 +2803,7 @@ mod tests {
             snapshot: Snapshot {
                 network: evolite_common::network::current(),
                 sync: synced(),
+                core_v24: Default::default(),
                 vault: VaultState::Unlocked,
                 wallet: Some(demo_wallet(0)),
                 demo: true,

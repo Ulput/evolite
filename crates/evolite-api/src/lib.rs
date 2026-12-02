@@ -1969,6 +1969,41 @@ pub struct Masternode {
     pub last_reward: Option<(Timestamp, Duffs)>,
     /// Found only by a voting key of this wallet (no registration of ours): FEAT-0026's vote.
     pub voting_only: bool,
+    /// FEAT-0071 stage S: this wallet's share of a shared masternode (DIP-0035), from the
+    /// registration itself (the masternode list has no shares).
+    pub share: Option<MasternodeShare>,
+}
+
+/// FEAT-0071 stage S: one share of a shared masternode, ours.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct MasternodeShare {
+    /// What our share put in.
+    pub mine: Duffs,
+    /// The whole collateral.
+    pub total: Duffs,
+    /// Our share's place in the registration (0-based) and how many shares there are.
+    pub index: u16,
+    pub of: u16,
+    /// The block the early period ends at (`None`: no early period).
+    pub early_until: Option<u32>,
+    /// What leaving within the early period costs.
+    pub penalty: Duffs,
+    /// Where our rewards go now (a ProUpShareTx changes it) and where our refund goes.
+    pub reward_address: Option<String>,
+    pub refund_address: Option<String>,
+    /// The other participants' reward addresses, in share order: shown on the screen, never in
+    /// the journal.
+    pub others: Vec<String>,
+}
+
+/// FEAT-0071: whether Dash Core v24 (shared masternodes) is active on the network, as checked
+/// data shows it (a proved coinbase of version 4 or later, or a version-3 entry in the checked
+/// masternode list). No signal: inactive — the safe side.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum ForkState {
+    #[default]
+    Inactive,
+    Active,
 }
 
 /// FEAT-0070: a regular masternode (1000 DASH) or an evonode (4000 DASH).
@@ -1994,6 +2029,8 @@ pub enum MasternodeStatus {
     /// Not in the list any more (the collateral spent, or removed), the list being as high as
     /// the registration.
     Retired,
+    /// FEAT-0071: a shared masternode dissolved (a ProDisTx of it seen).
+    Dissolved,
     /// The masternode list is not loaded yet: never «Active» meanwhile.
     Unknown,
 }
@@ -2111,6 +2148,8 @@ pub struct SavedAddress {
 pub struct Snapshot {
     pub network: Network,
     pub sync: SyncInfo,
+    /// FEAT-0071: Dash Core v24 on the network, by checked data ([`ForkState`]).
+    pub core_v24: ForkState,
     pub vault: VaultState,
     /// `None` until a wallet is created, restored or unlocked.
     pub wallet: Option<Wallet>,

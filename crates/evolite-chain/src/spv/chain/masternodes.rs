@@ -112,10 +112,11 @@ pub fn masternodes_of(
     txs: &ProviderTxs,
     list: Option<&[MasternodeListSummary]>,
     list_height: Option<u32>,
-    voting: &HashSet<[u8; 20]>,
+    mine: &Mine,
     history: &[&TransactionRecord],
     network: dashcore::Network,
 ) -> Vec<Masternode> {
+    let voting = mine.voting;
     let valid: Option<HashMap<[u8; 32], bool>> =
         list.map(|l| l.iter().map(|s| (s.pro_tx_hash, s.is_valid)).collect());
     let records = aggregate_masternodes(txs.values().map(|(h, p, tx)| (*h, *p, tx)), |pro_tx| {
@@ -147,7 +148,15 @@ pub fn masternodes_of(
                     .map(|(txid, vout)| format!("{}:{vout}", display_hex(&txid))),
                 last_reward: payout.and_then(|script| last_reward(history.iter().copied(), script)),
                 voting_only: false,
+                share: share_of(txs, &r.pro_tx_hash, mine.scripts, network),
             }
+        })
+        .map(|mut m| {
+            // FEAT-0071: a shared node dissolved by a ProDisTx of it.
+            if dissolved(txs, &m.pro_tx) {
+                m.status = MasternodeStatus::Dissolved;
+            }
+            m
         })
         .collect();
     let ours: HashSet<[u8; 32]> = records.iter().map(|r| r.pro_tx_hash).collect();
@@ -170,6 +179,7 @@ pub fn masternodes_of(
                 collateral: None,
                 last_reward: None,
                 voting_only: true,
+                share: None,
             });
         }
     }
@@ -180,13 +190,13 @@ impl Chain {
     /// FEAT-0070: the wallet's masternodes now — its provider transactions of this run and of
     /// the store, against the checked masternode list. One copy of the list per call: call it
     /// when the list's height moved, not on every frame.
-    pub async fn masternodes(&self, wallet: &PlatformWallet) -> Vec<Masternode> {
+    pub async fn masternodes(&self, wallet: &PlatformWallet) -> MasternodesRead {
         use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
         let stored = self.stored_history();
-        let (live, voting) = {
+        let (live, voting, scripts) = {
             let manager = wallet.wallet_manager().read().await;
             let Some(info) = manager.get_wallet_info(&wallet.wallet_id()) else {
-                return Vec::new();
+                return MasternodesRead::default();
             };
             let accounts = info.core_wallet.accounts.all_accounts();
             let live: Vec<TransactionRecord> = accounts
@@ -212,7 +222,13 @@ impl Chain {
                         .collect()
                 })
                 .unwrap_or_default();
-            (live, voting)
+            // FEAT-0071: the wallet's own scripts, for a share's refund or reward address.
+            let scripts: HashSet<Vec<u8>> = accounts
+                .iter()
+                .flat_map(|a| a.managed_account_type().all_addresses())
+                .map(|address| address.script_pubkey().to_bytes())
+                .collect();
+            (live, voting, scripts)
         };
         // The list's height first: a list read after it is at least as high.
         let list_height = self.status().masternodes.map(|m| m.height);
@@ -220,14 +236,146 @@ impl Chain {
             Ok(manager) => manager.spv().masternode_list_summaries().await,
             Err(_) => None,
         };
-        wallet_masternodes(
-            &live,
-            &stored,
-            list.as_deref().map(|l| (l, list_height)),
-            &voting,
-            crate::network::dash(),
-        )
+        let mine = Mine {
+            voting: &voting,
+            scripts: &scripts,
+        };
+        MasternodesRead {
+            nodes: wallet_masternodes(
+                &live,
+                &stored,
+                list.as_deref().map(|l| (l, list_height)),
+                &mine,
+                crate::network::dash(),
+            ),
+            list_v3: list.as_deref().is_some_and(list_has_v3),
+        }
     }
+}
+
+/// What [`Chain::masternodes`] read.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MasternodesRead {
+    pub nodes: Vec<Masternode>,
+    /// FEAT-0071: the checked list has a version-3 entry (only after v24 activates).
+    pub list_v3: bool,
+}
+
+/// What of a node is the wallet's: its voting keys (hash160) and its own scripts.
+pub struct Mine<'a> {
+    pub voting: &'a HashSet<[u8; 20]>,
+    pub scripts: &'a HashSet<Vec<u8>>,
+}
+
+/// FEAT-0071: a version-3 entry (an extended address map) in the checked masternode list: such
+/// entries exist only once v24 is active. Their absence proves nothing.
+pub fn list_has_v3(list: &[MasternodeListSummary]) -> bool {
+    list.iter().any(|s| s.has_extended_net_info)
+}
+
+/// FEAT-0071: Dash Core v24 active, by checked data only: a proved coinbase of payload version 4
+/// or later (Core accepts it only while v24 is active), or a version-3 entry in the checked list.
+/// No data: not active.
+pub fn fork_v24(coinbase_version: Option<u16>, list_v3: bool) -> bool {
+    coinbase_version.is_some_and(|v| v >= 4) || list_v3
+}
+
+type Terms =
+    dashcore::blockdata::transaction::special_transaction::provider_registration::SharedCollateral;
+
+/// The ProRegTx of `pro_tx` among `txs`, with its sharing terms: its height and the terms.
+fn shared_terms<'a>(txs: &'a ProviderTxs, pro_tx: &[u8; 32]) -> Option<(u32, &'a Terms)> {
+    use dashcore::transaction::TransactionPayload;
+    txs.values()
+        .find_map(|(height, _, tx)| match &tx.special_transaction_payload {
+            Some(TransactionPayload::ProviderRegistrationPayloadType(p))
+                if AsRef::<[u8]>::as_ref(&tx.txid()) == pro_tx.as_slice() =>
+            {
+                p.shared_collateral
+                    .as_ref()
+                    .filter(|s| !s.shares.is_empty())
+                    .map(|s| (*height, s))
+            }
+            _ => None,
+        })
+}
+
+/// A share's reward script: empty is its refund script.
+fn reward_or_refund(
+    reward: &dashcore::ScriptBuf,
+    refund: &dashcore::ScriptBuf,
+) -> dashcore::ScriptBuf {
+    if reward.is_empty() {
+        refund.clone()
+    } else {
+        reward.clone()
+    }
+}
+
+/// FEAT-0071 stage S: our share of the shared node `pro_tx`: the first share whose refund or
+/// reward script is one of the wallet's (`scripts`). Its reward address is the latest
+/// ProUpShareTx's of it (by height, then place in the block), else the registration's.
+fn share_of(
+    txs: &ProviderTxs,
+    pro_tx: &[u8; 32],
+    scripts: &HashSet<Vec<u8>>,
+    network: dashcore::Network,
+) -> Option<evolite_api::MasternodeShare> {
+    use dashcore::transaction::TransactionPayload;
+    let (height, terms) = shared_terms(txs, pro_tx)?;
+    let ours = |s: &dashcore::ScriptBuf| scripts.contains(s.as_bytes());
+    let index = terms
+        .shares
+        .iter()
+        .position(|s| ours(&s.script_refund) || ours(&s.script_reward))?;
+    let share = &terms.shares[index];
+    let address = |s: &dashcore::ScriptBuf| {
+        dashcore::Address::from_script(s, network)
+            .ok()
+            .map(|a| a.to_string())
+    };
+    let updated = txs
+        .values()
+        .filter_map(|(h, pos, tx)| match &tx.special_transaction_payload {
+            Some(TransactionPayload::ProviderUpdateSharePayloadType(u))
+                if AsRef::<[u8]>::as_ref(&u.pro_tx_hash) == pro_tx.as_slice()
+                    && usize::from(u.share_index) == index =>
+            {
+                Some(((*h, *pos), u.script_reward.clone()))
+            }
+            _ => None,
+        })
+        .max_by_key(|(at, _)| *at)
+        .map(|(_, script)| reward_or_refund(&script, &share.script_refund));
+    let reward =
+        updated.unwrap_or_else(|| reward_or_refund(&share.script_reward, &share.script_refund));
+    Some(evolite_api::MasternodeShare {
+        mine: share.amount,
+        total: terms.shares.iter().map(|s| s.amount).sum(),
+        index: index as u16,
+        of: terms.shares.len() as u16,
+        early_until: (terms.early_period_blocks > 0)
+            .then(|| height.saturating_add(terms.early_period_blocks)),
+        penalty: terms.early_penalty,
+        reward_address: address(&reward),
+        refund_address: address(&share.script_refund),
+        others: terms
+            .shares
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != index)
+            .filter_map(|(_, s)| address(&reward_or_refund(&s.script_reward, &s.script_refund)))
+            .collect(),
+    })
+}
+
+/// FEAT-0071: whether a ProDisTx of `pro_tx` (shown hex) is among `txs`.
+fn dissolved(txs: &ProviderTxs, pro_tx: &str) -> bool {
+    use dashcore::transaction::TransactionPayload;
+    txs.values().any(|(_, _, tx)| {
+        matches!(&tx.special_transaction_payload,
+            Some(TransactionPayload::ProviderDissolvePayloadType(d)) if d.pro_tx_hash.to_string() == pro_tx)
+    })
 }
 
 /// [`masternodes_of`] for the wallet's records: this run's (`live`) and the store's (`stored`,
@@ -236,7 +384,7 @@ pub fn wallet_masternodes(
     live: &[TransactionRecord],
     stored: &[TransactionRecord],
     list: Option<(&[MasternodeListSummary], Option<u32>)>,
-    voting: &HashSet<[u8; 20]>,
+    mine: &Mine,
     network: dashcore::Network,
 ) -> Vec<Masternode> {
     let txs = provider_txs(live.iter().chain(stored.iter()));
@@ -245,7 +393,7 @@ pub fn wallet_masternodes(
         &txs,
         list.map(|(l, _)| l),
         list.and_then(|(_, h)| h),
-        voting,
+        mine,
         &history,
         network,
     )
@@ -327,7 +475,7 @@ mod tests {
             &[],
             &[stored(tx.clone())],
             Some((&list, Some(1_000))),
-            &HashSet::new(),
+            &nobody(),
             dashcore::Network::Testnet,
         );
         assert_eq!(found.len(), 1, "{found:?}");
@@ -350,7 +498,7 @@ mod tests {
             &txs_of(&tx),
             None,
             None,
-            &HashSet::new(),
+            &nobody(),
             &[],
             dashcore::Network::Testnet,
         );
@@ -359,15 +507,13 @@ mod tests {
             &txs_of(&tx),
             Some(&[]),
             Some(100),
-            &HashSet::new(),
+            &nobody(),
             &[],
             dashcore::Network::Testnet,
         );
         assert_eq!(gone[0].status, MasternodeStatus::Retired);
     }
 
-    /// A node of the list voted for by one of the wallet's voting keys, with no registration of
-    /// ours: «voting only»; another's node is not shown.
     /// r1 Must: a registration (at height 100) absent from a list below it is «Pending», not
     /// «Retired» — its collateral stays protected; the list's height unknown is «Pending» too.
     /// Mutant: no height compare → red.
@@ -379,7 +525,7 @@ mod tests {
                 &txs_of(&tx),
                 Some(&[]),
                 height,
-                &HashSet::new(),
+                &nobody(),
                 &[],
                 dashcore::Network::Testnet,
             )[0]
@@ -391,6 +537,8 @@ mod tests {
         assert_eq!(status(Some(5_000)), MasternodeStatus::Retired);
     }
 
+    /// A node of the list voted for by one of the wallet's voting keys, with no registration of
+    /// ours: «voting only»; another's node is not shown.
     #[test]
     fn a_node_of_our_voting_key_is_voting_only() {
         let list = [
@@ -402,7 +550,10 @@ mod tests {
             &ProviderTxs::new(),
             Some(&list),
             Some(1_000),
-            &voting,
+            &Mine {
+                voting: &voting,
+                scripts: &HashSet::new(),
+            },
             &[],
             dashcore::Network::Testnet,
         );
@@ -418,5 +569,188 @@ mod tests {
         script.extend([0x88, 0xac]);
         assert_eq!(key_hash(&script), Some([5; 20]));
         assert_eq!(key_hash(&[0xa9, 0x14]), None);
+    }
+
+    /// Nothing of the node is the wallet's.
+    fn nobody() -> Mine<'static> {
+        static NONE_V: std::sync::OnceLock<HashSet<[u8; 20]>> = std::sync::OnceLock::new();
+        static NONE_S: std::sync::OnceLock<HashSet<Vec<u8>>> = std::sync::OnceLock::new();
+        Mine {
+            voting: NONE_V.get_or_init(HashSet::new),
+            scripts: NONE_S.get_or_init(HashSet::new),
+        }
+    }
+
+    /// A P2PKH script of key hash `n`.
+    fn p2pkh(n: u8) -> dashcore::ScriptBuf {
+        let mut s = vec![0x76, 0xa9, 0x14];
+        s.extend([n; 20]);
+        s.extend([0x88, 0xac]);
+        dashcore::ScriptBuf::from(s)
+    }
+
+    /// The devnet ProRegTx made a shared one: three shares of 250, 250 and 500 DASH, an early
+    /// period of 1000 blocks; share 1's reward goes to `reward`, its refund to `refund`.
+    fn shared(reward: dashcore::ScriptBuf, refund: dashcore::ScriptBuf) -> Transaction {
+        use dashcore::blockdata::transaction::special_transaction::provider_registration::{
+            CollateralShare, SharedCollateral,
+        };
+        use dashcore::transaction::TransactionPayload;
+        let mut tx = pro_reg_tx();
+        let Some(TransactionPayload::ProviderRegistrationPayloadType(p)) =
+            &mut tx.special_transaction_payload
+        else {
+            panic!("a ProRegTx");
+        };
+        let share = |amount: i64, refund, reward| CollateralShare {
+            amount: amount * 100_000_000,
+            script_refund: refund,
+            script_reward: reward,
+            owner_key_hash: dashcore::PubkeyHash::from_byte_array([3; 20]),
+        };
+        p.shared_collateral = Some(SharedCollateral {
+            shares: vec![
+                share(250, p2pkh(10), p2pkh(11)),
+                share(250, refund, reward),
+                share(500, p2pkh(20), dashcore::ScriptBuf::new()),
+            ],
+            // One consent signature per share, as the encoding wants (not checked here).
+            join_sigs: vec![
+                dashcore::crypto::ecdsa::EcdsaRecSignature::from(
+                    [0; dashcore::crypto::ecdsa::ECDSA_REC_SIG_LEN]
+                );
+                3
+            ],
+            early_period_blocks: 1000,
+            early_penalty: 5_000_000,
+        });
+        tx
+    }
+
+    /// A provider transaction with `payload` and nothing else.
+    fn special(payload: dashcore::transaction::TransactionPayload) -> Transaction {
+        Transaction {
+            version: 3,
+            lock_time: 0,
+            input: Vec::new(),
+            output: Vec::new(),
+            special_transaction_payload: Some(payload),
+        }
+    }
+
+    fn ours(scripts: &[dashcore::ScriptBuf]) -> HashSet<Vec<u8>> {
+        scripts.iter().map(|s| s.to_bytes()).collect()
+    }
+
+    /// FEAT-0071 AC-T1, AC-T4: our share found by its reward address alone (the refund is not
+    /// ours): 250 of 1000 DASH, the 2nd of 3, the early period to the registration's height +
+    /// 1000, the others' reward addresses (an empty reward is the refund). Mutant: only the
+    /// refund script compared → red.
+    #[test]
+    fn a_share_is_ours_by_its_reward_address_too() {
+        let tx = shared(p2pkh(42), p2pkh(43));
+        let mut txs = ProviderTxs::new();
+        txs.insert(tx.txid(), (100, 1, tx));
+        let scripts = ours(&[p2pkh(42)]);
+        let mine = Mine {
+            voting: &HashSet::new(),
+            scripts: &scripts,
+        };
+        let found = masternodes_of(&txs, None, None, &mine, &[], dashcore::Network::Testnet);
+        let share = found[0].share.as_ref().expect("our share");
+        assert_eq!((share.mine, share.total), (25_000_000_000, 100_000_000_000));
+        assert_eq!((share.index, share.of), (1, 3));
+        assert_eq!(share.early_until, Some(1_100));
+        assert_eq!(share.penalty, 5_000_000);
+        assert_eq!(share.others.len(), 2);
+        // Another's shared node: no share of ours.
+        let nobodys = masternodes_of(&txs, None, None, &nobody(), &[], dashcore::Network::Testnet);
+        assert!(nobodys[0].share.is_none());
+    }
+
+    /// FEAT-0071 AC-T2: the latest ProUpShareTx of our share (by height, then place in the
+    /// block) is where our rewards go; another share's update does not count. Mutant: the first
+    /// one wins → red.
+    #[test]
+    fn the_latest_share_update_sets_our_reward_address() {
+        use dashcore::blockdata::transaction::special_transaction::provider_update_share::ProviderUpdateSharePayload;
+        use dashcore::transaction::TransactionPayload;
+        let reg = shared(p2pkh(42), p2pkh(43));
+        let pro_tx = reg.txid();
+        let update = |share_index: u16, to: dashcore::ScriptBuf| {
+            special(TransactionPayload::ProviderUpdateSharePayloadType(
+                ProviderUpdateSharePayload {
+                    version: 1,
+                    pro_tx_hash: pro_tx,
+                    share_index,
+                    script_reward: to,
+                    inputs_hash: dashcore::hash_types::InputsHash::from_byte_array([0; 32]),
+                    payload_sig: Vec::new(),
+                },
+            ))
+        };
+        let mut txs = ProviderTxs::new();
+        txs.insert(reg.txid(), (100, 1, reg));
+        for (at, tx) in [
+            ((200, 5), update(1, p2pkh(60))),
+            ((200, 2), update(1, p2pkh(61))),
+            ((150, 9), update(1, p2pkh(62))),
+            ((300, 0), update(0, p2pkh(63))),
+        ] {
+            txs.insert(tx.txid(), (at.0, at.1, tx));
+        }
+        let scripts = ours(&[p2pkh(42)]);
+        let mine = Mine {
+            voting: &HashSet::new(),
+            scripts: &scripts,
+        };
+        let found = masternodes_of(&txs, None, None, &mine, &[], dashcore::Network::Testnet);
+        let want = dashcore::Address::from_script(&p2pkh(60), dashcore::Network::Testnet)
+            .unwrap()
+            .to_string();
+        assert_eq!(found[0].share.as_ref().unwrap().reward_address, Some(want));
+    }
+
+    /// FEAT-0071 AC-T3: a ProDisTx of the node: «Dissolved». Mutant: the ProDisTx ignored → red.
+    #[test]
+    fn a_dissolved_shared_node_says_so() {
+        use dashcore::blockdata::transaction::special_transaction::provider_dissolve::ProviderDissolvePayload;
+        use dashcore::transaction::TransactionPayload;
+        let reg = shared(p2pkh(42), p2pkh(43));
+        let gone = special(TransactionPayload::ProviderDissolvePayloadType(
+            ProviderDissolvePayload {
+                version: 1,
+                pro_tx_hash: reg.txid(),
+                actor_index: 1,
+                signatures: Vec::new(),
+            },
+        ));
+        let mut txs = ProviderTxs::new();
+        txs.insert(reg.txid(), (100, 1, reg));
+        txs.insert(gone.txid(), (500, 1, gone));
+        let found = masternodes_of(
+            &txs,
+            Some(&[]),
+            Some(1_000),
+            &nobody(),
+            &[],
+            dashcore::Network::Testnet,
+        );
+        assert_eq!(found[0].status, MasternodeStatus::Dissolved);
+    }
+
+    /// FEAT-0071 AC-T5: v24 by checked data only — a coinbase of version 4 or later, or a v3
+    /// entry in the list; no data: not active. Mutants: `>= 3`; no data taken as active; the
+    /// list's signal ignored → red.
+    #[test]
+    fn v24_is_active_only_by_checked_data() {
+        assert!(!fork_v24(Some(3), false));
+        assert!(fork_v24(Some(4), false));
+        assert!(fork_v24(None, true));
+        assert!(!fork_v24(None, false));
+        let mut entry = summary([1; 32], true, [0; 20]);
+        assert!(!list_has_v3(std::slice::from_ref(&entry)));
+        entry.has_extended_net_info = true;
+        assert!(list_has_v3(&[entry]));
     }
 }

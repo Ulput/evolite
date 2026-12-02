@@ -306,6 +306,12 @@ impl<H: BlockHeaderStorage> MasternodeListEngine<H> {
     }
 
     /// The coinbase payload of the newest block a validated diff proved it in.
+    /// evolite No. 22 (tests): the newest checked coinbase, as if a diff's proof had checked it.
+    #[cfg(test)]
+    pub(crate) fn set_latest_coinbase(&mut self, coinbase: Option<CoinbasePayload>) {
+        self.latest_coinbase = coinbase;
+    }
+
     pub fn latest_coinbase(&self) -> Option<&CoinbasePayload> {
         self.latest_coinbase.as_ref()
     }

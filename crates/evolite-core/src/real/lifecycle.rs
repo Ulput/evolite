@@ -169,6 +169,7 @@ impl Real {
             disk: None,
             nodes: None,
             masternodes: None,
+            core_v24: false,
             // The settings' default until the interface sends its own.
             auto_lock: Some(Duration::from_secs(15 * 60)),
             last_touch: tokio::time::Instant::now(),

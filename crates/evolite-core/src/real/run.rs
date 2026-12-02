@@ -114,6 +114,7 @@ pub fn run(
                 let _ = out.send(Event::Snapshot(Box::new(Snapshot {
                     network: crate::network::current(),
                     sync: sync_info(&SyncStatus::default(), false),
+                    core_v24: Default::default(),
                     vault: VaultState::NoWallet,
                     wallet: None,
                     demo: false,

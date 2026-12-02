@@ -422,6 +422,11 @@ impl Real {
             .count() as u32;
         Snapshot {
             network: crate::network::current(),
+            core_v24: if self.core_v24 {
+                evolite_api::ForkState::Active
+            } else {
+                evolite_api::ForkState::Inactive
+            },
             sync: SyncInfo {
                 disk_bytes: turn::during("disk_bytes", || self.disk_bytes()),
                 platform_nodes,
@@ -578,6 +583,11 @@ impl Real {
     /// or the stored history moved (one copy of the list each time); R-7: their number in the
     /// journal, nothing else.
     async fn shown_masternodes(&mut self, id: &WalletId) -> Vec<evolite_api::Masternode> {
+        // FEAT-0071: v24 by the newest checked coinbase, on every snapshot (it costs nothing).
+        if !self.core_v24 && chain::fork_v24(self.chain.status().masternodes_coinbase, false) {
+            self.core_v24 = true;
+            crate::diag::record(crate::diag::Record::CoreV24 { by: "coinbase" });
+        }
         let key = (
             self.chain.status().masternodes.map(|m| m.height),
             self.chain.stored_history().len(),
@@ -590,7 +600,16 @@ impl Real {
         let Some(wallet) = self.chain.wallet(id).await else {
             return Vec::new();
         };
-        let found = turn::timed("masternodes", self.chain.masternodes(&wallet)).await;
+        let read = turn::timed("masternodes", self.chain.masternodes(&wallet)).await;
+        // FEAT-0071: v24 seen once by checked data stays seen this run (a network does not
+        // go back).
+        if !self.core_v24 && chain::fork_v24(None, read.list_v3) {
+            self.core_v24 = true;
+            crate::diag::record(crate::diag::Record::CoreV24 {
+                by: "masternode_list",
+            });
+        }
+        let found = read.nodes;
         let counts = |nodes: &[evolite_api::Masternode]| {
             (
                 nodes.len(),
@@ -598,14 +617,16 @@ impl Real {
                     .iter()
                     .filter(|m| m.status == evolite_api::MasternodeStatus::Active)
                     .count(),
+                nodes.iter().filter(|m| m.share.is_some()).count(),
             )
         };
         let before = self.masternodes.as_ref().map(|(_, was)| counts(was));
         if before != Some(counts(&found)) && !found.is_empty() {
-            let (n, active) = counts(&found);
+            let (n, active, shares) = counts(&found);
             crate::diag::record(crate::diag::Record::Masternodes {
                 found: n as u32,
                 active: active as u32,
+                shares: shares as u32,
             });
         }
         self.masternodes = Some((key, found.clone()));

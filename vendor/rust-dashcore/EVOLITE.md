@@ -20,6 +20,7 @@ Every other rust-dashcore crate (dashcore, key-wallet, hashes, …) comes from t
 | 20 | BUG-279: `abandon_transaction` sends `TransactionsSwept`; the 24 h expiry is evolite's | key-wallet-manager | ported (below) |
 | 7 | BUG-257 DGW: no patch, its test only (internal) | dash-spv | test added, green on v0.46.1 (below): no patch |
 | 11 | finalized-outputs | — (key-wallet) | **dropped**: upstream #1326; evolite's `convert` follows the corrected record (below) |
+| 22 | FEAT-0071: the checked coinbase's version in the masternodes' progress | dash-spv | **new** (below) |
 
 ## Nos. 13+14: only a verified InstantLock counts (instantlock-validated, F8)
 
@@ -150,3 +151,17 @@ All the state and limits of evolite's header-sync patches are in `dash-spv/src/s
 - **Tests** (`evolite-chain` `store::tests`, `evolite-core` `snapshot_tests`): the rescan's coin kept and there after a restart; a close before the write, the coin back after the restart; no coin when a stored record spends it or the record is not final; a failed write stays owed; a rescan settles only its own wallet's. **Mutants**, each red: the coins found by `Sent` again; let go before the store took them; the spent check off; the finality check off.
 - **On each platform-wallet upgrade** (architect, review of `d4738fb8`): `record_coins` reads every record at every store open and counts a spent coin as spent by its `core_utxos` row; check that the new storage still keeps those rows (a purge of spent rows would let a spent coin be written back).
 - **On each SDK upgrade** (architect, PV15 batch r1): `newer_protocol_tests` copies by hand the `Config` text of `into_exhausted_error` (private to rs-sdk); check it word for word against the new `rs-sdk/src/error.rs`.
+
+## No. 22: the version of the newest checked coinbase (FEAT-0071, v24 gate)
+
+**Why.** Dash Core v24 (shared masternodes) is active exactly when blocks carry a coinbase payload of version 4: v24.0.3 `evo/cbtx.cpp` `CheckCbTx` requires `MERKLE_ROOT_ASSETUNLOCKS` (4) with v24 (and v20) active, and refuses it before. dash-spv checks each MnListDiff's coinbase against its header (merkle proof, `validate_coinbase_proof`) and keeps the newest in `MasternodeListEngine::latest_coinbase`. platform-wallet 5.1 does not expose the client, so evolite could not read it.
+
+**What it does.**
+- `sync/masternodes/progress.rs`: `MasternodesProgress::coinbase_version()` / `update_coinbase_version`.
+- `sync/masternodes/manager.rs`: when a list is complete (`complete_incremental_pipeline`, `complete_quorum_validation`), the progress takes `engine.latest_coinbase().map(|c| c.version)`. evolite reads it through `SpvRuntime::sync_progress` (`evolite-chain` `spv/sync.rs`, `SyncStatus::masternodes_coinbase`).
+- Only a checked coinbase: the engine keeps `latest_coinbase` only with a validator (`sml_engine.rs`, the `coinbase_tx` taken after `validate_coinbase_proof`; none without one). That is upstream's code, unchanged.
+- `sml_engine.rs`: `set_latest_coinbase`, for the tests only.
+
+**Tests.** `sync::masternodes::manager::tests::the_progress_carries_the_checked_coinbase_version`: `None` before any; `Some(4)` once the engine has a checked coinbase of version 4. **Mutant:** the version not passed to the progress → red.
+
+**Remove** when platform-wallet exposes the newest checked coinbase (or v24's state) itself.

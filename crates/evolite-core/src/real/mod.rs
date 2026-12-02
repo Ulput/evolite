@@ -577,6 +577,8 @@ struct Real {
     /// FEAT-0070: the wallet's masternodes, read again when the masternode list's height or the
     /// stored history moves (`(list height, stored records)`).
     masternodes: Option<(MasternodesKey, Vec<evolite_api::Masternode>)>,
+    /// FEAT-0071: Dash Core v24 seen active by checked data this run.
+    core_v24: bool,
     /// When payments still out of a block were first seen, kept between runs.
     mempool: mempool::MempoolSeen,
     /// The block each Core transaction was seen in, for one the wallet took out of it (BUG-64).
