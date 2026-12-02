@@ -23,6 +23,8 @@ pub mod lock_words;
 pub mod network;
 pub mod note_text;
 pub mod phrase_check;
+#[cfg(test)]
+mod task_ids_guard;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
