@@ -213,7 +213,7 @@ pub const PRESETS: &[&str] = &[
     "no-identity-contacts", "no-identity-tokens", "no-identity-collection", "no-identity-workshop",
     "no-identity-apps", "no-identity-identity",
     "create", "verify", "password", "restore", "dashpay", "sync", "sync-nodes",
-    "overview", "hidden", "units", "remind", "wallet-menu", "wallet-switch", "overview-syncing", "sync-platform", "sync-platform-short", "sync-stale-30", "sync-stale-60",
+    "overview", "overview-advanced", "hidden", "units", "remind", "wallet-menu", "wallet-switch", "overview-syncing", "sync-platform", "sync-platform-short", "sync-stale-30", "sync-stale-60",
     "activity", "activity-card", "activity-filters", "activity-filters-empty", "activity-long-note",
     "activity-card-self", "activity-card-received",
     "activity-card-name", "activity-card-withdrawal-waiting", "activity-card-withdrawal-paid",
@@ -338,6 +338,7 @@ fn dev_args<'a>(
             None,
             Some(
                 "overview"
+                | "overview-advanced"
                 | "hidden"
                 | "units"
                 | "remind"

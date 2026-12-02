@@ -17,6 +17,30 @@ pub const DEMO_PHRASE: [&str; 24] = [
 
 pub const TIP: u32 = 1_284_112;
 
+/// FEAT-0054: the demo's collections of the evolite standard — as «Collection» reads them on
+/// Platform: a collection is a contract, its issuer the contract's owner, each copy of a model.
+/// (They were Jembe's before; Jembe is gone, R-7.) The pictures are the same.
+const RHYTHM_CONTRACT: &str = "Rhythm2UkKBw3SLorvBDh26XA4GRaZ6sziUg1gdgs4Gf";
+const RHYTHM_ISSUER: &str = "V1GYnS42dUvZ1YicKd2fEsue3oPXyUFff32tZtBqUNdj";
+const DJEMBE_MODEL: &str = "r6pSoJJJo1ky4JoNe9E2cVkjMYCUEWFDLj8TvypHEi1z";
+const MILESTONES_CONTRACT: &str = "Mi1estonesCPhFuhGZ3mWMctdfNCK2QYaSZMrCDiNgkU";
+const MILESTONES_ISSUER: &str = "uLkvC9JkpSsBUXR89ron4mttHiRLndikoWeseNHKdLxK";
+const CHAINLOCKS_MODEL: &str = "pgJVLgMiUod923r99WNWCJxHU9PUgiUTVtfSC1fBrGK1";
+const GENESIS_MODEL: &str = "VFd1XYopwioUd9Vo2Rfc3QWqF8HzFEav1GwbRCnsxWAg";
+const INSTANTSEND_MODEL: &str = "FSSjfro3DcRcJX9W6nbueks3wm16x47Jcg7haRf8SAsM";
+const MEMES_CONTRACT: &str = "MemesNNsn42xYTsMfmRQryDniqPfFYE1GXX955y5GUjm";
+const MEMES_ISSUER: &str = "G2pZK78PCVm1bYq8gfWFRJVe9wzmpkjq2iuF46tPCLEc";
+const COFFIN_MODEL: &str = "ergQZMzKbw8emt3iXuWKFWunNjHRtvK1SMQ3RUf71qii";
+const WEB_SHOT_MODEL: &str = "RhqYyf7MjZxcmJxCGQZMLpBs9xXozHYqAQhCaVKahy27";
+const ANON_MODEL: &str = "AD2rzUmW2EjrCpnPcUCHs1TqsW9CkWtH2RgzDMgPgJFq";
+const KEEPSAKES_CONTRACT: &str = "KeepsakesXK7AHaFuaSB213VjneJd4KDNDrJNAtWPzJX";
+const KEEPSAKES_ISSUER: &str = "herR3Ybxvcsn7sQCS6iH99YGs7yLimjHCvdjFE9crmWf";
+const RING_MODEL: &str = "ucNyrah4LKEjeydnnSJGtUSFojgzo21ehmzhTNi4Q1DS";
+const TEDDY_MODEL: &str = "GNecutQD1o8anSmNdk94jt8oKUt3xj1f86z2wHexLuBH";
+const NEON_CONTRACT: &str = "Neon7VxmpnxMvDcEBUvtqCfNZbfKBYB49uzbFb27TXSJ";
+const NEON_ISSUER: &str = "DiHUVUy6F8hLHQUEBNzewcVgPSW6zFLq8q6mwP45EcVT";
+const SKULL_MODEL: &str = "EGbwiXwwGqtJm5uTCmAwu2b3AYL37HcDW4dnsQ5pVCJJ";
+
 /// The demo's second identity, @satoshi-lab: two NFTs are its own, so the Collection's filter by
 /// identity (FEAT-0055) has something to tell apart.
 pub const LAB_IDENTITY: &str = "5Kx2LabQ7pWmR9sTzV4nB8cYd1Je3HuF6gNqA2oX7wE";
@@ -1262,17 +1286,16 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                     .into(),
                 art: art("jembe"),
                 art_verified: true,
-                origin: NftOrigin::Gift {
-                    from: "@alice".into(),
-                    at: t - 2 * day,
+                origin: NftOrigin::Received {
+                    at: Some(t - 2 * day),
                 },
-                issuer: "jembe".into(),
-                contract: "jembe-nft".into(),
+                issuer: RHYTHM_ISSUER.into(),
+                contract: RHYTHM_CONTRACT.into(),
                 edition: (Some(12), 500),
                 owner: "@satoshi".into(),
                 owner_id: PEOPLE[0].id.into(),
-                chosen: false,
-                model: None,
+                chosen: true,
+                model: Some(DJEMBE_MODEL.into()),
                 price: None,
             },
             // BUG-188: more copies of one model, shown as one tile «×3».
@@ -1283,17 +1306,14 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                     .into(),
                 art: art("jembe"),
                 art_verified: true,
-                origin: NftOrigin::Gift {
-                    from: "@alice".into(),
-                    at: t - day,
-                },
-                issuer: "jembe".into(),
-                contract: "jembe-nft".into(),
+                origin: NftOrigin::Received { at: Some(t - day) },
+                issuer: RHYTHM_ISSUER.into(),
+                contract: RHYTHM_CONTRACT.into(),
                 edition: (Some(40), 500),
                 owner: "@satoshi".into(),
                 owner_id: PEOPLE[0].id.into(),
-                chosen: false,
-                model: None,
+                chosen: true,
+                model: Some(DJEMBE_MODEL.into()),
                 price: Some(50_000_000),
             },
             Nft {
@@ -1303,14 +1323,14 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                     .into(),
                 art: art("jembe"),
                 art_verified: true,
-                origin: NftOrigin::Release,
-                issuer: "jembe".into(),
-                contract: "jembe-nft".into(),
+                origin: NftOrigin::Received { at: None },
+                issuer: RHYTHM_ISSUER.into(),
+                contract: RHYTHM_CONTRACT.into(),
                 edition: (Some(77), 500),
                 owner: "@satoshi".into(),
                 owner_id: PEOPLE[0].id.into(),
-                chosen: false,
-                model: None,
+                chosen: true,
+                model: Some(DJEMBE_MODEL.into()),
                 price: None,
             },
             Nft {
@@ -1322,36 +1342,35 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                 .into(),
                 art: art("chainlocks"),
                 art_verified: true,
-                origin: NftOrigin::Gift {
-                    from: "@bob".into(),
-                    at: t - 9 * day,
+                origin: NftOrigin::Received {
+                    at: Some(t - 9 * day),
                 },
-                issuer: "jembe".into(),
-                contract: "jembe-nft".into(),
+                issuer: MILESTONES_ISSUER.into(),
+                contract: MILESTONES_CONTRACT.into(),
                 edition: (Some(3), 100),
                 owner: "@satoshi".into(),
                 owner_id: PEOPLE[0].id.into(),
-                chosen: false,
-                model: None,
+                chosen: true,
+                model: Some(CHAINLOCKS_MODEL.into()),
                 price: Some(50_000_000),
             },
             Nft {
                 id: "nft-genesis-1".into(),
                 name: tr!("Genesis block").into(),
                 description: tr!(
-                    "The first issue of the jembe collection: a sprout on the very first block."
+                    "The first issue of the Milestones collection: a sprout on the very first block."
                 )
                 .into(),
                 art: art("genesis"),
                 art_verified: true,
-                origin: NftOrigin::Release,
-                issuer: "jembe".into(),
-                contract: "jembe-nft".into(),
+                origin: NftOrigin::Received { at: None },
+                issuer: MILESTONES_ISSUER.into(),
+                contract: MILESTONES_CONTRACT.into(),
                 edition: (Some(1), 21),
                 owner: "@satoshi".into(),
                 owner_id: PEOPLE[0].id.into(),
-                chosen: false,
-                model: None,
+                chosen: true,
+                model: Some(GENESIS_MODEL.into()),
                 price: None,
             },
             Nft {
@@ -1361,17 +1380,16 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                     .into(),
                 art: art("coffin-dance"),
                 art_verified: true,
-                origin: NftOrigin::Gift {
-                    from: "@alice".into(),
-                    at: t - 3 * hour,
+                origin: NftOrigin::Received {
+                    at: Some(t - 3 * hour),
                 },
-                issuer: "jembe".into(),
-                contract: "jembe-nft".into(),
+                issuer: MEMES_ISSUER.into(),
+                contract: MEMES_CONTRACT.into(),
                 edition: (Some(7), 300),
                 owner: "@satoshi".into(),
                 owner_id: PEOPLE[0].id.into(),
-                chosen: false,
-                model: None,
+                chosen: true,
+                model: Some(COFFIN_MODEL.into()),
                 price: None,
             },
             Nft {
@@ -1380,17 +1398,16 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                 description: tr!("A web in flight: a gift from the superhero jam.").into(),
                 art: art("web-shot"),
                 art_verified: true,
-                origin: NftOrigin::Gift {
-                    from: "@bob".into(),
-                    at: t - 5 * day,
+                origin: NftOrigin::Received {
+                    at: Some(t - 5 * day),
                 },
-                issuer: "jembe".into(),
-                contract: "jembe-nft".into(),
+                issuer: MEMES_ISSUER.into(),
+                contract: MEMES_CONTRACT.into(),
                 edition: (Some(2), 300),
                 owner: "@satoshi".into(),
                 owner_id: PEOPLE[0].id.into(),
-                chosen: false,
-                model: None,
+                chosen: true,
+                model: Some(WEB_SHOT_MODEL.into()),
                 price: None,
             },
             Nft {
@@ -1399,14 +1416,14 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                 description: tr!("A payment confirmed in a second: Dash's neon lightning.").into(),
                 art: art("instantsend"),
                 art_verified: true,
-                origin: NftOrigin::Release,
-                issuer: "jembe".into(),
-                contract: "jembe-nft".into(),
+                origin: NftOrigin::Received { at: None },
+                issuer: MILESTONES_ISSUER.into(),
+                contract: MILESTONES_CONTRACT.into(),
                 edition: (Some(40), 1000),
                 owner: "@satoshi".into(),
                 owner_id: PEOPLE[0].id.into(),
-                chosen: false,
-                model: None,
+                chosen: true,
+                model: Some(INSTANTSEND_MODEL.into()),
                 price: Some(10_000_000),
             },
             // BUG-188: a run of copies, «№ 40–43», two of them for sale.
@@ -1416,14 +1433,14 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                 description: tr!("A payment confirmed in a second: Dash's neon lightning.").into(),
                 art: art("instantsend"),
                 art_verified: true,
-                origin: NftOrigin::Release,
-                issuer: "jembe".into(),
-                contract: "jembe-nft".into(),
+                origin: NftOrigin::Received { at: None },
+                issuer: MILESTONES_ISSUER.into(),
+                contract: MILESTONES_CONTRACT.into(),
                 edition: (Some(41), 1000),
                 owner: "@satoshi".into(),
                 owner_id: PEOPLE[0].id.into(),
-                chosen: false,
-                model: None,
+                chosen: true,
+                model: Some(INSTANTSEND_MODEL.into()),
                 price: Some(10_000_000),
             },
             Nft {
@@ -1432,14 +1449,14 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                 description: tr!("A payment confirmed in a second: Dash's neon lightning.").into(),
                 art: art("instantsend"),
                 art_verified: true,
-                origin: NftOrigin::Release,
-                issuer: "jembe".into(),
-                contract: "jembe-nft".into(),
+                origin: NftOrigin::Received { at: None },
+                issuer: MILESTONES_ISSUER.into(),
+                contract: MILESTONES_CONTRACT.into(),
                 edition: (Some(42), 1000),
                 owner: "@satoshi".into(),
                 owner_id: PEOPLE[0].id.into(),
-                chosen: false,
-                model: None,
+                chosen: true,
+                model: Some(INSTANTSEND_MODEL.into()),
                 price: None,
             },
             Nft {
@@ -1448,36 +1465,35 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                 description: tr!("A payment confirmed in a second: Dash's neon lightning.").into(),
                 art: art("instantsend"),
                 art_verified: true,
-                origin: NftOrigin::Release,
-                issuer: "jembe".into(),
-                contract: "jembe-nft".into(),
+                origin: NftOrigin::Received { at: None },
+                issuer: MILESTONES_ISSUER.into(),
+                contract: MILESTONES_CONTRACT.into(),
                 edition: (Some(43), 1000),
                 owner: "@satoshi".into(),
                 owner_id: PEOPLE[0].id.into(),
-                chosen: false,
-                model: None,
+                chosen: true,
+                model: Some(INSTANTSEND_MODEL.into()),
                 price: None,
             },
             Nft {
                 id: "nft-anon-hacker-5".into(),
                 name: tr!("Anonymous hacker").into(),
                 description: tr!(
-                    "A hood, a mask and blinking eyes: a cypherpunk from the jembe collection."
+                    "A hood, a mask and blinking eyes: a cypherpunk from the Memes collection."
                 )
                 .into(),
                 art: art("anon-hacker"),
                 art_verified: true,
-                origin: NftOrigin::Gift {
-                    from: "@alice".into(),
-                    at: t - 12 * day,
+                origin: NftOrigin::Received {
+                    at: Some(t - 12 * day),
                 },
-                issuer: "jembe".into(),
-                contract: "jembe-nft".into(),
+                issuer: MEMES_ISSUER.into(),
+                contract: MEMES_CONTRACT.into(),
                 edition: (Some(5), 50),
                 owner: "@satoshi".into(),
                 owner_id: PEOPLE[0].id.into(),
-                chosen: false,
-                model: None,
+                chosen: true,
+                model: Some(ANON_MODEL.into()),
                 price: None,
             },
             Nft {
@@ -1487,17 +1503,16 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                     .into(),
                 art: art("diamond-ring"),
                 art_verified: true,
-                origin: NftOrigin::Gift {
-                    from: "@alice".into(),
-                    at: t - 30 * min,
+                origin: NftOrigin::Received {
+                    at: Some(t - 30 * min),
                 },
-                issuer: "jembe".into(),
-                contract: "jembe-nft".into(),
+                issuer: KEEPSAKES_ISSUER.into(),
+                contract: KEEPSAKES_CONTRACT.into(),
                 edition: (Some(3), 100),
                 owner: "@satoshi-lab".into(),
                 owner_id: LAB_IDENTITY.into(),
-                chosen: false,
-                model: None,
+                chosen: true,
+                model: Some(RING_MODEL.into()),
                 price: None,
             },
             Nft {
@@ -1506,14 +1521,14 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                 description: tr!("A pink teddy bear from the community collection.").into(),
                 art: art("teddy"),
                 art_verified: true,
-                origin: NftOrigin::Release,
-                issuer: "jembe".into(),
-                contract: "jembe-nft".into(),
+                origin: NftOrigin::Received { at: None },
+                issuer: KEEPSAKES_ISSUER.into(),
+                contract: KEEPSAKES_CONTRACT.into(),
                 edition: (Some(19), 200),
                 owner: "@satoshi-lab".into(),
                 owner_id: LAB_IDENTITY.into(),
-                chosen: false,
-                model: None,
+                chosen: true,
+                model: Some(TEDDY_MODEL.into()),
                 price: None,
             },
             Nft {
@@ -1525,17 +1540,16 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                 .into(),
                 art: art("glitch-skull"),
                 art_verified: true,
-                origin: NftOrigin::Gift {
-                    from: "".into(),
-                    at: t - 6 * hour,
+                origin: NftOrigin::Received {
+                    at: Some(t - 6 * hour),
                 },
-                issuer: "neon-forge".into(),
-                contract: "neon-forge-drops".into(),
+                issuer: NEON_ISSUER.into(),
+                contract: NEON_CONTRACT.into(),
                 edition: (Some(1), 10_000),
                 owner: "".into(),
                 owner_id: PEOPLE[0].id.into(),
                 chosen: false,
-                model: None,
+                model: Some(SKULL_MODEL.into()),
                 price: None,
             },
         ]

@@ -105,8 +105,9 @@ fn copies_of_one_model_are_one_tile_and_open_their_card() {
     wait_for(&mut kit, "the group's card", |kit| has_text(kit, "COPIES"));
     assert!(has_words(&kit, "You have 3 · 1 for sale at"));
     assert!(has_words(&kit, "2 not for sale"));
-    assert!(has_words(&kit, "№ 40 · from @alice"));
-    assert!(has_words(&kit, "№ 77 · issue jembe"));
+    // FEAT-0054: copies of an evolite collection are «received» (Platform keeps no sender).
+    assert!(has_words(&kit, "№ 40 · received"));
+    assert!(has_words(&kit, "№ 77 · received"));
     for action in ["Give…", "Put up for sale…", "Take off sale…", "Delete…"] {
         assert!(has_text(&kit, action), "{action}");
     }

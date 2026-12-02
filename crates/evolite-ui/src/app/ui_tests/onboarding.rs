@@ -63,6 +63,21 @@ fn adding_a_wallet_the_password_step_has_one_way_back() {
     assert_eq!(backs, ["Back"], "the ways back at the top");
 }
 
+/// `--screen first-run-mode` (demo presets audit, 2026-11-29): the preset alone shows the first
+/// run's question — the demo has wallets, and a wallet made the mode known, so it showed the
+/// Welcome's ways in.
+#[test]
+fn the_first_run_mode_preset_shows_the_question() {
+    let (_turn, mut kit) = demo_app("first-run-mode", "en");
+    wait_for(&mut kit, "the question", |kit| {
+        has_text(kit, "What suits you better?")
+    });
+    assert!(
+        !has_text(&kit, "Create a wallet"),
+        "the question, not the ways in"
+    );
+}
+
 /// FEAT-0050 A1 (UC-1): the very first run — no wallet here or on the other network — asks
 /// «What suits you better?» before «Create / Restore»; «Continue» keeps the choice (Simple unless
 /// Advanced is picked) and the Welcome's ways in follow; it is not asked again.

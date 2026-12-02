@@ -91,6 +91,9 @@ pub(super) struct DevState {
     real_preset: Option<&'static str>,
     /// `--screen elsewhere`: the "open in another window" screen, for screenshots.
     pub(super) show_elsewhere: bool,
+    /// `--screen first-run-mode` (FEAT-0050 UC-1): the very first run — no mode, and the demo's
+    /// wallets not counted — so the Welcome asks «What suits you better?».
+    pub(super) first_run_preset: bool,
     /// `--screen names-offline` (FEAT-0039 AC-A4): the network never answers the name
     /// suggestions — their asks do not reach the core.
     pub(super) names_offline: bool,
@@ -322,6 +325,7 @@ impl DevState {
             shot_screen: dev.real_shot.then_some(screen),
             real_preset,
             show_elsewhere: dev.preset("elsewhere"),
+            first_run_preset: dev.preset("first-run-mode"),
             names_offline: dev.preset("names-offline"),
             preset_forgot: dev.preset("forgot"),
             remind_preset: dev.preset("remind"),
@@ -397,7 +401,9 @@ impl DevState {
                 || dev.preset("fund-address-recovered"),
             fund_recovered_preset: dev.preset("fund-address-recovered"),
             tokens_preset: TOKEN_STATES.into_iter().find(|name| dev.preset(name)),
-            earlier_preset: EARLIER_PRESETS.into_iter().any(|name| dev.preset(name)),
+            // Demo presets audit (2026-11-29): `--screen receive` has them too, as the product.
+            earlier_preset: EARLIER_PRESETS.into_iter().any(|name| dev.preset(name))
+                || dev.preset("receive"),
             fee_unknown_preset: dev.preset("activity-fee-unknown"),
             no_encryption_preset: dev.preset("identity-keys-no-encryption")
                 || dev.preset("contacts-no-encryption"),
@@ -1062,6 +1068,11 @@ impl App {
         if dev.preset.is_some() && !preset("first-run-mode") {
             self.settings.set("mode-asked", true);
         }
+        // The question shows as on a first run: no mode saved in the data folder either.
+        if preset("first-run-mode") {
+            self.settings.as_first_run();
+            self.networks.other_wallets = 0;
+        }
         // FEAT-0050: the screens of what only Advanced shows open in Advanced.
         let advanced_only = [
             "identity-keys",
@@ -1076,6 +1087,8 @@ impl App {
             "address-top-up",
             "address-top-up-foreign",
             "address-confirm",
+            // The proposal's Overview with the Platform address tile (the customer, 2026-11-29).
+            "overview-advanced",
         ];
         if advanced_only.into_iter().any(preset) {
             self.settings.set("advanced", true);
@@ -1258,6 +1271,11 @@ impl App {
                 rows,
                 ..Default::default()
             });
+            // Demo presets audit: as «+ Recipient» does, the one recipient and amount went into
+            // the rows — the form behind the window said «To @alice · 0.25» of the one payment.
+            self.send.recipient.clear();
+            self.send.amount.clear();
+            self.send.suggested = None;
             self.send.confirming = true;
         }
         if demo {

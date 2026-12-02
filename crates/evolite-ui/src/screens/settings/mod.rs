@@ -489,8 +489,9 @@ impl SettingsState {
         self.toggles.get(key).copied().unwrap_or(false)
     }
 
-    /// The app's settings as on its very first run: no mode, never asked (FEAT-0050 tests).
-    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    /// The app's settings as on its very first run: no mode, never asked (FEAT-0050 tests and
+    /// `--screen first-run-mode`).
+    #[cfg(feature = "dev-tools")]
     pub fn as_first_run(&mut self) {
         self.toggles.remove("mode-asked");
         self.toggles.remove("advanced");

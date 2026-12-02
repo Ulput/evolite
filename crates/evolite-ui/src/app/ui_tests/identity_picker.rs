@@ -382,5 +382,11 @@ fn the_long_presets_show_the_identity_chosen() {
             format!("@{chosen}"),
             "{preset}: the tokens' owner"
         );
+        // Demo presets audit (2026-11-29): and on the screen — the frame still showed @satoshi.
+        let satoshi: Vec<String> = painted_texts(&kit)
+            .into_iter()
+            .filter(|t| t.contains("satoshi"))
+            .collect();
+        assert!(satoshi.is_empty(), "{preset}: painted {satoshi:?}");
     }
 }

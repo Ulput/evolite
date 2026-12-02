@@ -14,12 +14,15 @@ pub fn welcome(
     cx: &mut Ctx,
     settings: &mut super::settings::SettingsState,
     other_wallets: usize,
+    // `--screen first-run-mode`: the demo's wallets not counted (a first run has none).
+    first_run: bool,
 ) {
     let p = a.p;
     let low = low_window(ui);
     let adding = cx.snap.adding_wallet;
     // FEAT-0050 UC-1: the very first run asks the mode first.
-    if super::onboarding::mode::to_ask(settings, cx.snap.wallets.len(), other_wallets, adding) {
+    let wallets = if first_run { 0 } else { cx.snap.wallets.len() };
+    if super::onboarding::mode::to_ask(settings, wallets, other_wallets, adding) {
         super::onboarding::mode::ask(ui, a, settings, cx.snap.network);
         return;
     }

@@ -440,6 +440,15 @@ impl App {
         false
     }
 
+    /// `--screen first-run-mode` (dev-tools): the very first run's question, the demo's wallets
+    /// not counted.
+    fn first_run_preset(&self) -> bool {
+        #[cfg(feature = "dev-tools")]
+        return self.dev.first_run_preset;
+        #[cfg(not(feature = "dev-tools"))]
+        false
+    }
+
     /// `--open` (dev-tools) only looks: it writes no settings and names no wallet.
     fn looking_only(&self) -> bool {
         #[cfg(feature = "dev-tools")]
@@ -1889,7 +1898,7 @@ impl eframe::App for App {
         cx.show_advanced(self.settings.is_on("advanced"));
         // FEAT-0050 A10: with a wallet the mode is known — after deleting the last one, or
         // adding another, the first run's question is never asked.
-        if !snapshot.wallets.is_empty() {
+        if !snapshot.wallets.is_empty() && !self.first_run_preset() {
             self.settings.mode_known();
         }
         // FEAT-0038 W0, AC-A1: off, the Workshop is nowhere — its open page goes to the Overview
@@ -1934,6 +1943,7 @@ impl eframe::App for App {
                     );
                 });
         } else if matches!(self.screen, Screen::Welcome) {
+            let first_run = self.first_run_preset();
             egui::CentralPanel::default()
                 .frame(Frame::new().fill(p.bg))
                 .show(ui, |ui| {
@@ -1943,6 +1953,7 @@ impl eframe::App for App {
                         &mut cx,
                         &mut self.settings,
                         self.networks.other_wallets,
+                        first_run,
                     );
                 });
         } else if self.probe_open() {

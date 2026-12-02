@@ -1535,3 +1535,48 @@ fn every_file_dialog_belongs_to_the_window() {
         "file dialogs without a parent: {missing:?}"
     );
 }
+
+/// Demo presets audit (2026-11-29): the presets show the product as it is now — `receive`
+/// FEAT-0053's earlier addresses with «Show all (n)»; `overview-advanced` the Overview with the
+/// Platform address tile, which `overview` (Simple) has not.
+#[test]
+fn the_demo_presets_show_the_product_as_it_is() {
+    {
+        let (_turn, mut kit) = demo_app("receive", "en");
+        wait_for(&mut kit, "«Show all (n)»", |kit| {
+            kit.query_all_by(|n| n.label().is_some_and(|l| l.starts_with("Show all (")))
+                .next()
+                .is_some()
+        });
+    }
+    {
+        // The form behind the last look is the payment to three, not the one of `send-confirm`.
+        let (_turn, mut kit) = demo_app("send-many-confirm", "en");
+        wait_for(&mut kit, "the last look", |kit| {
+            has_text(kit, "Sign and send to 3 recipients")
+        });
+        kit.run_steps(3);
+        assert!(!has_words(&kit, "0.2500 DASH"), "{:?}", painted_texts(&kit));
+    }
+    // Simple says the Platform address is managed in Advanced; Advanced shows its tile instead.
+    let overview = |preset: &str| {
+        let (_turn, mut kit) = demo_app(preset, "en");
+        wait_for(&mut kit, "the wallet", |kit| {
+            kit.state()
+                .snapshot
+                .as_ref()
+                .is_some_and(|s| s.wallet.is_some())
+        });
+        kit.run_steps(3);
+        (
+            has_words(&kit, "you can manage it in Advanced mode"),
+            has_words(&kit, "Platform address"),
+        )
+    };
+    assert_eq!(
+        overview("overview-advanced"),
+        (false, true),
+        "Advanced: the tile"
+    );
+    assert!(overview("overview").0, "Simple: the note");
+}
