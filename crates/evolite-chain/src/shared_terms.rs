@@ -6,7 +6,7 @@
 //! gives.
 
 use key_wallet::dashcore::blockdata::transaction::special_transaction::provider_registration::{
-    CollateralShare, SharedCollateral,
+    CollateralShare, ProviderMasternodeType, ProviderRegistrationPayload, SharedCollateral,
 };
 use key_wallet::dashcore::{PubkeyHash, Script};
 use std::collections::BTreeSet;
@@ -128,6 +128,104 @@ pub fn check_shares(terms: &SharedCollateral, voting: &PubkeyHash) -> Result<(),
     penalty_valid(terms.early_period_blocks, terms.early_penalty, smallest)
 }
 
+/// `SplitAmountByShares` (`src/evo/providertx_util.cpp:97`): `total` split by the share amounts —
+/// how the network splits a reward or an early-exit bonus. Every share but the last gets
+/// `floor(total * amount / sum)` (a 128-bit product: a reward times a 1000 DASH share overflows
+/// 64 bits), the last the remainder, so the split always sums to `total`.
+pub fn split_by_shares(total: i64, shares: &[CollateralShare]) -> Vec<i64> {
+    let sum: i128 = shares.iter().map(|s| i128::from(s.amount)).sum();
+    let mut paid = 0i64;
+    shares
+        .iter()
+        .enumerate()
+        .map(|(i, share)| {
+            let part = if i + 1 == shares.len() || sum == 0 {
+                total - paid
+            } else {
+                // Below `total`: the share is part of the sum.
+                (i128::from(total) * i128::from(share.amount) / sum) as i64
+            };
+            paid += part;
+            part
+        })
+        .collect()
+}
+
+/// The ProRegTx payload version that carries a share table (`ProTxVersion::ExtAddr`).
+pub const SHARED_PAYLOAD_VERSION: u16 = 3;
+
+/// Why an offered registration is not one the wallet joins: Core's shape rules
+/// (`CProRegTx::IsTriviallyValid`, `src/evo/providertx.cpp:315`), the share table's, or one of
+/// evolite's own (`NotShared`, `NotRegular`: FEAT-0071 joins regular shared masternodes only).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RegRefusal {
+    Version,
+    NotRegular,
+    Mode,
+    NotShared,
+    External,
+    OwnerKey,
+    Payouts,
+    KeyNull,
+    Shares(Refusal),
+}
+
+impl RegRefusal {
+    /// Core's reject reason; evolite's own start with `evolite-`.
+    pub fn reason(self) -> &'static str {
+        match self {
+            RegRefusal::Version => "bad-protx-version",
+            RegRefusal::NotRegular => "evolite-shared-not-regular",
+            RegRefusal::Mode => "bad-protx-mode",
+            RegRefusal::NotShared => "evolite-shared-no-shares",
+            RegRefusal::External => "bad-protx-shares-external",
+            RegRefusal::OwnerKey => "bad-protx-shares-owner-key",
+            RegRefusal::Payouts => "bad-protx-shares-payouts",
+            RegRefusal::KeyNull => "bad-protx-key-null",
+            RegRefusal::Shares(r) => r.reason(),
+        }
+    }
+}
+
+/// A shared registration's payload as Core checks its shape before anything else, in Core's
+/// order, for a regular masternode: version 3, mode 0, a share table; the collateral made by
+/// the funding transaction itself (no outpoint), no owner key (the share owners replace it), no
+/// payouts (owner rewards follow the table), a voting key; then the table ([`check_shares`]).
+/// Not checked here: the operator key's validity (a BLS parse) and the service address — the
+/// offer's operator is shown to the person and Core checks both when it is sent.
+pub fn check_shared_registration(
+    payload: &ProviderRegistrationPayload,
+) -> Result<&SharedCollateral, RegRefusal> {
+    if payload.version != SHARED_PAYLOAD_VERSION {
+        return Err(RegRefusal::Version);
+    }
+    if payload.masternode_type != ProviderMasternodeType::Regular {
+        return Err(RegRefusal::NotRegular);
+    }
+    if payload.masternode_mode != 0 {
+        return Err(RegRefusal::Mode);
+    }
+    let terms = payload
+        .shared_collateral
+        .as_ref()
+        .filter(|t| !t.shares.is_empty())
+        .ok_or(RegRefusal::NotShared)?;
+    if payload.collateral_outpoint.txid != key_wallet::dashcore::Txid::all_zeros() {
+        return Err(RegRefusal::External);
+    }
+    if payload.owner_key_hash != PubkeyHash::all_zeros() {
+        return Err(RegRefusal::OwnerKey);
+    }
+    if payload.payouts.as_ref().is_some_and(|p| !p.is_empty()) {
+        return Err(RegRefusal::Payouts);
+    }
+    if payload.voting_key_hash == PubkeyHash::all_zeros() {
+        return Err(RegRefusal::KeyNull);
+    }
+    check_shares(terms, &payload.voting_key_hash).map_err(RegRefusal::Shares)?;
+    Ok(terms)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -204,6 +302,108 @@ mod tests {
         );
         assert_eq!(check(two(), 0, 1), Some("bad-protx-shares-penalty"));
         assert_eq!(check(two(), 100, 0), None);
+    }
+
+    /// Core's `base()` of `shared_proregtx_shape_validation`: version 3, two shares, two join
+    /// signatures, everything else empty — with a voting key, as a real offer has.
+    fn base() -> ProviderRegistrationPayload {
+        use key_wallet::dashcore::sml::masternode_list_entry::MasternodeNetInfo;
+        ProviderRegistrationPayload {
+            version: SHARED_PAYLOAD_VERSION,
+            masternode_type: ProviderMasternodeType::Regular,
+            masternode_mode: 0,
+            collateral_outpoint: key_wallet::dashcore::OutPoint::null(),
+            service_address: MasternodeNetInfo::Legacy("0.0.0.0:0".parse().unwrap()),
+            owner_key_hash: PubkeyHash::all_zeros(),
+            operator_public_key: Default::default(),
+            voting_key_hash: key(99),
+            operator_reward: 0,
+            script_payout: ScriptBuf::new(),
+            inputs_hash: key_wallet::dashcore::hash_types::InputsHash::all_zeros(),
+            signature: vec![],
+            platform_node_id: None,
+            platform_p2p_port: None,
+            platform_http_port: None,
+            payouts: Some(vec![]),
+            shared_collateral: Some(terms(two(), 0, 0)),
+        }
+    }
+
+    /// Dash Core v24.0.3 `src/test/evo_sharedmn_tests.cpp:198` (`shared_proregtx_shape_validation`)
+    /// with Core's reasons, and evolite's own: not a share table, not a regular node.
+    /// Mutants: an external collateral let through, an owner key let through — red.
+    #[test]
+    fn a_shared_registrations_shape_as_core() {
+        let reason = |p: &ProviderRegistrationPayload| {
+            check_shared_registration(p).err().map(RegRefusal::reason)
+        };
+        assert_eq!(reason(&base()), None);
+        let with = |change: &dyn Fn(&mut ProviderRegistrationPayload)| {
+            let mut p = base();
+            change(&mut p);
+            reason(&p)
+        };
+        assert_eq!(
+            with(&|p| p.collateral_outpoint.txid =
+                key_wallet::dashcore::Txid::from_byte_array([7; 32])),
+            Some("bad-protx-shares-external")
+        );
+        assert_eq!(
+            with(&|p| p.owner_key_hash = key(70)),
+            Some("bad-protx-shares-owner-key")
+        );
+        assert_eq!(
+            with(&|p| {
+                p.payouts = Some(vec![
+                key_wallet::dashcore::blockdata::transaction::special_transaction::provider_registration::MasternodePayoutShare {
+                    script_payout: p2pkh(60),
+                    reward: 10_000,
+                },
+            ])
+            }),
+            Some("bad-protx-shares-payouts")
+        );
+        assert_eq!(with(&|p| p.masternode_mode = 1), Some("bad-protx-mode"));
+        assert_eq!(with(&|p| p.version = 2), Some("bad-protx-version"));
+        assert_eq!(
+            with(&|p| p.voting_key_hash = PubkeyHash::all_zeros()),
+            Some("bad-protx-key-null")
+        );
+        assert_eq!(
+            with(&|p| p.masternode_type = ProviderMasternodeType::HighPerformance),
+            Some("evolite-shared-not-regular")
+        );
+        assert_eq!(
+            with(&|p| p.shared_collateral = None),
+            Some("evolite-shared-no-shares")
+        );
+        assert_eq!(
+            with(&|p| p.shared_collateral = Some(terms(vec![], 1, 0))),
+            Some("evolite-shared-no-shares")
+        );
+        assert_eq!(
+            with(&|p| p.shared_collateral = Some(terms(two(), 0, 1))),
+            Some("bad-protx-shares-penalty"),
+            "the table's own reason"
+        );
+    }
+
+    /// Dash Core v24.0.3 `src/test/evo_sharedmn_tests.cpp:522` (`split_amount_by_shares`):
+    /// 600/300/100 DASH shares; 123 456 789 duffs split pro rata, the remainder to the last; a
+    /// reward of 566 DASH without overflow. Mutants: the last share floored too, a 64-bit product
+    /// — red.
+    #[test]
+    fn a_split_by_shares_is_cores() {
+        let shares = vec![share(0, 600), share(1, 300), share(2, 100)];
+        let total = 123_456_789;
+        let parts = split_by_shares(total, &shares);
+        assert_eq!(parts.iter().sum::<i64>(), total);
+        assert_eq!(parts[0], total * 6 / 10);
+        assert_eq!(parts[1], total * 3 / 10);
+        assert_eq!(parts[2], total - parts[0] - parts[1]);
+        let big = split_by_shares(566 * COIN, &shares);
+        assert_eq!(big.iter().sum::<i64>(), 566 * COIN);
+        assert_eq!(big[0], 566 * COIN * 6 / 10);
     }
 
     /// The same Core test: amounts, duplicate keys and refunds, the null key, script types and a
