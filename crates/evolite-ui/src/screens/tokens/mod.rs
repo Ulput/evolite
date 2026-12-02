@@ -1,9 +1,11 @@
 //! FEAT-0019 · Tokens (design `docs/design/tokens-2026-11-11.md`, T1–T7; design review
 //! `docs/tasks/reviews/FEAT-0019-4-design.md`): the identity's Dash Platform tokens as the core
 //! found and proved them, the wallet's own search of the network (first search, node pause, no
-//! network, a failed «Find my tokens»), adding a token by hand and sending one. On mainnet the
-//! item is there and only explains (R-9, T7). Amounts are the token's own, never DASH (R-4);
-//! names are the issuer's words, so the short id and the issuer stand beside them (R-8).
+//! network, a failed «Find my tokens»), adding a token by hand and sending one. On a network
+//! the matrix leaves tokens off (`evolite_api::features`; none now — mainnet has them since
+//! 2026-11-14) the item is there and only explains (R-9, T7). Amounts are the token's own,
+//! never DASH (R-4); names are the issuer's words, so the short id and the issuer stand beside
+//! them (R-8).
 
 pub mod actions;
 mod dialogs;
@@ -491,8 +493,8 @@ pub fn tokens(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut TokensState
     }
 }
 
-/// T7: tokens on mainnet are not searched or shown yet (R-9). A message, not a warning: the
-/// flask muted in a tile (review 3h).
+/// T7: where the network matrix leaves tokens off, they are not searched or shown (R-9). A
+/// message, not a warning: the flask muted in a tile (review 3h).
 fn mainnet(ui: &mut Ui, a: &mut Assets) {
     let p = a.p;
     let title = tr!("Tokens work only on testnet for now");

@@ -67,7 +67,9 @@ pub enum Screen {
     Shielded,
     Apps,
     Collection,
-    /// FEAT-0019: the identity's Dash Platform tokens; on mainnet it only explains (R-9).
+    /// FEAT-0019: the identity's Dash Platform tokens, on both networks
+    /// (`evolite_api::features`: mainnet has them since the customer's 2026-11-14); a network
+    /// the matrix leaves them off would only explain (R-9).
     Tokens,
     /// FEAT-0019 T-3: one token's page (M1), entered from Tokens; the sidebar keeps Tokens lit.
     TokenPage,

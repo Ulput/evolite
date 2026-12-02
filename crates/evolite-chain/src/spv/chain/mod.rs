@@ -1681,8 +1681,9 @@ pub fn wallet_id_of(seed: &[u8; 64]) -> Result<WalletId, String> {
 }
 
 /// The SPV client's configuration: `network`, its store at `storage`, and either `own_node`
-/// alone (R-14: never DNS seeds instead) or [`CORE_PEERS`] peers found by the client, at most
-/// two from one subnet (`evolite-peers.patch`).
+/// alone (R-14: never DNS seeds instead) or [`CORE_PEERS`] peers found by the client. Since 5.1
+/// dash-spv picks them as it likes, with no limit per subnet: evolite's `peers` patch was not
+/// carried to v0.46.1 (PV15 No. 8, `vendor/rust-dashcore/EVOLITE.md`).
 pub(crate) fn client_config(
     network: key_wallet::Network,
     storage: std::path::PathBuf,

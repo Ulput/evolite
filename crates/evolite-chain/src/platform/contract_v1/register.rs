@@ -17,7 +17,8 @@ use super::{Built, Draft, Refusal, build, version_for};
 #[allow(async_fn_in_trait)]
 pub trait Network {
     /// The owner's credits, read with proof now. Asked first: the SDK knows the network's
-    /// protocol only from a proved answer (before one it holds its seed, 13 on testnet).
+    /// protocol only from a proved answer (before one it holds its seed: 14 since 5.1, while
+    /// testnet runs 15).
     async fn credits(&self, owner: &Identifier) -> Result<Credits, String>;
     /// The network's protocol as a proved, signed answer named it (the SDK's
     /// `protocol_version_info`): never its seed.

@@ -2199,7 +2199,7 @@ async fn the_sdk_takes_answers_within_the_height_tolerance() {
     );
 }
 
-/// The SDK's protocol version is a seed (13 on testnet) until a proved answer names the
+/// The SDK's protocol version is a seed (14 since 5.1) until a proved answer names the
 /// network's: the V1 module builds at the version read after one (FEAT-0038, 2026-11-20).
 /// Reads only. `cargo test -p evolite-chain live_protocol_after_a_proved_read -- --ignored --nocapture`
 #[test]
