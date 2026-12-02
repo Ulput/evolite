@@ -1835,6 +1835,9 @@ impl eframe::App for App {
                 give_up_return(&mut self.contacts, ui.ctx(), given_up.screen);
             }
             self.settings.forget_secrets();
+            // BUG-366: «Open "…"» closes and its password goes with it (`Zeroizing`): it stayed
+            // typed over the unlock screen, ready to open another wallet.
+            self.switching = None;
             // SEC-2 B5: a secret copied leaves the clipboard with the keys.
             crate::clipboard::wipe_secret_now(ui.ctx());
             // And a private key shown or asked for (FEAT-0020 AC-T13).
@@ -2243,8 +2246,9 @@ impl eframe::App for App {
                     });
                 });
         }
-        // "Open "…"" over whatever is on screen (Figma 29).
-        if let Some(form) = &mut self.switching
+        // "Open "…"" over whatever is on screen (Figma 29) — never over the unlock screen (BUG-366).
+        if self.vault != Some(VaultState::Locked)
+            && let Some(form) = &mut self.switching
             && screens::switch_wallet::switch_dialog(ui, &mut self.a, &mut cx, form)
         {
             self.switching = None;
