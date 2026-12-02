@@ -1,6 +1,6 @@
-//! Funding the wallet's Platform address from Core (FEAT-0015 stage 2): an asset lock on Core
+//! Funding the wallet's Platform address from Core: an asset lock on Core
 //! that Platform turns into credits on the address. One pure function for the form and for the
-//! core (AC-T2), so «Check the top-up» shows what the core locks.
+//! core, so «Check the top-up» shows what the core locks.
 //!
 //! The transition has one output, the address, with no amount (`None`): the address gets the
 //! lock less what Platform keeps for processing it. So the lock is the amount asked for and an
@@ -13,7 +13,7 @@
 use crate::{Duffs, Fees};
 
 /// What Platform keeps of a lock that funds an address, with a margin — one estimate for every
-/// top-up, whatever its proof (BUG-171, the architect's decision on the AC-T5 measurement,
+/// top-up, whatever its proof (the architect's decision on the AC-T5 measurement,
 /// 2026-11-15). What testnet kept falls in two groups, about 9 000 and about 15 000, and the
 /// proof does not tell them apart (an InstantLock kept as much as a ChainLock). 21 000 is the
 /// largest measured (15 131) with a third on top, rounded up. What it leaves stays on the
@@ -21,9 +21,9 @@ use crate::{Duffs, Fees};
 /// by the same rule.
 pub const ADDRESS_FUND_ON_TOP: Duffs = 21_000;
 
-/// What testnet kept of a lock that funded an address, in duffs (BUG-171 AC-T5, QA passes 24
+/// What testnet kept of a lock that funded an address, in duffs (QA passes 24
 /// and 26): InstantLock to a new address, InstantLock continued in the same folder, ChainLock
-/// after a restore, ChainLock to a funded address (C2), and C1, C3.
+/// after a restore, ChainLock to a funded address, and two more.
 pub const ADDRESS_FUND_MEASURED: [Duffs; 6] = [14_963, 8_767, 15_131, 14_936, 8_960, 9_118];
 
 /// A funding of the Platform address from Core, in duffs.
@@ -53,7 +53,7 @@ pub enum FundRefusal {
 
 impl Fees {
     /// What is paid on top of the amount for Platform's processing of a lock that funds an
-    /// address — a new funding and «Continue» alike, by any proof (BUG-171): never below
+    /// address — a new funding and «Continue» alike, by any proof: never below
     /// [`ADDRESS_FUND_ON_TOP`].
     pub fn address_fund_on_top(&self) -> Duffs {
         self.address_fund_on_top.max(ADDRESS_FUND_ON_TOP)
@@ -164,8 +164,8 @@ mod tests {
         }
     }
 
-    /// AC-T2 and the mockups (22): 0,1 DASH to the address locks 0,10021 (one estimate,
-    /// BUG-171), and 0,10021522 leave Core; the address gets at least 0,1.
+    /// The mockups (22): 0,1 DASH to the address locks 0,10021 (one estimate), and
+    /// 0,10021522 leave Core; the address gets at least 0,1.
     #[test]
     fn the_lock_is_the_amount_and_what_is_on_top() {
         let plan = fund_plan(10_000_000, false, 50_000_000, &fees(&[50_000_000])).unwrap();
@@ -234,7 +234,7 @@ mod tests {
         assert_eq!(fees.address_fund_on_top(), 30_000);
     }
 
-    /// BUG-171 AC-T5 (the architect, 2026-11-15): one estimate for every top-up of the address,
+    /// One estimate for every top-up of the address,
     /// whatever its proof, at least a quarter over everything testnet kept — 14 963, 8 767,
     /// 15 131, 14 936, 8 960, 9 118: each ≤ 21 000 − 21 000/4. The address gets at least the
     /// amount asked for only while this holds; the threshold still leaves an amount.

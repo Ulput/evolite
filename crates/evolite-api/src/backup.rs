@@ -1,4 +1,4 @@
-//! FEAT-0045: the backup file — what the interface and the core say of it. The file itself and
+//! The backup file — what the interface and the core say of it. The file itself and
 //! its rules are `evolite_local::backup`'s.
 
 /// What a backup file's name ends with.
@@ -16,7 +16,7 @@ pub enum Section {
     /// The journals: Platform's history, top-ups, name claims, the pool's, contacts' addresses.
     Journals,
     Tokens,
-    /// FEAT-0054: the collections added by id and the issuers whose pictures are shown.
+    /// The collections added by id and the issuers whose pictures are shown.
     Collections,
 }
 
@@ -38,14 +38,14 @@ pub struct Restored {
     pub records: usize,
     /// Tokens added by hand.
     pub tokens: usize,
-    /// FEAT-0054: collections added by id and issuers whose pictures are shown, new here.
+    /// Collections added by id and issuers whose pictures are shown, new here.
     pub collections: usize,
     /// The wallet's settings the file holds, as the interface gave them when it was saved
     /// (JSON): the interface applies them. `None`: the file has none.
     pub settings: Option<String>,
 }
 
-/// FEAT-0045 step 2 (R-12): the wallet's automatic copies, while they are on.
+/// The wallet's automatic copies, while they are on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AutoBackup {
     /// The folder they go to, as the system writes it.
@@ -84,7 +84,7 @@ pub enum BackupError {
     Damaged,
     /// The file could not be read or written: the io error's kind.
     Io(String),
-    /// R-10: the sections before `failed` were merged (`done`), `failed` and the rest were not.
+    /// The sections before `failed` were merged (`done`), `failed` and the rest were not.
     /// A repeat duplicates nothing.
     Partial { done: Restored, failed: Section },
 }

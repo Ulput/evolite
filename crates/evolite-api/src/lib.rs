@@ -29,9 +29,9 @@ pub mod message;
 pub mod passphrase;
 pub mod retry;
 pub mod series;
-/// Platform tokens (FEAT-0019).
+/// Platform tokens.
 pub mod tokens;
-/// What the Workshop reads (FEAT-0038 item 2, FEAT-0031 stage 1).
+/// What the Workshop reads.
 pub mod workshop;
 
 /// 1 DASH = 100 000 000 duffs.
@@ -39,7 +39,7 @@ pub type Duffs = i64;
 /// Unix time, seconds.
 pub type Timestamp = i64;
 
-/// The most characters (extended grapheme clusters) a payment note holds (FEAT-0003).
+/// The most characters (extended grapheme clusters) a payment note holds.
 pub const NOTE_MAX_GRAPHEMES: usize = 140;
 /// And the most bytes of UTF-8.
 pub const NOTE_MAX_BYTES: usize = 1024;
@@ -51,7 +51,7 @@ pub enum Network {
 }
 
 /// The balances an operation changes ([`Activity::layers`], a mask of these): History's layer
-/// pills keep an operation in every layer whose money it moves (FEAT-0009 R-1).
+/// pills keep an operation in every layer whose money it moves.
 pub mod layer {
     /// Core DASH.
     pub const CORE: u8 = 1;
@@ -61,13 +61,13 @@ pub mod layer {
     pub const PLATFORM_ADDRESS: u8 = 4;
     /// The shielded pool.
     pub const POOL: u8 = 8;
-    /// The CoinJoin account's coins, «Mixed» (FEAT-0030 AC-A7).
+    /// The CoinJoin account's coins, «Mixed».
     pub const MIXED: u8 = 16;
-    /// A token's amounts (FEAT-0019 T-1): the lines of tokens, never counted in DASH.
+    /// A token's amounts: the lines of tokens, never counted in DASH.
     pub const TOKENS: u8 = 32;
 }
 
-/// Which way an operation moved money, for the wallet as a whole (FEAT-0009 R-2).
+/// Which way an operation moved money, for the wallet as a whole.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Flow {
     In,
@@ -86,8 +86,8 @@ pub enum Proof {
     /// Core: InstantLock with a checked BLS signature.
     InstantLock,
     /// Core: an InstantLock this wallet checked before it was closed, kept with the transaction and
-    /// checked again once the masternode lists are in (BUG-173). Shown as confirmed, but the coin
-    /// is not final for spending until the check (R-1): the transaction is not in a block yet.
+    /// checked again once the masternode lists are in. Shown as confirmed, but the coin
+    /// is not final for spending until the check: the transaction is not in a block yet.
     InstantLockChecking,
     /// Core: in a block, no ChainLock yet.
     InBlock,
@@ -122,12 +122,12 @@ pub enum ActivityKind {
         to: String,
     },
     /// Between the wallet's own addresses (or CoinJoin): only the fee leaves. `moved`: what
-    /// came to the receiving address in [`Activity::address`] ("Receive" lists it, BUG-33); 0
+    /// came to the receiving address in [`Activity::address`] ("Receive" lists it); 0
     /// when not known.
     SelfTransfer {
         moved: Duffs,
     },
-    /// One identity of this wallet paid another of its identities as a DashPay contact (BUG-194):
+    /// One identity of this wallet paid another of its identities as a DashPay contact:
     /// only the fee leaves the wallet. `from`, `to`: the identities, «@name» or the id when it
     /// has none; `moved`: what came to `to`'s receiving address, [`Activity::address`].
     IdentityTransfer {
@@ -135,13 +135,13 @@ pub enum ActivityKind {
         to: String,
         moved: Duffs,
     },
-    /// A mixing round of the CoinJoin account, made in DashPay or Dash Core (FEAT-0030 A3): the
+    /// A mixing round of the CoinJoin account, made in DashPay or Dash Core: the
     /// wallet's denominations in, as many out. `fee`: what it lost (0, or a collateral).
     Mixing {
         fee: Duffs,
     },
     /// The wallet's coins split into denominations on its CoinJoin account (the preparation for
-    /// mixing, made in DashPay or Dash Core): a move between its own coins (FEAT-0030 A3).
+    /// mixing, made in DashPay or Dash Core): a move between its own coins.
     IntoMixing,
     /// Platform address received DASH.
     PlatformReceived,
@@ -150,51 +150,51 @@ pub enum ActivityKind {
     /// `@name` or its id, empty when not known.
     TopUp {
         identity: String,
-        /// The lock registered the identity: its creation, not a top-up (BUG-57).
+        /// The lock registered the identity: its creation, not a top-up.
         creates: bool,
-        /// Whether Platform turned the locked DASH into credits (BUG-57). The line's `proof`
+        /// Whether Platform turned the locked DASH into credits. The line's `proof`
         /// is only the Core transaction's.
         credits: Credits,
     },
     AppSignIn {
         app: String,
     },
-    /// App Connect v2 signed in again on the same connection: its keys replaced (BUG-145).
+    /// App Connect v2 signed in again on the same connection: its keys replaced.
     AppRenewed {
         app: String,
     },
-    /// App Connect v2: the app's session keys disabled (BUG-145).
+    /// App Connect v2: the app's session keys disabled.
     AppDisconnected {
         app: String,
     },
-    /// FEAT-0020: the identity's keys changed — the numbers added and disabled. The line's
-    /// amount is what the update cost in credits (BUG-145). BUG-291: `elsewhere` — read from
+    /// The identity's keys changed — the numbers added and disabled. The line's
+    /// amount is what the update cost in credits. `elsewhere` — read from
     /// Platform, not written from this copy («in another app»): no sum, its time when noticed.
     KeysChanged {
         added: Vec<u32>,
         disabled: Vec<u32>,
         elsewhere: bool,
     },
-    /// A token sent (BUG-145): which and how much, in words, and to whom. The line's amount is the
+    /// A token sent: which and how much, in words, and to whom. The line's amount is the
     /// fee in credits; the token is not DASH.
     TokenSent {
         token: String,
         to: String,
         amount: String,
     },
-    /// FEAT-0038 W2, R-15: an NFT collection registered («Создана коллекция «{name}»»); the
+    /// An NFT collection registered («Создана коллекция «{name}»»); the
     /// amount is what it took. Its [`Activity::proof`] is [`Proof::Sending`] while the
-    /// registration was sent without an answer and is not seen yet (BUG-243).
+    /// registration was sent without an answer and is not seen yet.
     CollectionCreated {
         name: String,
     },
-    /// BUG-259: a model («image» document) written in a collection («Создана модель «{name}»»);
+    /// A model («image» document) written in a collection («Создана модель «{name}»»);
     /// the amount is what its write took, read from the credits around it (else its estimate,
     /// marked not known). Its copies issued are the series' own line.
     ModelCreated {
         name: String,
     },
-    /// FEAT-0038 R-15, BUG-307: a «Workshop» series, one line for all of it («Подарено {n}
+    /// A «Workshop» series, one line for all of it («Подарено {n}
     /// «{model}» · @{name}», «Выставлено на продажу {n} «{model}» по {price}»…): `done` of `total`
     /// written, `refused` refused; the amount is what the writes done took (its cost not known:
     /// [`Detail::cost_unknown`]). `model` is `None` for a series kept before its name was.
@@ -205,7 +205,7 @@ pub enum ActivityKind {
         refused: u32,
         total: u32,
     },
-    /// FEAT-0038 R-15: an NFT of the identity's collection sold («Продан «{model}» № {n} ·
+    /// An NFT of the identity's collection sold («Продан «{model}» № {n} ·
     /// @{name}»); the amount is its price, in. `model`/`serial` are `None` when the instance was
     /// deleted after the sale; `buyer`: `@name` when known, else the id.
     NftSold {
@@ -213,7 +213,7 @@ pub enum ActivityKind {
         serial: Option<u32>,
         buyer: String,
     },
-    /// BUG-321: an NFT given to the identity («Получено «{model}» № {n} · от @{name}»), from
+    /// An NFT given to the identity («Получено «{model}» № {n} · от @{name}»), from
     /// DocumentHistory's `transfer` to it; nothing came in or went out (0). `model`/`serial` are
     /// `None` when the instance cannot be read; `from`: `@name` when known, else the id.
     NftReceived {
@@ -221,7 +221,7 @@ pub enum ActivityKind {
         serial: Option<u32>,
         from: String,
     },
-    /// A token received (FEAT-0019 T-1, UC-5б): its `transfer` document in TokenHistory, read with
+    /// A token received (UC-5б): its `transfer` document in TokenHistory, read with
     /// a proof. `from`: the sender's id (or `@name` when known); `amount` in words, as in
     /// `TokenSent`. No fee: nothing left this wallet.
     TokenReceived {
@@ -236,7 +236,7 @@ pub enum ActivityKind {
         amount: String,
         up: bool,
     },
-    /// A token's distribution claimed (FEAT-0019 T-2.3): the amount the proved `claim` document
+    /// A token's distribution claimed: the amount the proved `claim` document
     /// says, in words. The line's fee is in credits.
     TokenClaimed {
         token: String,
@@ -248,18 +248,18 @@ pub enum ActivityKind {
         token: String,
         amount: String,
     },
-    /// An issuer action on a token (FEAT-0019 T-3.10): what was done. The line's amount is the
+    /// An issuer action on a token: what was done. The line's amount is the
     /// fee in credits.
     TokenIssuer {
         token: String,
         act: tokens::TokenAct,
     },
-    /// A write of `token` Platform refused that still took credits (BUG-205): not done; the
+    /// A write of `token` Platform refused that still took credits: not done; the
     /// amount is the fee.
     NotDone {
         token: String,
     },
-    /// FEAT-0020-resend: contact requests of this identity sent again after its DashPay pair
+    /// Contact requests of this identity sent again after its DashPay pair
     /// was replaced — `sent` of `of`, `left` still owed. One line a batch for each identity
     /// that paid (review answer 2); the amount is what it paid. No names, as the journal.
     ContactsResent {
@@ -267,7 +267,7 @@ pub enum ActivityKind {
         of: u32,
         left: u32,
     },
-    /// What an app spent from its keys' budgets, as Platform says (BUG-145): one line an app a
+    /// What an app spent from its keys' budgets, as Platform says: one line an app a
     /// day, timed when it was read.
     AppSpent {
         app: String,
@@ -280,35 +280,35 @@ pub enum ActivityKind {
     },
     PoolReceived,
     PoolSent,
-    /// FEAT-0049 r1: out of the pool to one of this wallet's own Core addresses — «Unshield» to
+    /// Out of the pool to one of this wallet's own Core addresses — «Unshield» to
     /// Core, or «Send» from «Pool» to an address of ours. Platform pays it out later; `arrived`
     /// once the Core payment it became is in the history (matched by its address).
     PoolToCore {
         arrived: bool,
     },
-    /// BUG-320: out of the pool into an identity's credits — its creation (`creates`) or a
+    /// Out of the pool into an identity's credits — its creation (`creates`) or a
     /// top-up of it. `identity`: `@name` or its id, as [`ActivityKind::TopUp`]. A creation's
-    /// fee is what the network took — the exit less the credits that came in (BUG-319 p. 3);
+    /// fee is what the network took — the exit less the credits that came in;
     /// `None` and [`Detail::cost_unknown`] when the credits were not read.
     PoolToIdentity {
         identity: String,
         creates: bool,
     },
     /// Credits withdrawn to a Core address (paid out by Platform later). `status`: how far its
-    /// document on Platform got, once read from there (BUG-58); `None` before.
+    /// document on Platform got, once read from there; `None` before.
     Withdrawal {
         to: String,
         status: Option<WithdrawalState>,
     },
     /// Our DashPay contact request (to a name or a short id). `accepting`: it answered theirs,
-    /// which came first ("You accepted the request from …", BUG-58). `ours`: the `@name` of
-    /// the identity it went from when the wallet has more than one (BUG-69).
+    /// which came first ("You accepted the request from …"). `ours`: the `@name` of
+    /// the identity it went from when the wallet has more than one.
     ContactRequest {
         to: String,
         accepting: bool,
         ours: Option<String>,
     },
-    /// A DashPay contact request to us, one line per sender and identity of ours (BUG-58):
+    /// A DashPay contact request to us, one line per sender and identity of ours:
     /// `from` as `ContactRequest::to`; `ours`: the `@name` it came to when the wallet has
     /// more than one identity. Costs nothing: amount 0, no fee.
     ContactRequestIn {
@@ -322,43 +322,42 @@ pub enum ActivityKind {
     NameRegistered {
         label: String,
     },
-    /// A contested name claimed into its masternode vote: the write and the fund, paid in credits
-    /// (FEAT-0021 N6). Its card opens the contest card.
+    /// A contested name claimed into its masternode vote: the write and the fund, paid in credits.
+    /// Its card opens the contest card.
     NameClaimed {
         label: String,
     },
     /// The link «where my identity is confirmed» for a claimed name written on its own, or
-    /// (`removed`) taken away, paid in credits (FEAT-0021 АРХ-6, r2 Should 2). The one written
+    /// (`removed`) taken away, paid in credits. The one written
     /// inside a claim is in the claim's line.
     NameLinkWritten {
         label: String,
         removed: bool,
     },
-    /// How a claim's masternode vote ended, nothing paid (FEAT-0021 N6, R-11). Kept in History
-    /// whether or not the name is still listed (R-12).
+    /// How a claim's masternode vote ended, nothing paid. Kept in History
+    /// whether or not the name is still listed.
     NameContestEnded {
         label: String,
         outcome: NameOutcome,
     },
-    /// Sent from the wallet's Platform addresses to a Platform address (FEAT-0015 R-11).
+    /// Sent from the wallet's Platform addresses to a Platform address.
     AddressSent {
         to: String,
     },
     /// Withdrawn from the wallet's Platform addresses to a Core address of this wallet; paid out
-    /// by Platform later. `status`: its document's, once read; `None` until then (FEAT-0015 R-11).
+    /// by Platform later. `status`: its document's, once read; `None` until then.
     AddressWithdrawal {
         to: String,
         status: Option<WithdrawalState>,
     },
-    /// An asset lock on Core that funds the wallet's own Platform address (FEAT-0015 stage 2):
+    /// An asset lock on Core that funds the wallet's own Platform address:
     /// «Transfer from Core to the Platform address». The amount is what left Core, the lock and
     /// its fee; a move between the wallet's own, so the arrival on the address is not a line of
-    /// its own (AC-T7).
+    /// its own.
     AddressFunded,
 }
 
-/// Whether the DASH of an asset lock became credits on Platform, as far as the wallet knows
-/// (BUG-57).
+/// Whether the DASH of an asset lock became credits on Platform, as far as the wallet knows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Credits {
     /// Not known: a lock found by a restore, one being sent now, the Platform address's.
@@ -368,7 +367,7 @@ pub enum Credits {
     /// Locked on Core and not taken by Platform: [`Wallet::unfinished_top_up`] or
     /// [`Wallet::unfinished_identity`] says so too, and "Continue" on Identity finishes it.
     NotAdded,
-    /// Platform proved it spent; who got the credits it does not record (FEAT-0016).
+    /// Platform proved it spent; who got the credits it does not record.
     Used,
     /// Platform proved only part of it spent; `left` duffs are still in the lock.
     UsedPartly { left: Duffs },
@@ -409,7 +408,7 @@ pub struct Activity {
     pub chain: Chain,
     /// Unix seconds; 0 when the operation has no known time (a note found in the pool by its
     /// scan): shown as "time unknown", never as 1970, and listed after the dated ones in the
-    /// core's order (BUG-47, BUG-58).
+    /// core's order.
     pub at: Timestamp,
     /// Positive comes in, negative goes out (fees included).
     pub amount: Duffs,
@@ -423,40 +422,40 @@ pub struct Activity {
     /// their @name and naming a contact's payments. In: our own address it came to, which
     /// "Receive" lists with what each received.
     pub address: Option<String>,
-    /// The balances it changes: a mask of [`layer`]'s constants, set by the core (FEAT-0009).
+    /// The balances it changes: a mask of [`layer`]'s constants, set by the core.
     pub layers: u8,
-    /// Which way it moved money for the whole wallet, set by the core (FEAT-0009).
+    /// Which way it moved money for the whole wallet, set by the core.
     pub flow: Flow,
-    /// The operation's key for its note (FEAT-0003): `core:<txid>`, `platform:<line>`,
+    /// The operation's key for its note: `core:<txid>`, `platform:<line>`,
     /// `pool:<id>`, the same after a restart and "Sync again"; empty where no note can be
     /// kept (a send not in the history yet).
     pub key: String,
     /// What the person wrote to it, only on this computer ([`Command::SetNote`]).
     pub note: Option<String>,
-    /// The rate at the time of the operation (FEAT-0008, R-4): kept beside its note, only on
+    /// The rate at the time of the operation: kept beside its note, only on
     /// this computer; `None` for operations from before the rate was on, or with it off.
     pub rate: Option<FiatRate>,
-    /// FEAT-0012 (АРХ-1): the person marked it a move of their own money — «Transfer in» or
+    /// The person marked it a move of their own money — «Transfer in» or
     /// «Transfer out» for the CSV in place of «Income» or «Expense»
     /// ([`Command::SetTaxTransfer`]). Kept beside its note, only on this computer.
     pub tax_transfer: bool,
-    /// What the operation's card says beyond the row (FEAT-0005); `None` where the core knows
+    /// What the operation's card says beyond the row; `None` where the core knows
     /// nothing more. Boxed: the snapshot clones every row each frame.
     pub detail: Option<Box<Detail>>,
 }
 
-/// An operation's card in full (FEAT-0005): what proved it, which of the wallet's own addresses
+/// An operation's card in full: what proved it, which of the wallet's own addresses
 /// the coins came from and went to, and whether part of it was not kept. Built by the core from
 /// what it has; the card draws no line for what is empty.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Detail {
-    /// What proved it, said in words: a verified InstantLock or a ChainLock (BUG-26).
+    /// What proved it, said in words: a verified InstantLock or a ChainLock.
     pub confirm: Option<Confirm>,
-    /// FEAT-0046 R-5: a payment of this wallet that «Broadcast again» may send once more — a
+    /// A payment of this wallet that «Broadcast again» may send once more — a
     /// standard one going out or between own addresses (not an asset lock, a withdrawal or a
     /// mixing round), while it is not confirmed.
     pub resendable: bool,
-    /// FEAT-0046 R-10: when it was last broadcast again from here (unix seconds), kept with the
+    /// When it was last broadcast again from here (unix seconds), kept with the
     /// time it was seen in the mempool, after a restart too.
     pub resent_at: Option<Timestamp>,
     /// The wallet's own addresses its coins came from, one per input (a payment out counts them).
@@ -467,7 +466,7 @@ pub struct Detail {
     /// The identity of this wallet it was done as (a Platform operation, the identity a payout
     /// was withdrawn from), or the one an asset lock is for.
     pub identity: Option<IdentityRef>,
-    /// The Platform document it wrote, base58 (AC-A5): to copy and to look up outside evolite.
+    /// The Platform document it wrote, base58: to copy and to look up outside evolite.
     /// `None` where the operation writes none or its id was not kept.
     pub document: Option<String>,
     /// [`Activity::key`] of the operation paired with it: a withdrawal and its payout on Core,
@@ -481,25 +480,25 @@ pub struct Detail {
     /// Something the card needs was not kept or could not be worked out (FR-6): it says so in
     /// one line instead of drawing empty ones.
     pub incomplete: bool,
-    /// What it cost is not known (BUG-176): a Platform write found on the network with no entry
+    /// What it cost is not known: a Platform write found on the network with no entry
     /// of this computer's own (another device, a restore). The row shows «—» and «fee: no
     /// record», and the line is in no total: unknown is not zero.
     pub cost_unknown: bool,
-    /// FEAT-0053 R-1: [`Activity::address`] is an address of the wallet's CoinJoin account (a
+    /// [`Activity::address`] is an address of the wallet's CoinJoin account (a
     /// denomination's, a collateral's): «Receive» › «Earlier addresses» leaves it out. Set by the
     /// core from the transaction's own outputs, so a restart and another copy say the same.
     pub coinjoin_address: bool,
-    /// FEAT-0056 (А-3): every recipient of a payment out, from the transaction itself (another
-    /// copy, a restore see them alike), in its outputs' order — BUG-322: a payment to one too,
+    /// Every recipient of a payment out, from the transaction itself (another
+    /// copy, a restore see them alike), in its outputs' order — a payment to one too,
     /// what that one got exactly whether or not the fee is known. «A payment to several» is two
     /// or more here. A contact's is named once its key is known ([`SentTo::name`]).
     pub sent_to: Vec<SentTo>,
 }
 
-/// FEAT-0056: one recipient of a payment to several, as History shows it.
+/// One recipient of a payment to several, as History shows it.
 #[derive(Clone, PartialEq, Debug)]
 pub struct SentTo {
-    /// Its Core address, whole (FEAT-0051).
+    /// Its Core address, whole.
     pub address: String,
     /// A DashPay contact's `@name` (or short id while it has none): the address is of its key.
     pub name: Option<String>,
@@ -533,10 +532,10 @@ pub enum Confirm {
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Balances {
-    /// The Core balance, each coin once (BUG-77): checked in this sync, or the last checked one
+    /// The Core balance, each coin once: checked in this sync, or the last checked one
     /// while the wallet does not know its coins (see `core_as_of`); 0 when none was checked yet.
     pub core: Duffs,
-    /// How sure `core` is (BUG-77, the designer's improvement 1): `None` — checked in this sync
+    /// How sure `core` is (the designer's improvement 1): `None` — checked in this sync
     /// (the filters are at the tip); otherwise the last checked amount and its time, or none
     /// checked yet (a new or restored wallet). «Total» is as sure as `core`. Payments from Core
     /// wait until it is `None`.
@@ -545,31 +544,31 @@ pub struct Balances {
     /// The credits of the identity the person works as: what Send, a top-up or a withdrawal
     /// spend.
     pub credits: Duffs,
-    /// The credits of every identity of the wallet, the one worked as among them (BUG-56): what
+    /// The credits of every identity of the wallet, the one worked as among them: what
     /// the wallet holds on Platform in identities.
     pub all_credits: Duffs,
     pub platform_address: Duffs,
     pub shielded: Duffs,
     /// `all_credits` and `credits` are known: an identity is known here, or the search for them
-    /// ended with none. `false`: «—», not a 0 (BUG-91).
+    /// ended with none. `false`: «—», not a 0.
     pub credits_read: bool,
     /// The credits were read from Platform in this run, every identity's, and the search for
-    /// the identities ended (BUG-115). `credits_read` without it: what the store kept from an
+    /// the identities ended. `credits_read` without it: what the store kept from an
     /// earlier run, not checked yet.
     pub credits_checked: bool,
-    /// FEAT-0057 П3 (§8d, the architect 2026-11-25): the last read of the shown identity's credits
+    /// The last read of the shown identity's credits
     /// failed — `credits` is the last known amount (when `credits_read`), not this run's. Cleared
     /// by the next read that answers, and when another identity is shown.
     pub credits_failed: bool,
     /// `platform_address` is known: Platform answered this run, or the store holds an earlier
-    /// read that found credits there. `false`: «—», not a 0 (BUG-91).
+    /// read that found credits there. `false`: «—», not a 0.
     pub platform_address_read: bool,
     /// The coins of the CoinJoin account, mixed elsewhere (DashPay, Dash Core), apart from
-    /// `core` (FEAT-0030 phase A): `None` when the account holds nothing.
+    /// `core`: `None` when the account holds nothing.
     pub mixed: Option<Mixed>,
 }
 
-/// What a payment from «Mixed» costs (FEAT-0030 phase A, АРХ-9а): the recipient gets the amount
+/// What a payment from «Mixed» costs (АРХ-9а): the recipient gets the amount
 /// exactly; the wallet gives `fee` + `excess` on top.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct MixedQuote {
@@ -587,7 +586,7 @@ pub struct MixedQuote {
     pub suggested: Option<Duffs>,
 }
 
-/// FEAT-0048 step 2: where a payment from fully mixed coins to Platform goes.
+/// Where a payment from fully mixed coins to Platform goes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MixedTo {
     /// A new identity (path M).
@@ -598,7 +597,7 @@ pub enum MixedTo {
     Pool,
 }
 
-/// FEAT-0048 step 2 (R-M1): the asset lock of fully mixed denominations an amount would take.
+/// The asset lock of fully mixed denominations an amount would take.
 #[derive(Clone, PartialEq, Debug)]
 pub struct MixedLockQuote {
     pub amount: Duffs,
@@ -641,25 +640,25 @@ pub enum MixedExcess {
     Refuse,
 }
 
-/// The CoinJoin account's coins (FEAT-0030 AC-T3), in duffs.
+/// The CoinJoin account's coins, in duffs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Mixed {
     /// Fully mixed denominations, final: what «Mixed» spends.
     pub spendable: Duffs,
     /// The rest of the account: fewer rounds, collateral, not denominations, not final yet.
     pub unfinished: Duffs,
-    /// BUG-260: coins whose rounds are not known yet (a hole in the history being read): «being
+    /// Coins whose rounds are not known yet (a hole in the history being read): «being
     /// checked», neither mixed nor «not mixed yet».
     pub checking: Duffs,
     /// The rounds that make a coin fully mixed.
     pub rounds_needed: u8,
-    /// What «Max» sends from «Mixed» (AC-A4): `spendable` less the usual fee of spending every one
+    /// What «Max» sends from «Mixed»: `spendable` less the usual fee of spending every one
     /// of those coins, with no change. 0 with none.
     pub max: Duffs,
 }
 
 impl Balances {
-    /// Everything the wallet holds: Core, the CoinJoin account (FEAT-0030: apart from Core, but
+    /// Everything the wallet holds: Core, the CoinJoin account (apart from Core, but
     /// the wallet's all the same), every identity's credits, the Platform address and the pool.
     /// Choosing another identity does not change it.
     pub fn total(&self) -> Duffs {
@@ -670,8 +669,8 @@ impl Balances {
             + self.shielded
     }
 
-    /// Whether every part of [`Self::total`] other than Core is known (BUG-91): the credits checked
-    /// in this run, not only kept from an earlier one (BUG-115).
+    /// Whether every part of [`Self::total`] other than Core is known: the credits checked
+    /// in this run, not only kept from an earlier one.
     pub fn platform_known(&self) -> bool {
         self.credits_read && self.credits_checked && self.platform_address_read
     }
@@ -737,22 +736,22 @@ pub struct SyncInfo {
     /// The Platform (DAPI) nodes the SDK knows, and which of them it holds off for now.
     pub dapi_nodes: Vec<NodeInfo>,
     /// What the wallet catches up on Platform now, in the order of [`PlatformWork`], each once;
-    /// empty: nothing (BUG-137). Only the core's background reads, never a person's operation.
+    /// empty: nothing. Only the core's background reads, never a person's operation.
     pub platform: Vec<PlatformWork>,
     /// When the wallet last saw a new tip (the tip's height grew), this computer's time; `None`
-    /// before the first (BUG-155 AC-A9: «updated 14:32» in the synced card's tooltip).
+    /// before the first («updated 14:32» in the synced card's tooltip).
     pub tip_at: Option<Timestamp>,
     /// SPV item 2a: minutes since the last new block, by both clocks (the tip's header time and
     /// how long the tip has not grown here), when that is 30 or more: the card says «No new
     /// blocks» in place of «Synced», and over 60 a Core payment's review warns. `None`: fresh.
     pub stale_minutes: Option<u32>,
-    /// BUG-221: a rescan for the contacts' receiving accounts runs. The sync still says «Done»
+    /// A rescan for the contacts' receiving accounts runs. The sync still says «Done»
     /// (the architect: not «syncing» from the start again), but coins of contacts may still be
     /// found: Overview says the balance may be incomplete.
     pub contacts_rescan: bool,
 }
 
-/// A background read of Platform the wallet catches up with (BUG-137): the sync card's mark
+/// A background read of Platform the wallet catches up with: the sync card's mark
 /// moves while one goes. In the order the card names them.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum PlatformWork {
@@ -835,10 +834,10 @@ pub enum KeyKind {
     Bip13Script,
 }
 
-/// Whose a key of an identity is (FEAT-0020 АРХ-1).
+/// Whose a key of an identity is.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub enum KeyOwner {
-    /// This phrase's: it signs, and can be shown (R-10).
+    /// This phrase's: it signs, and can be shown.
     This,
     /// An app's, added through App Connect on this computer: its name.
     App(String),
@@ -858,8 +857,7 @@ pub struct IdentityKey {
     /// With [`KeyPurpose::Encryption`]: the key that reads DashPay requests (DECRYPTION), not
     /// the one they are encrypted to.
     pub decrypts: bool,
-    /// Disabled on Platform, and when (unix seconds); a disabled key never acts again
-    /// (FEAT-0020 R-4).
+    /// Disabled on Platform, and when (unix seconds); a disabled key never acts again.
     pub disabled_at: Option<i64>,
     /// The data contract it is bound to (base58), if it is bound.
     pub bound_to: Option<String>,
@@ -868,7 +866,7 @@ pub struct IdentityKey {
 
 impl Identity {
     /// The keys that act: not disabled. What every check of «has a key for …» goes by; the keys
-    /// screen (FEAT-0020) shows the disabled ones too.
+    /// screen shows the disabled ones too.
     pub fn active_keys(&self) -> impl Iterator<Item = &IdentityKey> {
         self.keys.iter().filter(|k| k.disabled_at.is_none())
     }
@@ -878,15 +876,15 @@ impl Identity {
 pub struct DpnsName {
     pub label: String,
     pub primary: bool,
-    /// Registered, or where its masternode vote stands (FEAT-0021). A contested name's state comes
+    /// Registered, or where its masternode vote stands. A contested name's state comes
     /// from the wallet's own request and the network's vote state, never from the name merely
     /// being listed: platform-wallet lists a contested name as soon as it is sent (АРХ-1).
     pub state: NameState,
-    /// For a name claimed in a masternode vote: what the contest card shows (FEAT-0021 N5).
+    /// For a name claimed in a masternode vote: what the contest card shows.
     pub contest: Option<NameContest>,
 }
 
-/// A claimed name's contest as last read with proof (FEAT-0021 N5): every claim with its votes,
+/// A claimed name's contest as last read with proof: every claim with its votes,
 /// the fund paid, and when it was read.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct NameContest {
@@ -898,28 +896,28 @@ pub struct NameContest {
     pub sent_at: Timestamp,
     /// When the vote state was last read with proof; `None` before the first read.
     pub checked_at: Option<Timestamp>,
-    /// Shown among the identity's names (R-12): false once a lost or blocked one is hidden or past
-    /// its 30 days. It stays here for the contest card History opens (AC-T19).
+    /// Shown among the identity's names: false once a lost or blocked one is hidden or past
+    /// its 30 days. It stays here for the contest card History opens.
     pub listed: bool,
     /// Overview's notice of the vote was closed with «×»; it stays closed until the result,
-    /// across restarts (FEAT-0021 review r1, Should 1).
+    /// across restarts.
     pub notice_closed: bool,
     /// Overview's notice of the result was closed: the result is another notice, shown anew.
     pub result_notice_closed: bool,
     /// The link «where my identity is confirmed» of the claim (АРХ-6), and whether it is written
-    /// on Platform: `false` after a write that failed, which «Retry» writes alone (AC-T12).
+    /// on Platform: `false` after a write that failed, which «Retry» writes alone.
     pub link: Option<String>,
     pub link_written: bool,
 }
 
 impl DpnsName {
-    /// Among the identity's names in «DPNS names» (R-12).
+    /// Among the identity's names in «DPNS names».
     pub fn listed(&self) -> bool {
         self.contest.as_ref().is_none_or(|c| c.listed)
     }
 }
 
-/// Where a DPNS name of an identity stands (FEAT-0021, АРХ-5).
+/// Where a DPNS name of an identity stands (АРХ-5).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NameState {
     Registered,
@@ -935,7 +933,7 @@ pub enum NameState {
         abstain: u32,
     },
     /// The vote's estimated end has passed and the network has not told the result yet. A result
-    /// is never made up from the clock (AC-T2).
+    /// is never made up from the clock.
     AwaitingResult {
         ends_about: Timestamp,
     },
@@ -953,7 +951,7 @@ pub enum NameState {
     },
 }
 
-/// How a name's masternode vote ended for the identity that claimed it (FEAT-0021).
+/// How a name's masternode vote ended for the identity that claimed it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NameOutcome {
     Won,
@@ -979,11 +977,11 @@ pub struct Identity {
     pub created_at: Timestamp,
     pub created_block: u32,
     pub revision: u32,
-    /// BUG-338: the revision and keys were read from Platform in this run. `false`: what the
+    /// The revision and keys were read from Platform in this run. `false`: what the
     /// wallet kept from before (a fresh copy, before the sync and the identities' read) — the
     /// screens say «not checked yet», and a key change waits for the read (§8d).
     pub read: bool,
-    /// BUG-338 r1: not read, and the reads of this run failed (the unlock's and «Identity»'s):
+    /// Not read, and the reads of this run failed (the unlock's and «Identity»'s):
     /// the screens say so and offer to read again, not «waiting».
     pub read_failed: bool,
     /// Where the keys come from, e.g. DIP-13 identity 0.
@@ -1020,13 +1018,13 @@ pub struct UnfinishedIdentity {
     /// The name it was to get, when this computer remembers it.
     pub name: Option<String>,
     /// The identity's id when it is made and only its name is missing: what its credits are
-    /// topped up on when the name ran out of them (BUG-93 review, should 2).
+    /// topped up on when the name ran out of them.
     pub identity: Option<String>,
 }
 
-/// FEAT-0048: an identity created from the pool whose outcome this computer is still waiting
+/// An identity created from the pool whose outcome this computer is still waiting
 /// for, or which Platform refused (the plates UC-3 and UC-4). Nothing is sent again while it
-/// is here (BUG-243); a new creation from the pool is not offered.
+/// is here; a new creation from the pool is not offered.
 #[derive(Clone, PartialEq, Debug)]
 pub struct UnfinishedPoolIdentity {
     /// The exit it was sent with.
@@ -1039,7 +1037,7 @@ pub struct UnfinishedPoolIdentity {
     pub refusal_address: String,
     /// Platform refused it: the duffs on the refusal address now. `None`: not known yet.
     pub refused: Option<Duffs>,
-    /// r1: proved never to reach the network (its anchor gone, its notes free again): the money
+    /// Proved never to reach the network (its anchor gone, its notes free again): the money
     /// is in the pool, and a new creation from the pool may start (the plate says so until
     /// then).
     pub not_delivered: bool,
@@ -1057,20 +1055,20 @@ pub struct UnfinishedTopUp {
 }
 
 /// A funding of the wallet's Platform address from Core that Platform has not taken yet: the
-/// DASH are locked on Core for it (FEAT-0015 stage 2, R-8).
+/// DASH are locked on Core for it.
 #[derive(Clone, PartialEq, Debug)]
 pub struct UnfinishedAddressTopUp {
     /// Duffs locked on Core for it.
     pub locked: Duffs,
     /// The Platform address (`tdash1…`) «Continue» credits: the one the funding was signed for,
     /// as recorded then; after a restore from the phrase, where there is no record, the one the
-    /// wallet shows now (BUG-171).
+    /// wallet shows now.
     pub address: String,
-    /// What Platform keeps of this lock: one estimate, whatever its proof (BUG-171 AC-T5). The
+    /// What Platform keeps of this lock: one estimate, whatever its proof. The
     /// address gets `locked` less this at least.
     pub on_top: Duffs,
-    /// Whether it holds a new top-up back until it is finished (AC-T5): no longer once its
-    /// «Continue» failed in this run (BUG-160) — it is still offered beside a new one.
+    /// Whether it holds a new top-up back until it is finished: no longer once its
+    /// «Continue» failed in this run — it is still offered beside a new one.
     pub holds_back: bool,
 }
 
@@ -1083,7 +1081,7 @@ pub struct PhraseQuestion {
 }
 
 /// "Check the phrase": the words to pick and whether the BIP-39 passphrase is asked too
-/// (FEAT-0041 R-6: only a wallet with one).
+/// (only a wallet with one).
 #[derive(Clone, PartialEq, Debug)]
 pub struct PhraseQuiz {
     pub questions: Vec<PhraseQuestion>,
@@ -1099,23 +1097,23 @@ pub struct IdentityChoice {
     pub name: Option<String>,
     /// Its slot in the phrase (DIP-13 identity index).
     pub slot: u32,
-    /// FEAT-0057 П1 (А-1): its credits as the store has them, `None` while not read — «—»,
+    /// Its credits as the store has them, `None` while not read — «—»,
     /// never a 0.
     pub credits: Option<Duffs>,
-    /// FEAT-0057 П1 (R-1.2): what its keys let this wallet do — `None` while not known (the
+    /// What its keys let this wallet do — `None` while not known (the
     /// wallet's keys not open, or its keys not read): «checking…», never «ready» nor «needs».
     pub ready: Option<IdentityReady>,
 }
 
-/// FEAT-0057 П1 (А-1, R-1.2): an identity's keys as this wallet sees them — the same rule as
-/// BUG-286/298's «ready for other wallets» ([`key_plan::ready`]).
+/// An identity's keys as this wallet sees them — the same rule as
+/// the «ready for other wallets» ([`key_plan::ready`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct IdentityReady {
     /// An acting AUTHENTICATION key of this wallet: it can write at all.
     pub ours: bool,
-    /// An acting sign-in key (AUTH HIGH, unbound) of this wallet (BUG-298).
+    /// An acting sign-in key (AUTH HIGH, unbound) of this wallet.
     pub sign_in: bool,
-    /// An acting DECRYPTION key: other wallets see its contacts (BUG-286).
+    /// An acting DECRYPTION key: other wallets see its contacts.
     pub dashpay: bool,
     /// Its main key (MASTER) is this wallet's: its keys are changed here.
     pub master_ours: bool,
@@ -1145,18 +1143,18 @@ pub enum ContactState {
     Incoming,
 }
 
-/// FEAT-0020-resend: where the shown identity's requests sent again stand.
+/// Where the shown identity's requests sent again stand.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Resend {
-    /// Contacts (identity ids) still owed a new request: «Send requests again (M)» (R-8) and
-    /// «Waiting for your request» (R-9).
+    /// Contacts (identity ids) still owed a new request: «Send requests again (M)» and
+    /// «Waiting for your request».
     pub due: Vec<String>,
-    /// Contacts no new request can go to: the reference's versions are used up (R-11). Not in
+    /// Contacts no new request can go to: the reference's versions are used up. Not in
     /// `due`, no button.
     pub blocked: Vec<String>,
-    /// A batch runs: sent so far, of how many (R-5).
+    /// A batch runs: sent so far, of how many.
     pub running: Option<(u32, u32)>,
-    /// The last batch stopped: sent, of how many (R-6), until the keys screen is left.
+    /// The last batch stopped: sent, of how many, until the keys screen is left.
     pub done: Option<(u32, u32)>,
 }
 
@@ -1169,15 +1167,15 @@ pub struct Contact {
     pub state: ContactState,
     pub payments: u32,
     pub last_payment: Option<Timestamp>,
-    /// BUG-231: an established contact whose request points to a disabled key
+    /// An established contact whose request points to a disabled key
     /// (platform-wallet's `payment_channel_broken`): no address of theirs can be derived, so
     /// it cannot be paid by DashPay until it sends a new request. Receiving still works.
     pub channel_broken: bool,
-    /// FEAT-0057 П5: the two dates and the payments each way.
+    /// The two dates and the payments each way.
     pub record: ContactRecord,
 }
 
-/// FEAT-0057 П5 (BUG-292): a contact's two dates — each the time its request was written in
+/// A contact's two dates — each the time its request was written in
 /// Platform, by the side that sent it — and what was paid each way, from History (R-5.2).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ContactRecord {
@@ -1267,19 +1265,19 @@ pub struct Pool {
     pub unfinished_shield: Option<Duffs>,
     /// The pool is being connected (keys bound, notes read): minutes the first time.
     pub connecting: bool,
-    /// BUG-240 r2: its scan failed several times in a row and it is not known — the kind of
+    /// Its scan failed several times in a row and it is not known — the kind of
     /// failure (`timeout`, `network`, `proof`, `not_ready`, `other`): «Could not read the pool».
     pub failing: Option<String>,
 }
 
-/// An app signed in by App Connect v2 (FEAT-0023), connected or disconnected.
+/// An app signed in by App Connect v2, connected or disconnected.
 #[derive(Clone, PartialEq, Debug)]
 pub struct ConnectedApp {
     /// The app's contract, base58.
     pub id: String,
     /// As the sign-in showed it: the contract owner's `@name`, else the app's own words.
     pub name: String,
-    /// What the app calls itself: its own words, not checked (R-8).
+    /// What the app calls itself: its own words, not checked.
     pub label: String,
     pub domain: String,
     pub last_used: Timestamp,
@@ -1311,17 +1309,17 @@ pub enum AppBinding {
 /// The connection a sign-in renews (the same `CONNECTION_ID`): its primary key as it stands.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Renewal {
-    /// BUG-301: the connection's limit as the person chose it last — all its keys' budgets
+    /// The connection's limit as the person chose it last — all its keys' budgets
     /// together. A renewal selects it, not what the app asks; more only by choice.
     pub limit: Duffs,
-    /// BUG-301 r2: what all the connection's keys spent, as Platform last said; `None` until
+    /// What all the connection's keys spent, as Platform last said; `None` until
     /// every one of them is read (never a part shown as the whole). The renewal note says
     /// «spent X of `limit`» — the first key's own budget is no longer told apart.
     pub spent: Option<Duffs>,
     pub until: Timestamp,
 }
 
-/// Why an app's link is refused, for the person to read (FEAT-0023, E1–E3). Nothing was spent.
+/// Why an app's link is refused, for the person to read (E1–E3). Nothing was spent.
 #[derive(Clone, PartialEq, Debug)]
 pub enum AppLinkRefusal {
     /// Another version than App Connect v2: `v` is what the link says (`"1"` for v1).
@@ -1329,7 +1327,7 @@ pub enum AppLinkRefusal {
     /// Older than 10 minutes, or too far ahead.
     Stale,
     /// A transitional `dash-key:` link on mainnet: by DIP-0015 mainnet takes only
-    /// `dashpay://connect` (TECH-mainnet-all). The app is asked for one.
+    /// `dashpay://connect`. The app is asked for one.
     MainnetCarrier,
     /// A request for `network` (`n=m` or `n=t`) opened in evolite on the other one: switch the
     /// network and open it again. A code of no network evolite knows is [`Self::Malformed`].
@@ -1346,12 +1344,12 @@ pub enum AppLinkRefusal {
     UnknownField,
     /// The network's protocol is older than 14: keys with a budget and an end are not taken.
     OldNetwork,
-    /// BUG-298: the identity has no acting sign-in key (AUTHENTICATION HIGH) of this wallet: the
+    /// The identity has no acting sign-in key (AUTHENTICATION HIGH) of this wallet: the
     /// response could not be signed. Said before the dialog, not after the password; added in Keys.
     NoSignInKey,
     /// Not well formed.
     Malformed,
-    /// BUG-323: a proved read the request needs failed — Platform answered, and the answer was
+    /// A proved read the request needs failed — Platform answered, and the answer was
     /// not read (not «no such contract»: that is [`Self::NoContract`]). `id`: the group's or the
     /// contract's, base58; `details`: the error's text for «Details»; `link`: the link, to open
     /// it again with «Try again».
@@ -1366,7 +1364,7 @@ pub enum AppLinkRefusal {
     },
 }
 
-/// BUG-323: which read of an App Connect request failed, as the request names them: the app's
+/// Which read of an App Connect request failed, as the request names them: the app's
 /// contract group, one of its contracts, the identity's keys for a contract.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ConnectRead {
@@ -1407,7 +1405,7 @@ pub struct SessionKey {
     /// What is left of the budget, as Platform last said ([`Command::ReadAppBudgets`]); `None`
     /// until read.
     pub remaining: Option<Duffs>,
-    /// BUG-302: what the keys this one renewed (the same binding, the same connection) had
+    /// What the keys this one renewed (the same binding, the same connection) had
     /// spent, read just before the renewal: their spending stays on the app's card. `None`: not
     /// known (that read failed) — «not known», never 0.
     pub spent_before: Option<Duffs>,
@@ -1526,19 +1524,19 @@ pub struct Nft {
     pub origin: NftOrigin,
     pub issuer: String,
     pub contract: String,
-    /// FEAT-0038 W10: the model («image» document, base58) the copy is of, when its collection
+    /// The model («image» document, base58) the copy is of, when its collection
     /// follows the Workshop's profile — what a series on it is about ([`series::SeriesTarget`]);
     /// `None` for a copy without one: no series is offered on it.
     pub model: Option<String>,
-    /// Number and edition size; the size is 0 when the issuer set none. FEAT-0054 r1: no number
+    /// Number and edition size; the size is 0 when the issuer set none. No number
     /// when the document has none (shown without one, never «№ 0»).
     pub edition: (Option<u32>, u32),
     pub owner: String,
-    /// FEAT-0055: the id (base58) of the wallet's identity that holds it — the Collection shows
+    /// The id (base58) of the wallet's identity that holds it — the Collection shows
     /// every identity's NFTs together and filters by this.
     pub owner_id: String,
     pub price: Option<Duffs>,
-    /// FEAT-0054 r1 (answer 1): the person chose where it comes from — a collection of one of the
+    /// The person chose where it comes from — a collection of one of the
     /// wallet's identities, one added by id, or (part 2) a purchase: its picture is drawn
     /// without asking. A transfer from an issuer not chosen waits for «Show».
     pub chosen: bool,
@@ -1623,9 +1621,9 @@ pub struct Fees {
     /// what "Max" leaves for the fee. For a given amount: [`Fees::core_payment_for`].
     pub core_payment: Duffs,
     /// The wallet's spendable Core coins, largest first, each with the fee of a payment (with
-    /// change) spending it and every coin before it (BUG-55). Empty when not known.
+    /// change) spending it and every coin before it. Empty when not known.
     pub core_coins: Vec<CoreCoin>,
-    /// What of the Core balance no payment can sign for yet (BUG-142): a contact's coin filed in
+    /// What of the Core balance no payment can sign for yet: a contact's coin filed in
     /// account 0 by the store's early load before its own account holds it. «Max» from Core leaves
     /// it out.
     pub core_unsignable: Duffs,
@@ -1648,7 +1646,7 @@ pub struct Fees {
     pub document_write: Duffs,
     /// Moving the identity's credits into the shielded pool (the proof is built locally).
     pub shield: Duffs,
-    /// What making a new identity takes from its asset lock, with a margin (BUG-93): Platform
+    /// What making a new identity takes from its asset lock, with a margin: Platform
     /// meters it (storage of the six keys, processing), so it is paid on top of the amount
     /// asked for and what the margin leaves stays as credits.
     pub identity_create: Duffs,
@@ -1657,20 +1655,20 @@ pub struct Fees {
     /// [`Fees::identity_amount_least`] is the least amount evolite allows.
     pub identity_lock_min: Duffs,
     /// The least asset lock Platform takes to top an identity up: a smaller one is refused,
-    /// its DASH stay locked and every next top-up waits for it (BUG-93 review, must 1).
+    /// its DASH stay locked and every next top-up waits for it.
     pub top_up_lock_min: Duffs,
     /// What Platform keeps of a lock that funds the wallet's Platform address, paid on top of
-    /// the amount (FEAT-0015 stage 2): an upper estimate; what it does not need stays on the
+    /// the amount: an upper estimate; what it does not need stays on the
     /// address. Read through [`Fees::address_fund_on_top`](address_fund).
     pub address_fund_on_top: Duffs,
     /// The least asset lock Platform takes to fund a Platform address (one output), from the
     /// protocol version: a smaller one is refused and its DASH stay locked.
     pub address_fund_lock_min: Duffs,
     /// A DPNS name: a regular one, and a contested one (goes to a masternode vote): its claim's
-    /// writes as metered (BUG-225, [`Self::name_claim_writes`]) and the vote's fund.
+    /// writes as metered ([`Self::name_claim_writes`]) and the vote's fund.
     pub name_regular: Duffs,
     pub name_contested: Duffs,
-    /// The fund a contested name's claim pays, by the protocol version (FEAT-0021, AC-T5): not
+    /// The fund a contested name's claim pays, by the protocol version: not
     /// returned, whoever gets the name (АРХ-2). 0.1 DASH from protocol 14.
     pub name_contest_fund: Duffs,
     /// How long a masternode vote on a name lasts, and how long into it others may join, in
@@ -1681,17 +1679,17 @@ pub struct Fees {
     /// An IdentityUpdate that only disables keys (and the least one costs): the protocol's
     /// minimum for an update and a key.
     pub add_key: Duffs,
-    /// Each new key an IdentityUpdate adds, roughly (BUG-183): unbound, and bound to a contract
+    /// Each new key an IdentityUpdate adds, roughly: unbound, and bound to a contract
     /// (DashPay's pair, an app's keys) — stored in the identity's tree, and the bound ones in the
     /// contract's key trees too. Never below what testnet charged plus a third
     /// ([`key_plan::KEY_ADD_UNBOUND`], [`key_plan::KEY_ADD_BOUND`]), and a quarter over the
-    /// dearest key of the last changes this data folder paid for (TECH-key-fee-rule).
+    /// dearest key of the last changes this data folder paid for.
     pub key_add_unbound: Duffs,
     pub key_add_bound: Duffs,
     /// A DashPay contact request (a document in Platform, paid in credits).
     pub contact_request: Duffs,
     /// The balance the network wants on the identity before it writes a contact request: more
-    /// than the request costs, it checks an estimate first (BUG-107). A margin over what was seen.
+    /// than the request costs, it checks an estimate first. A margin over what was seen.
     pub contact_request_balance: Duffs,
     /// Writing the DashPay profile.
     pub profile: Duffs,
@@ -1708,15 +1706,15 @@ pub struct Fees {
     pub shield_from_core: Duffs,
     /// Out of the pool to the identity's credits.
     pub pool_top_up: Duffs,
-    /// FEAT-0048: the fee of creating an identity from the pool (its six keys, two actions),
-    /// taken from the exit. BUG-319: an upper estimate — the floor × the highest ratio this
+    /// The fee of creating an identity from the pool (its six keys, two actions),
+    /// taken from the exit. An upper estimate — the floor × the highest ratio this
     /// network was measured to take × 1.15 (× 2.5 before any): «up to ≈». The identity's
     /// credits say the real one after.
     pub pool_identity_create: Duffs,
-    /// BUG-319: Platform's formula for it at this protocol, the floor the real fee is measured
+    /// Platform's formula for it at this protocol, the floor the real fee is measured
     /// against; 0: not known (no SDK yet).
     pub pool_identity_create_floor: Duffs,
-    /// FEAT-0048: the exits an identity may be created from the pool with at this protocol,
+    /// The exits an identity may be created from the pool with at this protocol,
     /// smallest first (v13+: 0.03, 0.1, 0.25, 0.5, 1 DASH). Empty: not offered by the network.
     pub pool_identity_exits: Vec<Duffs>,
     /// Credits withdrawn to a Core address (the identity's credits; Platform pays out later).
@@ -1736,7 +1734,7 @@ pub struct CoreCoin {
     pub fee: Duffs,
 }
 
-/// FEAT-0056: one recipient of [`Spend::SendMany`]: a Core address or a contact's @name, and
+/// One recipient of [`Spend::SendMany`]: a Core address or a contact's @name, and
 /// the amount. `all`: the row «All» (UC-2) — the rest after the others and the fee; `amount` is
 /// what the last look showed, and it gets at least that.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1746,21 +1744,21 @@ pub struct SendTo {
     pub all: bool,
 }
 
-/// FEAT-0056 R-8 (Н5): the most recipients of one payment.
+/// The most recipients of one payment.
 pub const MAX_RECIPIENTS: usize = 50;
 
-/// FEAT-0056 А-2: a payment estimated larger than this is refused before the password; the
+/// A payment estimated larger than this is refused before the password; the
 /// signed one is checked against the network's 100 000 bytes after signing. The margin is the
 /// signatures' spread.
 pub const MAX_ESTIMATED_SIZE: usize = 90_000;
 
-/// FEAT-0056 А-2: the size of a Core payment of `inputs` P2PKH inputs and `outputs` outputs (the
+/// The size of a Core payment of `inputs` P2PKH inputs and `outputs` outputs (the
 /// change among them), in bytes — the frame, ≈ 148 an input, ≈ 34 an output.
 pub fn estimated_payment_size(inputs: usize, outputs: usize) -> usize {
     10 + 148 * inputs + 34 * outputs
 }
 
-/// FEAT-0056: the fee of `extra` outputs more than one, at the normal rate (a P2PKH output is
+/// The fee of `extra` outputs more than one, at the normal rate (a P2PKH output is
 /// 34 bytes); the chosen rate scales it with the rest ([`fee_choice::at_rate`]).
 pub fn extra_outputs_fee(extra: usize) -> Duffs {
     let bytes = 34 * extra as u64;
@@ -1768,7 +1766,7 @@ pub fn extra_outputs_fee(extra: usize) -> Duffs {
 }
 
 impl Fees {
-    /// FEAT-0056: [`Self::core_payment_for`] of a payment of `total` to `outputs` recipients: the
+    /// [`Self::core_payment_for`] of a payment of `total` to `outputs` recipients: the
     /// coins cover the total and the fee of the outputs past the first too.
     pub fn core_payment_to(&self, total: Duffs, outputs: usize) -> Duffs {
         let extra = extra_outputs_fee(outputs.saturating_sub(1));
@@ -1776,7 +1774,7 @@ impl Fees {
             .saturating_add(extra)
     }
 
-    /// FEAT-0056 А-2: how many of the wallet's coins a payment of `total` to `outputs` recipients
+    /// How many of the wallet's coins a payment of `total` to `outputs` recipients
     /// takes, as [`Self::core_payment_to`] reckons it (the largest first); all of them when they
     /// do not cover it.
     pub fn core_inputs_for(&self, total: Duffs, outputs: usize) -> usize {
@@ -1807,25 +1805,25 @@ impl Fees {
     }
 
     /// What a name takes from the identity's credits, with a margin, as paid on top of the
-    /// amount asked for (BUG-93): never below [`NAME_ON_TOP`], and what the last name of this
+    /// amount asked for: never below [`NAME_ON_TOP`], and what the last name of this
     /// data folder cost when that was more.
     pub fn name_on_top(&self) -> Duffs {
         self.name_regular.max(NAME_ON_TOP)
     }
 
     /// Platform's fees for an identity's creation and (when `named`) its name, paid on top of
-    /// the amount asked for (BUG-93): upper estimates, so the amount reaches the identity whole.
+    /// the amount asked for: upper estimates, so the amount reaches the identity whole.
     pub fn identity_fees_on_top(&self, named: bool) -> Duffs {
         let name = if named { self.name_on_top() } else { 0 };
         self.identity_create.saturating_add(name)
     }
 
-    /// The asset lock that leaves `amount` as credits (BUG-93): the amount and the fees on top.
+    /// The asset lock that leaves `amount` as credits: the amount and the fees on top.
     pub fn identity_lock_for(&self, amount: Duffs, named: bool) -> Duffs {
         amount.saturating_add(self.identity_fees_on_top(named))
     }
 
-    /// The least amount to ask for (BUG-93, BUG-97). The lock it makes reaches Platform's own
+    /// The least amount to ask for. The lock it makes reaches Platform's own
     /// minimum; with a name, the credits after the creation also cover
     /// [`Self::name_credits_needed`], so a name is not refused for lack of credits after the
     /// DASH are locked: `amount` + what is on top for the name (the creation's own estimate is
@@ -1843,21 +1841,21 @@ impl Fees {
         for_the_lock.max(for_the_name).max(1)
     }
 
-    /// Platform's fee of topping an identity up from Core, on top of the amount asked for
-    /// (BUG-93): an upper estimate, so the amount reaches the identity whole.
+    /// Platform's fee of topping an identity up from Core, on top of the amount asked for: an upper
+    /// estimate, so the amount reaches the identity whole.
     pub fn top_up_on_top(&self) -> Duffs {
         TOP_UP_ON_TOP
     }
 
-    /// What the identity must hold before a name's preorder is sent (BUG-97): the preorder, and
+    /// What the identity must hold before a name's preorder is sent: the preorder, and
     /// what Platform wants for the domain out of what is left after it. A dearer last name
     /// raises it. See [`NAME_DOMAIN_PEAK`].
     pub fn name_credits_needed(&self) -> Duffs {
         NAME_PREORDER.saturating_add(NAME_DOMAIN_PEAK.max(self.name_regular))
     }
 
-    /// BUG-225: what a contested name's claim is shown to write (the preorder and the domain),
-    /// one estimate on N2 and N2t: the claims' writes metered by BUG-197's rule (a quarter over
+    /// What a contested name's claim is shown to write (the preorder and the domain),
+    /// one estimate on N2 and N2t: the claims' writes metered by the rule (a quarter over
     /// the dearest of the last few) and never below the bound the credits are checked by.
     pub fn name_claim_writes(&self) -> Duffs {
         self.name_contested
@@ -1865,16 +1863,16 @@ impl Fees {
             .max(self.name_credits_needed())
     }
 
-    /// BUG-225: what a contested name's claim is shown to take in all, the vote's `fund` and the
+    /// What a contested name's claim is shown to take in all, the vote's `fund` and the
     /// identity link's write (`link`, 0 without one) with it: N2t's total and N3's estimate
-    /// before its History line is in (BUG-220), one figure.
+    /// before its History line is in, one figure.
     pub fn name_claim_total(&self, fund: Duffs, link: Duffs) -> Duffs {
         self.name_claim_writes()
             .saturating_add(fund)
             .saturating_add(link)
     }
 
-    /// What a name is shown to cost (BUG-97): a first name on an identity measured more than a
+    /// What a name is shown to cost: a first name on an identity measured more than a
     /// later one, so it is never shown below [`NAME_FIRST`], whatever the last name here cost.
     pub fn name_price(&self, first: bool) -> Duffs {
         if first {
@@ -1891,21 +1889,21 @@ impl Fees {
     }
 }
 
-/// What goes on top for a name (BUG-93). The firm number is the live 222 937 duffs of a creation
-/// and a first name together: 145 715 the creation and 77 222 the name (BUG-97, pass 12 measured
+/// What goes on top for a name. The firm number is the live 222 937 duffs of a creation
+/// and a first name together: 145 715 the creation and 77 222 the name (pass 12 measured
 /// the creation alone). A name's own cost is less than what it needs up front
 /// ([`NAME_DOMAIN_PEAK`]): the identity's credits, not this margin, have to cover that.
 const NAME_ON_TOP: Duffs = 90_000;
-/// A first preorder on an identity (BUG-97): measured 35 478 duffs on testnet (pass 12, the
+/// A first preorder on an identity: measured 35 478 duffs on testnet (pass 12, the
 /// identity's first DPNS write; a later one 23 559), rounded up. Inferred: the first document of
 /// the contract costs more through the identity's first nonce for it.
 const NAME_PREORDER: Duffs = 40_000;
 /// What Platform wants on the identity for the domain, out of what is left after the preorder
-/// (BUG-97; `validate_fees_of_event` compares the balance with the estimated fee before the
+/// (`validate_fees_of_event` compares the balance with the estimated fee before the
 /// transition, no refund counted). Measured on testnet: refused with 78 546 left (pass 12);
 /// went through with about 117 786 left (pass 8: 298 979 locked − 145 715 created − 35 478).
 /// The estimate is not computed here (it needs Drive's dry run), so this is the measured upper
-/// side, with what a longer name can add (about 7 500 for 63 characters), rounded up. BUG-93's
+/// side, with what a longer name can add (about 7 500 for 63 characters), rounded up. the
 /// 92 700 compared with the credits before the preorder and was too low: disproved live.
 const NAME_DOMAIN_PEAK: Duffs = 125_000;
 /// A first name on an identity measured at most 77 222 duffs (pass 8, preorder and domain;
@@ -1914,8 +1912,8 @@ const NAME_FIRST: Duffs = 78_000;
 /// A top-up's fee on testnet: 8 130 duffs (2026-11-05, 0.01 DASH), rounded up.
 const TOP_UP_ON_TOP: Duffs = 10_000;
 
-/// One of the wallet's own files on this computer that a part of the interface stands on
-/// (BUG-204, BUG-212): each has its banner when it was set aside.
+/// One of the wallet's own files on this computer that a part of the interface stands on: each has
+/// its banner when it was set aside.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LocalFile {
     /// `platform-history.json`: History's Platform lines.
@@ -1930,19 +1928,17 @@ pub enum LocalFile {
     TopUps,
     /// `address-book.json`.
     AddressBook,
-    /// `contact-resend.json`: the contact requests still owed after a DashPay pair was replaced
-    /// (FEAT-0020-resend, review r1 S2).
+    /// `contact-resend.json`: the contact requests still owed after a DashPay pair was replaced.
     ContactResend,
-    /// `nft-series.json`: the «Workshop» series and the highest serial each model issued
-    /// (FEAT-0038).
+    /// `nft-series.json`: the «Workshop» series and the highest serial each model issued.
     NftSeries,
-    /// `auto-backup.json`: the automatic copies' folder and times (FEAT-0045 step 2); while it is
-    /// set aside no copy is written (TECH-bug-prevention (а2)).
+    /// `auto-backup.json`: the automatic copies' folder and times; while it is
+    /// set aside no copy is written.
     AutoBackup,
 }
 
 /// A file that did not read (damaged, of a newer build, or held by another program) and was
-/// moved to `path` (BUG-204): what it held is still there, nothing is written over it.
+/// moved to `path`: what it held is still there, nothing is written over it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct SetAside {
     pub file: LocalFile,
@@ -1952,7 +1948,7 @@ pub struct SetAside {
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Wallet {
-    /// FEAT-0045 step 2: its automatic copies, while they are on.
+    /// Its automatic copies, while they are on.
     pub auto_backup: Option<backup::AutoBackup>,
     pub balances: Balances,
     /// Newest first.
@@ -1961,37 +1957,37 @@ pub struct Wallet {
     pub core_address: String,
     pub platform_address: String,
     /// The credits on each of the wallet's Platform addresses, in the addresses' own order (as a
-    /// transition keeps them): what [`address_plan::address_plan`] chooses from (FEAT-0015).
+    /// transition keeps them): what [`address_plan::address_plan`] chooses from.
     pub platform_inputs: Vec<u64>,
     /// The address (bech32m) of each of [`Self::platform_inputs`], in the same order: a transfer never
-    /// pays from the address it pays to ([`address_plan::plan_to`], BUG-141).
+    /// pays from the address it pays to ([`address_plan::plan_to`]).
     pub platform_input_addresses: Vec<String>,
     pub identity: Option<Identity>,
     pub pool: Pool,
     pub apps: Vec<ConnectedApp>,
     pub nfts: Vec<Nft>,
-    /// Where every identity's lists stand together (FEAT-0055): failed, else loading, else
+    /// Where every identity's lists stand together: failed, else loading, else
     /// ready.
     pub nfts_status: NftsStatus,
-    /// FEAT-0055 r1: each identity's own list's state, by its id — what the Collection says
+    /// Each identity's own list's state, by its id — what the Collection says
     /// under one identity's chip (another one's failed read is not this one's). Empty: only
     /// [`Self::nfts_status`] is known (the demo).
     pub nfts_statuses: Vec<(String, NftsStatus)>,
-    /// FEAT-0054: the collections added by hand (Advanced «Add a collection by id»), base58,
+    /// The collections added by hand (Advanced «Add a collection by id»), base58,
     /// in the order added.
     pub added_collections: Vec<String>,
-    /// FEAT-0054 r1: the issuers (collection owners' ids) whose pictures the person chose to see
+    /// The issuers (collection owners' ids) whose pictures the person chose to see
     /// («Always show from …»), kept by the wallet.
     pub trusted_issuers: Vec<String>,
     /// DashPay contacts of the identity, requests both ways included.
     pub contacts: Vec<Contact>,
-    /// FEAT-0020-resend: the contact requests the shown identity sends again after its DashPay
+    /// The contact requests the shown identity sends again after its DashPay
     /// pair was replaced; `None` with nothing owed, running or just done.
     pub resend: Option<Resend>,
     /// An identity whose making was cut short: Core funds locked, or the identity made but
     /// not its name. `ResumeIdentity` finishes it.
     pub unfinished_identity: Option<UnfinishedIdentity>,
-    /// FEAT-0048: an identity from the pool not known made yet, or refused.
+    /// An identity from the pool not known made yet, or refused.
     pub unfinished_pool_identity: Option<UnfinishedPoolIdentity>,
     pub fees: Fees,
     pub phrase_words: usize,
@@ -2000,45 +1996,44 @@ pub struct Wallet {
     /// `ResumeTopUp` finishes it.
     pub unfinished_top_up: Option<UnfinishedTopUp>,
     /// This network has the identity-verify contract, read with proof: a contested claim offers
-    /// the link «where my identity is confirmed» (FEAT-0021 АРХ-6, AC-T13).
+    /// the link «where my identity is confirmed».
     pub identity_links: bool,
-    /// A funding of the Platform address from Core whose lock Platform has not taken yet
-    /// (FEAT-0015 stage 2). `ResumeFundAddress` finishes it; until then a new one is not
-    /// offered.
+    /// A funding of the Platform address from Core whose lock Platform has not taken yet.
+    /// `ResumeFundAddress` finishes it; until then a new one is not offered.
     pub unfinished_address_top_up: Option<UnfinishedAddressTopUp>,
     pub identity_search: IdentitySearch,
     /// All the wallet's identities by slot; [`Wallet::identity`] is the chosen one.
     pub identities: Vec<IdentityChoice>,
-    /// «Workshop» series of this wallet not closed with «×» (FEAT-0038): running, or stopped
+    /// «Workshop» series of this wallet not closed with «×»: running, or stopped
     /// with writes left — the plates W12b and W13.
     pub series: Vec<series::SeriesState>,
-    /// BUG-271 r1: the search for the shown identity's own collections on the network.
+    /// The search for the shown identity's own collections on the network.
     pub own_collections: workshop::OwnSearch,
     /// Core addresses the person named, to pay again (not DashPay contacts), by name.
     pub address_book: Vec<SavedAddress>,
-    /// FEAT-0041 R-13: the open wallet has a BIP-39 passphrase — which line the empty wallet's
-    /// banner says. Only of the open wallet, in memory: no list, file or name tells it (R-15).
+    /// The open wallet has a BIP-39 passphrase — which line the empty wallet's
+    /// banner says. Only of the open wallet, in memory: no list, file or name tells it.
     pub bip39_passphrase: bool,
     /// "Password for every send" (Settings → Security), kept by the core for this wallet: on,
     /// every [`Command::Spend`] needs the password; off only by [`Command::SetPasswordEachSend`]
     /// with the password.
     pub password_each_send: bool,
-    /// FEAT-0004 FR-7: the threshold of a large spend kept for this wallet (1 DASH unless set;
+    /// The threshold of a large spend kept for this wallet (1 DASH unless set;
     /// `None`: off). It asks the tick on mainnet only.
     pub large_spend: Option<Duffs>,
     /// What was wrong with the notes file when the wallet opened, if anything: the history
-    /// shows no notes from it (FEAT-0003, E2).
+    /// shows no notes from it.
     pub notes_error: Option<NotesError>,
-    /// The wallet's files that did not read and were set aside (BUG-204, BUG-212): nothing is
+    /// The wallet's files that did not read and were set aside: nothing is
     /// written into them until «Try again» or «Start over» ([`Command::TryFileAgain`],
     /// [`Command::StartFileOver`]).
     pub set_aside: Vec<SetAside>,
-    /// Platform tokens of the identity the interface shows, and the wallet's search for them
-    /// (FEAT-0019). [`tokens::Tokens::off`] where the network matrix turns tokens off (FEAT-0037).
+    /// Platform tokens of the identity the interface shows, and the wallet's search for them.
+    /// [`tokens::Tokens::off`] where the network matrix turns tokens off.
     pub tokens: tokens::Tokens,
 }
 
-/// Why the history shows no notes from the file there (FEAT-0003, E2).
+/// Why the history shows no notes from the file there.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NotesError {
     /// It did not open (damaged, or not this wallet's): put aside, new notes go to a new file.
@@ -2073,9 +2068,9 @@ pub struct Snapshot {
     /// Р1: the newest release, from a `latest.json` signed by an evolite release key, once
     /// checked; `None`: not checked, off, or nothing believed yet.
     pub update: Option<UpdateInfo>,
-    /// «Mode» Advanced (FEAT-0050) as the core has it now ([`Command::AdvancedFeatures`]).
+    /// «Mode» Advanced as the core has it now ([`Command::AdvancedFeatures`]).
     pub advanced_features: bool,
-    /// Whether the core takes «on» now (BUG-252, FEAT-0041 r1): with the wallet unlocked, with no
+    /// Whether the core takes «on» now: with the wallet unlocked, with no
     /// wallet on this computer yet (the first onboarding), or while a wallet is added from an
     /// open one. Locked wallets keep it off, and so does adding one from the locked choice.
     pub advanced_allowed: bool,
@@ -2099,10 +2094,10 @@ pub struct WalletEntry {
     pub last_opened: Option<Timestamp>,
     /// The wallet this window works with (unlocked or waiting for its password).
     pub open: bool,
-    /// Wrong passwords in a row for this wallet, on its unlock screen and in "Open "…""
-    /// (FEAT-0002); 0 after a right one. The interface warns before the pause by it.
+    /// Wrong passwords in a row for this wallet, on its unlock screen and in "Open "…""; 0 after a
+    /// right one. The interface warns before the pause by it.
     pub wrong_tries: u32,
-    /// Until when the core refuses this wallet's password without checking it (FEAT-0002):
+    /// Until when the core refuses this wallet's password without checking it:
     /// absolute, so the interface counts down by its own clock. `None`: no pause now.
     pub wait_until: Option<Timestamp>,
 }
@@ -2126,7 +2121,7 @@ pub enum WalletOrigin {
 }
 
 /// The price of one DASH from the rate service (Settings → "Fiat rate").
-/// `Debug` names the currency only: the price and its time stay out of logs (FEAT-0008, AC-T9).
+/// `Debug` names the currency only: the price and its time stay out of logs.
 #[derive(Clone, PartialEq)]
 pub struct FiatRate {
     /// "USD", "EUR", "RUB".
@@ -2217,7 +2212,7 @@ pub struct UpdateInfo {
     pub verify_url: String,
 }
 
-/// A coin of the wallet's Core balance (FEAT-0013): one unspent output it may pay with.
+/// A coin of the wallet's Core balance: one unspent output it may pay with.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Coin {
     /// `txid:vout`, as the journal and CSV write a transaction.
@@ -2230,27 +2225,27 @@ pub struct Coin {
     pub state: CoinState,
     /// When it came, if the wallet knows.
     pub at: Option<Timestamp>,
-    /// A coin of the mixing account that has not been through all the rounds (FEAT-0030 AC-A6):
+    /// A coin of the mixing account that has not been through all the rounds:
     /// the rounds it has (0 for one that is no denomination) and those a coin needs. It goes only
     /// with others like it.
     pub mixing: Option<(u8, u8)>,
 }
 
-/// Whether a coin can go into a payment now (R-4).
+/// Whether a coin can go into a payment now.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CoinState {
     /// In a block, or InstantSend-locked by a lock checked in this run.
     Final,
-    /// Not in a block and no checked InstantLock yet (BUG-111): not spendable as final.
+    /// Not in a block and no checked InstantLock yet: not spendable as final.
     Unconfirmed,
     /// Held by a payment on its way.
     Reserved,
-    /// No account of the wallet can sign for it yet (BUG-142, BUG-148): a contact's coin waiting
+    /// No account of the wallet can sign for it yet: a contact's coin waiting
     /// for its DashPay account. Not to tick.
     Unsignable,
 }
 
-/// The coins a Core payment may take (FEAT-0013, the customer's path 2, the architect's
+/// The coins a Core payment may take (the customer's path 2, the architect's
 /// answer of 2026-11-11).
 #[derive(Clone, PartialEq)]
 pub enum CoinChoice {
@@ -2277,7 +2272,7 @@ impl CoinChoice {
     }
 }
 
-/// The count only: no outpoint in a log (R-11).
+/// The count only: no outpoint in a log.
 impl fmt::Debug for CoinChoice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
@@ -2293,19 +2288,19 @@ impl fmt::Debug for CoinChoice {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Source {
     Core,
-    /// The CoinJoin account's fully mixed coins (FEAT-0030): paid with [`Spend::SendMixed`], to a
+    /// The CoinJoin account's fully mixed coins: paid with [`Spend::SendMixed`], to a
     /// Core address only, no change.
     Mixed,
     Credits,
     Pool,
-    /// The wallet's Platform addresses (FEAT-0015): what they do is chosen by the recipient —
+    /// The wallet's Platform addresses: what they do is chosen by the recipient —
     /// a Platform address (transfer), a Core address of this wallet (withdrawal), one of its
     /// identities (top-up). Public on Platform, unlike the pool.
     PlatformAddress,
 }
 
-/// Whether a DPNS name can be taken (FEAT-0021, АРХ-5): read from the name's domain and, for a
-/// contested label, from its proved vote state, never from «available» alone (R-1).
+/// Whether a DPNS name can be taken (АРХ-5): read from the name's domain and, for a
+/// contested label, from its proved vote state, never from «available» alone.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum NameCheck {
     Available,
@@ -2381,7 +2376,7 @@ pub enum AppRequestKind {
         sessions: Vec<SessionOffer>,
         encryption: Vec<EncryptionOffer>,
         limits: SessionLimits,
-        /// R-6: the identity has no key of the new kind yet; after this sign-in old Yappr and
+        /// The identity has no key of the new kind yet; after this sign-in old Yappr and
         /// DashPay (11.9.1 and earlier) cannot read it any more.
         breaks_old_clients: bool,
         /// A sign-in again with the same connection (`CONNECTION_ID`): its earlier session keys
@@ -2449,9 +2444,9 @@ pub struct NameSuggestion {
     pub picture: Option<String>,
 }
 
-/// A recovery phrase on its way to the screen or back, with its BIP-39 passphrase (FEAT-0041;
-/// empty: none). Wiped on drop (each word, then the list), never printed; `Debug` does not say
-/// whether there is a passphrase (R-15).
+/// A recovery phrase on its way to the screen or back, with its BIP-39 passphrase (empty: none).
+/// Wiped on drop (each word, then the list), never printed; `Debug` does not say whether there is a
+/// passphrase.
 #[derive(Clone, PartialEq)]
 pub struct Phrase {
     words: Zeroizing<Vec<String>>,
@@ -2466,7 +2461,7 @@ impl Phrase {
         }
     }
 
-    /// FEAT-0041: the phrase and its BIP-39 passphrase.
+    /// The phrase and its BIP-39 passphrase.
     pub fn with_passphrase(words: Vec<String>, passphrase: passphrase::Passphrase) -> Self {
         Self {
             words: Zeroizing::new(words),
@@ -2490,7 +2485,7 @@ impl fmt::Debug for Phrase {
     }
 }
 
-/// One private key of an identity on its way to the screen (FEAT-0020 R-10): wiped on drop,
+/// One private key of an identity on its way to the screen: wiped on drop,
 /// never printed — `Debug` shows only which key it is.
 #[derive(Clone, PartialEq)]
 pub struct RevealedKey {
@@ -2509,9 +2504,9 @@ impl fmt::Debug for RevealedKey {
     }
 }
 
-/// FEAT-0042: the account's public key — BIP44 account 0 of Core, `xpub…` on mainnet, `tpub…`
+/// The account's public key — BIP44 account 0 of Core, `xpub…` on mainnet, `tpub…`
 /// on testnet — with its path. It spends nothing, but shows every address and payment of the
-/// account: never printed (Debug), never in the journal or a problem report (AC-T-X5).
+/// account: never printed (Debug), never in the journal or a problem report.
 #[derive(Clone, PartialEq)]
 pub struct Xpub {
     key: Zeroizing<String>,
@@ -2562,8 +2557,8 @@ impl fmt::Debug for Password {
     }
 }
 
-/// A payment note's text in a command (FEAT-0003): `Debug` never shows it, nor its length
-/// (AC-T6), so no log of a command can carry it.
+/// A payment note's text in a command: `Debug` never shows it, nor its length, so no log of a
+/// command can carry it.
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct NoteText(pub String);
 
@@ -2586,7 +2581,7 @@ pub enum Command {
         dashpay: bool,
     },
     /// Encrypt the phrase from the last step and start the first sync. `passphrase`: a new
-    /// phrase's BIP-39 passphrase (FEAT-0041 R-2), only with the advanced features on; a
+    /// phrase's BIP-39 passphrase, only with the advanced features on; a
     /// restored one brings its own in [`Command::UsePhrase`].
     CreateWallet {
         password: Password,
@@ -2594,7 +2589,7 @@ pub enum Command {
     },
     /// Open the saved wallet with its password. Answered with `Done { what: DoneWhat::Unlock }`;
     /// after too many wrong passwords in a row, for a while with [`CoreError::TooManyTries`],
-    /// the password not checked (FEAT-0002).
+    /// the password not checked.
     Unlock {
         password: Password,
     },
@@ -2615,19 +2610,19 @@ pub enum Command {
     ResolveName {
         name: String,
     },
-    /// Names for the suggestions under a field where another person's @name is typed
-    /// (FEAT-0039): DPNS names that start with `prefix` (typed, with or without «@»; the core
-    /// normalizes it and asks nothing for fewer than 3 characters), read with a proof. Spends
-    /// nothing, needs no password. Answered with [`Event::NameSuggestions`] carrying the same
-    /// `seq`, a second time once the profiles' names are in. A new one stops the one before.
+    /// Names for the suggestions under a field where another person's @name is typed: DPNS names
+    /// that start with `prefix` (typed, with or without «@»; the core normalizes it and asks
+    /// nothing for fewer than 3 characters), read with a proof. Spends nothing, needs no password.
+    /// Answered with [`Event::NameSuggestions`] carrying the same `seq`, a second time once the
+    /// profiles' names are in. A new one stops the one before.
     SuggestNames {
         prefix: String,
         seq: u64,
     },
-    /// Settings › Security › Privacy › «Strangers' pictures in name suggestions» (FEAT-0039
-    /// AC-A10), the wallet's own switch, off by default: on, the suggestions bring the pictures
-    /// of the strangers shown ([`NameSuggestion::picture`]); off, none is downloaded from then
-    /// on and one under way is not kept. No answer.
+    /// Settings › Security › Privacy › «Strangers' pictures in name suggestions», the wallet's own
+    /// switch, off by default: on, the suggestions bring the pictures of the strangers shown
+    /// ([`NameSuggestion::picture`]); off, none is downloaded from then on and one under way is not
+    /// kept. No answer.
     StrangerPictures {
         on: bool,
     },
@@ -2639,15 +2634,15 @@ pub enum Command {
     Spend {
         op: Spend,
         password: Option<Password>,
-        /// TECH-spend-flow: the window's request number, handed back in the answer's
+        /// The window's request number, handed back in the answer's
         /// [`Event::Done::ask`] (the core carries it without looking); 0 when nobody waits.
         ask: u64,
-        /// FEAT-0004 FR-7: the person ticked «I checked the amount and the recipient». On
+        /// The person ticked «I checked the amount and the recipient». On
         /// mainnet a spend of more than [`Wallet::large_spend`] ([`confirm::outgoing`]) without
         /// it is refused before anything else ([`CoreError::LargeSpendNotConfirmed`]).
         large_confirmed: bool,
     },
-    /// FEAT-0004 FR-7: the wallet's threshold of a large spend (`None`: off). Lowering it or
+    /// The wallet's threshold of a large spend (`None`: off). Lowering it or
     /// turning it on takes no password; raising it or turning it off takes the wallet's password,
     /// counted as every password. Answered with `Done { what: DoneWhat::LargeSpend }`.
     SetLargeSpend {
@@ -2677,13 +2672,13 @@ pub enum Command {
         label: String,
     },
     /// Hide a lost or blocked name from the identity's names, in this wallet on this computer
-    /// only; History keeps its lines (FEAT-0021 R-12). No password: nothing changes on the network.
+    /// only; History keeps its lines. No password: nothing changes on the network.
     /// `Done { what: DoneWhat::Name }`; hiding it again is no error.
     HideNameRequest {
         identity: String,
         label: String,
     },
-    /// «×» on Overview's notice of a claim (FEAT-0021 review r1, Should 1): the vote's notice
+    /// «×» on Overview's notice of a claim: the vote's notice
     /// stays closed until the result, across restarts; once there is a result, its own notice is
     /// the one closed. No answer: the next snapshot says it.
     CloseNameNotice {
@@ -2695,7 +2690,7 @@ pub enum Command {
     /// (`dash-key:` v1, `dash-st:`) is refused with words of its own.
     OpenAppLink {
         text: String,
-        /// BUG-334 r1: the screen's own number for this read, given back in
+        /// The screen's own number for this read, given back in
         /// [`Event::AppRequest`]: the answer to a read left or replaced is not taken for another
         /// (the answers come out of order: a refused link at once, a read one later). `None`:
         /// opened from outside (a link given at start).
@@ -2721,7 +2716,7 @@ pub enum Command {
         password: Password,
         wallet: Option<String>,
     },
-    /// FEAT-0044: sign `message` (its bytes exactly) with `address` of the open wallet — BIP44
+    /// Sign `message` (its bytes exactly) with `address` of the open wallet — BIP44
     /// account 0, receiving or change — in dash-qt's format. The password every time, counted with
     /// the unlock's. Behind the advanced switch. Answered with [`Event::MessageSigned`].
     SignMessage {
@@ -2729,12 +2724,12 @@ pub enum Command {
         message: String,
         password: Password,
     },
-    /// FEAT-0042: the open wallet's account public key after its password (every time, counted
+    /// The open wallet's account public key after its password (every time, counted
     /// with the unlock's wrong tries). Behind the advanced switch. Answered with [`Event::Xpub`].
     ExportXpub {
         password: Password,
     },
-    /// Show the private key `key_id` of `identity` after the password (FEAT-0020 R-10), always
+    /// Show the private key `key_id` of `identity` after the password, always
     /// asked and counted with the unlock's wrong tries. Only this phrase's key of an identity of
     /// its own, still acting. Answered with [`Event::IdentityKeyRevealed`].
     RevealIdentityKey {
@@ -2753,21 +2748,21 @@ pub enum Command {
     PreviewPayment {
         to: String,
     },
-    /// The open wallet's Core coins for «Coins» on Send (FEAT-0013): read from the wallet, no
-    /// network (R-14). Answered with [`Event::Coins`] carrying the same `ask`: the form keeps
+    /// The open wallet's Core coins for «Coins» on Send: read from the wallet, no
+    /// network. Answered with [`Event::Coins`] carrying the same `ask`: the form keeps
     /// only the answer to its last ask (a wallet switch, a lock, a dialog opened again).
     ListCoins {
         ask: u64,
     },
     /// What a payment of `amount` to `to` from «Mixed» costs, for the review before the
-    /// password (FEAT-0030 phase A): read from the wallet, nothing reserved, nothing sent.
+    /// password: read from the wallet, nothing reserved, nothing sent.
     /// Answered with [`Event::MixedPreview`] carrying the same `ask`.
     PreviewMixed {
         ask: u64,
         to: String,
         amount: Duffs,
     },
-    /// FEAT-0048 step 2: what an asset lock of fully mixed denominations for `amount` would be,
+    /// What an asset lock of fully mixed denominations for `amount` would be,
     /// for `to`. Nothing reserved. The answer is [`Event::MixedLockPreview`].
     PreviewMixedLock {
         ask: u64,
@@ -2781,47 +2776,47 @@ pub enum Command {
     /// (Collection's «Try again» after a failed load). The answer is in [`Wallet::nfts`] and
     /// [`Wallet::nfts_status`].
     RefreshNfts,
-    /// FEAT-0054: show the NFTs of the collection `id` (base58 contract id) too — the
+    /// Show the NFTs of the collection `id` (base58 contract id) too — the
     /// Advanced fallback «Add a collection by id». Checked first: a contract of the evolite
     /// standard only. `Done { what: DoneWhat::Collection }`; the list is
     /// [`Wallet::added_collections`].
     AddCollection {
         id: String,
     },
-    /// FEAT-0054: no longer show the collection `id` added by hand. `Done { what:
+    /// No longer show the collection `id` added by hand. `Done { what:
     /// DoneWhat::Collection }`.
     RemoveCollection {
         id: String,
     },
-    /// FEAT-0054 r1: «Always show from …» — the pictures of `issuer` (a collection owner's id)
+    /// «Always show from …» — the pictures of `issuer` (a collection owner's id)
     /// are drawn without asking, kept by the wallet ([`Wallet::trusted_issuers`]). `Done {
     /// what: DoneWhat::Collection }`.
     TrustIssuer {
         issuer: String,
     },
-    /// BUG-359: «Remove» under Settings › Appearance › «Always shown from» — `issuer`'s pictures
+    /// «Remove» under Settings › Appearance › «Always shown from» — `issuer`'s pictures
     /// wait for «Show» again; the wallet keeps it no more. `Done { what: DoneWhat::Collection }`.
     ForgetIssuer {
         issuer: String,
     },
     /// Read the shown identity `identity` (base58) from Platform again, now: its keys with their
-    /// state (FEAT-0020 АРХ-4: platform-wallet keeps no keys on disk, so a key another wallet
+    /// state (platform-wallet keeps no keys on disk, so a key another wallet
     /// disabled looks acting until then). `Done { what: DoneWhat::KeysRead }`; the new snapshot
     /// has them.
     ReadIdentityKeys {
         identity: String,
     },
-    /// FEAT-0057 П1 (А-1): the identity list is open — every identity's credits are read from
+    /// The identity list is open — every identity's credits are read from
     /// Platform at the next round, not more often than once a minute. No answer: the snapshot
     /// has them.
     ReadAllCredits,
-    /// «Check» of a «Workshop» series (FEAT-0038 R-7, R-10): the serials it takes, its fee and
+    /// «Check» of a «Workshop» series: the serials it takes, its fee and
     /// why it cannot go, read fresh. `Event::SeriesPlanned`.
     PlanSeries {
         target: series::SeriesTarget,
         kind: series::SeriesKind,
     },
-    /// «Check» of a new model with `mint` instances issued at once (FEAT-0038 UC-5): its
+    /// «Check» of a new model with `mint` instances issued at once: its
     /// picture packed, its texts, its fee. `Event::ModelPlanned`.
     PlanModel {
         identity: String,
@@ -2829,7 +2824,7 @@ pub enum Command {
         model: series::NewModel,
         mint: u32,
     },
-    /// «Make a smaller copy» of a new model's picture (FEAT-0038 R-21): `image` made into a
+    /// «Make a smaller copy» of a new model's picture: `image` made into a
     /// copy of at most `room` bytes by the sandboxed renderer. `Event::PictureFitted`.
     FitPicture {
         image: Vec<u8>,
@@ -2847,7 +2842,7 @@ pub enum Command {
     /// Act as this identity (base58) from now on: the Identity screen, credits, contacts,
     /// profile, top-ups and names follow it.
     /// The checks of registering `draft` as identity `identity` (base58), before the password:
-    /// the fee part by part and why it cannot go, if it cannot (FEAT-0038 module V1). Read
+    /// the fee part by part and why it cannot go, if it cannot. Read
     /// fresh: the identity's credits and the network's rules. `Event::ContractChecked`.
     CheckContract {
         identity: String,
@@ -2862,7 +2857,7 @@ pub enum Command {
     /// `Done { what: DoneWhat::Delete }`; the core then starts again with no wallet.
     /// `wallet`: another wallet of this computer (its "…" in Settings), by its own password,
     /// which is then required; the open one stays as it is. Answered with
-    /// `Done { what: DoneWhat::DeleteOther }` (R-28). `None` or the open one's id: the open one.
+    /// `Done { what: DoneWhat::DeleteOther }`. `None` or the open one's id: the open one.
     DeleteWallet {
         password: Option<Password>,
         wallet: Option<String>,
@@ -2876,7 +2871,7 @@ pub enum Command {
     /// [`Event::PhraseChecked`]; a check is answered once.
     CheckPhraseWords {
         picks: Vec<String>,
-        /// FEAT-0041 R-6: the BIP-39 passphrase typed, when [`PhraseQuiz::passphrase`] asked it.
+        /// The BIP-39 passphrase typed, when [`PhraseQuiz::passphrase`] asked it.
         passphrase: Option<passphrase::Passphrase>,
     },
     /// "Sync again": at the next start, before anything opens, the headers,
@@ -2912,7 +2907,7 @@ pub enum Command {
     CheckUpdate {
         on: bool,
     },
-    /// Settings › Advanced › «Mode» Advanced (FEAT-0050; FEAT-0040…0046), the app's own
+    /// Settings › Advanced › «Mode» Advanced, the app's own
     /// switch, off by default. Off, the core refuses what only that switch shows (xpub, message
     /// signing, resending a payment) and applies no saved fee choice: hidden is not quietly on.
     /// The lock turns it off in the core; the app says it again after the unlock (it compares
@@ -2929,7 +2924,7 @@ pub enum Command {
     /// 29) it is checked against that wallet first: a wrong one changes nothing, the right one
     /// opens it at once; answered with `Done { what: DoneWhat::Switch }`. Without, its unlock screen
     /// comes next and only the snapshots answer. Wrong passwords count for that wallet as on
-    /// its unlock screen, so it may be answered with [`CoreError::TooManyTries`] (FEAT-0002).
+    /// its unlock screen, so it may be answered with [`CoreError::TooManyTries`].
     SwitchWallet {
         id: String,
         password: Option<Password>,
@@ -2946,43 +2941,43 @@ pub enum Command {
         key: String,
         text: NoteText,
     },
-    /// FEAT-0046: send the stuck payment `txid` of this wallet to the nodes again — the same
+    /// Send the stuck payment `txid` of this wallet to the nodes again — the same
     /// signed bytes, no password, nothing new spent. Behind the advanced switch; once a minute
     /// per payment. Answered with `Done { what: DoneWhat::Rebroadcast }`.
     Rebroadcast {
         txid: String,
     },
     /// Mark the operation `key` ([`Activity::key`]) a move of the person's own money, or not:
-    /// its tax category in the CSV (FEAT-0012). Kept beside its note, only on this computer,
+    /// its tax category in the CSV. Kept beside its note, only on this computer,
     /// encrypted; never sent anywhere. Answered with `Done { what: DoneWhat::TaxCategory }`.
     SetTaxTransfer {
         key: String,
         transfer: bool,
     },
-    /// «Try again» on a file set aside (BUG-204): it goes back under its name and is read
+    /// «Try again» on a file set aside: it goes back under its name and is read
     /// again; one that still does not read is set aside again. Answered with
     /// `Done { what: DoneWhat::LocalFile }` (an error while it is still set aside).
     TryFileAgain {
         file: LocalFile,
     },
-    /// «Start over» on a file set aside (BUG-204): that part starts from an empty file; the file
+    /// «Start over» on a file set aside: that part starts from an empty file; the file
     /// set aside stays where it is. Answered with `Done { what: DoneWhat::LocalFile }`.
     StartFileOver {
         file: LocalFile,
     },
-    /// FEAT-0045: write the open wallet's backup file to `path` (written beside it, then put
+    /// Write the open wallet's backup file to `path` (written beside it, then put
     /// in its place). `settings`: the wallet's half of the interface's settings, JSON, carried
     /// as it is. Needs the wallet unlocked, no password. Answered with `BackupSaved`.
     SaveBackup {
         path: std::path::PathBuf,
         settings: Option<String>,
     },
-    /// FEAT-0045: merge the backup file at `path` into the open wallet — read and checked whole
-    /// before anything is written (R-10). Answered with `BackupRestored`.
+    /// Merge the backup file at `path` into the open wallet — read and checked whole
+    /// before anything is written. Answered with `BackupRestored`.
     RestoreBackup {
         path: std::path::PathBuf,
     },
-    /// FEAT-0045 step 2 (R-12, UC-4): the open wallet's automatic copies — into `folder` once a
+    /// The open wallet's automatic copies — into `folder` once a
     /// week while it is open, the first at once; `None` turns them off (the copies stay).
     /// `settings`: as in `SaveBackup`. Answered with `Done { what: DoneWhat::AutoBackup }`; each
     /// automatic copy written or not is told the same way.
@@ -2999,7 +2994,7 @@ pub enum Command {
     },
     /// "Add token": the token by its id, or every token of a contract by the contract's id (one
     /// field takes both), read with a proof. Answered with [`Event::TokenFound`]; nothing is
-    /// added until [`Command::TrackToken`]. Refused where the network matrix turns tokens off (FEAT-0037).
+    /// added until [`Command::TrackToken`]. Refused where the network matrix turns tokens off.
     FindToken {
         id: String,
     },
@@ -3018,17 +3013,17 @@ pub enum Command {
     /// "Find my tokens": go through the network's contracts again now (UC-1а). Only the
     /// snapshots answer ([`Wallet::tokens`]'s search).
     FindMyTokens,
-    /// History's «Tokens» opened, a token chosen there (`token`), or «Show earlier» (`earlier`)
-    /// (FEAT-0019 T-1): a page of the shown identity's tokens' transfers that keep a history,
-    /// older than what was read — the newest first. Only the snapshots answer.
+    /// History's «Tokens» opened, a token chosen there (`token`), or «Show earlier» (`earlier`): a
+    /// page of the shown identity's tokens' transfers that keep a history, older than what was read
+    /// — the newest first. Only the snapshots answer.
     ReadTokenHistory {
         token: Option<String>,
         earlier: bool,
     },
-    /// «Buy» open on a price over a minute old (FEAT-0019 T-2, R-22): the shown identity's token
+    /// «Buy» open on a price over a minute old: the shown identity's token
     /// facts, prices among them, are read again now. Only the snapshots answer.
     ReadTokenPrices,
-    /// The token page of `token_id` for the shown identity (FEAT-0019 T-3.2): its rights, supply,
+    /// The token page of `token_id` for the shown identity: its rights, supply,
     /// settings and frozen balances, read with proofs. `check`: an identity (`@name` or id) to look
     /// up among the frozen too («Check identity», Q2). Only the snapshots answer
     /// ([`tokens::Tokens::page`]).
@@ -3036,7 +3031,7 @@ pub enum Command {
         token_id: String,
         check: Option<String>,
     },
-    /// The Workshop's reading (FEAT-0038 item 2) for the shown identity: proved, spends nothing.
+    /// The Workshop's reading for the shown identity: proved, spends nothing.
     /// Answered with [`Event::Workshop`] of the same `ask`.
     ReadWorkshop {
         ask: workshop::WorkshopAsk,
@@ -3044,7 +3039,7 @@ pub enum Command {
 }
 
 /// Everything that spends: Core DASH, credits or the pool. Only through [`Command::Spend`], so
-/// no spend can go past the password gate (BUG-42, R-27).
+/// no spend can go past the password gate.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Spend {
     /// Pay `amount` to `to` (an address, `@name` or a contact) from `from`. Answered with
@@ -3055,27 +3050,27 @@ pub enum Spend {
         from: Source,
         to: String,
         amount: Duffs,
-        /// The person's note to the payment (FEAT-0003): kept with the operation once
+        /// The person's note to the payment: kept with the operation once
         /// the network took it, only on this computer; never sent.
         note: Option<NoteText>,
-        /// The rate «Summary» showed (FEAT-0008, АРХ-2): the core keeps it with the operation
+        /// The rate «Summary» showed (АРХ-2): the core keeps it with the operation
         /// only if its currency is the setting's and it is at most 5 minutes old. Never logged.
         rate: Option<FiatRate>,
-        /// From Core only: the coins the payment may take, chosen by the person (FEAT-0013);
-        /// `None`, the wallet chooses as before (R-2).
+        /// From Core only: the coins the payment may take, chosen by the person;
+        /// `None`, the wallet chooses as before.
         coins: Option<CoinChoice>,
-        /// FEAT-0040: from Core to an address only, in the «Advanced» mode — the
+        /// From Core to an address only, in the «Advanced» mode — the
         /// fee rate in duffs per kB ([`fee_choice`]); `None`, the normal one. Refused before the
         /// password outside [`fee_choice::MIN`]..=[`fee_choice::MAX`]; a contact's payment, a
         /// lock and mixed coins never take it.
         fee_rate: Option<u64>,
-        /// FEAT-0040 (R-7, AC-T-F4): the fee «at most» Core's last look showed; a payment to
+        /// The fee «at most» Core's last look showed; a payment to
         /// an address signed with a higher one (beyond change of dust) is not sent («The fee
         /// changed»). A payment to a contact is built at the normal rate and not checked
         /// against it yet (review r1, Could 1). `None` only where no fee is shown.
         fee_shown: Option<Duffs>,
     },
-    /// FEAT-0056: one Core payment to several `recipients` (2 to [`MAX_RECIPIENTS`]) — Core
+    /// One Core payment to several `recipients` (2 to [`MAX_RECIPIENTS`]) — Core
     /// addresses of this network and DashPay contacts by @name — one transaction, one fee, one
     /// password; from Core only, never from «Mixed» (Н4). A contact's output goes to the address
     /// its `PreviewPayment` showed, checked again before signing (А-1). At most one row is «All».
@@ -3086,11 +3081,11 @@ pub enum Spend {
         note: Option<NoteText>,
         rate: Option<FiatRate>,
         coins: Option<CoinChoice>,
-        /// FEAT-0040: with @names too (А-1).
+        /// With @names too (А-1).
         fee_rate: Option<u64>,
         fee_shown: Option<Duffs>,
     },
-    /// Pay exactly `amount` to the Dash address `to` from «Mixed» (FEAT-0030 phase A): fully
+    /// Pay exactly `amount` to the Dash address `to` from «Mixed»: fully
     /// mixed coins of the CoinJoin account only, never with other coins, no change. What the
     /// coins hold over the amount and the fee goes with the fee ([`MixedQuote::excess`]).
     /// Answered with [`Event::Sent`], as [`Spend::Send`].
@@ -3110,33 +3105,33 @@ pub enum Spend {
     /// Finish [`Wallet::unfinished_top_up`] with the lock already made, without locking more.
     /// `Done { what: DoneWhat::TopUp }`.
     ResumeTopUp,
-    /// Lock DASH on Core and credit the wallet's own Platform address with them (FEAT-0015
-    /// stage 2): the address gets at least `amount` duffs, Platform's processing is on top of it
+    /// Lock DASH on Core and credit the wallet's own Platform address with them: the address gets
+    /// at least `amount` duffs, Platform's processing is on top of it
     /// ([`address_fund::fund_plan`]). `Done { what: DoneWhat::FundAddress }`.
     FundAddress { amount: Duffs },
     /// Finish [`Wallet::unfinished_address_top_up`] with the lock already made, without locking
     /// more. `Done { what: DoneWhat::FundAddress }`.
     ResumeFundAddress,
     /// Lock DASH on Core, create the identity in the phrase's next slot and register `name`;
-    /// `None`: an identity without a name (FEAT-0014 R-7). Once made, the new identity is the
+    /// `None`: an identity without a name. Once made, the new identity is the
     /// chosen one. `Done { what: DoneWhat::Identity }`.
     CreateIdentity { name: Option<String>, top_up: Duffs },
-    /// FEAT-0048: create an identity privately, from the pool (`IdentityCreateFromShieldedPool`):
+    /// Create an identity privately, from the pool (`IdentityCreateFromShieldedPool`):
     /// the pool's notes pay a fixed `exit` (one of [`Fees::pool_identity_exits`]; 0.03 DASH, 0.25
     /// for a contested name), the identity gets `exit` minus the fee and the change stays in the
     /// pool; nothing moves on Core. `name`, if any, is registered from the new identity's credits
     /// as with [`Spend::CreateIdentity`]. The keys are the next DIP-9 slot's; the address the
     /// money goes to if Platform refuses the creation is a fresh Platform address of this wallet,
-    /// never shown for receiving (R-3). Progress as [`Event::Progress`] `"identity-from-pool"`;
-    /// `Done { what: DoneWhat::Identity }`; an outcome not known yet is not «failed» (BUG-243).
+    /// never shown for receiving. Progress as [`Event::Progress`] `"identity-from-pool"`;
+    /// `Done { what: DoneWhat::Identity }`; an outcome not known yet is not «failed».
     CreateIdentityFromPool { name: Option<String>, exit: Duffs },
-    /// FEAT-0048 UC-4 «Shield again»: what Platform returned to the refusal address for a
+    /// «Shield again»: what Platform returned to the refusal address for a
     /// refused identity from the pool ([`UnfinishedPoolIdentity::refused`]) goes back into the
     /// pool, all of it less the fee; then [`Wallet::unfinished_pool_identity`] goes. Nothing
     /// moves on Core. Progress as [`Event::Progress`] `"shield-refund"`;
     /// `Done { what: DoneWhat::Shield }`.
     ShieldRefund,
-    /// FEAT-0048 step 2 (path M): a new identity paid with fully mixed denominations only, no
+    /// A new identity paid with fully mixed denominations only, no
     /// change, no other coin (R-M3): the exact set for `amount` when one exists, else the least
     /// excess, which goes into its credits; an excess over 0.01 DASH only when `accept_excess`
     /// is that very excess (И7, [`CoreError::MixedExcess`] otherwise). `name` as
@@ -3146,10 +3141,10 @@ pub enum Spend {
         amount: Duffs,
         accept_excess: Duffs,
     },
-    /// FEAT-0048 step 2 (UC-7): the shown identity topped up the same way.
+    /// The shown identity topped up the same way.
     /// `Done { what: TopUp }`.
     TopUpFromMixed { amount: Duffs, accept_excess: Duffs },
-    /// FEAT-0048 step 2 (UC-8): fully mixed denominations into the pool the same way; the
+    /// Fully mixed denominations into the pool the same way; the
     /// excess goes into the pool. `Done { what: Shield }`.
     ShieldFromMixed { amount: Duffs, accept_excess: Duffs },
     /// Finish [`Wallet::unfinished_identity`] from where it stopped, without locking more.
@@ -3159,16 +3154,16 @@ pub enum Spend {
     /// `Done { what: DoneWhat::Name }`.
     /// `contest_fund`: for a contested name, the fund the person agreed to in the review
     /// ([`Fees::name_contest_fund`] as shown); if the network's rule asks more when it is signed,
-    /// nothing is sent and [`CoreError::ContestFundChanged`] says the new one (R-2, BUG-108).
+    /// nothing is sent and [`CoreError::ContestFundChanged`] says the new one.
     AddName {
         name: String,
         contest_fund: Option<Duffs>,
-        /// A contested claim's link «where my identity is confirmed» (FEAT-0021 АРХ-6), written
+        /// A contested claim's link «where my identity is confirmed», written
         /// after the claim as a document of its own; a failed write leaves the claim in.
         link: Option<String>,
     },
     /// Writes, changes or (`url: None`) removes the link of the shown identity's claim on
-    /// `label` (FEAT-0021 АРХ-6, AC-T12): the retry of a link not written pays only the link,
+    /// `label`: the retry of a link not written pays only the link,
     /// never the fund again. `Done { what: DoneWhat::Name }`.
     SetNameLink { label: String, url: Option<String> },
     /// Move credits into the pool; the core builds the proof and reports [`Event::Progress`],
@@ -3178,7 +3173,7 @@ pub enum Spend {
     /// visible on the network. Answered with `Done { what: DoneWhat::Unshield }`, [`Event::Progress`]
     /// while the proof is built.
     Unshield { amount: Duffs },
-    /// FEAT-0049 r1: take `amount` out of the pool to the wallet's own Core balance — to the next
+    /// Take `amount` out of the pool to the wallet's own Core balance — to the next
     /// unused address of its BIP44 change chain, not the one «Receive» shows; Platform pays it
     /// out in a few minutes, the fee comes from the pool on top. Answered with
     /// `Done { what: DoneWhat::Unshield }`, [`Event::Progress`] while the proof is built.
@@ -3217,10 +3212,10 @@ pub enum Spend {
         amount: tokens::TokenAmount,
     },
     /// Disconnect app `id`: its session keys disabled (never its encryption keys) in an
-    /// IdentityUpdate the identity pays for, so it passes the password gate (BUG-42); its
+    /// IdentityUpdate the identity pays for, so it passes the password gate; its
     /// response deleted. `Done { what: DoneWhat::Disconnect }`.
     DisconnectApp { id: String },
-    /// Claim the shown identity's distribution of `token_id` (FEAT-0019 T-2.3): the perpetual
+    /// Claim the shown identity's distribution of `token_id`: the perpetual
     /// one, or the pre-programmed payout due (`scheduled`). The fee is in its credits. Answered
     /// with `Done { what: DoneWhat::ClaimToken }`; the balance is read again with a proof.
     ClaimToken { token_id: String, scheduled: bool },
@@ -3234,39 +3229,39 @@ pub enum Spend {
         agreed: u64,
     },
     /// Change the keys of the shown identity `identity` (base58) in one IdentityUpdate signed by
-    /// its main key (FEAT-0020): add the keys `add` asks for, from the phrase, and disable
+    /// its main key: add the keys `add` asks for, from the phrase, and disable
     /// `disable`. Planned by [`key_plan::plan`] on the identity read again, refused before
-    /// the password by the same rules; the password is always asked (R-6). `Done { what:
+    /// the password by the same rules; the password is always asked. `Done { what:
     /// DoneWhat::Keys }` once the identity, read again, shows the change.
     UpdateKeys {
         identity: String,
         add: Vec<key_plan::KeyRequest>,
         disable: Vec<u32>,
     },
-    /// An issuer action on `token_id` as the shown identity (FEAT-0019 T-3). Its rights are
+    /// An issuer action on `token_id` as the shown identity. Its rights are
     /// checked again on a fresh contract right before signing (T-3.1). `Done { what:
     /// DoneWhat::IssuerAction }`.
     IssuerAction {
         token_id: String,
         op: tokens::IssuerOp,
     },
-    /// Register `draft` as identity `identity` (base58), paid from its credits (FEAT-0038
-    /// module V1): the checks of [`Command::CheckContract`] again, then the write.
-    /// `Event::ContractRegistered`, then `Done { what: DoneWhat::Contract }`.
+    /// Register `draft` as identity `identity` (base58), paid from its credits: the checks of
+    /// [`Command::CheckContract`] again, then the write. `Event::ContractRegistered`, then `Done {
+    /// what: DoneWhat::Contract }`.
     RegisterContract {
         identity: String,
         draft: contracts::ContractDraft,
-        /// The total the check showed ([`contracts::ContractFee::total`]): what FEAT-0004's
+        /// The total the check showed ([`contracts::ContractFee::total`]): what the
         /// large-spend tick counts; a fee grown past it is refused before signing.
         fee_max: Duffs,
     },
-    /// A «Workshop» series (FEAT-0038): planned again fresh, then one write per instance, at
+    /// A «Workshop» series: planned again fresh, then one write per instance, at
     /// most four at a time; one password for all of it. `Done { what: DoneWhat::Series }` when
     /// it finishes or stops.
     NftBatch {
         target: series::SeriesTarget,
         kind: series::SeriesKind,
-        /// The total its check showed ([`series::SeriesPlan::total`]): FEAT-0004's tick counts
+        /// The total its check showed ([`series::SeriesPlan::total`]): the tick counts
         /// it; a series planned again past it is refused before its first write.
         fee_max: Duffs,
     },
@@ -3277,19 +3272,19 @@ pub enum Spend {
         contract: String,
         model: series::NewModel,
         mint: u32,
-        /// The total its check showed: FEAT-0004's tick counts it.
+        /// The total its check showed: the tick counts it.
         fee_max: Duffs,
     },
-    /// «Continue» a series stopped with writes left (a new password: BUG-7): what was sent
+    /// «Continue» a series stopped with writes left (a new password): what was sent
     /// without an answer is read first, nothing done is sent again. `Done { what: Series }`.
     ContinueSeries {
         id: u64,
         /// What is left, at one write's estimate ([`series::SeriesState::per_write`] × the
-        /// writes left): FEAT-0004's tick counts it.
+        /// writes left): the tick counts it.
         fee_max: Duffs,
     },
-    /// FEAT-0020-resend: «Send requests again» — the requests `identity` still owes after its
-    /// DashPay pair was replaced, to every contact owed one or to `contact` alone (R-8, R-9).
+    /// «Send requests again» — the requests `identity` still owes after its
+    /// DashPay pair was replaced, to every contact owed one or to `contact` alone.
     /// One at a time, as after the key change; the password is always asked. `Done { what:
     /// DoneWhat::Resend }` when the batch stops.
     ResendRequests {
@@ -3300,7 +3295,7 @@ pub enum Spend {
 
 impl Spend {
     /// Whether it asks for the wallet's password whatever "Password for every send" says: an App
-    /// Connect v2 sign-in, which cannot be undone for the identity (FEAT-0023 round 4, R-6).
+    /// Connect v2 sign-in, which cannot be undone for the identity.
     pub fn asks_password_always(&self) -> bool {
         matches!(
             self,
@@ -3313,7 +3308,7 @@ impl Spend {
     }
 
     /// Whether it takes the identity for its run, one change of the identity at a time: the
-    /// core refuses it before the password while another holds the identity (TECH-busy-guard).
+    /// core refuses it before the password while another holds the identity.
     pub fn takes_identity(&self) -> bool {
         match self {
             Spend::CreateIdentity { .. }
@@ -3426,39 +3421,39 @@ pub enum CoreError {
     /// The balance does not cover the amount and the fee.
     NotEnough,
     /// The token's price grew before the purchase was written: nothing was taken, and the new
-    /// price is in the token's row (FEAT-0019 T-2.5, АРХ-10).
+    /// price is in the token's row (АРХ-10).
     TokenPriceGrew,
     /// Platform refused the transition for a key or its signature: the identity's keys were
-    /// changed elsewhere (BUG-175). The identity is read again; nothing is tried again by itself.
+    /// changed elsewhere. The identity is read again; nothing is tried again by itself.
     KeysChanged,
     /// Wait for the first sync: the wallet does not know its coins yet.
     NotSynced,
     /// The network refused or the build failed; the text is for the details line.
     Failed(String),
-    /// A paid write went to the network and whether it went through is not known (BUG-205,
-    /// TECH-after-send-outcome): not a failure. The window offers no repeat; the person looks
-    /// first. Its History line is written once a read of it or its late answer shows it. The
-    /// words are the interface's; which write it was, the answer's `DoneWhat` says.
+    /// A paid write went to the network and whether it went through is not known: not a failure.
+    /// The window offers no repeat; the person looks first. Its History line is written once a read
+    /// of it or its late answer shows it. The words are the interface's; which write it was, the
+    /// answer's `DoneWhat` says.
     Unclear,
-    /// A write of this identity with this token went through, but which one is not proved
-    /// (BUG-205 r2 S1): an earlier one not known, or another device's. No repeat, as
-    /// [`CoreError::Unclear`]; the person checks History and the balance first.
+    /// A write of this identity with this token went through, but which one is not proved: an
+    /// earlier one not known, or another device's. No repeat, as [`CoreError::Unclear`]; the person
+    /// checks History and the balance first.
     UnclearWhich,
     /// Not an app request the wallet knows.
     BadLink,
     /// Too many wrong passwords in a row: the next one is taken after `until` (Unix seconds);
-    /// this one was not checked (FEAT-0002).
+    /// this one was not checked.
     TooManyTries {
         until: Timestamp,
     },
-    /// FEAT-0004 FR-7: a spend of more than the wallet's threshold, on mainnet, without the tick
+    /// A spend of more than the wallet's threshold, on mainnet, without the tick
     /// «I checked the amount and the recipient»: refused before the password, nothing done.
     LargeSpendNotConfirmed,
     /// This system cannot close the picture renderer in, so no picture from outside is drawn.
     PicturesOff(PicturesOff),
-    /// An app's link is refused before anything is shown or spent (FEAT-0023).
+    /// An app's link is refused before anything is shown or spent.
     AppLink(AppLinkRefusal),
-    /// A payment from «Mixed» is not sent because of its excess (FEAT-0030 АРХ-9а, AC-A12): with
+    /// A payment from «Mixed» is not sent because of its excess: with
     /// `suggested`, the excess is over the bound and `suggested` is an amount the same coins pay
     /// without one; without, the excess is not the one agreed to (a coin changed since the review)
     /// and `excess` is the one it would be now.
@@ -3466,13 +3461,12 @@ pub enum CoreError {
         excess: Duffs,
         suggested: Option<Duffs>,
     },
-    /// A contested name's fund is now `fund`, not the one agreed to: nothing was sent; ask again
-    /// (FEAT-0021 R-2).
+    /// A contested name's fund is now `fund`, not the one agreed to: nothing was sent; ask again.
     ContestFundChanged {
         fund: Duffs,
     },
     /// The name cannot be claimed as it stands now (taken, blocked, its vote closed to claims, or
-    /// already asked for by this wallet): nothing was sent (FEAT-0021).
+    /// already asked for by this wallet): nothing was sent.
     NameUnavailable(NameCheck),
 }
 
@@ -3488,7 +3482,7 @@ pub enum PicturesOff {
 }
 
 /// Which operation an [`Event::Done`] answers. The screens match on it without a catch-all: a new
-/// kind of answer has to be given a place (R-10).
+/// kind of answer has to be given a place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DoneWhat {
     AddressBook,
@@ -3501,10 +3495,10 @@ pub enum DoneWhat {
     /// `Spend::RegisterContract`: a contract registered (or not).
     Contract,
     /// `Spend::NftBatch` or `ContinueSeries`: a series finished or stopped. The reading core
-    /// reads its model again on it (FEAT-0038, the boundary of the two cores).
+    /// reads its model again on it (the boundary of the two cores).
     Series,
     CoreNode,
-    /// `AddCollection` / `RemoveCollection` (FEAT-0054).
+    /// `AddCollection` / `RemoveCollection`.
     Collection,
     Create,
     Delete,
@@ -3512,22 +3506,22 @@ pub enum DoneWhat {
     Disconnect,
     Gift,
     Identity,
-    /// `UpdateKeys`: the identity's keys changed (FEAT-0020).
+    /// `UpdateKeys`: the identity's keys changed.
     Keys,
-    /// `ResendRequests`: a batch of contact requests sent again stopped (FEAT-0020-resend).
+    /// `ResendRequests`: a batch of contact requests sent again stopped.
     Resend,
     /// `ReadIdentityKeys`: the identity was read from Platform again.
     KeysRead,
     Lock,
     Name,
     Note,
-    /// `Rebroadcast` (FEAT-0046).
+    /// `Rebroadcast`.
     Rebroadcast,
-    /// `SetAutoBackup`, and each automatic copy written or not (FEAT-0045).
+    /// `SetAutoBackup`, and each automatic copy written or not.
     AutoBackup,
     Password,
     PasswordEachSend,
-    /// FEAT-0004 FR-7: [`Command::SetLargeSpend`].
+    /// [`Command::SetLargeSpend`].
     LargeSpend,
     PoolTopUp,
     Profile,
@@ -3535,9 +3529,9 @@ pub enum DoneWhat {
     Resync,
     Send,
     SendToken,
-    /// `SetTaxTransfer`: an operation's tax category was written (FEAT-0012).
+    /// `SetTaxTransfer`: an operation's tax category was written.
     TaxCategory,
-    /// `TryFileAgain` / `StartFileOver`: a file set aside (BUG-204).
+    /// `TryFileAgain` / `StartFileOver`: a file set aside.
     LocalFile,
     ClaimToken,
     BuyToken,
@@ -3663,7 +3657,7 @@ pub enum Event {
     Done {
         what: DoneWhat,
         result: Result<(), CoreError>,
-        /// TECH-spend-flow: the `ask` of the [`Command::Spend`] this answers; `None` for an
+        /// The `ask` of the [`Command::Spend`] this answers; `None` for an
         /// answer to anything else. A paid window takes only the answer with its own number.
         ask: Option<u64>,
     },
@@ -3677,7 +3671,7 @@ pub enum Event {
     /// The answer to `Command::RestoreBackup`.
     BackupRestored(Result<backup::Restored, backup::BackupError>),
     IdentityKeyRevealed(Result<RevealedKey, CoreError>),
-    /// A funding of the Platform address went through (BUG-171): what the address gained, by
+    /// A funding of the Platform address went through: what the address gained, by
     /// its proved balance before and after, in duffs. Comes just before its
     /// `Done { what: DoneWhat::FundAddress }`; not at all when the amount is not known.
     AddressFunded {
@@ -3702,7 +3696,7 @@ pub enum Event {
         result: Result<NameCheck, CoreError>,
     },
     /// A masternode vote on one of the wallet's name requests ended: `result` is `Won`, `Lost` or
-    /// `Locked`, proved by the network (FEAT-0021, R-11: the Windows note and the History line).
+    /// `Locked`, proved by the network (the Windows note and the History line).
     NameContestEnded {
         identity: String,
         label: String,
@@ -3723,17 +3717,17 @@ pub enum Event {
         to: String,
         result: Result<String, CoreError>,
     },
-    /// The answer to `ListCoins` (FEAT-0013): the coins a Core payment may be made of.
+    /// The answer to `ListCoins`: the coins a Core payment may be made of.
     Coins {
         ask: u64,
         result: Result<Vec<Coin>, CoreError>,
     },
-    /// The answer to `PreviewMixed` (FEAT-0030).
+    /// The answer to `PreviewMixed`.
     MixedPreview {
         ask: u64,
         result: Result<MixedQuote, CoreError>,
     },
-    /// The answer to `PreviewMixedLock` (FEAT-0048 step 2).
+    /// The answer to `PreviewMixedLock`.
     MixedLockPreview {
         ask: u64,
         result: Result<MixedLockQuote, CoreError>,
@@ -3744,7 +3738,7 @@ pub enum Event {
     /// that did not match (the right word is not told).
     PhraseChecked {
         wrong: Option<usize>,
-        /// FEAT-0041 R-6: the BIP-39 passphrase typed is not the saved one.
+        /// The BIP-39 passphrase typed is not the saved one.
         passphrase_wrong: bool,
     },
     /// The answer to [`Command::FindToken`] or [`Command::SearchTokens`]: the tokens found for
@@ -3761,7 +3755,7 @@ pub enum Event {
 }
 
 impl Event {
-    /// TECH-spend-flow: this answer to the [`Command::Spend`] numbered `ask` carries it back
+    /// This answer to the [`Command::Spend`] numbered `ask` carries it back
     /// (a `Done`; other events are left as they are).
     pub fn answering(mut self, ask: u64) -> Self {
         if let Event::Done { ask: carried, .. } = &mut self {
@@ -3775,7 +3769,7 @@ impl Event {
 mod tests {
     use super::*;
 
-    /// BUG-55: the fee of a Core payment is of the coins it takes; with no coins known, the
+    /// The fee of a Core payment is of the coins it takes; with no coins known, the
     /// fee of spending them all.
     #[test]
     fn a_core_payment_costs_the_coins_it_takes() {
@@ -3824,7 +3818,7 @@ mod tests {
         fees.core_coins = vec![coin(1_000, 226), coin(500, 374), coin(300, 522)];
         assert_eq!(fees.core_payment_for(0), 226);
         assert_eq!(fees.core_payment_for(774), 226, "the coin and its fee");
-        // BUG-93: the amount becomes credits whole; every fee is on top of it.
+        // The amount becomes credits whole; every fee is on top of it.
         fees.identity_lock_min = 241_000;
         fees.identity_create = 175_000;
         fees.name_regular = 65_000;
@@ -3833,7 +3827,7 @@ mod tests {
         assert_eq!(fees.identity_fees_on_top(false), 175_000);
         assert_eq!(fees.identity_lock_for(1_000_000, true), 1_265_000);
         assert_eq!(fees.identity_lock_for(1_000_000, false), 1_175_000);
-        // BUG-97: what a name wants on the identity before it starts, less the margin on top.
+        // What a name wants on the identity before it starts, less the margin on top.
         assert_eq!(fees.name_credits_needed(), 40_000 + 125_000);
         assert_eq!(fees.identity_amount_least(true), 165_000 - 90_000);
         // Without a name: what makes the lock reach Platform's minimum.
@@ -3852,7 +3846,7 @@ mod tests {
             165_000 - 90_000,
             "a cheap last name does not lower the bar"
         );
-        // BUG-97, pass 12: the credits of attempts 1 and 2 did not finish, the third did.
+        // Pass 12: the credits of attempts 1 and 2 did not finish, the third did.
         fees.name_regular = 57_979;
         assert!(95_285 < fees.name_credits_needed(), "attempt 1");
         assert!(102_105 < fees.name_credits_needed(), "attempt 2");
@@ -3866,7 +3860,7 @@ mod tests {
         fees.identity_create = 1_000_000;
         assert_eq!(fees.identity_amount_least(false), 1, "never below a duff");
         assert_eq!(fees.top_up_on_top(), 10_000);
-        // BUG-93 review must 1: the lock of the least amount is Platform's minimum exactly.
+        // The lock of the least amount is Platform's minimum exactly.
         fees.top_up_lock_min = 50_500;
         assert_eq!(fees.top_up_amount_least(), 40_500);
         fees.top_up_lock_min = 9_000;
@@ -3890,7 +3884,7 @@ mod tests {
         );
         assert!(!printed.contains("abandon"));
         assert!(!printed.contains("hunter2"));
-        // FEAT-0042 AC-T-X5: the account's public key and its command print no value.
+        // The account's public key and its command print no value.
         let xpub = Xpub::new(
             "tpubDCtKfsNyRhULjZ9XMS4VKKtVcPdVDi8MKUbcSD9MJDyjRu1A".into(),
             "m/44'/1'/0'".into(),
@@ -3906,7 +3900,7 @@ mod tests {
             !printed.contains("tpub") && !printed.contains("hunter2"),
             "{printed}"
         );
-        // FEAT-0020 AC-T12: a revealed key and its command print no value.
+        // A revealed key and its command print no value.
         let key = RevealedKey {
             identity: "Id".into(),
             key_id: 2,

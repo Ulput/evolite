@@ -1,11 +1,11 @@
-//! Platform tokens (FEAT-0019): what the screens show of them, and the pure rules that the UI
+//! Platform tokens: what the screens show of them, and the pure rules that the UI
 //! and the core both keep — an amount with the token's decimals, and what refuses a send before
-//! the password (R-3, R-4). No network here: the core fills the facts, the screens read them.
+//! the password. No network here: the core fills the facts, the screens read them.
 
 use crate::Timestamp;
 
 /// A token amount in the token's smallest units (Platform's `TokenAmount`). Shown with the
-/// token's `decimals`, never as DASH (R-4).
+/// token's `decimals`, never as DASH.
 pub type TokenAmount = u64;
 
 /// What a token is, from its contract read with a proof.
@@ -20,7 +20,7 @@ pub struct TokenInfo {
     /// Its names as the issuer gave them: `(language code, singular form)` in the contract's
     /// order, capitalized already when the contract says so. The screen picks one ([`name_in`],
     /// review r1 of part 3, Should 2): the core does not know the interface's language. Platform has no ticker (architect, 2026-11-11), and anyone can call a token anything:
-    /// the screens show it with the short `token_id` and the issuer (R-8); the id is the only
+    /// the screens show it with the short `token_id` and the issuer; the id is the only
     /// unique key. Amounts are shown with the name beside them («100,00 · Evo Coffee»): the
     /// contract's plural form is not used, as Russian and Arabic need more forms than it gives
     /// (designer, 2026-11-11).
@@ -46,7 +46,7 @@ pub enum TokenOrigin {
     ByHand,
 }
 
-/// A token on the shown identity. `None` is "not known yet", never zero (AC-T5).
+/// A token on the shown identity. `None` is "not known yet", never zero.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct TokenRow {
     pub info: TokenInfo,
@@ -118,7 +118,7 @@ pub struct Offer {
     pub tiers: Vec<(TokenAmount, u64)>,
     /// One price for any count: no tiers shown.
     pub single: bool,
-    /// When it was read, in milliseconds (R-22).
+    /// When it was read, in milliseconds.
     pub read_ms: u64,
     /// How many units may still be made under the token's limit; `None`: no limit.
     pub left: Option<TokenAmount>,
@@ -163,7 +163,7 @@ pub fn quote(tiers: &[(TokenAmount, u64)], count: TokenAmount) -> Quote {
     }
 }
 
-/// How old a price may be at the confirmation (R-22): older, it is read again.
+/// How old a price may be at the confirmation: older, it is read again.
 pub const PRICE_FRESH_MS: u64 = 60_000;
 
 /// Whether a price read at `read_ms` is read again at `now_ms` before the confirmation.
@@ -174,7 +174,7 @@ pub fn stale(read_ms: u64, now_ms: u64) -> bool {
 /// Credits in one duff (10¹¹ credits are 1 DASH).
 pub const CREDITS_PER_DUFF: u64 = 1_000;
 
-/// A purchase's total in duffs, for FEAT-0004's confirmation threshold (T-2.6): what leaves the
+/// A purchase's total in duffs, for the confirmation threshold (T-2.6): what leaves the
 /// wallet, rounded up.
 pub fn purchase_total_duffs(credits: u64) -> u64 {
     credits.div_ceil(CREDITS_PER_DUFF)
@@ -183,7 +183,8 @@ pub fn purchase_total_duffs(credits: u64) -> u64 {
 /// Where the wallet's own search of the network for its tokens stands (UC-1а, R-11).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum SearchState {
-    /// Not on this network (where the network matrix turns tokens off (FEAT-0037)): nothing is searched and nothing is asked.
+    /// Not on this network (where the network matrix turns tokens off): nothing is searched and
+    /// nothing is asked.
     Off,
     /// Not started on this network yet: it starts when the tokens screen first opens.
     NotYet,
@@ -197,7 +198,7 @@ pub enum SearchState {
     Idle,
 }
 
-/// What a pass of the search is doing now (F, BUG-134/135).
+/// What a pass of the search is doing now (F).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum SearchStage {
     /// Reading the network's contracts: `checked` of `total`.
@@ -207,7 +208,7 @@ pub enum SearchStage {
     Balances { identity: u32, of: u32 },
 }
 
-/// BUG-345: why a pass stopped, for what «Search stopped» says — not «no connection» when the
+/// Why a pass stopped, for what «Search stopped» says — not «no connection» when the
 /// network did answer and this build could not read the answer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum SearchFailure {
@@ -238,7 +239,7 @@ pub struct TokenSearch {
     /// The last pass the person asked for ("Find my tokens") failed; the list is the one of
     /// `done`. A failed pass in the background says nothing.
     pub failed: bool,
-    /// BUG-345: why the last pass stopped (with [`SearchState::NoNetwork`]).
+    /// Why the last pass stopped (with [`SearchState::NoNetwork`]).
     pub failure: SearchFailure,
 }
 
@@ -258,7 +259,7 @@ impl TokenSearch {
     }
 }
 
-/// A token the person hid (BUG-230): what its row in «Hidden tokens» says, from the list kept on
+/// A token the person hid: what its row in «Hidden tokens» says, from the list kept on
 /// this computer — no read of the network.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct HiddenToken {
@@ -271,18 +272,17 @@ pub struct Tokens {
     pub rows: Vec<TokenRow>,
     pub search: TokenSearch,
     /// The followed tokens the person hid on the shown identity, in the list's order: «Hidden
-    /// tokens» under the list (BUG-230) and «Add a token» offer them back («Return to the
+    /// tokens» under the list and «Add a token» offer them back («Return to the
     /// list»).
     pub hidden: Vec<HiddenToken>,
-    /// The token page of the token asked for ([`crate::Command::ReadTokenPage`]), once read
-    /// (FEAT-0019 T-3.2).
+    /// The token page of the token asked for ([`crate::Command::ReadTokenPage`]), once read.
     pub page: Option<TokenPage>,
-    /// The page's last reads failed (BUG-222): of which token, and how many times in a row.
+    /// The page's last reads failed: of which token, and how many times in a row.
     /// The count grows with each failure, so the page tells a new one from one it has seen.
     pub page_failed: Option<TokenPageFailed>,
 }
 
-/// A token page that could not be read (BUG-222).
+/// A token page that could not be read.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct TokenPageFailed {
     pub token_id: String,
@@ -290,7 +290,8 @@ pub struct TokenPageFailed {
 }
 
 impl Tokens {
-    /// No tokens and no search (where the network matrix turns tokens off (FEAT-0037), or before the core reads anything).
+    /// No tokens and no search (where the network matrix turns tokens off, or before the core reads
+    /// anything).
     pub fn off() -> Self {
         Tokens {
             rows: Vec::new(),
@@ -315,7 +316,7 @@ pub enum IssuerAction {
     Price,
 }
 
-/// What the shown identity may do with an action or a setting (AC-T13).
+/// What the shown identity may do with an action or a setting.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Right {
     /// Alone: the button.
@@ -367,7 +368,7 @@ pub struct SettingView {
     pub to_no_one_allowed: bool,
 }
 
-/// «Check» under the frozen balances (BUG-222 QA): what was typed, as typed, and the answer.
+/// «Check» under the frozen balances: what was typed, as typed, and the answer.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct FrozenCheck {
     pub asked: String,
@@ -396,7 +397,7 @@ pub struct TokenPage {
     /// The contract's owner (base58) and whether it is the shown identity.
     pub owner: String,
     pub owner_is_me: bool,
-    /// The actions this identity has some part in; one it has none in is left out (R-15).
+    /// The actions this identity has some part in; one it has none in is left out.
     pub actions: Vec<(IssuerAction, Right)>,
     /// The token is paused now, proved.
     pub paused: bool,
@@ -407,9 +408,9 @@ pub struct TokenPage {
     pub tradeable: bool,
     /// Its names, a language each, as the fresh contract's conventions say them.
     pub names: Vec<TokenName>,
-    /// Frozen balances among those the wallet knows of, proved (Q2).
+    /// Frozen balances among those the wallet knows of, proved.
     pub frozen: Vec<String>,
-    /// The identity asked about by «Check» on this read, and the answer (BUG-222 QA).
+    /// The identity asked about by «Check» on this read, and the answer.
     pub checked: Option<FrozenCheck>,
     pub settings: Vec<SettingView>,
     /// When it was read, in milliseconds.
@@ -523,7 +524,7 @@ pub enum SettingChange {
 }
 
 impl SettingChange {
-    /// Hands a rule to «nobody»: for good, so the window asks for the tick (AC-T14).
+    /// Hands a rule to «nobody»: for good, so the window asks for the tick.
     pub fn to_no_one(&self) -> bool {
         matches!(
             self,
@@ -589,7 +590,7 @@ impl IssuerOp {
         })
     }
 
-    /// Cannot be undone: the window asks for «I understand» (R-23): burn, destroy frozen, pause,
+    /// Cannot be undone: the window asks for «I understand»: burn, destroy frozen, pause,
     /// a rule handed to «nobody».
     pub fn needs_tick(&self) -> bool {
         match self {
@@ -651,7 +652,7 @@ pub fn parse_amount(text: &str, decimals: u8) -> Result<TokenAmount, AmountError
     Ok(amount)
 }
 
-/// Why a token cannot be sent now; the words are the screen's (R-3).
+/// Why a token cannot be sent now; the words are the screen's.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TokenRefusal {
     /// The issuer paused the token.
@@ -684,7 +685,7 @@ pub struct Sender {
     pub fee: u64,
 }
 
-/// The first reason `amount` of `row` cannot be sent, checked before the password (R-3, R-5);
+/// The first reason `amount` of `row` cannot be sent, checked before the password;
 /// `None`: nothing stops it here (the recipient is checked on the network). `amount` `None`:
 /// nothing typed yet, only what stops any send.
 pub fn send_refusal(
@@ -744,7 +745,7 @@ mod tests {
         }
     }
 
-    /// AC-T12: a single price per unit; tiers: the largest not over the count; under the first,
+    /// A single price per unit; tiers: the largest not over the count; under the first,
     /// the minimum; an overflow refused, never wrapped.
     #[test]
     fn a_count_costs_by_its_tier() {
@@ -791,7 +792,7 @@ mod tests {
         fee: 2_000_000,
     };
 
-    /// AC-T4: shown with the token's decimals, read back the same, at the edges of `u64`.
+    /// Shown with the token's decimals, read back the same, at the edges of `u64`.
     #[test]
     fn amounts_go_to_text_and_back_without_loss() {
         assert_eq!(amount_text(125_000, 2), "1250.00");
@@ -855,7 +856,7 @@ mod tests {
         );
     }
 
-    /// AC-T3: pause, freeze, not transferable, no key, more than the balance, no credits —
+    /// Pause, freeze, not transferable, no key, more than the balance, no credits —
     /// refused before the password, in that order of what a person can do least about.
     #[test]
     fn a_send_is_refused_before_the_password() {
@@ -944,7 +945,7 @@ mod tests {
             ),
             Some(TokenRefusal::NoCredits)
         );
-        // Credits not known yet: no fee can be promised, so not now either (R-5).
+        // Credits not known yet: no fee can be promised, so not now either.
         assert_eq!(
             send_refusal(
                 &row(),

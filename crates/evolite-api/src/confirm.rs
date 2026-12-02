@@ -1,4 +1,4 @@
-//! FEAT-0004 FR-7 (М4): a spend of more than the wallet's threshold (1 DASH by default) on
+//! A spend of more than the wallet's threshold (1 DASH by default) on
 //! mainnet asks a tick before its password: «I checked the amount and the recipient». One
 //! function says what a spend sends out of the wallet in DASH; the form shows the tick by it and
 //! the core refuses without the tick by it, so the two never disagree.
@@ -16,7 +16,7 @@ pub const LARGE_SPEND_DEFAULT: Duffs = 100_000_000;
 /// Exhaustive, no `_`: a new kind of spend does not build until it is placed here.
 pub fn outgoing(op: &Spend, fees: &Fees) -> Option<Duffs> {
     match op {
-        // With what the fee takes at its rate (FEAT-0040: «Custom» up to 1 000 000 duffs per kB
+        // With what the fee takes at its rate («Custom» up to 1 000 000 duffs per kB
         // makes a big payment's fee count; the architect's 11-14 AC: «amount and fee»).
         Spend::Send {
             amount, fee_rate, ..
@@ -25,7 +25,7 @@ pub fn outgoing(op: &Spend, fees: &Fees) -> Option<Duffs> {
             let fee = fee_rate.map_or(fee, |rate| crate::fee_choice::at_rate(fee, rate));
             Some(amount.saturating_add(fee))
         }
-        // FEAT-0056 (A6): the tick by the total of all the rows and the fee of their outputs.
+        // The tick by the total of all the rows and the fee of their outputs.
         Spend::SendMany {
             recipients,
             fee_rate,
@@ -46,18 +46,18 @@ pub fn outgoing(op: &Spend, fees: &Fees) -> Option<Duffs> {
         } => Some(amount.saturating_add(*accept_excess)),
         Spend::TopUpIdentity { amount } => Some(*amount),
         Spend::FundAddress { amount } => Some(*amount),
-        // The lock: the amount and Platform's fees on top (BUG-93).
+        // The lock: the amount and Platform's fees on top.
         Spend::CreateIdentity { name, top_up } => {
             Some(fees.identity_lock_for(*top_up, name.is_some()))
         }
         Spend::Shield { amount, .. } => Some(*amount),
         Spend::Unshield { amount } | Spend::UnshieldToCore { amount } => Some(*amount),
         Spend::TopUpFromPool { amount } => Some(*amount),
-        // FEAT-0048: the whole exit leaves the pool.
+        // The whole exit leaves the pool.
         Spend::CreateIdentityFromPool { exit, .. } => Some(*exit),
-        // FEAT-0048: the wallet's own money goes back into its pool; nothing leaves it.
+        // The wallet's own money goes back into its pool; nothing leaves it.
         Spend::ShieldRefund => None,
-        // FEAT-0048 step 2: the coins leave Core whole, the excess with them.
+        // The coins leave Core whole, the excess with them.
         Spend::CreateIdentityFromMixed {
             amount,
             accept_excess,
@@ -77,10 +77,10 @@ pub fn outgoing(op: &Spend, fees: &Fees) -> Option<Duffs> {
         }
         // A claim on a contested name: its fund goes into the vote.
         Spend::AddName { contest_fund, .. } => *contest_fund,
-        // FEAT-0038 module V1: the most the registration takes, as its check showed it (with
+        // The most the registration takes, as its check showed it (with
         // keywords at 0.1 DASH each it may pass the threshold).
         Spend::RegisterContract { fee_max, .. } => Some(*fee_max),
-        // FEAT-0038: a series' credits, as its check showed them (architect: the series'
+        // A series' credits, as its check showed them (architect: the series'
         // estimate; for «Continue», what is left).
         Spend::NftBatch { fee_max, .. }
         | Spend::ContinueSeries { fee_max, .. }
@@ -171,7 +171,7 @@ mod tests {
         fees
     }
 
-    /// AC-T4: every kind of spend, the ones in DASH with what they take and the others `None`.
+    /// Every kind of spend, the ones in DASH with what they take and the others `None`.
     #[test]
     #[allow(
         clippy::too_many_lines,
@@ -195,7 +195,7 @@ mod tests {
                 send.clone(),
                 Some(150_000_000 + f.core_payment_for(150_000_000)),
             ),
-            // FEAT-0040: at a chosen rate, its fee at that rate.
+            // At a chosen rate, its fee at that rate.
             (
                 match send {
                     Spend::Send {
@@ -401,7 +401,7 @@ mod tests {
         }
     }
 
-    /// AC-T4: the match has no catch-all, so a new spend cannot slip through as «none».
+    /// The match has no catch-all, so a new spend cannot slip through as «none».
     #[test]
     fn the_match_names_every_spend() {
         let source = include_str!("confirm.rs");
@@ -428,7 +428,7 @@ mod tests {
         }
     }
 
-    /// AC-T6: raising or turning off takes the password; lowering or turning on does not.
+    /// Raising or turning off takes the password; lowering or turning on does not.
     #[test]
     fn only_a_weaker_threshold_takes_the_password() {
         assert!(weakens(Some(100), Some(101)), "raised");
@@ -455,8 +455,8 @@ mod tests {
         assert!(!asks_tick(&Spend::ResumeTopUp, &f, limit), "no amount");
     }
 
-    /// FEAT-0056 A6: the large-spend tick by the total of all the rows and the fee of their
-    /// outputs (each past the first 34 bytes more), at the chosen rate. FEAT-0056 А-2: the
+    /// The large-spend tick by the total of all the rows and the fee of their
+    /// outputs (each past the first 34 bytes more), at the chosen rate. The
     /// coins a payment takes and its size. Mutants: one output's fee, or the first row only → red.
     #[test]
     fn a_payment_to_several_is_reckoned_by_its_total_and_outputs() {

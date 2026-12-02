@@ -1,4 +1,4 @@
-//! Amounts in a currency (FEAT-0008): the rules the interface and the core share, in whole
+//! Amounts in a currency: the rules the interface and the core share, in whole
 //! numbers only — no floating point between a typed «25 USD» and the duffs that are signed.
 
 use crate::{Duffs, FiatRate, Timestamp};
@@ -12,7 +12,7 @@ pub const STALE_AFTER: Timestamp = 5 * 60;
 /// With «Send» or «Request an amount» open, the interface asks for the rate again when it is
 /// older than this, and not more often (architect, 2026-11-07).
 pub const ASK_AFTER: Timestamp = 4 * 60;
-/// The one switch of the rate asked for by need (FEAT-0008): `false` leaves only the
+/// The one switch of the rate asked for by need: `false` leaves only the
 /// 30-minute round, and [`ask_now`] never asks.
 pub const ASK_BY_NEED: bool = true;
 
@@ -26,7 +26,7 @@ pub fn fresh(rate: &FiatRate, now: Timestamp) -> bool {
 
 /// The rate a payment keeps (АРХ-2): the one «Summary» showed if it is in the setting's
 /// `currency` and fresh at signing; else the core's own under the same rule; else none.
-/// With the setting off (`currency` none) there is never one (AC-T1).
+/// With the setting off (`currency` none) there is never one.
 pub fn payment_rate(
     shown: Option<FiatRate>,
     own: Option<&FiatRate>,
@@ -40,7 +40,7 @@ pub fn payment_rate(
         .or_else(|| own.filter(|r| usable(r)).cloned())
 }
 
-/// Whether the interface should ask for the rate now (AC-T4): the screen that needs it is open,
+/// Whether the interface should ask for the rate now: the screen that needs it is open,
 /// the rate it has is older than [`ASK_AFTER`] (or there is none), and the last ask was at
 /// least [`ASK_AFTER`] ago.
 pub fn ask_now(
@@ -55,10 +55,10 @@ pub fn ask_now(
         && last_ask.is_none_or(|asked| now - asked >= ASK_AFTER)
 }
 
-/// Duffs for an amount in the currency, rounded down to a duff so as never to pay more
-/// (R-3, AC-T2): `minor` is the amount in the currency's smallest unit with `decimals` places
-/// (2500 with 2 for 25.00 USD). None when the price is not above zero or the result does not
-/// fit: typing in the currency is then unavailable, never a panic.
+/// Duffs for an amount in the currency, rounded down to a duff so as never to pay more: `minor` is
+/// the amount in the currency's smallest unit with `decimals` places (2500 with 2 for 25.00 USD).
+/// None when the price is not above zero or the result does not fit: typing in the currency is then
+/// unavailable, never a panic.
 pub fn duffs_for(minor: i128, decimals: u32, price: i64) -> Option<Duffs> {
     if price <= 0 || minor < 0 || decimals > 8 {
         return None;
@@ -70,7 +70,7 @@ pub fn duffs_for(minor: i128, decimals: u32, price: i64) -> Option<Duffs> {
 }
 
 /// `duffs` in the currency's hundredths, rounded to the nearest (half away from zero), for the
-/// «≈» beside an amount (AC-T2). None on overflow.
+/// «≈» beside an amount. None on overflow.
 pub fn cents_of(duffs: Duffs, price: i64) -> Option<i128> {
     let micro = (duffs as i128).checked_mul(price as i128)? / DUFFS_PER_DASH;
     // `micro` is hundred-millionths of the currency: a cent is 1 000 000 of them.
@@ -79,12 +79,12 @@ pub fn cents_of(duffs: Duffs, price: i64) -> Option<i128> {
     Some(if micro < 0 { -cents } else { cents })
 }
 
-/// Whether `duffs` is worth less than half a cent: shown as «< 0,01» (AC-T2).
+/// Whether `duffs` is worth less than half a cent: shown as «< 0,01».
 pub fn below_a_cent(duffs: Duffs, price: i64) -> bool {
     duffs != 0 && cents_of(duffs, price) == Some(0)
 }
 
-/// The keys that get the rate now as operations first seen in this session (R-4, AC-T6).
+/// The keys that get the rate now as operations first seen in this session.
 ///
 /// - `at_unlock`: the keys of the first snapshot after the unlock; they never get one, so old
 ///   and restored operations keep none.
@@ -196,7 +196,7 @@ mod tests {
         );
     }
 
-    /// AC-T9: a rate never shows its price or time in `Debug` — of a payment, of a line.
+    /// A rate never shows its price or time in `Debug` — of a payment, of a line.
     #[test]
     fn debug_names_the_currency_only() {
         let rate = usd(3_078_123_456, 1_700_000_123);

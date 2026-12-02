@@ -1,4 +1,4 @@
-//! What a Core payment from chosen coins will take (FEAT-0013, path 2): the form shows it in
+//! What a Core payment from chosen coins will take (path 2): the form shows it in
 //! «Summary» and the last look, and the core refuses a set that cannot pay before building.
 //! The same rule as key-wallet's `LargestFirst` within the set: the largest coins until they
 //! cover the amount and the fee of that many inputs; «Max» (`All`) every coin, no change.
@@ -39,7 +39,7 @@ impl Fees {
     }
 }
 
-/// The plan for `amount` from coins of `values` (any order), or how much is short (R-5).
+/// The plan for `amount` from coins of `values` (any order), or how much is short.
 /// With `all` («Max»), every coin, and the amount is what is left after the fee.
 pub fn coin_plan(
     values: &[Duffs],
@@ -84,7 +84,7 @@ pub fn coin_plan(
     Err(amount.saturating_add(fee).saturating_sub(total))
 }
 
-/// «Max» of the chosen coins: what they hold less the fee of spending them all (R-7).
+/// «Max» of the chosen coins: what they hold less the fee of spending them all.
 pub fn max_of(values: &[Duffs], fee_of: impl Fn(usize) -> Duffs) -> Duffs {
     let total: Duffs = values.iter().sum();
     total.saturating_sub(fee_of(values.len())).max(0)
@@ -127,7 +127,7 @@ mod tests {
         assert_eq!(short, 374);
     }
 
-    /// R-11: a payment's `Debug` names how many coins were chosen, never which.
+    /// A payment's `Debug` names how many coins were chosen, never which.
     #[test]
     fn debug_counts_the_chosen_coins_only() {
         let outpoint = format!("{}:1", "ab".repeat(32));

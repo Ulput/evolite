@@ -1,4 +1,4 @@
-//! FEAT-0040: the fee of a Core payment to an address, for advanced users — «Normal», «Higher»
+//! The fee of a Core payment to an address, for advanced users — «Normal», «Higher»
 //! or «Custom», in duffs per kB. One place for the presets and the bounds: the form refuses what
 //! the core refuses.
 
