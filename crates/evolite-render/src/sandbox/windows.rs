@@ -128,7 +128,7 @@ unsafe impl Sync for Sid {}
 fn container() -> io::Result<&'static Sid> {
     static SID: OnceLock<Result<Sid, i32>> = OnceLock::new();
     let sid = SID.get_or_init(|| {
-        // CI on a fresh windows-latest runner, BUG-168's tests: two processes creating the
+        // CI on a fresh windows-latest runner, the orphan tests: two processes creating the
         // profile at once both failed (0x8007000A ERROR_BAD_ENVIRONMENT, 0x80070002 not
         // found), the profile half made by the other. The lock above is per process; the
         // creation is held under a mutex of the session too, and a failure is tried again
@@ -349,7 +349,7 @@ impl Sandboxed {
         (ok != 0 && code != STILL_ACTIVE as u32).then_some(code)
     }
 
-    /// The worker's process id (BUG-168: a test follows it after its parent is gone).
+    /// The worker's process id (a test follows it after its parent is gone).
     pub fn id(&self) -> u32 {
         // SAFETY: as above.
         unsafe {
@@ -360,7 +360,7 @@ impl Sandboxed {
     }
 
     /// Whether the worker is in its own job, the one that ends it when the wallet's handle
-    /// closes (BUG-168), not only in one it inherited.
+    /// closes, not only in one it inherited.
     pub fn in_its_job(&self) -> bool {
         self._job.holds(self.process.as_raw_handle() as HANDLE)
     }
@@ -394,7 +394,7 @@ pub fn spawn(
         Reserved: 0,
     };
     let mitigations: u64 = MITIGATIONS | if win32k_off { WIN32K_OFF } else { 0 };
-    // The job first, and the worker created in it (BUG-168): with the job put on after
+    // The job first, and the worker created in it: with the job put on after
     // creation, a wallet that ended in between left the worker suspended for good — three
     // times on 2026-11-14, each holding the executable. Its handle closes with the wallet,
     // however the wallet ends, and the job's kill-on-close ends the worker.
@@ -484,7 +484,7 @@ pub fn spawn(
         }
         let process = OwnedHandle::from_raw_handle(info.hProcess);
         let thread = Handle(info.hThread);
-        // BUG-168's test: the wallet ends right here, the worker created and not yet running,
+        // The orphan test: the wallet ends right here, the worker created and not yet running,
         // as `--screenshot` or a test that ends while the art pool starts one. Debug builds only.
         #[cfg(debug_assertions)]
         if std::env::var_os("EVOLITE_RENDER_EXIT_AFTER_CREATE").is_some() {

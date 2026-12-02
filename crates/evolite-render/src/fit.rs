@@ -1,4 +1,4 @@
-//! «Fit into the record» (FEAT-0038 R-21, the architect's answers 1–3): a picture too large
+//! «Fit into the record» (the architect's answers 1–3): a picture too large
 //! for a model's write is made into a smaller copy that fits, here in the worker — the wallet
 //! never decodes it. The copy is encoded from pixels, so nothing of the file's metadata goes
 //! with it; an animation gives its first frame.
@@ -99,7 +99,7 @@ fn first_frame(bytes: &[u8], format: Format, limits: &Limits) -> Result<RgbaImag
                 still(ImageFormat::WebP)
             }
         }
-        // Vector pictures and models are never made smaller here (R-21).
+        // Vector pictures and models are never made smaller here.
         Format::Svg | Format::Glb => Err(RenderError::Unsupported),
     }
 }
@@ -359,7 +359,7 @@ mod tests {
         );
     }
 
-    /// AC-A21: a JPEG with an EXIF geotag gives a copy with neither «Exif» nor «GPS» in it.
+    /// A JPEG with an EXIF geotag gives a copy with neither «Exif» nor «GPS» in it.
     #[test]
     fn the_copy_has_no_exif() {
         let clean = encoded(photo(1200, 900), ImageFormat::Jpeg);
