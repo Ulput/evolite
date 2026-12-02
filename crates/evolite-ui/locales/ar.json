@@ -3319,5 +3319,6 @@
   "We search by any part: the start, the end or the middle": "نبحث بأي جزء: البداية أو النهاية أو الوسط",
   "Earlier addresses · {}": "العناوين السابقة · {}",
   "Always shown from": "العرض دائمًا من",
-  "Its pictures are drawn without asking": "تُعرض صوره دون سؤال"
+  "Its pictures are drawn without asking": "تُعرض صوره دون سؤال",
+  "This coin is a masternode's collateral: spending it stops the node": "هذه العملة ضمان لعقدة رئيسية: إنفاقها يوقف العقدة"
 }

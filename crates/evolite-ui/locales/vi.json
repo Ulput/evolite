@@ -3074,5 +3074,6 @@
   "We search by any part: the start, the end or the middle": "Tìm theo bất kỳ phần nào: đầu, cuối hoặc giữa",
   "Earlier addresses · {}": "Địa chỉ trước đây · {}",
   "Always shown from": "Luôn hiện từ",
-  "Its pictures are drawn without asking": "Hình của bên này được hiện mà không hỏi"
+  "Its pictures are drawn without asking": "Hình của bên này được hiện mà không hỏi",
+  "This coin is a masternode's collateral: spending it stops the node": "Đồng này là tài sản thế chấp của masternode: tiêu nó thì node ngừng hoạt động"
 }

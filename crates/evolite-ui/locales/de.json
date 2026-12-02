@@ -3123,5 +3123,6 @@
   "We search by any part: the start, the end or the middle": "Wir suchen nach jedem Teil: Anfang, Ende oder Mitte",
   "Earlier addresses · {}": "Frühere Adressen · {}",
   "Always shown from": "Immer anzeigen von",
-  "Its pictures are drawn without asking": "Seine Bilder werden ohne Nachfrage gezeigt"
+  "Its pictures are drawn without asking": "Seine Bilder werden ohne Nachfrage gezeigt",
+  "This coin is a masternode's collateral: spending it stops the node": "Diese Münze ist die Sicherheit eines Masternodes: Wird sie ausgegeben, hört der Node auf zu arbeiten"
 }

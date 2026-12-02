@@ -131,6 +131,10 @@ pub struct Chain {
     /// SPV item 3: the coins this chain locked for platform-wallet's builders not to take (not
     /// final), with how many builds under way hold each: [`crate::convert::freeze_unfinal`].
     frozen: Arc<Mutex<Frozen>>,
+    /// FEAT-0070 R-4: the collateral outpoints of the wallet's own masternodes, as the masternode
+    /// list last showed them ([`Self::set_collateral_outpoints`]); none until it is read.
+    collateral_outpoints:
+        Arc<std::sync::RwLock<std::collections::BTreeSet<key_wallet::dashcore::OutPoint>>>,
     /// The network's contracts kept on this computer (FEAT-0031 C5), opened with the store.
     contracts: Mutex<Option<Arc<crate::platform::contracts::ContractCache>>>,
     /// W7 «Given»: which model a Workshop copy is of — read once, kept (it never changes).
@@ -226,6 +230,7 @@ impl Default for Chain {
             stored_history: Default::default(),
             persister: Mutex::new(None),
             frozen: Default::default(),
+            collateral_outpoints: Default::default(),
             contracts: Mutex::new(None),
             instance_models: Mutex::new(std::collections::HashMap::new()),
             workshop_pictures: Mutex::new(Vec::new()),
@@ -732,6 +737,7 @@ impl Chain {
                 &mut state.core_wallet,
                 |txid| self.instant_lock_verified(txid),
                 keep_trusted,
+                &self.collateral(),
                 &mut held,
             );
             // TECH-finality-journal: counts of coins only. Only a payment to a contact keeps our
@@ -1282,6 +1288,29 @@ impl Chain {
         ))
     }
 
+    /// FEAT-0070 R-4: the collateral outpoints of the wallet's own masternodes, as the masternode
+    /// list was last read — every status but Retired (Pending and Unknown too: until the list
+    /// reaches a node's registration it is held), the whole set, which replaces the one before.
+    pub fn set_collateral_outpoints(
+        &self,
+        outpoints: std::collections::BTreeSet<key_wallet::dashcore::OutPoint>,
+    ) {
+        *self
+            .collateral_outpoints
+            .write()
+            .unwrap_or_else(|e| e.into_inner()) = outpoints;
+    }
+
+    /// FEAT-0070 R-4: what a payment leaves alone ([`crate::convert::Collateral`]).
+    pub fn collateral(&self) -> crate::convert::Collateral {
+        crate::convert::Collateral::new(
+            self.collateral_outpoints
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone(),
+        )
+    }
+
     /// FEAT-0049 r1, r2: where a withdrawal to the wallet's own Core balance goes — the next
     /// unused address of the BIP44 account's change chain, not the one «Receive» shows,
     /// reserved until the payout so no other withdrawal and no payment's change takes it
@@ -1404,9 +1433,12 @@ impl Chain {
         use key_wallet::wallet::managed_wallet_info::coin_selection::SelectionStrategy;
         // The candidates are ours to give, and the accounts only keep the books (`true`): left to
         // itself the builder takes any coin marked locked, verified or not (BUG-111).
-        let coins = crate::convert::payable_coins(&wallet.state().await.core_wallet, |txid| {
-            self.instant_lock_verified(txid)
-        });
+        let collateral = crate::convert::collateral_for(self.collateral(), chosen);
+        let coins = crate::convert::payable_coins(
+            &wallet.state().await.core_wallet,
+            |txid| self.instant_lock_verified(txid),
+            &collateral,
+        );
         // Coins of the mixing account not fully mixed go only alone, chosen by hand (FEAT-0030
         // AC-A6); then that account signs them too, and the change goes to the first source.
         let mut sources = SEND_FUNDING_SOURCES.to_vec();

@@ -1773,7 +1773,7 @@ async fn a_payment_takes_no_coin_with_an_unverified_instant_lock() {
             .utxos
             .insert(mixed.outpoint, mixed);
         assert_eq!(
-            crate::convert::payable_coins(&state.core_wallet, |_| false),
+            crate::convert::payable_coins(&state.core_wallet, |_| false, &Default::default()),
             vec![mined.clone()]
         );
     }

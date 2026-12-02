@@ -3123,5 +3123,6 @@
   "We search by any part: the start, the end or the middle": "हम किसी भी हिस्से से खोजते हैं: शुरुआत, अंत या बीच से",
   "Earlier addresses · {}": "पिछले पते · {}",
   "Always shown from": "हमेशा दिखाएँ",
-  "Its pictures are drawn without asking": "इसकी तस्वीरें बिना पूछे दिखती हैं"
+  "Its pictures are drawn without asking": "इसकी तस्वीरें बिना पूछे दिखती हैं",
+  "This coin is a masternode's collateral: spending it stops the node": "यह सिक्का मास्टरनोड की ज़मानत है: इसे खर्च करने पर नोड काम करना बंद कर देगा"
 }
