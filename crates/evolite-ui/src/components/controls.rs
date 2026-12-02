@@ -27,6 +27,89 @@ pub fn option_card(
     )
 }
 
+/// An [`option_card`] `width` wide whatever its words, the detail wrapping inside (BUG-362: a
+/// card as wide as its words went past the window in German, and two cards of a column were not
+/// one width). Drawn as [`option_card`]: icon 18, title 13 SemiBold, a mono line 11; selected —
+/// raised with an ink border.
+pub struct WrappingOptionCard<'a> {
+    pub icon: &'a str,
+    pub title: &'a str,
+    pub detail: &'a str,
+    pub selected: bool,
+    pub width: f32,
+}
+
+impl WrappingOptionCard<'_> {
+    pub fn show(self, ui: &mut Ui, a: &mut Assets) -> Response {
+        let p = a.p;
+        let color = if self.selected { p.text } else { p.muted };
+        let back = ui.painter().add(egui::Shape::Noop);
+        let inner = egui::Frame::new()
+            .inner_margin(egui::Margin {
+                left: CARD_LEFT as i8,
+                right: CARD_RIGHT as i8,
+                top: 9,
+                bottom: 9,
+            })
+            .show(ui, |ui| {
+                ui.set_width(self.width - CARD_LEFT - CARD_RIGHT);
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = CARD_ICON - 18.0;
+                    let (spot, _) = ui.allocate_exact_size(vec2(18.0, 34.0), Sense::hover());
+                    let icon_rect = Rect::from_center_size(spot.center(), vec2(18.0, 18.0));
+                    a.icons
+                        .icon(self.icon, color, &p, 18.0)
+                        .paint_at(ui, icon_rect);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.add(
+                            egui::Label::new(super::txt(self.title, 13.0, Weight::SemiBold, color))
+                                .selectable(false),
+                        );
+                        ui.add(
+                            egui::Label::new(
+                                super::txt(self.detail, 11.0, Weight::Regular, color)
+                                    .font(mono(11.0, Weight::Regular)),
+                            )
+                            .wrap()
+                            .selectable(false),
+                        );
+                    });
+                });
+            });
+        let rect = inner.response.rect;
+        let resp = ui.interact(
+            rect,
+            ui.id().with(("option-card", self.title)),
+            Sense::click(),
+        );
+        named_choice(
+            &resp,
+            egui::WidgetType::RadioButton,
+            self.selected,
+            self.title,
+        );
+        let (fill, stroke) = if self.selected {
+            (p.raised, p.ink)
+        } else if resp.hovered() {
+            (p.raised, p.line)
+        } else {
+            (p.bg, p.line)
+        };
+        ui.painter().set(
+            back,
+            egui::epaint::RectShape::new(
+                rect,
+                CornerRadius::same(12),
+                fill,
+                Stroke::new(1.0, stroke),
+                StrokeKind::Inside,
+            ),
+        );
+        resp
+    }
+}
+
 /// The padding of an option card left of its icon and right of its words.
 const CARD_LEFT: f32 = 14.0;
 const CARD_RIGHT: f32 = 16.0;

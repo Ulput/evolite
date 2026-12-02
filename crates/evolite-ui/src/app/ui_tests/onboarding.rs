@@ -78,6 +78,44 @@ fn the_first_run_mode_preset_shows_the_question() {
     );
 }
 
+/// BUG-362: «Simple mode» and «Advanced mode» are one width — the column's, not their words' —
+/// at 1280, 1024 and 800, and in German at 800 the longer card stays in the window (its words
+/// wrap). Mutant: each card as wide as its words → red.
+#[test]
+fn the_mode_cards_are_one_width_and_fit_the_window() {
+    for (lang, width) in [("en", 1280.0), ("en", 1024.0), ("en", 800.0), ("de", 800.0)] {
+        let (_turn, mut kit) = demo_app("first-run-mode", lang);
+        kit.set_size(egui::vec2(width, 440.0));
+        let l = crate::i18n::Lang::from_code(lang).expect("a language");
+        let names = ["Simple mode", "Advanced mode"].map(|k| crate::i18n::t_in(l, k).into_owned());
+        let cards = |kit: &Kit| -> Vec<egui::Rect> {
+            kit.query_all_by_role(Role::RadioButton)
+                .filter(|n| {
+                    names
+                        .iter()
+                        .any(|m| n.accesskit_node().label().as_deref() == Some(m))
+                })
+                .map(|n| n.rect())
+                .collect()
+        };
+        wait_for(&mut kit, "the cards", |kit| cards(kit).len() == 2);
+        kit.run_steps(2);
+        let cards = cards(&kit);
+        let window = kit.ctx.content_rect();
+        assert_eq!(cards.len(), 2, "{lang} {width}");
+        assert!(
+            (cards[0].width() - cards[1].width()).abs() < 0.5,
+            "{lang} {width}: one width, {cards:?}"
+        );
+        for card in &cards {
+            assert!(
+                card.left() >= window.left() && card.right() <= window.right(),
+                "{lang} {width}: {card:?} in {window:?}"
+            );
+        }
+    }
+}
+
 /// FEAT-0050 A1 (UC-1): the very first run — no wallet here or on the other network — asks
 /// «What suits you better?» before «Create / Restore»; «Continue» keeps the choice (Simple unless
 /// Advanced is picked) and the Welcome's ways in follow; it is not asked again.
