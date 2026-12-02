@@ -97,6 +97,7 @@ Three checks, one per system, each running its commands in this order:
 | | `cargo test --workspace --locked --features evolite-ui/dev-tools --no-fail-fast` |
 | | `umask 0002 && cargo test --workspace --locked private_folders` |
 | | `cargo clippy --workspace --all-targets --locked -- -D warnings` (the code under `cfg(target_os = "macos")`) |
+| `coverage` | on pushes to `dev` and by hand only, beside the others: `cargo llvm-cov --workspace --locked --features evolite-ui/dev-tools --no-report`, then the report — see "Test coverage" |
 
 The lints are set once for the workspace (`[workspace.lints]` in `Cargo.toml`): clippy's default
 set, every warning an error in CI. When a lint is wrong for one place, allow it on that item only,
@@ -113,6 +114,26 @@ fn sign_transition(/* … */) {}
 A new Rust release is taken on purpose, in a small pull request of its own: `channel` in
 `rust-toolchain.toml` (and the release in `linux-check/Dockerfile`), with the fixes its new
 lints ask for.
+
+### Test coverage
+
+How much of the code the tests run, by crate — a baseline: nothing fails on the numbers. CI's
+`coverage` check measures every push to `dev`; the run's page has the lines by crate, and the
+artifact `coverage` the whole report: `coverage-summary.txt`, `coverage.json`, `coverage-html/`
+(open `coverage-html/html/index.html`). Locally, with
+[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) 0.9.2 and the toolchain's
+`llvm-tools-preview` component (installing either asks the customer first):
+
+```sh
+cargo llvm-cov --workspace --locked --features evolite-ui/dev-tools --no-report
+cargo llvm-cov report --json --output-path coverage.json --ignore-filename-regex '(^|/)(vendor|\.cargo|\.rustup)/'
+python3 scripts/coverage-summary.py coverage.json --modules 20
+```
+
+The instrumented build lives in `<target>/llvm-cov-target`, beside the ordinary one: count on
+its size on a full disk. `evolite-ui`'s line is apart — its code is mostly drawn, and kittest
+runs it on the demo core. `--modules N` lists the N least covered files of the core and the
+chain with 50 lines or more: where untested paths are likely.
 
 ## Architecture
 
