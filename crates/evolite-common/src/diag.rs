@@ -276,6 +276,12 @@ pub enum Record {
     SyncStale {
         minutes: u32,
     },
+    /// FEAT-0067: a pass of the Platform history found this many withdrawals of identities on
+    /// their way to Core (once each time the number changes). The number only: no id, amount,
+    /// address or index.
+    WithdrawalsOnTheirWay {
+        count: u32,
+    },
     /// SPV item 3 (TECH-finality-journal): a build of platform-wallet's own (`asset_lock` or
     /// `contact_pay`) began with the coins not final frozen — how many coins were in a block,
     /// InstantSend-locked by a lock verified in this run, locked by one not verified, and how many
@@ -642,6 +648,9 @@ impl Record {
                 "enough": enough, "reason": reason, "held": (*held).map(rough),
             }),
             Record::SyncStale { minutes } => json!({ "k": "sync_stale", "minutes": minutes }),
+            Record::WithdrawalsOnTheirWay { count } => {
+                json!({ "k": "withdrawals_on_their_way", "count": count })
+            }
             Record::FinalCoins {
                 build,
                 confirmed,

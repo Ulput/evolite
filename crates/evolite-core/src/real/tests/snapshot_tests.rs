@@ -1,5 +1,37 @@
 use super::*;
 
+/// FEAT-0067 R-3, AC-T3: a withdrawal on its way — just sent, queued, signed, expired and
+/// signed again — has the next pass in a minute; with every one complete or failed, and with
+/// other lines only, in ten.
+#[test]
+fn a_withdrawal_on_its_way_reads_platform_every_minute() {
+    use journal::WithdrawalStatus::*;
+    let line = |status| journal::Entry {
+        what: journal::What::Withdrawal { to: "yA".into() },
+        status,
+        ..Default::default()
+    };
+    for status in [
+        None,
+        Some(Queued),
+        Some(Pooled),
+        Some(Broadcasted),
+        Some(Expired),
+    ] {
+        let lines = [line(Some(Complete)), line(status)];
+        assert_eq!(history_every(&lines), WITHDRAWAL_EVERY, "{status:?}");
+    }
+    let done = [line(Some(Complete)), line(Some(Failed))];
+    assert_eq!(history_every(&done), HISTORY_EVERY, "all final");
+    let other = [journal::Entry {
+        what: journal::What::Credits { to: "@a".into() },
+        status: Some(Queued),
+        ..Default::default()
+    }];
+    assert_eq!(history_every(&other), HISTORY_EVERY, "not a withdrawal");
+    assert_eq!(history_every(&[]), HISTORY_EVERY, "nothing");
+}
+
 /// BUG-64 review r2 should 1: a rescan is finished only once the wallet's filters are back
 /// where they stood when it was asked — not while they climb, not for another wallet; a
 /// second one asked meanwhile adds what it is for; a wallet switch drops what was owed.

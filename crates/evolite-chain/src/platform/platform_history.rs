@@ -568,8 +568,11 @@ impl Requests {
 /// address per script). Never by amount or time. Both lines then point at each other; the
 /// withdrawal says it was paid and the payout names the identity. `unlocks`: the index of each
 /// asset unlock of the wallet, by txid. `identity`: an identity of the wallet as the card names
-/// it. A withdrawal Platform has not finished, as far as the last proved read knows, stays
-/// waiting even if a matching unlock is here.
+/// it. FEAT-0067: a withdrawal Platform has signed but not yet called complete (`Broadcasted`,
+/// or `Expired` and signed again — the same payout, Core mines one per index) pairs only with a
+/// payout that is final here — a checked InstantLock or a block with a checked ChainLock — and
+/// its line then reads «Paid out» before Platform says so. Any other withdrawal not finished, as
+/// far as the last proved read knows, stays waiting even if a matching unlock is here.
 pub fn link_payouts(
     history: &mut [evolite_api::Activity],
     entries: &[Entry],
@@ -578,7 +581,16 @@ pub fn link_payouts(
 ) {
     let finished: std::collections::HashMap<(u64, &str), &Entry> = entries
         .iter()
-        .filter(|e| e.status == Some(WithdrawalStatus::Complete))
+        .filter(|e| {
+            matches!(
+                e.status,
+                Some(
+                    WithdrawalStatus::Complete
+                        | WithdrawalStatus::Broadcasted
+                        | WithdrawalStatus::Expired
+                )
+            )
+        })
         .filter_map(|e| match &e.what {
             What::Withdrawal { to } => Some(((e.transaction_index?, to.as_str()), e)),
             _ => None,
@@ -593,16 +605,28 @@ pub fn link_payouts(
         let Some(entry) = finished.get(&(*index, to)) else {
             continue;
         };
+        let early = entry.status != Some(WithdrawalStatus::Complete);
+        if early
+            && !matches!(
+                act.proof,
+                evolite_api::Proof::InstantLock | evolite_api::Proof::ChainLock
+            )
+        {
+            continue;
+        }
         let Some(line) = entry.line.map(crate::journal::line_key) else {
             continue;
         };
-        paid.insert(line.clone(), (act.key.clone(), act.block));
+        paid.insert(line.clone(), (act.key.clone(), act.block, early));
         let detail = act.detail.get_or_insert_default();
         detail.link = Some(line);
         detail.identity = entry.identity.as_deref().and_then(&identity);
     }
     for act in history.iter_mut() {
-        if let Some((payout, block)) = paid.remove(&act.key) {
+        if let Some((payout, block, early)) = paid.remove(&act.key) {
+            if early && let evolite_api::ActivityKind::Withdrawal { status, .. } = &mut act.kind {
+                *status = Some(evolite_api::WithdrawalState::Complete);
+            }
             let detail = act.detail.get_or_insert_default();
             detail.link = Some(payout);
             detail.payout = Some(evolite_api::Payout { block });
@@ -978,15 +1002,58 @@ mod tests {
     /// without an index or not finished by the last proved read: no pair, however alike.
     #[test]
     fn nothing_pairs_without_the_same_index_and_address() {
-        use WithdrawalStatus::{Broadcasted, Complete};
+        use WithdrawalStatus::{Broadcasted, Complete, Pooled, Queued};
         let cases = [
-            (withdrawal(1, Some(99), Complete, "yA"), "wrong index"),
-            (withdrawal(1, Some(10), Complete, "yB"), "wrong address"),
-            (withdrawal(1, None, Complete, "yA"), "no index read"),
-            (withdrawal(1, Some(10), Broadcasted, "yA"), "not finished"),
+            (
+                withdrawal(1, Some(99), Complete, "yA"),
+                Proof::ChainLock,
+                "wrong index",
+            ),
+            (
+                withdrawal(1, Some(10), Complete, "yB"),
+                Proof::ChainLock,
+                "wrong address",
+            ),
+            (
+                withdrawal(1, None, Complete, "yA"),
+                Proof::ChainLock,
+                "no index read",
+            ),
+            (
+                withdrawal(1, Some(10), Queued, "yA"),
+                Proof::ChainLock,
+                "not signed",
+            ),
+            (
+                withdrawal(1, Some(10), Pooled, "yA"),
+                Proof::ChainLock,
+                "not signed",
+            ),
+            // FEAT-0067: signed, but its payout here is not final.
+            (
+                withdrawal(1, Some(10), Broadcasted, "yA"),
+                Proof::Mempool,
+                "not final",
+            ),
+            (
+                withdrawal(1, Some(10), Broadcasted, "yA"),
+                Proof::InBlock,
+                "not final",
+            ),
+            (
+                withdrawal(1, Some(10), Broadcasted, "yA"),
+                Proof::InstantLockChecking,
+                "lock not checked",
+            ),
         ];
-        for (entry, why) in cases {
-            let mut history = vec![line_of(&entry), payout("t10", "yA", 100)];
+        for (entry, proof, why) in cases {
+            let mut history = vec![
+                line_of(&entry),
+                Activity {
+                    proof,
+                    ..payout("t10", "yA", 100)
+                },
+            ];
             let unlocks = [("t10".to_string(), 10)].into();
             link_payouts(&mut history, std::slice::from_ref(&entry), &unlocks, named);
             assert_eq!(link_of(&history[0]), None, "{why}");
@@ -997,6 +1064,58 @@ mod tests {
                 "{why}"
             );
         }
+    }
+
+    fn status_of(act: &Activity) -> Option<evolite_api::WithdrawalState> {
+        match act.kind {
+            ActivityKind::Withdrawal { status, .. } => status,
+            _ => None,
+        }
+    }
+
+    /// FEAT-0067: a withdrawal Platform signed (`Broadcasted`, or `Expired` and signed again)
+    /// pairs with its payout once that is final here — a checked InstantLock or a ChainLock —
+    /// and reads «Paid out» before Platform says `Complete`; one line, one payout.
+    #[test]
+    fn a_signed_withdrawal_is_paid_out_once_its_payout_is_final() {
+        use WithdrawalStatus::{Broadcasted, Expired};
+        for (status, proof) in [
+            (Broadcasted, Proof::InstantLock),
+            (Broadcasted, Proof::ChainLock),
+            (Expired, Proof::InstantLock),
+        ] {
+            let entry = withdrawal(1, Some(10), status, "yA");
+            let mut history = vec![
+                line_of(&entry),
+                Activity {
+                    proof,
+                    ..payout("t10", "yA", 100)
+                },
+            ];
+            let unlocks = [("t10".to_string(), 10)].into();
+            link_payouts(&mut history, std::slice::from_ref(&entry), &unlocks, named);
+            let why = format!("{status:?} {proof:?}");
+            assert_eq!(link_of(&history[0]), Some("core:t10"), "{why}");
+            assert_eq!(link_of(&history[1]), Some(history[0].key.as_str()), "{why}");
+            assert_eq!(
+                status_of(&history[0]),
+                Some(evolite_api::WithdrawalState::Complete),
+                "{why}"
+            );
+        }
+    }
+
+    /// FEAT-0067 AC-T2: re-signed after `Expired` (a new txid before asset unlock v2, the same
+    /// with it), then `Complete`: still one line and one payout, the one with the index.
+    #[test]
+    fn an_expired_withdrawal_complete_later_keeps_one_payout() {
+        let entry = withdrawal(1, Some(10), WithdrawalStatus::Complete, "yA");
+        let mut history = vec![line_of(&entry), payout("t10b", "yA", 120)];
+        let unlocks = [("t10b".to_string(), 10)].into();
+        link_payouts(&mut history, std::slice::from_ref(&entry), &unlocks, named);
+        assert_eq!(history.len(), 2);
+        assert_eq!(link_of(&history[0]), Some("core:t10b"));
+        assert_eq!(link_of(&history[1]), Some(history[0].key.as_str()));
     }
 
     /// A file of marks from before the index was kept asks for every withdrawal once.

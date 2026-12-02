@@ -119,6 +119,7 @@ impl Real {
             lock_status_busy: Arc::new(AtomicBool::new(false)),
             fund_resume_failed: Default::default(),
             history_next: None,
+            withdrawals_said: 0,
             contact_paid,
             name_requests,
             hidden,

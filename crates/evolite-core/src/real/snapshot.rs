@@ -1947,7 +1947,8 @@ impl Real {
     }
 
     /// Reads Platform back into the journal off the loop (BUG-58, R-33): first once the
-    /// wallet's identities are known and proofs can be checked, then every [`HISTORY_EVERY`];
+    /// wallet's identities are known and proofs can be checked, then every [`HISTORY_EVERY`]
+    /// (every [`WITHDRAWAL_EVERY`] while a withdrawal is on its way, FEAT-0067);
     /// at once again after a new identity lookup. One pass at a time. Its result is kept only
     /// for the wallet and the unlock it was started for. A failed pass (the network, or a
     /// journal that cannot be written) leaves the marks where they were and is tried again
@@ -1970,7 +1971,16 @@ impl Real {
         {
             return;
         }
-        self.history_next = Some(std::time::Instant::now() + HISTORY_EVERY);
+        // FEAT-0067: sooner while a withdrawal is on its way (the diag: their number only).
+        let lines = self.journal.entries();
+        let on_its_way = lines.iter().filter(|l| withdrawal_on_its_way(l)).count();
+        if on_its_way != self.withdrawals_said {
+            self.withdrawals_said = on_its_way;
+            crate::diag::record(crate::diag::Record::WithdrawalsOnTheirWay {
+                count: u32::try_from(on_its_way).unwrap_or(u32::MAX),
+            });
+        }
+        self.history_next = Some(std::time::Instant::now() + history_every(&lines));
         self.history_busy.store(true, Ordering::Relaxed);
         let busy = self.history_busy.clone();
         let run = self.discovery_run.load(Ordering::Relaxed);

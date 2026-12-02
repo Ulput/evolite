@@ -48,6 +48,7 @@ impl Real {
                 // FEAT-0040 (AC-T-F5): with the advanced features off, the normal rate, whatever
                 // the form sent.
                 let fee_rate = fee_rate.filter(|_| self.advanced_features);
+                let credits = from == Source::Credits;
                 match self
                     .send(
                         id,
@@ -60,7 +61,16 @@ impl Real {
                     .await
                 {
                     // The answer comes from the broadcast task.
-                    Ok(()) => return (None, true),
+                    Ok(()) => {
+                        // FEAT-0067: credits sent — a withdrawal's document is read back in a
+                        // minute, not at the next ten-minute pass. To a name or a Platform
+                        // address that pass finds no withdrawal on its way and keeps ten.
+                        if credits {
+                            let soon = std::time::Instant::now() + WITHDRAWAL_EVERY;
+                            self.history_next = self.history_next.map(|due| due.min(soon));
+                        }
+                        return (None, true);
+                    }
                     Err(e) => Event::Sent { id, result: Err(e) },
                 }
             }
