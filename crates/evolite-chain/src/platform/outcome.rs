@@ -39,10 +39,21 @@ pub enum Effect {
 #[derive(Clone, Debug)]
 pub struct Held {
     pub transition: Arc<StateTransition>,
-    pub from: Identifier,
+    pub payer: Payer,
     /// The credits it moves (the fee aside).
     pub amount: u64,
     pub effect: Effect,
+    /// An identity it tops up (from Platform addresses), read again after it.
+    pub tops_up: Option<Identifier>,
+}
+
+/// Who pays a held payment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Payer {
+    /// One of the wallet's identities, its credits.
+    Identity(Identifier),
+    /// The wallet's Platform addresses: the payment's inputs.
+    Addresses(Vec<dpp::address_funds::PlatformAddress>),
 }
 
 /// What the network shows of a held payment.
@@ -253,9 +264,10 @@ impl crate::chain::Chain {
         // before the write went out (`sent::refused_before`): nothing lands.
         Ok(Held {
             transition: Arc::new(transition),
-            from: id,
+            payer: Payer::Identity(id),
             amount: credits,
             effect,
+            tops_up: None,
         })
     }
 
@@ -274,7 +286,24 @@ impl crate::chain::Chain {
             .broadcast_and_wait::<StateTransitionProofResult>(&sdk, None)
             .await
             .map_err(|e| e.to_string())?;
-        let _ = wallet.identity().refresh_identity(&held.from).await;
+        match &held.payer {
+            Payer::Identity(id) => {
+                // FEAT-0066 r1 Should: a failed read again is said in the journal, by its kind.
+                if let Err(e) = wallet.identity().refresh_identity(id).await {
+                    evolite_common::diag::platform_failed("refresh_after_send", &format!("{e:?}"));
+                }
+            }
+            // As platform-wallet does after its own payment from addresses: the balances read
+            // with proof and pinned at its height, so the sync does not count it twice.
+            Payer::Addresses(_) => {
+                let _ = self.address_balances_now(wallet).await;
+            }
+        }
+        if let Some(id) = held.tops_up
+            && let Err(e) = wallet.identity().refresh_identity(&id).await
+        {
+            evolite_common::diag::platform_failed("refresh_after_send", &format!("{e:?}"));
+        }
         Ok(())
     }
 
@@ -317,9 +346,9 @@ impl crate::chain::Chain {
                         }),
                     Err(_) => None,
                 },
-                Effect::Transfer => match before {
-                    Some(before) => {
-                        dpp::identity::Identity::fetch_with_metadata(&sdk, held.from, None)
+                Effect::Transfer => match (before, &held.payer) {
+                    (Some(before), Payer::Identity(id)) => {
+                        dpp::identity::Identity::fetch_with_metadata(&sdk, *id, None)
                             .await
                             .ok()
                             .and_then(|(identity, md)| {
@@ -328,8 +357,24 @@ impl crate::chain::Chain {
                                 })
                             })
                     }
+                    // Its inputs together, read with proof at one height.
+                    (Some(before), Payer::Addresses(inputs)) => {
+                        use dash_sdk::platform::FetchMany;
+                        use dash_sdk::query_types::{AddressInfo, AddressInfos};
+                        let asked: std::collections::BTreeSet<_> = inputs.iter().copied().collect();
+                        AddressInfo::fetch_many_with_metadata(sdk.as_ref(), asked, None)
+                            .await
+                            .ok()
+                            .map(|(infos, md): (AddressInfos, _)| {
+                                let now: u64 = infos
+                                    .values()
+                                    .map(|i| i.as_ref().map_or(0, |i| i.balance))
+                                    .sum();
+                                (md.height, seen_balance(before, now, held.amount))
+                            })
+                    }
                     // Not known before: the balance cannot prove it.
-                    None => Some((u64::MAX, Seen::Unclear)),
+                    (None, _) => Some((u64::MAX, Seen::Unclear)),
                 },
             }
         };

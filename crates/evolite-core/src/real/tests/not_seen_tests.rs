@@ -391,16 +391,34 @@ fn payments_of_credits_guard_before_and_keep_what_they_do_not_know() {
     before(
         pay,
         "self.unclear.credits_on_their_way(sent::ADDRESSES)",
-        ".address_pay(",
+        ".sign_address_payment(",
         "addresses guard",
+    );
+    // FEAT-0066 part 2: signed and kept first, then the kept bytes sent by the one rule.
+    before(
+        pay,
+        ".sign_address_payment(",
+        ".broadcast_held(",
+        "addresses held",
     );
     before(
         pay,
-        ".address_pay(",
+        ".broadcast_held(",
         "sent::run(",
         "addresses by the one rule",
     );
-    before(pay, "sent::run(", "unclear.not_known(", "addresses kept");
+    before(
+        pay,
+        "sent::run(",
+        "unclear.not_known_ticket(",
+        "addresses kept",
+    );
+    before(
+        pay,
+        ".holding(signed.clone())",
+        "unclear.settle_held(",
+        "addresses judged by proofs",
+    );
     assert!(
         pay.contains("matches!(result, Ok(_) | Err(CoreError::Unclear))"),
         "addresses: «being sent» dropped as refused"
@@ -536,9 +554,10 @@ fn held_payment() -> Arc<evolite_chain::outcome::Held> {
                 IdentityCreditTransferTransition::V0(Default::default()),
             ),
         ),
-        from: dpp::prelude::Identifier::from([4u8; 32]),
+        payer: evolite_chain::outcome::Payer::Identity(dpp::prelude::Identifier::from([4u8; 32])),
         amount: 2_000,
         effect: evolite_chain::outcome::Effect::Transfer,
+        tops_up: None,
     })
 }
 

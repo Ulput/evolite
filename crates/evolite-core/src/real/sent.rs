@@ -220,16 +220,24 @@ impl Judge for OnChain {
         pending: Pending,
         journal: &'a journal::Journal,
     ) -> Asked<'a, ()> {
-        Box::pin(refused_line(
-            &self.chain,
-            &self.wallet,
-            held.from,
-            pending.before,
-            String::new(),
-            // default-ok: a payment of credits always keeps who pays; without it the line names no one
-            pending.acting.unwrap_or_default(),
-            journal,
-        ))
+        Box::pin(async move {
+            // A fee an identity's refused payment may have cost, its «not done» line. From
+            // Platform addresses there is no identity's credits to read: the addresses' next
+            // reading shows what is left on them.
+            if let evolite_chain::outcome::Payer::Identity(id) = &held.payer {
+                refused_line(
+                    &self.chain,
+                    &self.wallet,
+                    *id,
+                    pending.before,
+                    String::new(),
+                    // default-ok: a payment of credits always keeps who pays; without it the line names no one
+                    pending.acting.unwrap_or_default(),
+                    journal,
+                )
+                .await;
+            }
+        })
     }
 }
 

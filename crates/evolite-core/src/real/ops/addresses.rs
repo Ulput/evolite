@@ -5,7 +5,7 @@
 
 use crate::real::*;
 use evolite_api::address_plan::{AddressMove, AddressPlan, duffs_up, move_for, plan_to};
-use evolite_chain::chain::addresses::{AddressPaid, AddressPayee};
+use evolite_chain::chain::addresses::AddressPayee;
 
 /// Where a payment from the addresses goes, as read from what was typed.
 #[derive(Debug, PartialEq)]
@@ -129,6 +129,7 @@ impl Real {
         // Lowered on every way out of the task, a panic too (review r1, Should 1).
         let busy = Busy(self.address_busy.clone());
         let unclear = self.unclear.clone();
+        let out = self.out.clone();
         let chain = self.chain.clone();
         let dirty = self.dirty.clone();
         let journal = self.journal.clone();
@@ -207,14 +208,23 @@ impl Real {
                 // lower by what the payee receives show it done; else not known — kept, its late
                 // answer writes its line, and a repeat waits its quiet.
                 let held: u64 = credits_now.iter().sum();
-                let send = {
-                    let (chain, wallet, keys) = (chain.clone(), wallet.clone(), keys.clone());
-                    let (plan, balances) = (plan.clone(), balances.clone());
-                    async move {
-                        chain
-                            .address_pay(&wallet, &keys, payee, &plan, &balances)
-                            .await
+                // FEAT-0066 part 2: signed here and kept, not inside platform-wallet: sent again
+                // it is these very bytes, the inputs' nonces the same — at most one lands. A
+                // failure to sign is a refusal before anything went out.
+                let (signed, _) = chain
+                    .sign_address_payment(&wallet, &keys, payee, &plan, &balances)
+                    .await
+                    .map_err(dashpay_failure)?;
+                let signed = Arc::new(signed);
+                let document = match &signed.effect {
+                    evolite_chain::outcome::Effect::Withdrawal { document } => {
+                        Some(format!("wd:{}", document.to_string(dpp::platform_value::string_encoding::Encoding::Base58)))
                     }
+                    evolite_chain::outcome::Effect::Transfer => None,
+                };
+                let send = {
+                    let (chain, wallet, signed) = (chain.clone(), wallet.clone(), signed.clone());
+                    async move { chain.broadcast_held(&wallet, &signed).await }
                 };
                 let outcome = sent::run(
                     send,
@@ -230,17 +240,50 @@ impl Real {
                     |now: &u64| sent::credits_down(Some(held), *now, plan.receives),
                 )
                 .await;
-                let AddressPaid {
-                    before,
-                    after,
-                    document,
-                } = match outcome {
-                    sent::Outcome::Done(paid) => paid,
-                    sent::Outcome::Shown(after) => AddressPaid {
-                        before: held,
-                        after,
-                        document: None,
-                    },
+                // The line of a payment that went: what left the addresses (the plan's fee when
+                // the read back did not move yet), what the payee got, the withdrawal's document.
+                let line = {
+                    let (chain, wallet, what) = (chain.clone(), wallet.clone(), what.clone());
+                    let (least, document) = (plan.spent(), document.clone());
+                    let moved =
+                        (plan.receives / evolite_api::address_plan::CREDITS_PER_DUFF) as Duffs;
+                    move |before: Option<u64>| {
+                        let (chain, wallet, what, document) =
+                            (chain.clone(), wallet.clone(), what.clone(), document.clone());
+                        async move {
+                            let after: u64 = chain
+                                .address_balances_now(&wallet)
+                                .await
+                                .map(|now| now.iter().map(|(_, c)| *c).sum())
+                                // default-ok: not read again — the plan's fee stands for what left
+                                .unwrap_or(u64::MAX);
+                            let left = before
+                                .and_then(|b| b.checked_sub(after))
+                                // default-ok: not known what left — the plan's fee stands for it
+                                .unwrap_or(0)
+                                .max(least);
+                            journal::Entry {
+                                at: now(),
+                                what,
+                                spent: duffs_up(left),
+                                moved,
+                                key: document,
+                                ..Default::default()
+                            }
+                        }
+                    }
+                };
+                let (before, after) = match outcome {
+                    sent::Outcome::Done(()) => (
+                        held,
+                        chain
+                            .address_balances_now(&wallet)
+                            .await
+                            .map(|now| now.iter().map(|(_, c)| *c).sum::<u64>())
+                            // default-ok: not read again — the plan's fee stands for what left
+                            .unwrap_or(held),
+                    ),
+                    sent::Outcome::Shown(after) => (held, after),
                     sent::Outcome::Refused(e) => return Err(dashpay_failure(e)),
                     sent::Outcome::Unclear { late } => {
                         let pending = sent::Pending::new(
@@ -249,24 +292,34 @@ impl Real {
                             None,
                             Some(held),
                             None,
-                        );
-                        let (what, least) = (what.clone(), plan.spent());
-                        let moved = (plan.receives / evolite_api::address_plan::CREDITS_PER_DUFF) as Duffs;
-                        return Err(unclear.not_known(
+                        )
+                        .holding(signed.clone());
+                        let late_line = line.clone();
+                        let (ticket, unknown) = unclear.not_known_ticket(
                             pending,
                             late,
                             journal.clone(),
-                            move |paid: AddressPaid, _| async move {
-                                journal::Entry {
-                                    at: now(),
-                                    what,
-                                    spent: duffs_up(paid.before.saturating_sub(paid.after).max(least)),
-                                    moved,
-                                    key: paid.document,
-                                    ..Default::default()
-                                }
+                            move |(), p| late_line(p.before),
+                        );
+                        // FEAT-0066: judged by the network's proofs from now.
+                        unclear.settle_held(
+                            sent::Settling {
+                                ticket,
+                                payment,
+                                side: Arc::new(sent::OnChain {
+                                    chain: chain.clone(),
+                                    wallet: wallet.clone(),
+                                }),
+                                journal: journal.clone(),
+                                out,
+                                every: sent::JUDGE_EVERY,
                             },
-                        ));
+                            move |p| {
+                                let line = line.clone();
+                                async move { Some(line(p.before).await) }
+                            },
+                        );
+                        return Err(unknown);
                     }
                 };
                 // What left the addresses; the plan's fee when the read back did not move yet.

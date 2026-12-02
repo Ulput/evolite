@@ -246,6 +246,124 @@ impl Chain {
         })
     }
 
+    /// FEAT-0066 stage A, part 2: a payment from the addresses as `plan` says, signed by evolite
+    /// and kept, not sent — as platform-wallet and rs-sdk build it: the inputs' nonces read with
+    /// proof now, each one up by one, then `try_from_inputs_with_signer`. With what the inputs
+    /// held before it (for the proofs to judge it by). Sent with
+    /// [`Chain::broadcast_held`](crate::chain::Chain::broadcast_held): sent again, the very same
+    /// bytes.
+    pub async fn sign_address_payment(
+        &self,
+        wallet: &PlatformWallet,
+        keys: &key_wallet::Wallet,
+        to: AddressPayee,
+        plan: &AddressPlan,
+        balances: &[(PlatformAddress, u64)],
+    ) -> Result<(crate::outcome::Held, u64), String> {
+        use crate::outcome::{Effect, Held, Payer};
+        use dash_sdk::platform::{Fetch, FetchMany};
+        use dash_sdk::query_types::{AddressInfo, AddressInfos};
+        use dpp::state_transition::address_credit_withdrawal_transition::AddressCreditWithdrawalTransition;
+        use dpp::state_transition::address_credit_withdrawal_transition::methods::AddressCreditWithdrawalTransitionMethodsV0;
+        use dpp::state_transition::address_funds_transfer_transition::AddressFundsTransferTransition;
+        use dpp::state_transition::address_funds_transfer_transition::methods::AddressFundsTransferTransitionMethodsV0;
+        use dpp::state_transition::identity_topup_from_addresses_transition::IdentityTopUpFromAddressesTransition;
+        use dpp::state_transition::identity_topup_from_addresses_transition::methods::IdentityTopUpFromAddressesTransitionMethodsV0;
+        self.ready()?;
+        let Transition { inputs, payer_at } = transition(plan, balances);
+        let before: u64 = inputs.keys().map(|a| balance_of(balances, a)).sum();
+        let signer = address_signer(wallet, keys).await?;
+        let sdk = self.sdk().await?;
+        let pv = sdk.version();
+        let asked: std::collections::BTreeSet<PlatformAddress> = inputs.keys().copied().collect();
+        let infos: AddressInfos = AddressInfo::fetch_many(sdk.as_ref(), asked)
+            .await
+            .map_err(|e| e.to_string())?;
+        // rs-sdk's `fetch_inputs_with_nonce` + `nonce_inc`: an address the proof does not know
+        // has none yet.
+        let with_nonce: BTreeMap<PlatformAddress, (dpp::prelude::AddressNonce, u64)> = inputs
+            .iter()
+            .map(|(address, credits)| {
+                let nonce = infos
+                    .get(address)
+                    .and_then(|i| i.as_ref())
+                    .map_or(0, |i| i.nonce);
+                (*address, (nonce + 1, *credits))
+            })
+            .collect();
+        let payer = Payer::Addresses(inputs.keys().copied().collect());
+        let given: u64 = inputs.values().sum();
+        let (transition, effect, tops_up) = match to {
+            AddressPayee::Platform(to) => {
+                let (outputs, strategy) = transfer_outputs(&inputs, payer_at, to);
+                (
+                    AddressFundsTransferTransition::try_from_inputs_with_signer(
+                        with_nonce, outputs, strategy, &signer, 0, pv,
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?,
+                    Effect::Transfer,
+                    None,
+                )
+            }
+            AddressPayee::Core(to) => {
+                let script = to.script_pubkey();
+                let at = payer_at.ok_or("A withdrawal pays its fee from an input")?;
+                let (first, (nonce, _)) = with_nonce
+                    .iter()
+                    .next()
+                    .ok_or("A withdrawal takes at least one input")?;
+                let document = Identifier::from_string(
+                    &withdrawal_document_id(first, *nonce, script.as_bytes()),
+                    Encoding::Base58,
+                )
+                .map_err(|e| e.to_string())?;
+                (
+                    AddressCreditWithdrawalTransition::try_from_inputs_with_signer(
+                        with_nonce,
+                        None,
+                        vec![AddressFundsFeeStrategyStep::DeductFromInput(at as u16)],
+                        CORE_FEE_PER_BYTE,
+                        dpp::withdrawal::Pooling::Never,
+                        CoreScript::new(script),
+                        &signer,
+                        0,
+                        pv,
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?,
+                    Effect::Withdrawal { document },
+                    None,
+                )
+            }
+            AddressPayee::Identity(id) => {
+                let identity = dpp::identity::Identity::fetch(&sdk, id)
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .ok_or(tr!("The wallet has no identity"))?;
+                (
+                    IdentityTopUpFromAddressesTransition::try_from_inputs_with_signer(
+                        &identity, with_nonce, &signer, 0, pv, None,
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?,
+                    Effect::Transfer,
+                    Some(id),
+                )
+            }
+        };
+        Ok((
+            Held {
+                transition: std::sync::Arc::new(transition),
+                payer,
+                amount: given,
+                effect,
+                tops_up,
+            },
+            before,
+        ))
+    }
+
     /// FEAT-0048: gives the open wallet the refusal account (DIP-17 account 1, key class 0)
     /// when it lacks it. The order is platform-wallet's for a DashPay account (contacts.rs):
     /// the registration goes to the store first, so a failed write changes nothing, and the
