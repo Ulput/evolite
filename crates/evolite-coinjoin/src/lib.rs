@@ -1,9 +1,9 @@
-//! CoinJoin for evolite (FEAT-0030). Phase A: what the wallet needs to show and spend coins that
+//! CoinJoin for evolite. Phase A: what the wallet needs to show and spend coins that
 //! were mixed elsewhere (DashPay, Dash Core) — the denominations, how many rounds of mixing a coin
 //! has been through, and which of the wallet's transactions are mixing ones. Phase B will add the
 //! mixing client here.
 //!
-//! R-1: this crate depends on no evolite crate, only on `dashcore`. The wallet is seen through
+//! This crate depends on no evolite crate, only on `dashcore`. The wallet is seen through
 //! [`History`]: its own transactions and which scripts are its own.
 
 use dashcore::{OutPoint, Script, Transaction, Txid};
@@ -22,7 +22,7 @@ pub const COLLATERAL: std::ops::RangeInclusive<u64> = 10_000..=40_000;
 
 /// The rounds after which a coin counts as fully mixed, and is spent from «Mixed»: 4, as Dash
 /// Core's default and DashPay's «Intermediate». One place, until the customer decides otherwise
-/// (FEAT-0030, исслед-1).
+/// (исслед-1).
 pub const FULLY_MIXED_ROUNDS: u8 = 4;
 
 /// How deep the count follows a coin's history (Dash Core's `MAX_COINJOIN_ROUNDS`). Dash Core adds
@@ -106,7 +106,7 @@ impl Rounds {
 }
 
 /// Counts the rounds of the wallet's coins, remembering each outpoint it has counted: one pass over
-/// the history for every coin of a snapshot (FEAT-0030 AC-T8). Make a new one when the history
+/// the history for every coin of a snapshot. Make a new one when the history
 /// changes.
 pub struct RoundCounter<'h, H: History> {
     history: &'h H,
@@ -173,7 +173,7 @@ impl<'h, H: History> RoundCounter<'h, H> {
         }
         let (debit, credit) = our_flow(tx, history);
         if debit != credit {
-            // BUG-260: more came out to the wallet than its known inputs put in, and an input's
+            // More came out to the wallet than its known inputs put in, and an input's
             // transaction is not known — a hole in the history, not a fee: the rounds are not
             // known, never 0. With every input's transaction known it is a fee, as Dash Core says.
             let hole = debit < credit
@@ -200,7 +200,7 @@ impl<'h, H: History> RoundCounter<'h, H> {
         match shortest {
             Some(n) if n >= max - 1 => max,
             Some(n) => n + 1,
-            // BUG-260: an own input whose rounds are not known (a hole further back) and none
+            // An own input whose rounds are not known (a hole further back) and none
             // known: not known here either — never 0, which would grow by one each round after.
             None if unknown => -1,
             None => 0,
@@ -238,7 +238,7 @@ fn our_flow(tx: &Transaction, history: &impl History) -> (u64, u64) {
     (debit, credit)
 }
 
-/// Whether `tx` is a mixing transaction of the wallet, by evolite's rule (FEAT-0030 A3): as many
+/// Whether `tx` is a mixing transaction of the wallet, by evolite's rule: as many
 /// inputs as outputs, every output a denomination, and the wallet took part with denominations
 /// only and got out exactly what it put in. key-wallet's own mark needs at least 3 inputs and 3
 /// outputs, so a session of two on testnet would not be seen; the history and the count of rounds
