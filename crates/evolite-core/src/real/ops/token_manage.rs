@@ -1,4 +1,4 @@
-//! The token page and the issuer actions (FEAT-0019 T-3): what the shown identity may do with a
+//! The token page and the issuer actions: what the shown identity may do with a
 //! token, read with proofs, and the actions themselves, past the password gate. Rights are asked
 //! again of a fresh contract right before signing (T-3.1, R-24): a rule changed meanwhile refuses
 //! with nothing signed.
@@ -116,7 +116,7 @@ fn is_identity_id(s: &str) -> bool {
     Identifier::from_string(s, Encoding::Base58).is_ok()
 }
 
-/// «Check»'s identity (BUG-222 review r1, M1): what [`super::names::recipient_id`] made of the
+/// «Check»'s identity: what [`super::names::recipient_id`] made of the
 /// text. A name nobody has and text that is no identity are answers; a failed read stays one.
 fn frozen_target(
     resolved: Result<String, CoreError>,
@@ -129,7 +129,7 @@ fn frozen_target(
     }
 }
 
-/// «Check»'s answer (BUG-222 QA): the identity found is frozen if the proved list has it.
+/// «Check»'s answer: the identity found is frozen if the proved list has it.
 fn answer_of(id: Result<String, FrozenAnswer>, frozen: &[String]) -> FrozenAnswer {
     match id {
         Ok(id) if frozen.contains(&id) => FrozenAnswer::Frozen,
@@ -385,7 +385,7 @@ fn kind_of(op: &IssuerOp, label: String, decimals: u8, who: Option<String>) -> j
     }
 }
 
-/// The page's failed reads after one more (BUG-222): counted on for the same identity and
+/// The page's failed reads after one more: counted on for the same identity and
 /// token, from 1 for another.
 fn next_failure(
     before: Option<(String, String, u32)>,
@@ -421,7 +421,7 @@ impl Real {
         let working = self.work(PlatformWork::Tokens);
         tokio::spawn(async move {
             let _working = working;
-            // Which read failed goes to the journal (BUG-222): the page reads up to six things.
+            // Which read failed goes to the journal: the page reads up to six things.
             let at = |step: &'static str| move |e: String| (step, e);
             let read = async {
                 // TokenReader R1: the cache's contract, its version checked within a minute
@@ -446,7 +446,7 @@ impl Real {
                     .await
                     .map_err(at("token_page.facts"))?;
                 let paused = facts.paused.get(&token_id).copied().unwrap_or(false);
-                // Q2: the frozen among those the wallet knows of.
+                // The frozen among those the wallet knows of.
                 let mut candidates = frozen_in_journal(&journal.entries(), &token_id);
                 if config.keeps_history().keeps_freezing_history() {
                     candidates.extend(
@@ -456,13 +456,12 @@ impl Real {
                             .map_err(at("token_page.freezes"))?,
                     );
                 }
-                // BUG-222 QA: «Check» is answered on the page. A name nobody has, or text that is
+                // «Check» is answered on the page. A name nobody has, or text that is
                 // no identity id, is that answer, not a failed read of the whole page.
                 let mut asked = None;
                 if let Some(check) = check.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
-                    // BUG-233: by the label, not «@name»; an id is checked. A name nobody has, or
-                    // text that is no identity, is that answer, not a failed read of the page
-                    // (BUG-222 QA, review r1 M1).
+                    // By the label, not «@name»; an id is checked. A name nobody has, or
+                    // text that is no identity, is that answer, not a failed read of the page.
                     let id = frozen_target(super::names::recipient_id(&chain, check).await)
                         .map_err(|e| ("token_page.name", format!("{e:?}")))?;
                     if let Ok(id) = &id {
@@ -470,7 +469,7 @@ impl Real {
                     }
                     asked = Some((check.to_owned(), id));
                 }
-                // One that does not parse would fail the read for all (BUG-222 QA).
+                // One that does not parse would fail the read for all.
                 candidates.retain(|c| is_identity_id(c));
                 candidates.sort();
                 candidates.dedup();
@@ -515,7 +514,7 @@ impl Real {
                 }
                 Err((step, e)) => {
                     crate::diag::platform_failed(step, &e);
-                    // The page says so and tries again (BUG-222), not «Reading…» for ever.
+                    // The page says so and tries again, not «Reading…» for ever.
                     *failed = Some(next_failure(failed.take(), me, token_id));
                 }
             }
@@ -525,7 +524,7 @@ impl Real {
     }
 
     /// Spend::IssuerAction (T-3): checked again on a fresh contract, then signed. The History
-    /// line takes its key from the action's document when Platform wrote one (Q5).
+    /// line takes its key from the action's document when Platform wrote one.
     #[allow(
         clippy::too_many_lines,
         reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
@@ -567,7 +566,7 @@ impl Real {
         );
         let unclear = self.unclear.clone();
         let refresh = self.refresher();
-        // BUG-206: the identity the screen shows when the command comes: the task checks, pays
+        // The identity the screen shows when the command comes: the task checks, pays
         // and signs as it even if the choice moves while it runs, and refuses if it is gone.
         let pinned = self.shown_now(id);
         self.answer_later("task:issuer_action", async move {
@@ -592,7 +591,7 @@ impl Real {
                 let config = target
                     .config()
                     .ok_or(CoreError::Failed("no token at the position".into()))?;
-                // BUG-233: by the label, not «@name»; an id is checked before anything is asked.
+                // By the label, not «@name»; an id is checked before anything is asked.
                 let resolve = |to: &str| {
                     let (chain, to) = (chain.clone(), to.to_owned());
                     async move { super::names::recipient_id(&chain, &to).await }
@@ -625,7 +624,7 @@ impl Real {
                             Some(to) => Some(resolve(to).await?),
                             None => None,
                         };
-                        // Must 1: the supply read again, beside the fresh contract.
+                        // The supply read again, beside the fresh contract.
                         let supply = chain.token_supply(&token_id).await.map_err(read_failure)?;
                         let to = mint_to(config, to, *amount, supply, info.decimals)?;
                         (
@@ -666,15 +665,15 @@ impl Real {
                         None,
                     ),
                 };
-                // Should 1: checked, signed and paid as that one identity, whatever «Act as»
-                // shows meanwhile (BUG-13 r1 should 1).
-                // BUG-205: an earlier write of this token not known to have gone through first;
+                // Checked, signed and paid as that one identity, whatever «Act as»
+                // shows meanwhile.
+                // An earlier write of this token not known to have gone through first;
                 // a mint or a burn is shown by the supply, read before it.
                 super::tokens::earlier_settled(
                     &unclear, &journal, &chain, &wallet, &me, me_id, &info,
                 )
                 .await?;
-                // BUG-205 r1 M1: the identity's nonce with the token's contract, proved, before
+                // The identity's nonce with the token's contract, proved, before
                 // signing: only its own writes of this contract move it.
                 let n0 = chain.contract_nonce(&me_id, &contract_id).await.ok();
                 let shows = match &op {
@@ -692,7 +691,7 @@ impl Real {
                 };
                 let before = chain.identity_credits(&wallet, &me_id, false).await;
                 let kind = kind_of(&op, token_label(&info), info.decimals, who);
-                // TECH-after-send-outcome: never cut; without its answer, not known.
+                // Never cut; without its answer, not known.
                 let act = {
                     let (chain, wallet, keys) = (chain.clone(), wallet.clone(), keys.clone());
                     let target = target.clone();
@@ -783,7 +782,7 @@ fn schedule_of(tiers: &[(u64, u64)]) -> dpp::tokens::token_pricing_schedule::Tok
     }
 }
 
-/// Whom this wallet froze of `token`, from its own lines (Q2): candidates for the frozen list.
+/// Whom this wallet froze of `token`, from its own lines: candidates for the frozen list.
 fn frozen_in_journal(entries: &[journal::Entry], token: &str) -> Vec<String> {
     let _ = token;
     entries
@@ -823,7 +822,7 @@ mod tests {
         c
     }
 
-    /// BUG-222 QA: «Check» says frozen only for one the proved list has; a name nobody has and
+    /// «Check» says frozen only for one the proved list has; a name nobody has and
     /// text that is no id are answers of their own; an id is base58 of 32 bytes.
     #[test]
     fn the_check_is_answered_from_the_proved_list() {
@@ -840,7 +839,7 @@ mod tests {
         }
     }
 
-    /// BUG-222 review r1, M1: «Check» resolves through `names::recipient_id`: «@alice» is asked
+    /// «Check» resolves through `names::recipient_id`: «@alice» is asked
     /// as `alice`, never with its «@»; a name nobody has and text that is no identity are
     /// answers; a failed read stays a failure.
     #[test]
@@ -1046,7 +1045,7 @@ mod tests {
         ));
     }
 
-    /// BUG-222: failed page reads are counted in a row for one identity and token, so the page
+    /// Failed page reads are counted in a row for one identity and token, so the page
     /// tells a new failure from one it has seen.
     #[test]
     fn failed_page_reads_are_counted_for_one_token_and_identity() {

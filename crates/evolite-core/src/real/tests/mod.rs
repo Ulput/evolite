@@ -141,7 +141,7 @@ async fn adding_from_open_store(dir: &std::path::Path) -> (Arc<Chain>, Real) {
         .await
         .expect("the store opens");
     from.rescanned_from = Some(1_234);
-    // A rescan asked before "Add a wallet" and not finished yet (BUG-82 review r1 should 1).
+    // A rescan asked before "Add a wallet" and not finished yet.
     OwedRescan::add(
         &mut from.rescan_owed,
         [0xa; 32],
@@ -171,7 +171,7 @@ fn lists_in(chain: &Chain) {
 }
 
 /// How long a test waits for what must happen: generous, so a loaded machine (a full check
-/// beside another build) only makes it slower, never red (BUG-120). A test that passes waits
+/// beside another build) only makes it slower, never red. A test that passes waits
 /// only as long as the thing takes.
 const PATIENCE: Duration = Duration::from_secs(60);
 
@@ -246,7 +246,7 @@ fn debug(event: &Option<Event>) -> String {
     format!("{event:?}")
 }
 
-/// Every spend there is (R-27 AC-T1).
+/// Every spend there is.
 fn every_spend() -> Vec<Spend> {
     vec![
         Spend::Send {
@@ -291,7 +291,7 @@ fn every_spend() -> Vec<Spend> {
             rate: None,
             accept_excess: 0,
         },
-        // FEAT-0030: «Mixed» as an ordinary payment, which the core refuses (it goes as
+        // «Mixed» as an ordinary payment, which the core refuses (it goes as
         // `SendMixed`) — but only past the password.
         Spend::Send {
             coins: None,
@@ -321,15 +321,15 @@ fn every_spend() -> Vec<Spend> {
             id: "nft".into(),
             to: "@alice".into(),
         },
-        // FEAT-0023: an IdentityUpdate the identity pays for, so behind the password (BUG-42).
+        // An IdentityUpdate the identity pays for, so behind the password.
         Spend::DisconnectApp { id: "app".into() },
-        // FEAT-0048: from the pool, and a refused one's money back into it.
+        // From the pool, and a refused one's money back into it.
         Spend::CreateIdentityFromPool {
             name: None,
             exit: 3_000_000,
         },
         Spend::ShieldRefund,
-        // FEAT-0048 step 2.
+        // The mixed-coin asset lock.
         Spend::CreateIdentityFromMixed {
             name: None,
             amount: 3_000_000,

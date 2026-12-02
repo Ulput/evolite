@@ -23,7 +23,7 @@ impl Real {
     ) {
         let out = self.out.clone();
         let wake = self.wake.clone();
-        // TECH-spend-flow: a job started for a spend answers with its number.
+        // A job started for a spend answers with its number.
         let ask = self.spend_ask;
         let stale = self.balances_stale.clone();
         let prices = self.prices.clone();
@@ -36,7 +36,7 @@ impl Real {
                 event = event.answering(ask);
             }
             prices.finish(&event);
-            // BUG-175 AC-T3: refused for a key — the identities are read again, not the operation.
+            // Refused for a key — the identities are read again, not the operation.
             if refused_for_keys(&event)
                 && let (chain, Some(id)) = reread
             {
@@ -169,7 +169,7 @@ pub fn run(
         // The window needs no SPV client to ask for the password: it gets what is known now.
         // Starting the client opens the stored headers and filters — 12 s in a release build
         // with a synced store, half a minute in a debug one — and runs off the loop, so the
-        // password typed meanwhile opens the wallet at once (F3, BUG-24).
+        // password typed meanwhile opens the wallet at once.
         let snapshot = turn::timed("snapshot", core.snapshot()).await;
         core.prices.saw(snapshot.wallet.as_ref());
         let _ = out.send(Event::Snapshot(Box::new(snapshot)));
@@ -184,7 +184,7 @@ pub fn run(
             }
             core.retry_start();
             // The open wallet into platform-wallet as soon as the store is open, settled there
-            // once the chain runs (BUG-25; a failure is tried again later, and the sync status
+            // once the chain runs (a failure is tried again later, and the sync status
             // says what is wrong with the chain itself). The
             // identity lookup begun at the unlock starts again on the loaded wallet, without
             // its pause after "the wallet is not loaded yet".
@@ -205,7 +205,7 @@ pub fn run(
                 core.read_platform_history();
                 core.read_lock_status();
                 // A DashPay pass brings requests and contacts without any other event: the
-                // snapshot is made again after each one (BUG-13).
+                // snapshot is made again after each one.
                 let synced = turn::timed("dashpay_synced_at", core.chain.dashpay_synced_at()).await;
                 if new_pass(&mut dashpay_pass, synced) {
                     core.dirty.store(true, Ordering::Relaxed);
@@ -225,16 +225,15 @@ pub fn run(
                             // locked (its keys gone with this core); a new core opens the next
                             // wallet, as at start, and is shown at once. This one's chain is
                             // stopped and its store let go off the loop, before the new chain
-                            // starts (F3, BUG-21/22/24): that took 11–18 s here. "Add a
-                            // wallet" parks it instead, and "Back" takes it on (BUG-76,
-                            // [`hand_on_chain`]).
+                            // starts: that took 11–18 s here. "Add a
+                            // wallet" parks it instead, and "Back" takes it on ([`hand_on_chain`]).
                             let deleted = core.restart.then(|| core.wallet.clone());
                             let next = core.switch_to.take();
                             let opened = core.switch_opened.take();
                             // "Cancel" while adding goes back to this one.
                             let adding_from = core.adding_from.take();
                             let adding_open = std::mem::take(&mut core.adding_open);
-                            // "Add a wallet" asked here: this chain is parked (BUG-76).
+                            // "Add a wallet" asked here: this chain is parked.
                             let adding =
                                 !core.restart && adding_from.as_deref() == Some(&*core.wallet);
                             let _ = turn::timed("switch_lock", core.lock()).await;
@@ -292,11 +291,11 @@ pub fn run(
                 });
                 core.dirty.store(true, Ordering::Relaxed);
             }
-            // FEAT-0045 step 2: an automatic copy when one is due (off this thread).
+            // An automatic copy when one is due (off this thread).
             core.auto_backup_tick();
-            // BUG-271: the identity's own collections looked for on the network, once a run.
+            // The identity's own collections looked for on the network, once a run.
             core.own_contracts_tick();
-            // BUG-275: where the payouts to the wallet came from, read once each.
+            // Where the payouts to the wallet came from, read once each.
             core.payouts_tick();
             if core.dirty.swap(false, Ordering::Relaxed) {
                 let snapshot = turn::timed("snapshot", core.snapshot()).await;

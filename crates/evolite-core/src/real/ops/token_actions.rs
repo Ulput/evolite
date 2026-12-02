@@ -1,4 +1,4 @@
-//! Claiming a token's distribution and buying a token from its issuer (FEAT-0019 T-2), past the
+//! Claiming a token's distribution and buying a token from its issuer, past the
 //! password gate. What refuses before the password is the screen's (no button without a proved
 //! claim or price, the minimum, the credits); here only what cannot be done at all.
 
@@ -61,7 +61,7 @@ impl Real {
         );
         let unclear = self.unclear.clone();
         let refresh = self.refresher();
-        // BUG-206: the identity the screen shows when the command comes: the task checks, pays
+        // The identity the screen shows when the command comes: the task checks, pays
         // and signs as it even if the choice moves while it runs, and refuses if it is gone.
         let pinned = self.shown_now(id);
         self.answer_later("task:claim_token", async move {
@@ -73,17 +73,17 @@ impl Real {
                         .ok_or(CoreError::NotAvailable(
                             tr!("The wallet has no identity").into(),
                         ))?;
-                // BUG-205: an earlier write of this token not known to have gone through first;
+                // An earlier write of this token not known to have gone through first;
                 // the balance before, for the read that shows this one.
                 super::tokens::earlier_settled(
                     &unclear, &journal, &chain, &wallet, &me, me_id, &info,
                 )
                 .await?;
                 let held = super::tokens::held_now(&chain, &me, &token.token_id).await;
-                // BUG-205 r1 M1: the identity's nonce with the token's contract, proved, before
+                // The identity's nonce with the token's contract, proved, before
                 // signing: only its own writes of this contract move it.
                 // TokenReader R1: the token's contract proved in this run and its position the
-                // contract's own, not the list's on the disk (review FEAT-0031-C5 r1, Must).
+                // contract's own, not the list's on the disk.
                 let target = chain
                     .token_to_write(&token.token_id, &token.contract_id)
                     .await
@@ -92,7 +92,7 @@ impl Real {
                 let n0 = chain.contract_nonce(&me_id, &contract_id).await.ok();
                 let shows = held.map(|b| sent::TokenShows::BalanceAtLeast(b + 1));
                 let before = chain.identity_credits(&wallet, &me_id, false).await;
-                // TECH-after-send-outcome: never cut; without its answer, not known.
+                // Never cut; without its answer, not known.
                 let claim = {
                     let (chain, wallet, keys) = (chain.clone(), wallet.clone(), keys.clone());
                     let target = target.clone();
@@ -165,7 +165,7 @@ impl Real {
                 };
                 let after = chain.identity_credits(&wallet, &me_id, true).await;
                 let mut line = own_line(claimed(label, decimals, &doc), before, after, Some(me));
-                // Q4: keyed by its document at once; the same document read later is this line.
+                // Keyed by its document at once; the same document read later is this line.
                 line.key = Some(format!("tokx:{}", doc.id));
                 journal.add(line);
                 refresh();
@@ -207,7 +207,7 @@ impl Real {
         );
         let unclear = self.unclear.clone();
         let refresh = self.refresher();
-        // BUG-206: the identity the screen shows when the command comes: the task checks, pays
+        // The identity the screen shows when the command comes: the task checks, pays
         // and signs as it even if the choice moves while it runs, and refuses if it is gone.
         let pinned = self.shown_now(id);
         self.answer_later("task:buy_token", async move {
@@ -219,17 +219,17 @@ impl Real {
                         .ok_or(CoreError::NotAvailable(
                             tr!("The wallet has no identity").into(),
                         ))?;
-                // BUG-205: an earlier write of this token not known to have gone through first;
+                // An earlier write of this token not known to have gone through first;
                 // the balance before, for the read that shows this one.
                 super::tokens::earlier_settled(
                     &unclear, &journal, &chain, &wallet, &me, me_id, &info,
                 )
                 .await?;
                 let held = super::tokens::held_now(&chain, &me, &token.token_id).await;
-                // BUG-205 r1 M1: the identity's nonce with the token's contract, proved, before
+                // The identity's nonce with the token's contract, proved, before
                 // signing: only its own writes of this contract move it.
                 // TokenReader R1: the token's contract proved in this run and its position the
-                // contract's own, not the list's on the disk (review FEAT-0031-C5 r1, Must).
+                // contract's own, not the list's on the disk.
                 let target = chain
                     .token_to_write(&token.token_id, &token.contract_id)
                     .await
@@ -240,7 +240,7 @@ impl Real {
                 let n0 = chain.contract_nonce(&me_id, &contract_id).await.ok();
                 let shows = held.map(|b| sent::TokenShows::BalanceAtLeast(b + count));
                 let before = chain.identity_credits(&wallet, &me_id, false).await;
-                // TECH-after-send-outcome: never cut; without its answer, not known.
+                // Never cut; without its answer, not known.
                 let buy = {
                     let (chain, wallet, keys) = (chain.clone(), wallet.clone(), keys.clone());
                     let target = target.clone();
@@ -272,7 +272,7 @@ impl Real {
                 )
                 .await;
                 // Either way the balance and the price are read again: the row shows the new
-                // price after a refusal (P2), the new balance after a purchase.
+                // price after a refusal, the new balance after a purchase.
                 make_due(&facts);
                 let label = token_label(&info);
                 let decimals = info.decimals;

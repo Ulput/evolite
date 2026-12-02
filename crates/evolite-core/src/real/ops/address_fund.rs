@@ -1,8 +1,8 @@
-//! Funding the wallet's own Platform address from Core (FEAT-0015 stage 2): the core checks
-//! all the form sees before anything is locked (AC-T4) — the network, the threshold, the
+//! Funding the wallet's own Platform address from Core: the core checks
+//! all the form sees before anything is locked — the network, the threshold, the
 //! address being the wallet's own, Core covering the lock and its fee, the sync — then locks and
 //! credits in the background. A funding cut short after the lock is finished with
-//! `ResumeFundAddress`, from the same lock, without new money (AC-T5).
+//! `ResumeFundAddress`, from the same lock, without new money.
 
 use crate::real::*;
 use evolite_api::address_fund::{FundRefusal, fund_plan};
@@ -16,8 +16,8 @@ fn refusal(why: FundRefusal) -> CoreError {
     }
 }
 
-/// Whether the funding waiting for «Continue» holds a new one back (AC-T5): it does until its
-/// «Continue» fails in this run (BUG-160) — then a new lock may be made, and the old one is
+/// Whether the funding waiting for «Continue» holds a new one back: it does until its
+/// «Continue» fails in this run — then a new lock may be made, and the old one is
 /// still offered.
 fn holds_back(
     waiting: Option<&FundLock>,
@@ -26,8 +26,8 @@ fn holds_back(
     waiting.is_some_and(|l| !resume_failed.contains(&l.txid))
 }
 
-/// AC-T11 (the customer, 2026-11-14): not on mainnet until it is measured there — the network
-/// matrix's `PlatformAddressTopUp` (FEAT-0037).
+/// Not on mainnet until it is measured there — the network
+/// matrix's `PlatformAddressTopUp`.
 fn on_this_network(network: evolite_api::Network) -> Result<(), CoreError> {
     use evolite_api::features::{Feature, on};
     if !on(Feature::PlatformAddressTopUp, network) {
@@ -85,7 +85,7 @@ impl Real {
         let amount = positive_duffs(amount)? as Duffs;
         let (wallet, keys, to) = self.fund_ready().await?;
         // A cut-short funding is finished first, with the money already locked for it — unless
-        // its «Continue» failed in this run (BUG-160: never held back for good).
+        // its «Continue» failed in this run (never held back for good).
         let waiting = self.waiting_fund(&wallet).await;
         let failed = self
             .fund_resume_failed
@@ -116,14 +116,14 @@ impl Real {
                     .into(),
             ));
         };
-        // BUG-171: to the address it was signed for, as recorded; with no record (a restore),
+        // To the address it was signed for, as recorded; with no record (a restore),
         // to the one shown now — the dialog says which (`resume_address`).
         let to = PlatformAddress::from_bech32m_string(&self.resume_address(&waiting, &shown))
             .unwrap_or(shown);
         self.fund_in_background(wallet, keys, to, 0, Some(waiting))
     }
 
-    /// Where «Continue» of `lock` credits (BUG-171 AC-T1, AC-T2): the address recorded when it
+    /// Where «Continue» of `lock` credits: the address recorded when it
     /// was built, or `shown` (the one the wallet shows now) when there is no record.
     pub(in crate::real) fn resume_address(
         &self,
@@ -137,14 +137,14 @@ impl Real {
     }
 
     /// The funding of the address that waits for «Continue» (the chain's `waiting_lock`):
-    /// made here and cut short, or found on chain after a restore (AC-T6); never one Platform
-    /// proved it took (BUG-160).
+    /// made here and cut short, or found on chain after a restore; never one Platform
+    /// proved it took.
     pub(in crate::real) async fn waiting_fund(
         &self,
         wallet: &platform_wallet::PlatformWallet,
     ) -> Option<FundLock> {
         let open = self.chain.open_fund_locks(wallet).await;
-        // BUG-235 S1: a set-aside lock-status.json says nothing of what Platform took before.
+        // A set-aside lock-status.json says nothing of what Platform took before.
         let known = !self.lock_status.was_set_aside();
         evolite_chain::chain::address_fund::waiting_lock_knowing(
             &open,
@@ -183,7 +183,7 @@ impl Real {
             };
             let (out_point, instant, locked) = match &resumed {
                 Some(l) => (l.out_point, l.instant, l.amount),
-                // A new funding: the lock first, then where it goes is recorded (BUG-171), then
+                // A new funding: the lock first, then where it goes is recorded, then
                 // Platform is asked — a funding cut short after the lock credits the address it
                 // was signed for.
                 None => match chain.lock_for_address(&wallet, &keys, lock).await {
@@ -202,7 +202,7 @@ impl Real {
                     }
                 },
             };
-            // QA's `--stop-after asset-lock` (dev-tools, BUG-160): the lock built, recorded and
+            // QA's `--stop-after asset-lock` (dev-tools): the lock built, recorded and
             // stored, then the process ends before Platform is asked.
             #[cfg(feature = "dev-stops")]
             if resumed.is_none() && crate::dev_stop::wanted_after_asset_lock() {
@@ -220,7 +220,7 @@ impl Real {
                 result.as_ref().ok().copied().flatten().map(|credits| {
                     (credits / evolite_api::address_plan::CREDITS_PER_DUFF) as Duffs
                 });
-            // BUG-171, QA's AC-T5: by which proof, and what came of what was locked — what
+            // QA's AC-T5: by which proof, and what came of what was locked — what
             // Platform kept is the difference. Kinds and amounts, no txid or address.
             crate::diag::record(crate::diag::Record::AddressFund {
                 proof: if instant { "instant" } else { "chain" },
@@ -228,15 +228,14 @@ impl Real {
                 credited,
             });
             if result.is_ok() {
-                // Taken: the snapshot marks its record so once the lock is no longer open (BUG-173:
-                // it still names the line).
-                // BUG-171 AC-T4: what came, ahead of the «Done» it belongs to.
+                // Taken: the snapshot marks its record so once the lock is no longer open (it still
+                // names the line). What came, ahead of the «Done» it belongs to.
                 if let Some(credited) = credited {
                     let _ = out.send(Event::AddressFunded { credited });
                 }
             }
             let result = result.map(|_| ());
-            // BUG-160: a «Continue» that failed holds no new funding back, and Platform is
+            // A «Continue» that failed holds no new funding back, and Platform is
             // asked again whether it took the lock (then «Continue» goes).
             if let (Some(resumed), Err(_)) = (&resumed, &result) {
                 failed
@@ -253,7 +252,7 @@ impl Real {
     }
 }
 
-/// Where «Continue» credits: the recorded address, else the one shown now (BUG-171).
+/// Where «Continue» credits: the recorded address, else the one shown now.
 pub(in crate::real) fn resume_address(recorded: Option<String>, shown: &str) -> String {
     recorded.unwrap_or_else(|| shown.to_owned())
 }
@@ -262,7 +261,7 @@ pub(in crate::real) fn resume_address(recorded: Option<String>, shown: &str) -> 
 mod tests {
     use super::*;
 
-    /// BUG-160: a stopped funding holds a new one back until its «Continue» fails in this run.
+    /// A stopped funding holds a new one back until its «Continue» fails in this run.
     #[test]
     fn a_failed_continue_does_not_hold_a_new_funding_back() {
         let lock = FundLock {
@@ -285,7 +284,7 @@ mod tests {
         assert!(!holds_back(Some(&lock), &failed), "its «Continue» failed");
     }
 
-    /// AC-T11: mainnet answers «not available yet»; testnet goes on.
+    /// Mainnet answers «not available yet»; testnet goes on.
     #[test]
     fn not_on_mainnet_yet() {
         assert!(matches!(
@@ -314,7 +313,7 @@ mod tests {
 mod resume_tests {
     use super::*;
 
-    /// BUG-171 AC-T1, AC-T2: «Continue» credits the address recorded when the lock was built
+    /// «Continue» credits the address recorded when the lock was built
     /// (QA's C2 was signed to `kr95`); with no record — after a restore — the one shown now.
     #[test]
     fn continue_credits_the_recorded_address_else_the_shown_one() {

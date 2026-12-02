@@ -4,7 +4,7 @@ use super::ops::series_ops::Start;
 use super::*;
 
 /// What a spend that takes the identity says while another holds it: the words its own start
-/// says (TECH-busy-guard), now said before the password.
+/// says, now said before the password.
 fn busy_refusal(op: &Spend) -> CoreError {
     match op {
         Spend::CreateIdentity { .. }
@@ -45,7 +45,7 @@ impl Real {
                 fee_rate,
                 fee_shown,
             } => {
-                // FEAT-0040 (AC-T-F5): with the advanced features off, the normal rate, whatever
+                // With the advanced features off, the normal rate, whatever
                 // the form sent.
                 let fee_rate = fee_rate.filter(|_| self.advanced_features);
                 match self
@@ -107,7 +107,7 @@ impl Real {
                     },
                 }
             }
-            // FEAT-0048: privately, from the pool; progress as the pool's moves report it.
+            // Privately, from the pool; progress as the pool's moves report it.
             Spend::CreateIdentityFromPool { name, exit } => {
                 match self.create_identity_from_pool(name.as_deref(), exit).await {
                     Ok(()) => Event::Progress {
@@ -121,8 +121,8 @@ impl Real {
                     },
                 }
             }
-            // FEAT-0048 UC-4: a refused creation's money back into the pool.
-            // FEAT-0048 step 2: fully mixed coins to Platform.
+            // A refused creation's money back into the pool.
+            // Fully mixed coins to Platform.
             Spend::CreateIdentityFromMixed {
                 name,
                 amount,
@@ -221,7 +221,7 @@ impl Real {
                 Event::Progress { .. } => return (None, true),
                 refused => refused,
             },
-            // FEAT-0038 module V1: a contract of the wallet's own.
+            // A contract of the wallet's own.
             Spend::RegisterContract {
                 identity,
                 draft,
@@ -234,7 +234,7 @@ impl Real {
                     ask: None,
                 },
             },
-            // FEAT-0038: a «Workshop» series, new or continued.
+            // A «Workshop» series, new or continued.
             Spend::NftBatch {
                 target,
                 kind,
@@ -331,7 +331,7 @@ impl Real {
                     ask: None,
                 },
             },
-            // FEAT-0015 stage 2: the answer comes from the background task.
+            // The answer comes from the background task.
             Spend::FundAddress { amount } => match self.fund_address(amount).await {
                 Ok(()) => return (None, true),
                 Err(e) => Event::Done {
@@ -393,7 +393,7 @@ impl Real {
                     ask: None,
                 },
             },
-            // FEAT-0021 АРХ-6: the claim's link alone (AC-T12).
+            // The claim's link alone.
             Spend::SetNameLink { label, url } => match self.set_name_link(label, url).await {
                 Ok(()) => return (None, true),
                 Err(e) => Event::Done {
@@ -450,7 +450,7 @@ impl Real {
         (Some(event), true)
     }
 
-    /// A spend through the one gate (R-27): refused, it is answered as the operation's own
+    /// A spend through the one gate: refused, it is answered as the operation's own
     /// failure, and nothing of it was checked, locked or signed.
     async fn handle_spend(
         &mut self,
@@ -458,14 +458,14 @@ impl Real {
         password: Option<Password>,
         large_confirmed: bool,
     ) -> (Option<Event>, bool) {
-        // FEAT-0004 FR-7 (AC-T5): on mainnet, more than the threshold without the tick is
+        // On mainnet, more than the threshold without the tick is
         // refused first — no password looked at, nothing counted, nothing locked.
         if !large_confirmed && self.large_unconfirmed(&op).await {
             return (Some(op.refused(CoreError::LargeSpendNotConfirmed)), true);
         }
-        // One change of the identity at a time (the review's Should 1): every spend that
-        // takes it is refused before the password while another holds it
-        // (TECH-busy-guard), in the words its own start would have said.
+        // One change of the identity at a time (the review's Should 1): every spend that takes it
+        // is refused before the password while another holds it, in the words its own start would
+        // have said.
         if op.takes_identity() && self.identity_busy.is_busy() {
             return (Some(op.refused(busy_refusal(&op))), true);
         }
@@ -474,8 +474,7 @@ impl Real {
         if let Err(why) = self.lock_coins_before_password(&op).await {
             return (Some(op.refused(why)), true);
         }
-        // A key change the identity cannot take is refused before the password
-        // (FEAT-0020 AC-T2).
+        // A key change the identity cannot take is refused before the password.
         if let Spend::UpdateKeys {
             identity,
             add,
@@ -485,13 +484,13 @@ impl Real {
         {
             return (Some(op.refused(why)), true);
         }
-        // FEAT-0056 R-8, UC-2: too many rows, or «All» twice, before the password.
+        // UC-2: too many rows, or «All» twice, before the password.
         if let Spend::SendMany { recipients, .. } = &op
             && let Some(why) = super::ops::core::many_refused(recipients)
         {
             return (Some(op.refused(why)), true);
         }
-        // FEAT-0040 (AC-T-F3): a rate out of bounds is refused before the password.
+        // A rate out of bounds is refused before the password.
         if let Spend::Send {
             fee_rate: Some(rate),
             ..
@@ -581,7 +580,7 @@ impl Real {
                 ask: None,
             },
             Command::RevealPhrase { password, wallet } => {
-                // Counted as the unlock is, for the wallet whose phrase it is (BUG-203): no
+                // Counted as the unlock is, for the wallet whose phrase it is: no
                 // guessing another wallet's password from an open one without the pause. Only
                 // from an open wallet (r1 note).
                 let opened = match wallet.filter(|id| *id != self.wallet) {
@@ -589,7 +588,7 @@ impl Real {
                     Some(id) => self.open_other_counted(&id, &password).await,
                     None => self.open_vault_counted(&password).await,
                 };
-                // FEAT-0041 R-3: with its BIP-39 passphrase (empty: none, and no line for it).
+                // With its BIP-39 passphrase (empty: none, and no line for it).
                 let result = opened.map(|(_, secret)| {
                     Phrase::with_passphrase(
                         secret
@@ -620,7 +619,7 @@ impl Real {
                 return (self.suggest_names(prefix, seq), false);
             }
             Command::AdvancedFeatures { on } => {
-                // BUG-252, FEAT-0041 r1: a locked wallet keeps it off; with none on this
+                // A locked wallet keeps it off; with none on this
                 // computer, or one added from an open wallet, there is nothing locked.
                 let on = on && self.advanced_allowed();
                 if on != self.advanced_features {
@@ -634,7 +633,7 @@ impl Real {
                 return (None, false);
             }
             Command::CheckName { label: asked } => return self.check_name(asked).await,
-            // FEAT-0021 Should 1: «×» on Overview's notice, kept until the result; no answer.
+            // «×» on Overview's notice, kept until the result; no answer.
             Command::CloseNameNotice { identity, label } => {
                 let _ = self
                     .name_requests
@@ -657,7 +656,7 @@ impl Real {
             // NFT pictures as their documents store them (packed), or profile pictures: a
             // plain image file, never packed.
             Command::DrawArt { art, side, urgent } => return self.draw_art(art, side, urgent),
-            // FEAT-0038 R-21: «Make a smaller copy», in the renderer's sandbox.
+            // «Make a smaller copy», in the renderer's sandbox.
             Command::FitPicture { image, room } => match &self.artist {
                 Some(artist) => {
                     artist.fit(image.into(), room);
@@ -685,7 +684,7 @@ impl Real {
                 ask,
                 result: self.preview_mixed(&to, amount).await,
             },
-            // FEAT-0048 step 2: the same coins whatever they go to; `to` is for the screens.
+            // The same coins whatever they go to; `to` is for the screens.
             Command::PreviewMixedLock { ask, amount, .. } => Event::MixedLockPreview {
                 ask,
                 result: self.preview_mixed_lock(amount).await,
@@ -710,7 +709,7 @@ impl Real {
                     ask: None,
                 },
             },
-            // Every spend passes the one gate first (R-27): refused, it is answered as the
+            // Every spend passes the one gate first: refused, it is answered as the
             // operation's own failure, and nothing of it was checked, locked or signed.
             Command::Spend {
                 op,
@@ -718,7 +717,7 @@ impl Real {
                 ask,
                 large_confirmed,
             } => {
-                // TECH-spend-flow: the answer carries the window's number back, whether it comes
+                // The answer carries the window's number back, whether it comes
                 // now or from a job started for it ([`Self::answer_later`]).
                 self.spend_ask = Some(ask);
                 let (event, changed) = self.handle_spend(op, password, large_confirmed).await;
@@ -764,7 +763,7 @@ impl Real {
             // Asked with the next snapshot (`shown_nfts`), as a due refresh is.
             Command::RefreshNfts => {
                 self.nfts.ask_now();
-                // FEAT-0054 part 2: a failed search of one's own collections goes again too.
+                // A failed search of one's own collections goes again too.
                 self.own_contracts_again_all();
                 return (None, true);
             }
@@ -788,9 +787,9 @@ impl Real {
                 result: self.forget_issuer(&issuer),
                 ask: None,
             },
-            // FEAT-0057 П1 (А-1): every identity's credits at the next round.
+            // Every identity's credits at the next round.
             Command::ReadAllCredits => {
-                // r1 (Must): woken only when that round reads them all — once a minute.
+                // Woken only when that round reads them all — once a minute.
                 if self.credits_all_asked.ask() {
                     self.balances_stale.notify_one();
                 }
@@ -808,7 +807,7 @@ impl Real {
                 self.discover_identities();
                 return (None, true);
             }
-            // Counted as the unlock is (BUG-203 r1 Must 1), and only from an open wallet: a
+            // Counted as the unlock is, and only from an open wallet: a
             // locked one would be opened by its password here without the unlock's count.
             Command::AskPhraseCheck { password } => match match self.unlocked {
                 None => Err(locked()),
@@ -817,7 +816,7 @@ impl Real {
                 Ok((_, secret)) => {
                     let words: Vec<&str> = secret.phrase.split_whitespace().collect();
                     let (questions, answers) = crate::phrase_check::questions(&words, &mut os_dice);
-                    // FEAT-0041 R-6: the passphrase is asked only of a wallet that has one.
+                    // The passphrase is asked only of a wallet that has one.
                     let saved = Some(secret.passphrase.clone()).filter(|p| !p.is_empty());
                     let quiz = PhraseQuiz {
                         questions: questions.clone(),
@@ -982,7 +981,7 @@ impl Real {
                     true,
                 );
             }
-            // FEAT-0045: nothing in the snapshot changes on a save; a restore changes the notes,
+            // Nothing in the snapshot changes on a save; a restore changes the notes,
             // the address book and the contacts' rows.
             Command::SaveBackup { path, settings } => {
                 let result = self.save_backup(path, settings).await;
@@ -1016,7 +1015,7 @@ impl Real {
                 self.read_token_history(token, earlier);
                 return (None, false);
             }
-            // R-22: the facts, prices among them, are read with the next snapshot.
+            // The facts, prices among them, are read with the next snapshot.
             Command::ReadTokenPage { token_id, check } => {
                 self.read_token_page(token_id, check);
                 return (None, false);
@@ -1030,7 +1029,7 @@ impl Real {
     }
 }
 
-/// FEAT-0040 (AC-T-F3): what a fee rate out of bounds is refused with.
+/// What a fee rate out of bounds is refused with.
 fn fee_rate_refusal() -> CoreError {
     CoreError::NotAvailable(tr!("The fee must be from 1,000 to 1,000,000 duffs per kB").into())
 }

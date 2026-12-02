@@ -31,9 +31,9 @@ fn a_resync_clears_the_chain_and_the_store_and_keeps_the_rest() {
     assert!(resync_on_start(&paths).unwrap());
     assert!(!paths.chain.spv.exists() && !paths.chain.store.exists() && !store_wal.exists());
     assert!(paths.vault.exists() && paths.journal.exists() && paths.contact_addresses.exists());
-    // BUG-58: Platform is read back from the start; the journal stays.
+    // Platform is read back from the start; the journal stays.
     assert!(!paths.platform_sync.exists());
-    // BUG-77: both marks go — the backfill record, and the spent coins with the store.
+    // Both marks go — the backfill record, and the spent coins with the store.
     assert!(
         !backfill.exists(),
         "the backfill record vouches for a scan that is gone"
@@ -63,7 +63,7 @@ fn one_data_folder_one_evolite() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-8: unlocking starts the chain itself, but never over a deleted wallet's files —
+/// Unlocking starts the chain itself, but never over a deleted wallet's files —
 /// the right password then says why, and the wallet stays locked.
 #[tokio::test]
 async fn unlocking_over_leftovers_says_restart() {
@@ -78,7 +78,7 @@ async fn unlocking_over_leftovers_says_restart() {
     assert_eq!(core.unlock(&pw("no")).await, Err(CoreError::WrongPassword));
 }
 
-/// F3 (BUG-24): the password opens the wallet while the chain is still starting; the
+/// The password opens the wallet while the chain is still starting; the
 /// wallet goes into platform-wallet once it runs, and until then a payment or a Platform
 /// action is "wait for the sync", not an error. Locking forgets the phrase kept for that.
 #[tokio::test]
@@ -101,7 +101,7 @@ async fn unlocking_does_not_wait_for_the_chain() {
     assert!(core.attach.is_none() && core.unlocked.is_none());
 }
 
-/// F4 (BUG-21): deleting forgets the vault at once — the next snapshot says "no wallet"
+/// Deleting forgets the vault at once — the next snapshot says "no wallet"
 /// without waiting for the chain to stop (the loop stops it off the loop, F3).
 #[tokio::test]
 async fn deleting_says_no_wallet_at_once() {
@@ -191,7 +191,7 @@ async fn switching_and_adding_go_through_the_index() {
     let mut core = core_at(&dir, "aaaa0001");
     let open: Vec<bool> = core.wallet_entries().iter().map(|w| w.open).collect();
     assert_eq!(open, [true, false]);
-    // «Show the phrase» and «Check the phrase» are an open wallet's (BUG-203 r1).
+    // «Show the phrase» and «Check the phrase» are an open wallet's.
     core.handle(Command::Unlock { password: pw("pw") }).await;
 
     // Nowhere to go: the open one, or one not here.
@@ -258,7 +258,7 @@ async fn switching_and_adding_go_through_the_index() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// R-28 (BUG-44): another wallet goes by its own password, files only; the open one stays
+/// Another wallet goes by its own password, files only; the open one stays
 /// unlocked and no new core is asked for.
 #[tokio::test]
 async fn deletes_another_wallet_by_its_password_and_keeps_the_open_one() {
@@ -327,7 +327,7 @@ async fn deletes_another_wallet_by_its_password_and_keeps_the_open_one() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// FEAT-0002 (AC-A2, AC-A5, AC-A10, AC-T2): the 5th wrong password in a row starts a pause
+/// The 5th wrong password in a row starts a pause
 /// of 30 s; in it even the right password is refused without the vault being read, and a
 /// new core over the folder (a restart) is in the same pause.
 #[tokio::test]
@@ -376,7 +376,7 @@ async fn the_fifth_wrong_password_pauses_the_unlock_even_after_a_restart() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// FEAT-0002 (AC-A4, AC-A6, AC-A7, AC-A8, AC-A9): errors that are not the password do not
+/// Errors that are not the password do not
 /// count, the right one clears the count, "Open "…"" counts for the wallet it opens, and a
 /// deleted wallet's count goes with it.
 #[tokio::test]
@@ -436,7 +436,7 @@ async fn only_wrong_passwords_count_each_for_its_own_wallet() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-203: "Show the phrase" counts wrong passwords as the unlock does, for the wallet whose
+/// "Show the phrase" counts wrong passwords as the unlock does, for the wallet whose
 /// phrase it is: the 5th wrong one pauses it, and in the pause even the right password shows
 /// nothing. Another wallet's phrase from the open one is no way around the pause.
 #[tokio::test]
@@ -445,7 +445,7 @@ async fn show_the_phrase_counts_wrong_passwords_and_pauses() {
     seal_wallet(&dir, "aaaa0001");
     seal_wallet(&dir, "bbbb0002");
     let mut core = core_at(&dir, "aaaa0001");
-    // «Show the phrase» and «Check the phrase» are an open wallet's (BUG-203 r1).
+    // «Show the phrase» and «Check the phrase» are an open wallet's.
     core.handle(Command::Unlock { password: pw("pw") }).await;
     let reveal = |p: &str, wallet: Option<&str>| Command::RevealPhrase {
         password: pw(p),
@@ -481,7 +481,7 @@ async fn show_the_phrase_counts_wrong_passwords_and_pauses() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-203 r1 Must 1: the pause is not walked around through another password check of the
+/// The pause is not walked around through another password check of the
 /// same wallet. Five wrong passwords in «Check the phrase» pause the wallet, and in the pause
 /// the right password in «Show the phrase» shows nothing. Locked, neither opens the vault.
 #[tokio::test]
@@ -531,9 +531,9 @@ async fn a_pause_from_check_the_phrase_holds_for_show_the_phrase() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-203 r1 Must 1, the guard: a wallet's password is checked only through the counted opens
+/// The guard: a wallet's password is checked only through the counted opens
 /// (`open_vault_counted`, `open_other_counted`, `unlock` through `unlock_counted`); the only
-/// exception is a payment's password (`spend_gate`, FEAT-0004 R-31, until the customer decides).
+/// exception is a payment's password (`spend_gate`, until the customer decides).
 #[test]
 fn the_password_is_checked_only_counted() {
     let sources = [
@@ -551,7 +551,7 @@ fn the_password_is_checked_only_counted() {
         ("ops/identity.rs", include_str!("../ops/identity.rs")),
         ("ops/misc.rs", include_str!("../ops/misc.rs")),
     ];
-    // FEAT-0004 A (R-31): `spend_gate` no longer here — a spend's password counts too.
+    // `spend_gate` no longer here — a spend's password counts too.
     let allowed = ["open_vault_counted", "open_other_counted", "unlock"];
     for (file, source) in sources {
         // Each function's lines, from the line of its `fn` (in an `impl`, 4 spaces in).
@@ -631,7 +631,7 @@ async fn renames_a_wallet_within_24_characters() {
 #[tokio::test]
 async fn checks_the_phrase_without_giving_it_out() {
     let mut core = core_with_vault("check", "pw");
-    // «Show the phrase» and «Check the phrase» are an open wallet's (BUG-203 r1).
+    // «Show the phrase» and «Check the phrase» are an open wallet's.
     core.handle(Command::Unlock { password: pw("pw") }).await;
     let words: Vec<&str> = PHRASE.split_whitespace().collect();
     let ask = |password: &str| Command::AskPhraseCheck {
@@ -729,7 +729,7 @@ async fn changes_the_password_and_keeps_the_phrase() {
     assert_eq!(file.kdf, KdfParams::default());
 }
 
-/// BUG-42, R-27 AC-T1: with "password for every send" on, no spend goes without the
+/// With "password for every send" on, no spend goes without the
 /// password, and none with a wrong one; each is answered as its own failure, and the core
 /// went no further than the gate (no lock, no broadcast: the answer is the gate's).
 #[tokio::test]
@@ -766,7 +766,7 @@ async fn with_the_setting_on_no_spend_goes_without_the_right_password() {
             "{} with a wrong password",
             op.what()
         );
-        // FEAT-0004 A: each wrong one counts; the next kind starts clear, not paused.
+        // Each wrong one counts; the next kind starts clear, not paused.
         let id = core.wallet.clone();
         core.attempts.forget(&id);
     }
@@ -786,7 +786,7 @@ async fn with_the_setting_on_no_spend_goes_without_the_right_password() {
     );
 }
 
-/// R-27 AC-T2: off only with the wallet's password; then a spend needs none, and the
+/// Off only with the wallet's password; then a spend needs none, and the
 /// choice is kept for the next core of this wallet.
 #[tokio::test]
 async fn the_setting_goes_off_only_with_the_password() {
@@ -839,7 +839,7 @@ async fn the_setting_goes_off_only_with_the_password() {
     assert!(core.password_each_send && security::load(&core.paths.root, &core.wallet));
 }
 
-/// FEAT-0023 round 4: an App Connect v2 sign-in cannot be undone for the identity (R-6), so it
+/// An App Connect v2 sign-in cannot be undone for the identity, so it
 /// asks for the wallet's password even with "password for every send" off: none is refused,
 /// a wrong one too; the right one gets past the gate to the request itself.
 #[tokio::test]
@@ -897,7 +897,7 @@ async fn locks_after_the_idle_time_only_when_open() {
     assert!(!core.idle_too_long(), "\"on close\": never by time");
 }
 
-/// FEAT-0023 r3 review, Should 2: a request kept open past its 10 minutes is not answered at
+/// A request kept open past its 10 minutes is not answered at
 /// «Connect» — refused as out of date before anything is derived, signed or sent.
 #[tokio::test]
 async fn a_v2_request_kept_open_too_long_is_refused_at_approve() {
@@ -958,9 +958,9 @@ async fn a_v2_request_kept_open_too_long_is_refused_at_approve() {
     );
 }
 
-/// FEAT-0020 AC-T11: a private key is refused while the wallet is closed, before any password
+/// A private key is refused while the wallet is closed, before any password
 /// (nothing counted); the password before it is counted with the unlock's wrong tries and
-/// cleared by the right one (FEAT-0004).
+/// cleared by the right one.
 #[tokio::test]
 async fn a_private_key_needs_the_open_wallet_and_a_counted_password() {
     let dir = fresh_dir("reveal-key");
@@ -994,7 +994,7 @@ async fn a_private_key_needs_the_open_wallet_and_a_counted_password() {
     assert_eq!(entry(&mut core, "aaaa0001").wrong_tries, 0);
 }
 
-/// TECH-busy-guard AC-T2: while the identity is taken, every spend that takes it
+/// While the identity is taken, every spend that takes it
 /// (`Spend::takes_identity`, a match over every variant) is refused before the password — with
 /// a wrong password given, the answer is «busy», not the password's.
 #[tokio::test]
@@ -1053,7 +1053,7 @@ async fn every_spend_that_takes_the_identity_waits_before_the_password() {
     }
 }
 
-/// FEAT-0020, the review's Should 1: while one change of the identity is under way (a key
+/// The review's Should 1: while one change of the identity is under way (a key
 /// change, an App Connect sign-in, a top-up), a second key change and an app's disconnect are
 /// refused before the password — nothing is checked, signed or sent; the first's end frees it.
 #[tokio::test]
@@ -1092,7 +1092,7 @@ async fn a_second_key_change_waits_for_the_first() {
         })
         .await;
     assert!(busy(event, DoneWhat::Disconnect));
-    // A name's link (FEAT-0021) writes for the identity too: refused the same way.
+    // A name's link writes for the identity too: refused the same way.
     let (event, _) = core
         .handle(Command::Spend {
             op: Spend::SetNameLink {
@@ -1122,7 +1122,7 @@ async fn a_second_key_change_waits_for_the_first() {
     assert!(!busy(event, DoneWhat::Keys));
 }
 
-/// SEC-6: «Lock» cuts the background tasks that hold the keys or the seed (the pool's
+/// «Lock» cuts the background tasks that hold the keys or the seed (the pool's
 /// connection, the DashPay jobs, the identity search) instead of letting them run on, and sets
 /// back what they marked as under way, so the next unlock starts them again.
 #[tokio::test]
@@ -1152,7 +1152,7 @@ async fn the_lock_cuts_the_tasks_holding_the_keys() {
     assert!(core.keyed_tasks.cut().is_empty());
 }
 
-/// SEC-5 (П2): a lock takes every phrase this core holds — the onboarding's and another
+/// A lock takes every phrase this core holds — the onboarding's and another
 /// wallet's opened by its password — not only the open wallet's keys.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lock_drops_every_phrase_the_core_holds() {
@@ -1168,8 +1168,8 @@ async fn a_lock_drops_every_phrase_the_core_holds() {
     assert!(core.attach.is_none() && core.unlocked.is_none());
 }
 
-/// SEC-5 (П6): the open wallet's seed, locked to RAM, is the phrase's with its passphrase
-/// (FEAT-0041: no phrase is kept for platform-wallet any more, only the seed).
+/// The open wallet's seed, locked to RAM, is the phrase's with its passphrase
+/// (no phrase is kept for platform-wallet any more, only the seed).
 #[test]
 fn the_locked_seed_is_the_phrase_with_its_passphrase() {
     let seed = seed_of(&vault::Secret::new(PHRASE, "")).unwrap();
@@ -1181,7 +1181,7 @@ fn the_locked_seed_is_the_phrase_with_its_passphrase() {
     assert_ne!(seed_bytes(&seed), seed_bytes(&other));
 }
 
-/// FEAT-0040…0046, the shared switch: off until the app says on; the snapshot says what the core
+/// The shared switch: off until the app says on; the snapshot says what the core
 /// has; the lock turns it off (the app says it again after the unlock).
 #[tokio::test]
 async fn the_advanced_switch_is_the_apps_and_the_lock_turns_it_off() {
@@ -1191,12 +1191,12 @@ async fn the_advanced_switch_is_the_apps_and_the_lock_turns_it_off() {
     assert!(core.advanced_features);
     core.handle(Command::Lock).await;
     assert!(!core.advanced_features, "off at the lock");
-    // BUG-252: and off while it stays locked, whatever is said.
+    // And off while it stays locked, whatever is said.
     core.handle(Command::AdvancedFeatures { on: true }).await;
     assert!(!core.advanced_features, "not taken while locked");
 }
 
-/// FEAT-0004 AC-T5: on mainnet a spend of more than the threshold without the tick is refused,
+/// On mainnet a spend of more than the threshold without the tick is refused,
 /// exactly the threshold goes, the tick lets it go; testnet has no threshold. And the refusal
 /// comes first in `handle_spend` — before the coins are looked at and before the password —
 /// so nothing is counted or locked. Mutants: the check after `spend_gate(`, or `>=`.
@@ -1232,7 +1232,7 @@ async fn a_large_spend_without_the_tick_is_refused_before_the_password() {
     );
 }
 
-/// FEAT-0004 AC-T6: lowering the threshold or turning it on takes no password; raising it or
+/// Lowering the threshold or turning it on takes no password; raising it or
 /// turning it off with none or a wrong one is refused and counted; with the right one it is
 /// kept in `security.json` and in the snapshot.
 #[tokio::test]
@@ -1283,7 +1283,7 @@ async fn a_weaker_threshold_takes_the_password() {
     );
 }
 
-/// FEAT-0040 AC-T-F3: a fee rate out of bounds is refused before the password — none typed, it
+/// A fee rate out of bounds is refused before the password — none typed, it
 /// is the rate that is said; one in bounds goes on to the password. AC-T-F5: the rate reaches
 /// the payment only with the advanced features on (the text: filtered in `spend`).
 #[tokio::test]
@@ -1329,7 +1329,7 @@ async fn a_fee_rate_out_of_bounds_is_refused_before_the_password() {
     assert!(source.contains("let fee_rate = fee_rate.filter(|_| self.advanced_features);"));
 }
 
-/// FEAT-0004 AC-T1 (R-31): a spend's password counts as every password of the wallet — five
+/// A spend's password counts as every password of the wallet — five
 /// wrong ones pause it; the sixth, even the right one, is refused before the vault is read; the
 /// unlock of the wallet waits too; and the right one on a spend clears the count. Mutant:
 /// `spend_gate` through the bare `open_vault` — no pause.
@@ -1387,7 +1387,7 @@ async fn a_spends_password_counts_with_the_unlocks() {
     );
 }
 
-/// FEAT-0004 AC-T2: with «password for every send» off, a spend asks no password and touches
+/// With «password for every send» off, a spend asks no password and touches
 /// no count — not even in a pause.
 #[tokio::test]
 async fn a_spend_without_its_password_touches_no_count() {
@@ -1405,7 +1405,7 @@ async fn a_spend_without_its_password_touches_no_count() {
     assert!(entry(&mut core, &id).wait_until.is_none());
 }
 
-/// FEAT-0042 AC-T-X1, X2 (AC-A1, AC-A8): with the advanced switch off, refused before the
+/// With the advanced switch off, refused before the
 /// password (no try counted); a wrong password counts with the unlock's; the right one gives
 /// BIP44 account 0's public key of the phrase — `tpub…` on testnet — with its path.
 #[tokio::test(flavor = "multi_thread")]
@@ -1450,7 +1450,7 @@ async fn the_account_public_key_comes_after_the_password() {
     assert_eq!(xpub.path(), "m/44'/1'/0'");
 }
 
-/// FEAT-0046 AC-A9, AC-T-T7: «Broadcast again» is refused with the advanced switch off, and a
+/// «Broadcast again» is refused with the advanced switch off, and a
 /// second one within the minute — both before anything goes to the network.
 #[tokio::test]
 async fn a_broadcast_again_waits_for_the_switch_and_the_minute() {
@@ -1476,7 +1476,7 @@ async fn a_broadcast_again_waits_for_the_switch_and_the_minute() {
     }
 }
 
-/// FEAT-0044 AC-T-S1, AC-A11: «Sign a message» is refused with the advanced switch off, and a
+/// «Sign a message» is refused with the advanced switch off, and a
 /// message over 10,000 characters — both before the password, no try counted.
 #[tokio::test(flavor = "multi_thread")]
 async fn signing_a_message_waits_for_the_switch_and_a_short_message() {
@@ -1505,7 +1505,7 @@ async fn signing_a_message_waits_for_the_switch_and_a_short_message() {
     assert_eq!(entry(&mut core, &id).wrong_tries, 0, "before the password");
 }
 
-/// BUG-365: a vault that could not be read is not a deleted wallet — only «not found» lets the
+/// A vault that could not be read is not a deleted wallet — only «not found» lets the
 /// folder go. `Path::exists` said false for any error, and the cleanup removed the folder with
 /// its vault (a network drive, an access rule, an antivirus holding `wallet.json`).
 #[test]
@@ -1522,7 +1522,7 @@ fn a_vault_not_read_is_not_a_deleted_wallet() {
     }
 }
 
-/// BUG-365: the start's sweep of `wallets/<network>/` takes only a wallet's folder (its name as
+/// The start's sweep of `wallets/<network>/` takes only a wallet's folder (its name as
 /// `wallets::new_id` makes it) with no vault — not one the person put there, not the one about
 /// to open, not one with its vault.
 #[test]

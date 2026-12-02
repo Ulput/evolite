@@ -1,8 +1,8 @@
-//! FEAT-0030 phase A: the coins of the CoinJoin account, as the real core sees and spends them.
+//! The coins of the CoinJoin account, as the real core sees and spends them.
 
 use super::*;
 
-/// FEAT-0030 AC-T10, the first test of phase A: the signing keys made from the phrase on unlock
+/// The first test of phase A: the signing keys made from the phrase on unlock
 /// (`keys_of`, kept in `Unlocked.keys`) hold CoinJoin account 0 (`m/9'/coin'/4'/0'`), and a
 /// payment built from that account alone is signed by them — the input's signature carries the
 /// public key of the coin's own address. Phase A spends mixed coins with these keys; were the
@@ -86,13 +86,13 @@ async fn the_unlock_keys_hold_coinjoin_account_0_and_sign_its_coins() {
     );
 }
 
-/// FEAT-0030 AC-T7: «Mixed» pays only a Dash address. A contact by `@name` and a Platform
+/// «Mixed» pays only a Dash address. A contact by `@name` and a Platform
 /// address are refused with their reason, before anything is read or signed; a Dash address
 /// passes that check (and stops at the sync here: this core has no chain running).
 #[tokio::test]
 async fn mixed_coins_go_only_to_a_dash_address() {
     let core = opened("mixed-payee", "pw-mixed");
-    // BUG-261 A2: `@name` not a contact — said with what to do; A3: Platform, the screen's line
+    // `@name` not a contact — said with what to do; A3: Platform, the screen's line
     // to the letter (`send::mixed::refusal` and its test say the same).
     let said = |r: Result<MixedQuote, CoreError>, line: &str| match r {
         Err(CoreError::NotAvailable(why)) => why == line,
@@ -117,7 +117,7 @@ async fn mixed_coins_go_only_to_a_dash_address() {
     ));
 }
 
-/// BUG-261 A1, R-2: an established contact by `@name` passes the check — its quote waits for the
+/// An established contact by `@name` passes the check — its quote waits for the
 /// sync here — and nothing is reserved before the payment is signed for: neither the look nor a
 /// send that stops before building takes an address of the contact (none is written as paid).
 #[tokio::test]
@@ -145,7 +145,7 @@ async fn a_contact_paid_from_mixed_coins_reserves_nothing_before_the_payment() {
         core.contact_paid.paid(bob).is_empty(),
         "the look reserves nothing"
     );
-    // r1: without the address the last look showed, nothing is sent, nothing written.
+    // Without the address the last look showed, nothing is sent, nothing written.
     assert!(matches!(
         core.send_mixed(1, "@bob", 100_000, (None, None, 0)).await,
         Err(CoreError::NotAvailable(why)) if why.contains("was not shown before signing")
@@ -156,8 +156,8 @@ async fn a_contact_paid_from_mixed_coins_reserves_nothing_before_the_payment() {
     );
 }
 
-/// BUG-261 r1 (as BUG-212): a contact's address is written as paid only on the network's
-/// answer — sent, or unclear (it may have gone, BUG-243) — never for a payment refused before it,
+/// A contact's address is written as paid only on the network's
+/// answer — sent, or unclear (it may have gone) — never for a payment refused before it,
 /// so the next look shows the same address and the contact's wallet never misses one.
 #[tokio::test]
 async fn a_contacts_address_is_written_as_paid_only_on_the_networks_answer() {
@@ -274,8 +274,8 @@ fn the_screens_burn_an_excess_by_the_cores_thresholds() {
     );
 }
 
-/// FEAT-0030 screens review r1, P3 2: `Spend::Send` from «Mixed» is refused before anything is
-/// read — mixed coins go only as `Spend::SendMixed`, with their excess agreed (АРХ-9а).
+/// `Spend::Send` from «Mixed» is refused before anything is
+/// read — mixed coins go only as `Spend::SendMixed`, with their excess agreed.
 #[tokio::test]
 async fn an_ordinary_payment_from_mixed_is_refused() {
     let mut core = opened("mixed-as-send", "pw-mixed");

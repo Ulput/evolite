@@ -1,6 +1,6 @@
 use super::*;
 
-/// BUG-55 review, should 2: a small payment from a wallet of many coins is shown with the
+/// A small payment from a wallet of many coins is shown with the
 /// fee of the one coin it takes, as the Send screen estimated it.
 #[test]
 fn a_sending_payment_is_shown_with_the_fee_of_its_own_coins() {
@@ -27,7 +27,7 @@ fn platform_addresses_only_of_the_network_in_force() {
     assert!(test.starts_with(hrp_of(Testnet)) && !test.starts_with(hrp_of(Mainnet)));
 }
 
-/// BUG-93 review must 1, should 5: `top_up_identity` itself refuses an amount whose lock
+/// `top_up_identity` itself refuses an amount whose lock
 /// Platform would not take, before anything else; the least amount gets as far as the network.
 #[tokio::test]
 async fn a_top_up_below_platforms_least_lock_is_refused_at_once() {
@@ -138,13 +138,13 @@ fn counts_what_a_write_cost_in_duffs() {
     assert_eq!(spent_credits(Some(1_000), Some(2_000)), None);
 }
 
-/// TECH-bug-prevention (TEAM.md §8d-4): a write's cost in the history is known only when both
+/// A write's cost in the history is known only when both
 /// balances were read; a read that failed is «cost not known», never a free write.
 #[test]
 fn a_cost_read_that_failed_is_not_known_not_free() {
     use crate::real::ops::identity::{costed, write_cost};
     assert_eq!(write_cost(Some(5_000_000), Some(4_000_000)), (1_000, true));
-    // BUG-297: a write takes something; the same credits after it is a read that did not see it.
+    // A write takes something; the same credits after it is a read that did not see it.
     assert_eq!(
         write_cost(Some(1_000_000), Some(1_000_000)),
         (0, false),
@@ -200,7 +200,7 @@ async fn app_links_are_checked_before_anything_is_signed() {
             ..
         })
     ));
-    // FEAT-0023: App Connect v1 is not supported; its links say so, whatever they hold.
+    // App Connect v1 is not supported; its links say so, whatever they hold.
     for v1 in [
         "dash-key:3mJr7AoUXx2Wqd?n=t&v=1",
         "dash-key:3mJr7AoUXx2Wqd?n=m&v=1",
@@ -208,7 +208,7 @@ async fn app_links_are_checked_before_anything_is_signed() {
     ] {
         let (event, _) = core.handle(request(v1)).await;
         match event {
-            // Told as another version (E1): v1, as the link says, or 1 for dash-st:.
+            // Told as another version: v1, as the link says, or 1 for dash-st:.
             Some(Event::AppRequest {
                 request: Err(CoreError::AppLink(AppLinkRefusal::Version { v })),
                 ..
@@ -260,7 +260,7 @@ async fn app_links_are_checked_before_anything_is_signed() {
     ));
 }
 
-/// BUG-77 r1 should 1: a payment from Core (send, top-up, a new identity) is checked against
+/// A payment from Core (send, top-up, a new identity) is checked against
 /// the coins each once. werner555 had 7 coins in two accounts: platform-wallet's balance
 /// counted them twice and would have let a payment of more than the wallet has through.
 #[test]
@@ -307,7 +307,7 @@ fn a_coin_two_accounts_hold_does_not_pay_twice() {
     ));
 }
 
-/// R-4: a payment below the dust limit is refused before anything is reserved or signed; at the
+/// A payment below the dust limit is refused before anything is reserved or signed; at the
 /// limit it goes on, to the next check (here: the sync).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dust_payment_is_refused_before_it_is_built() {
@@ -328,7 +328,7 @@ async fn a_dust_payment_is_refused_before_it_is_built() {
     );
 }
 
-/// R-5: what is still waiting for its block or lock is said as that, not as too little money;
+/// What is still waiting for its block or lock is said as that, not as too little money;
 /// a contact's payment, which the library funds with any coin, waits for others' coins.
 #[test]
 fn a_payment_waits_for_coins_that_are_not_final() {
@@ -440,7 +440,7 @@ fn coin(value: u64, (confirmed, instant, trusted): (bool, bool, bool)) -> (u64, 
     (value, confirmed, instant, trusted)
 }
 
-/// R-5 r1 must 1: a contact's payment waits only for a coin the library would take, largest
+/// A contact's payment waits only for a coin the library would take, largest
 /// first up to the amount and fee. Someone's coin that never gets mined stays in the wallet with
 /// no end, and must not close payments it has no part in.
 #[test]
@@ -470,7 +470,7 @@ fn a_contact_payment_waits_only_for_coins_it_would_take() {
     );
 }
 
-/// R-5 r1 should 1: an InstantSend-locked coin, the usual case on Dash, is final on both paths.
+/// An InstantSend-locked coin, the usual case on Dash, is final on both paths.
 #[test]
 fn an_instantsend_locked_coin_is_final() {
     let locked = wallet_of_coins(&[coin(3_000_000, LOCKED), coin(5_000_000, OTHERS)]);
@@ -482,7 +482,7 @@ fn an_instantsend_locked_coin_is_final() {
     );
 }
 
-/// BUG-111: an InstantLock counts only once its signature was verified, on both paths. A coin in
+/// An InstantLock counts only once its signature was verified, on both paths. A coin in
 /// a block needs no lock.
 #[test]
 fn a_coin_with_an_unverified_instant_lock_waits() {
@@ -495,7 +495,7 @@ fn a_coin_with_an_unverified_instant_lock_waits() {
     assert_eq!(coins_settled(&mined, 2_000_000, false, |_| false), Ok(()));
 }
 
-/// R-10 r1 should 2: a refusal, from the gate or from `send`, says the payment's own number.
+/// A refusal, from the gate or from `send`, says the payment's own number.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_payment_says_its_number_back() {
     let send = |id, password| Command::Spend {
@@ -540,7 +540,7 @@ async fn a_refused_payment_says_its_number_back() {
     );
 }
 
-/// BUG-145 AC-T1: a write evolite signed gets a line with what it cost from the credits before
+/// A write evolite signed gets a line with what it cost from the credits before
 /// and after; a refused or unsigned one gets none. The core has no stand-in chain, so the three
 /// writes (connect, disconnect, token transfer) share this and add the line only after it went
 /// through.
@@ -553,7 +553,7 @@ fn an_own_spend_is_a_line_only_when_it_went_through() {
     let done: Result<(), CoreError> = Ok(());
     let line =
         own_spend(&done, kind(), Some(5_000_000), Some(4_993_400), me.clone()).expect("a line");
-    // BUG-303: whole duffs of each balance, as the screens show them: 0.00005000 → 0.00004993.
+    // Whole duffs of each balance, as the screens show them: 0.00005000 → 0.00004993.
     assert_eq!(line.spent, 7);
     assert_eq!(line.moved, 0);
     assert_eq!(line.identity, me);
@@ -700,7 +700,7 @@ fn the_four_lock_paths_and_nothing_else_are_checked() {
     }
 }
 
-/// FEAT-0056 R-8, UC-2 (A5): before the password a payment to several is refused with more than
+/// UC-2: before the password a payment to several is refused with more than
 /// 50 rows, fewer than two, or «All» on two of them; 50 with one «All» goes on. Mutants: the
 /// limit or the «All» count gone → red.
 #[test]
@@ -740,7 +740,7 @@ fn a_payment_to_several_is_refused_before_the_password_when_its_rows_cannot_be()
     );
 }
 
-/// FEAT-0056 r1 Should 1: a payment to several refused by a check after the contacts' previews
+/// A payment to several refused by a check after the contacts' previews
 /// (here the sync) keeps them: signed again, it gets past «the address was not shown» to the same
 /// check. Mutant: the previews taken before the checks → the second answer is that refusal.
 #[tokio::test(flavor = "multi_thread")]

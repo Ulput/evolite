@@ -1,16 +1,16 @@
-//! Payments from «Mixed» (FEAT-0030 phase A): coins of the CoinJoin account mixed elsewhere
+//! Payments from «Mixed»: coins of the CoinJoin account mixed elsewhere
 //! (DashPay, Dash Core), spent only on their own, to a Dash address, with no change. What the
 //! coins hold over the amount and the fee goes with the fee (арх-30-1), within АРХ-9а's bounds.
 
 use crate::real::*;
 use evolite_chain::mixed_pay::{self, MixedPlan, MixedShort};
 
-/// To a Platform or private address (FEAT-0048 A15, BUG-261 A3): the screen's own line. Mixed
-/// coins reach Platform from the identity's creation, its top-up and «Shield» (FEAT-0048 step 2).
+/// To a Platform or private address: the screen's own line. Mixed
+/// coins reach Platform from the identity's creation, its top-up and «Shield».
 const NOT_TO_PLATFORM: &str =
     tr!("From mixed coins you can pay to a Core address or to a DashPay contact.");
 
-/// BUG-261 A2: `@name` that is not an established DashPay contact.
+/// `@name` that is not an established DashPay contact.
 fn not_a_contact(label: &str) -> CoreError {
     CoreError::NotAvailable(format!(
         tr!(
@@ -20,8 +20,8 @@ fn not_a_contact(label: &str) -> CoreError {
     ))
 }
 
-/// Who a payment from «Mixed» goes to (BUG-261): a Core address, or an established DashPay
-/// contact — paid to the DIP-15 Core address of theirs the last look showed (r1, BUG-212's way:
+/// Who a payment from «Mixed» goes to: a Core address, or an established DashPay
+/// contact — paid to the DIP-15 Core address of theirs the last look showed (r1, the way:
 /// the same `PaymentPreview`, never a reservation).
 pub(in crate::real) enum MixedPayee {
     Address(key_wallet::dashcore::Address),
@@ -29,7 +29,7 @@ pub(in crate::real) enum MixedPayee {
 }
 
 impl Real {
-    /// BUG-260: the denominations' rounds to the journal, as counts by bucket, when they change.
+    /// The denominations' rounds to the journal, as counts by bucket, when they change.
     pub(in crate::real) fn say_mixed_rounds(&self, coins: &[convert::MixedCoin]) {
         let buckets = convert::rounds_buckets(coins);
         let mut said = self
@@ -48,9 +48,9 @@ impl Real {
         }
     }
 
-    /// Who a payment from «Mixed» goes to: a Core address, or an established DashPay contact
-    /// (BUG-261 A1, R-1); never Platform or the pool (A3), never `@name` that is not a contact
-    /// (A2). Nothing is reserved here: this is also the preview's.
+    /// Who a payment from «Mixed» goes to: a Core address, or an established DashPay contact; never
+    /// Platform or the pool, never `@name` that is not a contact. Nothing is reserved here: this is
+    /// also the preview's.
     pub(in crate::real) fn mixed_payee(&self, to: &str) -> Result<MixedPayee, CoreError> {
         if PlatformAddress::from_bech32m_string(to.trim()).is_ok() {
             return Err(CoreError::NotAvailable(NOT_TO_PLATFORM.into()));
@@ -137,7 +137,7 @@ impl Real {
             rate: self.payment_rate(rate),
         };
         let payee = self.mixed_payee(to)?;
-        // BUG-261 r1: a contact only to the address the last look showed, as a Core payment.
+        // A contact only to the address the last look showed, as a Core payment.
         let shown = match &payee {
             MixedPayee::Address(_) => None,
             MixedPayee::Contact(contact) => Some(
@@ -189,7 +189,7 @@ impl Real {
         let prices = self.prices.clone();
         let dirty = self.dirty.clone();
         let contact_paid = self.contact_paid.clone();
-        // BUG-206: the identity «Acting as» shows when the command comes (BUG-261 A5).
+        // The identity «Acting as» shows when the command comes.
         let pinned = self.shown_now(id);
         tokio::spawn(async move {
             let paid = match (payee, shown) {
@@ -264,10 +264,10 @@ impl Real {
     }
 }
 
-/// BUG-261 r1 (as BUG-212): pays, and only on the network's answer — sent, or unclear (BUG-243:
-/// it may have gone) — writes `shown` as paid for `contact`, so the next payment takes the next
-/// address. A refusal before the network leaves it unpaid: the next look shows it again, and the
-/// contact's wallet, looking a few addresses ahead, never misses a payment.
+/// Pays, and only on the network's answer — sent, or unclear (it may have gone) — writes `shown` as
+/// paid for `contact`, so the next payment takes the next address. A refusal before the network
+/// leaves it unpaid: the next look shows it again, and the contact's wallet, looking a few
+/// addresses ahead, never misses a payment.
 pub(in crate::real) async fn pay_then_mark(
     contact_paid: &contact_addresses::ContactAddresses,
     contact: &str,

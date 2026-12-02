@@ -1,5 +1,5 @@
 //! One rule for a paid Platform write that may have ended after it went to the network
-//! (TECH-after-send-outcome; the lesson of BUG-184 and BUG-200).
+//! (two writes were sent twice, or left no line, before it).
 //!
 //! The send runs as a task of its own and is never cut: a deadline only stops the waiting for
 //! its answer. Without a proved answer the state is read again (proved): showing the write, it
@@ -12,7 +12,7 @@ use evolite_api::key_plan;
 use std::future::Future;
 
 /// How long the answer of a send is waited for before the state is read again instead. The send
-/// goes on: it is never cut (TECH-after-send-outcome p. 2).
+/// goes on: it is never cut.
 pub(in crate::real) const SEND_WAIT: Duration = Duration::from_secs(120);
 
 /// How a paid write ended.
@@ -28,7 +28,7 @@ pub(in crate::real) enum Outcome<T, S, E> {
     },
     /// Refused: before the write went out (a check, the signature), or the transition itself
     /// refused by Platform. It did not take effect and may be asked again; a refusal in a block
-    /// may still have cost a fee (review r1, S1).
+    /// may still have cost a fee.
     Refused(E),
 }
 
@@ -39,7 +39,7 @@ pub(in crate::real) enum NoAnswer<T, E> {
     Unclear(Option<tokio::task::JoinHandle<Result<T, E>>>),
 }
 
-/// How a token write landed (BUG-205): its own proved answer, or a proved read showing it — the
+/// How a token write landed: its own proved answer, or a proved read showing it — the
 /// identity's nonce with the token's contract moved, and the balance or the supply (the value
 /// read) past its bound.
 pub(in crate::real) enum Landed<T> {
@@ -60,7 +60,7 @@ impl<T, E> Outcome<T, TokenState, E> {
     }
 }
 
-/// BUG-205 (review r1 S1): a write Platform refused may still have taken a fee. The credits
+/// A write Platform refused may still have taken a fee. The credits
 /// read again: lower than `before`, a «not done» line with what went (`token` names it).
 #[allow(clippy::too_many_arguments)]
 pub(in crate::real) async fn refused_line(
@@ -84,7 +84,7 @@ pub(in crate::real) async fn refused_line(
     }
 }
 
-/// The History line of a write that went through after all (BUG-145): its cost from the credits
+/// The History line of a write that went through after all: its cost from the credits
 /// before (kept) and after (read now); `kind` from the late answer, else the kept one.
 #[allow(
     clippy::expect_used,
@@ -140,12 +140,12 @@ where
 
 /// Whether a failed send's error says the write did not take effect: the chain's own checks
 /// before it went out (not ready, no such identity), or Platform refusing the transition itself —
-/// its keys or signature (BUG-175), the credits (`dashpay_failure`'s words), or a state
+/// its keys or signature, the credits (`dashpay_failure`'s words), or a state
 /// transition broadcast error (the transition was in a block and failed validation: not done,
 /// but a fee may have been charged; review r1, S1). Anything else (a timeout, a DAPI error, a
 /// proof that did not check, «already in the cache») may have gone through.
 pub(in crate::real) fn refused_before(text: &str) -> bool {
-    // TECH-platform-errors: whatever [`super::platform_failure`] reads as a refusal of its own.
+    // Whatever [`super::platform_failure`] reads as a refusal of its own.
     text.to_lowercase()
         .contains("state transition broadcast error")
         || !matches!(
@@ -157,13 +157,13 @@ pub(in crate::real) fn refused_before(text: &str) -> bool {
 /// What a read that shows an unclear write done looks for.
 #[derive(Clone, Debug)]
 pub(in crate::real) enum Watch {
-    /// A key change (BUG-184): the identity read again shows the plan.
+    /// A key change: the identity read again shows the plan.
     Keys(key_plan::KeyPlan),
-    /// A contact request sent again after the DashPay pair was replaced (FEAT-0020-resend):
+    /// A contact request sent again after the DashPay pair was replaced:
     /// known only by its late answer; while it may land, no other request of its identity goes
     /// ([`Unclear::requests_on_their_way`]).
     ContactRequest,
-    /// A token write (BUG-205): signed as `nonce + 1` (or later) of the identity with the
+    /// A token write: signed as `nonce + 1` (or later) of the identity with the
     /// token's `contract`; a proved read of that nonce says whether any write of it landed, and
     /// `shows` (when the write moves a value) whether it was this one.
     Token {
@@ -172,25 +172,25 @@ pub(in crate::real) enum Watch {
         nonce: u64,
         shows: Option<TokenShows>,
     },
-    /// BUG-364: a token write whose nonce before it was not read: no read can prove it did not
+    /// A token write whose nonce before it was not read: no read can prove it did not
     /// land, so only its late answer settles it — and while it waits, no other write of its
     /// identity with `token` goes ([`Unclear::of_token`] finds it).
     TokenUnread { token: String },
     /// Only the send's own late answer settles it.
     Answer,
-    /// BUG-243: a name claimed (or registered) by the identity: a read of the name or its
+    /// A name claimed (or registered) by the identity: a read of the name or its
     /// contest showing the identity settles it.
     Name { label: String },
-    /// BUG-243: the identity's «where my identity is confirmed» link of a name.
+    /// The identity's «where my identity is confirmed» link of a name.
     Link { label: String },
-    /// BUG-243: the identity's DashPay profile.
+    /// The identity's DashPay profile.
     Profile,
-    /// FEAT-0038 module V1 (r1 Must 1): a contract registered by identity `owner`, its id
+    /// A contract registered by identity `owner`, its id
     /// made from the identity's nonce after `nonce`; a proved read of those ids settles it.
     Contract { owner: String, nonce: u64 },
 }
 
-/// What a proved read of a token shows of a write of it (BUG-205): its balance on the identity,
+/// What a proved read of a token shows of a write of it: its balance on the identity,
 /// or its supply, past a bound the write reaches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::real) enum TokenShows {
@@ -215,22 +215,22 @@ impl TokenShows {
 }
 
 /// How long nothing of the identity with a token's contract must have landed since an
-/// unclear write's send ended before it is taken as not landed (BUG-205 r1 M1, p. 3): a
+/// unclear write's send ended before it is taken as not landed (p. 3): a
 /// transition may still wait in a node's queue, and a repeat signed with the next nonce would
 /// let both land.
 ///
 /// The lock keeps a write inside its quiet ([`Unclear::forget`], review r2 M1): the SDK and its
 /// nonce cache outlive the lock, so a repeat after unlock would be signed with the next nonce.
 /// A restart is safe: the SDK built anew reads the nonce from Platform and signs the same one
-/// again, so at most one of the two lands (r2 C1). Hence what waits is not kept on disk «for
+/// again, so at most one of the two lands. Hence what waits is not kept on disk «for
 /// safety»: kept, it would block a write that cannot land twice.
 pub(in crate::real) const QUIET: Duration = Duration::from_secs(120);
 
-/// BUG-243 (7): past the quiet, «nothing landed» needs two reads this far apart: a node behind
+/// Past the quiet, «nothing landed» needs two reads this far apart: a node behind
 /// answers one, and with Platform's blocks empty a few of them may take longer than the quiet.
 pub(in crate::real) const NO_GAP: Duration = Duration::from_secs(30);
 
-/// A token write's state read again, proved (BUG-205 r1 M1): the identity's nonce with the
+/// A token write's state read again, proved: the identity's nonce with the
 /// token's contract — moved by its own writes of that contract only, from this device or
 /// another, never by anyone else's — and, when the write moves one, the balance or the supply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -296,7 +296,7 @@ pub(in crate::real) fn token_watch(
             nonce,
             shows,
         },
-        // BUG-364: not `Answer` — that one the guard of a repeat did not see.
+        // Not `Answer` — that one the guard of a repeat did not see.
         None => Watch::TokenUnread {
             token: token.to_owned(),
         },
@@ -337,11 +337,11 @@ pub(in crate::real) struct Pending {
     pub(in crate::real) before: Option<u64>,
     pub(in crate::real) acting: Option<String>,
     ticket: u64,
-    /// Its send still runs past the wait (BUG-205: nothing of it is repeated meanwhile).
+    /// Its send still runs past the wait (nothing of it is repeated meanwhile).
     running: bool,
     /// When its send ended, for [`QUIET`].
     ended: Option<std::time::Instant>,
-    /// BUG-243 (7): when a read past its quiet first showed nothing landed.
+    /// When a read past its quiet first showed nothing landed.
     no_since: Option<std::time::Instant>,
 }
 
@@ -366,7 +366,7 @@ impl Pending {
         }
     }
 
-    /// BUG-243 (7): how long since a read past its quiet first showed nothing landed.
+    /// How long since a read past its quiet first showed nothing landed.
     pub(in crate::real) fn no_for(&self) -> Option<Duration> {
         self.no_since.map(|at| at.elapsed())
     }
@@ -393,7 +393,7 @@ impl Pending {
     }
 }
 
-/// The writes whose outcome is not known yet (TECH-after-send-outcome p. 3; BUG-184's slot for
+/// The writes whose outcome is not known yet (the slot for
 /// key changes, for every kind). Shared by the tasks; the lock forgets them.
 #[derive(Clone, Default)]
 pub(in crate::real) struct Unclear(Arc<std::sync::Mutex<(u64, Vec<Pending>)>>);
@@ -436,7 +436,7 @@ impl Unclear {
     }
 
     /// Whether a change of `identity`'s keys not known to have gone through — App Connect's or
-    /// the keys screen's — may still land (BUG-208 review r1 S1): its send runs, or ended less
+    /// the keys screen's — may still land: its send runs, or ended less
     /// than [`QUIET`] ago. A new one meanwhile would pay again for keys that may be on their way.
     pub(in crate::real) fn keys_on_their_way(&self, identity: &str) -> bool {
         self.on_their_way(identity, |p| {
@@ -445,7 +445,7 @@ impl Unclear {
         })
     }
 
-    /// BUG-243: whether a write of `identity` that `of` picks, not known to have gone through,
+    /// Whether a write of `identity` that `of` picks, not known to have gone through,
     /// may still land — its send runs, or ended less than [`QUIET`] ago. «Not seen» by a read
     /// meanwhile is not «not done»: a paid repeat waits ([`Self::keys_on_their_way`] is one).
     pub(in crate::real) fn on_their_way(
@@ -460,10 +460,10 @@ impl Unclear {
         })
     }
 
-    /// BUG-243: a write sent and ended with an error that may have come after it went out, and a
+    /// A write sent and ended with an error that may have come after it went out, and a
     /// read since that does not show it: kept as not known, its quiet from now. No send runs.
-    /// A write kept on the disk across a restart (FEAT-0038 W0–W4 r2 Must 1: a registration's
-    /// History line «in transit»): its send ended `ago`. Older than this computer has run, it
+    /// A write kept on the disk across a restart (a registration's History line «in
+    /// transit»): its send ended `ago`. Older than this computer has run, it
     /// counts as past its quiet, never as just sent.
     pub(in crate::real) fn restore(&self, mut pending: Pending, ago: Duration) {
         let now = std::time::Instant::now();
@@ -483,10 +483,9 @@ impl Unclear {
         CoreError::Unclear
     }
 
-    /// The first write of `identity` on `token` that waits, as it is (BUG-205).
-    /// Whether a contact request of `identity` sent again may still land (FEAT-0020-resend,
-    /// review condition 5): its send runs, or ended less than [`QUIET`] ago. Another one now
-    /// could be refused for its reference, at a fee.
+    /// The first write of `identity` on `token` that waits, as it is. Whether a contact request of
+    /// `identity` sent again may still land (review condition 5): its send runs, or ended less than
+    /// [`QUIET`] ago. Another one now could be refused for its reference, at a fee.
     pub(in crate::real) fn requests_on_their_way(&self, identity: &str) -> bool {
         self.held().1.iter().any(|p| {
             p.identity == identity
@@ -507,7 +506,7 @@ impl Unclear {
             .cloned()
     }
 
-    /// BUG-243 (7): a read past the quiet of `ticket` showed nothing landed; the first such
+    /// A read past the quiet of `ticket` showed nothing landed; the first such
     /// read's time is kept (a second, [`NO_GAP`] later, may decide).
     pub(in crate::real) fn saw_no(&self, ticket: u64) {
         if let Some(p) = self.held().1.iter_mut().find(|p| p.ticket == ticket) {
@@ -559,9 +558,9 @@ impl Unclear {
         CoreError::Unclear
     }
 
-    /// The lock: what was not known is forgotten (BUG-184) — but a write whose send still runs
-    /// is kept: its late success writes its History line even after the lock (BUG-205, review
-    /// r1 S2: paid and gone, a line lost for good otherwise), and so is one whose send ended
+    /// The lock: what was not known is forgotten — but a write whose send still runs
+    /// is kept: its late success writes its History line even after the lock (review
+    /// paid and gone, a line lost for good otherwise), and so is one whose send ended
     /// less than [`QUIET`] ago (review r2 M1: a repeat after unlock is signed with the next nonce,
     /// and both could land).
     pub(in crate::real) fn forget(&self) {
@@ -654,7 +653,7 @@ mod tests {
         .await
     }
 
-    /// AC-T1: the send's answer is done; an error after it with the state showing it is done
+    /// The send's answer is done; an error after it with the state showing it is done
     /// too; not showing it, not known (never «failed»); a refusal before it went out, refused
     /// with no read.
     #[tokio::test]
@@ -691,7 +690,7 @@ mod tests {
         assert!(rx.await.is_ok(), "the send ran to its end");
     }
 
-    /// AC-T1: the late line is written once — by the read that shows it or by the late answer,
+    /// The late line is written once — by the read that shows it or by the late answer,
     /// whichever comes first; the lock forgets what waits.
     #[tokio::test]
     async fn a_late_line_is_written_once() {
@@ -712,7 +711,7 @@ mod tests {
         assert!(!unclear.waits("B", |_| true), "the lock forgets");
     }
 
-    /// AC-T1: a late success settles its write with one line; a second settle of the same
+    /// A late success settles its write with one line; a second settle of the same
     /// ticket writes nothing.
     #[tokio::test]
     async fn a_late_answer_writes_its_line_once() {
@@ -736,7 +735,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-205: what a token read shows of each kind of write.
+    /// What a token read shows of each kind of write.
     #[test]
     fn a_token_read_shows_a_write_past_its_bound() {
         assert!(TokenShows::BalanceAtMost(90).met(90));
@@ -747,7 +746,7 @@ mod tests {
         assert!(TokenShows::SupplyAtMost(900).met(899));
     }
 
-    /// BUG-205 r1 M1: a token write is shown landed only when the identity's nonce with the
+    /// A token write is shown landed only when the identity's nonce with the
     /// contract moved **and** the value is past its bound. A balance alone — risen by anyone's
     /// transfer of the same token — shows nothing. Mutant: judging by the balance as r1 did.
     #[test]
@@ -783,7 +782,7 @@ mod tests {
         );
     }
 
-    /// BUG-205: a token write that waits is found by its token; its send, running past the
+    /// A token write that waits is found by its token; its send, running past the
     /// wait, is marked so until it ends; one ended without an answer still waits, not running.
     #[tokio::test]
     async fn a_token_write_waits_marked_while_its_send_runs() {
@@ -817,7 +816,7 @@ mod tests {
         panic!("still marked running after its send ended");
     }
 
-    /// BUG-208 review r1 S1: a change of keys (App Connect's or the keys screen's) not known to
+    /// A change of keys (App Connect's or the keys screen's) not known to
     /// have gone through holds a new one of the same identity while its send runs or its quiet
     /// lasts; not another identity's, not a token write's, not one past its quiet.
     /// Mutants: no check (`false`), or `running` alone (the quiet forgotten).
@@ -863,7 +862,7 @@ mod tests {
         );
     }
 
-    /// BUG-205 review r2 M1: the lock keeps a token write whose send ended less than [`QUIET`]
+    /// The lock keeps a token write whose send ended less than [`QUIET`]
     /// ago — still found by its token — and forgets it once the quiet has passed. Mutant: the
     /// old `retain(|p| p.running)` loses it at once.
     #[test]
@@ -891,7 +890,7 @@ mod tests {
         );
     }
 
-    /// BUG-205, review r1 S2: the lock while a send still runs past the wait keeps its write;
+    /// Review r1 S2: the lock while a send still runs past the wait keeps its write;
     /// its late success, after the lock, writes the one line. A write whose send has ended is
     /// forgotten as before. Mutant: `forget` clearing all, no line.
     #[tokio::test]
@@ -927,7 +926,7 @@ mod tests {
         panic!("no line after the lock");
     }
 
-    /// AC-T3: no paid send in `ops/*` is cut by a `tokio::time::timeout`: each goes through
+    /// No paid send in `ops/*` is cut by a `tokio::time::timeout`: each goes through
     /// [`run`], which waits with a deadline and never cuts.
     #[test]
     fn no_paid_send_is_cut_by_a_timeout() {
@@ -971,7 +970,7 @@ mod tests {
         }
     }
 
-    /// TokenReader R1 (review FEAT-0031-C5 r1, Must): every token write takes its contract and
+    /// TokenReader R1: every token write takes its contract and
     /// position from `token_to_write` — proved in this run, the position the contract's own —
     /// never from the wallet's list on the disk (`token.position`, `fresh_contract`). The chain's
     /// writes take a `WriteToken`, which only `token_to_write` makes.

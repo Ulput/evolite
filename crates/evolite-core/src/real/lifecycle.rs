@@ -48,7 +48,7 @@ impl Real {
         ));
         let resend_debt = Arc::new(resend_debt::ResendDebt::new(paths.contact_resend.clone()));
         let nft_series = Arc::new(nft_series::NftSeries::new(paths.nft_series.clone()));
-        // BUG-307 (R-15): each series' one History line from what the file keeps — one stopped
+        // Each series' one History line from what the file keeps — one stopped
         // in the middle or kept before its line was written has it too; one already there is
         // the same line, by its key.
         for s in nft_series.all() {
@@ -56,8 +56,8 @@ impl Real {
                 journal.put(line);
             }
         }
-        // BUG-337: the last run's finished plates do not come back. A write that fails leaves
-        // them, each closable by hand, as before — said in the diagnostic journal (r1), the
+        // The last run's finished plates do not come back. A write that fails leaves
+        // them, each closable by hand, as before — said in the diagnostic journal, the
         // file's name only.
         if nft_series.close_finished().is_err() {
             crate::diag::record(crate::diag::Record::Storage {
@@ -237,16 +237,16 @@ impl Real {
         }
     }
 
-    /// Starts this core's chain off the loop (F3, BUG-24): first `old` — the chain of the core
+    /// Starts this core's chain off the loop: first `old` — the chain of the core
     /// before — is stopped, after the start before it (`prev`) has ended, since both use the
     /// same SPV files; then what deleted wallets left is removed (`others`: the other wallets'
     /// folders too), and the chain starts over a clear folder. The loop meanwhile takes commands
     /// and sends snapshots; a start of the core's own that failed is tried again by the loop
-    /// (BUG-8 waited for it inside the unlock).
+    /// (not waited for inside the unlock).
     ///
     /// The store is this wallet's own (only the SPV files are shared): once every chain before
     /// `old` has let its store go (`before`, said by the start of `old`), it is opened while
-    /// `prev` still runs, so what it has is shown at once (BUG-65: going back from "Add a
+    /// `prev` still runs, so what it has is shown at once (going back from "Add a
     /// wallet" waited for the adding chain's whole start, ≈50 s, with nothing to show). The loop
     /// passes `before` only when `old` is another wallet's chain: no store is open twice.
     pub(super) fn start_chain(
@@ -290,9 +290,9 @@ impl Real {
                 clear_other_leftovers(&paths.root, &wallet);
             }
             // A replaced chain starts nothing: the next core's start clears its folder after
-            // stopping it. A store opened ahead holds the folder: a wallet deleted meanwhile
-            // cannot be removed under it (that was tried for 10 s, holding up the next start,
-            // BUG-65 r1) — it is not started either, and the next start clears it.
+            // stopping it. A store opened ahead holds the folder: a wallet deleted meanwhile cannot
+            // be removed under it (that was tried for 10 s, holding up the next start) — it is not
+            // started either, and the next start clears it.
             let clear = if chain.retired() {
                 false
             } else if chain.store_open() {
@@ -300,7 +300,7 @@ impl Real {
             } else {
                 clear_leftovers(&paths).await
             };
-            // The SPV files may still be let go by the stopped chain's last tasks (BUG-8): a
+            // The SPV files may still be let go by the stopped chain's last tasks: a
             // failed start is tried again at once for a while, then by the loop.
             let deadline = tokio::time::Instant::now() + START_AGAIN;
             while clear
@@ -362,7 +362,7 @@ impl Real {
     /// During an onboarding the parked chain is the one that reaches the network: one not
     /// running ("Add a wallet" while offline, say, or its start failed) is started again every
     /// [`RETRY_START`], with its own callbacks — else a new wallet would be born at 0 and a
-    /// DashPay import would find nothing (BUG-76 r1, should 1). Its folder is a saved wallet's:
+    /// DashPay import would find nothing (should 1). Its folder is a saved wallet's:
     /// nothing is cleared. A start under way is not doubled; one retired by
     /// [`Self::start_after`] is not made.
     fn retry_parked_start(&mut self) {
@@ -434,7 +434,7 @@ impl Real {
     }
 
     /// "Back" (or the same wallet chosen again): the parked chain is this core's, running as
-    /// it was — nothing stopped, nothing started, the store open all along (BUG-76).
+    /// it was — nothing stopped, nothing started, the store open all along.
     fn take_over(&mut self, parked: Parked) {
         debug_assert_eq!(parked.wallet, self.wallet);
         self.chain = parked.chain;
@@ -445,7 +445,7 @@ impl Real {
         self.last_start = parked.last_start;
         self.dirty = parked.dirty;
         self.dirty.store(true, Ordering::Relaxed);
-        // Not asked again from the birth: the same run of the same chain (BUG-64).
+        // Not asked again from the birth: the same run of the same chain.
         self.rescanned_from = parked.rescanned_from;
         // And the rescan asked before "Add a wallet", noted once it has run to its end.
         self.rescan_owed = parked.rescan_owed;
@@ -453,7 +453,7 @@ impl Real {
         self.contact_accounts_for = parked.contact_accounts_for;
         self.contact_accounts_busy = parked.contact_accounts_busy;
         self.keyed_tasks = parked.keyed_tasks;
-        // TECH-busy-guard, BUG-210: the same flag as before «Add a wallet», held by any task
+        // The same flag as before «Add a wallet», held by any task
         // still running from then.
         self.identity_busy = parked.identity_busy;
         self.unclear = parked.unclear;
@@ -461,8 +461,8 @@ impl Real {
     }
 
     /// Any other way out of the onboarding: the parked chain is stopped — its SPV client shut
-    /// down, then its wallets removed (R-29) — and only then does this core's own start, as
-    /// after a switch (BUG-25/65). `ahead`: this core's store may open while the parked chain
+    /// down, then its wallets removed — and only then does this core's own start, as
+    /// after a switch. `ahead`: this core's store may open while the parked chain
     /// stops, once the chains before it have let theirs go (another wallet's, never the
     /// parked one's).
     pub(super) fn start_after(&mut self, parked: Parked, ahead: bool) {
@@ -494,7 +494,7 @@ impl Real {
 
     /// The open wallet into platform-wallet once the store is open: the one saved there, so
     /// its identities, balance and history are shown at once, before the SPV client has
-    /// started (BUG-25), or a new watch-only entry. The phrase is kept until the client runs:
+    /// started, or a new watch-only entry. The phrase is kept until the client runs:
     /// a client that does not start lets its store go, and the wallet goes into the next one.
     pub(super) async fn attach_wallet(&mut self) -> Result<(), String> {
         if !self.chain.store_open()
@@ -549,7 +549,7 @@ pub fn resync_on_start(paths: &Paths) -> std::io::Result<bool> {
         _ => Ok(()),
     };
     gone(std::fs::remove_dir_all(&paths.chain.spv))?;
-    // FEAT-0031 C5: the network's contracts with it — read again from Platform. Nothing has
+    // The network's contracts with it — read again from Platform. Nothing has
     // opened it yet at this point (review condition 5: an open SQLite file is not deleted on
     // Windows).
     if let Some(dir) = evolite_chain::contracts::path_beside_spv(&paths.chain.spv).parent() {
@@ -564,11 +564,11 @@ pub fn resync_on_start(paths: &Paths) -> std::io::Result<bool> {
         file.push(suffix);
         gone(std::fs::remove_file(file))?;
     }
-    // Platform is read back from the start; what the journal holds stays (BUG-58).
+    // Platform is read back from the start; what the journal holds stays.
     gone(std::fs::remove_file(&paths.platform_sync))?;
-    // The tokens' history too (FEAT-0019 T-1): its documents keep their keys, nothing doubles.
+    // The tokens' history too: its documents keep their keys, nothing doubles.
     gone(std::fs::remove_file(&paths.token_history))?;
-    // The DashPay backfill record vouches for a scan that is gone with the store (BUG-77); the
+    // The DashPay backfill record vouches for a scan that is gone with the store; the
     // spent-coin claims are read from the store itself and go with it.
     gone(std::fs::remove_file(store::backfill_file(
         &paths.chain.store,
@@ -582,7 +582,7 @@ pub(super) async fn loaded(
     chain: &Chain,
     id: &WalletId,
 ) -> Result<Arc<platform_wallet::PlatformWallet>, CoreError> {
-    // Still starting (F3): the wallet is open, its sync not yet — "wait for the sync".
+    // Still starting: the wallet is open, its sync not yet — "wait for the sync".
     if !chain.running() {
         return Err(CoreError::NotSynced);
     }
@@ -595,7 +595,7 @@ pub(super) async fn loaded(
 /// The data folder for this process alone: an exclusive lock on `evolite.lock` in it, held
 /// while the returned file lives (the OS lets go if the process dies). `Ok(None)`: another
 /// evolite has it — two writers on one store and one vault would corrupt them. Its folders are
-/// put right here too, once per start (BUG-94).
+/// put right here too, once per start.
 pub fn lock_data_dir(data_dir: &std::path::Path) -> std::io::Result<Option<std::fs::File>> {
     folders::create(data_dir)?;
     folders::repair(data_dir);
@@ -611,7 +611,7 @@ pub fn lock_data_dir(data_dir: &std::path::Path) -> std::io::Result<Option<std::
     }
 }
 
-/// BUG-365: whether a wallet's vault is known to be gone — the system says «not found». An
+/// Whether a wallet's vault is known to be gone — the system says «not found». An
 /// error reading it (a network drive, an access rule, an antivirus holding the file) is not
 /// «gone»: `Path::exists` said false for any error, and the folder went with its vault.
 pub(super) fn vault_gone(probe: std::io::Result<bool>) -> bool {
@@ -626,7 +626,7 @@ pub(super) async fn clear_leftovers(paths: &Paths) -> bool {
     let Some(folder) = paths.vault.parent() else {
         return true;
     };
-    // BUG-365: only a vault known to be gone; one that could not be read keeps the folder.
+    // Only a vault known to be gone; one that could not be read keeps the folder.
     if !vault_gone(paths.vault.try_exists()) || !folder.exists() {
         return true;
     }
@@ -640,10 +640,9 @@ pub(super) async fn clear_leftovers(paths: &Paths) -> bool {
     false
 }
 
-/// When the next core may open its store ahead of its SPV client ([`Real::start_chain`],
-/// BUG-65): only when the core before had another wallet. The same wallet again (a restart
-/// after a delete that failed, say) waits for the chain before to let its store go: one
-/// store is never open twice.
+/// When the next core may open its store ahead of its SPV client ([`Real::start_chain`]): only when
+/// the core before had another wallet. The same wallet again (a restart after a delete that failed,
+/// say) waits for the chain before to let its store go: one store is never open twice.
 pub(super) fn open_ahead_after(
     from: &str,
     to: &str,
@@ -654,14 +653,14 @@ pub(super) fn open_ahead_after(
 
 /// The replaced core's chain, for the core replacing it (`new`, made by the loop; `old` is
 /// locked): with the tip it saw, a new wallet's birth.
-/// - `adding` ("Add a wallet" asked in `old`): parked in the onboarding, running (BUG-76);
+/// - `adding` ("Add a wallet" asked in `old`): parked in the onboarding, running;
 /// - an onboarding over a parked chain, back to that chain's wallet: `new` takes it as it is;
 ///   to any other wallet: it stops first, then `new` starts its own (its store opened ahead
 ///   when the chains before have let theirs go). The onboarding's own chain never started;
-/// - else, as before: `old`'s chain stops off the loop, then `new`'s starts (BUG-21/22/24),
-///   its store opened ahead only for another wallet (BUG-65).
+/// - else, as before: `old`'s chain stops off the loop, then `new`'s starts,
+///   its store opened ahead only for another wallet.
 pub(super) fn hand_on_chain(old: &mut Real, new: &mut Real, adding: bool) {
-    // BUG-240 r3 (A): each wallet's pool passes go on with the chain that follows, whichever.
+    // Each wallet's pool passes go on with the chain that follows, whichever.
     let pool = old.network_chain().pool_counts();
     hand_on(old, new, adding);
     new.network_chain().carry_pool_counts(pool);
@@ -708,7 +707,7 @@ pub(super) fn opening_wallet(data_dir: &std::path::Path) -> String {
 
 /// What deleted wallets (or onboardings left halfway) left in `wallets/<network>/`: folders
 /// without a vault, other than `keep` — the one about to open. Best effort: a folder still held
-/// is tried again at the next start or switch. BUG-365: only a wallet's folder by its name
+/// is tried again at the next start or switch. Only a wallet's folder by its name
 /// ([`wallets::is_id`]) — not one the person put there — and only with its vault known to be
 /// gone, not unread.
 pub(super) fn clear_other_leftovers(data_dir: &std::path::Path, keep: &str) {

@@ -1,4 +1,4 @@
-//! A contract the wallet registers itself (FEAT-0038 module V1, FEAT-0019 T-4): its checks
+//! A contract the wallet registers itself: its checks
 //! before the password and its registration, by `evolite_chain::contract_v1`.
 
 use dpp::data_contract::accessors::v0::DataContractV0Getters;
@@ -48,7 +48,7 @@ pub(in crate::real) fn fee_of(fee: &Fee) -> ContractFee {
 }
 
 /// The fee shown for `draft`: the registration's, and the «About the collection» document's
-/// estimate when one is to be written after it (W2).
+/// estimate when one is to be written after it.
 fn fee_for(fee: &Fee, draft: &ContractDraft) -> ContractFee {
     let mut shown = fee_of(fee);
     if main_of(draft).is_some() {
@@ -64,7 +64,7 @@ fn main_of(draft: &ContractDraft) -> Option<&str> {
     }
 }
 
-/// «Belongs to a contract» checked with a proof (W2): its description when it is there, the
+/// «Belongs to a contract» checked with a proof: its description when it is there, the
 /// refusal when it is not an id or not on Platform; a failed read is an error, never «not
 /// there».
 async fn main_contract(
@@ -83,14 +83,14 @@ async fn main_contract(
     }
 }
 
-/// BUG-342: «Belongs to a contract» whose read failed, as the screen says it — the id whole,
-/// whether the answer came and was not taken (BUG-323's rule), and Platform's words.
+/// «Belongs to a contract» whose read failed, as the screen says it — the id whole,
+/// whether the answer came and was not taken (the rule), and Platform's words.
 fn main_unread(main: &str, e: CoreError) -> ContractRefusal {
     let details = match e {
         CoreError::Failed(why) => why,
         other => format!("{other:?}"),
     };
-    // r1: the version check's words before the SDK's `{:?}`, off before its type is read.
+    // The version check's words before the SDK's `{:?}`, off before its type is read.
     let debug = details
         .strip_prefix(evolite_chain::contracts::fresh::VERSION_UNCHECKED)
         .unwrap_or(&details);
@@ -160,7 +160,7 @@ fn registration_error(e: RegisterError) -> CoreError {
     }
 }
 
-/// Where an earlier registration of the identity stands (BUG-243, r1 Must 1).
+/// Where an earlier registration of the identity stands.
 #[derive(Debug, PartialEq, Eq)]
 pub(in crate::real) enum Prior<T> {
     /// None waits.
@@ -211,7 +211,7 @@ where
 
 /// A registration that did not end with its answer, as `Done` says it: refused before it went
 /// out — a failure, a repeat may go; otherwise (not found right after, or the read after it
-/// failed too) kept as not known (BUG-243, r1 Must 1, r2), so the next one waits ([`prior`]).
+/// failed too) kept as not known, so the next one waits ([`prior`]).
 pub(in crate::real) fn kept_if_unseen(
     unclear: &sent::Unclear,
     identity: &str,
@@ -239,7 +239,7 @@ pub(in crate::real) fn kept_if_unseen(
 }
 
 /// The key of the History line of `identity`'s registration with `nonce` sent without an
-/// answer (R-15, BUG-243): «in transit» until it is found or known not to have landed.
+/// answer: «in transit» until it is found or known not to have landed.
 fn sent_key(identity: &str, nonce: u64) -> String {
     format!("contract-sent:{identity}:{nonce}")
 }
@@ -252,7 +252,7 @@ fn name_of(draft: &ContractDraft) -> String {
     }
 }
 
-/// The History line of a registration (R-15): «Collection “{name}” created», what it took
+/// The History line of a registration: «Collection “{name}” created», what it took
 /// (`charged`, else the estimate), keyed by its contract.
 fn created_line(
     draft: &ContractDraft,
@@ -277,7 +277,7 @@ fn created_line(
     entry
 }
 
-/// [`prior`], with the earlier registration's «in transit» line settled (R-15): found — the
+/// [`prior`], with the earlier registration's «in transit» line settled: found — the
 /// line names its contract and is no longer in transit; known not to have landed — the line
 /// goes (nothing was paid).
 async fn earlier<F, Fut>(
@@ -379,7 +379,7 @@ impl Real {
                     .wallet(&id)
                     .await
                     .ok_or(CoreError::Failed(NOT_LOADED.into()))?;
-                // r1 Must 1: an earlier registration that may still land is waited for.
+                // An earlier registration that may still land is waited for.
                 let find = |n| chain.registered_after(&owner, n);
                 match earlier(&unclear, &journal, &identity, find).await {
                     Prior::Waits => {
@@ -404,7 +404,7 @@ impl Real {
                 let mut refusal = checked.refusal.map(refusal_of).transpose()?;
                 let mut main_description = None;
                 if let Some(main) = main_of(&draft) {
-                    // BUG-342: a read that failed is said with what Platform answered, and the
+                    // A read that failed is said with what Platform answered, and the
                     // registration's fee stays — not the whole check failed («the network
                     // refused», no estimate).
                     match main_contract(&chain, main).await {
@@ -429,8 +429,8 @@ impl Real {
         Ok(())
     }
 
-    /// `Spend::RegisterContract`, past the password: one change of the identity at a time
-    /// (FEAT-0038 AC-T-W5). `Event::ContractRegistered`, then `Done { what: Contract }`.
+    /// `Spend::RegisterContract`, past the password: one change of the identity at a time.
+    /// `Event::ContractRegistered`, then `Done { what: Contract }`.
     #[allow(
         clippy::too_many_lines,
         reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
@@ -466,7 +466,7 @@ impl Real {
                     .wallet(&id)
                     .await
                     .ok_or(CoreError::Failed(NOT_LOADED.into()))?;
-                // r1 Must 1: not twice. An earlier one that may still land: wait; found: it is
+                // Not twice. An earlier one that may still land: wait; found: it is
                 // the registration (`recovered`), none is sent again.
                 let find = |n| chain.registered_after(&owner, n);
                 match earlier(&unclear, &journal, &identity, find).await {
@@ -482,7 +482,7 @@ impl Real {
                     Prior::None => {}
                 }
                 let chain_draft = draft_of(&draft);
-                // W2: the contract it belongs to, checked again before anything is paid.
+                // The contract it belongs to, checked again before anything is paid.
                 let main = match main_of(&draft) {
                     Some(main) => match main_contract(&chain, main).await? {
                         Ok((id, _)) => Some(id),
@@ -500,7 +500,7 @@ impl Real {
                     },
                     None => None,
                 };
-                // FEAT-0004: what the person agreed to (and the tick counted) is the most it
+                // What the person agreed to (and the tick counted) is the most it
                 // takes; a fee grown past it since the check is refused before signing.
                 let checked = chain
                     .check_contract(&wallet, &keys, &owner, &chain_draft)
@@ -524,7 +524,7 @@ impl Real {
                 {
                     Ok(done) => done,
                     Err(e) => {
-                        // R-15, BUG-243: a registration that may have gone out has its line
+                        // A registration that may have gone out has its line
                         // «in transit», at its estimate, until it is found or known not to have
                         // landed.
                         let nonce = match &e {
@@ -572,7 +572,7 @@ impl Real {
                 // collections» list it, and «About» is written without reading it again.
                 let contract = done.contract.id();
                 let id = contract.to_string(Encoding::Base58);
-                // R-15 (r1 Must 2): its History line, with what it took.
+                // Its History line, with what it took.
                 journal.add(created_line(
                     &draft,
                     &identity,
@@ -585,9 +585,9 @@ impl Real {
                     id,
                     charged: done.charged.map(duffs),
                 });
-                // W2: «About the collection», once the collection is there. Not written, the
+                // «About the collection», once the collection is there. Not written, the
                 // collection stays made: its `Done` says so, after the registration above. A
-                // write that may have gone out is «not known» (r1 Should 3, BUG-243), never
+                // write that may have gone out is «not known», never
                 // «not written»; it is not repeated.
                 if let Some(main) = main {
                     chain
@@ -621,7 +621,7 @@ impl Real {
 mod tests {
     use super::*;
 
-    /// A registration sent without an answer and not seen, kept as not known (r1 Must 1),
+    /// A registration sent without an answer and not seen, kept as not known,
     /// as if it ended `ago` (and a first «no» `no_ago` ago).
     fn waiting(ago: Duration, no_ago: Option<Duration>) -> sent::Unclear {
         let unclear = sent::Unclear::default();
@@ -650,7 +650,7 @@ mod tests {
         std::future::ready(Ok(None))
     }
 
-    /// r2: a send that may have gone out, whose read after failed too (the commonest case on a
+    /// A send that may have gone out, whose read after failed too (the commonest case on a
     /// bad network) — kept as not known like «not found»: the next registration waits. One
     /// refused before it went out is a failure, and a repeat may go.
     #[tokio::test]
@@ -680,7 +680,7 @@ mod tests {
         assert_eq!(prior(&refused, "me", found).await, Prior::None);
     }
 
-    /// BUG-243 for a registration: within the quiet a repeat waits (and nothing is read); past
+    /// For a registration: within the quiet a repeat waits (and nothing is read); past
     /// it a read that finds it ends the wait as done — one write; not found, a first «no» still
     /// waits, a second [`sent::NO_GAP`] later lets a repeat go.
     #[tokio::test]
@@ -790,7 +790,7 @@ mod tests {
         assert!(d.documents.get("nft").is_some());
     }
 
-    /// W2: «Belongs to a contract» adds its document's estimate to the total the tick counts;
+    /// «Belongs to a contract» adds its document's estimate to the total the tick counts;
     /// without it, nothing is added and the registration is as before.
     #[test]
     fn the_about_document_is_in_the_fee_only_when_asked() {
@@ -834,7 +834,7 @@ mod tests {
         line
     }
 
-    /// R-15 (W0–W4 r1 Must 2), BUG-243: a registration sent without an answer has its History
+    /// A registration sent without an answer has its History
     /// line «in transit»; found after its quiet, the line names the contract and is in transit no
     /// more; known not to have landed (two «no» apart), the line goes — nothing was paid.
     #[tokio::test]
@@ -937,7 +937,7 @@ mod tests {
         ));
     }
 
-    /// R-15: the line of a registration that answered — its name, what it took (else the
+    /// The line of a registration that answered — its name, what it took (else the
     /// estimate, its cost then not known), keyed by its contract.
     #[test]
     fn a_registration_has_its_line() {
@@ -953,7 +953,7 @@ mod tests {
         assert_eq!((line.spent, line.cost_known), (19, false));
     }
 
-    /// BUG-342: «Belongs to a contract» that did not read is a refusal with the id and what
+    /// «Belongs to a contract» that did not read is a refusal with the id and what
     /// Platform answered — «newer» only when the answer came and was not taken — not an error
     /// that loses the fee.
     #[test]
@@ -966,7 +966,7 @@ mod tests {
             panic!("a refusal of its own");
         };
         assert_eq!(said, id.trim());
-        // r1: the read's error as it comes from `fresh_proved` — the SDK's `{:?}` (`fetch`,
+        // The read's error as it comes from `fresh_proved` — the SDK's `{:?}` (`fetch`,
         // `latest_versions`), alone or after the version check's words; whole in «Details».
         for (error, newer) in [
             ("Protocol(DecodingError(..))".to_owned(), true),

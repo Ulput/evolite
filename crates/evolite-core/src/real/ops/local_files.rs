@@ -1,4 +1,4 @@
-//! The wallet's own files that did not read (BUG-204, BUG-212): which were set aside, for the
+//! The wallet's own files that did not read: which were set aside, for the
 //! screens' banners, and «Try again» / «Start over» on one of them.
 
 use crate::real::*;
@@ -35,8 +35,8 @@ impl Real {
     }
 
     /// `Command::TryFileAgain` (`again`) or `Command::StartFileOver`. No password: neither
-    /// spends nor shows a key (R-3). The journal says which file and what was done, never where
-    /// it is or what it holds (R-4).
+    /// spends nor shows a key. The journal says which file and what was done, never where
+    /// it is or what it holds.
     pub(in crate::real) fn local_file(
         &self,
         file: LocalFile,

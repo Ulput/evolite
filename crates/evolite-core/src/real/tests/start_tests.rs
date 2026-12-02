@@ -37,7 +37,7 @@ async fn a_settled_start_is_taken_once() {
     assert!(!core.start_ended().await);
 }
 
-/// BUG-65: "Add a wallet" → "Back": the wallet gone back to opens its own store while the
+/// "Add a wallet" → "Back": the wallet gone back to opens its own store while the
 /// adding chain's start (its SPV client, ≈50 s) still runs, so after the password its
 /// identities, balance and history are there at once — not only once that start and its
 /// stop have ended. The SPV client still waits for them (the SPV files are shared).
@@ -94,7 +94,7 @@ async fn going_back_from_adding_reads_the_store_at_once() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-65, the other way: without word that the chains before have let their stores go —
+/// The other way: without word that the chains before have let their stores go —
 /// the core before had the same wallet, say — the store waits for the start before.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_store_held_before_is_not_opened_ahead() {
@@ -122,7 +122,7 @@ async fn a_store_held_before_is_not_opened_ahead() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-65 r1: the loop lets the next core open its store ahead only when the core before
+/// The loop lets the next core open its store ahead only when the core before
 /// had another wallet — the same one again (a restart after a delete that failed) would
 /// open its store a second time.
 #[test]
@@ -138,14 +138,14 @@ fn only_another_wallet_opens_its_store_ahead() {
     assert!(open_ahead_after("aaaa0001", "bbbb0002", None).is_none());
 }
 
-/// BUG-65 r1: the wallet whose store was opened ahead is deleted before its SPV client's
+/// The wallet whose store was opened ahead is deleted before its SPV client's
 /// turn, and its core replaced: the start ends at once — no 10 s of trying to remove a
 /// folder its own store holds, which held up the next wallet's start — starting nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wallet_deleted_while_its_store_waits_holds_up_nothing() {
     let dir = fresh_dir("deleted-in-the-window");
     let (_adding, mut back, release) = opened_ahead(&dir).await;
-    // Deleted: the vault goes at once (F4); the loop replaces the core.
+    // Deleted: the vault goes at once; the loop replaces the core.
     std::fs::remove_file(&back.paths.vault).expect("the vault");
     back.chain.retire();
     let _ = release.send(());
@@ -173,7 +173,7 @@ async fn a_deleted_wallets_open_store_is_not_cleared_under_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-210: a change of the identity runs (here: held), «Add a wallet» → «Back»: the wallet's
+/// A change of the identity runs (here: held), «Add a wallet» → «Back»: the wallet's
 /// core is the same flag as before and the identity still taken, so a second change is refused
 /// before the password; it is free once the first task ends. Before, the core after «Back»
 /// started with a free identity of its own while the old task still ran.
@@ -227,8 +227,8 @@ async fn going_back_from_adding_keeps_the_identity_taken() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-76: "Add a wallet" → "Back" keeps the wallet's chain — not stopped, not started
-/// again, its store open throughout — and how far it was rescanned (BUG-64). The
+/// "Add a wallet" → "Back" keeps the wallet's chain — not stopped, not started
+/// again, its store open throughout — and how far it was rescanned. The
 /// onboarding meanwhile starts no chain of its own, not even when a retry would be due.
 #[tokio::test(flavor = "multi_thread")]
 async fn going_back_from_adding_keeps_the_chain_running() {
@@ -269,7 +269,7 @@ async fn going_back_from_adding_keeps_the_chain_running() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-76: "Add a wallet" → "Create": the parked chain stops (its start under way ends
+/// "Add a wallet" → "Create": the parked chain stops (its start under way ends
 /// first) before the new wallet's chain starts, and the next core is told only then.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wallet_made_while_adding_stops_the_parked_chain_first() {
@@ -298,7 +298,7 @@ async fn a_wallet_made_while_adding_stops_the_parked_chain_first() {
     let next = adding.stopped.clone().unwrap();
     assert!(!*next.borrow());
     let _ = release.send(());
-    // What must happen is waited for, as long as a loaded machine needs (BUG-120b).
+    // What must happen is waited for, as long as a loaded machine needs.
     until("the parked chain stopped", || {
         count(&chain.stops) == 1 && !chain.store_open()
     })
@@ -312,7 +312,7 @@ async fn a_wallet_made_while_adding_stops_the_parked_chain_first() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-76: from the onboarding to a third wallet (not "Back"): the parked chain stops
+/// From the onboarding to a third wallet (not "Back"): the parked chain stops
 /// before that wallet's start, as after a switch.
 #[tokio::test(flavor = "multi_thread")]
 async fn another_wallet_after_adding_stops_the_parked_chain() {
@@ -334,7 +334,7 @@ async fn another_wallet_after_adding_stops_the_parked_chain() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-76 r1, should 1: a parked chain that does not run ("Add a wallet" while offline)
+/// A parked chain that does not run ("Add a wallet" while offline)
 /// is started again during the onboarding — that chain, not the onboarding's own — but
 /// not before [`RETRY_START`], and not over a start of it still under way.
 #[tokio::test(flavor = "multi_thread")]
@@ -386,7 +386,7 @@ async fn a_parked_chain_that_did_not_start_is_started_again() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-76 r1, should 2 (M3): "Add a wallet" → "Create" births the new wallet at the tip of
+/// "Add a wallet" → "Create" births the new wallet at the tip of
 /// the parked chain's headers, not at the lower hint the wallet before left.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wallet_made_while_adding_is_born_at_the_parked_chains_tip() {
@@ -413,7 +413,7 @@ async fn a_wallet_made_while_adding_is_born_at_the_parked_chains_tip() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-76: the app closes during the onboarding: the parked chain stops with the core's
+/// The app closes during the onboarding: the parked chain stops with the core's
 /// own, its store let go.
 #[tokio::test(flavor = "multi_thread")]
 async fn quitting_while_adding_stops_both_chains() {
@@ -426,9 +426,9 @@ async fn quitting_while_adding_stops_both_chains() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-76, the paths that park nothing keep their order: a switch stops the chain before
-/// the next wallet's start (BUG-21/22/24), and opens that store ahead only for another
-/// wallet (BUG-65).
+/// The paths that park nothing keep their order: a switch stops the chain before
+/// the next wallet's start, and opens that store ahead only for another
+/// wallet.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_switch_still_stops_the_chain_before() {
     let dir = fresh_dir("b76-switch");
@@ -455,7 +455,7 @@ async fn a_switch_still_stops_the_chain_before() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-240 r3 (A), QA batch 43: a wallet switch does not start the pool's failure count over —
+/// Seen in QA batch 43: a wallet switch does not start the pool's failure count over —
 /// each wallet's last success and failures in a row go on with the chain that follows (three
 /// failures, each after a switch, had each counted as the first).
 #[tokio::test(flavor = "multi_thread")]

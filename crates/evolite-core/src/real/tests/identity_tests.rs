@@ -14,14 +14,14 @@ fn identity_failures_read_as_the_interface_expects() {
         identity_failure("timeout".into()),
         CoreError::Failed("timeout".into())
     );
-    // BUG-7 review: a lock taken on an earlier attempt is done, said as is (not "failed").
+    // A lock taken on an earlier attempt is done, said as is (not "failed").
     assert_eq!(
         identity_failure(chain::top_up_settled_text().into()),
         CoreError::NotAvailable(chain::top_up_settled_text().into())
     );
 }
 
-/// BUG-9 r1: a complete pass is done; one with slots or names missing shows what it found
+/// A complete pass is done; one with slots or names missing shows what it found
 /// and searches on; a failed one is told only while nothing was found.
 #[test]
 fn an_identity_search_is_done_only_when_complete() {
@@ -78,7 +78,7 @@ async fn locking_ends_the_identity_lookup() {
     );
 }
 
-/// BUG-232 review S1: what was read of the wallet's store — its history, its own scripts, the
+/// What was read of the wallet's store — its history, its own scripts, the
 /// locks it consumed — goes with the lock; a switch locks first.
 #[tokio::test]
 async fn locking_forgets_what_was_read_of_the_store() {
@@ -96,7 +96,7 @@ async fn locking_forgets_what_was_read_of_the_store() {
     assert!(core.history_read.is_none());
 }
 
-/// BUG-97: a name's preorder is charged only when the credits can also carry the domain. The
+/// A name's preorder is charged only when the credits can also carry the domain. The
 /// balance is in credits (1000 a duff), what a name needs in duffs.
 #[test]
 fn a_name_is_judged_by_the_credits_and_said_as_the_interface_expects() {
@@ -118,7 +118,7 @@ fn a_name_is_judged_by_the_credits_and_said_as_the_interface_expects() {
     assert_eq!(core_failure(unknown), reads);
 }
 
-/// BUG-97, the must: nothing is broadcast when the credits cannot finish the name.
+/// The must: nothing is broadcast when the credits cannot finish the name.
 #[tokio::test]
 async fn a_name_the_credits_cannot_finish_is_not_broadcast() {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -141,7 +141,7 @@ async fn a_name_the_credits_cannot_finish_is_not_broadcast() {
     assert!(sent.load(Ordering::Relaxed), "enough credits are sent");
 }
 
-/// BUG-97: one way to a DPNS write, the gated one: a new call of the SDK next to it would pay
+/// One way to a DPNS write, the gated one: a new call of the SDK next to it would pay
 /// a preorder without the check.
 #[test]
 fn every_name_goes_through_the_credits_check() {
@@ -171,7 +171,7 @@ fn every_name_goes_through_the_credits_check() {
     assert_eq!(gated_calls, 1, "its one call");
 }
 
-/// BUG-175 AC-T3: Platform's refusals for a key or its signature read as keys changed elsewhere,
+/// Platform's refusals for a key or its signature read as keys changed elsewhere,
 /// by each failure mapper; the identities are read again after such an answer, not after others.
 #[test]
 fn a_refusal_for_a_key_says_the_keys_changed() {
@@ -216,7 +216,7 @@ fn a_refusal_for_a_key_says_the_keys_changed() {
     assert!(!refused_for_keys(&done(Ok(()))));
 }
 
-/// FEAT-0021 r2 Should 1: a link write takes the identity lock first. While another write
+/// A link write takes the identity lock first. While another write
 /// holds it, the next is refused before anything is read or sent (the network's identityVerify
 /// indices are not unique: two at once would both create, and pay twice). A write that cannot
 /// start lets the lock go.

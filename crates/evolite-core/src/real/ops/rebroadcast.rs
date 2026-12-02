@@ -1,11 +1,11 @@
-//! FEAT-0046: «Broadcast again» a stuck payment — the same signed bytes, no password, nothing
-//! new spent. Behind the advanced switch (AC-A9); once a minute per payment (R-6, AC-T-T7). The
-//! journal says only that it was asked (R-4): no txid, no address.
+//! «Broadcast again» a stuck payment — the same signed bytes, no password, nothing
+//! new spent. Behind the advanced switch; once a minute per payment. The
+//! journal says only that it was asked: no txid, no address.
 
 use crate::real::*;
 use evolite_chain::chain::rebroadcast::RebroadcastError;
 
-/// R-6: how long after a broadcast again the next one waits, seconds.
+/// How long after a broadcast again the next one waits, seconds.
 pub(in crate::real) const AGAIN_AFTER: Timestamp = 60;
 
 impl Real {

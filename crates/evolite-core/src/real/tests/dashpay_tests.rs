@@ -36,7 +36,7 @@ fn a_dashpay_scan_shows_what_platform_has() {
     );
 }
 
-/// BUG-78: no Platform read leaves before the masternode lists are in — not even with
+/// No Platform read leaves before the masternode lists are in — not even with
 /// the lists under way — and it is not counted as made; once they are, it goes out.
 #[tokio::test]
 async fn no_platform_read_goes_out_before_the_lists() {
@@ -55,7 +55,7 @@ async fn no_platform_read_goes_out_before_the_lists() {
         chain.resolve_name("dash").await,
         Err(chain::NOT_READY.into())
     );
-    // TECH-read-deadlines (audit Д9): a name's availability too, as every proved read.
+    // A name's availability too, as every proved read.
     assert_eq!(
         chain.name_available("dash").await,
         Err(chain::NOT_READY.into())
@@ -87,7 +87,7 @@ async fn no_platform_read_goes_out_before_the_lists() {
     assert_eq!(count(&chain.proof_reads), 2);
 }
 
-/// BUG-78 (a): contacts read from the store before the lists are in are not asked for
+/// Contacts read from the store before the lists are in are not asked for
 /// their names, nor marked asked; the first snapshot after the lists asks them.
 #[tokio::test(flavor = "multi_thread")]
 async fn contact_names_wait_for_the_lists_and_then_are_asked() {
@@ -108,7 +108,7 @@ async fn contact_names_wait_for_the_lists_and_then_are_asked() {
     assert_eq!(count(&core.chain.proof_reads), 1);
 }
 
-/// BUG-78 next to BUG-76: after "Add a wallet" → "Back" the wallet's core asks names
+/// After "Add a wallet" → "Back" the wallet's core asks names
 /// through the parked chain it took over, once that chain has its lists.
 #[tokio::test(flavor = "multi_thread")]
 async fn after_going_back_from_adding_names_wait_for_the_parked_chains_lists() {
@@ -127,7 +127,7 @@ async fn after_going_back_from_adding_names_wait_for_the_parked_chains_lists() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-78: a read not made for want of the lists is "wait for the sync" to the UI.
+/// A read not made for want of the lists is "wait for the sync" to the UI.
 #[test]
 fn a_read_not_made_yet_is_wait_for_the_sync() {
     assert_eq!(read_failure(chain::NOT_READY.into()), CoreError::NotSynced);
@@ -137,7 +137,7 @@ fn a_read_not_made_yet_is_wait_for_the_sync() {
     );
 }
 
-/// BUG-76 r1, should 3 (M4): a DashPay import during "Add a wallet" reads Platform through
+/// A DashPay import during "Add a wallet" reads Platform through
 /// the parked chain: the onboarding's own never starts, and through it the import would
 /// wait out its 30 s and find nothing. Without an onboarding, through the core's own.
 #[tokio::test(flavor = "multi_thread")]
@@ -274,7 +274,7 @@ async fn names_wait_for_the_masternode_lists() {
         }
         other => panic!("{other:?}"),
     }
-    // A contested name waits too (FEAT-0021): its vote state is read with proof, like a domain.
+    // A contested name waits too: its vote state is read with proof, like a domain.
     let (event, _) = core
         .handle(Command::CheckName {
             label: "@Evolite".into(),
@@ -322,7 +322,7 @@ async fn names_wait_for_the_masternode_lists() {
     assert!(answers.try_recv().is_err(), "the real answer has to wait");
 }
 
-/// SYNC-4: the contacts' names kept on this computer are shown right after the unlock, and
+/// The contacts' names kept on this computer are shown right after the unlock, and
 /// each is still marked to be read from the network (the customer: refreshed, not trusted).
 #[tokio::test(flavor = "multi_thread")]
 async fn kept_contact_names_show_at_the_unlock_and_are_read_again() {
@@ -344,7 +344,7 @@ async fn kept_contact_names_show_at_the_unlock_and_are_read_again() {
     );
 }
 
-/// SYNC-4 review r1, Must 1: a contact's name shown only from this computer's file selects no
+/// A contact's name shown only from this computer's file selects no
 /// payee — «still loading» — and once the network confirms it, the payment goes to that contact.
 #[tokio::test]
 async fn a_name_from_the_file_selects_no_payee_until_the_network_confirms_it() {

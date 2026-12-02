@@ -1,6 +1,6 @@
 use super::*;
 
-/// FEAT-0003 (AC-T7): "Sync again" keeps the payment notes, and they still open, on the
+/// "Sync again" keeps the payment notes, and they still open, on the
 /// same keys.
 #[test]
 fn a_resync_keeps_the_payment_notes() {
@@ -22,7 +22,7 @@ fn a_resync_keeps_the_payment_notes() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// FEAT-0031 C5 (review condition 5): «Sync again» takes the network's contracts with the SPV
+/// «Sync again» takes the network's contracts with the SPV
 /// data, before anything opens them; a wallet's own files stay.
 #[test]
 fn a_resync_clears_the_contracts_cache() {
@@ -43,9 +43,9 @@ fn a_resync_clears_the_contracts_cache() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// FEAT-0003: the notes open with the wallet and go with its lock (the key and every
+/// The notes open with the wallet and go with its lock (the key and every
 /// decrypted note), are kept encrypted only, come back after the next unlock — with a new
-/// password too, since their key is the seed's (AC-T8) — and are not taken while locked.
+/// password too, since their key is the seed's — and are not taken while locked.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_notes_open_with_the_wallet_and_go_with_its_lock() {
     let mut core = core_with_vault("notes-lock", "pw");
@@ -137,7 +137,7 @@ async fn a_notes_file_not_read_at_the_unlock_is_kept_until_one_reads_it() {
     assert_eq!(core.notes.lock().unwrap().as_ref().unwrap().trouble(), None);
 }
 
-/// FEAT-0003 with BUG-76: "Add a wallet" locks this one (the loop locks the core it
+/// "Add a wallet" locks this one (the loop locks the core it
 /// replaces), so its notes go; "Back" opens it again with its password, and they come back.
 #[tokio::test(flavor = "multi_thread")]
 async fn adding_a_wallet_drops_the_notes_and_back_opens_them_again() {
@@ -171,7 +171,7 @@ async fn adding_a_wallet_drops_the_notes_and_back_opens_them_again() {
     );
 }
 
-/// FEAT-0003 (AC-T7, UC-7): a deleted wallet's notes go with its folder, so the same
+/// A deleted wallet's notes go with its folder, so the same
 /// phrase restored later finds none.
 #[tokio::test]
 async fn a_deleted_wallets_notes_go_with_its_folder() {
@@ -197,7 +197,7 @@ fn usd(price: i64, at: Timestamp) -> FiatRate {
     }
 }
 
-/// FEAT-0008 AC-T5: a payment keeps the rate «Summary» showed if it is fresh and in the
+/// A payment keeps the rate «Summary» showed if it is fresh and in the
 /// setting's currency, else the core's own, else none; with «Fiat rate» off none at all; a
 /// payment refused before it leaves keeps nothing; a kept rate goes under the operation's key.
 #[tokio::test(flavor = "multi_thread")]
@@ -265,7 +265,7 @@ fn line(key: &str, at: Timestamp) -> Activity {
     }
 }
 
-/// FEAT-0008 AC-T6 on two snapshots: what the wallet knew until it first knew all its coins
+/// On two snapshots: what the wallet knew until it first knew all its coins
 /// (an old or restored wallet's history, found by the sync) gets no rate; a line first seen
 /// after that gets the rate of now once, and keeps it.
 #[tokio::test(flavor = "multi_thread")]
@@ -291,7 +291,7 @@ async fn only_operations_first_seen_after_the_sync_get_the_rate() {
     assert_eq!(notes.rate("core:found"), None);
 }
 
-/// FEAT-0012 AC-T4: `SetTaxTransfer` keeps the flag by the operation's key and answers
+/// `SetTaxTransfer` keeps the flag by the operation's key and answers
 /// `Done`; the snapshot's line carries it; a key that is no operation's, a locked wallet and a
 /// file that cannot be written are refused and change nothing.
 #[tokio::test(flavor = "multi_thread")]
@@ -352,7 +352,7 @@ async fn the_tax_category_is_kept_by_the_key_and_refused_when_it_cannot_be() {
     assert!(!changed && matches!(event, Some(Event::Done { result: Err(_), .. })));
 }
 
-/// FEAT-0012 AC-T5 (R-4): the tax category is in the notes' file, so it goes with a deleted
+/// The tax category is in the notes' file, so it goes with a deleted
 /// wallet's folder, and the same phrase restored into a clean folder has none.
 #[tokio::test]
 async fn a_deleted_wallets_tax_categories_go_with_its_folder() {

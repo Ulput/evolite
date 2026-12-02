@@ -28,7 +28,7 @@ impl Real {
     pub(in crate::real) fn add_contact(&self, name: &str) -> Result<(), CoreError> {
         let label = dpns::label(name)?;
         let (id, keys) = self.dashpay_ready()?;
-        // FEAT-0020-resend, review condition 5: a request sent again by this identity may
+        // Review condition 5: a request sent again by this identity may
         // still land; another one now would race it for the identity's nonce.
         if let Some(shown) = self.shown_now(id)
             && self
@@ -58,28 +58,28 @@ impl Real {
                     let to = Identifier::from_string(&to, Encoding::Base58)
                         .map_err(|e| CoreError::Failed(e.to_string()))?;
                     // By platform-wallet's state of the identity the request goes from, now: the
-                    // snapshot may be of the one shown before "Act as", and a repeat is paid (BUG-13).
+                    // snapshot may be of the one shown before "Act as", and a repeat is paid.
                     let (from, standing) = Chain::contact_standing(&wallet, &to)
                         .await
                         .map_err(CoreError::Failed)?;
                     if let Some(why) = repeat_request(standing, &label) {
                         return Err(CoreError::NotAvailable(why));
                     }
-                    // BUG-243 (6): «not asked yet» is the store, filled from reads: a request not
+                    // «not asked yet» is the store, filled from reads: a request not
                     // known to have gone through may still land, and a repeat is a paid key
                     // rotation.
-                    // As the resend's guard (FEAT-0020): any request of this identity.
+                    // As the resend's guard: any request of this identity.
                     let me = b58(&from);
                     if unclear.requests_on_their_way(&me) {
                         return Err(super::resend::request_on_its_way());
                     }
                     // Checked, signed, paid and keyed as that one identity, whatever "Act as"
-                    // shows meanwhile (BUG-13 r1 should 1).
+                    // shows meanwhile.
                     let before = chain.identity_credits(&wallet, &from, false).await;
                     if let Err(e) = chain.add_contact(&wallet, &keys, &from, to).await {
                         return Err(contact_not_seen(&unclear, e, me, before));
                     }
-                    // Keyed as the read of Platform keys it (BUG-58): one line, not two.
+                    // Keyed as the read of Platform keys it: one line, not two.
                     let after = chain.identity_credits(&wallet, &from, true).await;
                     let (spent, known) = write_cost(before, after);
                     journal.add(costed(
@@ -121,7 +121,7 @@ impl Real {
             .find(|c| c.identity_id == identity_id)
             .map(Contact::handle)
             .unwrap_or_else(|| identity_id.to_owned());
-        // BUG-206: the identity the screen shows when the command comes: the task checks, pays
+        // The identity the screen shows when the command comes: the task checks, pays
         // and signs as it even if the choice moves while it runs, and refuses if it is gone.
         let pinned = self.shown_now(id);
         self.answer_later("task:contact_job", async move {
@@ -133,7 +133,7 @@ impl Real {
                             let (_, me) = pinned_acting(&wallet, pinned).await.ok_or(
                                 CoreError::NotAvailable(tr!("The wallet has no identity").into()),
                             )?;
-                            // BUG-243 (6): accepting writes our request back — as a request.
+                            // Accepting writes our request back — as a request.
                             let mine = b58(&me);
                             if unclear.requests_on_their_way(&mine) {
                                 return Err(super::resend::request_on_its_way());
@@ -144,7 +144,7 @@ impl Real {
                             }
                             let after = chain.identity_credits(&wallet, &me, true).await;
                             let (spent, known) = write_cost(before, after);
-                            // BUG-198: keyed as the read of Platform keys our request back, so the
+                            // Keyed as the read of Platform keys our request back, so the
                             // two are one line.
                             journal.add(costed(
                                 platform_history::accepted_request(&me, &from, &who, now(), spent),
@@ -201,7 +201,7 @@ impl Real {
         let refresh = self.refresher();
         let journal = self.journal.clone();
         let unclear = self.unclear.clone();
-        // BUG-206: the identity the screen shows when the command comes: the task checks, pays
+        // The identity the screen shows when the command comes: the task checks, pays
         // and signs as it even if the choice moves while it runs, and refuses if it is gone.
         let pinned = self.shown_now(id);
         self.answer_later("task:save_profile", async move {
@@ -229,7 +229,7 @@ impl Real {
                         .ok_or(CoreError::NotAvailable(
                             tr!("The wallet has no identity").into(),
                         ))?;
-                // BUG-243 (6): an earlier profile not known to have gone through may still land:
+                // An earlier profile not known to have gone through may still land:
                 // created again on a read that does not show it yet, the unique index refuses
                 // it with a fee.
                 if unclear.on_their_way(&acting, |p| matches!(p.watch, sent::Watch::Profile)) {
@@ -274,7 +274,7 @@ impl Real {
         Ok(())
     }
 
-    /// BUG-148: once the wallet is attached after the unlock, the receiving accounts queued in the
+    /// Once the wallet is attached after the unlock, the receiving accounts queued in the
     /// store are built with the phrase's keys, before the network, and a contact's coin the
     /// store's early load filed in account 0 goes to its own account: «Max» takes it again.
     pub(in crate::real) fn rehome_contact_coins(&self) {
@@ -297,7 +297,7 @@ impl Real {
                 wake();
             }
         });
-        // SEC-6: the keys go with the lock.
+        // The keys go with the lock.
         self.keyed_tasks
             .add(super::keyed::CONTACT_COINS, task.abort_handle());
     }
@@ -325,7 +325,7 @@ impl Real {
         let busy = self.contact_accounts_busy.clone();
         let dirty = self.dirty.clone();
         let wake = self.wake.clone();
-        // Contacts: the build, not the pause before a retry (BUG-137).
+        // Contacts: the build, not the pause before a retry.
         let working = self.work(PlatformWork::Contacts);
         let task = tokio::spawn(async move {
             let accounts = match chain.wallet(&id).await {
@@ -347,7 +347,7 @@ impl Real {
             }
             busy.store(false, Ordering::Relaxed);
         });
-        // SEC-6: the keys go with the lock (its «busy» is set back there).
+        // The keys go with the lock (its «busy» is set back there).
         self.keyed_tasks
             .add(super::keyed::CONTACT_ACCOUNTS, task.abort_handle());
     }
@@ -356,7 +356,7 @@ impl Real {
     /// proofs yet, the network) is asked again half a minute later: without its name a contact
     /// cannot be paid or found by name.
     ///
-    /// Nothing before the masternode lists are in (BUG-78): the read would fail its proof and
+    /// Nothing before the masternode lists are in: the read would fail its proof and
     /// get DAPI nodes banned, every half minute for each contact. None is marked asked, so the
     /// snapshot that comes once they are in (the sync status changes) asks them all.
     pub(in crate::real) fn ask_names(&mut self, ids: Vec<String>) {
@@ -372,7 +372,7 @@ impl Real {
         if ids.is_empty() {
             return;
         }
-        // The batch's line once its last name is in (SYNC-4).
+        // The batch's line once its last name is in.
         let cached = self
             .names_cached
             .lock()
@@ -401,7 +401,7 @@ impl Real {
                 };
                 // At most NAMES_AT_ONCE at a time.
                 let turn = gate.acquire_owned().await;
-                // Within its limit (review r1, Should 1): a read that hangs gives its turn back.
+                // Within its limit: a read that hangs gives its turn back.
                 let read = {
                     let chain = chain.clone();
                     async move { chain.name_of(identifier).await }
@@ -434,8 +434,8 @@ impl Real {
         }
     }
 
-    /// At the unlock: the contacts' names kept on this computer, shown until the network's come
-    /// (SYNC-4). Each is read from the network all the same.
+    /// At the unlock: the contacts' names kept on this computer, shown until the network's come.
+    /// Each is read from the network all the same.
     pub(in crate::real) fn seed_contact_names(&self) {
         let kept = self.contact_names.all();
         if kept.is_empty() {
@@ -453,7 +453,7 @@ impl Real {
     }
 }
 
-/// One `ask_names` call's reads, for its `contact_names` line and the `fresh` one (SYNC-4).
+/// One `ask_names` call's reads, for its `contact_names` line and the `fresh` one.
 struct NameBatch {
     asked: u32,
     cached: u32,
@@ -482,14 +482,14 @@ fn b58(id: &Identifier) -> String {
     id.to_string(Encoding::Base58)
 }
 
-/// BUG-243 (6): said while an earlier save of the profile may still land.
+/// Said while an earlier save of the profile may still land.
 pub(in crate::real) fn profile_on_its_way() -> CoreError {
     CoreError::NotAvailable(
         tr!("The earlier save of the profile may still go through: wait two minutes, then look at the profile again").into(),
     )
 }
 
-/// BUG-243 (6): a contact request from `me` ended with `error`: refused before it went out,
+/// A contact request from `me` ended with `error`: refused before it went out,
 /// said so; else not known — kept as the resend keeps its own (`Watch::ContactRequest`), and
 /// any request of `me` waits its quiet.
 fn contact_not_seen(
@@ -572,7 +572,7 @@ pub(in crate::real) fn dashpay_failure(text: String) -> CoreError {
 mod tests {
     use super::*;
 
-    /// BUG-107: a read of the balance that failed is not a lack of credits; Platform's two
+    /// A read of the balance that failed is not a lack of credits; Platform's two
     /// refusals for them are.
     #[test]
     fn only_a_refusal_for_credits_says_not_enough() {

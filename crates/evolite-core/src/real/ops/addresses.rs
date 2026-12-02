@@ -1,7 +1,7 @@
-//! Paying from the wallet's Platform addresses (FEAT-0015 stage 1): the recipient says what it
+//! Paying from the wallet's Platform addresses: the recipient says what it
 //! is (UC-1) — a Platform address (a transfer, anyone's), a Core address of this wallet (a
 //! withdrawal, R-3), one of the wallet's identities by its `@name` (a top-up, R-1а). One payment
-//! from the addresses at a time (R-2): each input's nonce goes up with it.
+//! from the addresses at a time: each input's nonce goes up with it.
 
 use crate::real::*;
 use evolite_api::address_plan::{AddressMove, AddressPlan, duffs_up, move_for, plan_to};
@@ -64,7 +64,7 @@ fn refusal(why: evolite_api::address_plan::AddressRefusal) -> CoreError {
 }
 
 /// The credits on the addresses, in whole duffs: what the journal's price line says the core
-/// judged a payment by (BUG-141). Rounded down, as a balance that covers is said.
+/// judged a payment by. Rounded down, as a balance that covers is said.
 fn held_duffs(credits: &[u64]) -> Duffs {
     let total: u64 = credits.iter().sum();
     (total / evolite_api::address_plan::CREDITS_PER_DUFF) as Duffs
@@ -82,7 +82,7 @@ impl Real {
         kept: Kept,
     ) -> Result<(), CoreError> {
         let credits = positive_credits(amount)?;
-        // As typed: a transfer never pays from the address it pays to (BUG-141, QA pass 23).
+        // As typed: a transfer never pays from the address it pays to.
         let typed = to.trim().to_owned();
         let to = address_to(to)?;
         let kind = match &to {
@@ -104,9 +104,9 @@ impl Real {
             .as_ref()
             .and_then(|open| open.keys.clone())
             .ok_or(CoreError::NotAvailable(tr!("The keys are not open").into()))?;
-        // One at a time: a second one is refused, not queued (R-2, AC-T4).
-        // Not on mainnet until it has been proven live on testnet (review r1, Must 1): the
-        // network matrix (FEAT-0037).
+        // One at a time: a second one is refused, not queued.
+        // Not on mainnet until it has been proven live on testnet: the
+        // network matrix.
         if !evolite_api::features::on(
             evolite_api::features::Feature::PlatformAddressPayments,
             crate::network::current(),
@@ -121,14 +121,14 @@ impl Real {
                     .into(),
             ));
         }
-        // Lowered on every way out of the task, a panic too (review r1, Should 1).
+        // Lowered on every way out of the task, a panic too.
         let busy = Busy(self.address_busy.clone());
         let chain = self.chain.clone();
         let dirty = self.dirty.clone();
         let journal = self.journal.clone();
         let notes = self.notes.clone();
         let prices = self.prices.clone();
-        // In the history as "being sent" until the journal has its line (BUG-12).
+        // In the history as "being sent" until the journal has its line.
         let what = match &to {
             AddressTo::Platform(to) => journal::What::AddressSent { to: to.clone() },
             AddressTo::Core(to) => journal::What::AddressWithdrawal { to: to.clone() },
@@ -186,7 +186,7 @@ impl Real {
                     .map(|(a, _)| a.to_bech32m_string(crate::network::dash()))
                     .collect();
                 // The journal's price line says what the core judged by, beside what the form
-                // planned with (BUG-141): only the amount.
+                // planned with: only the amount.
                 prices.held(payment, held_duffs(&credits_now));
                 let plan = plan_to(kind, credits, false, &credits_now, &names_now, &typed)
                     .map_err(refusal)?;
@@ -247,7 +247,7 @@ impl Real {
 mod tests {
     use super::*;
 
-    /// AC-T1: what the recipient makes of a payment from the addresses, refused before signing
+    /// What the recipient makes of a payment from the addresses, refused before signing
     /// when it cannot be one. (Whose Core address and whose name: checked on the wallet.)
     #[test]
     fn the_recipient_chooses_the_operation() {
@@ -315,7 +315,7 @@ mod tests {
 mod held_tests {
     use super::held_duffs;
 
-    /// BUG-141: the balance in the journal is whole duffs of all the addresses' credits,
+    /// The balance in the journal is whole duffs of all the addresses' credits,
     /// rounded down.
     #[test]
     fn the_held_balance_is_whole_duffs_of_all_the_addresses() {

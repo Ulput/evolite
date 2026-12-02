@@ -1,4 +1,4 @@
-//! FEAT-0048 step 2: fully mixed coins to Platform — a new identity (path M), the shown
+//! Fully mixed coins to Platform — a new identity (path M), the shown
 //! identity's top-up (UC-7), the pool (UC-8) — through an asset lock of the chosen denominations
 //! (`Chain::mixed_lock`). The coins: only fully mixed final denominations, no change, no other
 //! coin (R-M3); the exact set for the amount first, else the least excess (R-M1); that excess
@@ -137,7 +137,7 @@ impl Real {
         Ok((id, wallet, keys, coins))
     }
 
-    /// FEAT-0048 step 2, path M: a new identity from fully mixed coins, then `name` as from
+    /// Path M: a new identity from fully mixed coins, then `name` as from
     /// Core. Refused before anything moves as a creation from Core is, and when the coins do not
     /// reach `amount` or its excess is not agreed.
     pub(in crate::real) async fn create_identity_from_mixed(
@@ -244,7 +244,7 @@ impl Real {
         Ok(())
     }
 
-    /// FEAT-0048 step 2, UC-7: the shown identity topped up from fully mixed coins, through its
+    /// UC-7: the shown identity topped up from fully mixed coins, through its
     /// slot's bound top-up account. Refused as a top-up from Core is.
     pub(in crate::real) async fn top_up_from_mixed(
         &mut self,
@@ -300,7 +300,7 @@ impl Real {
         Ok(())
     }
 
-    /// FEAT-0048 step 2, UC-8: fully mixed coins into the pool. Refused as a pool move is (the
+    /// UC-8: fully mixed coins into the pool. Refused as a pool move is (the
     /// pool connected and free), and while a transfer to the pool cut short waits for its own
     /// lock.
     pub(in crate::real) async fn shield_from_mixed(
@@ -351,7 +351,7 @@ mod tests {
     const D01: u64 = DENOMINATIONS[2];
     const D001: u64 = DENOMINATIONS[3];
 
-    /// A9: 0.03 from 3 × 0.01 is exact: no excess, nothing to agree to.
+    /// 0.03 from 3 × 0.01 is exact: no excess, nothing to agree to.
     #[test]
     fn an_exact_set_asks_nothing() {
         let q = quote_of(3_000_000, &[D001, D001, D001, D01]);

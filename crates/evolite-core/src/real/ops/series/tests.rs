@@ -1,4 +1,4 @@
-//! The series on a network that is not one (FEAT-0038 item 1, the architect's conditions).
+//! The series on a network that is not one (the architect's conditions).
 
 use std::collections::BTreeMap;
 use std::sync::Mutex as StdMutex;
@@ -255,7 +255,7 @@ async fn go(fake: Fake, store: &Arc<NftSeries>, id: u64, now: u64) -> (Ended, Ar
     (ended, fake)
 }
 
-/// Each instance written once, never more than four at a time (AC-T-M3).
+/// Each instance written once, never more than four at a time.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_series_writes_each_instance_once_four_at_most() {
     let serials: Vec<u32> = (1..=9).collect();
@@ -294,7 +294,7 @@ async fn a_lost_answer_that_landed_is_done_once() {
     assert_eq!(fake.writes_of(1), 1);
 }
 
-/// BUG-243: not seen, then seen — one write. «Continue» reads it first and sends nothing.
+/// Not seen, then seen — one write. «Continue» reads it first and sends nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn not_seen_then_seen_is_one_write() {
     let store = store("late");
@@ -338,7 +338,7 @@ async fn not_landed_is_sent_again_only_after_the_quiet_and_two_reads() {
     assert_eq!(f.writes_of(1), 1);
 }
 
-/// SEC-6: a lock during the series: nothing new is sent; the ones sent finish.
+/// A lock during the series: nothing new is sent; the ones sent finish.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lock_stops_the_series_before_its_next_write() {
     let serials: Vec<u32> = (1..=12).collect();
@@ -359,7 +359,7 @@ async fn a_lock_stops_the_series_before_its_next_write() {
     );
 }
 
-/// R-19: too few credits for the next write — the series stops partial, nothing sent.
+/// Too few credits for the next write — the series stops partial, nothing sent.
 #[tokio::test(flavor = "multi_thread")]
 async fn too_few_credits_stop_the_series_without_a_write() {
     let store = store("credits");
@@ -371,7 +371,7 @@ async fn too_few_credits_stop_the_series_without_a_write() {
     assert_eq!(fake.total_writes(), 0);
 }
 
-/// R-19: an instance on sale bought meanwhile — «not yours», no write.
+/// An instance on sale bought meanwhile — «not yours», no write.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_instance_bought_meanwhile_is_not_written() {
     let store = store("bought");
@@ -384,7 +384,7 @@ async fn an_instance_bought_meanwhile_is_not_written() {
     assert_eq!(fake.writes_of(1), 0);
 }
 
-/// AC-T-M3: «too often» pauses and sends the same write again; it is not a refusal.
+/// «too often» pauses and sends the same write again; it is not a refusal.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn too_often_pauses_and_goes_on() {
     let store = store("slow");
@@ -395,8 +395,8 @@ async fn too_often_pauses_and_goes_on() {
     assert_eq!(fake.writes_of(1), 2);
 }
 
-/// r1 Must: evolite closed while a write was out — `Sending` is on disk with its send time,
-/// and «Continue» waits the quiet from it (BUG-243) instead of sending it again.
+/// Evolite closed while a write was out — `Sending` is on disk with its send time,
+/// and «Continue» waits the quiet from it instead of sending it again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_cut_off_mid_send_waits_its_quiet() {
     let store = store("cut");
@@ -419,7 +419,7 @@ async fn a_write_cut_off_mid_send_waits_its_quiet() {
     assert_eq!((ended, f.writes_of(1)), (Ended::Finished, 1));
 }
 
-/// r1 Must: an older file's `Sending` without a send time — its quiet runs from the first
+/// An older file's `Sending` without a send time — its quiet runs from the first
 /// «Continue» that sees it, not from 0.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_entry_without_its_send_time_waits_from_continue() {

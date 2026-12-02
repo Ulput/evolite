@@ -7,7 +7,7 @@
 //! feature, without `real` (then it is the only core) and for this crate's tests.
 
 #![forbid(unsafe_code)]
-// TECH-quality-stage1: a panic in the core is a lost operation — no unwrap/expect outside tests
+// a panic in the core is a lost operation — no unwrap/expect outside tests
 // (clippy.toml allows them there); each kept one says why it cannot fail.
 #![warn(clippy::unwrap_used, clippy::expect_used)]
 
@@ -24,7 +24,7 @@ pub use evolite_chain::network;
 pub(crate) use evolite_chain::{test_env, test_name};
 #[cfg(feature = "real")]
 pub(crate) use evolite_common::PASSWORD_NEEDED;
-/// A key change refused, in words (FEAT-0020): the same from both cores and the screen.
+/// A key change refused, in words: the same from both cores and the screen.
 pub use evolite_common::key_refusal;
 #[cfg(not(feature = "real"))]
 pub use evolite_common::network;
@@ -32,9 +32,9 @@ pub use evolite_common::network;
 use evolite_common::phrase_check;
 pub use evolite_common::{attempts, bip39, diag, dpns, layers, lock_words, note_text};
 
-/// The wallets of `network` in data folder `data_dir`, counted without opening or writing
-/// anything: the network switch on the sign-in screens says how many each network has
-/// (FEAT-0037). None without the real core.
+/// The wallets of `network` in data folder `data_dir`, counted without opening or writing anything:
+/// the network switch on the sign-in screens says how many each network has. None without the real
+/// core.
 pub fn wallets_on(data_dir: &std::path::Path, network: evolite_api::Network) -> usize {
     #[cfg(feature = "real")]
     {
@@ -48,19 +48,19 @@ pub fn wallets_on(data_dir: &std::path::Path, network: evolite_api::Network) -> 
 }
 #[cfg(any(feature = "demo", not(feature = "real"), test))]
 use evolite_demo as mock;
-/// FEAT-0054: the contract id the demo core refuses as not of the evolite standard.
+/// The contract id the demo core refuses as not of the evolite standard.
 #[cfg(any(feature = "demo", not(feature = "real"), test))]
 pub use mock::DEMO_NOT_STANDARD;
-/// The token amount the demo core answers as «not known to have gone through» (BUG-205).
+/// The token amount the demo core answers as «not known to have gone through».
 #[cfg(any(feature = "demo", not(feature = "real"), test))]
 pub use mock::UNCLEAR_UNITS as DEMO_UNCLEAR_UNITS;
 /// The password the demo core refuses (the UI tests' "Wrong password").
 #[cfg(any(feature = "demo", not(feature = "real"), test))]
 pub use mock::WRONG_PASSWORD as DEMO_WRONG_PASSWORD;
-/// The test key the demo core shows as a private key (FEAT-0020 AC-T16).
+/// The test key the demo core shows as a private key.
 #[cfg(any(feature = "demo", not(feature = "real"), test))]
 pub use mock::{DEMO_KEY_HEX, DEMO_KEY_WIF};
-/// TECH-bug-prevention (г): the demo's 300 coins for the many-coins presets.
+/// The demo's 300 coins for the many-coins presets.
 #[cfg(any(feature = "demo", not(feature = "real"), test))]
 pub mod demo_coins {
     pub use crate::mock::{
@@ -69,7 +69,7 @@ pub mod demo_coins {
 }
 pub mod price;
 
-/// FEAT-0044: checking a signed message — no wallet, no unlock (the architect, answer 4).
+/// Checking a signed message — no wallet, no unlock (the architect, answer 4).
 pub mod message {
     pub use evolite_api::message::{Verified, VerifyError};
 
@@ -149,7 +149,7 @@ pub mod message {
 #[cfg(feature = "real")]
 mod real;
 
-/// QA's deterministic interruptions (dev-tools only, BUG-160).
+/// QA's deterministic interruptions (dev-tools only).
 #[cfg(feature = "dev-stops")]
 pub mod dev_stop {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -158,7 +158,7 @@ pub mod dev_stop {
 
     /// `--stop-after asset-lock`: a top-up of the Platform address from Core ends the process
     /// once its lock is broadcast, proved and stored, before Platform is asked — a funding cut
-    /// short, every time, for «Continue» (FEAT-0015 AC-T5, AC-T6).
+    /// short, every time, for «Continue».
     pub fn after_asset_lock() {
         AFTER_ASSET_LOCK.store(true, Ordering::Relaxed);
     }
@@ -469,7 +469,7 @@ mod tests {
         Ok(())
     }
 
-    /// FEAT-0038 series, live through the core: a new model with two instances, then one put
+    /// «Workshop» series, live through the core: a new model with two instances, then one put
     /// on sale, taken off sale (a transfer to oneself) and deleted — each a series of its own.
     /// The wallet: `EVOLITE_SERIES_LIVE_DIR` (its data folder) and
     /// `EVOLITE_SERIES_LIVE_PASSWORD_FILE`; the collection: `EVOLITE_SERIES_LIVE_CONTRACT`, of the
@@ -511,7 +511,7 @@ mod tests {
             op,
             password: Some(Password::new(password.clone())),
             ask: 0,
-            // Testnet has no large-spend threshold (FEAT-0004).
+            // Testnet has no large-spend threshold.
             large_confirmed: false,
         };
         let done = |core: &Core, what: &str| {
@@ -618,7 +618,7 @@ mod tests {
         std::thread::sleep(Duration::from_secs(10));
     }
 
-    /// PV15 (plan step 5): the Workshop's prices measured again at protocol 15, through the core
+    /// The Workshop's prices measured again at protocol 15, through the core
     /// as the app writes. The wallet: a COPY of developer 3's probe wallet (`EVOLITE_PV15_DIR`,
     /// its password in `EVOLITE_PV15_PASSWORD_FILE`); never a QA wallet nor werner555. Without
     /// `EVOLITE_PV15_MEASURE=1` it only reads: balances, the Core address, the identities. With
@@ -937,7 +937,7 @@ mod tests {
         std::thread::sleep(Duration::from_secs(10));
     }
 
-    /// FEAT-0048 T-1 on testnet: on a COPY of qa-data, its wallet «Основной» (never werner555):
+    /// On testnet: on a COPY of qa-data, its wallet «Основной» (never werner555):
     /// into the pool 0.05 when it holds under 0.04, then one identity from the pool with the
     /// 0.03 exit, then one plain name from its credits. Prints the transition's real fee (the
     /// exit less the credits the identity got), the credits after, the name's cost, and the
@@ -1146,7 +1146,7 @@ mod tests {
         std::thread::sleep(Duration::from_secs(10));
     }
 
-    /// BUG-8 on testnet: "Add a wallet", then back to the wallet open before ("Cancel"), and
+    /// On testnet: "Add a wallet", then back to the wallet open before ("Cancel"), and
     /// its password opens it again — the chain of the wallet comes back. Spends nothing.
     /// `cargo test -p evolite-core live_cancel_adding -- --ignored --nocapture`
     #[test]
@@ -1228,7 +1228,7 @@ mod tests {
             started.elapsed().as_millis()
         );
         assert_eq!(result, Ok(()), "the old wallet opens");
-        // BUG-65: what the store has is shown at once, not after the adding chain's start
+        // What the store has is shown at once, not after the adding chain's start
         // (≈50 s) and its stop.
         let unlocked = Instant::now();
         let history = wait_for(&core, 5, |e| match e {
@@ -1683,7 +1683,7 @@ mod tests {
     /// What a send did to the history (Overview's recent operations and the History are the same
     /// list), snapshot by snapshot for `secs`: when its line first showed among the top 5, and
     /// the new lines of the last snapshot. A Core payment's line also keeps the time it was
-    /// first seen until a block takes it (BUG-12: an InstantSend payment was "now" again at
+    /// first seen until a block takes it (an InstantSend payment was "now" again at
     /// every snapshot).
     fn watch_send(
         core: &Core,
@@ -1767,7 +1767,7 @@ mod tests {
         (shown, last_new)
     }
 
-    /// BUG-12 on testnet, Core: a payment to the wallet's own address is in the history at once
+    /// On testnet, Core: a payment to the wallet's own address is in the history at once
     /// ("Being sent" from the snapshot right after "Sign", then with its txid), once, and keeps
     /// its time. Only the fee is spent (~226 duffs).
     /// `cargo test -p evolite-core live_payment_shows -- --ignored --nocapture`
@@ -1787,7 +1787,7 @@ mod tests {
         assert!(new[0].txid.is_some());
     }
 
-    /// BUG-64 on testnet, reads only: once synced, the test wallet's history has no Core line
+    /// On testnet, reads only: once synced, the test wallet's history has no Core line
     /// without a block that is in fact long mined (the customer's: received 2026-10-26, block
     /// 1 579 644, shown as "Pending" today). Prints every line still without a block.
     /// `cargo test -p evolite-core live_nothing_old_waits -- --ignored --nocapture`
@@ -1891,7 +1891,7 @@ mod tests {
             && waiting.is_empty();
         println!("open: {stage:?} old {old:?} waiting {waiting:?}");
         assert!(qa || first_ok, "after opening");
-        // The customer's way (BUG-64): "Add a wallet", back, the password again — a new chain
+        // The customer's way: "Add a wallet", back, the password again — a new chain
         // on the same store in the same process.
         core.send(Command::AddWallet);
         std::thread::sleep(Duration::from_secs(3));
@@ -1909,7 +1909,7 @@ mod tests {
         assert!(waiting.is_empty(), "lines without a block: {waiting:?}");
     }
 
-    /// BUG-77 on a copy of the QA data folder (werner555, «Кошелёк 2»; nothing is spent): in
+    /// On a copy of the QA data folder (werner555, «Кошелёк 2»; nothing is spent): in
     /// every snapshot the Core balance is a checked one — the sum of the coins each once while
     /// the filters are at the tip, the last checked one with its time otherwise — and never
     /// the sum counting the 7 DIP-15 coins twice (3,91724464) or one a rewound pass brings
@@ -2006,7 +2006,7 @@ mod tests {
         );
     }
 
-    /// BUG-77 workarounds on a copy of the QA data folder (werner555, «Кошелёк 2»; nothing is
+    /// The store's workarounds on a copy of the QA data folder (werner555, «Кошелёк 2»; nothing is
     /// spent), in two runs of the test — two starts of the app on the same folder. The first
     /// run copies qa-data and syncs: the DashPay backfill rewinds the filters once and its record
     /// goes to `backfill.json`. The second run opens the folder again and must not rewind: no
@@ -2144,7 +2144,7 @@ mod tests {
         }
     }
 
-    /// BUG-64 on testnet: a payment to the wallet's own address is "Confirmed" by its InstantLock
+    /// On testnet: a payment to the wallet's own address is "Confirmed" by its InstantLock
     /// in seconds, and stays at least that after the app is opened again on the same folder —
     /// then "In a block" and "Final" as the chain goes on. Prints each change of its status.
     /// Only the fee is spent (~226 duffs).
@@ -2216,7 +2216,7 @@ mod tests {
         assert_eq!(again, Some(Proof::ChainLock), "final in run 2");
     }
 
-    /// BUG-12 on testnet, credits: 0.0001 DASH of the identity's credits to the wallet's own
+    /// On testnet, credits: 0.0001 DASH of the identity's credits to the wallet's own
     /// Platform address show as "Being sent" at once, then as the one line Platform proved.
     /// Spends Platform's fee (the amount stays the wallet's).
     /// `cargo test -p evolite-core live_credits_show -- --ignored --nocapture`
@@ -2248,7 +2248,7 @@ mod tests {
         assert_eq!(new[0].proof, evolite_api::Proof::Proved);
     }
 
-    /// BUG-12 on testnet, the pool: 0.001 DASH from the pool to the wallet's own private address
+    /// On testnet, the pool: 0.001 DASH from the pool to the wallet's own private address
     /// shows as "Being sent" at once (the proof takes tens of seconds before Platform is asked),
     /// then as the pool's one line. Spends the pool's fee (the amount stays in the pool).
     /// `cargo test -p evolite-core --features pool live_pool_send_shows -- --ignored --nocapture`
@@ -2350,7 +2350,7 @@ mod tests {
         );
     }
 
-    /// FEAT-0014 AC-T8 (AC-A2): one more identity in the test wallet takes the slot past the
+    /// One more identity in the test wallet takes the slot past the
     /// highest and is the chosen one at once; after the wallet is deleted and the phrase restored
     /// into a new folder, every identity is found again with its name, and all the credits count
     /// the new one's. Prints how long the search took before and after (the handoff's measure).
@@ -2597,7 +2597,7 @@ mod tests {
     }
 
     /// Whether the wallet, synced, has the established contact `to` ("@name"), wherever it
-    /// stands among its contacts (BUG-104).
+    /// stands among its contacts.
     fn shows_contact(stage: SyncStage, contacts: &[evolite_api::Contact], to: &str) -> bool {
         use evolite_api::ContactState;
         stage == SyncStage::Done
@@ -2628,7 +2628,7 @@ mod tests {
         }
     }
 
-    /// BUG-104: the newest contact comes first, and the one paid before the restart need not be
+    /// The newest contact comes first, and the one paid before the restart need not be
     /// it; waiting for the first one to be it never ended.
     #[test]
     fn the_contact_paid_is_found_below_a_newer_one() {
@@ -2743,7 +2743,7 @@ mod tests {
             _ => None,
         })
         .expect("the wallet opens again");
-        // By its name: the contact paid need not be the newest one (BUG-104).
+        // By its name: the contact paid need not be the newest one.
         let seen = std::cell::RefCell::new(String::from("no wallet yet"));
         wait_saying(
             &core,
@@ -2837,7 +2837,7 @@ mod tests {
         assert_eq!(after, before, "the same wallet back from the chain");
     }
 
-    /// BUG-57 on the warm copy (the test phrase restored, many identities made by asset
+    /// On the warm copy (the test phrase restored, many identities made by asset
     /// locks): each lock line says whether it made the identity or topped it up, and credits
     /// are «not added» exactly when Identity offers to continue; after locking and unlocking
     /// (the chain started again) the lines say the same. Spends nothing.
@@ -2913,7 +2913,7 @@ mod tests {
         let (first, waits) = lines(&core);
         summary(&first);
         // A restore has no top-up account: the top-ups get their identity by the slots'
-        // addresses (BUG-57 follow-up); the 0.5 DASH one Platform never took is not «added».
+        // addresses; the 0.5 DASH one Platform never took is not «added».
         // The 1 DASH lock 90150dc2 pays the top-up account bound to no identity (DIP-9
         // `IdentityTopUpNotBoundToIdentity`): no address names it.
         assert!(
@@ -3074,7 +3074,7 @@ mod tests {
         assert!(after >= before + 10_000, "{before} -> {after}");
     }
 
-    /// BUG-10 on testnet: the Collection of the identity the wallet shows comes out of
+    /// On testnet: the Collection of the identity the wallet shows comes out of
     /// "Loading" — the list, or a failure with its reason — within the time an ask may take.
     /// Reads only.
     /// `cargo test -p evolite-core live_collection_loads -- --ignored --nocapture`
@@ -3185,7 +3185,7 @@ mod tests {
         println!("contact in the snapshot: {contact:?}");
     }
 
-    /// BUG-13 on testnet: a contact request between two named identities of the test phrase
+    /// On testnet: a contact request between two named identities of the test phrase
     /// with none between them. As A it is sent, and B is "sent" in the snapshot at once; as B,
     /// shown straight after, A's request comes with no other action (each DashPay pass makes the
     /// snapshot again); back as A — "Act as" empties the snapshot's contacts — the same request

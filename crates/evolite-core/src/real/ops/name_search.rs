@@ -1,8 +1,8 @@
-//! The names under a field where another person's @name is typed (FEAT-0039): DPNS names by
+//! The names under a field where another person's @name is typed: DPNS names by
 //! their beginning, proved, with the profiles' names of the strangers shown — and a cache for
 //! the session, so a name typed letter by letter costs one or two reads, not one per letter.
 //!
-//! With «Strangers' pictures in name suggestions» on (AC-A10), the strangers' pictures too: only
+//! With «Strangers' pictures in name suggestions» on, the strangers' pictures too: only
 //! for the list that stays a second, only with the profile's hash, through the avatars' loader.
 //!
 //! The cache is in memory, of the open wallet: the lock clears it, nothing goes to disk.
@@ -54,9 +54,9 @@ pub(in crate::real) struct NameSearch {
     running: Option<tokio::task::AbortHandle>,
     /// Raised by every [`Self::clear`]: a search begun before keeps nothing and says nothing
     /// after it — `abort` acts only at the task's next `.await`, and a read already back would
-    /// otherwise land in the cleared cache after the lock (review FEAT-0039-1 r1, C1).
+    /// otherwise land in the cleared cache after the lock.
     generation: u64,
-    /// «Strangers' pictures in name suggestions» (AC-A10): off by default, the wallet's own
+    /// «Strangers' pictures in name suggestions»: off by default, the wallet's own
     /// switch ([`Command::StrangerPictures`]); a download that ends after it went off is not kept.
     pub(in crate::real) pictures: Arc<AtomicBool>,
 }
@@ -115,7 +115,7 @@ impl NameSearch {
     }
 
     /// The pictures to ask for: of the strangers `shown`, those whose profile has a link and a
-    /// hash — none while the switch is off (AC-A8, AC-T2).
+    /// hash — none while the switch is off.
     fn pictures_to_load(&self, shown: &[String], now: Instant) -> Vec<(String, String, [u8; 32])> {
         if !self.pictures.load(Ordering::Relaxed) {
             return Vec::new();
@@ -343,7 +343,7 @@ impl Real {
                 drop(state);
                 wake();
             }
-            // AC-A10: the strangers' pictures, only with the switch on and only for the list that
+            // The strangers' pictures, only with the switch on and only for the list that
             // stays — a newer search stops this task during the pause.
             let gate = shared
                 .lock()
@@ -421,7 +421,7 @@ mod tests {
         }
     }
 
-    /// AC-T3: an answer that was not full is all there is on its beginning: «alice» is
+    /// An answer that was not full is all there is on its beginning: «alice» is
     /// narrowed from «ali» without the network; a full one is asked again.
     #[test]
     fn a_longer_beginning_is_narrowed_from_an_answer_that_was_not_full() {
@@ -446,7 +446,7 @@ mod tests {
         assert!(s.cached("a11", now).is_some(), "its own answer is kept");
     }
 
-    /// AC-T3: five minutes, then the network again.
+    /// Five minutes, then the network again.
     #[test]
     fn an_answer_is_kept_five_minutes() {
         let now = Instant::now();
@@ -457,7 +457,7 @@ mod tests {
         assert!(s.cached("b0bby", now + KEEP).is_none());
     }
 
-    /// AC-T3: at most 200 answers, the oldest goes.
+    /// At most 200 answers, the oldest goes.
     #[test]
     fn the_cache_keeps_two_hundred_answers() {
         let now = Instant::now();
@@ -474,7 +474,7 @@ mod tests {
         assert!(s.searches.contains_key(&format!("p{MOST:03}")));
     }
 
-    /// AC-T3: the lock clears it all.
+    /// The lock clears it all.
     #[test]
     fn clearing_forgets_the_answers_and_the_profiles() {
         let now = Instant::now();
@@ -486,7 +486,7 @@ mod tests {
         assert!(s.profile("x", now).is_none());
     }
 
-    /// AC-T2: the profiles read are of the strangers a list shows: no contact, shorter first,
+    /// The profiles read are of the strangers a list shows: no contact, shorter first,
     /// one per identity, five at most, none already known.
     #[test]
     fn profiles_are_read_for_the_strangers_shown_only() {
@@ -541,7 +541,7 @@ mod tests {
         assert!(s.pictures_to_load(&shown, now).is_empty(), "off at once");
     }
 
-    /// C1: the clear raises the generation a search began under.
+    /// The clear raises the generation a search began under.
     #[test]
     fn a_clear_starts_a_new_generation() {
         let mut s = NameSearch::default();

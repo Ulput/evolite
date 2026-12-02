@@ -1,4 +1,4 @@
-//! What a spend was said to cost, for the journal's price record (TECH-price-check): the same
+//! What a spend was said to cost, for the journal's price record: the same
 //! `Fees` the forms read, from the snapshot the person saw. Pure, so a test can hold each kind
 //! against what its form shows. Only the price is here: no address, name or amount leaves.
 
@@ -14,11 +14,11 @@ pub struct Seen {
     pub credits: Duffs,
     pub platform_address: Duffs,
     pub pool: Duffs,
-    /// The fully mixed coins a payment from «Mixed» may spend (FEAT-0030).
+    /// The fully mixed coins a payment from «Mixed» may spend.
     pub mixed: Duffs,
-    /// The credits on each Platform address, in their own order (FEAT-0015).
+    /// The credits on each Platform address, in their own order.
     pub platform_inputs: Vec<u64>,
-    /// The address of each of them (bech32m): a transfer leaves its recipient out (BUG-141).
+    /// The address of each of them (bech32m): a transfer leaves its recipient out.
     pub platform_input_addresses: Vec<String>,
     /// The identity shown has no name yet: its first costs more (`Fees::name_price`).
     pub first_name: bool,
@@ -81,7 +81,7 @@ pub fn declared(op: &Spend, seen: &Seen, app_cost: Duffs) -> Declared {
     declared_on(crate::network::current(), op, seen, app_cost)
 }
 
-/// [`declared`] on `network`: a Platform address is told by that network's prefix (BUG-211).
+/// [`declared`] on `network`: a Platform address is told by that network's prefix.
 #[allow(
     clippy::too_many_lines,
     reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
@@ -95,7 +95,7 @@ pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -
         enough,
     };
     match op {
-        // BUG-255 (2): at the rate the payment is signed at (FEAT-0040), not the normal one: a
+        // At the rate the payment is signed at, not the normal one: a
         // «Higher» payment declared at the normal fee logged `declared:226, actual:452`.
         Spend::Send {
             from: Source::Core,
@@ -108,8 +108,8 @@ pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -
                 fee_rate.map_or(price, |rate| evolite_api::fee_choice::at_rate(price, rate));
             of("send_core", price, covers(seen.core, *amount, price))
         }
-        // FEAT-0056: the fee of all the outputs, against Core, at the rate the payment is signed
-        // at (BUG-255 (2), as a payment to one; the confirmation's tick uses the same rate).
+        // The fee of all the outputs, against Core, at the rate the payment is signed
+        // at (as a payment to one; the confirmation's tick uses the same rate).
         Spend::SendMany {
             recipients,
             fee_rate,
@@ -123,7 +123,7 @@ pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -
                 fee_rate.map_or(price, |rate| evolite_api::fee_choice::at_rate(price, rate));
             of("send_many", price, covers(seen.core, total, price))
         }
-        // FEAT-0030: the usual fee plus the excess the person agreed to burn, against the fully
+        // The usual fee plus the excess the person agreed to burn, against the fully
         // mixed coins (the core checks the coins themselves too: `NotEnough`).
         // `Spend::Send` from «Mixed» is refused (it goes as `SendMixed`): priced the same.
         Spend::Send {
@@ -168,7 +168,7 @@ pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -
             let price = pool_price(fees, to, network);
             of("send_pool", price, covers(seen.pool, *amount, price))
         }
-        // The plan the form shows (FEAT-0015 R-7): its fee, and whether the addresses carry it.
+        // The plan the form shows: its fee, and whether the addresses carry it.
         Spend::Send {
             from: Source::PlatformAddress,
             to,
@@ -201,7 +201,7 @@ pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -
             let price = fees.top_up_on_top().saturating_add(fees.core_payment);
             of("top_up", price, covers(seen.core, *amount, price))
         }
-        // FEAT-0015 stage 2: what is on top for Platform and the Core fee of the lock.
+        // What is on top for Platform and the Core fee of the lock.
         Spend::FundAddress { amount } => {
             let core = fees.core_payment_for(amount.saturating_add(fees.address_fund_on_top()));
             let price = fees.address_fund_on_top().saturating_add(core);
@@ -217,7 +217,7 @@ pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -
         Spend::ResumeTopUp => of("resume_top_up", 0, true),
         Spend::ResumeFundAddress => of("resume_fund_address", 0, true),
         Spend::ResumeIdentity => of("resume_identity", 0, true),
-        // BUG-190: a contested name's claim — the preorder and the domain at their bound (the
+        // A contested name's claim — the preorder and the domain at their bound (the
         // credits check's own), and the link's write when there is one. The fund is not a fee:
         // it is checked as an amount.
         Spend::AddName {
@@ -230,7 +230,7 @@ pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -
             } else {
                 0
             };
-            // BUG-225: the claim's writes as N2 and N2t show them.
+            // The claim's writes as N2 and N2t show them.
             let price = fees.name_claim_writes().saturating_add(link);
             of("claim_name", price, covers(seen.credits, *fund, price))
         }
@@ -238,7 +238,7 @@ pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -
             let price = fees.name_price(seen.first_name);
             of("add_name", price, covers(seen.credits, 0, price))
         }
-        // FEAT-0021 АРХ-6: a link's document write; removing one costs the same write.
+        // A link's document write; removing one costs the same write.
         Spend::SetNameLink { .. } => {
             let price = fees.document_write;
             of("set_name_link", price, covers(seen.credits, 0, price))
@@ -283,13 +283,13 @@ pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -
             fees.pool_top_up,
             covers(seen.pool, *amount, fees.pool_top_up),
         ),
-        // FEAT-0048: the fee is taken out of what was returned.
+        // The fee is taken out of what was returned.
         Spend::ShieldRefund => of("shield_refund", fees.shield_from_address, true),
-        // FEAT-0048 step 2: a Core fee; the coins and the excess are checked by the core.
+        // A Core fee; the coins and the excess are checked by the core.
         Spend::CreateIdentityFromMixed { .. } => of("identity_from_mixed", fees.core_payment, true),
         Spend::TopUpFromMixed { .. } => of("top_up_from_mixed", fees.core_payment, true),
         Spend::ShieldFromMixed { .. } => of("shield_from_mixed", fees.core_payment, true),
-        // FEAT-0048: the fee is taken out of the exit, so the pool must hold the exit itself.
+        // The fee is taken out of the exit, so the pool must hold the exit itself.
         Spend::CreateIdentityFromPool { exit, .. } => of(
             "identity_from_pool",
             fees.pool_identity_create,
@@ -315,16 +315,16 @@ pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -
             covers(seen.credits, 0, fees.profile),
         ),
         Spend::ApproveApp { .. } => of("approve_app", app_cost, covers(seen.credits, 0, app_cost)),
-        // FEAT-0038 module V1: its fee depends on the draft and is counted fresh by the
-        // registration itself, which refuses above the total its check showed. BUG-259: that
+        // Its fee depends on the draft and is counted fresh by the
+        // registration itself, which refuses above the total its check showed. That
         // total is what is declared (the journal had «declared:0»).
         Spend::RegisterContract { fee_max, .. } => of(
             "register_contract",
             *fee_max,
             covers(seen.credits, 0, *fee_max),
         ),
-        // FEAT-0038: a series' fee is checked fresh before the password (`PlanSeries`) and
-        // again when it starts; BUG-307: what is declared is the window's estimate of all its
+        // A series' fee is checked fresh before the password (`PlanSeries`) and
+        // again when it starts; What is declared is the window's estimate of all its
         // writes (`fee_max`: one write's × the records), not 0.
         Spend::NftBatch { fee_max, .. } => {
             of("nft_batch", *fee_max, covers(seen.credits, 0, *fee_max))
@@ -350,7 +350,7 @@ pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -
             fees.document_write.saturating_mul(2),
             covers(seen.credits, 0, fees.document_write.saturating_mul(2)),
         ),
-        // FEAT-0019 T-2: a claim writes as a transfer does, before the first live measure (Q3).
+        // A claim writes as a transfer does, before the first live measure.
         Spend::ClaimToken { .. } => of(
             "claim_token",
             fees.document_write.saturating_mul(2),
@@ -367,7 +367,7 @@ pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -
                 covers(seen.credits, total, fee),
             )
         }
-        // FEAT-0019 T-3 (Q3): two document writes, as a transfer, until measured; a settings
+        // Two document writes, as a transfer, until measured; a settings
         // change rewrites the token's configuration in the contract: four.
         Spend::IssuerAction { op, .. } => {
             let writes = if matches!(op, evolite_api::tokens::IssuerOp::Setting(_)) {
@@ -379,12 +379,12 @@ pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -
             of("issuer_action", fee, covers(seen.credits, 0, fee))
         }
         // One IdentityUpdate that disables the session keys.
-        // FEAT-0020 АРХ-3: roughly, by the keys added.
+        // Roughly, by the keys added.
         Spend::UpdateKeys { add, .. } => {
             let price = evolite_api::key_plan::fee(add, fees);
             of("update_keys", price, covers(seen.credits, 0, price))
         }
-        // FEAT-0020-resend: a request each, roughly (BUG-108: «≈»); how many the core knows.
+        // A request each, roughly («≈»); how many the core knows.
         Spend::ResendRequests { .. } => of(
             "resend_requests",
             fees.contact_request,
@@ -512,7 +512,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// BUG-255 (2): a Core payment at a chosen rate is declared at that rate — «Higher» (2 000
+    /// A Core payment at a chosen rate is declared at that rate — «Higher» (2 000
     /// duffs per kB) twice the normal fee — as the payment is signed. Mutant: the normal fee
     /// whatever the rate → red.
     #[test]
@@ -535,7 +535,7 @@ pub(crate) mod tests {
         assert_eq!(higher, 2 * normal);
     }
 
-    /// FEAT-0056 with BUG-255 (2): a payment to several at a chosen rate is declared at that rate
+    /// A payment to several at a chosen rate is declared at that rate
     /// too — «Higher» twice the normal fee of all its outputs. Mutant: the normal fee whatever
     /// the rate → red.
     #[test]
@@ -580,7 +580,7 @@ pub(crate) mod tests {
             send(Source::Credits, "@bob"),
             send(Source::Credits, "yAddress"),
             send(Source::Pool, "@bob"),
-            // BUG-329: a payment to several too.
+            // A payment to several too.
             Spend::SendMany {
                 id: 1,
                 recipients: vec![evolite_api::SendTo {
@@ -697,7 +697,7 @@ pub(crate) mod tests {
         assert!(!declared(&op, &seen(126), 0).enough);
     }
 
-    /// BUG-190: a contested name's claim declares its writes at the bound the credits are
+    /// A contested name's claim declares its writes at the bound the credits are
     /// checked by — preorder and domain at their peak, and the link's write — never the fund,
     /// which is an amount. On QA's fees (a regular name 57 979, a document 102 028) it is not
     /// below the 192 905 the writes took.
@@ -723,7 +723,7 @@ pub(crate) mod tests {
         assert!(!declared(&claim(None), &short, 0).enough);
     }
 
-    /// BUG-307: a series declares what its window estimated for all its writes (QA's log had
+    /// A series declares what its window estimated for all its writes (QA's log had
     /// «declared:0»), and is not enough below it.
     #[test]
     fn a_series_declares_its_windows_estimate() {
@@ -749,7 +749,7 @@ pub(crate) mod tests {
             fee_max: 145_000,
         };
         assert_eq!(declared(&more, &seen(1_000_000), 0).declared, 145_000);
-        // BUG-259: a collection's registration declares the total its check showed.
+        // A collection's registration declares the total its check showed.
         let register = Spend::RegisterContract {
             identity: "me".into(),
             draft: evolite_api::contracts::ContractDraft::NftCollection {
@@ -773,7 +773,7 @@ pub(crate) mod tests {
         assert_eq!((d.what, d.declared), ("approve_app", 42));
     }
 
-    /// FEAT-0023: disconnecting an app is one IdentityUpdate, priced and named as such.
+    /// Disconnecting an app is one IdentityUpdate, priced and named as such.
     #[test]
     fn a_disconnect_costs_one_identity_update() {
         let op = Spend::DisconnectApp { id: "app".into() };

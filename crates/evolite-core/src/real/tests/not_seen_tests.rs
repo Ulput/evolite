@@ -1,4 +1,4 @@
-//! BUG-243: «not seen» right after our own write, or its error, is «not known» — kept in
+//! «not seen» right after our own write, or its error, is «not known» — kept in
 //! [`sent::Unclear`], and a paid repeat waits its quiet; it is never decided by one read.
 //!
 //! Each site: the write ends with an error that may have come after it went out, the read after
@@ -89,7 +89,7 @@ fn keys_changed_and_not_seen_hold_the_next_change() {
 
 #[test]
 fn a_contact_request_not_seen_is_not_sent_again() {
-    // As the resend keeps its own (FEAT-0020): any request of the identity waits.
+    // As the resend keeps its own: any request of the identity waits.
     let writes = paid_writes(sent::Watch::ContactRequest, None, |u| {
         u.requests_on_their_way("me")
     });

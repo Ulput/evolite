@@ -1,10 +1,10 @@
-//! FEAT-0045 step 2 (R-12): the automatic copies. Checked after the unlock and then each hour
+//! The automatic copies. Checked after the unlock and then each hour
 //! while the wallet is open, off the loop's thread; one is written when a week has passed since
 //! the last. Nothing is written once the wallet locks: its key goes with the lock. The folder and
 //! the times live in the wallet's `auto-backup.json` — not in a backup: a new computer, a new
-//! folder. The journal has the outcome's kind only (R-14).
+//! folder. The journal has the outcome's kind only.
 //!
-//! TECH-bug-prevention (а2), TEAM.md §8d-4: the file is a [`json_file::Store`]. One that does
+//! TEAM.md §8d-4: the file is a [`json_file::Store`]. One that does
 //! not read is set aside (`LocalFile::AutoBackup`): the copies stop and the settings screen says
 //! «The backup setting could not be read», with «Try again» and «Start over» — never quietly
 //! «off», and nothing is written over the file set aside.

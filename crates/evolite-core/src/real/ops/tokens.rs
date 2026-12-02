@@ -1,7 +1,7 @@
-//! Platform tokens (FEAT-0019 part 3): "Add token" by id, following a token in `tokens.json`.
-//! On both networks; where the network matrix turns tokens off (FEAT-0037; R-9 kept them off
+//! Platform tokens: "Add token" by id, following a token in `tokens.json`.
+//! On both networks; where the network matrix turns tokens off (R-9 kept them off
 //! on mainnet until 2026-11), every token command is answered at once and nothing is asked of
-//! the network (AC-T6).
+//! the network.
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -41,21 +41,21 @@ struct Seen {
 
 pub(in crate::real) struct TokenState {
     seen: Arc<Mutex<Seen>>,
-    /// `tokens.json`; `None` where the network matrix turns tokens off (FEAT-0037), where it is never opened.
+    /// `tokens.json`; `None` where the network matrix turns tokens off, where it is never opened.
     pub(in crate::real) file: Option<Arc<WalletTokens>>,
     /// The last proved facts: of which identity, when read, and what.
     facts: Arc<Mutex<Option<(String, std::time::Instant, chain::TokenFacts)>>>,
     /// A refresh of the facts is under way.
     reading: Arc<AtomicBool>,
-    /// A page of the tokens' history is being read (FEAT-0019 T-1).
+    /// A page of the tokens' history is being read.
     history_reading: Arc<AtomicBool>,
     /// When each token's issuer actions were last read, for which identity (T-3.10 review r1).
     issuer_reads: Arc<Mutex<HashMap<(String, String), std::time::Instant>>>,
     /// The identity the last snapshot showed: whose history History's «Tokens» asks for.
     shown: Arc<Mutex<Option<String>>>,
-    /// The token page last read (FEAT-0019 T-3.2), and for which identity.
+    /// The token page last read, and for which identity.
     page: Arc<Mutex<Option<(String, evolite_api::tokens::TokenPage)>>>,
-    /// The page's failed reads in a row (BUG-222): for which identity, of which token, how many.
+    /// The page's failed reads in a row: for which identity, of which token, how many.
     page_failed: Arc<Mutex<Option<(String, String, u32)>>>,
     /// The kept contracts went to the provider (once per run, AC-T2).
     kept_registered: Arc<AtomicBool>,
@@ -72,7 +72,7 @@ impl TokenState {
         Self::on(crate::network::current(), path, root)
     }
 
-    /// On `network`: as the network matrix says (FEAT-0037; R-9 kept them off on mainnet until
+    /// On `network`: as the network matrix says (R-9 kept them off on mainnet until
     /// the customer let them into the first mainnet release).
     pub(in crate::real) fn on(network: Network, path: &Path, root: &Path) -> Self {
         use evolite_api::features::{Feature, on};
@@ -125,7 +125,7 @@ fn track(
     // Already in the file: a hidden one comes back on the wallet's identities, keeping how it
     // came in («Вернуть в список», architect, part 4).
     if let Some(known) = file.get(token_id) {
-        // BUG-178: found by the search, hidden nowhere, and added by id now — it is one added by
+        // Found by the search, hidden nowhere, and added by id now — it is one added by
         // hand, shown at zero. A hidden one keeps how it came in («Вернуть в список»).
         let hidden = identities.iter().any(|i| file.is_hidden(token_id, i));
         if known.origin == Origin::Found && !hidden {
@@ -227,7 +227,7 @@ impl TokenState {
 impl Real {
     /// The shown identity's tokens for the snapshot, from the last proved read; a new read in
     /// the background once [`FACTS_EVERY`] has passed (AC-T1: after a restart the balances come
-    /// by themselves). Nothing where the network matrix turns tokens off (FEAT-0037).
+    /// by themselves). Nothing where the network matrix turns tokens off.
     pub(in crate::real) fn shown_tokens(
         &self,
         identity: Option<&str>,
@@ -312,7 +312,7 @@ impl Real {
                     tracked
                         .iter()
                         .filter(|t| file.is_hidden(&t.token_id, id))
-                        // BUG-230: what its row says, from the list kept here, no network.
+                        // What its row says, from the list kept here, no network.
                         .map(|t| evolite_api::tokens::HiddenToken {
                             info: infos
                                 .get(&t.token_id)
@@ -357,7 +357,7 @@ impl Real {
             };
             let started = std::time::Instant::now();
             let mut result = read_within(FACTS_WAIT, read).await;
-            // SYNC-0: `token_facts` asks three things per 100 tokens.
+            // `token_facts` asks three things per 100 tokens.
             crate::diag::record(crate::diag::Record::TokenFacts {
                 tokens: asked,
                 requests: 3 * asked.div_ceil(100),
@@ -366,12 +366,12 @@ impl Real {
             if result.is_ok() {
                 crate::diag::fresh("token_rows", "network");
             }
-            // FEAT-0019 T-2: what may be claimed and what each costs, proved, for the buttons.
+            // What may be claimed and what each costs, proved, for the buttons.
             if let Ok(read) = &mut result {
                 let more = chain.token_extras(&identity, &extras, read);
                 let _ = tokio::time::timeout(FACTS_WAIT, more).await;
             }
-            // FEAT-0019 T-1: what the proved balances say happened since the last read.
+            // What the proved balances say happened since the last read.
             if let Ok(read) = &result {
                 let balances = read
                     .balances
@@ -499,7 +499,7 @@ pub(in crate::real) fn same_decimals(proved: Option<u8>, kept: u8) -> Result<(),
     }
 }
 
-/// What is known of a followed token whose contract is not kept (BUG-230): its ids alone; the
+/// What is known of a followed token whose contract is not kept: its ids alone; the
 /// row shows its id, not a name.
 fn bare_info(t: &Tracked) -> TokenInfo {
     TokenInfo {
@@ -629,9 +629,9 @@ fn offer_of(o: &chain::Offer, read_ms: u64) -> Option<evolite_api::tokens::Offer
     })
 }
 
-/// The rows of the shown identity: the tokens followed, less the ones hidden on it (R-11);
+/// The rows of the shown identity: the tokens followed, less the ones hidden on it;
 /// a token the search found is left out at zero, one added by hand is not. What the last read
-/// did not prove stays `None`, never 0 (AC-T5). A token whose contract cannot be read from
+/// did not prove stays `None`, never 0. A token whose contract cannot be read from
 /// `tokens.json` is left out until it is read again.
 fn rows(
     tracked: &[Tracked],
@@ -658,7 +658,7 @@ fn rows(
                 balance,
                 paused: facts.and_then(|f| f.paused.get(id).copied()),
                 frozen: facts.and_then(|f| f.frozen.get(id).copied()),
-                // FEAT-0019 T-2: a payout passed or due (R-11), what may be claimed, the price.
+                // A payout passed or due, what may be claimed, the price.
                 // The contract's owner buys nothing of its own token (T-2.5).
                 claim: facts
                     .and_then(|f| f.claims.get(id))
@@ -668,8 +668,8 @@ fn rows(
                     .filter(|_| infos.get(id).is_none_or(|i| i.issuer != identity))
                     .and_then(|f| offer_of(f.offers.get(id)?, f.read_ms)),
             };
-            // BUG-178: a found token at zero stays when this identity has something to do with it
-            // (the search found it through another identity of the wallet). BUG-300: only what
+            // A found token at zero stays when this identity has something to do with it
+            // (the search found it through another identity of the wallet). Only what
             // the row offers — «Claim» or «Buy» — not a claim not due yet or the issuer's own
             // price, which the row shows no button for: the screen says zero tokens do not appear.
             let something = row.claims.is_some_and(|c| {
@@ -756,7 +756,7 @@ mod rows_tests {
         );
     }
 
-    /// BUG-178: a token found by the search through another identity of the wallet is kept at a
+    /// A token found by the search through another identity of the wallet is kept at a
     /// zero balance when this identity has something to claim of it, or when it is sold: B of
     /// QA pass 26 saw neither «Claim» nor «Buy». Without either, a found token at zero stays out.
     #[test]
@@ -807,7 +807,7 @@ mod rows_tests {
         assert!(shown[1].offer.is_some());
     }
 
-    /// BUG-300: a found token at zero with nothing the row offers stays out — a pre-programmed
+    /// A found token at zero with nothing the row offers stays out — a pre-programmed
     /// payout not due yet (no «Claim»), or the price of a token this identity issued itself (no
     /// «Buy» for the owner, T-2.5): the screen says tokens at zero do not appear.
     #[test]
@@ -887,7 +887,7 @@ impl Real {
                 "the token's contract is not read yet".into(),
             ));
         };
-        // BUG-145: the History line names the recipient as it was typed.
+        // The History line names the recipient as it was typed.
         let to_shown = dashpay::shown(to.trim());
         let to = match recipient(&to) {
             Ok(to) => to,
@@ -907,7 +907,7 @@ impl Real {
         let (journal, unclear) = (self.journal.clone(), self.unclear.clone());
         let refresh = self.refresher();
         let known = facts.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        // BUG-206: the identity the screen shows when the command comes: the task checks, pays
+        // The identity the screen shows when the command comes: the task checks, pays
         // and signs as it even if the choice moves while it runs, and refuses if it is gone.
         let pinned = self.shown_now(id);
         self.answer_later("task:send_token", async move {
@@ -938,10 +938,10 @@ impl Real {
                     move || async move { chain.token_facts(&me, &tokens).await }
                 };
                 let checked = check_before_signing(known, &me, &info, amount, read).await?;
-                // BUG-205: an earlier send of this token not known to have gone through first.
+                // An earlier send of this token not known to have gone through first.
                 earlier_settled(&unclear, &journal, &chain, &wallet, &me, me_id, &info).await?;
                 // TokenReader R1: the token's contract proved in this run and its position the
-                // contract's own, not the list's on the disk (review FEAT-0031-C5 r1, Must).
+                // contract's own, not the list's on the disk.
                 let target = chain
                     .token_to_write(&token.token_id, &token.contract_id)
                     .await
@@ -949,12 +949,12 @@ impl Real {
                 let contract_id = target.contract_id().to_string(Encoding::Base58);
                 // Review TokenReader r1, S1: the amount was made with the list's decimals.
                 same_decimals(target.decimals(), info.decimals)?;
-                // BUG-205 r1 M1: the identity's nonce with the token's contract, proved, before
+                // The identity's nonce with the token's contract, proved, before
                 // signing: only its own writes of this contract move it.
                 let n0 = chain.contract_nonce(&me_id, &contract_id).await.ok();
-                // r1 M2: the balance before, proved now, for what shows the send landed.
+                // The balance before, proved now, for what shows the send landed.
                 let held = held_now(&chain, &me, &token.token_id).await;
-                // BUG-145: the fee, from the credits before and after.
+                // The fee, from the credits before and after.
                 let before = chain.identity_credits(&wallet, &me_id, false).await;
                 let kind = journal::Kind::TokenSent {
                     token: token_label(&info),
@@ -963,7 +963,7 @@ impl Real {
                     units: Some(amount),
                     to_id: Some(to.to_string(Encoding::Base58)),
                 };
-                // TECH-after-send-outcome: the send is never cut; without its answer it is not
+                // The send is never cut; without its answer it is not
                 // known, not «failed», and its line waits.
                 let send = {
                     let (chain, wallet, keys) = (chain.clone(), wallet.clone(), keys.clone());
@@ -974,7 +974,7 @@ impl Real {
                             .await
                     }
                 };
-                // BUG-205: without an answer the balance is read: down by the amount, it went.
+                // Without an answer the balance is read: down by the amount, it went.
                 let shows = held.map(|b| sent::TokenShows::BalanceAtMost(b.saturating_sub(amount)));
                 let outcome = sent::run(
                     send,
@@ -1025,7 +1025,7 @@ impl Real {
                 );
                 let after = chain.identity_credits(&wallet, &me_id, true).await;
                 journal.add(own_line(kind, before, after, Some(me)));
-                // A snapshot now: it shows the balance, or starts the read of it (BUG-146).
+                // A snapshot now: it shows the balance, or starts the read of it.
                 refresh();
                 Ok(())
             }
@@ -1043,7 +1043,7 @@ impl Real {
     }
 }
 
-/// BUG-205: a write of `info`'s token by `me` while an earlier one of it is not known to have
+/// A write of `info`'s token by `me` while an earlier one of it is not known to have
 /// gone through (r1 M1: by the identity's nonce with the token's contract, never by a balance
 /// alone):
 /// - its send still runs, or ended less than [`sent::QUIET`] ago with nothing landed: not yet;
@@ -1127,7 +1127,7 @@ pub(in crate::real) async fn earlier_settled(
     Err(CoreError::Failed(EARLIER_WENT_THROUGH.into()))
 }
 
-/// BUG-205: what is known of an earlier token write not known to have gone through.
+/// What is known of an earlier token write not known to have gone through.
 #[derive(Debug, PartialEq, Eq)]
 enum Earlier {
     /// Its send still runs, or ended less than [`sent::QUIET`] ago with nothing landed: it may
@@ -1140,7 +1140,7 @@ enum Earlier {
     /// The nonce moved, the value does not show it: a write of this identity with this token
     /// went through — which one is not proved.
     SomethingLanded,
-    /// BUG-243 (7): nothing landed past the quiet, by one read (or by reads closer together
+    /// Nothing landed past the quiet, by one read (or by reads closer together
     /// than [`sent::NO_GAP`]): one more, later, decides.
     FirstNo,
     /// Nothing landed, the quiet has passed, and two reads [`sent::NO_GAP`] apart say so: it
@@ -1148,7 +1148,7 @@ enum Earlier {
     NotLanded,
 }
 
-/// BUG-364: an earlier write of `me` with `token` whose nonce before it was not read holds a
+/// An earlier write of `me` with `token` whose nonce before it was not read holds a
 /// repeat until its late answer: nothing read can show it did not land (two transfers, two
 /// purchases, two mints otherwise).
 pub(in crate::real) fn unread_holds(
@@ -1183,7 +1183,7 @@ fn earlier_is(
             None => Earlier::SomethingLanded,
         }
     } else if quiet_for >= sent::QUIET {
-        // BUG-243 (7): one «no» may be a node behind: two, far enough apart.
+        // One «no» may be a node behind: two, far enough apart.
         if no_for.is_some_and(|gap| gap >= sent::NO_GAP) {
             Earlier::NotLanded
         } else {
@@ -1194,19 +1194,19 @@ fn earlier_is(
     }
 }
 
-/// BUG-205: the earlier write of a token went through after all; this one is not sent.
+/// The earlier write of a token went through after all; this one is not sent.
 pub(in crate::real) const EARLIER_WENT_THROUGH: &str =
     tr!("An earlier operation with this token went through after all — it is in History now");
 
-/// BUG-205: `me`'s balance of `token` before a write, for the read that shows it: proved, read
+/// `me`'s balance of `token` before a write, for the read that shows it: proved, read
 /// now (r1 M2: never the facts of up to a minute ago); `None` when the read failed.
 pub(in crate::real) async fn held_now(chain: &Chain, me: &str, token: &str) -> Option<u64> {
     sent::token_read(chain, me, token, sent::TokenShows::BalanceAtLeast(0)).await
 }
 
-/// The token as the History line names it (BUG-145): the English name, else the first one, else
+/// The token as the History line names it: the English name, else the first one, else
 /// the start of its id. The journal does not know the interface's language.
-/// The tracked tokens as their history needs them (FEAT-0019 T-1); one whose contract is not
+/// The tracked tokens as their history needs them; one whose contract is not
 /// read yet is left out until it is.
 fn metas(
     tracked: &[Tracked],
@@ -1225,8 +1225,8 @@ fn metas(
 }
 
 impl Real {
-    /// History's «Tokens» opened, a token chosen there, or «Show earlier» (FEAT-0019 T-1,
-    /// [`Command::ReadTokenHistory`]): a page of the transfers of the shown identity's tracked
+    /// History's «Tokens» opened, a token chosen there, or «Show earlier»
+    /// ([`Command::ReadTokenHistory`]): a page of the transfers of the shown identity's tracked
     /// tokens that keep a history (only `token` when given). The answer is the next snapshot.
     pub(in crate::real) fn read_token_history(&self, token: Option<String>, earlier: bool) {
         let Some(file) = self.tokens.file.clone() else {
@@ -1328,7 +1328,7 @@ impl Real {
         out
     }
 
-    /// History's «Refresh», when it comes: the issuer actions read again at once (review r1).
+    /// History's «Refresh», when it comes: the issuer actions read again at once.
     #[allow(dead_code)]
     pub(in crate::real) fn reset_issuer_reads(&self) {
         self.tokens
@@ -1348,7 +1348,7 @@ pub(in crate::real) fn token_label(info: &TokenInfo) -> String {
     }
 }
 
-/// The sender's balance after a confirmed transfer of `amount` (BUG-146): the one in the proved
+/// The sender's balance after a confirmed transfer of `amount`: the one in the proved
 /// answer; for a token that keeps its transfer history, whose answer is the proved transfer
 /// document and no balance, the balance checked before signing less the amount sent. `None`
 /// when neither is known.
@@ -1356,10 +1356,10 @@ fn balance_after(proved: Option<u64>, before: Option<u64>, amount: u64) -> Optio
     proved.or_else(|| before.map(|b| b.saturating_sub(amount)))
 }
 
-/// After a confirmed transfer from `sender`: its balance shown at once (BUG-146). The facts are
+/// After a confirmed transfer from `sender`: its balance shown at once. The facts are
 /// read again with the next snapshot only when the balance is not known: a node a block behind
 /// answered the balance before the transfer, and the row went back to it for up to a
-/// [`FACTS_EVERY`] (QA pass 23). A balance computed by [`balance_after`] (the one checked before
+/// [`FACTS_EVERY`]. A balance computed by [`balance_after`] (the one checked before
 /// signing less the amount) is not proved: the regular read within [`FACTS_EVERY`] checks it,
 /// e.g. against a transfer that came in meanwhile (review r1, P3 1–2). Facts of another identity
 /// are not touched.
@@ -1399,7 +1399,7 @@ mod after_sent_tests {
             .is_some_and(|(_, at, _)| at.elapsed() >= FACTS_EVERY)
     }
 
-    /// BUG-146: a token that keeps its transfer history answers a transfer with a document, not
+    /// A token that keeps its transfer history answers a transfer with a document, not
     /// the sender's balance. Its facts are read again with the next snapshot, not a minute later.
     #[test]
     fn without_a_balance_in_the_answer_the_facts_are_read_again() {
@@ -1409,7 +1409,7 @@ mod after_sent_tests {
     }
 
     /// With the balance known after the transfer, it is shown at once, and not read again early:
-    /// a node a block behind would put the old balance back (QA pass 23).
+    /// a node a block behind would put the old balance back.
     #[test]
     fn the_balance_in_the_answer_is_shown_at_once() {
         let mut facts = known("ME", 1_000_000);
@@ -1419,7 +1419,7 @@ mod after_sent_tests {
         assert!(!due(&facts), "not read again before its time");
     }
 
-    /// BUG-146, QA pass 23: a token that keeps its transfer history answers with the proved
+    /// A token that keeps its transfer history answers with the proved
     /// transfer, not the balance: the balance checked before signing less the amount sent.
     /// The proved balance, when the answer has it, wins.
     #[test]
@@ -1696,7 +1696,7 @@ mod back_tests {
         );
     }
 
-    /// BUG-178: «Add a token» by id of a token the search found through another identity, at zero
+    /// «Add a token» by id of a token the search found through another identity, at zero
     /// on this one and hidden nowhere: it is now one added by hand, so it shows at zero.
     #[test]
     fn a_found_token_added_by_id_is_one_added_by_hand() {
@@ -1721,7 +1721,7 @@ mod back_tests {
 mod earlier_tests {
     use super::*;
 
-    /// BUG-205 r1 M1: a repeat of a token write whose first one is not known — decided by the
+    /// A repeat of a token write whose first one is not known — decided by the
     /// identity's nonce with the token's contract, not by a balance:
     /// - its send still runs → wait;
     /// - the nonce did not move though a transfer in made the balance «show» it → not landed,
@@ -1730,7 +1730,7 @@ mod earlier_tests {
     /// - the nonce moved, the balance does not show it → something landed: no repeat by itself;
     /// - a read failed → not known.
     ///
-    /// Mutants: «by the balance» (r1) lets the first incoming case through as landed and the
+    /// Mutants: «by the balance» lets the first incoming case through as landed and the
     /// fourth as not landed; «no quiet» lets the repeat go at once.
     #[test]
     fn a_repeat_waits_for_the_earlier_write_of_its_token() {
@@ -1747,7 +1747,7 @@ mod earlier_tests {
             earlier_is(None, None, 7, at(8, 110), bought),
             Earlier::OnItsWay
         );
-        // BUG-243 (7): past the quiet, one «no» is not enough — a node behind; two, 30 s apart.
+        // Past the quiet, one «no» is not enough — a node behind; two, 30 s apart.
         assert_eq!(
             earlier_is(quiet, None, 7, at(7, 110), bought),
             Earlier::FirstNo
@@ -1791,7 +1791,7 @@ mod earlier_tests {
         );
     }
 
-    /// BUG-205, guard: every token write checks an earlier unclear one of its token before it
+    /// Guard: every token write checks an earlier unclear one of its token before it
     /// is sent, and is read again by its token when its answer does not come.
     #[test]
     fn every_token_write_checks_the_earlier_one_and_reads_its_token() {
@@ -1828,7 +1828,7 @@ mod earlier_tests {
 mod unread_tests {
     use super::*;
 
-    /// BUG-364 (the review's H2): a token write whose nonce before it was not read was kept as
+    /// A token write whose nonce before it was not read was kept as
     /// a bare `Answer`, which the guard of a repeat (`of_token`) did not see — an unclear send,
     /// then the same transfer, purchase or mint again went out. Now it holds the repeat until
     /// its late answer; a write whose nonce was read goes on to the reads as before. Mutant:

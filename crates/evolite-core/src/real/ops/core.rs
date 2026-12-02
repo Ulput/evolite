@@ -2,16 +2,16 @@
 
 use crate::real::*;
 
-/// A payment below the dust limit (R-4).
+/// A payment below the dust limit.
 const TOO_SMALL: &str =
     tr!("This amount is too small: the network does not relay so small a payment");
 
-/// Money that is there but not final yet (R-5).
+/// Money that is there but not final yet.
 const NOT_SETTLED: &str = tr!("Part of your balance is not confirmed yet: try again in a minute");
 
-/// BUG-231 R-1: a contact whose request points to a disabled key has no address to pay to,
+/// A contact whose request points to a disabled key has no address to pay to,
 /// now or in a minute: refused before the password, by name when there is one. Only that a
-/// channel is broken goes to the journal (R-6).
+/// channel is broken goes to the journal.
 fn refuse_broken(contact: &Contact, label: Option<&str>) -> Result<(), CoreError> {
     if !contact.channel_broken {
         return Ok(());
@@ -44,7 +44,7 @@ impl Real {
             let label = dpns::label(to)?;
             // By the name in the last snapshot, or one learnt since (a lookup, `ResolveName`).
             // A name shown only from this computer's file is not one to pay by: names change
-            // hands (SYNC-4 review r1, Must 1). Until the network confirms it, it is «loading».
+            // hands. Until the network confirms it, it is «loading».
             let names = self.names.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let cached = self
                 .names_cached
@@ -117,7 +117,7 @@ impl Real {
             CorePayee::Contact(contact) => contact,
         };
         let (id, keys) = self.dashpay_ready()?;
-        // BUG-206: the identity the screen shows when the command comes: the task checks, pays
+        // The identity the screen shows when the command comes: the task checks, pays
         // and signs as it even if the choice moves while it runs, and refuses if it is gone.
         let pinned = self.shown_now(id);
         let chain = self.chain.clone();
@@ -177,7 +177,7 @@ impl Real {
             note: send_note(note)?,
             rate: self.payment_rate(rate),
         };
-        // Coins are chosen for a payment from Core only (FEAT-0013, R-1).
+        // Coins are chosen for a payment from Core only.
         if coins.is_some() && from != Source::Core {
             return Err(CoreError::NotAvailable(tr!("Check the selection.").into()));
         }
@@ -185,7 +185,7 @@ impl Real {
             Source::Core => {}
             Source::Credits => return self.send_credits(payment, id, to, amount, kept),
             Source::Pool => return self.send_from_pool(payment, to, amount, kept),
-            // FEAT-0030: mixed coins go as `Spend::SendMixed`, with their excess agreed.
+            // Mixed coins go as `Spend::SendMixed`, with their excess agreed.
             Source::Mixed => {
                 return Err(CoreError::NotAvailable(
                     tr!("Check the payment again: it is from mixed coins").into(),
@@ -225,7 +225,7 @@ impl Real {
         }
         let wallet = loaded(&self.chain, &id).await?;
         if let Some(choice) = &coins {
-            // R-1 of FEAT-0013: one contact alone goes by platform-wallet's own payment.
+            // One contact alone goes by platform-wallet's own payment.
             if matches!(payee, CorePayee::Contact(_)) {
                 return Err(CoreError::NotAvailable(
                     tr!("The wallet chooses the coins for a payment to a contact.").into(),
@@ -246,14 +246,14 @@ impl Real {
             .and_then(|open| open.keys.clone())
             .ok_or(CoreError::NotAvailable(tr!("The keys are not open").into()))?;
         // In the history from now on, as "sending", until the wallet sees it; its fee as the
-        // payment's own coins make it (BUG-55 review, should 2).
+        // payment's own coins make it.
         let values: Vec<u64> = convert::coins_once(&wallet.state().await.core_wallet)
             .iter()
             .map(|u| u.value())
             .collect();
-        // FEAT-0040: at the chosen rate, for a payment to an address (a contact's is normal).
+        // At the chosen rate, for a payment to an address (a contact's is normal).
         let fee_rate = fee_rate.filter(|_| matches!(payee, CorePayee::Address(_)));
-        // R-7 (AC-T-F4): never more than the fee the last look showed (with dust change).
+        // Never more than the fee the last look showed (with dust change).
         let fee_shown = fee_shown.map(|d| d.max(0) as u64);
         let fee = payment_fee(values, amount as Duffs);
         let fee = fee_rate.map_or(fee, |rate| evolite_api::fee_choice::at_rate(fee, rate));
@@ -270,7 +270,7 @@ impl Real {
         let notes = self.notes.clone();
         let prices = self.prices.clone();
         let dirty = self.dirty.clone();
-        // BUG-206: the identity the screen shows when the command comes: the task checks, pays
+        // The identity the screen shows when the command comes: the task checks, pays
         // and signs as it even if the choice moves while it runs, and refuses if it is gone.
         let pinned = self.shown_now(id);
         // Building, signing and the network's answer happen off the loop: the broadcast waits
@@ -319,7 +319,7 @@ impl Real {
                     Err(_) => outgoing::Answer::Refused,
                 },
             );
-            // Taken (or maybe taken, with its txid): the note and the rate go with the txid (AC-T3).
+            // Taken (or maybe taken, with its txid): the note and the rate go with the txid.
             if let (Ok(paid), false) = (&paid, kept.is_empty()) {
                 let key = format!("core:{}", paid.txid);
                 keep_note(notes, move |n| kept.into_notes(n, &key)).await;
@@ -347,7 +347,7 @@ impl Real {
 }
 
 impl Real {
-    /// FEAT-0056: [`Spend::SendMany`] — one Core payment to several recipients, one transaction
+    /// [`Spend::SendMany`] — one Core payment to several recipients, one transaction
     /// of this wallet's own builder (А-1). Each row is checked as a payment of its own (an
     /// address of this network or an established contact, not dust); a contact's address is the
     /// one its preview showed, checked again before signing. Built off the loop, as [`Self::send`];
@@ -398,7 +398,7 @@ impl Real {
                         return Err(CoreError::NotAvailable(TOO_SMALL.into()));
                     }
                     let key = contact.to_string(Encoding::Base58);
-                    // R-4: a contact twice is paid twice to the one address its preview showed.
+                    // A contact twice is paid twice to the one address its preview showed.
                     let shown = self
                         .previews
                         .lock()
@@ -477,7 +477,7 @@ impl Real {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .start(&recipients[0].to, total as Duffs, fee, now());
-        // FEAT-0056 r1 Should 1: each preview is taken by this payment only now, past every check
+        // Each preview is taken by this payment only now, past every check
         // that could still refuse it (the sync, the coins, the size): a refused one is signed
         // again with the same look. The next look asks again.
         {
@@ -571,7 +571,7 @@ pub(in crate::real) fn first_receive_address(
     }
 }
 
-/// What a payment from Core may spend: the wallet's coins, each once (BUG-77) — not
+/// What a payment from Core may spend: the wallet's coins, each once — not
 /// platform-wallet's `balance()`, which counts a coin two accounts hold twice. The callers ask
 /// [`coins_known`] first: an unchecked balance is no basis for a payment.
 pub(in crate::real) async fn core_pays(
@@ -595,7 +595,7 @@ pub(in crate::real) fn core_covers(
 
 /// A failed Core payment or asset lock, in the interface's terms.
 pub(in crate::real) fn core_failure(text: String) -> CoreError {
-    // The chosen coins refused it before anything was sent: the reason as it is (FEAT-0013).
+    // The chosen coins refused it before anything was sent: the reason as it is.
     if let Some(reason) = text.strip_prefix(evolite_chain::coins::REFUSED) {
         return CoreError::NotAvailable(reason.to_owned());
     }
@@ -603,10 +603,10 @@ pub(in crate::real) fn core_failure(text: String) -> CoreError {
 }
 
 /// Whether a payment of `amount` can go now without a coin that is not final: neither in a block
-/// nor InstantSend-locked by a lock `verified` in this run (R-5, BUG-111). `contact`: such a payment is built by platform-wallet, which takes
-/// any coin, largest first: it waits only if that walk reaches someone's coin that is not final.
-/// A coin no block ever takes stays in the wallet without end, so one the payment would not take
-/// must not stop it.
+/// nor InstantSend-locked by a lock `verified` in this run. `contact`: such a payment is built by
+/// platform-wallet, which takes any coin, largest first: it waits only if that walk reaches
+/// someone's coin that is not final. A coin no block ever takes stays in the wallet without end, so
+/// one the payment would not take must not stop it.
 pub(in crate::real) fn coins_settled(
     info: &key_wallet::wallet::ManagedWalletInfo,
     amount: u64,
@@ -660,12 +660,12 @@ pub(in crate::real) fn positive_duffs(amount: Duffs) -> Result<u64, CoreError> {
 
 /// The fee a Core payment of `amount` is shown with while it is sent: as the coins it takes
 /// make it (the same estimate as the Send screen's, `Fees::core_payment_for`), not as spending
-/// every coin of the wallet would (BUG-55 review, should 2).
+/// every coin of the wallet would.
 pub(in crate::real) fn payment_fee(coin_values: Vec<u64>, amount: Duffs) -> Duffs {
     payment_fee_to(coin_values, amount, 1)
 }
 
-/// FEAT-0056: [`payment_fee`] of a payment of `total` to `outputs` recipients.
+/// [`payment_fee`] of a payment of `total` to `outputs` recipients.
 pub(in crate::real) fn payment_fee_to(
     coin_values: Vec<u64>,
     total: Duffs,
@@ -676,8 +676,8 @@ pub(in crate::real) fn payment_fee_to(
     estimate.core_payment_to(total, outputs)
 }
 
-/// FEAT-0056: what a payment to several recipients is refused with before anything is built:
-/// fewer than two or more than [`evolite_api::MAX_RECIPIENTS`] rows (R-8), or «All» on more than
+/// What a payment to several recipients is refused with before anything is built:
+/// fewer than two or more than [`evolite_api::MAX_RECIPIENTS`] rows, or «All» on more than
 /// one (UC-2).
 pub(in crate::real) fn many_refused(recipients: &[evolite_api::SendTo]) -> Option<CoreError> {
     if recipients.len() > evolite_api::MAX_RECIPIENTS {
@@ -700,9 +700,9 @@ pub(in crate::real) fn many_refused(recipients: &[evolite_api::SendTo]) -> Optio
 }
 
 impl Real {
-    /// Whether the chosen coins can make this payment, before anything is built (FEAT-0013): not
-    /// to a contact (R-1), each still a final coin of the paying accounts (UC-4), at most 500
-    /// (R-12), and below «Max» enough for the amount and the fee, with how much is short.
+    /// Whether the chosen coins can make this payment, before anything is built: not to a contact,
+    /// each still a final coin of the paying accounts (UC-4), at most 500, and below «Max» enough
+    /// for the amount and the fee, with how much is short.
     async fn chosen_can_pay(
         &self,
         wallet: &platform_wallet::PlatformWallet,
@@ -710,7 +710,7 @@ impl Real {
         amount: u64,
         outputs: usize,
     ) -> Result<(), CoreError> {
-        // FEAT-0056: each output past the first adds its bytes to the fee.
+        // Each output past the first adds its bytes to the fee.
         let extra = evolite_api::extra_outputs_fee(outputs.saturating_sub(1));
         let (payable, unfinished) = {
             let state = wallet.state().await;
@@ -727,7 +727,7 @@ impl Real {
                 unfinished,
             )
         };
-        // Not fully mixed coins only alone (FEAT-0030 AC-A6).
+        // Not fully mixed coins only alone.
         let (set, _) = evolite_chain::coins::within_apart(payable, unfinished, choice.outpoints())
             .map_err(|e| core_failure(evolite_chain::coins::refusal(&e)))?;
         // The form's own plan (`coin_plan`), with the fees of this wallet's coins.
@@ -750,7 +750,7 @@ impl Real {
     }
 
     /// `ListCoins`: the coins of the accounts a Core payment pays from, with their state, from
-    /// the wallet alone (R-14).
+    /// the wallet alone.
     pub(in crate::real) async fn list_coins(&self) -> Result<Vec<Coin>, CoreError> {
         let id = self
             .unlocked
@@ -801,7 +801,7 @@ impl Real {
         let at = |txid: &key_wallet::dashcore::Txid| times.get(txid).copied();
         let verified = |txid: &key_wallet::dashcore::Txid| self.chain.instant_lock_verified(txid);
         let mut listed = evolite_chain::coins::listed(coins, verified, at);
-        // A coin no account can sign for yet is listed, not to tick (BUG-148, the BUG-142 review).
+        // A coin no account can sign for yet is listed, not to tick.
         let signable: std::collections::HashSet<String> =
             convert::signable_outpoints(&state.core_wallet)
                 .iter()
@@ -812,8 +812,8 @@ impl Real {
                 coin.state = CoinState::Unsignable;
             }
         }
-        // The mixing account's coins that have not been through all the rounds, after the others
-        // (FEAT-0030 AC-A6). Fully mixed ones are spent from «Mixed», not here.
+        // The mixing account's coins that have not been through all the rounds, after the others.
+        // Fully mixed ones are spent from «Mixed», not here.
         let unfinished =
             convert::unfinished_coins(&state.core_wallet, &self.stored_history, verified);
         let rounds: HashMap<String, (u8, u8)> = unfinished

@@ -1,4 +1,4 @@
-//! The «Workshop» series' commands (FEAT-0038 item 1): «Check» before the password, the series
+//! The «Workshop» series' commands: «Check» before the password, the series
 //! itself, «Continue», «Stop after the current ones», the plate's «×»; and the chain as a
 //! series' network. The series runs in [`super::series`].
 
@@ -120,7 +120,7 @@ fn refused(refusal: SeriesRefusal) -> Planned {
     }
 }
 
-/// «Check» of a series, read fresh (R-7, R-10): the refusals before the password, then the
+/// «Check» of a series, read fresh: the refusals before the password, then the
 /// serials and the fee.
 async fn plan_of(
     chain: &Arc<Chain>,
@@ -135,7 +135,7 @@ async fn plan_of(
     if busy {
         return Ok(refused(SeriesRefusal::SeriesRunning));
     }
-    // BUG-358: every read of the plan timed by a name of its own — a slow one says which in
+    // Every read of the plan timed by a name of its own — a slow one says which in
     // the journal (`stuck_step` / `slow_step`: the name and its milliseconds, nothing else).
     if !turn::timed("plan_keys", Chain::nft_keys_ready(wallet, keys, &owner)).await {
         return Ok(refused(SeriesRefusal::NoKey));
@@ -159,7 +159,7 @@ async fn plan_of(
         to = Some(found);
     }
     let failed = |e: String| CoreError::Failed(e);
-    // BUG-259: the model has no instance on the network yet — its first costs more.
+    // The model has no instance on the network yet — its first costs more.
     let mut first = false;
     let items: Vec<(u32, Option<Identifier>)> = match kind {
         SeriesKind::Mint { count } => {
@@ -178,7 +178,7 @@ async fn plan_of(
         }
         _ => {
             let (pick, want) = match kind {
-                // W10: one copy of the card's, on sale or not.
+                // One copy of the card's, on sale or not.
                 SeriesKind::Gift {
                     copy: Some(serial), ..
                 } => (Pick::Copy(*serial), 1),
@@ -302,7 +302,7 @@ pub(in crate::real) enum Start {
     },
 }
 
-/// A new model's picture as it will be written (R-21, R-22): its metadata taken out (refused
+/// A new model's picture as it will be written: its metadata taken out (refused
 /// when the file's structure cannot be followed: never written as it is), packed, held to
 /// `room`. The check is there whenever the picture could be read, refused or not; `stripped`
 /// is what is weighed, drawn and written.
@@ -330,7 +330,7 @@ fn check_picture(bytes: &[u8], room: usize) -> Picture {
         ImageRefusal::TooBig(bytes) => SeriesRefusal::ImageTooBig(bytes),
         ImageRefusal::TooLargeUnpacked => SeriesRefusal::ImageTooBig(stripped.bytes.len()),
     });
-    // The room of this write, after the metadata went (R-22): a file that fits only once
+    // The room of this write, after the metadata went: a file that fits only once
     // stripped fits.
     let packed = packed.and_then(|p| {
         if p.stored() > room {
@@ -421,9 +421,9 @@ async fn plan_model_of(
     if let Err(r) = check_texts(model, mint) {
         return no(r, None);
     }
-    // R-21: the room of this very write, measured for its name and description.
+    // The room of this very write, measured for its name and description.
     let kind = image::image_type(&model.image).unwrap_or(ImageType::Png);
-    // BUG-358 r1: the model's plan's reads by name too — the room asks the network's version.
+    // The model's plan's reads by name too — the room asks the network's version.
     let room = turn::timed(
         "plan_room",
         chain.nft_picture_room(&model.name, &model.description, model.supply, kind),
@@ -446,7 +446,7 @@ async fn plan_model_of(
         return no(SeriesRefusal::NoKey, check);
     }
     let image_fee = per_write::image(packed.stored());
-    // BUG-259: a new model's first instance is the contract's first of it.
+    // A new model's first instance is the contract's first of it.
     let mints = per_write::mint_total(true, u64::from(mint));
     let total = image_fee.saturating_add(mints);
     let credits = turn::timed("plan_credits", chain.identity_credits(wallet, &owner, true))
@@ -474,7 +474,7 @@ async fn plan_model_of(
     ))
 }
 
-/// FEAT-0004: what the person agreed to (and the tick counted) is the most a series takes; an
+/// What the person agreed to (and the tick counted) is the most a series takes; an
 /// estimate grown past it since the check is refused before the first write.
 fn grown(total: Duffs, fee_max: Duffs) -> Result<(), CoreError> {
     if total > fee_max {
@@ -603,7 +603,7 @@ impl Real {
     }
 
     /// `Spend::NftBatch`, `ContinueSeries` or `CreateModel`, past the password: the series in
-    /// the background, one change of the identity at a time (R-8, AC-T-W5).
+    /// the background, one change of the identity at a time.
     #[allow(
         clippy::too_many_lines,
         reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
@@ -660,7 +660,7 @@ impl Real {
                             .map_err(|_| CoreError::BadAddress)?;
                         let contract_id = Identifier::from_string(&contract, Encoding::Base58)
                             .map_err(|_| CoreError::BadAddress)?;
-                        // BUG-259: the model's own History line, by the credits around its write.
+                        // The model's own History line, by the credits around its write.
                         let before = chain.identity_credits(&wallet, &owner, true).await;
                         let estimate = per_write::image(packed.stored());
                         // The model first: its instances refer to it. A lost answer here leaves
@@ -755,7 +755,7 @@ impl Real {
                             created_at: evolite_common::wall_secs(),
                             spent: 0,
                             closed: false,
-                            // BUG-307: its History line names the model, after a restart too.
+                            // Its History line names the model, after a restart too.
                             model_name: chain
                                 .workshop_model_name(&target.contract, &target.model)
                                 .await,
@@ -855,7 +855,7 @@ impl Real {
     }
 }
 
-/// After a run of series `id` (BUG-307, R-15): what it took from the credits read `before` and
+/// After a run of series `id`: what it took from the credits read `before` and
 /// `after` it, or — not read, and the run wrote something past the `done_before` it found —
 /// its cost marked not known (never a sum too small); then its one History line, as it stands.
 pub(in crate::real) fn settle_run(
@@ -866,7 +866,7 @@ pub(in crate::real) fn settle_run(
     done_before: usize,
 ) {
     match (before, after) {
-        // BUG-307 r1 (BUG-303's rule): the whole duffs each balance shows, one less the other —
+        // The whole duffs each balance shows, one less the other —
         // what the screen's credits went down by, never a duff more by rounding the difference.
         (Some(b), Some(a)) => {
             let shown = evolite_chain::identity::credits_as_duffs;
@@ -889,8 +889,8 @@ pub(in crate::real) fn settle_run(
     }
 }
 
-/// BUG-259: the History line of a model written — «Model “{name}” created», keyed by its
-/// document: what its write took by the credits read `before` and `after` it (BUG-303's rule:
+/// The History line of a model written — «Model “{name}” created», keyed by its
+/// document: what its write took by the credits read `before` and `after` it (the rule:
 /// the whole duffs each shows), else `estimate` (credits) marked not known — never 0.
 pub(in crate::real) fn model_line(
     name: &str,
@@ -929,11 +929,11 @@ pub(in crate::real) fn item_state(state: State) -> ItemState {
 mod tests {
     use super::*;
 
-    /// BUG-358: every network read of a series' plan is timed by a name of its own, so a slow
+    /// Every network read of a series' plan is timed by a name of its own, so a slow
     /// one says which in the journal (QA: 14 s with no line between the command and its end).
     #[test]
     fn every_read_of_a_plan_is_timed_by_name() {
-        // r1: the model's plan (W5) as the series' — each with the reads it has.
+        // The model's plan as the series' — each with the reads it has.
         for (plan, reads) in [("async fn plan_of(", 6), ("async fn plan_model_of(", 3)] {
             assert_eq!(timed_reads(plan), reads, "{plan}: its reads found");
         }
@@ -970,8 +970,8 @@ mod tests {
         seen
     }
 
-    /// BUG-259: a model written has its own History line — what its write took by the credits
-    /// read around it (BUG-303's rule), else its estimate marked not known; keyed by the model.
+    /// A model written has its own History line — what its write took by the credits
+    /// read around it (the rule), else its estimate marked not known; keyed by the model.
     #[test]
     fn a_model_written_is_one_line_with_what_it_took() {
         let line = model_line(
@@ -1001,7 +1001,7 @@ mod tests {
         );
     }
 
-    /// BUG-307 r1 (BUG-303's rule): 5 000 999 credits before, 2 400 000 after — the screen
+    /// 5 000 999 credits before, 2 400 000 after — the screen
     /// shows 5 000 and 2 400 duffs, so the line says 2 600, not the 2 601 of the difference
     /// rounded up.
     #[test]
@@ -1041,7 +1041,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-307 (R-15, AC-A15): a gift of three, one refused — after its run one History line
+    /// A gift of three, one refused — after its run one History line
     /// «2 of 3» costing what the run took; run again, and after a restart, still that one line;
     /// a later run that wrote with its credits not read marks the cost not known, not a smaller
     /// sum.
@@ -1192,7 +1192,7 @@ mod tests {
     }
 
     /// R-22, AC-A22: a JPEG with a geotag is weighed and written without it, «removed» said; one
-    /// that fits only once stripped fits, with no «Make a smaller copy» (R-21).
+    /// that fits only once stripped fits, with no «Make a smaller copy».
     #[test]
     fn a_picture_is_weighed_after_its_metadata_went() {
         let exif = {
@@ -1217,8 +1217,8 @@ mod tests {
         assert!(!check_picture(&clean, 19_000).check.unwrap().removed);
     }
 
-    /// R-21: a raster over the room may be made smaller; an SVG over it may not; a file whose
-    /// structure cannot be followed is refused (R-22), never written as it is.
+    /// A raster over the room may be made smaller; an SVG over it may not; a file whose
+    /// structure cannot be followed is refused, never written as it is.
     #[test]
     fn what_is_over_the_room_and_what_cannot_be_read() {
         let big = jpeg(&[], 4_000);

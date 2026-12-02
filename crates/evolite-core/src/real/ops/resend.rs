@@ -1,10 +1,7 @@
-//! FEAT-0020-resend: after an identity's DashPay pair was replaced, its contacts' requests to it
+//! After an identity's DashPay pair was replaced, its contacts' requests to it
 //! point to a disabled key of ours, and they cannot pay us until we send a new one. A batch sends
 //! them, one at a time, by the one rule (`sent::run`); what it could not is owed
 //! ([`ResendDebt`]), sent with «Send requests again» and a password.
-//!
-//! The architect's review: `docs/tasks/reviews/FEAT-0020-resend-scheme.md` (answers 1–3,
-//! conditions 1–5).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
@@ -19,13 +16,13 @@ use crate::real::*;
 /// Where batches stand, for the snapshot, and the lock's mark.
 #[derive(Default)]
 pub(in crate::real) struct ResendRun {
-    /// Bumped by the lock: a batch started before it stops between two contacts (R-7).
+    /// Bumped by the lock: a batch started before it stops between two contacts.
     run: AtomicU64,
     /// By identity: (done, of) while a batch runs, and of the last one that stopped.
     shown: Mutex<HashMap<String, Shown>>,
 }
 
-/// What the keys screen shows of an identity's batches (R-5, R-6).
+/// What the keys screen shows of an identity's batches.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(in crate::real) struct Shown {
     pub(in crate::real) running: Option<(u32, u32)>,
@@ -64,12 +61,12 @@ impl ResendRun {
 enum Step {
     /// Sent now (its own answer, or a proved read shows it).
     Sent,
-    /// A request of ours with the key now was there already: nothing sent (AC-T4).
+    /// A request of ours with the key now was there already: nothing sent.
     Already,
     /// Not sent: owed, for the button.
     Due,
     /// Refused by the unique index at the last version of the reference: no new request can go
-    /// to this contact (R-11).
+    /// to this contact.
     Blocked,
 }
 
@@ -115,9 +112,9 @@ fn duplicate(e: &str) -> bool {
 }
 
 /// A unique-index refusal, by what a proved read of our requests to the contact shows (review
-/// condition 2): one with our key now → `Already` (a request of an unclear send that landed,
-/// whose reference platform-wallet computed again); else the last version used up → `Blocked`
-/// (R-11); else, or the read failed → `Due`.
+/// condition 2): one with our key now → `Already` (a request of an unclear send that landed, whose
+/// reference platform-wallet computed again); else the last version used up → `Blocked`; else, or
+/// the read failed → `Due`.
 fn after_duplicate(sent: Option<&[SentRequest]>, key: u32) -> Step {
     match sent {
         Some(s) if sent_with(s, key) => Step::Already,
@@ -185,7 +182,7 @@ impl Side for OnChain {
         async move { chain.add_contact(&wallet, &keys, &from, to).await }
     }
 
-    /// Within a limit (TECH-read-deadlines).
+    /// Within a limit.
     async fn read(&self, from: Identifier, to: Identifier) -> Result<Vec<SentRequest>, String> {
         super::names::within(&self.chain, |c| async move {
             c.sent_requests_to(from, to).await
@@ -215,7 +212,7 @@ struct Payer {
     /// Its credits before a request whose outcome is not known: its line ends there, the
     /// late answer writes its own (review condition 3).
     cut: Option<Option<u64>>,
-    /// Its encryption key as last read, for the rows owed after a stop (review r1 S1).
+    /// Its encryption key as last read, for the rows owed after a stop.
     key: Option<u32>,
 }
 
@@ -255,8 +252,8 @@ impl<S: Side> Batch<S> {
                         .into(),
                 ));
             }
-            // Review r1 S1: stopped (no credits, not known, the lock) — the rest are owed with
-            // nothing more asked of the network, the keys not used again (SEC-6 after a lock).
+            // Stopped (no credits, not known, the lock) — the rest are owed with
+            // nothing more asked of the network, the keys not used again after a lock.
             if stopped.is_some() {
                 payer.tally.count(Step::Due);
                 // default-ok: stopped: nothing is signed, the key is not used
@@ -307,7 +304,7 @@ impl<S: Side> Batch<S> {
             a.left += p.tally.left;
             a
         });
-        // Numbers only (AC-T9).
+        // Numbers only.
         crate::diag::record(crate::diag::Record::ContactResend {
             asked: all.of,
             sent: all.sent,
@@ -342,7 +339,7 @@ impl<S: Side> Batch<S> {
         stopped: &mut Option<CoreError>,
     ) -> Step {
         let (from58, to58) = (base58(&from), base58(&to));
-        // Not twice (AC-T4): platform-wallet's latest request to the contact first; then, for
+        // Not twice: platform-wallet's latest request to the contact first; then, for
         // one owed (an earlier send may have landed unanswered), Platform's proved answer.
         if contacts.iter().any(|(c, k)| *c == to && *k == key) {
             return Step::Already;
@@ -467,7 +464,7 @@ fn identifier(id: &str) -> Option<Identifier> {
     Identifier::from_string(id, Encoding::Base58).ok()
 }
 
-/// Whether a change of keys replaces the DashPay pair (FEAT-0020): it disables an acting
+/// Whether a change of keys replaces the DashPay pair: it disables an acting
 /// ENCRYPTION key and adds this wallet's pair. Contacts' requests to us then point to a
 /// disabled key, and they cannot pay us until we send them a new one — signed with the new
 /// pair. A change that only disables leaves nothing to sign them with: no requests.
@@ -508,7 +505,7 @@ pub(in crate::real) async fn pairs_after_change(
     pairs
 }
 
-/// Whether a request of `identity` or of any sender of `rows` may still land (review r1 S3).
+/// Whether a request of `identity` or of any sender of `rows` may still land.
 fn senders_on_their_way(unclear: &sent::Unclear, identity: &str, rows: &[Row]) -> bool {
     std::iter::once(identity)
         .chain(rows.iter().map(|r| r.identity.as_str()))
@@ -532,7 +529,7 @@ fn rows_to_send(rows: &[Row], identity: &str, contact: Option<&str>) -> Vec<Row>
 }
 
 impl Real {
-    /// `Spend::ResendRequests` (R-8, R-9): the owed requests of `identity`, or to `contact`
+    /// `Spend::ResendRequests`: the owed requests of `identity`, or to `contact`
     /// alone, past the password, one at a time. Waits while an earlier one may still land, and
     /// takes the identity, as every write of it (review condition 5).
     pub(in crate::real) fn resend_requests(
@@ -859,7 +856,7 @@ mod tests {
         }
     }
 
-    /// AC-T3: the 2nd of 3 refused — the 1st and the 3rd go, the 2nd is owed on disk (a new
+    /// The 2nd of 3 refused — the 1st and the 3rd go, the 2nd is owed on disk (a new
     /// instance on the same file sees it); «Send requests again» sends only it, and after it
     /// nothing is owed. One History line a batch, with what it cost.
     #[tokio::test]
@@ -894,7 +891,7 @@ mod tests {
         assert_eq!(b.lines()[1], (1, 1, 0, 70_000));
     }
 
-    /// AC-T4: not twice. A contact whose latest request from us has the key now is `already`:
+    /// Not twice. A contact whose latest request from us has the key now is `already`:
     /// nothing sent. One owed whose request did land unanswered is found by the proved read:
     /// nothing sent, no longer owed. Mutant: without the checks — a second send each.
     #[tokio::test]
@@ -921,7 +918,7 @@ mod tests {
         assert_eq!(b.lines(), vec![(3, 3, 0, 70_000)]);
     }
 
-    /// AC-T5: credits for 1 of 3 — the 2nd is refused for credits, the batch stops, the 2nd
+    /// Credits for 1 of 3 — the 2nd is refused for credits, the batch stops, the 2nd
     /// and the 3rd are owed; the line says 1 of 3, 2 left (condition 4: written on this stop).
     #[tokio::test]
     async fn no_credits_stops_the_batch_and_owes_the_rest() {
@@ -1048,7 +1045,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// AC-T7: a contact that is an identity of this wallet — a request each way, each paid by
+    /// A contact that is an identity of this wallet — a request each way, each paid by
     /// its own identity and on its own line (review answer 2).
     #[tokio::test]
     async fn an_own_identity_gets_a_request_each_way() {
@@ -1101,7 +1098,7 @@ mod tests {
         );
     }
 
-    /// FEAT-0020: only a change that disables an acting encryption key and adds the pair
+    /// Only a change that disables an acting encryption key and adds the pair
     /// replaces it; disabling alone leaves nothing to sign requests with.
     #[test]
     fn only_a_disabled_encryption_key_calls_for_requests() {
@@ -1146,7 +1143,7 @@ mod tests {
 
     /// Review condition 5 and AC-T2, in the code's order: «Send requests again», a key change
     /// and «Add a contact» ask `requests_on_their_way` before the identity is taken and
-    /// anything is signed; the resend never goes through `repeat_request` (BUG-13), which
+    /// anything is signed; the resend never goes through `repeat_request`, which
     /// «Add a contact» still asks. AC-T8: the button needs the keys open first, and nothing
     /// sends what is owed by itself.
     #[test]

@@ -1,6 +1,6 @@
 use super::*;
 
-/// BUG-64 review r2 should 1: a rescan is finished only once the wallet's filters are back
+/// A rescan is finished only once the wallet's filters are back
 /// where they stood when it was asked — not while they climb, not for another wallet; a
 /// second one asked meanwhile adds what it is for; a wallet switch drops what was owed.
 #[test]
@@ -28,7 +28,7 @@ fn a_rescan_is_noted_only_when_it_has_run_to_its_end() {
     assert_eq!(done.stale, s("y"));
 }
 
-/// BUG-150: a rescan for the contacts' receiving accounts is under way until the filters are back
+/// A rescan for the contacts' receiving accounts is under way until the filters are back
 /// where it was asked from — not asked again meanwhile — and then hands its accounts over to be
 /// noted done (`contact-rescans.json`), once.
 #[test]
@@ -57,7 +57,7 @@ fn a_rescan_for_contact_accounts_is_noted_only_when_it_has_run_to_its_end() {
     );
 }
 
-/// BUG-221 (live, qa-f27): a contact's account added while the wallet's filters are below where
+/// A contact's account added while the wallet's filters are below where
 /// its rescan starts — the add rewinds them to the birth by itself — is owed until they reach
 /// the headers' tip, not the wallet's height at the ask: that one was «reached» on the next
 /// snapshot, with the scan still ahead and the balance said final.
@@ -100,7 +100,7 @@ fn a_contact_rescan_asked_with_the_filters_below_its_start_waits_for_the_tip() {
     assert_eq!(rescan_end(rewound, &sync::SyncStatus::default()), rewound);
 }
 
-/// BUG-13: each DashPay pass makes the snapshot again, once.
+/// Each DashPay pass makes the snapshot again, once.
 #[test]
 fn a_new_dashpay_pass_is_noticed_once() {
     let mut last = None;
@@ -145,7 +145,7 @@ fn an_answer_without_a_new_snapshot_still_wakes_the_interface() {
     assert_eq!(woken.load(Ordering::Relaxed), 2);
 }
 
-/// BUG-25: the open wallet goes into platform-wallet as soon as the store is open, so what
+/// The open wallet goes into platform-wallet as soon as the store is open, so what
 /// the store has (identities, balance, history) is shown while the SPV client still starts;
 /// the phrase is kept until the client runs, and a payment still waits for the sync.
 #[tokio::test(flavor = "multi_thread")]
@@ -169,7 +169,7 @@ async fn the_store_is_read_before_the_chain_runs() {
     core.dirty.store(false, Ordering::Relaxed);
     assert_eq!(core.attach_wallet().await, Ok(()));
     assert!(!core.dirty.load(Ordering::Relaxed));
-    // The client did not start (r1): the store goes with its wallets, and the next try
+    // The client did not start: the store goes with its wallets, and the next try
     // opens it again with the wallet put in anew.
     let first = core.chain.manager().await.expect("the manager");
     core.chain.let_store_go().await;
@@ -189,7 +189,7 @@ async fn the_store_is_read_before_the_chain_runs() {
     assert!(!core.chain.store_open());
 }
 
-/// FEAT-0009 review r1 must 1: the snapshot's lines are settled with what is the wallet's
+/// The snapshot's lines are settled with what is the wallet's
 /// own ([`crate::layers::settle_wallet`], tested there with every kind it changes). A
 /// withdrawal to one of the wallet's Core addresses is a move between own balances, which
 /// only the wallet knows.
@@ -240,7 +240,7 @@ async fn the_snapshot_settles_its_lines_with_the_wallets_own_addresses() {
 }
 
 /// CS-1a r2 must 1: «Try again» reaches the NFT ask through the core and asks for a new
-/// snapshot to do it. FEAT-0054 (TEAM.md §8d-4): no more often than every 30 s — an ask that
+/// snapshot to do it. TEAM.md §8d-4: no more often than every 30 s — an ask that
 /// failed just now is not repeated at once (the chain's `try_again_asks_at_once_and_only_once`
 /// has the one 30 s old asked at once).
 #[tokio::test(flavor = "multi_thread")]
@@ -264,7 +264,7 @@ async fn refresh_nfts_asks_again_no_sooner_than_30_s_after_a_failed_ask() {
     );
 }
 
-/// BUG-103: the pool's lines are in the first snapshot after a start, from the file, before
+/// The pool's lines are in the first snapshot after a start, from the file, before
 /// the pool connects (masternode lists, seconds to a minute later).
 #[tokio::test]
 async fn the_pools_lines_do_not_wait_for_the_pool() {
@@ -296,7 +296,7 @@ async fn the_pools_lines_do_not_wait_for_the_pool() {
     assert_eq!(shown.iter().map(|a| a.id).collect::<Vec<_>>(), vec![7]);
 }
 
-/// FEAT-0005b, FR-3: a lock's line is built with `Credits::Unknown`; the amount a top-up added
+/// FR-3: a lock's line is built with `Credits::Unknown`; the amount a top-up added
 /// follows the status [`say_the_lock`] has just set, and is not claimed for a lock Platform did
 /// not take. The card opens the identity the line names.
 #[test]
@@ -355,7 +355,7 @@ fn a_lock_takes_its_amount_from_the_status_it_has_just_got() {
     }
 }
 
-/// BUG-137 AC-T2, AC-T3: the snapshot names the Platform work under way, in the kinds' order,
+/// The snapshot names the Platform work under way, in the kinds' order,
 /// and nothing once it ended; its start and its end each make a snapshot without waiting for
 /// the tick.
 #[tokio::test]
@@ -385,7 +385,7 @@ async fn the_snapshot_names_the_platform_work_under_way() {
     assert!(core.snapshot().await.sync.platform.is_empty());
 }
 
-/// BUG-232 review M1: the rescan owed to addresses taken in past the gap waits while the filters
+/// The rescan owed to addresses taken in past the gap waits while the filters
 /// are not synced, is taken at the first synced snapshot, and only once; two noted keep the
 /// lower height; another wallet's is not taken for this one.
 #[test]
@@ -412,7 +412,7 @@ fn a_rescan_past_the_gap_waits_for_the_sync_and_is_asked_once() {
     assert_eq!(take_past_the_gap(&mut pending, &wallet, true), None, "once");
 }
 
-/// BUG-232 review r2 S1, PV15: when one wallet's rescan for coins is done, only its own outputs
+/// When one wallet's rescan for coins is done, only its own outputs
 /// still with no coin are let go; one that got its coin stays owed until the store took it
 /// (`save_owed_coins`), and another wallet's stay owed. Mutant: the got ones let go too → red.
 #[test]
@@ -432,7 +432,7 @@ fn a_rescan_for_coins_settles_only_its_own_wallets_outputs() {
     assert_eq!(pending, vec![(b, out(2))]);
 }
 
-/// PV15: an owed output whose coin the store did not take stays owed, so the next pass writes it
+/// An owed output whose coin the store did not take stays owed, so the next pass writes it
 /// again; once taken it is let go, and only its own wallet's. Mutant: let go before the store
 /// said so (whatever `saved`) → red.
 #[test]
@@ -447,7 +447,7 @@ fn an_owed_coin_the_store_did_not_take_stays_owed() {
     assert_eq!(pending, vec![(a, out(1)), (b, out(2))]);
 }
 
-/// BUG-269: a Workshop model's picture, read from Platform on a copy that did not make it (no
+/// A Workshop model's picture, read from Platform on a copy that did not make it (no
 /// local picture, no NFT of the wallet), is there to draw by the model's key — the core said
 /// «No picture» before.
 #[tokio::test]
@@ -476,7 +476,7 @@ async fn a_workshop_model_read_back_has_its_picture_to_draw() {
     assert_eq!(stored.packing, evolite_render::Packing::Plain);
 }
 
-/// FEAT-0049 r1 Must: a withdrawal from the pool to an address of this wallet is «to your Core
+/// A withdrawal from the pool to an address of this wallet is «to your Core
 /// balance», not «sent privately»; to someone else's it stays a payment out. The Core payment it
 /// became says «from the pool» only when its address matches; another payout stays as it was.
 #[test]
@@ -530,7 +530,7 @@ fn a_withdrawal_to_own_core_is_its_own_line_and_its_arrival_is_matched() {
         )
     };
     let mut history = ops;
-    // r2: on its way, its address is held reserved; someone else's never.
+    // On its way, its address is held reserved; someone else's never.
     assert_eq!(
         withdrawals_on_their_way(&history),
         vec!["yChange".to_string()]
@@ -558,7 +558,7 @@ fn a_withdrawal_to_own_core_is_its_own_line_and_its_arrival_is_matched() {
     );
 }
 
-/// FEAT-0054 (TEAM.md §8d-1, read back): a collection added by hand is in the wallet's folder,
+/// A collection added by hand is in the wallet's folder,
 /// so a new run (another core on the same folder) has it; «Remove» takes it out of the file. A
 /// text that is not a contract id is refused before the network.
 #[tokio::test(flavor = "multi_thread")]
@@ -609,7 +609,7 @@ async fn a_collection_added_by_id_is_read_back_by_a_new_run() {
     assert!(third.added_collections.read(Clone::clone).is_empty());
 }
 
-/// FEAT-0054 part 2 (the architect, r1 §8d-2): while an identity's own collections are still
+/// While an identity's own collections are still
 /// looked for, its list is «Loading», never «no NFTs»; a search that failed says so («Try
 /// again»); done, the list's own state. Joined as the Collection shows them.
 #[test]
@@ -655,14 +655,14 @@ fn the_collection_waits_for_the_search_of_ones_own_collections() {
     );
 }
 
-/// FEAT-0054 part 2 (TEAM.md §8d-1, read back): an identity's search — its cursors and the
+/// An identity's search — its cursors and the
 /// contracts found — is the wallet's, so a new run on the same folder goes on from it; a fresh
 /// folder starts from nothing (the first pass reads from the start).
 #[tokio::test(flavor = "multi_thread")]
 async fn the_nft_search_is_read_back_by_a_new_run() {
     use evolite_chain::workshop_read::search::{Found, Kind};
     let dir = fresh_dir("nft-search");
-    // Gifts read from the start already (BUG-330), so the gifts' cursor counts.
+    // Gifts read from the start already, so the gifts' cursor counts.
     let mut found = Found {
         gifts_from_start: true,
         ..Found::default()

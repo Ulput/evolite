@@ -1,4 +1,4 @@
-//! FEAT-0019: the tokens of the real core on mainnet and testnet, without a network.
+//! The tokens of the real core on mainnet and testnet, without a network.
 
 use super::*;
 use crate::real::ops::tokens::TokenState;
@@ -41,7 +41,7 @@ fn off(event: Option<Event>) -> bool {
     )
 }
 
-/// AC-T6: with tokens off (a network the matrix leaves them off on) no token command asks
+/// With tokens off (a network the matrix leaves them off on) no token command asks
 /// anything of the network and no file is written.
 #[tokio::test(flavor = "multi_thread")]
 async fn with_tokens_off_no_token_request_goes_out() {
@@ -91,7 +91,7 @@ async fn on_testnet_finding_a_token_asks_with_a_proof() {
     );
 }
 
-/// FEAT-0037: tokens on each network are what the network matrix says (the customer let them into
+/// Tokens on each network are what the network matrix says (the customer let them into
 /// the first mainnet release): on, a token is asked with a proof; off, nothing is asked.
 #[tokio::test(flavor = "multi_thread")]
 async fn tokens_follow_the_network_matrix() {

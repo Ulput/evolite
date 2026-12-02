@@ -1,10 +1,9 @@
-//! «Workshop» series (FEAT-0038 item 1): one action over many instances, one write each, run
-//! here on the core's rule for a write sent but not seen (BUG-243, `sent`). At most
-//! [`AT_ONCE`] writes at a time (AC-T-M3); before each, the credits (R-19) and, for an instance
-//! on sale, its owner and price read again; a node asking to slow down pauses the series,
-//! doubling (M3); a lock stops it before its next write while the ones sent finish (SEC-6);
-//! «Continue» first reads again every write sent without an answer and repeats nothing done
-//! (M2, R-13). The network is a [`SeriesNet`], so all of it is tested without one.
+//! «Workshop» series: one action over many instances, one write each, run here on the core's rule
+//! for a write sent but not seen (`sent`). At most [`AT_ONCE`] writes at a time; before each, the
+//! credits and, for an instance on sale, its owner and price read again; a node asking to slow down
+//! pauses the series, doubling; a lock stops it before its next write while the ones sent finish;
+//! «Continue» first reads again every write sent without an answer and repeats nothing done. The
+//! network is a [`SeriesNet`], so all of it is tested without one.
 
 use std::collections::HashSet;
 use std::future::Future;
@@ -17,7 +16,7 @@ use evolite_local::nft_series::{Item, Kind, NftSeries, State};
 use crate::real::sent::{self, NO_GAP, Outcome, QUIET, SEND_WAIT};
 use crate::real::*;
 
-/// Writes of a series in flight at once (AC-T-M3).
+/// Writes of a series in flight at once.
 pub(in crate::real) const AT_ONCE: usize = 4;
 
 /// The longest pause a node's «too often» doubles to.
@@ -204,7 +203,7 @@ async fn run_inner<N: SeriesNet>(
         // Launch up to AT_ONCE.
         while live && tasks.len() < AT_ONCE {
             let Some(item) = next.next() else { break };
-            // R-19: not sent without the credits for it; the series stops partial.
+            // Not sent without the credits for it; the series stops partial.
             match net.credits().await {
                 Ok(c) if c >= per_write => {}
                 Ok(_) => {
@@ -218,8 +217,8 @@ async fn run_inner<N: SeriesNet>(
             }
             let (net, store, kind) = (net.clone(), store.clone(), kind.clone());
             let at = now();
-            // r1 Must: its send time on disk before it goes out, so a «Continue» after evolite
-            // closed mid-write waits the quiet from here (BUG-243), not from 0.
+            // Its send time on disk before it goes out, so a «Continue» after evolite
+            // closed mid-write waits the quiet from here, not from 0.
             store
                 .edit(id, item.serial, |i| {
                     i.state = State::Sending;
@@ -256,7 +255,7 @@ enum Slow {
     No,
 }
 
-/// One write: the instance on sale read again first (R-19), then sent by `sent::run`.
+/// One write: the instance on sale read again first, then sent by `sent::run`.
 #[allow(clippy::too_many_arguments)]
 async fn one<N: SeriesNet>(
     net: &Arc<N>,
@@ -364,7 +363,7 @@ async fn one<N: SeriesNet>(
     }
 }
 
-/// A write sent without an answer, read again (BUG-243): shown — done; not shown past the
+/// A write sent without an answer, read again: shown — done; not shown past the
 /// quiet twice, [`NO_GAP`] apart — not landed, to be sent again; otherwise left unclear.
 #[allow(clippy::too_many_arguments)]
 async fn settle<N: SeriesNet>(
