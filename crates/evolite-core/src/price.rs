@@ -315,7 +315,7 @@ pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -
             covers(seen.credits, 0, fees.profile),
         ),
         Spend::ApproveApp { .. } => of("approve_app", app_cost, covers(seen.credits, 0, app_cost)),
-        // Its fee depends on the draft and is counted fresh by the
+        // A contract's registration fee depends on the draft and is counted fresh by the
         // registration itself, which refuses above the total its check showed. That
         // total is what is declared (the journal had «declared:0»).
         Spend::RegisterContract { fee_max, .. } => of(
