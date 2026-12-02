@@ -15,6 +15,7 @@ mod contract_write;
 mod contracts;
 mod funding_keys;
 mod held_spends;
+pub mod shared_reserve;
 pub use held_spends::unconfirmed_txids;
 mod identities;
 pub mod mixed_lock;
@@ -135,6 +136,12 @@ pub struct Chain {
     /// list last showed them ([`Self::set_collateral_outpoints`]); none until it is read.
     collateral_outpoints:
         Arc<std::sync::RwLock<std::collections::BTreeSet<key_wallet::dashcore::OutPoint>>>,
+    /// FEAT-0071 M, R-4: the coins held for shared registrations not yet sent, with when
+    /// ([`shared_reserve`]); read from its file when the store opens.
+    shared_reserved:
+        std::sync::RwLock<std::collections::BTreeMap<key_wallet::dashcore::OutPoint, u64>>,
+    /// The file of [`Self::shared_reserved`] for the store open.
+    shared_reserve_path: Mutex<Option<PathBuf>>,
     /// The network's contracts kept on this computer (FEAT-0031 C5), opened with the store.
     contracts: Mutex<Option<Arc<crate::platform::contracts::ContractCache>>>,
     /// W7 «Given»: which model a Workshop copy is of — read once, kept (it never changes).
@@ -231,6 +238,8 @@ impl Default for Chain {
             persister: Mutex::new(None),
             frozen: Default::default(),
             collateral_outpoints: Default::default(),
+            shared_reserved: Default::default(),
+            shared_reserve_path: Default::default(),
             contracts: Mutex::new(None),
             instance_models: Mutex::new(std::collections::HashMap::new()),
             workshop_pictures: Mutex::new(Vec::new()),
@@ -847,6 +856,7 @@ impl Chain {
         ));
         *self.persister.lock().unwrap_or_else(|e| e.into_inner()) = Some(persister.clone());
         *self.held_since.lock().unwrap_or_else(|e| e.into_inner()) = Some(paths.held_since.clone());
+        self.load_shared_reserve(&paths.held_since);
         let manager = Arc::new(PlatformWalletManager::new(
             Arc::new(sdk),
             persister,
@@ -1301,14 +1311,17 @@ impl Chain {
             .unwrap_or_else(|e| e.into_inner()) = outpoints;
     }
 
-    /// FEAT-0070 R-4: what a payment leaves alone ([`crate::convert::Collateral`]).
+    /// FEAT-0070 R-4: what a payment leaves alone ([`crate::convert::Collateral`]) — the
+    /// collaterals of the wallet's nodes and (FEAT-0071 M, R-4) the coins held for a shared
+    /// registration ([`shared_reserve`]).
     pub fn collateral(&self) -> crate::convert::Collateral {
-        crate::convert::Collateral::new(
-            self.collateral_outpoints
-                .read()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone(),
-        )
+        let mut held = self
+            .collateral_outpoints
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        held.extend(self.shared_reserved());
+        crate::convert::Collateral::new(held)
     }
 
     /// FEAT-0049 r1, r2: where a withdrawal to the wallet's own Core balance goes — the next
