@@ -3,7 +3,7 @@
 //! then renamed over it, so a crash or a power cut leaves the old file or the new one — never
 //! an empty one. An empty paid-addresses file would pay a contact to an address used before.
 //!
-//! [`Store`] (TECH-json-file-aside) is one file in memory: read once, changed under a lock
+//! [`Store`] is one file in memory: read once, changed under a lock
 //! ([`Store::update`]: read, change, write as one step), never written over when it did not
 //! read — it is set aside as `<name>.unreadable-<unix>` and nothing more is written until the
 //! person decides ([`Store::start_anew`]). [`Entries`] is a list read entry by entry: an entry
@@ -68,7 +68,7 @@ fn tmp_of(path: &Path) -> PathBuf {
 }
 
 /// Deletes the temporary files of `path` another process left (`<name>.<pid>.<n>.tmp` of a pid
-/// not this one's), a crash's leftovers (review r1, Should 2). One window per data folder, so
+/// not this one's), a crash's leftovers. One window per data folder, so
 /// another pid is a process gone; this process's own may be another thread's write under way.
 fn remove_orphans(path: &Path) {
     let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
@@ -114,7 +114,7 @@ fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&tmp);
         return written;
     }
-    // The temporary file of builds before TECH-json-file-aside, left by a crash.
+    // The temporary file of builds before each write had its own, left by a crash.
     let mut legacy = path.as_os_str().to_owned();
     legacy.push(".tmp");
     let _ = std::fs::remove_file(legacy);
@@ -260,7 +260,7 @@ where
     }
 
     /// [`Self::update`] whose change stays in memory even when it could not be written (the
-    /// journal's rule, BUG-58 r2): the next change writes it then, and until then what is read
+    /// journal's rule): the next change writes it then, and until then what is read
     /// has it. The second half of the answer is whether the file now has everything. Refused,
     /// as any change, while the file is set aside.
     #[allow(
@@ -302,7 +302,7 @@ where
         inner.unsaved = false;
     }
 
-    /// «Try again» (the analyst, BUG-204): the file set aside goes back under its own name and
+    /// «Try again» (the analyst): the file set aside goes back under its own name and
     /// is read again — for a file another program only held for a while. One that still does not
     /// read is set aside again. Nothing is moved when a new file has taken its name since.
     pub fn try_again(&self) -> State {
@@ -348,7 +348,7 @@ where
     }
 }
 
-/// A cache file that the network can fill again (BUG-235: the chain's lock statuses, mined
+/// A cache file that the network can fill again (the chain's lock statuses, mined
 /// blocks, contact rescans, Platform marks, the token search): what `parse` makes of it, or
 /// `None` — no file, or one that did not read. One that did not read (the tries of [`Store`],
 /// too big, or `parse` refuses it) is set aside as `<name>.unreadable-<unix>`, with its name and
@@ -371,7 +371,7 @@ pub fn read_cache<T>(path: &Path, parse: impl FnOnce(&[u8]) -> Option<T>) -> Opt
     value
 }
 
-/// What the core does with any store's file that was set aside, whatever it holds (BUG-204).
+/// What the core does with any store's file that was set aside, whatever it holds.
 pub trait SetAsideFile {
     fn state(&self) -> State;
     /// [`Store::try_again`].
@@ -472,7 +472,7 @@ fn set_aside(path: &Path, reason: Unreadable) -> State {
     }
 }
 
-/// A list read entry by entry (TECH-json-file-aside, item 2): the entries this build reads, and
+/// A list read entry by entry (item 2): the entries this build reads, and
 /// those it cannot (a kind a newer build added), kept as they were and written back after the
 /// others. A file that is no list at all does not read.
 #[derive(Clone, Debug, PartialEq)]
@@ -551,7 +551,7 @@ mod tests {
         names
     }
 
-    /// BUG-235: a cache that does not read is moved aside — kept, never written over — and
+    /// A cache that does not read is moved aside — kept, never written over — and
     /// read as none; a missing one is none with nothing moved; a good one is read.
     #[test]
     fn a_cache_that_does_not_read_is_set_aside_not_written_over() {
@@ -617,7 +617,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// AC-T1: a file bigger than the limit is set aside for its size.
+    /// A file bigger than the limit is set aside for its size.
     #[test]
     fn a_file_too_big_is_set_aside() {
         let dir = dir("big-store");
@@ -637,7 +637,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// AC-T1: a damaged file is set aside, not written over, and a change to it is refused
+    /// A damaged file is set aside, not written over, and a change to it is refused
     /// until the person starts anew; a missing file is simply empty.
     #[test]
     fn a_damaged_file_is_set_aside_and_not_written() {
@@ -711,7 +711,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// AC-T1: a read that fails three times sets the file aside; one that fails once reads at
+    /// A read that fails three times sets the file aside; one that fails once reads at
     /// the second try.
     #[test]
     fn a_read_error_is_tried_three_times() {
@@ -748,7 +748,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// AC-T2: writers of one store at once each keep their change, through temporary files
+    /// Writers of one store at once each keep their change, through temporary files
     /// of their own.
     #[test]
     fn two_writers_at_once_keep_both_changes() {
@@ -781,7 +781,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// AC-T3: an entry of a kind this build does not know is read past, the others are there,
+    /// An entry of a kind this build does not know is read past, the others are there,
     /// and it is written back as it was.
     #[test]
     fn an_entry_of_an_unknown_kind_is_kept_as_it_was() {
@@ -820,7 +820,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// AC-T4: a write cut short between the temporary file and the rename leaves the old file
+    /// A write cut short between the temporary file and the rename leaves the old file
     /// whole, and the next write goes through a temporary file of its own.
     #[test]
     fn a_write_cut_short_leaves_the_old_file() {

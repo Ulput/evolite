@@ -20,7 +20,7 @@ pub struct App {
     pub keys: Option<(u32, u32)>,
     /// Unix seconds of the last sign-in.
     pub last_used: i64,
-    /// An App Connect v2 sign-in (FEAT-0023); `None` for one of the older kind. Files written
+    /// An App Connect v2 sign-in; `None` for one of the older kind. Files written
     /// before it read as `None`.
     #[serde(default)]
     pub session: Option<Session>,
@@ -42,7 +42,7 @@ pub struct Session {
     /// the list".
     #[serde(default)]
     pub disconnected_at: Option<i64>,
-    /// What the app had spent of its keys' budgets at the last read, credits (BUG-145): the
+    /// What the app had spent of its keys' budgets at the last read, credits: the
     /// next read's growth over it is a line in History. `None`: not read since this was kept.
     #[serde(default)]
     pub spent_seen: Option<u64>,
@@ -62,13 +62,13 @@ pub struct SessionKey {
     pub budget: u64,
     /// Block time, milliseconds.
     pub expires_at: u64,
-    /// BUG-302: credits the keys it renewed had spent, read just before the renewal; `None`: not
+    /// Credits the keys it renewed had spent, read just before the renewal; `None`: not
     /// known (a read that failed). A key kept before this was known: 0.
     #[serde(default = "known_zero")]
     pub spent_before: Option<u64>,
 }
 
-/// BUG-302: a key kept before `spent_before` was: its renewal carried nothing over.
+/// A key kept before `spent_before` was: its renewal carried nothing over.
 fn known_zero() -> Option<u64> {
     Some(0)
 }
@@ -84,7 +84,7 @@ pub struct Response {
 
 pub struct ConnectedApps {
     /// Read once, then kept up to date with what is written; a file that does not read is set
-    /// aside, never written over (BUG-212).
+    /// aside, never written over.
     store: Store<Entries<App>>,
 }
 
@@ -99,7 +99,7 @@ impl ConnectedApps {
         self.store.read(|e| e.known.clone())
     }
 
-    /// Whether the file read or was set aside (BUG-212).
+    /// Whether the file read or was set aside.
     pub fn state(&self) -> State {
         self.store.state()
     }
@@ -125,7 +125,7 @@ impl ConnectedApps {
         })
     }
 
-    /// FEAT-0045 R-9: a backup's apps merged in by app and identity, the later sign-in
+    /// A backup's apps merged in by app and identity, the later sign-in
     /// winning; written once, only when something changed. How many changed.
     pub fn merge(&self, from: &[App]) -> Result<usize, String> {
         self.store
@@ -201,7 +201,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// FEAT-0023: a file from before App Connect v2 still reads, and a v2 sign-in comes back as
+    /// A file from before App Connect v2 still reads, and a v2 sign-in comes back as
     /// it was kept.
     #[test]
     fn an_older_file_reads_and_a_v2_session_is_kept() {
@@ -289,7 +289,7 @@ mod tests {
             .collect()
     }
 
-    /// BUG-212: an app this build cannot read (a newer build's) stays in the file after a
+    /// An app this build cannot read (a newer build's) stays in the file after a
     /// change; a damaged file is set aside and a change refused.
     #[test]
     fn an_app_of_a_newer_build_stays_and_a_damaged_file_is_not_written_over() {

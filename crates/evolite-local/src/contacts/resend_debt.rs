@@ -1,4 +1,4 @@
-//! FEAT-0020-resend: the contact requests an identity of this wallet still owes after its DashPay
+//! The contact requests an identity of this wallet still owes after its DashPay
 //! pair was replaced. A contact whose request to us points to our disabled key cannot pay us
 //! until we send a new one; the batch after the key change sends them, and what it could not
 //! is kept here, to be sent with «Send requests again» (and a password). Public data only
@@ -16,7 +16,7 @@ pub enum Owed {
     /// After a change of keys not known to have gone through: shown, and so sendable, once a
     /// read shows the change; dropped if it did not land.
     Waiting,
-    /// Platform refused it by the unique index at the last version of the reference (R-11): no
+    /// Platform refused it by the unique index at the last version of the reference: no
     /// new request can go to this contact. Not counted, no button.
     Blocked,
 }
@@ -43,7 +43,7 @@ impl ResendDebt {
     }
 
     /// The file, for «Local files»: one that does not read is set aside and said so, not read
-    /// as nothing owed in silence (review r1 S2).
+    /// as nothing owed in silence.
     pub fn store(&self) -> &crate::json_file::Store<crate::json_file::Entries<Row>> {
         &self.store
     }
@@ -131,7 +131,7 @@ mod tests {
         }
     }
 
-    /// FEAT-0020-resend AC-T3: what was owed is on disk — a new instance on the same file sees
+    /// What was owed is on disk — a new instance on the same file sees
     /// it — and a request sent is no longer owed.
     #[test]
     fn what_is_owed_outlives_the_run() {

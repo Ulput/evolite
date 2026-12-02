@@ -2,7 +2,7 @@
 //! person's notes and the small JSON files beside the store. Nothing here talks to the chain.
 
 #![forbid(unsafe_code)]
-// TECH-quality-stage1: a panic in the core is a lost operation — no unwrap/expect outside tests
+// a panic in the core is a lost operation — no unwrap/expect outside tests
 // (clippy.toml allows them there); each kept one says why it cannot fail.
 #![warn(clippy::unwrap_used, clippy::expect_used)]
 

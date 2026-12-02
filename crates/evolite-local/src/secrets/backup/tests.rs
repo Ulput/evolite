@@ -66,7 +66,7 @@ fn full() -> Contents {
     }
 }
 
-/// AC-T-B1: what is sealed opens with the same seed on the same network, every section as it
+/// What is sealed opens with the same seed on the same network, every section as it
 /// was.
 #[test]
 fn a_file_opens_with_its_own_wallet() {
@@ -136,7 +136,7 @@ fn a_damaged_file_is_refused() {
     assert_eq!(damaged(b"not json"), Some(OpenError::Damaged));
 }
 
-/// AC-A10 (R-11): a file of a newer version is refused as such, before anything else.
+/// A file of a newer version is refused as such, before anything else.
 #[test]
 fn a_newer_file_is_refused() {
     let key = BackupKey::of(&seed(1));
@@ -147,7 +147,7 @@ fn a_newer_file_is_refused() {
     assert_eq!(open(&key, "testnet", &bytes).err(), Some(OpenError::Newer));
 }
 
-/// AC-A2 (the byte guard): the file holds neither the seed nor its key — raw or in hex — and
+/// The file holds neither the seed nor its key — raw or in hex — and
 /// says nothing of the wallet but its fingerprint.
 #[test]
 fn the_file_has_no_seed_and_no_key() {
@@ -163,7 +163,7 @@ fn the_file_has_no_seed_and_no_key() {
     assert!(!has(b"Rent for May") && !has(b"yExchange") && !has(b"alice"));
 }
 
-/// AC-T-B2: the sections a file has are [`SECTIONS`], no more — no vault, no unfinished
+/// The sections a file has are [`SECTIONS`], no more — no vault, no unfinished
 /// operations, no network's history.
 #[test]
 fn the_file_has_its_sections_and_no_others() {
@@ -179,7 +179,7 @@ fn the_file_has_its_sections_and_no_others() {
 
 /// AC-T-B3, AC-A8: notes — the later record wins, a tie keeps this side's, a later deletion
 /// here is not undone by an older note there, a later deletion there removes it here; the
-/// same file again changes nothing (AC-A4).
+/// same file again changes nothing.
 #[test]
 fn notes_merge_by_time_and_a_deletion_stays() {
     let mut here: BTreeMap<String, Note> = [
@@ -224,7 +224,7 @@ fn notes_merge_by_time_and_a_deletion_stays() {
     assert_eq!((again.added, again.newer), (0, 0));
 }
 
-/// AC-A8: the address book by address, this side's name kept; hidden requests a union; apps by
+/// The address book by address, this side's name kept; hidden requests a union; apps by
 /// app and identity, the later sign-in winning; names by the later read. A repeat adds nothing.
 #[test]
 fn the_other_sections_merge_without_losses() {
@@ -366,7 +366,7 @@ fn a_restored_unwritten_link_is_checked_before_it_is_offered() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// AC-A11 (R-12): the sixth automatic copy lets the oldest of this wallet's go; a copy of
+/// The sixth automatic copy lets the oldest of this wallet's go; a copy of
 /// another wallet with an automatic copy's name, a manual copy and a file that is no backup stay;
 /// two copies of one day get names of their own; a copy is due weekly.
 #[test]

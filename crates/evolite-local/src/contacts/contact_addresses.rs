@@ -5,7 +5,7 @@
 //! marks them either), and the next payment would go to an address already paid. This
 //! file remembers them; before a payment they are marked used again. Public data only (identity
 //! ids and addresses). A missing file is none remembered; one that does not read is set aside,
-//! never written over (BUG-212).
+//! never written over.
 
 use crate::json_file::{State, Store};
 use std::collections::BTreeMap;
@@ -19,7 +19,7 @@ pub struct ContactAddresses {
     store: Store<Paid>,
     /// What the wallet's own sent payments show paid to contacts' keys ([`Self::saw`]): in
     /// memory too, so that a file set aside or started over never lets a payment go to one of
-    /// them again (BUG-212, the architect).
+    /// them again (the architect).
     seen: std::sync::Mutex<Paid>,
 }
 
@@ -48,7 +48,7 @@ impl ContactAddresses {
     }
 
     /// The wallet's sent Core payments to addresses of contacts' keys, as `(contact,
-    /// address)` (BUG-212): kept in memory, and written to the file where it lacks them — so a
+    /// address)`: kept in memory, and written to the file where it lacks them — so a
     /// file started over, or one written by a run that crashed before its write, is rebuilt from
     /// the history. Nothing is written while the file is set aside.
     pub fn saw(&self, payments: &[(String, String)]) {
@@ -74,13 +74,13 @@ impl ContactAddresses {
         });
     }
 
-    /// Whether the file read or was set aside (BUG-212).
+    /// Whether the file read or was set aside.
     pub fn state(&self) -> State {
         self.store.state()
     }
 
     /// The file, for «Try again» and «Start over».
-    /// FEAT-0045 R-9: a backup's paid addresses added (a union: an address paid stays paid).
+    /// A backup's paid addresses added (a union: an address paid stays paid).
     /// How many were added.
     pub fn merge_backup(&self, from: &Paid) -> Result<usize, String> {
         self.store()
@@ -163,7 +163,7 @@ mod tests {
             .collect()
     }
 
-    /// BUG-212: a file that does not read is set aside, not written over by the next address;
+    /// A file that does not read is set aside, not written over by the next address;
     /// «Start over» begins a new one and the old one stays.
     #[test]
     fn a_file_that_does_not_read_is_never_written_over() {
@@ -185,7 +185,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-212 (the architect): what the sent payments show paid counts while the file is set
+    /// What the sent payments show paid counts while the file is set
     /// aside, and fills a file started over.
     #[test]
     fn sent_payments_rebuild_the_paid_addresses() {

@@ -1,10 +1,10 @@
 //! The wrong-password count of each wallet of this computer, kept in the wallet's folder
-//! (`unlock-attempts.json`, FEAT-0002 AC-T1): `{"failures": n, "waitUntil": unix-seconds|null}`.
+//! (`unlock-attempts.json`): `{"failures": n, "waitUntil": unix-seconds|null}`.
 //! Not a secret; it goes with the folder when the wallet is deleted. A missing file is no
 //! count; a damaged one too (one line in the journal) — whoever can edit it can take the vault
 //! itself, so failing open costs nothing (Q-T2).
 //!
-//! Every password of the wallet counts here as one (FEAT-0004, R-31): the unlock, «Open …»,
+//! Every password of the wallet counts here as one: the unlock, «Open …»,
 //! the phrase and a key shown, the password changed, a deletion, a setting weakened and every
 //! spend that asks it (`spend_gate`) — through [`Attempts::begin`] / [`Attempts::record`]. Only a
 //! spend that asks no password (the setting off) touches no count.
@@ -51,7 +51,7 @@ impl Attempts {
     }
 
     /// When the pause of wallet `id` ends, if one lasts at `now`. An end cut down by a clock set
-    /// back is written to the file at once (R-31 item 4), so after a restart it is not longer.
+    /// back is written to the file at once, so after a restart it is not longer.
     pub fn check(&mut self, id: &str, now: u64) -> Option<u64> {
         let kept = self.ledger.get(id);
         let until = self.ledger.until(id, now, Instant::now());
@@ -163,7 +163,7 @@ mod tests {
         for _ in 0..4 {
             fail(&mut a, "w1", NOW);
         }
-        // The 5th: counted on the disk before the password is checked (AC-T2).
+        // The 5th: counted on the disk before the password is checked.
         let before = a.begin("w1", NOW).unwrap();
         let mut again = Attempts::read(&root, ["w1"]);
         assert_eq!(again.failures("w1"), 5);

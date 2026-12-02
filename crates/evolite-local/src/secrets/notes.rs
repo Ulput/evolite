@@ -1,21 +1,21 @@
-//! Payment notes (FEAT-0003): what the person wrote to an operation of the history, kept only
-//! on this computer, encrypted, in `wallets/<network>/<id>/notes.enc` (AC-T1).
+//! Payment notes: what the person wrote to an operation of the history, kept only
+//! on this computer, encrypted, in `wallets/<network>/<id>/notes.enc`.
 //!
 //! - The file: `{"format":"evolite/notes/v1","nonce":<hex, 12 bytes>,"ciphertext":<hex>}`;
 //!   inside, JSON `{"<key>": {"text": "...", "rate"?: {...}, "updated": <unix>}, ...}`.
-//!   `rate` is the rate at the time of the operation (FEAT-0008, АРХ-1), only while «Fiat
+//!   `rate` is the rate at the time of the operation (АРХ-1), only while «Fiat
 //!   rate» is on; an entry may have a rate and an empty text. `text` is always written, so
-//!   an older evolite still reads the file. `transfer` (FEAT-0012): the operation is a move
+//!   an older evolite still reads the file. `transfer`: the operation is a move
 //!   of the person's own money for the CSV's tax category, written only when set; an entry
 //!   stays while it has a text, a rate or this flag.
 //! - AES-256-GCM with a fresh nonce for every write; the associated data is the format and the
 //!   wallet id, so one wallet's file does not open as another's.
 //! - The key: HKDF-SHA256 of the phrase's BIP-39 seed, salted with the wallet id, info
 //!   `evolite/notes/v1`. Not the vault's key: that one comes from the password, and changing
-//!   the password must not lose the notes (AC-T8). Derived once when the wallet opens, kept in
+//!   the password must not lose the notes. Derived once when the wallet opens, kept in
 //!   memory while it is open (zeroed when dropped), never written anywhere.
 //! - A file that does not open (not JSON, another format, a wrong tag) is never written over:
-//!   it is renamed to `notes.enc.unreadable-<unix>` and new notes go to a new file (AC-T5).
+//!   it is renamed to `notes.enc.unreadable-<unix>` and new notes go to a new file.
 //! - A file that is there but could not be read now (held by another program, no access, too
 //!   big) is left where it is, and nothing is written at all until a later open reads it:
 //!   every change is refused ([`NoteError::NotRead`]), so its notes are never written over.
@@ -62,9 +62,8 @@ struct Envelope {
     ciphertext: String,
 }
 
-/// One note — `notes/v1`, the record the backup file (FEAT-0045) and the copy in Platform
-/// (FEAT-0024) share, so that both merge by one rule ([`merge`]). Its text is zeroed when
-/// dropped: a lock leaves none in memory.
+/// One note — `notes/v1`, the record the backup file and the copy in Platform share, so that both
+/// merge by one rule ([`merge`]). Its text is zeroed when dropped: a lock leaves none in memory.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Note {
     /// Empty where the entry only keeps a rate.
@@ -72,12 +71,12 @@ pub struct Note {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate: Option<Rate>,
-    /// FEAT-0012 (АРХ-1): the operation moved the person's own money — «Transfer in» or
+    /// The operation moved the person's own money — «Transfer in» or
     /// «Transfer out» in place of «Income» or «Expense». An older evolite skips the field.
     #[serde(default, skip_serializing_if = "is_false")]
     pub transfer: bool,
     pub updated: Timestamp,
-    /// FEAT-0045 (AC-T-B3): the note was deleted at `updated` — a mark with no text, no rate
+    /// The note was deleted at `updated` — a mark with no text, no rate
     /// and no flag, so that an older copy does not bring it back. An older evolite reads it as
     /// an entry with nothing in it.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -108,7 +107,7 @@ pub struct Merged {
     pub kept: usize,
 }
 
-/// FEAT-0045 R-9 (AC-T-B3): `from` merged into `here`, record by record — the later one wins, a
+/// `from` merged into `here`, record by record — the later one wins, a
 /// tie keeps this side's, and a deletion is a record like any other, so an older note does not
 /// come back over a later deletion. Merging the same records again changes nothing.
 pub fn merge(here: &mut BTreeMap<String, Note>, from: &BTreeMap<String, Note>) -> Merged {
@@ -141,7 +140,7 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
-/// The rate at the time of an operation, as the file keeps it (FEAT-0008).
+/// The rate at the time of an operation, as the file keeps it.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Rate {
     pub currency: String,
@@ -195,7 +194,7 @@ pub struct Notes {
     /// The file there did not open and was put aside this time (`Wallet::notes_error`).
     unreadable: bool,
     /// The file there could not be read now and is left as it is: no write until a later open
-    /// reads it (review r1 must 1).
+    /// reads it.
     not_read: bool,
 }
 
@@ -382,14 +381,14 @@ impl Notes {
             .filter(|t| !t.is_empty())
     }
 
-    /// The rate kept at the time of the operation `key` (FEAT-0008).
+    /// The rate kept at the time of the operation `key`.
     pub fn rate(&self, key: &str) -> Option<FiatRate> {
         self.all.get(key)?.rate.as_ref().map(FiatRate::from)
     }
 
     /// Keeps `rate` for each of `keys` (one write for all): a payment's own rate
     /// (`replace`) takes the place of one kept before; an operation first seen keeps the first
-    /// it got (AC-T6). The text of a note there stays.
+    /// it got. The text of a note there stays.
     pub fn set_rates(
         &mut self,
         keys: &[String],
@@ -427,12 +426,12 @@ impl Notes {
         self.all.values().any(|n| !n.deleted)
     }
 
-    /// FEAT-0045: every record, the deletions' marks too, for the backup file.
+    /// Every record, the deletions' marks too, for the backup file.
     pub fn records(&self) -> BTreeMap<String, Note> {
         self.all.clone()
     }
 
-    /// FEAT-0045 R-9: `from` merged in ([`merge`]), written before it is kept in memory — a
+    /// `from` merged in ([`merge`]), written before it is kept in memory — a
     /// failed write changes nothing. Nothing is written when nothing changed (a repeat).
     pub fn merge(&mut self, from: &BTreeMap<String, Note>) -> Result<Merged, NoteError> {
         let mut all = self.all.clone();
@@ -478,7 +477,7 @@ impl Notes {
                 );
             }
             // No note: an entry that also keeps a rate or the tax category's flag stays with
-            // them alone (FEAT-0012: deleting a note keeps the category).
+            // them alone (deleting a note keeps the category).
             None => match all.get_mut(key) {
                 None => return Ok(()),
                 Some(note) if note.rate.is_some() || note.transfer => {
@@ -494,7 +493,7 @@ impl Notes {
                 Some(_) if key.starts_with("pending:") => {
                     all.remove(key);
                 }
-                // FEAT-0045 (AC-T-B3): the deletion's mark, not nothing.
+                // The deletion's mark, not nothing.
                 Some(_) => {
                     all.insert(key.to_owned(), Note::deleted_now());
                 }
@@ -503,12 +502,12 @@ impl Notes {
         self.write(all)
     }
 
-    /// Whether the operation `key` is marked a move of the person's own money (FEAT-0012).
+    /// Whether the operation `key` is marked a move of the person's own money.
     pub fn transfer(&self, key: &str) -> bool {
         self.all.get(key).is_some_and(|n| n.transfer)
     }
 
-    /// Marks the operation `key` a move of the person's own money, or not (FEAT-0012),
+    /// Marks the operation `key` a move of the person's own money, or not,
     /// written to the file before it is kept in memory: a failed write changes nothing. An
     /// entry left with no text, no rate and no flag goes.
     pub fn set_transfer(&mut self, key: &str, transfer: bool) -> Result<(), NoteError> {
@@ -547,7 +546,7 @@ impl Notes {
     }
 
     fn write(&mut self, all: BTreeMap<String, Note>) -> Result<(), NoteError> {
-        // Every change comes here: a file that was not read stays as it is (review r1 must 1).
+        // Every change comes here: a file that was not read stays as it is.
         if self.not_read {
             return Err(NoteError::NotRead);
         }
@@ -590,7 +589,7 @@ impl Notes {
 
     /// The lines [`Self::bind`] needs out of the history: none when no note waits (the usual
     /// case), else only those made since the oldest waiting send. Taken on the loop and small,
-    /// so that the binding and its write go off it (AC-T9).
+    /// so that the binding and its write go off it.
     pub fn lines_to_bind(&self, history: &[Activity]) -> Option<Vec<Activity>> {
         let mut waiting = self
             .all
@@ -650,7 +649,7 @@ impl Notes {
                     if note.rate.is_none() {
                         note.rate = all.get(&line.key).and_then(|n| n.rate.clone());
                     }
-                    // The line's tax category stays (FEAT-0012).
+                    // The line's tax category stays.
                     note.transfer |= all.get(&line.key).is_some_and(|n| n.transfer);
                     all.insert(line.key.clone(), note);
                 }
@@ -809,7 +808,7 @@ mod tests {
     #[test]
     fn the_key_comes_from_the_seed_not_the_password() {
         // The vault's password is not an input at all: the same seed and wallet give the same
-        // key, so a changed password reads the same notes (AC-T8).
+        // key, so a changed password reads the same notes.
         assert_eq!(*key_of(&seed(1), WALLET), *key_of(&seed(1), WALLET));
         assert_ne!(*key_of(&seed(1), WALLET), *key_of(&seed(2), WALLET));
         assert_ne!(*key_of(&seed(1), WALLET), *key_of(&seed(1), "cd34"));
@@ -1169,7 +1168,7 @@ mod tests {
 
     #[test]
     fn notes_without_rates_have_no_rate_field() {
-        // AC-T1: with «Fiat rate» off nothing writes a rate, and the file has none.
+        // With «Fiat rate» off nothing writes a rate, and the file has none.
         let dir = dir("no-rate");
         let path = dir.join("notes.enc");
         let mut notes = Notes::open(path.clone(), &seed(1), WALLET);
@@ -1180,7 +1179,7 @@ mod tests {
 
     #[test]
     fn a_file_of_before_the_rate_still_opens() {
-        // A v1 file written before FEAT-0008: `text` and `updated` only.
+        // A v1 file written before the payment's rate was kept: `text` and `updated` only.
         let dir = dir("old-file");
         let path = dir.join("notes.enc");
         let notes = Notes::open(path.clone(), &seed(1), WALLET);
@@ -1226,7 +1225,7 @@ mod tests {
         notes.set_rates(&["pool:7".into()], &usd(1), false).unwrap();
         notes.bind(std::slice::from_ref(&line));
         assert_eq!(notes.rate("pool:7"), Some(usd(9)));
-        // One that never comes goes with its rate (AC-T5).
+        // One that never comes goes with its rate.
         notes.set_pending(
             Pending::Pool,
             (1, t - PENDING_WAIT - 1),
@@ -1237,7 +1236,7 @@ mod tests {
         assert!(!notes.all.keys().any(|k| k.starts_with("pending:")));
         std::fs::remove_dir_all(dir).unwrap();
     }
-    /// AC-T3 (FEAT-0012): the tax category's flag alone is an entry, read back after a restart.
+    /// The tax category's flag alone is an entry, read back after a restart.
     #[test]
     fn a_transfer_alone_is_kept_and_read_back() {
         let dir = dir("transfer");
@@ -1254,8 +1253,8 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// AC-T3: deleting the note keeps the flag; taking the flag off an entry with nothing
-    /// else deletes it (leaving its mark, FEAT-0045); with a note or a rate the entry stays.
+    /// Deleting the note keeps the flag; taking the flag off an entry with nothing
+    /// else deletes it (leaving its mark); with a note or a rate the entry stays.
     #[test]
     fn a_note_and_the_transfer_go_apart() {
         let dir = dir("transfer-note");
@@ -1272,7 +1271,7 @@ mod tests {
         assert!(Notes::open(path.clone(), &seed(1), WALLET).transfer("core:aa"));
         notes.set_transfer("core:aa", false).unwrap();
         assert!(!notes.any(), "nothing left: the entry goes");
-        // FEAT-0045: what is left is the deletion's mark, with nothing in it.
+        // What is left is the deletion's mark, with nothing in it.
         assert_eq!(inner(&path)["core:aa"]["deleted"], true);
         assert_eq!(inner(&path)["core:aa"]["text"], "");
         // With a note or a rate the entry stays without the flag, and the file has no field.
@@ -1296,7 +1295,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// AC-T3: a file of before FEAT-0012 opens with no flag; a failed write keeps it as it was.
+    /// A file of before the tax category opens with no flag; a failed write keeps it as it was.
     #[test]
     fn a_file_without_the_transfer_reads_as_none_and_a_failed_write_changes_nothing() {
         let dir = dir("transfer-old");
@@ -1313,7 +1312,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// A pool send's note moving to its line keeps the line's tax category (FEAT-0012).
+    /// A pool send's note moving to its line keeps the line's tax category.
     #[test]
     fn binding_a_waiting_note_keeps_the_lines_transfer() {
         let dir = dir("transfer-bind");
@@ -1328,7 +1327,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// FEAT-0045 (AC-T-B3): a deleted note leaves its mark — not shown, not counted, in the
+    /// A deleted note leaves its mark — not shown, not counted, in the
     /// records for the backup — so an older copy merged in does not bring it back; a new note
     /// over the mark is a note again, and a copy deleted later takes it away. A send's note
     /// waiting for its line leaves none. Mutant: `set(None)` removing the entry.

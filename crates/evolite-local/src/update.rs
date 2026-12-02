@@ -17,10 +17,10 @@ use serde::Deserialize;
 /// signed file wins (review r1, answer 4: a list, GitHub only for the beta).
 pub const PLACES: &[&str] = &["https://github.com/Ulput/evolite/releases/latest/download/"];
 
-/// The whole request may take this long (review r1).
+/// The whole request may take this long.
 pub const TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Neither file may be longer (review r1): a real `latest.json` is under 2 KB.
+/// Neither file may be longer: a real `latest.json` is under 2 KB.
 pub const MAX_BYTES: u64 = 64 * 1024;
 
 /// The evolite release keys built in, from the API (About shows them too):
@@ -29,8 +29,7 @@ pub use evolite_api::RELEASE_KEYS as KEYS;
 
 /// Whether `bytes` (the file `file`) are signed, with `signature` (a `.minisig`'s text), by one of
 /// `keys`. Only prehashed signatures (`ED`, minisign's default) are taken, and the trusted comment
-/// — covered by the signature — must name `file`, so a signature of another file does not pass
-/// (review r1).
+/// — covered by the signature — must name `file`, so a signature of another file does not pass.
 pub fn signed_by(bytes: &[u8], signature: &str, file: &str, keys: &[&str]) -> Result<(), String> {
     use minisign_verify::{PublicKey, Signature};
     let signature = Signature::decode(signature).map_err(|e| format!("signature: {e}"))?;
@@ -103,7 +102,7 @@ pub fn is_newer(latest: &str, own: &str) -> bool {
 }
 
 /// Whether `latest` (a release's date) may be believed after `seen`, the newest date already
-/// taken from a signed file: an older one is a replay of an old signed file (review r1).
+/// taken from a signed file: an older one is a replay of an old signed file.
 pub fn not_older(latest: &str, seen: Option<&str>) -> bool {
     // `YYYY-MM-DD` orders as text.
     seen.is_none_or(|seen| latest >= seen)
@@ -120,7 +119,7 @@ pub enum Refused {
     Unreachable,
     BadSignature,
     BadFile,
-    /// Signed, but older than a file already believed (review r1).
+    /// Signed, but older than a file already believed.
     Replay,
 }
 
@@ -142,7 +141,7 @@ pub fn check(seen: Option<&str>) -> Result<Latest, Refused> {
     check_with(seen, KEYS, read)
 }
 
-/// [`check`] with the keys and the reader given: tests never ask the network (review r1).
+/// [`check`] with the keys and the reader given: tests never ask the network.
 fn check_with(
     seen: Option<&str>,
     keys: &[&str],

@@ -1,19 +1,19 @@
-//! The wallet's claims on contested DPNS names (FEAT-0021, АРХ-1 and АРХ-5): which identity asked
+//! The wallet's claims on contested DPNS names (АРХ-1 and АРХ-5): which identity asked
 //! for which label, when, when its masternode vote should end, the last tally read and, once the
 //! network has told it, the result. The vote's answer has no end time, and platform-wallet lists a
 //! contested name as soon as it is sent, so this file is what says a name is still in the vote.
 //! Public data only (identity ids, labels, times, vote counts). Also the pure rules over it: what a
-//! name check answers (AC-T1), where a request stands by the clock (AC-T2), and whether a lost or
-//! blocked name is still shown (R-12, AC-T17).
+//! name check answers, where a request stands by the clock, and whether a lost or
+//! blocked name is still shown.
 
 use evolite_api::{NameCheck, NameState, Timestamp};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-/// How long a lost or blocked name stays among the identity's names after its result (R-12).
+/// How long a lost or blocked name stays among the identity's names after its result.
 pub const SHOWN_AFTER_RESULT: i64 = 30 * 86_400;
 /// How long the request itself is kept after its result: the contest card opened from History
-/// reads it (R-12).
+/// reads it.
 pub const KEPT_AFTER_RESULT: i64 = 90 * 86_400;
 
 /// How a vote ended, as the network proved it.
@@ -48,45 +48,45 @@ pub struct NameRequest {
     pub ends_about: Timestamp,
     #[serde(default)]
     pub tally: Tally,
-    /// The fund paid, in duffs, for the History line and «the fund was not returned» (R-12).
+    /// The fund paid, in duffs, for the History line and «the fund was not returned».
     #[serde(default)]
     pub fund: i64,
     /// The result and when this computer first had it proved (`result_at`, R-12).
     #[serde(default)]
     pub result: Option<(Outcome, Timestamp)>,
-    /// «Hide» was pressed (R-12): the row is no longer shown; nothing else changes.
+    /// «Hide» was pressed: the row is no longer shown; nothing else changes.
     #[serde(default)]
     pub hidden: bool,
-    /// Every claim and its votes, the winner, and when they were read with proof (N5).
+    /// Every claim and its votes, the winner, and when they were read with proof.
     #[serde(default)]
     pub contenders: Vec<(String, u32)>,
     #[serde(default)]
     pub winner: Option<String>,
     #[serde(default)]
     pub checked_at: Option<Timestamp>,
-    /// Overview's notice closed with «×»: of the vote, and of its result (review r1, Should 1).
+    /// Overview's notice closed with «×»: of the vote, and of its result.
     #[serde(default)]
     pub notice_closed: bool,
     #[serde(default)]
     pub result_notice_closed: bool,
-    /// The link «where my identity is confirmed» (АРХ-6) and whether it is written (AC-T12).
+    /// The link «where my identity is confirmed» (АРХ-6) and whether it is written.
     #[serde(default)]
     pub link: Option<String>,
     #[serde(default)]
     pub link_written: bool,
-    /// FEAT-0045 (the architect, 2026-11-21): taken from a backup with its link «not written» —
+    /// Taken from a backup with its link «not written» —
     /// a copy may be older than the link. Not offered to write again until the network has been
     /// read ([`NameRequest::link_seen`]); never written by itself.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub link_unchecked: bool,
-    /// Rebuilt from the contest by a check of the name (BUG-204), not written when it was sent:
+    /// Rebuilt from the contest by a check of the name, not written when it was sent:
     /// `sent_at` is the claim's time as the contest has it, or the check's.
     #[serde(default)]
     pub restored: bool,
 }
 
 impl NameRequest {
-    /// What the contest card shows of it (N5).
+    /// What the contest card shows of it.
     pub fn contest(&self, now: Timestamp) -> evolite_api::NameContest {
         evolite_api::NameContest {
             contenders: self.contenders.clone(),
@@ -103,7 +103,7 @@ impl NameRequest {
         }
     }
 
-    /// «×» on Overview's notice (Should 1): the vote's while it runs, the result's once there is
+    /// «×» on Overview's notice: the vote's while it runs, the result's once there is
     /// one — the result is another notice and shows anew.
     pub fn close_notice(&mut self) {
         if self.result.is_some() {
@@ -125,7 +125,7 @@ impl NameRequest {
         };
         self.checked_at = Some(now);
     }
-    /// Where it stands at `now` (AC-T2): the result once the network told it; before that, in the
+    /// Where it stands at `now`: the result once the network told it; before that, in the
     /// vote until its estimated end, then waiting for the result. The clock never makes a result.
     pub fn state(&self, now: Timestamp) -> NameState {
         match self.result {
@@ -146,7 +146,7 @@ impl NameRequest {
         }
     }
 
-    /// Whether the identity's names show it at `now` (AC-T17): a lost or blocked one until 30 days
+    /// Whether the identity's names show it at `now`: a lost or blocked one until 30 days
     /// after its result, that day included, unless hidden; any other always. A clock set back
     /// does not bring a hidden one back.
     pub fn shown(&self, now: Timestamp) -> bool {
@@ -158,7 +158,7 @@ impl NameRequest {
         }
     }
 
-    /// Takes a proved vote state read at `now` (AC-T4, AC-T7): the tally, and the result once the
+    /// Takes a proved vote state read at `now`: the tally, and the result once the
     /// network has one — said back only the first time (`result_at` is then `now`, R-12). A
     /// request that has its result does not change any more.
     pub fn read(&mut self, contest: &ContestSnapshot, now: Timestamp) -> Option<Outcome> {
@@ -182,7 +182,7 @@ impl NameRequest {
         self.identity == identity && same_name(&self.label, label)
     }
 
-    /// FEAT-0045: what the network says of a link to check: `found` — the link's URL there, if
+    /// What the network says of a link to check: `found` — the link's URL there, if
     /// any. There: written, nothing offered. Not there: «not written», the retry offered (on a
     /// press only).
     pub fn link_seen(&mut self, found: Option<&str>) {
@@ -194,7 +194,7 @@ impl NameRequest {
     }
 }
 
-/// One name to DPNS: the same in lower case and its homograph-safe form (R-6).
+/// One name to DPNS: the same in lower case and its homograph-safe form.
 pub fn same_name(a: &str, b: &str) -> bool {
     let form = |l: &str| evolite_common::dpns::normalized(&l.to_lowercase());
     form(a) == form(b)
@@ -310,9 +310,9 @@ pub fn classify(
     }
 }
 
-/// Whether a claim on a contested name may be sent (FEAT-0021): only one the check finds
-/// claimable, and only for a fund no higher than the one agreed to in the review (R-2, BUG-108:
-/// what is promised is never less than what is charged). Nothing is sent otherwise.
+/// Whether a claim on a contested name may be sent: only one the check finds claimable, and only
+/// for a fund no higher than the one agreed to in the review (what is promised is never less than
+/// what is charged). Nothing is sent otherwise.
 pub fn judge_claim(
     check: NameCheck,
     fund_now: evolite_api::Duffs,
@@ -328,7 +328,7 @@ pub fn judge_claim(
 }
 
 impl NameRequest {
-    /// The request kept once `identity`'s claim on `label` is in (FEAT-0021): its window and
+    /// The request kept once `identity`'s claim on `label` is in: its window and
     /// estimated end run from the contest's start, its first claim, which is ours when we opened
     /// it (`contest` then has no claim but ours, or none yet).
     pub fn new(
@@ -373,7 +373,7 @@ impl NameRequest {
     }
 }
 
-/// BUG-204 (the architect): the wallet's request on `label` the contest shows and `kept` lacks —
+/// The wallet's request on `label` the contest shows and `kept` lacks —
 /// the requests' file was set aside or started over — rebuilt from the contest, with no
 /// transition and no payment, marked [`NameRequest::restored`]. `wallet`: the wallet's identities;
 /// `fund`: the contest's fund (one for the label). `None` when no claim of the wallet is in the
@@ -408,7 +408,7 @@ pub fn restored(
     Some(request)
 }
 
-/// Lays the wallet's requests over `identity`'s names as listed (FEAT-0021, AC-T3): a request's
+/// Lays the wallet's requests over `identity`'s names as listed: a request's
 /// state wins over the list, which platform-wallet fills with a contested name the moment it is
 /// sent; a request not in the list joins it; a lost or blocked one hidden or past its 30 days
 /// stays, not listed. The primary name is the first one the identity owns.
@@ -422,7 +422,7 @@ pub fn apply(
         let at = names
             .iter()
             .position(|n| same_name(&n.label, &request.label));
-        // A hidden or expired one stays, not listed: History still opens its card (AC-T19).
+        // A hidden or expired one stays, not listed: History still opens its card.
         match at {
             Some(i) => {
                 names[i].state = request.state(now);
@@ -442,8 +442,8 @@ pub fn apply(
     }
 }
 
-/// The file, in the wallet's folder: one for the wallet, so that its changes take turns
-/// (BUG-213) — every change reads, changes and writes as one step.
+/// The file, in the wallet's folder: one for the wallet, so that its changes take turns — every
+/// change reads, changes and writes as one step.
 pub struct NameRequests {
     store: crate::json_file::Store<crate::json_file::Entries<NameRequest>>,
 }
@@ -456,12 +456,12 @@ impl NameRequests {
     }
 
     /// Every request kept. A missing file is none; one that does not read is set aside, never
-    /// written over (BUG-212), and reads as none until «Try again» or «Start over».
+    /// written over, and reads as none until «Try again» or «Start over».
     pub fn load(&self) -> Vec<NameRequest> {
         self.store.read(|e| e.known.clone())
     }
 
-    /// Whether the file read or was set aside (BUG-212).
+    /// Whether the file read or was set aside.
     pub fn state(&self) -> crate::json_file::State {
         self.store.state()
     }
@@ -471,7 +471,7 @@ impl NameRequests {
         &self.store
     }
 
-    /// FEAT-0045 R-9: a backup's requests added — one of the same identity and name here stays
+    /// A backup's requests added — one of the same identity and name here stays
     /// as it is. A link «not written» comes as one to check ([`NameRequest::link_unchecked`]).
     /// How many were added.
     pub fn merge_backup(&self, from: &[NameRequest]) -> Result<usize, String> {
@@ -515,7 +515,7 @@ impl NameRequests {
         label: &str,
         change: impl FnOnce(&mut NameRequest),
     ) -> Result<bool, String> {
-        // One step under the store's lock (BUG-213): «Hide» and a vote's result at once both stay.
+        // One step under the store's lock: «Hide» and a vote's result at once both stay.
         self.change(|all| {
             let Some(request) = all.iter_mut().find(|r| r.is(identity, label)) else {
                 return (false, false);
@@ -527,7 +527,7 @@ impl NameRequests {
         })
     }
 
-    /// «Hide» (R-12, AC-T18): only a lost or blocked request of this identity; again is no error.
+    /// «Hide»: only a lost or blocked request of this identity; again is no error.
     /// False, and nothing written, when there is no such request.
     pub fn hide(&self, identity: &str, label: &str) -> Result<bool, String> {
         self.change(|all| {
@@ -595,7 +595,7 @@ mod tests {
         }
     }
 
-    /// AC-T1: every one of the seven answers, from the domain and the vote state alone.
+    /// Every one of the seven answers, from the domain and the vote state alone.
     #[test]
     fn a_name_check_answers_from_the_domain_and_the_vote_state() {
         let wallet = vec![("A".to_string(), 0), ("B".to_string(), 1)];
@@ -675,7 +675,7 @@ mod tests {
         );
     }
 
-    /// AC-T2: in the vote, then waiting by the clock; a result only from the network.
+    /// In the vote, then waiting by the clock; a result only from the network.
     #[test]
     fn a_request_moves_by_the_clock_but_its_result_comes_only_from_the_network() {
         let r = request(None);
@@ -715,7 +715,7 @@ mod tests {
         assert_eq!(ContestSnapshot::default().outcome_for("A"), None);
     }
 
-    /// AC-T17: lost and blocked rows until 30 days after the result, that day included; hidden
+    /// Lost and blocked rows until 30 days after the result, that day included; hidden
     /// ones never; the others always; a clock set back brings no hidden row back.
     #[test]
     fn a_lost_or_blocked_name_is_shown_for_thirty_days_unless_hidden() {
@@ -742,7 +742,7 @@ mod tests {
         );
     }
 
-    /// AC-T18 (the file's part): «Hide» is written and read back; only a lost or blocked request of
+    /// «Hide» is written and read back; only a lost or blocked request of
     /// that identity; again is no error; nothing is written for another identity or label.
     #[test]
     fn hide_is_kept_across_loads_and_only_for_a_finished_request_of_that_identity() {
@@ -779,7 +779,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// AC-T3: a contested name platform-wallet already lists after it was sent is shown in the
+    /// A contested name platform-wallet already lists after it was sent is shown in the
     /// vote, not as got; one it does not list yet joins; a hidden lost one leaves; the primary
     /// name is never one still in the vote.
     #[test]
@@ -978,7 +978,7 @@ mod tests {
             .collect()
     }
 
-    /// BUG-212: a request this build cannot read stays in the file after a change; a damaged
+    /// A request this build cannot read stays in the file after a change; a damaged
     /// file is set aside and a change refused.
     #[test]
     fn a_newer_request_stays_and_a_damaged_file_is_not_written_over() {
@@ -1005,7 +1005,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-213: «Hide» and a vote's result written at once both stay.
+    /// «Hide» and a vote's result written at once both stay.
     #[test]
     fn two_changes_at_once_both_stay() {
         let dir = store_dir("names-at-once");
@@ -1033,7 +1033,7 @@ mod tests {
         assert!(all.iter().all(|r| r.hidden), "no change lost");
         let _ = std::fs::remove_dir_all(&dir);
     }
-    /// BUG-204 (the architect): the wallet's claim in the vote whose request the file lacks is
+    /// The wallet's claim in the vote whose request the file lacks is
     /// rebuilt from the contest, marked restored, with the claim's own time; once kept it is
     /// not rebuilt again; a vote without the wallet's claim gives none; and a claim is still
     /// refused while the request is in the vote (no second payment).
