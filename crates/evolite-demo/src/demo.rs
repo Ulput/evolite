@@ -17,7 +17,7 @@ pub const DEMO_PHRASE: [&str; 24] = [
 
 pub const TIP: u32 = 1_284_112;
 
-/// FEAT-0054: the demo's collections of the evolite standard — as «Collection» reads them on
+/// The demo's collections of the evolite standard — as «Collection» reads them on
 /// Platform: a collection is a contract, its issuer the contract's owner, each copy of a model.
 /// (They were Jembe's before; Jembe is gone, R-7.) The pictures are the same.
 const RHYTHM_CONTRACT: &str = "Rhythm2UkKBw3SLorvBDh26XA4GRaZ6sziUg1gdgs4Gf";
@@ -42,10 +42,10 @@ const NEON_ISSUER: &str = "DiHUVUy6F8hLHQUEBNzewcVgPSW6zFLq8q6mwP45EcVT";
 const SKULL_MODEL: &str = "EGbwiXwwGqtJm5uTCmAwu2b3AYL37HcDW4dnsQ5pVCJJ";
 
 /// The demo's second identity, @satoshi-lab: two NFTs are its own, so the Collection's filter by
-/// identity (FEAT-0055) has something to tell apart.
+/// identity has something to tell apart.
 pub const LAB_IDENTITY: &str = "5Kx2LabQ7pWmR9sTzV4nB8cYd1Je3HuF6gNqA2oX7wE";
 
-/// FEAT-0057 П1: the demo's identities' keys as this wallet sees them — all of evolite's own.
+/// The demo's identities' keys as this wallet sees them — all of evolite's own.
 pub(crate) const READY: IdentityReady = IdentityReady {
     ours: true,
     sign_in: true,
@@ -53,7 +53,7 @@ pub(crate) const READY: IdentityReady = IdentityReady {
     master_ours: true,
 };
 
-/// The demo's Platform or private address on the network the app runs on (BUG-211): `rest` after
+/// The demo's Platform or private address on the network the app runs on: `rest` after
 /// that network's prefix, so that a mainnet demo has `dash1…` addresses of its own.
 pub fn platform(rest: &str) -> String {
     format!(
@@ -170,7 +170,7 @@ pub fn synced() -> SyncInfo {
         core_nodes: demo_nodes(),
         dapi_nodes: demo_dapi(),
         platform: Vec::new(),
-        // The tip came two and a half minutes ago (BUG-155: «updated …» in the tooltip).
+        // The tip came two and a half minutes ago («updated …» in the tooltip).
         tip_at: Some(now() - 150),
         stale_minutes: None,
         contacts_rescan: false,
@@ -200,7 +200,7 @@ const ART: [(&str, &[u8]); 12] = [
         include_bytes!("../assets/nft/anon-hacker-flat.svg"),
     ),
     ("teddy", include_bytes!("../assets/nft/teddy-pink.svg")),
-    // BUG-312: the Workshop's example model, «Winter tram».
+    // The Workshop's example model, «Winter tram».
     (
         "winter-tram",
         include_bytes!("../assets/nft/winter-tram.svg"),
@@ -210,7 +210,7 @@ const ART: [(&str, &[u8]); 12] = [
         "glitch-skull",
         include_bytes!("../assets/nft/glitch-skull-neon.svg"),
     ),
-    // FEAT-0038 W10: a copy bought from another collection, the one of its model the wallet
+    // A copy bought from another collection, the one of its model the wallet
     // holds (drawn for evolite).
     ("orange-pin", include_bytes!("../assets/nft/orange-pin.svg")),
     // A 3D model (glTF), as Jembe proposes to store them: `imageFormat` 2, GLB in raw deflate.
@@ -252,7 +252,7 @@ pub fn demo_art() -> HashMap<String, Stored> {
         .collect()
 }
 
-/// BUG-312, BUG-314: the History line of the Workshop's one sale ([`crate::workshop::read`],
+/// The History line of the Workshop's one sale ([`crate::workshop::read`],
 /// `Sales`), keyed by its purchase with its price in, as the real core writes it when it reads
 /// the sale — not before.
 pub(crate) fn sale_line() -> Activity {
@@ -283,7 +283,7 @@ pub(crate) fn sale_line() -> Activity {
     }
 }
 
-/// BUG-307, W9: a price series' one History line, as the real core writes it when the series
+/// A price series' one History line, as the real core writes it when the series
 /// is done (`journal::series_entry`): what it did, to how many, and what it took.
 pub(crate) fn series_line(
     line: u64,
@@ -322,7 +322,7 @@ pub(crate) fn series_line(
     }
 }
 
-/// A Core line's card in full (FEAT-0005a), as the real core builds it from the record.
+/// A Core line's card in full, as the real core builds it from the record.
 fn core_detail(
     proof: Proof,
     block: Option<u32>,
@@ -342,7 +342,7 @@ fn core_detail(
     }))
 }
 
-/// The card of a Platform operation (FEAT-0005b): the identity it was done as and its document.
+/// The card of a Platform operation: the identity it was done as and its document.
 fn platform_detail(document: Option<&str>) -> Option<Box<Detail>> {
     Some(Box::new(Detail {
         identity: Some(IdentityRef {
@@ -387,7 +387,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
             address: None,
             layers,
             flow,
-            // Stable as the real keys are; the demo keeps notes in memory (FEAT-0003).
+            // Stable as the real keys are; the demo keeps notes in memory.
             key: format!("demo:{id}"),
             detail: None,
             note: None,
@@ -411,7 +411,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
             credits_checked: true,
             credits_failed: false,
             platform_address_read: true,
-            // FEAT-0030: coins mixed in DashPay — 1.2 DASH through 4 rounds, three not yet
+            // Coins mixed in DashPay — 1.2 DASH through 4 rounds, three not yet
             // ([`demo_coins`]).
             mixed: Some(evolite_api::Mixed {
                 spendable: MIXED_SPENDABLE.iter().sum::<Duffs>(),
@@ -433,7 +433,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
             // Earlier receive addresses of ours: "Receive" lists them.
             Activity {
                 address: Some("yPq8RkT2vW6nX4mB9cJ3hL7sD5fG1aZ8e4k".into()),
-                // The rate kept when it came (FEAT-0008): the card says it and today's apart;
+                // The rate kept when it came: the card says it and today's apart;
                 // the other lines have none, as operations from before the setting.
                 rate: Some(evolite_api::FiatRate {
                     currency: "USD".into(),
@@ -466,7 +466,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                 fee: Some(226),
                 block: Some(1_284_101),
                 address: Some("yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5a9f2c".into()),
-                // Three coins of ours went into it (FEAT-0005: «3 inputs»).
+                // Three coins of ours went into it («3 inputs»).
                 detail: core_detail(
                     Proof::ChainLock,
                     Some(1_284_101),
@@ -563,7 +563,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                     Proof::ChainLock,
                 )
             },
-            // FEAT-0009: the other kinds and statuses, so History's filters have each to find.
+            // The other kinds and statuses, so History's filters have each to find.
             act(
                 9,
                 Sent { to: "@bob".into() },
@@ -629,7 +629,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
             },
             Activity {
                 fee: Some(10_000),
-                // Written before the identity was kept (FEAT-0005, mockup 08).
+                // Written before the identity was kept (mockup 08).
                 detail: Some(Box::new(Detail {
                     incomplete: true,
                     ..Detail::default()
@@ -667,7 +667,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                 20_000_000,
                 Proof::ChainLock,
             ),
-            // A transfer between own addresses: only the fee left (FEAT-0005, mockup 01).
+            // A transfer between own addresses: only the fee left (mockup 01).
             Activity {
                 txid: Some(
                     "9c1e04a77d2b6e3a81c5d0f2e94b17a6c3d8e5f9012ab34cd56ef78a90b1c2d3".into(),
@@ -690,7 +690,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                     Proof::ChainLock,
                 )
             },
-            // FEAT-0005b: a withdrawal Platform has not paid, the payout of line 12 and a lock
+            // A withdrawal Platform has not paid, the payout of line 12 and a lock
             // whose credits did not come (mockups 04, 05, 06).
             Activity {
                 fee: Some(215_053),
@@ -796,7 +796,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                     Proof::Proved,
                 )
             },
-            // FEAT-0016: what Platform proved about a lock this wallet knows nothing of.
+            // What Platform proved about a lock this wallet knows nothing of.
             Activity {
                 txid: Some(
                     "a100000000000000000000000000000000000000000000000000000000000000".into(),
@@ -822,7 +822,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                     Proof::ChainLock,
                 )
             },
-            // FEAT-0016: what Platform proved about a lock this wallet knows nothing of.
+            // What Platform proved about a lock this wallet knows nothing of.
             Activity {
                 txid: Some(
                     "a200000000000000000000000000000000000000000000000000000000000000".into(),
@@ -848,7 +848,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                     Proof::ChainLock,
                 )
             },
-            // FEAT-0016: what Platform proved about a lock this wallet knows nothing of.
+            // What Platform proved about a lock this wallet knows nothing of.
             Activity {
                 txid: Some(
                     "a300000000000000000000000000000000000000000000000000000000000000".into(),
@@ -874,7 +874,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                     Proof::ChainLock,
                 )
             },
-            // FEAT-0030 A3: coins mixed in DashPay — the preparation, two rounds (one with its
+            // Coins mixed in DashPay — the preparation, two rounds (one with its
             // collateral taken) and a payment from «Mixed».
             Activity {
                 address: Some("yZr4Kp8Wm2Nq6Tv1Bx9Hd3Lc7Fs5Gj0Aa".into()),
@@ -921,7 +921,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                     Proof::ChainLock,
                 )
             },
-            // BUG-145: the identity's spends on apps and tokens, by the credits they took.
+            // The identity's spends on apps and tokens, by the credits they took.
             Activity {
                 detail: platform_detail(None),
                 ..act(
@@ -976,7 +976,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                     Proof::Proved,
                 )
             },
-            // FEAT-0019 T-1: a token received (its transfer document), and a token with no
+            // A token received (its transfer document), and a token with no
             // transfer history whose balance moved between two reads.
             Activity {
                 detail: platform_detail(None),
@@ -1023,7 +1023,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                     Proof::Proved,
                 )
             },
-            // BUG-307: the Workshop's gift of no. 13 to @alice, its series' one line (R-15), as
+            // The Workshop's gift of no. 13 to @alice, its series' one line, as
             // the real core keeps it from the series' file.
             Activity {
                 at: crate::workshop::AT,
@@ -1051,7 +1051,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
         // The 0,734 DASH on two addresses (credits, in the addresses' own order): «Max» and a
         // payment from both show how the fee grows with the inputs.
         platform_inputs: vec![13_400_000_000, 60_000_000_000],
-        // The first is the address Receive shows (as in QA pass 23, BUG-141).
+        // The first is the address Receive shows (as in QA pass 23).
         platform_input_addresses: vec![
             platform("qq7x4m9n2r8v5k3j6h0w4p2s8d5f7g9l3c0zq"),
             platform("qz8fexample"),
@@ -1071,7 +1071,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                     state: NameState::Registered,
                     contest: None,
                 },
-                // In the masternode vote (FEAT-0021): others may still join for 2 days, it ends in
+                // In the masternode vote: others may still join for 2 days, it ends in
                 // about 9.
                 DpnsName {
                     label: "nakamoto-dev".into(),
@@ -1123,7 +1123,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                     owner: KeyOwner::This,
                 },
                 // evolite's key 2: AUTHENTICATION, CRITICAL, as the real core shows it; platform-wallet
-                // signs token transfers with it (FEAT-0019).
+                // signs token transfers with it.
                 IdentityKey {
                     id: 2,
                     level: KeyLevel::Critical,
@@ -1155,7 +1155,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                     bound_to: None,
                     owner: KeyOwner::App("Jembe".into()),
                 },
-                // FEAT-0020 K1: a key disabled earlier (the date shows), and one another wallet
+                // A key disabled earlier (the date shows), and one another wallet
                 // added (it cannot sign here, nor be shown).
                 IdentityKey {
                     id: 5,
@@ -1167,7 +1167,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                     bound_to: None,
                     owner: KeyOwner::This,
                 },
-                // This wallet's encryption key: DashPay works in the demo (FEAT-0020 AC-T19). The
+                // This wallet's encryption key: DashPay works in the demo. The
                 // kittests make it another wallet's to show K7.
                 IdentityKey {
                     id: 6,
@@ -1179,7 +1179,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                     bound_to: None,
                     owner: KeyOwner::This,
                 },
-                // BUG-286: and its decryption key, as evolite's identities have: other wallets
+                // And its decryption key, as evolite's identities have: other wallets
                 // (Dash Desktop Wallet) send contact requests only to one. The presets
                 // `*-no-decryption` take it away.
                 IdentityKey {
@@ -1249,7 +1249,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
         large_spend: Some(evolite_api::confirm::LARGE_SPEND_DEFAULT),
         notes_error: None,
         set_aside: Vec::new(),
-        // FEAT-0038: no series in the demo's own wallet; presets add their plates.
+        // No series in the demo's own wallet; presets add their plates.
         series: Vec::new(),
         own_collections: Default::default(),
         tokens: crate::tokens::demo_tokens(t),
@@ -1270,7 +1270,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                 id: PEOPLE[0].id.into(),
                 name: Some("satoshi".into()),
                 slot: 0,
-                // FEAT-0057 П1: the demo's identities ready, with their credits.
+                // The demo's identities ready, with their credits.
                 credits: Some(120_000_000),
                 ready: Some(READY),
             },
@@ -1302,7 +1302,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                 model: Some(DJEMBE_MODEL.into()),
                 price: None,
             },
-            // BUG-188: more copies of one model, shown as one tile «×3».
+            // More copies of one model, shown as one tile «×3».
             Nft {
                 id: "nft-jembe-40".into(),
                 name: tr!("Djembe").into(),
@@ -1430,7 +1430,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
                 model: Some(INSTANTSEND_MODEL.into()),
                 price: Some(10_000_000),
             },
-            // BUG-188: a run of copies, «№ 40–43», two of them for sale.
+            // A run of copies, «№ 40–43», two of them for sale.
             Nft {
                 id: "nft-instantsend-41".into(),
                 name: "InstantSend".into(),
@@ -1558,10 +1558,10 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
             },
         ]
         .into_iter()
-        // BUG-313: the Workshop's own collection's instances, from its one list: the Collection
+        // The Workshop's own collection's instances, from its one list: the Collection
         // and the Workshop count the same NFTs.
         .chain(crate::workshop::own_nfts("@satoshi", PEOPLE[0].id))
-        // FEAT-0038 W10: one copy of another collection's model, bought: its card offers the
+        // One copy of another collection's model, bought: its card offers the
         // series windows on one copy.
         .chain(std::iter::once(crate::workshop::pin_nft(
             "@satoshi",
@@ -1575,7 +1575,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
         trusted_issuers: Vec::new(),
         fees: Fees {
             core_payment: 522,
-            // The Core balance in three coins (BUG-55): a payment costs the coins it takes.
+            // The Core balance in three coins: a payment costs the coins it takes.
             core_unsignable: 0,
             lock_coins: Vec::new(),
             lock_inputs_max: 0,
@@ -1670,14 +1670,14 @@ pub fn staged_sync(elapsed: f32) -> SyncInfo {
         core_nodes: demo_nodes(),
         dapi_nodes: demo_dapi(),
         platform: Vec::new(),
-        // The tip came two and a half minutes ago (BUG-155: «updated …» in the tooltip).
+        // The tip came two and a half minutes ago («updated …» in the tooltip).
         tip_at: Some(now() - 150),
         stale_minutes: None,
         contacts_rescan: false,
     }
 }
 
-/// The example wallet's Core coins (FEAT-0013): as many duffs as its Core balance, in every
+/// The example wallet's Core coins: as many duffs as its Core balance, in every
 /// state «Coins» shows — final, one from a contact, dust (hidden by default), one not confirmed
 /// yet and one held by a payment on its way.
 pub fn demo_coins(t: Timestamp) -> Vec<Coin> {
@@ -1758,7 +1758,7 @@ pub fn demo_coins(t: Timestamp) -> Vec<Coin> {
             CoinState::Reserved,
             Some(5 * day),
         ),
-        // FEAT-0030 AC-A6: the mixing account's coins not through all the rounds yet.
+        // The mixing account's coins not through all the rounds yet.
         Coin {
             mixing: Some((2, 4)),
             ..coin(
@@ -1792,16 +1792,16 @@ pub fn demo_coins(t: Timestamp) -> Vec<Coin> {
     ]
 }
 
-/// The example's fully mixed coins (FEAT-0030): what «Mixed» pays from — 1.00001 and twice
+/// The example's fully mixed coins: what «Mixed» pays from — 1.00001 and twice
 /// 0.100001 DASH.
-/// TECH-bug-prevention (г), TEAM.md §8d-3 (a hard preset): how many coins [`many_coins`] has.
+/// TEAM.md §8d-3 (a hard preset): how many coins [`many_coins`] has.
 pub const MANY_COINS: usize = 300;
 /// Of them, in the CoinJoin account and not through all the rounds yet (`mixing`).
 pub const MANY_COINS_MIXING: usize = 80;
 /// The rounds a coin needs in [`many_coins`].
 pub const MANY_COINS_ROUNDS: u8 = 4;
 
-/// TECH-bug-prevention (г): a wallet of [`MANY_COINS`] coins over 30 addresses — most of them
+/// A wallet of [`MANY_COINS`] coins over 30 addresses — most of them
 /// ordinary, of many sizes, a few not confirmed or held; [`MANY_COINS_MIXING`] in the CoinJoin
 /// account, denominations at 0 to 3 of [`MANY_COINS_ROUNDS`] rounds. The n-th coin's outpoint is
 /// `<n as 64 hex digits>:<n % 3>` ([`many_coin_outpoint`]).
@@ -1856,7 +1856,7 @@ pub fn mixed_fee(n: usize) -> Duffs {
     (10 + 148 * n + 34) as Duffs
 }
 
-/// The demo's answer to `PreviewMixed` (FEAT-0030 AC-A3, AC-A12): the coins of
+/// The demo's answer to `PreviewMixed`: the coins of
 /// [`MIXED_SPENDABLE`] that pay `amount` and the fee with the least excess, and what is done with
 /// that excess. The fee is a transaction's usual one at 1 duff a byte.
 pub fn mixed_quote(amount: Duffs) -> Result<MixedQuote, CoreError> {
