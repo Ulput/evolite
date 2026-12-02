@@ -2,6 +2,98 @@
 
 use crate::real::*;
 
+/// Where credits go, before a name is resolved: a name, or a payee known already.
+enum CreditsTo {
+    Name(String),
+    Ready(CreditPayee),
+}
+
+/// What `to` is for a payment of credits — `@name`, a Platform address of this network, a Core
+/// address (a withdrawal) — and how the history will say it.
+fn credits_to(to: &str) -> Result<(CreditsTo, journal::What), CoreError> {
+    let to = to.trim();
+    if to.starts_with('@') {
+        let label = dpns::label(to)?;
+        let what = journal::What::Credits {
+            to: format!("@{label}"),
+        };
+        return Ok((CreditsTo::Name(label), what));
+    }
+    if let Ok(address) = PlatformAddress::from_bech32m_string(to) {
+        // The same key's address on the other network is not where the person meant.
+        if !platform_address_here(to) {
+            return Err(CoreError::BadAddress);
+        }
+        let what = journal::What::Credits { to: to.to_owned() };
+        return Ok((CreditsTo::Ready(CreditPayee::Platform(address)), what));
+    }
+    let address = payee(to)?
+        .require_network(crate::network::dash())
+        .map_err(|_| CoreError::BadAddress)?;
+    let what = journal::What::Withdrawal {
+        to: address.to_string(),
+    };
+    Ok((CreditsTo::Ready(CreditPayee::Core(address)), what))
+}
+
+/// The payee of credits: a name resolved now (within the read limit), or the one known.
+async fn credits_payee(chain: &Arc<Chain>, to: CreditsTo) -> Result<CreditPayee, CoreError> {
+    let label = match to {
+        CreditsTo::Ready(payee) => return Ok(payee),
+        CreditsTo::Name(label) => label,
+    };
+    match super::names::within(chain, |c| async move { c.resolve_name(&label).await }).await {
+        Ok(Some(id)) => Ok(CreditPayee::Identity(
+            Identifier::from_string(&id, Encoding::Base58)
+                .map_err(|e| CoreError::Failed(e.to_string()))?,
+        )),
+        Ok(None) => Err(CoreError::NameNotFound),
+        Err(e) => Err(read_failure(e)),
+    }
+}
+
+/// The identity paying credits, and its credits before.
+struct CreditsPayer {
+    chain: Arc<Chain>,
+    wallet: Arc<platform_wallet::PlatformWallet>,
+    me: Identifier,
+    acting: String,
+    before: Option<u64>,
+}
+
+/// BUG-363: a payment of credits not known to have gone through, kept under its identity: its
+/// late answer writes its line (what left the credits, read again), and a repeat waits its
+/// quiet.
+fn kept_unclear_credits(
+    unclear: &sent::Unclear,
+    journal: &Arc<journal::Journal>,
+    payer: CreditsPayer,
+    (what, amount): (journal::What, Duffs),
+    late: Option<tokio::task::JoinHandle<Result<(), String>>>,
+) -> CoreError {
+    let pending = sent::Pending::new(
+        payer.acting.clone(),
+        sent::Watch::Credits,
+        None,
+        payer.before,
+        Some(payer.acting.clone()),
+    );
+    let CreditsPayer {
+        chain, wallet, me, ..
+    } = payer;
+    unclear.not_known(pending, late, journal.clone(), move |(), p| async move {
+        let after = chain.identity_credits(&wallet, &me, true).await;
+        journal::Entry {
+            at: now(),
+            what,
+            spent: spent_credits(p.before, after).unwrap_or(amount),
+            moved: amount,
+            identity: p.acting,
+            ..Default::default()
+        }
+    })
+}
+
 impl Real {
     pub(in crate::real) fn pending_names(&self) -> pending::PendingNames {
         pending::PendingNames::new(self.paths.pending_names.clone())
@@ -696,34 +788,7 @@ impl Real {
         kept: Kept,
     ) -> Result<(), CoreError> {
         let credits = positive_credits(amount)?;
-        let to = to.trim();
-        enum To {
-            Name(String),
-            Ready(CreditPayee),
-        }
-        // And how the history will say it.
-        let (to, what) = if to.starts_with('@') {
-            let label = dpns::label(to)?;
-            let what = journal::What::Credits {
-                to: format!("@{label}"),
-            };
-            (To::Name(label), what)
-        } else if let Ok(address) = PlatformAddress::from_bech32m_string(to) {
-            // The same key's address on the other network is not where the person meant.
-            if !platform_address_here(to) {
-                return Err(CoreError::BadAddress);
-            }
-            let what = journal::What::Credits { to: to.to_owned() };
-            (To::Ready(CreditPayee::Platform(address)), what)
-        } else {
-            let address = payee(to)?
-                .require_network(crate::network::dash())
-                .map_err(|_| CoreError::BadAddress)?;
-            let what = journal::What::Withdrawal {
-                to: address.to_string(),
-            };
-            (To::Ready(CreditPayee::Core(address)), what)
-        };
+        let (to, what) = credits_to(to)?;
         if !self.chain.platform_ready() {
             return Err(CoreError::NotSynced);
         }
@@ -762,21 +827,7 @@ impl Real {
                     return Err(sent::payment_on_its_way());
                 }
                 let before = chain.identity_credits(&wallet, &me, false).await;
-                let payee = match to {
-                    To::Ready(payee) => payee,
-                    To::Name(label) => match super::names::within(&chain, |c| async move {
-                        c.resolve_name(&label).await
-                    })
-                    .await
-                    {
-                        Ok(Some(id)) => CreditPayee::Identity(
-                            Identifier::from_string(&id, Encoding::Base58)
-                                .map_err(|e| CoreError::Failed(e.to_string()))?,
-                        ),
-                        Ok(None) => return Err(CoreError::NameNotFound),
-                        Err(e) => return Err(read_failure(e)),
-                    },
-                };
+                let payee = credits_payee(&chain, to).await?;
                 // BUG-363 (code review 2026-12-02 H1): by the one rule (TECH-after-send-outcome).
                 // An error after the send is not «failed»: the credits read again, proved, lower
                 // by the amount show it done; else it is not known — kept, its late answer writes
@@ -801,29 +852,19 @@ impl Real {
                     sent::Outcome::Done(()) | sent::Outcome::Shown(_) => {}
                     sent::Outcome::Refused(e) => return Err(dashpay_failure(e)),
                     sent::Outcome::Unclear { late } => {
-                        let pending = sent::Pending::new(
-                            acting.clone(),
-                            sent::Watch::Credits,
-                            None,
+                        let payer = CreditsPayer {
+                            chain: chain.clone(),
+                            wallet: wallet.clone(),
+                            me,
+                            acting: acting.clone(),
                             before,
-                            Some(acting.clone()),
-                        );
-                        let (chain, wallet, what) = (chain.clone(), wallet.clone(), what.clone());
-                        return Err(unclear.not_known(
-                            pending,
+                        };
+                        return Err(kept_unclear_credits(
+                            &unclear,
+                            &journal,
+                            payer,
+                            (what.clone(), amount),
                             late,
-                            journal.clone(),
-                            move |(), p| async move {
-                                let after = chain.identity_credits(&wallet, &me, true).await;
-                                journal::Entry {
-                                    at: now(),
-                                    what,
-                                    spent: spent_credits(p.before, after).unwrap_or(amount),
-                                    moved: amount,
-                                    identity: p.acting,
-                                    ..Default::default()
-                                }
-                            },
                         ));
                     }
                 }

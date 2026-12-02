@@ -343,8 +343,9 @@ fn credits_are_down_only_by_the_amount_at_least() {
 }
 
 /// BUG-363: both payments of credits by the one rule in their text — the guard before the send,
-/// the send through `sent::run`, an after-send error kept as not known; «being sent» kept for
-/// it. Mutant: the old `.map_err(dashpay_failure)?` on the send — red.
+/// the send through `sent::run`, an after-send error kept as not known (by the helper the site
+/// calls, which keeps it with `unclear.not_known`); «being sent» kept for it. Mutant: the old
+/// `.map_err(dashpay_failure)?` on the send — red.
 #[test]
 fn payments_of_credits_guard_before_and_keep_what_they_do_not_know() {
     let identity = include_str!("../ops/identity.rs").replace("\r\n", "\n");
@@ -362,7 +363,18 @@ fn payments_of_credits_guard_before_and_keep_what_they_do_not_know() {
         "sent::run(",
         "credits by the one rule",
     );
-    before(credits, "sent::run(", "unclear.not_known(", "credits kept");
+    before(
+        credits,
+        "sent::run(",
+        "kept_unclear_credits(",
+        "credits kept",
+    );
+    let kept = body(&identity, "fn kept_unclear_credits(");
+    let kept = &kept[..kept.find("\n}\n").unwrap_or(kept.len())];
+    assert!(
+        kept.contains("unclear.not_known("),
+        "credits kept: no «unclear.not_known(»"
+    );
     assert!(
         credits.contains("matches!(result, Ok(_) | Err(CoreError::Unclear))"),
         "credits: «being sent» dropped as refused"
@@ -372,9 +384,15 @@ fn payments_of_credits_guard_before_and_keep_what_they_do_not_know() {
     let pay = &pay[..pay.find("\n    }\n").unwrap_or(pay.len())];
     before(
         pay,
-        "self.unclear.credits_on_their_way(sent::ADDRESSES)",
+        "self.addresses_turn()",
         ".address_pay(",
         "addresses guard",
+    );
+    let turn = body(&addresses, "fn addresses_turn(");
+    let turn = &turn[..turn.find("\n    }\n").unwrap_or(turn.len())];
+    assert!(
+        turn.contains("self.unclear.credits_on_their_way(sent::ADDRESSES)"),
+        "addresses guard: no «credits_on_their_way» in the turn"
     );
     before(
         pay,
@@ -382,7 +400,13 @@ fn payments_of_credits_guard_before_and_keep_what_they_do_not_know() {
         "sent::run(",
         "addresses by the one rule",
     );
-    before(pay, "sent::run(", "unclear.not_known(", "addresses kept");
+    before(pay, "sent::run(", "kept_unclear(", "addresses kept");
+    let kept = body(&addresses, "fn kept_unclear(");
+    let kept = &kept[..kept.find("\n}\n").unwrap_or(kept.len())];
+    assert!(
+        kept.contains("unclear.not_known("),
+        "addresses kept: no «unclear.not_known(»"
+    );
     assert!(
         pay.contains("matches!(result, Ok(_) | Err(CoreError::Unclear))"),
         "addresses: «being sent» dropped as refused"
