@@ -32,6 +32,9 @@ fn provider_txs<'a>(records: impl Iterator<Item = &'a TransactionRecord>) -> Pro
         txs.entry(r.txid).or_insert_with(|| {
             (
                 block.map_or(0, |b| b.height()),
+                // A row stored before positions were kept, or not in a block yet, comes first
+                // of its height, as platform-wallet orders it (feed order among them).
+                // default-ok: no position known: first of its height
                 block.and_then(|b| b.position()).unwrap_or(0),
                 r.transaction.clone(),
             )
@@ -160,6 +163,7 @@ pub fn masternodes_of(
         })
         .collect();
     let ours: HashSet<[u8; 32]> = records.iter().map(|r| r.pro_tx_hash).collect();
+    // default-ok: no checked list yet: no node is found by a voting key until it is loaded
     for s in list.unwrap_or_default() {
         if voting.contains(&s.voting_key_id) && !ours.contains(&s.pro_tx_hash) {
             shown.push(Masternode {
@@ -221,6 +225,7 @@ impl Chain {
                         .filter_map(|address| key_hash(address.script_pubkey().as_bytes()))
                         .collect()
                 })
+                // default-ok: a wallet without the voting-keys account has no voting key
                 .unwrap_or_default();
             // FEAT-0071: the wallet's own scripts, for a share's refund or reward address.
             let scripts: HashSet<Vec<u8>> = accounts
