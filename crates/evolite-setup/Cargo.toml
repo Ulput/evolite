@@ -10,6 +10,11 @@ publish.workspace = true
 name = "evolite-setup"
 path = "src/main.rs"
 
+[package.metadata.cargo-machete]
+# Used by the evolite-ui modules this crate includes with #[path] (i18n, rtl, theme, …),
+# which cargo-machete does not follow.
+ignored = ["evolite-api", "unicode-bidi"]
+
 [dependencies]
 # The app's shared modules read it: `para::address_like` (a Platform address set in mono).
 evolite-api = { path = "../evolite-api" }
