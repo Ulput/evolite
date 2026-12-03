@@ -18,13 +18,11 @@ dev-stops = []
 
 [dependencies]
 evolite-api = { path = "../evolite-api" }
-evolite-art = { path = "../evolite-art" }
 evolite-coinjoin = { path = "../evolite-coinjoin" }
 # FEAT-0044: signed messages in base64, our own word rather than platform-wallet's.
 dashcore = { workspace = true, features = ["base64"] }
 evolite-common = { path = "../evolite-common" }
 evolite-local = { path = "../evolite-local" }
-evolite-render = { path = "../evolite-render" }
 # rust-dashcore and Platform at Dash Evo Tool's revisions: see the workspace manifest.
 dash-spv = { workspace = true }
 key-wallet = { workspace = true }
@@ -57,7 +55,7 @@ tokio = { version = "1", features = ["sync", "macros", "rt-multi-thread", "time"
 sha2 = { version = "0.10", default-features = false }
 miniz_oxide = "0.8"
 # A model's SVG read as XML before it is written (FEAT-0038 series r1): already in the tree
-# through usvg (evolite-render), nothing new.
+# through usvg (evolite-render, the app's), nothing new.
 roxmltree = "0.20"
 
 [dev-dependencies]
@@ -72,3 +70,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 
 [lints]
 workspace = true
+
+[package.metadata.cargo-machete]
+# Named only to turn on its `base64` feature for key-wallet's and dpp's dashcore (FEAT-0044);
+# our code reaches it through `key_wallet::dashcore` / `dpp::dashcore`.
+ignored = ["dashcore"]

@@ -85,7 +85,9 @@ Three checks, one per system, each running its commands in this order:
 |---|---|
 | `linux` | `cargo fmt --all --check` |
 | | `cargo clippy --workspace --all-targets --locked --features evolite-ui/dev-tools -- -D warnings` |
-| | `bash scripts/release-deps-guard.sh` (the release carries none of dpp's test-only packages; jsonschema only through dash-sdk → dpp, `draft202012` only, no network or TLS under it; all six release targets) |
+| | `bash scripts/release-deps-guard.sh` (dpp's validation turned on by dash-sdk alone, no network or TLS under jsonschema; all six release targets) |
+| | `cargo deny --all-features --locked check` (`deny.toml`: RustSec advisories, licences, sources; jsonschema only under dpp with `draft202012` only; all six release targets) |
+| | `cargo machete` (no dependency that no crate uses) |
 | | `cargo test --workspace --locked` |
 | | `cargo test --workspace --locked --features evolite-ui/dev-tools` |
 | | `umask 0002 && cargo test --workspace --locked private_folders` (Linux and macOS: the folders evolite makes pass the check of the wallet's database, BUG-94) |
@@ -98,9 +100,15 @@ Three checks, one per system, each running its commands in this order:
 | | `umask 0002 && cargo test --workspace --locked private_folders` |
 | | `cargo clippy --workspace --all-targets --locked -- -D warnings` (the code under `cfg(target_os = "macos")`) |
 
-The lints are set once for the workspace (`[workspace.lints]` in `Cargo.toml`): clippy's default
-set, every warning an error in CI. When a lint is wrong for one place, allow it on that item only,
-with the reason in it:
+The lints are set once for the workspace (`[workspace.lints]` in `Cargo.toml`, thresholds in
+`clippy.toml`): clippy's default set plus a few rules of ours, each with its reason in
+`Cargo.toml` — `dbg!`, `todo!`, `unimplemented!` and an `unsafe` block without a `// SAFETY:`
+comment are errors; `println!`/`eprintln!` outside `main.rs`, a function over 150 lines or over
+30 of cognitive complexity are warnings; `unwrap`/`expect` in `evolite-core`, `evolite-chain` and
+`evolite-local`, and indexing in `evolite-chain/src/platform` and `evolite-render` (bytes from
+outside) are warnings. Tests are exempt from unwrap, expect, indexing and printing. Every warning
+is an error in CI. When a lint is wrong for one place, allow it on that item only, with the reason
+in it (an `allow` without a reason is a Must on review):
 
 ```rust
 #[allow(
@@ -109,6 +117,30 @@ with the reason in it:
 )]
 fn sign_transition(/* … */) {}
 ```
+
+The `allow`s that came with these rules (TECH-quality-stage1) say «split it / check its bounds
+when this function next changes»: whoever changes such a function next does that and removes the
+line.
+
+Before handing a branch over, besides clippy and the tests, run the two dependency checks CI runs
+(`cargo install --locked cargo-deny@0.22.2 cargo-machete@0.10.1` once):
+
+```
+cargo deny --all-features check   # advisories, licences, sources, bans (deny.toml)
+cargo machete                     # unused dependencies; a false one goes to [package.metadata.cargo-machete] with why
+```
+
+A new advisory that has no fix yet goes to `[advisories] ignore` with its reason and a review
+date; a new licence is a decision (the lead's), not a line added to turn CI green.
+
+Mutants of the branch's changed functions run apart from the full check, at night or when a
+branch is handed over: `bash /c/reps/tools/mutants-branch.sh --target-dir <your dir>` from the
+worktree's root (`cargo install --locked cargo-mutants@27.1.0` once). It runs
+`cargo mutants --in-diff` against dev (`.cargo/mutants.toml` says what is left out) and writes the
+mutants no test catches to `docs/tasks/checks/<branch>-<commit>-mutants.txt`. At this stage they
+do not make anything red: read them, and add the test that catches the ones that matter. It is
+not a step of `check-branch.sh` because one mutant of `evolite-ui` takes about half an hour with
+its baseline build and tests.
 
 A new Rust release is taken on purpose, in a small pull request of its own: `channel` in
 `rust-toolchain.toml` (and the release in `linux-check/Dockerfile`), with the fixes its new

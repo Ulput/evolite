@@ -1,0 +1,31 @@
+# cargo-mutants (TECH-quality-stage1 p. 4): run by C:/reps/tools/mutants-branch.sh on the branch's
+# diff against dev, `cargo mutants --in-diff`, apart from the full check. A mutant that no test
+# catches is listed in its report; at stage 1 it makes nothing red. https://mutants.rs/
+
+# Not mutated:
+#  - evolite-demo: the demo's made-up data, no logic of the wallet;
+#  - ui_tests and dev.rs: test drivers and the developer's tools, not in a release;
+#  - examples and benches: not shipped.
+exclude_globs = [
+    "crates/evolite-demo/**",
+    "crates/evolite-ui/src/app/ui_tests/**",
+    "crates/evolite-ui/src/app/dev.rs",
+    "crates/*/examples/**",
+    "crates/*/benches/**",
+]
+
+# Plain drawing in screens/: «draw nothing» is caught by eye and by the screenshot sweeps, not by a
+# unit test. Only the whole function replaced with `()` is skipped; a screen's logic (a condition, a
+# sum) is still mutated.
+exclude_re = [
+    "screens/.*: replace .*\\b(show|draw|paint|ui)\\w* with \\(\\)",
+]
+
+# Only the mutated package's own tests: the whole workspace's take ~15 min a mutant. A function
+# guarded only by a test in another crate shows as missed; that is a signal too (the guard is far).
+test_workspace = false
+timeout_multiplier = 2.0
+
+# cargo-mutants tests a copy of the tree with no `.git`: the test that finds the main checkout
+# from git's files cannot pass there and fails the baseline. It mutates nothing; skipped here only.
+additional_cargo_test_args = ["--", "--skip", "the_main_checkout_is_found_from_a_worktree_too"]
