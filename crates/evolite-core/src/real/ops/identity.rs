@@ -825,6 +825,8 @@ impl Real {
                 );
                 // What is kept of it on the disk if its answer is lost: before it goes out.
                 let on_disk = held.kept().map_err(CoreError::Failed)?;
+                let record = held_credits(&acting, before, (what.clone(), amount), on_disk);
+                let flight = held::Flight::start(&held_file, &unclear, &record)?;
                 let send = {
                     let (chain, wallet, held) = (chain.clone(), wallet.clone(), held.clone());
                     async move { chain.broadcast_held(&wallet, &held).await }
@@ -838,12 +840,14 @@ impl Real {
                 )
                 .await;
                 match outcome {
-                    sent::Outcome::Done(()) | sent::Outcome::Shown(_) => {}
-                    sent::Outcome::Refused(e) => return Err(dashpay_failure(e)),
+                    sent::Outcome::Done(()) | sent::Outcome::Shown(_) => flight.answered(&journal),
+                    sent::Outcome::Refused(e) => {
+                        flight.answered(&journal);
+                        return Err(dashpay_failure(e));
+                    }
                     sent::Outcome::Unclear { late } => {
-                        // Kept, on the disk too, «being checked» in History, judged by the
-                        // network's proofs from now; its line, once, by its late answer or them.
-                        let record = held_credits(&acting, before, (what.clone(), amount), on_disk);
+                        // Its record stays; «being checked» in History, judged by the network's
+                        // proofs from now; its line, once, by its late answer or them.
                         let hold = held::Hold {
                             chain: chain.clone(),
                             wallet: wallet.clone(),

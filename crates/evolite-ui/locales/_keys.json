@@ -1168,6 +1168,7 @@
   "Nothing to export in the demo: the export takes the real history",
   "Nothing to withdraw: an identity with credits is needed",
   "Nothing was returned to put back into the pool",
+  "Nothing was sent: the wallet folder could not be written",
   "Nothing was spent.",
   "Nothing was spent. Try again; if it happens again, “Details” shows what Platform answered.",
   "Nothing with this filter",

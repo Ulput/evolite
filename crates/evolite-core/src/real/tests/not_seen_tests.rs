@@ -370,6 +370,12 @@ fn payments_of_credits_guard_before_and_keep_what_they_do_not_know() {
         "credits by the one rule",
     );
     before(credits, "sent::run(", "held::hold(", "credits kept");
+    before(
+        credits,
+        "held::Flight::start(",
+        ".broadcast_held(",
+        "credits on the disk before they go out",
+    );
     assert!(
         credits.contains("matches!(result, Ok(_) | Err(CoreError::Unclear))"),
         "credits: «being sent» dropped as refused"
@@ -403,6 +409,12 @@ fn payments_of_credits_guard_before_and_keep_what_they_do_not_know() {
         "addresses by the one rule",
     );
     before(pay, "sent::run(", "held::hold(", "addresses kept");
+    before(
+        pay,
+        "held::Flight::start(",
+        ".broadcast_held(",
+        "addresses on the disk before they go out",
+    );
     // Kept on the disk and in the History first, then held, then judged by proofs.
     let held = include_str!("../held.rs").replace("\r\n", "\n");
     let hold = body(&held, "fn hold(");
@@ -631,6 +643,15 @@ fn settled_with(
         .recv_timeout(std::time::Duration::from_millis(300))
         .into_iter()
         .count();
+    // A late answer writes its line right after it takes the payment out: «done» may be said
+    // a moment before.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while late
+        && lines.load(std::sync::atomic::Ordering::SeqCst) == 0
+        && std::time::Instant::now() < until
+    {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     let _ = std::fs::remove_dir_all(&dir);
     (
         outcome,
@@ -824,14 +845,14 @@ fn a_held_payment_survives_a_restart() {
     let (dir, file, record, journal) = kept_payment("restart");
     // The new core: nothing in memory.
     let unclear = sent::Unclear::default();
-    let back = held::hold_back(&unclear, &file);
+    let back = held::hold_back(&unclear, &file, &journal);
     assert_eq!(back.len(), 1);
     assert!(
         unclear.credits_on_their_way("me"),
         "a repeat refused after the restart"
     );
     assert!(
-        held::hold_back(&unclear, &file).is_empty(),
+        held::hold_back(&unclear, &file, &journal).is_empty(),
         "brought back once"
     );
     let ticket = back[0].0;
@@ -862,7 +883,7 @@ fn a_held_payment_not_checked_stays_in_history() {
     use evolite_chain::outcome::Judged::*;
     let (dir, file, record, journal) = kept_payment("not-checked");
     let unclear = sent::Unclear::default();
-    let back = crate::real::held::hold_back(&unclear, &file);
+    let back = crate::real::held::hold_back(&unclear, &file, &journal);
     let said = judged_kept(
         Network::answering(&[UnclearWhich]),
         &unclear,
@@ -891,7 +912,7 @@ fn a_held_payment_is_decided_by_one_judge() {
     use evolite_chain::outcome::Judged::*;
     let (dir, file, record, journal) = kept_payment("one-judge");
     let unclear = sent::Unclear::default();
-    let back = crate::real::held::hold_back(&unclear, &file);
+    let back = crate::real::held::hold_back(&unclear, &file, &journal);
     assert!(
         crate::real::held::finish(&file, "held:1"),
         "the other judge decided"
@@ -908,5 +929,195 @@ fn a_held_payment_is_decided_by_one_judge() {
         Some(journal::Kind::Unsettled { not_known: false }),
         "its line as the other judge leaves it"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A held payment with its record on the disk, whose own send answers a success late while the
+/// proofs still decide nothing: the late answer takes its record out and writes its line; the
+/// judge says «done» once, for its payment. Mutant: the judge asking for the record before the
+/// late answer — it stops without a word, red.
+#[test]
+fn a_late_success_settles_a_kept_payment_once() {
+    use evolite_chain::outcome::Judged::*;
+    let (dir, file, record, journal) = kept_payment("late-kept");
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let unclear = sent::Unclear::default();
+    let (out, answers) = std::sync::mpsc::channel();
+    rt.block_on(async {
+        let pending = sent::Pending::new(
+            "me".into(),
+            sent::Watch::Credits,
+            None,
+            Some(10_000),
+            Some("me".into()),
+        )
+        .holding(held_payment())
+        .with_line("held:1".into(), Some(file.clone()));
+        let late = Some(tokio::spawn(async {
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            Ok::<(), String>(())
+        }));
+        let (ticket, _) = unclear.not_known_ticket(pending, late, journal.clone(), |(), _| async {
+            journal::Entry {
+                what: journal::What::Credits { to: "@bob".into() },
+                spent: 3,
+                moved: 2,
+                ..Default::default()
+            }
+        });
+        unclear.settle_held(
+            sent::Settling {
+                ticket,
+                payment: 7,
+                side: Network::answering(&[Checking]),
+                journal: journal.clone(),
+                out,
+                every: std::time::Duration::from_millis(1),
+                kept: Some(crate::real::held::Kept {
+                    file: file.clone(),
+                    record,
+                }),
+            },
+            |_| async { None },
+        );
+    });
+    let said = answers
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("settled");
+    assert!(
+        matches!(
+            said,
+            Event::Settled {
+                id: 7,
+                outcome: evolite_api::Settled::Done
+            }
+        ),
+        "{said:?}"
+    );
+    assert!(
+        answers
+            .recv_timeout(std::time::Duration::from_millis(300))
+            .is_err(),
+        "said once"
+    );
+    // The late answer writes its line right after it takes the payment out.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while journal.entries().iter().any(|l| l.kind.is_some()) && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let lines = journal.entries();
+    assert_eq!(lines.len(), 1, "one line: {lines:?}");
+    assert_eq!((lines[0].kind.clone(), lines[0].spent), (None, 3));
+    assert!(!crate::real::held::kept(&file, "held:1"), "its record gone");
+    assert!(!unclear.credits_on_their_way("me"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A payment's record is on the disk from before it goes out. The core closed between the send
+/// and its answer: opened again, a repeat of its payer is refused and its line «being checked»
+/// is in History, though nothing was written of it but the record. While its send runs, the
+/// record is left to the send; its answer takes the record out. Mutant: the record not written
+/// before the send — the repeat goes after the restart, red.
+#[test]
+fn a_payment_closed_between_its_send_and_its_answer_is_held_after_the_restart() {
+    use crate::real::held;
+    let (dir, file, record, journal) = kept_payment("in-flight");
+    // As the site leaves it before the send: the record alone.
+    assert!(held::finish(&file, "held:1"));
+    journal.settle("held:1", |_| false);
+    let unclear = sent::Unclear::default();
+    let flight = held::Flight::start(&file, &unclear, &record).expect("kept");
+    assert!(
+        held::kept(&file, "held:1"),
+        "on the disk before it goes out"
+    );
+    assert!(
+        held::hold_back(&unclear, &file, &journal).is_empty(),
+        "left to its send while that runs"
+    );
+    // The core closed here: its memory gone, its answer never came.
+    std::mem::forget(flight);
+    let reopened = sent::Unclear::default();
+    let back = held::hold_back(&reopened, &file, &journal);
+    assert_eq!(back.len(), 1, "judged again");
+    assert!(reopened.credits_on_their_way("me"), "a repeat refused");
+    let lines = journal.entries();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(
+        lines[0].kind,
+        Some(journal::Kind::Unsettled { not_known: false }),
+        "«being checked»"
+    );
+    // Its answer, when it does come: the record and the line «being checked» go.
+    let answered = held::Flight::start(&file, &sent::Unclear::default(), &record).expect("kept");
+    answered.answered(&journal);
+    assert!(!held::kept(&file, "held:1"));
+    assert!(journal.entries().is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A record that cannot be written: nothing is sent.
+#[test]
+fn a_payment_whose_record_cannot_be_kept_is_not_sent() {
+    use crate::real::held;
+    let (dir, _, mut record, _) = kept_payment("no-disk");
+    record.key = "held:2".into();
+    // A file where a folder should be: the record's file cannot be written.
+    std::fs::write(dir.join("blocked"), b"").unwrap();
+    let file = Arc::new(held::File::new(
+        dir.join("blocked").join("held-payments.json"),
+    ));
+    let unclear = sent::Unclear::default();
+    assert!(matches!(
+        held::Flight::start(&file, &unclear, &record),
+        Err(CoreError::NotAvailable(_))
+    ));
+    assert!(!unclear.flies("held:2"), "not being sent");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A line «being checked» with no record (a History brought from a backup, which does not take
+/// the records) becomes «could not be checked» when the wallet is opened; one with its record
+/// stays. A record that cannot be read is taken out, its line «could not be checked». Mutants:
+/// the lines without records left as they are; the unreadable record left — red.
+#[test]
+fn a_line_being_checked_without_its_record_says_it_could_not_be_checked() {
+    use crate::real::held;
+    let (dir, file, record, journal) = kept_payment("orphan");
+    let mut orphan = record.clone();
+    orphan.key = "held:9".into();
+    journal.put(orphan.line(false));
+    // A record nothing can judge: its bytes are not a transition.
+    let mut broken = serde_json::to_value(&record).unwrap();
+    broken["key"] = "held:5".into();
+    broken["held"]["transition"] = serde_json::json!([1, 2, 3]);
+    let broken: held::Record = serde_json::from_value(broken).unwrap();
+    held::keep(&file, &broken);
+    journal.put(broken.line(false));
+    let unclear = sent::Unclear::default();
+    let back = held::hold_back(&unclear, &file, &journal);
+    assert_eq!(back.len(), 1, "the readable one judged");
+    let kind = |key: &str| {
+        journal
+            .entries()
+            .into_iter()
+            .find(|l| l.key.as_deref() == Some(key))
+            .and_then(|l| l.kind)
+    };
+    let (checked, not_known) = (
+        Some(journal::Kind::Unsettled { not_known: false }),
+        Some(journal::Kind::Unsettled { not_known: true }),
+    );
+    assert_eq!(kind("held:1"), checked, "its record judges it");
+    assert_eq!(kind("held:9"), not_known, "no record: nothing checks it");
+    assert_eq!(
+        kind("held:5"),
+        not_known,
+        "unreadable: nothing can check it"
+    );
+    assert!(!held::kept(&file, "held:5"), "the unreadable record gone");
     let _ = std::fs::remove_dir_all(&dir);
 }

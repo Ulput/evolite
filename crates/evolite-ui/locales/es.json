@@ -3170,5 +3170,6 @@
   "Look at the balance before paying again.": "Revisa el saldo antes de volver a pagar.",
   "The earlier payment may still go through: wait, then look at the History before paying again": "El pago anterior aún puede realizarse: espera y revisa el historial antes de volver a pagar",
   "This identity has no key for payments of credits from your phrase": "Esta identidad no tiene una clave de tu frase para pagos con créditos",
-  "This coin is a masternode's collateral: spending it stops the node": "Esta moneda es la garantía de un masternode: si la gastas, el nodo deja de funcionar"
+  "This coin is a masternode's collateral: spending it stops the node": "Esta moneda es la garantía de un masternode: si la gastas, el nodo deja de funcionar",
+  "Nothing was sent: the wallet folder could not be written": "No se envió nada: no se pudo escribir en la carpeta del monedero"
 }

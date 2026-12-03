@@ -537,7 +537,11 @@ impl Pending {
 /// The writes whose outcome is not known yet (TECH-after-send-outcome p. 3; BUG-184's slot for
 /// key changes, for every kind). Shared by the tasks; the lock forgets them.
 #[derive(Clone, Default)]
-pub(in crate::real) struct Unclear(Arc<std::sync::Mutex<(u64, Vec<Pending>)>>);
+pub(in crate::real) struct Unclear(
+    Arc<std::sync::Mutex<(u64, Vec<Pending>)>>,
+    /// The History keys of the payments whose send is running now ([`super::held::Flight`]).
+    Arc<std::sync::Mutex<Vec<String>>>,
+);
 
 impl Unclear {
     fn held(&self) -> std::sync::MutexGuard<'_, (u64, Vec<Pending>)> {
@@ -748,6 +752,31 @@ impl Unclear {
         }
     }
 
+    /// The payment of History key `key` is being sent from now, until [`Self::landed`].
+    pub(in crate::real) fn fly(&self, key: &str) {
+        self.1
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(key.to_owned());
+    }
+
+    /// The send of the payment of History key `key` ended.
+    pub(in crate::real) fn landed(&self, key: &str) {
+        self.1
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|k| k != key);
+    }
+
+    /// Whether the payment of History key `key` is being sent now.
+    pub(in crate::real) fn flies(&self, key: &str) -> bool {
+        self.1
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .any(|k| k == key)
+    }
+
     /// Whether a held payment of History line `key` waits here.
     pub(in crate::real) fn has_line(&self, key: &str) -> bool {
         self.held().1.iter().any(|p| p.line.as_deref() == Some(key))
@@ -797,20 +826,27 @@ impl Unclear {
                     .is_none_or(|k| super::held::kept(&k.file, &k.record.key))
             };
             let key = kept.as_ref().map(|k| k.record.key.clone());
+            // Out of this judge's hands without a decision of its own. Its late success took
+            // it out of `Unclear` (before its record, so asked here, at the moment of leaving,
+            // not earlier): that is «done», and this is the one place that says so. Else
+            // another judge of it took its record: nothing to say, its quiet here.
+            let left = || {
+                if unclear.waits_ticket(ticket) {
+                    unclear.unhold(ticket);
+                } else {
+                    let _ = out.send(Event::Settled {
+                        id: payment,
+                        outcome: evolite_api::Settled::Done,
+                    });
+                }
+            };
             let mut resends = 0;
             for round in 0..JUDGE_ROUNDS {
                 if round > 0 {
                     tokio::time::sleep(every).await;
                 }
-                if !still() {
-                    return;
-                }
-                if !unclear.waits_ticket(ticket) {
-                    // Settled by its late success meanwhile, its line and record done there.
-                    let _ = out.send(Event::Settled {
-                        id: payment,
-                        outcome: evolite_api::Settled::Done,
-                    });
+                if !unclear.waits_ticket(ticket) || !still() {
+                    left();
                     return;
                 }
                 let Some(held) = unclear
@@ -820,6 +856,7 @@ impl Unclear {
                     .find(|p| p.ticket == ticket)
                     .and_then(|p| p.held.clone().map(|h| (h, p.before)))
                 else {
+                    left();
                     return;
                 };
                 let judged = side.judge(&held.0, held.1).await;
@@ -830,6 +867,7 @@ impl Unclear {
                     Judged::Done | Judged::NotDone | Judged::UnclearWhich | Judged::Unsupported
                 );
                 if decides && !mine() {
+                    left();
                     return;
                 }
                 let settled = match judged {
@@ -878,6 +916,7 @@ impl Unclear {
             }
             // Past every round: not decided; the old rule from now.
             if !mine() {
+                left();
                 return;
             }
             unclear.unhold(ticket);
@@ -951,7 +990,7 @@ fn write_done(journal: &journal::Journal, key: Option<&str>, entry: journal::Ent
 
 /// A held payment the proofs could not decide: its line says so, with its payee and amount,
 /// until its late answer or a read shows it.
-fn not_checked(journal: &journal::Journal, key: Option<&str>) {
+pub(in crate::real) fn not_checked(journal: &journal::Journal, key: Option<&str>) {
     if let Some(key) = key {
         journal.settle(key, |line| {
             line.kind = Some(journal::Kind::Unsettled { not_known: true });

@@ -294,6 +294,8 @@ impl Real {
                     )),
                     evolite_chain::outcome::Effect::Transfer => None,
                 };
+                let record = held_record((held, &plan), what.clone(), document.clone(), on_disk);
+                let flight = held::Flight::start(&held_file, &unclear, &record)?;
                 let send = {
                     let (chain, wallet, signed) = (chain.clone(), wallet.clone(), signed.clone());
                     async move { chain.broadcast_held(&wallet, &signed).await }
@@ -328,11 +330,13 @@ impl Real {
                         after,
                         document,
                     },
-                    sent::Outcome::Refused(e) => return Err(dashpay_failure(e)),
+                    sent::Outcome::Refused(e) => {
+                        flight.answered(&journal);
+                        return Err(dashpay_failure(e));
+                    }
                     sent::Outcome::Unclear { late } => {
-                        // Kept, on the disk too, «being checked» in History, judged by the
-                        // network's proofs from now; its line, once, by its late answer or them.
-                        let record = held_record((held, &plan), what, document, on_disk);
+                        // Its record stays; «being checked» in History, judged by the network's
+                        // proofs from now; its line, once, by its late answer or them.
                         let hold = held::Hold {
                             chain: chain.clone(),
                             wallet: wallet.clone(),
@@ -345,6 +349,7 @@ impl Real {
                         return Err(held::hold(hold, record, signed.clone(), late));
                     }
                 };
+                flight.answered(&journal);
                 Ok::<Duffs, CoreError>(paid_line(&journal, (notes, kept), what, &plan, paid).await)
             }
             .await

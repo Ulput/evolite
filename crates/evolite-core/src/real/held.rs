@@ -2,9 +2,10 @@
 //! History: its judgment by the network's proofs, and the refusal of a repeat, go on after a
 //! restart and after a switch to another wallet and back.
 //!
-//! The record is written when the payment is answered `Unclear` and taken out by the one judge
-//! that decides it ([`finish`]): only that one writes how it ended, so two judges of the same
-//! payment (one left running by the core of before a switch) never write it twice.
+//! The record is written before the payment goes out ([`Flight`]) — a core closed between the
+//! send and its answer still knows of it — and taken out when its answer comes, or by the one
+//! judge that decides it ([`finish`]): only that one writes how it ended, so two judges of the
+//! same payment (one left running by the core of before a switch) never write it twice.
 
 use crate::real::*;
 use evolite_chain::outcome::KeptHeld;
@@ -81,8 +82,8 @@ impl Record {
     }
 }
 
-/// Keeps `record` (once: one of its key stays as it is).
-pub(in crate::real) fn keep(file: &File, record: &Record) {
+/// Keeps `record` (once: one of its key stays as it is). Whether it is kept.
+pub(in crate::real) fn keep(file: &File, record: &Record) -> bool {
     let kept = file.update(|all| {
         if all.iter().any(|r| r.key == record.key) {
             return ((), false);
@@ -96,6 +97,54 @@ pub(in crate::real) fn keep(file: &File, record: &Record) {
             op: "keep",
             error: "write",
         });
+    }
+    kept.is_ok()
+}
+
+/// A payment being sent: its record on the disk from before it goes out, so a core closed
+/// between the send and its answer refuses a repeat and judges it when it is opened again.
+/// While this lives, [`hold_back`] leaves the record to the send.
+pub(in crate::real) struct Flight {
+    file: Arc<File>,
+    unclear: sent::Unclear,
+    key: String,
+}
+
+impl Flight {
+    /// Keeps `record` before its payment goes out. Not kept: nothing may be sent — a payment
+    /// the disk does not know could be paid again after a restart.
+    pub(in crate::real) fn start(
+        file: &Arc<File>,
+        unclear: &sent::Unclear,
+        record: &Record,
+    ) -> Result<Self, CoreError> {
+        unclear.fly(&record.key);
+        let flight = Self {
+            file: file.clone(),
+            unclear: unclear.clone(),
+            key: record.key.clone(),
+        };
+        if !keep(file, record) {
+            return Err(CoreError::NotAvailable(
+                tr!("Nothing was sent: the wallet folder could not be written").into(),
+            ));
+        }
+        Ok(flight)
+    }
+
+    /// Its answer came — done, shown done, or refused before it went out: its record goes, and
+    /// a line «being checked» of it, if a core opened meanwhile wrote one.
+    pub(in crate::real) fn answered(&self, journal: &journal::Journal) {
+        finish(&self.file, &self.key);
+        if journal.folder_there() {
+            journal.settle(&self.key, |_| false);
+        }
+    }
+}
+
+impl Drop for Flight {
+    fn drop(&mut self) {
+        self.unclear.landed(&self.key);
     }
 }
 
@@ -179,7 +228,8 @@ pub(in crate::real) fn hold(
     held: Arc<evolite_chain::outcome::Held>,
     late: Option<tokio::task::JoinHandle<Result<(), String>>>,
 ) -> CoreError {
-    // Before anything can end it: its late answer puts its line in this one's place.
+    // Before anything can end it: its late answer puts its line in this one's place. Its
+    // record is there from before it went out; kept again if it is not.
     keep(&h.file, &record);
     if h.journal.folder_there() {
         h.journal.put(record.line(false));
@@ -206,22 +256,58 @@ pub(in crate::real) type Back = (u64, Record, Arc<evolite_chain::outcome::Held>)
 
 /// The held payments kept in `file`, back in `unclear` — a repeat of their payers refused from
 /// now, before the wallet is loaded to judge them ([`judge_back`]). One already there (the
-/// core's of before, «Back») stays as it is.
-pub(in crate::real) fn hold_back(unclear: &sent::Unclear, file: &Arc<File>) -> Vec<Back> {
+/// core's of before, «Back») stays as it is, and so does one whose send is running.
+/// - A payment whose core was closed between its send and its answer has no History line yet:
+///   it gets its line «being checked».
+/// - A record that cannot be read is taken out, its line «could not be checked»: nothing can
+///   judge it.
+/// - A line «being checked» without a record (a History brought from a backup, which does not
+///   take the records: an old «before» would show a false «done») becomes «could not be
+///   checked».
+pub(in crate::real) fn hold_back(
+    unclear: &sent::Unclear,
+    file: &Arc<File>,
+    journal: &journal::Journal,
+) -> Vec<Back> {
     let mut back = Vec::new();
+    let there = journal.folder_there();
     for record in file.read(|all| all.clone()) {
-        if unclear.has_line(&record.key) {
+        if unclear.has_line(&record.key) || unclear.flies(&record.key) {
             continue;
         }
         let Ok(held) = record.held.held() else {
             crate::diag::platform_failed("held_restore", "Unreadable");
+            finish(file, &record.key);
+            if there {
+                journal.put(record.line(true));
+            }
             continue;
         };
+        if there {
+            journal.put(record.line(false));
+        }
         let held = Arc::new(held);
         let ticket = unclear.keep(pending_of(&record, held.clone(), file));
         back.push((ticket, record, held));
     }
+    if there {
+        lines_without_records(unclear, file, journal);
+    }
     back
+}
+
+/// The lines «being checked» nothing checks — no record, none waiting, none being sent — say
+/// «could not be checked» from now.
+fn lines_without_records(unclear: &sent::Unclear, file: &File, journal: &journal::Journal) {
+    for line in journal.entries() {
+        let checked = journal::Kind::Unsettled { not_known: false };
+        let Some(key) = line.key.as_deref().filter(|_| line.kind == Some(checked)) else {
+            continue;
+        };
+        if !kept(file, key) && !unclear.has_line(key) && !unclear.flies(key) {
+            sent::not_checked(journal, Some(key));
+        }
+    }
 }
 
 /// The payments [`hold_back`] brought back, judged again from now.
@@ -291,7 +377,7 @@ impl Real {
     /// After the unlock: the held payments kept on the disk back — a repeat of their payers
     /// refused from now — and judged again once the wallet is loaded with the chain.
     pub(in crate::real) fn hold_back_payments(&self, id: WalletId) {
-        let back = hold_back(&self.unclear, &self.held_file);
+        let back = hold_back(&self.unclear, &self.held_file, &self.journal);
         if back.is_empty() {
             return;
         }
