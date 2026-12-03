@@ -101,6 +101,9 @@ pub enum Proof {
     /// Core: out of a block for many blocks after it was seen — the network may have
     /// dropped or replaced it. Never resent.
     Unconfirmed,
+    /// Platform: a payment of credits sent with no clear answer that the network's proofs
+    /// could not decide — it may or may not have gone through. Not final; never resent.
+    NotChecked,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -3444,6 +3447,10 @@ pub enum CoreError {
     /// (BUG-205 r2 S1): an earlier one not known, or another device's. No repeat, as
     /// [`CoreError::Unclear`]; the person checks History and the balance first.
     UnclearWhich,
+    /// An earlier payment of credits of the same payer, not known to have gone through, may
+    /// still go through: another one now could pay twice. Refused before the signature; the
+    /// words are the interface's.
+    PaymentOnItsWay,
     /// Not an app request the wallet knows.
     BadLink,
     /// Too many wrong passwords in a row: the next one is taken after `until` (Unix seconds);

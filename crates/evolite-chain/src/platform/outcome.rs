@@ -14,6 +14,10 @@
 //!   `settle_unconfirmed_public_request`): a withdrawal's document by its id (Drive makes it
 //!   from the nonce and the output script); a transfer by the sender's balance, down by at least
 //!   the amount from before it. A read below that height decides nothing.
+//! - **«Not done» is never read from a balance.** Credits that came in meanwhile make a transfer
+//!   that went through look like one that did not; a balance not down by the amount is «not
+//!   known». «Not done» comes only from the SDK («cannot execute») or from a withdrawal's
+//!   document absent at its height — its id is the nonce's, so no other payment makes it.
 
 use std::sync::Arc;
 
@@ -47,6 +51,82 @@ pub struct Held {
     pub tops_up: Option<Identifier>,
 }
 
+/// A [`Held`] as it is kept on the disk, beside the wallet's History: its judgment goes on
+/// after a restart. The transition's bytes are what went to the network already — no secret.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct KeptHeld {
+    transition: Vec<u8>,
+    /// The paying identity; `None` when the addresses pay.
+    identity: Option<Vec<u8>>,
+    /// The paying addresses (the inputs), when they pay.
+    #[serde(default)]
+    inputs: Vec<Vec<u8>>,
+    amount: u64,
+    /// A withdrawal's document; `None` for a transfer.
+    document: Option<Vec<u8>>,
+    tops_up: Option<Vec<u8>>,
+}
+
+impl Held {
+    /// What is kept of it on the disk.
+    pub fn kept(&self) -> Result<KeptHeld, String> {
+        use dpp::serialization::PlatformSerializable;
+        let transition = self
+            .transition
+            .serialize_to_bytes()
+            .map_err(|e| e.to_string())?;
+        let (identity, inputs) = match &self.payer {
+            Payer::Identity(id) => (Some(id.to_vec()), Vec::new()),
+            Payer::Addresses(inputs) => (None, inputs.iter().map(|a| a.to_bytes()).collect()),
+        };
+        Ok(KeptHeld {
+            transition,
+            identity,
+            inputs,
+            amount: self.amount,
+            document: match &self.effect {
+                Effect::Transfer => None,
+                Effect::Withdrawal { document } => Some(document.to_vec()),
+            },
+            tops_up: self.tops_up.map(|id| id.to_vec()),
+        })
+    }
+}
+
+impl KeptHeld {
+    /// The payment kept, as it was signed.
+    pub fn held(&self) -> Result<Held, String> {
+        use dpp::serialization::PlatformDeserializableTrusted;
+        let id = |bytes: &[u8]| Identifier::from_bytes(bytes).map_err(|e| e.to_string());
+        let transition = StateTransition::deserialize_from_bytes_trusted(&self.transition)
+            .map_err(|e| e.to_string())?;
+        let payer = match &self.identity {
+            Some(bytes) => Payer::Identity(id(bytes)?),
+            None => Payer::Addresses(
+                self.inputs
+                    .iter()
+                    .map(|a| {
+                        dpp::address_funds::PlatformAddress::from_bytes(a)
+                            .map_err(|e| e.to_string())
+                    })
+                    .collect::<Result<_, _>>()?,
+            ),
+        };
+        Ok(Held {
+            transition: Arc::new(transition),
+            payer,
+            amount: self.amount,
+            effect: match &self.document {
+                None => Effect::Transfer,
+                Some(bytes) => Effect::Withdrawal {
+                    document: id(bytes)?,
+                },
+            },
+            tops_up: self.tops_up.as_deref().map(id).transpose()?,
+        })
+    }
+}
+
 /// Who pays a held payment.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Payer {
@@ -61,8 +141,9 @@ pub enum Payer {
 pub enum Judged {
     /// Its nonce taken and its result proved there: it went through.
     Done,
-    /// Its nonce taken and its result proved absent (a paid error, or another transition took
-    /// the nonce), or the SDK proves it never can: it did not go through.
+    /// A withdrawal's nonce taken and its document proved absent (a paid error, or another
+    /// transition took the nonce), or the SDK proves it never can: it did not go through. Never
+    /// from a balance.
     NotDone,
     /// Its nonce still free: it may still land — its very bytes are sent again, never a new one.
     MayLand,
@@ -129,15 +210,14 @@ pub fn decide(outcome: Result<TransitionOutcome, NoOutcome>, read: Option<(u64, 
 }
 
 /// What the sender's balance read again (`now`) shows of a transfer of `amount` from `before`:
-/// down by at least the amount — done; up — credits came in, it cannot tell; down by less (a
-/// fee at most) — not done.
+/// down by at least the amount — done; anything else — not known. Never «absent»: a transfer
+/// that went through with a fee `f` while `I` credits came in, `f < I ≤ amount + f`, leaves the
+/// balance down by less than the amount, as one that did not go through would.
 pub fn seen_balance(before: u64, now: u64, amount: u64) -> Seen {
     if now.saturating_add(amount) <= before {
         Seen::Shows
-    } else if now > before {
-        Seen::Unclear
     } else {
-        Seen::Absent
+        Seen::Unclear
     }
 }
 
@@ -478,12 +558,12 @@ mod tests {
         );
     }
 
-    /// AC-T 2: a transfer — down by the amount — done; by a fee only — not done; up (credits
-    /// came in) — not known which, never «done».
+    /// A transfer — down by the amount — done; up (credits came in) — not known which,
+    /// never «done»; down by a fee only — not known either, never «not done».
     #[test]
     fn a_transfer_is_proved_by_the_senders_balance() {
         assert_eq!(seen_balance(10_000, 7_900, 2_000), Seen::Shows);
-        assert_eq!(seen_balance(10_000, 9_990, 2_000), Seen::Absent);
+        assert_eq!(seen_balance(10_000, 9_990, 2_000), Seen::Unclear);
         assert_eq!(seen_balance(10_000, 12_000, 2_000), Seen::Unclear);
         assert_eq!(
             decide(
@@ -492,6 +572,19 @@ mod tests {
             ),
             Judged::UnclearWhich
         );
+    }
+
+    /// A transfer of `a` that went through with a fee `f` while `I` credits came
+    /// in, `f < I ≤ a + f`, is not «not done» — a repeat would pay twice. Every such `I` is
+    /// «not known». Mutant: the old «down by less — absent» — red.
+    #[test]
+    fn credits_coming_in_never_make_a_transfer_not_done() {
+        let (before, a, f) = (10_000u64, 2_000u64, 30u64);
+        for incoming in [f + 1, a / 2, a, a + f] {
+            let now = before - a - f + incoming;
+            let judged = decide(taken(), Some((TAKEN_AT, seen_balance(before, now, a))));
+            assert_eq!(judged, Judged::UnclearWhich, "incoming {incoming}");
+        }
     }
 
     /// AC-T 3, 10: a transition the SDK does not judge (asset lock, a vote), or cannot (no
@@ -507,6 +600,46 @@ mod tests {
             "asset lock".into()
         )));
         assert!(unsupported(&dash_sdk::Error::Config("no proofs".into())));
+    }
+
+    /// A held payment kept on the disk reads back as it was signed: the very same transition,
+    /// its payer, amount and proof. Mutant: the payer's addresses not kept — red.
+    #[test]
+    fn a_held_payment_reads_back_from_the_disk_as_it_was() {
+        use dpp::state_transition::identity_credit_transfer_transition::IdentityCreditTransferTransition;
+        let transition = Arc::new(StateTransition::IdentityCreditTransfer(
+            IdentityCreditTransferTransition::V0(Default::default()),
+        ));
+        let address = dpp::address_funds::PlatformAddress::P2pkh([7u8; 20]);
+        for (payer, effect) in [
+            (
+                Payer::Identity(Identifier::from([4u8; 32])),
+                Effect::Transfer,
+            ),
+            (
+                Payer::Addresses(vec![address]),
+                Effect::Withdrawal {
+                    document: Identifier::from([5u8; 32]),
+                },
+            ),
+        ] {
+            let held = Held {
+                transition: transition.clone(),
+                payer,
+                amount: 2_000,
+                effect,
+                tops_up: Some(Identifier::from([6u8; 32])),
+            };
+            let kept = held.kept().unwrap();
+            let json = serde_json::to_string(&kept).unwrap();
+            let back: KeptHeld = serde_json::from_str(&json).unwrap();
+            let again = back.held().unwrap();
+            assert_eq!(*again.transition, *held.transition);
+            assert_eq!(again.payer, held.payer);
+            assert_eq!(again.amount, held.amount);
+            assert_eq!(again.effect, held.effect);
+            assert_eq!(again.tops_up, held.tops_up);
+        }
     }
 
     /// AC-T 6: the withdrawal document's id is Drive's: the transformer's formula, its entropy

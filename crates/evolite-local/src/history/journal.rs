@@ -380,6 +380,14 @@ pub enum Kind {
     },
     /// BUG-259: a model written — «Model “{name}” created», keyed `model:{id}`.
     ModelCreated { name: String },
+    /// A payment of credits sent with no clear answer, its outcome judged by the network's
+    /// proofs: «being checked»; given up by them (`not_known`): «could not be checked». `what`
+    /// names the payee, `spent` the amount (its fee not known). Its line becomes the payment's
+    /// once it is shown done, and goes when it is proved not done.
+    Unsettled {
+        #[serde(default)]
+        not_known: bool,
+    },
 }
 
 /// What an issuer action did ([`Kind::TokenIssuer`]).
@@ -416,6 +424,7 @@ impl Kind {
             Kind::ContactsResent { .. } => "contacts".into(),
             Kind::CollectionCreated { name, .. } | Kind::ModelCreated { name } => name.clone(),
             Kind::NftSeries { model, .. } => model.clone().unwrap_or_else(|| "series".into()),
+            Kind::Unsettled { .. } => "payment".into(),
         }
     }
 }
@@ -1081,7 +1090,7 @@ fn line_id(entry: &Entry) -> u64 {
 /// An entry as a line of the history: on Platform, proved (it was written only once Platform
 /// accepted it, or read from a proved document).
 pub fn activity(entry: &Entry) -> Activity {
-    let kind = match (&entry.kind, &entry.what) {
+    let kind = match (entry.kind.as_ref(), &entry.what) {
         (Some(Kind::AppConnect { app, renewal }), _) if *renewal => {
             ActivityKind::AppRenewed { app: app.clone() }
         }
@@ -1207,7 +1216,8 @@ pub fn activity(entry: &Entry) -> Activity {
             of: *of,
             left: *left,
         },
-        (None, what) => match what {
+        // A payment being checked is shown as the payment its `what` says.
+        (None | Some(Kind::Unsettled { .. }), what) => match what {
             What::Credits { to } => ActivityKind::CreditTransfer { to: to.clone() },
             What::Withdrawal { to } => ActivityKind::Withdrawal {
                 to: to.clone(),
@@ -1275,14 +1285,13 @@ pub fn activity(entry: &Entry) -> Activity {
         chain: Chain::Platform,
         at: entry.at,
         amount: -entry.spent,
-        // FEAT-0038: a registration sent without an answer, not seen yet, is «in transit».
-        proof: if matches!(
-            entry.kind,
+        // FEAT-0038: a registration sent without an answer, not seen yet, is «in transit»; so
+        // is a payment being checked. One the proofs gave up on could not be checked.
+        proof: match entry.kind {
             Some(Kind::CollectionCreated { sending: true, .. })
-        ) {
-            Proof::Sending
-        } else {
-            Proof::Proved
+            | Some(Kind::Unsettled { not_known: false }) => Proof::Sending,
+            Some(Kind::Unsettled { not_known: true }) => Proof::NotChecked,
+            _ => Proof::Proved,
         },
         txid: None,
         fee: fee_of(entry),

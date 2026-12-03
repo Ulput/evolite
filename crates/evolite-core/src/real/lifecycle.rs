@@ -25,6 +25,7 @@ impl Real {
             }),
         };
         let journal = Arc::new(journal::Journal::new(paths.journal.clone()));
+        let held_file = Arc::new(held::File::new(paths.held.clone()));
         let mempool = mempool::MempoolSeen::new(paths.mempool.clone());
         let mined = mined::Mined::new(paths.mined.clone());
         let contact_scans = contact_scans::ContactScans::new(paths.contact_scans.clone());
@@ -181,6 +182,7 @@ impl Real {
             name_search: Default::default(),
             identity_busy: Default::default(),
             unclear: Default::default(),
+            held_file,
             address_busy: Arc::new(AtomicBool::new(false)),
             shown_address_inputs: Vec::new(),
             pool_wallet: Arc::new(std::sync::Mutex::new(None)),

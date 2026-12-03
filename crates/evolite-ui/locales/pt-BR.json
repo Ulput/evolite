@@ -3166,5 +3166,8 @@
   "Earlier addresses · {}": "Endereços anteriores · {}",
   "Always shown from": "Sempre mostrar de",
   "Its pictures are drawn without asking": "Suas imagens aparecem sem perguntar",
-  "The earlier payment may still go through: wait two minutes, then look at the History": "O pagamento anterior ainda pode ser concluído: aguarde dois minutos e depois veja o Histórico"
+  "Could not check": "Não foi possível verificar",
+  "Look at the balance before paying again.": "Confira o saldo antes de pagar de novo.",
+  "The earlier payment may still go through: wait, then look at the History before paying again": "O pagamento anterior ainda pode ser concluído: aguarde e confira o histórico antes de pagar de novo",
+  "This identity has no key for payments of credits from your phrase": "Esta identidade não tem uma chave da sua frase para pagamentos com créditos"
 }

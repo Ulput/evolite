@@ -744,6 +744,7 @@ impl Real {
         let pinned = self.shown_now(id);
         let unclear = self.unclear.clone();
         let out = self.out.clone();
+        let held_file = self.held_file.clone();
         self.answer_later("task:send_credits", async move {
             let result = async {
                 let wallet = loaded(&chain, &id).await?;
@@ -787,6 +788,8 @@ impl Real {
                         .await
                         .map_err(dashpay_failure)?,
                 );
+                // What is kept of it on the disk if its answer is lost: before it goes out.
+                let on_disk = held.kept().map_err(CoreError::Failed)?;
                 let send = {
                     let (chain, wallet, held) = (chain.clone(), wallet.clone(), held.clone());
                     async move { chain.broadcast_held(&wallet, &held).await }
@@ -803,60 +806,30 @@ impl Real {
                     sent::Outcome::Done(()) | sent::Outcome::Shown(_) => {}
                     sent::Outcome::Refused(e) => return Err(dashpay_failure(e)),
                     sent::Outcome::Unclear { late } => {
-                        let pending = sent::Pending::new(
-                            acting.clone(),
-                            sent::Watch::Credits,
-                            None,
+                        // Kept, on the disk too, «being checked» in History, judged by the
+                        // network's proofs from now; its line, once, by its late answer or them.
+                        let record = held::Record {
+                            key: held::line_key(),
+                            payer: acting.clone(),
+                            acting: Some(acting.clone()),
                             before,
-                            Some(acting.clone()),
-                        )
-                        .holding(held.clone());
-                        // Its History line, once: by its late answer or by the proofs.
-                        let line = {
-                            let (chain, wallet, what) =
-                                (chain.clone(), wallet.clone(), what.clone());
-                            move |p: sent::Pending| {
-                                let (chain, wallet, what) =
-                                    (chain.clone(), wallet.clone(), what.clone());
-                                async move {
-                                    let after = chain.identity_credits(&wallet, &me, true).await;
-                                    journal::Entry {
-                                        at: now(),
-                                        what,
-                                        spent: spent_credits(p.before, after).unwrap_or(amount),
-                                        moved: amount,
-                                        identity: p.acting,
-                                        ..Default::default()
-                                    }
-                                }
-                            }
+                            at: now(),
+                            what: what.clone(),
+                            moved: amount,
+                            least: 0,
+                            done_key: None,
+                            held: on_disk,
                         };
-                        let late_line = line.clone();
-                        let (ticket, unknown) = unclear.not_known_ticket(
-                            pending,
-                            late,
-                            journal.clone(),
-                            move |(), p| late_line(p),
-                        );
-                        // FEAT-0066: judged by the network's proofs from now.
-                        unclear.settle_held(
-                            sent::Settling {
-                                ticket,
-                                payment,
-                                side: Arc::new(sent::OnChain {
-                                    chain: chain.clone(),
-                                    wallet: wallet.clone(),
-                                }),
-                                journal: journal.clone(),
-                                out,
-                                every: sent::JUDGE_EVERY,
-                            },
-                            move |p| {
-                                let line = line.clone();
-                                async move { Some(line(p).await) }
-                            },
-                        );
-                        return Err(unknown);
+                        let hold = held::Hold {
+                            chain: chain.clone(),
+                            wallet: wallet.clone(),
+                            unclear: unclear.clone(),
+                            journal: journal.clone(),
+                            out,
+                            file: held_file,
+                            payment,
+                        };
+                        return Err(held::hold(hold, record, held.clone(), late));
                     }
                 }
                 // `send_credits` read the balance back: the difference is the amount and fee.

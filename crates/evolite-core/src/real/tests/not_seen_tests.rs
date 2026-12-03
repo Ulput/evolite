@@ -319,7 +319,7 @@ async fn a_credits_payment_timed_out_after_its_send_is_unclear_and_not_repeated(
     assert!(held, "the repeat waits");
     let (again, _) = credits_payment(&unclear, 10_000, None, 7_000).await;
     assert!(
-        matches!(again, Err(CoreError::NotAvailable(_))),
+        matches!(again, Err(CoreError::PaymentOnItsWay)),
         "held, not paid again: {again:?}"
     );
 
@@ -369,18 +369,7 @@ fn payments_of_credits_guard_before_and_keep_what_they_do_not_know() {
         "sent::run(",
         "credits by the one rule",
     );
-    before(
-        credits,
-        "sent::run(",
-        "unclear.not_known_ticket(",
-        "credits kept",
-    );
-    before(
-        credits,
-        ".holding(held.clone())",
-        "unclear.settle_held(",
-        "credits judged by proofs",
-    );
+    before(credits, "sent::run(", "held::hold(", "credits kept");
     assert!(
         credits.contains("matches!(result, Ok(_) | Err(CoreError::Unclear))"),
         "credits: «being sent» dropped as refused"
@@ -407,17 +396,25 @@ fn payments_of_credits_guard_before_and_keep_what_they_do_not_know() {
         "sent::run(",
         "addresses by the one rule",
     );
-    before(
-        pay,
-        "sent::run(",
-        "unclear.not_known_ticket(",
-        "addresses kept",
+    before(pay, "sent::run(", "held::hold(", "addresses kept");
+    // Kept on the disk and in the History first, then held, then judged by proofs.
+    let held = include_str!("../held.rs").replace(
+        "
+", "
+",
     );
+    let hold = body(&held, "fn hold(");
     before(
-        pay,
-        ".holding(signed.clone())",
-        "unclear.settle_held(",
-        "addresses judged by proofs",
+        hold,
+        "keep(&h.file, &record)",
+        ".not_known_ticket(",
+        "kept on the disk first",
+    );
+    before(hold, ".not_known_ticket(", "judge(", "held, then judged");
+    assert!(
+        body(&held, "fn pending_of(").contains(".holding(held)")
+            && body(&held, "fn judge(").contains(".settle_held("),
+        "the held payment judged by proofs"
     );
     assert!(
         pay.contains("matches!(result, Ok(_) | Err(CoreError::Unclear))"),
@@ -564,6 +561,17 @@ fn held_payment() -> Arc<evolite_chain::outcome::Held> {
 /// A held payment answered `Unclear`, judged by `network` every millisecond: what was said,
 /// how many lines were written, and the `Unclear` it is kept in.
 fn settled_by(network: Arc<Network>, name: &str) -> (evolite_api::Settled, usize, sent::Unclear) {
+    let (said, lines, unclear, _) = settled_with(network, name, false);
+    (said, lines, unclear)
+}
+
+/// [`settled_by`], its send still running past the wait when `late`, and ending with a success
+/// at once; with how many more answers came after the first.
+fn settled_with(
+    network: Arc<Network>,
+    name: &str,
+    late: bool,
+) -> (evolite_api::Settled, usize, sent::Unclear, usize) {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -584,12 +592,14 @@ fn settled_by(network: Arc<Network>, name: &str) -> (evolite_api::Settled, usize
             Some("me".into()),
         )
         .holding(held_payment());
-        let (ticket, unknown) = unclear.not_known_ticket(
-            pending,
-            None::<tokio::task::JoinHandle<Result<(), String>>>,
-            journal.clone(),
-            |(), _| async { journal::Entry::default() },
-        );
+        let late = late.then(|| tokio::spawn(async { Ok::<(), String>(()) }));
+        let counted = lines.clone();
+        let (ticket, unknown) = unclear.not_known_ticket(pending, late, journal.clone(), {
+            move |(), _| {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async { journal::Entry::default() }
+            }
+        });
         assert_eq!(unknown, CoreError::Unclear);
         let counted = lines.clone();
         unclear.settle_held(
@@ -600,6 +610,7 @@ fn settled_by(network: Arc<Network>, name: &str) -> (evolite_api::Settled, usize
                 journal: journal.clone(),
                 out,
                 every: std::time::Duration::from_millis(1),
+                kept: None,
             },
             move |_| {
                 counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -614,12 +625,30 @@ fn settled_by(network: Arc<Network>, name: &str) -> (evolite_api::Settled, usize
         panic!("{said:?}")
     };
     assert_eq!(id, 7, "the payment it answers");
+    let more = answers
+        .recv_timeout(std::time::Duration::from_millis(300))
+        .into_iter()
+        .count();
     let _ = std::fs::remove_dir_all(&dir);
     (
         outcome,
         lines.load(std::sync::atomic::Ordering::SeqCst),
         unclear,
+        more,
     )
+}
+
+/// A held payment whose own send answers a success late, while the proofs still decide nothing:
+/// «done» said once, for its payment, and its line written once, by the late answer. Mutant:
+/// the judge stopping without a word when the late answer took it out — red (no answer).
+#[test]
+fn a_late_success_settles_a_held_payment_once() {
+    use evolite_chain::outcome::Judged::*;
+    let (said, lines, unclear, more) = settled_with(Network::answering(&[Checking]), "late", true);
+    assert_eq!(said, evolite_api::Settled::Done);
+    assert_eq!(lines, 1, "its line once");
+    assert_eq!(more, 0, "said once");
+    assert!(!unclear.credits_on_their_way("me"), "settled: nothing held");
 }
 
 /// FEAT-0066 AC-T 4, AC-A1: its nonce still free twice, then taken with the result there — its
@@ -702,4 +731,180 @@ fn a_held_payment_holds_its_repeat_past_the_quiet_and_the_lock() {
     assert!(unclear.credits_on_their_way("me"), "past its quiet");
     unclear.forget();
     assert!(unclear.credits_on_their_way("me"), "after the lock");
+}
+
+/// A held payment kept on the disk of a wallet folder of its own (`name`): its file, its
+/// record, the wallet's History with the line «being checked».
+fn kept_payment(
+    name: &str,
+) -> (
+    std::path::PathBuf,
+    Arc<crate::real::held::File>,
+    crate::real::held::Record,
+    Arc<journal::Journal>,
+) {
+    use crate::real::held;
+    let dir = std::env::temp_dir().join(format!("evolite-test-held-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = Arc::new(held::File::new(dir.join("held-payments.json")));
+    let journal = Arc::new(journal::Journal::new(dir.join("platform-history.json")));
+    let record = held::Record {
+        key: "held:1".into(),
+        payer: "me".into(),
+        acting: Some("me".into()),
+        before: Some(10_000),
+        at: 100,
+        what: journal::What::Credits { to: "@bob".into() },
+        moved: 2,
+        least: 0,
+        done_key: None,
+        held: held_payment().kept().unwrap(),
+    };
+    held::keep(&file, &record);
+    journal.put(record.line(false));
+    (dir, file, record, journal)
+}
+
+/// The kept payment of `kept_payment`, its ticket in `unclear`, judged by `network` every
+/// millisecond; its line once done says it spent 3. What was said, if anything, in 2 s.
+fn judged_kept(
+    network: Arc<Network>,
+    unclear: &sent::Unclear,
+    ticket: u64,
+    (file, record, journal): (
+        Arc<crate::real::held::File>,
+        crate::real::held::Record,
+        Arc<journal::Journal>,
+    ),
+) -> Option<evolite_api::Settled> {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let (out, answers) = std::sync::mpsc::channel();
+    rt.block_on(async {
+        unclear.settle_held(
+            sent::Settling {
+                ticket,
+                payment: 0,
+                side: network,
+                journal,
+                out,
+                every: std::time::Duration::from_millis(1),
+                kept: Some(crate::real::held::Kept { file, record }),
+            },
+            |_| async {
+                Some(journal::Entry {
+                    what: journal::What::Credits { to: "@bob".into() },
+                    spent: 3,
+                    moved: 2,
+                    ..Default::default()
+                })
+            },
+        );
+    });
+    let said = answers.recv_timeout(std::time::Duration::from_secs(2)).ok();
+    said.map(|e| match e {
+        Event::Settled { outcome, .. } => outcome,
+        other => panic!("{other:?}"),
+    })
+}
+
+/// A held payment survives a restart — kept on the disk, it is back in the new
+/// core's `Unclear` (once), a repeat of its payer refused; judged on, proved done, its line takes
+/// the place of «being checked» in History and its record goes. Mutant: nothing brought back
+/// from the disk — the repeat goes, red.
+#[test]
+fn a_held_payment_survives_a_restart() {
+    use crate::real::held;
+    use evolite_chain::outcome::Judged::*;
+    let (dir, file, record, journal) = kept_payment("restart");
+    // The new core: nothing in memory.
+    let unclear = sent::Unclear::default();
+    let back = held::hold_back(&unclear, &file);
+    assert_eq!(back.len(), 1);
+    assert!(
+        unclear.credits_on_their_way("me"),
+        "a repeat refused after the restart"
+    );
+    assert!(
+        held::hold_back(&unclear, &file).is_empty(),
+        "brought back once"
+    );
+    let ticket = back[0].0;
+    let said = judged_kept(
+        Network::answering(&[Checking, Done]),
+        &unclear,
+        ticket,
+        (file.clone(), record, journal.clone()),
+    );
+    assert_eq!(said, Some(evolite_api::Settled::Done));
+    let lines = journal.entries();
+    assert_eq!(lines.len(), 1, "one line: {lines:?}");
+    assert_eq!(
+        (lines[0].kind.clone(), lines[0].spent),
+        (None, 3),
+        "the payment's line"
+    );
+    assert!(!held::kept(&file, "held:1"), "its record gone");
+    assert!(!unclear.credits_on_their_way("me"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What the proofs cannot decide stays in History — its payee and amount,
+/// «could not be checked» — and its record goes (the old rule from now). Mutant: the line left
+/// «being checked» — red.
+#[test]
+fn a_held_payment_not_checked_stays_in_history() {
+    use evolite_chain::outcome::Judged::*;
+    let (dir, file, record, journal) = kept_payment("not-checked");
+    let unclear = sent::Unclear::default();
+    let back = crate::real::held::hold_back(&unclear, &file);
+    let said = judged_kept(
+        Network::answering(&[UnclearWhich]),
+        &unclear,
+        back[0].0,
+        (file.clone(), record, journal.clone()),
+    );
+    assert_eq!(said, Some(evolite_api::Settled::NotKnown));
+    let lines = journal.entries();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(
+        lines[0].kind,
+        Some(journal::Kind::Unsettled { not_known: true })
+    );
+    assert_eq!(lines[0].what, journal::What::Credits { to: "@bob".into() });
+    assert_eq!(lines[0].spent, 2, "its amount");
+    let shown = journal::activity(&lines[0]);
+    assert_eq!(shown.proof, evolite_api::Proof::NotChecked);
+    assert!(!crate::real::held::kept(&file, "held:1"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A payment another judge already decided (the core's of before a
+/// switch) — this one says nothing and writes nothing. Mutant: the record not asked — red.
+#[test]
+fn a_held_payment_is_decided_by_one_judge() {
+    use evolite_chain::outcome::Judged::*;
+    let (dir, file, record, journal) = kept_payment("one-judge");
+    let unclear = sent::Unclear::default();
+    let back = crate::real::held::hold_back(&unclear, &file);
+    assert!(
+        crate::real::held::finish(&file, "held:1"),
+        "the other judge decided"
+    );
+    let said = judged_kept(
+        Network::answering(&[Done]),
+        &unclear,
+        back[0].0,
+        (file, record, journal.clone()),
+    );
+    assert_eq!(said, None);
+    assert_eq!(
+        journal.entries()[0].kind,
+        Some(journal::Kind::Unsettled { not_known: false }),
+        "its line as the other judge leaves it"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

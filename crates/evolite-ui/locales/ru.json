@@ -3183,5 +3183,8 @@
   "Earlier addresses · {}": "Прошлые адреса · {}",
   "Always shown from": "Всегда показывать от",
   "Its pictures are drawn without asking": "Его картинки показываются без вопроса",
-  "The earlier payment may still go through: wait two minutes, then look at the History": "Прошлый платёж ещё может пройти: подождите две минуты, затем посмотрите «Историю»"
+  "Could not check": "Не удалось проверить",
+  "Look at the balance before paying again.": "Посмотрите баланс, прежде чем платить снова.",
+  "The earlier payment may still go through: wait, then look at the History before paying again": "Прошлый платёж ещё может пройти: подождите и посмотрите «Историю», прежде чем платить снова",
+  "This identity has no key for payments of credits from your phrase": "У этой личности нет ключа для платежей кредитами из вашей фразы"
 }

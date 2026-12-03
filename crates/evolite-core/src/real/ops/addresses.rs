@@ -130,6 +130,7 @@ impl Real {
         let busy = Busy(self.address_busy.clone());
         let unclear = self.unclear.clone();
         let out = self.out.clone();
+        let held_file = self.held_file.clone();
         let chain = self.chain.clone();
         let dirty = self.dirty.clone();
         let journal = self.journal.clone();
@@ -216,6 +217,8 @@ impl Real {
                     .await
                     .map_err(dashpay_failure)?;
                 let signed = Arc::new(signed);
+                // What is kept of it on the disk if its answer is lost: before it goes out.
+                let on_disk = signed.kept().map_err(CoreError::Failed)?;
                 let document = match &signed.effect {
                     evolite_chain::outcome::Effect::Withdrawal { document } => {
                         Some(format!("wd:{}", document.to_string(dpp::platform_value::string_encoding::Encoding::Base58)))
@@ -240,39 +243,6 @@ impl Real {
                     |now: &u64| sent::credits_down(Some(held), *now, plan.receives),
                 )
                 .await;
-                // The line of a payment that went: what left the addresses (the plan's fee when
-                // the read back did not move yet), what the payee got, the withdrawal's document.
-                let line = {
-                    let (chain, wallet, what) = (chain.clone(), wallet.clone(), what.clone());
-                    let (least, document) = (plan.spent(), document.clone());
-                    let moved =
-                        (plan.receives / evolite_api::address_plan::CREDITS_PER_DUFF) as Duffs;
-                    move |before: Option<u64>| {
-                        let (chain, wallet, what, document) =
-                            (chain.clone(), wallet.clone(), what.clone(), document.clone());
-                        async move {
-                            let after: u64 = chain
-                                .address_balances_now(&wallet)
-                                .await
-                                .map(|now| now.iter().map(|(_, c)| *c).sum())
-                                // default-ok: not read again — the plan's fee stands for what left
-                                .unwrap_or(u64::MAX);
-                            let left = before
-                                .and_then(|b| b.checked_sub(after))
-                                // default-ok: not known what left — the plan's fee stands for it
-                                .unwrap_or(0)
-                                .max(least);
-                            journal::Entry {
-                                at: now(),
-                                what,
-                                spent: duffs_up(left),
-                                moved,
-                                key: document,
-                                ..Default::default()
-                            }
-                        }
-                    }
-                };
                 let (before, after) = match outcome {
                     sent::Outcome::Done(()) => (
                         held,
@@ -286,40 +256,31 @@ impl Real {
                     sent::Outcome::Shown(after) => (held, after),
                     sent::Outcome::Refused(e) => return Err(dashpay_failure(e)),
                     sent::Outcome::Unclear { late } => {
-                        let pending = sent::Pending::new(
-                            sent::ADDRESSES.to_owned(),
-                            sent::Watch::Credits,
-                            None,
-                            Some(held),
-                            None,
-                        )
-                        .holding(signed.clone());
-                        let late_line = line.clone();
-                        let (ticket, unknown) = unclear.not_known_ticket(
-                            pending,
-                            late,
-                            journal.clone(),
-                            move |(), p| late_line(p.before),
-                        );
-                        // FEAT-0066: judged by the network's proofs from now.
-                        unclear.settle_held(
-                            sent::Settling {
-                                ticket,
-                                payment,
-                                side: Arc::new(sent::OnChain {
-                                    chain: chain.clone(),
-                                    wallet: wallet.clone(),
-                                }),
-                                journal: journal.clone(),
-                                out,
-                                every: sent::JUDGE_EVERY,
-                            },
-                            move |p| {
-                                let line = line.clone();
-                                async move { Some(line(p.before).await) }
-                            },
-                        );
-                        return Err(unknown);
+                        // Kept, on the disk too, «being checked» in History, judged by the
+                        // network's proofs from now; its line, once, by its late answer or them.
+                        let record = held::Record {
+                            key: held::line_key(),
+                            payer: sent::ADDRESSES.to_owned(),
+                            acting: None,
+                            before: Some(held),
+                            at: now(),
+                            what: what.clone(),
+                            moved: (plan.receives / evolite_api::address_plan::CREDITS_PER_DUFF)
+                                as Duffs,
+                            least: plan.spent(),
+                            done_key: document.clone(),
+                            held: on_disk,
+                        };
+                        let hold = held::Hold {
+                            chain: chain.clone(),
+                            wallet: wallet.clone(),
+                            unclear: unclear.clone(),
+                            journal: journal.clone(),
+                            out,
+                            file: held_file,
+                            payment,
+                        };
+                        return Err(held::hold(hold, record, signed.clone(), late));
                     }
                 };
                 // What left the addresses; the plan's fee when the read back did not move yet.

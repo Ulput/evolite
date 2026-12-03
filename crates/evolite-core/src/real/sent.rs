@@ -160,6 +160,9 @@ pub(in crate::real) struct Settling {
     pub(in crate::real) journal: Arc<journal::Journal>,
     pub(in crate::real) out: std::sync::mpsc::Sender<Event>,
     pub(in crate::real) every: Duration,
+    /// Its record on the disk and its History line «being checked» ([`super::held`]), when it
+    /// has them.
+    pub(in crate::real) kept: Option<super::held::Kept>,
 }
 
 /// FEAT-0066: how often a held payment is judged again.
@@ -253,10 +256,7 @@ pub(in crate::real) fn credits_down(before: Option<u64>, now: u64, amount: u64) 
 
 /// BUG-363: a payment of credits that may still land, refused: wait for it first.
 pub(in crate::real) fn payment_on_its_way() -> CoreError {
-    CoreError::NotAvailable(
-        tr!("The earlier payment may still go through: wait two minutes, then look at the History")
-            .into(),
-    )
+    CoreError::PaymentOnItsWay
 }
 
 /// What a read that shows an unclear write done looks for.
@@ -448,6 +448,11 @@ pub(in crate::real) struct Pending {
     /// FEAT-0066: the payment signed by evolite and kept, judged by the network's proofs
     /// ([`Unclear::settle_held`]); while it is, it is on its way whatever its quiet.
     held: Option<Arc<evolite_chain::outcome::Held>>,
+    /// The key of its History line while it is not known («being checked», «could not be
+    /// checked»): the line it ends with takes that one's place.
+    line: Option<String>,
+    /// The file its record is kept in, when it is ([`super::held`]).
+    file: Option<super::held::Shared>,
 }
 
 impl Pending {
@@ -469,7 +474,20 @@ impl Pending {
             ended: None,
             no_since: None,
             held: None,
+            line: None,
+            file: None,
         }
+    }
+
+    /// With the key of its History line while it is not known, and its record's file.
+    pub(in crate::real) fn with_line(
+        mut self,
+        key: String,
+        file: Option<Arc<super::held::File>>,
+    ) -> Self {
+        self.line = Some(key);
+        self.file = file.map(super::held::Shared);
+        self
     }
 
     /// FEAT-0066: with its signed transition kept, for the proofs to judge.
@@ -718,6 +736,11 @@ impl Unclear {
         }
     }
 
+    /// Whether a held payment of History line `key` waits here.
+    pub(in crate::real) fn has_line(&self, key: &str) -> bool {
+        self.held().1.iter().any(|p| p.line.as_deref() == Some(key))
+    }
+
     /// Whether the write of `ticket` still waits.
     fn waits_ticket(&self, ticket: u64) -> bool {
         self.held().1.iter().any(|p| p.ticket == ticket)
@@ -731,7 +754,10 @@ impl Unclear {
     ///   new signature (a repeat with the next nonce is what pays twice);
     /// - not decided by proofs: the old rule from now (its quiet), «Settled: not known».
     ///
-    /// Its own late answer settles it too (`settle_late`): then this stops.
+    /// Its own late answer settles it too (`settle_late` takes it out and writes its line):
+    /// then this says «Settled: done» and stops. Nothing else takes a held payment out — the
+    /// lock keeps it — so a payment gone from [`Unclear`] is one its late success settled, and
+    /// this is the one place that says how it ended: once.
     pub(in crate::real) fn settle_held<J, F>(&self, settling: Settling, line: J)
     where
         J: Fn(Pending) -> F + Send + Sync + 'static,
@@ -744,16 +770,35 @@ impl Unclear {
             journal,
             out,
             every,
+            kept,
         } = settling;
         let unclear = self.clone();
         tokio::spawn(async move {
+            // Whether this judge is the one that decides it: its record still kept (another
+            // judge of it — the core's of before a switch — may have decided it).
+            let mine = || {
+                kept.as_ref()
+                    .is_none_or(|k| super::held::finish(&k.file, &k.record.key))
+            };
+            let still = || {
+                kept.as_ref()
+                    .is_none_or(|k| super::held::kept(&k.file, &k.record.key))
+            };
+            let key = kept.as_ref().map(|k| k.record.key.clone());
             let mut resends = 0;
             for round in 0..JUDGE_ROUNDS {
                 if round > 0 {
                     tokio::time::sleep(every).await;
                 }
+                if !still() {
+                    return;
+                }
                 if !unclear.waits_ticket(ticket) {
-                    // Settled by its late answer meanwhile.
+                    // Settled by its late success meanwhile, its line and record done there.
+                    let _ = out.send(Event::Settled {
+                        id: payment,
+                        outcome: evolite_api::Settled::Done,
+                    });
                     return;
                 }
                 let Some(held) = unclear
@@ -768,22 +813,34 @@ impl Unclear {
                 let judged = side.judge(&held.0, held.1).await;
                 crate::diag::platform_failed("credits_outcome", judged.kind());
                 use evolite_chain::outcome::Judged;
+                let decides = matches!(
+                    judged,
+                    Judged::Done | Judged::NotDone | Judged::UnclearWhich | Judged::Unsupported
+                );
+                if decides && !mine() {
+                    return;
+                }
                 let settled = match judged {
                     Judged::Done => {
                         if let Some(pending) = unclear.take(ticket)
                             && let Some(entry) = line(pending).await
-                            && journal.folder_there()
                         {
-                            journal.add(entry);
+                            write_done(&journal, key.as_deref(), entry);
                         }
                         Some(evolite_api::Settled::Done)
                     }
-                    Judged::NotDone => {
-                        if let Some(pending) = unclear.take(ticket) {
+                    Judged::NotDone => match unclear.take(ticket) {
+                        Some(pending) => {
+                            // Nothing was paid but a fee it may have cost: its own line.
+                            if let Some(key) = &key {
+                                journal.settle(key, |_| false);
+                            }
                             side.refused(&held.0, pending, &journal).await;
+                            Some(evolite_api::Settled::NotDone)
                         }
-                        Some(evolite_api::Settled::NotDone)
-                    }
+                        // Its late success took it out meanwhile: that answer is the proof.
+                        None => Some(evolite_api::Settled::Done),
+                    },
                     Judged::MayLand => {
                         if resends < RESENDS {
                             resends += 1;
@@ -795,6 +852,7 @@ impl Unclear {
                     Judged::Checking => None,
                     Judged::UnclearWhich | Judged::Unsupported => {
                         unclear.unhold(ticket);
+                        not_checked(&journal, key.as_deref());
                         Some(evolite_api::Settled::NotKnown)
                     }
                 };
@@ -807,7 +865,11 @@ impl Unclear {
                 }
             }
             // Past every round: not decided; the old rule from now.
+            if !mine() {
+                return;
+            }
             unclear.unhold(ticket);
+            not_checked(&journal, key.as_deref());
             let _ = out.send(Event::Settled {
                 id: payment,
                 outcome: evolite_api::Settled::NotKnown,
@@ -834,17 +896,52 @@ impl Unclear {
             if let Ok(Ok(answer)) = ended {
                 if let Some(pending) = unclear.take(ticket) {
                     crate::diag::platform_failed("send_late", "Done");
-                    let line = line(answer, pending).await;
-                    // Review r1 C2: the wallet deleted meanwhile — its folder is not made again.
-                    if journal.folder_there() {
-                        journal.add(line);
+                    let key = pending.line.clone();
+                    if let (Some(super::held::Shared(file)), Some(key)) = (&pending.file, &key) {
+                        super::held::finish(file, key);
                     }
+                    let line = line(answer, pending).await;
+                    write_done(&journal, key.as_deref(), line);
                 }
             } else if let Some(p) = unclear.held().1.iter_mut().find(|p| p.ticket == ticket) {
                 // Ended without an answer: still not known, but no longer on its way.
                 p.running = false;
                 p.ended = Some(std::time::Instant::now());
             }
+        });
+    }
+}
+
+/// The line of a payment shown done: in place of its line while it was not known (`key`), its
+/// number in History kept; else added. Not into a wallet deleted meanwhile (review r1 C2: its
+/// folder is not made again).
+fn write_done(journal: &journal::Journal, key: Option<&str>, entry: journal::Entry) {
+    if !journal.folder_there() {
+        return;
+    }
+    let mut entry = Some(entry);
+    let replaced = key.is_some_and(|key| {
+        journal.settle(key, |line| {
+            let done = entry.take().expect("one line");
+            *line = journal::Entry {
+                line: line.line,
+                ..done
+            };
+            true
+        })
+    });
+    if let Some(entry) = entry.filter(|_| !replaced) {
+        journal.add(entry);
+    }
+}
+
+/// A held payment the proofs could not decide: its line says so, with its payee and amount,
+/// until its late answer or a read shows it.
+fn not_checked(journal: &journal::Journal, key: Option<&str>) {
+    if let Some(key) = key {
+        journal.settle(key, |line| {
+            line.kind = Some(journal::Kind::Unsettled { not_known: true });
+            true
         });
     }
 }

@@ -3164,5 +3164,8 @@
   "Earlier addresses · {}": "Adresses précédentes · {}",
   "Always shown from": "Toujours afficher de",
   "Its pictures are drawn without asking": "Ses images s’affichent sans demander",
-  "The earlier payment may still go through: wait two minutes, then look at the History": "Le paiement précédent peut encore aboutir : attendez deux minutes, puis regardez l’Historique"
+  "Could not check": "Vérification impossible",
+  "Look at the balance before paying again.": "Consultez le solde avant de payer à nouveau.",
+  "The earlier payment may still go through: wait, then look at the History before paying again": "Le paiement précédent peut encore passer : attendez, puis consultez l’historique avant de payer à nouveau",
+  "This identity has no key for payments of credits from your phrase": "Cette identité n’a pas de clé issue de votre phrase pour les paiements en crédits"
 }

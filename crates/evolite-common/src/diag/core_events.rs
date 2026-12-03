@@ -165,6 +165,7 @@ pub fn error_kind(error: &CoreError) -> &'static str {
         CoreError::NotSynced => "not_synced",
         CoreError::Failed(_) => "failed",
         CoreError::Unclear | CoreError::UnclearWhich => "unclear",
+        CoreError::PaymentOnItsWay => "payment_on_its_way",
         CoreError::BadLink => "bad_link",
         CoreError::TooManyTries { .. } => "too_many_tries",
         CoreError::LargeSpendNotConfirmed => "large_spend_not_confirmed",

@@ -1292,6 +1292,8 @@ pub fn proof(p: Proof) -> (&'static str, &'static str) {
         Proof::Mempool => ("pending", tr!("Pending")),
         Proof::Sending => ("pending", tr!("Being sent")),
         Proof::Unconfirmed => ("warning", tr!("Not confirmed by the network")),
+        // Muted, as «Pending».
+        Proof::NotChecked => ("pending", tr!("Could not check")),
     }
 }
 
@@ -1375,6 +1377,7 @@ pub fn proof_hint(p: Proof) -> &'static str {
         Proof::Sending => tr!("The payment was handed to the network; its answer is awaited."),
         // FEAT-0046 R-3: not «do not send it again» — the card offers to broadcast it again.
         Proof::Unconfirmed => crate::screens::activity_resend::LONG_UNCONFIRMED,
+        Proof::NotChecked => tr!("Look at the balance before paying again."),
     }
 }
 
@@ -1489,6 +1492,10 @@ pub fn error_text(e: &CoreError) -> String {
         // BUG-205: not «failed» — it may have gone through.
         CoreError::Unclear => tr!(
             "Could not find out whether the operation went through — look again before repeating it"
+        )
+        .into(),
+        CoreError::PaymentOnItsWay => tr!(
+            "The earlier payment may still go through: wait, then look at the History before paying again"
         )
         .into(),
         // BUG-205 r2 S1: something went through, not proved which.

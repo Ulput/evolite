@@ -19,6 +19,7 @@
 
 mod busy;
 mod dispatch;
+mod held;
 mod lifecycle;
 mod ops;
 mod prices;
@@ -281,6 +282,8 @@ pub struct Paths {
     pub name_requests: PathBuf,
     /// What the wallet did on Platform ([`journal::Journal`]).
     pub journal: PathBuf,
+    /// The held payments of credits ([`held`]).
+    pub held: PathBuf,
     /// How far Platform was read back into the journal ([`platform_history::Marks`]).
     pub platform_sync: PathBuf,
     /// What Platform proved about the wallet's asset locks (FEAT-0016).
@@ -365,6 +368,7 @@ impl Paths {
             pool_identity: wallets.join("pool-identity.json"),
             name_requests: wallets.join("name-requests.json"),
             journal: wallets.join("platform-history.json"),
+            held: wallets.join("held-payments.json"),
             platform_sync: wallets.join("platform-sync.json"),
             lock_status: wallets.join("lock-status.json"),
             token_history: wallets.join("token-history.json"),
@@ -626,6 +630,9 @@ struct Real {
     /// Paid writes whose outcome is not known yet (BUG-184, TECH-after-send-outcome): each
     /// line waits for a read that shows it.
     unclear: sent::Unclear,
+    /// The held payments of credits kept on the disk ([`held`]): judged again, their repeat
+    /// refused, after a restart.
+    held_file: Arc<held::File>,
     /// A payment from the Platform addresses is on its way: one at a time (FEAT-0015 R-2).
     address_busy: Arc<AtomicBool>,
     /// Each Platform address (bech32m) with its credits as the last snapshot showed them: the plan the

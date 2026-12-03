@@ -411,7 +411,7 @@ pub fn reason(error: &CoreError) -> &'static str {
         CoreError::Failed(_) => "refused",
         // Not known to have gone through: not a refusal, and not counted as one.
         CoreError::Unclear | CoreError::UnclearWhich => "unclear",
-        CoreError::NotAvailable(_) => "not_available",
+        CoreError::NotAvailable(_) | CoreError::PaymentOnItsWay => "not_available",
         CoreError::WrongPassword => "wrong_password",
         CoreError::BadAddress
         | CoreError::BadAmount
