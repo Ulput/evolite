@@ -117,6 +117,7 @@ Comments in the code do not point at the team's working papers (`docs/tasks`, `d
 Docs that are in git (`docs/development.md`, `docs/verify.md`, `docs/installer.md`) may be named.
 `bash scripts/internal-doc-refs.sh` checks it: a new pointer is an error; the ones that were there
 before the rule are counted a file a line in `scripts/internal-doc-refs.allow`, which only shrinks.
+A task's number alone (`BUG-…`, `FEAT-…`) is not such a pointer and is not checked here.
 
 A new Rust release is taken on purpose, in a small pull request of its own: `channel` in
 `rust-toolchain.toml` (and the release in `linux-check/Dockerfile`), with the fixes its new
