@@ -51,13 +51,13 @@ fn the_key_comes_after_the_password_and_goes_with_the_lock() {
     assert!(has_words(&kit, "It cannot spend."), "the warning first");
     assert!(!has_words(&kit, "tpub"), "no key before the password");
     kit.state_mut().settings.xpub_password =
-        zeroize::Zeroizing::new(evolite_core::DEMO_WRONG_PASSWORD.into());
+        crate::secret::Secret::new(evolite_core::DEMO_WRONG_PASSWORD.into());
     press_show(&mut kit);
     wait_for(&mut kit, "the wrong password", |kit| {
         has_words(kit, "Wrong password")
     });
     assert!(!has_words(&kit, "tpub"));
-    kit.state_mut().settings.xpub_password = zeroize::Zeroizing::new("main-wallet-26".into());
+    kit.state_mut().settings.xpub_password = crate::secret::Secret::new("main-wallet-26".into());
     press_show(&mut kit);
     wait_for(&mut kit, "the key", |kit| {
         has_words(

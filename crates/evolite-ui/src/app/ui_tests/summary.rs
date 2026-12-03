@@ -41,7 +41,7 @@ fn enter_with_the_summary_unseen_shows_it_and_sends_nothing() {
     let (_turn, mut kit) = review_at([800.0, 300.0]);
     assert!(dialog_seen(&kit.ctx).unwrap().one_scroll, "the one scroll");
     // The password typed, the focus in its field (as after typing it).
-    kit.state_mut().send.password = evolite_api::Zeroizing::new("demo".to_owned());
+    kit.state_mut().send.password = crate::secret::Secret::new("demo".to_owned());
     kit.query_all_by_role(Role::PasswordInput)
         .next()
         .expect("the password field")

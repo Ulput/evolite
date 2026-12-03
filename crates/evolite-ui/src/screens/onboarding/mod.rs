@@ -70,8 +70,8 @@ pub struct Onboarding {
     phrases: u32,
     /// Ask the fixed positions of the Figma frame, not random ones (screenshots).
     fixed_check: bool,
-    password: Zeroizing<String>,
-    repeat: Zeroizing<String>,
+    password: crate::secret::Secret<String>,
+    repeat: crate::secret::Secret<String>,
     lock_after: usize,
     /// The auto-lock picked on the password step, for the app to take into Settings once.
     lock_choice: Option<usize>,
@@ -99,8 +99,8 @@ pub struct Onboarding {
     bip39_open: bool,
     /// The BIP-39 passphrase typed and its repeat (on «Create»): wiped once the wallet is
     /// asked for — kept until then for the password step's warning.
-    bip39: Zeroizing<String>,
-    bip39_repeat: Zeroizing<String>,
+    bip39: crate::secret::Secret<String>,
+    bip39_repeat: crate::secret::Secret<String>,
 }
 
 impl Onboarding {
@@ -126,8 +126,8 @@ impl Onboarding {
             checks: None,
             phrases: 0,
             fixed_check: false,
-            password: Zeroizing::default(),
-            repeat: Zeroizing::default(),
+            password: crate::secret::Secret::empty(),
+            repeat: crate::secret::Secret::empty(),
             lock_after: 1,
             lock_choice: None,
             restore_words: Zeroizing::new(vec![String::new(); 12]),
@@ -145,8 +145,8 @@ impl Onboarding {
             error: None,
             submit_on_open: false,
             bip39_open: false,
-            bip39: Zeroizing::default(),
-            bip39_repeat: Zeroizing::default(),
+            bip39: crate::secret::Secret::empty(),
+            bip39_repeat: crate::secret::Secret::empty(),
         }
     }
 
@@ -169,8 +169,8 @@ impl Onboarding {
         o.written = true;
         o.fixed_check = true;
         o.answers = [Some(1), Some(0), None];
-        o.password = Zeroizing::new("Correct-horse-7".into());
-        o.repeat = o.password.clone();
+        o.password = crate::secret::Secret::new("Correct-horse-7".into());
+        o.repeat = crate::secret::Secret::new(o.password.expose(String::clone));
         for (i, w) in ["orbit", "canvas", "lunar", "pepper", "alert", "fro"]
             .iter()
             .enumerate()
@@ -210,8 +210,8 @@ impl Onboarding {
     /// test window's fold.
     #[cfg(all(test, demo_core, feature = "dev-tools"))]
     pub(crate) fn type_bip39(&mut self, passphrase: &str, repeat: &str) {
-        self.bip39 = Zeroizing::new(passphrase.into());
-        self.bip39_repeat = Zeroizing::new(repeat.into());
+        self.bip39 = crate::secret::Secret::new(passphrase.into());
+        self.bip39_repeat = crate::secret::Secret::new(repeat.into());
     }
 
     /// Takes the core's answers that belong to the onboarding.

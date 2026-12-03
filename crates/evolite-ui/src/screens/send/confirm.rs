@@ -769,7 +769,7 @@ pub(super) fn password_field(ui: &mut Ui, a: &mut Assets, form: &mut SendForm) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
         field_label(ui, p, tr!("Wallet password"));
-        let field = text_field(
+        let field = crate::components::text_field_secret(
             ui,
             p,
             "send-password",
@@ -871,7 +871,7 @@ fn sign_and_send(
             // The rate «Summary» showed (АРХ-2): the core keeps it only if still fresh.
             rate: rate.map(super::currency::Rate::for_core),
         },
-        password: ask_password.then(|| Password::new(form.password.to_string())),
+        password: ask_password.then(|| form.password.to_password()),
         ask: 0,
         large_confirmed: form.large.is_some() && form.large_ticked,
     });

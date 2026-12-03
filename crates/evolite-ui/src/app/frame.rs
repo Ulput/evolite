@@ -354,8 +354,7 @@ impl App {
         if let Some(given_up) = self.back.take() {
             give_up_return(&mut self.contacts, ctx, given_up.screen);
         }
-        self.settings.forget_secrets();
-        // BUG-366: «Open "…"» closes and its password goes with it (`Zeroizing`): it stayed
+        // BUG-366: «Open "…"» closes and its password goes with it (`Secret`, wiped on drop): it stayed
         // typed over the unlock screen, ready to open another wallet.
         self.switching = None;
         // SEC-2 B5: a secret copied leaves the clipboard with the keys.

@@ -7,13 +7,13 @@ use super::txt;
 use crate::components::secret_password;
 use crate::components::{
     Assets, ButtonKind, CardAmount, FieldKind, Part, button, button_row, checkbox, field_label,
-    notice, text_field,
+    notice, text_field, text_field_secret,
 };
 use crate::context::Ctx;
 use crate::theme::Weight;
 use egui::{Align, Layout, Ui};
-use evolite_api::{Balances, Command, CoreError, Password};
-use zeroize::{Zeroize, Zeroizing};
+use evolite_api::{Balances, Command, CoreError};
+use zeroize::Zeroize;
 
 /// The word typed to confirm.
 const WORD: &str = tr!("delete");
@@ -36,7 +36,7 @@ pub struct DeleteForm {
     /// Settings while the open one stays open (R-28, BUG-44); `None`: the open one.
     pub other: Option<(String, String)>,
     has_phrase: bool,
-    password: Zeroizing<String>,
+    password: crate::secret::Secret<String>,
     word: String,
     waiting: bool,
     result: Option<Result<(), CoreError>>,
@@ -210,7 +210,7 @@ fn delete_footer(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut DeleteFor
                 ),
                 None => field_label(ui, &p, tr!("Password")),
             }
-            if text_field(
+            if text_field_secret(
                 ui,
                 &p,
                 "delete-password",
@@ -280,7 +280,7 @@ fn delete_footer(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut DeleteFor
             .clicked()
         {
             // The password goes to the core and is wiped here at once.
-            let password = (!form.forgot).then(|| Password::new(form.password.to_string()));
+            let password = (!form.forgot).then(|| form.password.to_password());
             form.password.zeroize();
             cx.send(Command::DeleteWallet {
                 password,
@@ -305,7 +305,7 @@ mod tests {
             ..DeleteForm::default()
         };
         assert!(!form.ready(), "from Settings the password is needed");
-        form.password = Zeroizing::new("password".into());
+        form.password = crate::secret::Secret::new("password".into());
         assert!(form.ready());
         form.has_phrase = false;
         assert!(!form.ready(), "and the phrase");

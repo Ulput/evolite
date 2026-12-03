@@ -5,7 +5,7 @@
 
 use super::Onboarding;
 use super::txt;
-use crate::components::{Assets, FieldKind, field_label, notice, text_field};
+use crate::components::{Assets, FieldKind, field_label, notice, text_field_secret};
 use crate::theme::Weight;
 use egui::{CursorIcon, Ui};
 use evolite_api::passphrase::{self, Note};
@@ -59,7 +59,7 @@ pub(super) fn block(ui: &mut Ui, a: &mut Assets, o: &mut Onboarding, repeat: boo
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
         field_label(ui, &p, tr!("BIP-39 passphrase (optional)"));
-        text_field(
+        text_field_secret(
             ui,
             &p,
             "ob-bip39",
@@ -68,7 +68,7 @@ pub(super) fn block(ui: &mut Ui, a: &mut Assets, o: &mut Onboarding, repeat: boo
             FieldKind::Password,
             |_| {},
         );
-        for note in passphrase::notes(&o.bip39) {
+        for note in o.bip39.expose(|typed| passphrase::notes(typed)) {
             let (line, color) = note_line(note);
             ui.add(crate::components::para(
                 line,
@@ -82,7 +82,7 @@ pub(super) fn block(ui: &mut Ui, a: &mut Assets, o: &mut Onboarding, repeat: boo
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             field_label(ui, &p, tr!("Repeat the BIP-39 passphrase"));
-            text_field(
+            text_field_secret(
                 ui,
                 &p,
                 "ob-bip39-repeat",
@@ -133,18 +133,21 @@ fn note_line(note: Note) -> (&'static str, bool) {
 
 /// «Create»: a repeat typed that is not the passphrase.
 fn mismatch(o: &Onboarding) -> bool {
-    !o.bip39_repeat.is_empty() && *o.bip39_repeat != *o.bip39
+    !o.bip39_repeat.is_empty() && !o.bip39_repeat.same_as(&o.bip39)
 }
 
 /// Whether «Continue» may go on as far as the passphrase goes: not too long (R-10), and on
 /// «Create» repeated exactly (UC-3).
 pub(super) fn ready(o: &Onboarding, repeat: bool) -> bool {
-    passphrase::fits(&o.bip39) && (!repeat || *o.bip39_repeat == *o.bip39)
+    o.bip39.expose(|typed| passphrase::fits(typed)) && (!repeat || o.bip39_repeat.same_as(&o.bip39))
 }
 
 /// The passphrase to send, `None` when none was typed.
 pub(super) fn typed(o: &Onboarding) -> Option<passphrase::Passphrase> {
-    (!o.bip39.is_empty()).then(|| passphrase::Passphrase::new(o.bip39.to_string()))
+    (!o.bip39.is_empty()).then(|| {
+        o.bip39
+            .expose(|typed| passphrase::Passphrase::new(typed.clone()))
+    })
 }
 
 #[cfg(test)]
@@ -158,15 +161,15 @@ mod tests {
     fn continue_waits_for_a_passphrase_that_fits_and_matches() {
         let mut o = Onboarding::new(Flow::Create);
         assert!(ready(&o, true) && typed(&o).is_none());
-        o.bip39 = zeroize::Zeroizing::new("a".repeat(256));
+        o.bip39 = crate::secret::Secret::new("a".repeat(256));
         assert!(!ready(&o, true), "not repeated yet");
-        o.bip39_repeat = o.bip39.clone();
+        o.bip39_repeat = crate::secret::Secret::new(o.bip39.expose(String::clone));
         assert!(ready(&o, true));
-        o.bip39 = zeroize::Zeroizing::new("a".repeat(257));
-        o.bip39_repeat = o.bip39.clone();
+        o.bip39 = crate::secret::Secret::new("a".repeat(257));
+        o.bip39_repeat = crate::secret::Secret::new(o.bip39.expose(String::clone));
         assert!(!ready(&o, true) && !ready(&o, false));
-        assert_eq!(o.bip39.len(), 257, "not cut");
-        o.bip39 = zeroize::Zeroizing::new("TREZOR".into());
+        assert_eq!(o.bip39.expose(String::len), 257, "not cut");
+        o.bip39 = crate::secret::Secret::new("TREZOR".into());
         assert!(ready(&o, false), "«Restore» asks no repeat");
         assert_eq!(typed(&o).unwrap().expose(), "TREZOR");
     }

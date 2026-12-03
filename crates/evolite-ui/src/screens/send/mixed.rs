@@ -454,7 +454,7 @@ pub(super) fn sign_and_send_mixed(
                 _ => q.excess,
             },
         },
-        password: ask_password.then(|| Password::new(form.password.to_string())),
+        password: ask_password.then(|| form.password.to_password()),
         ask: 0,
         // FEAT-0004 FR-7: the tick of the last look ([`super::confirm`]).
         large_confirmed: form.large.is_some() && form.large_ticked,

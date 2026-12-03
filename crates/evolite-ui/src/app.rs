@@ -51,6 +51,7 @@ macro_rules! screen_states {
             &mut $app.workshop,
             &mut $app.identity_keys,
             &mut $app.send,
+            &mut $app.settings,
         ]
     };
 }

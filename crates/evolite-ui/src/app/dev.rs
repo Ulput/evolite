@@ -2491,7 +2491,7 @@ impl App {
         }
         if preset("wallet-switch") {
             let mut form = screens::switch_wallet::SwitchForm::new(demo_other.into());
-            form.password = zeroize::Zeroizing::new("savings-26".into());
+            form.password = crate::secret::Secret::new("savings-26".into());
             self.switching = Some(form);
         }
         if preset("wallet-rename") {

@@ -62,6 +62,7 @@ mod relaunch;
 mod rtl;
 mod screen_state;
 mod screens;
+mod secret;
 mod secret_input;
 mod secret_words;
 #[cfg(feature = "dev-tools")]

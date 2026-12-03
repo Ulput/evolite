@@ -123,7 +123,7 @@ pub struct SettingsState {
     pub xpub_dialog: bool,
     /// FEAT-0054: «Add a collection by id» (Advanced).
     pub collections: collections::CollectionsForm,
-    pub xpub_password: Zeroizing<String>,
+    pub xpub_password: crate::secret::Secret<String>,
     pub xpub: Option<Result<evolite_api::Xpub, CoreError>>,
     xpub_cut: crate::screens::pause::Cut,
     xpub_copied: Option<bool>,
@@ -243,9 +243,9 @@ pub struct PhraseCheckForm {
 /// closes.
 #[derive(Default)]
 pub struct PasswordChange {
-    pub old: Zeroizing<String>,
-    pub new: Zeroizing<String>,
-    pub repeat: Zeroizing<String>,
+    pub old: crate::secret::Secret<String>,
+    pub new: crate::secret::Secret<String>,
+    pub repeat: crate::secret::Secret<String>,
     pub waiting: bool,
     pub result: Option<Result<(), CoreError>>,
     /// FEAT-0004 B: the wallet's pause, cut as the core cuts it when the clock is set back.
@@ -743,6 +743,28 @@ impl SettingsState {
             change.new.zeroize();
             change.repeat.zeroize();
         }
+        // BUG-367: «Make the large-payment check weaker» asks the password too.
+        self.large_weaker = None;
+    }
+}
+
+/// BUG-367, TECH-secret-wrapper: Settings forgets through the one list of `App` (`screen_states!`)
+/// like every screen, not a call of its own in the lock's code.
+impl crate::screen_state::ScreenState for SettingsState {
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    fn flows(&mut self) -> Vec<&mut dyn crate::components::spend_flow::AnyFlow> {
+        Vec::new()
+    }
+
+    fn forget(&mut self, why: crate::screen_state::Why) {
+        match why {
+            crate::screen_state::Why::Lock | crate::screen_state::Why::WalletSwitch => {
+                self.forget_secrets()
+            }
+            // The password dialogs of Settings are the wallet's, not an identity's: the same
+            // wallet stays open and what was typed for it still opens it, as before the switch.
+            crate::screen_state::Why::IdentitySwitch => {}
+        }
     }
 }
 
@@ -1116,9 +1138,9 @@ mod tests {
         let mut state = SettingsState::new(true, Section::Backup, false);
         shown(&mut state);
         state.change = Some(PasswordChange {
-            old: Zeroizing::new("old".into()),
-            new: Zeroizing::new("new".into()),
-            repeat: Zeroizing::new("new".into()),
+            old: crate::secret::Secret::new("old".into()),
+            new: crate::secret::Secret::new("new".into()),
+            repeat: crate::secret::Secret::new("new".into()),
             ..Default::default()
         });
         state.forget_secrets();

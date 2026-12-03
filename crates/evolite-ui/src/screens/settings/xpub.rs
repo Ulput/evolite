@@ -6,12 +6,12 @@
 use super::SettingsState;
 use crate::components::{
     Assets, ButtonKind, FieldKind, button, button_row, dialog, field_label, notice,
-    secret_password, text_field,
+    secret_password, text_field_secret,
 };
 use crate::context::Ctx;
 use crate::theme::Weight;
 use egui::Ui;
-use evolite_api::{Command, CoreError, Password};
+use evolite_api::{Command, CoreError};
 
 /// R-3: what the key shows, before the password.
 pub const WARNING: &str = tr!(
@@ -116,7 +116,7 @@ pub(super) fn xpub_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut
                         Some(Err(other)) => Some(crate::text::error_text(other)),
                     };
                     field_label(ui, &p, tr!("Wallet password"));
-                    if text_field(
+                    if text_field_secret(
                         ui,
                         &p,
                         "xpub-password",
@@ -147,7 +147,7 @@ pub(super) fn xpub_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut
                         .clicked()
                         {
                             cx.send(Command::ExportXpub {
-                                password: Password::new(state.xpub_password.to_string()),
+                                password: state.xpub_password.to_password(),
                             });
                             state.xpub = None;
                         }

@@ -890,7 +890,7 @@ fn sign_and_send_many(
             // R-7: never more than the fee shown (with dust change).
             fee_shown: Some(mv.fee),
         },
-        password: ask_password.then(|| Password::new(form.password.to_string())),
+        password: ask_password.then(|| form.password.to_password()),
         ask: 0,
         large_confirmed: form.large.is_some() && form.large_ticked,
     });

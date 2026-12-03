@@ -7,7 +7,7 @@ use super::prelude::*;
 use super::secret_password::Gate;
 use crate::screens::pause;
 use evolite_api::{Command, CoreError, DoneWhat, Password, Snapshot, Spend, Timestamp};
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroize;
 
 /// FEAT-0004 B: the open wallet's pause, set by the app once a frame for every spend's field.
 pub fn set_pause(ctx: &egui::Context, gate: Gate) {
@@ -40,7 +40,7 @@ pub fn password_asked(snap: &Snapshot) -> bool {
 /// corrected rather than typed again; wiped on success, on cancel and on lock.
 #[derive(Default)]
 pub struct SpendPassword {
-    typed: Zeroizing<String>,
+    typed: crate::secret::Secret<String>,
     /// The core said the last one was wrong.
     wrong: bool,
     /// The operation of the last [`Self::command`] ([`Spend::what`]), named in the "wrong
@@ -180,7 +180,8 @@ impl SpendPassword {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             field_label(ui, p, tr!("Wallet password"));
-            let field = text_field(ui, p, id, &mut self.typed, "", FieldKind::Password, |_| {});
+            let field =
+                text_field_secret(ui, p, id, &mut self.typed, "", FieldKind::Password, |_| {});
             if field.changed() {
                 self.wrong = false;
             }
@@ -211,7 +212,7 @@ impl SpendPassword {
     /// Types `text` into the field (tests).
     #[cfg(test)]
     pub fn type_in(&mut self, text: &str) {
-        self.typed.push_str(text);
+        self.typed.expose_mut(|s| s.push_str(text));
     }
 
     /// The step's main button may go: nothing is asked, or something is typed and the wallet's
@@ -280,7 +281,7 @@ impl SpendPassword {
     /// A copy of the typed password for a command, when asked (turning the setting off takes
     /// it too); its answer is awaited from now on.
     pub fn password(&mut self, asked: bool) -> Option<Password> {
-        asked.then(|| Password::new(self.typed.to_string()))
+        asked.then(|| self.typed.to_password())
     }
 
     /// The core's answer to the spend: a wrong password empties the field and says so under it
@@ -380,7 +381,7 @@ mod tests {
             panic!()
         };
         assert!(password.is_none());
-        form.typed.push_str("hunter2");
+        form.typed.expose_mut(|s| s.push_str("hunter2"));
         assert!(form.ready(true));
         let Command::Spend { password, op, .. } = form.command(send(), true) else {
             panic!()
@@ -394,13 +395,13 @@ mod tests {
     #[test]
     fn a_wrong_password_is_typed_again_and_anything_else_forgets_it() {
         let mut form = SpendPassword::default();
-        form.typed.push_str("hunter3");
+        form.typed.expose_mut(|s| s.push_str("hunter3"));
         form.on_answer::<()>(&Err(CoreError::WrongPassword));
         assert!(form.is_wrong() && !form.ready(true));
-        form.typed.push_str("hunter2");
+        form.typed.expose_mut(|s| s.push_str("hunter2"));
         form.on_answer::<()>(&Err(CoreError::NotEnough));
         assert!(!form.is_wrong() && !form.ready(true));
-        form.typed.push_str("hunter2");
+        form.typed.expose_mut(|s| s.push_str("hunter2"));
         form.on_answer(&Ok(()));
         assert!(!form.ready(true));
     }
@@ -411,13 +412,13 @@ mod tests {
     #[test]
     fn a_pause_holds_only_a_spend_that_asks_the_password() {
         let mut form = SpendPassword::default();
-        form.typed.push_str("hunter2");
+        form.typed.expose_mut(|s| s.push_str("hunter2"));
         form.on_answer::<()>(&Err(CoreError::TooManyTries {
             until: 1_800_000_030,
         }));
         assert_eq!(form.refused, Some(1_800_000_030));
         assert!(!form.ready(true), "the field emptied");
-        form.typed.push_str("hunter2");
+        form.typed.expose_mut(|s| s.push_str("hunter2"));
         form.paused = true;
         assert!(!form.ready(true), "paused");
         assert!(form.ready(false), "no password asked: not held");

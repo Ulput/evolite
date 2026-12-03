@@ -8,13 +8,14 @@ use crate::components::secret_password;
 use crate::components::text;
 use crate::components::{
     Assets, ButtonKind, FieldKind, Part, button, button_enabled, button_row, dialog_with_footer,
-    field_label, notice, text_field,
+    field_label, notice, text_field_secret,
 };
 use crate::context::Ctx;
 use crate::screens::onboarding::{missing, missing_line, strength};
+use crate::secret::Secret;
 use crate::theme::type_scale::{BODY, SMALL};
 use egui::Ui;
-use evolite_api::{Command, CoreError, Password};
+use evolite_api::{Command, CoreError};
 use zeroize::Zeroize;
 
 #[allow(
@@ -273,18 +274,19 @@ pub(super) fn password_dialog(
             if gate.paused() {
                 secret_password::lines(ui, a, &gate, None, cx.now);
             } else {
-                let field = |ui: &mut Ui, id: &str, label: &str, value: &mut String| {
+                let field = |ui: &mut Ui, id: &str, label: &str, value: &mut Secret<String>| {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 6.0;
                         field_label(ui, &p, label);
-                        text_field(ui, &p, id, value, "", FieldKind::Password, |_| {}).changed()
+                        text_field_secret(ui, &p, id, value, "", FieldKind::Password, |_| {})
+                            .changed()
                     })
                     .inner
                 };
                 let mut edited =
                     field(ui, "password-old", tr!("Current password"), &mut change.old);
                 edited |= field(ui, "password-new", tr!("New password"), &mut change.new);
-                let level = strength(&change.new);
+                let level = change.new.expose(|t| strength(t));
                 if level > 0 {
                     let label = [
                         "",
@@ -295,7 +297,7 @@ pub(super) fn password_dialog(
                     ][level];
                     ui.label(text(label, SMALL, p.muted));
                 }
-                if let Some(line) = missing_line(&change.new) {
+                if let Some(line) = change.new.expose(|t| missing_line(t)) {
                     ui.label(text(&line, SMALL, p.muted));
                 }
                 edited |= field(
@@ -308,7 +310,7 @@ pub(super) fn password_dialog(
                     change.result = None;
                 }
             }
-            let mismatch = !change.repeat.is_empty() && change.repeat != change.new;
+            let mismatch = !change.repeat.is_empty() && !change.repeat.same_as(&change.new);
             let answer = match &change.result {
                 _ if mismatch => Some(tr!("The passwords do not match").to_string()),
                 Some(Err(CoreError::WrongPassword)) => {
@@ -331,9 +333,9 @@ pub(super) fn password_dialog(
                     close = true;
                 }
                 let ready = !change.old.is_empty()
-                    && missing(&change.new).is_empty()
-                    && change.new == change.repeat
-                    && change.new != change.old
+                    && change.new.expose(|t| missing(t)).is_empty()
+                    && change.new.same_as(&change.repeat)
+                    && !change.new.same_as(&change.old)
                     && !change.waiting;
                 let label = if change.waiting {
                     tr!("Encrypting…")
@@ -353,8 +355,8 @@ pub(super) fn password_dialog(
                 {
                     // The passwords go to the core and are wiped here at once.
                     cx.send(Command::ChangePassword {
-                        old: Password::new(change.old.to_string()),
-                        new: Password::new(change.new.to_string()),
+                        old: change.old.to_password(),
+                        new: change.new.to_password(),
                     });
                     change.old.zeroize();
                     change.new.zeroize();

@@ -33,6 +33,20 @@ pub fn forget_typing(ctx: &egui::Context, id: egui::Id) {
     }
 }
 
+/// TECH-secret-wrapper: [`text_field`] typing into a [`crate::secret::Secret`] — a password or a
+/// word of the phrase — in place: the text never leaves it for an ordinary `String`.
+pub fn text_field_secret(
+    ui: &mut Ui,
+    p: &Palette,
+    id: &str,
+    value: &mut crate::secret::Secret<String>,
+    hint: &str,
+    kind: FieldKind,
+    end: impl FnOnce(&mut Ui),
+) -> Response {
+    value.expose_mut(|text| text_field(ui, p, id, text, hint, kind, end))
+}
+
 /// input/text · input/amount: raised field, 1 px line (the text colour while focused), radius
 /// 10. `end` paints extra content on the right (a unit, a button) inside the field. A password
 /// field has "Show" / "Hide" at its end: a long password is typed blind twice otherwise.

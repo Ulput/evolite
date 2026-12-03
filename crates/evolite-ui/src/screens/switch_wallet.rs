@@ -5,20 +5,20 @@
 use super::{pause, txt};
 use crate::components::{
     Assets, ButtonKind, FieldKind, button, button_row, dialog_with_header, field_label, notice,
-    paint_wallet_dot, secret_password, text_field,
+    paint_wallet_dot, secret_password, text_field_secret,
 };
 use crate::context::Ctx;
 use crate::i18n::own;
 use crate::theme::Weight;
 use egui::{Rect, Sense, Ui, vec2};
-use evolite_api::{Command, CoreError, Password};
-use zeroize::{Zeroize, Zeroizing};
+use evolite_api::{Command, CoreError};
+use zeroize::Zeroize;
 
 #[derive(Default)]
 pub struct SwitchForm {
     /// The wallet to open.
     pub id: String,
-    pub password: Zeroizing<String>,
+    pub password: crate::secret::Secret<String>,
     pub waiting: bool,
     pub error: Option<String>,
     /// The core refused the password unchecked: the wallet's pause ends then (FEAT-0002).
@@ -109,7 +109,7 @@ pub fn switch_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut Switc
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 6.0;
                 field_label(ui, &p, &format!(tr!("Password of “{}”"), own(&target.name)));
-                let field = text_field(
+                let field = text_field_secret(
                     ui,
                     &p,
                     "switch-password",
@@ -173,7 +173,7 @@ pub fn switch_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut Switc
                         // The password goes to the core and is wiped here at once.
                         cx.send(Command::SwitchWallet {
                             id: form.id.clone(),
-                            password: Some(Password::new(form.password.to_string())),
+                            password: Some(form.password.to_password()),
                         });
                         form.password.zeroize();
                         form.waiting = true;
