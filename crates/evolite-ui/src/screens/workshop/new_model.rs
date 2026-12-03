@@ -653,6 +653,10 @@ fn picture_card(
 /// result with «Use»; for SVG and GLB the honest refusal; a picture that could not be read or
 /// does not fit at all, its line.
 #[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn fit_offer(
     ui: &mut Ui,
     a: &mut Assets,

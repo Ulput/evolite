@@ -2,6 +2,78 @@
 
 use crate::real::*;
 
+/// Where credits go, before a name is resolved: a name, or a payee known already.
+enum CreditsTo {
+    Name(String),
+    Ready(CreditPayee),
+}
+
+/// What `to` is for a payment of credits — `@name`, a Platform address of this network, a Core
+/// address (a withdrawal) — and how the history will say it.
+fn credits_to(to: &str) -> Result<(CreditsTo, journal::What), CoreError> {
+    let to = to.trim();
+    if to.starts_with('@') {
+        let label = dpns::label(to)?;
+        let what = journal::What::Credits {
+            to: format!("@{label}"),
+        };
+        return Ok((CreditsTo::Name(label), what));
+    }
+    if let Ok(address) = PlatformAddress::from_bech32m_string(to) {
+        // The same key's address on the other network is not where the person meant.
+        if !platform_address_here(to) {
+            return Err(CoreError::BadAddress);
+        }
+        let what = journal::What::Credits { to: to.to_owned() };
+        return Ok((CreditsTo::Ready(CreditPayee::Platform(address)), what));
+    }
+    let address = payee(to)?
+        .require_network(crate::network::dash())
+        .map_err(|_| CoreError::BadAddress)?;
+    let what = journal::What::Withdrawal {
+        to: address.to_string(),
+    };
+    Ok((CreditsTo::Ready(CreditPayee::Core(address)), what))
+}
+
+/// The payee of credits: a name resolved now (within the read limit), or the one known.
+async fn credits_payee(chain: &Arc<Chain>, to: CreditsTo) -> Result<CreditPayee, CoreError> {
+    let label = match to {
+        CreditsTo::Ready(payee) => return Ok(payee),
+        CreditsTo::Name(label) => label,
+    };
+    match super::names::within(chain, |c| async move { c.resolve_name(&label).await }).await {
+        Ok(Some(id)) => Ok(CreditPayee::Identity(
+            Identifier::from_string(&id, Encoding::Base58)
+                .map_err(|e| CoreError::Failed(e.to_string()))?,
+        )),
+        Ok(None) => Err(CoreError::NameNotFound),
+        Err(e) => Err(read_failure(e)),
+    }
+}
+
+/// What is kept of a payment of credits not known to have gone through: under its identity,
+/// with its credits before it and what its line will say.
+fn held_credits(
+    acting: &str,
+    before: Option<u64>,
+    (what, amount): (journal::What, Duffs),
+    on_disk: evolite_chain::outcome::KeptHeld,
+) -> held::Record {
+    held::Record {
+        key: held::line_key(),
+        payer: acting.to_owned(),
+        acting: Some(acting.to_owned()),
+        before,
+        at: now(),
+        what,
+        moved: amount,
+        least: 0,
+        done_key: None,
+        held: on_disk,
+    }
+}
+
 impl Real {
     pub(in crate::real) fn pending_names(&self) -> pending::PendingNames {
         pending::PendingNames::new(self.paths.pending_names.clone())
@@ -320,6 +392,10 @@ impl Real {
     /// `name-requests.json` once in. `link` (АРХ-6), checked already, is written after the claim
     /// as a document of its own; if that write fails the claim stays in and the request keeps the
     /// link «not written» for its retry, which pays only the link (AC-T12).
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     async fn claim_name(
         &self,
         label: String,
@@ -692,34 +768,7 @@ impl Real {
         kept: Kept,
     ) -> Result<(), CoreError> {
         let credits = positive_credits(amount)?;
-        let to = to.trim();
-        enum To {
-            Name(String),
-            Ready(CreditPayee),
-        }
-        // And how the history will say it.
-        let (to, what) = if to.starts_with('@') {
-            let label = dpns::label(to)?;
-            let what = journal::What::Credits {
-                to: format!("@{label}"),
-            };
-            (To::Name(label), what)
-        } else if let Ok(address) = PlatformAddress::from_bech32m_string(to) {
-            // The same key's address on the other network is not where the person meant.
-            if !platform_address_here(to) {
-                return Err(CoreError::BadAddress);
-            }
-            let what = journal::What::Credits { to: to.to_owned() };
-            (To::Ready(CreditPayee::Platform(address)), what)
-        } else {
-            let address = payee(to)?
-                .require_network(crate::network::dash())
-                .map_err(|_| CoreError::BadAddress)?;
-            let what = journal::What::Withdrawal {
-                to: address.to_string(),
-            };
-            (To::Ready(CreditPayee::Core(address)), what)
-        };
+        let (to, what) = credits_to(to)?;
         if !self.chain.platform_ready() {
             return Err(CoreError::NotSynced);
         }
@@ -760,21 +809,7 @@ impl Real {
                     return Err(sent::payment_on_its_way());
                 }
                 let before = chain.identity_credits(&wallet, &me, false).await;
-                let payee = match to {
-                    To::Ready(payee) => payee,
-                    To::Name(label) => match super::names::within(&chain, |c| async move {
-                        c.resolve_name(&label).await
-                    })
-                    .await
-                    {
-                        Ok(Some(id)) => CreditPayee::Identity(
-                            Identifier::from_string(&id, Encoding::Base58)
-                                .map_err(|e| CoreError::Failed(e.to_string()))?,
-                        ),
-                        Ok(None) => return Err(CoreError::NameNotFound),
-                        Err(e) => return Err(read_failure(e)),
-                    },
-                };
+                let payee = credits_payee(&chain, to).await?;
                 // BUG-363 (code review 2026-12-02 H1): by the one rule (TECH-after-send-outcome).
                 // An error after the send is not «failed»: the credits read again, proved, lower
                 // by the amount show it done; else it is not known — kept, its late answer writes
@@ -808,18 +843,7 @@ impl Real {
                     sent::Outcome::Unclear { late } => {
                         // Kept, on the disk too, «being checked» in History, judged by the
                         // network's proofs from now; its line, once, by its late answer or them.
-                        let record = held::Record {
-                            key: held::line_key(),
-                            payer: acting.clone(),
-                            acting: Some(acting.clone()),
-                            before,
-                            at: now(),
-                            what: what.clone(),
-                            moved: amount,
-                            least: 0,
-                            done_key: None,
-                            held: on_disk,
-                        };
+                        let record = held_credits(&acting, before, (what.clone(), amount), on_disk);
                         let hold = held::Hold {
                             chain: chain.clone(),
                             wallet: wallet.clone(),

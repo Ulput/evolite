@@ -256,6 +256,10 @@ fn hidden_in_simple(ui: &mut Ui, a: &mut Assets, cx: &Ctx, wallet: &evolite_api:
     clippy::too_many_arguments,
     reason = "the cards' own state and the network's, each used once (FEAT-0015, FEAT-0037)"
 )]
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn balance_cards(
     ui: &mut Ui,
     a: &mut Assets,

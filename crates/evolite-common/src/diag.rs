@@ -276,6 +276,12 @@ pub enum Record {
     SyncStale {
         minutes: u32,
     },
+    /// FEAT-0067: a pass of the Platform history found this many withdrawals of identities on
+    /// their way to Core (once each time the number changes). The number only: no id, amount,
+    /// address or index.
+    WithdrawalsOnTheirWay {
+        count: u32,
+    },
     /// SPV item 3 (TECH-finality-journal): a build of platform-wallet's own (`asset_lock` or
     /// `contact_pay`) began with the coins not final frozen — how many coins were in a block,
     /// InstantSend-locked by a lock verified in this run, locked by one not verified, and how many
@@ -474,6 +480,18 @@ pub enum Record {
         ms: u64,
         recovered: bool,
     },
+    /// FEAT-0070 R-7: the wallet's masternodes read again: how many, and how many are active.
+    /// Never a proTxHash, an address, a collateral or an amount.
+    Masternodes {
+        found: u32,
+        active: u32,
+        shares: u32,
+    },
+    /// FEAT-0071: Dash Core v24 seen active, and by which checked signal (`masternode_list`,
+    /// `coinbase`) — never a value of it.
+    CoreV24 {
+        by: &'static str,
+    },
     /// A name search for the suggestions ended (FEAT-0039, AC-A8): how many names, and whether
     /// they came from the session's cache without asking the network. Never the text typed,
     /// the names or the pictures' addresses.
@@ -485,6 +503,10 @@ pub enum Record {
 
 impl Record {
     /// The JSON line, without the time.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     fn fields(&self) -> serde_json::Value {
         use serde_json::json;
         match self {
@@ -638,6 +660,9 @@ impl Record {
                 "enough": enough, "reason": reason, "held": (*held).map(rough),
             }),
             Record::SyncStale { minutes } => json!({ "k": "sync_stale", "minutes": minutes }),
+            Record::WithdrawalsOnTheirWay { count } => {
+                json!({ "k": "withdrawals_on_their_way", "count": count })
+            }
             Record::FinalCoins {
                 build,
                 confirmed,
@@ -779,6 +804,14 @@ impl Record {
             Record::ContractsCached { rows, bytes } => json!({
                 "k": "contracts_cached", "rows": rows, "bytes": bytes,
             }),
+            Record::Masternodes {
+                found,
+                active,
+                shares,
+            } => json!({
+                "k": "masternodes", "found": found, "active": active, "shares": shares,
+            }),
+            Record::CoreV24 { by } => json!({ "k": "core_v24", "by": by }),
             Record::ContractRegistered {
                 types,
                 indexes,
@@ -1354,6 +1387,22 @@ mod tests {
         assert_eq!(names, ["k", "storageMs"], "{fields}");
         assert_eq!(fields["k"], "spv_start");
         assert_eq!(fields["storageMs"], 840);
+    }
+
+    /// FEAT-0070 R-7, AC-T8: the masternodes' line is two counts — no proTxHash, address,
+    /// collateral or amount.
+    #[test]
+    fn the_masternodes_line_is_counts_only() {
+        let fields = Record::Masternodes {
+            found: 2,
+            active: 1,
+            shares: 1,
+        }
+        .fields();
+        let mut keys: Vec<_> = fields.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        assert_eq!(keys, ["active", "found", "k", "shares"], "{fields}");
+        assert_eq!(fields["k"], "masternodes");
     }
 
     /// BUG-136: the token search's lines are counts and ms, nothing of the wallet.

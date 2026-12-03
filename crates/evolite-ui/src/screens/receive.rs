@@ -405,6 +405,10 @@ fn request_field(
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn receive(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ReceiveForm) {
     // FEAT-0044: the message window, when «Sign a message» opened it.
     crate::screens::message::window(ui, a, cx);
@@ -719,6 +723,10 @@ pub(crate) fn searched<'a>(past: &'a [PastAddress], key: &str) -> Vec<&'a PastAd
 /// search by any part of the address is pinned under it, the rows scroll under the search, 20
 /// at a time with «Show more» at their end; the footer pinned: «Shown X of N» and «Close». A
 /// search that keeps none: «No address matches» and where it looks.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn earlier_window(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ReceiveForm, t: &Target) {
     if form.earlier.is_none() {
         return;

@@ -3078,5 +3078,6 @@
   "Could not check": "Không thể kiểm tra",
   "Look at the balance before paying again.": "Hãy xem số dư trước khi thanh toán lại.",
   "The earlier payment may still go through: wait, then look at the History before paying again": "Khoản thanh toán trước vẫn có thể thành công: hãy chờ, rồi xem Lịch sử trước khi thanh toán lại",
-  "This identity has no key for payments of credits from your phrase": "Danh tính này không có khóa từ cụm từ của bạn để thanh toán bằng tín dụng"
+  "This identity has no key for payments of credits from your phrase": "Danh tính này không có khóa từ cụm từ của bạn để thanh toán bằng tín dụng",
+  "This coin is a masternode's collateral: spending it stops the node": "Đồng này là tài sản thế chấp của masternode: tiêu nó thì node ngừng hoạt động"
 }

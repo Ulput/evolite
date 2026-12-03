@@ -379,9 +379,15 @@ fn payments_of_credits_guard_before_and_keep_what_they_do_not_know() {
     let pay = &pay[..pay.find("\n    }\n").unwrap_or(pay.len())];
     before(
         pay,
-        "self.unclear.credits_on_their_way(sent::ADDRESSES)",
+        "self.addresses_turn()",
         ".sign_address_payment(",
         "addresses guard",
+    );
+    let turn = body(&addresses, "fn addresses_turn(");
+    let turn = &turn[..turn.find("\n    }\n").unwrap_or(turn.len())];
+    assert!(
+        turn.contains("self.unclear.credits_on_their_way(sent::ADDRESSES)"),
+        "addresses guard: no «credits_on_their_way» in the turn"
     );
     // FEAT-0066 part 2: signed and kept first, then the kept bytes sent by the one rule.
     before(
@@ -398,11 +404,7 @@ fn payments_of_credits_guard_before_and_keep_what_they_do_not_know() {
     );
     before(pay, "sent::run(", "held::hold(", "addresses kept");
     // Kept on the disk and in the History first, then held, then judged by proofs.
-    let held = include_str!("../held.rs").replace(
-        "
-", "
-",
-    );
+    let held = include_str!("../held.rs").replace("\r\n", "\n");
     let hold = body(&held, "fn hold(");
     before(
         hold,

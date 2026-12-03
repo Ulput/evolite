@@ -1511,6 +1511,7 @@ pub fn set_fees(fees: &mut evolite_api::Fees, version: &dpp::version::PlatformVe
 
 /// The fees at protocol `version`, for the tests.
 #[cfg(all(test, feature = "pool"))]
+#[allow(clippy::unwrap_used, reason = "test code")]
 fn fees_at(version: u32) -> evolite_api::Fees {
     let mut fees = crate::convert::fees(0);
     set_fees(
@@ -1525,6 +1526,7 @@ pub fn set_fees(_: &mut evolite_api::Fees, _: &dpp::version::PlatformVersion) {}
 
 #[cfg(all(test, feature = "pool"))]
 mod tests {
+    #![allow(clippy::expect_used, reason = "tests")]
     use super::*;
 
     /// FEAT-0048 T-1, BUG-319: the floor is the formula's, and the fee shown with nothing
@@ -1736,6 +1738,7 @@ mod tests {
 /// both kinds, on both networks, agree with both.
 #[cfg(all(test, feature = "pool"))]
 mod address_kind_tests {
+    #![allow(clippy::expect_used, reason = "tests")]
     use dpp::address_funds::{OrchardAddress, PlatformAddress};
     use evolite_api::address::{AddressKind, kind};
 
@@ -1791,6 +1794,7 @@ mod address_kind_tests {
 /// FEAT-0048 r1: where an unproved creation's notes stand, on platform-wallet's own store.
 #[cfg(all(test, feature = "pool"))]
 mod pending_create_tests {
+    #![allow(clippy::unwrap_used, reason = "tests")]
     use super::imp::create_notes;
     use super::{CreateNotes, PendingCreate};
     use platform_wallet::wallet::shielded::{

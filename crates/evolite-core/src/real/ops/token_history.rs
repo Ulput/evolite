@@ -352,6 +352,10 @@ impl Pages for evolite_chain::chain::Chain {
 
 /// Notes how far a page read: its own direction's cursor, and, for the first page read, the
 /// other direction's too (the newest page is where «newer» starts and «older» goes on from).
+#[allow(
+    clippy::expect_used,
+    reason = "each expect's message is the invariant that holds there"
+)]
 pub(in crate::real) fn note_page(
     state: &mut State,
     identity: &str,

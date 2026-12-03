@@ -2,12 +2,16 @@
 //! «Create / Restore»: two cards, Simple chosen; «Continue» keeps the choice for every wallet. An
 //! update from a version without it is not asked (UC-3): its «advanced» switch is the mode.
 
-use crate::components::{Assets, ButtonKind, button, option_card};
+use crate::components::{Assets, ButtonKind, WrappingOptionCard, button};
 use crate::screens::settings::SettingsState;
 use crate::screens::txt;
 use crate::screens::welcome::{LOW_TOP, login_logo, low_window};
 use crate::theme::Weight;
 use egui::{Ui, vec2};
+
+/// The cards' column: 440 at most, the window's width less its margins when narrower (BUG-362).
+const CARDS_WIDTH: f32 = 440.0;
+const CARDS_MARGIN: f32 = 32.0;
 
 /// Whether this run asks: the very first one — no wallet here or on another network, not adding
 /// one — and the app's settings with no mode yet.
@@ -41,7 +45,9 @@ pub fn ask(
                 ui.spacing_mut().item_spacing.y = 20.0;
                 login_logo(ui, a, low, 119.0);
                 ui.label(txt(tr!("What suits you better?"), 20.0, Weight::Medium, p.text));
-                ui.allocate_ui(vec2(440.0, 0.0), |ui| {
+                // BUG-362: both cards one width, the column's; their words wrap in it.
+                let width = (ui.available_width() - CARDS_MARGIN).min(CARDS_WIDTH);
+                ui.allocate_ui(vec2(width, 0.0), |ui| {
                     ui.spacing_mut().item_spacing.y = 10.0;
                     for (on, icon, title, detail) in [
                         (
@@ -59,7 +65,14 @@ pub fn ask(
                             ),
                         ),
                     ] {
-                        if option_card(ui, a, icon, title, detail, advanced == on).clicked() {
+                        let card = WrappingOptionCard {
+                            icon,
+                            title,
+                            detail,
+                            selected: advanced == on,
+                            width,
+                        };
+                        if card.show(ui, a).clicked() {
                             advanced = on;
                         }
                     }

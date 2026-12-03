@@ -138,6 +138,11 @@ struct Mock {
 }
 
 impl Mock {
+    #[allow(
+        clippy::cognitive_complexity,
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     fn handle(&mut self, command: Command, out: &Sender<Event>) -> bool {
         let mut changed = false;
         let event = match command {
@@ -1584,6 +1589,10 @@ impl Mock {
         true
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     fn spend(&mut self, op: Spend) -> Event {
         let bad_amount = match &op {
             Spend::Shield { amount, .. }
@@ -2721,6 +2730,7 @@ pub fn run(
         snapshot: Snapshot {
             network: evolite_common::network::current(),
             sync: synced(),
+            core_v24: Default::default(),
             vault: VaultState::Unlocked,
             wallet: Some(demo_wallet(now())),
             demo: true,
@@ -2793,6 +2803,7 @@ mod tests {
             snapshot: Snapshot {
                 network: evolite_common::network::current(),
                 sync: synced(),
+                core_v24: Default::default(),
                 vault: VaultState::Unlocked,
                 wallet: Some(demo_wallet(0)),
                 demo: true,

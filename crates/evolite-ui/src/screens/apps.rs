@@ -291,6 +291,10 @@ fn app_card(
     answer
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn apps(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, requests: &mut AppRequests) {
     // BUG-262: no identity — its empty state; an app signs in as an identity.
     ui.spacing_mut().item_spacing.y = 22.0;

@@ -695,6 +695,10 @@ pub fn missing_keys_notice(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, id: &Ident
 const COLUMNS: [f32; 5] = [0.0, 0.06, 0.5, 0.63, 0.82];
 
 /// The table; the key whose «⋯» was clicked, with where its «⋯» is.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn key_table(
     ui: &mut Ui,
     a: &mut Assets,

@@ -14,8 +14,10 @@ pub(in crate::real) fn lock_coins_allow(
     amount: u64,
     verified: impl Fn(&key_wallet::dashcore::Txid) -> bool,
     max_inputs: usize,
+    collateral: &convert::Collateral,
 ) -> Result<(), CoreError> {
-    let finals = convert::payable_coins(info, &verified);
+    // FEAT-0070 R-4: a masternode's collateral never funds a lock.
+    let finals = convert::payable_coins(info, &verified, collateral);
     let finals = convert::core_coins(finals.iter().map(|u| u.value()).collect());
     let all = convert::core_coins(
         convert::coins_once(info)
@@ -106,6 +108,7 @@ impl Real {
             amount,
             |txid| self.chain.instant_lock_verified(txid),
             fees.lock_inputs_max,
+            &self.chain.collateral(),
         )
     }
 }

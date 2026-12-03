@@ -86,6 +86,10 @@ fn clock(left: Duration) -> String {
 
 /// K6 / K6b over K1, for the identity `id` named `me`. Sends the command when asked; closes
 /// (and drops the key) on «Cancel», «Hide», Esc and the timer.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub(super) fn reveal_dialog(
     ui: &mut Ui,
     a: &mut Assets,

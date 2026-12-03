@@ -161,6 +161,10 @@ pub fn is_dash_name(input: &str) -> bool {
         && !label.contains("--")
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn collection(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut CollectionState) {
     // BUG-262: no identity — its empty state; NFTs are held by an identity.
     ui.spacing_mut().item_spacing.y = 20.0;
@@ -979,6 +983,10 @@ fn card_body(
 }
 
 /// BUG-188 §4: the card of copies of one model — what each is, its price, the actions on N.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn group_card(
     ui: &mut Ui,
     a: &mut Assets,
@@ -1293,6 +1301,10 @@ fn capitalized(s: &str) -> String {
 /// `ask`: the picture waits for consent; `gift_fee`: "Give" is offered, at this fee; `offer`:
 /// W10's series windows on this copy, or the card as before.
 /// Returns ("Give", "Always show from …", the series window asked for).
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn detail(
     ui: &mut Ui,
     a: &mut Assets,

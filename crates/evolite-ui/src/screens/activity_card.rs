@@ -261,6 +261,10 @@ fn shown_note(ctx: &egui::Context, act: &Activity) -> Option<String> {
 /// The note's block in the card (FEAT-0003, AC-D4, AC-D5): the note with «Edit», a dashed «+ Add
 /// a note» when there is none, or the note edited in place — Enter saves, Escape cancels, an
 /// emptied note is deleted. The command to send when saved.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn note_block(ui: &mut Ui, a: &mut Assets, act: &Activity) -> Option<Command> {
     let p = a.p;
     let ctx = ui.ctx().clone();
@@ -1258,6 +1262,10 @@ fn side_summaries(detail: &Detail, to: &[Side]) -> [Side; 2] {
 /// addresses did, «From → To» in a raised panel, the parts of the amount, when, the proof in
 /// words, what became of it elsewhere and, when part of it was not kept, one line that says so
 /// (FR-6).
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn detail_body(
     ui: &mut Ui,
     a: &mut Assets,

@@ -569,6 +569,10 @@ fn when_line(c: &Contact, now: DateTime<Local>) -> (&'static str, String) {
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn contacts(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut ContactsState) {
     // BUG-262: no identity — its empty state, not «Add a contact» and «My QR» that cannot act.
     ui.spacing_mut().item_spacing.y = 22.0;
@@ -1044,6 +1048,10 @@ pub(crate) fn paid_for_tests(activity: &[Activity], handle: &str) -> usize {
 
 /// 22 · Contact profile: the picture, name, "Bio" and what we know of the contact, with its
 /// latest payments.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn profile_dialog(
     ui: &mut Ui,
     a: &mut Assets,
@@ -1316,6 +1324,10 @@ pub fn about_block(ui: &mut Ui, a: &mut Assets, profile: &Profile) {
 }
 
 /// 20 · Add a contact: a name, the profile it leads to, the cost, "Send the request".
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn add_contact(
     ui: &mut Ui,
     a: &mut Assets,

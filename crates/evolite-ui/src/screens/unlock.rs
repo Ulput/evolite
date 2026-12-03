@@ -61,6 +61,10 @@ impl UnlockForm {
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn unlock(
     ui: &mut Ui,
     a: &mut Assets,

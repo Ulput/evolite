@@ -20,6 +20,7 @@ Every other rust-dashcore crate (dashcore, key-wallet, hashes, …) comes from t
 | 20 | BUG-279: `abandon_transaction` sends `TransactionsSwept`; the 24 h expiry is evolite's | key-wallet-manager | ported (below) |
 | 7 | BUG-257 DGW: no patch, its test only (internal) | dash-spv | test added, green on v0.46.1 (below): no patch |
 | 11 | finalized-outputs | — (key-wallet) | **dropped**: upstream #1326; evolite's `convert` follows the corrected record (below) |
+| 22 | FEAT-0071: the checked coinbase's version in the masternodes' progress | dash-spv | **new** (below) |
 
 ## Nos. 13+14: only a verified InstantLock counts (instantlock-validated, F8)
 
@@ -155,3 +156,17 @@ All the state and limits of evolite's header-sync patches are in `dash-spv/src/s
   - check what is done after the answer against `transfer.rs`, `withdrawal.rs` and `platform_addresses/*` (`refresh_identity`, `persist_confirmed_balance`, `reconcile_address_infos` at the proof's height);
   - check the nonce steps against `rs-sdk/.../transition/address_inputs.rs` (`fetch_inputs_with_nonce`, `nonce_inc`);
   - check which `generate_document_id` version Drive's withdrawal transformers use (`identity_credit_withdrawal` and `address_credit_withdrawal`, v0 in both now): `withdrawal_document_id` must make the same id.
+
+## No. 22: the version of the newest checked coinbase (FEAT-0071, v24 gate)
+
+**Why.** Dash Core v24 (shared masternodes) is active exactly when blocks carry a coinbase payload of version 4: v24.0.3 `evo/cbtx.cpp` `CheckCbTx` requires `MERKLE_ROOT_ASSETUNLOCKS` (4) with v24 (and v20) active, and refuses it before. dash-spv checks each MnListDiff's coinbase against its header (merkle proof, `validate_coinbase_proof`) and keeps the newest in `MasternodeListEngine::latest_coinbase`. platform-wallet 5.1 does not expose the client, so evolite could not read it.
+
+**What it does.**
+- `sync/masternodes/progress.rs`: `MasternodesProgress::coinbase_version()` / `update_coinbase_version`.
+- `sync/masternodes/manager.rs`: when a list is complete (`complete_incremental_pipeline`, `complete_quorum_validation`), the progress takes `engine.latest_coinbase().map(|c| c.version)`. evolite reads it through `SpvRuntime::sync_progress` (`evolite-chain` `spv/sync.rs`, `SyncStatus::masternodes_coinbase`).
+- Only a checked coinbase: the engine keeps `latest_coinbase` only with a validator (`sml_engine.rs`, the `coinbase_tx` taken after `validate_coinbase_proof`; none without one). That is upstream's code, unchanged.
+- `sml_engine.rs`: `set_latest_coinbase`, for the tests only.
+
+**Tests.** `sync::masternodes::manager::tests::the_progress_carries_the_checked_coinbase_version`: `None` before any; `Some(4)` once the engine has a checked coinbase of version 4. **Mutant:** the version not passed to the progress → red.
+
+**Remove** when platform-wallet exposes the newest checked coinbase (or v24's state) itself.

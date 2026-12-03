@@ -646,6 +646,14 @@ impl Real {
     /// keys go on the identity (the previous session's keys of the same connection disabled in
     /// the same update), and once all are there the response is published. Answered with
     /// `Done { what: DoneWhat::App }`.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
+    #[allow(
+        clippy::expect_used,
+        reason = "each expect's message is the invariant that holds there"
+    )]
     pub(in crate::real) fn approve_connect2(
         &self,
         job: Connect2Job,

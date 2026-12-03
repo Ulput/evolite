@@ -341,6 +341,14 @@ impl Real {
     /// `Spend::UpdateKeys` (АРХ-5): in the background, the identity read again, the change
     /// planned on it, sent, the identity read again to see it done (R-7). After an error it is
     /// read again too, and nothing is sent twice by itself (AC-T4).
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
+    #[allow(
+        clippy::expect_used,
+        reason = "each expect's message is the invariant that holds there"
+    )]
     pub(in crate::real) fn update_keys(
         &self,
         identity: String,

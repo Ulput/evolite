@@ -141,6 +141,7 @@ mod tests {
             coins: Some(crate::CoinChoice::Within {
                 coins: vec![outpoint.clone()],
                 all: true,
+                allow_collateral: false,
             }),
             fee_rate: None,
             fee_shown: None,

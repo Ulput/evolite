@@ -17,7 +17,7 @@ use windows_sys::Win32::System::JobObjects::{
 
 pub(crate) struct Job(HANDLE);
 
-// The handle is owned by this value only and closed once.
+// SAFETY: the handle is owned by this value only and closed once.
 unsafe impl Send for Job {}
 
 impl Job {

@@ -1953,10 +1953,98 @@ pub struct SetAside {
     pub path: String,
 }
 
+/// FEAT-0070: one of the wallet's masternodes, as the checked masternode list and the wallet's
+/// own provider transactions show it. View only (R-6).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Masternode {
+    /// The proTxHash, as explorers show it (hex).
+    pub pro_tx: String,
+    pub kind: MasternodeKind,
+    /// The service address (`ip:port`), when known.
+    pub service: Option<String>,
+    pub status: MasternodeStatus,
+    /// The payout address, from the registration (`None`: not ours to read, or a script with
+    /// no address).
+    pub payout: Option<String>,
+    /// The collateral (`txid:vout`), from the registration.
+    pub collateral: Option<String>,
+    /// The last reward to the payout address in this wallet's history: when, and how much.
+    pub last_reward: Option<(Timestamp, Duffs)>,
+    /// Found only by a voting key of this wallet (no registration of ours): FEAT-0026's vote.
+    pub voting_only: bool,
+    /// FEAT-0071 stage S: this wallet's share of a shared masternode (DIP-0035), from the
+    /// registration itself (the masternode list has no shares).
+    pub share: Option<MasternodeShare>,
+}
+
+/// FEAT-0071 stage S: one share of a shared masternode, ours.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct MasternodeShare {
+    /// What our share put in.
+    pub mine: Duffs,
+    /// The whole collateral.
+    pub total: Duffs,
+    /// Our share's place in the registration (0-based) and how many shares there are.
+    pub index: u16,
+    pub of: u16,
+    /// The block the early period ends at (`None`: no early period).
+    pub early_until: Option<u32>,
+    /// What leaving within the early period costs.
+    pub penalty: Duffs,
+    /// Where our rewards go now (a ProUpShareTx changes it) and where our refund goes.
+    pub reward_address: Option<String>,
+    pub refund_address: Option<String>,
+    /// The other participants' reward addresses, in share order: shown on the screen, never in
+    /// the journal.
+    pub others: Vec<String>,
+}
+
+/// FEAT-0071: whether Dash Core v24 (shared masternodes) is active on the network, as checked
+/// data shows it (a proved coinbase of version 4 or later, or a version-3 entry in the checked
+/// masternode list). No signal: inactive — the safe side.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum ForkState {
+    #[default]
+    Inactive,
+    Active,
+}
+
+/// FEAT-0070: a regular masternode (1000 DASH) or an evonode (4000 DASH).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MasternodeKind {
+    Regular,
+    Evonode,
+}
+
+/// FEAT-0070: a masternode's state in the checked masternode list. A light client sees no PoSe
+/// score and no payment queue — only valid or not.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MasternodeStatus {
+    /// In the list and valid: «Active».
+    Active,
+    /// In the list and not valid: «PoSe banned».
+    PoseBanned,
+    /// Revoked by its operator (a revocation of ours seen): «Revoked».
+    Revoked,
+    /// Registered, and not in the checked list yet: the list is not as high as the
+    /// registration (r1 Must). Its collateral stays protected.
+    Pending,
+    /// Not in the list any more (the collateral spent, or removed), the list being as high as
+    /// the registration.
+    Retired,
+    /// FEAT-0071: a shared masternode dissolved (a ProDisTx of it seen).
+    Dissolved,
+    /// The masternode list is not loaded yet: never «Active» meanwhile.
+    Unknown,
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct Wallet {
     /// FEAT-0045 step 2: its automatic copies, while they are on.
     pub auto_backup: Option<backup::AutoBackup>,
+    /// FEAT-0070: the wallet's masternodes (by its provider transactions, or its voting keys in
+    /// the checked masternode list). Empty: no «Masternodes» section (R-2).
+    pub masternodes: Vec<Masternode>,
     pub balances: Balances,
     /// Newest first.
     pub activity: Vec<Activity>,
@@ -2063,6 +2151,8 @@ pub struct SavedAddress {
 pub struct Snapshot {
     pub network: Network,
     pub sync: SyncInfo,
+    /// FEAT-0071: Dash Core v24 on the network, by checked data ([`ForkState`]).
+    pub core_v24: ForkState,
     pub vault: VaultState,
     /// `None` until a wallet is created, restored or unlocked.
     pub wallet: Option<Wallet>,
@@ -2263,6 +2353,10 @@ pub enum CoinChoice {
         /// «Max»: every chosen coin, no change; the amount is what is left after the fee.
         /// Else the payment takes what it needs from them, largest first.
         all: bool,
+        /// FEAT-0070 R-4: a masternode's collateral among `coins` is taken on purpose — the
+        /// person was warned the node stops. Without it the core refuses
+        /// ([`CoreError::CollateralChosen`]).
+        allow_collateral: bool,
     },
 }
 
@@ -2276,6 +2370,15 @@ impl CoinChoice {
     pub fn all(&self) -> bool {
         match self {
             CoinChoice::Within { all, .. } => *all,
+        }
+    }
+
+    /// FEAT-0070 R-4: a collateral among the chosen coins is taken on purpose.
+    pub fn allows_collateral(&self) -> bool {
+        match self {
+            CoinChoice::Within {
+                allow_collateral, ..
+            } => *allow_collateral,
         }
     }
 }
@@ -3473,6 +3576,9 @@ pub enum CoreError {
         excess: Duffs,
         suggested: Option<Duffs>,
     },
+    /// FEAT-0070 R-4: a masternode's collateral was among the coins chosen, not on purpose
+    /// (`CoinChoice::allows_collateral`): nothing was signed.
+    CollateralChosen,
     /// A contested name's fund is now `fund`, not the one agreed to: nothing was sent; ask again
     /// (FEAT-0021 R-2).
     ContestFundChanged {

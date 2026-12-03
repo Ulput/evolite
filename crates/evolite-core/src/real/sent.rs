@@ -86,6 +86,10 @@ pub(in crate::real) async fn refused_line(
 
 /// The History line of a write that went through after all (BUG-145): its cost from the credits
 /// before (kept) and after (read now); `kind` from the late answer, else the kept one.
+#[allow(
+    clippy::expect_used,
+    reason = "each expect's message is the invariant that holds there"
+)]
 pub(in crate::real) async fn line_after(
     chain: Arc<Chain>,
     wallet: Arc<platform_wallet::PlatformWallet>,
@@ -277,6 +281,10 @@ pub(in crate::real) enum Watch {
         nonce: u64,
         shows: Option<TokenShows>,
     },
+    /// BUG-364: a token write whose nonce before it was not read: no read can prove it did not
+    /// land, so only its late answer settles it — and while it waits, no other write of its
+    /// identity with `token` goes ([`Unclear::of_token`] finds it).
+    TokenUnread { token: String },
     /// Only the send's own late answer settles it.
     Answer,
     /// BUG-243: a name claimed (or registered) by the identity: a read of the name or its
@@ -401,7 +409,10 @@ pub(in crate::real) fn token_watch(
             nonce,
             shows,
         },
-        None => Watch::Answer,
+        // BUG-364: not `Answer` — that one the guard of a repeat did not see.
+        None => Watch::TokenUnread {
+            token: token.to_owned(),
+        },
     }
 }
 
@@ -641,7 +652,8 @@ impl Unclear {
             .iter()
             .find(|p| {
                 p.identity == identity
-                    && matches!(&p.watch, Watch::Token { token: t, .. } if t == token)
+                    && matches!(&p.watch,
+                        Watch::Token { token: t, .. } | Watch::TokenUnread { token: t } if t == token)
             })
             .cloned()
     }
@@ -922,7 +934,9 @@ fn write_done(journal: &journal::Journal, key: Option<&str>, entry: journal::Ent
     let mut entry = Some(entry);
     let replaced = key.is_some_and(|key| {
         journal.settle(key, |line| {
-            let done = entry.take().expect("one line");
+            let Some(done) = entry.take() else {
+                return true;
+            };
             *line = journal::Entry {
                 line: line.line,
                 ..done
@@ -953,6 +967,7 @@ impl Watch {
             Watch::Keys(_) => "keys",
             Watch::ContactRequest => "request",
             Watch::Token { .. } => "token",
+            Watch::TokenUnread { .. } => "token_unread",
             Watch::Answer => "answer",
             Watch::Name { .. } => "name",
             Watch::Link { .. } => "link",
@@ -1119,7 +1134,10 @@ mod tests {
             !none.shows(7, None),
             "a write with no value to read: never by its value"
         );
-        assert_eq!(token_watch("T", "C", None, bought).clone_kind(), "answer");
+        assert_eq!(
+            token_watch("T", "C", None, bought).clone_kind(),
+            "token_unread"
+        );
     }
 
     /// BUG-205: a token write that waits is found by its token; its send, running past the

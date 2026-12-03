@@ -471,6 +471,10 @@ struct Parked {
     fund_resume_failed: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
 }
 
+/// FEAT-0070: what the masternodes were read at: the masternode list's height and the stored
+/// history's length.
+type MasternodesKey = (Option<u32>, usize);
+
 struct Real {
     paths: Paths,
     /// This core's wallet: its folder in `wallets/<network>/`.
@@ -574,6 +578,11 @@ struct Real {
     disk: Option<(tokio::time::Instant, u64)>,
     /// The Core and DAPI nodes, and when they were asked.
     nodes: Option<(tokio::time::Instant, Vec<NodeInfo>, Vec<NodeInfo>)>,
+    /// FEAT-0070: the wallet's masternodes, read again when the masternode list's height or the
+    /// stored history moves (`(list height, stored records)`).
+    masternodes: Option<(MasternodesKey, Vec<evolite_api::Masternode>)>,
+    /// FEAT-0071: Dash Core v24 seen active by checked data this run.
+    core_v24: bool,
     /// When payments still out of a block were first seen, kept between runs.
     mempool: mempool::MempoolSeen,
     /// The block each Core transaction was seen in, for one the wallet took out of it (BUG-64).
@@ -750,6 +759,8 @@ struct Real {
     fund_resume_failed: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
     /// When the next pass is due; `None`: as soon as the identities are known.
     history_next: Option<std::time::Instant>,
+    /// FEAT-0067: the withdrawals on their way the journal of diag last heard of.
+    withdrawals_said: usize,
     /// Addresses of contacts' keys already paid: never paid again, after a restart too.
     contact_paid: Arc<contact_addresses::ContactAddresses>,
     /// The wallet's requests for contested names: one for the wallet, so that its changes take
@@ -857,6 +868,30 @@ const POOL_PROOF_SECS: f32 = 30.0;
 
 /// How often Platform is read back into the journal while a wallet is open (R-33).
 const HISTORY_EVERY: Duration = Duration::from_secs(10 * 60);
+/// FEAT-0067 R-3: how often while a withdrawal of an identity is on its way to Core. A read
+/// from the marks brings only the documents that changed: cheap.
+const WITHDRAWAL_EVERY: Duration = Duration::from_secs(60);
+
+/// FEAT-0067: whether a withdrawal line is still on its way — not read from Platform yet (just
+/// sent), queued, pooled, signed, or expired and being signed again. Only `Complete` and
+/// `Failed` are final (`identity_withdrawals.rs`: «An expired withdrawal is not final»).
+fn withdrawal_on_its_way(line: &journal::Entry) -> bool {
+    matches!(line.what, journal::What::Withdrawal { .. })
+        && !matches!(
+            line.status,
+            Some(journal::WithdrawalStatus::Complete | journal::WithdrawalStatus::Failed)
+        )
+}
+
+/// FEAT-0067 R-3: the pause before the next pass of the Platform history — a minute while a
+/// withdrawal is on its way, else [`HISTORY_EVERY`].
+fn history_every(lines: &[journal::Entry]) -> Duration {
+    if lines.iter().any(withdrawal_on_its_way) {
+        WITHDRAWAL_EVERY
+    } else {
+        HISTORY_EVERY
+    }
+}
 /// The first pause before an identity lookup is tried again, and the longest one. Short at
 /// first: a scan with unanswered slots or names is tried again soon (BUG-9).
 const DISCOVERY_RETRY: Duration = Duration::from_secs(10);

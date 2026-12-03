@@ -3186,5 +3186,6 @@
   "Could not check": "Не удалось проверить",
   "Look at the balance before paying again.": "Посмотрите баланс, прежде чем платить снова.",
   "The earlier payment may still go through: wait, then look at the History before paying again": "Прошлый платёж ещё может пройти: подождите и посмотрите «Историю», прежде чем платить снова",
-  "This identity has no key for payments of credits from your phrase": "У этой личности нет ключа для платежей кредитами из вашей фразы"
+  "This identity has no key for payments of credits from your phrase": "У этой личности нет ключа для платежей кредитами из вашей фразы",
+  "This coin is a masternode's collateral: spending it stops the node": "Эта монета — залог мастерноды: если её потратить, нода перестанет работать"
 }

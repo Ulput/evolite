@@ -165,6 +165,10 @@ impl Worker {
     /// [`Self::start`], with the reason said on stderr: [`RenderError::Crashed`] has no room for
     /// it, and a system that refuses the sandbox would read as a worker that died (BUG-95).
     /// Only the system's error is printed, nothing of the picture.
+    #[allow(
+        clippy::print_stderr,
+        reason = "the worker's failure said on stderr: RenderError has no room for it (BUG-95); no picture data"
+    )]
     fn launch(settings: &Settings) -> Result<Self, RenderError> {
         Self::start(settings).map_err(|e| {
             eprintln!("evolite-render: the worker did not start: {e}");
@@ -174,6 +178,10 @@ impl Worker {
 
     /// Stops a worker that broke, says how it ended and what that means: a refusal
     /// (`lockdown.rs`) is told apart from a crash by the exit code.
+    #[allow(
+        clippy::print_stderr,
+        reason = "the worker's failure said on stderr: RenderError has no room for it (BUG-95); no picture data"
+    )]
     fn stop_broken(self) -> RenderError {
         self.process.kill();
         self.process.wait();

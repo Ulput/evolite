@@ -77,6 +77,10 @@ impl Real {
 }
 
 /// The core's thread: a tokio runtime, the sync client, and the command loop.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn run(
     inbox: Receiver<Command>,
     out: Sender<Event>,
@@ -110,6 +114,7 @@ pub fn run(
                 let _ = out.send(Event::Snapshot(Box::new(Snapshot {
                     network: crate::network::current(),
                     sync: sync_info(&SyncStatus::default(), false),
+                    core_v24: Default::default(),
                     vault: VaultState::NoWallet,
                     wallet: None,
                     demo: false,

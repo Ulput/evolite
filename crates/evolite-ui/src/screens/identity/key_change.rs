@@ -206,6 +206,10 @@ fn warns_last_sign_in(
 
 /// The dialog of the change in `slot`, over K1, for identity `id` named `me`. Closed on
 /// «Cancel» or «Close», on Esc, and when the core says it is done.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub(super) fn change_dialog(
     ui: &mut Ui,
     a: &mut Assets,
@@ -669,6 +673,10 @@ pub(super) fn change_dialog(
 /// BUG-249: the change's summary, pinned over the password: what is disabled and what is added,
 /// as K4 says it (the designer's Must 5), the tick that agrees to disabling another's keys
 /// (AC-T19, R-4), and the fee with who pays it — or that the credits are short (BUG-183).
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn summary(
     ui: &mut Ui,
     a: &mut Assets,

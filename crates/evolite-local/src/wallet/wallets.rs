@@ -109,6 +109,10 @@ fn index_path(data_dir: &Path) -> PathBuf {
 }
 
 /// A new wallet's folder name: 8 random hex digits, not one of the folders there already.
+#[allow(
+    clippy::expect_used,
+    reason = "no wallet without the OS random generator: stopping loudly is right"
+)]
 pub fn new_id(data_dir: &Path) -> String {
     loop {
         let mut bytes = [0u8; 4];

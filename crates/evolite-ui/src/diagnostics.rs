@@ -607,6 +607,10 @@ mod tests {
     /// dash-spv's network lines, a ban among them, and nothing from other targets.
     #[cfg(feature = "dev-tools")]
     #[test]
+    #[allow(
+        clippy::cognitive_complexity,
+        reason = "tracing's macros expand into branches (over 30 on Linux and macOS); a test"
+    )]
     fn spv_network_lines_go_to_their_file_beside_the_journal() {
         let logs = std::env::temp_dir()
             .join(format!("evolite-spv-network-{}", std::process::id()))

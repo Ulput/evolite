@@ -8,6 +8,10 @@ use evolite_api::{Duffs, MixedTo};
 /// "Top up the identity": DASH from Core into the identity's credits, what it costs and what
 /// it gives. Closing the window does not stop a top-up that is running.
 #[allow(clippy::too_many_arguments)] // the sync for SPV 2a's line beside the wallet and identity it shows
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub(super) fn top_up_dialog(
     ui: &mut Ui,
     a: &mut Assets,
@@ -643,6 +647,10 @@ fn from_rows(
 /// UC-7: a top-up from the pool (`TopUpFromPool`) or from fully mixed coins (`TopUpFromMixed`,
 /// R-M1): «From», the amount, «Exactly from denominations» with «Take» for mixed coins, the plan;
 /// once done, its answer and «Done» (BUG-274).
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn top_up_private_dialog(
     ui: &mut Ui,
     a: &mut Assets,

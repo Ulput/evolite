@@ -306,6 +306,10 @@ pub const PRESETS: &[&str] = &[
 /// `--screen`, `--open`, `--demo`, `--screenshot` and `--window`: the core (the demo for a
 /// screen, unless `--open` asks for the real wallet), the screen and its preset.
 #[cfg(feature = "dev-tools")]
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn dev_args<'a>(
     args: &'a [String],
     arg: &dyn Fn(&str) -> Option<&'a str>,
@@ -785,7 +789,10 @@ mod tests {
         };
         let cli = include_str!("cli.rs");
         let body = &cli[cli.find("fn dev_args").unwrap()..];
-        let body = &body[..body.find("\n#[cfg(test)]").unwrap()];
+        // Up to the function's own closing brace (the first `}` at the start of a line, CRLF
+        // or not): what follows it (`zoom_named` and its `#[cfg(feature = "dev-tools")]`) holds
+        // no preset.
+        let body = &body[..body.find("\n}").unwrap()];
         let mut named = quoted(body);
         let dev = include_str!("app/dev.rs");
         for piece in dev.split("preset(\"").skip(1) {

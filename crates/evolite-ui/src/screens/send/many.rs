@@ -699,6 +699,10 @@ pub(super) fn check(form: &mut SendForm, asked: &mut Asked) {
 
 /// The last look of a payment to several: each recipient with the address the core showed, the
 /// totals and the tick pinned over the password (BUG-249), «Sign and send to {n} recipients».
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub(super) fn confirm(
     ui: &mut Ui,
     a: &mut Assets,

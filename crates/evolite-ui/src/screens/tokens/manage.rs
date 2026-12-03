@@ -449,6 +449,10 @@ fn group_line(needed: u32, of: u32) -> String {
 
 /// The token page (M1), a screen entered from Tokens: «‹ Tokens» above its name, numbers,
 /// «Management», frozen balances, settings. The issuer's windows (M2…M7) open over it.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn page_screen(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut TokensState) {
     let p = a.p;
     ui.spacing_mut().item_spacing.y = 16.0;
@@ -1158,6 +1162,10 @@ fn names_rows(ui: &mut Ui, a: &mut Assets, form: &mut IssuerForm) {
 }
 
 /// M2…M7: one window per issuer action.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub(super) fn issuer_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut TokensState) {
     let payer_credits = crate::components::Credits::of(cx.wallet());
     let p = a.p;

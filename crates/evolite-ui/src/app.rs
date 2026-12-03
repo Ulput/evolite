@@ -213,6 +213,10 @@ impl App {
 
     /// [`Self::new`] with NFT pictures drawn and kept as `art` says; the UI tests pass
     /// [`evolite_core::ArtOptions::off`].
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     pub(crate) fn with_art(
         cc: &eframe::CreationContext<'_>,
         launch: Launch,
@@ -799,6 +803,11 @@ impl App {
     }
 
     /// Hands each answer from the core to whoever asked.
+    #[allow(
+        clippy::cognitive_complexity,
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     fn take_events(&mut self, ctx: &egui::Context) {
         for event in self.core.events() {
             #[cfg(test)]
@@ -1572,6 +1581,11 @@ impl eframe::App for App {
         self.save_prefs();
     }
 
+    #[allow(
+        clippy::cognitive_complexity,
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         // TECH-mainnet-lock r1: what is known of mainnet here, for every way into it.
         crate::network_choice::set_mainnet_known(self.mainnet_known());
@@ -1822,6 +1836,9 @@ impl eframe::App for App {
                 give_up_return(&mut self.contacts, ui.ctx(), given_up.screen);
             }
             self.settings.forget_secrets();
+            // BUG-366: «Open "…"» closes and its password goes with it (`Zeroizing`): it stayed
+            // typed over the unlock screen, ready to open another wallet.
+            self.switching = None;
             // SEC-2 B5: a secret copied leaves the clipboard with the keys.
             crate::clipboard::wipe_secret_now(ui.ctx());
             // And a private key shown or asked for (FEAT-0020 AC-T13).
@@ -2230,8 +2247,9 @@ impl eframe::App for App {
                     });
                 });
         }
-        // "Open "…"" over whatever is on screen (Figma 29).
-        if let Some(form) = &mut self.switching
+        // "Open "…"" over whatever is on screen (Figma 29) — never over the unlock screen (BUG-366).
+        if self.vault != Some(VaultState::Locked)
+            && let Some(form) = &mut self.switching
             && screens::switch_wallet::switch_dialog(ui, &mut self.a, &mut cx, form)
         {
             self.switching = None;

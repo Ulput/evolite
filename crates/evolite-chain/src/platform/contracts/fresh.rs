@@ -51,6 +51,10 @@ pub trait Source {
 
 /// `ids` fresh within `within` seconds at `now`; `proved`: for a write or money (condition 1).
 /// One answer per id, in the order asked.
+#[allow(
+    clippy::expect_used,
+    reason = "each expect's message is the invariant that holds there"
+)]
 pub async fn fresh_many<S: Source>(
     cache: &ContractCache,
     source: &S,

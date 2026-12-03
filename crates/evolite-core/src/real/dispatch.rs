@@ -27,6 +27,11 @@ fn busy_refusal(op: &Spend) -> CoreError {
 
 impl Real {
     /// A spend past [`Real::spend_gate`], answered as each operation always was.
+    #[allow(
+        clippy::cognitive_complexity,
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     async fn spend(&mut self, op: Spend) -> (Option<Event>, bool) {
         let event = match op {
             Spend::Send {
@@ -43,6 +48,7 @@ impl Real {
                 // FEAT-0040 (AC-T-F5): with the advanced features off, the normal rate, whatever
                 // the form sent.
                 let fee_rate = fee_rate.filter(|_| self.advanced_features);
+                let credits = from == Source::Credits;
                 match self
                     .send(
                         id,
@@ -55,7 +61,16 @@ impl Real {
                     .await
                 {
                     // The answer comes from the broadcast task.
-                    Ok(()) => return (None, true),
+                    Ok(()) => {
+                        // FEAT-0067: credits sent — a withdrawal's document is read back in a
+                        // minute, not at the next ten-minute pass. To a name or a Platform
+                        // address that pass finds no withdrawal on its way and keeps ten.
+                        if credits {
+                            let soon = std::time::Instant::now() + WITHDRAWAL_EVERY;
+                            self.history_next = self.history_next.map(|due| due.min(soon));
+                        }
+                        return (None, true);
+                    }
                     Err(e) => Event::Sent { id, result: Err(e) },
                 }
             }
@@ -513,6 +528,10 @@ impl Real {
         (event, changed)
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     pub(super) async fn handle(&mut self, command: Command) -> (Option<Event>, bool) {
         let event = match command {
             Command::NewPhrase { words } => return self.new_phrase(words),

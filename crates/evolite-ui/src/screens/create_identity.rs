@@ -234,6 +234,10 @@ fn example(wallet: &evolite_api::Wallet) -> String {
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn create_identity(
     ui: &mut Ui,
     a: &mut Assets,
@@ -994,6 +998,10 @@ struct Review {
 /// «Check the new identity» (FEAT-0014, frame 7; R-6): what is locked and for what, that it
 /// cannot be undone, who will see the name, and the password when asked. «Sign and create»
 /// sends the creation; the review closes, and opens again on a wrong password.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn check_new_identity(
     ui: &mut Ui,
     a: &mut Assets,

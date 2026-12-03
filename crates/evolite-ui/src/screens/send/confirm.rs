@@ -27,6 +27,10 @@ pub(super) fn similar_payment<'a>(
 /// The last look before signing: where the money comes from, who gets it and the full address
 /// it goes to (from Core the core says which: a contact's is the next address of its key), the
 /// amount and the most the fee can be; with `ask_password`, the wallet password too.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub(super) fn confirm(
     ui: &mut Ui,
     a: &mut Assets,

@@ -642,6 +642,7 @@ impl eframe::App for Setup {
 
 impl Setup {
     /// `--screenshot`: the window after the fonts and the logo have come in, then quit.
+    #[allow(clippy::print_stdout, reason = "the installer's command line")]
     fn take_screenshot(&mut self, ctx: &egui::Context) {
         let Some(path) = self.screenshot.clone() else {
             return;

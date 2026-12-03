@@ -474,6 +474,10 @@ fn spread(o: &mut Onboarding, start: usize, parts: &[String]) {
 }
 
 /// O5 · We found your DashPay wallet.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub(super) fn found(ui: &mut Ui, a: &mut Assets, o: &mut Onboarding) {
     let p = a.p;
     heading(

@@ -12,6 +12,10 @@ use egui::{Align, Align2, Layout, Margin, Sense, Ui, pos2, vec2};
 use evolite_api::{SyncInfo, SyncStage};
 
 /// O6 · First sync: the core's sync, stage by stage.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub(super) fn sync(ui: &mut Ui, a: &mut Assets, sync: &SyncInfo, demo: bool) -> Option<Outcome> {
     let p = a.p;
     let order = |stage: SyncStage| match stage {

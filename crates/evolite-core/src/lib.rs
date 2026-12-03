@@ -7,6 +7,9 @@
 //! feature, without `real` (then it is the only core) and for this crate's tests.
 
 #![forbid(unsafe_code)]
+// TECH-quality-stage1: a panic in the core is a lost operation — no unwrap/expect outside tests
+// (clippy.toml allows them there); each kept one says why it cannot fail.
+#![warn(clippy::unwrap_used, clippy::expect_used)]
 
 #[cfg(feature = "real")]
 #[macro_use]
@@ -184,6 +187,10 @@ impl Core {
     /// Starts the mock core in a thread. `wake` is called after every event, so the UI can
     /// repaint (egui: `ctx.request_repaint()`).
     #[cfg(any(feature = "demo", not(feature = "real"), test))]
+    #[allow(
+        clippy::expect_used,
+        reason = "a thread the core cannot run without: stopping loudly is right"
+    )]
     pub fn mock(art: ArtOptions, wake: impl Fn() + Send + Sync + 'static) -> Self {
         let (commands, inbox) = channel();
         let (outbox, events) = channel();
@@ -211,6 +218,10 @@ impl Core {
     #[cfg(feature = "real")]
     /// Starts the real core: files under `data_dir` (SPV storage, the vault), on the network of
     /// this process ([`network::current`]: testnet unless chosen).
+    #[allow(
+        clippy::expect_used,
+        reason = "a thread the core cannot run without: stopping loudly is right"
+    )]
     pub fn real(
         data_dir: PathBuf,
         art: ArtOptions,
@@ -267,6 +278,7 @@ impl Core {
 
 #[cfg(all(test, feature = "real"))]
 mod tests {
+    #![allow(clippy::expect_used, clippy::print_stdout, reason = "tests")]
     use super::*;
     use evolite_api::{DoneWhat, Password, Spend, SyncStage, VaultState};
     use std::time::{Duration, Instant};
@@ -618,6 +630,10 @@ mod tests {
     /// `cargo test -p evolite-core live_workshop_prices_pv15 -- --ignored --nocapture`
     #[test]
     #[ignore = "testnet; with EVOLITE_PV15_MEASURE=1 spends ≈ 0.21 tDASH of the wallet given"]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     fn live_workshop_prices_pv15() {
         use evolite_api::contracts::ContractDraft;
         use evolite_api::series::{NewModel, SeriesKind, SeriesTarget};
@@ -929,6 +945,10 @@ mod tests {
     /// `cargo test -p evolite-core --features pool live_identity_from_the_pool -- --ignored --nocapture`
     #[test]
     #[ignore = "testnet; spends up to 0.05 tDASH of qa-data's «Основной», on a copy"]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     fn live_identity_from_the_pool() {
         use evolite_api::{Duffs, ShieldSource, Snapshot};
         const WALLET: &str = "Основной";

@@ -364,6 +364,10 @@ fn linked(mut detail: Option<Box<Detail>>, to: u64, payout: Option<u32>) -> Opti
 }
 
 /// The example wallet from the Figma screens, with times relative to `t`.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn demo_wallet(t: Timestamp) -> Wallet {
     let min = 60;
     let hour = 60 * min;
@@ -394,6 +398,8 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
     use ActivityKind::*;
     Wallet {
         auto_backup: None,
+        // FEAT-0070: the demo's masternodes come with the UI step (preset `masternodes`).
+        masternodes: Vec::new(),
         balances: Balances {
             core: 841_200_000,
             core_as_of: None,

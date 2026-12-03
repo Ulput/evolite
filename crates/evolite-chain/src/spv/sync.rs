@@ -47,6 +47,9 @@ pub struct SyncStatus {
     pub peers: usize,
     pub headers: Option<Stage>,
     pub masternodes: Option<Stage>,
+    /// FEAT-0071: the payload version of the newest coinbase whose proof dash-spv checked
+    /// (vendor patch No. 22); `None` before any.
+    pub masternodes_coinbase: Option<u16>,
     /// Compact block filters, only with a wallet. Its height is where every batch is fully
     /// done (scanned, and the blocks it matched downloaded and applied).
     pub filters: Option<Stage>,
@@ -145,6 +148,7 @@ impl SyncStatus {
             // The counters start at nought with each client: a diff applied or a cycle of
             // quorums verified means the QRInfo answer came.
             self.lists_answered = m.diffs_processed() > 0 || m.validated_cycles() > 0;
+            self.masternodes_coinbase = m.coinbase_version();
         }
         if let Ok(f) = progress.filter_headers() {
             self.filter_headers = f.current_height();

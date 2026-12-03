@@ -3127,5 +3127,6 @@
   "Could not check": "Konnte nicht geprüft werden",
   "Look at the balance before paying again.": "Prüfen Sie den Kontostand, bevor Sie erneut zahlen.",
   "The earlier payment may still go through: wait, then look at the History before paying again": "Die vorherige Zahlung kann noch durchgehen: Warten Sie und sehen Sie im Verlauf nach, bevor Sie erneut zahlen",
-  "This identity has no key for payments of credits from your phrase": "Diese Identität hat keinen Schlüssel aus Ihrer Phrase für Zahlungen mit Credits"
+  "This identity has no key for payments of credits from your phrase": "Diese Identität hat keinen Schlüssel aus Ihrer Phrase für Zahlungen mit Credits",
+  "This coin is a masternode's collateral: spending it stops the node": "Diese Münze ist die Sicherheit eines Masternodes: Wird sie ausgegeben, hört der Node auf zu arbeiten"
 }

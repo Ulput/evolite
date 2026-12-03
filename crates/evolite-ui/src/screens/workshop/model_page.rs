@@ -306,6 +306,10 @@ fn count(c: Option<Count>) -> Option<u64> {
 }
 
 /// W7: the model, its numbers, its actions, its series' plate.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub(super) fn page(
     ui: &mut Ui,
     a: &mut Assets,
@@ -1511,6 +1515,11 @@ fn series_window(
 /// The series window of `slot`'s form, on the model named `model` with what `have` counts — the
 /// model page's (W8, W9) or the Collection card's one copy (W10). Returns true when the series
 /// was signed and answered well: the window is gone then (`slot` is `None`).
+#[allow(
+    clippy::cognitive_complexity,
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub(crate) fn series_dialog(
     ui: &mut Ui,
     a: &mut Assets,

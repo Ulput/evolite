@@ -422,6 +422,11 @@ impl Real {
             .count() as u32;
         Snapshot {
             network: crate::network::current(),
+            core_v24: if self.core_v24 {
+                evolite_api::ForkState::Active
+            } else {
+                evolite_api::ForkState::Inactive
+            },
             sync: SyncInfo {
                 disk_bytes: turn::during("disk_bytes", || self.disk_bytes()),
                 platform_nodes,
@@ -574,6 +579,64 @@ impl Real {
             .map(|r| r.name.clone())
     }
 
+    /// FEAT-0070: the wallet's masternodes, read again only when the masternode list's height
+    /// or the stored history moved (one copy of the list each time); R-7: their number in the
+    /// journal, nothing else.
+    async fn shown_masternodes(&mut self, id: &WalletId) -> Vec<evolite_api::Masternode> {
+        // FEAT-0071: v24 by the newest checked coinbase, on every snapshot (it costs nothing).
+        if !self.core_v24 && chain::fork_v24(self.chain.status().masternodes_coinbase, false) {
+            self.core_v24 = true;
+            crate::diag::record(crate::diag::Record::CoreV24 { by: "coinbase" });
+        }
+        let key = (
+            self.chain.status().masternodes.map(|m| m.height),
+            self.chain.stored_history().len(),
+        );
+        if let Some((seen, found)) = &self.masternodes
+            && *seen == key
+        {
+            return found.clone();
+        }
+        let Some(wallet) = self.chain.wallet(id).await else {
+            return Vec::new();
+        };
+        let read = turn::timed("masternodes", self.chain.masternodes(&wallet)).await;
+        // FEAT-0071: v24 seen once by checked data stays seen this run (a network does not
+        // go back).
+        if !self.core_v24 && chain::fork_v24(None, read.list_v3) {
+            self.core_v24 = true;
+            crate::diag::record(crate::diag::Record::CoreV24 {
+                by: "masternode_list",
+            });
+        }
+        let found = read.nodes;
+        let counts = |nodes: &[evolite_api::Masternode]| {
+            (
+                nodes.len(),
+                nodes
+                    .iter()
+                    .filter(|m| m.status == evolite_api::MasternodeStatus::Active)
+                    .count(),
+                nodes.iter().filter(|m| m.share.is_some()).count(),
+            )
+        };
+        let before = self.masternodes.as_ref().map(|(_, was)| counts(was));
+        if before != Some(counts(&found)) && !found.is_empty() {
+            let (n, active, shares) = counts(&found);
+            crate::diag::record(crate::diag::Record::Masternodes {
+                found: n as u32,
+                active: active as u32,
+                shares: shares as u32,
+            });
+        }
+        self.masternodes = Some((key, found.clone()));
+        found
+    }
+
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     pub(super) async fn wallet(&mut self, id: WalletId, meta: VaultMeta) -> Wallet {
         // BUG-162: how far this wallet itself is synced — its coins are known by that, not by
         // the client's filters, which may have reached the tip before the wallet joined.
@@ -760,7 +823,9 @@ impl Real {
             count_checked(balance.is_some(), &status_before, &self.chain.status()),
             now(),
         );
+        let masternodes = self.shown_masternodes(&id).await;
         let mut shown_wallet = Wallet {
+            masternodes,
             auto_backup: self.auto_backup_view(),
             bip39_passphrase: self.unlocked.as_ref().is_some_and(|u| u.passphrase),
             password_each_send: self.password_each_send,
@@ -848,6 +913,10 @@ impl Real {
     }
 
     /// Everything a snapshot takes from the wallet's own state, under one read of it.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     async fn read_wallet(&mut self, id: WalletId) -> WalletRead {
         let found = turn::timed("wallet_lookup", self.chain.wallet(&id)).await;
         let Some(wallet) = found else {
@@ -1069,9 +1138,11 @@ impl Real {
             coins: utxos.len(),
             addresses: holding.len(),
             coin_values: utxos.iter().map(|u| u.value()).collect(),
-            lock_values: convert::payable_coins(&state.core_wallet, |txid| {
-                self.chain.instant_lock_verified(txid)
-            })
+            lock_values: convert::payable_coins(
+                &state.core_wallet,
+                |txid| self.chain.instant_lock_verified(txid),
+                &self.chain.collateral(),
+            )
             .iter()
             .map(|u| u.value())
             .collect(),
@@ -1939,7 +2010,8 @@ impl Real {
     }
 
     /// Reads Platform back into the journal off the loop (BUG-58, R-33): first once the
-    /// wallet's identities are known and proofs can be checked, then every [`HISTORY_EVERY`];
+    /// wallet's identities are known and proofs can be checked, then every [`HISTORY_EVERY`]
+    /// (every [`WITHDRAWAL_EVERY`] while a withdrawal is on its way, FEAT-0067);
     /// at once again after a new identity lookup. One pass at a time. Its result is kept only
     /// for the wallet and the unlock it was started for. A failed pass (the network, or a
     /// journal that cannot be written) leaves the marks where they were and is tried again
@@ -1962,7 +2034,16 @@ impl Real {
         {
             return;
         }
-        self.history_next = Some(std::time::Instant::now() + HISTORY_EVERY);
+        // FEAT-0067: sooner while a withdrawal is on its way (the diag: their number only).
+        let lines = self.journal.entries();
+        let on_its_way = lines.iter().filter(|l| withdrawal_on_its_way(l)).count();
+        if on_its_way != self.withdrawals_said {
+            self.withdrawals_said = on_its_way;
+            crate::diag::record(crate::diag::Record::WithdrawalsOnTheirWay {
+                count: u32::try_from(on_its_way).unwrap_or(u32::MAX),
+            });
+        }
+        self.history_next = Some(std::time::Instant::now() + history_every(&lines));
         self.history_busy.store(true, Ordering::Relaxed);
         let busy = self.history_busy.clone();
         let run = self.discovery_run.load(Ordering::Relaxed);

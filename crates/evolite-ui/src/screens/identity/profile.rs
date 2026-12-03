@@ -4,6 +4,10 @@ use super::*;
 use crate::components::{Part, dialog_with_summary};
 
 /// 23 · Edit profile: the picture's link, the name and "Bio", what writing it costs.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub(super) fn edit_profile(
     ui: &mut Ui,
     a: &mut Assets,

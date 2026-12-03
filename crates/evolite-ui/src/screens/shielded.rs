@@ -240,6 +240,10 @@ fn shield_sources(w: &Wallet, advanced: bool) -> Vec<(ShieldSource, &'static str
     sources
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn shielded(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolState) {
     let wallet = cx.wallet();
     let now = cx.now;
@@ -616,6 +620,10 @@ fn action(
 /// 09 · Shield into the private pool: where from, how much, the fee, and the proof being built.
 /// «Shield» over the pool's screen, and over «Create an identity» for its first step
 /// (FEAT-0048 UC-2).
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub(crate) fn shield_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolState) {
     crate::format::fill_suggested(&mut state.amount, &mut state.suggested);
     // UC-8: from fully mixed coins, a body of its own in the same window.
@@ -881,6 +889,10 @@ fn mixed_spendable(w: &Wallet) -> Duffs {
 /// with «Take», the plan (the coins, the Core fee, «exactly, no excess» or what more goes into
 /// the pool, with its yes above 0.01), what arrives; then `Spend::ShieldFromMixed`. Done, its
 /// answer and «Done» (BUG-274).
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn shield_mixed_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolState) {
     use crate::screens::mixed_lock::{self, POOL};
     use evolite_api::MixedTo;
@@ -1233,6 +1245,10 @@ pub(crate) fn proof_progress(ui: &mut Ui, a: &mut Assets, fraction: f32) {
 
 /// "Unshield": out of the pool to the wallet's own Platform address, or into the credits of the
 /// identity the interface shows.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn unshield_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolState) {
     crate::format::fill_suggested(&mut state.unshield_amount, &mut state.unshield_suggested);
     let wallet = cx.wallet();

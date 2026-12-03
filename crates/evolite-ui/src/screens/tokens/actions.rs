@@ -329,6 +329,10 @@ fn width(ui: &Ui) -> f32 {
 }
 
 /// K1, K1u: «Claim the distribution · {token}».
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub(super) fn claim_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut TokensState) {
     let payer_credits = crate::components::Credits::of(cx.wallet());
     let p = a.p;
@@ -601,6 +605,10 @@ fn problem_words(problem: BuyProblem, row: &TokenRow, from: &str, credits: Optio
 }
 
 /// P1, P2: «Buy {token}».
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub(super) fn buy_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut TokensState) {
     let p = a.p;
     let Some(form) = &mut tokens.buying else {

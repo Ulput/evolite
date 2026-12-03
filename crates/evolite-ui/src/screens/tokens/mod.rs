@@ -318,6 +318,10 @@ fn flag(ui: &mut Ui, a: &mut Assets, icon: &str, label: &str) {
     crate::components::named(&resp, egui::WidgetType::Label, true, label);
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn tokens(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut TokensState) {
     let p = a.p;
     ui.spacing_mut().item_spacing.y = 16.0;

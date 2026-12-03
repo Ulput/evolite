@@ -12,6 +12,10 @@ use crate::theme::Weight;
 use egui::Ui;
 use evolite_api::{Command, CoreError};
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub(super) fn network(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut SettingsState) {
     let sync = &cx.snap.sync;
     let core_nodes = format!(tr!("{} nodes"), sync.core_peers);

@@ -1053,7 +1053,11 @@ mod tests {
                 "a token's units from «1250.5», fed only by format::typed_parts",
             ),
             ("evolite-ui/src/app/dev.rs", 1, "a dev-tools flag"),
-            ("evolite-ui/src/cli.rs", 2, "--window WxH"),
+            (
+                "evolite-ui/src/cli.rs",
+                3,
+                "--window WxH, and --zoom's factor (dev-tools, 0.5 to 4: how large the app is drawn), not amounts",
+            ),
             (
                 "evolite-ui/src/clipboard.rs",
                 1,
