@@ -306,3 +306,31 @@ fn a_running_unshield_shows_what_it_was_signed_with() {
     let twice = crate::format::balance(crate::format::left_after(left, amount, fee));
     assert!(!has_words(&kit, &twice), "not «{twice}»");
 }
+
+/// BUG-319 r4 (QA on 5.1): the unshield into the identity's credits said «Platform fee ≈
+/// 0.0011436» — a bare «≈» the network may beat (it took 0.00114359). Whichever way out of the
+/// pool, its fee is promised at most and what is left at least, as the top-up from the pool says
+/// it. Mutant: the summary's fee a bare «≈ {}» again → red.
+#[test]
+fn an_unshields_fee_is_promised_at_most_whichever_way_out() {
+    use crate::screens::shielded::UnshieldTo;
+    for to in [UnshieldTo::Identity, UnshieldTo::Core] {
+        let (_turn, mut kit) = demo_app("unshield", "en");
+        let w = wallet_of(&kit);
+        let amount = (w.balances.shielded / 4 / 10_000) * 10_000;
+        let fee = crate::screens::shielded::unshield_fee(&w.fees, to);
+        in_state(
+            &mut kit,
+            |_| {},
+            |p| {
+                p.unshield_to = to;
+                p.unshield_amount = crate::format::input_text(amount);
+            },
+        );
+        let at_most = format!("up to ≈ {}", crate::format::amount(fee));
+        assert!(has_words(&kit, &at_most), "{to:?}: «{at_most}»");
+        let left = crate::format::left_after(w.balances.shielded, amount, fee);
+        let at_least = format!("at least ≈ {}", crate::format::balance(left));
+        assert!(has_words(&kit, &at_least), "{to:?}: «{at_least}»");
+    }
+}

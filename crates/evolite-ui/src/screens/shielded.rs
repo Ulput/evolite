@@ -1322,9 +1322,10 @@ fn unshield_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolSt
             ui.vertical(|ui| {
                 unshield_amount_lines(ui, &p, state, balance, fee, busy, left);
             });
-            left_text = left
-                .filter(|l| *l >= 0)
-                .map_or("—".to_string(), crate::format::balance);
+            // The fee at most, so what is left at least.
+            left_text = left.filter(|l| *l >= 0).map_or("—".to_string(), |l| {
+                format!(tr!("at least ≈ {}"), crate::format::balance(l))
+            });
             unshield_notes(ui, a, state, to);
             planned = Some((left.is_some_and(|l| l >= 0), amount));
             false
