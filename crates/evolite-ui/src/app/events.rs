@@ -1,0 +1,439 @@
+//! The core's answers, each handed to whoever asked. Every kind of answer has its arm — a new
+//! kind does not compile until it is given a place here.
+
+use super::{App, demo_notes_in_language, start_again};
+use crate::screens::{self, Screen};
+use evolite_api::{CoreError, DoneWhat, Event, Snapshot};
+
+/// What a `Done` carries.
+type Answer = Result<(), CoreError>;
+
+impl App {
+    /// Hands each answer from the core to whoever asked.
+    pub(super) fn take_events(&mut self, ctx: &egui::Context) {
+        for event in self.core.events() {
+            #[cfg(test)]
+            let event = self.as_paid(event);
+            #[cfg(test)]
+            self.note_last_done(&event);
+            self.hand_over(ctx, &event);
+            if let Some(o) = &mut self.onboarding {
+                o.on_event(&event);
+            }
+        }
+    }
+
+    /// Under test with `pretend_paid`: a spend the demo core cannot make is taken as made.
+    #[cfg(test)]
+    fn as_paid(&self, event: Event) -> Event {
+        match event {
+            Event::Done {
+                what,
+                result: Err(CoreError::NotAvailable(_)),
+                ask,
+            } if self.pretend_paid => Event::Done {
+                what,
+                result: Ok(()),
+                ask,
+            },
+            Event::Sent {
+                id,
+                result: Err(CoreError::NotAvailable(_)),
+            } if self.pretend_paid => Event::Sent {
+                id,
+                result: Ok(evolite_api::SentPayment {
+                    txid: "demo".into(),
+                    amount: 0,
+                    fee: 0,
+                    relayed: true,
+                }),
+            },
+            other => other,
+        }
+    }
+
+    /// Under test: the last answer to something done, for the tests to read.
+    #[cfg(test)]
+    fn note_last_done(&mut self, event: &Event) {
+        match event {
+            Event::Done { what, result, .. } => {
+                self.last_done = Some((
+                    format!("{what:?} {:?}", result.as_ref().err()),
+                    result.is_ok(),
+                ));
+            }
+            Event::Sent { result, .. } => {
+                self.last_done =
+                    Some((format!("Send {:?}", result.as_ref().err()), result.is_ok()));
+            }
+            Event::AddressFunded { .. } => {
+                self.last_done = Some(("FundAddress".into(), true));
+            }
+            _ => {}
+        }
+    }
+
+    fn hand_over(&mut self, ctx: &egui::Context, event: &Event) {
+        match event {
+            Event::Snapshot(snapshot) => self.on_snapshot(ctx, snapshot),
+            Event::Done { what, result, ask } => self.on_done(ctx, *what, result, *ask),
+            Event::Progress { what, fraction } => self.on_progress(what, *fraction),
+            Event::NameSuggestions { seq, result } => {
+                self.send.names.on_answer(*seq, result);
+                self.contacts.on_suggestions(*seq, result);
+            }
+            Event::NameResolved { name, result } => {
+                if *name == self.send.asked {
+                    self.send.resolution = Some(result.clone());
+                }
+                self.contacts.on_resolved(name, result);
+                self.tokens.on_resolved(name, result);
+            }
+            Event::Sent { id, result } => self.send.on_sent(*id, result),
+            Event::PaymentPreview { to, result } => self.send.on_preview(to, result),
+            Event::Coins { ask, result } => {
+                // TECH-bug-prevention (г): the 300 coins of a many-coins preset.
+                #[cfg(feature = "dev-tools")]
+                let result = &self.dev_coins(result);
+                // Each takes only the answer to its own ask (BUG-201).
+                self.send.on_coins(*ask, result);
+                self.receive.on_coins(*ask, result);
+            }
+            // FEAT-0030: the plan of a payment from «Mixed».
+            Event::MixedPreview { ask, result } => self.send.on_mixed_preview(*ask, result),
+            // FEAT-0048 step 2: the plan of fully mixed coins to Platform — each screen takes
+            // only its own ask's.
+            Event::MixedLockPreview { ask, result } => {
+                self.create_identity.pool.mixed.on_preview(*ask, result);
+                self.pool.mixed.on_preview(*ask, result);
+                if let Some(top_up) = self.identity.top_up.as_mut() {
+                    top_up.mixed.on_preview(*ask, result);
+                }
+            }
+            Event::PhraseRevealed(result) => self.settings.on_revealed(result.clone()),
+            Event::MessageSigned(result) => screens::message::on_signed(ctx, result),
+            Event::Xpub(result) => self.settings.on_xpub(result.clone()),
+            Event::BackupSaved(result) => {
+                self.settings.backup_file.waiting = None;
+                self.settings.backup_file.said = Some(crate::backup_file::said_saved(result));
+            }
+            Event::BackupRestored(result) => {
+                self.settings.backup_file.waiting = None;
+                if let Ok(restored) = result
+                    && let Some(from) = restored.settings.as_deref()
+                {
+                    self.take_backup_settings(from);
+                }
+                self.settings.backup_file.said = Some(crate::backup_file::said_restored(result));
+            }
+            Event::IdentityKeyRevealed(result) => self.identity_keys.on_revealed(result.clone()),
+            Event::PhraseCheck(result) => self.settings.on_phrase_questions(result),
+            Event::PhraseChecked {
+                wrong,
+                passphrase_wrong,
+            } => self.settings.on_phrase_checked(
+                *wrong,
+                *passphrase_wrong,
+                chrono::Utc::now().timestamp(),
+            ),
+            Event::AppRequest { request, ask } => {
+                if let Ok(request) = request
+                    && self.settings.is_on("notify-apps")
+                    && !ctx.input(|i| i.focused)
+                {
+                    self.notifier.show(&crate::notify::app_request(
+                        &crate::screens::app_requests::app_label(&request.app),
+                    ));
+                }
+                self.requests.on_request(request.clone(), *ask);
+            }
+            // FEAT-0021 R-11: a vote's result, even with the window in the background.
+            Event::NameContestEnded {
+                identity,
+                label,
+                result,
+            } => {
+                if let Some(note) = crate::notify::name_contest(label, *result) {
+                    self.notifier.show_contest(&note, identity, label);
+                }
+            }
+            Event::NameChecked { label, result } => {
+                if *label == self.create_identity.asked {
+                    self.create_identity.check = Some(result.clone());
+                }
+                self.identity.on_name_checked(label, result);
+            }
+            Event::AddressFunded { credited } => self.fund_address.on_funded(*credited),
+            // FEAT-0038 W2: the new collection's check, its registration and its answer.
+            Event::ContractChecked { draft, result, .. } => {
+                self.workshop.new.on_checked(draft, result)
+            }
+            Event::ContractRegistered { id, .. } => self.workshop.new.on_registered(id),
+            // FEAT-0038 W5, W6: the new model's check, its copy and its issue.
+            Event::ModelPlanned { result } => self.workshop.model.on_planned(result),
+            Event::PictureFitted { result } => self.workshop.model.on_fitted(result),
+            // FEAT-0038 W8: a series' plan, for its window.
+            Event::SeriesPlanned {
+                target,
+                kind,
+                result,
+            } => {
+                if let Some(form) = &mut self.workshop.series {
+                    form.on_planned(target, kind, result);
+                }
+                if let Some(form) = &mut self.collection.series {
+                    form.on_planned(target, kind, result);
+                }
+            }
+            Event::Art {
+                art,
+                side,
+                partial,
+                result,
+            } => {
+                let cache = if art.starts_with("avatar:") {
+                    &mut self.a.avatars
+                } else {
+                    &mut self.collection.art
+                };
+                cache.on_answer(ctx, art, *side, *partial, result);
+            }
+            // The onboarding has these below; a new kind of answer has to be placed here.
+            Event::NewPhrase(_) | Event::PhraseAccepted(_) => {}
+            // FEAT-0019: the tokens screen's dialogs.
+            Event::TokenFound { query, result } => self.tokens.on_found(query, result),
+            // FEAT-0038 item 2: the Workshop's reading, for its pages.
+            Event::Workshop { ask, result } => self.workshop.on_read(ask, result),
+        }
+    }
+
+    fn on_snapshot(&mut self, ctx: &egui::Context, snapshot: &Snapshot) {
+        self.follow_open_wallet(snapshot);
+        self.follow_wallet_screens(ctx, snapshot);
+        self.name_unnamed(snapshot);
+        self.notify_changes(ctx, snapshot);
+        self.history.new_snapshot();
+        self.receive.new_snapshot();
+        self.snapshot = Some(snapshot.clone());
+        // Shown with its default name until the rename lands — and always under
+        // `--open`, which writes nothing (a wallet made by the core alone, e.g. a
+        // live test's restore, has no name in the index).
+        if let Some(s) = self.snapshot.as_mut() {
+            screens::wallets::show_default_names(&mut s.wallets);
+            demo_notes_in_language(s);
+        }
+        #[cfg(feature = "dev-tools")]
+        self.dev_snapshot(ctx);
+    }
+
+    fn on_progress(&mut self, what: &str, fraction: f32) {
+        match what {
+            // "Hide" and "Unshield" share the pool's progress: one move at a time. BUG-317:
+            // only the pool's own move, awaited by its flow — a top-up from the pool sent
+            // from «Top up the identity» is that window's, and its answer is taken there.
+            "shield" | "unshield" | "pool-top-up" | "shield-refund" | "shield-from-mixed" => {
+                self.pool.on_progress(fraction)
+            }
+            // Which of the four steps of "Create an identity" the core is on.
+            "identity" => self.create_identity.on_progress(fraction),
+            // FEAT-0048: a creation from the pool: a timer, said as its steps.
+            "identity-from-pool" => self.create_identity.on_pool_progress(fraction),
+            // The onboarding has the rest below.
+            _ => {}
+        }
+    }
+
+    fn on_done(&mut self, ctx: &egui::Context, what: DoneWhat, result: &Answer, ask: Option<u64>) {
+        match what {
+            DoneWhat::Contact => {
+                self.contacts.on_done(ask, result);
+                self.send.on_contact_done(ask, result);
+            }
+            DoneWhat::AddressBook => self.send.on_book_done(result),
+            DoneWhat::Profile => self.identity.on_profile_saved(ask, result),
+            DoneWhat::Note => screens::activity::on_note_done(ctx, result),
+            DoneWhat::TaxCategory => screens::activity_tax::on_tax_done(ctx, result),
+            DoneWhat::Rebroadcast => screens::activity_resend::on_resend_done(ctx, result),
+            // BUG-204: «Try again» / «Start over» on a file set aside.
+            DoneWhat::LocalFile => self.on_local_file_done(ctx, result),
+            DoneWhat::Gift => self.collection.on_gift_done(ask, result),
+            DoneWhat::Unlock => self.unlock.on_answer(result),
+            // Another wallet by its password: from "Open "…"" or the unlock screen.
+            DoneWhat::Switch => match &mut self.switching {
+                Some(form) => {
+                    if form.on_done(result) {
+                        self.switching = None;
+                    }
+                }
+                None => self.unlock.on_answer(result),
+            },
+            // The resync is marked: evolite starts again with the same arguments and this
+            // window closes. The new one waits for this one to let go of the folder.
+            DoneWhat::Resync => {
+                let marked = self
+                    .settings
+                    .resync
+                    .as_mut()
+                    .is_some_and(|form| form.on_done(result));
+                if marked {
+                    start_again(ctx);
+                }
+            }
+            DoneWhat::Delete => self.on_delete_done(result),
+            // Another wallet is gone (R-28): only its dialog closes, the open one stays.
+            DoneWhat::DeleteOther => {
+                if self
+                    .settings
+                    .delete
+                    .as_mut()
+                    .is_some_and(|form| form.on_done(result))
+                {
+                    self.settings.delete = None;
+                }
+            }
+            // FEAT-0045 step 2: an automatic copy's outcome is in the snapshot.
+            DoneWhat::AutoBackup => {}
+            // FEAT-0054: «Add a collection by id» / «Remove».
+            DoneWhat::Collection => self.settings.on_collection(result),
+            DoneWhat::Password => self.settings.on_password_changed(result),
+            DoneWhat::PasswordEachSend => self.settings.on_password_each_send(result),
+            DoneWhat::LargeSpend => self.settings.on_large_spend(result),
+            DoneWhat::Wallet => self.on_rename_done(result),
+            DoneWhat::CoreNode => self.settings.on_node_saved(result),
+            DoneWhat::App => self.requests.on_answer(ask, result.clone()),
+            DoneWhat::Disconnect => self.requests.on_disconnected(ask, result.clone()),
+            DoneWhat::Keys => self.identity_keys.on_changed(ask, result.clone()),
+            DoneWhat::KeysRead => {
+                self.identity_keys.on_read(result.clone());
+                // FEAT-0057 П2 r2: Contacts' «Check again» is answered too.
+                self.contacts.on_keys_read();
+            }
+            // FEAT-0020-resend: the window whose request it answers (`ask`), only.
+            DoneWhat::Resend => {
+                if !self.identity_keys.on_resent(ask, result) {
+                    self.contacts.on_resent(ask, result);
+                }
+            }
+            DoneWhat::Shield | DoneWhat::Unshield | DoneWhat::PoolTopUp => {
+                // UC-7: a top-up from the pool sent from «Top up the identity» is its own.
+                if !(what == DoneWhat::PoolTopUp && self.identity.on_top_up_done(ask, result)) {
+                    let done = screens::shielded::PoolMove::of(what);
+                    self.pool.on_done(ask, done, result);
+                }
+                // BUG-317: a move ended, whoever took its answer — no progress left behind
+                // that nothing will end.
+                self.pool.settle_progress();
+            }
+            DoneWhat::Name => self.identity.on_name_done(ask, result),
+            DoneWhat::Identity => self.on_identity_done(ask, result),
+            DoneWhat::TopUp => {
+                self.identity.on_top_up_done(ask, result);
+            }
+            DoneWhat::Contract => {
+                self.workshop.new.on_done(ask, result);
+            }
+            DoneWhat::Series => self.on_series_done(ask, result),
+            DoneWhat::FundAddress => self.fund_address.on_done(ask, result),
+            // The onboarding has these below; a new kind of answer has to be placed here.
+            DoneWhat::Create
+            | DoneWhat::Lock
+            | DoneWhat::Rescan
+            | DoneWhat::Send
+            // The new snapshot shows what was read (FEAT-0023; its card is round 4's).
+            | DoneWhat::AppBudgets
+            | DoneWhat::ForgetApp => {}
+            DoneWhat::Token => self.tokens.on_tracked(result),
+            DoneWhat::SendToken => self.tokens.on_sent(ask, result),
+            // FEAT-0019 T-2: «Claim» and «Buy».
+            DoneWhat::ClaimToken => self.tokens.on_claimed(ask, result),
+            DoneWhat::BuyToken => self.tokens.on_bought(ask, result),
+            // FEAT-0019 T-3: an issuer action.
+            DoneWhat::IssuerAction => self.tokens.on_issuer(ask, result),
+        }
+    }
+
+    /// BUG-204: a file set aside read again or started over.
+    fn on_local_file_done(&mut self, ctx: &egui::Context, result: &Answer) {
+        let file = ctx.data_mut(|d| {
+            let id = screens::set_aside::asked_id();
+            let file = d.get_temp::<evolite_api::LocalFile>(id);
+            d.remove::<evolite_api::LocalFile>(id);
+            file
+        });
+        screens::set_aside::on_done(ctx, file, result);
+        // Read again or started over: its banner goes now, before the next snapshot.
+        if result.is_ok() {
+            if let Some(w) = self.snapshot.as_mut().and_then(|s| s.wallet.as_mut()) {
+                w.set_aside.retain(|s| Some(s.file) != file);
+            }
+            #[cfg(feature = "dev-tools")]
+            self.dev.set_aside.retain(|f| Some(*f) != file);
+        }
+    }
+
+    /// The wallet is gone: both deletion forms close, the welcome screen follows.
+    fn on_delete_done(&mut self, result: &Answer) {
+        let mut gone = false;
+        for form in [&mut self.settings.delete, &mut self.unlock.forgot]
+            .into_iter()
+            .flatten()
+        {
+            gone |= form.on_done(result);
+        }
+        if gone {
+            self.settings.delete = None;
+            self.unlock.forgot = None;
+            self.screen = Screen::Welcome;
+            // What belonged to the deleted wallet goes with it: the day its
+            // phrase was checked, the identity chosen, the NFT issuers trusted. The
+            // person's own choices (theme, auto-lock, switches) stay.
+            self.settings.forget_wallet();
+            self.chosen_identity = None;
+            self.collection.trusted.clear();
+        }
+    }
+
+    /// A wallet renamed.
+    fn on_rename_done(&mut self, result: &Answer) {
+        if self
+            .settings
+            .rename
+            .as_mut()
+            .is_some_and(|form| form.on_done(result))
+            && let Some(form) = self.settings.rename.take()
+            && let Some(snapshot) = self.snapshot.as_mut()
+        {
+            // Saved: shown now, not with the core's next snapshot (BUG-23).
+            form.show_saved(&mut snapshot.wallets);
+        }
+    }
+
+    fn on_identity_done(&mut self, ask: Option<u64>, result: &Answer) {
+        // Made (FEAT-0014, analyst-44): Identity shows it chosen, with its banner;
+        // the form starts empty for the next one.
+        if self.create_identity.on_done(ask, result) {
+            let before = self.create_identity.before.take();
+            // FEAT-0021 UC-5: the contested name typed, to claim on Identity now.
+            let claim = self.create_identity.claim.take();
+            self.create_identity = Default::default();
+            self.identity.on_created(before);
+            self.identity.claim_after = claim;
+            if self.screen == Screen::CreateIdentity {
+                self.screen = Screen::Identity;
+            }
+        }
+    }
+
+    fn on_series_done(&mut self, ask: Option<u64>, result: &Answer) {
+        let taken = self.workshop.model.on_done(ask, result)
+            || self
+                .workshop
+                .series
+                .as_mut()
+                .is_some_and(|form| form.on_done(ask, result));
+        // W10: a series on one copy, from the Collection's card.
+        if !taken && let Some(form) = &mut self.collection.series {
+            form.on_done(ask, result);
+        }
+    }
+}
