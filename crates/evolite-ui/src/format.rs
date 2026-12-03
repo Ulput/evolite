@@ -1081,8 +1081,8 @@ mod tests {
                 1,
                 "writes an amount, does not read one",
             ),
-            ("evolite-ui/src/setup/plan.rs", 1, "the installed version"),
-            ("evolite-ui/src/setup/system.rs", 1, "a process id"),
+            ("evolite-setup/src/plan.rs", 1, "the installed version"),
+            ("evolite-setup/src/system.rs", 1, "a process id"),
             (
                 "evolite-ui/src/app/ui_tests/bugs.rs",
                 1,
@@ -1108,6 +1108,7 @@ mod tests {
         let mut all = Vec::new();
         files(&crates.join("evolite-ui/src"), &mut all);
         files(&crates.join("evolite-api/src"), &mut all);
+        files(&crates.join("evolite-setup/src"), &mut all);
         let mut found = Vec::new();
         for path in all {
             let text = std::fs::read_to_string(&path).unwrap();

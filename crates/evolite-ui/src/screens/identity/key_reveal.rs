@@ -86,10 +86,6 @@ fn clock(left: Duration) -> String {
 
 /// K6 / K6b over K1, for the identity `id` named `me`. Sends the command when asked; closes
 /// (and drops the key) on «Cancel», «Hide», Esc and the timer.
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
 pub(super) fn reveal_dialog(
     ui: &mut Ui,
     a: &mut Assets,
@@ -118,229 +114,296 @@ pub(super) fn reveal_dialog(
         r.waiting = true;
         r.refused = None;
     }
-    let p = a.p;
     let closed = match r.shown.clone() {
-        Some(shown) => {
-            crate::capture::keep_out();
-            ui.ctx().request_repaint_after(Duration::from_secs(1));
-            let left = SHOWN_FOR.saturating_sub(r.touched.map_or(Duration::ZERO, |t| t.elapsed()));
-            let title = format!(tr!("Private key {} · {}"), key.id, me);
-            dialog_with_footer(ui, a, "key-shown", "key", &title, 480.0, |ui, a, part| {
-                if part == Part::Footer {
-                    let mut hide = false;
-                    button_row(ui, |ui| {
-                        hide = button(ui, a, tr!("Hide"), ButtonKind::Primary, None).clicked();
-                    });
-                    return hide;
-                }
-                ui.spacing_mut().item_spacing.y = 8.0;
-                let network = match cx.snap.network {
-                    Network::Testnet => tr!("testnet · compressed key"),
-                    Network::Mainnet => tr!("mainnet · compressed key"),
-                };
-                // Э4 (SEC-7b): the window left, the key hides; «Show» brings it back.
-                if crate::secret_words::window_left(ui.ctx()) {
-                    r.hidden = true;
-                }
-                let hidden = r.hidden;
-                if hidden {
-                    r.reading.off();
-                }
-                // SEC-1 (BUG-228): the key reaches the tree only with reading on.
-                let read = !hidden && r.reading.showing(ui.ctx());
-                let reader = crate::secret_words::screen_reader_running();
-                if reader {
-                    crate::secret_words::toggle(ui, a, &mut r.reading);
-                }
-                for (name, note, value, copy) in [
-                    ("WIF", Some(network), &shown.wif, tr!("Copy WIF")),
-                    ("hex", None, &shown.hex, tr!("Copy hex")),
-                ] {
-                    ui.horizontal(|ui| {
-                        field_label(ui, &p, name);
-                        if let Some(note) = note {
-                            ui.label(text(note, SMALL, p.muted));
-                        }
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if text_action(ui, a, "copy", copy).clicked() {
-                                // Wiped from the clipboard in 60 s, kept out of its history.
-                                crate::clipboard::copy_secret(ui.ctx(), value.clone());
-                                r.touched = Some(Instant::now());
-                            }
-                        });
-                    });
-                    egui::Frame::new()
-                        .fill(p.raised)
-                        .corner_radius(CornerRadius::same(8))
-                        .inner_margin(Margin::same(10))
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            // Read whole, left to right in every language; in the tree only
-                            // with reading on (SEC-1).
-                            if hidden {
-                                ui.label(text("••••••••", SMALL, p.muted));
-                            } else if read {
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(value.as_str())
-                                            .font(crate::theme::mono(13.0, Weight::Regular))
-                                            .color(p.text),
-                                    )
-                                    .wrap_mode(egui::TextWrapMode::Wrap)
-                                    // No Ctrl+C past `copy_secret` (BUG-228 r1 M1, SEC-2 B2).
-                                    .selectable(false),
-                                );
-                            } else {
-                                crate::secret_words::painted(
-                                    ui,
-                                    value.as_str(),
-                                    crate::theme::mono(13.0, Weight::Regular),
-                                    p.text,
-                                    &format!(tr!("{} key, shown on the screen"), name),
-                                );
-                            }
-                        });
-                }
-                if hidden && text_action(ui, a, "eye", tr!("Show")).clicked() {
-                    r.hidden = false;
-                    r.touched = Some(Instant::now());
-                }
-                if !reader && !hidden {
-                    crate::secret_words::toggle(ui, a, &mut r.reading);
-                }
-                notice(
-                    ui,
-                    a,
-                    "info",
-                    p.muted,
-                    &format!(
-                        tr!(
-                            "The key hides in {} — and at once on a lock or on leaving the screen. Copied, it is wiped from the clipboard in 60 s."
-                        ),
-                        clock(left)
-                    ),
-                );
-                false
-            })
-        }
-        None => {
-            let title = format!(tr!("Show the private key {}"), key.id);
-            let (purpose, _) = super::keys::key_words(&key);
-            // SEC-11: the open wallet's password is counted with the unlock's; its pause is
-            // shown and holds the button here too.
-            let now = cx.now;
-            let gate = secret_password::Gate::of(
-                cx.snap.wallets.iter().find(|w| w.open),
-                secret_password::refused(r.refused.as_ref()),
-                &mut r.cut,
-                now.timestamp(),
-            );
-            dialog_with_footer(
-                ui,
-                a,
-                "key-reveal",
-                "warning",
-                &title,
-                480.0,
-                |ui, a, part| {
-                    if part == Part::Footer {
-                        let mut close = false;
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 6.0;
-                            field_label(ui, &p, tr!("Wallet password"));
-                            if text_field(
-                                ui,
-                                &p,
-                                "key-password",
-                                &mut r.password,
-                                "",
-                                FieldKind::Password,
-                                |_| {},
-                            )
-                            .changed()
-                            {
-                                r.refused = None;
-                            }
-                            // Not available is no fault of the password: said in grey above the
-                            // lines every password before a secret has (SEC-11).
-                            if let Some(CoreError::NotAvailable(why)) = &r.refused {
-                                ui.label(text(why, SMALL, p.muted));
-                            }
-                            let error = match &r.refused {
-                                Some(CoreError::WrongPassword) => {
-                                    Some(tr!("Wrong password").to_string())
-                                }
-                                // The pause's plate says it.
-                                Some(
-                                    CoreError::TooManyTries { .. } | CoreError::NotAvailable(_),
-                                )
-                                | None => None,
-                                Some(e) => Some(crate::text::failed(tr!("It did not work"), e)),
-                            };
-                            // The error above the button, the warning and the pause below it:
-                            // «Show the key» stays where it is as they come (SEC-11 QA).
-                            secret_password::error_line(ui, a, error.as_deref());
-                        });
-                        button_row(ui, |ui| {
-                            if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                                close = true;
-                            }
-                            let ready = r.understood && !r.password.is_empty() && !r.waiting;
-                            if secret_password::send_button(
-                                ui,
-                                a,
-                                tr!("Show the key"),
-                                ButtonKind::Primary,
-                                None,
-                                ready,
-                                &gate,
-                            )
-                            .clicked()
-                            {
-                                r.ask = true;
-                            }
-                        });
-                        secret_password::notes(ui, a, &gate, now);
-                        return close;
-                    }
-                    ui.spacing_mut().item_spacing.y = 10.0;
-                    let which = format!(tr!("Key {}"), key.id);
-                    ui.label(text(
-                        &format!(
-                            "{which} · {purpose} · {}",
-                            crate::text::key_level(key.level)
-                        ),
-                        BODY,
-                        p.text,
-                    ));
-                    notice(
-                        ui,
-                        a,
-                        "warning",
-                        p.accent,
-                        &format!(
-                            tr!(
-                                "Whoever knows this key can act as {} within its purpose: {}. evolite never asks you to enter it. Do not paste it on websites or send it in messages."
-                            ),
-                            me,
-                            gives(&key)
-                        ),
-                    );
-                    crate::components::checkbox(
-                        ui,
-                        a,
-                        &mut r.understood,
-                        tr!("I understand: this key lets one act as the identity"),
-                    );
-                    false
-                },
-            )
-        }
+        Some(shown) => shown_dialog(ui, a, cx, r, &key, me, &shown),
+        None => ask_dialog(ui, a, cx, r, &key, me),
     };
     if closed {
         // The key and the password go with the dialog.
         *slot = None;
     }
+}
+
+/// K6b: the key shown, WIF and hex, with «Hide». Whether it closes.
+fn shown_dialog(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    r: &mut Reveal,
+    key: &IdentityKey,
+    me: &str,
+    shown: &RevealedKey,
+) -> bool {
+    crate::capture::keep_out();
+    ui.ctx().request_repaint_after(Duration::from_secs(1));
+    let left = SHOWN_FOR.saturating_sub(r.touched.map_or(Duration::ZERO, |t| t.elapsed()));
+    let title = format!(tr!("Private key {} · {}"), key.id, me);
+    dialog_with_footer(ui, a, "key-shown", "key", &title, 480.0, |ui, a, part| {
+        if part == Part::Footer {
+            let mut hide = false;
+            button_row(ui, |ui| {
+                hide = button(ui, a, tr!("Hide"), ButtonKind::Primary, None).clicked();
+            });
+            return hide;
+        }
+        shown_body(ui, a, cx.snap.network, r, shown, left);
+        false
+    })
+}
+
+/// K6b's body: the key as WIF and hex, each with «Copy», «Show» once hidden, the screen
+/// reader's toggle, and when it hides.
+fn shown_body(
+    ui: &mut Ui,
+    a: &mut Assets,
+    network: Network,
+    r: &mut Reveal,
+    shown: &RevealedKey,
+    left: Duration,
+) {
+    let p = a.p;
+    ui.spacing_mut().item_spacing.y = 8.0;
+    let network = match network {
+        Network::Testnet => tr!("testnet · compressed key"),
+        Network::Mainnet => tr!("mainnet · compressed key"),
+    };
+    // Э4 (SEC-7b): the window left, the key hides; «Show» brings it back.
+    if crate::secret_words::window_left(ui.ctx()) {
+        r.hidden = true;
+    }
+    let hidden = r.hidden;
+    if hidden {
+        r.reading.off();
+    }
+    // SEC-1 (BUG-228): the key reaches the tree only with reading on.
+    let read = !hidden && r.reading.showing(ui.ctx());
+    let reader = crate::secret_words::screen_reader_running();
+    if reader {
+        crate::secret_words::toggle(ui, a, &mut r.reading);
+    }
+    for (name, note, value, copy) in [
+        ("WIF", Some(network), &shown.wif, tr!("Copy WIF")),
+        ("hex", None, &shown.hex, tr!("Copy hex")),
+    ] {
+        key_form(ui, a, r, (name, note, value, copy), (hidden, read));
+    }
+    if hidden && text_action(ui, a, "eye", tr!("Show")).clicked() {
+        r.hidden = false;
+        r.touched = Some(Instant::now());
+    }
+    if !reader && !hidden {
+        crate::secret_words::toggle(ui, a, &mut r.reading);
+    }
+    notice(
+        ui,
+        a,
+        "info",
+        p.muted,
+        &format!(
+            tr!(
+                "The key hides in {} — and at once on a lock or on leaving the screen. Copied, it is wiped from the clipboard in 60 s."
+            ),
+            clock(left)
+        ),
+    );
+}
+
+/// One form of the key: its name, the note, «Copy», and the value — dots when hidden, in the
+/// tree only with reading on (SEC-1).
+fn key_form(
+    ui: &mut Ui,
+    a: &mut Assets,
+    r: &mut Reveal,
+    (name, note, value, copy): (&str, Option<&str>, &Zeroizing<String>, &str),
+    (hidden, read): (bool, bool),
+) {
+    let p = a.p;
+    ui.horizontal(|ui| {
+        field_label(ui, &p, name);
+        if let Some(note) = note {
+            ui.label(text(note, SMALL, p.muted));
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if text_action(ui, a, "copy", copy).clicked() {
+                // Wiped from the clipboard in 60 s, kept out of its history.
+                crate::clipboard::copy_secret(ui.ctx(), value.clone());
+                r.touched = Some(Instant::now());
+            }
+        });
+    });
+    egui::Frame::new()
+        .fill(p.raised)
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            // Read whole, left to right in every language; in the tree only
+            // with reading on (SEC-1).
+            if hidden {
+                ui.label(text("••••••••", SMALL, p.muted));
+            } else if read {
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(value.as_str())
+                            .font(crate::theme::mono(13.0, Weight::Regular))
+                            .color(p.text),
+                    )
+                    .wrap_mode(egui::TextWrapMode::Wrap)
+                    // No Ctrl+C past `copy_secret` (BUG-228 r1 M1, SEC-2 B2).
+                    .selectable(false),
+                );
+            } else {
+                crate::secret_words::painted(
+                    ui,
+                    value.as_str(),
+                    crate::theme::mono(13.0, Weight::Regular),
+                    p.text,
+                    &format!(tr!("{} key, shown on the screen"), name),
+                );
+            }
+        });
+}
+
+/// K6: what the key gives, «I understand» and the password. Whether it closes.
+fn ask_dialog(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    r: &mut Reveal,
+    key: &IdentityKey,
+    me: &str,
+) -> bool {
+    let title = format!(tr!("Show the private key {}"), key.id);
+    let (purpose, _) = super::keys::key_words(key);
+    // SEC-11: the open wallet's password is counted with the unlock's; its pause is
+    // shown and holds the button here too.
+    let now = cx.now;
+    let gate = secret_password::Gate::of(
+        cx.snap.wallets.iter().find(|w| w.open),
+        secret_password::refused(r.refused.as_ref()),
+        &mut r.cut,
+        now.timestamp(),
+    );
+    dialog_with_footer(
+        ui,
+        a,
+        "key-reveal",
+        "warning",
+        &title,
+        480.0,
+        |ui, a, part| {
+            if part == Part::Footer {
+                return password_footer(ui, a, r, &gate, now);
+            }
+            ask_body(ui, a, r, key, (me, &purpose));
+            false
+        },
+    )
+}
+
+/// K6's footer: the wallet password with what is wrong, «Cancel» and «Show the key», and the
+/// pause's notes. Whether it closes.
+fn password_footer(
+    ui: &mut Ui,
+    a: &mut Assets,
+    r: &mut Reveal,
+    gate: &secret_password::Gate,
+    now: chrono::DateTime<chrono::Local>,
+) -> bool {
+    let p = a.p;
+    let mut close = false;
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 6.0;
+        field_label(ui, &p, tr!("Wallet password"));
+        if text_field(
+            ui,
+            &p,
+            "key-password",
+            &mut r.password,
+            "",
+            FieldKind::Password,
+            |_| {},
+        )
+        .changed()
+        {
+            r.refused = None;
+        }
+        // Not available is no fault of the password: said in grey above the
+        // lines every password before a secret has (SEC-11).
+        if let Some(CoreError::NotAvailable(why)) = &r.refused {
+            ui.label(text(why, SMALL, p.muted));
+        }
+        let error = match &r.refused {
+            Some(CoreError::WrongPassword) => Some(tr!("Wrong password").to_string()),
+            // The pause's plate says it.
+            Some(CoreError::TooManyTries { .. } | CoreError::NotAvailable(_)) | None => None,
+            Some(e) => Some(crate::text::failed(tr!("It did not work"), e)),
+        };
+        // The error above the button, the warning and the pause below it:
+        // «Show the key» stays where it is as they come (SEC-11 QA).
+        secret_password::error_line(ui, a, error.as_deref());
+    });
+    button_row(ui, |ui| {
+        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
+            close = true;
+        }
+        let ready = r.understood && !r.password.is_empty() && !r.waiting;
+        if secret_password::send_button(
+            ui,
+            a,
+            tr!("Show the key"),
+            ButtonKind::Primary,
+            None,
+            ready,
+            gate,
+        )
+        .clicked()
+        {
+            r.ask = true;
+        }
+    });
+    secret_password::notes(ui, a, gate, now);
+    close
+}
+
+/// K6's body: the key, what whoever knows it can do, and «I understand».
+fn ask_body(
+    ui: &mut Ui,
+    a: &mut Assets,
+    r: &mut Reveal,
+    key: &IdentityKey,
+    (me, purpose): (&str, &str),
+) {
+    let p = a.p;
+    ui.spacing_mut().item_spacing.y = 10.0;
+    let which = format!(tr!("Key {}"), key.id);
+    ui.label(text(
+        &format!(
+            "{which} · {purpose} · {}",
+            crate::text::key_level(key.level)
+        ),
+        BODY,
+        p.text,
+    ));
+    notice(
+        ui,
+        a,
+        "warning",
+        p.accent,
+        &format!(
+            tr!(
+                "Whoever knows this key can act as {} within its purpose: {}. evolite never asks you to enter it. Do not paste it on websites or send it in messages."
+            ),
+            me,
+            gives(key)
+        ),
+    );
+    crate::components::checkbox(
+        ui,
+        a,
+        &mut r.understood,
+        tr!("I understand: this key lets one act as the identity"),
+    );
 }
 
 #[cfg(test)]

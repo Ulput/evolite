@@ -72,7 +72,7 @@ mod window;
 
 /// SEC-8 (Пр3): in a build with `dev-tools` only (the screenshot flags, `--open` with a
 /// password from the environment, the demo core): the installer's `--pack` finds it in the
-/// program and refuses to pack it (`setup::main::not_a_release`).
+/// program and refuses to pack it (`evolite-setup`, `not_a_release`).
 #[cfg(feature = "dev-tools")]
 #[used]
 static DEV_TOOLS_MARK: [u8; 23] = *b"evolite:dev-tools-build";

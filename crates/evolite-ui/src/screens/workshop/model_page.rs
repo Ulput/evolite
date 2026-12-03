@@ -13,6 +13,8 @@ use evolite_api::series::{SeriesKind, SeriesPlan, SeriesRefusal, SeriesState, Se
 use evolite_api::workshop::{Count, Model};
 use evolite_api::{Duffs, Spend};
 
+mod series_parts;
+
 /// How long a form rests before the core plans its series again.
 const SETTLE_SECS: f64 = 0.6;
 
@@ -306,10 +308,6 @@ fn count(c: Option<Count>) -> Option<u64> {
 }
 
 /// W7: the model, its numbers, its actions, its series' plate.
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
 pub(super) fn page(
     ui: &mut Ui,
     a: &mut Assets,
@@ -334,15 +332,7 @@ pub(super) fn page(
         state.page = Page::Collection(contract.to_owned());
         return;
     }
-    let model: Option<Model> = match &state.collections {
-        Some(Ok(all)) => all
-            .iter()
-            .find(|c| c.contract == contract)
-            .and_then(|c| c.models.iter().find(|m| m.id == model_id))
-            .cloned(),
-        _ => None,
-    };
-    let Some(model) = model else {
+    let Some(model) = model_of(state, contract, model_id) else {
         page_header(ui, a, tr!("Model"), None, |_, _| {});
         ui.label(txt(
             tr!("Reading your collections…"),
@@ -369,16 +359,7 @@ pub(super) fn page(
     state.now = now;
     let again = std::mem::take(&mut state.retry_reads);
     state.on_model_page(ui.ctx().cumulative_pass_nr(), now);
-    // BUG-314: «Sold» is the sales the core read: they first, then the counts.
-    if state.ask_sales(cx, now, again) && super::ask_now(&mut state.counts_asked, &key, now, again)
-    {
-        cx.send(Command::ReadWorkshop {
-            ask: WorkshopAsk::Counts {
-                contract: contract.to_owned(),
-                model: model_id.to_owned(),
-            },
-        });
-    }
+    ask_counts(cx, state, &key, now, again);
     let counts = state.counts.get(&key).cloned();
     let mine = counts.as_ref().and_then(|c| count(c.mine));
     let for_sale = counts.as_ref().and_then(|c| count(c.for_sale)).unwrap_or(0);
@@ -410,19 +391,7 @@ pub(super) fn page(
         .cloned()
         .collect();
     let who = super::super::tokens::shown_name(&wallet);
-    // BUG-324 r2: after a gift, «Given» again until the network gives it.
-    if let Some(left) = state.given_again(&key, now) {
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_secs_f64(left));
-    }
-    if super::ask_now(&mut state.given_asked, &key, now, again) {
-        cx.send(Command::ReadWorkshop {
-            ask: WorkshopAsk::Given {
-                contract: contract.to_owned(),
-                model: model_id.to_owned(),
-            },
-        });
-    }
+    ask_given(ui, cx, state, &key, now, again);
     // BUG-324 r2 Should: «at least» the series' gifts while the network does not show them.
     let given = state.given_shown(&key);
     let numbers = Numbers {
@@ -442,7 +411,115 @@ pub(super) fn page(
             .unwrap_or_default(),
     };
     let left_to_issue = issued.map(|i| model.supply.saturating_sub(i));
-    let no_sign_in = super::no_sign_in_key(&wallet);
+    let (why_not_give, why_not_issue) = why_not(&wallet, running, free, left_to_issue);
+    let column = Column {
+        model: &model,
+        collection: collection.as_ref(),
+        issued,
+        why_not_give,
+        why_not_issue,
+        wide,
+        numbers: &numbers,
+        mine_copies: &mine_copies,
+        mine_all,
+        mine,
+    };
+    // The series' plate (W12, W12b); W9 S3 (the designer, 2026-11-25): the whole width under
+    // «‹ collection», above the picture — after signing, the first thing seen at every width.
+    for s in &series_here {
+        series_plate(ui, a, cx, state, s);
+    }
+    let pressed = picture_and_column(ui, a, cx, state, art, &column, width);
+    if state.page_failed(contract, model_id) {
+        could_not_read(ui, a, state);
+    }
+    let asked = prices(ui, a, &sale_copies, sale_all, running);
+    recent(ui, a, cx, &model.name, &about_here);
+    ui.add(crate::components::para(
+        tr!(
+            "evolite picks the copy numbers itself: for a sale or a gift, the free ones with the lowest numbers. No need to pick them one by one."
+        ),
+        12.0,
+        Weight::Regular,
+        p.muted,
+    ));
+    // W7-7: the contract's id whole, at the advanced level only (FEAT-0051 R-4).
+    if cx.advanced() {
+        contract_id(ui, a, contract);
+    }
+    open_series_form(state, &pressed, asked, &target);
+    if state.series.is_some() {
+        let have = Have {
+            free,
+            left_to_issue,
+            for_sale: &sale_copies,
+            for_sale_read: sale_all,
+        };
+        series_window(ui, a, cx, state, &model.name, &have);
+    }
+}
+
+/// The model `model_id` of `contract`, once the collections are read.
+fn model_of(state: &WorkshopState, contract: &str, model_id: &str) -> Option<Model> {
+    match &state.collections {
+        Some(Ok(all)) => all
+            .iter()
+            .find(|c| c.contract == contract)
+            .and_then(|c| c.models.iter().find(|m| m.id == model_id))
+            .cloned(),
+        _ => None,
+    }
+}
+
+/// BUG-314: «Sold» is the sales the core read: they first, then the counts.
+fn ask_counts(
+    cx: &mut Ctx,
+    state: &mut WorkshopState,
+    key: &(String, String),
+    now: f64,
+    again: bool,
+) {
+    if state.ask_sales(cx, now, again) && super::ask_now(&mut state.counts_asked, key, now, again) {
+        cx.send(Command::ReadWorkshop {
+            ask: WorkshopAsk::Counts {
+                contract: key.0.clone(),
+                model: key.1.clone(),
+            },
+        });
+    }
+}
+
+/// BUG-324 r2: after a gift, «Given» again until the network gives it; asks for «Given».
+fn ask_given(
+    ui: &mut Ui,
+    cx: &mut Ctx,
+    state: &mut WorkshopState,
+    key: &(String, String),
+    now: f64,
+    again: bool,
+) {
+    if let Some(left) = state.given_again(key, now) {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(left));
+    }
+    if super::ask_now(&mut state.given_asked, key, now, again) {
+        cx.send(Command::ReadWorkshop {
+            ask: WorkshopAsk::Given {
+                contract: key.0.clone(),
+                model: key.1.clone(),
+            },
+        });
+    }
+}
+
+/// Why «Give…» (and «Put up for sale…») and «Issue more» are off, if they are.
+fn why_not(
+    wallet: &evolite_api::Wallet,
+    running: bool,
+    free: Option<u64>,
+    left_to_issue: Option<u32>,
+) -> (Option<&'static str>, Option<&'static str>) {
+    let no_sign_in = super::no_sign_in_key(wallet);
     let why_not_give = if running {
         Some(tr!("A series is running — wait for it or stop it"))
     } else if no_sign_in.is_some() {
@@ -461,134 +538,180 @@ pub(super) fn page(
     } else {
         None
     };
-    let (mut give, mut issue, mut sell) = (false, false, false);
-    let mut right = |ui: &mut Ui, a: &mut Assets, state: &mut WorkshopState| {
-        ui.spacing_mut().item_spacing.y = 12.0;
-        ui.add(crate::components::para(
-            &crate::i18n::own(&model.name),
-            28.0,
-            Weight::Bold,
-            p.text,
-        ));
-        if !model.description.is_empty() {
-            ui.add(crate::components::para(
-                &crate::i18n::own(&model.description),
-                14.0,
-                Weight::Regular,
-                p.text,
-            ));
-        }
-        rule_chips(ui, a, collection.as_ref());
-        supply(ui, a, model.supply, issued);
-        // W9 S1: «Put up for sale…» first and the main one; «Give…» and «Issue more» beside it.
-        // No «Take off sale…» of its own: a row of «Prices» takes off at its price.
-        let actions_row = ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(12.0, 8.0);
-            sell |= button_enabled(
-                ui,
-                a,
-                tr!("Put up for sale…"),
-                ButtonKind::Primary,
-                None,
-                why_not_give.is_none(),
-            )
-            .clicked();
-            give |= button_enabled(
-                ui,
-                a,
-                tr!("Give…"),
-                ButtonKind::Secondary,
-                None,
-                why_not_give.is_none(),
-            )
-            .clicked();
-            issue |= button_enabled(
-                ui,
-                a,
-                tr!("Issue more"),
-                ButtonKind::Secondary,
-                None,
-                why_not_issue.is_none(),
-            )
-            .clicked();
-        });
-        #[cfg(feature = "dev-tools")]
-        if state.scroll_to_actions {
-            ui.scroll_to_rect(actions_row.response.rect, Some(egui::Align::Min));
-        }
-        #[cfg(not(feature = "dev-tools"))]
-        let _ = (actions_row, state);
-        for why in [why_not_give, why_not_issue].into_iter().flatten().take(1) {
-            ui.add(crate::components::para(why, 12.0, Weight::Regular, p.muted));
-        }
-        if wide {
-            tiles(ui, a, &numbers);
-            your_numbers(ui, a, &mine_copies, mine_all, mine);
-        }
-    };
-    // The series' plate (W12, W12b); W9 S3 (the designer, 2026-11-25): the whole width under
-    // «‹ collection», above the picture — after signing, the first thing seen at every width.
-    for s in &series_here {
-        series_plate(ui, a, cx, state, s);
-    }
-    if wide {
+    (why_not_give, why_not_issue)
+}
+
+/// What the model page's buttons asked for this frame.
+#[derive(Default)]
+struct Pressed {
+    give: bool,
+    issue: bool,
+    sell: bool,
+}
+
+/// What the column beside the picture shows.
+struct Column<'m> {
+    model: &'m Model,
+    collection: Option<&'m Collection>,
+    issued: Option<u32>,
+    why_not_give: Option<&'static str>,
+    why_not_issue: Option<&'static str>,
+    wide: bool,
+    numbers: &'m Numbers,
+    mine_copies: &'m [evolite_api::workshop::Instance],
+    mine_all: bool,
+    mine: Option<u64>,
+}
+
+/// The picture with the column beside it (wide), or above it with the numbers under it
+/// (narrow). Returns what the column's buttons asked for.
+fn picture_and_column(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    state: &mut WorkshopState,
+    art: &mut crate::art::ArtCache,
+    column: &Column,
+    width: f32,
+) -> Pressed {
+    let mut pressed = Pressed::default();
+    if column.wide {
         let side = ((width - GAP) / 2.0).floor();
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
             let (rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
-            picture(ui, a, cx, art, &model, rect);
+            picture(ui, a, cx, art, column.model, rect);
             ui.vertical(|ui| {
                 ui.set_width(width - side - GAP);
-                right(ui, a, state);
+                model_column(ui, a, state, column, &mut pressed);
             });
         });
     } else {
         let (rect, _) = ui.allocate_exact_size(vec2(width, NARROW_PICTURE), Sense::hover());
-        picture(ui, a, cx, art, &model, rect);
+        picture(ui, a, cx, art, column.model, rect);
         ui.vertical(|ui| {
             ui.set_width(width);
-            right(ui, a, state);
+            model_column(ui, a, state, column, &mut pressed);
         });
-        tiles(ui, a, &numbers);
-        your_numbers(ui, a, &mine_copies, mine_all, mine);
+        tiles(ui, a, column.numbers);
+        your_numbers(ui, a, column.mine_copies, column.mine_all, column.mine);
     }
-    if state.page_failed(contract, model_id) {
-        // Said, not shown as «—» as while reading; asked again by itself after its pause.
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_secs_f64(
-                evolite_api::retry::FIRST,
-            ));
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            ui.add(crate::components::para(
-                tr!("Could not read"),
-                13.0,
-                Weight::Medium,
-                p.danger,
-            ));
-            if crate::components::text_action(ui, a, "sync", tr!("Retry")).clicked() {
-                state.retry_reads = true;
-            }
-        });
-    }
-    let asked = prices(ui, a, &sale_copies, sale_all, running);
-    recent(ui, a, cx, &model.name, &about_here);
+    pressed
+}
+
+/// The model's name, description, rules, supply, actions and why they are off; wide, the
+/// numbers too.
+fn model_column(
+    ui: &mut Ui,
+    a: &mut Assets,
+    state: &mut WorkshopState,
+    column: &Column,
+    pressed: &mut Pressed,
+) {
+    let p = a.p;
+    let model = column.model;
+    ui.spacing_mut().item_spacing.y = 12.0;
     ui.add(crate::components::para(
-        tr!(
-            "evolite picks the copy numbers itself: for a sale or a gift, the free ones with the lowest numbers. No need to pick them one by one."
-        ),
-        12.0,
-        Weight::Regular,
-        p.muted,
+        &crate::i18n::own(&model.name),
+        28.0,
+        Weight::Bold,
+        p.text,
     ));
-    // W7-7: the contract's id whole, at the advanced level only (FEAT-0051 R-4).
-    if cx.advanced() {
-        contract_id(ui, a, contract);
+    if !model.description.is_empty() {
+        ui.add(crate::components::para(
+            &crate::i18n::own(&model.description),
+            14.0,
+            Weight::Regular,
+            p.text,
+        ));
     }
-    if give {
+    rule_chips(ui, a, column.collection);
+    supply(ui, a, model.supply, column.issued);
+    // W9 S1: «Put up for sale…» first and the main one; «Give…» and «Issue more» beside it.
+    // No «Take off sale…» of its own: a row of «Prices» takes off at its price.
+    let actions_row = ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(12.0, 8.0);
+        pressed.sell |= button_enabled(
+            ui,
+            a,
+            tr!("Put up for sale…"),
+            ButtonKind::Primary,
+            None,
+            column.why_not_give.is_none(),
+        )
+        .clicked();
+        pressed.give |= button_enabled(
+            ui,
+            a,
+            tr!("Give…"),
+            ButtonKind::Secondary,
+            None,
+            column.why_not_give.is_none(),
+        )
+        .clicked();
+        pressed.issue |= button_enabled(
+            ui,
+            a,
+            tr!("Issue more"),
+            ButtonKind::Secondary,
+            None,
+            column.why_not_issue.is_none(),
+        )
+        .clicked();
+    });
+    #[cfg(feature = "dev-tools")]
+    if state.scroll_to_actions {
+        ui.scroll_to_rect(actions_row.response.rect, Some(egui::Align::Min));
+    }
+    #[cfg(not(feature = "dev-tools"))]
+    let _ = (actions_row, state);
+    for why in [column.why_not_give, column.why_not_issue]
+        .into_iter()
+        .flatten()
+        .take(1)
+    {
+        ui.add(crate::components::para(why, 12.0, Weight::Regular, p.muted));
+    }
+    if column.wide {
+        tiles(ui, a, column.numbers);
+        your_numbers(ui, a, column.mine_copies, column.mine_all, column.mine);
+    }
+}
+
+/// «Could not read» with «Retry»: said, not shown as «—» as while reading; asked again by
+/// itself after its pause.
+fn could_not_read(ui: &mut Ui, a: &mut Assets, state: &mut WorkshopState) {
+    let p = a.p;
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_secs_f64(
+            evolite_api::retry::FIRST,
+        ));
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        ui.add(crate::components::para(
+            tr!("Could not read"),
+            13.0,
+            Weight::Medium,
+            p.danger,
+        ));
+        if crate::components::text_action(ui, a, "sync", tr!("Retry")).clicked() {
+            state.retry_reads = true;
+        }
+    });
+}
+
+/// The series window the page's buttons and «Prices» asked for: give, sell, a price's change or
+/// taking off, issue — the last one asked wins.
+fn open_series_form(
+    state: &mut WorkshopState,
+    pressed: &Pressed,
+    asked: Option<PriceAct>,
+    target: &SeriesTarget,
+) {
+    if pressed.give {
         state.series = Some(SeriesForm::new(Action::Give, target.clone()));
     }
-    if sell {
+    if pressed.sell {
         state.series = Some(SeriesForm::new(Action::Sell, target.clone()));
     }
     match asked {
@@ -613,17 +736,8 @@ pub(super) fn page(
         }
         None => {}
     }
-    if issue {
+    if pressed.issue {
         state.series = Some(SeriesForm::new(Action::Issue, target.clone()));
-    }
-    if state.series.is_some() {
-        let have = Have {
-            free,
-            left_to_issue,
-            for_sale: &sale_copies,
-            for_sale_read: sale_all,
-        };
-        series_window(ui, a, cx, state, &model.name, &have);
     }
 }
 
@@ -1517,7 +1631,6 @@ fn series_window(
 /// was signed and answered well: the window is gone then (`slot` is `None`).
 #[allow(
     clippy::cognitive_complexity,
-    clippy::too_many_lines,
     reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
 )]
 pub(crate) fn series_dialog(
@@ -1540,27 +1653,7 @@ pub(crate) fn series_dialog(
         return true;
     }
     let now = ui.input(|i| i.time);
-    // BUG-266: «wait for the sync» is not the last word: asked again a moment later.
-    let answer = super::not_synced(form.planned());
-    let moved = super::sync_moved(&mut form.sync_seen, cx.snap.sync.stage);
-    if super::retry_not_synced(ui, now, answer, moved, &mut form.not_synced) {
-        form.asked = None;
-        form.plan = None;
-    }
-    if let Some(kind) = form.kind()
-        && form.asked.as_ref() != Some(&kind)
-    {
-        if now - form.changed_at >= SETTLE_SECS {
-            form.asked = Some(kind.clone());
-            cx.send(Command::PlanSeries {
-                target: form.target.clone(),
-                kind,
-            });
-        } else {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_secs_f64(SETTLE_SECS));
-        }
-    }
+    series_parts::plan_again(ui, cx, form, now);
     let wallet = cx.wallet().clone();
     let who = super::super::tokens::shown_name(&wallet);
     let name = crate::i18n::own(model);
@@ -1571,55 +1664,8 @@ pub(crate) fn series_dialog(
         Some(price) => by_price.get(&price).map_or(0, |s| s.len() as u32),
         None => on_sale,
     };
-    let title = match form.action {
-        Action::Give => format!(tr!("Give “{}”"), name),
-        Action::Issue => format!(tr!("Issue more “{}”"), name),
-        Action::Continue => format!(tr!("Continue “{}”"), name),
-        Action::Sell => tr!("Put up for sale").to_owned(),
-        Action::Reprice { .. } => tr!("Change the price").to_owned(),
-        Action::Unprice => tr!("Take off sale").to_owned(),
-    };
-    // W9: what the window is about, under its title. W10 (the designer's check): a window on one
-    // copy names that copy — «“Orange pin” · No. 1 · 0.5000 DASH» — not a series' count.
-    let one = form.copy.map(|c| (c.serial, c.price));
-    let under = match (form.action, one) {
-        (Action::Give, Some((serial, Some(price)))) => Some(format!(
-            tr!("No. {} · for sale at {}"),
-            serial,
-            crate::format::amount(price)
-        )),
-        (Action::Give, Some((serial, None))) => Some(format!(tr!("No. {}"), serial)),
-        (Action::Reprice { .. } | Action::Unprice, Some((serial, Some(price)))) => Some(format!(
-            tr!("“{}” · No. {} · {}"),
-            name,
-            serial,
-            crate::format::amount(price)
-        )),
-        (Action::Sell, Some((serial, _))) => Some(format!(tr!("“{}” · No. {}"), name, serial)),
-        _ => match form.action {
-            // W9 r1: the free ones not read yet — not «free 0».
-            Action::Sell => Some(match have.free {
-                Some(free) => format!(tr!("“{}” · free {}"), name, crate::format::count(free)),
-                None => format!("“{name}”"),
-            }),
-            Action::Reprice { from } => {
-                let group = by_price.get(&from).cloned().unwrap_or_default();
-                Some(format!(
-                    tr!("“{}” · {} at {} · {}"),
-                    name,
-                    crate::text::plural(group.len() as u32, tr!("copy"), tr!("copies")),
-                    crate::format::amount(from),
-                    numbers_line(&group, RANGES_SHOWN)
-                ))
-            }
-            Action::Unprice => Some(format!(
-                tr!("“{}” · for sale {}"),
-                name,
-                crate::format::count(u64::from(on_sale))
-            )),
-            _ => None,
-        },
-    };
+    let title = series_parts::title(form.action, &name);
+    let under = series_parts::under(form, have, &by_price, &name, on_sale);
     // One window per kind of series (BUG-249 r3: an id the guard reads): «Continue» opens the
     // one of the series it resumes.
     let gives = match form.action {
@@ -1630,42 +1676,7 @@ pub(crate) fn series_dialog(
     // What is signed: the plan's records, one write's estimate and the total, or a stopped
     // series' rest.
     let planned = form.planned().cloned();
-    let (records, fees, op, why): Signed = match (form.action, &planned, form.resume) {
-        (Action::Continue, _, Some((id, left, per_write))) => {
-            let fee = per_write.saturating_mul(left as Duffs);
-            (
-                left,
-                Some((per_write, fee)),
-                Some(Spend::ContinueSeries { id, fee_max: fee }),
-                None,
-            )
-        }
-        (_, Some(Ok(plan)), _) => {
-            let op = form.kind().map(|kind| Spend::NftBatch {
-                target: form.target.clone(),
-                kind,
-                fee_max: plan.total,
-            });
-            let why = plan.refusal.as_ref().map(|r| refusal_words(r, &who));
-            (
-                plan.serials.len() as u32,
-                Some((plan.per_write, plan.total)),
-                op,
-                why,
-            )
-        }
-        (_, Some(Err(e)), _) => (0, None, None, Some(crate::text::error_text(e))),
-        // BUG-259: the plan of what is typed not here yet — the button says the number typed,
-        // not «0» until the field loses focus.
-        // BUG-352 r1: a change of price counts its row's copies — not «Sign and change 0».
-        _ => {
-            let count = match form.action {
-                Action::Reprice { from } => by_price.get(&from).map_or(0, |s| s.len() as u32),
-                _ => form.typed_count(),
-            };
-            (count, None, None, Some(String::new()))
-        }
-    };
+    let (records, fees, op, why) = series_parts::signed(form, &planned, &by_price, &who);
     if let Some(op) = &op {
         // FEAT-0004 FR-7: the large spend's tick from the start, in the summary.
         form.flow.password.watch(Some(op));
@@ -1681,371 +1692,34 @@ pub(crate) fn series_dialog(
     // place, so the window does not look ready to sign and the password does not move later.
     let counting =
         action != Action::Continue && fees.is_none() && planned.is_none() && form.kind().is_some();
+    let window = series_parts::Window {
+        records,
+        fees,
+        op,
+        why,
+        serials,
+        counting,
+        by_price,
+        on_sale,
+        which_count,
+        who,
+        held_credits,
+    };
     let mut changed = false;
     let body = |ui: &mut Ui, a: &mut Assets, part: Part| {
-        let p = a.p;
-        let value = crate::theme::mono(13.0, Weight::Medium);
-        // W9 (the designer, 2026-11-25): words and amounts of the form in Inter SemiBold, as
-        // «If all are bought»; mono only for the fee and the credits.
-        let words = crate::theme::sans(13.0, Weight::SemiBold);
         if part == Part::Summary {
-            ui.spacing_mut().item_spacing.y = 10.0;
-            // W9 (the designer, 2026-11-25): «3 records × ≈ one» on the left, «≈ all» on the
-            // right. The count's words translated first: the row's label is not a key.
-            let records_words = crate::text::plural(records, tr!("record"), tr!("records"));
-            let records_words = crate::i18n::t_in(crate::i18n::current(), &records_words);
-            match fees {
-                Some((per_write, total)) => kv_row_fit(
-                    ui,
-                    &p,
-                    &format!("{records_words} × ≈ {}", crate::format::amount(per_write)),
-                    // BUG-259: the margin's estimate — «at most».
-                    &super::at_most(Some(total), false),
-                    value.clone(),
-                ),
-                // BUG-349: the typed count's records, their fee «Calculating…».
-                None if counting => kv_row_fit(
-                    ui,
-                    &p,
-                    &records_words,
-                    &super::at_most(None, true),
-                    value.clone(),
-                ),
-                None => {}
-            }
-            if fees.is_some() || counting {
-                if form.action == Action::Unprice {
-                    ui.add(crate::components::para(
-                        tr!(
-                            "A price can only be removed by passing the item to yourself, so the fee is the same as for a gift."
-                        ),
-                        12.0,
-                        Weight::Regular,
-                        p.muted,
-                    ));
-                }
-                // FEAT-0057 П3 (R-3.1): the one line «Credits: now › after» for the series.
-                crate::components::credits_after(
-                    ui,
-                    a,
-                    &who,
-                    held_credits,
-                    fees.map_or(crate::components::Charge::Calculating, |(_, total)| {
-                        crate::components::Charge::AtMost(total)
-                    }),
-                );
-            }
-            if form.action == Action::Give {
-                crate::components::warning(
-                    ui,
-                    a,
-                    tr!(
-                        "If you are in the recipient's contacts, the gift goes straight to their “Collection”. Otherwise it shows on their “New” tab, and they decide whether to keep it or delete it. You cannot take a gift back."
-                    ),
-                );
-            }
-            form.flow.password.summary_tick(ui, &p);
+            series_parts::summary(ui, a, form, &window);
             return false;
         }
         if part == Part::Footer {
-            let mut close = false;
-            form.flow
-                .password
-                .field(ui, &p, "workshop-series-password", true);
-            if let Some(Err(e)) = form
-                .flow
-                .result()
-                .filter(|_| !form.flow.password.is_wrong())
-            {
-                error_notice(
-                    ui,
-                    a,
-                    &crate::text::error_text(e),
-                    crate::text::error_details(e).as_deref(),
-                );
-            }
-            let ready = why.is_none()
-                && op.is_some()
-                && form.flow.password.ready(true)
-                && form.flow.can_act();
-            let label = match (form.action, form.copy.is_some()) {
-                // W10 (the designer's check): one copy — no count on the button.
-                (Action::Give, true) => tr!("Sign and give").to_owned(),
-                (Action::Sell, true) => tr!("Sign and put up for sale").to_owned(),
-                (Action::Reprice { .. }, true) => tr!("Sign and change the price").to_owned(),
-                (Action::Unprice, true) => tr!("Sign and take off sale").to_owned(),
-                (action, _) => match action {
-                    Action::Give => format!(tr!("Sign and give {}"), records),
-                    Action::Issue => format!(tr!("Sign and issue {}"), records),
-                    Action::Continue => tr!("Sign and continue").to_owned(),
-                    Action::Sell => format!(tr!("Sign and put up {}"), records),
-                    Action::Reprice { .. } => format!(tr!("Sign and change {}"), records),
-                    Action::Unprice => format!(tr!("Sign and take off {}"), records),
-                },
-            };
-            let mut go = false;
-            crate::components::button_row(ui, |ui| {
-                if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                    close = true;
-                }
-                go = button_enabled(ui, a, &label, ButtonKind::Primary, None, ready).clicked();
-            });
-            if go
-                && let Some(op) = op.clone()
-                && let Some(command) = form.flow.command(op, true, ())
-            {
-                cx.send(command);
-            }
-            return close;
+            return series_parts::footer(ui, a, cx, form, &window);
         }
-        ui.spacing_mut().item_spacing.y = 8.0;
-        let before = (
-            form.how_many.clone(),
-            form.to.clone(),
-            form.price.clone(),
-            form.which,
-        );
-        match form.action {
-            Action::Continue => {
-                ui.label(txt(
-                    &format!(tr!("Left to write: {}"), records),
-                    13.0,
-                    Weight::Regular,
-                    p.text,
-                ));
-            }
-            Action::Give | Action::Issue => {
-                let of = match form.action {
-                    Action::Give => have.free,
-                    _ => have.left_to_issue.map(u64::from),
-                };
-                // W10: one copy, no «How many».
-                if form.copy.is_none() {
-                    how_many(ui, a, form, of, false);
-                }
-                if form.action == Action::Give {
-                    field_label(ui, &p, tr!("Recipient"));
-                    text_field(
-                        ui,
-                        &p,
-                        "workshop-series-to",
-                        &mut form.to,
-                        tr!("@name or identity id"),
-                        FieldKind::Text,
-                        |_| {},
-                    );
-                }
-                // W10, AC-A11: a copy for sale loses its price with the gift — said before it.
-                if let Some(OneCopy {
-                    serial,
-                    price: Some(_),
-                }) = form.copy
-                {
-                    crate::components::warning(
-                        ui,
-                        a,
-                        &format!(
-                            tr!("No. {} is for sale — after the gift it will have no price"),
-                            serial
-                        ),
-                    );
-                } else if let Some(words) = serials_words(form.action == Action::Give, &serials) {
-                    ui.label(txt(&words, 12.0, Weight::Regular, p.muted));
-                } else if counting {
-                    // BUG-349: the numbers' line has its place while they are counted.
-                    ui.label(txt("", 12.0, Weight::Regular, p.muted));
-                }
-            }
-            Action::Sell => {
-                if form.copy.is_none() {
-                    how_many(ui, a, form, have.free, true);
-                }
-                price_field(ui, &p, form, tr!("Price per copy"));
-                let count: u32 = form.count().unwrap_or(0);
-                if let Some(price) = form.typed_price().filter(|_| count > 0) {
-                    kv_row_fit(
-                        ui,
-                        &p,
-                        tr!("You put up"),
-                        // Batch 74: its own key — a bare «{} at {}» took «1 for sale at …» of
-                        // the Collection's line when it was translated piece by piece.
-                        &crate::text::plural_in(
-                            count,
-                            tr!("{} copy at {}"),
-                            tr!("{} copies at {}"),
-                        )
-                        .replacen("{}", &crate::format::amount(price), 1),
-                        words.clone(),
-                    );
-                    if_all_bought(ui, &p, price.saturating_mul(count as Duffs));
-                }
-                if !serials.is_empty() {
-                    ui.label(txt(
-                        &format!(
-                            tr!("evolite takes the free copies with the lowest numbers — here {}."),
-                            numbers_line(&serials, RANGES_SHOWN)
-                        ),
-                        12.0,
-                        Weight::Regular,
-                        p.muted,
-                    ));
-                }
-                notice(
-                    ui,
-                    a,
-                    "info",
-                    p.muted,
-                    tr!(
-                        "Anyone can buy them — at once, without your confirmation (a direct purchase). A gift or a transfer takes the price off. After a sale the copy is the new owner's, and they set its price."
-                    ),
-                );
-            }
-            Action::Reprice { from } => {
-                let group = by_price.get(&from).map_or(0, |s| s.len() as u32);
-                price_field(ui, &p, form, tr!("New price per copy"));
-                if form.same_price() {
-                    ui.label(txt(tr!("The same price"), 12.0, Weight::Regular, p.muted));
-                }
-                let per_copy = |d: Duffs| format!(tr!("{} per copy"), crate::format::amount(d));
-                crate::components::kv_row_in(
-                    ui,
-                    &p,
-                    tr!("Now"),
-                    &per_copy(from),
-                    words.clone(),
-                    p.muted,
-                );
-                if let Some(price) = form.typed_price() {
-                    kv_row_fit(ui, &p, tr!("Will be"), &per_copy(price), words.clone());
-                    // W10: for one copy «If all are bought» only repeats «Will be».
-                    if form.copy.is_none() {
-                        if_all_bought(ui, &p, price.saturating_mul(group as Duffs));
-                    }
-                }
-                ui.label(txt(
-                    &match form.copy {
-                        Some(c) => format!(
-                            tr!(
-                                "The price changes only on No. {}. Until the record is on the network, a buyer sees the old price."
-                            ),
-                            c.serial
-                        ),
-                        None => format!(
-                            tr!(
-                                "The price changes on the same {} copies; their numbers stay the same. Until the record is on the network, a buyer sees the old price."
-                            ),
-                            group
-                        ),
-                    },
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
-            }
-            // W10: the one copy at its price — no «Which», no «How many».
-            Action::Unprice if form.copy.is_some() => {
-                ui.label(txt(
-                    tr!("The copy stays yours; only its price is taken off."),
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
-            }
-            Action::Unprice => {
-                field_label(ui, &p, tr!("Which"));
-                let mut choices: Vec<(Option<Duffs>, String)> = by_price
-                    .iter()
-                    .map(|(price, s)| {
-                        (
-                            Some(*price),
-                            format!(tr!("at {} · {}"), crate::format::amount(*price), s.len()),
-                        )
-                    })
-                    .collect();
-                choices.push((None, format!(tr!("all {}"), on_sale)));
-                let labels: Vec<&str> = choices.iter().map(|(_, l)| l.as_str()).collect();
-                let mut at = choices
-                    .iter()
-                    .position(|(price, _)| *price == form.which)
-                    .unwrap_or(choices.len() - 1);
-                crate::components::segmented(ui, &p, &labels, &mut at, true);
-                // Not before the copies for sale are read: the price «Take off {n}» opened with,
-                // and its count, are not lost to «all 0» of a list still coming.
-                if have.for_sale_read && choices[at].0 != form.which {
-                    form.which = choices[at].0;
-                    // A new choice takes all of its copies, as its row of «Prices» does.
-                    let n = match form.which {
-                        Some(price) => by_price.get(&price).map_or(0, |s| s.len()),
-                        None => on_sale as usize,
-                    };
-                    form.how_many = n.to_string();
-                }
-                how_many(ui, a, form, Some(u64::from(which_count)), false);
-                ui.label(txt(
-                    tr!(
-                        "Copies at this price are taken off, from the highest numbers. They stay yours, the price is taken off them."
-                    ),
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
-            }
-        }
-        if (
-            form.how_many.clone(),
-            form.to.clone(),
-            form.price.clone(),
-            form.which,
-        ) != before
-        {
+        if series_parts::middle(ui, a, form, have, &window) {
             changed = true;
-        }
-        if let Some(why) = why.as_deref().filter(|w| !w.is_empty()) {
-            notice(ui, a, "warning", p.danger, why);
-        }
-        // W10: one record, of a model whose page may be another's.
-        if form.copy.is_none() {
-            super::super::tokens::para(
-                ui,
-                tr!(
-                    "One record per copy, up to 4 at once. The window can be closed — the series goes on in the background, its progress shows on the model's page."
-                ),
-                12.0,
-                p.muted,
-                None,
-            );
         }
         false
     };
-    let closed = match (action, under.as_deref()) {
-        (Action::Sell, Some(under)) => {
-            dialog_with_summary_under(ui, a, "workshop-sell", "send", (&title, under), 480.0, body)
-        }
-        (Action::Reprice { .. }, Some(under)) => dialog_with_summary_under(
-            ui,
-            a,
-            "workshop-reprice",
-            "edit",
-            (&title, under),
-            480.0,
-            body,
-        ),
-        (Action::Unprice, Some(under)) => dialog_with_summary_under(
-            ui,
-            a,
-            "workshop-unprice",
-            "send",
-            (&title, under),
-            480.0,
-            body,
-        ),
-        // W10: a gift of one copy says which copy leaves (the designer's check).
-        (Action::Give, Some(under)) => {
-            dialog_with_summary_under(ui, a, "workshop-give", "nft", (&title, under), 480.0, body)
-        }
-        _ if gives => dialog_with_summary(ui, a, "workshop-give", "nft", &title, 480.0, body),
-        _ => dialog_with_summary(ui, a, "workshop-issue", "nft", &title, 480.0, body),
-    };
+    let closed = series_parts::frame(ui, a, action, under.as_deref(), &title, gives, body);
     if changed {
         form.changed_at = now;
     }

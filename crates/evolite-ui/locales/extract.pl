@@ -23,7 +23,7 @@ find(sub {
     return unless /\.rs$/;
     my $path = $File::Find::name;
     return if $path =~ m{/i18n/} || $path =~ m{/tests?\.rs$} || $path =~ m{_tests\.rs$};
-    # The installer has catalogs of its own (locales/setup/<code>.json) and its own check.
+    # The installer (crates/evolite-setup) has catalogs of its own and its own check; it is not in @dirs.
     return if $path =~ m{/src/setup/};
     open my $fh, '<:encoding(UTF-8)', $_ or die "$path: $!";
     local $/; my $src = <$fh>; close $fh;

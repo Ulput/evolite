@@ -1,0 +1,48 @@
+[package]
+name = "evolite-setup"
+description = "evolite's installer and uninstaller for Windows, Linux and macOS (docs/installer.md). Shares the app's palette, fonts, languages and right-to-left mirror with evolite-ui by path."
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "evolite-setup"
+path = "src/main.rs"
+
+[dependencies]
+# The app's shared modules read it: `para::address_like` (a Platform address set in mono).
+evolite-api = { path = "../evolite-api" }
+# The same eframe line and features as evolite-ui: the installer is drawn like the app.
+eframe = { version = "0.36", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "persistence", "wayland", "x11"] }
+egui = "0.36"
+egui_extras = { version = "0.36", features = ["svg"] }
+serde_json = "1"
+# The window icon (PNG) and `--screenshot`.
+image = { version = "0.25", default-features = false, features = ["png"] }
+sha2 = { version = "0.10", default-features = false }
+chrono = "0.4.45"
+unicode-bidi = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+# Disks, the «Installed apps» entry, the console of `--pack`, a hung evolite's process, the
+# folder's access list (private_dir).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_ErrorReporting", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# Shortcuts (IShellLinkW), the folder picker and the user's known folders.
+windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
+
+[target.'cfg(unix)'.dependencies]
+# Free space of the mounted disks (statvfs, getmntinfo).
+libc = "0.2"
+
+[dev-dependencies]
+# The shared i18n module's tests: no BIP-39 word is translated (BUG-202). The demo-only core,
+# no Platform stack.
+evolite-core = { path = "../evolite-core", default-features = false }
+
+[target.'cfg(windows)'.build-dependencies]
+# The icon and the manifest that asks for no administrator rights (`setup.rc`).
+embed-resource = "3"
+
+[lints]
+workspace = true

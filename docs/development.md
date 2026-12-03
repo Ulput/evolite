@@ -116,7 +116,7 @@ lints ask for.
 
 ## Architecture
 
-Eleven crates in one workspace; the boundary between the interface and the wallet is the types in
+Twelve crates in one workspace; the boundary between the interface and the wallet is the types in
 `evolite-api`.
 
 | Crate | What is inside | What is not there |
@@ -131,7 +131,8 @@ Eleven crates in one workspace; the boundary between the interface and the walle
 | `crates/evolite-chain` | dash-spv, platform-wallet and dash-sdk behind our wrappers: the chain and its sync, the store, identities, DashPay, the pool, NFTs, apps, and turning what they report into what the screens show. | The operations and the core's state. |
 | `crates/evolite-core` | The wallet on its own thread. `Core::real` (`real/`): the wallet's state and its operations (payments, identities, DashPay, the pool, apps), over `evolite-chain` and `evolite-local`. `Core::mock`, from `evolite-demo`, — the demo with the example from the mockups. | egui. |
 | `crates/evolite-render` | The renderer for untrusted pictures (SVG with SMIL and CSS animation, PNG, JPEG, GIF, WebP, GLB) in a separate sandboxed process — `docs/renderer.md`. | Keys, the network, the user's files. |
-| `crates/evolite-ui` | Screens in egui (the `evolite` binary), the renderer without window code (`evolite-renderer`, placed alongside) and the installer (`evolite-setup`). | Keys, the network, the wallet's files on disk. |
+| `crates/evolite-ui` | Screens in egui (the `evolite` binary) and the renderer without window code (`evolite-renderer`, placed alongside). | Keys, the network, the wallet's files on disk. |
+| `crates/evolite-setup` | The installer and uninstaller (`evolite-setup`, `docs/installer.md`), its own crate since 2026-12-02. It takes the app's theme, fonts, i18n and right-to-left modules from `evolite-ui` by `#[path]`; its catalogs are in `crates/evolite-setup/locales`. | The wallet: it only copies and removes the program. |
 
 Dependencies point one way: `evolite-ui` → `evolite-core` → `evolite-chain` → `evolite-local`;
 `evolite-chain` also takes `evolite-art`, `evolite-render` and `evolite-coinjoin`; `evolite-core`

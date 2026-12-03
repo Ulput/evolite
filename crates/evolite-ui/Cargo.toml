@@ -15,11 +15,6 @@ path = "src/main.rs"
 name = "evolite-renderer"
 path = "src/renderer.rs"
 
-# The Windows installer and uninstaller (docs/installer.md).
-[[bin]]
-name = "evolite-setup"
-path = "src/setup/main.rs"
-
 # SEC-10: AppKit wants its windows made on the main thread, which libtest does not give.
 [[test]]
 name = "macos_capture"
@@ -76,12 +71,9 @@ raw-window-handle = "0.6"
 [target.'cfg(windows)'.dependencies]
 # "Show animations in Windows": whether NFT animations play when set to follow the system;
 # the system language; system notifications (Shell_NotifyIconW); the phrase kept out of screen
-# captures (SetWindowDisplayAffinity); a new data folder's own access list. The installer: disks,
-# the «Installed apps» entry, the console of `--pack`, a hung evolite's process, the message box
-# of a start that failed.
+# captures (SetWindowDisplayAffinity); a new data folder's own access list; the message box of a
+# start that failed. (The installer is its own crate since 2026-12-02: crates/evolite-setup.)
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_ErrorReporting", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
-# The installer: shortcuts (IShellLinkW), the folder picker and the user's known folders.
-windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The file dialog through the desktop portal (no GTK, so no system library to install).
@@ -91,10 +83,6 @@ rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 # SEC-10: the window's sharing type while the phrase or a key is shown (the same objc2-app-kit
 # as rfd's, already in the tree).
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow"] }
-
-[target.'cfg(unix)'.dependencies]
-# The installer on Linux and macOS: free space of the mounted disks (statvfs, getmntinfo).
-libc = "0.2"
 
 [dev-dependencies]
 # `examples/app_icon.rs`: the app icon's PNG and ICO from its SVG (the same resvg as the renderer).

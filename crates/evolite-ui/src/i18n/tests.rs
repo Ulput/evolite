@@ -830,9 +830,14 @@ fn drawn_by_the_system(c: char) -> bool {
 #[test]
 fn every_string_has_its_glyphs_in_the_fonts_that_ship() {
     use std::collections::{BTreeMap, BTreeSet};
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("locales");
+    // The app's catalogs and the installer's (crates/evolite-setup), whichever crate builds
+    // this module (the installer shares it by path).
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut text: BTreeMap<&'static str, (Lang, BTreeSet<char>)> = BTreeMap::new();
-    for dir in [root.clone(), root.join("setup")] {
+    for dir in [
+        crates.join("evolite-ui").join("locales"),
+        crates.join("evolite-setup").join("locales"),
+    ] {
         for entry in std::fs::read_dir(&dir).expect("locales") {
             let path = entry.unwrap().path();
             let Some(lang) = path

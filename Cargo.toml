@@ -11,6 +11,7 @@ members = [
     "crates/evolite-core",
     "crates/evolite-render",
     "crates/evolite-ui",
+    "crates/evolite-setup",
 ]
 # rust-dashcore v0.46.1: evolite's copies of dash-spv and key-wallet-manager, their own workspace, read through [patch] below (PV15).
 exclude = ["vendor/rust-dashcore"]

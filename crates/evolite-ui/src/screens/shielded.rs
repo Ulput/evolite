@@ -17,6 +17,12 @@ use egui::{
 };
 use evolite_api::{CoreError, DoneWhat, Duffs, Fees, Pool, ShieldSource, Source, Spend, Wallet};
 
+mod unshield;
+use unshield::{
+    unshield_amount_lines, unshield_done, unshield_footer, unshield_notes, unshield_summary,
+    unshield_where_to,
+};
+
 /// (icon, title, line under it).
 const ACTIONS: [(&str, &str, &str); 4] = [
     (
@@ -1245,10 +1251,6 @@ pub(crate) fn proof_progress(ui: &mut Ui, a: &mut Assets, fraction: f32) {
 
 /// "Unshield": out of the pool to the wallet's own Platform address, or into the credits of the
 /// identity the interface shows.
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
 fn unshield_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolState) {
     crate::format::fill_suggested(&mut state.unshield_amount, &mut state.unshield_suggested);
     let wallet = cx.wallet();
@@ -1285,41 +1287,12 @@ fn unshield_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolSt
             // BUG-274: gone through — the answer and «Done», no form and no «Unshield» for the
             // same move again (one rule for every dialog that pays).
             if matches!(result_of(&state.result, PoolMove::Unshield), Some(Ok(()))) {
-                return match part {
-                    Part::Summary => false,
-                    Part::Footer => {
-                        let mut close = false;
-                        button_row(ui, |ui| {
-                            close = button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked();
-                        });
-                        close
-                    }
-                    _ => {
-                        notice(ui, a, "confirmed", p.accent, unshielded(to));
-                        false
-                    }
-                };
+                return unshield_done(ui, a, part, to);
             }
             // BUG-249: what is agreed to, pinned over the password: the fee and what is left in
             // the pool.
             if part == Part::Summary {
-                kv_row(
-                    ui,
-                    &p,
-                    tr!("Platform fee"),
-                    &format!("≈ {}", crate::format::amount(fee)),
-                    mono(13.0, Weight::Medium),
-                );
-                // The app's one «Hide amounts», at the one balance shown (BUG-73).
-                crate::components::kv_row_eye(
-                    ui,
-                    a,
-                    tr!("Left in the pool"),
-                    &left_text,
-                    mono(13.0, Weight::Medium),
-                );
-                // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
-                state.flow.password.summary_tick(ui, &p);
+                unshield_summary(ui, a, state, fee, &left_text);
                 return false;
             }
             if part == Part::Footer {
@@ -1327,98 +1300,19 @@ fn unshield_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolSt
                 let Some((fits, amount)) = planned else {
                     return false;
                 };
-                let mut close = false;
-                let ask = password_asked(cx.snap) && !busy;
-                let entered = state.flow.password.field(ui, &p, "unshield-password", ask);
-                crate::components::button_row_spend(ui, |ui| {
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    // BUG-177: the same for an unshield just done.
-                    let done = matches!(result_of(&state.result, PoolMove::Unshield), Some(Ok(())));
-                    let ready = !busy && !done && fits && state.flow.password.ready(ask);
-                    let label = if busy {
-                        tr!("Unshielding…")
-                    } else {
-                        tr!("Unshield")
-                    };
-                    if (button_enabled(ui, a, label, ButtonKind::Primary, None, ready).clicked()
-                        || (entered && ready))
-                        && let Some(amount) = amount
-                    {
-                        let op = match to {
-                            UnshieldTo::Identity => Spend::TopUpFromPool { amount },
-                            UnshieldTo::PlatformAddress => Spend::Unshield { amount },
-                            // FEAT-0049 r1: the core takes an unused address of the wallet's
-                            // change chain, not the one «Receive» shows.
-                            UnshieldTo::Core => Spend::UnshieldToCore { amount },
-                        };
-                        if let Some(command) = state.flow.command(op, ask, PoolMove::Unshield) {
-                            cx.send(command);
-                            state.progress = Some(0.0);
-                            state.result = None;
-                            // BUG-318: what it was signed with, kept while it runs.
-                            state.signed = Some((left_now, Some(amount)));
-                        }
-                    }
-                });
-                return close;
+                return unshield_footer(ui, a, cx, state, busy, to, fits, amount, left_now);
             }
             ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 8.0;
-                field_label(ui, &p, tr!("Where to"));
-                let mut places = vec![UnshieldTo::Core, UnshieldTo::Identity];
-                if advanced {
-                    places.push(UnshieldTo::PlatformAddress);
-                }
-                let names: Vec<&str> = places
-                    .iter()
-                    .map(|place| match place {
-                        UnshieldTo::Core => tr!("To your Core balance"),
-                        UnshieldTo::Identity => tr!("Identity credits"),
-                        UnshieldTo::PlatformAddress => tr!("Platform address"),
-                    })
-                    .collect();
-                let off: Vec<Option<&str>> = places
-                    .iter()
-                    .map(|place| {
-                        (*place == UnshieldTo::Identity && identity.is_none())
-                            .then_some(tr!("The wallet has no identity yet"))
-                    })
-                    .collect();
-                let mut choice = places.iter().position(|place| *place == to).unwrap_or(0);
-                segmented_with_off(ui, &p, &names, &mut choice, true, &off);
-                if !busy && places[choice] != state.unshield_to {
-                    state.unshield_to = places[choice];
-                    state.forget_result(PoolMove::Unshield);
-                }
-                // To Core no address is named: the core takes a new one of this wallet's (r1).
-                let target = match (&identity, to) {
-                    (Some(name), UnshieldTo::Identity) => {
-                        Some(format!(tr!("{name} · credits"), name = name))
-                    }
-                    (_, UnshieldTo::PlatformAddress) => Some(format!(
-                        tr!("Your Platform address · {}"),
-                        wallet.platform_address
-                    )),
-                    _ => None,
-                };
-                if let Some(target) = target {
-                    ui.label(crate::components::fig_txt(
-                        &crate::i18n::t(&target),
-                        mono(12.0, Weight::Regular),
-                        p.text,
-                    ));
-                }
-                // The customer's Q16: a withdrawal Platform pays out later.
-                if to == UnshieldTo::Core {
-                    ui.label(txt(
-                        tr!("Arrives on Core in a few minutes"),
-                        12.0,
-                        Weight::Regular,
-                        p.muted,
-                    ));
-                }
+                unshield_where_to(
+                    ui,
+                    &p,
+                    state,
+                    wallet,
+                    identity.as_deref(),
+                    to,
+                    advanced,
+                    busy,
+                );
             });
             let amount = crate::format::parse_amount(&state.unshield_amount).filter(|d| *d > 0);
             let left = amount.map(|d| crate::format::left_after(balance, d, fee));
@@ -1426,68 +1320,12 @@ fn unshield_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolSt
             let left = signed_while_running(state, PoolMove::Unshield).map_or(left, |s| s.0);
             left_now = left;
             ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 8.0;
-                field_label(ui, &p, tr!("Amount"));
-                let field =
-                    amount_field(ui, &p, "unshield-amount", &mut state.unshield_amount, true);
-                if field.all {
-                    state.unshield_amount = crate::format::input_text((balance - fee).max(0));
-                }
-                forget_success(state, PoolMove::Unshield, &field);
-                if can_judge(busy, result_of(&state.result, PoolMove::Unshield))
-                    && left.is_some_and(|l| l < 0)
-                {
-                    ui.label(txt(
-                        tr!("More than there is in the pool"),
-                        12.0,
-                        Weight::Regular,
-                        p.danger,
-                    ));
-                }
+                unshield_amount_lines(ui, &p, state, balance, fee, busy, left);
             });
             left_text = left
                 .filter(|l| *l >= 0)
                 .map_or("—".to_string(), crate::format::balance);
-            notice(
-                ui,
-                a,
-                "eye",
-                p.muted,
-                match to {
-                    UnshieldTo::Identity => tr!(
-                        "The unshielded amount becomes visible on the network: the identity gets all of it, the fee comes from the pool on top."
-                    ),
-                    UnshieldTo::PlatformAddress => tr!(
-                        "The unshielded amount becomes visible on the network, like any transfer to a Platform address."
-                    ),
-                    UnshieldTo::Core => tr!(
-                        "The unshielded amount becomes visible on the network, like any withdrawal to Core."
-                    ),
-                },
-            );
-            if let Some(fraction) = state.progress {
-                proof_progress(ui, a, fraction);
-            }
-            // A wrong password is said under its field, not as a failed move.
-            let shown = result_of(&state.result, PoolMove::Unshield)
-                .filter(|_| !state.flow.password.is_wrong());
-            match shown {
-                Some(Err(CoreError::NotAvailable(why))) => notice(
-                    ui,
-                    a,
-                    "info",
-                    p.muted,
-                    &format!(tr!("{why}. Nothing left the pool."), why = why),
-                ),
-                Some(Err(e)) => error_notice(
-                    ui,
-                    a,
-                    &crate::text::failed(tr!("Not unshielded"), e),
-                    crate::text::error_details(e).as_deref(),
-                ),
-                Some(Ok(())) => notice(ui, a, "confirmed", p.accent, unshielded(to)),
-                None => {}
-            }
+            unshield_notes(ui, a, state, to);
             planned = Some((left.is_some_and(|l| l >= 0), amount));
             false
         },
@@ -1499,8 +1337,6 @@ fn unshield_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolSt
     }
 }
 
-/// Whether a typed amount is measured against the balance (BUG-101): not while the move runs nor
-/// after it succeeded, when the balance is what it left behind.
 /// What an unshield that went through says, by where the amount went.
 fn unshielded(to: UnshieldTo) -> &'static str {
     match to {
@@ -1510,6 +1346,8 @@ fn unshielded(to: UnshieldTo) -> &'static str {
     }
 }
 
+/// Whether a typed amount is measured against the balance (BUG-101): not while the move runs nor
+/// after it succeeded, when the balance is what it left behind.
 fn can_judge(busy: bool, result: Option<&Result<(), CoreError>>) -> bool {
     !busy && !matches!(result, Some(Ok(())))
 }

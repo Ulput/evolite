@@ -27,10 +27,6 @@ pub(super) fn similar_payment<'a>(
 /// The last look before signing: where the money comes from, who gets it and the full address
 /// it goes to (from Core the core says which: a contact's is the next address of its key), the
 /// amount and the most the fee can be; with `ask_password`, the wallet password too.
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
 pub(super) fn confirm(
     ui: &mut Ui,
     a: &mut Assets,
@@ -43,7 +39,6 @@ pub(super) fn confirm(
     ),
     ask_password: bool,
 ) {
-    let p = a.p;
     // Chosen coins (FEAT-0013): what the payment takes from them; one gone since — said, and
     // nothing signed (R-6, R-10).
     let coins_gone = form.coins.gone(&form.coins.chosen.clone());
@@ -63,27 +58,7 @@ pub(super) fn confirm(
     let mixed_refused = refused(mixed_quote.as_ref()).filter(|_| from_mixed);
     // FEAT-0004 FR-7 (AC-T7): the payment as it would be signed, for the tick — by the very
     // function the core refuses by; another amount takes the tick off.
-    let preview = match &mixed {
-        Some(q) => Spend::SendMixed {
-            id: 0,
-            to: to.clone(),
-            amount,
-            note: None,
-            rate: None,
-            accept_excess: q.excess,
-        },
-        None => Spend::Send {
-            coins: None,
-            fee_rate: None,
-            fee_shown: None,
-            id: 0,
-            from: source.source,
-            to: to.clone(),
-            amount,
-            note: None,
-            rate: None,
-        },
-    };
+    let preview = spend_preview(source, &to, amount, mixed.as_ref());
     let large = crate::components::large_spend(cx.snap, &preview);
     if large != form.large || to != form.large_to {
         form.large_ticked = false;
@@ -102,27 +77,8 @@ pub(super) fn confirm(
         Some(Ok(name)) if form.asked == to => Some(name.clone()),
         _ => None,
     };
-    let repeat = similar_payment(
-        &cx.wallet().activity,
-        &to,
-        amount,
-        source.fee,
-        cx.now.timestamp(),
-    )
-    // Once signed the payment is in the history itself: it is no repeat of itself (BUG-92 r1).
-    .filter(|_| form.signing.is_none())
-    .map(|act| crate::text::when(act.at, cx.now));
-    // An address only like one from the book or the history: a planted lookalike.
-    let lookalike = {
-        let w = cx.wallet();
-        let known = w.address_book.iter().map(|s| s.address.as_str()).chain(
-            w.activity
-                .iter()
-                .filter(|act| act.amount < 0)
-                .filter_map(|act| act.address.as_deref()),
-        );
-        crate::text::lookalike(&to, known).map(str::to_owned)
-    };
+    let repeat = repeat_of(cx, form, &to, amount, source.fee);
+    let lookalike = lookalike_of(cx, &to);
     let signing = form.signing.is_some();
     // A slow answer does not hold the dialog for ever: the form says it is awaited.
     let timed_out = form.signing.is_some_and(|at| at.elapsed() >= SIGNING_HOLD);
@@ -161,143 +117,37 @@ pub(super) fn confirm(
                     (amount, rate, from_mixed),
                     (source, fee_rate),
                 );
-                if form.large.is_some() && mixed_refused.is_none() {
-                    crate::components::checkbox(
-                        ui,
-                        a,
-                        &mut form.large_ticked,
-                        crate::components::tick_text(),
-                    );
-                }
-                agreed = match &mixed {
-                    Some(q) => super::mixed::agreement(ui, a, form, q),
-                    None => true,
-                };
+                agreed = summary_ticks(ui, a, form, mixed.as_ref(), mixed_refused);
                 return false;
             }
             if part == Part::Footer {
-                // Enter in the password field signs, as the button does: the row presses its
-                // primary (`components::button_row`).
-                // From «Mixed» refused (P4): no password, nothing to sign.
-                if ask_password && mixed_refused.is_none() {
-                    password_field(ui, a, form);
-                }
                 let mixed_ready = !from_mixed || (mixed.is_some() && agreed);
-                let mut close = false;
-                crate::components::button_row_spend(ui, |ui| {
-                    // It is with the core: nothing to cancel any more, only its answer to wait
-                    // for. With an excess the way back is to the amount (FEAT-0030).
-                    let back = if change_amount {
-                        tr!("Change the amount")
-                    } else {
-                        tr!("Cancel")
-                    };
-                    if !signing && button(ui, a, back, ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    // FEAT-0004 B: not while the wallet's password is paused.
-                    let paused = ask_password && crate::components::spend_pause(ui.ctx()).paused();
-                    let ready = !signing
-                        && !paused
-                        && (form.large.is_none() || form.large_ticked)
-                        && (!ask_password || !form.password.is_empty())
-                        // BUG-261 r1: a contact from «Mixed» too — only to the address shown.
-                        && (!(from_core || (from_mixed && to.starts_with('@'))) || address.is_some())
-                        && coins_gone.is_none()
-                        && mixed_ready;
-                    let clicked = button_enabled(
-                        ui,
-                        a,
-                        if signing {
-                            tr!("Sending…")
-                        } else {
-                            tr!("Sign and send")
-                        },
-                        ButtonKind::Primary,
-                        None,
-                        ready,
-                    )
-                    .clicked();
-                    if ready && clicked {
-                        send_now = true;
-                        // With a password its answer decides, when it can only be this
-                        // payment's: `Event::Sent` says not whose it is, so with another still
-                        // unanswered the dialog closes and the answers go to the form (BUG-92 r1).
-                        close = !ask_password || form.waiting > 0;
-                    }
-                });
+                let close = confirm_footer(
+                    ui,
+                    a,
+                    form,
+                    &look,
+                    ask_password,
+                    mixed_refused.is_none(),
+                    mixed_ready,
+                    change_amount,
+                    signing,
+                    coins_gone.is_none(),
+                    &mut send_now,
+                );
                 return close || timed_out;
             }
-            // SPV item 2a: Core coins over an hour with no new block (a line, not a ban).
-            if from_core || from_mixed {
-                crate::screens::stale_core_line(ui, &p, &cx.snap.sync);
-            }
-            let from = match &coin_plan {
-                // «Core · 2 of 3 coins»; all taken: «Core · 3 coins» (P1).
-                Some(plan) if plan.taken < form.coins.chosen.len() => format!(
-                    tr!("Core · {} of {} coins"),
-                    plan.taken,
-                    form.coins.chosen.len()
-                ),
-                Some(plan) => format!(tr!("Core · {} coins"), plan.taken),
-                // «Mixed · 2 coins» (FEAT-0030 P1).
-                None if from_mixed => super::mixed::summary_from(mixed.as_ref()),
-                None => format!(
-                    "{} · {}",
-                    source.title,
-                    crate::format::balance(source.duffs)
-                ),
-            };
-            kv_row(ui, &p, tr!("From"), &from, sans(13.0, Weight::Medium));
-            recipient_lines(ui, &p, form, &look);
-            if let Some(plan) = &coin_plan {
-                if plan.dust_to_fee {
-                    ui.label(txt(
-                        &format!(
-                            tr!("The change is under {} and goes to the fee."),
-                            crate::format::amount(evolite_api::coin_plan::DUST)
-                        ),
-                        12.0,
-                        Weight::Regular,
-                        p.muted,
-                    ));
-                }
-                let mut taken = form.coins.chosen_coins();
-                taken.sort_by_key(|c| std::cmp::Reverse(c.value));
-                taken.truncate(plan.taken);
-                if let Some(note) = super::coins::linked_note(&taken) {
-                    crate::components::notice(ui, a, "info", p.muted, &note);
-                }
-            }
-            if let Some(outpoint) = &coins_gone {
-                super::coins::spent_banner(ui, a, &form.coins.coin_name(outpoint));
-            }
-            if let Some(note) = form.note_shown() {
-                confirm_note(ui, a, &note, form.note_from_link());
-            }
-            // From the Platform addresses: public, unlike the pool (FEAT-0015 R-10, frame 7).
-            if source.source == Source::PlatformAddress {
-                crate::components::notice(
-                    ui,
-                    a,
-                    "eye",
-                    p.accent,
-                    tr!("The amount and both addresses will be visible to everyone on Platform."),
-                );
-            }
-            if let Some(when) = &repeat {
-                crate::components::attention_notice(
-                    ui,
-                    a,
-                    &format!(
-                        tr!(
-                            "Such a payment to {to} is already in the history ({when}). Check that this is not a repeat: the last one may not have arrived yet."
-                        ),
-                        to = to,
-                        when = when
-                    ),
-                );
-            }
+            confirm_body(
+                ui,
+                a,
+                cx,
+                form,
+                source,
+                (&coin_plan, mixed.as_ref()),
+                &look,
+                coins_gone.as_deref(),
+                repeat.as_deref(),
+            );
             false
         },
     );
@@ -315,6 +165,253 @@ pub(super) fn confirm(
         form.signing = None;
         form.password_wrong = false;
         form.password.zeroize();
+    }
+}
+
+/// The payment as it would be signed (from «Mixed» with its plan's excess), for the large-spend
+/// tick.
+fn spend_preview(
+    source: &SourceView,
+    to: &str,
+    amount: Duffs,
+    mixed: Option<&evolite_api::MixedQuote>,
+) -> Spend {
+    match mixed {
+        Some(q) => Spend::SendMixed {
+            id: 0,
+            to: to.to_owned(),
+            amount,
+            note: None,
+            rate: None,
+            accept_excess: q.excess,
+        },
+        None => Spend::Send {
+            coins: None,
+            fee_rate: None,
+            fee_shown: None,
+            id: 0,
+            from: source.source,
+            to: to.to_owned(),
+            amount,
+            note: None,
+            rate: None,
+        },
+    }
+}
+
+/// When such a payment to `to` went within the last hour, if one did: signing it again may be a
+/// repeat.
+fn repeat_of(cx: &Ctx, form: &SendForm, to: &str, amount: Duffs, fee: Duffs) -> Option<String> {
+    similar_payment(&cx.wallet().activity, to, amount, fee, cx.now.timestamp())
+        // Once signed the payment is in the history itself: it is no repeat of itself (BUG-92 r1).
+        .filter(|_| form.signing.is_none())
+        .map(|act| crate::text::when(act.at, cx.now))
+}
+
+/// An address only like one from the book or the history: a planted lookalike.
+fn lookalike_of(cx: &Ctx, to: &str) -> Option<String> {
+    let w = cx.wallet();
+    let known = w.address_book.iter().map(|s| s.address.as_str()).chain(
+        w.activity
+            .iter()
+            .filter(|act| act.amount < 0)
+            .filter_map(|act| act.address.as_deref()),
+    );
+    crate::text::lookalike(to, known).map(str::to_owned)
+}
+
+/// The ticks under the summary that the button waits for: the large spend (FEAT-0004 FR-7),
+/// and the excess from «Mixed» agreed to (FEAT-0030 P2). Returns whether the excess is agreed.
+fn summary_ticks(
+    ui: &mut Ui,
+    a: &mut Assets,
+    form: &mut SendForm,
+    mixed: Option<&evolite_api::MixedQuote>,
+    mixed_refused: Option<(Duffs, Duffs)>,
+) -> bool {
+    if form.large.is_some() && mixed_refused.is_none() {
+        crate::components::checkbox(
+            ui,
+            a,
+            &mut form.large_ticked,
+            crate::components::tick_text(),
+        );
+    }
+    match mixed {
+        Some(q) => super::mixed::agreement(ui, a, form, q),
+        None => true,
+    }
+}
+
+/// The last look's footer: the password, the way back and «Sign and send», ready only when
+/// everything the payment needs is there (which sets `send_now`). Returns whether the dialog
+/// closes.
+#[allow(clippy::too_many_arguments)]
+fn confirm_footer(
+    ui: &mut Ui,
+    a: &mut Assets,
+    form: &mut SendForm,
+    look: &LastLook,
+    ask_password: bool,
+    not_refused: bool,
+    mixed_ready: bool,
+    change_amount: bool,
+    signing: bool,
+    coins_kept: bool,
+    send_now: &mut bool,
+) -> bool {
+    let LastLook {
+        to,
+        from_core,
+        from_mixed,
+        address,
+        ..
+    } = *look;
+    // Enter in the password field signs, as the button does: the row presses its
+    // primary (`components::button_row`).
+    // From «Mixed» refused (P4): no password, nothing to sign.
+    if ask_password && not_refused {
+        password_field(ui, a, form);
+    }
+    let mut close = false;
+    crate::components::button_row_spend(ui, |ui| {
+        // It is with the core: nothing to cancel any more, only its answer to wait
+        // for. With an excess the way back is to the amount (FEAT-0030).
+        let back = if change_amount {
+            tr!("Change the amount")
+        } else {
+            tr!("Cancel")
+        };
+        if !signing && button(ui, a, back, ButtonKind::Ghost, None).clicked() {
+            close = true;
+        }
+        // FEAT-0004 B: not while the wallet's password is paused.
+        let paused = ask_password && crate::components::spend_pause(ui.ctx()).paused();
+        let ready = !signing
+            && !paused
+            && (form.large.is_none() || form.large_ticked)
+            && (!ask_password || !form.password.is_empty())
+            // BUG-261 r1: a contact from «Mixed» too — only to the address shown.
+            && (!(from_core || (from_mixed && to.starts_with('@'))) || address.is_some())
+            && coins_kept
+            && mixed_ready;
+        let clicked = button_enabled(
+            ui,
+            a,
+            if signing {
+                tr!("Sending…")
+            } else {
+                tr!("Sign and send")
+            },
+            ButtonKind::Primary,
+            None,
+            ready,
+        )
+        .clicked();
+        if ready && clicked {
+            *send_now = true;
+            // With a password its answer decides, when it can only be this
+            // payment's: `Event::Sent` says not whose it is, so with another still
+            // unanswered the dialog closes and the answers go to the form (BUG-92 r1).
+            close = !ask_password || form.waiting > 0;
+        }
+    });
+    close
+}
+
+/// The last look's body: where the money comes from, whom it goes to, the chosen coins' notes,
+/// the note, and the warnings (public on Platform, a possible repeat).
+#[allow(clippy::too_many_arguments)]
+fn confirm_body(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &Ctx,
+    form: &SendForm,
+    source: &SourceView,
+    (coin_plan, mixed): (
+        &Option<evolite_api::coin_plan::CoinPlan>,
+        Option<&evolite_api::MixedQuote>,
+    ),
+    look: &LastLook,
+    coins_gone: Option<&str>,
+    repeat: Option<&str>,
+) {
+    let p = a.p;
+    let LastLook {
+        to,
+        from_core,
+        from_mixed,
+        ..
+    } = *look;
+    // SPV item 2a: Core coins over an hour with no new block (a line, not a ban).
+    if from_core || from_mixed {
+        crate::screens::stale_core_line(ui, &p, &cx.snap.sync);
+    }
+    let from = match coin_plan {
+        // «Core · 2 of 3 coins»; all taken: «Core · 3 coins» (P1).
+        Some(plan) if plan.taken < form.coins.chosen.len() => format!(
+            tr!("Core · {} of {} coins"),
+            plan.taken,
+            form.coins.chosen.len()
+        ),
+        Some(plan) => format!(tr!("Core · {} coins"), plan.taken),
+        // «Mixed · 2 coins» (FEAT-0030 P1).
+        None if from_mixed => super::mixed::summary_from(mixed),
+        None => format!(
+            "{} · {}",
+            source.title,
+            crate::format::balance(source.duffs)
+        ),
+    };
+    kv_row(ui, &p, tr!("From"), &from, sans(13.0, Weight::Medium));
+    recipient_lines(ui, &p, form, look);
+    if let Some(plan) = coin_plan {
+        if plan.dust_to_fee {
+            ui.label(txt(
+                &format!(
+                    tr!("The change is under {} and goes to the fee."),
+                    crate::format::amount(evolite_api::coin_plan::DUST)
+                ),
+                12.0,
+                Weight::Regular,
+                p.muted,
+            ));
+        }
+        let mut taken = form.coins.chosen_coins();
+        taken.sort_by_key(|c| std::cmp::Reverse(c.value));
+        taken.truncate(plan.taken);
+        if let Some(note) = super::coins::linked_note(&taken) {
+            crate::components::notice(ui, a, "info", p.muted, &note);
+        }
+    }
+    if let Some(outpoint) = coins_gone {
+        super::coins::spent_banner(ui, a, &form.coins.coin_name(outpoint));
+    }
+    if let Some(note) = form.note_shown() {
+        confirm_note(ui, a, &note, form.note_from_link());
+    }
+    // From the Platform addresses: public, unlike the pool (FEAT-0015 R-10, frame 7).
+    if source.source == Source::PlatformAddress {
+        crate::components::notice(
+            ui,
+            a,
+            "eye",
+            p.accent,
+            tr!("The amount and both addresses will be visible to everyone on Platform."),
+        );
+    }
+    if let Some(when) = repeat {
+        crate::components::attention_notice(
+            ui,
+            a,
+            &format!(
+                tr!(
+                    "Such a payment to {to} is already in the history ({when}). Check that this is not a repeat: the last one may not have arrived yet."
+                ),
+                to = to,
+                when = when
+            ),
+        );
     }
 }
 

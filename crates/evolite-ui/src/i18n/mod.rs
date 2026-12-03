@@ -226,7 +226,7 @@ static SOURCE: OnceLock<fn(Lang) -> Option<&'static str>> = OnceLock::new();
 /// Takes effect only before the first translation; later calls are ignored.
 #[allow(
     dead_code,
-    reason = "only the installer (src/setup) calls it; the app has its own catalogs"
+    reason = "only the installer (crates/evolite-setup) calls it; the app has its own catalogs"
 )]
 pub fn use_catalogs(source: fn(Lang) -> Option<&'static str>) {
     let _ = SOURCE.set(source);

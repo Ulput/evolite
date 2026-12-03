@@ -61,10 +61,6 @@ impl UnlockForm {
     }
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
 pub fn unlock(
     ui: &mut Ui,
     a: &mut Assets,
@@ -129,27 +125,7 @@ pub fn unlock(
                 ui.spacing_mut().item_spacing.y = gap;
                 super::welcome::login_logo(ui, a, low, 96.0);
                 if several {
-                    ui.label(txt(
-                        tr!("Which wallet to open?"),
-                        20.0,
-                        Weight::Medium,
-                        p.text,
-                    ));
-                    // 8 under the title in a low window (the designer, BUG-140 review): the 4 more
-                    // are taken from the room above «Open», not from the error's line.
-                    ui.add_space(if low { -4.0 } else { -8.0 });
-                    ui.allocate_ui(vec2(column, 0.0), |ui| {
-                        ui.spacing_mut().item_spacing.y = if low { 6.0 } else { 8.0 };
-                        for w in &snap.wallets {
-                            let on = chosen_id.as_deref() == Some(w.id.as_str());
-                            if wallet_choice(ui, a, w, on, cx.now, column, low).clicked() && !on {
-                                form.chosen = Some(w.id.clone());
-                                form.password.zeroize();
-                                form.error = None;
-                                form.refused = None;
-                            }
-                        }
-                    });
+                    wallet_list(ui, a, cx, form, chosen_id.as_deref(), column, low);
                 } else {
                     ui.label(txt(tr!("Welcome back"), 24.0, Weight::Bold, p.text));
                 }
@@ -157,76 +133,7 @@ pub fn unlock(
                 ui.allocate_ui_with_layout(
                     vec2(column, 0.0),
                     egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        ui.spacing_mut().item_spacing.y = 6.0;
-                        match chosen.filter(|_| several) {
-                            Some(w) => field_label(
-                                ui,
-                                &p,
-                                &format!(tr!("Password of “{}”"), crate::i18n::own(&w.name)),
-                            ),
-                            None => field_label(ui, &p, tr!("Password")),
-                        }
-                        let field = text_field(
-                            ui,
-                            &p,
-                            "unlock-password",
-                            &mut form.password,
-                            "",
-                            FieldKind::Password,
-                            |_| {},
-                        );
-                        if field.changed() {
-                            form.error = None;
-                        }
-                        // The password is what this screen is for: typing starts at once, as when
-                        // switching wallets.
-                        if !form.waiting
-                            && form.forgot.is_none()
-                            && !field.has_focus()
-                            && form.password.is_empty()
-                        {
-                            field.request_focus();
-                        }
-                        let entered = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                        secret_password::lines(ui, a, &gate, form.error.as_deref(), cx.now);
-                        // Below 640 px, 20 from the password to «Open» (FEAT-0037: «Open» under
-                        // three wallets in 800×440 is in sight with the mainnet band too).
-                        ui.add_space(if low { -6.0 } else { 6.0 });
-                        // In a pause the typing stays, but nothing goes (FR-3).
-                        let ready = !form.password.is_empty() && !form.waiting && paused.is_none();
-                        let label = match (form.waiting, several) {
-                            (true, _) => opening_label(ui, form.waiting_since),
-                            (false, true) => tr!("Open").to_owned(),
-                            (false, false) => tr!("Open the wallet").to_owned(),
-                        };
-                        let button = secret_password::send_button(
-                            ui,
-                            a,
-                            &label,
-                            ButtonKind::Primary,
-                            Some(column),
-                            ready,
-                            &gate,
-                        );
-                        let clicked = button.clicked();
-                        if ready && (clicked || entered) {
-                            // The password goes to the core and is wiped here at once.
-                            let password = Password::new(form.password.to_string());
-                            let other = chosen.filter(|w| !w.open);
-                            cx.send(match other {
-                                // Another wallet: the core checks its password before it locks this one.
-                                Some(w) => Command::SwitchWallet {
-                                    id: w.id.clone(),
-                                    password: Some(password),
-                                },
-                                None => Command::Unlock { password },
-                            });
-                            form.password.zeroize();
-                            form.waiting = true;
-                            form.waiting_since = Some(ui.input(|i| i.time));
-                        }
-                    },
+                    |ui| password_column(ui, a, cx, form, chosen, several, column, low, &gate),
                 );
                 if !several {
                     ui.label(txt(
@@ -236,42 +143,7 @@ pub fn unlock(
                         p.muted,
                     ));
                 }
-                // Centred under the button (a text action lays out from the left).
-                // Named in reading order for a screen reader: a plain button takes the words as
-                // drawn, in visual order in Arabic, read backwards (BUG-139).
-                let link = |ui: &mut Ui, text: &str, color| {
-                    let resp = ui
-                        .add(egui::Button::new(txt(text, 13.0, Weight::Medium, color)).frame(false))
-                        .on_hover_cursor(CursorIcon::PointingHand);
-                    crate::components::named(&resp, egui::WidgetType::Button, true, text);
-                    resp
-                };
-                if several {
-                    ui.add_space(-12.0);
-                    ui.horizontal(|ui| {
-                        let w = crate::components::text_width(
-                            ui,
-                            tr!("Forgot the password? · Add wallet"),
-                            sans(13.0, Weight::Medium),
-                        ) + 24.0;
-                        ui.add_space(((ui.available_width() - w) / 2.0).max(0.0));
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        if link(ui, tr!("Forgot the password?"), p.muted).clicked() {
-                            // The deletion is the open wallet's: another one chosen opens first.
-                            match chosen.filter(|w| !w.open) {
-                                Some(w) => cx.wallets(WalletRequest::ForgotOther(w.id.clone())),
-                                None => form.forgot = Some(DeleteForm::forgot()),
-                            }
-                        }
-                        ui.label(txt("·", 13.0, Weight::Medium, p.muted));
-                        if link(ui, tr!("Add wallet"), p.text).clicked() {
-                            cx.wallets(WalletRequest::Add(None));
-                        }
-                    });
-                } else if link(ui, tr!("Forgot the password? · Another wallet"), p.text).clicked()
-                {
-                    form.forgot = Some(DeleteForm::forgot());
-                }
+                forgot_links(ui, a, cx, form, chosen, several);
                 // Figma 28's foot, as on the welcome screen: the network, the language and the theme,
                 // which can be changed before the password (BUG-53) — with one wallet too.
                 ui.add_space(24.0);
@@ -288,6 +160,172 @@ pub fn unlock(
         && delete_dialog(ui, a, cx, forgot, None, false, false)
     {
         form.forgot = None;
+    }
+}
+
+/// "Which wallet to open?" and the wallets to choose from (Figma 28); a choice clears the
+/// password typed for the one before.
+fn wallet_list(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &Ctx,
+    form: &mut UnlockForm,
+    chosen_id: Option<&str>,
+    column: f32,
+    low: bool,
+) {
+    let p = a.p;
+    ui.label(txt(
+        tr!("Which wallet to open?"),
+        20.0,
+        Weight::Medium,
+        p.text,
+    ));
+    // 8 under the title in a low window (the designer, BUG-140 review): the 4 more
+    // are taken from the room above «Open», not from the error's line.
+    ui.add_space(if low { -4.0 } else { -8.0 });
+    ui.allocate_ui(vec2(column, 0.0), |ui| {
+        ui.spacing_mut().item_spacing.y = if low { 6.0 } else { 8.0 };
+        for w in &cx.snap.wallets {
+            let on = chosen_id == Some(w.id.as_str());
+            if wallet_choice(ui, a, w, on, cx.now, column, low).clicked() && !on {
+                form.chosen = Some(w.id.clone());
+                form.password.zeroize();
+                form.error = None;
+                form.refused = None;
+            }
+        }
+    });
+}
+
+/// The password's label and field, the pause or error lines under it, and «Open»: the
+/// password goes to the core from here.
+#[allow(clippy::too_many_arguments)]
+fn password_column(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    form: &mut UnlockForm,
+    chosen: Option<&WalletEntry>,
+    several: bool,
+    column: f32,
+    low: bool,
+    gate: &secret_password::Gate,
+) {
+    let p = a.p;
+    let paused = gate.left;
+    ui.spacing_mut().item_spacing.y = 6.0;
+    match chosen.filter(|_| several) {
+        Some(w) => field_label(
+            ui,
+            &p,
+            &format!(tr!("Password of “{}”"), crate::i18n::own(&w.name)),
+        ),
+        None => field_label(ui, &p, tr!("Password")),
+    }
+    let field = text_field(
+        ui,
+        &p,
+        "unlock-password",
+        &mut form.password,
+        "",
+        FieldKind::Password,
+        |_| {},
+    );
+    if field.changed() {
+        form.error = None;
+    }
+    // The password is what this screen is for: typing starts at once, as when
+    // switching wallets.
+    if !form.waiting && form.forgot.is_none() && !field.has_focus() && form.password.is_empty() {
+        field.request_focus();
+    }
+    let entered = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+    secret_password::lines(ui, a, gate, form.error.as_deref(), cx.now);
+    // Below 640 px, 20 from the password to «Open» (FEAT-0037: «Open» under
+    // three wallets in 800×440 is in sight with the mainnet band too).
+    ui.add_space(if low { -6.0 } else { 6.0 });
+    // In a pause the typing stays, but nothing goes (FR-3).
+    let ready = !form.password.is_empty() && !form.waiting && paused.is_none();
+    let label = match (form.waiting, several) {
+        (true, _) => opening_label(ui, form.waiting_since),
+        (false, true) => tr!("Open").to_owned(),
+        (false, false) => tr!("Open the wallet").to_owned(),
+    };
+    let button = secret_password::send_button(
+        ui,
+        a,
+        &label,
+        ButtonKind::Primary,
+        Some(column),
+        ready,
+        gate,
+    );
+    let clicked = button.clicked();
+    if ready && (clicked || entered) {
+        // The password goes to the core and is wiped here at once.
+        let password = Password::new(form.password.to_string());
+        let other = chosen.filter(|w| !w.open);
+        cx.send(match other {
+            // Another wallet: the core checks its password before it locks this one.
+            Some(w) => Command::SwitchWallet {
+                id: w.id.clone(),
+                password: Some(password),
+            },
+            None => Command::Unlock { password },
+        });
+        form.password.zeroize();
+        form.waiting = true;
+        form.waiting_since = Some(ui.input(|i| i.time));
+    }
+}
+
+/// A text action under «Open».
+/// Named in reading order for a screen reader: a plain button takes the words as
+/// drawn, in visual order in Arabic, read backwards (BUG-139).
+fn link(ui: &mut Ui, text: &str, color: egui::Color32) -> egui::Response {
+    let resp = ui
+        .add(egui::Button::new(txt(text, 13.0, Weight::Medium, color)).frame(false))
+        .on_hover_cursor(CursorIcon::PointingHand);
+    crate::components::named(&resp, egui::WidgetType::Button, true, text);
+    resp
+}
+
+/// «Forgot the password?» (and, with several wallets, «Add wallet») under «Open».
+fn forgot_links(
+    ui: &mut Ui,
+    a: &Assets,
+    cx: &mut Ctx,
+    form: &mut UnlockForm,
+    chosen: Option<&WalletEntry>,
+    several: bool,
+) {
+    let p = a.p;
+    // Centred under the button (a text action lays out from the left).
+    if several {
+        ui.add_space(-12.0);
+        ui.horizontal(|ui| {
+            let w = crate::components::text_width(
+                ui,
+                tr!("Forgot the password? · Add wallet"),
+                sans(13.0, Weight::Medium),
+            ) + 24.0;
+            ui.add_space(((ui.available_width() - w) / 2.0).max(0.0));
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if link(ui, tr!("Forgot the password?"), p.muted).clicked() {
+                // The deletion is the open wallet's: another one chosen opens first.
+                match chosen.filter(|w| !w.open) {
+                    Some(w) => cx.wallets(WalletRequest::ForgotOther(w.id.clone())),
+                    None => form.forgot = Some(DeleteForm::forgot()),
+                }
+            }
+            ui.label(txt("·", 13.0, Weight::Medium, p.muted));
+            if link(ui, tr!("Add wallet"), p.text).clicked() {
+                cx.wallets(WalletRequest::Add(None));
+            }
+        });
+    } else if link(ui, tr!("Forgot the password? · Another wallet"), p.text).clicked() {
+        form.forgot = Some(DeleteForm::forgot());
     }
 }
 

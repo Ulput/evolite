@@ -161,10 +161,6 @@ pub fn is_dash_name(input: &str) -> bool {
         && !label.contains("--")
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
 pub fn collection(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut CollectionState) {
     // BUG-262: no identity — its empty state; NFTs are held by an identity.
     ui.spacing_mut().item_spacing.y = 20.0;
@@ -177,7 +173,6 @@ pub fn collection(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Collect
     ) {
         return;
     }
-    let p = a.p;
     let wallet = cx.wallet();
     let nfts = &wallet.nfts;
     // Giving away works only in the demo; the real core does not transfer NFTs yet.
@@ -196,281 +191,377 @@ pub fn collection(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Collect
     // The page's width before its scroll bar: the columns and the side card are counted on it
     // (BUG-188), as when only the grid scrolled.
     let page_w = ui.available_width();
-    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-        // Before the list: avatars ask too, and there may be no NFT here at all (BUG-95).
-        if let Some(why) = state.art.off.or(a.avatars.off) {
-            crate::components::notice(
-                ui,
-                a,
-                "warning",
-                p.muted,
-                crate::art::pictures_off_text(why),
-            );
-        }
-        // FEAT-0055: every identity's NFTs together; with several identities, «All» and each one
-        // to show only its own (the one picker, BUG-265). An identity gone shows all again. No
-        // filter while the wallet has no NFT at all: nothing to tell apart.
-        if state
-            .only
-            .as_ref()
-            .is_some_and(|only| !wallet.identities.iter().any(|i| &i.id == only))
-        {
-            state.only = None;
-        }
-        if wallet.identities.len() > 1
-            && (!nfts.is_empty() || state.only.is_some())
-            && let Some(only) = crate::components::identity_filter(
-                ui,
-                a,
-                wallet,
-                tr!("Identity"),
-                state.only.as_deref(),
-            )
-        {
-            state.only = only;
-        }
-        // r1: under one identity's chip its own list's state — another identity's failed read is
-        // not this one's; under «All» every list's together.
-        let status = state
-            .only
-            .as_ref()
-            .and_then(|only| {
-                wallet
-                    .nfts_statuses
-                    .iter()
-                    .find(|(id, _)| id == only)
-                    .map(|(_, s)| s)
-            })
-            .unwrap_or(&wallet.nfts_status);
-        let owned = |n: &Nft| state.only.as_ref().is_none_or(|only| &n.owner_id == only);
-        if !nfts.iter().any(owned) {
-            if empty(ui, a, status) {
-                cx.send(Command::RefreshNfts);
-            }
-            return;
-        }
-        // BUG-188 §5: the tab «Collection» (always chosen while «New» is not built), a divider,
-        // then the filters, each on and off again; none on is all of the Collection.
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            if pill(ui, &p, tr!("Collection"), true).clicked() {
-                state.filter = 0;
-            }
-            let (bar, _) = ui.allocate_exact_size(vec2(9.0, 20.0), Sense::hover());
-            ui.painter()
-                .vline(bar.center().x, bar.y_range(), Stroke::new(1.0, p.line));
-            for (k, label) in FILTERS.iter().enumerate() {
-                let filter = k + 1;
-                if pill(ui, &p, label, state.filter == filter).clicked() {
-                    state.filter = if state.filter == filter { 0 } else { filter };
-                }
-            }
+    egui::ScrollArea::vertical()
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            scrolled_page(ui, a, cx, state, wallet, (page_w, gift_fee, now));
         });
-        // The saved list is still here and the core asks again by itself: not an error (calm
-        // states CS-1); «Try again» asks now (CS-1a).
-        if let NftsStatus::Failed(why) = status {
-            crate::components::notice(
-                ui,
-                a,
-                "info",
-                p.muted,
-                &format!(
-                    tr!(
-                        "The list may be out of date: it did not refresh from Dash Platform ({}). Your saved NFTs are still here."
-                    ),
-                    why
+    series_window(ui, a, cx, state);
+}
+
+/// What the grid and the card show this frame: the list, its tiles and how the page is laid.
+struct View<'n> {
+    nfts: &'n [Nft],
+    /// Per NFT: its picture waits for «Show».
+    asks: Vec<bool>,
+    /// BUG-188: copies of one model are one tile «×N».
+    groups: Vec<Vec<usize>>,
+    /// The selected tile's group.
+    selected: Option<Vec<usize>>,
+    /// BUG-308 r1: a group of the shown identity's own model says where it can be given now.
+    mine: bool,
+    /// The card beside the grid, not a window.
+    side: bool,
+    grid_w: f32,
+    gift_fee: Option<Duffs>,
+    now: chrono::DateTime<chrono::Local>,
+    series: &'n [evolite_api::series::SeriesState],
+}
+
+/// Everything under the header, in its scroll: the notices, the identity chips, the filters,
+/// the grid with its card, and the windows they open.
+fn scrolled_page(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    state: &mut CollectionState,
+    wallet: &evolite_api::Wallet,
+    (page_w, gift_fee, now): (f32, Option<Duffs>, chrono::DateTime<chrono::Local>),
+) {
+    let p = a.p;
+    let nfts = &wallet.nfts;
+    // Before the list: avatars ask too, and there may be no NFT here at all (BUG-95).
+    if let Some(why) = state.art.off.or(a.avatars.off) {
+        crate::components::notice(
+            ui,
+            a,
+            "warning",
+            p.muted,
+            crate::art::pictures_off_text(why),
+        );
+    }
+    identity_chips(ui, a, state, wallet);
+    let status = list_status(state, wallet);
+    let owned = |n: &Nft| state.only.as_ref().is_none_or(|only| &n.owner_id == only);
+    if !nfts.iter().any(owned) {
+        if empty(ui, a, status) {
+            cx.send(Command::RefreshNfts);
+        }
+        return;
+    }
+    filter_pills(ui, &p, state);
+    // The saved list is still here and the core asks again by itself: not an error (calm
+    // states CS-1); «Try again» asks now (CS-1a).
+    if let NftsStatus::Failed(why) = status {
+        crate::components::notice(
+            ui,
+            a,
+            "info",
+            p.muted,
+            &format!(
+                tr!(
+                    "The list may be out of date: it did not refresh from Dash Platform ({}). Your saved NFTs are still here."
                 ),
-            );
-            if button(ui, a, tr!("Try again"), ButtonKind::Secondary, None).clicked() {
-                cx.send(Command::RefreshNfts);
+                why
+            ),
+        );
+        if button(ui, a, tr!("Try again"), ButtonKind::Secondary, None).clicked() {
+            cx.send(Command::RefreshNfts);
+        }
+    }
+
+    let view = view_of(state, wallet, (page_w, gift_fee, now));
+    let mut asked = Vec::new();
+    let (clicked, mut opened) = grid_and_card(ui, a, state, &mut asked, &view);
+    // Narrower than 952: the card is a window of 520, opened by a click on a tile (C4).
+    state.open = !view.side && (state.open || clicked);
+    if state.open
+        && let Some(group) = &view.selected
+    {
+        opened = opened.or(card_window(ui, a, state, &mut asked, &view, group));
+    }
+    // `--screen collection-pin…`: the pin's card or one of its windows, once it is listed.
+    #[cfg(feature = "dev-tools")]
+    if let Some(act) = state.preset_pin
+        && let Some(i) = nfts.iter().position(|n| n.id == "demo-pin-1")
+    {
+        state.preset_pin = None;
+        state.selected = i;
+        match act {
+            None => state.open = true,
+            Some(act) => {
+                open_series(state, &nfts[i], act);
+                if let Some(form) = &mut state.series {
+                    form.preset_fill();
+                }
             }
         }
+    }
+    if let Some((act, i)) = opened {
+        open_series(state, &nfts[i], act);
+    }
+    for command in asked {
+        cx.send(command);
+    }
 
-        let shown: Vec<usize> = (0..nfts.len())
-            .filter(|i| matches(state.filter, &nfts[*i]))
-            .filter(|i| owned(&nfts[*i]))
-            .collect();
-        // The panel follows the filter: a hidden NFT gives way to the first one shown.
-        if !shown.contains(&state.selected)
-            && let Some(first) = shown.first()
-        {
-            state.selected = *first;
+    #[cfg(demo_core)]
+    if state.gifting {
+        gift_dialog(ui, a, cx, state);
+    }
+}
+
+/// FEAT-0055: every identity's NFTs together; with several identities, «All» and each one
+/// to show only its own (the one picker, BUG-265). An identity gone shows all again. No
+/// filter while the wallet has no NFT at all: nothing to tell apart.
+fn identity_chips(
+    ui: &mut Ui,
+    a: &mut Assets,
+    state: &mut CollectionState,
+    wallet: &evolite_api::Wallet,
+) {
+    if state
+        .only
+        .as_ref()
+        .is_some_and(|only| !wallet.identities.iter().any(|i| &i.id == only))
+    {
+        state.only = None;
+    }
+    if wallet.identities.len() > 1
+        && (!wallet.nfts.is_empty() || state.only.is_some())
+        && let Some(only) = crate::components::identity_filter(
+            ui,
+            a,
+            wallet,
+            tr!("Identity"),
+            state.only.as_deref(),
+        )
+    {
+        state.only = only;
+    }
+}
+
+/// r1: under one identity's chip its own list's state — another identity's failed read is
+/// not this one's; under «All» every list's together.
+fn list_status<'w>(state: &CollectionState, wallet: &'w evolite_api::Wallet) -> &'w NftsStatus {
+    state
+        .only
+        .as_ref()
+        .and_then(|only| {
+            wallet
+                .nfts_statuses
+                .iter()
+                .find(|(id, _)| id == only)
+                .map(|(_, s)| s)
+        })
+        .unwrap_or(&wallet.nfts_status)
+}
+
+/// BUG-188 §5: the tab «Collection» (always chosen while «New» is not built), a divider,
+/// then the filters, each on and off again; none on is all of the Collection.
+fn filter_pills(ui: &mut Ui, p: &crate::theme::Palette, state: &mut CollectionState) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        if pill(ui, p, tr!("Collection"), true).clicked() {
+            state.filter = 0;
         }
+        let (bar, _) = ui.allocate_exact_size(vec2(9.0, 20.0), Sense::hover());
+        ui.painter()
+            .vline(bar.center().x, bar.y_range(), Stroke::new(1.0, p.line));
+        for (k, label) in FILTERS.iter().enumerate() {
+            let filter = k + 1;
+            if pill(ui, p, label, state.filter == filter).clicked() {
+                state.filter = if state.filter == filter { 0 } else { filter };
+            }
+        }
+    });
+}
 
-        let mut asked = Vec::new();
-        let asks: Vec<bool> = nfts
-            .iter()
-            .map(|n| state.waits_for_consent(n, &wallet.trusted_issuers))
-            .collect();
-        // BUG-188: copies of one model are one tile «×N».
-        let groups = groups(nfts, &shown);
-        let selected = groups
-            .iter()
-            .position(|g| g.contains(&state.selected))
-            .map(|k| groups[k].clone());
-        // BUG-308 r1: a group of the shown identity's own model says where it can be given now.
-        let mine = selected
-            .as_ref()
-            .is_some_and(|g| is_shown_identitys(wallet, &nfts[g[0]].issuer));
-        // The card beside the grid only while the grid keeps four columns: content of 952 and
-        // wider (a window of 1280); narrower, it opens as a window over the grid (BUG-188).
-        let total = page_w;
-        let side = total >= SIDE_FROM;
-        let grid_w = if side {
-            total - SIDE_W - SIDE_GAP
-        } else {
-            total
-        };
-        let mut clicked = false;
-        // W10: the series window a card asked for, and its copy.
-        let mut opened: Option<(CopyAct, usize)> = None;
-        ui.scope(|ui| {
-            let grid = |ui: &mut Ui,
-                        a: &mut Assets,
-                        state: &mut CollectionState,
-                        asked: &mut Vec<Command>|
-             -> bool {
-                let mut clicked = false;
-                // The scroll bar may take its 10 from the width: the columns are counted on the
-                // width the spec gives, the tiles share what is left (BUG-188).
-                let inner_w = ui.available_width().min(grid_w);
-                ui.set_width(inner_w);
-                ui.spacing_mut().item_spacing.y = 16.0;
-                if groups.is_empty() {
-                    card(&p, Margin::symmetric(20, 32)).show(ui, |ui| {
-                        ui.set_width(inner(inner_w, 20));
-                        ui.vertical_centered(|ui| {
-                            ui.label(txt(tr!("Nothing with this filter"), 14.0, Weight::Regular, p.muted))
-                        });
-                    });
-                } else {
-                    let (cols, _) = tile_grid(grid_w);
-                    let tile_w = tile_width(inner_w, cols);
+/// The tiles the filters show, grouped, with the selected one moved onto what is shown.
+fn view_of<'n>(
+    state: &mut CollectionState,
+    wallet: &'n evolite_api::Wallet,
+    (page_w, gift_fee, now): (f32, Option<Duffs>, chrono::DateTime<chrono::Local>),
+) -> View<'n> {
+    let nfts = &wallet.nfts;
+    let owned = |n: &Nft| state.only.as_ref().is_none_or(|only| &n.owner_id == only);
+    let shown: Vec<usize> = (0..nfts.len())
+        .filter(|i| matches(state.filter, &nfts[*i]))
+        .filter(|i| owned(&nfts[*i]))
+        .collect();
+    // The panel follows the filter: a hidden NFT gives way to the first one shown.
+    if !shown.contains(&state.selected)
+        && let Some(first) = shown.first()
+    {
+        state.selected = *first;
+    }
+
+    let asks: Vec<bool> = nfts
+        .iter()
+        .map(|n| state.waits_for_consent(n, &wallet.trusted_issuers))
+        .collect();
+    // BUG-188: copies of one model are one tile «×N».
+    let groups = groups(nfts, &shown);
+    let selected = groups
+        .iter()
+        .position(|g| g.contains(&state.selected))
+        .map(|k| groups[k].clone());
+    // BUG-308 r1: a group of the shown identity's own model says where it can be given now.
+    let mine = selected
+        .as_ref()
+        .is_some_and(|g| is_shown_identitys(wallet, &nfts[g[0]].issuer));
+    // The card beside the grid only while the grid keeps four columns: content of 952 and
+    // wider (a window of 1280); narrower, it opens as a window over the grid (BUG-188).
+    let total = page_w;
+    let side = total >= SIDE_FROM;
+    let grid_w = if side {
+        total - SIDE_W - SIDE_GAP
+    } else {
+        total
+    };
+    View {
+        nfts,
+        asks,
+        groups,
+        selected,
+        mine,
+        side,
+        grid_w,
+        gift_fee,
+        now,
+        series: &wallet.series,
+    }
+}
+
+/// The grid, and beside it the selected tile's card when there is room. Returns whether a
+/// tile was clicked and the series window a card asked for (W10), with its copy.
+fn grid_and_card(
+    ui: &mut Ui,
+    a: &mut Assets,
+    state: &mut CollectionState,
+    asked: &mut Vec<Command>,
+    view: &View,
+) -> (bool, Option<(CopyAct, usize)>) {
+    let mut clicked = false;
+    // W10: the series window a card asked for, and its copy.
+    let mut opened: Option<(CopyAct, usize)> = None;
+    ui.scope(|ui| {
+        if view.side {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = SIDE_GAP;
+                ui.vertical(|ui| clicked = grid(ui, a, state, asked, view));
+                if let Some(group) = &view.selected {
                     ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = TILE_GAP;
-                        for row in groups.chunks(cols) {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = TILE_GAP;
-                                for group in row {
-                                    let first = group[0];
-                                    let (tile, show) = nft_card(
-                                        ui,
-                                        a,
-                                        &mut state.art,
-                                        asked,
-                                        nfts,
-                                        group,
-                                        (group.contains(&state.selected), asks[first]),
-                                        tile_w,
-                                    );
-                                    if show {
-                                        state.shown.insert(nfts[first].id.clone());
-                                    } else if tile.clicked() {
-                                        if !group.contains(&state.selected) {
-                                            state.page = 0;
-                                        }
-                                        state.selected = first;
-                                        clicked = true;
-                                    }
-                                }
-                            });
-                        }
+                        opened = opened.or(side_card(ui, a, state, asked, view, group));
                     });
                 }
-                crate::components::notice(
-                    ui,
-                    a,
-                    "info",
+            });
+        } else {
+            clicked = grid(ui, a, state, asked, view);
+        }
+    });
+    (clicked, opened)
+}
+
+/// The tiles in rows, or «Nothing with this filter», and the note on where the pictures come
+/// from. Returns whether a tile was clicked.
+fn grid(
+    ui: &mut Ui,
+    a: &mut Assets,
+    state: &mut CollectionState,
+    asked: &mut Vec<Command>,
+    view: &View,
+) -> bool {
+    let p = a.p;
+    let (nfts, groups, grid_w) = (view.nfts, &view.groups, view.grid_w);
+    let mut clicked = false;
+    // The scroll bar may take its 10 from the width: the columns are counted on the
+    // width the spec gives, the tiles share what is left (BUG-188).
+    let inner_w = ui.available_width().min(grid_w);
+    ui.set_width(inner_w);
+    ui.spacing_mut().item_spacing.y = 16.0;
+    if groups.is_empty() {
+        card(&p, Margin::symmetric(20, 32)).show(ui, |ui| {
+            ui.set_width(inner(inner_w, 20));
+            ui.vertical_centered(|ui| {
+                ui.label(txt(
+                    tr!("Nothing with this filter"),
+                    14.0,
+                    Weight::Regular,
                     p.muted,
-                    tr!("NFTs of evolite collections on Dash Platform: the picture is stored in the documents themselves — no outside servers — and drawn by its hash on this computer."),
-                );
-                clicked
-            };
-            if side {
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = SIDE_GAP;
-                    ui.vertical(|ui| clicked = grid(ui, a, state, &mut asked));
-                    if let Some(group) = &selected {
-                        ui.vertical(|ui| {
-                            card(&p, Margin::same(20))
-                                .corner_radius(CornerRadius::same(18))
-                                .show(ui, |ui| {
-                                    ui.set_width(inner(SIDE_W, 20));
-                                    let picked = card_body(
-                                        ui,
-                                        a,
-                                        (&mut state.art, &mut asked),
-                                        (nfts, group, &asks),
-                                        (gift_fee, now, &mut state.page),
-                                        (&wallet.series, true, mine),
-                                    );
-                                    state.gifting |= picked.gift;
-                                    opened = opened.or(picked.series.map(|act| (act, group[0])));
-                                    if let Some(issuer) = picked.trust {
-                                        // r1: kept by the wallet, not only this run.
-                                        asked.push(Command::TrustIssuer {
-                                            issuer: issuer.clone(),
-                                        });
-                                        state.trusted.insert(issuer);
-                                    }
-                                });
-                        });
-                    }
-                });
-            } else {
-                clicked = grid(ui, a, state, &mut asked);
-            }
+                ))
+            });
         });
-        // Narrower than 952: the card is a window of 520, opened by a click on a tile (C4).
-        state.open = !side && (state.open || clicked);
-        if state.open
-            && let Some(group) = &selected
-        {
-            let nft = &nfts[group[0]];
-            let title = if group.len() > 1 {
-                format!(tr!("{name} · ×{n}"), name = nft.name, n = group.len())
-            } else {
-                nft.name.clone()
-            };
-            let mut picked = Picked::default();
-            // W10: one copy's series buttons in the window's footer.
-            let footer = match (group.len(), offer(nft, nfts, &wallet.series)) {
-                (1, Offer::Series(why)) => Some(why),
-                _ => None,
-            };
-            let mut from_footer = None;
-            let close = crate::components::dialog_with_header_and_footer(
-                ui,
-                a,
-                "nft-card",
-                CARD_W,
-                |ui, _| {
-                    ui.label(txt(&title, 20.0, Weight::Bold, p.text));
-                },
-                |ui, a, part| match part {
-                    crate::components::Part::Footer => {
-                        if let Some(why) = footer {
-                            from_footer = copy_actions(ui, a, nft, why, false);
-                        }
-                        from_footer.is_some()
-                    }
-                    crate::components::Part::Summary => false,
-                    crate::components::Part::Middle => {
-                        picked = card_body(
+    } else {
+        let (cols, _) = tile_grid(grid_w);
+        let tile_w = tile_width(inner_w, cols);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = TILE_GAP;
+            for row in groups.chunks(cols) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = TILE_GAP;
+                    for group in row {
+                        let first = group[0];
+                        let (tile, show) = nft_card(
                             ui,
                             a,
-                            (&mut state.art, &mut asked),
-                            (nfts, group, &asks),
-                            (gift_fee, now, &mut state.page),
-                            (&wallet.series, false, mine),
+                            &mut state.art,
+                            asked,
+                            nfts,
+                            group,
+                            (group.contains(&state.selected), view.asks[first]),
+                            tile_w,
                         );
-                        picked.gift
+                        if show {
+                            state.shown.insert(nfts[first].id.clone());
+                        } else if tile.clicked() {
+                            if !group.contains(&state.selected) {
+                                state.page = 0;
+                            }
+                            state.selected = first;
+                            clicked = true;
+                        }
                     }
-                },
+                });
+            }
+        });
+    }
+    crate::components::notice(
+        ui,
+        a,
+        "info",
+        p.muted,
+        tr!(
+            "NFTs of evolite collections on Dash Platform: the picture is stored in the documents themselves — no outside servers — and drawn by its hash on this computer."
+        ),
+    );
+    clicked
+}
+
+/// The selected tile's card beside the grid (300). Returns the series window it asked for.
+fn side_card(
+    ui: &mut Ui,
+    a: &mut Assets,
+    state: &mut CollectionState,
+    asked: &mut Vec<Command>,
+    view: &View,
+    group: &[usize],
+) -> Option<(CopyAct, usize)> {
+    let p = a.p;
+    let mut opened = None;
+    card(&p, Margin::same(20))
+        .corner_radius(CornerRadius::same(18))
+        .show(ui, |ui| {
+            ui.set_width(inner(SIDE_W, 20));
+            let picked = card_body(
+                ui,
+                a,
+                (&mut state.art, asked),
+                (view.nfts, group, &view.asks),
+                (view.gift_fee, view.now, &mut state.page),
+                (view.series, true, view.mine),
             );
-            picked.series = picked.series.or(from_footer);
-            opened = opened.or(picked.series.map(|act| (act, group[0])));
             state.gifting |= picked.gift;
+            opened = picked.series.map(|act| (act, group[0]));
             if let Some(issuer) = picked.trust {
                 // r1: kept by the wallet, not only this run.
                 asked.push(Command::TrustIssuer {
@@ -478,41 +569,79 @@ pub fn collection(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Collect
                 });
                 state.trusted.insert(issuer);
             }
-            // One window at a time (BUG-188 §5): a series window takes the card's place.
-            if close || picked.gift || picked.series.is_some() {
-                state.open = false;
-            }
-        }
-        // `--screen collection-pin…`: the pin's card or one of its windows, once it is listed.
-        #[cfg(feature = "dev-tools")]
-        if let Some(act) = state.preset_pin
-            && let Some(i) = nfts.iter().position(|n| n.id == "demo-pin-1")
-        {
-            state.preset_pin = None;
-            state.selected = i;
-            match act {
-                None => state.open = true,
-                Some(act) => {
-                    open_series(state, &nfts[i], act);
-                    if let Some(form) = &mut state.series {
-                        form.preset_fill();
-                    }
-                }
-            }
-        }
-        if let Some((act, i)) = opened {
-            open_series(state, &nfts[i], act);
-        }
-        for command in asked {
-            cx.send(command);
-        }
+        });
+    opened
+}
 
-        #[cfg(demo_core)]
-        if state.gifting {
-            gift_dialog(ui, a, cx, state);
-        }
-    });
-    series_window(ui, a, cx, state);
+/// Narrower than 952: the selected tile's card as a window of 520, one copy's series buttons
+/// in its footer. Returns the series window it asked for.
+fn card_window(
+    ui: &mut Ui,
+    a: &mut Assets,
+    state: &mut CollectionState,
+    asked: &mut Vec<Command>,
+    view: &View,
+    group: &[usize],
+) -> Option<(CopyAct, usize)> {
+    let p = a.p;
+    let nfts = view.nfts;
+    let nft = &nfts[group[0]];
+    let title = if group.len() > 1 {
+        format!(tr!("{name} · ×{n}"), name = nft.name, n = group.len())
+    } else {
+        nft.name.clone()
+    };
+    let mut picked = Picked::default();
+    // W10: one copy's series buttons in the window's footer.
+    let footer = match (group.len(), offer(nft, nfts, view.series)) {
+        (1, Offer::Series(why)) => Some(why),
+        _ => None,
+    };
+    let mut from_footer = None;
+    let close = crate::components::dialog_with_header_and_footer(
+        ui,
+        a,
+        "nft-card",
+        CARD_W,
+        |ui, _| {
+            ui.label(txt(&title, 20.0, Weight::Bold, p.text));
+        },
+        |ui, a, part| match part {
+            crate::components::Part::Footer => {
+                if let Some(why) = footer {
+                    from_footer = copy_actions(ui, a, nft, why, false);
+                }
+                from_footer.is_some()
+            }
+            crate::components::Part::Summary => false,
+            crate::components::Part::Middle => {
+                picked = card_body(
+                    ui,
+                    a,
+                    (&mut state.art, asked),
+                    (nfts, group, &view.asks),
+                    (view.gift_fee, view.now, &mut state.page),
+                    (view.series, false, view.mine),
+                );
+                picked.gift
+            }
+        },
+    );
+    picked.series = picked.series.or(from_footer);
+    let opened = picked.series.map(|act| (act, group[0]));
+    state.gifting |= picked.gift;
+    if let Some(issuer) = picked.trust {
+        // r1: kept by the wallet, not only this run.
+        asked.push(Command::TrustIssuer {
+            issuer: issuer.clone(),
+        });
+        state.trusted.insert(issuer);
+    }
+    // One window at a time (BUG-188 §5): a series window takes the card's place.
+    if close || picked.gift || picked.series.is_some() {
+        state.open = false;
+    }
+    opened
 }
 
 /// W10: what a card's button opens on its one copy.

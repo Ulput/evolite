@@ -329,13 +329,8 @@ fn width(ui: &Ui) -> f32 {
 }
 
 /// K1, K1u: «Claim the distribution · {token}».
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
 pub(super) fn claim_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut TokensState) {
     let payer_credits = crate::components::Credits::of(cx.wallet());
-    let p = a.p;
     let Some(form) = &mut tokens.claiming else {
         return;
     };
@@ -368,7 +363,60 @@ pub(super) fn claim_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &m
         tr!("Claim the distribution · {}"),
         state::name_in_text(&row.info)
     );
-    let (kind, accrued) = match (scheduled, claims.scheduled, claims.perpetual) {
+    let (kind, accrued) = claim_kind(&row, &claims, scheduled, now);
+    let closed = crate::components::dialog_with_summary(
+        ui,
+        a,
+        "token-claim",
+        "token",
+        &title,
+        width(ui),
+        |ui, a, part| {
+            // BUG-249: what is agreed to, pinned over the password: what accrued and the fee
+            // (or that the credits are short of it).
+            if part == Part::Summary {
+                claim_summary(
+                    ui,
+                    a,
+                    form,
+                    (accrued.as_deref(), &from),
+                    (fee, no_credits, payer_credits),
+                    &mut top_up,
+                );
+                return false;
+            }
+            if part == Part::Footer {
+                return claim_footer(ui, a, form, (ask, no_credits, scheduled), &row, &mut claim);
+            }
+            claim_body(ui, a, &row, &claims, (&kind, &from, scheduled));
+            false
+        },
+    );
+    if top_up {
+        cx.top_up();
+    }
+    if let Some(op) = claim
+        && let Some(command) = form.flow.command(op, ask, ())
+    {
+        cx.send(command);
+        form.result = None;
+        form.signed = Some(claims);
+    }
+    if closed {
+        form.flow.password.forget();
+        tokens.claiming = None;
+    }
+}
+
+/// K1's «Distribution» and «Accrued»: which distribution the claim takes, in words, and what
+/// accrued when it is known (K1u: `None`).
+fn claim_kind(
+    row: &TokenRow,
+    claims: &Claims,
+    scheduled: bool,
+    now: chrono::DateTime<chrono::Local>,
+) -> (String, Option<String>) {
+    match (scheduled, claims.scheduled, claims.perpetual) {
         (true, Some(s), _) => {
             let next = match s.next_at {
                 Some(at) => format!(
@@ -387,174 +435,177 @@ pub(super) fn claim_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &m
                 .map(|n| format!(tr!("at least {}"), state::written(n, row.info.decimals))),
         ),
         _ => (String::new(), None),
-    };
-    let closed = crate::components::dialog_with_summary(
-        ui,
-        a,
-        "token-claim",
-        "token",
-        &title,
-        width(ui),
-        |ui, a, part| {
-            // BUG-249: what is agreed to, pinned over the password: what accrued and the fee
-            // (or that the credits are short of it).
-            if part == Part::Summary {
-                ui.spacing_mut().item_spacing.y = 10.0;
-                match &accrued {
-                    // K1: the figure in mono, 15 SemiBold.
-                    Some(amount) => {
-                        kv_row(ui, &p, tr!("Accrued"), amount, mono(15.0, Weight::SemiBold))
-                    }
-                    // K1u.
-                    None => kv_row(
-                        ui,
-                        &p,
-                        tr!("Accrued"),
-                        tr!("becomes known after the claim"),
-                        sans(13.0, Weight::Regular),
-                    ),
-                }
-                divider(ui, &p);
-                if no_credits {
-                    top_up = top_up_line(ui, a, &from);
-                } else {
-                    kv_row(
-                        ui,
-                        &p,
-                        &format!(tr!("Fee, in credits of {}"), crate::i18n::own(&from)),
-                        &format!("≈ {}", crate::format::amount(fee as i64)),
-                        mono(13.0, Weight::Medium),
-                    );
-                    // FEAT-0057 П3: the credits now and after this write.
-                    crate::components::credits_after(
-                        ui,
-                        a,
-                        &crate::i18n::own(&from),
-                        payer_credits,
-                        crate::components::Charge::about(fee),
-                    );
-                }
-                // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
-                form.flow.password.summary_tick(ui, &p);
-                return false;
-            }
-            if part == Part::Footer {
-                let mut close = false;
-                form.flow
-                    .password
-                    .field(ui, &p, "token-claim-password", ask);
-                match form
-                    .result
-                    .as_ref()
-                    .filter(|_| !form.flow.password.is_wrong())
-                {
-                    Some(Ok(())) => {
-                        notice(
-                            ui,
-                            a,
-                            "confirmed",
-                            p.accent,
-                            tr!("Claimed: the amount is in the balance and in History."),
-                        );
-                        button_row(ui, |ui| {
-                            if button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked() {
-                                close = true;
-                            }
-                        });
-                        return close;
-                    }
-                    // BUG-205: it may have gone through: said so, and no repeat.
-                    Some(Err(e @ (CoreError::Unclear | CoreError::UnclearWhich))) => {
-                        return super::unclear_footer(ui, a, e);
-                    }
-                    Some(Err(e)) => crate::components::error_notice(
-                        ui,
-                        a,
-                        &crate::text::failed(tr!("Not claimed"), e),
-                        crate::text::error_details(e).as_deref(),
-                    ),
-                    None => {}
-                }
-                button_row_spend(ui, |ui| {
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    let ready =
-                        !form.flow.waiting() && form.flow.password.ready(ask) && !no_credits;
-                    if button_enabled(
-                        ui,
-                        a,
-                        tr!("Sign and claim"),
-                        ButtonKind::Primary,
-                        None,
-                        ready,
-                    )
-                    .clicked()
-                    {
-                        claim = Some(Spend::ClaimToken {
-                            token_id: row.info.token_id.clone(),
-                            scheduled,
-                        });
-                    }
-                });
-                return close;
-            }
-            ui.spacing_mut().item_spacing.y = 10.0;
-            let value = sans(13.0, Weight::Medium);
-            kv_row(ui, &p, tr!("Distribution"), &kind, value.clone());
-            kv_row(
-                ui,
-                &p,
-                tr!("Recipient"),
-                &crate::i18n::own(&from),
-                value.clone(),
-            );
-            if let Some(warning) = claim_warning(&row) {
-                crate::components::attention_notice(ui, a, warning);
-            }
-            if !scheduled && let Some(cycles) = claims.perpetual.and_then(|p| p.capped) {
-                ui.label(txt(
-                    &format!(
-                        tr!("One claim pays at most {} cycles; more stays to claim after it."),
-                        cycles
-                    ),
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
-            }
-            if let Some(s) = claims.scheduled.filter(|s| scheduled && s.more_due > 0) {
-                ui.label(txt(
-                    &format!(tr!("{} more payouts are due: one claim each."), s.more_due),
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
-            }
-            quiet(
-                ui,
-                &p,
-                tr!(
-                    "The network counts the exact amount at the claim — it will be in the balance and in History."
-                ),
-            );
-            false
-        },
-    );
-    if top_up {
-        cx.top_up();
     }
-    if let Some(op) = claim
-        && let Some(command) = form.flow.command(op, ask, ())
+}
+
+/// BUG-249: K1's summary, pinned over the password: what accrued, the fee or «top up», the
+/// credits now and after, and the large-spend tick.
+fn claim_summary(
+    ui: &mut Ui,
+    a: &mut Assets,
+    form: &mut ClaimState,
+    (accrued, from): (Option<&str>, &str),
+    (fee, no_credits, payer_credits): (u64, bool, crate::components::Credits),
+    top_up: &mut bool,
+) {
+    let p = a.p;
+    ui.spacing_mut().item_spacing.y = 10.0;
+    match accrued {
+        // K1: the figure in mono, 15 SemiBold.
+        Some(amount) => kv_row(ui, &p, tr!("Accrued"), amount, mono(15.0, Weight::SemiBold)),
+        // K1u.
+        None => kv_row(
+            ui,
+            &p,
+            tr!("Accrued"),
+            tr!("becomes known after the claim"),
+            sans(13.0, Weight::Regular),
+        ),
+    }
+    divider(ui, &p);
+    if no_credits {
+        *top_up = top_up_line(ui, a, from);
+    } else {
+        kv_row(
+            ui,
+            &p,
+            &format!(tr!("Fee, in credits of {}"), crate::i18n::own(from)),
+            &format!("≈ {}", crate::format::amount(fee as i64)),
+            mono(13.0, Weight::Medium),
+        );
+        // FEAT-0057 П3: the credits now and after this write.
+        crate::components::credits_after(
+            ui,
+            a,
+            &crate::i18n::own(from),
+            payer_credits,
+            crate::components::Charge::about(fee),
+        );
+    }
+    // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+    form.flow.password.summary_tick(ui, &p);
+}
+
+/// K1's footer: the password, then «Claimed» with «Done», or the error and «Cancel» / «Sign and
+/// claim»; whether the window closes. «Sign and claim» puts the claim in `claim`.
+fn claim_footer(
+    ui: &mut Ui,
+    a: &mut Assets,
+    form: &mut ClaimState,
+    (ask, no_credits, scheduled): (bool, bool, bool),
+    row: &TokenRow,
+    claim: &mut Option<Spend>,
+) -> bool {
+    let p = a.p;
+    let mut close = false;
+    form.flow
+        .password
+        .field(ui, &p, "token-claim-password", ask);
+    match form
+        .result
+        .as_ref()
+        .filter(|_| !form.flow.password.is_wrong())
     {
-        cx.send(command);
-        form.result = None;
-        form.signed = Some(claims);
+        Some(Ok(())) => {
+            notice(
+                ui,
+                a,
+                "confirmed",
+                p.accent,
+                tr!("Claimed: the amount is in the balance and in History."),
+            );
+            button_row(ui, |ui| {
+                if button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked() {
+                    close = true;
+                }
+            });
+            return close;
+        }
+        // BUG-205: it may have gone through: said so, and no repeat.
+        Some(Err(e @ (CoreError::Unclear | CoreError::UnclearWhich))) => {
+            return super::unclear_footer(ui, a, e);
+        }
+        Some(Err(e)) => crate::components::error_notice(
+            ui,
+            a,
+            &crate::text::failed(tr!("Not claimed"), e),
+            crate::text::error_details(e).as_deref(),
+        ),
+        None => {}
     }
-    if closed {
-        form.flow.password.forget();
-        tokens.claiming = None;
+    button_row_spend(ui, |ui| {
+        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
+            close = true;
+        }
+        let ready = !form.flow.waiting() && form.flow.password.ready(ask) && !no_credits;
+        if button_enabled(
+            ui,
+            a,
+            tr!("Sign and claim"),
+            ButtonKind::Primary,
+            None,
+            ready,
+        )
+        .clicked()
+        {
+            *claim = Some(Spend::ClaimToken {
+                token_id: row.info.token_id.clone(),
+                scheduled,
+            });
+        }
+    });
+    close
+}
+
+/// K1's body: the distribution, the recipient, the pause warning, and the words on capped
+/// cycles, more payouts due and the exact amount counted at the claim.
+fn claim_body(
+    ui: &mut Ui,
+    a: &mut Assets,
+    row: &TokenRow,
+    claims: &Claims,
+    (kind, from, scheduled): (&str, &str, bool),
+) {
+    let p = a.p;
+    ui.spacing_mut().item_spacing.y = 10.0;
+    let value = sans(13.0, Weight::Medium);
+    kv_row(ui, &p, tr!("Distribution"), kind, value.clone());
+    kv_row(
+        ui,
+        &p,
+        tr!("Recipient"),
+        &crate::i18n::own(from),
+        value.clone(),
+    );
+    if let Some(warning) = claim_warning(row) {
+        crate::components::attention_notice(ui, a, warning);
     }
+    if !scheduled && let Some(cycles) = claims.perpetual.and_then(|p| p.capped) {
+        ui.label(txt(
+            &format!(
+                tr!("One claim pays at most {} cycles; more stays to claim after it."),
+                cycles
+            ),
+            12.0,
+            Weight::Regular,
+            p.muted,
+        ));
+    }
+    if let Some(s) = claims.scheduled.filter(|s| scheduled && s.more_due > 0) {
+        ui.label(txt(
+            &format!(tr!("{} more payouts are due: one claim each."), s.more_due),
+            12.0,
+            Weight::Regular,
+            p.muted,
+        ));
+    }
+    quiet(
+        ui,
+        &p,
+        tr!(
+            "The network counts the exact amount at the claim — it will be in the balance and in History."
+        ),
+    );
 }
 
 /// «Not enough credits for the fee: top up …» with the link; whether it was clicked.
@@ -604,11 +655,29 @@ fn problem_words(problem: BuyProblem, row: &TokenRow, from: &str, credits: Optio
     }
 }
 
+/// What P1 shows in one frame, reckoned before the window is drawn.
+struct BuyView<'v> {
+    row: &'v TokenRow,
+    /// The offer shown: as signed while it runs and once done (BUG-179), else the live one.
+    offer: &'v Offer,
+    from: &'v str,
+    /// The payer's credits, as signed while it runs and once done (BUG-179).
+    credits: Option<u64>,
+    decimals: u8,
+    count: Option<TokenAmount>,
+    quoted: Option<Quote>,
+    total: Option<u64>,
+    problem: Option<BuyProblem>,
+    /// The price is over a minute old (R-22).
+    old: bool,
+    now_ms: u64,
+    ask: bool,
+    /// What the purchase really took, from its History line (BUG-181).
+    charged: Option<i64>,
+    read_at: &'v str,
+}
+
 /// P1, P2: «Buy {token}».
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
 pub(super) fn buy_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut TokensState) {
     let p = a.p;
     let Some(form) = &mut tokens.buying else {
@@ -662,46 +731,26 @@ pub(super) fn buy_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut
     if !old {
         form.asked_price = false;
     }
-    // BUG-181: what the purchase really took (the price may have come lower than shown): its
-    // History line, the first «Bought» of this token since it was signed.
-    let label = evolite_api::tokens::name_in(&row.info, "en").to_owned();
-    let charged = form.signed.as_ref().and_then(|s| {
-        cx.wallet()
-            .activity
-            .iter()
-            .filter(|act| act.at + 5 >= s.at)
-            .find(|act| matches!(&act.kind, evolite_api::ActivityKind::TokenBought { token, .. } if *token == label))
-            .map(|act| -act.amount)
-    });
+    let charged = charged_of(cx, &row, form.signed.as_ref());
     let ask = password_asked(cx.snap);
     let read_at = clock(offer.read_ms);
-    let mut buy = None;
-    // BUG-181 r2: no fresh price in 30 s (no answer, or the read refused), or another count
-    // typed — the pending purchase is dropped and nothing is sent.
-    if let Some(pending) = form.pending
-        && let Err(said) = pending_holds(pending, count, now_ms)
-    {
-        form.pending = None;
-        form.unchecked = said;
-    }
-    // BUG-181: pressed on an old price, read again now: by the total — the same or less goes on
-    // that click, more is said and waits, what cannot be bought is the form's own refusal.
-    if let Some(Pending { total: shown, .. }) =
-        form.pending.filter(|_| !old && !form.flow.waiting())
-    {
-        form.pending = None;
-        match (after_reread(shown, quoted, problem.is_some()), count) {
-            (Reread::Buy, Some(count)) => {
-                buy = Some(Spend::BuyToken {
-                    token_id: row.info.token_id.clone(),
-                    count,
-                    agreed: shown,
-                });
-            }
-            (Reread::Dearer { now, was }, _) => form.dearer = Some((now, was)),
-            (Reread::Refused, _) | (Reread::Buy, None) => {}
-        }
-    }
+    let mut buy = reread_pending(form, &row, (count, quoted, problem), (now_ms, old));
+    let view = BuyView {
+        row: &row,
+        offer: &offer,
+        from: &from,
+        credits: who.credits,
+        decimals,
+        count,
+        quoted,
+        total,
+        problem,
+        old,
+        now_ms,
+        ask,
+        charged,
+        read_at: &read_at,
+    };
     let mut top_up = false;
     let title = format!(tr!("Buy {}"), state::name_in_text(&row.info));
     let closed = crate::components::dialog_with_summary(
@@ -729,232 +778,9 @@ pub(super) fn buy_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut
                 return false;
             }
             if part == Part::Footer {
-                let mut close = false;
-                form.flow.password.field(ui, &p, "token-buy-password", ask);
-                match form
-                    .result
-                    .as_ref()
-                    .filter(|_| !form.flow.password.is_wrong())
-                {
-                    Some(Ok(())) => {
-                        notice(
-                            ui,
-                            a,
-                            "confirmed",
-                            p.accent,
-                            &charged.map_or_else(
-                                || tr!("Bought: the tokens are in the balance.").to_string(),
-                                |c| {
-                                    format!(
-                                        tr!("Bought: the tokens are in the balance; {} taken in credits."),
-                                        crate::format::amount(c)
-                                    )
-                                },
-                            ),
-                        );
-                        button_row(ui, |ui| {
-                            if button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked() {
-                                close = true;
-                            }
-                        });
-                        return close;
-                    }
-                    // BUG-205: it may have gone through: said so, and no repeat.
-                    Some(Err(e @ (CoreError::Unclear | CoreError::UnclearWhich))) => {
-                        return super::unclear_footer(ui, a, e);
-                    }
-                    Some(Err(e)) => crate::components::error_notice(
-                        ui,
-                        a,
-                        &crate::text::failed(tr!("Not bought"), e),
-                        crate::text::error_details(e).as_deref(),
-                    ),
-                    None => {}
-                }
-                if let Some(problem) = problem.filter(|p| !matches!(p, BuyProblem::NotAmount)) {
-                    ui.add(
-                        egui::Label::new(txt(
-                            &problem_words(problem, &row, &from, who.credits),
-                            12.0,
-                            Weight::Regular,
-                            p.danger,
-                        ))
-                        .wrap(),
-                    );
-                }
-                button_row_spend(ui, |ui| {
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    let ready = !form.flow.waiting()
-                        && form.pending.is_none()
-                        && problem.is_none()
-                        && total.is_some()
-                        && form.flow.password.ready(ask);
-                    if button_enabled(ui, a, tr!("Sign and buy"), ButtonKind::Primary, None, ready)
-                        .clicked()
-                        && let (Some(count), Some(total)) = (count, total)
-                    {
-                        form.dearer = None;
-                        form.unchecked = false;
-                        if old {
-                            // R-22, BUG-181: the price is read again first; the purchase goes on
-                            // that click unless the total grew.
-                            form.pending = Some(Pending {
-                                total,
-                                count,
-                                at_ms: now_ms,
-                            });
-                            form.asked_price = true;
-                            cx.send(Command::ReadTokenPrices);
-                        } else {
-                            buy = Some(Spend::BuyToken {
-                                token_id: row.info.token_id.clone(),
-                                count,
-                                agreed: total,
-                            });
-                        }
-                    }
-                    if form.pending.is_some() {
-                        ui.label(txt(
-                            tr!("Checking the price…"),
-                            12.0,
-                            Weight::Regular,
-                            p.muted,
-                        ));
-                    } else if form.unchecked {
-                        ui.label(txt(
-                            tr!("Could not check the price — try again."),
-                            12.0,
-                            Weight::Regular,
-                            p.danger,
-                        ));
-                    }
-                });
-                return close;
+                return buy_footer(ui, a, cx, form, &view, &mut buy);
             }
-            ui.spacing_mut().item_spacing.y = 10.0;
-            // BUG-181: the price read again came dearer: nothing was sent.
-            if let Some((now, was)) = form.dearer {
-                notice(
-                    ui,
-                    a,
-                    "warning",
-                    p.danger,
-                    &format!(
-                        tr!("The price grew: now {} (was {}) — check and sign again."),
-                        crate::format::amount(purchase_total_duffs(now) as i64),
-                        crate::format::amount(purchase_total_duffs(was) as i64)
-                    ),
-                );
-            }
-            // P2: the price grew before the purchase was written.
-            if let (Some(was), Some(now_per_unit)) = (form.was, offer.tiers.first().map(|t| t.1)) {
-                notice(
-                    ui,
-                    a,
-                    "warning",
-                    p.danger,
-                    &format!(
-                        tr!(
-                            "The price changed: now {} (was {}). Nothing was taken. Check and confirm again."
-                        ),
-                        price_text(now_per_unit, decimals),
-                        price_text(was, decimals)
-                    ),
-                );
-            }
-            token_kv(ui, &p, &row.info);
-            // P1: «Price» and when it was read, the tiers, the one the count falls in marked.
-            let tier_now = match quoted {
-                Some(Quote::Total { tier, .. }) => Some(tier),
-                _ => None,
-            };
-            card(&p, Margin::same(12)).fill(p.raised).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = 2.0;
-                kv_row(
-                    ui,
-                    &p,
-                    tr!("Price"),
-                    &format!(tr!("as of {}"), read_at),
-                    sans(12.0, Weight::Regular),
-                );
-                for (from_count, per_unit) in &offer.tiers {
-                    let on = tier_now == Some(*from_count);
-                    let (left, right) = (
-                        if offer.single {
-                            String::new()
-                        } else {
-                            format!(tr!("from {}"), state::written(*from_count, decimals))
-                        },
-                        format!(tr!("{} each"), price_text(*per_unit, decimals)),
-                    );
-                    let frame = egui::Frame::new()
-                        .fill(if on { p.surface } else { p.raised })
-                        .corner_radius(egui::CornerRadius::same(6))
-                        .inner_margin(Margin::symmetric(8, 6));
-                    frame.show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        kv_row(
-                            ui,
-                            &p,
-                            &left,
-                            &right,
-                            mono(
-                                13.0,
-                                if on {
-                                    Weight::SemiBold
-                                } else {
-                                    Weight::Regular
-                                },
-                            ),
-                        );
-                    });
-                }
-            });
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 6.0;
-                field_label(ui, &p, tr!("How much to buy"));
-                text_field(
-                    ui,
-                    &p,
-                    "token-buy-count",
-                    &mut form.count,
-                    "0",
-                    FieldKind::Amount,
-                    |ui| {
-                        ui.label(txt(
-                            &state::name_in_text(&row.info),
-                            13.0,
-                            Weight::Regular,
-                            p.muted,
-                        ));
-                    },
-                );
-                if problem == Some(BuyProblem::NotAmount) && !form.count.trim().is_empty() {
-                    ui.label(txt(
-                        tr!("Not an amount of this token"),
-                        12.0,
-                        Weight::Regular,
-                        p.danger,
-                    ));
-                } else if let Some(Quote::Total { tier, per_unit, .. }) = quoted
-                    && !offer.single
-                {
-                    // Which price applies, under the field (P1).
-                    ui.label(txt(
-                        &format!(
-                            tr!("From {} — {} each"),
-                            state::written(tier, decimals),
-                            price_text(per_unit, decimals)
-                        ),
-                        12.0,
-                        Weight::Regular,
-                        p.muted,
-                    ));
-                }
-            });
+            buy_body(ui, a, form, &view);
             false
         },
     );
@@ -977,6 +803,337 @@ pub(super) fn buy_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut
         form.flow.password.forget();
         tokens.buying = None;
     }
+}
+
+/// BUG-181: what the purchase really took (the price may have come lower than shown): its
+/// History line, the first «Bought» of this token since it was signed.
+fn charged_of(cx: &Ctx, row: &TokenRow, signed: Option<&SignedBuy>) -> Option<i64> {
+    let label = evolite_api::tokens::name_in(&row.info, "en").to_owned();
+    signed.and_then(|s| {
+        cx.wallet()
+            .activity
+            .iter()
+            .filter(|act| act.at + 5 >= s.at)
+            .find(|act| matches!(&act.kind, evolite_api::ActivityKind::TokenBought { token, .. } if *token == label))
+            .map(|act| -act.amount)
+    })
+}
+
+/// BUG-181: the purchase pressed on an old price, settled; the purchase that goes on that click,
+/// if any.
+fn reread_pending(
+    form: &mut BuyState,
+    row: &TokenRow,
+    (count, quoted, problem): (Option<TokenAmount>, Option<Quote>, Option<BuyProblem>),
+    (now_ms, old): (u64, bool),
+) -> Option<Spend> {
+    let mut buy = None;
+    // BUG-181 r2: no fresh price in 30 s (no answer, or the read refused), or another count
+    // typed — the pending purchase is dropped and nothing is sent.
+    if let Some(pending) = form.pending
+        && let Err(said) = pending_holds(pending, count, now_ms)
+    {
+        form.pending = None;
+        form.unchecked = said;
+    }
+    // BUG-181: pressed on an old price, read again now: by the total — the same or less goes on
+    // that click, more is said and waits, what cannot be bought is the form's own refusal.
+    if let Some(Pending { total: shown, .. }) =
+        form.pending.filter(|_| !old && !form.flow.waiting())
+    {
+        form.pending = None;
+        match (after_reread(shown, quoted, problem.is_some()), count) {
+            (Reread::Buy, Some(count)) => {
+                buy = Some(Spend::BuyToken {
+                    token_id: row.info.token_id.clone(),
+                    count,
+                    agreed: shown,
+                });
+            }
+            (Reread::Dearer { now, was }, _) => form.dearer = Some((now, was)),
+            (Reread::Refused, _) | (Reread::Buy, None) => {}
+        }
+    }
+    buy
+}
+
+/// «Bought», with what it took in credits when History has it, and «Done»; whether it was
+/// clicked.
+fn bought_footer(ui: &mut Ui, a: &mut Assets, charged: Option<i64>) -> bool {
+    let p = a.p;
+    let mut close = false;
+    notice(
+        ui,
+        a,
+        "confirmed",
+        p.accent,
+        &charged.map_or_else(
+            || tr!("Bought: the tokens are in the balance.").to_string(),
+            |c| {
+                format!(
+                    tr!("Bought: the tokens are in the balance; {} taken in credits."),
+                    crate::format::amount(c)
+                )
+            },
+        ),
+    );
+    button_row(ui, |ui| {
+        if button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked() {
+            close = true;
+        }
+    });
+    close
+}
+
+/// P1's footer: the password, then «Bought» with «Done», or the error, what refuses the
+/// purchase and the buttons; whether the window closes.
+fn buy_footer(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    form: &mut BuyState,
+    view: &BuyView,
+    buy: &mut Option<Spend>,
+) -> bool {
+    let p = a.p;
+    form.flow
+        .password
+        .field(ui, &p, "token-buy-password", view.ask);
+    match form
+        .result
+        .as_ref()
+        .filter(|_| !form.flow.password.is_wrong())
+    {
+        Some(Ok(())) => return bought_footer(ui, a, view.charged),
+        // BUG-205: it may have gone through: said so, and no repeat.
+        Some(Err(e @ (CoreError::Unclear | CoreError::UnclearWhich))) => {
+            return super::unclear_footer(ui, a, e);
+        }
+        Some(Err(e)) => crate::components::error_notice(
+            ui,
+            a,
+            &crate::text::failed(tr!("Not bought"), e),
+            crate::text::error_details(e).as_deref(),
+        ),
+        None => {}
+    }
+    if let Some(problem) = view.problem.filter(|p| !matches!(p, BuyProblem::NotAmount)) {
+        ui.add(
+            egui::Label::new(txt(
+                &problem_words(problem, view.row, view.from, view.credits),
+                12.0,
+                Weight::Regular,
+                p.danger,
+            ))
+            .wrap(),
+        );
+    }
+    buy_buttons(ui, a, cx, form, view, buy)
+}
+
+/// «Cancel» and «Sign and buy», with «Checking the price…» or «Could not check the price» beside
+/// them; whether «Cancel» was clicked. «Sign and buy» puts the purchase in `buy`, or on an old
+/// price reads it again first.
+fn buy_buttons(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    form: &mut BuyState,
+    view: &BuyView,
+    buy: &mut Option<Spend>,
+) -> bool {
+    let p = a.p;
+    let mut close = false;
+    button_row_spend(ui, |ui| {
+        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
+            close = true;
+        }
+        let ready = !form.flow.waiting()
+            && form.pending.is_none()
+            && view.problem.is_none()
+            && view.total.is_some()
+            && form.flow.password.ready(view.ask);
+        if button_enabled(ui, a, tr!("Sign and buy"), ButtonKind::Primary, None, ready).clicked()
+            && let (Some(count), Some(total)) = (view.count, view.total)
+        {
+            form.dearer = None;
+            form.unchecked = false;
+            if view.old {
+                // R-22, BUG-181: the price is read again first; the purchase goes on
+                // that click unless the total grew.
+                form.pending = Some(Pending {
+                    total,
+                    count,
+                    at_ms: view.now_ms,
+                });
+                form.asked_price = true;
+                cx.send(Command::ReadTokenPrices);
+            } else {
+                *buy = Some(Spend::BuyToken {
+                    token_id: view.row.info.token_id.clone(),
+                    count,
+                    agreed: total,
+                });
+            }
+        }
+        if form.pending.is_some() {
+            ui.label(txt(
+                tr!("Checking the price…"),
+                12.0,
+                Weight::Regular,
+                p.muted,
+            ));
+        } else if form.unchecked {
+            ui.label(txt(
+                tr!("Could not check the price — try again."),
+                12.0,
+                Weight::Regular,
+                p.danger,
+            ));
+        }
+    });
+    close
+}
+
+/// P1's body: the notices that the price grew (BUG-181, P2), which token, the price card and the
+/// count to buy.
+fn buy_body(ui: &mut Ui, a: &mut Assets, form: &mut BuyState, view: &BuyView) {
+    let p = a.p;
+    let decimals = view.decimals;
+    ui.spacing_mut().item_spacing.y = 10.0;
+    // BUG-181: the price read again came dearer: nothing was sent.
+    if let Some((now, was)) = form.dearer {
+        notice(
+            ui,
+            a,
+            "warning",
+            p.danger,
+            &format!(
+                tr!("The price grew: now {} (was {}) — check and sign again."),
+                crate::format::amount(purchase_total_duffs(now) as i64),
+                crate::format::amount(purchase_total_duffs(was) as i64)
+            ),
+        );
+    }
+    // P2: the price grew before the purchase was written.
+    if let (Some(was), Some(now_per_unit)) = (form.was, view.offer.tiers.first().map(|t| t.1)) {
+        notice(
+            ui,
+            a,
+            "warning",
+            p.danger,
+            &format!(
+                tr!(
+                    "The price changed: now {} (was {}). Nothing was taken. Check and confirm again."
+                ),
+                price_text(now_per_unit, decimals),
+                price_text(was, decimals)
+            ),
+        );
+    }
+    token_kv(ui, &p, &view.row.info);
+    price_card(ui, &p, view);
+    count_field(ui, &p, form, view);
+}
+
+/// P1: «Price» and when it was read, the tiers, the one the count falls in marked.
+fn price_card(ui: &mut Ui, p: &crate::theme::Palette, view: &BuyView) {
+    let (offer, decimals) = (view.offer, view.decimals);
+    let tier_now = match view.quoted {
+        Some(Quote::Total { tier, .. }) => Some(tier),
+        _ => None,
+    };
+    card(p, Margin::same(12)).fill(p.raised).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 2.0;
+        kv_row(
+            ui,
+            p,
+            tr!("Price"),
+            &format!(tr!("as of {}"), view.read_at),
+            sans(12.0, Weight::Regular),
+        );
+        for (from_count, per_unit) in &offer.tiers {
+            let on = tier_now == Some(*from_count);
+            let (left, right) = (
+                if offer.single {
+                    String::new()
+                } else {
+                    format!(tr!("from {}"), state::written(*from_count, decimals))
+                },
+                format!(tr!("{} each"), price_text(*per_unit, decimals)),
+            );
+            let frame = egui::Frame::new()
+                .fill(if on { p.surface } else { p.raised })
+                .corner_radius(egui::CornerRadius::same(6))
+                .inner_margin(Margin::symmetric(8, 6));
+            frame.show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                kv_row(
+                    ui,
+                    p,
+                    &left,
+                    &right,
+                    mono(
+                        13.0,
+                        if on {
+                            Weight::SemiBold
+                        } else {
+                            Weight::Regular
+                        },
+                    ),
+                );
+            });
+        }
+    });
+}
+
+/// «How much to buy», with the token's name in the field, and under it «Not an amount» or which
+/// price applies (P1).
+fn count_field(ui: &mut Ui, p: &crate::theme::Palette, form: &mut BuyState, view: &BuyView) {
+    let decimals = view.decimals;
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 6.0;
+        field_label(ui, p, tr!("How much to buy"));
+        text_field(
+            ui,
+            p,
+            "token-buy-count",
+            &mut form.count,
+            "0",
+            FieldKind::Amount,
+            |ui| {
+                ui.label(txt(
+                    &state::name_in_text(&view.row.info),
+                    13.0,
+                    Weight::Regular,
+                    p.muted,
+                ));
+            },
+        );
+        if view.problem == Some(BuyProblem::NotAmount) && !form.count.trim().is_empty() {
+            ui.label(txt(
+                tr!("Not an amount of this token"),
+                12.0,
+                Weight::Regular,
+                p.danger,
+            ));
+        } else if let Some(Quote::Total { tier, per_unit, .. }) = view.quoted
+            && !view.offer.single
+        {
+            // Which price applies, under the field (P1).
+            ui.label(txt(
+                &format!(
+                    tr!("From {} — {} each"),
+                    state::written(tier, decimals),
+                    price_text(per_unit, decimals)
+                ),
+                12.0,
+                Weight::Regular,
+                p.muted,
+            ));
+        }
+    });
 }
 
 /// BUG-249: P1's summary, pinned over the password: the total, the fee or «top up», the credits

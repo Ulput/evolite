@@ -405,10 +405,6 @@ fn request_field(
     }
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
 pub fn receive(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ReceiveForm) {
     // FEAT-0044: the message window, when «Sign a message» opened it.
     crate::screens::message::window(ui, a, cx);
@@ -427,216 +423,242 @@ pub fn receive(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ReceiveForm
     if let Some(end) = form.scroll_to_end {
         scroll = scroll.vertical_scroll_offset(end);
     }
-    let out = scroll
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 24.0;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                for (i, t) in all.iter().enumerate() {
-                    if option_card(ui, a, t.icon, &t.title, "", i == form.target).clicked() {
-                        form.target = i;
-                    }
-                }
-            });
+    let out = scroll.show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 24.0;
+        target_choice(ui, a, form, &all);
 
-            let t = &all[form.target];
-            let rate = crate::fiat_lines::Rate::now(cx.now.timestamp());
-            let amount = form.requested(rate.as_ref());
-            let uri = payment_uri(&t.value, amount, &form.label);
-            // No address yet (the keys are being read): no QR and nothing to copy — a QR without
-            // its address says nothing of what it holds (BUG-74 №1).
-            let ready = !t.value.trim().is_empty();
-            let qr_payload = if t.uri {
-                uri.as_str()
+        let t = &all[form.target];
+        let rate = crate::fiat_lines::Rate::now(cx.now.timestamp());
+        let amount = form.requested(rate.as_ref());
+        let uri = payment_uri(&t.value, amount, &form.label);
+        // No address yet (the keys are being read): no QR and nothing to copy — a QR without
+        // its address says nothing of what it holds (BUG-74 №1).
+        let ready = !t.value.trim().is_empty();
+        let qr_payload = if t.uri {
+            uri.as_str()
+        } else {
+            t.value.as_str()
+        };
+
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 32.0;
+            if ready {
+                qr_card(ui, &p, qr_payload);
             } else {
-                t.value.as_str()
-            };
-
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 32.0;
-                if ready {
-                    qr_card(ui, &p, qr_payload);
-                } else {
-                    qr_waiting(ui, &p);
-                }
-                ui.vertical(|ui| {
-                    ui.set_width(ui.available_width());
-                    ui.spacing_mut().item_spacing.y = 16.0;
-                    // Its letters, not the air of the font's ascent above them, start at the
-                    // QR's top edge (FEAT-0034 item 4).
-                    let label = egui::WidgetText::from(txt(&t.label, 13.0, Weight::Medium, p.muted))
-                        .into_galley(
-                            ui,
-                            Some(egui::TextWrapMode::Wrap),
-                            ui.available_width(),
-                            egui::TextStyle::Body,
-                        );
-                    ui.add_space(-ink_top(&label));
-                    ui.add(egui::Label::new(label));
-                    if ready {
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(crate::i18n::t(&t.value))
-                                    .font(mono(20.0, Weight::Medium))
-                                    .color(p.text)
-                                    .line_height(Some(28.0)),
-                            )
-                            .wrap(),
-                        );
-                    } else {
-                        ui.add(
-                            crate::components::para(
-                                    tr!(
-                                        "Preparing the address from the wallet keys — no network needed, usually a second."
-                                    ),
-                                    14.0,
-                                    Weight::Regular,
-                                    p.muted,
-                                )
-                                .line_height(20.0),
-                        );
-                    }
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 10.0;
-                        let copy = if t.name {
-                            tr!("Copy name")
-                        } else {
-                            tr!("Copy address")
-                        };
-                        // "Copied" for a moment on the button that copied (what it copies is its id:
-                        // another target or amount is a fresh button).
-                        let ctx = ui.ctx().clone();
-                        let label = |name: &'static str, what: &str| {
-                            if crate::clipboard::just_copied(&ctx, copy_id(what)) {
-                                tr!("Copied")
-                            } else {
-                                name
-                            }
-                        };
-                        if button_enabled(
-                            ui,
-                            a,
-                            label(copy, &t.value),
-                            ButtonKind::Secondary,
-                            None,
-                            ready,
-                        )
-                        .clicked()
-                        {
-                            crate::clipboard::copy_answered(
-                                ui.ctx(),
-                                t.value.clone(),
-                                copy_id(&t.value),
-                            );
-                        }
-                        if t.uri
-                            && button_enabled(
-                                ui,
-                                a,
-                                label(tr!("dash: link"), &uri),
-                                ButtonKind::Secondary,
-                                None,
-                                ready,
-                            )
-                            .on_hover_text(crate::i18n::t(&uri).into_owned())
-                            .clicked()
-                        {
-                            crate::clipboard::copy_answered(ui.ctx(), uri.clone(), copy_id(&uri));
-                        }
-                        // FEAT-0044 (UC-1): signing with the address shown, behind the switch.
-                        if t.uri
-                            && cx.advanced()
-                            && button_enabled(
-                                ui,
-                                a,
-                                tr!("Sign a message"),
-                                ButtonKind::Ghost,
-                                None,
-                                ready,
-                            )
-                            .clicked()
-                        {
-                            crate::screens::message::open(
-                                ui.ctx(),
-                                crate::screens::message::Tab::Sign,
-                                &t.value,
-                            );
-                        }
-                    });
-                    if t.uri {
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 6.0;
-                            field_label(ui, &p, tr!("Request an amount (optional)"));
-                            request_field(ui, &p, form, rate.as_ref(), amount);
-                            let typed = if form.in_currency && rate.as_ref().is_some_and(|r| r.fresh) {
-                                &form.fiat
-                            } else {
-                                &form.amount
-                            };
-                            if !typed.trim().is_empty() && amount.is_none() {
-                                ui.label(txt(
-                                    tr!("Enter an amount, e.g. 0.25"),
-                                    12.0,
-                                    Weight::Regular,
-                                    p.danger,
-                                ));
-                            }
-                        });
-                        label_field(ui, &p, &mut form.label);
-                    }
-                    notice(ui, a, t.note_icon, p.muted, t.note);
-                    ui.add(
-                        crate::components::para(t.footer, 12.0, Weight::Regular, p.muted).line_height(18.0),
-                    );
-                });
-            });
-
-            // "Old addresses keep working": here they are, with what is left on each.
-            let past = if t.uri {
-                form.past(&cx.wallet().activity, &t.value)
-            } else {
-                std::rc::Rc::from([])
-            };
-            if !past.is_empty() {
-                let now = cx.now;
-                // Not checked in this sync: the coins may have moved since (BUG-77).
-                let checked = cx.wallet().balances.core_as_of.is_none();
-                let coins = form.coins.as_deref();
-                let width = ui.available_width();
-                let mut open_all = false;
-                crate::components::list_card_with(
-                    ui,
-                    a,
-                    width,
-                    (tr!("Earlier addresses"), tr!("still receive payments")),
-                    // The app's one «Hide amounts», as an icon (FEAT-0007).
-                    |ui, a| {
-                        crate::components::amount_toggle(ui, a, true);
-                    },
-                    |ui, a| {
-                        // 1 px less than the card's 10: the first row keeps 6 px from the eye's
-                        // hover (designer's r1).
-                        ui.add_space(-1.0);
-                        for old in past.iter().take(PAST_SHOWN) {
-                            past_row(ui, a, old, coins, checked, now);
-                        }
-                        // UC-1: more than the tile holds — the whole list, counted.
-                        if past.len() > PAST_SHOWN {
-                            ui.add_space(4.0);
-                            let label = format!(tr!("Show all ({})"), past.len());
-                            open_all = crate::components::text_action(ui, a, "chevron-down", &label)
-                                .clicked();
-                        }
-                    },
-                );
-                if open_all {
-                    form.earlier = Some(EarlierList::default());
-                }
+                qr_waiting(ui, &p);
             }
+            ui.vertical(|ui| {
+                address_column(ui, a, cx, form, t, &uri, rate.as_ref(), amount, ready);
+            });
         });
+
+        earlier_addresses(ui, a, cx, form, t);
+    });
     // Kept at the end next frame: what is there to scroll, from this frame's sizes.
     if form.scroll_to_end.is_some() {
         form.scroll_to_end = Some((out.content_size.y - out.inner_rect.height()).max(0.0));
+    }
+}
+
+/// The cards to choose what to receive to (the address, the name, …), side by side.
+fn target_choice(ui: &mut Ui, a: &mut Assets, form: &mut ReceiveForm, all: &[Target]) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        for (i, t) in all.iter().enumerate() {
+            if option_card(ui, a, t.icon, &t.title, "", i == form.target).clicked() {
+                form.target = i;
+            }
+        }
+    });
+}
+
+/// Beside the QR: the address (or a note while it is prepared), the copy buttons, the amount
+/// and label asked for, and the notes under them.
+#[allow(clippy::too_many_arguments)]
+fn address_column(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    form: &mut ReceiveForm,
+    t: &Target,
+    uri: &str,
+    rate: Option<&crate::fiat_lines::Rate>,
+    amount: Option<Duffs>,
+    ready: bool,
+) {
+    let p = a.p;
+    ui.set_width(ui.available_width());
+    ui.spacing_mut().item_spacing.y = 16.0;
+    // Its letters, not the air of the font's ascent above them, start at the
+    // QR's top edge (FEAT-0034 item 4).
+    let label = egui::WidgetText::from(txt(&t.label, 13.0, Weight::Medium, p.muted)).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Wrap),
+        ui.available_width(),
+        egui::TextStyle::Body,
+    );
+    ui.add_space(-ink_top(&label));
+    ui.add(egui::Label::new(label));
+    if ready {
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(crate::i18n::t(&t.value))
+                    .font(mono(20.0, Weight::Medium))
+                    .color(p.text)
+                    .line_height(Some(28.0)),
+            )
+            .wrap(),
+        );
+    } else {
+        ui.add(
+            crate::components::para(
+                tr!(
+                    "Preparing the address from the wallet keys — no network needed, usually a second."
+                ),
+                14.0,
+                Weight::Regular,
+                p.muted,
+            )
+            .line_height(20.0),
+        );
+    }
+    ui.horizontal(|ui| copy_buttons(ui, a, cx, t, uri, ready));
+    if t.uri {
+        ui.vertical(|ui| request_lines(ui, &p, form, rate, amount));
+        label_field(ui, &p, &mut form.label);
+    }
+    notice(ui, a, t.note_icon, p.muted, t.note);
+    ui.add(crate::components::para(t.footer, 12.0, Weight::Regular, p.muted).line_height(18.0));
+}
+
+/// «Copy address» (or «Copy name»), «dash: link» and, behind the switch, «Sign a message».
+fn copy_buttons(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, t: &Target, uri: &str, ready: bool) {
+    ui.spacing_mut().item_spacing.x = 10.0;
+    let copy = if t.name {
+        tr!("Copy name")
+    } else {
+        tr!("Copy address")
+    };
+    // "Copied" for a moment on the button that copied (what it copies is its id:
+    // another target or amount is a fresh button).
+    let ctx = ui.ctx().clone();
+    let label = |name: &'static str, what: &str| {
+        if crate::clipboard::just_copied(&ctx, copy_id(what)) {
+            tr!("Copied")
+        } else {
+            name
+        }
+    };
+    if button_enabled(
+        ui,
+        a,
+        label(copy, &t.value),
+        ButtonKind::Secondary,
+        None,
+        ready,
+    )
+    .clicked()
+    {
+        crate::clipboard::copy_answered(ui.ctx(), t.value.clone(), copy_id(&t.value));
+    }
+    if t.uri
+        && button_enabled(
+            ui,
+            a,
+            label(tr!("dash: link"), uri),
+            ButtonKind::Secondary,
+            None,
+            ready,
+        )
+        .on_hover_text(crate::i18n::t(uri).into_owned())
+        .clicked()
+    {
+        crate::clipboard::copy_answered(ui.ctx(), uri.to_owned(), copy_id(uri));
+    }
+    // FEAT-0044 (UC-1): signing with the address shown, behind the switch.
+    if t.uri
+        && cx.advanced()
+        && button_enabled(ui, a, tr!("Sign a message"), ButtonKind::Ghost, None, ready).clicked()
+    {
+        crate::screens::message::open(ui.ctx(), crate::screens::message::Tab::Sign, &t.value);
+    }
+}
+
+/// «Request an amount (optional)»: its field, and the hint when what is typed is no amount.
+fn request_lines(
+    ui: &mut Ui,
+    p: &crate::theme::Palette,
+    form: &mut ReceiveForm,
+    rate: Option<&crate::fiat_lines::Rate>,
+    amount: Option<Duffs>,
+) {
+    ui.spacing_mut().item_spacing.y = 6.0;
+    field_label(ui, p, tr!("Request an amount (optional)"));
+    request_field(ui, p, form, rate, amount);
+    let typed = if form.in_currency && rate.is_some_and(|r| r.fresh) {
+        &form.fiat
+    } else {
+        &form.amount
+    };
+    if !typed.trim().is_empty() && amount.is_none() {
+        ui.label(txt(
+            tr!("Enter an amount, e.g. 0.25"),
+            12.0,
+            Weight::Regular,
+            p.danger,
+        ));
+    }
+}
+
+/// "Old addresses keep working": here they are, with what is left on each — a few on the card,
+/// «Show all (n)» for the rest.
+fn earlier_addresses(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    form: &mut ReceiveForm,
+    t: &Target,
+) {
+    let past = if t.uri {
+        form.past(&cx.wallet().activity, &t.value)
+    } else {
+        std::rc::Rc::from([])
+    };
+    if !past.is_empty() {
+        let now = cx.now;
+        // Not checked in this sync: the coins may have moved since (BUG-77).
+        let checked = cx.wallet().balances.core_as_of.is_none();
+        let coins = form.coins.as_deref();
+        let width = ui.available_width();
+        let mut open_all = false;
+        crate::components::list_card_with(
+            ui,
+            a,
+            width,
+            (tr!("Earlier addresses"), tr!("still receive payments")),
+            // The app's one «Hide amounts», as an icon (FEAT-0007).
+            |ui, a| {
+                crate::components::amount_toggle(ui, a, true);
+            },
+            |ui, a| {
+                // 1 px less than the card's 10: the first row keeps 6 px from the eye's
+                // hover (designer's r1).
+                ui.add_space(-1.0);
+                for old in past.iter().take(PAST_SHOWN) {
+                    past_row(ui, a, old, coins, checked, now);
+                }
+                // UC-1: more than the tile holds — the whole list, counted.
+                if past.len() > PAST_SHOWN {
+                    ui.add_space(4.0);
+                    let label = format!(tr!("Show all ({})"), past.len());
+                    open_all =
+                        crate::components::text_action(ui, a, "chevron-down", &label).clicked();
+                }
+            },
+        );
+        if open_all {
+            form.earlier = Some(EarlierList::default());
+        }
     }
 }
 

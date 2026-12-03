@@ -617,10 +617,23 @@ impl App {
 
     #[allow(
         clippy::cognitive_complexity,
-        clippy::too_many_lines,
         reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
     )]
     pub(super) fn dev_snapshot(&mut self, ctx: &egui::Context) {
+        self.snapshot_coins_and_history();
+        self.snapshot_identity_and_contacts();
+        self.snapshot_wallet_state();
+        self.snapshot_identities_and_funding();
+        self.snapshot_identity_keys();
+        self.snapshot_contacts_and_fees();
+        self.snapshot_coins_and_sync();
+        self.snapshot_banners_and_notes();
+        self.snapshot_pause();
+        self.open_real_preset(ctx);
+    }
+
+    /// `dev_snapshot`: the many-coins balances, the earlier addresses' lines and the day of mixing.
+    fn snapshot_coins_and_history(&mut self) {
         if self.dev.many_coins_preset
             && let Some(w) = self.snapshot.as_mut().and_then(|s| s.wallet.as_mut())
         {
@@ -655,6 +668,11 @@ impl App {
                 }
             }
         }
+    }
+
+    /// `dev_snapshot`: no identity, one from the pool, contested names, a contest and a contact's
+    /// dialog opened.
+    fn snapshot_identity_and_contacts(&mut self) {
         if let Some(which) = self.dev.no_identity_preset
             && let Some(s) = self.snapshot.as_mut()
         {
@@ -732,6 +750,11 @@ impl App {
                 self.dev.contact_preset = None;
             }
         }
+    }
+
+    /// `dev_snapshot`: no other wallets, an old rate, a stopped creation, a stuck payment and the
+    /// Core balance.
+    fn snapshot_wallet_state(&mut self) {
         if self.dev.empty_here_preset
             && let Some(s) = self.snapshot.as_mut()
         {
@@ -773,6 +796,11 @@ impl App {
                 }
             }
         }
+    }
+
+    /// `dev_snapshot`: long-named identities, the second one, unfinished top-ups and the tokens'
+    /// state.
+    fn snapshot_identities_and_funding(&mut self) {
         if self.dev.long_identities_preset
             && let Some(w) = self.snapshot.as_mut().and_then(|s| s.wallet.as_mut())
             && let Some(first) = w.identities.first()
@@ -836,6 +864,11 @@ impl App {
         {
             tokens_state(s, name);
         }
+    }
+
+    /// `dev_snapshot`: the identity's keys — a foreign one, no decryption, sign-in or encryption
+    /// key.
+    fn snapshot_identity_keys(&mut self) {
         if self.dev.foreign_key_preset
             && let Some(key) = self
                 .snapshot
@@ -877,6 +910,11 @@ impl App {
             id.keys
                 .retain(|k| k.purpose != evolite_api::KeyPurpose::Encryption);
         }
+    }
+
+    /// `dev_snapshot`: a broken channel, an unknown fee, the password for each payment and a part
+    /// not to sign for.
+    fn snapshot_contacts_and_fees(&mut self) {
         if self.dev.broken_channel_preset
             && let Some(w) = self.snapshot.as_mut().and_then(|s| s.wallet.as_mut())
         {
@@ -905,13 +943,16 @@ impl App {
         {
             w.password_each_send = true;
         }
-        // `--screen overview-syncing` / `send-syncing`: in the middle of the block filters, as a
-        // restored wallet on testnet is for minutes.
         if self.dev.unsignable_preset
             && let Some(w) = self.snapshot.as_mut().and_then(|s| s.wallet.as_mut())
         {
             w.fees.core_unsignable = 100_000;
         }
+    }
+
+    /// `dev_snapshot`: the coins a lock takes, an unchecked Core balance, the sync's state and the
+    /// pool not read.
+    fn snapshot_coins_and_sync(&mut self) {
         if let Some(many) = self.dev.lock_coins_preset
             && let Some(w) = self.snapshot.as_mut().and_then(|s| s.wallet.as_mut())
         {
@@ -947,6 +988,8 @@ impl App {
             s.sync.stage = evolite_api::SyncStage::Done;
             s.sync.stale_minutes = Some(minutes);
         }
+        // `--screen overview-syncing` / `send-syncing`: in the middle of the block filters, as a
+        // restored wallet on testnet is for minutes.
         if self.dev.syncing_preset
             && let Some(s) = self.snapshot.as_mut()
         {
@@ -973,6 +1016,11 @@ impl App {
                 w.balances.shielded = 0;
             }
         }
+    }
+
+    /// `dev_snapshot`: the notes' error, files set aside, incomplete details, a long note and a
+    /// long name.
+    fn snapshot_banners_and_notes(&mut self) {
         if let Some(e) = self.dev.notes_error
             && let Some(w) = self.snapshot.as_mut().and_then(|s| s.wallet.as_mut())
         {
@@ -1023,6 +1071,11 @@ impl App {
                 ours: None,
             };
         }
+    }
+
+    /// `dev_snapshot`: a `*-wait` preset's pause — one wallet, wrong tries, the wait and the
+    /// password asked.
+    fn snapshot_pause(&mut self) {
         if let Some(pp) = &self.dev.pause_preset
             && let Some(s) = self.snapshot.as_mut()
         {
@@ -1049,7 +1102,6 @@ impl App {
                 w.password_each_send = true;
             }
         }
-        self.open_real_preset(ctx);
     }
 
     /// `--open activity-card`, `edit-profile` and `contact-profile`: the newest operation's card,
@@ -1079,11 +1131,50 @@ impl App {
     /// settings saved in the data folder are read (`--open` reads them too).
     #[allow(
         clippy::cognitive_complexity,
-        clippy::too_many_lines,
         reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
     )]
     pub(super) fn apply_presets(&mut self, ctx: &egui::Context, dev: &DevLaunch, demo: bool) {
-        let real_shot = dev.real_shot;
+        self.preset_mode_and_requests(dev);
+        self.preset_history_filters(ctx, dev);
+        self.preset_history_cards(ctx, dev);
+        self.preset_history_notes(ctx, dev);
+        self.preset_send_confirm(dev);
+        if demo {
+            self.preset_send_form(dev);
+            self.preset_send_from_address(dev);
+            self.preset_send_coins(dev);
+            self.preset_send_lookalike_and_fiat(dev);
+            self.preset_receive(dev);
+            self.preset_send_sources(dev);
+        }
+        self.preset_send_qr_menu(dev);
+        self.preset_edit_profile(dev);
+        self.preset_top_up(dev);
+        self.preset_fund_address(dev);
+        self.preset_names(dev);
+        self.preset_create_identity_pool(dev);
+        self.preset_contacts(dev);
+        self.preset_pool(dev);
+        self.preset_tokens_send_claim_buy(dev);
+        self.preset_tokens_issuer(dev);
+        self.preset_tokens_add(dev);
+        self.preset_network(dev);
+        self.preset_identity_keys(dev);
+        self.preset_collection(dev);
+        let report = dev.preset("report") || dev.preset("report-letter");
+        self.preset_settings_section(dev, report);
+        self.preset_workshop_on(dev);
+        self.preset_workshop_model(dev);
+        self.preset_workshop_series(dev);
+        self.preset_workshop_review_and_collection(dev);
+        self.preset_create_identity(dev);
+        self.preset_settings_dialogs(dev, report);
+        self.preset_wallets(dev);
+    }
+
+    /// `apply_presets`: the mode's question, the Advanced-only screens, an app link and App
+    /// Connect's requests.
+    fn preset_mode_and_requests(&mut self, dev: &DevLaunch) {
         let preset = |name: &str| dev.preset(name);
         // FEAT-0050 UC-1: a screen of the mockups is drawn as after the first run's question;
         // `--screen first-run-mode` shows the question (and `--demo` alone asks, as a first run).
@@ -1133,6 +1224,12 @@ impl App {
         .into_iter()
         .find(|(name, _)| preset(name))
         .map(|(_, what)| what);
+    }
+
+    /// `apply_presets`: History's filters, layers and the days of mixing.
+    fn preset_history_filters(&mut self, ctx: &egui::Context, dev: &DevLaunch) {
+        let real_shot = dev.real_shot;
+        let preset = |name: &str| dev.preset(name);
         // `--screen activity-card`: History with an operation's card open (24).
         if preset("activity-card") && !real_shot {
             screens::open_card(ctx, 3);
@@ -1176,6 +1273,12 @@ impl App {
             f.status = Some(screens::activity_filters::Status::Pending);
             f.kinds = screens::activity_filters::kind::NAMES;
         }
+    }
+
+    /// `apply_presets`: an operation's card opened in History.
+    fn preset_history_cards(&mut self, ctx: &egui::Context, dev: &DevLaunch) {
+        let real_shot = dev.real_shot;
+        let preset = |name: &str| dev.preset(name);
         // FEAT-0005a: a transfer between own addresses (mockup 01) and a payment in.
         if preset("activity-card-self") && !real_shot {
             screens::open_card(ctx, 17);
@@ -1213,6 +1316,12 @@ impl App {
                 screens::open_card(ctx, line);
             }
         }
+    }
+
+    /// `apply_presets`: the notes and tax categories in History and an operation's card.
+    fn preset_history_notes(&mut self, ctx: &egui::Context, dev: &DevLaunch) {
+        let real_shot = dev.real_shot;
+        let preset = |name: &str| dev.preset(name);
         // FEAT-0003: the notes in History and in an operation's card (Figma 05, 24; the designer's
         // frames 2, 4-7). The demo's note is the core's example, in the interface's language.
         if !real_shot {
@@ -1262,6 +1371,11 @@ impl App {
                     crate::i18n::t_in(crate::i18n::current(), tr!("logo")).into_owned();
             }
         }
+    }
+
+    /// `apply_presets`: Send's last look asked for, and the payment to three.
+    fn preset_send_confirm(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
         // `--screen send-confirm`: the last look asks where the payment goes, as a click does.
         if preset("send-confirm")
             || preset("send-confirm-note")
@@ -1300,263 +1414,297 @@ impl App {
             self.send.suggested = None;
             self.send.confirming = true;
         }
-        if demo {
-            // `--screen send-confirm` opens the last look before signing.
-            self.send.confirming = preset("send-many-confirm")
-                || preset("send-confirm")
-                || preset("send-confirm-note")
-                || preset("send-confirm-link")
-                || preset("send-confirm-wait");
-            // `--screen send-done` (BUG-169 S4): just after a payment — the form cleared, the
-            // network's answer on it, «Done» in place of «Check and send».
-            if preset("send-done") {
-                self.send.recipient.clear();
-                self.send.amount.clear();
-                self.send.result = Some(Ok(evolite_api::SentPayment {
-                    txid: "4f1c9e2b7a5d3086c1e4f7a2b9d0c3e6f8a1b4d7c0e3f6a9b2c5d8e1f4a7b0c3".into(),
-                    amount: 25_000_000,
-                    fee: 227,
-                    relayed: true,
-                }));
-            }
-            // FEAT-0006: what a QR leaves in the form (Figma 02, 04, 09).
-            const LINK: &str =
-                "dash:yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f?amount=0.25&label=Invoice%2014";
-            if preset("send-qr-filled") {
-                self.send.take_link(LINK);
-                // The frame sets how amounts are written after this: shown as the example is.
-                self.send.suggested = crate::format::parse_amount(&self.send.amount);
-            } else if preset("send-confirm-link") {
-                self.send.take_link(
-                    "dash:yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f?user=alice&label=Invoice%2014",
-                );
-            } else if preset("send-qr-error") {
-                self.send.recipient.clear();
-                self.send.take_scan(&crate::qr_scan::Scanned::NoQr);
-            }
-            // `--screen send-note`, `send-confirm-note`: a note typed (Figma 03); `send-note-limit`:
-            // more pasted than a note holds, cut and said so (the designer's frame 8).
-            if preset("send-note") || preset("send-confirm-note") {
-                self.send.type_note(&crate::i18n::t_in(
-                    crate::i18n::current(),
-                    tr!("For the logo design"),
-                ));
-            } else if preset("send-note-limit") {
-                let long = crate::i18n::t_in(
-                    crate::i18n::current(),
-                    tr!(
-                        "For the logo, business cards and letterhead design: invoice no. 14 of 30 October, the second stage under contract no. 7, the advance received, the rest by 15 November"
-                    ),
-                );
-                self.send.type_note(&format!("{long} {long}"));
-            }
-            // `--screen send-contact`: a name that is not a contact yet (21).
-            // `--screen send-book`: nothing typed yet, the address book offered.
-            if preset("send-contact") {
-                self.send.recipient = "@carol".into();
-            } else if preset("send-book") || preset("names-offline") {
-                self.send.recipient.clear();
-            }
-            // FEAT-0015: paying from the Platform addresses: a transfer, a withdrawal costing much of
-            // its amount, one to a foreign Core address, a top-up of the identity, the last look.
-            let theirs = on_this_network("qqmz8fh2wl5c9u4hyrq3m4n0t7k2vx6s4u6aznp");
-            let from_address = [
-                ("send-from-address", theirs.as_str(), 5_000_000),
-                ("address-confirm", theirs.as_str(), 5_000_000),
-                (
-                    "address-withdraw-warning",
-                    "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f2c",
-                    2_000_000,
+    }
+
+    /// `apply_presets`, demo: the last look opened, a payment just sent, a QR's link, a note and
+    /// the recipient.
+    fn preset_send_form(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
+        // `--screen send-confirm` opens the last look before signing.
+        self.send.confirming = preset("send-many-confirm")
+            || preset("send-confirm")
+            || preset("send-confirm-note")
+            || preset("send-confirm-link")
+            || preset("send-confirm-wait");
+        // `--screen send-done` (BUG-169 S4): just after a payment — the form cleared, the
+        // network's answer on it, «Done» in place of «Check and send».
+        if preset("send-done") {
+            self.send.recipient.clear();
+            self.send.amount.clear();
+            self.send.result = Some(Ok(evolite_api::SentPayment {
+                txid: "4f1c9e2b7a5d3086c1e4f7a2b9d0c3e6f8a1b4d7c0e3f6a9b2c5d8e1f4a7b0c3".into(),
+                amount: 25_000_000,
+                fee: 227,
+                relayed: true,
+            }));
+        }
+        // FEAT-0006: what a QR leaves in the form (Figma 02, 04, 09).
+        const LINK: &str = "dash:yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f?amount=0.25&label=Invoice%2014";
+        if preset("send-qr-filled") {
+            self.send.take_link(LINK);
+            // The frame sets how amounts are written after this: shown as the example is.
+            self.send.suggested = crate::format::parse_amount(&self.send.amount);
+        } else if preset("send-confirm-link") {
+            self.send
+                .take_link("dash:yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f?user=alice&label=Invoice%2014");
+        } else if preset("send-qr-error") {
+            self.send.recipient.clear();
+            self.send.take_scan(&crate::qr_scan::Scanned::NoQr);
+        }
+        // `--screen send-note`, `send-confirm-note`: a note typed (Figma 03); `send-note-limit`:
+        // more pasted than a note holds, cut and said so (the designer's frame 8).
+        if preset("send-note") || preset("send-confirm-note") {
+            self.send.type_note(&crate::i18n::t_in(
+                crate::i18n::current(),
+                tr!("For the logo design"),
+            ));
+        } else if preset("send-note-limit") {
+            let long = crate::i18n::t_in(
+                crate::i18n::current(),
+                tr!(
+                    "For the logo, business cards and letterhead design: invoice no. 14 of 30 October, the second stage under contract no. 7, the advance received, the rest by 15 November"
                 ),
-                (
-                    "address-withdraw-foreign",
-                    "yMrDQWqicXKL8xdJg23oYVVqKNtm5AwvXQ",
-                    2_000_000,
-                ),
-                ("address-top-up", "@satoshi", 1_000_000),
-                ("address-top-up-foreign", "@alice", 1_000_000),
-            ];
-            if let Some((name, to, amount)) = from_address.into_iter().find(|(n, ..)| preset(n)) {
-                self.send.replace(screens::send::SendForm::paying(
-                    evolite_api::Source::PlatformAddress,
-                    to.into(),
-                ));
-                self.send.amount = crate::format::input_text(amount);
-                self.send.suggested = Some(amount);
-                self.send.confirming = name == "address-confirm";
-            }
-            // Core to someone else's Platform address (frame 15): the way there from elsewhere.
-            if preset("core-to-platform-address") {
-                self.send.recipient = on_this_network("qqmz8fh2wl5c9u4hyrq3m4n0t7k2vx6s4u6aznp");
-            }
-            // FEAT-0015 stage 2 (frame 14): Core to the wallet's own Platform address — a top-up of it.
-            if preset("send-fund-own") {
-                self.send.recipient = on_this_network("qq7x4m9n2r8v5k3j6h0w4p2s8d5f7g9l3c0zq");
-                self.send.amount = crate::format::input_text(10_000_000);
-            }
-            // `--screen send-pool-unread` / `send-pool-unknown`: from the pool, to an address: the card,
-            // the line under the row, «Left» and the button (BUG-113).
-            // FEAT-0013: «Coins» on Send (F1–F3, P1) and its dialog (CC1–CC4), over the demo's
-            // coins (`evolite_core::demo_coins::demo_coins`: n-th coin `<n repeated>:<n % 3>`).
-            let coin = |n: u8| format!("{}:{}", format!("{n:02x}").repeat(32), n % 3);
-            let coins_preset = [
-                ("send-coins", &[][..], 0, false),
-                ("send-coins-chosen", &[5u8, 6, 7][..], 12_000_000, false),
-                ("send-coins-name", &[][..], 5_000_000, false),
-                ("send-coins-confirm", &[5u8, 6, 7][..], 12_000_000, false),
-                // BUG-122: the tallest last look — coins, the password, a look-alike address.
-                ("send-confirm-tall", &[5u8, 6, 7][..], 12_000_000, false),
-                ("coins-manual", &[4u8, 5][..], 5_000_000, true),
-                ("coins-auto", &[][..], 5_000_000, true),
-                ("coins-not-enough", &[6u8, 7][..], 20_000_000, true),
-                ("coins-spent", &[6u8, 9][..], 5_000_000, true),
-                // FEAT-0030 CC-M1, CC-M2: a coin not fully mixed alone, and with an ordinary one.
-                ("coins-mixed", &[10u8][..], 500_000, true),
-                ("coins-mixed-refused", &[4u8, 10][..], 500_000, true),
-                // TECH-bug-prevention (г): over 300 coins (`many_coins`), the chosen ones below.
-                ("coins-many", &[][..], 50_000_000, true),
-                ("send-coins-many", &[][..], 50_000_000, false),
-            ];
-            if let Some((name, chosen, amount, dialog)) =
-                coins_preset.into_iter().find(|(n, ..)| preset(n))
-            {
-                self.send.recipient = if name == "send-coins-name" {
-                    "@alice".into()
-                } else if name == "send-confirm-tall" {
-                    self.core.send(Command::PreviewPayment {
-                        to: LOOKALIKE.into(),
-                    });
-                    LOOKALIKE.into()
-                } else {
-                    "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f".into()
-                };
-                // As a suggestion, so the field writes it in the screen's number format (the
-                // preset runs before the language's marks are set).
-                self.send.suggested = (amount > 0).then_some(amount);
-                self.send.amount = if amount > 0 {
-                    crate::format::input_text(amount)
-                } else {
-                    String::new()
-                };
-                let mut set: std::collections::BTreeSet<String> =
-                    chosen.iter().map(|n| coin(*n)).collect();
-                if matches!(name, "coins-many" | "send-coins-many") {
-                    // 40 ordinary ones, over many addresses.
-                    set = (0..40)
-                        .map(evolite_core::demo_coins::many_coin_outpoint)
-                        .collect();
-                }
-                if dialog {
-                    self.send.coins.dialog = true;
-                    self.send.coins.manual = name != "coins-auto";
-                    self.send.coins.reveal_group = true;
-                    self.send.coins.ticked = set;
-                } else {
-                    self.send.coins.chosen = set;
-                }
-                self.send.confirming = matches!(name, "send-coins-confirm" | "send-confirm-tall");
-                self.core.send(self.send.coins.ask_again());
-            }
-            // FEAT-0035 (ADR2): the last look of a payment to an address only like the
-            // address book's «Workshop rent» — characters 9–11 differ.
-            if preset("send-lookalike") {
-                self.send.recipient = LOOKALIKE.into();
-                // As a suggestion, so the field writes it in the screen's number format.
-                self.send.amount = crate::format::input_text(1_000_000);
-                self.send.suggested = Some(1_000_000);
-                self.send.confirming = true;
+            );
+            self.send.type_note(&format!("{long} {long}"));
+        }
+        // `--screen send-contact`: a name that is not a contact yet (21).
+        // `--screen send-book`: nothing typed yet, the address book offered.
+        if preset("send-contact") {
+            self.send.recipient = "@carol".into();
+        } else if preset("send-book") || preset("names-offline") {
+            self.send.recipient.clear();
+        }
+    }
+
+    /// `apply_presets`, demo: paying from the Platform addresses and Core to a Platform address.
+    fn preset_send_from_address(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
+        // FEAT-0015: paying from the Platform addresses: a transfer, a withdrawal costing much of
+        // its amount, one to a foreign Core address, a top-up of the identity, the last look.
+        let theirs = on_this_network("qqmz8fh2wl5c9u4hyrq3m4n0t7k2vx6s4u6aznp");
+        let from_address = [
+            ("send-from-address", theirs.as_str(), 5_000_000),
+            ("address-confirm", theirs.as_str(), 5_000_000),
+            (
+                "address-withdraw-warning",
+                "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f2c",
+                2_000_000,
+            ),
+            (
+                "address-withdraw-foreign",
+                "yMrDQWqicXKL8xdJg23oYVVqKNtm5AwvXQ",
+                2_000_000,
+            ),
+            ("address-top-up", "@satoshi", 1_000_000),
+            ("address-top-up-foreign", "@alice", 1_000_000),
+        ];
+        if let Some((name, to, amount)) = from_address.into_iter().find(|(n, ..)| preset(n)) {
+            self.send.replace(screens::send::SendForm::paying(
+                evolite_api::Source::PlatformAddress,
+                to.into(),
+            ));
+            self.send.amount = crate::format::input_text(amount);
+            self.send.suggested = Some(amount);
+            self.send.confirming = name == "address-confirm";
+        }
+        // Core to someone else's Platform address (frame 15): the way there from elsewhere.
+        if preset("core-to-platform-address") {
+            self.send.recipient = on_this_network("qqmz8fh2wl5c9u4hyrq3m4n0t7k2vx6s4u6aznp");
+        }
+        // FEAT-0015 stage 2 (frame 14): Core to the wallet's own Platform address — a top-up of it.
+        if preset("send-fund-own") {
+            self.send.recipient = on_this_network("qq7x4m9n2r8v5k3j6h0w4p2s8d5f7g9l3c0zq");
+            self.send.amount = crate::format::input_text(10_000_000);
+        }
+    }
+
+    /// `apply_presets`, demo: «Coins» on Send and its dialog over the demo's coins.
+    fn preset_send_coins(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
+        // FEAT-0013: «Coins» on Send (F1–F3, P1) and its dialog (CC1–CC4), over the demo's
+        // coins (`evolite_core::demo_coins::demo_coins`: n-th coin `<n repeated>:<n % 3>`).
+        let coin = |n: u8| format!("{}:{}", format!("{n:02x}").repeat(32), n % 3);
+        let coins_preset = [
+            ("send-coins", &[][..], 0, false),
+            ("send-coins-chosen", &[5u8, 6, 7][..], 12_000_000, false),
+            ("send-coins-name", &[][..], 5_000_000, false),
+            ("send-coins-confirm", &[5u8, 6, 7][..], 12_000_000, false),
+            // BUG-122: the tallest last look — coins, the password, a look-alike address.
+            ("send-confirm-tall", &[5u8, 6, 7][..], 12_000_000, false),
+            ("coins-manual", &[4u8, 5][..], 5_000_000, true),
+            ("coins-auto", &[][..], 5_000_000, true),
+            ("coins-not-enough", &[6u8, 7][..], 20_000_000, true),
+            ("coins-spent", &[6u8, 9][..], 5_000_000, true),
+            // FEAT-0030 CC-M1, CC-M2: a coin not fully mixed alone, and with an ordinary one.
+            ("coins-mixed", &[10u8][..], 500_000, true),
+            ("coins-mixed-refused", &[4u8, 10][..], 500_000, true),
+            // TECH-bug-prevention (г): over 300 coins (`many_coins`), the chosen ones below.
+            ("coins-many", &[][..], 50_000_000, true),
+            ("send-coins-many", &[][..], 50_000_000, false),
+        ];
+        if let Some((name, chosen, amount, dialog)) =
+            coins_preset.into_iter().find(|(n, ..)| preset(n))
+        {
+            self.send.recipient = if name == "send-coins-name" {
+                "@alice".into()
+            } else if name == "send-confirm-tall" {
                 self.core.send(Command::PreviewPayment {
                     to: LOOKALIKE.into(),
                 });
+                LOOKALIKE.into()
+            } else {
+                "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f".into()
+            };
+            // As a suggestion, so the field writes it in the screen's number format (the
+            // preset runs before the language's marks are set).
+            self.send.suggested = (amount > 0).then_some(amount);
+            self.send.amount = if amount > 0 {
+                crate::format::input_text(amount)
+            } else {
+                String::new()
+            };
+            let mut set: std::collections::BTreeSet<String> =
+                chosen.iter().map(|n| coin(*n)).collect();
+            if matches!(name, "coins-many" | "send-coins-many") {
+                // 40 ordinary ones, over many addresses.
+                set = (0..40)
+                    .map(evolite_core::demo_coins::many_coin_outpoint)
+                    .collect();
             }
-            // FEAT-0008: 25 USD typed (frame 1), its last look (frame 4), an old rate (frame 3).
-            if preset("send-fiat") || preset("send-fiat-confirm") || preset("send-fiat-stale") {
-                self.send.recipient = "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f".into();
-                self.send.in_currency = true;
-                self.send.fiat = "25".into();
-                self.send.fiat_typed = true;
-                self.send.amount.clear();
-                self.send.suggested = None;
-                self.send.confirming = preset("send-fiat-confirm");
-                if preset("send-fiat-stale") {
-                    self.send.amount = crate::format::input_text(25_000_000);
-                }
+            if dialog {
+                self.send.coins.dialog = true;
+                self.send.coins.manual = name != "coins-auto";
+                self.send.coins.reveal_group = true;
+                self.send.coins.ticked = set;
+            } else {
+                self.send.coins.chosen = set;
             }
-            // FEAT-0053 step 0: the whole list, a search that finds (A3: an address's end) and
-            // one that does not.
-            let search = [
-                ("receive-earlier-all", ""),
-                ("receive-earlier-search", "9f2c"),
-                ("receive-earlier-none", "zzzz"),
-            ]
-            .into_iter()
-            .find(|(name, _)| preset(name));
-            self.receive.scroll_to_end = preset("receive-earlier").then_some(0.0);
-            if let Some((_, typed)) = search {
-                self.receive.earlier = Some(screens::receive::EarlierList {
-                    search: typed.into(),
-                    ..Default::default()
-                });
-            }
-            if preset("receive-fiat") {
-                self.receive.in_currency = true;
-                self.receive.fiat = "25".into();
-            }
-            // FEAT-0030 S1: from «Mixed» to an address; the demo's two 0.100001 coins pay it with an
-            // excess under 0.001 DASH and 1 %, shown in the summary.
-            // BUG-142: from Core with a part not to sign for; `-short` asks for the whole balance less
-            // the fee, more than can be spent.
-            if preset("send-unsignable") || preset("send-unsignable-short") {
-                self.send.pick(evolite_api::Source::Core);
-                self.send.recipient = "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f".into();
-                let amount = if preset("send-unsignable-short") {
-                    841_199_000
-                } else {
-                    10_000_000
-                };
-                self.send.suggested = Some(amount);
-                self.send.amount = crate::format::input_text(amount);
-            }
-            if preset("send-mixed") {
-                self.send.pick(evolite_api::Source::Mixed);
-                self.send.recipient = "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f".into();
-                self.send.suggested = Some(19_990_000);
-                self.send.amount = crate::format::input_text(19_990_000);
-            }
-            // The rest of FEAT-0030's frames: S2 to a name, S3 an excess over 0.01 DASH, and the
-            // last look — P1 a small excess, P2 one to agree to (the password asked), P2b the core
-            // found another, P4 the core refused.
-            let mixed_presets = [
-                // BUG-261: a name not a contact yet (bob's request came in, not answered).
-                ("send-mixed-name", "@bob", 19_990_000, false),
-                ("send-mixed-refused", "", 15_000_000, false),
-                ("send-mixed-confirm", "", 19_990_000, true),
-                ("send-mixed-agree", "", 19_500_000, true),
-                ("send-mixed-changed", "", 19_500_000, true),
-                ("send-mixed-refused-confirm", "", 15_000_000, true),
-            ];
-            if let Some((name, to, amount, confirming)) =
-                mixed_presets.into_iter().find(|(n, ..)| preset(n))
-            {
-                self.send.pick(evolite_api::Source::Mixed);
-                self.send.recipient = if to.is_empty() {
-                    "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f".into()
-                } else {
-                    to.into()
-                };
-                self.send.suggested = Some(amount);
-                self.send.amount = crate::format::input_text(amount);
-                self.send.confirming = confirming;
-                if name == "send-mixed-changed" {
-                    // As after the core's answer to a payment with another excess agreed.
-                    self.send.mixed.changed = Some(499_860);
-                }
-            }
-            if preset("send-pool-unread") || preset("send-pool-unknown") {
-                self.send.pick(evolite_api::Source::Pool);
-                self.send.recipient = "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f".into();
+            self.send.confirming = matches!(name, "send-coins-confirm" | "send-confirm-tall");
+            self.core.send(self.send.coins.ask_again());
+        }
+    }
+
+    /// `apply_presets`, demo: a look-alike address's last look and an amount typed in the currency.
+    fn preset_send_lookalike_and_fiat(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
+        // FEAT-0035 (ADR2): the last look of a payment to an address only like the
+        // address book's «Workshop rent» — characters 9–11 differ.
+        if preset("send-lookalike") {
+            self.send.recipient = LOOKALIKE.into();
+            // As a suggestion, so the field writes it in the screen's number format.
+            self.send.amount = crate::format::input_text(1_000_000);
+            self.send.suggested = Some(1_000_000);
+            self.send.confirming = true;
+            self.core.send(Command::PreviewPayment {
+                to: LOOKALIKE.into(),
+            });
+        }
+        // FEAT-0008: 25 USD typed (frame 1), its last look (frame 4), an old rate (frame 3).
+        if preset("send-fiat") || preset("send-fiat-confirm") || preset("send-fiat-stale") {
+            self.send.recipient = "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f".into();
+            self.send.in_currency = true;
+            self.send.fiat = "25".into();
+            self.send.fiat_typed = true;
+            self.send.amount.clear();
+            self.send.suggested = None;
+            self.send.confirming = preset("send-fiat-confirm");
+            if preset("send-fiat-stale") {
+                self.send.amount = crate::format::input_text(25_000_000);
             }
         }
+    }
+
+    /// `apply_presets`, demo: Receive's earlier addresses, their search and an amount in the
+    /// currency.
+    fn preset_receive(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
+        // FEAT-0053 step 0: the whole list, a search that finds (A3: an address's end) and
+        // one that does not.
+        let search = [
+            ("receive-earlier-all", ""),
+            ("receive-earlier-search", "9f2c"),
+            ("receive-earlier-none", "zzzz"),
+        ]
+        .into_iter()
+        .find(|(name, _)| preset(name));
+        self.receive.scroll_to_end = preset("receive-earlier").then_some(0.0);
+        if let Some((_, typed)) = search {
+            self.receive.earlier = Some(screens::receive::EarlierList {
+                search: typed.into(),
+                ..Default::default()
+            });
+        }
+        if preset("receive-fiat") {
+            self.receive.in_currency = true;
+            self.receive.fiat = "25".into();
+        }
+    }
+
+    /// `apply_presets`, demo: paying from Core with a part not to sign for, from «Mixed» and from
+    /// the pool.
+    fn preset_send_sources(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
+        // FEAT-0030 S1: from «Mixed» to an address; the demo's two 0.100001 coins pay it with an
+        // excess under 0.001 DASH and 1 %, shown in the summary.
+        // BUG-142: from Core with a part not to sign for; `-short` asks for the whole balance less
+        // the fee, more than can be spent.
+        if preset("send-unsignable") || preset("send-unsignable-short") {
+            self.send.pick(evolite_api::Source::Core);
+            self.send.recipient = "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f".into();
+            let amount = if preset("send-unsignable-short") {
+                841_199_000
+            } else {
+                10_000_000
+            };
+            self.send.suggested = Some(amount);
+            self.send.amount = crate::format::input_text(amount);
+        }
+        if preset("send-mixed") {
+            self.send.pick(evolite_api::Source::Mixed);
+            self.send.recipient = "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f".into();
+            self.send.suggested = Some(19_990_000);
+            self.send.amount = crate::format::input_text(19_990_000);
+        }
+        // The rest of FEAT-0030's frames: S2 to a name, S3 an excess over 0.01 DASH, and the
+        // last look — P1 a small excess, P2 one to agree to (the password asked), P2b the core
+        // found another, P4 the core refused.
+        let mixed_presets = [
+            // BUG-261: a name not a contact yet (bob's request came in, not answered).
+            ("send-mixed-name", "@bob", 19_990_000, false),
+            ("send-mixed-refused", "", 15_000_000, false),
+            ("send-mixed-confirm", "", 19_990_000, true),
+            ("send-mixed-agree", "", 19_500_000, true),
+            ("send-mixed-changed", "", 19_500_000, true),
+            ("send-mixed-refused-confirm", "", 15_000_000, true),
+        ];
+        if let Some((name, to, amount, confirming)) =
+            mixed_presets.into_iter().find(|(n, ..)| preset(n))
+        {
+            self.send.pick(evolite_api::Source::Mixed);
+            self.send.recipient = if to.is_empty() {
+                "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f".into()
+            } else {
+                to.into()
+            };
+            self.send.suggested = Some(amount);
+            self.send.amount = crate::format::input_text(amount);
+            self.send.confirming = confirming;
+            if name == "send-mixed-changed" {
+                // As after the core's answer to a payment with another excess agreed.
+                self.send.mixed.changed = Some(499_860);
+            }
+        }
+        // `--screen send-pool-unread` / `send-pool-unknown`: from the pool, to an address: the card,
+        // the line under the row, «Left» and the button (BUG-113).
+        if preset("send-pool-unread") || preset("send-pool-unknown") {
+            self.send.pick(evolite_api::Source::Pool);
+            self.send.recipient = "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f".into();
+        }
+    }
+
+    /// `apply_presets`: «To»'s QR menu open.
+    fn preset_send_qr_menu(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
         // `--screen send-qr-menu` (`--open send-qr-menu` over the real wallet): «To»'s QR menu
         // open, «From the clipboard» active — not the clipboard's own answer, so that the shot
         // is the same on every machine. Nothing is read until an item is chosen.
@@ -1564,6 +1712,12 @@ impl App {
             self.send.scanner.menu = true;
             self.send.scanner.clip_picture = Some(true);
         }
+    }
+
+    /// `apply_presets`: the profile form over Identity.
+    fn preset_edit_profile(&mut self, dev: &DevLaunch) {
+        let real_shot = dev.real_shot;
+        let preset = |name: &str| dev.preset(name);
         // `--screen edit-profile` opens 23 over Identity; `edit-profile-imgur-page` with a link
         // to an Imgur album in it (FEAT-0018, frame AV2).
         let imgur_page = preset("edit-profile-imgur-page");
@@ -1580,6 +1734,12 @@ impl App {
                 ..Default::default()
             });
         }
+    }
+
+    /// `apply_presets`: «Top up the identity» and its sources.
+    fn preset_top_up(&mut self, dev: &DevLaunch) {
+        let real_shot = dev.real_shot;
+        let preset = |name: &str| dev.preset(name);
         // `--screen top-up` opens "Top up the identity" over Identity.
         // `--screen top-up-bad-amount`: with «1,234.56» typed, the line under the field (BUG-161).
         // `--screen top-up-many-coins` / `top-up-not-final` (SPV Б2, item 3): 0.011 and 0.1 DASH
@@ -1631,6 +1791,11 @@ impl App {
                 }
                 form
             });
+    }
+
+    /// `apply_presets`: the funding of the Platform address, frame by frame.
+    fn preset_fund_address(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
         // FEAT-0015 stage 2: the funding of the Platform address frame by frame (22–25).
         if preset("fund-address") || preset("fund-address-review") {
             // The frames with an amount (22, 22b): 0.1 DASH, put in as the person would type it.
@@ -1660,6 +1825,11 @@ impl App {
                     result: Ok(()),
                 });
         }
+    }
+
+    /// `apply_presets`: «Add a name», a contested name, its review and the request sent.
+    fn preset_names(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
         // `--screen add-name` opens "Add a name" with a name being checked.
         self.identity.adding_name = preset("add-name").then(|| screens::identity::NameForm {
             name: "satoshi-nakamoto-2026".into(),
@@ -1694,6 +1864,11 @@ impl App {
                 ..Default::default()
             });
         }
+    }
+
+    /// `apply_presets`: creating an identity from Core or privately, its review and «Shield again».
+    fn preset_create_identity_pool(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
         // FEAT-0048 UC-5: the advanced level's «Create from Core (not private)» chosen — and so
         // for the frames of the Core form (FEAT-0014), which keep showing it.
         self.create_identity.pool.core = CORE_FRAMES.into_iter().any(&preset);
@@ -1702,6 +1877,12 @@ impl App {
         // UC-4 «Shield again» open over the refusal plate.
         self.create_identity.pool.refund =
             preset("create-identity-pool-refund").then_some(2_742_313);
+    }
+
+    /// `apply_presets`: adding a contact, my QR and a contact's profile.
+    fn preset_contacts(&mut self, dev: &DevLaunch) {
+        let real_shot = dev.real_shot;
+        let preset = |name: &str| dev.preset(name);
         // `--screen add-contact` opens 20 with @carol, `--screen contact-profile` opens 22.
         self.contacts.adding = preset("add-contact").then(|| screens::contacts::AddContact {
             name: "@carol".into(),
@@ -1711,6 +1892,12 @@ impl App {
         if preset("contact-profile") && !real_shot {
             self.contacts.profile = Some("3Ah7Kp2Qx9Lm4Vt8Rn5Wc1Jd6Yb2Fs7Ge4Hu3Mz9Lp1".into());
         }
+    }
+
+    /// `apply_presets`: the private pool's dialogs — shield, unshield and the pool address.
+    fn preset_pool(&mut self, dev: &DevLaunch) {
+        let real_shot = dev.real_shot;
+        let preset = |name: &str| dev.preset(name);
         // `--screen shield` opens 09 with the proof part-way, as in Figma.
         // With `--open` the dialog opens empty: no made-up proof under way.
         self.pool = if preset("shield") && !real_shot {
@@ -1780,6 +1967,12 @@ impl App {
                 ..Default::default()
             }
         };
+    }
+
+    /// `apply_presets`: the tokens' send, claim and purchase windows.
+    fn preset_tokens_send_claim_buy(&mut self, dev: &DevLaunch) {
+        let real_shot = dev.real_shot;
+        let preset = |name: &str| dev.preset(name);
         // `--screen tokens-send*` / `tokens-review` / `tokens-add*`: the tokens screen's dialogs
         // (design T6, T6b and its refusals; «Add a token» and its results), over the demo's Evo
         // Coffee. A name in «To» is asked of the demo core, as «Check» asks it.
@@ -1824,6 +2017,12 @@ impl App {
             }
             self.tokens.buying = Some(buy);
         }
+    }
+
+    /// `apply_presets`: a token's page and the issuer windows over it.
+    fn preset_tokens_issuer(&mut self, dev: &DevLaunch) {
+        let real_shot = dev.real_shot;
+        let preset = |name: &str| dev.preset(name);
         // `--screen tokens-page` and the issuer windows over it (FEAT-0019 T-3: M1, M2, M3, M4,
         // M5, M6, M7) on the demo's Evo Coffee, whose page the demo core reads.
         let issuer_preset = [
@@ -1883,6 +2082,12 @@ impl App {
                 self.tokens.issuer = Some(form);
             }
         }
+    }
+
+    /// `apply_presets`: «Add a token» and its results.
+    fn preset_tokens_add(&mut self, dev: &DevLaunch) {
+        let real_shot = dev.real_shot;
+        let preset = |name: &str| dev.preset(name);
         let add_preset = [
             ("tokens-add", ""),
             ("tokens-add-one", DEMO_TOKEN),
@@ -1908,6 +2113,11 @@ impl App {
                 None => self.tokens.adding = Some(screens::tokens::AddState::default()),
             }
         }
+    }
+
+    /// `apply_presets`: the other network's wallets and the switch's question.
+    fn preset_network(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
         // `--screen welcome-other` (FEAT-0037 L2m): the other network has three wallets.
         if preset("welcome-other") {
             self.networks.other_wallets = 3;
@@ -1917,6 +2127,12 @@ impl App {
         if preset("network-switch") {
             self.settings.switch_to = Some(super::network::other(evolite_core::network::current()));
         }
+    }
+
+    /// `apply_presets`: the identity's keys — one shown, a change, and Advanced for the keys
+    /// screen.
+    fn preset_identity_keys(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
         // `--screen identity-key-shown` (FEAT-0020 K6b): K1 with key 2 shown — the demo's test key.
         if preset("identity-key-shown") {
             self.identity_keys.reveal_for_preset();
@@ -1945,6 +2161,11 @@ impl App {
         {
             self.settings.set("advanced", true);
         }
+    }
+
+    /// `apply_presets`: the collection's gift dialog and the «Orange pin» card's windows.
+    fn preset_collection(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
         // `--screen gift` opens the collection with the gift dialog.
         self.collection.gifting = preset("gift");
         // FEAT-0038 W10: the card of the demo's one copy, «Orange pin», and its series windows
@@ -1967,8 +2188,12 @@ impl App {
         .into_iter()
         .find(|(name, _)| preset(name))
         .map(|(_, act)| act);
+    }
+
+    /// `apply_presets`: the Settings section opened and the phrase dialog.
+    fn preset_settings_section(&mut self, dev: &DevLaunch, report: bool) {
+        let preset = |name: &str| dev.preset(name);
         // `--screen phrase` opens 17 over Backup, `--screen appearance` that section.
-        let report = preset("report") || preset("report-letter");
         self.settings.section = if preset("phrase") || preset("check-phrase") || preset("backup") {
             Section::Backup
         } else if preset("appearance") || preset("appearance-rate") || preset("language") {
@@ -1992,6 +2217,12 @@ impl App {
             Section::Network
         };
         self.settings.phrase_dialog = preset("phrase");
+    }
+
+    /// `apply_presets`: «Show the Workshop» on, Advanced for the day of mixing, and a new
+    /// collection.
+    fn preset_workshop_on(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
         // FEAT-0038: `--screen advanced-workshop` W0 with «Show the Workshop» on; `workshop*` the
         // Workshop's pages (W1, W2, W3, the steps, W4) with it on.
         let workshop = [
@@ -2033,6 +2264,11 @@ impl App {
                 preset("workshop-steps"),
             );
         }
+    }
+
+    /// `apply_presets`: a new model with a photo too large for its record.
+    fn preset_workshop_model(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
         // W5 with a photo too large for its record (`-copy`: its smaller copy made).
         if preset("workshop-model") || preset("workshop-model-copy") {
             let contract = "FzKL9288ZzoQcXKWvXc6kRwbNciboLpJnX4egZo9iz9P";
@@ -2054,6 +2290,11 @@ impl App {
                 self.core.send(command);
             }
         }
+    }
+
+    /// `apply_presets`: the example model's page and its series windows.
+    fn preset_workshop_series(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
         // W7: the demo's example model; W8 «Give» or «Issue more», W9 «Put up for sale» (S2),
         // «Change the price» of the copies at 1 DASH (S4) or «Take off sale» of them (S5) open
         // over it; `workshop-sale-done`: three put up at 0.5 DASH, its plate in (S3).
@@ -2125,6 +2366,11 @@ impl App {
                         .map(|action| screens::workshop::SeriesForm::preset_price(action, target))
                 });
         }
+    }
+
+    /// `apply_presets`: a model's «Check the model» and the example collection.
+    fn preset_workshop_review_and_collection(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
         // W5's «Check the model» open (BUG-249: its summary in the sweeps).
         if preset("workshop-model-review") {
             let contract = "FzKL9288ZzoQcXKWvXc6kRwbNciboLpJnX4egZo9iz9P";
@@ -2138,6 +2384,12 @@ impl App {
                 "FzKL9288ZzoQcXKWvXc6kRwbNciboLpJnX4egZo9iz9P".into(),
             );
         }
+    }
+
+    /// `apply_presets`: the new identity's form, its review, the creation under way and the wallet
+    /// menu.
+    fn preset_create_identity(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
         // `--screen create-identity` shows a name, as in Figma; `--screen creating` the
         // same while the core is on step 2.
         if preset("create-identity") || preset("creating") || preset("create-identity-confirm") {
@@ -2157,6 +2409,12 @@ impl App {
         self.create_identity.set_waiting(preset("creating"));
         self.create_identity.step = preset("creating").then_some(2);
         self.wallet_menu = preset("wallet-menu");
+    }
+
+    /// `apply_presets`: the Settings dialogs — check the phrase, password, delete, report, resync.
+    fn preset_settings_dialogs(&mut self, dev: &DevLaunch, report: bool) {
+        let real_shot = dev.real_shot;
+        let preset = |name: &str| dev.preset(name);
         // `--screen check-phrase` opens "Check the phrase" over Backup with the words asked.
         if preset("check-phrase") {
             self.settings.check = Some(screens::settings::PhraseCheckForm {
@@ -2198,6 +2456,11 @@ impl App {
         if self.dev.preset_forgot {
             self.unlock.forgot = Some(screens::delete_wallet::DeleteForm::forgot());
         }
+    }
+
+    /// `apply_presets`: the demo's three wallets — unlock, switch, rename, «…» and add.
+    fn preset_wallets(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
         // For screenshots of the demo's three wallets (Figma 28–32): the unlock screen's
         // choice (the same forced screen as `forgot`, without its dialog), "Open "…"", the
         // name and colour, the onboarding of another wallet, a wallet's "…".

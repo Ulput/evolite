@@ -11,7 +11,7 @@ use crate::components::{
 use crate::context::Ctx;
 use crate::theme::{Weight, mono, sans};
 use egui::{Align, Layout, Margin, Sense, Ui, vec2};
-use evolite_api::tokens::{TokenInfo, TokenRefusal, TokenRow};
+use evolite_api::tokens::{TokenAmount, TokenInfo, TokenRefusal, TokenRow};
 use evolite_api::{Command, CoreError, ResolvedName, Spend};
 
 /// «Send a token»: one token, two steps.
@@ -162,13 +162,21 @@ fn dialog_width(ui: &Ui) -> f32 {
     }
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
+/// What «Send a token» shows in one frame, reckoned before the window is drawn.
+struct SendView<'v> {
+    row: &'v TokenRow,
+    from: &'v str,
+    fee: evolite_api::Duffs,
+    payer_credits: crate::components::Credits,
+    /// The balance «Left after» is reckoned on: as signed while it runs and once sent (BUG-186).
+    balance: u64,
+    problem: Option<state::FormProblem>,
+    amount: Option<TokenAmount>,
+    ask: bool,
+}
+
 pub(super) fn send_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut TokensState) {
     let payer_credits = crate::components::Credits::of(cx.wallet());
-    let p = a.p;
     let Some(form) = &mut tokens.sending else {
         return;
     };
@@ -202,6 +210,16 @@ pub(super) fn send_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mu
     let problem = state::form_problem(&row, &form.to, &form.amount, who);
     let amount = state::typed(&form.amount, row.info.decimals).ok();
     let ask = password_asked(cx.snap);
+    let view = SendView {
+        row: &row,
+        from: &from,
+        fee,
+        payer_credits,
+        balance,
+        problem,
+        amount,
+        ask,
+    };
     let mut send = None;
     let mut resolve = None;
     let mut top_up = false;
@@ -222,324 +240,23 @@ pub(super) fn send_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mu
             // is left after, and that it cannot be undone. The form (before «Check») has none.
             if part == Part::Summary {
                 if form.review {
-                    ui.spacing_mut().item_spacing.y = 10.0;
-                    let amount = amount.unwrap_or(0);
-                    let value = sans(13.0, Weight::Medium);
-                    kv_row(
-                        ui,
-                        &p,
-                        tr!("Amount"),
-                        &crate::i18n::own(&with_name(amount, &row.info)),
-                        value.clone(),
-                    );
-                    kv_row(
-                        ui,
-                        &p,
-                        &format!(tr!("Fee, in credits of {}"), crate::i18n::own(&from)),
-                        &format!("≈ {}", crate::format::amount(fee)),
-                        mono(13.0, Weight::Medium),
-                    );
-                    // FEAT-0057 П3: the credits now and after this write.
-                    crate::components::credits_after(
-                        ui,
-                        a,
-                        &crate::i18n::own(&from),
-                        payer_credits,
-                        crate::components::Charge::About(fee),
-                    );
-                    kv_row(
-                        ui,
-                        &p,
-                        tr!("Left after"),
-                        &crate::i18n::own(&held_with_name(
-                            balance.saturating_sub(amount),
-                            &row.info,
-                        )),
-                        value,
-                    );
-                    notice(
-                        ui,
-                        a,
-                        "info",
-                        p.muted,
-                        tr!(
-                            "The transfer cannot be undone. It and token balances are visible to everyone on the network."
-                        ),
-                    );
-                    // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
-                    form.flow.password.summary_tick(ui, &p);
+                    review_summary(ui, a, form, &view);
                 }
                 return false;
             }
             if part == Part::Footer {
                 // The footer (BUG-122): each step's buttons, and the password of the review,
                 // always in the window.
-                let mut close = false;
                 if !form.review {
-                    button_row(ui, |ui| {
-                        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                            close = true;
-                        }
-                        let ready = problem.is_none()
-                            && form.to_problem.is_none()
-                            && form.checking.is_none()
-                            && !form.to.trim().is_empty()
-                            && amount.is_some_and(|a| a > 0);
-                        if button_enabled(ui, a, tr!("Check"), ButtonKind::Primary, None, ready)
-                            .clicked()
-                        {
-                            let to = form.to.trim().to_owned();
-                            if to.starts_with('@') {
-                                // The name is asked of the network before the review (R-3).
-                                resolve = Some(to);
-                            } else {
-                                form.recipient = Some((crate::text::whole(&to), to));
-                                form.review = true;
-                            }
-                        }
-                    });
-                    if form.checking.is_some() {
-                        ui.label(txt(
-                            tr!("Checking the recipient…"),
-                            12.0,
-                            Weight::Regular,
-                            p.muted,
-                        ));
-                    }
-                } else {
-                    let amount = amount.unwrap_or(0);
-                    let (_, to_id) = form.recipient.clone().unwrap_or_default();
-                    // The wallet's password, as for every spend (R-6, BUG-42).
-                    form.flow.password.field(ui, &p, "token-password", ask);
-                    match form
-                        .result
-                        .as_ref()
-                        .filter(|_| !form.flow.password.is_wrong())
-                    {
-                        Some(Ok(())) => {
-                            notice(ui, a, "confirmed", p.accent, tr!("The token is sent."));
-                            button_row(ui, |ui| {
-                                if button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked() {
-                                    close = true;
-                                }
-                            });
-                            return close;
-                        }
-                        // BUG-205: it may have gone through: said so, and no repeat.
-                        Some(Err(e @ (CoreError::Unclear | CoreError::UnclearWhich))) => {
-                            return super::unclear_footer(ui, a, e);
-                        }
-                        Some(Err(e)) => crate::components::error_notice(
-                            ui,
-                            a,
-                            &crate::text::failed(tr!("Not sent"), e),
-                            crate::text::error_details(e).as_deref(),
-                        ),
-                        None => {}
-                    }
-                    button_row_spend(ui, |ui| {
-                        if button(ui, a, tr!("Back"), ButtonKind::Ghost, None).clicked() {
-                            form.review = false;
-                            form.result = None;
-                        }
-                        let ready = !form.flow.waiting()
-                            && form.flow.password.ready(ask)
-                            && problem.is_none();
-                        if button_enabled(
-                            ui,
-                            a,
-                            tr!("Sign and send"),
-                            ButtonKind::Primary,
-                            None,
-                            ready,
-                        )
-                        .clicked()
-                        {
-                            send = Some(Spend::SendToken {
-                                token_id: row.info.token_id.clone(),
-                                to: to_id.clone(),
-                                amount,
-                            });
-                        }
-                    });
+                    return form_footer(ui, a, form, &view, &mut resolve);
                 }
-                return close;
+                return review_footer(ui, a, form, &view, &mut send);
             }
             ui.spacing_mut().item_spacing.y = 10.0;
-            let value = sans(13.0, Weight::Medium);
-            let number = mono(13.0, Weight::Medium);
             if !form.review {
-                card(&p, Margin::same(14)).fill(p.raised).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.label(txt(
-                                &state::name_in_text(&row.info),
-                                14.0,
-                                Weight::SemiBold,
-                                p.text,
-                            ));
-                            ui.label(txt(
-                                &id_line(&row.info, false),
-                                12.0,
-                                Weight::Regular,
-                                p.muted,
-                            ));
-                        });
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(
-                                egui::RichText::new(state::held_amount(balance, row.info.decimals))
-                                    .font(mono(13.0, Weight::Medium))
-                                    .color(p.text),
-                            );
-                            ui.label(txt(tr!("available"), 12.0, Weight::Regular, p.muted));
-                        });
-                    });
-                });
-                // «From identity» on the left, the name on the right: one axis with the fee below.
-                kv_row(
-                    ui,
-                    &p,
-                    tr!("From identity"),
-                    &crate::i18n::own(&from),
-                    value.clone(),
-                );
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 6.0;
-                    field_label(ui, &p, tr!("Send to"));
-                    text_field(
-                        ui,
-                        &p,
-                        "token-to",
-                        &mut form.to,
-                        // An example, not the hint again: the hint is under the field (design r3,
-                        // R3-1).
-                        "@alice",
-                        FieldKind::Text,
-                        |_| {},
-                    );
-                    let to_problem = form.to_problem.clone().or_else(|| {
-                        (problem == Some(state::FormProblem::Address))
-                            .then(|| problem_text(&state::FormProblem::Address, &row.info, &from))
-                    });
-                    // The hint stays under the field: the placeholder goes as one types (review 6b).
-                    under_field(
-                        ui,
-                        &p,
-                        to_problem.as_deref(),
-                        Some(tr!("@name, contact or identity id")),
-                    );
-                });
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 6.0;
-                    field_label(ui, &p, tr!("How many"));
-                    let mut all = false;
-                    text_field(
-                        ui,
-                        &p,
-                        "token-amount",
-                        &mut form.amount,
-                        "0",
-                        FieldKind::Amount,
-                        |ui| {
-                            all = crate::components::mini_button(ui, &p, tr!("Max")).clicked();
-                            ui.label(txt(
-                                &state::name_in_text(&row.info),
-                                13.0,
-                                Weight::Regular,
-                                p.muted,
-                            ));
-                        },
-                    );
-                    if all {
-                        form.amount = state::input_written(balance, row.info.decimals);
-                    }
-                    let amount_problem = match &problem {
-                        Some(state::FormProblem::Address | state::FormProblem::NoCredits)
-                        | None => None,
-                        Some(other) => Some(problem_text(other, &row.info, &from)),
-                    };
-                    under_field(ui, &p, amount_problem.as_deref(), None);
-                });
-                if problem == Some(state::FormProblem::NoCredits) {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(txt(
-                            &problem_text(&state::FormProblem::NoCredits, &row.info, &from),
-                            12.0,
-                            Weight::Regular,
-                            p.danger,
-                        ));
-                        let link = ui.add(
-                            egui::Label::new(
-                                txt(tr!("Top up"), 12.0, Weight::Medium, p.text).underline(),
-                            )
-                            .sense(Sense::click()),
-                        );
-                        crate::components::named(
-                            &link,
-                            egui::WidgetType::Button,
-                            true,
-                            tr!("Top up"),
-                        );
-                        top_up = link.clicked();
-                    });
-                } else {
-                    kv_row(
-                        ui,
-                        &p,
-                        &format!(tr!("Fee, in credits of {}"), crate::i18n::own(&from)),
-                        &format!("≈ {}", crate::format::amount(fee)),
-                        number.clone(),
-                    );
-                    // FEAT-0057 П3: the credits now and after this write.
-                    crate::components::credits_after(
-                        ui,
-                        a,
-                        &crate::i18n::own(&from),
-                        payer_credits,
-                        crate::components::Charge::About(fee),
-                    );
-                }
-                notice(
-                    ui,
-                    a,
-                    "eye",
-                    p.muted,
-                    tr!("The transfer and token balances are visible to everyone on the network."),
-                );
+                form_body(ui, a, form, &view, &mut top_up);
             } else {
-                let (to_name, to_id) = form.recipient.clone().unwrap_or_default();
-                let to_line = if to_name == crate::text::whole(&to_id) {
-                    to_name.clone()
-                } else {
-                    format!("{to_name} · {}", crate::text::whole(&to_id))
-                };
-                kv_row(
-                    ui,
-                    &p,
-                    tr!("Token"),
-                    &state::name_in_text(&row.info),
-                    value.clone(),
-                );
-                kv_row(
-                    ui,
-                    &p,
-                    tr!("Token id"),
-                    &crate::i18n::own(&format!(
-                        "{} · {}",
-                        crate::text::whole(&row.info.token_id),
-                        issuer(&row.info)
-                    )),
-                    value.clone(),
-                );
-                kv_row(
-                    ui,
-                    &p,
-                    tr!("From identity"),
-                    &crate::i18n::own(&from),
-                    value.clone(),
-                );
-                kv_row(ui, &p, tr!("Send to"), &crate::i18n::own(&to_line), value);
+                review_body(ui, &a.p, form, &view);
             }
             false
         },
@@ -563,6 +280,379 @@ pub(super) fn send_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mu
         form.flow.password.forget();
         tokens.sending = None;
     }
+}
+
+/// BUG-249: the review's summary: the amount, the fee, the credits now and after, what is left
+/// after, that it cannot be undone, and the large-spend tick.
+fn review_summary(ui: &mut Ui, a: &mut Assets, form: &mut SendState, view: &SendView) {
+    let p = a.p;
+    let (row, from, fee) = (view.row, view.from, view.fee);
+    ui.spacing_mut().item_spacing.y = 10.0;
+    let amount = view.amount.unwrap_or(0);
+    let value = sans(13.0, Weight::Medium);
+    kv_row(
+        ui,
+        &p,
+        tr!("Amount"),
+        &crate::i18n::own(&with_name(amount, &row.info)),
+        value.clone(),
+    );
+    kv_row(
+        ui,
+        &p,
+        &format!(tr!("Fee, in credits of {}"), crate::i18n::own(from)),
+        &format!("≈ {}", crate::format::amount(fee)),
+        mono(13.0, Weight::Medium),
+    );
+    // FEAT-0057 П3: the credits now and after this write.
+    crate::components::credits_after(
+        ui,
+        a,
+        &crate::i18n::own(from),
+        view.payer_credits,
+        crate::components::Charge::About(fee),
+    );
+    kv_row(
+        ui,
+        &p,
+        tr!("Left after"),
+        &crate::i18n::own(&held_with_name(
+            view.balance.saturating_sub(amount),
+            &row.info,
+        )),
+        value,
+    );
+    notice(
+        ui,
+        a,
+        "info",
+        p.muted,
+        tr!(
+            "The transfer cannot be undone. It and token balances are visible to everyone on the network."
+        ),
+    );
+    // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+    form.flow.password.summary_tick(ui, &p);
+}
+
+/// The form's footer: «Cancel» and «Check», and «Checking the recipient…» while a name is asked;
+/// whether the window closes. «Check» on an `@name` puts it in `resolve`, else goes on to the
+/// review.
+fn form_footer(
+    ui: &mut Ui,
+    a: &mut Assets,
+    form: &mut SendState,
+    view: &SendView,
+    resolve: &mut Option<String>,
+) -> bool {
+    let p = a.p;
+    let mut close = false;
+    button_row(ui, |ui| {
+        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
+            close = true;
+        }
+        let ready = view.problem.is_none()
+            && form.to_problem.is_none()
+            && form.checking.is_none()
+            && !form.to.trim().is_empty()
+            && view.amount.is_some_and(|a| a > 0);
+        if button_enabled(ui, a, tr!("Check"), ButtonKind::Primary, None, ready).clicked() {
+            let to = form.to.trim().to_owned();
+            if to.starts_with('@') {
+                // The name is asked of the network before the review (R-3).
+                *resolve = Some(to);
+            } else {
+                form.recipient = Some((crate::text::whole(&to), to));
+                form.review = true;
+            }
+        }
+    });
+    if form.checking.is_some() {
+        ui.label(txt(
+            tr!("Checking the recipient…"),
+            12.0,
+            Weight::Regular,
+            p.muted,
+        ));
+    }
+    close
+}
+
+/// The review's footer: the password, then «The token is sent» with «Done», or the error and
+/// «Back» / «Sign and send»; whether the window closes. «Sign and send» puts the transfer in
+/// `send`.
+fn review_footer(
+    ui: &mut Ui,
+    a: &mut Assets,
+    form: &mut SendState,
+    view: &SendView,
+    send: &mut Option<Spend>,
+) -> bool {
+    let p = a.p;
+    let ask = view.ask;
+    let mut close = false;
+    let amount = view.amount.unwrap_or(0);
+    let (_, to_id) = form.recipient.clone().unwrap_or_default();
+    // The wallet's password, as for every spend (R-6, BUG-42).
+    form.flow.password.field(ui, &p, "token-password", ask);
+    match form
+        .result
+        .as_ref()
+        .filter(|_| !form.flow.password.is_wrong())
+    {
+        Some(Ok(())) => {
+            notice(ui, a, "confirmed", p.accent, tr!("The token is sent."));
+            button_row(ui, |ui| {
+                if button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked() {
+                    close = true;
+                }
+            });
+            return close;
+        }
+        // BUG-205: it may have gone through: said so, and no repeat.
+        Some(Err(e @ (CoreError::Unclear | CoreError::UnclearWhich))) => {
+            return super::unclear_footer(ui, a, e);
+        }
+        Some(Err(e)) => crate::components::error_notice(
+            ui,
+            a,
+            &crate::text::failed(tr!("Not sent"), e),
+            crate::text::error_details(e).as_deref(),
+        ),
+        None => {}
+    }
+    button_row_spend(ui, |ui| {
+        if button(ui, a, tr!("Back"), ButtonKind::Ghost, None).clicked() {
+            form.review = false;
+            form.result = None;
+        }
+        let ready = !form.flow.waiting() && form.flow.password.ready(ask) && view.problem.is_none();
+        if button_enabled(
+            ui,
+            a,
+            tr!("Sign and send"),
+            ButtonKind::Primary,
+            None,
+            ready,
+        )
+        .clicked()
+        {
+            *send = Some(Spend::SendToken {
+                token_id: view.row.info.token_id.clone(),
+                to: to_id.clone(),
+                amount,
+            });
+        }
+    });
+    close
+}
+
+/// The form (T6): the token with what is available, «From identity», «Send to», «How many», the
+/// fee or «top up», and that the transfer is public.
+fn form_body(
+    ui: &mut Ui,
+    a: &mut Assets,
+    form: &mut SendState,
+    view: &SendView,
+    top_up: &mut bool,
+) {
+    let p = a.p;
+    let value = sans(13.0, Weight::Medium);
+    token_card(ui, &p, view);
+    // «From identity» on the left, the name on the right: one axis with the fee below.
+    kv_row(
+        ui,
+        &p,
+        tr!("From identity"),
+        &crate::i18n::own(view.from),
+        value,
+    );
+    to_field(ui, &p, form, view);
+    amount_field(ui, &p, form, view);
+    fee_line(ui, a, view, top_up);
+    notice(
+        ui,
+        a,
+        "eye",
+        p.muted,
+        tr!("The transfer and token balances are visible to everyone on the network."),
+    );
+}
+
+/// The token's card: its name and id on the left, what is available on the right.
+fn token_card(ui: &mut Ui, p: &crate::theme::Palette, view: &SendView) {
+    let row = view.row;
+    card(p, Margin::same(14)).fill(p.raised).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(txt(
+                    &state::name_in_text(&row.info),
+                    14.0,
+                    Weight::SemiBold,
+                    p.text,
+                ));
+                ui.label(txt(
+                    &id_line(&row.info, false),
+                    12.0,
+                    Weight::Regular,
+                    p.muted,
+                ));
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(
+                    egui::RichText::new(state::held_amount(view.balance, row.info.decimals))
+                        .font(mono(13.0, Weight::Medium))
+                        .color(p.text),
+                );
+                ui.label(txt(tr!("available"), 12.0, Weight::Regular, p.muted));
+            });
+        });
+    });
+}
+
+/// «Send to», with the problem or the hint under it.
+fn to_field(ui: &mut Ui, p: &crate::theme::Palette, form: &mut SendState, view: &SendView) {
+    let problem = &view.problem;
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 6.0;
+        field_label(ui, p, tr!("Send to"));
+        text_field(
+            ui,
+            p,
+            "token-to",
+            &mut form.to,
+            // An example, not the hint again: the hint is under the field (design r3,
+            // R3-1).
+            "@alice",
+            FieldKind::Text,
+            |_| {},
+        );
+        let to_problem = form.to_problem.clone().or_else(|| {
+            (*problem == Some(state::FormProblem::Address))
+                .then(|| problem_text(&state::FormProblem::Address, &view.row.info, view.from))
+        });
+        // The hint stays under the field: the placeholder goes as one types (review 6b).
+        under_field(
+            ui,
+            p,
+            to_problem.as_deref(),
+            Some(tr!("@name, contact or identity id")),
+        );
+    });
+}
+
+/// «How many», with «Max» and the token's name in the field and the problem under it.
+fn amount_field(ui: &mut Ui, p: &crate::theme::Palette, form: &mut SendState, view: &SendView) {
+    let row = view.row;
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 6.0;
+        field_label(ui, p, tr!("How many"));
+        let mut all = false;
+        text_field(
+            ui,
+            p,
+            "token-amount",
+            &mut form.amount,
+            "0",
+            FieldKind::Amount,
+            |ui| {
+                all = crate::components::mini_button(ui, p, tr!("Max")).clicked();
+                ui.label(txt(
+                    &state::name_in_text(&row.info),
+                    13.0,
+                    Weight::Regular,
+                    p.muted,
+                ));
+            },
+        );
+        if all {
+            form.amount = state::input_written(view.balance, row.info.decimals);
+        }
+        let amount_problem = match &view.problem {
+            Some(state::FormProblem::Address | state::FormProblem::NoCredits) | None => None,
+            Some(other) => Some(problem_text(other, &row.info, view.from)),
+        };
+        under_field(ui, p, amount_problem.as_deref(), None);
+    });
+}
+
+/// The fee and the credits now and after, or «Not enough credits for the fee» with «Top up»
+/// (sets `top_up` when clicked).
+fn fee_line(ui: &mut Ui, a: &mut Assets, view: &SendView, top_up: &mut bool) {
+    let p = a.p;
+    let (from, fee) = (view.from, view.fee);
+    let number = mono(13.0, Weight::Medium);
+    if view.problem == Some(state::FormProblem::NoCredits) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(txt(
+                &problem_text(&state::FormProblem::NoCredits, &view.row.info, from),
+                12.0,
+                Weight::Regular,
+                p.danger,
+            ));
+            let link = ui.add(
+                egui::Label::new(txt(tr!("Top up"), 12.0, Weight::Medium, p.text).underline())
+                    .sense(Sense::click()),
+            );
+            crate::components::named(&link, egui::WidgetType::Button, true, tr!("Top up"));
+            *top_up = link.clicked();
+        });
+    } else {
+        kv_row(
+            ui,
+            &p,
+            &format!(tr!("Fee, in credits of {}"), crate::i18n::own(from)),
+            &format!("≈ {}", crate::format::amount(fee)),
+            number,
+        );
+        // FEAT-0057 П3: the credits now and after this write.
+        crate::components::credits_after(
+            ui,
+            a,
+            &crate::i18n::own(from),
+            view.payer_credits,
+            crate::components::Charge::About(fee),
+        );
+    }
+}
+
+/// The review (T6b): the token, its id and issuer, from whom and to whom.
+fn review_body(ui: &mut Ui, p: &crate::theme::Palette, form: &SendState, view: &SendView) {
+    let (row, from) = (view.row, view.from);
+    let value = sans(13.0, Weight::Medium);
+    let (to_name, to_id) = form.recipient.clone().unwrap_or_default();
+    let to_line = if to_name == crate::text::whole(&to_id) {
+        to_name.clone()
+    } else {
+        format!("{to_name} · {}", crate::text::whole(&to_id))
+    };
+    kv_row(
+        ui,
+        p,
+        tr!("Token"),
+        &state::name_in_text(&row.info),
+        value.clone(),
+    );
+    kv_row(
+        ui,
+        p,
+        tr!("Token id"),
+        &crate::i18n::own(&format!(
+            "{} · {}",
+            crate::text::whole(&row.info.token_id),
+            issuer(&row.info)
+        )),
+        value.clone(),
+    );
+    kv_row(
+        ui,
+        p,
+        tr!("From identity"),
+        &crate::i18n::own(from),
+        value.clone(),
+    );
+    kv_row(ui, p, tr!("Send to"), &crate::i18n::own(&to_line), value);
 }
 
 /// «Add a token»: by id or by a word, then «Add» on what was found.

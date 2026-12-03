@@ -19,6 +19,9 @@ use evolite_api::tokens::{
 };
 use evolite_api::{Command, CoreError, Spend};
 
+mod issuer_window;
+pub(super) use issuer_window::issuer_dialog;
+
 /// The token page: which token, and «Check identity» typed for the frozen list.
 pub struct PageState {
     pub token_id: String,
@@ -449,12 +452,7 @@ fn group_line(needed: u32, of: u32) -> String {
 
 /// The token page (M1), a screen entered from Tokens: «‹ Tokens» above its name, numbers,
 /// «Management», frozen balances, settings. The issuer's windows (M2…M7) open over it.
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
 pub fn page_screen(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut TokensState) {
-    let p = a.p;
     ui.spacing_mut().item_spacing.y = 16.0;
     let Some(pst) = &mut tokens.page else {
         cx.go(crate::screens::Screen::Tokens);
@@ -506,7 +504,6 @@ pub fn page_screen(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut Token
         .page
         .clone()
         .filter(|pg| pg.token_id == pst.token_id);
-    let decimals = row.info.decimals;
     let mut open = None;
     let mut check = None;
     let title = state::name_in_text(&row.info);
@@ -518,280 +515,12 @@ pub fn page_screen(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut Token
         crate::components::page_header(ui, a, &title, None, |_, _| {});
     });
     ui.scope(|ui| {
-        'body: {
-            ui.spacing_mut().item_spacing.y = 10.0;
-            let Some(page) = &page else {
-                if !failed {
-                    ui.label(txt(
-                        tr!("Reading the token's rules…"),
-                        13.0,
-                        Weight::Regular,
-                        p.muted,
-                    ));
-                    break 'body;
-                }
-                ui.label(txt(
-                    tr!("The token's rules could not be read from the network."),
-                    13.0,
-                    Weight::Regular,
-                    p.danger,
-                ));
-                if let Some(secs) = retry_in {
-                    ui.label(txt(
-                        &format!(tr!("Trying again in {} s"), secs),
-                        12.0,
-                        Weight::Regular,
-                        p.muted,
-                    ));
-                    ui.ctx()
-                        .request_repaint_after(std::time::Duration::from_millis(500));
-                }
-                try_again =
-                    button(ui, a, tr!("Try again"), ButtonKind::Secondary, None).clicked();
-                break 'body;
-            };
-            let value = mono(13.0, Weight::Medium);
-            let owner = if page.owner_is_me {
-                format!(
-                    tr!(
-                        "Contract owner: {} — that is you. Only what the token’s rules allow you is here."
-                    ),
-                    crate::i18n::own(&shown_name(cx.wallet()))
-                )
-            } else {
-                format!(
-                    tr!("Contract owner: {}"),
-                    crate::i18n::own(&crate::text::whole(&page.owner))
-                )
-            };
-            ui.add(para(&owner, 13.0, Weight::Regular, p.muted));
-            kv_row(
-                ui,
-                &p,
-                tr!("In circulation"),
-                &state::written(page.supply, decimals),
-                value.clone(),
-            );
-            kv_row(
-                ui,
-                &p,
-                tr!("Limit"),
-                &page
-                    .max_supply
-                    .map_or_else(|| tr!("none").to_string(), |m| state::written(m, decimals)),
-                value.clone(),
-            );
-            kv_row(
-                ui,
-                &p,
-                tr!("You have"),
-                &row.balance
-                    .map_or("—".into(), |b| state::held_amount(b, decimals)),
-                value.clone(),
-            );
-            kv_row(
-                ui,
-                &p,
-                tr!("State"),
-                if page.paused {
-                    tr!("paused")
-                } else {
-                    tr!("transfers run")
-                },
-                sans(13.0, Weight::Medium),
-            );
-            if !page.manages() {
-                break 'body;
-            }
-            divider(ui, &p);
-            ui.label(txt(tr!("Management"), 15.0, Weight::SemiBold, p.text));
-            // The actions taken alone: one row of buttons (M1).
-            ui.horizontal_wrapped(|ui| {
-                for (action, right) in &page.actions {
-                    match right {
-                        Right::Alone => {
-                            let mut buttons = vec![];
-                            match action {
-                                IssuerAction::Pause if page.paused => {
-                                    buttons.push((tr!("Resume"), IssuerWindow::Resume))
-                                }
-                                IssuerAction::Pause => {
-                                    buttons.push((tr!("Pause"), IssuerWindow::Pause))
-                                }
-                                IssuerAction::Mint if mint_goes_somewhere(page) => {
-                                    buttons.push((tr!("Mint"), IssuerWindow::Mint))
-                                }
-                                IssuerAction::Mint => {}
-                                IssuerAction::Burn => {
-                                    buttons.push((tr!("Burn"), IssuerWindow::Burn))
-                                }
-                                IssuerAction::Freeze => {
-                                    buttons.push((tr!("Freeze"), IssuerWindow::Freeze))
-                                }
-                                IssuerAction::Price => {
-                                    buttons.push((tr!("Price"), IssuerWindow::Price))
-                                }
-                                // Unfreeze and destroy: in the frozen balances' rows.
-                                IssuerAction::Unfreeze | IssuerAction::DestroyFrozen => {}
-                            }
-                            for (label, window) in buttons {
-                                if button(ui, a, label, ButtonKind::Secondary, None).clicked() {
-                                    open = Some(window);
-                                }
-                            }
-                        }
-                        Right::Group { .. } | Right::No => {}
-                    }
-                }
-            });
-            if page.right(IssuerAction::Mint) == Right::Alone && !mint_goes_somewhere(page) {
-                ui.add(para(
-                    tr!("Minting is impossible: the token’s rule does not say whom new tokens go to."),
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
-            }
-            // The ones only a group takes (M1g): said, no button.
-            for (action, right) in &page.actions {
-                if let Right::Group { needed, of } = right {
-                    // One sentence, its action a place the template translates: put in reading
-                    // order once (translated first and joined, the action's words came out
-                    // reversed in Arabic, and a joined template was not translated at all).
-                    ui.add(para(
-                        &format!(
-                            tr!("{} · This needs signatures from the group: {} of {}"),
-                            action_label(*action),
-                            needed,
-                            of
-                        ),
-                        12.0,
-                        Weight::Regular,
-                        p.muted,
-                    ));
-                }
-            }
-            if page
-                .actions
-                .iter()
-                .any(|(_, r)| matches!(r, Right::Group { .. }))
-            {
-                ui.add(para(
-                tr!("evolite cannot sign group actions yet. Here you see who manages the token and how many signatures are needed."),
-                12.0,
-                Weight::Regular,
-                p.muted,
-            ));
-            }
-            // Frozen balances (Q2): the known ones, proved.
-            let unfreeze = page.right(IssuerAction::Unfreeze) == Right::Alone;
-            let destroy = page.right(IssuerAction::DestroyFrozen) == Right::Alone;
-            if page.right(IssuerAction::Freeze) != Right::No || unfreeze || destroy {
-                divider(ui, &p);
-                ui.label(txt(tr!("Frozen balances"), 13.0, Weight::SemiBold, p.text));
-                for who in &page.frozen {
-                    egui::Frame::new()
-                        .stroke(egui::Stroke::new(1.0, p.line))
-                        .corner_radius(egui::CornerRadius::same(12))
-                        .inner_margin(egui::Margin::symmetric(14, 8))
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.horizontal(|ui| {
-                                ui.add(a.icons.icon("lock", p.muted, &p, 16.0));
-                                ui.label(txt(
-                                    &crate::i18n::own(&crate::text::whole(who)),
-                                    13.0,
-                                    Weight::Medium,
-                                    p.text,
-                                ));
-                                // The buttons at the end of the row, in reading order.
-                                let gap = ui.spacing().item_spacing.x;
-                                let mut w = 0.0;
-                                if unfreeze {
-                                    w += crate::components::button_width(ui, tr!("Unfreeze")) + gap;
-                                }
-                                if destroy {
-                                    w += crate::components::button_width(ui, tr!("Destroy")) + gap;
-                                }
-                                ui.add_space((ui.available_width() - w).max(0.0));
-                                if unfreeze
-                                    && button(ui, a, tr!("Unfreeze"), ButtonKind::Secondary, None)
-                                        .clicked()
-                                {
-                                    open = Some(IssuerWindow::Unfreeze(who.clone()));
-                                }
-                                if destroy
-                                    && button(ui, a, tr!("Destroy"), ButtonKind::DangerOutline, None)
-                                        .clicked()
-                                {
-                                    open = Some(IssuerWindow::Destroy(who.clone()));
-                                }
-                            });
-                        });
-                }
-                ui.add(para(
-                    tr!("Shown are those this wallet knows of; check others by “Check”."),
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
-                // The field and «Check» on one line (the designer's nit).
-                let check_w = crate::components::button_width(ui, tr!("Check"));
-                ui.horizontal(|ui| {
-                    let gap = ui.spacing().item_spacing.x;
-                    ui.scope(|ui| {
-                        ui.set_max_width((ui.available_width() - check_w - gap).max(120.0));
-                        // Its name for the reader: no label above it.
-                        crate::a11y::name_next_field(ui, tr!("Check an identity"));
-                        if text_field(
-                            ui,
-                            &p,
-                            "token-check",
-                            &mut pst.check,
-                            "@name",
-                            FieldKind::Text,
-                            |_| {},
-                        )
-                        .changed()
-                        {
-                            pst.check_typed();
-                        }
-                    });
-                    if button(ui, a, tr!("Check"), ButtonKind::Secondary, None).clicked() {
-                        check = pst.check_asked();
-                    }
-                });
-                // BUG-222 QA: the answer to «Check», under the field.
-                if let Some((line, color)) =
-                    check_line(pst.check_said(page.checked.as_ref()), &p)
-                {
-                    ui.label(txt(&line, 12.0, Weight::Medium, color));
-                }
-            }
-            // Settings (M7): one framed list, a row each, the locked ones with a lock.
-            divider(ui, &p);
-            ui.label(txt(tr!("Settings"), 13.0, Weight::SemiBold, p.text));
-            egui::Frame::new()
-                .stroke(egui::Stroke::new(1.0, p.line))
-                .corner_radius(egui::CornerRadius::same(12))
-                .inner_margin(egui::Margin::symmetric(14, 10))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    for (i, s) in page.settings.iter().enumerate() {
-                        if i > 0 {
-                            divider(ui, &p);
-                        }
-                        setting_row(
-                            ui,
-                            a,
-                            page,
-                            s,
-                            (state::name(&row.info), decimals),
-                            &mut open,
-                        );
-                    }
-                });
-        }
+        ui.spacing_mut().item_spacing.y = 10.0;
+        let Some(page) = &page else {
+            try_again = page_unread(ui, a, failed, retry_in);
+            return;
+        };
+        page_body(ui, a, cx, pst, page, &row, (&mut open, &mut check));
     });
     if try_again {
         pst.try_again();
@@ -822,6 +551,335 @@ pub fn page_screen(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut Token
     if tokens.issuer.is_some() {
         issuer_dialog(ui, a, cx, tokens);
     }
+}
+
+/// The page not read yet: «Reading the token's rules…», or that the read failed, when it tries
+/// again and «Try again» (BUG-222); whether «Try again» was clicked.
+fn page_unread(ui: &mut Ui, a: &mut Assets, failed: bool, retry_in: Option<u64>) -> bool {
+    let p = a.p;
+    if !failed {
+        ui.label(txt(
+            tr!("Reading the token's rules…"),
+            13.0,
+            Weight::Regular,
+            p.muted,
+        ));
+        return false;
+    }
+    ui.label(txt(
+        tr!("The token's rules could not be read from the network."),
+        13.0,
+        Weight::Regular,
+        p.danger,
+    ));
+    if let Some(secs) = retry_in {
+        ui.label(txt(
+            &format!(tr!("Trying again in {} s"), secs),
+            12.0,
+            Weight::Regular,
+            p.muted,
+        ));
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(500));
+    }
+    button(ui, a, tr!("Try again"), ButtonKind::Secondary, None).clicked()
+}
+
+/// The page as read: its numbers, and for an identity that manages the token «Management»,
+/// frozen balances and settings. A click puts the window to open in `open`, a «Check» the
+/// identity to ask about in `check`.
+fn page_body(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &Ctx,
+    pst: &mut PageState,
+    page: &TokenPage,
+    row: &TokenRow,
+    (open, check): (&mut Option<IssuerWindow>, &mut Option<String>),
+) {
+    page_numbers(ui, a, cx, page, row);
+    if !page.manages() {
+        return;
+    }
+    management(ui, a, page, open);
+    frozen_balances(ui, a, pst, page, (open, check));
+    settings_list(ui, a, page, row, open);
+}
+
+/// The contract owner, «In circulation», «Limit», «You have» and «State».
+fn page_numbers(ui: &mut Ui, a: &mut Assets, cx: &Ctx, page: &TokenPage, row: &TokenRow) {
+    let p = a.p;
+    let decimals = row.info.decimals;
+    let value = mono(13.0, Weight::Medium);
+    let owner = if page.owner_is_me {
+        format!(
+            tr!("Contract owner: {} — that is you. Only what the token’s rules allow you is here."),
+            crate::i18n::own(&shown_name(cx.wallet()))
+        )
+    } else {
+        format!(
+            tr!("Contract owner: {}"),
+            crate::i18n::own(&crate::text::whole(&page.owner))
+        )
+    };
+    ui.add(para(&owner, 13.0, Weight::Regular, p.muted));
+    kv_row(
+        ui,
+        &p,
+        tr!("In circulation"),
+        &state::written(page.supply, decimals),
+        value.clone(),
+    );
+    kv_row(
+        ui,
+        &p,
+        tr!("Limit"),
+        &page
+            .max_supply
+            .map_or_else(|| tr!("none").to_string(), |m| state::written(m, decimals)),
+        value.clone(),
+    );
+    kv_row(
+        ui,
+        &p,
+        tr!("You have"),
+        &row.balance
+            .map_or("—".into(), |b| state::held_amount(b, decimals)),
+        value.clone(),
+    );
+    kv_row(
+        ui,
+        &p,
+        tr!("State"),
+        if page.paused {
+            tr!("paused")
+        } else {
+            tr!("transfers run")
+        },
+        sans(13.0, Weight::Medium),
+    );
+}
+
+/// «Management» (M1, M1g): the buttons of the actions taken alone, why there is no «Mint», and
+/// the actions only a group takes, said with no button.
+fn management(ui: &mut Ui, a: &mut Assets, page: &TokenPage, open: &mut Option<IssuerWindow>) {
+    let p = a.p;
+    divider(ui, &p);
+    ui.label(txt(tr!("Management"), 15.0, Weight::SemiBold, p.text));
+    alone_buttons(ui, a, page, open);
+    if page.right(IssuerAction::Mint) == Right::Alone && !mint_goes_somewhere(page) {
+        ui.add(para(
+            tr!("Minting is impossible: the token’s rule does not say whom new tokens go to."),
+            12.0,
+            Weight::Regular,
+            p.muted,
+        ));
+    }
+    group_lines(ui, &p, page);
+}
+
+/// The actions taken alone: one row of buttons (M1).
+fn alone_buttons(ui: &mut Ui, a: &mut Assets, page: &TokenPage, open: &mut Option<IssuerWindow>) {
+    ui.horizontal_wrapped(|ui| {
+        for (action, right) in &page.actions {
+            match right {
+                Right::Alone => {
+                    let mut buttons = vec![];
+                    match action {
+                        IssuerAction::Pause if page.paused => {
+                            buttons.push((tr!("Resume"), IssuerWindow::Resume))
+                        }
+                        IssuerAction::Pause => buttons.push((tr!("Pause"), IssuerWindow::Pause)),
+                        IssuerAction::Mint if mint_goes_somewhere(page) => {
+                            buttons.push((tr!("Mint"), IssuerWindow::Mint))
+                        }
+                        IssuerAction::Mint => {}
+                        IssuerAction::Burn => buttons.push((tr!("Burn"), IssuerWindow::Burn)),
+                        IssuerAction::Freeze => buttons.push((tr!("Freeze"), IssuerWindow::Freeze)),
+                        IssuerAction::Price => buttons.push((tr!("Price"), IssuerWindow::Price)),
+                        // Unfreeze and destroy: in the frozen balances' rows.
+                        IssuerAction::Unfreeze | IssuerAction::DestroyFrozen => {}
+                    }
+                    for (label, window) in buttons {
+                        if button(ui, a, label, ButtonKind::Secondary, None).clicked() {
+                            *open = Some(window);
+                        }
+                    }
+                }
+                Right::Group { .. } | Right::No => {}
+            }
+        }
+    });
+}
+
+/// The ones only a group takes (M1g): said, no button; and that evolite cannot sign them yet.
+fn group_lines(ui: &mut Ui, p: &crate::theme::Palette, page: &TokenPage) {
+    for (action, right) in &page.actions {
+        if let Right::Group { needed, of } = right {
+            // One sentence, its action a place the template translates: put in reading
+            // order once (translated first and joined, the action's words came out
+            // reversed in Arabic, and a joined template was not translated at all).
+            ui.add(para(
+                &format!(
+                    tr!("{} · This needs signatures from the group: {} of {}"),
+                    action_label(*action),
+                    needed,
+                    of
+                ),
+                12.0,
+                Weight::Regular,
+                p.muted,
+            ));
+        }
+    }
+    if page
+        .actions
+        .iter()
+        .any(|(_, r)| matches!(r, Right::Group { .. }))
+    {
+        ui.add(para(
+            tr!("evolite cannot sign group actions yet. Here you see who manages the token and how many signatures are needed."),
+            12.0,
+            Weight::Regular,
+            p.muted,
+        ));
+    }
+}
+
+/// Frozen balances (Q2): the known ones, proved, a row each with «Unfreeze» and «Destroy» where
+/// this identity may, then «Check» for others and its answer.
+fn frozen_balances(
+    ui: &mut Ui,
+    a: &mut Assets,
+    pst: &mut PageState,
+    page: &TokenPage,
+    (open, check): (&mut Option<IssuerWindow>, &mut Option<String>),
+) {
+    let p = a.p;
+    let unfreeze = page.right(IssuerAction::Unfreeze) == Right::Alone;
+    let destroy = page.right(IssuerAction::DestroyFrozen) == Right::Alone;
+    if page.right(IssuerAction::Freeze) != Right::No || unfreeze || destroy {
+        divider(ui, &p);
+        ui.label(txt(tr!("Frozen balances"), 13.0, Weight::SemiBold, p.text));
+        for who in &page.frozen {
+            frozen_row(ui, a, who, (unfreeze, destroy), open);
+        }
+        ui.add(para(
+            tr!("Shown are those this wallet knows of; check others by “Check”."),
+            12.0,
+            Weight::Regular,
+            p.muted,
+        ));
+        check_field(ui, a, pst, check);
+        // BUG-222 QA: the answer to «Check», under the field.
+        if let Some((line, color)) = check_line(pst.check_said(page.checked.as_ref()), &p) {
+            ui.label(txt(&line, 12.0, Weight::Medium, color));
+        }
+    }
+}
+
+/// One frozen balance: a lock, the identity, and «Unfreeze» / «Destroy» at the end of the row.
+fn frozen_row(
+    ui: &mut Ui,
+    a: &mut Assets,
+    who: &str,
+    (unfreeze, destroy): (bool, bool),
+    open: &mut Option<IssuerWindow>,
+) {
+    let p = a.p;
+    egui::Frame::new()
+        .stroke(egui::Stroke::new(1.0, p.line))
+        .corner_radius(egui::CornerRadius::same(12))
+        .inner_margin(egui::Margin::symmetric(14, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.add(a.icons.icon("lock", p.muted, &p, 16.0));
+                ui.label(txt(
+                    &crate::i18n::own(&crate::text::whole(who)),
+                    13.0,
+                    Weight::Medium,
+                    p.text,
+                ));
+                // The buttons at the end of the row, in reading order.
+                let gap = ui.spacing().item_spacing.x;
+                let mut w = 0.0;
+                if unfreeze {
+                    w += crate::components::button_width(ui, tr!("Unfreeze")) + gap;
+                }
+                if destroy {
+                    w += crate::components::button_width(ui, tr!("Destroy")) + gap;
+                }
+                ui.add_space((ui.available_width() - w).max(0.0));
+                if unfreeze && button(ui, a, tr!("Unfreeze"), ButtonKind::Secondary, None).clicked()
+                {
+                    *open = Some(IssuerWindow::Unfreeze(who.to_owned()));
+                }
+                if destroy
+                    && button(ui, a, tr!("Destroy"), ButtonKind::DangerOutline, None).clicked()
+                {
+                    *open = Some(IssuerWindow::Destroy(who.to_owned()));
+                }
+            });
+        });
+}
+
+/// The field and «Check» on one line (the designer's nit); «Check» puts the identity to ask
+/// about in `check`.
+fn check_field(ui: &mut Ui, a: &mut Assets, pst: &mut PageState, check: &mut Option<String>) {
+    let p = a.p;
+    let check_w = crate::components::button_width(ui, tr!("Check"));
+    ui.horizontal(|ui| {
+        let gap = ui.spacing().item_spacing.x;
+        ui.scope(|ui| {
+            ui.set_max_width((ui.available_width() - check_w - gap).max(120.0));
+            // Its name for the reader: no label above it.
+            crate::a11y::name_next_field(ui, tr!("Check an identity"));
+            if text_field(
+                ui,
+                &p,
+                "token-check",
+                &mut pst.check,
+                "@name",
+                FieldKind::Text,
+                |_| {},
+            )
+            .changed()
+            {
+                pst.check_typed();
+            }
+        });
+        if button(ui, a, tr!("Check"), ButtonKind::Secondary, None).clicked() {
+            *check = pst.check_asked();
+        }
+    });
+}
+
+/// Settings (M7): one framed list, a row each, the locked ones with a lock.
+fn settings_list(
+    ui: &mut Ui,
+    a: &mut Assets,
+    page: &TokenPage,
+    row: &TokenRow,
+    open: &mut Option<IssuerWindow>,
+) {
+    let p = a.p;
+    let decimals = row.info.decimals;
+    divider(ui, &p);
+    ui.label(txt(tr!("Settings"), 13.0, Weight::SemiBold, p.text));
+    egui::Frame::new()
+        .stroke(egui::Stroke::new(1.0, p.line))
+        .corner_radius(egui::CornerRadius::same(12))
+        .inner_margin(egui::Margin::symmetric(14, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            for (i, s) in page.settings.iter().enumerate() {
+                if i > 0 {
+                    divider(ui, &p);
+                }
+                setting_row(ui, a, page, s, (state::name(&row.info), decimals), open);
+            }
+        });
 }
 
 /// One setting (M7): its name and who may change it on the left, what it is now on the right —
@@ -1158,598 +1216,6 @@ fn names_rows(ui: &mut Ui, a: &mut Assets, form: &mut IssuerForm) {
             many: String::new(),
             capitalize: true,
         });
-    }
-}
-
-/// M2…M7: one window per issuer action.
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
-pub(super) fn issuer_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut TokensState) {
-    let payer_credits = crate::components::Credits::of(cx.wallet());
-    let p = a.p;
-    let Some(form) = &mut tokens.issuer else {
-        return;
-    };
-    let payer_credits = form.flow.credits(payer_credits);
-    let Some(page) = cx
-        .wallet()
-        .tokens
-        .page
-        .clone()
-        .filter(|pg| pg.token_id == form.token_id)
-    else {
-        // Until the page is read (a preset opens the window with it), nothing to draw yet.
-        return;
-    };
-    let Some(row) = cx
-        .wallet()
-        .tokens
-        .rows
-        .iter()
-        .find(|r| r.info.token_id == form.token_id)
-        .cloned()
-    else {
-        tokens.issuer = None;
-        return;
-    };
-    let wallet = cx.wallet();
-    let who = sender(wallet);
-    let from = shown_name(wallet);
-    let decimals = row.info.decimals;
-    // A burn of more than this identity has is refused before the password.
-    let over = form.window == IssuerWindow::Burn
-        && state::typed(&form.amount, decimals).is_ok_and(|n| n > row.balance.unwrap_or(0));
-    // The names window starts from the token's names, once its page is read.
-    if form.window == IssuerWindow::Setting(SettingField::Names, SettingEdit::Value)
-        && !form.names_read
-    {
-        form.names = page.names.clone();
-        form.names_from = form.names.len();
-        form.names_read = true;
-    }
-    let me = wallet.identity.as_ref().map(|i| i.id.clone());
-    let op = op_of(form, decimals, &page, me.as_deref()).filter(|_| !over);
-    let same =
-        op_typed(form, decimals, &page, me.as_deref()).is_some_and(|op| unchanged(&page, &op));
-    // Should 2: a typed price that the smallest unit cannot carry exactly, and the price kept.
-    let inexact = form.window == IssuerWindow::Price
-        && form.price_kind > 0
-        && form.tiers.iter().any(|(_, price)| {
-            crate::format::parse_amount(price)
-                .is_some_and(|d| d > 0 && per_unit_of(d, decimals).is_none())
-        });
-    let kept: Vec<(u64, u64)> = match &op {
-        Some(IssuerOp::Price(Some(tiers))) => tiers.clone(),
-        _ => vec![],
-    };
-    let tick = op.as_ref().is_some_and(|o| o.needs_tick())
-        || matches!(
-            form.window,
-            IssuerWindow::Burn | IssuerWindow::Destroy(_) | IssuerWindow::Pause
-        );
-    // Q3: two document writes; a settings change four.
-    let writes = if matches!(form.window, IssuerWindow::Setting(..)) {
-        4
-    } else {
-        2
-    };
-    let fee = wallet.fees.document_write.saturating_mul(writes).max(0) as u64;
-    let no_credits = who.credits.is_some_and(|c| c < fee);
-    let ask = password_asked(cx.snap);
-    let mut send = None;
-    let title = window_title(&form.window, state::name(&row.info));
-    let danger = matches!(form.window, IssuerWindow::Destroy(_));
-    let closed = crate::components::dialog_with_summary(
-        ui,
-        a,
-        "token-issuer",
-        "token",
-        &title,
-        460.0,
-        |ui, a, part| {
-            // BUG-249: what is agreed to, pinned over the password: the change as it was and as
-            // it becomes, the fee, and the tick the button waits for.
-            if part == Part::Summary {
-                ui.spacing_mut().item_spacing.y = 10.0;
-                // M7: what it is now and what it becomes.
-                if let (IssuerWindow::Setting(field, edit), Some(IssuerOp::Setting(change))) =
-                    (&form.window, &op)
-                    && let Some(s) = page.settings.iter().find(|s| s.field == *field)
-                {
-                    let now = match edit {
-                        SettingEdit::Makers => taker_text(&s.makers, &page),
-                        SettingEdit::Admins => taker_text(&s.admins, &page),
-                        SettingEdit::Value => {
-                            setting_value(s, &page, state::name(&row.info), decimals)
-                        }
-                    };
-                    let then = change_text(change, &page, decimals);
-                    ui.add(para(
-                        &format!(tr!("was {}, becomes {}"), now, then),
-                        12.0,
-                        Weight::Regular,
-                        p.muted,
-                    ));
-                }
-                divider(ui, &p);
-                kv_row(
-                    ui,
-                    &p,
-                    &format!(tr!("Fee, in credits of {}"), crate::i18n::own(&from)),
-                    &format!("≈ {}", crate::format::amount(fee as i64)),
-                    mono(13.0, Weight::Medium),
-                );
-                // FEAT-0057 П3: the credits now and after this write.
-                crate::components::credits_after(
-                    ui,
-                    a,
-                    &crate::i18n::own(&from),
-                    payer_credits,
-                    crate::components::Charge::About(fee as i64),
-                );
-                if tick {
-                    let words = match &form.window {
-                        IssuerWindow::Burn => {
-                            tr!("I understand: burned tokens disappear for good").to_string()
-                        }
-                        IssuerWindow::Destroy(w) => format!(
-                            tr!("I understand: the funds of {} disappear for good"),
-                            crate::i18n::own(&crate::text::whole(w))
-                        ),
-                        IssuerWindow::Pause => tr!(
-                            "I understand: nobody can transfer the token until the pause is lifted"
-                        )
-                        .to_string(),
-                        _ => tr!("I understand: this cannot be changed back").to_string(),
-                    };
-                    checkbox(ui, a, &mut form.understood, &words);
-                }
-                // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
-                form.flow.password.summary_tick(ui, &p);
-                return false;
-            }
-            if part == Part::Footer {
-                let mut close = false;
-                form.flow
-                    .password
-                    .field(ui, &p, "token-issuer-password", ask);
-                match form
-                    .result
-                    .as_ref()
-                    .filter(|_| !form.flow.password.is_wrong())
-                {
-                    Some(Ok(())) => {
-                        notice(ui, a, "confirmed", p.accent, tr!("Done: it is in History."));
-                        button_row(ui, |ui| {
-                            if button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked() {
-                                close = true;
-                            }
-                        });
-                        return close;
-                    }
-                    // BUG-205: it may have gone through: said so, and no repeat.
-                    Some(Err(e @ (CoreError::Unclear | CoreError::UnclearWhich))) => {
-                        return super::unclear_footer(ui, a, e);
-                    }
-                    Some(Err(e)) => crate::components::error_notice(
-                        ui,
-                        a,
-                        &crate::text::failed(tr!("Not done"), e),
-                        crate::text::error_details(e).as_deref(),
-                    ),
-                    None => {}
-                }
-                button_row_spend(ui, |ui| {
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    let ready = !form.flow.waiting()
-                        && op.is_some()
-                        && (!tick || form.understood)
-                        && !no_credits
-                        && form.flow.password.ready(ask);
-                    let kind = if danger {
-                        ButtonKind::Danger
-                    } else {
-                        ButtonKind::Primary
-                    };
-                    if button_enabled(ui, a, sign_label(&form.window), kind, None, ready).clicked()
-                        && let Some(op) = op.clone()
-                    {
-                        send = Some(Spend::IssuerAction {
-                            token_id: form.token_id.clone(),
-                            op,
-                        });
-                    }
-                });
-                return close;
-            }
-            ui.spacing_mut().item_spacing.y = 10.0;
-            let value = mono(13.0, Weight::Medium);
-            match &form.window {
-                IssuerWindow::Mint | IssuerWindow::Burn => {
-                    field_label(
-                        ui,
-                        &p,
-                        if form.window == IssuerWindow::Mint {
-                            tr!("How much to mint")
-                        } else {
-                            tr!("How much to burn")
-                        },
-                    );
-                    text_field(
-                        ui,
-                        &p,
-                        "token-issuer-amount",
-                        &mut form.amount,
-                        "0",
-                        FieldKind::Amount,
-                        |ui| {
-                            ui.label(txt(
-                                &state::name_in_text(&row.info),
-                                13.0,
-                                Weight::Regular,
-                                p.muted,
-                            ));
-                        },
-                    );
-                    let n = state::typed(&form.amount, decimals).ok().unwrap_or(0);
-                    if form.window == IssuerWindow::Mint {
-                        if page.choose_destination {
-                            let mut to = usize::from(form.to_other);
-                            segmented(
-                                ui,
-                                &p,
-                                &[tr!("Yourself"), tr!("Another identity")],
-                                &mut to,
-                                true,
-                            );
-                            form.to_other = to == 1;
-                            if form.to_other {
-                                text_field(
-                                    ui,
-                                    &p,
-                                    "token-issuer-who",
-                                    &mut form.who,
-                                    "@name",
-                                    FieldKind::Text,
-                                    |_| {},
-                                );
-                            }
-                        } else if let Some(to) = &page.new_tokens_to {
-                            kv_row(
-                                ui,
-                                &p,
-                                tr!("To"),
-                                &crate::i18n::own(&crate::text::whole(to)),
-                                value.clone(),
-                            );
-                        }
-                        if let Some(max) = page.max_supply {
-                            let left = max.saturating_sub(page.supply);
-                            ui.label(txt(
-                                &format!(
-                                    tr!("The supply limit allows {} more."),
-                                    state::written(left, decimals)
-                                ),
-                                12.0,
-                                Weight::Regular,
-                                if n > left { p.danger } else { p.muted },
-                            ));
-                        }
-                        kv_row(
-                            ui,
-                            &p,
-                            tr!("In circulation after"),
-                            &state::written(page.supply.saturating_add(n), decimals),
-                            value.clone(),
-                        );
-                    } else {
-                        let have = row.balance.unwrap_or(0);
-                        kv_row(
-                            ui,
-                            &p,
-                            tr!("You will have left"),
-                            &state::written(have.saturating_sub(n), decimals),
-                            value.clone(),
-                        );
-                        if n > have {
-                            ui.label(txt(
-                                &format!(
-                                    tr!("More than you have: {} available."),
-                                    state::held_amount(have, decimals)
-                                ),
-                                12.0,
-                                Weight::Regular,
-                                p.danger,
-                            ));
-                        }
-                        ui.label(txt(
-                            tr!("Burned tokens are gone for good."),
-                            12.0,
-                            Weight::Regular,
-                            p.muted,
-                        ));
-                    }
-                }
-                IssuerWindow::Freeze => {
-                    field_label(ui, &p, tr!("Whose balance"));
-                    text_field(
-                        ui,
-                        &p,
-                        "token-issuer-who",
-                        &mut form.who,
-                        "@name",
-                        FieldKind::Text,
-                        |_| {},
-                    );
-                }
-                IssuerWindow::Unfreeze(w) | IssuerWindow::Destroy(w) => {
-                    kv_row(
-                        ui,
-                        &p,
-                        tr!("Identity"),
-                        &crate::i18n::own(&crate::text::whole(w)),
-                        value.clone(),
-                    );
-                    if danger {
-                        crate::components::danger_warning(
-                            ui,
-                            a,
-                            tr!(
-                                "The funds disappear from this identity for good, and nobody can bring them back — neither it nor you."
-                            ),
-                        );
-                    }
-                }
-                IssuerWindow::Pause => {
-                    ui.add(para(
-                    &format!(
-                        tr!("All transfers of {} stop — for every holder and for you too. Buying too. You can lift the pause here."),
-                        state::name_in_text(&row.info)
-                    ),
-                    13.0,
-                    Weight::Regular,
-                    p.text,
-                ));
-                }
-                IssuerWindow::Resume => {}
-                IssuerWindow::Price => {
-                    segmented(
-                        ui,
-                        &p,
-                        &[tr!("Do not sell"), tr!("One price"), tr!("In tiers")],
-                        &mut form.price_kind,
-                        true,
-                    );
-                    if form.price_kind > 0 {
-                        let tiers = form.price_kind == 2;
-                        // §8d-2 (the class sweep): a field takes all the width it is given, so
-                        // in a row of two each gets its half — the second was squeezed to 26 px
-                        // and its price cut.
-                        let gap = ui.spacing().item_spacing.x;
-                        let each = if tiers {
-                            ((ui.available_width() - gap) / 2.0).max(0.0)
-                        } else {
-                            ui.available_width()
-                        };
-                        for (i, (from, price)) in form.tiers.iter_mut().enumerate() {
-                            ui.horizontal(|ui| {
-                                if tiers {
-                                    ui.vertical(|ui| {
-                                        ui.set_width(each);
-                                        crate::a11y::name_next_field(ui, tr!("from"));
-                                        text_field(
-                                            ui,
-                                            &p,
-                                            &format!("tier-from-{i}"),
-                                            from,
-                                            tr!("from"),
-                                            FieldKind::Amount,
-                                            |_| {},
-                                        );
-                                    });
-                                }
-                                ui.vertical(|ui| {
-                                    ui.set_width(each);
-                                    crate::a11y::name_next_field(ui, tr!("DASH each"));
-                                    text_field(
-                                        ui,
-                                        &p,
-                                        &format!("tier-price-{i}"),
-                                        price,
-                                        tr!("DASH each"),
-                                        FieldKind::Amount,
-                                        |_| {},
-                                    );
-                                });
-                            });
-                            if !tiers {
-                                break;
-                            }
-                        }
-                        if tiers
-                            && button(ui, a, tr!("Add a tier"), ButtonKind::Ghost, None).clicked()
-                        {
-                            form.tiers.push((String::new(), String::new()));
-                        }
-                        if inexact {
-                            ui.add(para(
-                                &format!(
-                                    tr!("With {} decimals the price can be set in steps of {} per token."),
-                                    decimals,
-                                    crate::format::amount(price_step(decimals))
-                                ),
-                                12.0,
-                                Weight::Regular,
-                                p.danger,
-                            ));
-                        }
-                        // «Check»: the price as it will be kept, worked back from the credits.
-                        for (from, per_unit) in &kept {
-                            let each = format!(
-                                tr!("{} per token"),
-                                crate::format::amount(price_of(*per_unit, decimals))
-                            );
-                            let label = if form.price_kind == 1 {
-                                tr!("Price").to_string()
-                            } else {
-                                format!(tr!("From {}"), state::written(*from, decimals))
-                            };
-                            kv_row(ui, &p, &label, &each, value.clone());
-                        }
-                    }
-                    ui.label(txt(
-                    &format!(
-                        tr!("Everyone sees the price. Buyers pay in credits, which go to the contract owner — {}."),
-                        crate::i18n::own(&crate::text::whole(&page.owner))
-                    ),
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
-                }
-                IssuerWindow::Setting(field, edit) => {
-                    kv_row(
-                        ui,
-                        &p,
-                        tr!("Setting"),
-                        &field_label_of(*field),
-                        sans(13.0, Weight::Medium),
-                    );
-                    match (field, edit) {
-                        (SettingField::MaxSupply, SettingEdit::Value) => {
-                            field_label(ui, &p, tr!("Supply limit"));
-                            text_field(
-                                ui,
-                                &p,
-                                "token-issuer-amount",
-                                &mut form.amount,
-                                tr!("none"),
-                                FieldKind::Amount,
-                                |_| {},
-                            );
-                            ui.label(txt(
-                                &format!(
-                                    tr!("Not below what is out: {}"),
-                                    state::written(page.supply, decimals)
-                                ),
-                                12.0,
-                                Weight::Regular,
-                                p.muted,
-                            ));
-                        }
-                        (SettingField::NewTokensTo, SettingEdit::Value) => {
-                            text_field(
-                                ui,
-                                &p,
-                                "token-issuer-who",
-                                &mut form.who,
-                                "@name",
-                                FieldKind::Text,
-                                |_| {},
-                            );
-                        }
-                        (
-                            SettingField::ChooseDestination | SettingField::TradeMode,
-                            SettingEdit::Value,
-                        ) => {
-                            segmented(ui, &p, &[tr!("Off"), tr!("On")], &mut form.choice, true);
-                        }
-                        (SettingField::Names, SettingEdit::Value) => {
-                            names_rows(ui, a, form);
-                            ui.add(para(
-                                &format!(
-                                    tr!(
-                                        "Each name takes 3 to 25 bytes and no spaces, English is needed; the decimals stay {}."
-                                    ),
-                                    decimals
-                                ),
-                                12.0,
-                                Weight::Regular,
-                                p.muted,
-                            ));
-                            let typed: Vec<TokenName> = form
-                                .names
-                                .iter()
-                                .map(|n| TokenName {
-                                    lang: n.lang.trim().to_owned(),
-                                    one: n.one.trim().to_owned(),
-                                    many: n.many.trim().to_owned(),
-                                    capitalize: n.capitalize,
-                                })
-                                .filter(|n| {
-                                    !(n.lang.is_empty() && n.one.is_empty() && n.many.is_empty())
-                                })
-                                .collect();
-                            if let Some(problem) = names_problem(&typed) {
-                                ui.add(para(
-                                    &names_problem_text(&problem),
-                                    12.0,
-                                    Weight::Regular,
-                                    p.danger,
-                                ));
-                            }
-                        }
-                        (_, SettingEdit::Makers | SettingEdit::Admins) => {
-                            segmented(
-                                ui,
-                                &p,
-                                &[
-                                    tr!("nobody"),
-                                    tr!("the contract owner"),
-                                    tr!("another identity"),
-                                ],
-                                &mut form.choice,
-                                true,
-                            );
-                            if form.choice == 2 {
-                                text_field(
-                                    ui,
-                                    &p,
-                                    "token-issuer-who",
-                                    &mut form.who,
-                                    "@name",
-                                    FieldKind::Text,
-                                    |_| {},
-                                );
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            if same {
-                ui.label(txt(
-                    tr!("It is set this way already."),
-                    12.0,
-                    Weight::Regular,
-                    p.danger,
-                ));
-            }
-            false
-        },
-    );
-    if let Some(op) = send
-        && let Some(command) = form.flow.command(op, ask, ())
-    {
-        cx.send(command);
-        form.result = None;
-    }
-    if closed {
-        form.flow.password.forget();
-        let done = matches!(form.result, Some(Ok(())));
-        let token = form.token_id.clone();
-        tokens.issuer = None;
-        if done {
-            // The page is read again: what changed shows.
-            cx.send(Command::ReadTokenPage {
-                token_id: token,
-                check: None,
-            });
-        }
     }
 }
 

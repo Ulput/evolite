@@ -5,13 +5,36 @@ use crate::components::{Part, dialog_with_summary};
 use crate::screens::mixed_lock::{self, MixedLock, TOP_UP};
 use evolite_api::{Duffs, MixedTo};
 
+/// What the Core top-up's window is drawn from, worked out before it is drawn.
+struct CoreTopUp<'a> {
+    wallet: &'a Wallet,
+    /// The sync, for SPV 2a's line.
+    sync: &'a evolite_api::SyncInfo,
+    now: chrono::DateTime<chrono::Local>,
+    /// The identity as the words name it: «@name», or «identity».
+    me: String,
+    /// Core as sure as it is (BUG-80).
+    core_amount: CardAmount,
+    core: Option<i64>,
+    /// The asset lock's Core fee.
+    fee: i64,
+    /// A top-up running, with its amount.
+    running: Option<i64>,
+    /// What «Top up» signed (BUG-177).
+    signed: Option<SignedTopUp>,
+}
+
+/// BUG-249: what the middle reckoned for the summary: the amount, the Core fee, Platform's fee
+/// on top, the identity's credits after and whether they are known.
+type Sums = (Option<i64>, i64, i64, i64, bool);
+
+/// What the middle reckoned of the amount, for the footer's button: the amount, too much, too
+/// little.
+type Checked = (Option<i64>, bool, bool);
+
 /// "Top up the identity": DASH from Core into the identity's credits, what it costs and what
 /// it gives. Closing the window does not stop a top-up that is running.
 #[allow(clippy::too_many_arguments)] // the sync for SPV 2a's line beside the wallet and identity it shows
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
 pub(super) fn top_up_dialog(
     ui: &mut Ui,
     a: &mut Assets,
@@ -51,14 +74,23 @@ pub(super) fn top_up_dialog(
     if form.signed.is_some() && running.is_none() && !done {
         form.signed = None;
     }
-    let signed = form.signed;
+    let v = CoreTopUp {
+        wallet,
+        sync,
+        now,
+        me,
+        core_amount,
+        core,
+        fee,
+        running,
+        signed: form.signed,
+    };
     let mut again = false;
     let mut send = None;
     // What the middle reckoned of the amount, for the footer's button.
-    let mut checked = (None, false, false);
-    // BUG-249: what the middle reckoned for the summary: the amount, the Core fee, Platform's fee
-    // on top, the identity's credits after and whether they are known.
-    let mut sums: (Option<i64>, i64, i64, i64, bool) = (None, fee, fees.top_up_on_top(), 0, false);
+    let mut checked: Checked = (None, false, false);
+    // BUG-249: what the middle reckoned for the summary.
+    let mut sums: Sums = (None, fee, fees.top_up_on_top(), 0, false);
     let close = dialog_with_summary(
         ui,
         a,
@@ -67,230 +99,22 @@ pub(super) fn top_up_dialog(
         tr!("Top up the identity"),
         464.0,
         |ui, a, part| {
-            let p = a.p;
-            // BUG-249: what is agreed to, pinned over the password: the Core fee, Platform's fee,
-            // the total from Core and the identity's credits after.
             if part == Part::Summary {
-                let (amount, fee, on_top, after, known) = sums;
-                let value = style(UI.weight(Weight::Medium).mono());
-                kv_row(
-                    ui,
-                    &p,
-                    tr!("Core fee"),
-                    &format!("≈ {}", dash(fee)),
-                    value.clone(),
-                );
-                // BUG-93: the fee of Platform goes on top, the amount reaches the identity whole.
-                kv_row(
-                    ui,
-                    &p,
-                    tr!("Platform fee"),
-                    &format!("≈ {}", dash(on_top)),
-                    value.clone(),
-                );
-                if let Some(d) = amount {
-                    kv_row(
-                        ui,
-                        &p,
-                        tr!("Total from Core"),
-                        &format!("≈ {}", dash(d + on_top + fee)),
-                        value.clone(),
-                    );
-                }
-                kv_row(
-                    ui,
-                    &p,
-                    tr!("On the identity after"),
-                    // Reckoned from the credits: «—» until they are checked in this run (BUG-116).
-                    &if known {
-                        format!(
-                            tr!("{} · ≈ {} operations"),
-                            crate::format::balance(after),
-                            operations(after, fees)
-                        )
-                    } else {
-                        "—".to_string()
-                    },
-                    value,
-                );
-                // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
-                if signed.is_none() {
-                    state.top_up_flow.password.summary_tick(ui, &p);
-                }
+                core_summary(ui, a, &v, sums, &mut state.top_up_flow);
                 return false;
             }
             if part == Part::Footer {
-                // The footer (BUG-122): the password and the buttons, always in the window.
-                let (amount, too_much, too_little) = checked;
-                // BUG-177: after «Top up» no button signs the same amount again: «Close», and
-                // «Top up again» with an empty field once this one is over.
-                if signed.is_some() {
-                    let mut close = false;
-                    crate::components::button_row(ui, |ui| {
-                        if button_enabled(
-                            ui,
-                            a,
-                            tr!("Top up again"),
-                            ButtonKind::Secondary,
-                            None,
-                            running.is_none(),
-                        )
-                        .clicked()
-                        {
-                            again = true;
-                        }
-                        if button(ui, a, tr!("Close"), ButtonKind::Primary, None).clicked() {
-                            close = true;
-                        }
-                    });
-                    return close;
-                }
-                let ask = wallet.password_each_send && running.is_none();
-                let entered = state
-                    .top_up_flow
-                    .password
-                    .field(ui, &p, "top-up-password", ask);
-                let mut close = false;
-                crate::components::button_row_spend(ui, |ui| {
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    let label = match (running, amount) {
-                        (Some(_), _) => tr!("Topping up…").to_string(),
-                        (None, Some(d)) => format!(tr!("Top up by {}"), dash(d)),
-                        (None, None) => tr!("Top up").to_string(),
-                    };
-                    let ready = running.is_none()
-                        && amount.is_some()
-                        && !too_much
-                        && !too_little
-                        && state.top_up_flow.password.ready(ask);
-                    if button_enabled(ui, a, &label, ButtonKind::Primary, None, ready).clicked()
-                        || (entered && ready)
-                    {
-                        send = amount;
-                    }
-                });
-                return close;
-            }
-            if signed.is_none() {
-                from_rows(ui, a, form, wallet, TopUpFrom::Core, running.is_some(), now);
-            }
-            // SPV item 2a: Core coins over an hour with no new block.
-            crate::screens::stale_core_line(ui, &p, sync);
-            ui.add(
-                crate::components::para(
-                        &format!(
-                            tr!("DASH from Core become credits of {me}: they pay for writes to Platform — names, contacts, profile.")
-                        , me = me), UI.size, UI.weight, p.muted).line_height(UI.line)
-                    .line_height(20.0),
-            );
-            if signed.is_none() {
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 8.0;
-                    field_label(ui, &p, tr!("How much to turn into credits"));
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        for duffs in [10_000_000, 50_000_000, 100_000_000] {
-                            let label = crate::format::short_number(duffs);
-                            let on = crate::format::parse_amount(&form.amount) == Some(duffs);
-                            if pill(ui, &p, &label, on).clicked() {
-                                form.amount = crate::format::input_text(duffs);
-                            }
-                        }
-                    });
-                    let field = amount_field(ui, &p, "top-up-amount", &mut form.amount, true);
-                    if field.all {
-                        let all = core.unwrap_or(0) - fee - fees.top_up_on_top();
-                        form.amount = crate::format::input_text(all.max(0));
-                    }
-                });
-            }
-            // Signed: its own numbers, not the new snapshot's (BUG-177).
-            let amount = match signed {
-                Some(s) => Some(s.amount),
-                None => crate::format::parse_amount(&form.amount).filter(|d| *d > 0),
-            };
-            let (fee, on_top) = signed.map_or((fee, fees.top_up_on_top()), |s| (s.fee, s.on_top));
-            let too_much = signed.is_none()
-                && match (amount, core) {
-                    (Some(d), Some(core)) => crate::format::left_after(core, d + on_top, fee) < 0,
-                    _ => false,
-                };
-            if too_much {
-                ui.label(text(tr!("More than there is on Core"), SMALL, p.danger));
-            }
-            // BUG-93 review must 1: Platform refuses a smaller lock and its DASH stay in it.
-            let least = fees.top_up_amount_least();
-            let too_little = signed.is_none() && amount.is_some_and(|d| d < least);
-            if too_little {
-                ui.label(text(
-                    &format!(
-                        tr!("At least {} — Dash Platform takes no smaller asset lock"),
-                        dash(least)
-                    ),
-                    SMALL,
-                    p.danger,
-                ));
-            }
-            // SPV Б2 and item 3: a lock its coins cannot make, before «Top up».
-            let lock_refused = signed.is_none()
-                && !too_much
-                && !too_little
-                && crate::screens::lock_refused_line(ui, &p, fees, amount.map(|d| d + on_top));
-            let too_much = too_much || lock_refused;
-            let credits = signed.map_or(wallet.balances.credits, |s| s.credits_before);
-            let after = credits.saturating_add(amount.unwrap_or(0));
-            let value = style(UI.weight(Weight::Medium).mono());
-            match signed {
-                // The Core balance as it was when it was signed.
-                Some(s) => kv_row(
-                    ui,
-                    &p,
-                    tr!("From the Core wallet"),
-                    &dash(s.core_before),
-                    value.clone(),
-                ),
-                None => crate::components::kv_row_eye_in(
+                return core_footer(
                     ui,
                     a,
-                    tr!("From the Core wallet"),
-                    &text::core_amount(&wallet.balances, core_amount, now),
-                    value.clone(),
-                    core_amount.color(&p),
-                ),
+                    &v,
+                    checked,
+                    &mut state.top_up_flow,
+                    &mut again,
+                    &mut send,
+                );
             }
-            sums = (
-                amount,
-                fee,
-                on_top,
-                after,
-                signed.is_some_and(|s| s.credits_checked)
-                    || (signed.is_none() && wallet.balances.credits_checked),
-            );
-            notice(
-                ui,
-                a,
-                "instantsend",
-                p.accent,
-                tr!(
-                    "The asset lock is confirmed by InstantSend in seconds; if not, we wait for a ChainLock."
-                ),
-            );
-            match (&running, &state.top_up_result) {
-                (Some(_), _) => notice(
-                    ui,
-                    a,
-                    "pending",
-                    p.muted,
-                    tr!(
-                        "Topping up: locking DASH on Core, waiting for InstantSend, Platform adds the credits — usually under a minute. You can close the window."
-                    ),
-                ),
-                (None, Some((duffs, result))) => top_up_answer(ui, a, *duffs, result),
-                (None, None) => {}
-            }
-            checked = (amount, too_much, too_little);
+            (checked, sums) = core_middle(ui, a, &v, form, &state.top_up_result);
             false
         },
     );
@@ -325,6 +149,305 @@ pub(super) fn top_up_dialog(
     } else if close {
         state.top_up = None;
         state.top_up_flow.password.forget();
+    }
+}
+
+/// BUG-249: what is agreed to, pinned over the password: the Core fee, Platform's fee, the total
+/// from Core and the identity's credits after.
+fn core_summary(ui: &mut Ui, a: &mut Assets, v: &CoreTopUp, sums: Sums, flow: &mut SpendFlow<i64>) {
+    let p = a.p;
+    let fees = &v.wallet.fees;
+    let (amount, fee, on_top, after, known) = sums;
+    let value = style(UI.weight(Weight::Medium).mono());
+    kv_row(
+        ui,
+        &p,
+        tr!("Core fee"),
+        &format!("≈ {}", dash(fee)),
+        value.clone(),
+    );
+    // BUG-93: the fee of Platform goes on top, the amount reaches the identity whole.
+    kv_row(
+        ui,
+        &p,
+        tr!("Platform fee"),
+        &format!("≈ {}", dash(on_top)),
+        value.clone(),
+    );
+    if let Some(d) = amount {
+        kv_row(
+            ui,
+            &p,
+            tr!("Total from Core"),
+            &format!("≈ {}", dash(d + on_top + fee)),
+            value.clone(),
+        );
+    }
+    kv_row(
+        ui,
+        &p,
+        tr!("On the identity after"),
+        // Reckoned from the credits: «—» until they are checked in this run (BUG-116).
+        &if known {
+            format!(
+                tr!("{} · ≈ {} operations"),
+                crate::format::balance(after),
+                operations(after, fees)
+            )
+        } else {
+            "—".to_string()
+        },
+        value,
+    );
+    // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+    if v.signed.is_none() {
+        flow.password.summary_tick(ui, &p);
+    }
+}
+
+/// The footer (BUG-122): the password and the buttons, always in the window. Whether it closes.
+fn core_footer(
+    ui: &mut Ui,
+    a: &mut Assets,
+    v: &CoreTopUp,
+    checked: Checked,
+    flow: &mut SpendFlow<i64>,
+    again: &mut bool,
+    send: &mut Option<i64>,
+) -> bool {
+    let p = a.p;
+    let (amount, too_much, too_little) = checked;
+    let running = v.running;
+    // BUG-177: after «Top up» no button signs the same amount again: «Close», and
+    // «Top up again» with an empty field once this one is over.
+    if v.signed.is_some() {
+        let mut close = false;
+        crate::components::button_row(ui, |ui| {
+            if button_enabled(
+                ui,
+                a,
+                tr!("Top up again"),
+                ButtonKind::Secondary,
+                None,
+                running.is_none(),
+            )
+            .clicked()
+            {
+                *again = true;
+            }
+            if button(ui, a, tr!("Close"), ButtonKind::Primary, None).clicked() {
+                close = true;
+            }
+        });
+        return close;
+    }
+    let ask = v.wallet.password_each_send && running.is_none();
+    let entered = flow.password.field(ui, &p, "top-up-password", ask);
+    let mut close = false;
+    crate::components::button_row_spend(ui, |ui| {
+        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
+            close = true;
+        }
+        let label = match (running, amount) {
+            (Some(_), _) => tr!("Topping up…").to_string(),
+            (None, Some(d)) => format!(tr!("Top up by {}"), dash(d)),
+            (None, None) => tr!("Top up").to_string(),
+        };
+        let ready = running.is_none()
+            && amount.is_some()
+            && !too_much
+            && !too_little
+            && flow.password.ready(ask);
+        if button_enabled(ui, a, &label, ButtonKind::Primary, None, ready).clicked()
+            || (entered && ready)
+        {
+            *send = amount;
+        }
+    });
+    close
+}
+
+/// The middle: «From», what the credits are for, the amount, what is wrong with it, the Core
+/// wallet, InstantSend's words and the top-up's progress or answer. What it reckoned, for the
+/// footer and the summary.
+fn core_middle(
+    ui: &mut Ui,
+    a: &mut Assets,
+    v: &CoreTopUp,
+    form: &mut TopUpForm,
+    result: &Option<(i64, Result<(), CoreError>)>,
+) -> (Checked, Sums) {
+    let p = a.p;
+    let wallet = v.wallet;
+    let fees = &wallet.fees;
+    let signed = v.signed;
+    if signed.is_none() {
+        from_rows(
+            ui,
+            a,
+            form,
+            wallet,
+            TopUpFrom::Core,
+            v.running.is_some(),
+            v.now,
+        );
+    }
+    // SPV item 2a: Core coins over an hour with no new block.
+    crate::screens::stale_core_line(ui, &p, v.sync);
+    what_credits_are(ui, &p, &v.me);
+    if signed.is_none() {
+        amount_input(ui, &p, form, v);
+    }
+    // Signed: its own numbers, not the new snapshot's (BUG-177).
+    let amount = match signed {
+        Some(s) => Some(s.amount),
+        None => crate::format::parse_amount(&form.amount).filter(|d| *d > 0),
+    };
+    let (fee, on_top) = signed.map_or((v.fee, fees.top_up_on_top()), |s| (s.fee, s.on_top));
+    let (too_much, too_little) = amount_warnings(ui, &p, v, amount, (fee, on_top));
+    let credits = signed.map_or(wallet.balances.credits, |s| s.credits_before);
+    let after = credits.saturating_add(amount.unwrap_or(0));
+    core_wallet_row(ui, a, v);
+    let sums = (
+        amount,
+        fee,
+        on_top,
+        after,
+        signed.is_some_and(|s| s.credits_checked)
+            || (signed.is_none() && wallet.balances.credits_checked),
+    );
+    progress_notices(ui, a, v.running, result);
+    ((amount, too_much, too_little), sums)
+}
+
+/// What the credits are for: «DASH from Core become credits of @name…».
+fn what_credits_are(ui: &mut Ui, p: &crate::theme::Palette, me: &str) {
+    ui.add(
+        crate::components::para(
+                &format!(
+                    tr!("DASH from Core become credits of {me}: they pay for writes to Platform — names, contacts, profile.")
+                , me = me), UI.size, UI.weight, p.muted).line_height(UI.line)
+            .line_height(20.0),
+    );
+}
+
+/// «How much to turn into credits»: the quick amounts and the field with «All».
+fn amount_input(ui: &mut Ui, p: &crate::theme::Palette, form: &mut TopUpForm, v: &CoreTopUp) {
+    let fees = &v.wallet.fees;
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 8.0;
+        field_label(ui, p, tr!("How much to turn into credits"));
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            for duffs in [10_000_000, 50_000_000, 100_000_000] {
+                let label = crate::format::short_number(duffs);
+                let on = crate::format::parse_amount(&form.amount) == Some(duffs);
+                if pill(ui, p, &label, on).clicked() {
+                    form.amount = crate::format::input_text(duffs);
+                }
+            }
+        });
+        let field = amount_field(ui, p, "top-up-amount", &mut form.amount, true);
+        if field.all {
+            let all = v.core.unwrap_or(0) - v.fee - fees.top_up_on_top();
+            form.amount = crate::format::input_text(all.max(0));
+        }
+    });
+}
+
+/// What is wrong with the amount, said under it: more than Core has, less than Platform takes,
+/// a lock its coins cannot make. Too much (a refused lock counts), too little.
+fn amount_warnings(
+    ui: &mut Ui,
+    p: &crate::theme::Palette,
+    v: &CoreTopUp,
+    amount: Option<i64>,
+    (fee, on_top): (i64, i64),
+) -> (bool, bool) {
+    let fees = &v.wallet.fees;
+    let signed = v.signed;
+    let too_much = signed.is_none()
+        && match (amount, v.core) {
+            (Some(d), Some(core)) => crate::format::left_after(core, d + on_top, fee) < 0,
+            _ => false,
+        };
+    if too_much {
+        ui.label(text(tr!("More than there is on Core"), SMALL, p.danger));
+    }
+    // BUG-93 review must 1: Platform refuses a smaller lock and its DASH stay in it.
+    let least = fees.top_up_amount_least();
+    let too_little = signed.is_none() && amount.is_some_and(|d| d < least);
+    if too_little {
+        ui.label(text(
+            &format!(
+                tr!("At least {} — Dash Platform takes no smaller asset lock"),
+                dash(least)
+            ),
+            SMALL,
+            p.danger,
+        ));
+    }
+    // SPV Б2 and item 3: a lock its coins cannot make, before «Top up».
+    let lock_refused = signed.is_none()
+        && !too_much
+        && !too_little
+        && crate::screens::lock_refused_line(ui, p, fees, amount.map(|d| d + on_top));
+    (too_much || lock_refused, too_little)
+}
+
+/// «From the Core wallet»: the balance as it was when signed, or as it is now behind the eye.
+fn core_wallet_row(ui: &mut Ui, a: &mut Assets, v: &CoreTopUp) {
+    let p = a.p;
+    let value = style(UI.weight(Weight::Medium).mono());
+    match v.signed {
+        // The Core balance as it was when it was signed.
+        Some(s) => kv_row(
+            ui,
+            &p,
+            tr!("From the Core wallet"),
+            &dash(s.core_before),
+            value.clone(),
+        ),
+        None => crate::components::kv_row_eye_in(
+            ui,
+            a,
+            tr!("From the Core wallet"),
+            &text::core_amount(&v.wallet.balances, v.core_amount, v.now),
+            value.clone(),
+            v.core_amount.color(&p),
+        ),
+    }
+}
+
+/// How the asset lock is confirmed, and the top-up running or its answer.
+fn progress_notices(
+    ui: &mut Ui,
+    a: &mut Assets,
+    running: Option<i64>,
+    result: &Option<(i64, Result<(), CoreError>)>,
+) {
+    let p = a.p;
+    notice(
+        ui,
+        a,
+        "instantsend",
+        p.accent,
+        tr!(
+            "The asset lock is confirmed by InstantSend in seconds; if not, we wait for a ChainLock."
+        ),
+    );
+    match (&running, result) {
+        (Some(_), _) => notice(
+            ui,
+            a,
+            "pending",
+            p.muted,
+            tr!(
+                "Topping up: locking DASH on Core, waiting for InstantSend, Platform adds the credits — usually under a minute. You can close the window."
+            ),
+        ),
+        (None, Some((duffs, result))) => top_up_answer(ui, a, *duffs, result),
+        (None, None) => {}
     }
 }
 

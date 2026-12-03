@@ -100,7 +100,7 @@ fn a_dev_tools_or_demo_only_program_is_not_packed() {
     program[2000..2023].copy_from_slice(b"evolite:demo-core-build");
     assert!(not_a_release(&program).is_some_and(|why| why.contains("real core")));
     // The app's `main.rs` puts exactly these marks into such builds.
-    let app = include_str!("../main.rs");
+    let app = include_str!("../../evolite-ui/src/main.rs");
     for mark in [
         r#"static DEV_TOOLS_MARK: [u8; 23] = *b"evolite:dev-tools-build";"#,
         r#"static DEMO_CORE_MARK: [u8; 23] = *b"evolite:demo-core-build";"#,

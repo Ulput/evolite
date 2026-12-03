@@ -234,10 +234,6 @@ fn example(wallet: &evolite_api::Wallet) -> String {
     }
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
 pub fn create_identity(
     ui: &mut Ui,
     a: &mut Assets,
@@ -245,32 +241,13 @@ pub fn create_identity(
     form: &mut CreateIdentityForm,
     shield: &mut crate::screens::shielded::PoolState,
 ) {
-    let p = a.p;
     crate::format::fill_suggested(&mut form.amount, &mut form.suggested);
     let wallet = cx.wallet();
     let fees = &wallet.fees;
     // One more identity (FEAT-0014): «New identity», and the name may stay empty (R-7).
     let more = wallet.identity.is_some();
     let chosen = wallet.identity.as_ref().map(|i| i.id.clone());
-    ui.spacing_mut().item_spacing.y = 24.0;
-    let title = if more {
-        tr!("New identity")
-    } else {
-        tr!("Create an identity on the network")
-    };
-    page_header(ui, a, title, None, |_, _| {});
-    // BUG-250 (PD-22): what an identity is, said once, on the first one's screen.
-    if !more {
-        ui.add(
-            crate::components::para(
-                tr!("An identity is your record on the Dash network: a name, keys and credits. You can have several."),
-                13.0,
-                Weight::Regular,
-                a.p.muted,
-            )
-            .line_height(20.0),
-        );
-    }
+    page_top(ui, a, more);
 
     // A run cut short is finished first: its money is already locked.
     if let Some(unfinished) = &wallet.unfinished_identity {
@@ -278,21 +255,7 @@ pub fn create_identity(
         return;
     }
 
-    // The name goes to the core once per change; the answer comes back as an event.
-    let label = form.name.trim().trim_start_matches('@').to_lowercase();
-    if label.len() >= 3 && label != form.asked {
-        cx.send(Command::CheckName {
-            label: label.clone(),
-        });
-        form.asked = label.clone();
-        form.check = None;
-        form.asked_at = Some(std::time::Instant::now());
-    }
-    let check = if label.is_empty() || label != form.asked {
-        None
-    } else {
-        form.check.clone()
-    };
+    let (label, check) = name_checked(cx, form);
     // No name at all: allowed for one more identity, and then nothing is paid for one.
     let nameless = more && label.is_empty();
     // A contested name (FEAT-0021 UC-5, AC-T23): the identity is made now without it, and the
@@ -311,66 +274,19 @@ pub fn create_identity(
     let Some(banner) = pool::draw(ui, a, cx, form, shield, &name_now) else {
         return;
     };
-    // BUG-192: the suggestion follows the name while the person has not changed it: 0.3 DASH
-    // was more than a claim's write and fund together, put in unasked.
-    let suggestion = if claim.is_some() {
-        claim_least(fees)
-    } else {
-        SUGGESTED
-    };
-    if form.suggested.is_some_and(|s| s != suggestion) {
-        form.suggested = Some(suggestion);
-        form.amount = crate::format::input_text(suggestion);
-    }
-    let for_claim = claim.is_some() && form.suggested.is_some();
-    let claim_fund = claim.is_some().then_some(fees.name_contest_fund);
-    let without_name = nameless || claim.is_some();
-    let name_fee = if without_name { 0 } else { fees.name_on_top() };
-    let top_up = crate::format::parse_amount(&form.amount).filter(|d| *d > 0);
-    // What the asset lock takes — the amount asked for, whole, and on top of it the fees for
-    // the name and the creation, as the core locks them (BUG-93) — and the Core fee of the
-    // lock's transaction on top of that, as for a top-up.
-    let core_fee = top_up.map_or(fees.core_payment, |t| {
-        fees.core_payment_for(fees.identity_lock_for(t, !without_name))
-    });
-    let plan = top_up.map(|top_up| Plan {
-        label: (!without_name).then(|| label.clone()),
-        top_up,
-        name_fee,
-        create_fee: fees.identity_create,
-        lock: fees.identity_lock_for(top_up, !without_name),
-        core_fee,
-    });
+    let sums = core_sums(form, fees, (&label, &check), nameless, claim.is_some());
+    let plan = sums.plan;
     let lock = plan.as_ref().map(|plan| plan.lock);
     let total = plan.as_ref().map(Plan::total);
     // Core as sure as it is (BUG-80): not known yet, it is not «less than the amount» either;
     // not checked now, nothing is locked from it (BUG-77, frame 10).
     let core = CardAmount::core(&wallet.balances);
     let core_text = crate::text::core_amount(&wallet.balances, core, cx.now);
-    let short = lock.map(|l| short_of(core, l, core_fee));
+    let short = lock.map(|l| short_of(core, l, sums.core_fee));
     let checked = matches!(core, CardAmount::Now(_));
     let too_much = matches!(short, Some(Some(Some(_))));
-    // Platform takes no asset lock below its minimum, and the DASH in one it refuses stay
-    // locked (BUG-54 review r1 must); with a name, the credits after the creation also have
-    // to pay for it, or the DASH are locked and the name is refused (BUG-93).
-    let least = fees.identity_amount_least(!without_name);
-    let too_little = top_up.is_some_and(|t| t < least);
-    // UC-5: the claim right after is paid from these credits — the write and the fund up front
-    // (R-3), said before the password.
-    form.claim_short = claim.is_some()
-        && top_up.is_some_and(|t| t < fees.name_credits_needed() + fees.name_contest_fund);
-    let name_ok = nameless
-        || matches!(check, Some(Ok(NameCheck::Available)))
-        || (claim.is_some() && !form.claim_short);
 
-    let total_w = ui.available_width();
-    let steps_w = 330.0;
-    let side = total_w - steps_w - 24.0 >= 460.0;
-    let form_w = if side {
-        total_w - steps_w - 24.0
-    } else {
-        total_w
-    };
+    let cols = Columns::of(ui.available_width());
     let shown_name = if label.is_empty() {
         tr!("name").to_string()
     } else {
@@ -381,13 +297,13 @@ pub fn create_identity(
     let ask = password_asked(cx.snap) && !form.waiting();
     // SPV Б2 and item 3: a lock its coins cannot make, before «Check».
     let lock_refusal = lock
-        .filter(|_| checked && !too_much && !too_little)
+        .filter(|_| checked && !too_much && !sums.too_little)
         .and_then(|l| evolite_core::lock_words::lock_refusal(fees.lock_coins(l)));
-    let ready = name_ok
+    let ready = sums.name_ok
         && plan.is_some()
         && checked
         && !too_much
-        && !too_little
+        && !sums.too_little
         && lock_refusal.is_none()
         && !form.waiting();
 
@@ -397,11 +313,11 @@ pub fn create_identity(
         label: &label,
         check: &check,
         nameless,
-        name_ok,
-        name_fee,
-        core_fee,
-        least,
-        too_little,
+        name_ok: sums.name_ok,
+        name_fee: sums.name_fee,
+        core_fee: sums.core_fee,
+        least: sums.least,
+        too_little: sums.too_little,
         core,
         core_text: &core_text,
         short,
@@ -409,16 +325,12 @@ pub fn create_identity(
         lock_refusal,
         total,
         ready,
-        for_claim,
+        for_claim: sums.for_claim,
     };
-    let mut draw_form = |ui: &mut Ui, a: &mut Assets| {
-        new_identity_card(ui, a, cx, form, &facts, form_w);
-    };
-
     let steps = Steps {
         locked: lock.unwrap_or(0),
         current,
-        claim_fund,
+        claim_fund: sums.claim_fund,
         // The name's step, when there may be none (frame 4): said as optional.
         name: if nameless {
             None
@@ -426,35 +338,7 @@ pub fn create_identity(
             Some(shown_name.clone())
         },
     };
-    let draw_steps = |ui: &mut Ui, a: &mut Assets| {
-        card(&p, Margin::same(24)).show(ui, |ui| {
-            ui.set_width(inner(if side { steps_w } else { total_w }, 24));
-            ui.spacing_mut().item_spacing.y = 14.0;
-            ui.label(txt(tr!("What happens"), 15.0, Weight::SemiBold, p.text));
-            steps.draw(ui, a);
-        });
-    };
-
-    let mut back_to_pool = false;
-    egui::ScrollArea::vertical()
-        .auto_shrink(false)
-        .show(ui, |ui| {
-            // FEAT-0048 (UC-5, UC-6): never private from Core — said first, in the scroll.
-            back_to_pool = pool::core_banner(ui, a, banner);
-            if side {
-                ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
-                    ui.spacing_mut().item_spacing.x = 24.0;
-                    ui.vertical(|ui| draw_form(ui, a));
-                    ui.vertical(|ui| draw_steps(ui, a));
-                });
-            } else {
-                ui.spacing_mut().item_spacing.y = 24.0;
-                draw_form(ui, a);
-                draw_steps(ui, a);
-            }
-        });
-
-    if back_to_pool {
+    if page_body(ui, a, cx, form, &facts, &steps, (banner, cols)) {
         form.pool.core = false;
     }
 
@@ -489,6 +373,208 @@ pub fn create_identity(
             }
         }
     }
+}
+
+/// The page's header — «New identity» or «Create an identity on the network» — and, on the
+/// first one's screen, what an identity is.
+fn page_top(ui: &mut Ui, a: &mut Assets, more: bool) {
+    ui.spacing_mut().item_spacing.y = 24.0;
+    let title = if more {
+        tr!("New identity")
+    } else {
+        tr!("Create an identity on the network")
+    };
+    page_header(ui, a, title, None, |_, _| {});
+    // BUG-250 (PD-22): what an identity is, said once, on the first one's screen.
+    if !more {
+        ui.add(
+            crate::components::para(
+                tr!("An identity is your record on the Dash network: a name, keys and credits. You can have several."),
+                13.0,
+                Weight::Regular,
+                a.p.muted,
+            )
+            .line_height(20.0),
+        );
+    }
+}
+
+/// The name as typed, sent to the core once per change (the answer comes back as an event),
+/// and the core's check of it when it is the one asked.
+fn name_checked(
+    cx: &mut Ctx,
+    form: &mut CreateIdentityForm,
+) -> (String, Option<Result<NameCheck, CoreError>>) {
+    // The name goes to the core once per change; the answer comes back as an event.
+    let label = form.name.trim().trim_start_matches('@').to_lowercase();
+    if label.len() >= 3 && label != form.asked {
+        cx.send(Command::CheckName {
+            label: label.clone(),
+        });
+        form.asked = label.clone();
+        form.check = None;
+        form.asked_at = Some(std::time::Instant::now());
+    }
+    let check = if label.is_empty() || label != form.asked {
+        None
+    } else {
+        form.check.clone()
+    };
+    (label, check)
+}
+
+/// What the Core form reckons of the amount typed: the suggestion for the name, the fees, the
+/// plan of the lock, the least and whether the name can go.
+struct CoreSums {
+    /// The top-up holds the least for the contested name's claim, put in for the person.
+    for_claim: bool,
+    /// A contested name's fund, claimed right after.
+    claim_fund: Option<Duffs>,
+    name_fee: Duffs,
+    /// The Core fee of the lock's transaction.
+    core_fee: Duffs,
+    plan: Option<Plan>,
+    /// The least Platform takes in an asset lock, with the name's fees.
+    least: Duffs,
+    too_little: bool,
+    name_ok: bool,
+}
+
+/// The suggestion set by the name (BUG-192), and the sums of the lock: the amount whole, the
+/// fees on top (BUG-93), the least, and whether the claim right after is paid (UC-5).
+fn core_sums(
+    form: &mut CreateIdentityForm,
+    fees: &evolite_api::Fees,
+    (label, check): (&str, &Option<Result<NameCheck, CoreError>>),
+    nameless: bool,
+    claim: bool,
+) -> CoreSums {
+    // BUG-192: the suggestion follows the name while the person has not changed it: 0.3 DASH
+    // was more than a claim's write and fund together, put in unasked.
+    let suggestion = if claim { claim_least(fees) } else { SUGGESTED };
+    if form.suggested.is_some_and(|s| s != suggestion) {
+        form.suggested = Some(suggestion);
+        form.amount = crate::format::input_text(suggestion);
+    }
+    let for_claim = claim && form.suggested.is_some();
+    let claim_fund = claim.then_some(fees.name_contest_fund);
+    let without_name = nameless || claim;
+    let name_fee = if without_name { 0 } else { fees.name_on_top() };
+    let top_up = crate::format::parse_amount(&form.amount).filter(|d| *d > 0);
+    // What the asset lock takes — the amount asked for, whole, and on top of it the fees for
+    // the name and the creation, as the core locks them (BUG-93) — and the Core fee of the
+    // lock's transaction on top of that, as for a top-up.
+    let core_fee = top_up.map_or(fees.core_payment, |t| {
+        fees.core_payment_for(fees.identity_lock_for(t, !without_name))
+    });
+    let plan = top_up.map(|top_up| Plan {
+        label: (!without_name).then(|| label.to_string()),
+        top_up,
+        name_fee,
+        create_fee: fees.identity_create,
+        lock: fees.identity_lock_for(top_up, !without_name),
+        core_fee,
+    });
+    // Platform takes no asset lock below its minimum, and the DASH in one it refuses stay
+    // locked (BUG-54 review r1 must); with a name, the credits after the creation also have
+    // to pay for it, or the DASH are locked and the name is refused (BUG-93).
+    let least = fees.identity_amount_least(!without_name);
+    let too_little = top_up.is_some_and(|t| t < least);
+    // UC-5: the claim right after is paid from these credits — the write and the fund up front
+    // (R-3), said before the password.
+    form.claim_short =
+        claim && top_up.is_some_and(|t| t < fees.name_credits_needed() + fees.name_contest_fund);
+    let name_ok =
+        nameless || matches!(check, Some(Ok(NameCheck::Available))) || (claim && !form.claim_short);
+    CoreSums {
+        for_claim,
+        claim_fund,
+        name_fee,
+        core_fee,
+        plan,
+        least,
+        too_little,
+        name_ok,
+    }
+}
+
+/// The form's and the steps' widths: side by side when there is room, else one under the other.
+#[derive(Clone, Copy)]
+struct Columns {
+    total_w: f32,
+    steps_w: f32,
+    side: bool,
+    form_w: f32,
+}
+
+impl Columns {
+    /// The columns in `total_w`.
+    fn of(total_w: f32) -> Self {
+        let steps_w = 330.0;
+        let side = total_w - steps_w - 24.0 >= 460.0;
+        let form_w = if side {
+            total_w - steps_w - 24.0
+        } else {
+            total_w
+        };
+        Self {
+            total_w,
+            steps_w,
+            side,
+            form_w,
+        }
+    }
+}
+
+/// The scroll: the Core banner, then the form and «What happens», side by side or one under the
+/// other. True: «Create privately instead» was pressed.
+fn page_body(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    form: &mut CreateIdentityForm,
+    facts: &FormFacts,
+    steps: &Steps,
+    (banner, cols): (pool::CoreBanner, Columns),
+) -> bool {
+    let p = a.p;
+    let Columns {
+        total_w,
+        steps_w,
+        side,
+        form_w,
+    } = cols;
+    let mut draw_form = |ui: &mut Ui, a: &mut Assets| {
+        new_identity_card(ui, a, cx, form, facts, form_w);
+    };
+    let draw_steps = |ui: &mut Ui, a: &mut Assets| {
+        card(&p, Margin::same(24)).show(ui, |ui| {
+            ui.set_width(inner(if side { steps_w } else { total_w }, 24));
+            ui.spacing_mut().item_spacing.y = 14.0;
+            ui.label(txt(tr!("What happens"), 15.0, Weight::SemiBold, p.text));
+            steps.draw(ui, a);
+        });
+    };
+
+    let mut back_to_pool = false;
+    egui::ScrollArea::vertical()
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            // FEAT-0048 (UC-5, UC-6): never private from Core — said first, in the scroll.
+            back_to_pool = pool::core_banner(ui, a, banner);
+            if side {
+                ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
+                    ui.spacing_mut().item_spacing.x = 24.0;
+                    ui.vertical(|ui| draw_form(ui, a));
+                    ui.vertical(|ui| draw_steps(ui, a));
+                });
+            } else {
+                ui.spacing_mut().item_spacing.y = 24.0;
+                draw_form(ui, a);
+                draw_steps(ui, a);
+            }
+        });
+    back_to_pool
 }
 
 /// What one frame of the form knows, worked out before anything is drawn.

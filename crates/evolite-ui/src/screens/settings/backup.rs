@@ -317,12 +317,7 @@ pub fn check_reminder(
 /// · Check the phrase: the password, then four words of the phrase by number, each picked
 /// from three. The core asks and checks; the phrase never comes here, and a wrong word is
 /// named by its number only.
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
 pub(super) fn check_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut SettingsState) {
-    let p = a.p;
     let Some(form) = &mut state.check else {
         return;
     };
@@ -337,221 +332,29 @@ pub(super) fn check_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mu
         "seed",
         tr!("Check the phrase"),
         462.0,
-        |ui, a| {
-            let mut close = false;
-            match (&form.verdict, &form.questions) {
-                // FEAT-0041 R-6, UC-5: the words right, the passphrase not.
-                (Some(None), _) if form.passphrase_wrong => {
-                    notice(
-                        ui,
-                        a,
-                        "warning",
-                        p.danger,
-                        tr!("The BIP-39 passphrase does not match the saved one"),
-                    );
-                    button_row(ui, |ui| {
-                        close = button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked();
-                        if button(ui, a, tr!("Try again"), ButtonKind::Primary, None).clicked() {
-                            form.verdict = None;
-                            form.passphrase_wrong = false;
-                        }
-                    });
-                }
-                (Some(None), _) => {
-                    notice(
-                        ui,
-                        a,
-                        "confirmed",
-                        p.accent,
-                        tr!(
-                            "All correct: the phrase is written down right. Keep the record where it is."
-                        ),
-                    );
-                    button_row(ui, |ui| {
-                        close = button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked();
-                    });
-                }
-                (Some(Some(number)), _) => {
-                    notice(
-                        ui,
-                        a,
-                        "warning",
-                        p.danger,
-                        &format!(
-                            tr!("Word no. {number} did not match. Find your record and try again."),
-                            number = number
-                        ),
-                    );
-                    button_row(ui, |ui| {
-                        close = button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked();
-                        if button(ui, a, tr!("Try again"), ButtonKind::Primary, None).clicked() {
-                            form.verdict = None;
-                        }
-                    });
-                }
-                (None, Some(questions)) => {
-                    ui.add(crate::components::para(
-                        tr!("Pick the words at these numbers. evolite does not show the phrase itself."), UI.size, UI.weight, p.muted).line_height(UI.line));
-                    // BUG-228: the choices are named by their place unless reading is on.
-                    let read = state.check_reading.showing(ui.ctx());
-                    let reader = crate::secret_words::screen_reader_running();
-                    if reader {
-                        crate::secret_words::toggle(ui, a, &mut state.check_reading);
-                    }
-                    for (q, question) in questions.iter().enumerate() {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 8.0;
-                            ui.allocate_ui_with_layout(
-                                egui::vec2(92.0, 30.0),
-                                Layout::left_to_right(Align::Center),
-                                |ui| {
-                                    ui.set_min_width(92.0);
-                                    ui.label(text(
-                                        &format!(tr!("Word no. {}"), question.number),
-                                        UI.weight(Weight::SemiBold),
-                                        p.text,
-                                    ));
-                                },
-                            );
-                            for (i, word) in question.choices.iter().enumerate() {
-                                let on = form.picks.get(q).copied().flatten() == Some(i);
-                                let name = if read {
-                                    crate::i18n::phrase_word(word)
-                                } else {
-                                    format!(tr!("Choice {}"), i + 1)
-                                };
-                                if crate::components::pill_named(
-                                    ui,
-                                    &p,
-                                    &crate::i18n::phrase_word(word),
-                                    &name,
-                                    on,
-                                )
-                                .clicked()
-                                    && let Some(pick) = form.picks.get_mut(q)
-                                {
-                                    *pick = Some(i);
-                                }
-                            }
-                        });
-                    }
-                    if !reader {
-                        crate::secret_words::toggle(ui, a, &mut state.check_reading);
-                    }
-                    // FEAT-0041 R-6: only a wallet with a passphrase asks it.
-                    if form.passphrase_asked {
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 6.0;
-                            field_label(ui, &p, tr!("BIP-39 passphrase"));
-                            text_field(
-                                ui,
-                                &p,
-                                "check-bip39",
-                                &mut form.passphrase,
-                                "",
-                                FieldKind::Password,
-                                |_| {},
-                            );
-                        });
-                    }
-                    button_row(ui, |ui| {
-                        close = button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked();
-                        let all = form.picks.iter().all(Option::is_some);
-                        let label = if form.waiting {
-                            tr!("Checking…")
-                        } else {
-                            tr!("Check")
-                        };
-                        if button_enabled(
-                            ui,
-                            a,
-                            label,
-                            ButtonKind::Primary,
-                            None,
-                            all && !form.waiting,
-                        )
-                        .clicked()
-                        {
-                            check = Some(
-                                questions
-                                    .iter()
-                                    .zip(&form.picks)
-                                    .map(|(q, pick)| {
-                                        pick.map(|i| q.choices[i].clone()).unwrap_or_default()
-                                    })
-                                    .collect::<Vec<_>>(),
-                            );
-                        }
-                    });
-                }
-                (None, None) => {
-                    notice(
-                        ui,
-                        a,
-                        "info",
-                        p.muted,
-                        tr!(
-                            "evolite asks for four words of your phrase by number — pick each from three choices. The phrase itself is never shown."
-                        ),
-                    );
-                    // SEC-11: the open wallet's password, counted with the unlock's.
-                    let gate = secret_password::Gate::of(
-                        cx.snap.wallets.iter().find(|w| w.open),
-                        secret_password::refused(form.error.as_ref()),
-                        &mut form.cut,
-                        cx.now.timestamp(),
-                    );
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 6.0;
-                        field_label(ui, &p, tr!("Wallet password"));
-                        if text_field(
-                            ui,
-                            &p,
-                            "check-password",
-                            &mut form.password,
-                            "",
-                            FieldKind::Password,
-                            |_| {},
-                        )
-                        .changed()
-                        {
-                            form.error = None;
-                        }
-                        // BUG-203 r3: the pause as the unlock says it, not «the vault did not
-                        // open»; over, nothing is said and the password can go again. SEC-11:
-                        // with the warning before it and the button held while it lasts.
-                        let line = match &form.error {
-                            Some(CoreError::WrongPassword) => {
-                                Some(tr!("Wrong password").to_string())
-                            }
-                            Some(CoreError::NotAvailable(why)) => Some(format!("{why}.")),
-                            Some(CoreError::TooManyTries { .. }) => None,
-                            Some(_) => Some(tr!("The vault did not open").to_string()),
-                            None => None,
-                        };
-                        secret_password::lines(ui, a, &gate, line.as_deref(), cx.now);
-                    });
-                    button_row(ui, |ui| {
-                        close = button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked();
-                        let label = if form.waiting {
-                            tr!("Opening…")
-                        } else {
-                            tr!("Start")
-                        };
-                        ask |= secret_password::send_button(
-                            ui,
-                            a,
-                            label,
-                            ButtonKind::Primary,
-                            None,
-                            !form.password.is_empty() && !form.waiting,
-                            &gate,
-                        )
-                        .clicked();
-                    });
-                }
+        |ui, a| match (&form.verdict, &form.questions) {
+            // FEAT-0041 R-6, UC-5: the words right, the passphrase not.
+            (Some(None), _) if form.passphrase_wrong => passphrase_wrong_step(ui, a, form),
+            (Some(None), _) => all_correct_step(ui, a),
+            (Some(Some(number)), _) => {
+                let number = *number;
+                word_wrong_step(ui, a, form, number)
             }
-            close
+            (None, Some(questions)) => {
+                let (close, picks) = questions_step(
+                    ui,
+                    a,
+                    questions,
+                    &mut form.picks,
+                    form.passphrase_asked,
+                    &mut form.passphrase,
+                    form.waiting,
+                    &mut state.check_reading,
+                );
+                check = picks;
+                close
+            }
+            (None, None) => password_step(ui, a, cx, form, &mut ask),
         },
     );
     if ask {
@@ -577,11 +380,260 @@ pub(super) fn check_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mu
     }
 }
 
+/// «Check the phrase»: the words right, the BIP-39 passphrase not — «Try again» asks again.
+/// Returns whether «Cancel» was pressed.
+fn passphrase_wrong_step(ui: &mut Ui, a: &mut Assets, form: &mut PhraseCheckForm) -> bool {
+    let p = a.p;
+    let mut close = false;
+    notice(
+        ui,
+        a,
+        "warning",
+        p.danger,
+        tr!("The BIP-39 passphrase does not match the saved one"),
+    );
+    button_row(ui, |ui| {
+        close = button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked();
+        if button(ui, a, tr!("Try again"), ButtonKind::Primary, None).clicked() {
+            form.verdict = None;
+            form.passphrase_wrong = false;
+        }
+    });
+    close
+}
+
+/// «Check the phrase»: all the words right. Returns whether «Done» was pressed.
+fn all_correct_step(ui: &mut Ui, a: &mut Assets) -> bool {
+    let p = a.p;
+    let mut close = false;
+    notice(
+        ui,
+        a,
+        "confirmed",
+        p.accent,
+        tr!("All correct: the phrase is written down right. Keep the record where it is."),
+    );
+    button_row(ui, |ui| {
+        close = button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked();
+    });
+    close
+}
+
+/// «Check the phrase»: the word at `number` did not match — «Try again» asks again. Returns
+/// whether «Cancel» was pressed.
+fn word_wrong_step(ui: &mut Ui, a: &mut Assets, form: &mut PhraseCheckForm, number: usize) -> bool {
+    let p = a.p;
+    let mut close = false;
+    notice(
+        ui,
+        a,
+        "warning",
+        p.danger,
+        &format!(
+            tr!("Word no. {number} did not match. Find your record and try again."),
+            number = number
+        ),
+    );
+    button_row(ui, |ui| {
+        close = button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked();
+        if button(ui, a, tr!("Try again"), ButtonKind::Primary, None).clicked() {
+            form.verdict = None;
+        }
+    });
+    close
+}
+
+/// «Check the phrase»: the words asked by number, each picked from three, the BIP-39
+/// passphrase when the wallet has one, «Cancel» and «Check». Returns whether «Cancel» was
+/// pressed, and the words picked when «Check» was.
+#[allow(clippy::too_many_arguments)]
+fn questions_step(
+    ui: &mut Ui,
+    a: &mut Assets,
+    questions: &[evolite_api::PhraseQuestion],
+    picks: &mut [Option<usize>],
+    passphrase_asked: bool,
+    passphrase: &mut zeroize::Zeroizing<String>,
+    waiting: bool,
+    reading: &mut crate::secret_words::Reading,
+) -> (bool, Option<Vec<String>>) {
+    let p = a.p;
+    let mut close = false;
+    let mut check = None;
+    ui.add(
+        crate::components::para(
+            tr!("Pick the words at these numbers. evolite does not show the phrase itself."),
+            UI.size,
+            UI.weight,
+            p.muted,
+        )
+        .line_height(UI.line),
+    );
+    // BUG-228: the choices are named by their place unless reading is on.
+    let read = reading.showing(ui.ctx());
+    let reader = crate::secret_words::screen_reader_running();
+    if reader {
+        crate::secret_words::toggle(ui, a, reading);
+    }
+    for (q, question) in questions.iter().enumerate() {
+        ui.horizontal(|ui| word_choices(ui, &p, q, question, picks, read));
+    }
+    if !reader {
+        crate::secret_words::toggle(ui, a, reading);
+    }
+    // FEAT-0041 R-6: only a wallet with a passphrase asks it.
+    if passphrase_asked {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            field_label(ui, &p, tr!("BIP-39 passphrase"));
+            text_field(
+                ui,
+                &p,
+                "check-bip39",
+                passphrase,
+                "",
+                FieldKind::Password,
+                |_| {},
+            );
+        });
+    }
+    button_row(ui, |ui| {
+        close = button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked();
+        let all = picks.iter().all(Option::is_some);
+        let label = if waiting {
+            tr!("Checking…")
+        } else {
+            tr!("Check")
+        };
+        if button_enabled(ui, a, label, ButtonKind::Primary, None, all && !waiting).clicked() {
+            check = Some(
+                questions
+                    .iter()
+                    .zip(&*picks)
+                    .map(|(q, pick)| pick.map(|i| q.choices[i].clone()).unwrap_or_default())
+                    .collect::<Vec<_>>(),
+            );
+        }
+    });
+    (close, check)
+}
+
+/// One question of «Check the phrase»: «Word no. N» and its three choices, the one clicked
+/// picked.
+fn word_choices(
+    ui: &mut Ui,
+    p: &crate::theme::Palette,
+    q: usize,
+    question: &evolite_api::PhraseQuestion,
+    picks: &mut [Option<usize>],
+    read: bool,
+) {
+    ui.spacing_mut().item_spacing.x = 8.0;
+    ui.allocate_ui_with_layout(
+        egui::vec2(92.0, 30.0),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.set_min_width(92.0);
+            ui.label(text(
+                &format!(tr!("Word no. {}"), question.number),
+                UI.weight(Weight::SemiBold),
+                p.text,
+            ));
+        },
+    );
+    for (i, word) in question.choices.iter().enumerate() {
+        let on = picks.get(q).copied().flatten() == Some(i);
+        let name = if read {
+            crate::i18n::phrase_word(word)
+        } else {
+            format!(tr!("Choice {}"), i + 1)
+        };
+        if crate::components::pill_named(ui, p, &crate::i18n::phrase_word(word), &name, on)
+            .clicked()
+            && let Some(pick) = picks.get_mut(q)
+        {
+            *pick = Some(i);
+        }
+    }
+}
+
+/// «Check the phrase» first: what it does, the wallet password with its pause or error lines,
+/// «Cancel» and «Start» (which sets `ask`). Returns whether «Cancel» was pressed.
+fn password_step(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &Ctx,
+    form: &mut PhraseCheckForm,
+    ask: &mut bool,
+) -> bool {
+    let p = a.p;
+    let mut close = false;
+    notice(
+        ui,
+        a,
+        "info",
+        p.muted,
+        tr!(
+            "evolite asks for four words of your phrase by number — pick each from three choices. The phrase itself is never shown."
+        ),
+    );
+    // SEC-11: the open wallet's password, counted with the unlock's.
+    let gate = secret_password::Gate::of(
+        cx.snap.wallets.iter().find(|w| w.open),
+        secret_password::refused(form.error.as_ref()),
+        &mut form.cut,
+        cx.now.timestamp(),
+    );
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 6.0;
+        field_label(ui, &p, tr!("Wallet password"));
+        if text_field(
+            ui,
+            &p,
+            "check-password",
+            &mut form.password,
+            "",
+            FieldKind::Password,
+            |_| {},
+        )
+        .changed()
+        {
+            form.error = None;
+        }
+        // BUG-203 r3: the pause as the unlock says it, not «the vault did not
+        // open»; over, nothing is said and the password can go again. SEC-11:
+        // with the warning before it and the button held while it lasts.
+        let line = match &form.error {
+            Some(CoreError::WrongPassword) => Some(tr!("Wrong password").to_string()),
+            Some(CoreError::NotAvailable(why)) => Some(format!("{why}.")),
+            Some(CoreError::TooManyTries { .. }) => None,
+            Some(_) => Some(tr!("The vault did not open").to_string()),
+            None => None,
+        };
+        secret_password::lines(ui, a, &gate, line.as_deref(), cx.now);
+    });
+    button_row(ui, |ui| {
+        close = button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked();
+        let label = if form.waiting {
+            tr!("Opening…")
+        } else {
+            tr!("Start")
+        };
+        *ask |= secret_password::send_button(
+            ui,
+            a,
+            label,
+            ButtonKind::Primary,
+            None,
+            !form.password.is_empty() && !form.waiting,
+            &gate,
+        )
+        .clicked();
+    });
+    close
+}
+
 /// 17 · Show the phrase: a warning, the wallet password, "Show for 60 seconds".
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
 pub(super) fn phrase_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut SettingsState) {
     let p = a.p;
     // SEC-7: on Linux the phrase the password opened waits behind the warning, which takes
@@ -626,181 +678,7 @@ pub(super) fn phrase_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &m
         |ui, a, part| {
             if part == Part::Footer {
                 // The footer (BUG-122): always in the window.
-                let mut close = false;
-                // another wallet's phrase asks that wallet's password.
-                let other = state
-                    .phrase_wallet
-                    .as_ref()
-                    .and_then(|id| cx.snap.wallets.iter().find(|w| &w.id == id && !w.open));
-                // SEC-11: that wallet's pause, or the open one's, as its unlock counts it.
-                let refused = match &state.revealed {
-                    Some(Err(e)) => secret_password::refused(Some(e)),
-                    _ => None,
-                };
-                let gate = secret_password::Gate::of(
-                    other.or_else(|| cx.snap.wallets.iter().find(|w| w.open)),
-                    refused,
-                    &mut state.phrase_cut,
-                    cx.now.timestamp(),
-                );
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 6.0;
-                    match other {
-                        Some(w) => field_label(
-                            ui,
-                            &p,
-                            &format!(tr!("Password of “{}”"), crate::i18n::own(&w.name)),
-                        ),
-                        None => field_label(ui, &p, tr!("Wallet password")),
-                    }
-                    if text_field(
-                        ui,
-                        &p,
-                        "phrase-password",
-                        &mut state.password,
-                        "",
-                        FieldKind::Password,
-                        |_| {},
-                    )
-                    .changed()
-                    {
-                        state.revealed = None;
-                        state.revealed_at = None;
-                    }
-                    let answer = match &state.revealed {
-                        Some(Err(CoreError::TooManyTries { .. })) => None,
-                        Some(Err(CoreError::NotAvailable(why))) => {
-                            Some((format!(tr!("{why}. No phrase."), why = why), p.muted))
-                        }
-                        Some(Err(CoreError::WrongPassword)) => {
-                            Some((tr!("Wrong password").to_string(), p.danger))
-                        }
-                        Some(Err(e)) => {
-                            Some((crate::text::failed(tr!("It did not work"), e), p.danger))
-                        }
-                        Some(Ok(phrase)) => {
-                            Some((crate::i18n::phrase_word(&phrase.words().join(" ")), p.text))
-                        }
-                        None => None,
-                    };
-                    // BUG-228: the phrase is painted; its words reach the tree only with
-                    // reading on, one per node, for this showing.
-                    match &state.revealed {
-                        // Э4 (SEC-7b): the window left, the words hide; «Show» brings them back
-                        // within the 60 seconds.
-                        Some(Ok(phrase))
-                            if state.phrase_hidden
-                                || crate::secret_words::window_left(ui.ctx()) =>
-                        {
-                            state.phrase_hidden = true;
-                            state.phrase_reading.off();
-                            let dots = vec!["••••"; phrase.words().len()].join(" ");
-                            ui.label(text(&dots, SMALL, p.muted));
-                            if text_action(ui, a, "eye", tr!("Show")).clicked() {
-                                state.phrase_hidden = false;
-                            }
-                        }
-                        Some(Ok(phrase)) => {
-                            let words = phrase.words().join(" ");
-                            let read = state.phrase_reading.showing(ui.ctx());
-                            let reader = crate::secret_words::screen_reader_running();
-                            if reader {
-                                crate::secret_words::toggle(ui, a, &mut state.phrase_reading);
-                            }
-                            let font = crate::theme::sans(SMALL.size, SMALL.weight);
-                            if read {
-                                crate::secret_words::word_by_word(ui, &words, font, p.text);
-                            } else {
-                                crate::secret_words::painted(
-                                    ui,
-                                    &words,
-                                    font,
-                                    p.text,
-                                    &format!(
-                                        tr!("Recovery phrase, {} words, shown on the screen"),
-                                        phrase.words().len()
-                                    ),
-                                );
-                            }
-                            if !reader {
-                                crate::secret_words::toggle(ui, a, &mut state.phrase_reading);
-                            }
-                            // FEAT-0041 R-3, P5: its BIP-39 passphrase under the words, kept as
-                            // they are (60 s, out of captures, read only with reading on); none,
-                            // no line (R-11).
-                            let passphrase = phrase.passphrase().expose();
-                            if !passphrase.is_empty() {
-                                ui.add_space(4.0);
-                                ui.label(text(tr!("BIP-39 PASSPHRASE"), SMALL, p.muted));
-                                let font = crate::theme::mono(SMALL.size, SMALL.weight);
-                                if read {
-                                    crate::secret_words::word_by_word(ui, passphrase, font, p.text);
-                                } else {
-                                    crate::secret_words::painted(
-                                        ui,
-                                        passphrase,
-                                        font,
-                                        p.text,
-                                        tr!("BIP-39 passphrase, shown on the screen"),
-                                    );
-                                }
-                                ui.add(crate::components::para(
-                                    tr!(
-                                        "Without the BIP-39 passphrase this phrase opens another, empty wallet. Write it down apart from the phrase."
-                                    ),
-                                    SMALL.size,
-                                    SMALL.weight,
-                                    p.muted,
-                                ));
-                            }
-                        }
-                        // BUG-203 r3, SEC-11: the pause as the unlock says it, with the warning
-                        // before it; a grey answer (no phrase here) is no fault of the password.
-                        _ => {
-                            let error = match answer {
-                                Some((line, color)) if color == p.danger => Some(line),
-                                Some((line, color)) => {
-                                    ui.label(text(&line, SMALL, color));
-                                    None
-                                }
-                                None => None,
-                            };
-                            secret_password::lines(ui, a, &gate, error.as_deref(), cx.now);
-                        }
-                    }
-                    if let Some(left) = left.filter(|l| !l.is_zero()) {
-                        ui.label(text(
-                            &format!(tr!("Hides in {} s"), left.as_secs() + 1),
-                            SMALL,
-                            p.muted,
-                        ));
-                    }
-                });
-                button_row(ui, |ui| {
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    let ready = !state.password.is_empty();
-                    if secret_password::send_button(
-                        ui,
-                        a,
-                        tr!("Show for 60 seconds"),
-                        ButtonKind::Primary,
-                        None,
-                        ready,
-                        &gate,
-                    )
-                    .clicked()
-                    {
-                        cx.send(Command::RevealPhrase {
-                            password: Password::new(state.password.to_string()),
-                            wallet: state.phrase_wallet.clone(),
-                        });
-                        state.revealed = None;
-                        state.revealed_at = None;
-                    }
-                });
-                return close;
+                return phrase_footer(ui, a, cx, state, left);
             }
             notice(
                 ui,
@@ -816,6 +694,207 @@ pub(super) fn phrase_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &m
     );
     if closed {
         close_phrase(state);
+    }
+}
+
+/// «Show the phrase»'s footer: the password (of another wallet when its phrase is asked), the
+/// phrase or the answer, and «Cancel» / «Show for 60 seconds». Returns whether «Cancel» was
+/// pressed.
+fn phrase_footer(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    state: &mut SettingsState,
+    left: Option<Duration>,
+) -> bool {
+    let mut close = false;
+    // another wallet's phrase asks that wallet's password.
+    let other = state
+        .phrase_wallet
+        .as_ref()
+        .and_then(|id| cx.snap.wallets.iter().find(|w| &w.id == id && !w.open));
+    // SEC-11: that wallet's pause, or the open one's, as its unlock counts it.
+    let refused = match &state.revealed {
+        Some(Err(e)) => secret_password::refused(Some(e)),
+        _ => None,
+    };
+    let gate = secret_password::Gate::of(
+        other.or_else(|| cx.snap.wallets.iter().find(|w| w.open)),
+        refused,
+        &mut state.phrase_cut,
+        cx.now.timestamp(),
+    );
+    ui.vertical(|ui| phrase_lines(ui, a, cx, state, other, &gate, left));
+    button_row(ui, |ui| {
+        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
+            close = true;
+        }
+        let ready = !state.password.is_empty();
+        if secret_password::send_button(
+            ui,
+            a,
+            tr!("Show for 60 seconds"),
+            ButtonKind::Primary,
+            None,
+            ready,
+            &gate,
+        )
+        .clicked()
+        {
+            cx.send(Command::RevealPhrase {
+                password: Password::new(state.password.to_string()),
+                wallet: state.phrase_wallet.clone(),
+            });
+            state.revealed = None;
+            state.revealed_at = None;
+        }
+    });
+    close
+}
+
+/// The password's label and field, then the phrase (painted, or hidden while the window is
+/// left), or the core's answer with the pause lines, and how long the phrase stays.
+fn phrase_lines(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &Ctx,
+    state: &mut SettingsState,
+    other: Option<&evolite_api::WalletEntry>,
+    gate: &secret_password::Gate,
+    left: Option<Duration>,
+) {
+    let p = a.p;
+    ui.spacing_mut().item_spacing.y = 6.0;
+    match other {
+        Some(w) => field_label(
+            ui,
+            &p,
+            &format!(tr!("Password of “{}”"), crate::i18n::own(&w.name)),
+        ),
+        None => field_label(ui, &p, tr!("Wallet password")),
+    }
+    if text_field(
+        ui,
+        &p,
+        "phrase-password",
+        &mut state.password,
+        "",
+        FieldKind::Password,
+        |_| {},
+    )
+    .changed()
+    {
+        state.revealed = None;
+        state.revealed_at = None;
+    }
+    let answer = match &state.revealed {
+        Some(Err(CoreError::TooManyTries { .. })) => None,
+        Some(Err(CoreError::NotAvailable(why))) => {
+            Some((format!(tr!("{why}. No phrase."), why = why), p.muted))
+        }
+        Some(Err(CoreError::WrongPassword)) => Some((tr!("Wrong password").to_string(), p.danger)),
+        Some(Err(e)) => Some((crate::text::failed(tr!("It did not work"), e), p.danger)),
+        Some(Ok(phrase)) => Some((crate::i18n::phrase_word(&phrase.words().join(" ")), p.text)),
+        None => None,
+    };
+    // BUG-228: the phrase is painted; its words reach the tree only with
+    // reading on, one per node, for this showing.
+    match &state.revealed {
+        // Э4 (SEC-7b): the window left, the words hide; «Show» brings them back
+        // within the 60 seconds.
+        Some(Ok(phrase)) if state.phrase_hidden || crate::secret_words::window_left(ui.ctx()) => {
+            state.phrase_hidden = true;
+            state.phrase_reading.off();
+            let dots = vec!["••••"; phrase.words().len()].join(" ");
+            ui.label(text(&dots, SMALL, p.muted));
+            if text_action(ui, a, "eye", tr!("Show")).clicked() {
+                state.phrase_hidden = false;
+            }
+        }
+        Some(Ok(phrase)) => revealed_words(ui, a, phrase, &mut state.phrase_reading),
+        // BUG-203 r3, SEC-11: the pause as the unlock says it, with the warning
+        // before it; a grey answer (no phrase here) is no fault of the password.
+        _ => {
+            let error = match answer {
+                Some((line, color)) if color == p.danger => Some(line),
+                Some((line, color)) => {
+                    ui.label(text(&line, SMALL, color));
+                    None
+                }
+                None => None,
+            };
+            secret_password::lines(ui, a, gate, error.as_deref(), cx.now);
+        }
+    }
+    if let Some(left) = left.filter(|l| !l.is_zero()) {
+        ui.label(text(
+            &format!(tr!("Hides in {} s"), left.as_secs() + 1),
+            SMALL,
+            p.muted,
+        ));
+    }
+}
+
+/// The phrase's words on screen (painted, or word by word with reading on), and its BIP-39
+/// passphrase under them when it has one.
+fn revealed_words(
+    ui: &mut Ui,
+    a: &mut Assets,
+    phrase: &evolite_api::Phrase,
+    reading: &mut crate::secret_words::Reading,
+) {
+    let p = a.p;
+    let words = phrase.words().join(" ");
+    let read = reading.showing(ui.ctx());
+    let reader = crate::secret_words::screen_reader_running();
+    if reader {
+        crate::secret_words::toggle(ui, a, reading);
+    }
+    let font = crate::theme::sans(SMALL.size, SMALL.weight);
+    if read {
+        crate::secret_words::word_by_word(ui, &words, font, p.text);
+    } else {
+        crate::secret_words::painted(
+            ui,
+            &words,
+            font,
+            p.text,
+            &format!(
+                tr!("Recovery phrase, {} words, shown on the screen"),
+                phrase.words().len()
+            ),
+        );
+    }
+    if !reader {
+        crate::secret_words::toggle(ui, a, reading);
+    }
+    // FEAT-0041 R-3, P5: its BIP-39 passphrase under the words, kept as
+    // they are (60 s, out of captures, read only with reading on); none,
+    // no line (R-11).
+    let passphrase = phrase.passphrase().expose();
+    if !passphrase.is_empty() {
+        ui.add_space(4.0);
+        ui.label(text(tr!("BIP-39 PASSPHRASE"), SMALL, p.muted));
+        let font = crate::theme::mono(SMALL.size, SMALL.weight);
+        if read {
+            crate::secret_words::word_by_word(ui, passphrase, font, p.text);
+        } else {
+            crate::secret_words::painted(
+                ui,
+                passphrase,
+                font,
+                p.text,
+                tr!("BIP-39 passphrase, shown on the screen"),
+            );
+        }
+        ui.add(crate::components::para(
+            tr!(
+                "Without the BIP-39 passphrase this phrase opens another, empty wallet. Write it down apart from the phrase."
+            ),
+            SMALL.size,
+            SMALL.weight,
+            p.muted,
+        ));
     }
 }
 

@@ -2826,6 +2826,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "evolite-setup"
+version = "1.0.0-demo.2"
+dependencies = [
+ "chrono",
+ "eframe",
+ "egui",
+ "egui_extras",
+ "embed-resource",
+ "evolite-api",
+ "evolite-core",
+ "image",
+ "libc",
+ "serde_json",
+ "sha2 0.10.9",
+ "unicode-bidi",
+ "windows",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "evolite-ui"
 version = "1.0.0-demo.2"
 dependencies = [
@@ -2840,7 +2860,6 @@ dependencies = [
  "evolite-core",
  "evolite-render",
  "image",
- "libc",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
@@ -2856,7 +2875,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "unicode-bidi",
- "windows",
  "windows-sys 0.61.2",
  "zeroize",
 ]

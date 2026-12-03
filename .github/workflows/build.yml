@@ -110,7 +110,7 @@ jobs:
       - name: Installer tests
         if: ${{ !matrix.cross }}
         working-directory: evolite-rust
-        run: cargo test --release --target ${{ matrix.target }} -p evolite-ui --bin evolite-setup -- --include-ignored
+        run: cargo test --release --target ${{ matrix.target }} -p evolite-setup -- --include-ignored
 
       - name: Pack the installer
         working-directory: evolite-rust/target/${{ matrix.target }}/release

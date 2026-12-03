@@ -18,7 +18,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 /// Marks interface text, as in evolite: the English literal is the catalogs' key
-/// (`locales/setup/<code>.json`).
+/// (`crates/evolite-setup/locales/<code>.json`).
 macro_rules! tr {
     ($text:literal) => {
         $text
@@ -28,27 +28,27 @@ macro_rules! tr {
 // evolite's own modules, shared as they are: languages, palette and fonts, the right-to-left
 // mirror, the logo, the Tab stops and names. The installer uses part of each.
 #[allow(dead_code, reason = "the installer uses only part of the app's module")]
-#[path = "../a11y.rs"]
+#[path = "../../evolite-ui/src/a11y.rs"]
 mod a11y;
 #[allow(dead_code, reason = "the installer uses only part of the app's module")]
-#[path = "../i18n/mod.rs"]
+#[path = "../../evolite-ui/src/i18n/mod.rs"]
 mod i18n;
 #[allow(dead_code, reason = "the installer uses only part of the app's module")]
-#[path = "../icons.rs"]
+#[path = "../../evolite-ui/src/icons.rs"]
 mod icons;
 #[allow(dead_code, reason = "the installer uses only part of the app's module")]
-#[path = "../rtl.rs"]
+#[path = "../../evolite-ui/src/rtl.rs"]
 mod rtl;
 #[allow(dead_code, reason = "the installer uses only part of the app's module")]
-#[path = "../theme.rs"]
+#[path = "../../evolite-ui/src/theme.rs"]
 mod theme;
 
 #[allow(dead_code, reason = "the installer uses only part of the app's module")]
-#[path = "../components/para.rs"]
+#[path = "../../evolite-ui/src/components/para.rs"]
 mod para;
 mod payload;
 mod plan;
-#[path = "../private_dir.rs"]
+#[path = "../../evolite-ui/src/private_dir.rs"]
 mod private_dir;
 mod system;
 mod ui;
@@ -60,20 +60,20 @@ use i18n::Lang;
 fn catalog(lang: Lang) -> Option<&'static str> {
     Some(match lang {
         Lang::En => return None,
-        Lang::Ru => include_str!("../../locales/setup/ru.json"),
-        Lang::ZhHans => include_str!("../../locales/setup/zh-Hans.json"),
-        Lang::Hi => include_str!("../../locales/setup/hi.json"),
-        Lang::Es => include_str!("../../locales/setup/es.json"),
-        Lang::Fr => include_str!("../../locales/setup/fr.json"),
-        Lang::Ar => include_str!("../../locales/setup/ar.json"),
-        Lang::PtBr => include_str!("../../locales/setup/pt-BR.json"),
-        Lang::Id => include_str!("../../locales/setup/id.json"),
-        Lang::De => include_str!("../../locales/setup/de.json"),
-        Lang::Ja => include_str!("../../locales/setup/ja.json"),
-        Lang::Tr => include_str!("../../locales/setup/tr.json"),
-        Lang::Ko => include_str!("../../locales/setup/ko.json"),
-        Lang::Vi => include_str!("../../locales/setup/vi.json"),
-        Lang::Uk => include_str!("../../locales/setup/uk.json"),
+        Lang::Ru => include_str!("../locales/ru.json"),
+        Lang::ZhHans => include_str!("../locales/zh-Hans.json"),
+        Lang::Hi => include_str!("../locales/hi.json"),
+        Lang::Es => include_str!("../locales/es.json"),
+        Lang::Fr => include_str!("../locales/fr.json"),
+        Lang::Ar => include_str!("../locales/ar.json"),
+        Lang::PtBr => include_str!("../locales/pt-BR.json"),
+        Lang::Id => include_str!("../locales/id.json"),
+        Lang::De => include_str!("../locales/de.json"),
+        Lang::Ja => include_str!("../locales/ja.json"),
+        Lang::Tr => include_str!("../locales/tr.json"),
+        Lang::Ko => include_str!("../locales/ko.json"),
+        Lang::Vi => include_str!("../locales/vi.json"),
+        Lang::Uk => include_str!("../locales/uk.json"),
     })
 }
 
@@ -127,7 +127,7 @@ fn pack(out: &std::path::Path) -> Result<(), String> {
 }
 
 /// The app's icon, 256 pixels: the window's, and on Linux and macOS the installed app's.
-const APP_PNG: &[u8] = include_bytes!("../../assets/app/evolite-app.png");
+const APP_PNG: &[u8] = include_bytes!("../../evolite-ui/assets/app/evolite-app.png");
 
 fn app_icon() -> egui::IconData {
     let image = image::load_from_memory_with_format(APP_PNG, image::ImageFormat::Png)

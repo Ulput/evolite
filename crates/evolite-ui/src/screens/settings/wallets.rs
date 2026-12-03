@@ -53,10 +53,6 @@ impl RenameForm {
     }
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
 pub(super) fn wallets(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut SettingsState) {
     let p = a.p;
     let snap = cx.snap;
@@ -81,120 +77,7 @@ pub(super) fn wallets(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Set
                         ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
                     ui.painter().rect_filled(line, 0, p.line);
                 }
-                let (row, _) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), 73.0), Sense::hover());
-                let dot = Rect::from_min_size(
-                    pos2(row.left() + 20.0, row.center().y - 16.0),
-                    vec2(32.0, 32.0),
-                );
-                paint_wallet_dot(ui, dot, w);
-                // The right side first: what is left is the text's.
-                let more = Rect::from_center_size(
-                    pos2(row.right() - 32.0, row.center().y),
-                    vec2(32.0, 32.0),
-                );
-                let more_resp =
-                    ui.interact(more, ui.id().with(("wallet-more", &w.id)), Sense::click());
-                crate::components::named(&more_resp, egui::WidgetType::Button, true, tr!("More"));
-                if more_resp.hovered() || state.wallet_more.as_deref() == Some(w.id.as_str()) {
-                    ui.painter()
-                        .rect_filled(more, CornerRadius::same(8), p.raised);
-                }
-                for dx in [-6.0, 0.0, 6.0] {
-                    ui.painter().circle_filled(
-                        pos2(more.center().x + dx, more.center().y),
-                        1.8,
-                        p.text,
-                    );
-                }
-                if more_resp
-                    .on_hover_cursor(CursorIcon::PointingHand)
-                    .clicked()
-                {
-                    state.wallet_more = if state.wallet_more.as_deref() == Some(w.id.as_str()) {
-                        None
-                    } else {
-                        Some(w.id.clone())
-                    };
-                }
-                let status_right = more.left() - 12.0;
-                let text_right = if w.open {
-                    let font = style(BODY.weight(Weight::Medium));
-                    let label = paint_text(
-                        ui,
-                        pos2(status_right, row.center().y),
-                        Align2::RIGHT_CENTER,
-                        tr!("Is open"),
-                        font,
-                        p.accent,
-                    );
-                    a.icons.icon("check", p.accent, &p, 16.0).paint_at(
-                        ui,
-                        Rect::from_center_size(
-                            pos2(label.left() - 12.0, row.center().y),
-                            vec2(16.0, 16.0),
-                        ),
-                    );
-                    label.left() - 28.0
-                } else {
-                    let w_btn = crate::components::text_width(
-                        ui,
-                        tr!("Open"),
-                        style(BODY.weight(Weight::SemiBold)),
-                    ) + 36.0;
-                    let btn = Rect::from_min_size(
-                        pos2(status_right - w_btn, row.center().y - 20.5),
-                        vec2(w_btn, 41.0),
-                    );
-                    // A child of its own: the row's height stays the row's.
-                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(btn));
-                    let open = button(
-                        &mut child,
-                        a,
-                        tr!("Open"),
-                        ButtonKind::Secondary,
-                        Some(w_btn),
-                    );
-                    if open.clicked() {
-                        cx.wallets(WalletRequest::Open(w.id.clone()));
-                    }
-                    btn.left() - 12.0
-                };
-                let x = dot.right() + 14.0;
-                let max = (text_right - x).max(40.0);
-                let name = ui.painter().layout(
-                    w.name.clone(),
-                    style(BODY.weight(Weight::SemiBold)),
-                    p.text,
-                    max,
-                );
-                ui.painter().galley(pos2(x, row.top() + 17.0), name, p.text);
-                // At most two rows, the second ending in «…»: the row is 73 high, and a third
-                // crossed the divider under it (de at 800 × 440, FEAT-0033 design review).
-                // Arabic is cut by words from its end in reading order (BUG-118).
-                let line = crate::components::cut_to(
-                    ui.ctx(),
-                    &crate::screens::wallets::settings_line(w, snap, cx.now),
-                    &style(SMALL),
-                    max,
-                    2,
-                );
-                let mut job = egui::text::LayoutJob::single_section(
-                    line,
-                    egui::TextFormat::simple(style(SMALL), p.muted),
-                );
-                job.wrap = egui::text::TextWrapping {
-                    max_width: max,
-                    max_rows: 2,
-                    break_anywhere: false,
-                    overflow_character: Some('…'),
-                };
-                let line = ui.painter().layout_job(job);
-                ui.painter()
-                    .galley(pos2(x, row.top() + 40.0), line, p.muted);
-                if state.wallet_more.as_deref() == Some(w.id.as_str()) {
-                    more_menu(ui, a, cx, state, more, w);
-                }
+                wallet_row(ui, a, cx, state, w);
             }
         });
     });
@@ -227,60 +110,7 @@ pub(super) fn wallets(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Set
                         ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
                     ui.painter().rect_filled(line, 0, p.line);
                 }
-                // §8d-2 (the class sweep): the line under the title wraps to two rows and the
-                // row grows for them — in German at 800 it ran past the window's edge.
-                let width = ui.available_width();
-                let max = (width - 66.0 - 56.0).max(40.0);
-                let mut job = egui::text::LayoutJob::single_section(
-                    crate::components::cut_to(ui.ctx(), sub, &style(SMALL), max, 2),
-                    egui::TextFormat::simple(style(SMALL), p.muted),
-                );
-                job.wrap = egui::text::TextWrapping {
-                    max_width: max,
-                    max_rows: 2,
-                    break_anywhere: false,
-                    overflow_character: Some('…'),
-                };
-                let sub_galley = ui.painter().layout_job(job);
-                let height = (38.0 + sub_galley.size().y + 14.0).max(69.0);
-                let (row, resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
-                crate::components::named(&resp, egui::WidgetType::Button, true, title);
-                if resp.hovered() {
-                    ui.painter().rect_filled(
-                        row,
-                        CornerRadius::same(14),
-                        p.raised.gamma_multiply(0.6),
-                    );
-                }
-                let boxr = Rect::from_min_size(
-                    pos2(row.left() + 20.0, row.center().y - 16.0),
-                    vec2(32.0, 32.0),
-                );
-                ui.painter().circle_filled(boxr.center(), 16.0, p.raised);
-                a.icons
-                    .icon(icon, p.text, &p, 18.0)
-                    .paint_at(ui, Rect::from_center_size(boxr.center(), vec2(18.0, 18.0)));
-                let x = boxr.right() + 14.0;
-                paint_text(
-                    ui,
-                    pos2(x, row.top() + 16.0),
-                    Align2::LEFT_TOP,
-                    title,
-                    style(BODY.weight(Weight::SemiBold)),
-                    p.text,
-                );
-                ui.painter()
-                    .galley(pos2(x, row.top() + 38.0), sub_galley, p.muted);
-                a.icons.icon("chevron-right", p.muted, &p, 18.0).paint_at(
-                    ui,
-                    Rect::from_center_size(
-                        pos2(row.right() - 28.0, row.center().y),
-                        vec2(18.0, 18.0),
-                    ),
-                );
-                if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                    cx.wallets(WalletRequest::Add(Some(flow)));
-                }
+                add_wallet_row(ui, a, cx, icon, title, sub, flow);
             }
         });
     });
@@ -293,6 +123,207 @@ pub(super) fn wallets(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Set
             "Delete a wallet from its “…” menu: evolite asks for that wallet’s own password. The other wallets’ phrases are neither needed nor shown."
         ),
     );
+}
+
+/// One wallet of this computer: its circle, name and line under it, «Is open» or «Open», and
+/// its "…" with the menu when it is open.
+fn wallet_row(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    state: &mut SettingsState,
+    w: &evolite_api::WalletEntry,
+) {
+    let p = a.p;
+    let snap = cx.snap;
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 73.0), Sense::hover());
+    let dot = Rect::from_min_size(
+        pos2(row.left() + 20.0, row.center().y - 16.0),
+        vec2(32.0, 32.0),
+    );
+    paint_wallet_dot(ui, dot, w);
+    // The right side first: what is left is the text's.
+    let more = more_button(ui, &p, state, w, row);
+    let text_right = open_status(ui, a, cx, w, row, more.left() - 12.0);
+    let x = dot.right() + 14.0;
+    let max = (text_right - x).max(40.0);
+    let name = ui.painter().layout(
+        w.name.clone(),
+        style(BODY.weight(Weight::SemiBold)),
+        p.text,
+        max,
+    );
+    ui.painter().galley(pos2(x, row.top() + 17.0), name, p.text);
+    // At most two rows, the second ending in «…»: the row is 73 high, and a third
+    // crossed the divider under it (de at 800 × 440, FEAT-0033 design review).
+    // Arabic is cut by words from its end in reading order (BUG-118).
+    let line = crate::components::cut_to(
+        ui.ctx(),
+        &crate::screens::wallets::settings_line(w, snap, cx.now),
+        &style(SMALL),
+        max,
+        2,
+    );
+    let mut job = egui::text::LayoutJob::single_section(
+        line,
+        egui::TextFormat::simple(style(SMALL), p.muted),
+    );
+    job.wrap = egui::text::TextWrapping {
+        max_width: max,
+        max_rows: 2,
+        break_anywhere: false,
+        overflow_character: Some('…'),
+    };
+    let line = ui.painter().layout_job(job);
+    ui.painter()
+        .galley(pos2(x, row.top() + 40.0), line, p.muted);
+    if state.wallet_more.as_deref() == Some(w.id.as_str()) {
+        more_menu(ui, a, cx, state, more, w);
+    }
+}
+
+/// A wallet row's "…" at its right end: a click opens or closes its menu. Returns where it is.
+fn more_button(
+    ui: &mut Ui,
+    p: &crate::theme::Palette,
+    state: &mut SettingsState,
+    w: &evolite_api::WalletEntry,
+    row: Rect,
+) -> Rect {
+    let more = Rect::from_center_size(pos2(row.right() - 32.0, row.center().y), vec2(32.0, 32.0));
+    let more_resp = ui.interact(more, ui.id().with(("wallet-more", &w.id)), Sense::click());
+    crate::components::named(&more_resp, egui::WidgetType::Button, true, tr!("More"));
+    if more_resp.hovered() || state.wallet_more.as_deref() == Some(w.id.as_str()) {
+        ui.painter()
+            .rect_filled(more, CornerRadius::same(8), p.raised);
+    }
+    for dx in [-6.0, 0.0, 6.0] {
+        ui.painter()
+            .circle_filled(pos2(more.center().x + dx, more.center().y), 1.8, p.text);
+    }
+    if more_resp
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .clicked()
+    {
+        state.wallet_more = if state.wallet_more.as_deref() == Some(w.id.as_str()) {
+            None
+        } else {
+            Some(w.id.clone())
+        };
+    }
+    more
+}
+
+/// «Is open» with its tick for the open wallet, else an «Open» button, ending at
+/// `status_right`. Returns where the text left of it must end.
+fn open_status(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    w: &evolite_api::WalletEntry,
+    row: Rect,
+    status_right: f32,
+) -> f32 {
+    let p = a.p;
+    if w.open {
+        let font = style(BODY.weight(Weight::Medium));
+        let label = paint_text(
+            ui,
+            pos2(status_right, row.center().y),
+            Align2::RIGHT_CENTER,
+            tr!("Is open"),
+            font,
+            p.accent,
+        );
+        a.icons.icon("check", p.accent, &p, 16.0).paint_at(
+            ui,
+            Rect::from_center_size(pos2(label.left() - 12.0, row.center().y), vec2(16.0, 16.0)),
+        );
+        label.left() - 28.0
+    } else {
+        let w_btn =
+            crate::components::text_width(ui, tr!("Open"), style(BODY.weight(Weight::SemiBold)))
+                + 36.0;
+        let btn = Rect::from_min_size(
+            pos2(status_right - w_btn, row.center().y - 20.5),
+            vec2(w_btn, 41.0),
+        );
+        // A child of its own: the row's height stays the row's.
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(btn));
+        let open = button(
+            &mut child,
+            a,
+            tr!("Open"),
+            ButtonKind::Secondary,
+            Some(w_btn),
+        );
+        if open.clicked() {
+            cx.wallets(WalletRequest::Open(w.id.clone()));
+        }
+        btn.left() - 12.0
+    }
+}
+
+/// One way to add a wallet («Create new», «Restore from phrase»): its icon, title and the line
+/// under it, wrapped to two rows; a click starts that flow.
+fn add_wallet_row(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    icon: &str,
+    title: &str,
+    sub: &str,
+    flow: Flow,
+) {
+    let p = a.p;
+    // §8d-2 (the class sweep): the line under the title wraps to two rows and the
+    // row grows for them — in German at 800 it ran past the window's edge.
+    let width = ui.available_width();
+    let max = (width - 66.0 - 56.0).max(40.0);
+    let mut job = egui::text::LayoutJob::single_section(
+        crate::components::cut_to(ui.ctx(), sub, &style(SMALL), max, 2),
+        egui::TextFormat::simple(style(SMALL), p.muted),
+    );
+    job.wrap = egui::text::TextWrapping {
+        max_width: max,
+        max_rows: 2,
+        break_anywhere: false,
+        overflow_character: Some('…'),
+    };
+    let sub_galley = ui.painter().layout_job(job);
+    let height = (38.0 + sub_galley.size().y + 14.0).max(69.0);
+    let (row, resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    crate::components::named(&resp, egui::WidgetType::Button, true, title);
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(row, CornerRadius::same(14), p.raised.gamma_multiply(0.6));
+    }
+    let boxr = Rect::from_min_size(
+        pos2(row.left() + 20.0, row.center().y - 16.0),
+        vec2(32.0, 32.0),
+    );
+    ui.painter().circle_filled(boxr.center(), 16.0, p.raised);
+    a.icons
+        .icon(icon, p.text, &p, 18.0)
+        .paint_at(ui, Rect::from_center_size(boxr.center(), vec2(18.0, 18.0)));
+    let x = boxr.right() + 14.0;
+    paint_text(
+        ui,
+        pos2(x, row.top() + 16.0),
+        Align2::LEFT_TOP,
+        title,
+        style(BODY.weight(Weight::SemiBold)),
+        p.text,
+    );
+    ui.painter()
+        .galley(pos2(x, row.top() + 38.0), sub_galley, p.muted);
+    a.icons.icon("chevron-right", p.muted, &p, 18.0).paint_at(
+        ui,
+        Rect::from_center_size(pos2(row.right() - 28.0, row.center().y), vec2(18.0, 18.0)),
+    );
+    if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+        cx.wallets(WalletRequest::Add(Some(flow)));
+    }
 }
 
 /// A wallet's "…" (Figma 32): "Open" (another wallet), "Rename and colour", "Show

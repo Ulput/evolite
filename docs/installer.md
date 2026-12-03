@@ -1,7 +1,7 @@
 # Installer and uninstaller
 
 evolite's installer and uninstaller for Windows, Linux and macOS are one program,
-`evolite-setup` (`crates/evolite-ui/src/setup/`), with the same screens on all three. Screens:
+`evolite-setup` (its own crate, `crates/evolite-setup/`; it shares the palette, fonts, languages and right-to-left mirror with `evolite-ui` by path), with the same screens on all three. Screens:
 Figma `vvKJgusBbXy91ZjiM30b0V`, page **Installer** (I-01…I-05, U-01…U-04, both themes, an
 Arabic right-to-left frame). What differs per system is in «Linux and macOS» below.
 
@@ -254,7 +254,7 @@ installer: `docs/verify.md`.
 ## Languages
 
 The installer's strings are English in the code (`tr!`) and translated in
-`crates/evolite-ui/locales/setup/<code>.json`, one file per language (`ar`, `de`, `es`, `fr`,
+`crates/evolite-setup/locales/<code>.json`, one file per language (`ar`, `de`, `es`, `fr`,
 `hi`, `id`, `ja`, `ko`, `pt-BR`, `ru`, `tr`, `uk`, `vi`, `zh-Hans`). evolite's `i18n` module reads
 them (`i18n::use_catalogs`). A test checks that every language has every string and keeps the
 `{}` blanks in order.
