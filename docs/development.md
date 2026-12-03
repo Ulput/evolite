@@ -84,6 +84,7 @@ Three checks, one per system, each running its commands in this order:
 | Check | Commands |
 |---|---|
 | `linux` | `cargo fmt --all --check` |
+| | `bash scripts/internal-doc-refs.sh` (no new pointers at the team's working papers in the code, see below) |
 | | `cargo clippy --workspace --all-targets --locked --features evolite-ui/dev-tools -- -D warnings` |
 | | `bash scripts/release-deps-guard.sh` (the release carries none of dpp's test-only packages; jsonschema only through dash-sdk → dpp, `draft202012` only, no network or TLS under it; all six release targets) |
 | | `cargo test --workspace --locked` |
@@ -109,6 +110,13 @@ with the reason in it:
 )]
 fn sign_transition(/* … */) {}
 ```
+
+Comments in the code do not point at the team's working papers (`docs/tasks`, `docs/team`,
+`docs/design`, `docs/analysis`, `docs/architecture`, reviews, handoffs, `decisions.md`, `QUEUE.md`,
+`TEAM.md`): they are not in the repository, so the comment itself says what the code does and why.
+Docs that are in git (`docs/development.md`, `docs/verify.md`, `docs/installer.md`) may be named.
+`bash scripts/internal-doc-refs.sh` checks it: a new pointer is an error; the ones that were there
+before the rule are counted a file a line in `scripts/internal-doc-refs.allow`, which only shrinks.
 
 A new Rust release is taken on purpose, in a small pull request of its own: `channel` in
 `rust-toolchain.toml` (and the release in `linux-check/Dockerfile`), with the fixes its new
