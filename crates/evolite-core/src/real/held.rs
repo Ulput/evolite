@@ -126,7 +126,10 @@ impl Flight {
         };
         if !keep(file, record) {
             return Err(CoreError::NotAvailable(
-                tr!("Nothing was sent: the wallet folder could not be written").into(),
+                tr!(
+                    "Nothing was sent: the data folder could not be written. Check the free space and the folder's rights."
+                )
+                .into(),
             ));
         }
         Ok(flight)

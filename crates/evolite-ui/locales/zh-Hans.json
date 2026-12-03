@@ -3080,5 +3080,5 @@
   "The earlier payment may still go through: wait, then look at the History before paying again": "上一笔付款仍可能完成：请稍候，再次付款前请先查看历史记录",
   "This identity has no key for payments of credits from your phrase": "此身份没有来自您助记词的积分支付密钥",
   "This coin is a masternode's collateral: spending it stops the node": "这枚币是主节点的抵押：花掉它，节点就会停止工作",
-  "Nothing was sent: the wallet folder could not be written": "未发送任何内容：无法写入钱包文件夹"
+  "Nothing was sent: the data folder could not be written. Check the free space and the folder's rights.": "未发送任何内容：无法写入数据文件夹。请检查可用空间和文件夹权限。"
 }
