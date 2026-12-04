@@ -776,6 +776,7 @@ pub fn settings(
     cx: &mut Ctx,
     state: &mut SettingsState,
     trusted: &mut std::collections::HashSet<String>,
+    message: &mut crate::screens::message::MessageWindow,
 ) {
     let wallet = cx.wallet();
     let p = a.p;
@@ -842,15 +843,14 @@ pub fn settings(
             }
         });
     });
-    // FEAT-0044: «Tools › Sign / check a message» opens the message window here.
+    // «Tools › Sign / check a message» opens the message window here.
     if std::mem::take(&mut state.open_message) {
-        crate::screens::message::open(
-            ui.ctx(),
+        message.open(
             crate::screens::message::Tab::Sign,
             &cx.wallet().core_address,
         );
     }
-    crate::screens::message::window(ui, a, cx);
+    message.show(ui, a, cx);
     if state.xpub_dialog {
         xpub::xpub_dialog(ui, a, cx, state);
     }

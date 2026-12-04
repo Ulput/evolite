@@ -9,10 +9,10 @@ use crate::components::{
     field_label, muted_para, muted_txt, para, text_field, text_field_secret, txt, warning_notice,
 };
 use crate::context::Ctx;
+use crate::screen_state::{ScreenState, Why};
 use crate::theme::Weight;
 use egui::Ui;
 use evolite_api::{Command, CoreError};
-use std::sync::{Arc, Mutex};
 
 /// R-9: the most characters a message may have.
 const MESSAGE_MAX: usize = 10_000;
@@ -23,9 +23,8 @@ pub enum Tab {
     Check,
 }
 
-/// The window's state. Not `Clone`: it holds the password; egui's memory keeps it behind one
-/// [`Shared`], and closing the window takes that out, so the last owner drops it and the password
-/// is wiped.
+/// The window's state while it is open. Not `Clone`: it holds the password, wiped when the
+/// window closes and this is dropped.
 struct MessageState {
     tab: Tab,
     address: String,
@@ -38,59 +37,60 @@ struct MessageState {
     check_signature: String,
 }
 
-fn state_id() -> egui::Id {
-    egui::Id::new("message-dialog")
+/// The message window, open while it holds a state. `App` holds it and lists it with the
+/// screen states, so the lock closes it with the rest.
+#[derive(Default)]
+pub struct MessageWindow {
+    open: Option<MessageState>,
 }
 
-/// What egui's memory holds while the window is open; taken for one frame, never kept.
-type Shared = Arc<Mutex<MessageState>>;
+impl ScreenState for MessageWindow {
+    /// The lock and another wallet close it, both tabs: the texts, the signature and the
+    /// password go (the address was the last wallet's). Another identity leaves it as it is.
+    fn forget(&mut self, why: Why) {
+        if matches!(why, Why::Lock | Why::WalletSwitch) {
+            self.open = None;
+        }
+    }
 
-fn get(ctx: &egui::Context) -> Option<Shared> {
-    ctx.data(|d| d.get_temp::<Shared>(state_id()))
-}
-
-/// Runs `change` on the open window's state, if any.
-fn with_state(ctx: &egui::Context, change: impl FnOnce(&mut MessageState)) {
-    if let Some(shared) = get(ctx) {
-        change(&mut shared.lock().unwrap_or_else(|e| e.into_inner()));
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    fn flows(&mut self) -> Vec<&mut dyn crate::components::spend_flow::AnyFlow> {
+        Vec::new()
     }
 }
 
-/// Opens the window on `tab`, signing with `address` by default (the current receiving one).
-pub fn open(ctx: &egui::Context, tab: Tab, address: &str) {
-    let state = MessageState {
-        tab,
-        address: address.to_owned(),
-        message: String::new(),
-        password: crate::secret::Secret::empty(),
-        waiting: false,
-        signed: None,
-        check_address: String::new(),
-        check_message: String::new(),
-        check_signature: String::new(),
-    };
-    ctx.data_mut(|d| d.insert_temp::<Shared>(state_id(), Arc::new(Mutex::new(state))));
-}
+impl MessageWindow {
+    /// Opens the window on `tab`, signing with `address` by default (the current receiving one).
+    pub fn open(&mut self, tab: Tab, address: &str) {
+        self.open = Some(MessageState {
+            tab,
+            address: address.to_owned(),
+            message: String::new(),
+            password: crate::secret::Secret::empty(),
+            waiting: false,
+            signed: None,
+            check_address: String::new(),
+            check_message: String::new(),
+            check_signature: String::new(),
+        });
+    }
 
-/// R-10: the lock closes it; the texts and the signature go.
-pub fn close(ctx: &egui::Context) {
-    ctx.data_mut(|d| d.remove::<Shared>(state_id()));
-}
+    /// Whether the window is open (tests).
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
 
-/// Whether the window is open (tests).
-#[cfg(all(test, demo_core, feature = "dev-tools"))]
-pub fn is_open(ctx: &egui::Context) -> bool {
-    get(ctx).is_some()
-}
-
-/// Tests: the texts of a tab, as if typed (`None` leaves one as it is).
-#[cfg(all(test, demo_core, feature = "dev-tools"))]
-pub fn type_in(
-    ctx: &egui::Context,
-    tab: Tab,
-    (address, message, third): (Option<&str>, Option<&str>, Option<&str>),
-) {
-    with_state(ctx, |state| {
+    /// Tests: the texts of a tab, as if typed (`None` leaves one as it is).
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub fn type_in(
+        &mut self,
+        tab: Tab,
+        (address, message, third): (Option<&str>, Option<&str>, Option<&str>),
+    ) {
+        let Some(state) = &mut self.open else {
+            return;
+        };
         state.tab = tab;
         // As typing does: the last answer goes.
         if tab == Tab::Sign {
@@ -114,12 +114,13 @@ pub fn type_in(
                 *field = value.to_owned();
             }
         }
-    });
-}
+    }
 
-/// The core's answer to `SignMessage`.
-pub fn on_signed(ctx: &egui::Context, result: &Result<String, CoreError>) {
-    with_state(ctx, |state| {
+    /// The core's answer to `SignMessage`.
+    pub fn on_signed(&mut self, result: &Result<String, CoreError>) {
+        let Some(state) = &mut self.open else {
+            return;
+        };
         state.waiting = false;
         state.signed = Some(match result {
             Ok(signature) => {
@@ -130,47 +131,44 @@ pub fn on_signed(ctx: &egui::Context, result: &Result<String, CoreError>) {
             Err(CoreError::NotAvailable(why)) => Err(why.clone()),
             Err(e) => Err(crate::text::error_text(e)),
         });
-    });
-}
-
-/// The window, while it is open.
-pub fn window(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
-    let Some(shared) = get(ui.ctx()) else {
-        return;
-    };
-    let mut state = shared.lock().unwrap_or_else(|e| e.into_inner());
-    let mut send = None;
-    let closed = Dialog::titled("message-dialog", "edit", tr!("Message"), 520.0).show_middle(
-        ui,
-        a,
-        |ui, a| {
-            let mut close = false;
-            ui.horizontal(|ui| {
-                for (tab, label) in [(Tab::Sign, tr!("Sign")), (Tab::Check, tr!("Check"))] {
-                    let kind = if state.tab == tab {
-                        ButtonKind::Secondary
-                    } else {
-                        ButtonKind::Ghost
-                    };
-                    if button(ui, a, label, kind, None).clicked() {
-                        state.tab = tab;
-                    }
-                }
-            });
-            match state.tab {
-                Tab::Sign => sign_tab(ui, a, cx, &mut state, &mut send, &mut close),
-                Tab::Check => check_tab(ui, a, &mut state, &mut close),
-            }
-            close
-        },
-    );
-    if let Some(command) = send {
-        cx.send(command);
     }
-    drop(state);
-    drop(shared);
-    if closed {
-        close(ui.ctx());
+
+    /// The window, while it is open.
+    pub fn show(&mut self, ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
+        let Some(state) = &mut self.open else {
+            return;
+        };
+        let mut send = None;
+        let closed = Dialog::titled("message-dialog", "edit", tr!("Message"), 520.0).show_middle(
+            ui,
+            a,
+            |ui, a| {
+                let mut close = false;
+                ui.horizontal(|ui| {
+                    for (tab, label) in [(Tab::Sign, tr!("Sign")), (Tab::Check, tr!("Check"))] {
+                        let kind = if state.tab == tab {
+                            ButtonKind::Secondary
+                        } else {
+                            ButtonKind::Ghost
+                        };
+                        if button(ui, a, label, kind, None).clicked() {
+                            state.tab = tab;
+                        }
+                    }
+                });
+                match state.tab {
+                    Tab::Sign => sign_tab(ui, a, state, &mut send, &mut close),
+                    Tab::Check => check_tab(ui, a, state, &mut close),
+                }
+                close
+            },
+        );
+        if let Some(command) = send {
+            cx.send(command);
+        }
+        if closed {
+            self.open = None;
+        }
     }
 }
 
@@ -183,7 +181,6 @@ fn limited(text: &mut String) {
 fn sign_tab(
     ui: &mut Ui,
     a: &mut Assets,
-    cx: &mut Ctx,
     state: &mut MessageState,
     send: &mut Option<Command>,
     close: &mut bool,
@@ -272,7 +269,6 @@ fn sign_tab(
             }
         }
     }
-    let _ = cx;
 }
 
 fn check_tab(ui: &mut Ui, a: &mut Assets, state: &mut MessageState, close: &mut bool) {

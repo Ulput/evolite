@@ -8,6 +8,7 @@ use crate::components::{
 };
 use crate::context::Ctx;
 use crate::format::DUFFS_PER_DASH;
+use crate::screens::message::{MessageWindow, Tab};
 use crate::theme::{Weight, mono};
 use egui::{Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use evolite_api::{
@@ -110,6 +111,9 @@ pub struct ReceiveForm {
     /// and the whole list read the same).
     snapshot: u64,
     past: Option<(PastKey, std::rc::Rc<[PastAddress]>)>,
+    /// «Sign a message» clicked this frame, with the address shown: the message window opens
+    /// with it at the end of the frame.
+    sign_with: Option<String>,
 }
 
 /// What the earlier addresses were worked out from: the snapshot, its lines cheaply (their
@@ -398,9 +402,15 @@ fn request_field(
     }
 }
 
-pub fn receive(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ReceiveForm) {
-    // FEAT-0044: the message window, when «Sign a message» opened it.
-    crate::screens::message::window(ui, a, cx);
+pub fn receive(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    form: &mut ReceiveForm,
+    message: &mut MessageWindow,
+) {
+    // The message window, when «Sign a message» opened it.
+    message.show(ui, a, cx);
     let p = a.p;
     let all = targets(cx.wallet(), cx.snap.network);
     form.target = form.target.min(all.len() - 1);
@@ -457,6 +467,11 @@ pub fn receive(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ReceiveForm
     // Kept at the end next frame: what is there to scroll, from this frame's sizes.
     if form.scroll_to_end.is_some() {
         form.scroll_to_end = Some((out.content_size.y - out.inner_rect.height()).max(0.0));
+    }
+    // «Sign a message» clicked: the window opens in this frame, not on a later visit — a lock
+    // in between would have it open by itself after the unlock.
+    if let Some(address) = form.sign_with.take() {
+        message.open(Tab::Sign, &address);
     }
 }
 
@@ -537,7 +552,12 @@ fn address_column(
             .line_height(20.0),
         );
     }
-    ui.horizontal(|ui| copy_buttons(ui, a, cx, t, uri, ready));
+    if ui
+        .horizontal(|ui| copy_buttons(ui, a, cx, t, uri, ready))
+        .inner
+    {
+        form.sign_with = Some(t.value.clone());
+    }
     if t.uri {
         ui.vertical(|ui| request_lines(ui, &p, form, rate, amount));
         label_field(ui, &p, &mut form.label);
@@ -546,8 +566,16 @@ fn address_column(
     ui.add(crate::components::muted_para(&p, t.footer, 12.0).line_height(18.0));
 }
 
-/// «Copy address» (or «Copy name»), «dash: link» and, behind the switch, «Sign a message».
-fn copy_buttons(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, t: &Target, uri: &str, ready: bool) {
+/// «Copy address» (or «Copy name»), «dash: link» and, behind the switch, «Sign a message»;
+/// whether that was clicked.
+fn copy_buttons(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    t: &Target,
+    uri: &str,
+    ready: bool,
+) -> bool {
     ui.spacing_mut().item_spacing.x = 10.0;
     let copy = if t.name {
         tr!("Copy name")
@@ -590,13 +618,10 @@ fn copy_buttons(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, t: &Target, uri: &str
     {
         crate::clipboard::copy_answered(ui.ctx(), uri.to_owned(), copy_id(uri));
     }
-    // FEAT-0044 (UC-1): signing with the address shown, behind the switch.
-    if t.uri
+    // Signing with the address shown, behind the switch.
+    t.uri
         && cx.advanced()
         && button_enabled(ui, a, tr!("Sign a message"), ButtonKind::Ghost, None, ready).clicked()
-    {
-        crate::screens::message::open(ui.ctx(), crate::screens::message::Tab::Sign, &t.value);
-    }
 }
 
 /// «Request an amount (optional)»: its field, and the hint when what is typed is no amount.

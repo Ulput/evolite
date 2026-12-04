@@ -514,3 +514,33 @@ fn a_made_identity_chosen_closes_the_last_ones_forms() {
     assert!(id.editing.is_none(), "A's profile form");
     assert!(id.adding_name.is_none(), "A's name form");
 }
+
+/// Another wallet closes the message window with both its tabs — the address it signed with was
+/// the last wallet's; another identity leaves it open.
+#[test]
+fn another_wallet_closes_the_message_window_another_identity_does_not() {
+    use crate::screen_state::{ScreenState, Why};
+    use crate::screens::message::Tab;
+    let (_turn, mut kit) = demo_app("receive", "en");
+    wait_for(&mut kit, "Main open", |kit| {
+        open_wallet(kit).as_deref() == Some("a1b2c3d4")
+    });
+    let message = &mut kit.state_mut().message;
+    message.open(Tab::Sign, "yAddress");
+    message.type_in(Tab::Sign, (None, Some("hello"), Some("main-wallet-26")));
+    message.type_in(Tab::Check, (Some("yOther"), Some("hi"), Some("sig")));
+    message.forget(Why::IdentitySwitch);
+    assert!(
+        kit.state().message.is_open(),
+        "another identity: still open"
+    );
+    kit.state_mut().core.send(Command::SwitchWallet {
+        id: SAVINGS.into(),
+        password: Some(Password::new("savings-password".into())),
+    });
+    wait_for(&mut kit, "Savings open", |kit| {
+        open_wallet(kit).as_deref() == Some(SAVINGS)
+    });
+    kit.run_steps(2);
+    assert!(!kit.state().message.is_open(), "another wallet: closed");
+}

@@ -204,6 +204,6 @@ test tokens             Overview Settings TokenPage Tokens
 test top_up_twice       Identity Shielded
 test update_check       Overview Settings
 test w10_copy           Collection
-test wallets            Activity Contacts CreateIdentity Identity Overview Send Settings Shielded Welcome
+test wallets            Activity Contacts CreateIdentity Identity Overview Receive Send Settings Shielded Welcome
 test workshop           Activity Overview Settings Workshop
 test xpub               Settings

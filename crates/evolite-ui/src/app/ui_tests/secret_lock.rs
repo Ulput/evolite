@@ -108,27 +108,25 @@ fn a_lock_wipes_the_weaker_checks_and_each_sends_password() {
     );
 }
 
-/// The message window lives in egui's memory: the lock takes the entry out, and with it the
-/// only owner of its password.
+/// The lock closes the message window through the screen states, and its password goes with it.
 #[test]
 fn a_lock_closes_the_message_window_and_its_state() {
     let (_turn, mut kit) = demo_app("overview", "en");
     kit.run_steps(3);
-    let ctx = kit.ctx.clone();
-    crate::screens::message::open(&ctx, crate::screens::message::Tab::Sign, "yAddress");
-    crate::screens::message::type_in(
-        &ctx,
+    let message = &mut kit.state_mut().message;
+    message.open(crate::screens::message::Tab::Sign, "yAddress");
+    message.type_in(
         crate::screens::message::Tab::Sign,
         (None, Some("hello"), Some("main-wallet-26")),
     );
-    assert!(crate::screens::message::is_open(&ctx));
+    assert!(kit.state().message.is_open());
     kit.state_mut().core.send(evolite_api::Command::Lock);
     wait_for(&mut kit, "the unlock screen", |kit| {
         kit.state().screen == Screen::Unlock
     });
     kit.run_steps(2);
     assert!(
-        !crate::screens::message::is_open(&ctx),
+        !kit.state().message.is_open(),
         "the window and its state gone"
     );
 }

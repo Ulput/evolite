@@ -52,6 +52,7 @@ macro_rules! screen_states {
             &mut $app.identity_keys,
             &mut $app.send,
             &mut $app.settings,
+            &mut $app.message,
         ]
     };
 }
@@ -88,6 +89,9 @@ pub struct App {
     history: screens::activity_filters::History,
     send: screens::send::SendForm,
     receive: screens::receive::ReceiveForm,
+    /// The message window of Receive and Settings: signing with an address, checking a
+    /// signature.
+    message: screens::message::MessageWindow,
     identity: screens::identity::IdentityState,
     /// FEAT-0015 stage 2: the Platform address funded from Core.
     fund_address: screens::fund_address::FundAddressState,
@@ -350,6 +354,7 @@ impl App {
             history: Default::default(),
             send,
             receive: Default::default(),
+            message: Default::default(),
             requests: Default::default(),
             identity: Default::default(),
             fund_address: Default::default(),

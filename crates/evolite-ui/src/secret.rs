@@ -211,13 +211,6 @@ mod tests {
         ),
     ];
 
-    /// Kept in egui's memory behind one `Arc`, never in a field: closing the window takes the
-    /// entry out, the last owner drops it and the secret is wiped.
-    const HELD_BY_EGUI: [(&str, &str); 1] = [(
-        "MessageState",
-        "egui memory «message-dialog»: message::close, called by the lock (on_keys_gone)",
-    )];
-
     /// The structs holding a secret (`Secret<…>`, in an `Option` or a `Vec` too) that no screen
     /// state reaches through its fields and `App` does not hold by name.
     fn unforgotten(files: &[(String, String)]) -> Vec<String> {
@@ -243,10 +236,7 @@ mod tests {
         all.iter()
             .filter(|(_, body)| body.contains("Secret<"))
             .map(|(name, _)| name.clone())
-            .filter(|n| {
-                !reached.contains(n)
-                    && !HELD_BY_APP.iter().chain(&HELD_BY_EGUI).any(|(h, _)| h == n)
-            })
+            .filter(|n| !reached.contains(n) && !HELD_BY_APP.iter().any(|(h, _)| h == n))
             .collect()
     }
 
@@ -261,20 +251,7 @@ mod tests {
         assert!(missed.is_empty(), "secrets no lock forgets: {missed:?}");
         // The list by name holds only what still holds a secret.
         let all: Vec<(String, String)> = files.iter().flat_map(|(_, t)| structs(t)).collect();
-        // What egui's memory holds is closed by the lock, which lives with the frame.
-        let app = files
-            .iter()
-            .find(|(path, _)| path.ends_with("frame.rs") && !path.contains("ui_tests"))
-            .map(|(_, text)| text.as_str())
-            .unwrap_or_default();
-        assert!(
-            app.lines().any(|line| {
-                let code = line.trim_start();
-                !code.starts_with("//") && code.contains("screens::message::close(")
-            }),
-            "the lock no longer closes the message window"
-        );
-        for (held, why) in HELD_BY_APP.iter().chain(&HELD_BY_EGUI) {
+        for (held, why) in HELD_BY_APP.iter() {
             assert!(
                 all.iter().any(|(n, b)| n == held && b.contains("Secret<")),
                 "{held} ({why}) holds no secret any more: take it off the list"

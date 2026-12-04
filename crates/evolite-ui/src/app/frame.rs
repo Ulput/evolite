@@ -347,8 +347,6 @@ impl App {
     fn on_keys_gone(&mut self, ctx: &egui::Context) {
         // A QR picture still being read is dropped when it ends (FEAT-0006).
         crate::qr_scan::on_lock();
-        // FEAT-0044 R-10: the message window closes, its texts go.
-        screens::message::close(ctx);
         // BUG-169 R-3: after a lock there is no place to go back to; what was left open for
         // it closes (r1 Should 1).
         if let Some(given_up) = self.back.take() {
@@ -688,7 +686,9 @@ impl App {
                 Screen::Overview => self.draw_overview(ui, cx),
                 Screen::Activity => screens::activity(ui, a, cx, &mut self.history),
                 Screen::Send => screens::send::send(ui, a, cx, &mut self.send),
-                Screen::Receive => screens::receive::receive(ui, a, cx, &mut self.receive),
+                Screen::Receive => {
+                    screens::receive::receive(ui, a, cx, &mut self.receive, &mut self.message)
+                }
                 Screen::Identity => {
                     self.identity.creating = self.create_identity.waiting();
                     screens::identity::identity(ui, a, cx, &mut self.identity)
@@ -719,6 +719,7 @@ impl App {
                     cx,
                     &mut self.settings,
                     &mut self.collection.trusted,
+                    &mut self.message,
                 ),
                 Screen::CreateIdentity => screens::create_identity::create_identity(
                     ui,

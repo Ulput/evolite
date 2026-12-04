@@ -111,7 +111,7 @@ impl App {
                 }
             }
             Event::PhraseRevealed(result) => self.settings.on_revealed(result.clone()),
-            Event::MessageSigned(result) => screens::message::on_signed(ctx, result),
+            Event::MessageSigned(result) => self.message.on_signed(result),
             Event::Xpub(result) => self.settings.on_xpub(result.clone()),
             Event::BackupSaved(result) => {
                 self.settings.backup_file.waiting = None;

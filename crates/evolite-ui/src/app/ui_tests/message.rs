@@ -2,7 +2,16 @@
 //! dashcore's published vector, never a wallet's key).
 
 use super::*;
-use crate::screens::message::{Tab, is_open, type_in};
+use crate::screens::message::Tab;
+
+/// The texts of a tab of the open window, as if typed (`None` leaves one as it is).
+fn type_in(kit: &mut Kit, tab: Tab, texts: (Option<&str>, Option<&str>, Option<&str>)) {
+    kit.state_mut().message.type_in(tab, texts);
+}
+
+fn is_open(kit: &Kit) -> bool {
+    kit.state().message.is_open()
+}
 
 /// UC-5, AC-A11: with the advanced switch off neither entry is there; on, «Receive» has «Sign a
 /// message» and it opens the window.
@@ -16,7 +25,7 @@ fn the_message_window_is_behind_the_advanced_switch() {
     wait_for(&mut kit, "the entry", |kit| has_text(kit, "Sign a message"));
     button(&kit, "Sign a message").click();
     kit.run_steps(3);
-    assert!(is_open(&kit.ctx));
+    assert!(is_open(&kit));
     assert!(
         has_words(&kit, "Sign only text you understand"),
         "R-5 first"
@@ -33,8 +42,11 @@ fn a_message_is_signed_after_the_password() {
     wait_for(&mut kit, "the entry", |kit| has_text(kit, "Sign a message"));
     button(&kit, "Sign a message").click();
     kit.run_steps(3);
-    let ctx = kit.ctx.clone();
-    type_in(&ctx, Tab::Sign, (None, Some("I own this address"), None));
+    type_in(
+        &mut kit,
+        Tab::Sign,
+        (None, Some("I own this address"), None),
+    );
     kit.run_steps(2);
     assert!(
         kit.query_all_by_role_and_label(Role::Button, "Sign")
@@ -43,7 +55,7 @@ fn a_message_is_signed_after_the_password() {
         "no password, no signing"
     );
     type_in(
-        &ctx,
+        &mut kit,
         Tab::Sign,
         (None, None, Some(evolite_core::DEMO_WRONG_PASSWORD)),
     );
@@ -55,7 +67,7 @@ fn a_message_is_signed_after_the_password() {
     wait_for(&mut kit, "the wrong password", |kit| {
         has_words(kit, "Wrong password")
     });
-    type_in(&ctx, Tab::Sign, (None, None, Some("main-wallet-26")));
+    type_in(&mut kit, Tab::Sign, (None, None, Some("main-wallet-26")));
     kit.run_steps(2);
     kit.query_all_by_role_and_label(Role::Button, "Sign")
         .last()
@@ -67,7 +79,7 @@ fn a_message_is_signed_after_the_password() {
     assert!(has_text(&kit, "Copy the signature"));
     // Another address: refused before the password.
     type_in(
-        &ctx,
+        &mut kit,
         Tab::Sign,
         (
             Some("yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5a9f2c"),
@@ -96,26 +108,32 @@ fn a_signature_is_checked_as_it_is_typed() {
     wait_for(&mut kit, "the entry", |kit| has_text(kit, "Sign a message"));
     button(&kit, "Sign a message").click();
     kit.run_steps(3);
-    let ctx = kit.ctx.clone();
     // The check of this build: the demo's stand-in, or the real one when the workspace builds
     // evolite-core with `real` (CI's `--features evolite-ui/dev-tools`).
     let (address, message, signature) = evolite_core::message::CHECK;
     type_in(
-        &ctx,
+        &mut kit,
         Tab::Check,
         (Some(address), Some(message), Some(signature)),
     );
     kit.run_steps(3);
     assert!(has_words(&kit, "The signature is valid"));
-    type_in(&ctx, Tab::Check, (None, Some(&format!("{message} ")), None));
+    type_in(
+        &mut kit,
+        Tab::Check,
+        (None, Some(&format!("{message} ")), None),
+    );
     kit.run_steps(3);
     assert!(has_words(&kit, "The signature does not match this address"));
     assert!(has_words(&kit, "spaces and line breaks included"));
-    type_in(&ctx, Tab::Check, (None, None, Some("hello")));
+    type_in(&mut kit, Tab::Check, (None, None, Some("hello")));
     kit.run_steps(3);
     assert!(has_words(&kit, "This is not a signature"));
     // AC-A10: the lock closes it (what the app does on a lock).
-    crate::screens::message::close(&ctx);
+    crate::screen_state::ScreenState::forget(
+        &mut kit.state_mut().message,
+        crate::screen_state::Why::Lock,
+    );
     kit.run_steps(2);
-    assert!(!is_open(&kit.ctx));
+    assert!(!is_open(&kit));
 }
