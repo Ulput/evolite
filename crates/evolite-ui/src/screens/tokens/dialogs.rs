@@ -7,7 +7,7 @@ use super::{TokensState, id_line, issuer, sender, shown_name, state};
 use crate::components::{
     Assets, ButtonKind, Dialog, DialogFooter, FieldKind, Part, Pressed, button, button_enabled,
     button_row, card, confirmed_notice, danger_txt, field_label, info_notice, kv_mono, kv_row,
-    muted_txt, notice, password_asked, semibold_txt, text_field, txt,
+    muted_para, muted_txt, notice, password_asked, semibold_txt, text_field, txt,
 };
 use crate::context::Ctx;
 use crate::format::{Precision, amount_as};
@@ -461,16 +461,17 @@ fn form_body(
     );
 }
 
-/// The token's card: its name and id on the left, what is available on the right.
+/// The token's card: its name with what is available beside it, the id and the issuer under
+/// them.
 fn token_card(ui: &mut Ui, p: &crate::theme::Palette, view: &SendView) {
     let row = view.row;
     card(p, Margin::same(14)).fill(p.raised).show(ui, |ui| {
         ui.set_width(ui.available_width());
+        // The name and «available» share the first line; the id and its issuer have the
+        // card's whole width under it. Side by side with the amount, the id line took the
+        // width and was drawn over it.
         ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.label(semibold_txt(p, &state::name_in_text(&row.info), 14.0));
-                ui.label(muted_txt(p, &id_line(&row.info, false), 12.0));
-            });
+            ui.label(semibold_txt(p, &state::name_in_text(&row.info), 14.0));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(
                     egui::RichText::new(state::held_amount(view.balance, row.info.decimals))
@@ -480,6 +481,7 @@ fn token_card(ui: &mut Ui, p: &crate::theme::Palette, view: &SendView) {
                 ui.label(muted_txt(p, tr!("available"), 12.0));
             });
         });
+        ui.add(muted_para(p, &id_line(&row.info, false), 12.0));
     });
 }
 

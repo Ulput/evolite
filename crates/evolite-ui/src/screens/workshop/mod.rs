@@ -187,10 +187,14 @@ pub struct WorkshopState {
     pub series: Option<SeriesForm>,
     /// W4: «About the collection» open.
     about: bool,
-    /// `--screen workshop-*-actions` (W9 frames at 800): the model page kept scrolled to its
+    /// `--screen workshop-*-actions` (the smallest window): the model page opens scrolled to its
     /// actions, «Prices» under them.
     #[cfg(feature = "dev-tools")]
     pub scroll_to_actions: bool,
+    /// The window size that scroll was last made for, and the frames of it left. Made
+    /// on every frame, it took the wheel away: what is under the actions was never reached.
+    #[cfg(feature = "dev-tools")]
+    scrolled_to_actions: Option<(egui::Vec2, u8)>,
 }
 
 /// BUG-314 r1 (the coordinator, 2026-11-25): the sales are read again on a visit to a model

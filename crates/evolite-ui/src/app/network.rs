@@ -233,21 +233,10 @@ impl App {
             .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-24.0, top))
             .show(ctx, |ui| {
                 ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
-                    let chosen = crate::components::network_switch(ui, &mut self.a, here, counts);
-                    // TECH-mainnet-lock: why the other network is off, under the switch.
-                    if !network_choice::can_open(other(here)) {
-                        let p = self.a.p;
-                        ui.add_space(6.0);
-                        ui.scope(|ui| {
-                            ui.set_max_width(260.0);
-                            ui.add(crate::components::muted_para(
-                                &p,
-                                network_choice::MAINNET_LOCKED_WHY,
-                                12.0,
-                            ));
-                        });
-                    }
-                    chosen
+                    // Why a network is off is said on hover over it and in Settings › Network,
+                    // not under the switch: in a narrow window those words lay over the
+                    // screen's heading.
+                    crate::components::network_switch(ui, &mut self.a, here, counts)
                 })
                 .inner
             })

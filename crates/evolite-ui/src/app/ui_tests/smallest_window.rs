@@ -649,6 +649,113 @@ fn the_model_page_scrolls_to_recent() {
     assert!(scrolled < window.bottom(), "in the window: {scrolled}");
 }
 
+/// The presets that open the model's page at its actions (the smallest window) scroll
+/// there once, not on every frame — what is under the actions («Contract id», «Copy») comes
+/// into an 800 × 600 window with the wheel. And they do open at the actions: «Give…» is in
+/// the window before any wheel. Mutant: the scroll made on every frame — red.
+#[test]
+fn the_actions_presets_leave_the_wheel_to_the_person() {
+    for preset in ["workshop-model-page-actions", "workshop-sale-done-actions"] {
+        let (_turn, mut kit) = demo_app(preset, "en");
+        kit.set_size(egui::vec2(800.0, 600.0));
+        quiet(&mut kit, |_| {});
+        let window = kit.ctx.content_rect();
+        let give = kit
+            .query_all_by(|n| n.label().is_some_and(|l| l == "Give…"))
+            .find_map(|n| n.accesskit_node().bounding_box())
+            .map(|b| b.y0 as f32 / kit.ctx.pixels_per_point())
+            .expect("«Give…» laid out");
+        assert!(
+            window.y_range().contains(give),
+            "{preset}: opened at the actions: {give}"
+        );
+        let left = below_the_edge(&mut kit);
+        assert!(left.is_empty(), "{preset}: {left:?}");
+    }
+}
+
+/// The rows of words that look like an identity's whole id (one word of 40 letters or more) and
+/// those that are a contact's @name.
+fn ids_and_names(kit: &Kit) -> (Vec<egui::Rect>, Vec<egui::Rect>) {
+    let seen = painted(kit).texts;
+    let of = |is: &dyn Fn(&str) -> bool| -> Vec<egui::Rect> {
+        seen.iter().filter(|t| is(&t.0)).map(|t| t.1).collect()
+    };
+    (
+        of(&|t| t.chars().count() >= 40 && !t.contains(char::is_whitespace)),
+        of(&|t| t.starts_with('@')),
+    )
+}
+
+/// The Contacts list has one of two looks, by the room there is. In the smallest window an id
+/// has no room beside its @name: it is under it, from the same left edge. From 1024 × 768 up it
+/// is on the name's line, as before. Mutants: the narrow look always — red at 1280; the wide
+/// look always — red at 800.
+#[test]
+fn a_contact_id_is_under_the_name_only_where_it_has_no_room_beside_it() {
+    for (size, under) in [
+        ((800.0, 600.0), true),
+        ((1024.0, 768.0), false),
+        ((1280.0, 800.0), false),
+    ] {
+        let (_turn, mut kit) = demo_app("contacts", "en");
+        kit.set_size(egui::vec2(size.0, size.1));
+        quiet(&mut kit, |_| {});
+        let (ids, names) = ids_and_names(&kit);
+        assert!(!ids.is_empty(), "{size:?}: the rows show ids");
+        for id in ids {
+            let beside = names
+                .iter()
+                .any(|n| (n.center().y - id.center().y).abs() < 4.0 && n.right() <= id.left());
+            let below = names
+                .iter()
+                .any(|n| (n.left() - id.left()).abs() < 1.5 && id.top() >= n.bottom() - 2.0);
+            assert_eq!(
+                (beside, below),
+                (!under, under),
+                "{size:?}: the id at {id:?}"
+            );
+        }
+    }
+}
+
+/// «Send token» in the smallest window: the token's name and «available» share the card's
+/// first line, and the id has the card's width under them — not a place in a column with the
+/// name, beside the amount. Mutant: the id back in the name's column — red («available» is
+/// then between the two lines).
+#[test]
+fn the_token_id_is_under_the_name_and_the_available_amount() {
+    let (_turn, mut kit) = demo_app("tokens-send", "en");
+    kit.set_size(egui::vec2(800.0, 600.0));
+    quiet(&mut kit, |_| {});
+    let seen = painted(&kit).texts;
+    // The card is the first thing in the window: its words are the topmost of their kind.
+    let row = |is: &dyn Fn(&str) -> bool, what: &str| -> egui::Rect {
+        seen.iter()
+            .filter(|t| is(&t.0))
+            .map(|t| t.1)
+            .min_by(|x, y| x.top().total_cmp(&y.top()))
+            .unwrap_or_else(|| panic!("{what} is painted"))
+    };
+    let available = row(&|t| t == "available", "«available»");
+    let id = row(&|t| t.starts_with("id "), "the id's line");
+    // The name: the words nearest above the id, from the same left edge.
+    let name = seen
+        .iter()
+        .map(|t| t.1)
+        .filter(|r| (r.left() - id.left()).abs() < 1.5 && r.bottom() <= id.top() + 2.0)
+        .max_by(|x, y| x.bottom().total_cmp(&y.bottom()))
+        .expect("the token's name over its id");
+    assert!(
+        (name.center().y - available.center().y).abs() < 4.0,
+        "one line: the name {name:?}, «available» {available:?}"
+    );
+    assert!(
+        id.top() >= available.bottom() - 2.0,
+        "the id {id:?} is under «available» {available:?}"
+    );
+}
+
 /// The window sizes of the class sweep (TEAM.md §8d-2): the narrowest supported, the medium
 /// rail layout, the usual laptop and a full-HD monitor.
 const SWEEP_SIZES: [(f32, f32); 4] = [

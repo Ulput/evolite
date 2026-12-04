@@ -446,7 +446,8 @@ fn in_the_smallest_window_the_empty_network_shows_all_three_buttons() {
 }
 
 /// TECH-mainnet-lock: while mainnet is locked no way leads into it — the sign-in switch's
-/// «Mainnet» is off with why under it, Settings › Network's «Mainnet» says why and asks nothing,
+/// «Mainnet» is off (why is its hover text, not words under it: at 800 × 600 they lay over the
+/// screen's heading), Settings › Network's «Mainnet» says why and asks nothing,
 /// and `switch_network` itself (every way's end: the switch, Settings, «back» from a held
 /// folder, the dev presets) starts nothing. In en and ru.
 #[test]
@@ -476,7 +477,7 @@ fn mainnet_is_locked_on_every_way_in() {
             .next()
             .expect("the switch's «Mainnet»");
         assert!(mainnet.accesskit_node().is_disabled(), "{lang}: off");
-        assert!(has_words(&kit, why), "{lang}: why, under the switch");
+        assert!(!has_words(&kit, why), "{lang}: no words under the switch");
         mainnet.click();
         kit.run_steps(3);
         assert!(kit.state().restarted.is_none(), "{lang}: nothing started");
@@ -489,6 +490,22 @@ fn mainnet_is_locked_on_every_way_in() {
             kit.state().net_switch.is_none(),
             "{lang}: switch_network refuses"
         );
+        // On the way in the reason is said only here: the pointer over «Mainnet».
+        kit.query_all_by(|n| {
+            n.role() == Role::RadioButton && n.label().is_some_and(|l| l.contains("Mainnet"))
+        })
+        .next()
+        .expect("the switch's «Mainnet»")
+        .hover();
+        let mut said = false;
+        for _ in 0..90 {
+            kit.step();
+            if painted_has(&kit, why) || has_words(&kit, why) {
+                said = true;
+                break;
+            }
+        }
+        assert!(said, "{lang}: the pointer over «Mainnet» says why");
         drop(kit);
         drop(turn);
         // Settings › Network: why, and choosing «Mainnet» asks nothing.

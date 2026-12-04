@@ -14,7 +14,7 @@ use crate::format::{Precision, amount_as};
 use crate::text::{self, name_problem, plural};
 use crate::theme::{Weight, mono, sans};
 use chrono::{DateTime, Local};
-use egui::{Align, Align2, Layout, Margin, Rect, Sense, Ui, pos2, vec2};
+use egui::{Align, Layout, Margin, Sense, Ui, vec2};
 use evolite_api::{
     Activity, ActivityKind, Command, Contact, ContactState, CoreError, Duffs, Profile,
     ResolvedName, Spend, Wallet,
@@ -34,6 +34,9 @@ use page::{
     contact_dialogs, header_buttons, how_it_works, intro, matching, no_contacts_card,
     nothing_found, search_query,
 };
+
+mod row;
+use row::{Lists, list, one_line_fits};
 
 const HOW: [(&str, &str, &str); 3] = [
     (
@@ -652,6 +655,13 @@ pub fn contacts(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut ContactsS
                 nothing_found(ui, a, state, &query);
             }
 
+            // One look for both lists — narrow as soon as one row has no room
+            // for its id on the name's line.
+            let narrow = requests
+                .iter()
+                .chain(known.iter())
+                .any(|c| !one_line_fits(ui.ctx(), c, state.owed.as_ref(), now, inner(total, 0)));
+            let lists = Lists { total, narrow, now };
             if !requests.is_empty() {
                 ui.label(semibold_txt(
                     &p,
@@ -661,7 +671,7 @@ pub fn contacts(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut ContactsS
                     ),
                     15.0,
                 ));
-                list(ui, a, total, &requests, now, state, &mut asked);
+                list(ui, a, lists, &requests, state, &mut asked);
             }
             ui.label(semibold_txt(
                 &p,
@@ -671,7 +681,7 @@ pub fn contacts(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut ContactsS
             if known.is_empty() && !searching {
                 no_contacts_card(ui, a, total);
             } else if !known.is_empty() {
-                list(ui, a, total, &known, now, state, &mut asked);
+                list(ui, a, lists, &known, state, &mut asked);
             }
 
             how_it_works(ui, a);
@@ -687,32 +697,6 @@ pub fn contacts(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut ContactsS
     }
 }
 
-fn list(
-    ui: &mut Ui,
-    a: &mut Assets,
-    total: f32,
-    rows: &[&Contact],
-    now: DateTime<Local>,
-    state: &mut ContactsState,
-    asked: &mut Vec<Command>,
-) {
-    let p = a.p;
-    card(&p, Margin::ZERO).show(ui, |ui| {
-        ui.set_width(inner(total, 0));
-        ui.spacing_mut().item_spacing.y = 0.0;
-        for (i, contact) in rows.iter().enumerate() {
-            if i > 0 {
-                let (line, _) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-                ui.painter().rect_filled(line, 0, p.line);
-            }
-            row(ui, a, contact, now, state, asked);
-        }
-    });
-}
-
-/// One contact: avatar, @name and short id, who they are to us, when, and what can be done.
-/// A click on the row opens the profile.
 /// BUG-231 R-3, R-5: «Needs a new request» on an established contact whose request points to a
 /// disabled key; gone by itself once platform-wallet clears the mark.
 fn needs_request(c: &Contact) -> Option<&'static str> {
@@ -723,166 +707,6 @@ fn needs_request(c: &Contact) -> Option<&'static str> {
 fn waits_for_us(owed: Option<&evolite_api::Resend>, c: &Contact) -> bool {
     c.state == ContactState::Established
         && crate::screens::identity::resend::waits(owed, &c.identity_id)
-}
-
-fn row(
-    ui: &mut Ui,
-    a: &mut Assets,
-    c: &Contact,
-    now: DateTime<Local>,
-    state: &mut ContactsState,
-    asked: &mut Vec<Command>,
-) {
-    let p = a.p;
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 77.0), Sense::click());
-    crate::components::named(&response, egui::WidgetType::Button, true, &{
-        let mut name = format!("{} · {}", c.handle(), shown_name(c));
-        if let Some(tag) = needs_request(c) {
-            name = format!("{name} · {tag}");
-        }
-        if waits_for_us(state.owed.as_ref(), c) {
-            name = format!("{name} · {}", tr!("Waiting for your request"));
-        }
-        name
-    });
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    if response.hovered() {
-        ui.painter().rect_filled(rect.shrink(1.0), 12, p.raised);
-    }
-    let cy = rect.center().y;
-    let face = Rect::from_min_size(pos2(rect.left() + 20.0, cy - 22.0), vec2(44.0, 44.0));
-    let picture = c.profile.avatar.as_deref();
-    avatar(
-        ui,
-        a,
-        face,
-        &c.identity_id,
-        &shown_name(c),
-        picture,
-        &mut |cmd| asked.push(cmd),
-    );
-    let painter = ui.painter();
-    let x = face.right() + 16.0;
-    let handle = painter.text(
-        pos2(x, cy - 2.0),
-        Align2::LEFT_BOTTOM,
-        crate::i18n::t(&c.handle()),
-        sans(15.0, Weight::SemiBold),
-        p.text,
-    );
-    let id_rect = painter.text(
-        pos2(handle.right() + 8.0, handle.center().y),
-        Align2::LEFT_CENTER,
-        crate::i18n::t(&crate::text::whole(&c.identity_id)),
-        mono(12.0, Weight::Regular),
-        p.muted,
-    );
-    // BUG-231 R-3: a contact that cannot be paid until it sends a new request.
-    let mut tag_x = id_rect.right() + 8.0;
-    if let Some(tag) = needs_request(c) {
-        let at = painter.text(
-            pos2(tag_x, handle.center().y),
-            Align2::LEFT_CENTER,
-            crate::i18n::t(tag),
-            sans(12.0, Weight::Medium),
-            p.danger,
-        );
-        tag_x = at.right() + 8.0;
-    }
-    // FEAT-0020-resend R-9: it waits for a request from us — both marks when both are true.
-    if waits_for_us(state.owed.as_ref(), c) {
-        painter.text(
-            pos2(tag_x, handle.center().y),
-            Align2::LEFT_CENTER,
-            crate::i18n::t(tr!("Waiting for your request")),
-            sans(12.0, Weight::Medium),
-            p.accent,
-        );
-    }
-
-    let buttons: &[(&str, ButtonKind, f32)] = match c.state {
-        ContactState::Incoming => &[
-            (tr!("Accept"), ButtonKind::Primary, 112.0),
-            (tr!("Hide"), ButtonKind::Ghost, 96.0),
-        ],
-        ContactState::Established => &[(tr!("Send"), ButtonKind::Ghost, 112.0)],
-        ContactState::Outgoing => &[],
-    };
-    let buttons_w: f32 = buttons.iter().map(|b| b.2 + 8.0).sum();
-    let right = rect.right() - 20.0 - buttons_w;
-    let (label, when) = when_line(c, now);
-    let label_rect = painter.text(
-        pos2(right, cy - 1.0),
-        Align2::RIGHT_BOTTOM,
-        crate::i18n::t(label),
-        sans(11.0, Weight::Regular),
-        p.muted,
-    );
-    painter.text(
-        pos2(right, cy + 1.0),
-        Align2::RIGHT_TOP,
-        crate::i18n::t(&when),
-        sans(13.0, Weight::Medium),
-        p.text,
-    );
-    // The line under the name stops before the right column.
-    let room = (label_rect.left().min(right - 140.0) - x - 16.0).max(80.0);
-    ui.painter().text(
-        pos2(x, cy + 2.0),
-        Align2::LEFT_TOP,
-        about_shown(
-            ui.ctx(),
-            &about_line(c, now),
-            sans(13.0, Weight::Regular),
-            room,
-        ),
-        sans(13.0, Weight::Regular),
-        p.muted,
-    );
-
-    let mut bx = rect.right() - 20.0 - buttons_w + 8.0;
-    let mut clicked_button = false;
-    for (label, kind, w) in buttons {
-        let r = Rect::from_min_size(pos2(bx, cy - 20.5), vec2(*w, 41.0));
-        // A child UI: placing the button must not move the parent's cursor.
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
-        // FEAT-0057 П2 (R-2.2): no answer goes without DashPay's keys.
-        let no_keys = *label == tr!("Accept") && state.keys_missing;
-        let enabled = !state.waiting() && !no_keys;
-        let mut resp = button_enabled(&mut child, a, label, *kind, Some(*w), enabled);
-        if no_keys {
-            resp = resp.on_disabled_hover_text(
-                crate::i18n::t(tr!("First add the DashPay keys")).into_owned(),
-            );
-        }
-        if *label == tr!("Hide") {
-            resp = hide_hint(&child, resp);
-        }
-        if resp.clicked() {
-            clicked_button = true;
-            match *label {
-                // The answer is public for good: "Accept the request" says so first, and asks
-                // for the password when the wallet wants it (PRIV-1, BUG-42).
-                tr!("Accept") => {
-                    state.flow.password.forget();
-                    state.accepting = Some(c.identity_id.clone());
-                    state.result = None;
-                }
-                tr!("Hide") => {
-                    asked.push(Command::HideRequest {
-                        identity_id: c.identity_id.clone(),
-                    });
-                    state.hiding = true;
-                    state.result = None;
-                }
-                _ => state.pay = Some(pay_to(c)),
-            }
-        }
-        bx += w + 8.0;
-    }
-    if response.clicked() && !clicked_button {
-        state.profile = Some(c.identity_id.clone());
-    }
 }
 
 /// Core payments to and from `handle` (the core names a contact's payments by it), newest first.

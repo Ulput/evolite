@@ -652,7 +652,17 @@ fn model_column(
     });
     #[cfg(feature = "dev-tools")]
     if state.scroll_to_actions {
-        ui.scroll_to_rect(actions_row.response.rect, Some(egui::Align::Min));
+        // Once for a window size (two frames: the first lays the page out), then the page
+        // is the person's to scroll.
+        let size = ui.ctx().content_rect().size();
+        let left = match state.scrolled_to_actions {
+            Some((at, left)) if at == size => left,
+            _ => 2,
+        };
+        if left > 0 {
+            ui.scroll_to_rect(actions_row.response.rect, Some(egui::Align::Min));
+        }
+        state.scrolled_to_actions = Some((size, left.saturating_sub(1)));
     }
     #[cfg(not(feature = "dev-tools"))]
     let _ = (actions_row, state);
