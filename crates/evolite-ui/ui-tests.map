@@ -1,0 +1,208 @@
+# Which UI tests a change needs: read by scripts/ui-tests-for.sh, kept whole and true by the
+# tests of `app::ui_tests::map`.
+#
+# path <glob> <screens> [+ <screens>]
+#                        A changed file (from the repository root; `*` matches any run of
+#                        characters, `/` too) touches these screens. The first line that matches
+#                        wins: a narrow line stands above its broad one. `*` as the screens: every
+#                        screen — all UI tests and the full sweep. A file of evolite-ui or
+#                        evolite-ui-kit that no line matches counts as `*`; any other file touches
+#                        no screen.
+#                        Before `+`: the screens of its own. After it: the own screens of the files
+#                        that use its code (`receive::qr_card` drawn on Contacts), `*` when shared
+#                        code uses it. A guard finds those uses in the source and asks for them;
+#                        one step only — what a user adds after its own `+` does not pass on.
+# test <module> <screens>  A test file of app/ui_tests checks these screens; `*`: it walks every
+#                          preset, so any screen change runs it.
+# Screens are the names of `Screen`'s variants (`Onboarding` for every onboarding flow).
+#
+# Locale catalogs (crates/evolite-ui/locales/<lang>.json) are not here: the script runs the sweep
+# for those languages only.
+
+# Shared parts: every screen.
+path crates/evolite-ui-kit/*                          *
+path crates/evolite-ui/src/components/*               *
+path crates/evolite-ui/src/app/*                      *
+path crates/evolite-ui/src/app.rs                     *
+path crates/evolite-ui/src/screens/mod.rs             *
+path crates/evolite-ui/src/screens/sidebar.rs         *
+path crates/evolite-ui/src/screens/pause.rs           *
+path crates/evolite-ui/src/screens/elsewhere.rs       *
+path crates/evolite-ui/src/screens/switch_wallet.rs   *
+path crates/evolite-ui/src/screens/wallets.rs         *
+path crates/evolite-ui/src/screens/probe.rs           *
+path crates/evolite-ui/locales/extract.pl             *
+path crates/evolite-ui/locales/_keys.json             *
+path crates/evolite-ui/locales/languages.json         *
+
+# Screens.
+path crates/evolite-ui/src/screens/activity_filters.rs  Activity Overview + *
+path crates/evolite-ui/src/screens/activity_resend.rs   Activity Overview + *
+path crates/evolite-ui/src/screens/activity*          Activity Overview
+path crates/evolite-ui/src/screens/app_requests.rs    Apps
+path crates/evolite-ui/src/screens/apps.rs            Apps
+path crates/evolite-ui/src/screens/connect2.rs         Apps + *
+path crates/evolite-ui/src/screens/connect2*          Apps
+path crates/evolite-ui/src/screens/collection.rs      Collection + Contacts
+path crates/evolite-ui/src/screens/contacts*          Contacts + Identity Send
+path crates/evolite-ui/src/screens/create_identity*   CreateIdentity
+path crates/evolite-ui/src/screens/delete_wallet.rs   Settings Unlock
+path crates/evolite-ui/src/screens/fund_address/*     Send Overview Settings
+path crates/evolite-ui/src/screens/identity/contest.rs Identity + *
+path crates/evolite-ui/src/screens/identity/key*      IdentityKeys Identity
+path crates/evolite-ui/src/screens/identity/*         Identity + Contacts IdentityKeys Settings
+path crates/evolite-ui/src/screens/message.rs         Receive + Settings
+path crates/evolite-ui/src/screens/mixed_lock.rs      CreateIdentity Identity Shielded
+path crates/evolite-ui/src/screens/no_identity.rs     Apps Collection Contacts Identity Tokens Workshop + TokenPage
+path crates/evolite-ui/src/screens/onboarding/*       Onboarding + Settings Welcome
+path crates/evolite-ui/src/screens/overview.rs        Overview + Shielded
+path crates/evolite-ui/src/screens/receive.rs         Receive + Contacts Settings Shielded
+path crates/evolite-ui/src/screens/send/*             Send + Activity Overview
+path crates/evolite-ui/src/screens/set_aside.rs       Activity Apps Contacts Identity Overview Send Settings
+path crates/evolite-ui/src/screens/settings/*         Settings + Onboarding Overview Unlock Welcome
+path crates/evolite-ui/src/screens/shielded*          Shielded + CreateIdentity Send
+path crates/evolite-ui/src/screens/tokens/state.rs    Tokens TokenPage + *
+path crates/evolite-ui/src/screens/tokens/*           Tokens TokenPage + Workshop
+path crates/evolite-ui/src/screens/unlock.rs          Unlock
+path crates/evolite-ui/src/screens/welcome.rs         Welcome + Onboarding Unlock
+path crates/evolite-ui/src/screens/workshop/*         Workshop + Collection Send
+
+# Other parts of evolite-ui read by a few screens.
+path crates/evolite-ui/src/backup_file.rs             Settings
+path crates/evolite-ui/src/csv_export.rs              Activity + Overview Settings
+path crates/evolite-ui/src/fiat_lines.rs              Overview Send Activity + *
+path crates/evolite-ui/src/payment_uri.rs             Send + Contacts Receive
+path crates/evolite-ui/src/qr_scan*                   Send + *
+path crates/evolite-ui/src/phrase_warning.rs          Onboarding Settings
+
+# The types the screens read: a change in the core or the chain alone runs only these.
+path crates/evolite-api/src/lib.rs                    *
+path crates/evolite-api/src/address.rs                Send Shielded Tokens + TokenPage
+path crates/evolite-api/src/address_fund.rs           Send + Overview Settings
+path crates/evolite-api/src/address_plan.rs           Send
+path crates/evolite-api/src/backup.rs                 Settings
+path crates/evolite-api/src/coin_plan.rs              Send
+path crates/evolite-api/src/confirm.rs                *
+path crates/evolite-api/src/contracts.rs              Workshop
+path crates/evolite-api/src/features.rs               *
+path crates/evolite-api/src/fee_choice.rs             Send Settings
+path crates/evolite-api/src/fiat.rs                   Overview Send Activity
+path crates/evolite-api/src/key_plan.rs               Contacts Identity IdentityKeys Shielded Workshop
+path crates/evolite-api/src/lock_coins.rs             CreateIdentity Identity Send
+path crates/evolite-api/src/message.rs                Receive
+path crates/evolite-api/src/passphrase.rs             Onboarding Settings
+path crates/evolite-api/src/retry.rs                  Send Workshop
+path crates/evolite-api/src/series.rs                 Collection Workshop + *
+path crates/evolite-api/src/tokens.rs                 Activity Tokens TokenPage + *
+path crates/evolite-api/src/workshop.rs               Collection Workshop
+path crates/evolite-api/src/*                         *
+path crates/evolite-demo/*                            *
+path crates/evolite-core/src/lib.rs                    *
+path crates/evolite-core/src/price.rs                  Overview Send Activity + Shielded
+path crates/evolite-art/*                            *
+path crates/evolite-render/*                         *
+path Cargo.toml                                       *
+path Cargo.lock                                       *
+
+# Test files.
+test add_collection     Settings
+test add_name           CreateIdentity Identity
+test address_solid      Send
+test addresses          Send Settings
+test advanced           Settings
+test alignment          Activity Contacts CreateIdentity Identity Onboarding Overview Receive Send Settings Shielded Unlock Welcome
+test amount_marks       CreateIdentity Identity Overview Receive Send Settings Shielded TokenPage Tokens
+test amounts            Activity Contacts CreateIdentity Identity Onboarding Overview Receive Send Settings Shielded
+test app_connect        Apps Overview
+test as_known           Overview Settings
+test backup_file        Overview Settings
+test broken_channel     Contacts Send
+test bugs               Activity Collection Contacts CreateIdentity Identity Onboarding Overview Receive Send Settings Shielded Tokens Unlock Welcome
+test calm_states        Collection Identity Shielded
+test card               Activity Identity
+test coins              Send
+test collection_filter  Collection
+test collection_grid    Collection Settings
+test contact_card       Contacts
+test contact_resend     Contacts IdentityKeys
+test contact_search     Contacts
+test contacts_needs     Contacts Identity IdentityKeys
+test contacts_privacy   Contacts
+test contested_names    Activity CreateIdentity Identity Overview
+test core_known         Activity CreateIdentity Identity Overview Settings Shielded
+test credits_after      Apps Contacts Identity IdentityKeys TokenPage Tokens Workshop
+test dialog_keys        Apps Onboarding Send Settings Shielded
+test dialog_scroll      *
+test dialogs            Apps Contacts Identity Overview Send Settings Shielded
+test earlier_addresses  Receive
+test fee_choice         Send Settings
+test fiat               Activity Overview Send
+test focus              Activity Onboarding Settings
+test fund_address       Activity Overview Send Settings
+test history            Activity Contacts Identity Overview Receive Send Settings Shielded Unlock Welcome
+test identity_from_pool CreateIdentity Receive Shielded
+test identity_keys      Contacts Identity IdentityKeys Overview Settings
+test identity_picker    Collection Identity Settings Tokens Workshop
+test identity_pool      Collection CreateIdentity Identity Overview Settings Shielded
+test imgur              Identity
+test layout             Overview
+test loading            Collection Identity Overview Receive Send
+test lock_coins         CreateIdentity Identity
+test lock_shortcut      Overview Send Unlock Welcome
+test login              Settings Unlock Welcome
+test low_login          Unlock Welcome
+test low_menu           Contacts Overview
+test many_recipients    Send Settings
+test message            Receive
+test missing_keys       Apps Contacts Identity IdentityKeys Overview Settings Workshop
+test mixed              Activity Onboarding Overview Send
+test mixed_to_platform  CreateIdentity Identity Shielded
+test mixing_day         Activity Overview
+test modes              Identity IdentityKeys Overview Send Settings
+test mono_addresses     *
+test name_suggest       Contacts Send Settings
+test name_waiting       CreateIdentity Identity Send
+test network_switch     Overview Settings Unlock Welcome
+test new_identity       CreateIdentity Identity Overview Settings
+test no_identity        Apps Collection Contacts CreateIdentity Identity Tokens Workshop
+test notes              Activity Send
+test onboarding         Onboarding Settings Unlock Welcome
+test paid_once          *
+test passphrase         Onboarding Overview Settings
+test password_reveal    Settings Unlock Welcome
+test pause              Overview Send Settings Unlock Welcome
+test phrase_tree        IdentityKeys Onboarding Overview Settings Unlock Welcome
+test phrase_words       Onboarding Settings
+test plain_statuses     Activity Overview Settings
+test pool_levels        Settings Shielded
+test pool_moves         Shielded
+test pool_progress      Identity Shielded
+test qr                 Apps Contacts Send
+test receive_label      Overview Receive
+test resend             Activity
+test scrolling          Activity Identity Overview Send Shielded Unlock
+test secret_input       Activity Onboarding Unlock Welcome
+test send               Send Settings
+test send_back          Activity Contacts Identity Overview Send Shielded
+test set_aside          Activity Apps Contacts Identity Overview Send Settings
+test settings_apps      Apps Settings
+test signed_summaries   Contacts Send
+test smallest_window    *
+test spend              Apps Collection Contacts CreateIdentity Identity Send Shielded
+test spend_flows        *
+test spoken_words       *
+test summary            Apps Identity Send Workshop
+test sync               Onboarding Overview Send
+test sync_ends          Contacts CreateIdentity Identity Overview Send Shielded
+test tab_sweep          *
+test tax_category       Activity
+test token_actions      Tokens
+test token_manage       TokenPage Tokens
+test token_windows      TokenPage Tokens
+test tokens             Overview Settings TokenPage Tokens
+test top_up_twice       Identity Shielded
+test update_check       Overview Settings
+test w10_copy           Collection
+test wallets            Activity Contacts CreateIdentity Identity Overview Send Settings Shielded Welcome
+test workshop           Activity Overview Settings Workshop
+test xpub               Settings

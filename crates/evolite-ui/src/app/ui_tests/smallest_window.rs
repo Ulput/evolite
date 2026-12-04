@@ -658,15 +658,85 @@ const SWEEP_SIZES: [(f32, f32); 4] = [
     (1920.0, 1080.0),
 ];
 
+/// The environment variable that narrows the word sweep to the presets of some screens: a comma
+/// list of `Screen` names, as `scripts/ui-tests-for.sh` prints it for a quick check. Unset (the
+/// full check): every preset.
+const SWEEP_SCREENS: &str = "EVOLITE_SWEEP_SCREENS";
+
+/// The presets the word sweep walks, by [`SWEEP_SCREENS`].
+fn sweep_presets() -> Vec<&'static str> {
+    presets_for(std::env::var(SWEEP_SCREENS).ok().as_deref())
+}
+
+/// The screen a preset opens, as `--screen` opens it; its `Screen` name without a flow
+/// (`Onboarding`, not `Onboarding(Create)`).
+pub(super) fn preset_screen(preset: &str) -> String {
+    let args: Vec<String> = ["--screen", preset].map(String::from).to_vec();
+    let screen = Launch::from_args_with(&args, |_| None).screen;
+    let name = format!("{screen:?}");
+    name.split('(').next().unwrap_or_default().to_owned()
+}
+
+/// Every preset but the sync ones, whose words change between two frames; with `screens`, only
+/// those that open one of them. A name no preset opens is a typo, not an empty sweep.
+fn presets_for(screens: Option<&str>) -> Vec<&'static str> {
+    let all = PRESETS
+        .iter()
+        .copied()
+        .filter(|p| !matches!(*p, "sync" | "sync-nodes"));
+    let Some(screens) = screens.map(str::trim).filter(|s| !s.is_empty()) else {
+        return all.collect();
+    };
+    let wanted: Vec<&str> = screens.split(',').map(str::trim).collect();
+    let chosen: Vec<(&'static str, String)> = all.map(|p| (p, preset_screen(p))).collect();
+    for w in &wanted {
+        assert!(
+            chosen.iter().any(|(_, s)| s == w),
+            "{SWEEP_SCREENS}: no preset opens «{w}»"
+        );
+    }
+    chosen
+        .into_iter()
+        .filter(|(_, s)| wanted.contains(&s.as_str()))
+        .map(|(p, _)| p)
+        .collect()
+}
+
+/// The sweep narrowed to Send takes the Send presets and only them, in every language;
+/// unset, it takes them all.
+#[test]
+fn the_sweep_takes_only_the_screens_asked() {
+    let all = presets_for(None);
+    assert_eq!(all.len(), PRESETS.len() - 2, "all but the two sync presets");
+    let send = presets_for(Some("Send"));
+    assert!(send.contains(&"send") && send.contains(&"send-confirm"));
+    assert!(!send.contains(&"overview") && !send.contains(&"tokens"));
+    assert!(send.iter().all(|p| preset_screen(p) == "Send"));
+    let send_count = all.iter().filter(|p| preset_screen(p) == "Send").count();
+    assert_eq!(send.len(), send_count);
+    assert!(
+        send.len() < all.len() / 2,
+        "{} of {}",
+        send.len(),
+        all.len()
+    );
+    let two = presets_for(Some("Send, Onboarding"));
+    assert!(two.contains(&"create") && two.contains(&"send"));
+    assert_eq!(presets_for(Some("")), all, "empty: as unset");
+}
+
+/// A screen no preset opens fails rather than sweeping nothing.
+#[test]
+#[should_panic(expected = "no preset opens «Sned»")]
+fn the_sweep_refuses_a_screen_no_preset_opens() {
+    presets_for(Some("Sned"));
+}
+
 /// TEAM.md §8d-2 (the class of BUG-258): every preset at every sweep size, words cut by their
 /// region or drawn over others — one line each.
 fn every_preset_text(lang: &str) -> Vec<String> {
     let mut wrong = Vec::new();
-    for preset in PRESETS {
-        // The sync presets keep moving: their words change between two frames.
-        if matches!(*preset, "sync" | "sync-nodes") {
-            continue;
-        }
+    for preset in sweep_presets() {
         let (_turn, mut kit) = demo_app(preset, lang);
         if preset.starts_with("connect") {
             wait_for(&mut kit, "the app's request", |kit| {
