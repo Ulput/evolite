@@ -80,6 +80,11 @@ static DEV_TOOLS_MARK: [u8; 23] = *b"evolite:dev-tools-build";
 static DEMO_CORE_MARK: [u8; 23] = *b"evolite:demo-core-build";
 
 fn main() {
+    // The release check runs every built file once: a library the system lacks stops it here.
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("evolite {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     // The same executable is the picture renderer (`evolite-render`): started with this flag
     // it decodes untrusted pictures for its parent and never opens the wallet or a window.
     if std::env::args().nth(1).as_deref() == Some(evolite_render::worker::FLAG) {

@@ -1,15 +1,20 @@
 # evolite and its installer on every system and architecture it ships for: build, the installer's
-# tests (the live install cycle included: a fresh runner has nothing to lose), the packed
+# tests (the live install cycle included: a fresh runner has nothing to lose), the libraries each
+# built file needs from the system (ci/binary-deps.txt) and a start of each, the packed
 # installer as an artifact. A tag `v*` also publishes the installers as a GitHub release. See
 # docs/installer.md, "Systems and architectures" and "Publishing a release".
 name: build
 
 on:
   push:
-    branches: [master]
+    # tech/nightly-ci: the trial before its merge, removed with the merge.
+    branches: [master, tech/nightly-ci]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 env:
   PROTOC_VERSION: "32.0"
@@ -54,6 +59,15 @@ jobs:
     defaults:
       run:
         shell: bash
+    # The matrix's values reach the commands through the environment, never pasted into them.
+    env:
+      TARGET: ${{ matrix.target }}
+      NAME: ${{ matrix.name }}
+      PROTOC_ARCH: ${{ matrix.protoc }}
+      CROSS: ${{ matrix.cross }}
+      # The C runtime is built into the Windows files: VCRUNTIME140.dll is not part of Windows,
+      # and without it neither the installer nor the app would start on a clean system.
+      RUSTFLAGS: ${{ contains(matrix.target, 'windows-msvc') && '-C target-feature=+crt-static' || '' }}
     steps:
       # Platform's repository has paths over 260 characters: cargo unpacks it only with this.
       - name: Long paths (Windows)
@@ -63,6 +77,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0, as ci.yml
         with:
           path: evolite-rust
+          persist-credentials: false
       # Р1 (review r1, WIP point 2): a release with no release keys built in would never believe
       # an update notice. A tag build fails until RELEASE_KEYS in evolite-api holds the published
       # keys. A demo tag (v…-demo.N) is built without them (the customer, 2026-11-29): a demo
@@ -76,7 +91,7 @@ jobs:
           fi
       - name: protoc ${{ env.PROTOC_VERSION }}
         run: |
-          curl -sSfL --retry 5 --retry-all-errors --retry-delay 15 -o protoc.zip "https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/protoc-${PROTOC_VERSION}-${{ matrix.protoc }}.zip"
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 15 -o protoc.zip "https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/protoc-${PROTOC_VERSION}-${PROTOC_ARCH}.zip"
           mkdir -p tools/protoc && unzip -q protoc.zip -d tools/protoc
           exe=protoc; [ "$RUNNER_OS" = Windows ] && exe=protoc.exe
           echo "PROTOC=$GITHUB_WORKSPACE/tools/protoc/bin/$exe" >> "$GITHUB_ENV"
@@ -93,7 +108,7 @@ jobs:
         run: |
           rustup --version
           rustup toolchain install
-          rustup target add ${{ matrix.target }}
+          rustup target add "$TARGET"
           rustc --version
 
       # tenderdash-proto's build script fetches this archive itself, with two attempts and no pause;
@@ -106,32 +121,49 @@ jobs:
           echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/evolite-rust/target" >> "$GITHUB_ENV"
       - name: Build
         working-directory: evolite-rust
-        run: cargo build --locked --release --target ${{ matrix.target }} --bin evolite --bin evolite-renderer --bin evolite-setup
+        run: cargo build --locked --release --target "$TARGET" --bin evolite --bin evolite-renderer --bin evolite-setup
+      # Each file needs from the system only what every user's system has; then each starts
+      # (`--version`: no window, no data folder), so a library the loader cannot find stops here.
+      - name: Libraries and a start of each file
+        working-directory: evolite-rust
+        run: |
+          dir="target/$TARGET/release"
+          exe=; [ "$RUNNER_OS" = Windows ] && exe=.exe
+          py=python3; [ "$RUNNER_OS" = Windows ] && py=python
+          files=("$dir/evolite$exe" "$dir/evolite-renderer$exe" "$dir/evolite-setup$exe")
+          "$py" ci/binary-deps.py --list "${files[@]}"
+          "$py" ci/binary-deps.py "${files[@]}"
+          for f in "$dir/evolite$exe" "$dir/evolite-renderer$exe"; do
+            run=("$f"); [ -n "$CROSS" ] && run=(arch -x86_64 "$f")
+            "${run[@]}" --version || { rc=$?; echo "::error::$f did not start: exit $rc"; exit 1; }
+          done
       - name: Installer tests
         if: ${{ !matrix.cross }}
         working-directory: evolite-rust
-        run: cargo test --release --target ${{ matrix.target }} -p evolite-setup -- --include-ignored
+        run: cargo test --release --target "$TARGET" -p evolite-setup -- --include-ignored
 
       - name: Pack the installer
         working-directory: evolite-rust/target/${{ matrix.target }}/release
         run: |
           if [ "$RUNNER_OS" = Windows ]; then
-            out="evolite-setup-${{ matrix.name }}.exe"
+            out="evolite-setup-$NAME.exe"
             # A GUI-subsystem program: wait for it, its console text goes to this one.
             pwsh -c "Start-Process -Wait -NoNewWindow ./evolite-setup.exe -ArgumentList '--pack','$out'"
-          elif [ -n "${{ matrix.cross }}" ]; then
+          elif [ -n "$CROSS" ]; then
             # The Intel installer packs itself under Rosetta (installed on GitHub's Macs).
-            out="evolite-setup-${{ matrix.name }}"
+            out="evolite-setup-$NAME"
             arch -x86_64 ./evolite-setup --pack "$out"
           else
-            out="evolite-setup-${{ matrix.name }}"
+            out="evolite-setup-$NAME"
             ./evolite-setup --pack "$out"
           fi
           ls -l evolite-setup* evolite evolite-renderer evolite.exe evolite-renderer.exe 2>/dev/null || true
           test -s "$out" || { echo "::error::--pack wrote no $out"; exit 1; }
           # Relative to the workspace: on Windows bash's $PWD is /c/…, which upload-artifact
           # does not understand.
-          echo "SETUP=evolite-rust/target/${{ matrix.target }}/release/$out" >> "$GITHUB_ENV"
+          echo "SETUP=evolite-rust/target/$TARGET/release/$out" >> "$GITHUB_ENV"
+          # The installer's size, to see a jump against the last release at once.
+          echo "$out: $(( $(wc -c < "$out") / 1024 )) KiB" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: evolite-setup-${{ matrix.name }}
@@ -152,12 +184,19 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      # The build provenance attestation (Sigstore) of each installer: alongside the minisign
+      # signature of SHA256SUMS, not instead of it.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: evolite-setup-*
           path: dist
           merge-multiple: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/evolite-setup-*
       - name: Release ${{ github.ref_name }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -189,4 +228,4 @@ jobs:
           fi
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
             --title "evolite $GITHUB_REF_NAME" --draft \
-            --notes "evolite $GITHUB_REF_NAME: the installers for Windows, Linux and macOS (x86_64 and ARM64). Before installing, check the installer: docs/verify.md in the repository says how ($check). The installers are not code-signed: Windows SmartScreen warns about an unknown publisher, and on macOS open the installer with right-click → Open once the check passed."
+            --notes "evolite $GITHUB_REF_NAME: the installers for Windows, Linux and macOS (x86_64 and ARM64). Before installing, check the installer: docs/verify.md in the repository says how ($check). The installers are not code-signed: Windows SmartScreen warns about an unknown publisher, and on macOS open the installer with right-click → Open once the check passed. Each installer also carries GitHub's build provenance: \`gh attestation verify <installer> --repo $GITHUB_REPOSITORY\` shows it was built by this repository's build.yml from this tag."

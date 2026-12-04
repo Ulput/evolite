@@ -5,14 +5,16 @@
 #
 # One job per system, so the two feature sets share one `target` and one cache each:
 #   linux   — rustfmt, clippy with dev-tools, tests (default, dev-tools), the demo-only build;
-#   windows — tests (default, dev-tools), clippy without dev-tools (the cfg(windows) code).
+#   windows — tests (default, dev-tools), clippy without dev-tools (the cfg(windows) code);
+#   workflows — zizmor on .github/workflows: what an attacker could do through them.
 name: ci
 
 on:
   pull_request:
     branches: [dev, master]
   push:
-    branches: [dev, master]
+    # tech/nightly-ci: the trial before its merge, removed with the merge.
+    branches: [dev, master, tech/nightly-ci]
   workflow_dispatch:
 
 permissions:
@@ -30,6 +32,8 @@ env:
   CARGO_DENY_SHA256: "9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf"
   CARGO_MACHETE_VERSION: "v0.10.1"
   CARGO_MACHETE_SHA256: "785d381985140ffa172246d82089adeb7f2eb9c774d961c48f77a4494023afb5"
+  ZIZMOR_VERSION: "v1.33.1"
+  ZIZMOR_SHA256: "3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43"
   CARGO_TERM_COLOR: always
   # CI builds each commit once: incremental state would only fill the cache.
   CARGO_INCREMENTAL: "0"
@@ -242,3 +246,31 @@ jobs:
       # clipboard, notifications. Same `target` as the tests.
       - name: clippy (Windows code)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  # The workflows themselves (the repository is public): an attacker's branch name or pull
+  # request title pasted into a command, wider permissions than a job needs, an action not
+  # pinned by its SHA, credentials left for later steps, a cache a release could be poisoned
+  # from. A finding is fixed, or kept with `# zizmor: ignore[<audit>]` and the reason beside it.
+  workflows:
+    name: workflows (zizmor)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          path: evolite-rust
+          persist-credentials: false
+      - name: zizmor ${{ env.ZIZMOR_VERSION }}
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 15 -o zizmor.tar.gz "https://github.com/zizmorcore/zizmor/releases/download/${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${ZIZMOR_SHA256}  zizmor.tar.gz" | sha256sum -c -
+          mkdir -p tools/zizmor && tar -xzf zizmor.tar.gz -C tools/zizmor
+          bin=$(find tools/zizmor -type f -name zizmor | head -1)
+          [ -n "$bin" ] || { echo "::error::no zizmor in the archive"; exit 1; }
+          chmod +x "$bin" && echo "$GITHUB_WORKSPACE/$(dirname "$bin")" >> "$GITHUB_PATH"
+      # The token lets it check the pinned SHAs against their repositories (impostor commits)
+      # and the known advisories of the actions used.
+      - name: workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --format github --persona regular evolite-rust/.github
