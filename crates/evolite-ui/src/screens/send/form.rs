@@ -1,10 +1,16 @@
 //! The form of Send and its summary, drawn from what one frame knows ([`FormView`]).
 
 use super::*;
+use crate::components::{
+    confirmed_notice, error_notice, info_notice, muted_txt, pending_notice, primary_if,
+    semibold_txt,
+};
+use crate::format::{Precision, amount_as};
 
 mod view;
 use view::{
-    address_preview, amount_terms, coins_refusal, fee_terms, follow_form, mixed_terms, pick_source,
+    AddressPreview, AmountTerms, FeeTerms, MixedTerms, RecipientTerms, address_preview,
+    amount_terms, coins_refusal, fee_terms, follow_form, mixed_terms, pick_source,
     platform_address_refusal, recipient_view, source_refusal, unsignable_refusal,
 };
 
@@ -149,14 +155,29 @@ impl<'a> FormView<'a> {
         let core_as_of_line = crate::text::core_as_of(core_as_of, cx.now);
         pick_source(form, all);
         let source = &all[form.source];
-        let (fees, fee_row, fee_problem) = fee_terms(cx, form, source, &typed);
+        let FeeTerms {
+            fees,
+            fee_row,
+            fee_problem,
+        } = fee_terms(cx, form, source, &typed);
         let rate = follow_form(cx, form, source, &fees);
-        let (platform_typed, typed_address, address_problem) =
-            address_preview(cx, form, source, &typed);
+        let AddressPreview {
+            platform_typed,
+            typed_address,
+            address_problem,
+        } = address_preview(cx, form, source, &typed);
         let amount = crate::format::parse_amount(&form.amount).filter(|d| *d > 0);
-        let (mixed_quote, mixed_refused, mixed_hint, mixed_to_recipient) =
-            mixed_terms(cx, form, source, &typed, amount, platform_typed);
-        let (left, synced, problem) = amount_terms(
+        let MixedTerms {
+            mixed_quote,
+            mixed_refused,
+            mixed_hint,
+            mixed_to_recipient,
+        } = mixed_terms(cx, form, source, &typed, amount, platform_typed);
+        let AmountTerms {
+            left,
+            synced,
+            problem,
+        } = amount_terms(
             cx,
             form,
             source,
@@ -199,17 +220,16 @@ impl<'a> FormView<'a> {
             unsignable_short = refusal.is_some();
             refusal
         });
-        let r = recipient_view(
-            cx,
-            form,
+        let terms = RecipientTerms {
             all,
             source,
-            &to,
-            &typed,
-            resolved_name.as_ref(),
-            address_problem.is_none(),
+            to: &to,
+            typed: &typed,
+            resolved_name: resolved_name.as_ref(),
+            no_address_problem: address_problem.is_none(),
             typed_address,
-        );
+        };
+        let r = recipient_view(cx, form, terms);
         FormView {
             many_allowed: false,
             many: None,
@@ -455,19 +475,12 @@ fn source_cards(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView) 
             }
         });
         if let Some(caption) = sources_caption(core_as_of, core_as_of_line.as_deref(), all) {
-            ui.add(crate::components::para(
-                &caption,
-                12.0,
-                Weight::Regular,
-                p.muted,
-            ));
+            ui.add(crate::components::muted_para(&p, &caption, 12.0));
         }
         // «Mixed»: why it gives no change and pays only Core, where the source is chosen (the
         // designer, S1): a plain line, not a banner at the bottom of the form.
         if let Some(s) = all.get(form.source).filter(|s| s.source == Source::Mixed) {
-            ui.add(
-                crate::components::para(s.note, 12.0, Weight::Regular, p.muted).line_height(18.0),
-            );
+            ui.add(crate::components::muted_para(&p, s.note, 12.0).line_height(18.0));
         }
     });
 }
@@ -484,24 +497,14 @@ fn recipient_state(
     // The other network's Platform address: said under the field, before the core refuses it.
     if let Some(why) = wrong_network_line(&form.recipient, crate::context::network()) {
         let p = a.p;
-        ui.add(crate::components::para(
-            &why,
-            12.0,
-            Weight::Regular,
-            p.danger,
-        ));
+        ui.add(crate::components::danger_para(&p, &why, 12.0));
     }
     // From «Mixed» to a name or to Platform: the reason is about the recipient (S2).
     if v.mixed_to_recipient
         && let Some(why) = v.unavailable.as_deref()
     {
         let p = a.p;
-        ui.add(crate::components::para(
-            why,
-            12.0,
-            Weight::Regular,
-            p.danger,
-        ));
+        ui.add(crate::components::danger_para(&p, why, 12.0));
     }
     // Said once, right under the recipient, not under the amount (BUG-112).
     if v.pool_to_name
@@ -568,12 +571,7 @@ fn recipient_lines(
         }
         // BUG-231 R-1: a contact that cannot be paid by DashPay now, under its name.
         if let Some(why) = &address_problem {
-            ui.add(crate::components::para(
-                why,
-                12.0,
-                Weight::Regular,
-                p.danger,
-            ));
+            ui.add(crate::components::danger_para(&p, why, 12.0));
         }
     } else if checking {
         ui.ctx()
@@ -584,20 +582,14 @@ fn recipient_lines(
         let color = if *typo { p.danger } else { p.muted };
         ui.label(txt(why, 12.0, Weight::Regular, color));
     } else if let Some(why) = &address_problem {
-        ui.add(crate::components::para(
-            why,
-            12.0,
-            Weight::Regular,
-            p.danger,
-        ));
+        ui.add(crate::components::danger_para(&p, why, 12.0));
     }
     if all[form.source].source == Source::Core {
         if own && address_ok {
-            ui.add(crate::components::para(
+            ui.add(crate::components::muted_para(
+                &p,
                 tr!("This is an address of this wallet: the money stays yours, only the fee goes."),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
         }
         address_book(ui, a, form, book, address_ok && !own, &mut asked.commands);
@@ -682,9 +674,7 @@ fn contact_first(
                 action
             };
             let ready = !form.contact_flow.waiting() && form.contact_flow.password.ready(ask);
-            if button_enabled(ui, a, &label, ButtonKind::Primary, None, ready).clicked()
-                || (entered && ready)
-            {
+            if primary_if(ui, a, &label, ready).clicked() || (entered && ready) {
                 if name.contact == Some(ContactState::Incoming) {
                     asked.open_contacts = true;
                 } else {
@@ -771,21 +761,15 @@ fn amount_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView) {
         {
             if v.unsignable_short {
                 // It wraps at 800 and in Arabic: in reading order (BUG-119).
-                ui.add(crate::components::para(
-                    why,
-                    12.0,
-                    Weight::Regular,
-                    p.danger,
-                ));
+                ui.add(crate::components::danger_para(&p, why, 12.0));
             } else {
-                ui.add(crate::components::para(why, 12.0, Weight::Regular, p.muted));
+                ui.add(crate::components::muted_para(&p, why, 12.0));
             }
         } else if let Some(problem) = problem {
-            ui.add(crate::components::para(
+            ui.add(crate::components::danger_para(
+                &p,
                 &amount_problem_text(problem, source.fee, source.withdrawal),
                 12.0,
-                Weight::Regular,
-                p.danger,
             ));
         }
         // BUG-142 AC-142-1: why «Max» is less than the balance, from Core only, while nothing else
@@ -795,21 +779,15 @@ fn amount_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView) {
             && unavailable.is_none()
             && problem.is_none()
         {
-            ui.add(crate::components::para(
+            ui.add(crate::components::muted_para(
+                &p,
                 &unsignable_hint(v.fees.core_unsignable),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
         }
         // By which rate (frames 1–3), «Fiat rate» on only (R-1).
         if let Some(line) = super::currency::field_line(form, rate, v.amount) {
-            ui.add(crate::components::para(
-                &line,
-                12.0,
-                Weight::Regular,
-                p.muted,
-            ));
+            ui.add(crate::components::muted_para(&p, &line, 12.0));
         }
         // FEAT-0015 stage 2 (frame 14): the funding's fees in one line, as its review counts them.
         if v.fund_own
@@ -825,7 +803,7 @@ fn amount_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView) {
                 ui,
                 &p,
                 tr!("Core fee + processing on Platform"),
-                &format!("≈ {}", crate::format::amount(fees)),
+                &amount_as(fees, Precision::About),
                 crate::theme::mono(13.0, Weight::Medium),
             );
         }
@@ -1006,11 +984,9 @@ fn address_notice(ui: &mut Ui, a: &mut Assets, v: &FormView) {
         AddressMove::Withdraw => {
             let fee = v.source.fee;
             match v.amount {
-                Some(amount) if fee.saturating_mul(10) > amount => notice(
+                Some(amount) if fee.saturating_mul(10) > amount => error_notice(
                     ui,
                     a,
-                    "warning",
-                    p.danger,
                     &format!(
                         tr!(
                             "A withdrawal to Core costs ≈ {}: that is {}% of the amount. It is cheaper to move it to an identity or the private pool first."
@@ -1018,6 +994,7 @@ fn address_notice(ui: &mut Ui, a: &mut Assets, v: &FormView) {
                         crate::format::amount(fee),
                         (fee.saturating_mul(100) / amount.max(1)).max(1)
                     ),
+                    None,
                 ),
                 _ => notice(
                     ui,
@@ -1099,11 +1076,10 @@ fn send_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView, aske
     };
     if form.waiting > 0 {
         ui.add(
-                    crate::components::para(
+                    crate::components::muted_para(
+                        &p,
                         tr!("The payment awaits the network's answer: it is in the history as “Sending”, and the answer will come. The form is free for the next one."),
                         12.0,
-                        Weight::Regular,
-                        p.muted,
                     ),
                 );
     }
@@ -1143,12 +1119,7 @@ fn send_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView, aske
             }
         });
         if let Some(missing) = missing {
-            ui.add(crate::components::para(
-                missing,
-                12.0,
-                Weight::Regular,
-                p.muted,
-            ));
+            ui.add(crate::components::muted_para(&p, missing, 12.0));
         }
         return;
     }
@@ -1195,28 +1166,20 @@ fn send_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView, aske
         }
     });
     if let Some(missing) = missing {
-        ui.add(crate::components::para(
-            missing,
-            12.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        ui.add(crate::components::muted_para(&p, missing, 12.0));
     }
 }
 
 /// The network's answer to the last payment.
 fn payment_answer(ui: &mut Ui, a: &mut Assets, form: &SendForm, v: &FormView) {
-    let p = a.p;
     let source = v.source;
     let sent_to = &v.sent_to;
     let reveal = v.reveal;
     let answer = ui.scope(|ui| match &form.result {
                 // No clear answer from the network: the payment may have gone.
-                Some(Ok(sent)) if !sent.relayed => notice(
+                Some(Ok(sent)) if !sent.relayed => pending_notice(
                     ui,
                     a,
-                    "pending",
-                    p.muted,
                     &format!(
                         tr!("The payment was handed to the nodes, but the network has not confirmed it yet. Do not send it again: it may go through. In the history it is “Sending”.{}"),
                         if sent.txid.is_empty() {
@@ -1229,11 +1192,9 @@ fn payment_answer(ui: &mut Ui, a: &mut Assets, form: &SendForm, v: &FormView) {
                 // Credits: Platform proves the transition, there is no Core transaction.
                 Some(Ok(sent)) if sent.txid.is_empty() && source.source == Source::Pool => {
                     let withdrawal = !evolite_api::address::is_platform(sent_to, crate::context::network());
-                    notice(
+                    confirmed_notice(
                         ui,
                         a,
-                        "confirmed",
-                        p.accent,
                         if withdrawal {
                             tr!("Platform accepted the withdrawal from the pool. The money arrives at the Core address in a few blocks, when the masternodes pay it out.")
                         } else {
@@ -1249,11 +1210,9 @@ fn payment_answer(ui: &mut Ui, a: &mut Assets, form: &SendForm, v: &FormView) {
                 Some(Ok(sent)) if sent.txid.is_empty() => {
                     let withdrawal = !sent_to.starts_with('@')
                         && !evolite_api::address::is_platform(sent_to, crate::context::network());
-                    notice(
+                    confirmed_notice(
                         ui,
                         a,
-                        "confirmed",
-                        p.accent,
                         if withdrawal {
                             tr!("Platform accepted the credit withdrawal. The money arrives at the Core address in a few blocks, when the masternodes pay it out.")
                         } else {
@@ -1266,11 +1225,9 @@ fn payment_answer(ui: &mut Ui, a: &mut Assets, form: &SendForm, v: &FormView) {
                         },
                     )
                 }
-                Some(Ok(sent)) => notice(
+                Some(Ok(sent)) => confirmed_notice(
                     ui,
                     a,
-                    "confirmed",
-                    p.accent,
                     &format!(
                         tr!("Payment sent, the network accepted it. Fee {} · {}"),
                         crate::format::amount(sent.fee),
@@ -1278,7 +1235,7 @@ fn payment_answer(ui: &mut Ui, a: &mut Assets, form: &SendForm, v: &FormView) {
                     ),
                 ),
                 Some(Err(e @ CoreError::NotAvailable(_))) => {
-                    notice(ui, a, "info", p.muted, &send_error(e))
+                    info_notice(ui, a, &send_error(e))
                 }
                 Some(Err(e)) => crate::components::error_notice(ui, a, &send_error(e), crate::text::error_details(e).as_deref()),
                 None => {}
@@ -1314,7 +1271,7 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
     card(p, Margin::same(24)).show(ui, |ui| {
         ui.set_width(width);
             ui.spacing_mut().item_spacing.y = 14.0;
-            ui.label(txt(tr!("Summary"), 16.0, Weight::SemiBold, p.text));
+            ui.label(semibold_txt(p, tr!("Summary"), 16.0));
             let value = mono(13.0, Weight::Medium);
             let dash = |d: Option<i64>| d.map_or("—".into(), crate::format::amount);
             // From chosen coins: «Core · of 3 coins», never a promise that all go (AC-D1).
@@ -1373,7 +1330,7 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
                 None => (fee, about, left),
             };
             let fee_text = match fee {
-                Some(fee) if about => format!("≈ {}", crate::format::amount(fee)),
+                Some(fee) if about => amount_as(fee, Precision::About),
                 _ => dash(fee),
             };
             // From chosen coins the fee and the change are estimates: how many coins the wallet
@@ -1384,7 +1341,7 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
                         ui,
                         p,
                         tr!("Fee"),
-                        &format!("≈ {}", crate::format::amount(plan.fee)),
+                        &amount_as(plan.fee, Precision::About),
                         value.clone(),
                     );
                     if plan.change > 0 {
@@ -1392,7 +1349,7 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
                             ui,
                             p,
                             tr!("Change back"),
-                            &format!("≈ {}", crate::format::amount(plan.change)),
+                            &amount_as(plan.change, Precision::About),
                             value.clone(),
                         );
                     }
@@ -1426,7 +1383,11 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
             }
             divider(ui, p);
             ui.add(
-                crate::components::para(tr!("A payment cannot be undone. Before signing, evolite shows the recipient's address once more."), 12.0, Weight::Regular, p.muted).line_height(18.0),
+                crate::components::muted_para(
+                    p,
+                    tr!("A payment cannot be undone. Before signing, evolite shows the recipient's address once more."),
+                    12.0,
+                ).line_height(18.0),
             );
     });
 }
@@ -1434,7 +1395,7 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
 /// A small muted line on the right, under a row's value: an amount in the currency.
 pub(super) fn small_right(ui: &mut Ui, p: &crate::theme::Palette, line: &str) {
     ui.with_layout(Layout::top_down(Align::Max), |ui| {
-        ui.label(txt(line, 12.0, Weight::Regular, p.muted));
+        ui.label(muted_txt(p, line, 12.0));
     });
 }
 

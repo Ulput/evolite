@@ -11,13 +11,6 @@ fn hidden(kit: &Kit) -> bool {
     kit.state().settings.is_on("hide-amounts")
 }
 
-/// How many buttons a screen reader calls `name`.
-fn buttons(kit: &Kit, name: &str) -> usize {
-    kit.query_all_by_role(Role::Button)
-        .filter(|n| n.accesskit_node().label().as_deref() == Some(name))
-        .count()
-}
-
 /// The last button a screen reader calls `name` (the topmost: a menu over the screen).
 fn last_button<'k>(kit: &'k Kit, name: &str) -> egui_kittest::Node<'k> {
     kit.query_all_by_role(Role::Button)
@@ -168,7 +161,7 @@ fn there_is_no_hotkey() {
 
 /// The open wallet's balances and its total, each as screens write it with the amounts seen
 /// (the ones not 0).
-fn balances(kit: &Kit) -> Vec<String> {
+fn nonzero_balances(kit: &Kit) -> Vec<String> {
     let wallet = kit
         .state()
         .snapshot
@@ -181,15 +174,6 @@ fn balances(kit: &Kit) -> Vec<String> {
         .filter(|d| *d > 0)
         .map(crate::format::amount)
         .collect()
-}
-
-/// Whether some node's name or words have `text` in them.
-fn shows(kit: &Kit, text: &str) -> bool {
-    kit.query_all_by(|n| {
-        n.label().is_some_and(|l| l.contains(text)) || n.value().is_some_and(|v| v.contains(text))
-    })
-    .next()
-    .is_some()
 }
 
 /// Review r1 must 1 and the designer's decisions: with «Hide amounts» on, the balances in the
@@ -207,7 +191,7 @@ fn hidden_balances_read_dots_in_the_dialogs() {
         "delete",
     ] {
         let (_turn, mut kit) = demo_app(preset, "en");
-        let seen = balances(&kit);
+        let seen = nonzero_balances(&kit);
         assert!(
             seen.iter().any(|b| shows(&kit, b)),
             "{preset}: a balance is seen at first"
@@ -305,7 +289,7 @@ fn said(kit: &Kit, start: &str) -> Vec<String> {
 #[test]
 fn hidden_amounts_hide_the_balances_to_send_from() {
     let (_turn, mut kit) = demo_app("send-confirm", "en");
-    let seen = balances(&kit);
+    let seen = nonzero_balances(&kit);
     assert!(
         seen.iter().any(|b| shows(&kit, b)),
         "the balance to send from is seen at first"

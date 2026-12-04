@@ -13,7 +13,7 @@ fn pair(kit: &Kit) -> Option<egui_kittest::Node<'_>> {
 }
 
 /// The half the pair shows, in English.
-fn shown(kit: &Kit) -> Option<String> {
+fn shown_pair(kit: &Kit) -> Option<String> {
     pair(kit)?.accesskit_node().value()
 }
 
@@ -67,7 +67,7 @@ fn the_pair_is_the_one_the_direction_allows() {
         let (_turn, mut kit) = demo_app(preset, "en");
         tall(&mut kit);
         wait_for(&mut kit, "the tax category", |kit| pair(kit).is_some());
-        assert_eq!(shown(&kit).as_deref(), Some(by_sign), "{preset}");
+        assert_eq!(shown_pair(&kit).as_deref(), Some(by_sign), "{preset}");
         assert!(has_words(&kit, "Only for the CSV export"), "{preset}");
         assert!(!has_words(&kit, other), "{preset}: no other pair");
     }
@@ -85,13 +85,13 @@ fn a_click_switches_at_once_and_the_line_tells_the_code() {
         marked(kit, 3)
     });
     kit.run_steps(2);
-    assert_eq!(shown(&kit).as_deref(), Some("Transfer out"));
+    assert_eq!(shown_pair(&kit).as_deref(), Some("Transfer out"));
     assert!(has_words(&kit, "In the CSV: Transfer-out"));
     assert!(!has_words(&kit, "Only for the CSV export"));
     click_half(&mut kit, false);
     wait_for(&mut kit, "the mark taken off", |kit| !marked(kit, 3));
     kit.run_steps(2);
-    assert_eq!(shown(&kit).as_deref(), Some("Expense"));
+    assert_eq!(shown_pair(&kit).as_deref(), Some("Expense"));
 }
 
 /// UC-2: a payment in switched to «Transfer in» says its code.
@@ -100,7 +100,7 @@ fn a_payment_in_becomes_a_transfer_in() {
     let (_turn, mut kit) = demo_app("activity-card-tax-received", "en");
     tall(&mut kit);
     wait_for(&mut kit, "the transfer in", |kit| {
-        shown(kit).as_deref() == Some("Transfer in")
+        shown_pair(kit).as_deref() == Some("Transfer in")
     });
     assert!(has_words(&kit, "In the CSV: Transfer-in"));
 }
@@ -112,7 +112,7 @@ fn a_refused_change_puts_the_pair_back_and_says_why() {
     let (_turn, mut kit) = demo_app("activity-card-tax-error", "en");
     tall(&mut kit);
     wait_for(&mut kit, "the tax category", |kit| pair(kit).is_some());
-    assert_eq!(shown(&kit).as_deref(), Some("Expense"));
+    assert_eq!(shown_pair(&kit).as_deref(), Some("Expense"));
     assert!(has_words(
         &kit,
         "The category was not saved: there is no space left on the disk."
@@ -146,7 +146,7 @@ fn the_pair_is_one_tab_stop_and_the_arrows_switch_it() {
     kit.key_press(Key::ArrowRight);
     wait_for(&mut kit, "→ Transfer out", |kit| marked(kit, 3));
     kit.run_steps(2);
-    assert_eq!(shown(&kit).as_deref(), Some("Transfer out"));
+    assert_eq!(shown_pair(&kit).as_deref(), Some("Transfer out"));
     assert_eq!(
         focused(&kit).as_deref(),
         Some("Tax category"),
@@ -205,7 +205,7 @@ fn in_arabic_the_row_is_mirrored_but_not_the_codes() {
     tall(&mut kit);
     let out = crate::i18n::spoken("Transfer out");
     wait_for(&mut kit, "the transfer", |kit| {
-        shown(kit).as_deref() == Some(out.as_str())
+        shown_pair(kit).as_deref() == Some(out.as_str())
     });
     kit.run_steps(2);
     fn texts(shape: &egui::Shape, found: &mut Vec<(String, egui::Rect)>) {

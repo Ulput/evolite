@@ -17,7 +17,7 @@ fn nfts(kit: &Kit) -> Vec<evolite_api::Nft> {
 }
 
 /// The tiles' names for the NFTs at `shown` (as the grid names them: «Djembe · ×3» for a group).
-fn labels(nfts: &[evolite_api::Nft], shown: &[usize]) -> Vec<String> {
+fn group_labels(nfts: &[evolite_api::Nft], shown: &[usize]) -> Vec<String> {
     groups(nfts, shown)
         .iter()
         .map(|g| {
@@ -45,10 +45,10 @@ fn shows_only(kit: &Kit, owned: Option<&str>) -> bool {
         .copied()
         .filter(|&i| owned.is_none_or(|o| nfts[i].owner_id == o))
         .collect();
-    let wanted = labels(&nfts, &mine);
-    let mut others = labels(&nfts, &all);
+    let wanted = group_labels(&nfts, &mine);
+    let mut others = group_labels(&nfts, &all);
     for i in &all {
-        others.extend(labels(&nfts, &[*i]));
+        others.extend(group_labels(&nfts, &[*i]));
     }
     !wanted.is_empty()
         && wanted.iter().all(|l| tile(kit, l))

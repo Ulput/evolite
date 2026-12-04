@@ -7,15 +7,16 @@
 use super::txt;
 use crate::art::{ArtCache, Consent};
 use crate::components::{
-    Assets, ButtonKind, button, card, chip, divider, inner, kv_row, page_header, pill,
+    Assets, ButtonKind, button, card, chip, divider, inner, kv_mono, kv_row, muted_txt,
+    page_header, pill,
 };
 #[cfg(demo_core)]
 use crate::components::{
-    FieldKind, Part, button_enabled, dialog_with_summary, field_label, password_asked, text_field,
+    Dialog, FieldKind, Part, button_enabled, danger_txt, field_label, password_asked, text_field,
 };
 use crate::context::Ctx;
 use crate::text;
-use crate::theme::{Weight, mono, sans};
+use crate::theme::{Weight, sans};
 use egui::{
     Align, CornerRadius, CursorIcon, Layout, Margin, Rect, Sense, Stroke, StrokeKind, Ui, pos2,
     vec2,
@@ -253,11 +254,9 @@ fn scrolled_page(
     // The saved list is still here and the core asks again by itself: not an error (calm
     // states CS-1); «Try again» asks now (CS-1a).
     if let NftsStatus::Failed(why) = status {
-        crate::components::notice(
+        crate::components::info_notice(
             ui,
             a,
-            "info",
-            p.muted,
             &format!(
                 tr!(
                     "The list may be out of date: it did not refresh from Dash Platform ({}). Your saved NFTs are still here."
@@ -471,7 +470,6 @@ fn grid(
     asked: &mut Vec<Command>,
     view: &View,
 ) -> bool {
-    let p = a.p;
     let (nfts, groups, grid_w) = (view.nfts, &view.groups, view.grid_w);
     let mut clicked = false;
     // The scroll bar may take its 10 from the width: the columns are counted on the
@@ -480,17 +478,14 @@ fn grid(
     ui.set_width(inner_w);
     ui.spacing_mut().item_spacing.y = 16.0;
     if groups.is_empty() {
-        card(&p, Margin::symmetric(20, 32)).show(ui, |ui| {
-            ui.set_width(inner(inner_w, 20));
-            ui.vertical_centered(|ui| {
-                ui.label(txt(
-                    tr!("Nothing with this filter"),
-                    14.0,
-                    Weight::Regular,
-                    p.muted,
-                ))
-            });
-        });
+        let _ = crate::components::EmptyCard {
+            icon: None,
+            title: None,
+            text: tr!("Nothing with this filter"),
+            action: None,
+            note: None,
+        }
+        .show(ui, a, inner_w);
     } else {
         let (cols, _) = tile_grid(grid_w);
         let tile_w = tile_width(inner_w, cols);
@@ -506,10 +501,13 @@ fn grid(
                             a,
                             &mut state.art,
                             asked,
-                            nfts,
-                            group,
-                            (group.contains(&state.selected), view.asks[first]),
-                            tile_w,
+                            Tile {
+                                nfts,
+                                group,
+                                selected: group.contains(&state.selected),
+                                ask: view.asks[first],
+                                width: tile_w,
+                            },
                         );
                         if show {
                             state.shown.insert(nfts[first].id.clone());
@@ -525,11 +523,9 @@ fn grid(
             }
         });
     }
-    crate::components::notice(
+    crate::components::info_notice(
         ui,
         a,
-        "info",
-        p.muted,
         tr!(
             "NFTs of evolite collections on Dash Platform: the picture is stored in the documents themselves — no outside servers — and drawn by its hash on this computer."
         ),
@@ -598,35 +594,29 @@ fn card_window(
         _ => None,
     };
     let mut from_footer = None;
-    let close = crate::components::dialog_with_header_and_footer(
-        ui,
-        a,
-        "nft-card",
-        CARD_W,
-        |ui, _| {
-            ui.label(txt(&title, 20.0, Weight::Bold, p.text));
-        },
-        |ui, a, part| match part {
-            crate::components::Part::Footer => {
-                if let Some(why) = footer {
-                    from_footer = copy_actions(ui, a, nft, why, false);
-                }
-                from_footer.is_some()
+    let close = crate::components::Dialog::headed("nft-card", CARD_W, |ui, _| {
+        ui.label(txt(&title, 20.0, Weight::Bold, p.text));
+    })
+    .show(ui, a, |ui, a, part| match part {
+        crate::components::Part::Footer => {
+            if let Some(why) = footer {
+                from_footer = copy_actions(ui, a, nft, why, false);
             }
-            crate::components::Part::Summary => false,
-            crate::components::Part::Middle => {
-                picked = card_body(
-                    ui,
-                    a,
-                    (&mut state.art, asked),
-                    (nfts, group, &view.asks),
-                    (view.gift_fee, view.now, &mut state.page),
-                    (view.series, false, view.mine),
-                );
-                picked.gift
-            }
-        },
-    );
+            from_footer.is_some()
+        }
+        crate::components::Part::Summary => false,
+        crate::components::Part::Middle => {
+            picked = card_body(
+                ui,
+                a,
+                (&mut state.art, asked),
+                (nfts, group, &view.asks),
+                (view.gift_fee, view.now, &mut state.page),
+                (view.series, false, view.mine),
+            );
+            picked.gift
+        }
+    });
     picked.series = picked.series.or(from_footer);
     let opened = picked.series.map(|act| (act, group[0]));
     state.gifting |= picked.gift;
@@ -776,8 +766,6 @@ fn edition(nft: &Nft) -> String {
 /// No NFTs: why, as the core says, instead of an empty grid. After a failed load, «Try again»;
 /// `true` when it was clicked (CS-1a).
 fn empty(ui: &mut Ui, a: &mut Assets, status: &NftsStatus) -> bool {
-    let mut again = false;
-    let p = a.p;
     let (title, detail) = match status {
         // TEAM.md §8d-4: «still searching», not «none».
         NftsStatus::Loading => (tr!("Looking for your NFTs…"), String::new()),
@@ -795,26 +783,14 @@ fn empty(ui: &mut Ui, a: &mut Assets, status: &NftsStatus) -> bool {
             .into(),
         ),
     };
-    let width = ui.available_width();
-    card(&p, Margin::symmetric(20, 32)).show(ui, |ui| {
-        ui.set_width(inner(width, 20));
-        ui.vertical_centered(|ui| {
-            ui.spacing_mut().item_spacing.y = 8.0;
-            ui.label(txt(title, 15.0, Weight::SemiBold, p.text));
-            if !detail.is_empty() {
-                ui.add(crate::components::para(
-                    &detail,
-                    13.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
-            }
-            if matches!(status, NftsStatus::Failed(_)) {
-                again = button(ui, a, tr!("Try again"), ButtonKind::Secondary, None).clicked();
-            }
-        });
-    });
-    again
+    crate::components::EmptyCard {
+        icon: None,
+        title: Some(title),
+        text: &detail,
+        action: matches!(status, NftsStatus::Failed(_)).then_some(tr!("Try again")),
+        note: None,
+    }
+    .show(ui, a, ui.available_width())
 }
 
 /// BUG-188: the narrowest and widest a tile may be, and the gap between tiles.
@@ -911,21 +887,36 @@ fn third_line(nfts: &[Nft], group: &[usize]) -> (String, bool) {
 /// One row of a tile's name, 14 SemiBold.
 const NAME_ROW: f32 = 19.0;
 
+/// What one tile of the grid shows.
+#[derive(Clone, Copy)]
+struct Tile<'a> {
+    nfts: &'a [Nft],
+    /// The copies the tile stands for, by their place in `nfts`; the first one is drawn.
+    group: &'a [usize],
+    /// Selected — 1.5 px ink border.
+    selected: bool,
+    /// The picture waits for "Show".
+    ask: bool,
+    width: f32,
+}
+
 /// A tile (BUG-188 §3): the picture, square, under it the name in two rows at most, the
 /// numbers and a third line, each of one row ending in «…»; «×N» on the picture's corner for
-/// a group. All tiles are of one height. Selected — 1.5 px ink border. `(selected, ask)`:
-/// `ask` — the picture waits for "Show"; the second value says it was clicked.
-#[allow(clippy::too_many_arguments)]
+/// a group. All tiles are of one height. The second value says "Show" was clicked.
 fn nft_card(
     ui: &mut Ui,
     a: &mut Assets,
     art_cache: &mut ArtCache,
     asked: &mut Vec<Command>,
-    nfts: &[Nft],
-    group: &[usize],
-    (selected, ask): (bool, bool),
-    width: f32,
+    tile: Tile,
 ) -> (egui::Response, bool) {
+    let Tile {
+        nfts,
+        group,
+        selected,
+        ask,
+        width,
+    } = tile;
     let p = a.p;
     let nft = &nfts[group[0]];
     let art = width - 16.0;
@@ -983,11 +974,10 @@ fn nft_card(
                 .layout(Layout::top_down(Align::Center).with_main_align(Align::Center)),
         );
         child.spacing_mut().item_spacing.y = 10.0;
-        child.label(txt(
+        child.label(muted_txt(
+            &p,
             &format!(tr!("Picture from {}"), nft.issuer),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
         show = button(&mut child, a, tr!("Show"), ButtonKind::Secondary, None).clicked();
     } else {
@@ -1079,14 +1069,17 @@ fn card_body(
     let first = group[0];
     if group.len() == 1 {
         let offer = offer(&nfts[first], nfts, series);
-        let (gift, trust, act) = detail(
+        let DetailPicked { gift, trust, act } = detail(
             ui,
             a,
-            &nfts[first],
-            asks[first],
-            (gift_fee, offer),
-            now,
-            panel,
+            CopyView {
+                nft: &nfts[first],
+                ask: asks[first],
+                gift_fee,
+                offer,
+                now,
+                title: panel,
+            },
         );
         return Picked {
             gift,
@@ -1275,20 +1268,14 @@ fn group_card(
             action(ui, a, (tr!("Delete…"), ButtonKind::DangerOutline), None);
         });
     }
-    ui.add(crate::components::para(
-        &later,
-        12.0,
-        Weight::Regular,
-        p.muted,
-    ));
+    ui.add(crate::components::muted_para(&p, &later, 12.0));
     // r1 (Should): where it can be done now — one copy of the identity's own model, on its
     // page in the Workshop (W9). Not for another's model.
     if mine {
-        ui.add(crate::components::para(
+        ui.add(crate::components::muted_para(
+            &p,
             tr!("You can give or put up for sale one copy on the model's page in the Workshop."),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
     }
     trust
@@ -1427,22 +1414,45 @@ fn capitalized(s: &str) -> String {
         .unwrap_or_default()
 }
 
-/// `ask`: the picture waits for consent; `gift_fee`: "Give" is offered, at this fee; `offer`:
-/// W10's series windows on this copy, or the card as before.
-/// Returns ("Give", "Always show from …", the series window asked for).
+/// What the card of one copy shows.
+struct CopyView<'a> {
+    nft: &'a Nft,
+    /// The picture waits for consent.
+    ask: bool,
+    /// "Give" is offered, at this fee.
+    gift_fee: Option<Duffs>,
+    /// W10's series windows on this copy, or the card as before.
+    offer: Offer,
+    now: chrono::DateTime<chrono::Local>,
+    /// Beside the grid: the name as the title and the series buttons under the card; the
+    /// window has them in its own title and footer.
+    title: bool,
+}
+
+/// What the card of one copy was asked.
+struct DetailPicked {
+    /// "Give".
+    gift: bool,
+    /// "Always show from …".
+    trust: bool,
+    /// The series window asked for.
+    act: Option<CopyAct>,
+}
+
+/// The card of one copy, as `view` says.
 #[allow(
     clippy::too_many_lines,
     reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
 )]
-fn detail(
-    ui: &mut Ui,
-    a: &mut Assets,
-    nft: &Nft,
-    ask: bool,
-    (gift_fee, offer): (Option<Duffs>, Offer),
-    now: chrono::DateTime<chrono::Local>,
-    title: bool,
-) -> (bool, bool, Option<CopyAct>) {
+fn detail(ui: &mut Ui, a: &mut Assets, view: CopyView) -> DetailPicked {
+    let CopyView {
+        nft,
+        ask,
+        gift_fee,
+        offer,
+        now,
+        title,
+    } = view;
     let p = a.p;
     let mut act = None;
     #[cfg_attr(not(demo_core), allow(unused_mut))]
@@ -1475,10 +1485,7 @@ fn detail(
                     .color(p.muted),
                 );
             });
-            ui.add(
-                crate::components::para(&nft.description, 13.0, Weight::Regular, p.muted)
-                    .line_height(19.5),
-            );
+            ui.add(crate::components::muted_para(&p, &nft.description, 13.0).line_height(19.5));
             if nft.art_verified {
                 chip(
                     ui,
@@ -1559,13 +1566,7 @@ fn detail(
                 NftOrigin::Release => {}
             }
             kv_row(ui, &p, tr!("Issued by"), &nft.issuer, value.clone());
-            kv_row(
-                ui,
-                &p,
-                tr!("Contract"),
-                &nft.contract,
-                mono(13.0, Weight::Medium),
-            );
+            kv_mono(ui, &p, tr!("Contract"), &nft.contract);
             // In the panel under the card; the window has them in its footer (BUG-122: never
             // scrolled away).
             if let (Offer::Series(why), true) = (offer, title) {
@@ -1592,20 +1593,19 @@ fn detail(
                         .on_disabled_hover_text(crate::i18n::t(SELL_LATER).into_owned());
                 });
                 if let Some(fee) = gift_fee {
-                    ui.add(crate::components::para(
+                    ui.add(crate::components::muted_para(
+                        &p,
                         &format!(
                             tr!("Transfer ≈ {} · a gift cannot be burned"),
                             crate::format::amount(fee)
                         ),
                         12.0,
-                        Weight::Regular,
-                        p.muted,
                     ));
                 }
             }
         }
     }
-    (gift, trust, act)
+    DetailPicked { gift, trust, act }
 }
 
 /// W10 (the frame W10 on BUG-188): «Give…», then «Change the price…» and «Take off sale…» for a
@@ -1658,13 +1658,12 @@ fn copy_actions(
             }
         });
     }
-    ui.add(crate::components::para(
+    ui.add(crate::components::muted_para(
+        &p,
         tr!(
             "Anyone can buy it — at once, without your confirmation. A gift takes the price off; after a sale the new owner sets the price."
         ),
         12.0,
-        Weight::Regular,
-        p.muted,
     ));
     act
 }
@@ -1683,81 +1682,76 @@ fn gift_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Collection
     // TECH-paid-once-gaps (BUG-274's rule): given — its answer and «Done», no second «Give» of
     // the same NFT.
     let given = matches!(state.result, Some(Ok(())));
-    let closed = dialog_with_summary(ui, a, "gift-dialog", "nft", &title, 464.0, |ui, a, part| {
-        let mut close = false;
-        if given {
-            return match part {
-                Part::Summary => false,
-                Part::Footer => {
-                    crate::components::button_row(ui, |ui| {
-                        close = button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked();
-                    });
-                    close
-                }
-                Part::Middle => {
-                    crate::components::notice(
-                        ui,
-                        a,
-                        "confirmed",
-                        p.accent,
-                        tr!("NFT transferred."),
-                    );
-                    false
-                }
+    let closed = Dialog::titled("gift-dialog", "nft", &title, 464.0)
+        .summary()
+        .show(ui, a, |ui, a, part| {
+            let mut close = false;
+            if given {
+                return match part {
+                    Part::Summary => false,
+                    Part::Footer => {
+                        crate::components::button_row(ui, |ui| {
+                            close = button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked();
+                        });
+                        close
+                    }
+                    Part::Middle => {
+                        crate::components::confirmed_notice(ui, a, tr!("NFT transferred."));
+                        false
+                    }
+                };
+            }
+            let name = state
+                .recipient
+                .trim()
+                .trim_start_matches('@')
+                .to_lowercase();
+            let error = if state.recipient.trim().is_empty() {
+                None
+            } else if !is_dash_name(&state.recipient) {
+                Some(tr!(
+                    "This is not a Dash name: 3–63 letters, digits and hyphens"
+                ))
+            } else if name == nft.owner.trim_start_matches('@') {
+                Some(tr!("This NFT is already yours"))
+            } else {
+                None
             };
-        }
-        let name = state
-            .recipient
-            .trim()
-            .trim_start_matches('@')
-            .to_lowercase();
-        let error = if state.recipient.trim().is_empty() {
-            None
-        } else if !is_dash_name(&state.recipient) {
-            Some(tr!(
-                "This is not a Dash name: 3–63 letters, digits and hyphens"
-            ))
-        } else if name == nft.owner.trim_start_matches('@') {
-            Some(tr!("This NFT is already yours"))
-        } else {
-            None
-        };
-        // BUG-249: what is agreed to, pinned over the password: that the NFT cannot be taken
-        // back, and the fee.
-        if part == Part::Summary {
-            crate::components::notice(
-                ui,
-                a,
-                "info",
-                p.muted,
-                tr!("The NFT goes to the recipient's identity. It cannot be taken back."),
-            );
-            kv_row(
-                ui,
-                &p,
-                tr!("Platform fee"),
-                &format!("≈ {}", crate::format::amount(fee)),
-                mono(13.0, Weight::Medium),
-            );
-            // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
-            state.flow.password.summary_tick(ui, &p);
-            return false;
-        }
-        if part == Part::Footer {
-            // The footer (BUG-122): always in the window.
-            let ask = password_asked(cx.snap);
-            let entered = state.flow.password.field(ui, &p, "gift-password", ask);
-            crate::components::button_row_spend(ui, |ui| {
-                if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                    close = true;
-                }
+            // BUG-249: what is agreed to, pinned over the password: that the NFT cannot be taken
+            // back, and the fee.
+            if part == Part::Summary {
+                crate::components::info_notice(
+                    ui,
+                    a,
+                    tr!("The NFT goes to the recipient's identity. It cannot be taken back."),
+                );
+                kv_mono(
+                    ui,
+                    &p,
+                    tr!("Platform fee"),
+                    &crate::format::amount_as(fee, crate::format::Precision::About),
+                );
+                // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+                state.flow.password.summary_tick(ui, &p);
+                return false;
+            }
+            if part == Part::Footer {
+                // The footer (BUG-122): always in the window.
+                let ask = password_asked(cx.snap);
+                let entered = state.flow.password.field(ui, &p, "gift-password", ask);
                 let ready = !state.recipient.trim().is_empty()
                     && error.is_none()
                     && state.flow.can_act()
                     && state.flow.password.ready(ask);
-                if button_enabled(ui, a, tr!("Give"), ButtonKind::Primary, None, ready).clicked()
-                    || (entered && ready)
-                {
+                let pressed = crate::components::DialogFooter::new(tr!("Cancel"), tr!("Give"))
+                    .spend()
+                    .ready(ready)
+                    .entered(entered)
+                    .show(ui, a);
+                if pressed == crate::components::Pressed::Cancel {
+                    close = true;
+                }
+                if pressed == crate::components::Pressed::Action {
                     let op = Spend::GiftNft {
                         id: nft.id.clone(),
                         to: state.recipient.trim().to_string(),
@@ -1767,52 +1761,48 @@ fn gift_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Collection
                         state.result = None;
                     }
                 }
-            });
-            match state.result.as_ref() {
-                Some(Ok(())) => {
-                    crate::components::notice(ui, a, "confirmed", p.accent, tr!("NFT transferred."))
+                match state.result.as_ref() {
+                    Some(Ok(())) => {
+                        crate::components::confirmed_notice(ui, a, tr!("NFT transferred."))
+                    }
+                    Some(Err(CoreError::NotAvailable(why))) => crate::components::info_notice(
+                        ui,
+                        a,
+                        &format!(tr!("{why}. The NFT is still yours."), why = why),
+                    ),
+                    Some(Err(e)) => crate::components::error_notice(
+                        ui,
+                        a,
+                        &crate::text::failed(tr!("Not transferred"), e),
+                        crate::text::error_details(e).as_deref(),
+                    ),
+                    None => {}
                 }
-                Some(Err(CoreError::NotAvailable(why))) => crate::components::notice(
-                    ui,
-                    a,
-                    "info",
-                    p.muted,
-                    &format!(tr!("{why}. The NFT is still yours."), why = why),
-                ),
-                Some(Err(e)) => crate::components::error_notice(
-                    ui,
-                    a,
-                    &crate::text::failed(tr!("Not transferred"), e),
-                    crate::text::error_details(e).as_deref(),
-                ),
-                None => {}
+                return close;
             }
-            return close;
-        }
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
-            field_label(ui, &p, tr!("Recipient"));
-            text_field(
-                ui,
-                &p,
-                "gift-recipient",
-                &mut state.recipient,
-                "@name",
-                FieldKind::Text,
-                |_| {},
-            );
-            match error {
-                Some(e) => ui.label(txt(e, 12.0, Weight::Regular, p.danger)),
-                None => ui.label(txt(
-                    tr!("The recipient's name in Dash, e.g. @alice"),
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                )),
-            };
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
+                field_label(ui, &p, tr!("Recipient"));
+                text_field(
+                    ui,
+                    &p,
+                    "gift-recipient",
+                    &mut state.recipient,
+                    "@name",
+                    FieldKind::Text,
+                    |_| {},
+                );
+                match error {
+                    Some(e) => ui.label(danger_txt(&p, e, 12.0)),
+                    None => ui.label(muted_txt(
+                        &p,
+                        tr!("The recipient's name in Dash, e.g. @alice"),
+                        12.0,
+                    )),
+                };
+            });
+            false
         });
-        false
-    });
     if closed {
         state.gifting = false;
         state.recipient.clear();

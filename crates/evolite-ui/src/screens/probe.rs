@@ -1,7 +1,7 @@
 //! Not in the design: a check of how egui draws Arabic and Hindi.
 
 use super::{Screen, txt};
-use crate::components::{Assets, ButtonKind, button, card, page_header};
+use crate::components::{Assets, ButtonKind, button, card, muted_txt, page_header};
 use crate::context::Ctx;
 use crate::theme::Weight;
 use egui::{Margin, Ui};
@@ -17,12 +17,7 @@ pub fn probe(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
             cx.go(Screen::Welcome);
         }
     });
-    ui.label(txt(
-        tr!("evolite promises 15 languages, among them Arabic (right to left) and Hindi. Below are interface strings drawn by egui."),
-        14.0,
-        Weight::Regular,
-        p.muted,
-    ));
+    ui.label(muted_txt(&p, tr!("evolite promises 15 languages, among them Arabic (right to left) and Hindi. Below are interface strings drawn by egui."), 14.0));
     for (lang, sample, check) in [
         (
             tr!("Arabic"),
@@ -47,7 +42,7 @@ pub fn probe(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.label(txt(lang, 13.0, Weight::Medium, p.muted));
             ui.label(txt(sample, 28.0, Weight::Regular, p.text));
-            ui.label(txt(check, 12.0, Weight::Regular, p.muted));
+            ui.label(muted_txt(&p, check, 12.0));
         });
     }
 }

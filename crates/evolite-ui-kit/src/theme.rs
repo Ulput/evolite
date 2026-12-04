@@ -219,7 +219,7 @@ pub fn style(step: type_scale::Step) -> FontId {
 
 macro_rules! font {
     ($file:literal) => {
-        include_bytes!(concat!("../assets/fonts/", $file))
+        include_bytes!(concat!("../../evolite-ui/assets/fonts/", $file))
     };
 }
 
@@ -491,11 +491,7 @@ pub fn install_fonts(ctx: &egui::Context, lang: crate::i18n::Lang, names: bool) 
 /// What [`install_fonts`] installs, and the bits of the names it gave a family. Without
 /// `system`, only the fonts that ship with the app and egui's own: what a computer with none of
 /// [`LATIN`] and no CJK font has (BUG-151's test).
-pub(crate) fn definitions(
-    lang: crate::i18n::Lang,
-    names: bool,
-    system: bool,
-) -> (FontDefinitions, u8) {
+pub fn definitions(lang: crate::i18n::Lang, names: bool, system: bool) -> (FontDefinitions, u8) {
     let mut fonts = FontDefinitions::default();
     let mut extra: Vec<&'static str> = Vec::new();
     if system && let Some(data) = system_font(LATIN) {
@@ -1039,15 +1035,18 @@ mod size_literals {
 
     #[test]
     fn sizes_written_as_numbers_are_listed() {
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        // The kit and the app: both draw with these sizes.
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut all = Vec::new();
-        files(&src, &mut all);
+        for root in ["evolite-ui-kit/src", "evolite-ui/src"] {
+            files(&crates.join(root), &mut all);
+        }
         let mut found: Vec<(String, usize)> = all
             .iter()
             .filter(|p| !p.ends_with("theme.rs"))
             .filter_map(|p| {
                 let n = count(&std::fs::read_to_string(p).ok()?);
-                let name = p.strip_prefix(&src).ok()?.display().to_string();
+                let name = p.strip_prefix(&crates).ok()?.display().to_string();
                 (n > 0).then_some((name, n))
             })
             .collect();
@@ -1062,7 +1061,7 @@ mod size_literals {
         }
         assert!(
             !found.is_empty(),
-            "the scan found nothing: is it reading `src`?"
+            "the scan found nothing: is it reading both crates' `src`?"
         );
     }
 

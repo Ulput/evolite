@@ -9,12 +9,12 @@
 use super::app_requests::{AppRequests, Consent, Pick};
 use super::txt;
 use crate::components::{
-    Assets, ButtonKind, FieldKind, Part, attention_color, button, button_enabled, checkbox,
-    dialog_with_footer, kv_row, notice, segmented, text_field,
+    Assets, ButtonKind, Dialog, FieldKind, Part, attention_color, button, button_enabled, checkbox,
+    info_notice, kv_mono, muted_txt, primary_if, segmented, semibold_txt, text_field,
 };
 use crate::context::Ctx;
 use crate::text;
-use crate::theme::{Weight, mono};
+use crate::theme::Weight;
 use chrono::{DateTime, Local};
 use egui::{Frame, Margin, Stroke, Ui};
 use evolite_api::{
@@ -243,14 +243,7 @@ fn age(seconds: Timestamp) -> String {
     text::plural(minutes, tr!("minute"), tr!("minutes"))
 }
 
-/// A limit with its unit, without trailing zeros (0.5 DASH, as the mockups write it).
-fn dash(d: Duffs) -> String {
-    format!(
-        "{} {}",
-        crate::format::short_number(d),
-        crate::format::unit_name()
-    )
-}
+use crate::format::short_amount as dash;
 
 /// The number alone, for the presets.
 fn number(d: Duffs) -> String {
@@ -382,11 +375,10 @@ fn permanent(ui: &mut Ui, a: &mut Assets, identity: &str) {
                 ui.add(a.icons.icon("warning", attention_color(&p), &p, 18.0));
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
-                    ui.label(txt(
+                    ui.label(semibold_txt(
+                        &p,
                         &format!(tr!("This is permanent for {}"), identity),
                         14.0,
-                        Weight::SemiBold,
-                        p.text,
                     ));
                     wrapped(
                         ui,
@@ -462,13 +454,10 @@ fn consent_line(
 
 /// The renewal note in place of the warning (R2).
 fn renewal_note(ui: &mut Ui, a: &mut Assets, app: &str, old: &Renewal) {
-    let p = a.p;
     let spent = old.spent.map_or_else(|| "—".to_owned(), dash);
-    notice(
+    info_notice(
         ui,
         a,
-        "info",
-        p.muted,
         &format!(
             "{}\n{}",
             crate::i18n::t(tr!("This is a renewal")),
@@ -562,14 +551,9 @@ pub fn request(
         crate::components::dialog_middle_at_end(ui.ctx(), "app-connect-v2");
     }
     let cx = &*cx;
-    let closed = crate::components::dialog_with_summary(
-        ui,
-        a,
-        "app-connect-v2",
-        "app-connect",
-        &title,
-        560.0,
-        |ui, a, part| {
+    let closed = crate::components::Dialog::titled("app-connect-v2", "app-connect", &title, 560.0)
+        .summary()
+        .show(ui, a, |ui, a, part| {
             ui.spacing_mut().item_spacing.y = 12.0;
             // BUG-249 r3 and F1: pinned over the password, a line each — each encryption key the
             // app gets, the limit, the period's end, what adding the keys costs and who pays. The
@@ -610,8 +594,7 @@ pub fn request(
                 None => {}
             }
             false
-        },
-    );
+        });
     if closed && pick.is_none() {
         pick = Some(Pick::Close);
     }
@@ -641,7 +624,7 @@ fn request_summary(
     let pinned_keys = scrolls && !v1;
     let keys_here: &[(&'static str, String, String)] = if pinned_keys { &[] } else { &asked.keys };
     summary(ui, a, state, asked.limits, keys_here, asked.now.timestamp());
-    kv_row(
+    kv_mono(
         ui,
         &p,
         if asked.renews.is_some() {
@@ -650,14 +633,12 @@ fn request_summary(
             tr!("Adding keys")
         },
         &format!("≈ {}", dash(asked.cost)),
-        mono(13.0, Weight::Medium),
     );
-    kv_row(
+    kv_mono(
         ui,
         &p,
         tr!("Pays"),
         &format!(tr!("{} · credits"), asked.identity),
-        mono(13.0, Weight::Medium),
     );
     // FEAT-0057 П3: the credits now and after the keys are added; in BUG-249's one
     // scroll it scrolls with the amounts (the coordinator, 2026-11-25).
@@ -724,7 +705,7 @@ fn request_footer(
             None
         };
         if let Some(why) = why {
-            ui.label(txt(why, 12.0, Weight::Regular, p.muted));
+            ui.label(muted_txt(&p, why, 12.0));
         }
     }
     if let Some(Err(e)) = &state.result
@@ -793,13 +774,13 @@ fn request_buttons(
             if button(ui, a, tr!("Decline"), ButtonKind::Ghost, None).clicked() {
                 pick = Some(Pick::No);
             }
-            if button_enabled(ui, a, yes, ButtonKind::Primary, None, ready).clicked() {
+            if primary_if(ui, a, yes, ready).clicked() {
                 pick = Some(Pick::Yes);
             }
         }
         Consent::Sending => {
             button_enabled(ui, a, tr!("Decline"), ButtonKind::Ghost, None, false);
-            button_enabled(ui, a, tr!("Sending…"), ButtonKind::Primary, None, false);
+            primary_if(ui, a, tr!("Sending…"), false);
         }
         Consent::Sent | Consent::Failed => {
             if button(ui, a, tr!("Close"), ButtonKind::Primary, None).clicked() {
@@ -815,14 +796,13 @@ fn request_heading(ui: &mut Ui, a: &mut Assets, cx: &Ctx, asked: &Asked) {
     let p = a.p;
     ui.horizontal(|ui| {
         crate::components::network_chip(ui, a, cx.snap.network);
-        ui.label(txt(
+        ui.label(muted_txt(
+            &p,
             &format!(
                 tr!("App Connect v2 · request made {} ago"),
                 age(asked.now.timestamp() - asked.created_at)
             ),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
     });
 }
@@ -843,18 +823,13 @@ fn app_card(ui: &mut Ui, a: &mut Assets, asked: &Asked) {
                 crate::components::paint_letter_box(ui, &p, logo, app);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.label(txt(app, 15.0, Weight::SemiBold, p.text));
-                    ui.label(txt(
-                        tr!("what the app calls itself"),
-                        12.0,
-                        Weight::Regular,
-                        p.muted,
-                    ));
+                    ui.label(semibold_txt(&p, app, 15.0));
+                    ui.label(muted_txt(&p, tr!("what the app calls itself"), 12.0));
                     // FEAT-0051 UC-4: what the person signs in to, in full, in mono, with
                     // nothing to copy — the contract and its owner.
-                    ui.label(txt(tr!("contract"), 12.0, Weight::Regular, p.muted));
+                    ui.label(muted_txt(&p, tr!("contract"), 12.0));
                     crate::components::full_id(ui, a, asked.app_id, false);
-                    ui.label(txt(tr!("owner"), 12.0, Weight::Regular, p.muted));
+                    ui.label(muted_txt(&p, tr!("owner"), 12.0));
                     match asked.owner_name {
                         Some(n) => {
                             ui.label(txt(&format!("@{n}"), 13.0, Weight::Medium, p.text));
@@ -876,11 +851,10 @@ fn sign_in_as(ui: &mut Ui, a: &mut Assets, cx: &Ctx, identity: &str) {
     section(ui, a, tr!("Sign in as"));
     ui.label(txt(identity, 14.0, Weight::Medium, p.text));
     if cx.wallet().identities.len() > 1 {
-        ui.add(crate::components::para(
+        ui.add(crate::components::muted_para(
+            &p,
             tr!("Signs in with the identity chosen in “Work as”; you can change it there."),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
     }
 }
@@ -920,14 +894,13 @@ fn rights(ui: &mut Ui, a: &mut Assets, state: &mut AppRequests, asked: &Asked) {
                 checkbox(ui, a, &mut on, &binding_words(&offer.binding, app));
                 ui.horizontal(|ui| {
                     ui.add_space(32.0);
-                    ui.label(txt(
+                    ui.label(muted_txt(
+                        &p,
                         &format!(
                             tr!("up to {} from the same limit · you can leave it off"),
                             dash(up_to)
                         ),
                         12.0,
-                        Weight::Regular,
-                        p.muted,
                     ));
                 });
             });
@@ -1027,7 +1000,7 @@ fn summary(
             }
         });
     }
-    kv_row(
+    kv_mono(
         ui,
         &p,
         tr!("Limit"),
@@ -1035,9 +1008,8 @@ fn summary(
             .choice
             .limit(limits)
             .map_or_else(|| "—".to_owned(), dash),
-        mono(13.0, Weight::Medium),
     );
-    kv_row(
+    kv_mono(
         ui,
         &p,
         tr!("Period"),
@@ -1045,7 +1017,6 @@ fn summary(
             .choice
             .end(limits, now)
             .map_or_else(|| "—".to_owned(), text::date_long),
-        mono(13.0, Weight::Medium),
     );
 }
 
@@ -1059,12 +1030,22 @@ pub fn grant(request: &AppRequest, choice: &Choice, now: Timestamp) -> Option<Se
     split(sessions, &choice.kept, limit, end)
 }
 
+/// A refused link in words (E1–E3 and the rest). Nothing was spent.
+pub struct RefusalWords {
+    /// The dialog's title.
+    pub title: String,
+    /// What happened.
+    pub body: String,
+    /// What to do.
+    pub hint: String,
+}
+
 /// A refused link in words (E1–E3 and the rest): title, what happened, what to do. Nothing was
 /// spent.
-pub fn refusal_words(why: &AppLinkRefusal, app: &str) -> (String, String, String) {
+pub fn refusal_words(why: &AppLinkRefusal, app: &str) -> RefusalWords {
     let nothing = tr!("Nothing was spent.");
     let t = |s: &str| crate::i18n::t(s).into_owned();
-    match why {
+    let (title, body, hint) = match why {
         AppLinkRefusal::Version { v } => (
             t(tr!("Cannot connect")),
             format!(
@@ -1186,7 +1167,8 @@ pub fn refusal_words(why: &AppLinkRefusal, app: &str) -> (String, String, String
             };
             (t(tr!("Cannot connect")), reason, t(nothing))
         }
-    }
+    };
+    RefusalWords { title, body, hint }
 }
 
 /// The refusal dialog (E1–E3): «attention» tone, never red. Returns true when closed; with
@@ -1198,7 +1180,7 @@ pub fn refusal(
     again: &mut bool,
     retry: &mut Option<String>,
 ) -> bool {
-    let (title, body, hint) = refusal_words(why, tr!("app"));
+    let RefusalWords { title, body, hint } = refusal_words(why, tr!("app"));
     // BUG-323: a failed read's own text, under «Details», for the person and for QA.
     let read_failed = match why {
         AppLinkRefusal::ReadFailed { details, link, .. } => Some((details.clone(), link.clone())),
@@ -1206,14 +1188,8 @@ pub fn refusal(
     };
     let details_id = ui.id().with("app-link-refused-details");
     let mut shown = ui.data(|d| d.get_temp::<bool>(details_id)).unwrap_or(false);
-    let closed = dialog_with_footer(
-        ui,
-        a,
-        "app-link-refused",
-        "warning",
-        &title,
-        470.0,
-        |ui, a, part| {
+    let closed =
+        Dialog::titled("app-link-refused", "warning", &title, 470.0).show(ui, a, |ui, a, part| {
             let p = a.p;
             if part == Part::Footer {
                 // The footer (BUG-122): always in the window.
@@ -1247,18 +1223,12 @@ pub fn refusal(
             }
             ui.spacing_mut().item_spacing.y = 14.0;
             wrapped(ui, &body, 14.0, p.text);
-            notice(ui, a, "info", p.muted, &hint);
+            info_notice(ui, a, &hint);
             if let (true, Some((details, _))) = (shown, &read_failed) {
-                ui.add(crate::components::para(
-                    details,
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
+                ui.add(crate::components::muted_para(&p, details, 12.0));
             }
             false
-        },
-    );
+        });
     ui.data_mut(|d| d.insert_temp(details_id, shown && !closed));
     closed
 }
@@ -1273,14 +1243,9 @@ pub fn renew_how(
     closed: &mut bool,
 ) -> Option<bool> {
     let mut pick = None;
-    *closed = dialog_with_footer(
-        ui,
-        a,
-        "app-renew",
-        "import",
-        &format!(tr!("Renew the {} connection"), app),
-        470.0,
-        |ui, a, part| {
+    let title = format!(tr!("Renew the {} connection"), app);
+    let shell = Dialog::titled("app-renew", "import", &title, 470.0);
+    *closed = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
             if part == Part::Footer {
                 // The footer (BUG-122): always in the window.
@@ -1320,10 +1285,9 @@ pub fn renew_how(
                 14.0,
                 p.text,
             );
-            kv_row(ui, &p, tr!("Now"), now_line, mono(13.0, Weight::Medium));
+            kv_mono(ui, &p, tr!("Now"), now_line);
             false
-        },
-    );
+        });
     pick
 }
 
@@ -1331,35 +1295,22 @@ pub fn renew_how(
 /// Returns true to remove; `closed` when the dialog goes.
 pub fn remove_dialog(ui: &mut Ui, a: &mut Assets, app: &str, closed: &mut bool) -> bool {
     let mut remove = false;
-    *closed = dialog_with_footer(
-        ui,
-        a,
-        "app-remove",
-        "close",
-        tr!("Remove from the list?"),
-        470.0,
-        |ui, a, part| {
+    let shell = Dialog::titled("app-remove", "close", tr!("Remove from the list?"), 470.0);
+    *closed = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
             if part == Part::Footer {
                 // The footer (BUG-122): always in the window.
                 let mut close = false;
-                crate::components::button_row(ui, |ui| {
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    if button(
-                        ui,
-                        a,
-                        tr!("Remove from the list"),
-                        ButtonKind::Primary,
-                        None,
-                    )
-                    .clicked()
-                    {
-                        remove = true;
-                        close = true;
-                    }
-                });
+                let pressed =
+                    crate::components::DialogFooter::new(tr!("Cancel"), tr!("Remove from the list"))
+                        .show(ui, a);
+                if pressed == crate::components::Pressed::Cancel {
+                    close = true;
+                }
+                if pressed == crate::components::Pressed::Action {
+                    remove = true;
+                    close = true;
+                }
                 return close;
             }
             ui.spacing_mut().item_spacing.y = 12.0;
@@ -1374,18 +1325,15 @@ pub fn remove_dialog(ui: &mut Ui, a: &mut Assets, app: &str, closed: &mut bool) 
                 14.0,
                 p.text,
             );
-            notice(
+            info_notice(
                 ui,
                 a,
-                "info",
-                p.muted,
                 tr!(
                     "Disabled keys stay on the identity forever: that is how the network works. Nothing is spent, no password is needed."
                 ),
             );
             false
-        },
-    );
+        });
     remove
 }
 

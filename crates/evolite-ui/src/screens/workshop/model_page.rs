@@ -6,8 +6,8 @@
 use super::*;
 use crate::components::spend_flow::SpendFlow;
 use crate::components::{
-    FieldKind, Part, dialog_with_summary, dialog_with_summary_under, error_notice, field_label,
-    kv_row_fit, notice, text_field,
+    FieldKind, Part, danger_txt, field_label, kv_row_fit, muted_txt, primary_if, semibold_txt,
+    text_field,
 };
 use evolite_api::series::{SeriesKind, SeriesPlan, SeriesRefusal, SeriesState, SeriesTarget};
 use evolite_api::workshop::{Count, Model};
@@ -334,12 +334,7 @@ pub(super) fn page(
     }
     let Some(model) = model_of(state, contract, model_id) else {
         page_header(ui, a, tr!("Model"), None, |_, _| {});
-        ui.label(txt(
-            tr!("Reading your collections…"),
-            13.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        ui.label(muted_txt(&p, tr!("Reading your collections…"), 13.0));
         return;
     };
     let wallet = cx.wallet().clone();
@@ -435,13 +430,12 @@ pub(super) fn page(
     }
     let asked = prices(ui, a, &sale_copies, sale_all, running);
     recent(ui, a, cx, &model.name, &about_here);
-    ui.add(crate::components::para(
+    ui.add(crate::components::muted_para(
+        &p,
         tr!(
             "evolite picks the copy numbers itself: for a sale or a gift, the free ones with the lowest numbers. No need to pick them one by one."
         ),
         12.0,
-        Weight::Regular,
-        p.muted,
     ));
     // W7-7: the contract's id whole, at the advanced level only (FEAT-0051 R-4).
     if cx.advanced() {
@@ -618,11 +612,10 @@ fn model_column(
         p.text,
     ));
     if !model.description.is_empty() {
-        ui.add(crate::components::para(
+        ui.add(crate::components::text_para(
+            &p,
             &crate::i18n::own(&model.description),
             14.0,
-            Weight::Regular,
-            p.text,
         ));
     }
     rule_chips(ui, a, column.collection);
@@ -631,12 +624,10 @@ fn model_column(
     // No «Take off sale…» of its own: a row of «Prices» takes off at its price.
     let actions_row = ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(12.0, 8.0);
-        pressed.sell |= button_enabled(
+        pressed.sell |= primary_if(
             ui,
             a,
             tr!("Put up for sale…"),
-            ButtonKind::Primary,
-            None,
             column.why_not_give.is_none(),
         )
         .clicked();
@@ -670,7 +661,7 @@ fn model_column(
         .flatten()
         .take(1)
     {
-        ui.add(crate::components::para(why, 12.0, Weight::Regular, p.muted));
+        ui.add(crate::components::muted_para(&p, why, 12.0));
     }
     if column.wide {
         tiles(ui, a, column.numbers);
@@ -826,12 +817,7 @@ fn picture(
         ui.spacing_mut().item_spacing.y = 8.0;
         ui.add_space((inner.height() / 2.0 - 48.0).max(0.0));
         ui.add(a.icons.icon("image", p.muted, &p, 32.0));
-        ui.add(crate::components::para(
-            &words,
-            13.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        ui.add(crate::components::muted_para(&p, &words, 13.0));
         if retry {
             again = crate::components::text_action(ui, a, "sync", tr!("Try again")).clicked();
         }
@@ -914,11 +900,10 @@ fn supply(ui: &mut Ui, a: &mut Assets, supply: u32, issued: Option<u32>) {
             .rect_filled(done, egui::CornerRadius::same(3), p.accent);
     }
     let of = issued.map_or("—".to_owned(), count);
-    ui.label(txt(
+    ui.label(muted_txt(
+        &p,
         &format!(tr!("issued {} of {}"), of, count(supply)),
         12.0,
-        Weight::Regular,
-        p.muted,
     ));
 }
 
@@ -1144,12 +1129,7 @@ fn tile(
                 ));
                 ui.label(txt(value, 22.0, Weight::SemiBold, color));
                 if let Some(parts) = parts {
-                    ui.add(crate::components::para(
-                        &parts,
-                        12.0,
-                        Weight::Regular,
-                        p.muted,
-                    ));
+                    ui.add(crate::components::muted_para(&p, &parts, 12.0));
                 }
             });
         });
@@ -1214,9 +1194,9 @@ fn your_numbers(
     }
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        ui.label(txt(tr!("Your numbers:"), 13.0, Weight::Regular, p.muted));
+        ui.label(muted_txt(&p, tr!("Your numbers:"), 13.0));
         ui.add(
-            crate::components::para(&line, 13.0, Weight::Regular, p.text)
+            crate::components::text_para(&p, &line, 13.0)
                 .font(crate::theme::mono(13.0, Weight::Regular)),
         );
     });
@@ -1283,7 +1263,7 @@ fn prices(
             } else {
                 tr!("Reading…")
             };
-            ui.label(txt(words, 13.0, Weight::Regular, p.muted));
+            ui.label(muted_txt(&p, words, 13.0));
             return;
         }
         for (price, serials) in &by_price {
@@ -1340,12 +1320,7 @@ fn prices(
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(24.0, 6.0);
                     price_words(ui);
-                    ui.add(crate::components::para(
-                        &what,
-                        13.0,
-                        Weight::Regular,
-                        p.text,
-                    ));
+                    ui.add(crate::components::text_para(&p, &what, 13.0));
                 });
                 ui.allocate_ui_with_layout(
                     vec2(ui.available_width().max(actions), 20.0),
@@ -1401,7 +1376,7 @@ fn recent(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, name: &str, lines: &[evolit
         cx.show_history(name.to_owned());
     }
     if lines.is_empty() {
-        ui.label(txt(tr!("No events yet"), 13.0, Weight::Regular, p.muted));
+        crate::components::empty_line(ui, a, tr!("No events yet"), None);
         return;
     }
     let mut sorted: Vec<&evolite_api::Activity> = lines.iter().collect();
@@ -1413,15 +1388,14 @@ fn recent(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, name: &str, lines: &[evolit
                 crate::components::text_width(ui, &when, crate::theme::sans(12.0, Weight::Regular));
             let room = (ui.available_width() - when_w - 16.0).max(80.0);
             ui.allocate_ui(vec2(room, 0.0), |ui| {
-                ui.add(crate::components::para(
+                ui.add(crate::components::text_para(
+                    &p,
                     &crate::text::activity_title(act),
                     13.0,
-                    Weight::Regular,
-                    p.text,
                 ));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(txt(&when, 12.0, Weight::Regular, p.muted));
+                ui.label(muted_txt(&p, &when, 12.0));
             });
         });
     }
@@ -1458,7 +1432,7 @@ fn contract_id(ui: &mut Ui, a: &mut Assets, contract: &str) {
             });
         });
         ui.add(
-            crate::components::para(contract, 12.0, Weight::Regular, p.text)
+            crate::components::text_para(&p, contract, 12.0)
                 .font(crate::theme::mono(12.0, Weight::Regular)),
         );
     });
@@ -1506,10 +1480,11 @@ fn series_plate(
                     if all_in {
                         ui.add(a.icons.icon("confirmed", p.accent, &p, 16.0));
                     }
-                    ui.label(txt(&what, 14.0, Weight::SemiBold, p.text));
+                    ui.label(semibold_txt(&p, &what, 14.0));
                 });
                 if let Some(at) = at.as_ref().filter(|_| all_in) {
-                    ui.add(crate::components::para(
+                    ui.add(crate::components::muted_para(
+                        &p,
                         &format!(
                             tr!(
                                 "All records are on the network. They can be bought at {} per copy."
@@ -1517,8 +1492,6 @@ fn series_plate(
                             at
                         ),
                         12.0,
-                        Weight::Regular,
-                        p.muted,
                     ));
                 }
             });
@@ -1557,23 +1530,17 @@ fn series_plate(
             crate::components::progress_bar(ui, &p, s.done as f32 / s.total.max(1) as f32);
         }
         if s.refused > 0 {
-            ui.label(txt(
-                &format!(tr!("refused: {}"), s.refused),
-                12.0,
-                Weight::Regular,
-                p.danger,
-            ));
+            ui.label(danger_txt(&p, &format!(tr!("refused: {}"), s.refused), 12.0));
         }
         // BUG-258: the words and the button go on to the next line at the medium window.
         if !close_here {
             ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             if s.running {
-                ui.label(txt(
+                ui.label(muted_txt(
+                    &p,
                     tr!("The series goes on in the background; you can leave this page."),
                     12.0,
-                    Weight::Regular,
-                    p.muted,
                 ));
                 if !s.stopping
                     && button(ui, a, tr!("Stop after the current ones"), ButtonKind::Ghost, None)
@@ -1736,11 +1703,10 @@ fn how_many(ui: &mut Ui, a: &mut Assets, form: &mut SeriesForm, of: Option<u64>,
     ui.horizontal(|ui| {
         field_label(ui, &p, tr!("How many"));
         if let Some(of) = of {
-            ui.label(txt(
+            ui.label(muted_txt(
+                &p,
                 &format!(tr!("of {}"), crate::format::count(of)),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
         }
     });
@@ -1780,12 +1746,7 @@ fn price_field(ui: &mut Ui, p: &crate::theme::Palette, form: &mut SeriesForm, la
         "0",
         FieldKind::Amount,
         |ui| {
-            ui.label(txt(
-                crate::format::unit_name(),
-                13.0,
-                Weight::Regular,
-                p.muted,
-            ));
+            ui.label(muted_txt(p, crate::format::unit_name(), 13.0));
         },
     );
 }

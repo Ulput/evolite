@@ -190,7 +190,7 @@ interface decodes nothing: for each card it asks for `Command::DrawArt { art, si
 `side` is the card's width in screen pixels (accounting for the scale), rounded up to 32, at most
 1024. The core (`evolite-art/src/lib.rs`) draws pictures one at a time on a separate thread
 through the sandboxed renderer and answers with `Event::Art`
-carrying frames (`Picture`). The interface (`evolite-ui/src/art.rs`) turns frames into textures,
+carrying frames (`Picture`). The interface (`evolite-ui-kit/src/art.rs`) turns frames into textures,
 runs the animation on egui's clock and asks for repaints only for visible cards. While a picture
 is being drawn there is a "Drawing…" placeholder (or the same picture at its previous size); on a
 refusal — "Could not show it" with the reason.

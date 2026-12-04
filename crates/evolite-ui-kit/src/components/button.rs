@@ -342,7 +342,8 @@ pub fn button_enabled(
     let (fill, stroke, color) = if enabled {
         (fill, stroke, color)
     } else {
-        disabled_look(&p, kind)
+        let Look { fill, stroke, text } = disabled_look(&p, kind);
+        (fill, stroke, text)
     };
     let painter = ui.painter();
     painter.rect(
@@ -364,12 +365,27 @@ pub fn button_enabled(
 /// kind: a flat `raised` plate, no border, `muted` text, at full opacity, the same on hover.
 /// Faded by kind, a disabled outline still read as a live button beside a faded filled one, and
 /// a red one only frightened. A ghost stays without a plate, its text muted.
-/// `(fill, stroke, text)`.
-fn disabled_look(p: &Palette, kind: ButtonKind) -> (Color32, Color32, Color32) {
+fn disabled_look(p: &Palette, kind: ButtonKind) -> Look {
     match kind {
-        ButtonKind::Ghost => (Color32::TRANSPARENT, Color32::TRANSPARENT, p.muted),
-        _ => (p.raised, Color32::TRANSPARENT, p.muted),
+        ButtonKind::Ghost => Look {
+            fill: Color32::TRANSPARENT,
+            stroke: Color32::TRANSPARENT,
+            text: p.muted,
+        },
+        _ => Look {
+            fill: p.raised,
+            stroke: Color32::TRANSPARENT,
+            text: p.muted,
+        },
     }
+}
+
+/// A button's colours.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Look {
+    fill: Color32,
+    stroke: Color32,
+    text: Color32,
 }
 
 /// A small button inside a field ("Max"): surface, 1 px line, radius 8, 12 SemiBold.
@@ -531,7 +547,11 @@ mod tests {
     fn a_disabled_button_looks_one_way_and_not_live() {
         use crate::theme::{DARK, LIGHT};
         for p in [DARK, LIGHT] {
-            let flat = (p.raised, Color32::TRANSPARENT, p.muted);
+            let flat = Look {
+                fill: p.raised,
+                stroke: Color32::TRANSPARENT,
+                text: p.muted,
+            };
             for kind in [
                 ButtonKind::Primary,
                 ButtonKind::Secondary,
@@ -542,11 +562,15 @@ mod tests {
             }
             assert_eq!(
                 disabled_look(&p, ButtonKind::Ghost),
-                (Color32::TRANSPARENT, Color32::TRANSPARENT, p.muted)
+                Look {
+                    fill: Color32::TRANSPARENT,
+                    stroke: Color32::TRANSPARENT,
+                    text: p.muted,
+                }
             );
             // The live secondary: a `surface` plate, a `line` border, `text`.
-            assert_ne!(flat.0, p.surface);
-            assert_ne!(flat.2, p.text);
+            assert_ne!(flat.fill, p.surface);
+            assert_ne!(flat.text, p.text);
         }
     }
 
@@ -637,14 +661,17 @@ mod tests {
                     }
                     let on = s.on;
                     let mut pressed = false;
-                    dialog(ui, &mut s.a, "late", "send", "Late", 400.0, |ui, a| {
-                        button_row_spend(ui, |ui| {
-                            button(ui, a, "Cancel", ButtonKind::Ghost, None);
-                            pressed = button_enabled(ui, a, "Sign", ButtonKind::Primary, None, on)
-                                .clicked();
-                        });
-                        false
-                    });
+                    Dialog::titled("late", "send", "Late", 400.0).show_middle(
+                        ui,
+                        &mut s.a,
+                        |ui, a| {
+                            button_row_spend(ui, |ui| {
+                                button(ui, a, "Cancel", ButtonKind::Ghost, None);
+                                pressed = primary_if(ui, a, "Sign", on).clicked();
+                            });
+                            false
+                        },
+                    );
                     s.pressed += u32::from(pressed);
                 },
                 state,

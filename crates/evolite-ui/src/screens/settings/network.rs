@@ -3,11 +3,10 @@
 use super::parts::{Control, group, heading};
 use super::{NodeForm, SettingsState};
 use crate::components::{
-    Assets, ButtonKind, FieldKind, Part, button, button_enabled, button_row, dialog_with_footer,
-    field_label, notice, segmented, text_field,
+    Assets, ButtonKind, Dialog, FieldKind, Part, button, button_row, field_label, muted_txt,
+    notice, primary_if, segmented, semibold_txt, text_field,
 };
 use crate::context::Ctx;
-use crate::screens::txt;
 use crate::theme::Weight;
 use egui::Ui;
 use evolite_api::{Command, CoreError};
@@ -243,7 +242,7 @@ fn node_form(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut NodeForm, sav
             } else {
                 tr!("Save")
             };
-            if button_enabled(ui, a, label, ButtonKind::Primary, None, ready).clicked() {
+            if primary_if(ui, a, label, ready).clicked() {
                 cx.send(Command::CoreNode {
                     address: Some(form.address.trim().to_owned()),
                 });
@@ -262,14 +261,7 @@ pub fn nodes_dialog(ui: &mut Ui, a: &mut Assets, cx: &Ctx, tab: &mut super::Node
     let sync = &cx.snap.sync;
     let now = cx.now.timestamp();
     let p = a.p;
-    dialog_with_footer(
-        ui,
-        a,
-        "nodes-dialog",
-        "peers",
-        tr!("Nodes"),
-        560.0,
-        |ui, a, part| {
+    Dialog::titled("nodes-dialog", "peers", tr!("Nodes"), 560.0).show(ui, a, |ui, a, part| {
             if part == Part::Footer {
                 // The footer (BUG-122): always in the window.
                 let mut close = false;
@@ -314,19 +306,9 @@ pub fn nodes_dialog(ui: &mut Ui, a: &mut Assets, cx: &Ctx, tab: &mut super::Node
                     &sync.dapi_nodes,
                 ),
             };
-            ui.add(crate::components::para(
-                &lead,
-                13.0,
-                Weight::Regular,
-                p.muted,
-            ));
+            ui.add(crate::components::muted_para(&p, &lead, 13.0));
             if nodes.is_empty() {
-                ui.label(txt(
-                    tr!("Looking for nodes…"),
-                    13.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
+                ui.label(muted_txt(&p, tr!("Looking for nodes…"), 13.0));
             }
             egui::ScrollArea::vertical()
                 .max_height(320.0)
@@ -343,8 +325,7 @@ pub fn nodes_dialog(ui: &mut Ui, a: &mut Assets, cx: &Ctx, tab: &mut super::Node
                     }
                 });
             false
-        },
-    )
+        })
 }
 
 /// A node of the list: its address (IP:port) in Mono on the left, what it is in Inter on the
@@ -380,12 +361,8 @@ pub(super) fn role(role: evolite_api::NodeRole) -> &'static str {
     }
 }
 
-/// "23:58": a time later today, local.
-fn clock(t: evolite_api::Timestamp) -> String {
-    chrono::DateTime::from_timestamp(t, 0)
-        .map(|d| d.with_timezone(&chrono::Local).format("%H:%M").to_string())
-        .unwrap_or_default()
-}
+// "23:58": a time later today, local.
+use crate::format::clock;
 
 /// N4: «Testnet only for now» — what the network matrix leaves off on `network`, one row each,
 /// with what it is and a «testnet» chip. Help, not settings: the rows do not click.
@@ -429,11 +406,10 @@ fn testnet_only(ui: &mut Ui, a: &mut Assets, network: evolite_api::Network) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
         crate::components::section_label(ui, &p, tr!("Testnet only for now"));
-        ui.add(crate::components::para(
+        ui.add(crate::components::muted_para(
+            &p,
             tr!("This mainnet version does without them for now; they come in later releases. On testnet everything works."),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
         let width = ui.available_width();
         crate::components::card(&p, egui::Margin::ZERO).show(ui, |ui| {
@@ -459,13 +435,8 @@ fn testnet_only(ui: &mut Ui, a: &mut Assets, network: evolite_api::Network) {
                             ui.allocate_ui(egui::vec2(text_w, 0.0), |ui| {
                                 ui.vertical(|ui| {
                                     ui.spacing_mut().item_spacing.y = 2.0;
-                                    ui.label(txt(title, 14.0, Weight::SemiBold, p.text));
-                                    ui.add(crate::components::para(
-                                        line,
-                                        12.0,
-                                        Weight::Regular,
-                                        p.muted,
-                                    ));
+                                    ui.label(semibold_txt(&p, title, 14.0));
+                                    ui.add(crate::components::muted_para(&p, line, 12.0));
                                 });
                             });
                             ui.with_layout(

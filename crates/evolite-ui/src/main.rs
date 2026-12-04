@@ -32,23 +32,22 @@ fn is_demo(snap: &evolite_api::Snapshot) -> bool {
     cfg!(demo_core) && snap.demo
 }
 
-mod a11y;
+// The UI kit (`evolite-ui-kit`) by the names the screens use: `crate::theme`, `crate::i18n` and
+// the rest; `components` adds the ones that know the wallet to the kit's.
+use evolite_ui_kit::{
+    a11y, art, clipboard, focus, format, i18n, icons, rtl, secret_input, secret_words, theme,
+};
+
 mod app;
-mod art;
 mod backup_file;
 mod capture;
 mod cli;
-mod clipboard;
 mod components;
 mod context;
 mod crash_reports;
 mod csv_export;
 mod diagnostics;
 mod fiat_lines;
-mod focus;
-mod format;
-mod i18n;
-mod icons;
 mod links;
 mod motion;
 mod network_choice;
@@ -59,16 +58,12 @@ mod prefs;
 mod private_dir;
 mod qr_scan;
 mod relaunch;
-mod rtl;
 mod screen_state;
 mod screens;
 mod secret;
-mod secret_input;
-mod secret_words;
 #[cfg(feature = "dev-tools")]
 mod shot;
 mod text;
-mod theme;
 mod window;
 
 /// SEC-8 (Пр3): in a build with `dev-tools` only (the screenshot flags, `--open` with a

@@ -4,8 +4,9 @@ use super::parts::{Control, group, heading};
 use super::{PhraseCheckForm, SettingsState};
 use crate::components::text;
 use crate::components::{
-    Assets, ButtonKind, FieldKind, Part, button, button_enabled, button_row, dialog,
-    dialog_with_footer, field_label, notice, secret_password, text_action, text_field,
+    Assets, ButtonKind, Dialog, DialogFooter, FieldKind, Part, Pressed, button, button_row,
+    confirmed_notice, error_notice, field_label, info_notice, notice, secret_password, text_action,
+    text_field,
 };
 use crate::context::Ctx;
 use crate::text;
@@ -221,11 +222,11 @@ fn backup_file(ui: &mut Ui, a: &mut Assets, state: &mut SettingsState, wallet: &
     }
     if let Some(failed) = auto.and_then(|a| a.failed) {
         ui.add_space(8.0);
-        notice(ui, a, "warning", a.p.danger, &auto_failed_text(failed));
+        error_notice(ui, a, &auto_failed_text(failed), None);
     }
     if state.backup_file.waiting == Some(Pick::Open) {
         ui.add_space(8.0);
-        notice(ui, a, "info", a.p.muted, tr!("Restoring…"));
+        info_notice(ui, a, tr!("Restoring…"));
     } else if let Some((ok, said)) = &state.backup_file.said {
         ui.add_space(8.0);
         let (icon, color) = if *ok {
@@ -325,14 +326,8 @@ pub(super) fn check_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mu
     crate::capture::keep_out();
     let mut ask = std::mem::take(&mut form.ask_on_open) && !form.password.is_empty();
     let mut check = None;
-    let closed = dialog(
-        ui,
-        a,
-        "check-phrase",
-        "seed",
-        tr!("Check the phrase"),
-        462.0,
-        |ui, a| match (&form.verdict, &form.questions) {
+    let closed = Dialog::titled("check-phrase", "seed", tr!("Check the phrase"), 462.0)
+        .show_middle(ui, a, |ui, a| match (&form.verdict, &form.questions) {
             // FEAT-0041 R-6, UC-5: the words right, the passphrase not.
             (Some(None), _) if form.passphrase_wrong => passphrase_wrong_step(ui, a, form),
             (Some(None), _) => all_correct_step(ui, a),
@@ -344,19 +339,20 @@ pub(super) fn check_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mu
                 let (close, picks) = questions_step(
                     ui,
                     a,
-                    questions,
+                    QuestionsView {
+                        questions,
+                        passphrase_asked: form.passphrase_asked,
+                        waiting: form.waiting,
+                    },
                     &mut form.picks,
-                    form.passphrase_asked,
                     &mut form.passphrase,
-                    form.waiting,
                     &mut state.check_reading,
                 );
                 check = picks;
                 close
             }
             (None, None) => password_step(ui, a, cx, form, &mut ask),
-        },
-    );
+        });
     if ask {
         cx.send(Command::AskPhraseCheck {
             password: Password::new(form.password.to_string()),
@@ -383,34 +379,30 @@ pub(super) fn check_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mu
 /// «Check the phrase»: the words right, the BIP-39 passphrase not — «Try again» asks again.
 /// Returns whether «Cancel» was pressed.
 fn passphrase_wrong_step(ui: &mut Ui, a: &mut Assets, form: &mut PhraseCheckForm) -> bool {
-    let p = a.p;
     let mut close = false;
-    notice(
+    error_notice(
         ui,
         a,
-        "warning",
-        p.danger,
         tr!("The BIP-39 passphrase does not match the saved one"),
+        None,
     );
-    button_row(ui, |ui| {
-        close = button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked();
-        if button(ui, a, tr!("Try again"), ButtonKind::Primary, None).clicked() {
-            form.verdict = None;
-            form.passphrase_wrong = false;
-        }
-    });
+    let pressed = DialogFooter::new(tr!("Cancel"), tr!("Try again")).show(ui, a);
+    if pressed == Pressed::Cancel {
+        close = true;
+    }
+    if pressed == Pressed::Action {
+        form.verdict = None;
+        form.passphrase_wrong = false;
+    }
     close
 }
 
 /// «Check the phrase»: all the words right. Returns whether «Done» was pressed.
 fn all_correct_step(ui: &mut Ui, a: &mut Assets) -> bool {
-    let p = a.p;
     let mut close = false;
-    notice(
+    confirmed_notice(
         ui,
         a,
-        "confirmed",
-        p.accent,
         tr!("All correct: the phrase is written down right. Keep the record where it is."),
     );
     button_row(ui, |ui| {
@@ -422,41 +414,53 @@ fn all_correct_step(ui: &mut Ui, a: &mut Assets) -> bool {
 /// «Check the phrase»: the word at `number` did not match — «Try again» asks again. Returns
 /// whether «Cancel» was pressed.
 fn word_wrong_step(ui: &mut Ui, a: &mut Assets, form: &mut PhraseCheckForm, number: usize) -> bool {
-    let p = a.p;
     let mut close = false;
-    notice(
+    error_notice(
         ui,
         a,
-        "warning",
-        p.danger,
         &format!(
             tr!("Word no. {number} did not match. Find your record and try again."),
             number = number
         ),
+        None,
     );
-    button_row(ui, |ui| {
-        close = button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked();
-        if button(ui, a, tr!("Try again"), ButtonKind::Primary, None).clicked() {
-            form.verdict = None;
-        }
-    });
+    let pressed = DialogFooter::new(tr!("Cancel"), tr!("Try again")).show(ui, a);
+    if pressed == Pressed::Cancel {
+        close = true;
+    }
+    if pressed == Pressed::Action {
+        form.verdict = None;
+    }
     close
+}
+
+/// What the questions step of «Check the phrase» reads.
+#[derive(Clone, Copy)]
+struct QuestionsView<'a> {
+    /// The words asked by number, each with its three choices.
+    questions: &'a [evolite_api::PhraseQuestion],
+    /// The wallet has a BIP-39 passphrase: it is asked too.
+    passphrase_asked: bool,
+    /// The check is on its way to the core.
+    waiting: bool,
 }
 
 /// «Check the phrase»: the words asked by number, each picked from three, the BIP-39
 /// passphrase when the wallet has one, «Cancel» and «Check». Returns whether «Cancel» was
 /// pressed, and the words picked when «Check» was.
-#[allow(clippy::too_many_arguments)]
 fn questions_step(
     ui: &mut Ui,
     a: &mut Assets,
-    questions: &[evolite_api::PhraseQuestion],
+    view: QuestionsView<'_>,
     picks: &mut [Option<usize>],
-    passphrase_asked: bool,
     passphrase: &mut zeroize::Zeroizing<String>,
-    waiting: bool,
     reading: &mut crate::secret_words::Reading,
 ) -> (bool, Option<Vec<String>>) {
+    let QuestionsView {
+        questions,
+        passphrase_asked,
+        waiting,
+    } = view;
     let p = a.p;
     let mut close = false;
     let mut check = None;
@@ -497,24 +501,23 @@ fn questions_step(
             );
         });
     }
-    button_row(ui, |ui| {
-        close = button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked();
-        let all = picks.iter().all(Option::is_some);
-        let label = if waiting {
-            tr!("Checking…")
-        } else {
-            tr!("Check")
-        };
-        if button_enabled(ui, a, label, ButtonKind::Primary, None, all && !waiting).clicked() {
-            check = Some(
-                questions
-                    .iter()
-                    .zip(&*picks)
-                    .map(|(q, pick)| pick.map(|i| q.choices[i].clone()).unwrap_or_default())
-                    .collect::<Vec<_>>(),
-            );
-        }
-    });
+    let all = picks.iter().all(Option::is_some);
+    let pressed = DialogFooter::new(tr!("Cancel"), tr!("Check"))
+        .busy(waiting, tr!("Checking…"))
+        .ready(all)
+        .show(ui, a);
+    if pressed == Pressed::Cancel {
+        close = true;
+    }
+    if pressed == Pressed::Action {
+        check = Some(
+            questions
+                .iter()
+                .zip(&*picks)
+                .map(|(q, pick)| pick.map(|i| q.choices[i].clone()).unwrap_or_default())
+                .collect::<Vec<_>>(),
+        );
+    }
     (close, check)
 }
 
@@ -568,11 +571,9 @@ fn password_step(
 ) -> bool {
     let p = a.p;
     let mut close = false;
-    notice(
+    info_notice(
         ui,
         a,
-        "info",
-        p.muted,
         tr!(
             "evolite asks for four words of your phrase by number — pick each from three choices. The phrase itself is never shown."
         ),
@@ -668,14 +669,8 @@ pub(super) fn phrase_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &m
     } else if left.is_some() {
         ui.ctx().request_repaint_after(Duration::from_secs(1));
     }
-    let closed = dialog_with_footer(
-        ui,
-        a,
-        "phrase-dialog",
-        "seed",
-        tr!("Show the phrase"),
-        442.0,
-        |ui, a, part| {
+    let shell = Dialog::titled("phrase-dialog", "seed", tr!("Show the phrase"), 442.0);
+    let closed = shell.show(ui, a, |ui, a, part| {
             if part == Part::Footer {
                 // The footer (BUG-122): always in the window.
                 return phrase_footer(ui, a, cx, state, left);
@@ -690,8 +685,7 @@ pub(super) fn phrase_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &m
                 ),
             );
             false
-        },
-    );
+        });
     if closed {
         close_phrase(state);
     }

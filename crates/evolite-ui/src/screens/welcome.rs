@@ -1,7 +1,7 @@
 //! 01 · Welcome: the logo, the motto and the three ways in.
 
 use super::{Screen, txt};
-use crate::components::{Assets, ButtonKind, button};
+use crate::components::{Assets, ButtonKind, button, muted_txt};
 use crate::context::Ctx;
 use crate::icons::Logo;
 use crate::theme::Weight;
@@ -91,7 +91,7 @@ pub fn welcome(
         ui.label(txt(&title, 20.0, Weight::Medium, p.text));
         ui.allocate_ui(vec2(column, 80.0), |ui| {
             ui.with_layout(Layout::top_down(Align::Center), |ui| {
-                ui.label(txt(&lead, 15.0, Weight::Regular, p.muted).line_height(Some(22.5)));
+                ui.label(muted_txt(&p, &lead, 15.0).line_height(Some(22.5)));
             });
         });
         if elsewhere {
@@ -100,7 +100,7 @@ pub fn welcome(
                 evolite_api::Network::Testnet => tr!("There are no testnet wallets on this computer yet. Your mainnet wallets are in the network switch at the top."),
             };
             ui.allocate_ui(vec2(column, 0.0), |ui| {
-                crate::components::notice(ui, a, "info", p.muted, line);
+                crate::components::info_notice(ui, a, line);
             });
         }
         ui.spacing_mut().item_spacing.y = 10.0;
@@ -118,7 +118,7 @@ pub fn welcome(
         ui.add_space(40.0);
         if adding {
             let footer = format!(tr!("Wallets on this computer: {}"), cx.snap.wallets.len());
-            ui.label(txt(&footer, 13.0, Weight::Regular, p.muted));
+            ui.label(muted_txt(&p, &footer, 13.0));
         } else {
             // The language and the theme can be changed here, before any wallet (BUG-53).
             super::settings::language_and_theme(ui, a, cx.snap.network, settings);

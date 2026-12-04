@@ -88,7 +88,7 @@ pub(super) fn open_list(kit: &mut Kit) {
 }
 
 /// The list's search field, when the list is open.
-fn search(kit: &Kit) -> Option<egui::Rect> {
+fn search_field(kit: &Kit) -> Option<egui::Rect> {
     kit.query_all_by_role(Role::TextInput)
         .next()
         .map(|f| f.rect())
@@ -139,7 +139,7 @@ fn list_within(preset: &str, seen: &str) {
                 "{preset} at {size:?}: {name} at {r:?}"
             );
         }
-        let field = search(&kit).expect("the search");
+        let field = search_field(&kit).expect("the search");
         assert!(
             field.bottom() <= window.bottom(),
             "{preset} at {size:?}: the search at {field:?}"
@@ -309,10 +309,10 @@ fn the_keyboard_opens_moves_and_chooses() {
     wait_for(&mut kit, "the list's button", all_pills);
     tab_to(&mut kit, "Identity: ");
     enter(&mut kit);
-    assert!(search(&kit).is_some(), "open");
+    assert!(search_field(&kit).is_some(), "open");
     kit.key_press(egui::Key::Escape);
     kit.run_steps(3);
-    assert!(search(&kit).is_none(), "closed");
+    assert!(search_field(&kit).is_none(), "closed");
     assert!(
         focused(&kit).is_some_and(|f| f.starts_with("Identity: ")),
         "the focus on the button: {:?}",
@@ -324,7 +324,7 @@ fn the_keyboard_opens_moves_and_chooses() {
     kit.run_steps(2);
     enter(&mut kit);
     assert!(kit.state().collection.only.is_some(), "an identity chosen");
-    assert!(search(&kit).is_none(), "closed");
+    assert!(search_field(&kit).is_none(), "closed");
 }
 
 /// FEAT-0057 П1 r1 (Must): the open list asks for every identity's credits once at its opening

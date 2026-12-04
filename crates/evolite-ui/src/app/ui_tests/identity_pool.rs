@@ -7,7 +7,7 @@
 use super::*;
 use crate::i18n::{Lang, spoken, t_in};
 use crate::screens::Screen;
-use evolite_api::{IdentityChoice, Wallet};
+use evolite_api::IdentityChoice;
 
 const WINDOW: f32 = 1024.0;
 /// «Platform credits» and «In the pool»: margin 24 + line 1 + icon 18 + gap 8.
@@ -18,12 +18,6 @@ const LIST_TITLE: f32 = 21.0;
 const PLAIN_TITLE: f32 = 25.0;
 /// The name in the profile card: margin 24 + line 1 + avatar 72 + gap 16.
 const NAME_IN_PROFILE: f32 = 113.0;
-
-/// Changes the wallet the app shows, and draws, three frames in a row: a snapshot of the demo
-/// core in between would undo it.
-pub(super) fn with_wallet(kit: &mut Kit, change: impl Fn(&mut Wallet)) {
-    show_wallet_edited(kit, 3, "the wallet changed", change, |_| true);
-}
 
 /// The shown identity's name, as the profile card writes it.
 fn shown_name(kit: &Kit) -> String {

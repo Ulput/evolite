@@ -4,10 +4,12 @@
 
 use super::{TokensState, issuer, sender, shown_name, state};
 use crate::components::{
-    Assets, ButtonKind, FieldKind, Part, button, button_enabled, button_row, button_row_spend,
-    card, divider, field_label, kv_row, notice, password_asked, text_field, txt,
+    Assets, ButtonKind, DialogFooter, FieldKind, Part, Pressed, button, button_row,
+    button_row_spend, card, confirmed_notice, danger_txt, divider, error_notice, field_label,
+    kv_mono, kv_row, muted_txt, password_asked, primary_if, text_field, txt,
 };
 use crate::context::Ctx;
+use crate::format::{Precision, amount_as};
 use crate::theme::{Weight, mono, sans};
 use egui::{Margin, Sense, Ui};
 use evolite_api::tokens::{
@@ -309,14 +311,7 @@ fn token_kv(ui: &mut Ui, p: &crate::theme::Palette, info: &TokenInfo) {
 
 /// Words under the figures, muted and wrapped (K1, P1: not a box).
 fn quiet(ui: &mut Ui, p: &crate::theme::Palette, words: &str) {
-    ui.add(egui::Label::new(txt(words, 12.0, Weight::Regular, p.muted)).wrap());
-}
-
-/// The clock time a price was read at: «14:32».
-fn clock(read_ms: u64) -> String {
-    chrono::DateTime::from_timestamp_millis(read_ms as i64)
-        .map(|at| at.with_timezone(&chrono::Local).format("%H:%M").to_string())
-        .unwrap_or_default()
+    ui.add(egui::Label::new(muted_txt(p, words, 12.0)).wrap());
 }
 
 /// The dialog's width: 460 in 800×600, 500 above (as «Send a token»).
@@ -364,14 +359,9 @@ pub(super) fn claim_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &m
         state::name_in_text(&row.info)
     );
     let (kind, accrued) = claim_kind(&row, &claims, scheduled, now);
-    let closed = crate::components::dialog_with_summary(
-        ui,
-        a,
-        "token-claim",
-        "token",
-        &title,
-        width(ui),
-        |ui, a, part| {
+    let closed = crate::components::Dialog::titled("token-claim", "token", &title, width(ui))
+        .summary()
+        .show(ui, a, |ui, a, part| {
             // BUG-249: what is agreed to, pinned over the password: what accrued and the fee
             // (or that the credits are short of it).
             if part == Part::Summary {
@@ -390,8 +380,7 @@ pub(super) fn claim_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &m
             }
             claim_body(ui, a, &row, &claims, (&kind, &from, scheduled));
             false
-        },
-    );
+        });
     if top_up {
         cx.top_up();
     }
@@ -466,12 +455,11 @@ fn claim_summary(
     if no_credits {
         *top_up = top_up_line(ui, a, from);
     } else {
-        kv_row(
+        kv_mono(
             ui,
             &p,
             &format!(tr!("Fee, in credits of {}"), crate::i18n::own(from)),
-            &format!("≈ {}", crate::format::amount(fee as i64)),
-            mono(13.0, Weight::Medium),
+            &amount_as(fee as i64, Precision::About),
         );
         // FEAT-0057 П3: the credits now and after this write.
         crate::components::credits_after(
@@ -507,11 +495,9 @@ fn claim_footer(
         .filter(|_| !form.flow.password.is_wrong())
     {
         Some(Ok(())) => {
-            notice(
+            confirmed_notice(
                 ui,
                 a,
-                "confirmed",
-                p.accent,
                 tr!("Claimed: the amount is in the balance and in History."),
             );
             button_row(ui, |ui| {
@@ -533,27 +519,20 @@ fn claim_footer(
         ),
         None => {}
     }
-    button_row_spend(ui, |ui| {
-        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-            close = true;
-        }
-        let ready = !form.flow.waiting() && form.flow.password.ready(ask) && !no_credits;
-        if button_enabled(
-            ui,
-            a,
-            tr!("Sign and claim"),
-            ButtonKind::Primary,
-            None,
-            ready,
-        )
-        .clicked()
-        {
-            *claim = Some(Spend::ClaimToken {
-                token_id: row.info.token_id.clone(),
-                scheduled,
-            });
-        }
-    });
+    let ready = !form.flow.waiting() && form.flow.password.ready(ask) && !no_credits;
+    let pressed = DialogFooter::new(tr!("Cancel"), tr!("Sign and claim"))
+        .spend()
+        .ready(ready)
+        .show(ui, a);
+    if pressed == Pressed::Cancel {
+        close = true;
+    }
+    if pressed == Pressed::Action {
+        *claim = Some(Spend::ClaimToken {
+            token_id: row.info.token_id.clone(),
+            scheduled,
+        });
+    }
     close
 }
 
@@ -581,22 +560,20 @@ fn claim_body(
         crate::components::attention_notice(ui, a, warning);
     }
     if !scheduled && let Some(cycles) = claims.perpetual.and_then(|p| p.capped) {
-        ui.label(txt(
+        ui.label(muted_txt(
+            &p,
             &format!(
                 tr!("One claim pays at most {} cycles; more stays to claim after it."),
                 cycles
             ),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
     }
     if let Some(s) = claims.scheduled.filter(|s| scheduled && s.more_due > 0) {
-        ui.label(txt(
+        ui.label(muted_txt(
+            &p,
             &format!(tr!("{} more payouts are due: one claim each."), s.more_due),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
     }
     quiet(
@@ -613,14 +590,13 @@ fn top_up_line(ui: &mut Ui, a: &mut Assets, from: &str) -> bool {
     let p = a.p;
     let mut clicked = false;
     ui.horizontal_wrapped(|ui| {
-        ui.label(txt(
+        ui.label(danger_txt(
+            &p,
             &format!(
                 tr!("Not enough credits for the fee: top up {}."),
                 crate::i18n::own(from)
             ),
             12.0,
-            Weight::Regular,
-            p.danger,
         ));
         let link = ui.add(
             egui::Label::new(txt(tr!("Top up"), 12.0, Weight::Medium, p.text).underline())
@@ -733,7 +709,7 @@ pub(super) fn buy_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut
     }
     let charged = charged_of(cx, &row, form.signed.as_ref());
     let ask = password_asked(cx.snap);
-    let read_at = clock(offer.read_ms);
+    let read_at = crate::format::clock((offer.read_ms / 1000) as evolite_api::Timestamp);
     let mut buy = reread_pending(form, &row, (count, quoted, problem), (now_ms, old));
     let view = BuyView {
         row: &row,
@@ -753,14 +729,9 @@ pub(super) fn buy_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut
     };
     let mut top_up = false;
     let title = format!(tr!("Buy {}"), state::name_in_text(&row.info));
-    let closed = crate::components::dialog_with_summary(
-        ui,
-        a,
-        "token-buy",
-        "token",
-        &title,
-        width(ui),
-        |ui, a, part| {
+    let closed = crate::components::Dialog::titled("token-buy", "token", &title, width(ui))
+        .summary()
+        .show(ui, a, |ui, a, part| {
             // BUG-249: what is agreed to, pinned over the password: the total, the fee (or that
             // the credits are short of it), the credits after, and that it cannot be undone.
             if part == Part::Summary {
@@ -782,8 +753,7 @@ pub(super) fn buy_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut
             }
             buy_body(ui, a, form, &view);
             false
-        },
-    );
+        });
     if top_up {
         cx.top_up();
     }
@@ -860,13 +830,10 @@ fn reread_pending(
 /// «Bought», with what it took in credits when History has it, and «Done»; whether it was
 /// clicked.
 fn bought_footer(ui: &mut Ui, a: &mut Assets, charged: Option<i64>) -> bool {
-    let p = a.p;
     let mut close = false;
-    notice(
+    confirmed_notice(
         ui,
         a,
-        "confirmed",
-        p.accent,
         &charged.map_or_else(
             || tr!("Bought: the tokens are in the balance.").to_string(),
             |c| {
@@ -919,11 +886,10 @@ fn buy_footer(
     }
     if let Some(problem) = view.problem.filter(|p| !matches!(p, BuyProblem::NotAmount)) {
         ui.add(
-            egui::Label::new(txt(
+            egui::Label::new(danger_txt(
+                &p,
                 &problem_words(problem, view.row, view.from, view.credits),
                 12.0,
-                Weight::Regular,
-                p.danger,
             ))
             .wrap(),
         );
@@ -953,7 +919,7 @@ fn buy_buttons(
             && view.problem.is_none()
             && view.total.is_some()
             && form.flow.password.ready(view.ask);
-        if button_enabled(ui, a, tr!("Sign and buy"), ButtonKind::Primary, None, ready).clicked()
+        if primary_if(ui, a, tr!("Sign and buy"), ready).clicked()
             && let (Some(count), Some(total)) = (view.count, view.total)
         {
             form.dearer = None;
@@ -977,18 +943,12 @@ fn buy_buttons(
             }
         }
         if form.pending.is_some() {
-            ui.label(txt(
-                tr!("Checking the price…"),
-                12.0,
-                Weight::Regular,
-                p.muted,
-            ));
+            ui.label(muted_txt(&p, tr!("Checking the price…"), 12.0));
         } else if form.unchecked {
-            ui.label(txt(
+            ui.label(danger_txt(
+                &p,
                 tr!("Could not check the price — try again."),
                 12.0,
-                Weight::Regular,
-                p.danger,
             ));
         }
     });
@@ -1003,25 +963,22 @@ fn buy_body(ui: &mut Ui, a: &mut Assets, form: &mut BuyState, view: &BuyView) {
     ui.spacing_mut().item_spacing.y = 10.0;
     // BUG-181: the price read again came dearer: nothing was sent.
     if let Some((now, was)) = form.dearer {
-        notice(
+        error_notice(
             ui,
             a,
-            "warning",
-            p.danger,
             &format!(
                 tr!("The price grew: now {} (was {}) — check and sign again."),
                 crate::format::amount(purchase_total_duffs(now) as i64),
                 crate::format::amount(purchase_total_duffs(was) as i64)
             ),
+            None,
         );
     }
     // P2: the price grew before the purchase was written.
     if let (Some(was), Some(now_per_unit)) = (form.was, view.offer.tiers.first().map(|t| t.1)) {
-        notice(
+        error_notice(
             ui,
             a,
-            "warning",
-            p.danger,
             &format!(
                 tr!(
                     "The price changed: now {} (was {}). Nothing was taken. Check and confirm again."
@@ -1029,6 +986,7 @@ fn buy_body(ui: &mut Ui, a: &mut Assets, form: &mut BuyState, view: &BuyView) {
                 price_text(now_per_unit, decimals),
                 price_text(was, decimals)
             ),
+            None,
         );
     }
     token_kv(ui, &p, &view.row.info);
@@ -1103,34 +1061,23 @@ fn count_field(ui: &mut Ui, p: &crate::theme::Palette, form: &mut BuyState, view
             "0",
             FieldKind::Amount,
             |ui| {
-                ui.label(txt(
-                    &state::name_in_text(&view.row.info),
-                    13.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
+                ui.label(muted_txt(p, &state::name_in_text(&view.row.info), 13.0));
             },
         );
         if view.problem == Some(BuyProblem::NotAmount) && !form.count.trim().is_empty() {
-            ui.label(txt(
-                tr!("Not an amount of this token"),
-                12.0,
-                Weight::Regular,
-                p.danger,
-            ));
+            ui.label(danger_txt(p, tr!("Not an amount of this token"), 12.0));
         } else if let Some(Quote::Total { tier, per_unit, .. }) = view.quoted
             && !view.offer.single
         {
             // Which price applies, under the field (P1).
-            ui.label(txt(
+            ui.label(muted_txt(
+                p,
                 &format!(
                     tr!("From {} — {} each"),
                     state::written(tier, decimals),
                     price_text(per_unit, decimals)
                 ),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
         }
     });
@@ -1161,12 +1108,11 @@ fn buy_summary(
     if matches!(problem, Some(BuyProblem::NoCredits { .. })) {
         *top_up = top_up_line(ui, a, from);
     } else {
-        kv_row(
+        kv_mono(
             ui,
             &p,
             &format!(tr!("Fee, in credits of {}"), crate::i18n::own(from)),
-            &format!("≈ {}", crate::format::amount(fee as i64)),
-            mono(13.0, Weight::Medium),
+            &amount_as(fee as i64, Precision::About),
         );
     }
     // FEAT-0057 П3 (R-3.1): the one line «Credits: now › after» — the price with the fee.

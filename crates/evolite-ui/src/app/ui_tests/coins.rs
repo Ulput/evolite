@@ -4,10 +4,6 @@
 
 use super::*;
 
-fn shows(kit: &Kit, text: &str) -> bool {
-    has_words(kit, text)
-}
-
 /// The demo's answer to the preset's `ListCoins` is in.
 fn coins_in(kit: &mut Kit) {
     wait_for(kit, "the coins", |k| k.state().send.coins.coins.is_some());
@@ -20,11 +16,11 @@ fn the_coins_row_is_for_core_only_and_automatic_by_default() {
     let (_turn, mut kit) = demo_app("send-coins", "en");
     // BUG-187: the row waits for the wallet's snapshot; a loaded run takes more than 3 frames.
     wait_for(&mut kit, "«Coins: automatic»", |k| {
-        shows(k, "Coins: automatic")
+        has_words(k, "Coins: automatic")
     });
     kit.state_mut().send.pick(evolite_api::Source::Credits);
     kit.run_steps(2);
-    assert!(!shows(&kit, "Coins: automatic"), "credits: no row");
+    assert!(!has_words(&kit, "Coins: automatic"), "credits: no row");
 }
 
 /// F3, R-1, AC-A6: to an @name the row is off, with the reason; a choice made goes (R-9).
@@ -35,7 +31,7 @@ fn a_payment_to_a_name_lets_the_wallet_choose() {
     // BUG-187: the contact is the demo core's answer: waited for, not counted in frames — the
     // reason and the choice dropped, which comes a frame after it.
     wait_for(&mut kit, "the reason, the choice dropped", |k| {
-        shows(
+        has_words(
             k,
             "The wallet chooses the coins for a payment to a contact.",
         ) && k.state().send.coins.chosen.is_empty()
@@ -48,10 +44,10 @@ fn ticked_coins_are_applied_and_dust_is_hidden() {
     let (_turn, mut kit) = demo_app("coins-manual", "en");
     coins_in(&mut kit);
     assert!(
-        shows(&kit, "Chosen 2 of 12"),
+        has_words(&kit, "Chosen 2 of 12"),
         "9 and 3 not fully mixed (FEAT-0030)"
     );
-    assert!(shows(&kit, "1 hidden"), "the 0.0005 coin");
+    assert!(has_words(&kit, "1 hidden"), "the 0.0005 coin");
     button(&kit, "Apply").click();
     kit.run_steps(3);
     let send = &kit.state().send;
@@ -64,8 +60,8 @@ fn ticked_coins_are_applied_and_dust_is_hidden() {
 fn a_set_too_small_says_how_much_is_short() {
     let (_turn, mut kit) = demo_app("coins-not-enough", "en");
     coins_in(&mut kit);
-    assert!(shows(&kit, "short"));
-    assert!(shows(&kit, "Tick more coins or lower the amount."));
+    assert!(has_words(&kit, "short"));
+    assert!(has_words(&kit, "Tick more coins or lower the amount."));
     assert!(button(&kit, "Apply").accesskit_node().is_disabled());
 }
 
@@ -75,12 +71,12 @@ fn a_ticked_coin_gone_is_said_and_apply_waits() {
     let (_turn, mut kit) = demo_app("coins-spent", "en");
     coins_in(&mut kit);
     // Named by its address, as the rows are; the row is marked and shown first (the designer).
-    assert!(shows(
+    assert!(has_words(
         &kit,
         // FEAT-0051 R-4: the address whole in a sentence.
         "The coin yMrDQWqicXKL8xdJg23oYVVqKNtm5AwvXQ is already spent, perhaps by a payment from another device"
     ));
-    assert!(shows(&kit, "already spent"));
+    assert!(has_words(&kit, "already spent"));
     assert!(button(&kit, "Apply").accesskit_node().is_disabled());
 }
 
@@ -90,18 +86,21 @@ fn a_ticked_coin_gone_is_said_and_apply_waits() {
 fn the_counts_and_the_notes_are_in_the_language_on_screen() {
     let (_turn, mut kit) = demo_app("coins-manual", "de");
     coins_in(&mut kit);
-    assert!(shows(&kit, "2 Adressen · Zahlung"));
+    assert!(has_words(&kit, "2 Adressen · Zahlung"));
     kit.state_mut().send.coins.ticked = [format!("{}:1", "04".repeat(32))].into();
     kit.state_mut().send.amount.clear();
     kit.run_steps(3);
-    assert!(shows(&kit, "1 Adresse"));
-    assert!(!shows(&kit, "Adresse · Zahlung"), "no amount, no payment");
+    assert!(has_words(&kit, "1 Adresse"));
+    assert!(
+        !has_words(&kit, "Adresse · Zahlung"),
+        "no amount, no payment"
+    );
     drop(kit);
     drop(_turn);
     let (_turn, mut kit) = demo_app("send-coins-confirm", "ru");
     coins_in(&mut kit);
-    assert!(shows(&kit, "Эти 2 адреса будут связаны в сети"));
-    assert!(shows(&kit, "Одна монета пришла от @alice"));
+    assert!(has_words(&kit, "Эти 2 адреса будут связаны в сети"));
+    assert!(has_words(&kit, "Одна монета пришла от @alice"));
 }
 
 /// P1, R-8: the last look says «k of n», the coins taken and not, and the linked addresses.
@@ -110,11 +109,11 @@ fn the_last_look_says_which_coins_go() {
     let (_turn, mut kit) = demo_app("send-coins-confirm", "en");
     coins_in(&mut kit);
     // 0.12 DASH from 0.1 (@alice), 0.0405 and 0.0005: the two largest.
-    assert!(shows(&kit, "Core · 2 of 3 coins"));
-    assert!(shows(&kit, "Inputs: 2 of 3"));
-    assert!(shows(&kit, "not needed, stays in the wallet"));
-    assert!(shows(&kit, "2 addresses will be linked on the network"));
-    assert!(shows(&kit, "One coin came from @alice"));
+    assert!(has_words(&kit, "Core · 2 of 3 coins"));
+    assert!(has_words(&kit, "Inputs: 2 of 3"));
+    assert!(has_words(&kit, "not needed, stays in the wallet"));
+    assert!(has_words(&kit, "2 addresses will be linked on the network"));
+    assert!(has_words(&kit, "One coin came from @alice"));
 }
 
 /// R-7: «Max» with chosen coins is their sum less the fee of spending them all.
@@ -149,8 +148,8 @@ fn hidden_amounts_hide_the_coins() {
     let (_turn, mut kit) = demo_app("coins-manual", "en");
     kit.state_mut().settings.turn_on("hide-amounts");
     coins_in(&mut kit);
-    assert!(shows(&kit, "•••• DASH"));
-    assert!(!shows(&kit, "5.0000 DASH"));
+    assert!(has_words(&kit, "•••• DASH"));
+    assert!(!has_words(&kit, "5.0000 DASH"));
 }
 
 /// BUG-148, the BUG-142 review's P3: a coin no account can sign for yet is listed as such and
@@ -183,7 +182,7 @@ fn a_coin_not_to_sign_for_says_so_and_cannot_be_ticked() {
     };
     let (first, name) = first;
     kit.run_steps(3);
-    assert!(shows(&kit, "can't be signed for yet"));
+    assert!(has_words(&kit, "can't be signed for yet"));
     let before = kit.state().send.coins.ticked.clone();
     // Its tick, named by its amount and address: off.
     let tick = kit

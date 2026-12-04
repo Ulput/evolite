@@ -4,11 +4,6 @@
 use super::*;
 use evolite_api::ActivityKind;
 
-/// Whether «Check and send» takes a click.
-fn ready(kit: &Kit) -> bool {
-    !button(kit, "Check and send").accesskit_node().is_disabled()
-}
-
 /// AC-D1, AC-T8 (R-10): «Platform address» is a source of its own, says it is public, and a
 /// transfer to a Platform address says what it is; its fee is an estimate («≈», BUG-108).
 #[test]

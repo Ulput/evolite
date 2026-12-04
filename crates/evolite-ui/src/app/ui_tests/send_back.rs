@@ -5,14 +5,8 @@
 use super::*;
 use crate::screens::Screen;
 
-fn on(kit: &Kit, screen: Screen) -> bool {
+fn on_screen(kit: &Kit, screen: Screen) -> bool {
     kit.state().screen == screen
-}
-
-/// The link above Send's title says it goes back to `place`.
-fn link_to(kit: &Kit, place: &str) -> bool {
-    kit.query_by_role_and_label(Role::Link, &format!("Back: {place}"))
-        .is_some()
 }
 
 /// The last-drawn button named `name`: the dialog's over the page's.
@@ -41,7 +35,9 @@ fn cancel_to(kit: &mut Kit, to: Screen, what: &str) {
             .is_some_and(|b| !b.accesskit_node().is_disabled())
     });
     click_last(kit, "Cancel");
-    wait_for(kit, &format!("{what}: back on {to:?}"), |k| on(k, to));
+    wait_for(kit, &format!("{what}: back on {to:?}"), |k| {
+        on_screen(k, to)
+    });
 }
 
 /// From the screen `preset` opens, `enter` reaches Send; the link names `place`; «Cancel» leads
@@ -53,7 +49,7 @@ fn round_trip(preset: &str, enter: impl Fn(&mut Kit), place: &str, kept: impl Fn
     let from = kit.state().screen;
     assert_ne!(from, Screen::Send, "{preset}");
     enter(&mut kit);
-    wait_for(&mut kit, "Send", |k| on(k, Screen::Send));
+    wait_for(&mut kit, "Send", |k| on_screen(k, Screen::Send));
     wait_for(&mut kit, &format!("{preset}: «‹ {place}»"), |k| {
         link_to(k, place)
     });
@@ -166,7 +162,7 @@ fn historys_filters_are_kept_there_and_back() {
     let filters = kit.state().history.filters;
     assert_ne!(filters, Default::default());
     click_last(&mut kit, "Send");
-    wait_for(&mut kit, "Send", |k| on(k, Screen::Send));
+    wait_for(&mut kit, "Send", |k| on_screen(k, Screen::Send));
     wait_for(&mut kit, "filters: «‹ History»", |k| {
         link_to(k, "History")
     });
@@ -196,9 +192,9 @@ fn leaving_by_the_menu_keeps_the_form() {
     settle(&mut kit);
     kit.state_mut().send.recipient = "@alice".into();
     click_last(&mut kit, "History");
-    assert!(on(&kit, Screen::Activity));
+    assert!(on_screen(&kit, Screen::Activity));
     click_last(&mut kit, "Send");
-    wait_for(&mut kit, "Send", |k| on(k, Screen::Send));
+    wait_for(&mut kit, "Send", |k| on_screen(k, Screen::Send));
     assert_eq!(kit.state().send.recipient, "@alice");
     assert!(link_to(&kit, "History"));
 }
@@ -210,7 +206,7 @@ fn a_lock_forgets_the_place() {
     kit.set_size(egui::vec2(1280.0, 1000.0));
     settle(&mut kit);
     click_last(&mut kit, "Send");
-    wait_for(&mut kit, "Send", |k| on(k, Screen::Send));
+    wait_for(&mut kit, "Send", |k| on_screen(k, Screen::Send));
     assert!(kit.state().back.is_some());
     show_edited(
         &mut kit,
@@ -247,12 +243,14 @@ fn esc_and_the_mouses_back_go_back_but_not_from_a_dialog() {
         let (_turn, mut kit) = demo_app("identity", "en");
         settle(&mut kit);
         click_last(&mut kit, "Send");
-        wait_for(&mut kit, "Send", |k| on(k, Screen::Send));
+        wait_for(&mut kit, "Send", |k| on_screen(k, Screen::Send));
         kit.state_mut().send.recipient = "@alice".into();
         kit.run_steps(2);
         settle(&mut kit);
         kit.input_mut().events.push(back.clone());
-        wait_for(&mut kit, "back to Identity", |k| on(k, Screen::Identity));
+        wait_for(&mut kit, "back to Identity", |k| {
+            on_screen(k, Screen::Identity)
+        });
         assert!(kit.state().send.recipient.is_empty(), "{back:?}: cleared");
     }
     let (_turn, mut kit) = demo_app("send-confirm", "en");
@@ -261,7 +259,7 @@ fn esc_and_the_mouses_back_go_back_but_not_from_a_dialog() {
     wait_for(&mut kit, "the last look", |k| k.state().send.confirming);
     kit.key_press(egui::Key::Escape);
     kit.run_steps(3);
-    assert!(on(&kit, Screen::Send), "Esc closed only the dialog");
+    assert!(on_screen(&kit, Screen::Send), "Esc closed only the dialog");
     assert!(!kit.state().send.confirming);
 }
 
@@ -273,13 +271,13 @@ fn the_link_is_the_first_tab_stop() {
     kit.set_size(egui::vec2(1280.0, 1000.0));
     settle(&mut kit);
     click_last(&mut kit, "Send");
-    wait_for(&mut kit, "Send", |k| on(k, Screen::Send));
+    wait_for(&mut kit, "Send", |k| on_screen(k, Screen::Send));
     kit.run_steps(3);
     tab(&mut kit, false);
     assert_eq!(focused(&kit).as_deref(), Some("Back: Identity"));
     enter(&mut kit);
     kit.run_steps(2);
-    assert!(on(&kit, Screen::Identity));
+    assert!(on_screen(&kit, Screen::Identity));
 }
 
 /// AC-T9: in Arabic the link names the place in Arabic and stands at the right.
@@ -308,7 +306,7 @@ fn done_after_a_payment_goes_back() {
     kit.set_size(egui::vec2(1280.0, 1000.0));
     settle(&mut kit);
     click_last(&mut kit, "Send");
-    wait_for(&mut kit, "Send", |k| on(k, Screen::Send));
+    wait_for(&mut kit, "Send", |k| on_screen(k, Screen::Send));
     // Sent: the form is cleared (BUG-39 №7), the answer on it.
     kit.state_mut().send.recipient.clear();
     kit.state_mut().send.amount.clear();
@@ -346,7 +344,7 @@ fn done_after_a_payment_goes_back() {
     kit.state_mut().send.recipient.clear();
     kit.run_steps(2);
     click_last(&mut kit, "Done");
-    assert!(on(&kit, Screen::Identity));
+    assert!(on_screen(&kit, Screen::Identity));
 }
 
 /// The menu's item `name` (drawn before the screen: the first so named).
@@ -367,16 +365,16 @@ fn a_profile_left_for_a_return_closes_when_send_is_left_otherwise() {
     settle(&mut kit);
     assert!(kit.state().contacts.profile.is_some());
     click_last(&mut kit, "Send");
-    wait_for(&mut kit, "Send", |k| on(k, Screen::Send));
+    wait_for(&mut kit, "Send", |k| on_screen(k, Screen::Send));
     assert!(
         kit.state().contacts.profile.is_some(),
         "kept for the return"
     );
     menu(&mut kit, "History");
-    assert!(on(&kit, Screen::Activity));
+    assert!(on_screen(&kit, Screen::Activity));
     assert!(kit.state().contacts.profile.is_none(), "closed: given up");
     menu(&mut kit, "Contacts");
-    assert!(on(&kit, Screen::Contacts) && kit.state().contacts.profile.is_none());
+    assert!(on_screen(&kit, Screen::Contacts) && kit.state().contacts.profile.is_none());
 }
 
 /// r1 Should 1: an operation's card → «Send again» → the menu's «Contacts» → the menu's
@@ -389,13 +387,13 @@ fn a_card_left_for_a_return_closes_when_send_is_left_otherwise() {
     let ctx = kit.ctx.clone();
     assert!(crate::screens::activity_card::card_open(&ctx));
     click_last(&mut kit, "Send again");
-    wait_for(&mut kit, "Send", |k| on(k, Screen::Send));
+    wait_for(&mut kit, "Send", |k| on_screen(k, Screen::Send));
     assert!(
         crate::screens::activity_card::card_open(&ctx),
         "kept for the return"
     );
     menu(&mut kit, "Contacts");
-    assert!(on(&kit, Screen::Contacts));
+    assert!(on_screen(&kit, Screen::Contacts));
     assert!(
         !crate::screens::activity_card::card_open(&ctx),
         "closed: given up"
@@ -409,7 +407,7 @@ fn the_after_send_preset_shows_done() {
     let (_turn, mut kit) = demo_app("send-done", "en");
     kit.set_size(egui::vec2(1280.0, 1000.0));
     settle(&mut kit);
-    assert!(on(&kit, Screen::Send));
+    assert!(on_screen(&kit, Screen::Send));
     assert!(
         kit.query_all_by_role_and_label(Role::Button, "Done")
             .next()

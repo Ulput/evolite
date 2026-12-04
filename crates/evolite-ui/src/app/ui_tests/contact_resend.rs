@@ -10,7 +10,7 @@ use super::*;
 use crate::screens::Screen;
 use evolite_api::{Contact, ContactState, Duffs, Profile, Resend, Wallet};
 
-fn contact(n: u8) -> Contact {
+fn established_contact(n: u8) -> Contact {
     Contact {
         identity_id: format!("{n}{}", "C".repeat(43)),
         name: Some(format!("friend{n}")),
@@ -26,7 +26,7 @@ fn contact(n: u8) -> Contact {
 /// The shown identity with `n` established contacts, `credits` of credits, and `resend`.
 fn setup(n: u8, credits: Duffs, resend: Option<Resend>) -> impl Fn(&mut Wallet) + Clone {
     move |w: &mut Wallet| {
-        w.contacts = (1..=n).map(contact).collect();
+        w.contacts = (1..=n).map(established_contact).collect();
         w.balances.credits = credits;
         w.balances.credits_checked = true;
         w.resend = resend.clone();
@@ -42,7 +42,7 @@ fn keep(kit: &mut Kit, frames: usize, edit: impl Fn(&mut Wallet) + Clone) {
     });
 }
 
-fn k1(preset: &str) -> (std::sync::MutexGuard<'static, ()>, Kit) {
+fn k1_tall(preset: &str) -> (std::sync::MutexGuard<'static, ()>, Kit) {
     let (turn, mut kit) = demo_app(preset, "en");
     kit.set_size(egui::vec2(1280.0, 1100.0));
     wait_for(&mut kit, "K1", |k| k.state().screen == Screen::IdentityKeys);
@@ -71,7 +71,7 @@ fn per_request(kit: &Kit) -> Duffs {
 /// each of its own established contacts and History has one line «N of N», K1 says so.
 #[test]
 fn replacing_the_pair_resends_to_every_contact() {
-    let (_turn, mut kit) = k1("identity-keys");
+    let (_turn, mut kit) = k1_tall("identity-keys");
     let each = per_request(&kit);
     open_pair(&mut kit);
     show_wallet_edited(
@@ -113,7 +113,7 @@ fn replacing_the_pair_resends_to_every_contact() {
 /// AC-A1: without established contacts there is nothing to send again — no block.
 #[test]
 fn no_contacts_no_requests_block() {
-    let (_turn, mut kit) = k1("identity-keys");
+    let (_turn, mut kit) = k1_tall("identity-keys");
     open_pair(&mut kit);
     show_wallet_edited(
         &mut kit,
@@ -129,7 +129,7 @@ fn no_contacts_no_requests_block() {
 /// AC-A2: credits for the change and 1 of 3 requests — said, and the change still goes.
 #[test]
 fn credits_for_one_of_three_requests_are_said_and_the_change_goes() {
-    let (_turn, mut kit) = k1("identity-keys");
+    let (_turn, mut kit) = k1_tall("identity-keys");
     let each = per_request(&kit);
     let edit = setup(3, 80_000 + each, None);
     open_pair(&mut kit);
@@ -152,12 +152,12 @@ fn credits_for_one_of_three_requests_are_said_and_the_change_goes() {
 /// password and sends; once the core says so and nothing is owed, the plate and the window go.
 #[test]
 fn what_is_owed_is_sent_again_from_k1() {
-    let (_turn, mut kit) = k1("identity-keys");
+    let (_turn, mut kit) = k1_tall("identity-keys");
     let owed = setup(
         3,
         10_000_000,
         Some(Resend {
-            due: vec![contact(2).identity_id],
+            due: vec![established_contact(2).identity_id],
             ..Resend::default()
         }),
     );
@@ -213,7 +213,7 @@ fn an_owed_contact_is_marked_in_contacts() {
         2,
         10_000_000,
         Some(Resend {
-            due: vec![contact(2).identity_id],
+            due: vec![established_contact(2).identity_id],
             ..Resend::default()
         }),
     );
@@ -221,7 +221,7 @@ fn an_owed_contact_is_marked_in_contacts() {
         has_words(k, "friend2 · Waiting for your request")
     });
     assert!(!has_words(&kit, "friend1 · Waiting for your request"));
-    kit.state_mut().contacts.profile = Some(contact(2).identity_id);
+    kit.state_mut().contacts.profile = Some(established_contact(2).identity_id);
     keep(&mut kit, 3, owed.clone());
     assert!(has_words(
         &kit,
@@ -235,12 +235,12 @@ fn an_owed_contact_is_marked_in_contacts() {
 /// AC-A5: a contact no request can go to (R-11) — said on K1, no «Send requests again».
 #[test]
 fn a_blocked_contact_has_words_and_no_button() {
-    let (_turn, mut kit) = k1("identity-keys");
+    let (_turn, mut kit) = k1_tall("identity-keys");
     let blocked = setup(
         2,
         10_000_000,
         Some(Resend {
-            blocked: vec![contact(1).identity_id],
+            blocked: vec![established_contact(1).identity_id],
             ..Resend::default()
         }),
     );

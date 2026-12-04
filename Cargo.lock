@@ -2857,6 +2857,7 @@ dependencies = [
  "evolite-api",
  "evolite-core",
  "evolite-render",
+ "evolite-ui-kit",
  "image",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -2872,6 +2873,24 @@ dependencies = [
  "sha2 0.10.9",
  "tracing",
  "tracing-subscriber",
+ "windows-sys 0.61.2",
+ "zeroize",
+]
+
+[[package]]
+name = "evolite-ui-kit"
+version = "1.0.0-demo.2"
+dependencies = [
+ "arboard",
+ "chrono",
+ "eframe",
+ "egui",
+ "egui_kittest",
+ "evolite-api",
+ "evolite-core",
+ "raw-window-handle",
+ "serde_json",
+ "sha2 0.10.9",
  "unicode-bidi",
  "windows-sys 0.61.2",
  "zeroize",

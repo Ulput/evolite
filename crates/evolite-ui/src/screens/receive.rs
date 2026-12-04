@@ -3,8 +3,8 @@
 
 use super::txt;
 use crate::components::{
-    Assets, ButtonKind, TxRow, button_enabled, field_label, notice, option_card, page_header,
-    tx_row_clickable,
+    Assets, ButtonKind, TxRow, button_enabled, danger_txt, field_label, muted_txt, notice,
+    option_card, page_header, tx_row_clickable,
 };
 use crate::context::Ctx;
 use crate::format::DUFFS_PER_DASH;
@@ -277,15 +277,14 @@ fn label_field(ui: &mut Ui, p: &crate::theme::Palette, label: &mut String) {
         ui.horizontal(|ui| {
             field_label(ui, p, tr!("A label for the request (optional)"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(txt(
+                ui.label(muted_txt(
+                    p,
                     &format!(
                         "{} / {}",
                         label.chars().count(),
                         crate::payment_uri::LABEL_CHARS
                     ),
                     12.0,
-                    Weight::Regular,
-                    p.muted,
                 ));
             });
         });
@@ -322,11 +321,10 @@ fn label_field(ui: &mut Ui, p: &crate::theme::Palette, label: &mut String) {
             *label = typed;
         }
         ui.add(
-            crate::components::para(
+            crate::components::muted_para(
+                p,
                 tr!("The payer and anyone with the link or the QR code will see it"),
                 12.0,
-                Weight::Regular,
-                p.muted,
             )
             .line_height(18.0),
         );
@@ -368,12 +366,7 @@ fn request_field(
         return;
     };
     let muted = |ui: &mut Ui, line: &str| {
-        ui.add(crate::components::para(
-            line,
-            12.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        ui.add(crate::components::muted_para(p, line, 12.0));
     };
     if !rate.fresh {
         muted(
@@ -448,7 +441,14 @@ pub fn receive(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ReceiveForm
                 qr_waiting(ui, &p);
             }
             ui.vertical(|ui| {
-                address_column(ui, a, cx, form, t, &uri, rate.as_ref(), amount, ready);
+                let column = AddressColumn {
+                    target: t,
+                    uri: &uri,
+                    rate: rate.as_ref(),
+                    amount,
+                    ready,
+                };
+                address_column(ui, a, cx, form, column);
             });
         });
 
@@ -458,6 +458,20 @@ pub fn receive(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ReceiveForm
     if form.scroll_to_end.is_some() {
         form.scroll_to_end = Some((out.content_size.y - out.inner_rect.height()).max(0.0));
     }
+}
+
+/// What the column beside the QR shows besides the form.
+#[derive(Clone, Copy)]
+struct AddressColumn<'a> {
+    /// What is received to: the address, the name, …
+    target: &'a Target,
+    /// The `dash:` link with the amount and label asked for.
+    uri: &'a str,
+    rate: Option<&'a crate::fiat_lines::Rate>,
+    /// The amount asked for.
+    amount: Option<Duffs>,
+    /// The address is there: no QR and nothing to copy before.
+    ready: bool,
 }
 
 /// The cards to choose what to receive to (the address, the name, …), side by side.
@@ -474,18 +488,20 @@ fn target_choice(ui: &mut Ui, a: &mut Assets, form: &mut ReceiveForm, all: &[Tar
 
 /// Beside the QR: the address (or a note while it is prepared), the copy buttons, the amount
 /// and label asked for, and the notes under them.
-#[allow(clippy::too_many_arguments)]
 fn address_column(
     ui: &mut Ui,
     a: &mut Assets,
     cx: &mut Ctx,
     form: &mut ReceiveForm,
-    t: &Target,
-    uri: &str,
-    rate: Option<&crate::fiat_lines::Rate>,
-    amount: Option<Duffs>,
-    ready: bool,
+    column: AddressColumn,
 ) {
+    let AddressColumn {
+        target: t,
+        uri,
+        rate,
+        amount,
+        ready,
+    } = column;
     let p = a.p;
     ui.set_width(ui.available_width());
     ui.spacing_mut().item_spacing.y = 16.0;
@@ -511,13 +527,12 @@ fn address_column(
         );
     } else {
         ui.add(
-            crate::components::para(
+            crate::components::muted_para(
+                &p,
                 tr!(
                     "Preparing the address from the wallet keys — no network needed, usually a second."
                 ),
                 14.0,
-                Weight::Regular,
-                p.muted,
             )
             .line_height(20.0),
         );
@@ -528,7 +543,7 @@ fn address_column(
         label_field(ui, &p, &mut form.label);
     }
     notice(ui, a, t.note_icon, p.muted, t.note);
-    ui.add(crate::components::para(t.footer, 12.0, Weight::Regular, p.muted).line_height(18.0));
+    ui.add(crate::components::muted_para(&p, t.footer, 12.0).line_height(18.0));
 }
 
 /// «Copy address» (or «Copy name»), «dash: link» and, behind the switch, «Sign a message».
@@ -601,12 +616,7 @@ fn request_lines(
         &form.amount
     };
     if !typed.trim().is_empty() && amount.is_none() {
-        ui.label(txt(
-            tr!("Enter an amount, e.g. 0.25"),
-            12.0,
-            Weight::Regular,
-            p.danger,
-        ));
+        ui.label(danger_txt(p, tr!("Enter an amount, e.g. 0.25"), 12.0));
     }
 }
 
@@ -771,158 +781,145 @@ fn earlier_window(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ReceiveF
     let shown = found.len().min(list.shown);
     // A low window (800 × 440): the title and the count on one line, more room for the rows.
     let low = ui.ctx().content_rect().height() < EARLIER_LOW;
-    let closed = crate::components::dialog_with_header_and_footer(
-        ui,
-        a,
-        "receive-earlier",
-        EARLIER_WIDTH,
-        |ui, a| {
-            let (boxr, _) = ui.allocate_exact_size(egui::vec2(36.0, 36.0), egui::Sense::hover());
-            crate::components::paint_icon_box(ui, a, boxr, 12, "receive", 20.0, p.text);
-            let room = (ui.available_width() - crate::components::CROSS - 10.0).max(0.0);
-            ui.vertical(|ui| {
-                ui.set_max_width(room);
-                ui.spacing_mut().item_spacing.y = 2.0;
-                if low {
-                    let title = format!(
-                        tr!("Earlier addresses · {}"),
-                        crate::format::count(total as u64)
-                    );
-                    ui.add(crate::components::para(&title, 20.0, Weight::Bold, p.text));
-                } else {
-                    ui.add(crate::components::para(
-                        tr!("Earlier addresses"),
-                        20.0,
-                        Weight::Bold,
-                        p.text,
-                    ));
-                    let under = crate::text::plural_in(
-                        total as u32,
-                        tr!("{} address · newest first"),
-                        tr!("{} addresses · newest first"),
-                    );
-                    ui.add(crate::components::para(
-                        &under,
-                        13.0,
-                        Weight::Regular,
-                        p.muted,
-                    ));
-                }
+    let closed = crate::components::Dialog::headed("receive-earlier", EARLIER_WIDTH, |ui, a| {
+        crate::components::icon_tile_here(ui, a, crate::components::Tile::Row, "receive", p.text);
+        let room = (ui.available_width() - crate::components::CROSS - 10.0).max(0.0);
+        ui.vertical(|ui| {
+            ui.set_max_width(room);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            if low {
+                let title = format!(
+                    tr!("Earlier addresses · {}"),
+                    crate::format::count(total as u64)
+                );
+                ui.add(crate::components::para(&title, 20.0, Weight::Bold, p.text));
+            } else {
+                ui.add(crate::components::para(
+                    tr!("Earlier addresses"),
+                    20.0,
+                    Weight::Bold,
+                    p.text,
+                ));
+                let under = crate::text::plural_in(
+                    total as u32,
+                    tr!("{} address · newest first"),
+                    tr!("{} addresses · newest first"),
+                );
+                ui.add(crate::components::muted_para(&p, &under, 13.0));
+            }
+        });
+    })
+    .show(ui, a, |ui, a, part| {
+        if part == crate::components::Part::Footer {
+            let mut close = false;
+            ui.horizontal(|ui| {
+                let counted = format!(
+                    tr!("Shown {} of {}"),
+                    crate::format::count(shown as u64),
+                    crate::format::count(total as u64)
+                );
+                ui.label(muted_txt(&p, &counted, 13.0));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if crate::components::button(ui, a, tr!("Close"), ButtonKind::Ghost, None)
+                        .clicked()
+                    {
+                        close = true;
+                    }
+                });
             });
-        },
-        |ui, a, part| {
-            if part == crate::components::Part::Footer {
-                let mut close = false;
-                ui.horizontal(|ui| {
-                    let counted = format!(
-                        tr!("Shown {} of {}"),
-                        crate::format::count(shown as u64),
-                        crate::format::count(total as u64)
+            return close;
+        }
+        if part != crate::components::Part::Middle {
+            return false;
+        }
+        ui.spacing_mut().item_spacing.y = 8.0;
+        let before = list.search.clone();
+        let mut clear = false;
+        let typed = !list.search.is_empty();
+        // No label above it (the mockup): its hint is its name for a screen reader and Tab.
+        crate::a11y::name_next_field(ui, tr!("Search by address"));
+        crate::components::text_field(
+            ui,
+            &p,
+            "receive-earlier-search",
+            &mut list.search,
+            tr!("Search by address"),
+            crate::components::FieldKind::Text,
+            |ui| {
+                if typed {
+                    let img = a.icons.icon("close", p.muted, &p, 16.0);
+                    let cross = ui
+                        .add(egui::Button::image(img).frame(false))
+                        .on_hover_text(crate::i18n::t(tr!("Clear the search")).into_owned());
+                    crate::components::named(
+                        &cross,
+                        egui::WidgetType::Button,
+                        true,
+                        tr!("Clear the search"),
                     );
-                    ui.label(txt(&counted, 13.0, Weight::Regular, p.muted));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::components::button(ui, a, tr!("Close"), ButtonKind::Ghost, None)
-                            .clicked()
+                    clear = cross.clicked();
+                }
+            },
+        );
+        if clear {
+            list.search.clear();
+        }
+        if list.search != before {
+            list.shown = EARLIER_PAGE;
+        }
+        if found.is_empty() {
+            ui.add_space(24.0);
+            ui.vertical_centered(|ui| {
+                let img = a.icons.icon("search", p.muted, &p, 28.0);
+                ui.add(img);
+                ui.add(crate::components::para(
+                    tr!("No address matches"),
+                    14.0,
+                    Weight::SemiBold,
+                    p.text,
+                ));
+                ui.add(crate::components::muted_para(
+                    &p,
+                    tr!("We search by any part: the start, the end or the middle"),
+                    13.0,
+                ));
+            });
+            ui.add_space(24.0);
+            return false;
+        }
+        // The rows scroll under the search, which stays put (the mockup): no lower than
+        // the window, leaving the footer its room.
+        let screen = ui.ctx().content_rect();
+        let room =
+            (screen.bottom() - ui.cursor().top() - EARLIER_FOOTER_ROOM).max(EARLIER_ROW * 2.0);
+        egui::ScrollArea::vertical()
+            .id_salt("receive-earlier-rows")
+            .max_height(room)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                for old in found.iter().take(list.shown) {
+                    past_row(ui, a, old, coins, checked, now);
+                }
+                if found.len() > list.shown {
+                    ui.add_space(8.0);
+                    ui.vertical_centered(|ui| {
+                        if crate::components::button(
+                            ui,
+                            a,
+                            tr!("Show more"),
+                            ButtonKind::Secondary,
+                            None,
+                        )
+                        .clicked()
                         {
-                            close = true;
+                            list.shown += EARLIER_PAGE;
                         }
                     });
-                });
-                return close;
-            }
-            if part != crate::components::Part::Middle {
-                return false;
-            }
-            ui.spacing_mut().item_spacing.y = 8.0;
-            let before = list.search.clone();
-            let mut clear = false;
-            let typed = !list.search.is_empty();
-            // No label above it (the mockup): its hint is its name for a screen reader and Tab.
-            crate::a11y::name_next_field(ui, tr!("Search by address"));
-            crate::components::text_field(
-                ui,
-                &p,
-                "receive-earlier-search",
-                &mut list.search,
-                tr!("Search by address"),
-                crate::components::FieldKind::Text,
-                |ui| {
-                    if typed {
-                        let img = a.icons.icon("close", p.muted, &p, 16.0);
-                        let cross = ui
-                            .add(egui::Button::image(img).frame(false))
-                            .on_hover_text(crate::i18n::t(tr!("Clear the search")).into_owned());
-                        crate::components::named(
-                            &cross,
-                            egui::WidgetType::Button,
-                            true,
-                            tr!("Clear the search"),
-                        );
-                        clear = cross.clicked();
-                    }
-                },
-            );
-            if clear {
-                list.search.clear();
-            }
-            if list.search != before {
-                list.shown = EARLIER_PAGE;
-            }
-            if found.is_empty() {
-                ui.add_space(24.0);
-                ui.vertical_centered(|ui| {
-                    let img = a.icons.icon("search", p.muted, &p, 28.0);
-                    ui.add(img);
-                    ui.add(crate::components::para(
-                        tr!("No address matches"),
-                        14.0,
-                        Weight::SemiBold,
-                        p.text,
-                    ));
-                    ui.add(crate::components::para(
-                        tr!("We search by any part: the start, the end or the middle"),
-                        13.0,
-                        Weight::Regular,
-                        p.muted,
-                    ));
-                });
-                ui.add_space(24.0);
-                return false;
-            }
-            // The rows scroll under the search, which stays put (the mockup): no lower than
-            // the window, leaving the footer its room.
-            let screen = ui.ctx().content_rect();
-            let room =
-                (screen.bottom() - ui.cursor().top() - EARLIER_FOOTER_ROOM).max(EARLIER_ROW * 2.0);
-            egui::ScrollArea::vertical()
-                .id_salt("receive-earlier-rows")
-                .max_height(room)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    for old in found.iter().take(list.shown) {
-                        past_row(ui, a, old, coins, checked, now);
-                    }
-                    if found.len() > list.shown {
-                        ui.add_space(8.0);
-                        ui.vertical_centered(|ui| {
-                            if crate::components::button(
-                                ui,
-                                a,
-                                tr!("Show more"),
-                                ButtonKind::Secondary,
-                                None,
-                            )
-                            .clicked()
-                            {
-                                list.shown += EARLIER_PAGE;
-                            }
-                        });
-                    }
-                });
-            false
-        },
-    );
+                }
+            });
+        false
+    });
     if closed {
         form.earlier = None;
     }

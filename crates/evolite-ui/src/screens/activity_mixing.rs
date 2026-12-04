@@ -6,8 +6,8 @@
 
 use super::txt;
 use crate::components::{
-    Assets, ButtonKind, Part, TxRow, button, button_row, dialog_with_header_and_footer, kv_row,
-    paint_icon_box, tx_row_clickable,
+    Assets, ButtonKind, Dialog, Part, TxRow, button, button_row, kv_row, paint_icon_box,
+    tx_row_clickable,
 };
 use crate::context::Ctx;
 use crate::text;
@@ -168,13 +168,10 @@ pub fn detail(s: &Summary, day: Option<DateTime<Local>>) -> String {
     if !text::known(s.latest) {
         return text::plural(s.count as u32, tr!("operation"), tr!("operations"));
     }
-    let clock = |at: Timestamp| {
-        Local
-            .timestamp_opt(at, 0)
-            .single()
-            .map_or_else(String::new, |t| t.format("%H:%M").to_string())
-    };
-    let (first, last) = (clock(s.earliest), clock(s.latest));
+    let (first, last) = (
+        crate::format::clock(s.earliest),
+        crate::format::clock(s.latest),
+    );
     // The range by the catalog's template: in Arabic its order is the language's.
     let times = if first == last {
         last
@@ -352,41 +349,35 @@ pub fn day_window(ui: &mut Ui, a: &mut Assets, cx: &Ctx) {
     };
     let now = cx.now;
     let mut open = None;
-    let closed = dialog_with_header_and_footer(
-        ui,
-        a,
-        "mixing-day",
-        464.0,
-        |ui, a| {
-            let p = a.p;
-            let (boxr, _) = ui.allocate_exact_size(egui::vec2(48.0, 48.0), egui::Sense::hover());
-            paint_icon_box(ui, a, boxr, 12, "mixed", 22.0, p.ink);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                ui.add_space(4.0);
-                ui.label(txt(title(), 20.0, Weight::Bold, p.text));
-                ui.label(txt(&dated(&s, now), 14.0, Weight::Medium, p.muted));
-            });
-        },
-        |ui, a, part| {
-            match part {
-                Part::Summary => {}
-                Part::Middle => {
-                    if let Some(id) = day_body(ui, a, &s, &members, now) {
-                        open = Some(id);
-                    }
-                }
-                Part::Footer => {
-                    let mut close = false;
-                    button_row(ui, |ui| {
-                        close = button(ui, a, tr!("Close"), ButtonKind::Ghost, None).clicked();
-                    });
-                    return close;
+    let closed = Dialog::headed("mixing-day", 464.0, |ui, a| {
+        let p = a.p;
+        let (boxr, _) = ui.allocate_exact_size(egui::vec2(48.0, 48.0), egui::Sense::hover());
+        paint_icon_box(ui, a, boxr, 12, "mixed", 22.0, p.ink);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.add_space(4.0);
+            ui.label(txt(title(), 20.0, Weight::Bold, p.text));
+            ui.label(txt(&dated(&s, now), 14.0, Weight::Medium, p.muted));
+        });
+    })
+    .show(ui, a, |ui, a, part| {
+        match part {
+            Part::Summary => {}
+            Part::Middle => {
+                if let Some(id) = day_body(ui, a, &s, &members, now) {
+                    open = Some(id);
                 }
             }
-            false
-        },
-    );
+            Part::Footer => {
+                let mut close = false;
+                button_row(ui, |ui| {
+                    close = button(ui, a, tr!("Close"), ButtonKind::Ghost, None).clicked();
+                });
+                return close;
+            }
+        }
+        false
+    });
     if closed {
         close_day(ui.ctx());
     } else if let Some(id) = open {
@@ -412,11 +403,10 @@ fn day_body(
             crate::components::proof_seal(ui, a, s.proof);
         });
     });
-    ui.add(crate::components::para(
+    ui.add(crate::components::muted_para(
+        &p,
         tr!("Mixing does not change the balance, only the fees leave."),
         13.0,
-        Weight::Regular,
-        p.muted,
     ));
     let value = mono(13.0, Weight::Medium);
     let count = |n: usize| crate::format::count(n as u64);
@@ -496,8 +486,14 @@ fn member_row(ui: &mut Ui, a: &mut Assets, act: &Activity, now: DateTime<Local>)
             .rect_filled(rect, egui::CornerRadius::same(12), p.surface);
     }
     let cy = rect.center().y;
-    let boxr = Rect::from_min_size(pos2(rect.left() + 16.0, cy - 18.0), vec2(36.0, 36.0));
-    paint_icon_box(ui, a, boxr, 10, text::activity_icon(act), 18.0, p.ink);
+    let boxr = crate::components::icon_tile(
+        ui,
+        a,
+        pos2(rect.left() + 16.0, cy - 18.0),
+        crate::components::Tile::Row,
+        text::activity_icon(act),
+        p.ink,
+    );
     // The right: the fee, and under it the seal, the status's icon and words.
     let right = rect.right() - 16.0;
     let amount_w = text_width(ui, &amount, amount_font.clone());

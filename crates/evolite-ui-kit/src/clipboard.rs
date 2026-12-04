@@ -71,7 +71,7 @@ pub fn copy_secret(ctx: &egui::Context, text: Zeroizing<String>) -> bool {
     remember(ctx, &text, put)
 }
 
-#[cfg(all(windows, not(test)))]
+#[cfg(all(windows, not(any(test, feature = "test-hooks"))))]
 fn put_secret(_ctx: &egui::Context, text: &str) -> bool {
     arboard::Clipboard::new().is_ok_and(|board| System(board).put_secret(text))
 }
@@ -79,7 +79,7 @@ fn put_secret(_ctx: &egui::Context, text: &str) -> bool {
 /// Elsewhere egui's clipboard keeps the text while the app runs (an arboard one would
 /// lose it on Linux when dropped); nothing here keeps it out of a clipboard history. A secret
 /// on Linux and macOS goes through `put_marked` instead.
-#[cfg(any(not(windows), test))]
+#[cfg(any(not(windows), any(test, feature = "test-hooks")))]
 fn put_secret(ctx: &egui::Context, text: &str) -> bool {
     ctx.copy_text(text.to_owned());
     true
@@ -87,7 +87,10 @@ fn put_secret(ctx: &egui::Context, text: &str) -> bool {
 
 /// A secret ([`copy_secret`]) on Linux and macOS: through the arboard clipboard kept for the run
 /// (`KEPT`), marked for clipboard managers to leave out of their history.
-#[cfg(all(any(target_os = "linux", target_os = "macos"), not(test)))]
+#[cfg(all(
+    any(target_os = "linux", target_os = "macos"),
+    not(any(test, feature = "test-hooks"))
+))]
 fn put_marked(_ctx: &egui::Context, text: &str) -> bool {
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
     if kept.is_none() {
@@ -97,7 +100,10 @@ fn put_marked(_ctx: &egui::Context, text: &str) -> bool {
 }
 
 /// Elsewhere, and in tests, a secret goes as [`put_secret`] puts it.
-#[cfg(not(all(any(target_os = "linux", target_os = "macos"), not(test))))]
+#[cfg(not(all(
+    any(target_os = "linux", target_os = "macos"),
+    not(any(test, feature = "test-hooks"))
+)))]
 fn put_marked(ctx: &egui::Context, text: &str) -> bool {
     put_secret(ctx, text)
 }
@@ -106,7 +112,10 @@ fn put_marked(ctx: &egui::Context, text: &str) -> bool {
 /// closes ([`wipe_now`]): on Linux the app itself hands out what it copied, and on X11 that goes
 /// with the last arboard clipboard dropped. A wipe through another one (`system_board`) still
 /// reaches it: on X11 arboard's clipboards share one connection and window.
-#[cfg(all(any(target_os = "linux", target_os = "macos"), not(test)))]
+#[cfg(all(
+    any(target_os = "linux", target_os = "macos"),
+    not(any(test, feature = "test-hooks"))
+))]
 static KEPT: Mutex<Option<System>> = Mutex::new(None);
 
 /// Notes what to wipe, only if it was copied; and, on disk, that a secret is on the clipboard
@@ -288,7 +297,10 @@ pub fn wipe_now(ctx: &egui::Context) {
     }
     // After the wipes the kept clipboard goes too, so the last arboard clipboard is dropped as
     // before: on X11 it hands an ordinary copy to a clipboard manager and takes a marked one away.
-    #[cfg(all(any(target_os = "linux", target_os = "macos"), not(test)))]
+    #[cfg(all(
+        any(target_os = "linux", target_os = "macos"),
+        not(any(test, feature = "test-hooks"))
+    ))]
     drop(KEPT.lock().unwrap_or_else(|e| e.into_inner()).take());
 }
 
@@ -305,9 +317,9 @@ fn wipe_secret(ctx: &egui::Context) {
 /// The system clipboard to wipe; none in tests, which must not touch the desktop they run on
 /// (QA may be working at it): what they copy stays in egui (`ctx.copy_text`).
 fn system_board() -> Option<System> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-hooks"))]
     return None;
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "test-hooks")))]
     return arboard::Clipboard::new().ok().map(System);
 }
 
@@ -318,10 +330,10 @@ trait Board {
 }
 
 // Never made in tests (`system_board`).
-#[cfg_attr(test, allow(dead_code))]
+#[cfg_attr(any(test, feature = "test-hooks"), allow(dead_code))]
 struct System(arboard::Clipboard);
 
-#[cfg(all(windows, not(test)))]
+#[cfg(all(windows, not(any(test, feature = "test-hooks"))))]
 impl System {
     fn put_secret(&mut self, text: &str) -> bool {
         excluded(self.0.set()).text(text).is_ok()
@@ -329,7 +341,7 @@ impl System {
 }
 
 /// KDE's `x-kde-passwordManagerHint`, on X11 and on Wayland (`wayland-data-control`).
-#[cfg(all(target_os = "linux", not(test)))]
+#[cfg(all(target_os = "linux", not(any(test, feature = "test-hooks"))))]
 impl System {
     fn put_marked(&mut self, text: &str) -> bool {
         arboard::SetExtLinux::exclude_from_history(self.0.set())
@@ -339,7 +351,7 @@ impl System {
 }
 
 /// `org.nspasteboard.ConcealedType`, which clipboard managers on macOS leave out.
-#[cfg(all(target_os = "macos", not(test)))]
+#[cfg(all(target_os = "macos", not(any(test, feature = "test-hooks"))))]
 impl System {
     fn put_marked(&mut self, text: &str) -> bool {
         arboard::SetExtApple::exclude_from_history(self.0.set())
@@ -369,7 +381,10 @@ impl Exclusions for arboard::Set<'_> {
     }
 }
 
-#[cfg_attr(not(all(windows, not(test))), allow(dead_code))]
+#[cfg_attr(
+    not(all(windows, not(any(test, feature = "test-hooks")))),
+    allow(dead_code)
+)]
 fn excluded<S: Exclusions>(set: S) -> S {
     set.monitoring().history().cloud()
 }
@@ -576,9 +591,12 @@ mod tests {
                 }
             }
         }
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        // The kit and the app.
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut all = Vec::new();
-        files(&src, &mut all);
+        for root in ["evolite-ui-kit/src", "evolite-ui/src"] {
+            files(&crates.join(root), &mut all);
+        }
         let direct = ["copy", "_text("].concat();
         let past: Vec<_> = all
             .iter()

@@ -47,6 +47,8 @@ mod identity_keys;
 mod identity_picker;
 mod identity_pool;
 mod imgur;
+// The helpers the test files share (`use super::*` brings them in with the rest).
+mod kit;
 mod layout;
 mod loading;
 mod lock_coins;
@@ -117,6 +119,8 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+
+use kit::*;
 
 pub(super) type Kit = Harness<'static, App>;
 
@@ -394,130 +398,6 @@ pub(super) fn show_wallet_edited(
         },
         seen,
     );
-}
-
-/// The words of a label as drawn: a label node whose text is exactly `words`.
-pub(super) fn words<'k>(kit: &'k Kit, words: &'k str) -> egui_kittest::Node<'k> {
-    kit.get(By::new().role(Role::Label).value(words))
-}
-
-/// The button a screen reader calls `name` (`components::named`).
-pub(super) fn button<'k>(kit: &'k Kit, name: &'k str) -> egui_kittest::Node<'k> {
-    kit.get_by_role_and_label(Role::Button, name)
-}
-
-/// Whether some node says `text`: as its name or as a label's words.
-pub(super) fn has_text(kit: &Kit, text: &str) -> bool {
-    kit.query_all_by(|n| n.label().as_deref() == Some(text) || n.value().as_deref() == Some(text))
-        .next()
-        .is_some()
-}
-
-/// The texts painted this frame, nested shapes included: what is on screen, tree or not
-/// (BUG-228: secret words are painted, not put in the tree).
-pub(super) fn painted_texts(kit: &Kit) -> Vec<String> {
-    fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
-        match shape {
-            egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
-            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    for c in &kit.output().shapes {
-        walk(&c.shape, &mut out);
-    }
-    out
-}
-
-/// Whether `part` is painted on screen this frame.
-pub(super) fn painted_has(kit: &Kit, part: &str) -> bool {
-    painted_texts(kit).iter().any(|t| says(t, part))
-}
-
-/// Whether `text` holds `part` as written, or with its no-break spaces read as plain ones:
-/// they keep a part on one line (W9's tiles), the words are the same. A test that asks for the
-/// no-break space itself («Evo\u{a0}Coffee») still finds it.
-fn says(text: &str, part: &str) -> bool {
-    text.contains(part) || (text.contains('\u{a0}') && text.replace('\u{a0}', " ").contains(part))
-}
-
-/// Whether some node says `part` within its words.
-pub(super) fn has_words(kit: &Kit, part: &str) -> bool {
-    kit.query_all_by(|n| {
-        n.label().is_some_and(|l| says(&l, part)) || n.value().is_some_and(|v| says(&v, part))
-    })
-    .next()
-    .is_some()
-}
-
-/// A click on the words of the widget named `name`, not on its centre or its icon: the label
-/// inside it (BUG-17, BUG-18). A row clicked through `a11y::row_click` (BUG-40) has its words
-/// beside it in the tree, not inside: then they are the label that says the same.
-pub(super) fn click_words_of(kit: &mut Kit, name: &str) {
-    let is_label = |n: &egui_kittest::Node<'_>| n.accesskit_node().role() == Role::Label;
-    let label = kit
-        .query_all_by_label(name)
-        .find_map(|node| {
-            if is_label(&node) {
-                Some(node)
-            } else {
-                node.children_recursive().find(is_label)
-            }
-        })
-        .unwrap_or_else(|| panic!("«{name}» has no words of its own"));
-    label.click();
-    kit.run_steps(2);
-}
-
-/// The space between two widgets' rectangles, across or down, whichever they are apart in.
-pub(super) fn gap(a: egui::Rect, b: egui::Rect) -> f32 {
-    [
-        b.left() - a.right(),
-        a.left() - b.right(),
-        b.top() - a.bottom(),
-        a.top() - b.bottom(),
-    ]
-    .into_iter()
-    .fold(f32::MIN, f32::max)
-}
-
-/// The keyboard focus: `None` when no widget has it, else the AccessKit name of the one that
-/// has it (empty for a nameless widget).
-pub(super) fn focused(kit: &Kit) -> Option<String> {
-    kit.ctx.memory(|m| m.focused())?;
-    Some(
-        kit.query_by(|n| n.is_focused())
-            .and_then(|n| n.accesskit_node().label())
-            .unwrap_or_default(),
-    )
-}
-
-/// One press of Tab (Shift+Tab with `back`) and the frames it takes.
-pub(super) fn tab(kit: &mut Kit, back: bool) {
-    if back {
-        kit.key_press_modifiers(egui::Modifiers::SHIFT, Key::Tab);
-    } else {
-        kit.key_press(Key::Tab);
-    }
-    kit.run_steps(2);
-}
-
-/// Presses Tab until the focus is on a widget whose name starts with `name` (at most 80 times).
-pub(super) fn tab_to(kit: &mut Kit, name: &str) {
-    for _ in 0..80 {
-        if focused(kit).is_some_and(|f| f.starts_with(name)) {
-            return;
-        }
-        tab(kit, false);
-    }
-    panic!("Tab never reached «{name}»");
-}
-
-/// Enter, and the frames it takes.
-pub(super) fn enter(kit: &mut Kit) {
-    kit.key_press(Key::Enter);
-    kit.run_steps(2);
 }
 
 /// BUG-307: a test asking for a second turn while it holds the first is told so, not left

@@ -3,7 +3,7 @@
 
 use super::*;
 
-fn enabled(kit: &Kit, name: &str) -> bool {
+fn sole_enabled(kit: &Kit, name: &str) -> bool {
     !button(kit, name).accesskit_node().is_disabled()
 }
 
@@ -17,7 +17,7 @@ fn a_top_up_from_too_many_small_coins_is_refused_before_the_button() {
     });
     assert!(has_words(&kit, "send “Max” from Core to your own address"));
     let label = format!("Top up by {}", crate::format::amount(1_100_000));
-    assert!(!enabled(&kit, &label), "no «{label}» to press");
+    assert!(!sole_enabled(&kit, &label), "no «{label}» to press");
 }
 
 /// The same in Russian, the analyst's words.
@@ -39,7 +39,7 @@ fn a_top_up_from_coins_not_final_yet_says_wait_for_a_block() {
         has_words(kit, "not confirmed by the network yet — wait for a block")
     });
     let label = format!("Top up by {}", crate::format::amount(10_000_000));
-    assert!(!enabled(&kit, &label), "no «{label}» to press");
+    assert!(!sole_enabled(&kit, &label), "no «{label}» to press");
 }
 
 /// Б2 AC-T3: the new identity's form says the same before «Check».

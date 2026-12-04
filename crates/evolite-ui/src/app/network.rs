@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use evolite_api::{Network, VaultState};
 
 use super::App;
-use crate::components::{Part, button, button_row_destructive, dialog_with_footer, notice};
+use crate::components::{Dialog, DialogFooter, Part, Pressed, button, warning_notice};
 use crate::network_choice;
 use crate::theme::Weight;
 
@@ -240,11 +240,10 @@ impl App {
                         ui.add_space(6.0);
                         ui.scope(|ui| {
                             ui.set_max_width(260.0);
-                            ui.add(crate::components::para(
+                            ui.add(crate::components::muted_para(
+                                &p,
                                 network_choice::MAINNET_LOCKED_WHY,
                                 12.0,
-                                Weight::Regular,
-                                p.muted,
                             ));
                         });
                     }
@@ -283,9 +282,7 @@ impl App {
         };
         let name = crate::i18n::own(wallet.unwrap_or_default());
         let mut answer = None;
-        let closed = dialog_with_footer(
-            ui,
-            &mut self.a,
+        let closed = Dialog::titled(
             "network-switch",
             match to {
                 Network::Testnet => "testnet",
@@ -293,50 +290,37 @@ impl App {
             },
             title,
             440.0,
-            |ui, a, part| {
-                if part == Part::Footer {
-                    let mut close = false;
-                    // Signing out cannot be undone here: «Cancel» first (the designer, N2d).
-                    button_row_destructive(ui, |ui| {
-                        if button(
-                            ui,
-                            a,
-                            tr!("Cancel"),
-                            crate::components::ButtonKind::Ghost,
-                            None,
-                        )
-                        .clicked()
-                        {
-                            close = true;
-                        }
-                        if button(ui, a, go, crate::components::ButtonKind::Primary, None).clicked()
-                        {
-                            answer = Some(to);
-                        }
-                    });
-                    return close;
+        )
+        .show(ui, &mut self.a, |ui, a, part| {
+            if part == Part::Footer {
+                let mut close = false;
+                // Signing out cannot be undone here: «Cancel» first (the designer, N2d).
+                let pressed = DialogFooter::new(tr!("Cancel"), go)
+                    .destructive()
+                    .show(ui, a);
+                if pressed == Pressed::Cancel {
+                    close = true;
                 }
-                ui.spacing_mut().item_spacing.y = 16.0;
-                ui.add(crate::components::para(
-                    &fill(words, &[&name]),
-                    13.0,
-                    Weight::Regular,
-                    p.text,
-                ));
-                if to == Network::Mainnet {
-                    notice(
-                        ui,
-                        a,
-                        "warning",
-                        p.accent,
-                        tr!(
-                            "Mainnet means real DASH. This is a beta: keep only small amounts here."
-                        ),
-                    );
+                if pressed == Pressed::Action {
+                    answer = Some(to);
                 }
-                false
-            },
-        );
+                return close;
+            }
+            ui.spacing_mut().item_spacing.y = 16.0;
+            ui.add(crate::components::text_para(
+                &p,
+                &fill(words, &[&name]),
+                13.0,
+            ));
+            if to == Network::Mainnet {
+                warning_notice(
+                    ui,
+                    a,
+                    tr!("Mainnet means real DASH. This is a beta: keep only small amounts here."),
+                );
+            }
+            false
+        });
         if closed {
             self.settings.switch_to = None;
         }
@@ -361,24 +345,15 @@ impl App {
             name(here).to_lowercase(),
         );
         let back = format!(tr!("Back to {}"), name(here).to_lowercase());
-        let closed = dialog_with_footer(
+        let closed = Dialog::titled("network-held", "warning", name(to), 420.0).show(
             ui,
             &mut self.a,
-            "network-held",
-            "warning",
-            name(to),
-            420.0,
             |ui, a, part| {
                 if part == Part::Footer {
                     return button(ui, a, &back, crate::components::ButtonKind::Primary, None)
                         .clicked();
                 }
-                ui.add(crate::components::para(
-                    &words,
-                    13.0,
-                    Weight::Regular,
-                    p.text,
-                ));
+                ui.add(crate::components::text_para(&p, &words, 13.0));
                 false
             },
         );
@@ -402,13 +377,9 @@ impl App {
             name(here).to_lowercase(),
         );
         let title = format!(tr!("Could not switch to {}"), name(to).to_lowercase());
-        let closed = dialog_with_footer(
+        let closed = Dialog::titled("network-failed", "warning", &title, 420.0).show(
             ui,
             &mut self.a,
-            "network-failed",
-            "warning",
-            &title,
-            420.0,
             |ui, a, part| {
                 if part == Part::Footer {
                     return button(
@@ -420,12 +391,7 @@ impl App {
                     )
                     .clicked();
                 }
-                ui.add(crate::components::para(
-                    &words,
-                    13.0,
-                    Weight::Regular,
-                    p.text,
-                ));
+                ui.add(crate::components::text_para(&p, &words, 13.0));
                 false
             },
         );

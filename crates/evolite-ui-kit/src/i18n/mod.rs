@@ -86,7 +86,7 @@ impl Lang {
         static NAMES: OnceLock<serde_json::Map<String, serde_json::Value>> = OnceLock::new();
         NAMES
             .get_or_init(|| {
-                serde_json::from_str(include_str!("../../locales/languages.json"))
+                serde_json::from_str(include_str!("../../../evolite-ui/locales/languages.json"))
                     .unwrap_or_default()
             })
             .get(self.code())
@@ -108,20 +108,20 @@ impl Lang {
     fn catalog_json(self) -> Option<&'static str> {
         Some(match self {
             Lang::En => return None,
-            Lang::Ru => include_str!("../../locales/ru.json"),
-            Lang::ZhHans => include_str!("../../locales/zh-Hans.json"),
-            Lang::Hi => include_str!("../../locales/hi.json"),
-            Lang::Es => include_str!("../../locales/es.json"),
-            Lang::Fr => include_str!("../../locales/fr.json"),
-            Lang::Ar => include_str!("../../locales/ar.json"),
-            Lang::PtBr => include_str!("../../locales/pt-BR.json"),
-            Lang::Id => include_str!("../../locales/id.json"),
-            Lang::De => include_str!("../../locales/de.json"),
-            Lang::Ja => include_str!("../../locales/ja.json"),
-            Lang::Tr => include_str!("../../locales/tr.json"),
-            Lang::Ko => include_str!("../../locales/ko.json"),
-            Lang::Vi => include_str!("../../locales/vi.json"),
-            Lang::Uk => include_str!("../../locales/uk.json"),
+            Lang::Ru => include_str!("../../../evolite-ui/locales/ru.json"),
+            Lang::ZhHans => include_str!("../../../evolite-ui/locales/zh-Hans.json"),
+            Lang::Hi => include_str!("../../../evolite-ui/locales/hi.json"),
+            Lang::Es => include_str!("../../../evolite-ui/locales/es.json"),
+            Lang::Fr => include_str!("../../../evolite-ui/locales/fr.json"),
+            Lang::Ar => include_str!("../../../evolite-ui/locales/ar.json"),
+            Lang::PtBr => include_str!("../../../evolite-ui/locales/pt-BR.json"),
+            Lang::Id => include_str!("../../../evolite-ui/locales/id.json"),
+            Lang::De => include_str!("../../../evolite-ui/locales/de.json"),
+            Lang::Ja => include_str!("../../../evolite-ui/locales/ja.json"),
+            Lang::Tr => include_str!("../../../evolite-ui/locales/tr.json"),
+            Lang::Ko => include_str!("../../../evolite-ui/locales/ko.json"),
+            Lang::Vi => include_str!("../../../evolite-ui/locales/vi.json"),
+            Lang::Uk => include_str!("../../../evolite-ui/locales/uk.json"),
         })
     }
 }
@@ -152,6 +152,13 @@ pub fn for_locale(locale: &str) -> Lang {
 
 /// The system's language (Windows: the user's locale; elsewhere `LC_ALL`, `LANG`), as the
 /// interface starts before the person chose one.
+#[cfg_attr(
+    windows,
+    allow(
+        unsafe_code,
+        reason = "GetUserDefaultLocaleName: the user's locale, an OS call"
+    )
+)]
 pub fn system() -> Lang {
     #[cfg(windows)]
     {
@@ -181,21 +188,21 @@ pub fn system() -> Lang {
 }
 
 /// English (the source) until the person's or the system's language is set.
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test-hooks")))]
 static CURRENT: AtomicU8 = AtomicU8::new(1);
 
 // One language per test thread: an app test (kittest, `--lang ru`) switches its own and no
 // other test running beside it reads that one instead of English. The app draws on the thread
 // that runs it, as egui_kittest does.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-hooks"))]
 thread_local! {
     static CURRENT: AtomicU8 = const { AtomicU8::new(1) };
 }
 
 fn load() -> u8 {
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "test-hooks")))]
     return CURRENT.load(Ordering::Relaxed);
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-hooks"))]
     return CURRENT.with(|c| c.load(Ordering::Relaxed));
 }
 
@@ -212,9 +219,9 @@ pub fn rtl() -> bool {
 
 /// Switches the interface language; screens follow on the next frame.
 pub fn set(lang: Lang) {
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "test-hooks")))]
     CURRENT.store(lang.index(), Ordering::Relaxed);
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-hooks"))]
     CURRENT.with(|c| c.store(lang.index(), Ordering::Relaxed));
 }
 
@@ -429,7 +436,7 @@ fn mirror(c: char) -> char {
 
 /// A letter written right to left, before joining or after it (the presentation forms
 /// [`visual`] puts on screen).
-pub(crate) fn is_rtl_char(c: char) -> bool {
+pub fn is_rtl_char(c: char) -> bool {
     is_arabic(c) || matches!(c, '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
 }
 

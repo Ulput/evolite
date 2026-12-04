@@ -33,40 +33,6 @@ fn open_pin(kit: &mut Kit) {
     });
 }
 
-fn retype(kit: &mut Kit, label: &str, text: &str) {
-    kit.get_by_role_and_label(Role::TextInput, label).click();
-    kit.run_steps(2);
-    for _ in 0..12 {
-        kit.key_press(egui::Key::Backspace);
-    }
-    kit.get_by_role_and_label(Role::TextInput, label)
-        .type_text(text);
-    kit.run_steps(2);
-}
-
-/// The password typed and the window's main button pressed.
-fn sign(kit: &mut Kit, label: &str) {
-    // A tall window scrolls at the kit's size: the field brought into view, or the click
-    // misses it and the password is never typed.
-    kit.get_by_role(Role::PasswordInput).scroll_to_me();
-    kit.run_steps(3);
-    kit.get_by_role(Role::PasswordInput).click();
-    kit.run_steps(2);
-    kit.get_by_role(Role::PasswordInput).type_text("demo");
-    kit.run_steps(2);
-    wait_for(kit, "the button", |kit| {
-        !button(kit, label).accesskit_node().is_disabled()
-    });
-    button(kit, label).click();
-}
-
-/// The card's button brought into view (the window scrolls at the kit's size), then clicked.
-fn press(kit: &mut Kit, label: &str) {
-    button(kit, label).scroll_to_me();
-    kit.run_steps(3);
-    button(kit, label).click();
-}
-
 fn active(kit: &Kit, label: &str) -> bool {
     !button(kit, label).accesskit_node().is_disabled()
 }
@@ -170,7 +136,7 @@ fn the_one_copys_credits_stay_as_signed_while_the_price_change_runs() {
         .map(|w| w.balances.credits)
         .expect("a wallet");
     let dropped = credits / 2;
-    super::identity_pool::with_wallet(&mut kit, move |w| w.balances.credits = dropped);
+    with_wallet(&mut kit, move |w| w.balances.credits = dropped);
     kit.run_steps(3);
     assert_eq!(
         line(&kit).as_deref(),

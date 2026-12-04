@@ -14,19 +14,6 @@ fn drawn_now(kit: &mut Kit) -> Option<crate::components::DialogSeen> {
     dialog_seen(&kit.ctx).filter(|d| Some(d.pass) != before)
 }
 
-fn type_password(kit: &mut Kit, password: &str) {
-    kit.query_all_by_role(Role::PasswordInput)
-        .next()
-        .expect("the password field")
-        .click();
-    kit.run_steps(2);
-    kit.query_all_by_role(Role::PasswordInput)
-        .next()
-        .expect("the password field")
-        .type_text(password);
-    kit.run_steps(2);
-}
-
 /// TECH-paid-once-gaps: the presets whose act is off by design — each said why. Their dialogs
 /// pay in other presets; any other paying dialog whose act stays off fails the test (a dialog
 /// the test does not reach is a gap, not a pass).
@@ -82,7 +69,7 @@ pub(super) fn fill_the_dialog(kit: &mut Kit, rect: egui::Rect) {
         })
         .collect();
     for (at, text) in fields {
-        click_at(kit, at);
+        click_at(kit, at, 3);
         kit.event(egui::Event::Text(text.into()));
         kit.run_steps(3);
     }
@@ -95,7 +82,7 @@ pub(super) fn fill_the_dialog(kit: &mut Kit, rect: egui::Rect) {
         .map(centre)
         .collect();
     for at in ticks {
-        click_at(kit, at);
+        click_at(kit, at, 3);
     }
 }
 
@@ -115,7 +102,7 @@ fn overwrite_the_dialog(kit: &mut Kit, rect: egui::Rect) {
         })
         .collect();
     for (at, text) in fields {
-        click_at(kit, at);
+        click_at(kit, at, 3);
         kit.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
         kit.run_steps(1);
         kit.event(egui::Event::Text(text.into()));
@@ -149,21 +136,6 @@ fn label_at(kit: &Kit, rect: egui::Rect) -> String {
         })
         .and_then(|b| b.accesskit_node().label())
         .unwrap_or_default()
-}
-
-/// A real click (pointer events) at `at`.
-pub(super) fn click_at(kit: &mut Kit, at: egui::Pos2) {
-    kit.hover_at(at);
-    kit.run_steps(1);
-    for pressed in [true, false] {
-        kit.event(egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Default::default(),
-        });
-    }
-    kit.run_steps(3);
 }
 
 #[test]
@@ -226,7 +198,7 @@ fn a_paying_dialog_never_offers_to_pay_again_after_it_went_through() {
         }
         if seen.spends && seen.spend_ready.is_none() {
             for at in choices(&kit, seen.rect) {
-                click_at(&mut kit, at);
+                click_at(&mut kit, at, 3);
                 settle(&mut kit);
                 // A choice may ask for its own field or tick.
                 fill_the_dialog(&mut kit, seen.rect);
@@ -279,7 +251,7 @@ fn a_paying_dialog_never_offers_to_pay_again_after_it_went_through() {
             let Some(button) = at else { break };
             pay = label_at(&kit, button);
             pays.push(pay.clone());
-            click_at(&mut kit, button.center());
+            click_at(&mut kit, button.center(), 3);
             let started = std::time::Instant::now();
             while kit.state().last_done.is_none() && started.elapsed() < STEP {
                 std::thread::sleep(std::time::Duration::from_millis(5));
@@ -356,7 +328,7 @@ fn a_paying_dialog_never_offers_to_pay_again_after_it_went_through() {
                 {
                     let again = label_at(&kit, button);
                     kit.state_mut().last_done = None;
-                    click_at(&mut kit, button.center());
+                    click_at(&mut kit, button.center(), 3);
                     let started = std::time::Instant::now();
                     while kit.state().last_done.is_none() && started.elapsed() < STEP {
                         std::thread::sleep(std::time::Duration::from_millis(5));

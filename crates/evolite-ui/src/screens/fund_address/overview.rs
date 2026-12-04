@@ -3,18 +3,16 @@
 
 use super::{FundAddressState, FundForm};
 use crate::components::{
-    Assets, ButtonKind, Part, StepState, button, button_enabled, dialog, divider, field_label,
-    kv_row, notice, notice_closable, numbered_step_at, numbered_step_then,
+    Assets, ButtonKind, Dialog, DialogFooter, Part, Pressed, StepState, button, divider,
+    field_label, kv_row, muted_txt, notice_closable, numbered_step_at, numbered_step_then,
+    warning_notice,
 };
 use crate::context::Ctx;
-use crate::screens::{Screen, txt};
+use crate::format::{Precision, amount as dash, amount_as};
+use crate::screens::Screen;
 use crate::theme::{Weight, mono};
 use egui::Ui;
-use evolite_api::{Duffs, Spend, Wallet};
-
-fn dash(d: Duffs) -> String {
-    crate::format::amount(d)
-}
+use evolite_api::{Spend, Wallet};
 
 impl FundAddressState {
     /// «Top up from Core ›» on the Platform address tile: opens the form.
@@ -39,7 +37,6 @@ impl FundAddressState {
 /// the answer (25, or why not), and the dialogs (22/22b, 23, 24b).
 pub fn on_overview(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut FundAddressState) {
     let wallet = cx.wallet().clone();
-    let p = a.p;
     let mut asked = Vec::new();
     match state.result() {
         Some((duffs, Ok(()))) => {
@@ -75,11 +72,9 @@ pub fn on_overview(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut FundAd
     if let Some(unfinished) = &wallet.unfinished_address_top_up
         && state.running().is_none()
     {
-        notice(
+        warning_notice(
             ui,
             a,
-            "warning",
-            p.accent,
             &format!(
                 tr!(
                     "The top-up of the Platform address stopped: {} are already locked in Core. Continue — no new money is needed."
@@ -111,15 +106,14 @@ fn steps_dialog(ui: &mut Ui, a: &mut Assets, state: &mut FundAddressState, walle
     // Step 1 is done once the lock is made: the snapshot holds it, not taken yet.
     let locked = wallet.unfinished_address_top_up.as_ref().map(|u| u.locked);
     let current = Some(if locked.is_some() { 2 } else { 1 });
-    let mut hide = false;
-    let close = dialog(
-        ui,
-        a,
+    let shell = Dialog::titled(
         "fund-address-steps",
         "top-up",
         tr!("Topping up the Platform address"),
         464.0,
-        |ui, a| {
+    )
+    .hide_top(tr!("Hide"));
+    let close = shell.show_middle(ui, a, |ui, a| {
             let p = a.p;
             numbered_step_at(
                 ui,
@@ -164,22 +158,10 @@ fn steps_dialog(ui: &mut Ui, a: &mut Assets, state: &mut FundAddressState, walle
                 },
             );
             divider(ui, &p);
-            ui.label(txt(
-                tr!("You can hide the window: the top-up goes on. If the connection drops after step 1, the money is not lost: evolite shows “Continue” on the Overview and finishes from the same place."),
-                12.0,
-                Weight::Regular,
-                p.muted,
-            ));
-            // At the right, as the dialogs' buttons (frame 23).
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                if button(ui, a, tr!("Hide"), ButtonKind::Secondary, None).clicked() {
-                    hide = true;
-                }
-            });
+            ui.label(muted_txt(&p, tr!("You can hide the window: the top-up goes on. If the connection drops after step 1, the money is not lost: evolite shows “Continue” on the Overview and finishes from the same place."), 12.0));
             false
-        },
-    );
-    if close || hide {
+        });
+    if close {
         state.steps_open = false;
     }
 }
@@ -199,14 +181,14 @@ fn resume_dialog(
     };
     let ask = wallet.password_each_send;
     let mut go = false;
-    let close = crate::components::dialog_with_summary(
-        ui,
-        a,
+    let shell = crate::components::Dialog::titled(
         "fund-address-resume",
         "top-up",
         tr!("Continue the top-up"),
         464.0,
-        |ui, a, part| {
+    )
+    .summary();
+    let close = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
             // BUG-249: what is agreed to, pinned over the password: what arrives at the address
             // and what Platform keeps of the lock.
@@ -226,7 +208,7 @@ fn resume_dialog(
                     ui,
                     &p,
                     tr!("Processing on Platform"),
-                    &format!("≈ {}", dash(on_top)),
+                    &amount_as(on_top, Precision::About),
                     value,
                 );
                 // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
@@ -241,35 +223,27 @@ fn resume_dialog(
                         .field(ui, &p, "fund-address-resume-password", ask);
                 let ready = state.resume.password.ready(ask);
                 let mut close = false;
-                crate::components::button_row_spend(ui, |ui| {
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    if button_enabled(
-                        ui,
-                        a,
-                        tr!("Sign and continue"),
-                        ButtonKind::Primary,
-                        None,
-                        ready,
-                    )
-                    .clicked()
-                        || (entered && ready)
-                    {
-                        go = true;
-                    }
-                });
+                let pressed = DialogFooter::new(tr!("Cancel"), tr!("Sign and continue"))
+                    .spend()
+                    .ready(ready)
+                    .entered(entered)
+                    .show(ui, a);
+                if pressed == Pressed::Cancel {
+                    close = true;
+                }
+                if pressed == Pressed::Action {
+                    go = true;
+                }
                 return close;
             }
             ui.add(
-                crate::components::para(
+                crate::components::muted_para(
+                    &p,
                     &format!(
                         tr!("{} are already locked in Core for this wallet's Platform address. evolite sends this lock to Platform — no new money is needed."),
                         dash(unfinished.locked)
                     ),
                     13.0,
-                    Weight::Regular,
-                    p.muted,
                 )
                 .line_height(20.0),
             );
@@ -281,17 +255,11 @@ fn resume_dialog(
                     .font(mono(13.0, Weight::Medium))
                     .color(p.text),
             );
-            ui.label(txt(
-                tr!("Whatever is not needed stays on the address."),
-                12.0,
-                Weight::Regular,
-                p.muted,
-            ));
+            ui.label(muted_txt(&p, tr!("Whatever is not needed stays on the address."), 12.0));
             // As far from the password as 22b's groups are (the designer).
             ui.add_space(8.0);
             false
-        },
-    );
+        });
     if go {
         let expected = unfinished.locked.saturating_sub(unfinished.on_top);
         state.close_result();

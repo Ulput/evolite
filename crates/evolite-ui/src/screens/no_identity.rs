@@ -7,7 +7,6 @@
 use crate::components::{Assets, ButtonKind, button};
 use crate::context::Ctx;
 use crate::screens::Screen;
-use crate::theme::Weight;
 use egui::Ui;
 use evolite_api::{IdentitySearch, Wallet};
 
@@ -96,17 +95,12 @@ pub(crate) fn draw(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, needs: Needs, offe
         } else {
             needs.title()
         };
-        let resp = ui.label(super::txt(title, 20.0, Weight::SemiBold, p.text));
+        let resp = ui.label(crate::components::semibold_txt(&p, title, 20.0));
         // Read first, as the screen's heading.
         ui.ctx().accesskit_node_builder(resp.id, |node| {
             node.set_role(egui::accesskit::Role::Heading);
         });
-        ui.add(crate::components::para(
-            needs.line(),
-            14.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        ui.add(crate::components::muted_para(&p, needs.line(), 14.0));
         if searching || (unfinished && !offer) {
             return;
         }
@@ -117,11 +111,9 @@ pub(crate) fn draw(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, needs: Needs, offe
             && !unfinished
         {
             if offer {
-                crate::components::notice(
+                crate::components::warning_notice(
                     ui,
                     a,
-                    "warning",
-                    p.accent,
                     &format!(
                         tr!(
                             "Could not ask Platform about this phrase's identities ({why}). evolite will try again by itself."

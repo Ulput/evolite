@@ -5,7 +5,7 @@
 //! through [`IdentityState::open_contest`] (AC-T21).
 
 use super::*;
-use crate::components::{Part, dialog_with_summary};
+use crate::components::{Dialog, Part, info_notice};
 use evolite_api::NameState;
 
 /// What was clicked on the card this frame.
@@ -78,24 +78,26 @@ pub(super) fn contest_card(
         state: name.state,
     };
     let flow = &mut state.link_flow;
-    let close = dialog_with_summary(ui, a, "contest", "vote", &title, 520.0, |ui, a, part| {
-        let p = a.p;
-        // BUG-249: what is agreed to when the link is written again, pinned over the password:
-        // the link, and that only it is paid.
-        if part == Part::Summary {
-            if retry.is_some() {
-                link_lines(ui, &p, &contest);
-                // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
-                flow.password.summary_tick(ui, &p);
+    let close = Dialog::titled("contest", "vote", &title, 520.0)
+        .summary()
+        .show(ui, a, |ui, a, part| {
+            let p = a.p;
+            // BUG-249: what is agreed to when the link is written again, pinned over the password:
+            // the link, and that only it is paid.
+            if part == Part::Summary {
+                if retry.is_some() {
+                    link_lines(ui, &p, &contest);
+                    // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+                    flow.password.summary_tick(ui, &p);
+                }
+                return false;
             }
-            return false;
-        }
-        if part == Part::Footer {
-            return card_footer(ui, a, flow, &buttons, &mut clicks);
-        }
-        card_body(ui, a, id, name, &contest, retry.is_none(), now);
-        false
-    });
+            if part == Part::Footer {
+                return card_footer(ui, a, flow, &buttons, &mut clicks);
+            }
+            card_body(ui, a, id, name, &contest, retry.is_none(), now);
+            false
+        });
     if clicks.relink
         && let Some(url) = retry
     {
@@ -208,7 +210,11 @@ fn card_body(
     let p = a.p;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        let (icon, chip_label, verified) = state_chip(name.state);
+        let StateChip {
+            icon,
+            label: chip_label,
+            verified,
+        } = state_chip(name.state);
         crate::components::chip(ui, a, icon, chip_label, verified);
         ui.label(text(
             &super::contest::when_line(name, now.timestamp()),
@@ -235,11 +241,9 @@ fn card_body(
     }
     divider(ui, &p);
     contender_rows(ui, &p, id, name.state, contest);
-    notice(
+    info_notice(
         ui,
         a,
-        "info",
-        p.muted,
         tr!(
             "The most votes win. If more vote against all than for the leader, the name is blocked. On a tie the earliest request gets it."
         ),
@@ -359,12 +363,40 @@ fn contender_rows(
 }
 
 /// The state's chip: its icon, words, and whether it is drawn as verified.
-fn state_chip(state: NameState) -> (&'static str, &'static str, bool) {
+fn state_chip(state: NameState) -> StateChip {
     match state {
-        NameState::Voting { .. } => ("vote", tr!("Vote"), true),
-        NameState::AwaitingResult { .. } => ("pending", tr!("Waiting for the result"), false),
-        NameState::Won { .. } | NameState::Registered => ("confirmed", tr!("Won"), true),
-        NameState::Lost { .. } => ("username", tr!("Went to another"), false),
-        NameState::Locked { .. } => ("warning", tr!("Blocked"), false),
+        NameState::Voting { .. } => StateChip {
+            icon: "vote",
+            label: tr!("Vote"),
+            verified: true,
+        },
+        NameState::AwaitingResult { .. } => StateChip {
+            icon: "pending",
+            label: tr!("Waiting for the result"),
+            verified: false,
+        },
+        NameState::Won { .. } | NameState::Registered => StateChip {
+            icon: "confirmed",
+            label: tr!("Won"),
+            verified: true,
+        },
+        NameState::Lost { .. } => StateChip {
+            icon: "username",
+            label: tr!("Went to another"),
+            verified: false,
+        },
+        NameState::Locked { .. } => StateChip {
+            icon: "warning",
+            label: tr!("Blocked"),
+            verified: false,
+        },
     }
+}
+
+/// A name state's chip, by [`state_chip`].
+struct StateChip {
+    icon: &'static str,
+    label: &'static str,
+    /// Drawn as verified.
+    verified: bool,
 }

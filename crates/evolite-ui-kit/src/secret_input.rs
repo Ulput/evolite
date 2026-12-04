@@ -14,19 +14,19 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test-hooks")))]
 static WANTED: AtomicBool = AtomicBool::new(false);
 
 // One request per test thread, as `capture::WANTED`.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-hooks"))]
 thread_local! {
     static WANTED: AtomicBool = const { AtomicBool::new(false) };
 }
 
 fn wanted<T>(f: impl FnOnce(&AtomicBool) -> T) -> T {
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "test-hooks")))]
     return f(&WANTED);
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-hooks"))]
     return WANTED.with(f);
 }
 
@@ -46,13 +46,13 @@ pub fn take() -> bool {
 /// false when the system has no such call or refused.
 pub fn apply(frame: &eframe::Frame, secret: bool) -> bool {
     // A test's window has no handle: it records the scope asked for (`applied`) and is done.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-hooks"))]
     {
         let _ = frame;
         APPLIED.with(|a| a.set(Some(secret)));
         true
     }
-    #[cfg(all(windows, not(test)))]
+    #[cfg(all(windows, not(any(test, feature = "test-hooks"))))]
     {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
         let Ok(handle) = frame.window_handle() else {
@@ -65,7 +65,7 @@ pub fn apply(frame: &eframe::Frame, secret: bool) -> bool {
         let scope = if secret { 31 } else { 0 };
         set_input_scope(win.hwnd.get(), scope)
     }
-    #[cfg(all(not(windows), not(test)))]
+    #[cfg(all(not(windows), not(any(test, feature = "test-hooks"))))]
     {
         let _ = (frame, secret);
         false
@@ -73,20 +73,24 @@ pub fn apply(frame: &eframe::Frame, secret: bool) -> bool {
 }
 
 // The last scope `apply` was asked for on this test thread: `Some(true)` a password's.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-hooks"))]
 thread_local! {
     static APPLIED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
 /// The input scope the app last asked for on this test thread (`Some(true)`: a password's).
-#[cfg(all(test, demo_core, feature = "dev-tools"))]
+#[cfg(feature = "test-hooks")]
 pub fn applied() -> Option<bool> {
     APPLIED.with(|a| a.get())
 }
 
 /// msctf's `SetInputScope(HWND, InputScope) -> HRESULT`, looked up at run time: neither
 /// windows-sys 0.61 nor windows 0.62 binds it, and msctf.dll is on every Windows since Vista.
-#[cfg(all(windows, not(test)))]
+#[cfg(all(windows, not(any(test, feature = "test-hooks"))))]
+#[allow(
+    unsafe_code,
+    reason = "msctf's SetInputScope, looked up and called: an OS call"
+)]
 fn set_input_scope(hwnd: isize, scope: i32) -> bool {
     use std::sync::OnceLock;
     use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};

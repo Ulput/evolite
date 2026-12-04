@@ -2,11 +2,11 @@
 //! footer.
 
 use super::*;
+use crate::components::{confirmed_notice, danger_txt, kv_mono, muted_txt};
 
 /// «Unshield from the pool» gone through: the answer and «Done» in the footer, nothing else.
 /// Returns whether «Done» was pressed.
 pub(super) fn unshield_done(ui: &mut Ui, a: &mut Assets, part: Part, to: UnshieldTo) -> bool {
-    let p = a.p;
     match part {
         Part::Summary => false,
         Part::Footer => {
@@ -17,7 +17,7 @@ pub(super) fn unshield_done(ui: &mut Ui, a: &mut Assets, part: Part, to: Unshiel
             close
         }
         _ => {
-            notice(ui, a, "confirmed", p.accent, unshielded(to));
+            confirmed_notice(ui, a, unshielded(to));
             false
         }
     }
@@ -35,12 +35,11 @@ pub(super) fn unshield_summary(
     let p = a.p;
     // The pool's fee is promised at most, as the top-up from the pool says it: the network took
     // 0.00114359 of a declared 0.0011436, whichever way out.
-    kv_row(
+    kv_mono(
         ui,
         &p,
         tr!("Platform fee"),
         &format!(tr!("up to ≈ {}"), crate::format::amount(fee)),
-        mono(13.0, Weight::Medium),
     );
     // The app's one «Hide amounts», at the one balance shown (BUG-73).
     crate::components::kv_row_eye(
@@ -56,70 +55,85 @@ pub(super) fn unshield_summary(
 
 /// The unshield's footer: the password when each payment asks it, «Cancel» and «Unshield»,
 /// which sends the move. Returns whether «Cancel» was pressed.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn unshield_footer(
     ui: &mut Ui,
     a: &mut Assets,
     cx: &mut Ctx,
     state: &mut PoolState,
-    busy: bool,
-    to: UnshieldTo,
-    fits: bool,
-    amount: Option<Duffs>,
-    left_now: Option<Duffs>,
+    plan: UnshieldPlan,
 ) -> bool {
+    let UnshieldPlan {
+        busy,
+        to,
+        fits,
+        amount,
+        left_now,
+    } = plan;
     let p = a.p;
     let mut close = false;
     let ask = password_asked(cx.snap) && !busy;
     let entered = state.flow.password.field(ui, &p, "unshield-password", ask);
-    crate::components::button_row_spend(ui, |ui| {
-        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-            close = true;
-        }
-        // BUG-177: the same for an unshield just done.
-        let done = matches!(result_of(&state.result, PoolMove::Unshield), Some(Ok(())));
-        let ready = !busy && !done && fits && state.flow.password.ready(ask);
-        let label = if busy {
-            tr!("Unshielding…")
-        } else {
-            tr!("Unshield")
+    // BUG-177: the same for an unshield just done.
+    let done = matches!(result_of(&state.result, PoolMove::Unshield), Some(Ok(())));
+    let ready = !busy && !done && fits && state.flow.password.ready(ask);
+    let pressed = DialogFooter::new(tr!("Cancel"), tr!("Unshield"))
+        .spend()
+        .busy(busy, tr!("Unshielding…"))
+        .ready(ready)
+        .entered(entered)
+        .show(ui, a);
+    if pressed == Pressed::Cancel {
+        close = true;
+    }
+    if pressed == Pressed::Action
+        && let Some(amount) = amount
+    {
+        let op = match to {
+            UnshieldTo::Identity => Spend::TopUpFromPool { amount },
+            UnshieldTo::PlatformAddress => Spend::Unshield { amount },
+            // FEAT-0049 r1: the core takes an unused address of the wallet's
+            // change chain, not the one «Receive» shows.
+            UnshieldTo::Core => Spend::UnshieldToCore { amount },
         };
-        if (button_enabled(ui, a, label, ButtonKind::Primary, None, ready).clicked()
-            || (entered && ready))
-            && let Some(amount) = amount
-        {
-            let op = match to {
-                UnshieldTo::Identity => Spend::TopUpFromPool { amount },
-                UnshieldTo::PlatformAddress => Spend::Unshield { amount },
-                // FEAT-0049 r1: the core takes an unused address of the wallet's
-                // change chain, not the one «Receive» shows.
-                UnshieldTo::Core => Spend::UnshieldToCore { amount },
-            };
-            if let Some(command) = state.flow.command(op, ask, PoolMove::Unshield) {
-                cx.send(command);
-                state.progress = Some(0.0);
-                state.result = None;
-                // BUG-318: what it was signed with, kept while it runs.
-                state.signed = Some((left_now, Some(amount)));
-            }
+        if let Some(command) = state.flow.command(op, ask, PoolMove::Unshield) {
+            cx.send(command);
+            state.progress = Some(0.0);
+            state.result = None;
+            // BUG-318: what it was signed with, kept while it runs.
+            state.signed = Some((left_now, Some(amount)));
         }
-    });
+    }
     close
+}
+
+/// What the unshield's footer acts on, as the dialog's middle reckoned it.
+#[derive(Clone, Copy)]
+pub(super) struct UnshieldPlan {
+    /// A move is running.
+    pub(super) busy: bool,
+    pub(super) to: UnshieldTo,
+    /// The amount fits in the pool with the fee.
+    pub(super) fits: bool,
+    pub(super) amount: Option<Duffs>,
+    /// What is left in the pool after, kept with the move as it is signed.
+    pub(super) left_now: Option<Duffs>,
 }
 
 /// «Where to»: Core, the identity's credits or (advanced) the Platform address, and the
 /// target named under the choice.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn unshield_where_to(
     ui: &mut Ui,
     p: &crate::theme::Palette,
     state: &mut PoolState,
-    wallet: &Wallet,
-    identity: Option<&str>,
-    to: UnshieldTo,
-    advanced: bool,
-    busy: bool,
+    view: WhereTo,
 ) {
+    let WhereTo {
+        wallet,
+        identity,
+        to,
+        advanced,
+        busy,
+    } = view;
     ui.spacing_mut().item_spacing.y = 8.0;
     field_label(ui, p, tr!("Where to"));
     let mut places = vec![UnshieldTo::Core, UnshieldTo::Identity];
@@ -165,13 +179,21 @@ pub(super) fn unshield_where_to(
     }
     // The customer's Q16: a withdrawal Platform pays out later.
     if to == UnshieldTo::Core {
-        ui.label(txt(
-            tr!("Arrives on Core in a few minutes"),
-            12.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        ui.label(muted_txt(p, tr!("Arrives on Core in a few minutes"), 12.0));
     }
+}
+
+/// What «Where to» shows besides the dialog's state.
+#[derive(Clone, Copy)]
+pub(super) struct WhereTo<'a> {
+    pub(super) wallet: &'a Wallet,
+    /// The identity's name as shown, when the wallet has one.
+    pub(super) identity: Option<&'a str>,
+    pub(super) to: UnshieldTo,
+    /// The advanced features are on: the Platform address is offered.
+    pub(super) advanced: bool,
+    /// A move is running.
+    pub(super) busy: bool,
 }
 
 /// «Amount» with its «All» and, when it is more than the pool holds, the line saying so.
@@ -193,12 +215,7 @@ pub(super) fn unshield_amount_lines(
     forget_success(state, PoolMove::Unshield, &field);
     if can_judge(busy, result_of(&state.result, PoolMove::Unshield)) && left.is_some_and(|l| l < 0)
     {
-        ui.label(txt(
-            tr!("More than there is in the pool"),
-            12.0,
-            Weight::Regular,
-            p.danger,
-        ));
+        ui.label(danger_txt(p, tr!("More than there is in the pool"), 12.0));
     }
 }
 
@@ -229,21 +246,12 @@ pub(super) fn unshield_notes(ui: &mut Ui, a: &mut Assets, state: &PoolState, to:
     // A wrong password is said under its field, not as a failed move.
     let shown =
         result_of(&state.result, PoolMove::Unshield).filter(|_| !state.flow.password.is_wrong());
-    match shown {
-        Some(Err(CoreError::NotAvailable(why))) => notice(
-            ui,
-            a,
-            "info",
-            p.muted,
-            &format!(tr!("{why}. Nothing left the pool."), why = why),
+    let said = |e: &CoreError| match e {
+        CoreError::NotAvailable(why) => (
+            format!(tr!("{why}. Nothing left the pool."), why = why),
+            true,
         ),
-        Some(Err(e)) => error_notice(
-            ui,
-            a,
-            &crate::text::failed(tr!("Not unshielded"), e),
-            crate::text::error_details(e).as_deref(),
-        ),
-        Some(Ok(())) => notice(ui, a, "confirmed", p.accent, unshielded(to)),
-        None => {}
-    }
+        e => (crate::text::failed(tr!("Not unshielded"), e), false),
+    };
+    crate::components::answer_notice(ui, a, shown, unshielded(to), said);
 }

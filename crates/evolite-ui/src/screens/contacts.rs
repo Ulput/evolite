@@ -5,11 +5,12 @@
 
 use super::txt;
 use crate::components::{
-    Assets, ButtonKind, FieldKind, Part, avatar, button, button_enabled, button_row, card,
-    dialog_with_footer, dialog_with_header_and_footer, field_label, inner, kv_row, notice,
-    page_header, text_field,
+    Assets, ButtonKind, Dialog, DialogFooter, FieldKind, Part, Pressed, avatar, button,
+    button_enabled, button_row, card, danger_txt, field_label, info_notice, inner, kv_mono, kv_row,
+    muted_txt, notice, page_header, semibold_txt, text_field,
 };
 use crate::context::Ctx;
+use crate::format::{Precision, amount_as};
 use crate::text::{self, name_problem, plural};
 use crate::theme::{Weight, mono, sans};
 use chrono::{DateTime, Local};
@@ -21,7 +22,8 @@ use evolite_api::{
 
 mod add;
 use add::{
-    add_footer, add_summary, ask_resolution, name_answer, name_field, suggest_names, take_scan,
+    AddFooter, add_footer, add_summary, ask_resolution, name_answer, name_field, suggest_names,
+    take_scan,
 };
 
 mod profile;
@@ -347,7 +349,7 @@ fn need_row(
     ui.horizontal(|ui| {
         ui.set_min_height(34.0);
         ui.label(txt(what, 13.0, Weight::Medium, p.text));
-        ui.label(txt("·", 13.0, Weight::Regular, p.muted));
+        ui.label(muted_txt(p, "·", 13.0));
         ui.label(txt(state, 13.0, Weight::Regular, ink));
         if let Some(action) = action {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| action(ui));
@@ -388,11 +390,10 @@ fn needs_block(
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 6.0;
         ui.horizontal(|ui| {
-            ui.label(txt(
+            ui.label(semibold_txt(
+                &p,
                 &format!(tr!("What DashPay contacts need · {}"), me),
                 14.0,
-                Weight::SemiBold,
-                p.text,
             ));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(txt(
@@ -415,11 +416,10 @@ fn needs_block(
             need_row(ui, &p, tr!("Name"), no, Some(&mut name_action));
         }
         if !named {
-            ui.add(crate::components::para(
+            ui.add(crate::components::muted_para(
+                &p,
                 tr!("Without a name you are found only by id"),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
         }
         match row {
@@ -462,22 +462,20 @@ fn needs_block(
                 // R-2.3: another wallet's main key — the explanation, not the button.
                 Err(refusal) => {
                     ui.add(
-                        crate::components::para(
+                        crate::components::muted_para(
+                            &p,
                             &evolite_core::key_refusal::words(refusal),
                             12.0,
-                            Weight::Regular,
-                            p.muted,
                         )
                         .line_height(16.0),
                     );
                 }
                 Ok(_) if short => {
                     ui.horizontal(|ui| {
-                        ui.label(txt(
+                        ui.label(danger_txt(
+                            &p,
                             &format!(tr!("≈ {} of credits needed"), crate::format::amount(fee)),
                             12.0,
-                            Weight::Regular,
-                            p.danger,
                         ));
                         top_up = button(ui, a, tr!("Top up"), ButtonKind::Ghost, None).clicked();
                     });
@@ -655,25 +653,23 @@ pub fn contacts(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut ContactsS
             }
 
             if !requests.is_empty() {
-                ui.label(txt(
+                ui.label(semibold_txt(
+                    &p,
                     &format!(
                         tr!("Requests · {}"),
                         counted(requests.len(), all_requests.len())
                     ),
                     15.0,
-                    Weight::SemiBold,
-                    p.text,
                 ));
                 list(ui, a, total, &requests, now, state, &mut asked);
             }
-            ui.label(txt(
+            ui.label(semibold_txt(
+                &p,
                 &format!(tr!("Contacts · {}"), counted(known.len(), all_known.len())),
                 15.0,
-                Weight::SemiBold,
-                p.text,
             ));
             if known.is_empty() && !searching {
-                no_contacts_card(ui, &p, total);
+                no_contacts_card(ui, a, total);
             } else if !known.is_empty() {
                 list(ui, a, total, &known, now, state, &mut asked);
             }
@@ -925,31 +921,27 @@ fn profile_dialog(
     let name = shown_name(c);
     let mut pay = false;
     let mut resend = false;
-    let close = dialog_with_header_and_footer(
-        ui,
-        a,
-        "contact-profile",
-        464.0,
-        |ui, a| profile_header(ui, a, c, &name, asked),
-        |ui, a, part| {
-            let p = a.p;
-            if part == Part::Footer {
-                // The footer (BUG-122): always in the window.
-                return profile_footer(ui, a, c, &mut pay);
-            }
-            about_block(ui, a, &c.profile);
-            let value = mono(13.0, Weight::Medium);
-            profile_dates(ui, a, c, rescan, &value);
-            if c.state == ContactState::Established {
-                profile_payments(ui, &p, c, activity, now, &value);
-            }
-            if let Some(at) = c.profile.updated_at {
-                kv_row(ui, &p, tr!("Profile updated"), &text::date_long(at), value);
-            }
-            resend |= profile_notices(ui, a, c, state);
-            false
-        },
-    );
+    let close = Dialog::headed("contact-profile", 464.0, |ui, a| {
+        profile_header(ui, a, c, &name, asked)
+    })
+    .show(ui, a, |ui, a, part| {
+        let p = a.p;
+        if part == Part::Footer {
+            // The footer (BUG-122): always in the window.
+            return profile_footer(ui, a, c, &mut pay);
+        }
+        about_block(ui, a, &c.profile);
+        let value = mono(13.0, Weight::Medium);
+        profile_dates(ui, a, c, rescan, &value);
+        if c.state == ContactState::Established {
+            profile_payments(ui, &p, c, activity, now, &value);
+        }
+        if let Some(at) = c.profile.updated_at {
+            kv_row(ui, &p, tr!("Profile updated"), &text::date_long(at), value);
+        }
+        resend |= profile_notices(ui, a, c, state);
+        false
+    });
     if pay {
         state.pay = Some(pay_to(c));
     }
@@ -967,18 +959,13 @@ fn profile_dialog(
 pub fn about_block(ui: &mut Ui, a: &mut Assets, profile: &Profile) {
     let p = a.p;
     let Some(about) = profile.about.as_deref().filter(|s| !s.trim().is_empty()) else {
-        ui.label(txt(
-            tr!("A profile without “About”"),
-            13.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        ui.label(muted_txt(&p, tr!("A profile without “About”"), 13.0));
         return;
     };
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
-        ui.label(txt(tr!("Bio"), 12.0, Weight::Regular, p.muted));
-        ui.add(crate::components::para(about, 14.0, Weight::Regular, p.text).line_height(20.0));
+        ui.label(muted_txt(&p, tr!("Bio"), 12.0));
+        ui.add(crate::components::text_para(&p, about, 14.0).line_height(20.0));
     });
 }
 
@@ -1017,14 +1004,10 @@ fn add_contact(
     let password = &mut state.flow.password;
     let mut send = false;
     let mut found_ready = false;
-    let close = crate::components::dialog_with_summary(
-        ui,
-        a,
-        "add-contact",
-        "contacts",
-        tr!("Add a contact"),
-        464.0,
-        |ui, a, part| {
+    let shell =
+        crate::components::Dialog::titled("add-contact", "contacts", tr!("Add a contact"), 464.0)
+            .summary();
+    let close = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
             // BUG-249: what is agreed to, pinned over the password: the write's fee and who
             // pays it.
@@ -1038,10 +1021,12 @@ fn add_contact(
                     ui,
                     a,
                     password,
-                    &result,
-                    ask,
-                    found_ready,
-                    waiting,
+                    AddFooter {
+                        result: &result,
+                        ask,
+                        found_ready,
+                        waiting,
+                    },
                     &mut send,
                 );
             }
@@ -1055,11 +1040,9 @@ fn add_contact(
                 .as_ref()
                 .and_then(|f| f.display.clone())
                 .unwrap_or_else(|| tr!("recipient").into());
-            notice(
+            info_notice(
                 ui,
                 a,
-                "info",
-                p.muted,
                 &format!(
                     tr!(
                         "You can pay once {who} answers. The request carries a key for paying you, encrypted for the recipient; evolite notices the answer by itself while syncing."
@@ -1071,8 +1054,7 @@ fn add_contact(
             // Whether the name found can be asked, for the footer's button.
             found_ready = ready;
             false
-        },
-    );
+        });
     if let Some(id) = open_card {
         state.adding = None;
         state.flow.password.forget();
@@ -1133,7 +1115,7 @@ fn my_qr(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, open: &mut bool) {
     let link = crate::payment_uri::my_link(&wallet.core_address, name);
     let title = format!(tr!("My QR · @{}"), name);
     let copy_id = egui::Id::new("my-qr-copy").with(&link);
-    let closed = dialog_with_footer(ui, a, "my-qr", "scan", &title, 440.0, |ui, a, part| {
+    let closed = Dialog::titled("my-qr", "scan", &title, 440.0).show(ui, a, |ui, a, part| {
         let p = a.p;
         if part == Part::Footer {
             // The footer (BUG-122): always in the window.
@@ -1155,12 +1137,7 @@ fn my_qr(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, open: &mut bool) {
             return close;
         }
         ui.add(
-            crate::components::para(
-                tr!("Show this code: DashPay or evolite opens a payment to you. It holds your name and your current receiving address."),
-                13.0,
-                Weight::Regular,
-                p.muted,
-            ),
+            crate::components::muted_para(&p, tr!("Show this code: DashPay or evolite opens a payment to you. It holds your name and your current receiving address."), 13.0),
         );
         if wallet.core_address.is_empty() {
             super::receive::qr_waiting(ui, &p);
@@ -1169,7 +1146,7 @@ fn my_qr(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, open: &mut bool) {
         }
         // The link whole, in Mono; in Arabic it keeps its own direction (`own`).
         ui.add(
-            crate::components::para(&crate::i18n::own(&link), 12.0, Weight::Regular, p.text)
+            crate::components::text_para(&p, &crate::i18n::own(&link), 12.0)
                 .font(mono(12.0, Weight::Regular)),
         );
         kv_row(
@@ -1208,23 +1185,17 @@ fn accept_dialog(
     let waiting = state.flow.waiting() || state.hiding;
     let ask = state.ask;
     let mut accept = false;
-    let closed = crate::components::dialog_with_summary(
-        ui,
-        a,
+    let shell = crate::components::Dialog::titled(
         "accept-contact",
         "contacts",
         tr!("Accept the request"),
         440.0,
-        |ui, a, part| {
+    )
+    .summary();
+    let closed = shell.show(ui, a, |ui, a, part| {
             // BUG-249: what is agreed to, pinned over the password: the answer's fee.
             if part == Part::Summary {
-                kv_row(
-                    ui,
-                    &p,
-                    tr!("A write to Platform"),
-                    &format!("≈ {}", crate::format::amount(wallet.fees.contact_request)),
-                    mono(13.0, Weight::Medium),
-                );
+                kv_mono(ui, &p, tr!("A write to Platform"), &amount_as(wallet.fees.contact_request, Precision::About));
                 // FEAT-0057 П3: what the credits are now and after this answer.
                 crate::components::credits_after(
                     ui,
@@ -1271,38 +1242,32 @@ fn accept_dialog(
                 }
                 let ready = !waiting && !short && state.flow.password.ready(ask);
                 let mut close = false;
-                button_row(ui, |ui| {
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    let label = if waiting {
-                        tr!("Sending…")
-                    } else {
-                        tr!("Accept")
-                    };
-                    if button_enabled(ui, a, label, ButtonKind::Primary, None, ready).clicked()
-                        || (entered && ready)
-                    {
-                        accept = true;
-                    }
-                });
+                let pressed = DialogFooter::new(tr!("Cancel"), tr!("Accept"))
+                    .busy(waiting, tr!("Sending…"))
+                    .ready(ready)
+                    .entered(entered)
+                    .show(ui, a);
+                if pressed == Pressed::Cancel {
+                    close = true;
+                }
+                if pressed == Pressed::Action {
+                    accept = true;
+                }
                 return close;
             }
             ui.spacing_mut().item_spacing.y = 14.0;
-            ui.add(crate::components::para(
+            ui.add(crate::components::text_para(
+                &p,
                 &format!(
                     tr!("{who} becomes a contact: you can pay each other. The answer costs ≈ {fee} of the identity's credits."),
                     who = crate::i18n::own(&who),
                     fee = crate::format::amount(wallet.fees.contact_request)
                 ),
                 14.0,
-                Weight::Regular,
-                p.text,
             ));
             reserve_notice(ui, &p, wallet);
             false
-        },
-    );
+        });
     if accept {
         if let Some(command) = state
             .flow
@@ -1324,7 +1289,7 @@ fn public_line(ui: &mut Ui, a: &mut Assets, text: &str) {
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         ui.add(a.icons.icon("info", p.muted, &p, 16.0));
-        ui.add(crate::components::para(text, 12.0, Weight::Regular, p.muted).line_height(17.0));
+        ui.add(crate::components::muted_para(&p, text, 12.0).line_height(17.0));
     });
 }
 
@@ -1388,13 +1353,9 @@ fn privacy_dialog(ui: &mut Ui, a: &mut Assets, state: &mut ContactsState) {
             "The payment keys are encrypted, and each payment goes to a new address: the requests do not link the payments. Blockchain analysis may still link them."
         ),
     ];
-    let closed = dialog_with_footer(
+    let closed = Dialog::titled("contacts-privacy", "info", tr!("Contact privacy"), 520.0).show(
         ui,
         a,
-        "contacts-privacy",
-        "info",
-        tr!("Contact privacy"),
-        520.0,
         |ui, a, part| {
             let p = a.p;
             if part == Part::Footer {
@@ -1412,11 +1373,8 @@ fn privacy_dialog(ui: &mut Ui, a: &mut Assets, state: &mut ContactsState) {
                 for point in POINTS {
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        ui.label(txt("•", 14.0, Weight::Regular, p.muted));
-                        ui.add(
-                            crate::components::para(point, 14.0, Weight::Regular, p.text)
-                                .line_height(20.0),
-                        );
+                        ui.label(muted_txt(&p, "•", 14.0));
+                        ui.add(crate::components::text_para(&p, point, 14.0).line_height(20.0));
                     });
                 }
             });
@@ -1456,32 +1414,31 @@ fn found_box(ui: &mut Ui, a: &mut Assets, found: &ResolvedName, asked: &mut Vec<
                     profile.avatar.as_deref(),
                     &mut |cmd| asked.push(cmd),
                 );
-                ui.label(txt(&display, 14.0, Weight::SemiBold, p.text));
+                ui.label(semibold_txt(&p, &display, 14.0));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let note = if found.profile.is_some() {
                         tr!("profile")
                     } else {
                         tr!("no profile")
                     };
-                    ui.label(txt(note, 12.0, Weight::Regular, p.muted));
+                    ui.label(muted_txt(&p, note, 12.0));
                 });
             });
             if let Some(about) = &profile.about {
                 ui.add(
-                    crate::components::para(&format!("«{about}»"), 12.0, Weight::Regular, p.muted)
+                    crate::components::muted_para(&p, &format!("«{about}»"), 12.0)
                         .line_height(17.0),
                 );
             }
             ui.add(
-                crate::components::para(
+                crate::components::muted_para(
+                    &p,
                     &format!(
                         tr!("identity {} · @{} verified by a Platform proof"),
                         crate::text::whole(&found.identity_id),
                         found.name
                     ),
                     12.0,
-                    Weight::Regular,
-                    p.muted,
                 )
                 .line_height(17.0),
             );
@@ -1520,12 +1477,7 @@ pub(super) fn reserve_warning(wallet: &Wallet) -> Option<String> {
 
 /// [`reserve_warning`] as a line of text.
 pub(super) fn reserve_line(ui: &mut Ui, p: &crate::theme::Palette, warning: &str) {
-    ui.add(crate::components::para(
-        warning,
-        13.0,
-        Weight::Regular,
-        p.muted,
-    ));
+    ui.add(crate::components::muted_para(p, warning, 13.0));
 }
 
 /// [`reserve_line`] in a dialog, if the identity has too little.

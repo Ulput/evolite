@@ -103,6 +103,10 @@ pub fn screen_reader_running() -> bool {
 }
 
 #[cfg(windows)]
+#[allow(
+    unsafe_code,
+    reason = "SystemParametersInfoW: whether a screen reader runs, an OS call"
+)]
 fn windows_says_a_reader_runs() -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETSCREENREADER, SystemParametersInfoW};
     let mut on: i32 = 0;

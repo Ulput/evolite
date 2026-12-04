@@ -1,0 +1,42 @@
+[package]
+name = "evolite-ui-kit"
+description = "evolite's UI kit: the palette, fonts, icons, languages, number formats, the right-to-left mirror and the hand-painted components every screen draws with. Knows no screen and no core."
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+# What the app's tests switch: one interface language per test thread, the secret clipboard and
+# the input scope muted, the marks a test reads (a dialog seen, a picture drawn). Only
+# evolite-ui's dev-dependency turns it on; a release build never has it.
+test-hooks = []
+# The app's dev-tools build: what its screenshot tools ask of the kit.
+dev-tools = []
+
+[dependencies]
+evolite-api = { path = "../evolite-api" }
+# The same eframe line and features as evolite-ui (the window's frame for the input scope).
+eframe = { version = "0.36", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "persistence", "wayland", "x11"] }
+egui = "0.36"
+serde_json = "1"
+# The secret clipboard (`clipboard`), as evolite-ui has it.
+arboard = { version = "3", default-features = false, features = ["image-data", "wayland-data-control"] }
+sha2 = { version = "0.10", default-features = false }
+zeroize = "1"
+unicode-bidi = "0.3"
+raw-window-handle = "0.6"
+# Local clock time of a moment (`format::clock`), as evolite-ui has it.
+chrono = "0.4.45"
+
+[target.'cfg(windows)'.dependencies]
+# The system language, the input scope of a secret field, whether a screen reader runs.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+# The i18n tests: no BIP-39 word is translated (BUG-202). The demo-only core, no Platform stack.
+evolite-core = { path = "../evolite-core", default-features = false }
+egui_kittest = { version = "0.36.2", default-features = false, features = ["eframe"] }
+
+[lints]
+workspace = true

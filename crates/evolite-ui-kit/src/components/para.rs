@@ -63,7 +63,7 @@ impl Para<'_> {
 /// An Arabic name in another interface (a contact's display name on an English screen) is left
 /// to egui on purpose: there the paragraph runs left to right, and a long one with an Arabic
 /// name in it may wrap the name's words in visual order. Rare, and noted in BUG-119 r1 P3 2.
-pub(crate) fn breaks_itself(text: &str) -> bool {
+pub fn breaks_itself(text: &str) -> bool {
     crate::i18n::rtl()
         && crate::i18n::t_in(crate::i18n::current(), text)
             .chars()

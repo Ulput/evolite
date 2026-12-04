@@ -7,18 +7,22 @@ use egui::{Image, Vec2};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-const ICONS_JSON: &str = include_str!("../assets/icons/icons.json");
-const MARK_SVG: &str = include_str!("../assets/icons/evolite-mark.svg");
-const WORDMARK_SVG: &str = include_str!("../assets/icons/evolite-wordmark.svg");
+const ICONS_JSON: &str = include_str!("../../evolite-ui/assets/icons/icons.json");
+const MARK_SVG: &str = include_str!("../../evolite-ui/assets/icons/evolite-mark.svg");
+const WORDMARK_SVG: &str = include_str!("../../evolite-ui/assets/icons/evolite-wordmark.svg");
 /// The rail's sync mark (BUG-75): «e», bar and the block's home at 22 %, the moving block drawn
 /// over it; the dim one has «e» and bar at 55 %, for the system's animations off.
-const SYNC_BASE_SVG: &str = include_str!("../assets/icons/sync/evolite-sync-base.svg");
-const SYNC_BASE_DIM_SVG: &str = include_str!("../assets/icons/sync/evolite-sync-base-dim.svg");
+const SYNC_BASE_SVG: &str =
+    include_str!("../../evolite-ui/assets/icons/sync/evolite-sync-base.svg");
+const SYNC_BASE_DIM_SVG: &str =
+    include_str!("../../evolite-ui/assets/icons/sync/evolite-sync-base-dim.svg");
 /// The Dash Evolution lockup as the Dash brand guidelines give it
 /// (https://www.dash.org/brand-guidelines/): "Transparent White Full" for the dark theme,
 /// "Transparent Black Full" for the light one. Used as it is, never recoloured.
-const DASH_EVOLUTION_WHITE: &str = include_str!("../assets/brand/dash-evolution-white.svg");
-const DASH_EVOLUTION_BLACK: &str = include_str!("../assets/brand/dash-evolution-black.svg");
+const DASH_EVOLUTION_WHITE: &str =
+    include_str!("../../evolite-ui/assets/brand/dash-evolution-white.svg");
+const DASH_EVOLUTION_BLACK: &str =
+    include_str!("../../evolite-ui/assets/brand/dash-evolution-black.svg");
 /// Its viewBox, 554.67 × 230.37.
 const DASH_EVOLUTION_ASPECT: f32 = 554.67 / 230.37;
 

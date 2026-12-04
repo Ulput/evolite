@@ -186,11 +186,17 @@ the `demo` feature, which `dev-tools` turns on, with `dev-stops` (`evolite-core`
 ### Interface
 
 - egui / eframe **0.36** — the same line as Dash Evo Tool.
-- `components/` — the UI kit from Figma: buttons, status badges, cards, fields, toggles,
-  transaction rows, dialogs. Almost everything is drawn by hand with `Painter`.
+- `crates/evolite-ui-kit` — the UI kit from Figma, its own crate: buttons, cards, fields,
+  toggles, notices, dialogs, rows (`components/`), with `theme`, `icons`, `i18n`, `format`, `rtl`,
+  `a11y`, `focus` and the clipboard. Almost everything is drawn by hand with `Painter`. It knows no
+  screen and no core: the components that know the wallet (a payment's flow and password, the
+  identities to choose from, a History line, the network and status chips, the QR scanner) stay in
+  `evolite-ui/src/components`, which re-exports the kit, so a screen writes `crate::components`
+  and `crate::theme` either way. Its test hooks (one language per test thread, the clipboard
+  muted) are the `test-hooks` feature, which only evolite-ui's tests turn on.
 - `screens/` — one file per screen; large ones get a folder (`onboarding/`, `settings/`,
   `send/`, `identity/`).
-- `i18n/` and `locales/` — localisation. The source language of the interface is English:
+- `i18n/` (in the kit) and `locales/` (in evolite-ui) — localisation. The source language of the interface is English:
   strings are marked with the `tr!("…")` macro, and the English text is the key.
   `perl crates/evolite-ui/locales/extract.pl` collects the keys from the `tr!` marks into
   `locales/_keys.json`. The catalogs `locales/<code>.json` cover 14 languages, `ru.json` among

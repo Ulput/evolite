@@ -39,7 +39,7 @@ pub fn full_id(ui: &mut Ui, a: &mut Assets, id: &str, copy: bool) {
     ui.add_space(4.0);
     let what = egui::Id::new("full-id-copy").with(id);
     let copied = crate::clipboard::just_copied(ui.ctx(), what);
-    let font = sans(13.0, Weight::SemiBold);
+    let font = sans(13.0, Weight::Medium);
     // As wide as the wider of the two, so nothing moves when one stands for the other.
     let width = 16.0
         + 6.0
@@ -49,10 +49,17 @@ pub fn full_id(ui: &mut Ui, a: &mut Assets, id: &str, copy: bool) {
             font.clone(),
         ));
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 20.0), Sense::click());
-    let (icon, words, color) = if copied {
-        ("check", tr!("Copied"), p.muted)
+    // The one look of «Copy»: muted, the text colour under the pointer or the focus (accent is
+    // for «checked», not for actions).
+    let color = if resp.hovered() || resp.has_focus() {
+        p.text
     } else {
-        ("copy", tr!("Copy"), p.accent)
+        p.muted
+    };
+    let (icon, words) = if copied {
+        ("check", tr!("Copied"))
+    } else {
+        ("copy", tr!("Copy"))
     };
     let icon_rect = Rect::from_min_size(pos2(rect.left(), rect.center().y - 8.0), vec2(16.0, 16.0));
     a.icons.icon(icon, color, &p, 16.0).paint_at(ui, icon_rect);
@@ -163,6 +170,57 @@ pub fn copy_icon_at(ui: &mut Ui, a: &mut Assets, id: &str, what: &str, at: Rect)
     }
 }
 
+/// An id in a line that copies it: whole while it fits in what is left of the line, else
+/// shortened in its middle ([`fit_id`]); the copy icon 16 after it, muted, the text colour under
+/// the pointer or the focus. The whole line takes the click; the whole id is in its hint and its
+/// name. «Copied» stands in for the id a moment after a click. `key` names the line.
+pub fn id_row(ui: &mut Ui, a: &mut Assets, id: &str, font: FontId, key: egui::Id) -> Response {
+    let p = a.p;
+    let copied = crate::clipboard::just_copied(ui.ctx(), key);
+    let room = ui.available_width() - 16.0 - 6.0 - 8.0;
+    let label = if copied {
+        crate::i18n::t(tr!("Copied")).into_owned()
+    } else {
+        fit_id(id, &|s: &str| text_width(ui, s, font.clone()) <= room)
+    };
+    let row = ui
+        .horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let words = ui.add(
+                egui::Label::new(
+                    egui::RichText::new(&label)
+                        .font(font.clone())
+                        .color(p.muted),
+                )
+                .selectable(false),
+            );
+            let (icon_rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+            (words.rect, icon_rect)
+        })
+        .inner;
+    let resp = ui
+        .interact(row.0.union(row.1), key, Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text(id.to_owned());
+    let color = if resp.hovered() || resp.has_focus() {
+        p.text
+    } else {
+        p.muted
+    };
+    let icon = if copied { "check" } else { "copy" };
+    a.icons.icon(icon, color, &p, 16.0).paint_at(ui, row.1);
+    named(
+        &resp,
+        egui::WidgetType::Button,
+        true,
+        &format!("{} · {}", crate::i18n::spoken(tr!("Copy")), id),
+    );
+    if resp.clicked() {
+        crate::clipboard::copy_answered(ui.ctx(), id.to_owned(), key);
+    }
+    resp
+}
+
 /// R-5: `id` whole when `fits` says it does, else shortened in its middle — as much of both ends
 /// as fits, the two balanced — not shorter than [`ID_ENDS`]. The same id in the same room is
 /// always shortened the same.
@@ -170,7 +228,7 @@ pub fn fit_id(id: &str, fits: &impl Fn(&str) -> bool) -> String {
     if fits(id) {
         return id.to_owned();
     }
-    crate::text::middle_fit(id, fits, ID_ENDS)
+    crate::words::middle_fit(id, fits, ID_ENDS)
 }
 
 #[cfg(test)]
@@ -208,7 +266,8 @@ mod tests {
     #[test]
     fn an_isolated_id_is_shortened_by_its_own_characters() {
         let isolated = format!("\u{2068}{ID}\u{2069}");
-        let short = crate::text::middle_fit(&isolated, &|s: &str| s.chars().count() <= 14, ID_ENDS);
+        let short =
+            crate::words::middle_fit(&isolated, &|s: &str| s.chars().count() <= 14, ID_ENDS);
         assert!(
             short.starts_with('\u{2068}') && short.ends_with('\u{2069}'),
             "{short:?}"

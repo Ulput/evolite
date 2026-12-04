@@ -98,7 +98,7 @@ mod tests {
                 "macOS's `sw_vers` for the version line: no window",
             ),
             (
-                "i18n/mod.rs",
+                "kit/i18n/mod.rs",
                 "Command::new",
                 "macOS's `defaults` for the system language: no window",
             ),
@@ -137,12 +137,19 @@ mod tests {
         // The installer is its own crate since 2026-12-02 (tech/ui-structure): its sources are
         // read too, named `setup/…` as before.
         let setup = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../evolite-setup/src");
-        let file_of = |f: &str| match f.strip_prefix("setup/") {
-            Some(rest) => setup.join(rest),
-            None => src.join(f),
+        // The UI kit is its own crate too: its sources are named `kit/…`.
+        let kit = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../evolite-ui-kit/src");
+        let file_of = |f: &str| {
+            if let Some(rest) = f.strip_prefix("setup/") {
+                setup.join(rest)
+            } else if let Some(rest) = f.strip_prefix("kit/") {
+                kit.join(rest)
+            } else {
+                src.join(f)
+            }
         };
         let mut found = Vec::new();
-        for (root, prefix) in [(&src, ""), (&setup, "setup/")] {
+        for (root, prefix) in [(&src, ""), (&setup, "setup/"), (&kit, "kit/")] {
             let mut dirs = vec![root.clone()];
             while let Some(dir) = dirs.pop() {
                 for entry in std::fs::read_dir(&dir).expect("a source folder").flatten() {

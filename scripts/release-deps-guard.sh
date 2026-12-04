@@ -9,7 +9,8 @@
 #   - dpp's `validation` / `json-schema-validation` / `jsonschema` features turned on by anything
 #     but dash-sdk and dpp's own features (any crate of ours with dpp/validation in its normal
 #     dependencies is red);
-#   - `reqwest`, `hyper`, `ureq`, `native-tls`, `rustls` or `openssl` under `jsonschema`.
+#   - `reqwest`, `hyper`, `ureq`, `native-tls`, `rustls` or `openssl` under `jsonschema`;
+#   - the UI kit's `test-hooks` feature (evolite-ui-kit), which only evolite-ui's tests turn on.
 # On each dash-sdk upgrade: if the release tree loses jsonschema, the guard says so — take the
 # exception out then (the rule is back to «did not match»).
 set -uo pipefail
@@ -24,6 +25,11 @@ tree() {
     cargo tree -p evolite-ui -e normal,build --target "$t" --locked --prefix depth "$@" 2>&1
 }
 for t in ${1:-$TARGETS}; do
+    # The UI kit's test hooks (one language per thread, the clipboard muted) are for tests only.
+    out=$(tree -e features -i evolite-ui-kit --depth 1) || { fail "cargo tree failed" "$out"; continue; }
+    if echo "$out" | grep -q 'evolite-ui-kit feature "test-hooks"'; then
+        fail "the UI kit's test-hooks feature is in the release build" "$out"
+    fi
     # Whether jsonschema is still in the release tree (which version and holder: deny.toml).
     out=$(tree -i jsonschema --depth 1) || {
         if echo "$out" | grep -q "did not match any packages"; then

@@ -28,23 +28,23 @@ macro_rules! tr {
 // evolite's own modules, shared as they are: languages, palette and fonts, the right-to-left
 // mirror, the logo, the Tab stops and names. The installer uses part of each.
 #[allow(dead_code, reason = "the installer uses only part of the app's module")]
-#[path = "../../evolite-ui/src/a11y.rs"]
+#[path = "../../evolite-ui-kit/src/a11y.rs"]
 mod a11y;
 #[allow(dead_code, reason = "the installer uses only part of the app's module")]
-#[path = "../../evolite-ui/src/i18n/mod.rs"]
+#[path = "../../evolite-ui-kit/src/i18n/mod.rs"]
 mod i18n;
 #[allow(dead_code, reason = "the installer uses only part of the app's module")]
-#[path = "../../evolite-ui/src/icons.rs"]
+#[path = "../../evolite-ui-kit/src/icons.rs"]
 mod icons;
 #[allow(dead_code, reason = "the installer uses only part of the app's module")]
-#[path = "../../evolite-ui/src/rtl.rs"]
+#[path = "../../evolite-ui-kit/src/rtl.rs"]
 mod rtl;
 #[allow(dead_code, reason = "the installer uses only part of the app's module")]
-#[path = "../../evolite-ui/src/theme.rs"]
+#[path = "../../evolite-ui-kit/src/theme.rs"]
 mod theme;
 
 #[allow(dead_code, reason = "the installer uses only part of the app's module")]
-#[path = "../../evolite-ui/src/components/para.rs"]
+#[path = "../../evolite-ui-kit/src/components/para.rs"]
 mod para;
 mod payload;
 mod plan;

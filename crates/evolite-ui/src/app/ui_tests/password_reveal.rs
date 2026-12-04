@@ -4,7 +4,7 @@
 use super::*;
 
 /// The painted text shapes with `text` (as laid out) and where their ink is, nested ones too.
-fn painted(kit: &Kit, text: &str) -> Vec<egui::Rect> {
+fn painted_ink(kit: &Kit, text: &str) -> Vec<egui::Rect> {
     fn walk(shape: &egui::Shape, text: &str, out: &mut Vec<egui::Rect>) {
         match shape {
             egui::Shape::Text(t) if t.galley.job.text == text => {
@@ -57,7 +57,7 @@ fn reveal_inset(preset: &str, lang: &str) -> f32 {
     let (_turn, mut kit) = demo_app(preset, lang);
     kit.run_steps(3);
     let word = crate::i18n::visual(&crate::i18n::t("Show")).into_owned();
-    let words = painted(&kit, &word);
+    let words = painted_ink(&kit, &word);
     let word_at = *words
         .first()
         .unwrap_or_else(|| panic!("{preset} {lang}: «{word}» painted"));

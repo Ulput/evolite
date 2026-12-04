@@ -5,6 +5,7 @@
 //! R-5); the full one is on hover and in the pill's name for a screen reader. The Collection
 //! uses it as a filter (FEAT-0055, [`identity_filter`]): «All» first, then the identities.
 
+use super::identity_list::PickerAsk;
 use super::prelude::*;
 use crate::theme::type_scale::UI;
 use evolite_api::{IdentityChoice, Wallet};
@@ -32,16 +33,23 @@ pub fn identity_picker(
     aside: Option<&str>,
 ) -> Picked {
     let shown = wallet.identity.as_ref().map(|i| i.id.as_str());
+    let ask = PickerAsk {
+        label,
+        on: shown,
+        all: None,
+        new,
+        aside,
+    };
     // FEAT-0057 П1 (R-1.1): from five identities, a button and a list with search.
     if wallet.identities.len() >= super::LIST_FROM {
-        let p = super::identity_list::identity_list(ui, a, wallet, label, shown, None, new, aside);
+        let p = super::identity_list::identity_list(ui, a, wallet, ask);
         return Picked {
             chosen: p.chosen,
             new_one: p.new_one,
             all: false,
         };
     }
-    picker_row(ui, a, &wallet.identities, label, shown, None, new, aside)
+    picker_row(ui, a, &wallet.identities, ask)
 }
 
 /// FEAT-0055: the Collection's filter by identity — «All» (on while `only` is `None`), then
@@ -55,34 +63,23 @@ pub fn identity_filter(
     label: &str,
     only: Option<&str>,
 ) -> Option<Option<String>> {
+    let ask = PickerAsk {
+        label,
+        on: only,
+        all: Some(only.is_none()),
+        new: None,
+        aside: None,
+    };
     // FEAT-0057 П1 (R-1.1): from five identities the list, «All» its first row.
     let picked = if wallet.identities.len() >= super::LIST_FROM {
-        let p = super::identity_list::identity_list(
-            ui,
-            a,
-            wallet,
-            label,
-            only,
-            Some(only.is_none()),
-            None,
-            None,
-        );
+        let p = super::identity_list::identity_list(ui, a, wallet, ask);
         Picked {
             chosen: p.chosen,
             new_one: false,
             all: p.all,
         }
     } else {
-        picker_row(
-            ui,
-            a,
-            &wallet.identities,
-            label,
-            only,
-            Some(only.is_none()),
-            None,
-            None,
-        )
+        picker_row(ui, a, &wallet.identities, ask)
     };
     if picked.all {
         Some(None)
@@ -91,18 +88,20 @@ pub fn identity_filter(
     }
 }
 
-/// The row both share: `on` the identity on, `all: Some(on)` an «All» pill first.
-#[allow(clippy::too_many_arguments)]
+/// The row both share: `ask.on` the identity on, `ask.all: Some(on)` an «All» pill first.
 fn picker_row(
     ui: &mut Ui,
     a: &mut Assets,
     identities: &[IdentityChoice],
-    label: &str,
-    shown: Option<&str>,
-    all: Option<bool>,
-    new: Option<bool>,
-    aside: Option<&str>,
+    ask: PickerAsk,
 ) -> Picked {
+    let PickerAsk {
+        label,
+        on: shown,
+        all,
+        new,
+        aside,
+    } = ask;
     let p = a.p;
     let mut picked = Picked::default();
     ui.horizontal_top(|ui| {
@@ -151,7 +150,7 @@ fn picker_row(
             ui.allocate_ui_with_layout(
                 vec2(ui.available_width(), PILL_HEIGHT),
                 Layout::right_to_left(Align::Center),
-                |ui| ui.label(txt(aside, 13.0, Weight::Regular, p.muted)),
+                |ui| ui.label(muted_txt(&p, aside, 13.0)),
             );
         }
     });

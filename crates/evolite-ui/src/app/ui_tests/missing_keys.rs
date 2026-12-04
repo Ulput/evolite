@@ -64,16 +64,6 @@ fn open_disable_1(kit: &mut Kit) {
     kit.run_steps(3);
 }
 
-fn confirm(kit: &mut Kit, act: &str) {
-    // The button pressed before (the warning's) is gone: the field is clicked, as a person does.
-    kit.get_by_role(Role::PasswordInput).click();
-    kit.run_steps(2);
-    kit.get_by_role(Role::PasswordInput).type_text("demo");
-    kit.run_steps(3);
-    button(kit, act).click();
-    kit.run_steps(2);
-}
-
 /// BUG-298 п. 2: disabling the last sign-in key is said before any password, and «Replace with a
 /// new one» (the default) disables it and adds a new one in the same update. Mutant: no warning
 /// (`warns_last_sign_in` false) → the password is asked at once.
@@ -91,7 +81,7 @@ fn the_last_sign_in_key_is_said_and_replaced_by_default() {
     kit.run_steps(3);
     assert!(has_text(&kit, "Replace the sign-in key"));
     assert!(has_words(&kit, "sign-in · HIGH · from the phrase"));
-    confirm(&mut kit, "Replace key");
+    confirm(&mut kit, "demo", "Replace key");
     wait_for(&mut kit, "key 1 replaced", |k| {
         key_1_disabled(k) && new_sign_in(k).is_some()
     });
@@ -108,7 +98,7 @@ fn without_a_sign_in_key_app_connect_is_refused_and_the_key_is_added_back() {
     button(&kit, "Disable anyway").click();
     kit.run_steps(3);
     assert!(has_words(&kit, "Disabling is for good"));
-    confirm(&mut kit, "Disable key");
+    confirm(&mut kit, "demo", "Disable key");
     wait_for(&mut kit, "key 1 disabled", key_1_disabled);
     wait_for(&mut kit, "the dialog closed", |k| {
         k.state().identity_keys.change.is_none()
@@ -147,7 +137,7 @@ fn without_a_sign_in_key_app_connect_is_refused_and_the_key_is_added_back() {
     kit.run_steps(3);
     assert!(has_text(&kit, "Add the missing keys"));
     assert!(has_words(&kit, "For signing in"));
-    confirm(&mut kit, "Add keys");
+    confirm(&mut kit, "demo", "Add keys");
     wait_for(&mut kit, "the sign-in key added", |k| {
         new_sign_in(k).is_some()
     });

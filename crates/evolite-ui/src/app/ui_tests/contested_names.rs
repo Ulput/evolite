@@ -4,13 +4,6 @@
 
 use super::*;
 
-/// Whether the button called `name` is drawn, and on.
-fn on(kit: &Kit, name: &str) -> Option<bool> {
-    kit.query_all_by_role(Role::Button)
-        .find(|b| b.accesskit_node().label().as_deref() == Some(name))
-        .map(|b| !b.accesskit_node().is_disabled())
-}
-
 /// N1: a contested name is answered with the vote, its fund and span, and the similar letters;
 /// «Check the request» opens the review (N2).
 #[test]

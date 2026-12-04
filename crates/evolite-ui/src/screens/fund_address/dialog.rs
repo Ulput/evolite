@@ -5,9 +5,10 @@
 
 use super::{FundAddressState, FundForm};
 use crate::components::{
-    Assets, ButtonKind, CardAmount, Part, SpendPassword, amount_field, button, button_enabled,
-    divider, field_label, kv_row, notice,
+    Assets, CardAmount, DialogFooter, Part, Pressed, SpendPassword, amount_field, divider,
+    field_label, kv_mono, kv_row, muted_txt, notice,
 };
+use crate::format::{Precision, amount as dash, amount_as};
 use crate::screens::txt;
 use crate::theme::{Palette, Weight, mono};
 use egui::Ui;
@@ -16,10 +17,6 @@ use evolite_api::{Command, Duffs, Spend, Wallet};
 
 /// The plan for what is typed, or why it cannot be (none while nothing is typed).
 type Plan = Option<Result<FundPlan, FundRefusal>>;
-
-fn dash(d: Duffs) -> String {
-    crate::format::amount(d)
-}
 
 /// What Core can pay with: its balance less what no payment can sign for yet (BUG-142).
 fn spendable(wallet: &Wallet) -> Duffs {
@@ -76,14 +73,9 @@ pub fn fund_dialog(
         tr!("Top up the Platform address")
     };
     let password = &mut state.flow.password;
-    let close = crate::components::dialog_with_summary(
-        ui,
-        a,
-        "fund-address",
-        "top-up",
-        title,
-        464.0,
-        |ui, a, part| {
+    let close = crate::components::Dialog::titled("fund-address", "top-up", title, 464.0)
+        .summary()
+        .show(ui, a, |ui, a, part| {
             let p = a.p;
             if part == Part::Summary {
                 if review {
@@ -105,15 +97,21 @@ pub fn fund_dialog(
             if review {
                 review_from_to(ui, &p, wallet);
             } else {
-                form_amount(ui, a, form, wallet, plan, &lock_refusal, core_amount, now);
+                let view = AmountView {
+                    wallet,
+                    plan,
+                    lock_refusal: &lock_refusal,
+                    core_amount,
+                    now,
+                };
+                form_amount(ui, a, form, view);
             }
             if !review {
                 costs(ui, &p, review, plan, wallet);
             }
             visible_notice(ui, a, review);
             false
-        },
-    );
+        });
     after_buttons(state, wallet, &buttons, close, asked);
 }
 
@@ -135,21 +133,20 @@ fn costs(ui: &mut Ui, p: &Palette, review: bool, plan: Plan, wallet: &Wallet) {
         ui,
         p,
         tr!("Processing on Platform"),
-        &format!("≈ {}", dash(wallet.fees.address_fund_on_top())),
+        &amount_as(wallet.fees.address_fund_on_top(), Precision::About),
         value.clone(),
     );
-    ui.label(txt(
+    ui.label(muted_txt(
+        p,
         tr!("Whatever is not needed stays on the address."),
         12.0,
-        Weight::Regular,
-        p.muted,
     ));
     let core_fee = plan_now.map_or(wallet.fees.core_payment, |plan| plan.core_fee);
     kv_row(
         ui,
         p,
         tr!("Core fee"),
-        &format!("≈ {}", dash(core_fee)),
+        &amount_as(core_fee, Precision::About),
         value.clone(),
     );
     divider(ui, p);
@@ -157,7 +154,10 @@ fn costs(ui: &mut Ui, p: &Palette, review: bool, plan: Plan, wallet: &Wallet) {
         ui,
         p,
         tr!("Total from Core"),
-        &plan_now.map_or_else(|| "—".to_owned(), |plan| format!("≈ {}", dash(plan.total))),
+        &plan_now.map_or_else(
+            || "—".to_owned(),
+            |plan| amount_as(plan.total, Precision::About),
+        ),
         value,
     );
 }
@@ -171,11 +171,10 @@ fn review_summary(
     password: &mut SpendPassword,
 ) {
     costs(ui, p, true, plan, wallet);
-    ui.label(txt(
+    ui.label(muted_txt(
+        p,
         tr!("The DASH are locked in Core for Platform. Once signed, this cannot be undone; if the connection drops, evolite continues from the same place."),
         12.0,
-        Weight::Regular,
-        p.muted,
     ));
     // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
     password.summary_tick(ui, p);
@@ -196,24 +195,19 @@ fn review_footer(
     let ask = wallet.password_each_send;
     let entered = password.field(ui, &p, "fund-address-password", ask);
     let ready = matches!(plan, Some(Ok(_))) && lock_refusal.is_none() && password.ready(ask);
-    crate::components::button_row_spend(ui, |ui| {
-        if button(ui, a, tr!("Back"), ButtonKind::Ghost, None).clicked() {
-            buttons.back = true;
-        }
-        let sign = button_enabled(
-            ui,
-            a,
-            tr!("Sign and top up"),
-            ButtonKind::Primary,
-            None,
-            ready,
-        );
-        if (sign.clicked() || (entered && ready))
-            && let Some(Ok(plan)) = plan
-        {
-            buttons.send = Some(plan.arrives_at_least);
-        }
-    });
+    let pressed = DialogFooter::new(tr!("Back"), tr!("Sign and top up"))
+        .spend()
+        .ready(ready)
+        .entered(entered)
+        .show(ui, a);
+    if pressed == Pressed::Cancel {
+        buttons.back = true;
+    }
+    if pressed == Pressed::Action
+        && let Some(Ok(plan)) = plan
+    {
+        buttons.send = Some(plan.arrives_at_least);
+    }
 }
 
 /// The form's footer: «Cancel» / «Review». Returns whether «Cancel» was pressed.
@@ -225,26 +219,27 @@ fn form_footer(
     buttons: &mut Asked,
 ) -> bool {
     let mut close = false;
-    crate::components::button_row_spend(ui, |ui| {
-        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-            close = true;
-        }
-        let ready = matches!(plan, Some(Ok(_))) && lock_refusal.is_none();
-        if button_enabled(ui, a, tr!("Review"), ButtonKind::Primary, None, ready).clicked() {
-            buttons.to_review = true;
-        }
-    });
+    let ready = matches!(plan, Some(Ok(_))) && lock_refusal.is_none();
+    let pressed = crate::components::DialogFooter::new(tr!("Cancel"), tr!("Review"))
+        .spend()
+        .ready(ready)
+        .show(ui, a);
+    if pressed == Pressed::Cancel {
+        close = true;
+    }
+    if pressed == Pressed::Action {
+        buttons.to_review = true;
+    }
     close
 }
 
 /// The review's «From» Core and «To» this wallet's Platform address.
 fn review_from_to(ui: &mut Ui, p: &Palette, wallet: &Wallet) {
-    kv_row(
+    kv_mono(
         ui,
         p,
         tr!("From"),
         &format!("Core · {}", dash(wallet.balances.core)),
-        mono(13.0, Weight::Medium),
     );
     field_label(ui, p, tr!("To · this wallet's Platform address"));
     // Whole and solid, as every address on a review (FEAT-0035), in the monospace
@@ -258,27 +253,23 @@ fn review_from_to(ui: &mut Ui, p: &Palette, wallet: &Wallet) {
 
 /// The form's middle: what the top-up does, the amount with «Max», its limit line, a lock
 /// refusal and what Core has.
-#[allow(clippy::too_many_arguments)]
-fn form_amount(
-    ui: &mut Ui,
-    a: &mut Assets,
-    form: &mut FundForm,
-    wallet: &Wallet,
-    plan: Plan,
-    lock_refusal: &Option<String>,
-    core_amount: CardAmount,
-    now: chrono::DateTime<chrono::Local>,
-) {
+fn form_amount(ui: &mut Ui, a: &mut Assets, form: &mut FundForm, view: AmountView) {
+    let AmountView {
+        wallet,
+        plan,
+        lock_refusal,
+        core_amount,
+        now,
+    } = view;
     let p = a.p;
     ui.add(
-        crate::components::para(
+        crate::components::muted_para(
+            &p,
             &format!(
                 tr!("DASH from Core go to this wallet's Platform address: {}. From it you can pay to Platform addresses, top up identities and withdraw to Core."),
                 crate::i18n::own(&crate::text::whole(&wallet.platform_address))
             ),
             13.0,
-            Weight::Regular,
-            p.muted,
         )
         .line_height(20.0),
     );
@@ -312,7 +303,7 @@ fn form_amount(
     };
     ui.label(txt(&line, 12.0, Weight::Regular, color));
     if let Some(words) = lock_refusal {
-        ui.add(crate::components::para(words, 12.0, Weight::Regular, p.danger).line_height(18.0));
+        ui.add(crate::components::danger_para(&p, words, 12.0).line_height(18.0));
     }
     crate::components::kv_row_eye_in(
         ui,
@@ -322,6 +313,17 @@ fn form_amount(
         mono(13.0, Weight::Medium),
         core_amount.color(&p),
     );
+}
+
+/// What the form's middle shows besides the form.
+#[derive(Clone, Copy)]
+struct AmountView<'a> {
+    wallet: &'a Wallet,
+    plan: Plan,
+    /// Why the coins cannot make the lock, if they cannot.
+    lock_refusal: &'a Option<String>,
+    core_amount: CardAmount,
+    now: chrono::DateTime<chrono::Local>,
 }
 
 /// «The amount on the Platform address will be visible to everyone», with the confirmation

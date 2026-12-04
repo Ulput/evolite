@@ -4,8 +4,8 @@
 
 use super::{pause, txt};
 use crate::components::{
-    Assets, ButtonKind, FieldKind, button, button_row, dialog_with_header, field_label, notice,
-    paint_wallet_dot, secret_password, text_field_secret,
+    Assets, ButtonKind, Dialog, FieldKind, button, button_row, field_label, paint_wallet_dot,
+    pending_notice, secret_password, text_field_secret,
 };
 use crate::context::Ctx;
 use crate::i18n::own;
@@ -65,12 +65,7 @@ pub fn switch_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut Switc
         return true;
     };
     let current = snap.wallets.iter().find(|w| w.open);
-    let closed = dialog_with_header(
-        ui,
-        a,
-        "switch-wallet",
-        460.0,
-        |ui, a| {
+    let closed = Dialog::headed("switch-wallet", 460.0, |ui, a| {
             let p = a.p;
             let (boxr, _) = ui.allocate_exact_size(vec2(52.0, 52.0), Sense::hover());
             ui.painter()
@@ -86,8 +81,7 @@ pub fn switch_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut Switc
                 Weight::Bold,
                 p.text,
             ));
-        },
-        |ui, a| {
+        }).show_middle(ui, a, |ui, a| {
             let p = a.p;
             let mut close = false;
             let lead = match current {
@@ -104,7 +98,7 @@ pub fn switch_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut Switc
                 ),
             };
             ui.add(
-                crate::components::para(&lead, 13.0, Weight::Regular, p.muted).line_height(20.0),
+                crate::components::muted_para(&p, &lead, 13.0).line_height(20.0),
             );
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 6.0;
@@ -144,13 +138,7 @@ pub fn switch_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut Switc
                         pause::plate(ui, a, secs, gate.end.unwrap_or_default());
                         pause::tick(ui, cx.now);
                     }
-                    None => notice(
-                        ui,
-                        a,
-                        "pending",
-                        p.muted,
-                        tr!("After opening, about a minute to catch up: new blocks since it was last open."),
-                    ),
+                    None => pending_notice(ui, a, tr!("After opening, about a minute to catch up: new blocks since it was last open.")),
                 }
                 ui.add_space(10.0);
                 let ready = !form.password.is_empty() && !form.waiting && paused.is_none();
@@ -181,8 +169,7 @@ pub fn switch_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut Switc
                 });
             });
             close
-        },
-    );
+        });
     if closed {
         form.password.zeroize();
     }

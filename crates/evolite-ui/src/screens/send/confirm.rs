@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::components::Part;
+use crate::components::{danger_txt, muted_txt, primary_if};
+use crate::format::{Precision, amount_as};
 
 /// How long the last look waits for the core's answer to its password before closing all the same
 /// (BUG-92). The check is quick; a right password is answered only once the network has the
@@ -96,61 +98,50 @@ pub(super) fn confirm(
     let mut send_now = false;
     // FEAT-0030 P2: the tick that agrees to the excess, drawn in the summary, read by the button.
     let mut agreed = true;
-    let closed = crate::components::dialog_with_summary(
-        ui,
-        a,
-        "send-confirm",
-        "send",
-        tr!("Check the payment"),
-        420.0,
-        |ui, a, part| {
-            ui.spacing_mut().item_spacing.y = 14.0;
-            // BUG-249: what is agreed to, pinned over the password: the amount, the fee and the
-            // total, that it cannot be undone, and the ticks the button waits for (FEAT-0004
-            // FR-7, FEAT-0030 P2) — read before the button.
-            if part == Part::Summary {
-                summary(
-                    ui,
-                    a,
-                    form,
-                    (&coin_plan, &mixed, mixed_refused),
-                    (amount, rate, from_mixed),
-                    (source, fee_rate),
-                );
-                agreed = summary_ticks(ui, a, form, mixed.as_ref(), mixed_refused);
-                return false;
-            }
-            if part == Part::Footer {
-                let mixed_ready = !from_mixed || (mixed.is_some() && agreed);
-                let close = confirm_footer(
-                    ui,
-                    a,
-                    form,
-                    &look,
-                    ask_password,
-                    mixed_refused.is_none(),
-                    mixed_ready,
-                    change_amount,
-                    signing,
-                    coins_gone.is_none(),
-                    &mut send_now,
-                );
-                return close || timed_out;
-            }
-            confirm_body(
-                ui,
-                a,
-                cx,
-                form,
-                source,
-                (&coin_plan, mixed.as_ref()),
-                &look,
-                coins_gone.as_deref(),
-                repeat.as_deref(),
-            );
-            false
-        },
-    );
+    let closed =
+        crate::components::Dialog::titled("send-confirm", "send", tr!("Check the payment"), 420.0)
+            .summary()
+            .show(ui, a, |ui, a, part| {
+                ui.spacing_mut().item_spacing.y = 14.0;
+                // BUG-249: what is agreed to, pinned over the password: the amount, the fee and the
+                // total, that it cannot be undone, and the ticks the button waits for (FEAT-0004
+                // FR-7, FEAT-0030 P2) — read before the button.
+                if part == Part::Summary {
+                    summary(
+                        ui,
+                        a,
+                        form,
+                        (&coin_plan, &mixed, mixed_refused),
+                        (amount, rate, from_mixed),
+                        (source, fee_rate),
+                    );
+                    agreed = summary_ticks(ui, a, form, mixed.as_ref(), mixed_refused);
+                    return false;
+                }
+                if part == Part::Footer {
+                    let mixed_ready = !from_mixed || (mixed.is_some() && agreed);
+                    let footer = FooterState {
+                        ask_password,
+                        not_refused: mixed_refused.is_none(),
+                        mixed_ready,
+                        change_amount,
+                        signing,
+                        coins_kept: coins_gone.is_none(),
+                    };
+                    let close = confirm_footer(ui, a, form, &look, footer, &mut send_now);
+                    return close || timed_out;
+                }
+                let body = ConfirmBody {
+                    source,
+                    coin_plan: &coin_plan,
+                    mixed: mixed.as_ref(),
+                    look,
+                    coins_gone: coins_gone.as_deref(),
+                    repeat: repeat.as_deref(),
+                };
+                confirm_body(ui, a, cx, form, body);
+                false
+            });
     if send_now {
         match &mixed {
             Some(q) => {
@@ -246,18 +237,12 @@ fn summary_ticks(
 /// The last look's footer: the password, the way back and «Sign and send», ready only when
 /// everything the payment needs is there (which sets `send_now`). Returns whether the dialog
 /// closes.
-#[allow(clippy::too_many_arguments)]
 fn confirm_footer(
     ui: &mut Ui,
     a: &mut Assets,
     form: &mut SendForm,
     look: &LastLook,
-    ask_password: bool,
-    not_refused: bool,
-    mixed_ready: bool,
-    change_amount: bool,
-    signing: bool,
-    coins_kept: bool,
+    state: FooterState,
     send_now: &mut bool,
 ) -> bool {
     let LastLook {
@@ -267,6 +252,14 @@ fn confirm_footer(
         address,
         ..
     } = *look;
+    let FooterState {
+        ask_password,
+        not_refused,
+        mixed_ready,
+        change_amount,
+        signing,
+        coins_kept,
+    } = state;
     // Enter in the password field signs, as the button does: the row presses its
     // primary (`components::button_row`).
     // From «Mixed» refused (P4): no password, nothing to sign.
@@ -295,7 +288,7 @@ fn confirm_footer(
             && (!(from_core || (from_mixed && to.starts_with('@'))) || address.is_some())
             && coins_kept
             && mixed_ready;
-        let clicked = button_enabled(
+        let clicked = primary_if(
             ui,
             a,
             if signing {
@@ -303,8 +296,6 @@ fn confirm_footer(
             } else {
                 tr!("Sign and send")
             },
-            ButtonKind::Primary,
-            None,
             ready,
         )
         .clicked();
@@ -321,28 +312,22 @@ fn confirm_footer(
 
 /// The last look's body: where the money comes from, whom it goes to, the chosen coins' notes,
 /// the note, and the warnings (public on Platform, a possible repeat).
-#[allow(clippy::too_many_arguments)]
-fn confirm_body(
-    ui: &mut Ui,
-    a: &mut Assets,
-    cx: &Ctx,
-    form: &SendForm,
-    source: &SourceView,
-    (coin_plan, mixed): (
-        &Option<evolite_api::coin_plan::CoinPlan>,
-        Option<&evolite_api::MixedQuote>,
-    ),
-    look: &LastLook,
-    coins_gone: Option<&str>,
-    repeat: Option<&str>,
-) {
+fn confirm_body(ui: &mut Ui, a: &mut Assets, cx: &Ctx, form: &SendForm, body: ConfirmBody) {
     let p = a.p;
+    let ConfirmBody {
+        source,
+        coin_plan,
+        mixed,
+        look,
+        coins_gone,
+        repeat,
+    } = body;
     let LastLook {
         to,
         from_core,
         from_mixed,
         ..
-    } = *look;
+    } = look;
     // SPV item 2a: Core coins over an hour with no new block (a line, not a ban).
     if from_core || from_mixed {
         crate::screens::stale_core_line(ui, &p, &cx.snap.sync);
@@ -364,24 +349,23 @@ fn confirm_body(
         ),
     };
     kv_row(ui, &p, tr!("From"), &from, sans(13.0, Weight::Medium));
-    recipient_lines(ui, &p, form, look);
+    recipient_lines(ui, &p, form, &look);
     if let Some(plan) = coin_plan {
         if plan.dust_to_fee {
-            ui.label(txt(
+            ui.label(muted_txt(
+                &p,
                 &format!(
                     tr!("The change is under {} and goes to the fee."),
                     crate::format::amount(evolite_api::coin_plan::DUST)
                 ),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
         }
         let mut taken = form.coins.chosen_coins();
         taken.sort_by_key(|c| std::cmp::Reverse(c.value));
         taken.truncate(plan.taken);
         if let Some(note) = super::coins::linked_note(&taken) {
-            crate::components::notice(ui, a, "info", p.muted, &note);
+            crate::components::info_notice(ui, a, &note);
         }
     }
     if let Some(outpoint) = coins_gone {
@@ -426,6 +410,36 @@ struct LastLook<'a> {
     /// reserved only once it is signed for, so no address is shown before.
     from_mixed: bool,
     address: &'a Option<String>,
+}
+
+/// What the last look's footer reads to decide its buttons.
+#[derive(Clone, Copy)]
+struct FooterState {
+    ask_password: bool,
+    /// From «Mixed» not refused: with a refusal there is no password and nothing to sign.
+    not_refused: bool,
+    /// Not from «Mixed», or its plan is there and its excess agreed to.
+    mixed_ready: bool,
+    /// The way back goes to the amount (an excess or a refusal from «Mixed»).
+    change_amount: bool,
+    /// The payment is with the core, awaiting its answer.
+    signing: bool,
+    /// None of the chosen coins is gone since.
+    coins_kept: bool,
+}
+
+/// What the last look's body shows besides the form.
+#[derive(Clone, Copy)]
+struct ConfirmBody<'a> {
+    source: &'a SourceView,
+    /// The core's plan for the chosen coins, if they are chosen.
+    coin_plan: &'a Option<evolite_api::coin_plan::CoinPlan>,
+    mixed: Option<&'a evolite_api::MixedQuote>,
+    look: LastLook<'a>,
+    /// The chosen coin gone since, if one is.
+    coins_gone: Option<&'a str>,
+    /// When such a payment went within the last hour, if one did.
+    repeat: Option<&'a str>,
 }
 
 /// The recipient in full, and where exactly the money goes.
@@ -477,11 +491,10 @@ fn recipient_lines(ui: &mut Ui, p: &crate::theme::Palette, form: &SendForm, look
         }
         // BUG-261 A1: a contact from «Mixed» — where the money goes, said without an address.
         if from_mixed && let Some(label) = to.strip_prefix('@') {
-            ui.add(crate::components::para(
+            ui.add(crate::components::muted_para(
+                p,
                 &format!(tr!("To @{} · their Core address for you"), label),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
         }
         // BUG-261 r1: a contact from «Mixed» is paid to the address shown, as from Core.
@@ -496,37 +509,25 @@ fn recipient_lines(ui: &mut Ui, p: &crate::theme::Palette, form: &SendForm, look
                         address = address
                     );
                     // Words in Inter, the address in them in mono (`with_ids`, BUG-154).
-                    ui.add(crate::components::para(
-                        &line,
-                        12.0,
-                        Weight::Regular,
-                        p.muted,
-                    ));
+                    ui.add(crate::components::muted_para(p, &line, 12.0));
                 }
                 (Some(_), _) => {}
                 (None, Some(Err(e))) => {
-                    ui.add(crate::components::para(
-                        &send_error(e),
-                        12.0,
-                        Weight::Regular,
-                        p.danger,
-                    ));
+                    ui.add(crate::components::danger_para(p, &send_error(e), 12.0));
                 }
                 (None, _) => {
-                    ui.label(txt(
+                    ui.label(muted_txt(
+                        p,
                         tr!("Finding the address the payment goes to…"),
                         12.0,
-                        Weight::Regular,
-                        p.muted,
                     ));
                 }
             }
         } else if let Some(name) = &resolved {
-            ui.label(txt(
+            ui.label(muted_txt(
+                p,
                 &format!(tr!("identity {} gets the credits"), name.identity_id),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
         }
     });
@@ -535,18 +536,30 @@ fn recipient_lines(ui: &mut Ui, p: &crate::theme::Palette, form: &SendForm, look
 /// What the last look says of the fee: its label, the fee and the total. `about`: Platform meters
 /// credits with no cap and a transfer cannot set a maximum, so their fee is an estimate; a Core
 /// fee is known before signing and is "at most" (BUG-108 r1).
-pub(super) fn fee_lines(amount: Duffs, fee: Duffs, about: bool) -> (&'static str, String, String) {
+pub(super) fn fee_lines(amount: Duffs, fee: Duffs, about: bool) -> FeeLines {
     let dash = crate::format::amount;
     let total = amount.saturating_add(fee);
     if about {
-        (
-            tr!("Fee, about"),
-            format!("≈ {}", dash(fee)),
-            format!("≈ {}", dash(total)),
-        )
+        FeeLines {
+            label: tr!("Fee, about"),
+            fee: amount_as(fee, Precision::About),
+            total: amount_as(total, Precision::About),
+        }
     } else {
-        (tr!("Fee, at most"), dash(fee), dash(total))
+        FeeLines {
+            label: tr!("Fee, at most"),
+            fee: dash(fee),
+            total: dash(total),
+        }
     }
+}
+
+/// The fee as the last look says it, from [`fee_lines`].
+pub(super) struct FeeLines {
+    pub(super) label: &'static str,
+    pub(super) fee: String,
+    /// The amount and the fee together.
+    pub(super) total: String,
 }
 
 /// The amount, the fee and the two together. `about`: see [`fee_lines`].
@@ -559,7 +572,7 @@ fn amount_lines(
     rate: Option<&super::currency::Rate>,
 ) {
     let value = mono(13.0, Weight::Medium);
-    let (label, fee, total) = fee_lines(amount, fee_duffs, about);
+    let FeeLines { label, fee, total } = fee_lines(amount, fee_duffs, about);
     kv_row(
         ui,
         p,
@@ -617,7 +630,7 @@ fn coin_amount_lines(
 ) {
     let p = a.p;
     let value = mono(13.0, Weight::Medium);
-    let (label, fee, total) = fee_lines(amount, plan.fee, false);
+    let FeeLines { label, fee, total } = fee_lines(amount, plan.fee, false);
     kv_row(
         ui,
         &p,
@@ -791,11 +804,10 @@ pub(super) fn password_field(ui: &mut Ui, a: &mut Assets, form: &mut SendForm) {
             crate::screens::pause::tick(ui, chrono::Local::now());
         } else {
             if form.password_wrong {
-                ui.add(crate::components::para(
+                ui.add(crate::components::danger_para(
+                    p,
                     &send_error(&CoreError::WrongPassword),
                     12.0,
-                    Weight::Regular,
-                    p.danger,
                 ));
             }
             // FEAT-0004: the warning before a pause and the line after one, as on the unlock
@@ -918,12 +930,7 @@ fn summary(
                 }
             }
             (None, None) => {
-                ui.label(txt(
-                    tr!("Counting the mixed coins…"),
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
+                ui.label(muted_txt(&p, tr!("Counting the mixed coins…"), 12.0));
             }
         },
         None => amount_lines(
@@ -937,25 +944,14 @@ fn summary(
     // FEAT-0040 (R-7): the rate it is signed at, in words and digits; R-3a: a fee over the
     // payment is said (one zero too many), not refused.
     if let Some(fee_rate) = fee_rate.filter(|_| source.source == Source::Core) {
-        ui.label(txt(
-            &super::fee::shown(fee_rate),
-            12.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        ui.label(muted_txt(&p, &super::fee::shown(fee_rate), 12.0));
         if source.fee > amount {
-            ui.label(txt(
+            ui.label(danger_txt(
+                &p,
                 tr!("The fee is more than the payment"),
                 12.0,
-                Weight::Regular,
-                p.danger,
             ));
         }
     }
-    ui.label(txt(
-        tr!("A payment cannot be undone."),
-        12.0,
-        Weight::Regular,
-        p.muted,
-    ));
+    ui.label(muted_txt(&p, tr!("A payment cannot be undone."), 12.0));
 }

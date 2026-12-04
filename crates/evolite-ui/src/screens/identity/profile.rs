@@ -1,7 +1,8 @@
 //! Editing the profile: the form and its dialog.
 
 use super::*;
-use crate::components::{Part, dialog_with_summary};
+use crate::components::{Dialog, Part, error_notice, primary_if};
+use crate::format::{Precision, amount_as};
 
 /// 23 · Edit profile: the picture's link, the name and "Bio", what writing it costs.
 #[allow(
@@ -24,14 +25,8 @@ pub(super) fn edit_profile(
         .name()
         .map_or_else(|| "identity".to_string(), |n| format!("@{n}"));
     let mut save = false;
-    let close = dialog_with_summary(
-        ui,
-        a,
-        "edit-profile",
-        "identity",
-        tr!("DashPay profile"),
-        464.0,
-        |ui, a, part| {
+    let shell = Dialog::titled("edit-profile", "identity", tr!("DashPay profile"), 464.0).summary();
+    let close = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
             // BUG-249: what is agreed to, pinned over the password: the write's fee.
             if part == Part::Summary {
@@ -40,7 +35,7 @@ pub(super) fn edit_profile(
                     ui,
                     &p,
                     &format!(tr!("A write to Platform, with {me}'s credits"), me = me),
-                    &format!("≈ {}", crate::format::amount(fee)),
+                    &amount_as(fee, Precision::About),
                     style(UI.weight(Weight::Medium).mono()),
                 );
                 // FEAT-0057 П3: the credits now and after this write.
@@ -63,13 +58,7 @@ pub(super) fn edit_profile(
                 if let Some(Err(e)) = &form.result
                     && !form.flow.password.is_wrong()
                 {
-                    notice(
-                        ui,
-                        a,
-                        "warning",
-                        p.danger,
-                        &super::super::contacts::contact_error(e),
-                    );
+                    error_notice(ui, a, &super::super::contacts::contact_error(e), None);
                 }
                 let entered = form.flow.password.field(ui, &p, "profile-password", ask);
                 let ready = url_ok && !form.flow.waiting() && form.flow.password.ready(ask);
@@ -89,7 +78,7 @@ pub(super) fn edit_profile(
                     } else {
                         tr!("Save")
                     };
-                    if button_enabled(ui, a, label, ButtonKind::Primary, None, ready && changed)
+                    if primary_if(ui, a, label, ready && changed)
                         .clicked()
                         || (entered && ready && changed)
                     {
@@ -190,8 +179,7 @@ pub(super) fn edit_profile(
                 ));
             }
             false
-        },
-    );
+        });
     if save {
         let url = form.avatar_url.trim();
         let op = Spend::SaveProfile {

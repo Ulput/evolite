@@ -5,7 +5,7 @@
 
 use super::Onboarding;
 use super::txt;
-use crate::components::{Assets, FieldKind, field_label, notice, text_field_secret};
+use crate::components::{Assets, FieldKind, danger_txt, field_label, notice, text_field_secret};
 use crate::theme::Weight;
 use egui::{CursorIcon, Ui};
 use evolite_api::passphrase::{self, Note};
@@ -92,22 +92,12 @@ pub(super) fn block(ui: &mut Ui, a: &mut Assets, o: &mut Onboarding, repeat: boo
                 |_| {},
             );
             if mismatch(o) {
-                ui.label(txt(
-                    tr!("The passphrases do not match"),
-                    12.0,
-                    Weight::Regular,
-                    p.danger,
-                ));
+                ui.label(danger_txt(&p, tr!("The passphrases do not match"), 12.0));
             }
         });
     }
     notice(ui, a, "info", p.accent, WARNING);
-    ui.add(crate::components::para(
-        DASHPAY,
-        12.0,
-        Weight::Regular,
-        p.muted,
-    ));
+    ui.add(crate::components::muted_para(&p, DASHPAY, 12.0));
 }
 
 /// What a note says, and whether it is a refusal (`danger`).

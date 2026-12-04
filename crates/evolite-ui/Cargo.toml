@@ -31,7 +31,7 @@ pool = ["real", "evolite-core/pool"]
 # Tools for screenshots and checks, off in the release: `--screen`, `--open`, `--screenshot`,
 # `--window`, `--demo`, `EVOLITE_SHOT_PASSWORD`, the Figma presets and the demo core beside
 # the real one. `cargo run --features dev-tools -- --screen overview`.
-dev-tools = ["evolite-core/demo", "evolite-core/dev-stops", "dep:tracing", "dep:tracing-subscriber"]
+dev-tools = ["evolite-core/demo", "evolite-ui-kit/dev-tools", "evolite-core/dev-stops", "dep:tracing", "dep:tracing-subscriber"]
 
 [dependencies]
 # dev-tools only: dash-spv's peer lines (bans among them) in `logs/spv-network.log` for QA
@@ -41,6 +41,7 @@ tracing-subscriber = { version = "0.3.23", optional = true, default-features = f
 evolite-api = { path = "../evolite-api" }
 evolite-core = { path = "../evolite-core", default-features = false }
 evolite-render = { path = "../evolite-render" }
+evolite-ui-kit = { path = "../evolite-ui-kit" }
 # Same line as Dash Evo Tool (0.36), whose API is known to work with dash-spv. `accesskit`:
 # screen readers (Narrator, NVDA, VoiceOver, Orca) see the buttons and fields. `wgpu`: Direct3D 12,
 # Vulkan, Metal or OpenGL, whichever the system has, and the system's software renderer (WARP on
@@ -63,7 +64,6 @@ arboard = { version = "3", default-features = false, features = ["image-data", "
 sha2 = { version = "0.10", default-features = false }
 chrono = "0.4.45"
 zeroize = "1"
-unicode-bidi = "0.3"
 # The window's handle from eframe (already in the tree through winit): the phrase kept out of
 # captures (Windows, macOS), the kind of session it is shown in (Linux), a dialog's parent.
 raw-window-handle = "0.6"
@@ -85,6 +85,9 @@ rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow"] }
 
 [dev-dependencies]
+# The kit's test hooks: one language per test thread, the clipboard and input scope muted, the
+# marks the app's tests read. Only for tests: a release build never has them.
+evolite-ui-kit = { path = "../evolite-ui-kit", features = ["test-hooks"] }
 # `examples/app_icon.rs`: the app icon's PNG and ICO from its SVG (the same resvg as the renderer).
 resvg = { version = "0.45", default-features = false }
 # Headless UI tests: the app or a widget runs frame by frame with simulated clicks and keys, its

@@ -5,6 +5,7 @@
 //! denominations: {}» with «Take» (R-M1).
 
 use crate::components::{Assets, ButtonKind, button, kv_row};
+use crate::format::{Precision, amount_as};
 use crate::theme::{Weight, mono};
 use egui::Ui;
 use evolite_api::{Command, CoreError, Duffs, MixedLockQuote, MixedTo};
@@ -189,7 +190,7 @@ pub fn plan_lines(
         ui,
         &p,
         tr!("Core fee"),
-        &format!("≈ {}", crate::format::amount(q.fee)),
+        &amount_as(q.fee, Precision::About),
         value,
     );
     if q.exact || q.excess <= 0 {

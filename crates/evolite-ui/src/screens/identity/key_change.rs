@@ -4,8 +4,8 @@
 //! plan the core makes ([`key_plan::plan`]).
 
 use super::*;
-use crate::components::{Part, button_row_destructive, error_notice};
-use crate::screens::txt;
+use crate::components::{Part, button_row_destructive, error_notice, semibold_txt, warning_notice};
+use crate::format::{Precision, amount_as};
 use evolite_api::key_plan::{self, KeyRequest};
 use evolite_api::{IdentityKey, KeyLevel, KeyOwner, KeyPurpose};
 
@@ -275,7 +275,12 @@ pub(super) fn change_dialog(
         .credits(crate::components::Credits::of(cx.wallet()));
     let credits_short = (plan.is_ok() && credits.credits_checked && fee > credits.credits)
         .then_some(credits.credits);
-    let (title, icon, act, danger) = dialog_words(change.kind);
+    let DialogWords {
+        title,
+        icon,
+        act,
+        danger,
+    } = dialog_words(change.kind);
     let f = Planned {
         add,
         disable,
@@ -289,14 +294,9 @@ pub(super) fn change_dialog(
         danger,
     };
     let mut switch_to: Option<ChangeKind> = None;
-    let closed = crate::components::dialog_with_summary(
-        ui,
-        a,
-        "key-change",
-        icon,
-        &title,
-        480.0,
-        |ui, a, part| {
+    let closed = crate::components::Dialog::titled("key-change", icon, &title, 480.0)
+        .summary()
+        .show(ui, a, |ui, a, part| {
             if part == Part::Summary {
                 pinned_summary(ui, a, change, &f, me, payer_credits);
                 return false;
@@ -305,8 +305,7 @@ pub(super) fn change_dialog(
                 return footer(ui, a, cx, change, id, &f, &mut switch_to);
             }
             body(ui, a, cx, change, id, &f)
-        },
-    );
+        });
     if let Some(kind) = switch_to {
         *slot = Some(KeyChange::new(kind));
     } else if closed {
@@ -317,40 +316,55 @@ pub(super) fn change_dialog(
 }
 
 /// The dialog's title, icon, action button and whether that button is a dangerous one.
-fn dialog_words(kind: ChangeKind) -> (String, &'static str, &'static str, bool) {
+fn dialog_words(kind: ChangeKind) -> DialogWords {
     match kind {
-        ChangeKind::Disable(n) => (
-            format!(tr!("Disable key {}?"), n),
-            "warning",
-            tr!("Disable key"),
-            true,
-        ),
-        ChangeKind::ReplaceMaster => (
-            tr!("Replace the main key").to_string(),
-            "key",
-            tr!("Replace key"),
-            false,
-        ),
-        ChangeKind::ReplaceDashPay => (
-            tr!("Replace the DashPay pair").to_string(),
-            "key",
-            tr!("Replace the pair"),
-            false,
-        ),
-        ChangeKind::Add => (tr!("Add a key").to_string(), "key", tr!("Add key"), false),
-        ChangeKind::AddMissing => (
-            tr!("Add the missing keys").to_string(),
-            "key",
-            tr!("Add keys"),
-            false,
-        ),
-        ChangeKind::ReplaceSignIn(_) => (
-            tr!("Replace the sign-in key").to_string(),
-            "key",
-            tr!("Replace key"),
-            false,
-        ),
+        ChangeKind::Disable(n) => DialogWords {
+            title: format!(tr!("Disable key {}?"), n),
+            icon: "warning",
+            act: tr!("Disable key"),
+            danger: true,
+        },
+        ChangeKind::ReplaceMaster => DialogWords {
+            title: tr!("Replace the main key").to_string(),
+            icon: "key",
+            act: tr!("Replace key"),
+            danger: false,
+        },
+        ChangeKind::ReplaceDashPay => DialogWords {
+            title: tr!("Replace the DashPay pair").to_string(),
+            icon: "key",
+            act: tr!("Replace the pair"),
+            danger: false,
+        },
+        ChangeKind::Add => DialogWords {
+            title: tr!("Add a key").to_string(),
+            icon: "key",
+            act: tr!("Add key"),
+            danger: false,
+        },
+        ChangeKind::AddMissing => DialogWords {
+            title: tr!("Add the missing keys").to_string(),
+            icon: "key",
+            act: tr!("Add keys"),
+            danger: false,
+        },
+        ChangeKind::ReplaceSignIn(_) => DialogWords {
+            title: tr!("Replace the sign-in key").to_string(),
+            icon: "key",
+            act: tr!("Replace key"),
+            danger: false,
+        },
     }
+}
+
+/// The words of the key-change dialog, by [`dialog_words`].
+struct DialogWords {
+    title: String,
+    icon: &'static str,
+    /// The action button's words.
+    act: &'static str,
+    /// The action button is a dangerous one.
+    danger: bool,
 }
 
 /// BUG-249: what is agreed to, pinned over the password: the keys added and disabled, the tick
@@ -567,7 +581,6 @@ fn body(
     id: &Identity,
     f: &Planned,
 ) -> bool {
-    let p = a.p;
     ui.spacing_mut().item_spacing.y = 10.0;
     // BUG-200: after the answer, the answer alone — no plan, no fee, nothing to sign.
     if change.answered() {
@@ -577,13 +590,7 @@ fn body(
         return false;
     }
     if let Some(r) = &f.refusal {
-        notice(
-            ui,
-            a,
-            "warning",
-            p.accent,
-            &evolite_core::key_refusal::words(r),
-        );
+        warning_notice(ui, a, &evolite_core::key_refusal::words(r));
         return false;
     }
     match change.kind {
@@ -622,33 +629,22 @@ fn disable_words(ui: &mut Ui, a: &mut Assets, id: &Identity, n: u32, last_sign_i
             BODY,
             p.text,
         ));
-        ui.label(txt(
-            tr!("What stops working"),
-            13.0,
-            Weight::SemiBold,
-            p.text,
-        ));
-        ui.add(
-            crate::components::para(&stops(key), 13.0, Weight::Regular, p.muted).line_height(18.0),
-        );
+        ui.label(semibold_txt(&p, tr!("What stops working"), 13.0));
+        ui.add(crate::components::muted_para(&p, &stops(key), 13.0).line_height(18.0));
     }
     if last_sign_in {
-        notice(
+        warning_notice(
             ui,
             a,
-            "warning",
-            p.accent,
             tr!(
                 "This is the last sign-in key. Without it, signing in to apps and NFTs will not work, and other wallets (for example Dash Desktop Wallet) will not show your contacts."
             ),
         );
         return true;
     }
-    notice(
+    warning_notice(
         ui,
         a,
-        "warning",
-        p.accent,
         tr!(
             "Disabling is for good: the key cannot be turned on again. If one is needed again, add a new key — it takes the next number."
         ),
@@ -664,24 +660,21 @@ fn replace_master_words(
 ) {
     let p = a.p;
     ui.add(
-        crate::components::para(
+        crate::components::muted_para(
+            &p,
             tr!(
                 "evolite derives the new main key from this wallet's phrase. The old one is disabled in the same update — an identity never has a second main key."
             ),
             13.0,
-            Weight::Regular,
-            p.muted,
         )
         .line_height(18.0),
     );
     if let Ok(plan) = plan {
         let old = plan.disable.first().copied().unwrap_or_default();
         let new = plan.add.first().map_or(0, |k| k.id);
-        notice(
+        warning_notice(
             ui,
             a,
-            "warning",
-            p.accent,
             &format!(
                 tr!(
                     "From now on only the new key {} changes the identity's keys. The old key {} is disabled for good. If someone else has this wallet's phrase, replacing does not help: create a new wallet."
@@ -696,22 +689,19 @@ fn replace_master_words(
 fn replace_dashpay_words(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, f: &Planned) {
     let p = a.p;
     ui.add(
-        crate::components::para(
+        crate::components::muted_para(
+            &p,
             tr!(
                 "DashPay's keys are replaced as a pair: the old ones are disabled and a new pair from this wallet's phrase is added in the same update."
             ),
             13.0,
-            Weight::Regular,
-            p.muted,
         )
         .line_height(18.0),
     );
     // What changes, as K4 says it (the designer's Must 5), is in the summary.
-    notice(
+    warning_notice(
         ui,
         a,
-        "warning",
-        p.accent,
         tr!(
             "You will not be able to pay contacts whose requests point to the old key until they send you a new request."
         ),
@@ -726,20 +716,19 @@ fn replace_dashpay_words(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, f: &Planned)
 fn add_missing_words(ui: &mut Ui, a: &mut Assets, missing: &[KeyRequest]) {
     let p = a.p;
     ui.add(
-        crate::components::para(
+        crate::components::muted_para(
+            &p,
             tr!(
                 "evolite derives the keys from this wallet's phrase and adds them in one update. Other wallets (for example Dash Desktop Wallet) then see the identity as ready, contacts included."
             ),
             13.0,
-            Weight::Regular,
-            p.muted,
         )
         .line_height(18.0),
     );
     for request in missing {
         let (name, about) = purpose_words(*request);
-        ui.label(txt(name, 13.0, Weight::SemiBold, p.text));
-        ui.add(crate::components::para(about, 12.0, Weight::Regular, p.muted).line_height(16.0));
+        ui.label(semibold_txt(&p, name, 13.0));
+        ui.add(crate::components::muted_para(&p, about, 12.0).line_height(16.0));
     }
 }
 
@@ -747,20 +736,17 @@ fn add_missing_words(ui: &mut Ui, a: &mut Assets, missing: &[KeyRequest]) {
 fn replace_sign_in_words(ui: &mut Ui, a: &mut Assets, id: &Identity, n: u32) {
     let p = a.p;
     ui.add(
-        crate::components::para(
+        crate::components::muted_para(
+            &p,
             tr!(
                 "evolite derives the new sign-in key from this wallet's phrase. The old one is disabled in the same update."
             ),
             13.0,
-            Weight::Regular,
-            p.muted,
         )
         .line_height(18.0),
     );
     if let Some(key) = id.keys.iter().find(|k| k.id == n) {
-        ui.add(
-            crate::components::para(&stops(key), 13.0, Weight::Regular, p.muted).line_height(18.0),
-        );
+        ui.add(crate::components::muted_para(&p, &stops(key), 13.0).line_height(18.0));
     }
 }
 
@@ -772,7 +758,7 @@ fn add_choices(ui: &mut Ui, a: &mut Assets, change: &mut KeyChange, id: &Identit
         tr!("evolite derives the key from this wallet's phrase with the next number — {}."),
         next
     );
-    ui.add(crate::components::para(&said, 13.0, Weight::Regular, p.muted).line_height(18.0));
+    ui.add(crate::components::muted_para(&p, &said, 13.0).line_height(18.0));
     for request in [
         KeyRequest::Tokens,
         KeyRequest::DashPay,
@@ -794,17 +780,14 @@ fn add_choices(ui: &mut Ui, a: &mut Assets, change: &mut KeyChange, id: &Identit
 
 /// AC-T19: DashPay's pair would disable another's encryption keys `foreign`, said.
 fn foreign_warning(ui: &mut Ui, a: &mut Assets, foreign: &[u32]) {
-    let p = a.p;
     let list = foreign
         .iter()
         .map(u32::to_string)
         .collect::<Vec<_>>()
         .join(", ");
-    notice(
+    warning_notice(
         ui,
         a,
-        "warning",
-        p.accent,
         &format!(
             tr!(
                 "DashPay takes the encryption key with the lowest number. Now that is key {} of another wallet or an app — contacts would not work here. Enabling DashPay adds this wallet's pair and disables {}. That wallet or app may lose access to its encrypted data."
@@ -955,7 +938,7 @@ fn summary(
             ui,
             &p,
             tr!("Fee, in credits, roughly"),
-            &format!("≈ {}", crate::format::amount(fee)),
+            &amount_as(fee, Precision::About),
             crate::theme::mono(13.0, Weight::Medium),
         );
         kv_row(

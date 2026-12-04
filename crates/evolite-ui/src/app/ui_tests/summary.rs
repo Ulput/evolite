@@ -7,13 +7,6 @@ use crate::components::dialog_seen;
 
 const SUMMARY_LINE: &str = "A payment cannot be undone.";
 
-/// Whether «Sign and send» went: the form waits for the core's answer, or has it (the demo core
-/// answers at once).
-fn sent(kit: &Kit) -> bool {
-    let send = &kit.state().send;
-    send.waiting > 0 || send.result.is_some()
-}
-
 /// «Check the payment» with «Password for every send» on, opened in a window of `size` (closed
 /// and opened again there: what a larger window showed does not count as seen).
 fn review_at(size: [f32; 2]) -> (std::sync::MutexGuard<'static, ()>, Kit) {

@@ -125,7 +125,7 @@ fn with_password(w: &mut evolite_api::Wallet) {
 }
 
 /// Frames at `size` with the password asked, until the dialog has been drawn there twice.
-fn at(kit: &mut Kit, size: [f32; 2]) {
+fn dialog_at(kit: &mut Kit, size: [f32; 2]) {
     kit.set_size(egui::vec2(size[0], size[1]));
     show_wallet_edited(kit, 4, "the dialog at its size", with_password, |kit| {
         dialog_seen(&kit.ctx).is_some()
@@ -140,7 +140,7 @@ fn the_tallest_dialogs_keep_their_password_and_buttons_in_a_low_window() {
         let (_turn, mut kit) = demo_app(preset, "en");
         settle(&mut kit);
         for size in LOW {
-            at(&mut kit, size);
+            dialog_at(&mut kit, size);
             let wrong = kept(&kit);
             assert!(wrong.is_empty(), "{preset} at {size:?}: {wrong:?}");
             if preset != "activity-card" {
@@ -148,7 +148,7 @@ fn the_tallest_dialogs_keep_their_password_and_buttons_in_a_low_window() {
             }
         }
         // The smallest window is too low for any of them whole: the middle scrolls.
-        at(&mut kit, SMALLEST);
+        dialog_at(&mut kit, SMALLEST);
         assert!(seen(&kit).scrolled.is_some(), "{preset}: nothing scrolls");
     }
 }
@@ -221,7 +221,7 @@ fn a_short_dialog_in_a_tall_window_is_as_before() {
 fn a_dialog_open_while_the_window_shrinks_stays_in_it() {
     let (_turn, mut kit) = demo_app("send-coins-confirm", "en");
     settle(&mut kit);
-    at(&mut kit, [1024.0, 768.0]);
+    dialog_at(&mut kit, [1024.0, 768.0]);
     kit.set_size(egui::vec2(SMALLEST[0], SMALLEST[1]));
     kit.step();
     kit.step();
@@ -241,7 +241,7 @@ fn a_dialog_open_while_the_window_shrinks_stays_in_it() {
 fn tab_brings_into_view_and_the_password_moves_nothing() {
     let (_turn, mut kit) = demo_app("edit-profile", "en");
     settle(&mut kit);
-    at(&mut kit, SMALLEST);
+    dialog_at(&mut kit, SMALLEST);
     let field = passwords(&kit)[0];
     let mut seen_in_middle = 0;
     for _ in 0..16 {
@@ -290,7 +290,7 @@ fn wheel(kit: &mut Kit, by: f32) {
 fn the_fade_shows_only_while_there_is_more_below() {
     let (_turn, mut kit) = demo_app("send-coins-confirm", "en");
     settle(&mut kit);
-    at(&mut kit, SMALLEST);
+    dialog_at(&mut kit, SMALLEST);
     let view = seen(&kit).scrolled.expect("the middle scrolls");
     let fade = seen(&kit).fade.expect("a fade at the top");
     assert_eq!(fade.bottom(), view.bottom(), "the fade ends the middle");
@@ -327,7 +327,7 @@ fn the_bar_is_on_the_left_in_arabic() {
     for lang in ["en", "ar"] {
         let (_turn, mut kit) = demo_app("send-coins-confirm", lang);
         settle(&mut kit);
-        at(&mut kit, SMALLEST);
+        dialog_at(&mut kit, SMALLEST);
         assert!(seen(&kit).fade.is_some(), "{lang}: no fade");
         // The layout is left to right; the picture and the pointer are turned over in Arabic.
         let right = seen(&kit).scrolled.expect("the middle scrolls").right() + 5.0;
@@ -354,7 +354,7 @@ fn margins(kit: &Kit) -> (f32, f32) {
 fn a_dialog_that_scrolls_stands_16_from_the_window() {
     let (_turn, mut kit) = demo_app("send-coins-confirm", "ru");
     settle(&mut kit);
-    at(&mut kit, SMALLEST);
+    dialog_at(&mut kit, SMALLEST);
     kit.run_steps(4);
     assert!(seen(&kit).scrolled.is_some(), "nothing scrolls");
     let (top, bottom) = margins(&kit);
@@ -417,7 +417,7 @@ fn a_field_in_a_scrolling_middle_keeps_its_text_left_to_right_in_arabic() {
     const TYPED: &str = "yXk3Tq9mD8";
     let (_turn, mut kit) = demo_app("edit-profile", "ar");
     settle(&mut kit);
-    at(&mut kit, SMALLEST);
+    dialog_at(&mut kit, SMALLEST);
     let view = seen(&kit).scrolled.expect("the middle scrolls");
     let field = in_dialog(&kit, Role::TextInput)
         .into_iter()
@@ -491,10 +491,10 @@ fn the_wheel_brings_every_button_of_a_low_dialog_into_sight() {
                     .expect("the top-up form")
                     .amount = "0,01".into();
             }
-            at(&mut kit, SMALLEST);
+            dialog_at(&mut kit, SMALLEST);
             // The core's answer to what was typed (the fee) comes and is drawn.
             for _ in 0..20 {
-                at(&mut kit, SMALLEST);
+                dialog_at(&mut kit, SMALLEST);
             }
             // As it opens: the footer pinned in the window, nothing to scroll for.
             let wrong = kept(&kit);
@@ -508,7 +508,7 @@ fn the_wheel_brings_every_button_of_a_low_dialog_into_sight() {
                     phase: egui::TouchPhase::Move,
                     modifiers: Default::default(),
                 });
-                at(&mut kit, SMALLEST);
+                dialog_at(&mut kit, SMALLEST);
             }
             let window = window(&kit);
             let dialog = seen(&kit);
@@ -656,10 +656,12 @@ fn every_dialogs_cross_and_escape_close_it_in_a_large_window() {
                 let name = seen(&kit).name.clone();
                 match how {
                     "cross" => {
-                        // The dialog's own «×»: the right-most «Close» on its header's line.
+                        // The dialog's own «×» — or «Hide» in its place in a window of steps:
+                        // the right-most of them on its header's line.
                         let frame = seen(&kit).rect.expand(32.0);
                         let Some(cross) = kit
                             .query_all_by_role_and_label(Role::Button, "Close")
+                            .chain(kit.query_all_by_role_and_label(Role::Button, "Hide"))
                             .map(|n| n.rect())
                             .filter(|r| frame.contains_rect(*r) && r.top() < frame.top() + 72.0)
                             .max_by(|a, b| a.right().total_cmp(&b.right()))

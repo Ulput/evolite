@@ -32,7 +32,7 @@ fn grown(total: usize) -> impl Fn(&mut evolite_api::Wallet) {
     }
 }
 
-fn contacts(total: usize) -> (std::sync::MutexGuard<'static, ()>, Kit) {
+fn contacts_grown(total: usize) -> (std::sync::MutexGuard<'static, ()>, Kit) {
     let (turn, mut kit) = demo_app("contacts", "en");
     settle(&mut kit);
     show_wallet_edited(&mut kit, 2, "the contacts", grown(total), |_| true);
@@ -63,11 +63,11 @@ fn search(kit: &mut Kit, total: usize, query: &str) {
 /// З-2: below 9 requests and contacts no field; from 9, there it is.
 #[test]
 fn the_search_is_there_only_from_nine() {
-    let (_turn, kit) = contacts(SEARCH_FROM - 1);
+    let (_turn, kit) = contacts_grown(SEARCH_FROM - 1);
     assert!(!has_text(&kit, SEARCH), "8: no search");
     drop(kit);
     drop(_turn);
-    let (_turn, kit) = contacts(SEARCH_FROM);
+    let (_turn, kit) = contacts_grown(SEARCH_FROM);
     assert!(has_text(&kit, SEARCH), "9: the search");
 }
 
@@ -75,7 +75,7 @@ fn the_search_is_there_only_from_nine() {
 /// the headings say «N of M».
 #[test]
 fn the_search_finds_by_name_display_name_and_id() {
-    let (_turn, mut kit) = contacts(14);
+    let (_turn, mut kit) = contacts_grown(14);
     let (requests, known) = counts(&kit);
     search(&mut kit, 14, "@extra0");
     assert!(
@@ -114,7 +114,7 @@ fn the_search_finds_by_name_display_name_and_id() {
 /// UC-4.3: nothing found — said, and «Find @… in DPNS» opens «Add a contact» with that name.
 #[test]
 fn nothing_found_offers_the_name_in_dpns() {
-    let (_turn, mut kit) = contacts(12);
+    let (_turn, mut kit) = contacts_grown(12);
     search(&mut kit, 12, "@carol");
     assert!(has_words(&kit, "No contacts match \"@carol\""));
     button(&kit, "Find @carol in DPNS").click();
@@ -136,7 +136,7 @@ fn nothing_found_offers_the_name_in_dpns() {
 /// UC-4.4: «×» clears the search.
 #[test]
 fn the_cross_clears_the_search() {
-    let (_turn, mut kit) = contacts(12);
+    let (_turn, mut kit) = contacts_grown(12);
     search(&mut kit, 12, "chen");
     button(&kit, "Clear the search").click();
     show_wallet_edited(&mut kit, 2, "the click", grown(12), |_| true);
@@ -151,7 +151,7 @@ fn the_cross_clears_the_search() {
 /// The field is typed into as a person does.
 #[test]
 fn typing_in_the_field_filters() {
-    let (_turn, mut kit) = contacts(12);
+    let (_turn, mut kit) = contacts_grown(12);
     kit.get_by_role_and_label(Role::TextInput, SEARCH).click();
     show_wallet_edited(&mut kit, 2, "the focus", grown(12), |_| true);
     kit.get_by_role_and_label(Role::TextInput, SEARCH)
@@ -165,7 +165,7 @@ fn typing_in_the_field_filters() {
 /// A4.4: another identity — the search is cleared.
 #[test]
 fn another_identity_clears_the_search() {
-    let (_turn, mut kit) = contacts(12);
+    let (_turn, mut kit) = contacts_grown(12);
     search(&mut kit, 12, "chen");
     show_wallet_edited(
         &mut kit,

@@ -16,17 +16,18 @@ pub(super) fn pick_source(form: &mut SendForm, all: &[SourceView]) {
     }
 }
 
+/// What the payment counts its fee with.
+pub(super) struct FeeTerms {
+    /// The fees the payment counts with.
+    pub(super) fees: evolite_api::Fees,
+    /// The «Fee» row: the choice, and whether it is shown and not active (to a contact).
+    pub(super) fee_row: Option<(evolite_api::fee_choice::FeeChoice, bool)>,
+    /// Why a custom fee holds «Check».
+    pub(super) fee_problem: Option<&'static str>,
+}
+
 /// The fees the payment counts with, the «Fee» row, and why a custom fee holds «Check».
-pub(super) fn fee_terms(
-    cx: &Ctx,
-    form: &SendForm,
-    source: &SourceView,
-    typed: &str,
-) -> (
-    evolite_api::Fees,
-    Option<(evolite_api::fee_choice::FeeChoice, bool)>,
-    Option<&'static str>,
-) {
+pub(super) fn fee_terms(cx: &Ctx, form: &SendForm, source: &SourceView, typed: &str) -> FeeTerms {
     // FEAT-0040 (R-7): the coins chosen and «Max» count at the wallet's rate.
     let fees =
         super::super::fee::rated(&cx.wallet().fees, super::super::fee::rate(cx, form, typed));
@@ -40,7 +41,11 @@ pub(super) fn fee_terms(
             !contact && matches!(choice, evolite_api::fee_choice::FeeChoice::Custom(_))
         })
         .and_then(|_| super::super::fee::custom_problem(&form.fee_custom));
-    (fees, fee_row, fee_problem)
+    FeeTerms {
+        fees,
+        fee_row,
+        fee_problem,
+    }
 }
 
 /// The form follows the source and «Max» (chosen coins are reset where they do not apply);
@@ -65,14 +70,13 @@ pub(super) fn follow_form(
 
 /// An address for Core is checked as it is typed, so a typo shows before the password.
 /// A Platform address is no Core payee (FEAT-0015, frame 15): not asked of the core.
-/// Mainnet's start with «dash1» (FEAT-0037). Returns whether a Platform address is typed,
-/// whether a Core address is, and what is wrong with it.
+/// Mainnet's start with «dash1» (FEAT-0037).
 pub(super) fn address_preview(
     cx: &mut Ctx,
     form: &mut SendForm,
     source: &SourceView,
     typed: &str,
-) -> (bool, bool, Option<String>) {
+) -> AddressPreview {
     let platform_typed = evolite_api::address::looks_platform(typed);
     let typed_address = source.source == Source::Core
         && !typed.is_empty()
@@ -101,13 +105,25 @@ pub(super) fn address_preview(
             .then(|| broken_channel(cx, typed))
             .flatten()
     });
-    (platform_typed, typed_address, address_problem)
+    AddressPreview {
+        platform_typed,
+        typed_address,
+        address_problem,
+    }
+}
+
+/// What [`address_preview`] makes of the typed recipient.
+pub(super) struct AddressPreview {
+    /// A Platform address is typed.
+    pub(super) platform_typed: bool,
+    /// A Core address is typed (and asked of the core).
+    pub(super) typed_address: bool,
+    /// What is wrong with it.
+    pub(super) address_problem: Option<String>,
 }
 
 /// From «Mixed» (FEAT-0030): the core plans each amount and recipient; a name or Platform
-/// is refused before it is asked. Returns the plan, its refused excess, the card's hint and
-/// whether the refusal is about the recipient.
-#[allow(clippy::type_complexity)]
+/// is refused before it is asked.
 pub(super) fn mixed_terms(
     cx: &mut Ctx,
     form: &mut SendForm,
@@ -115,12 +131,7 @@ pub(super) fn mixed_terms(
     typed: &str,
     amount: Option<Duffs>,
     platform_typed: bool,
-) -> (
-    Option<Result<evolite_api::MixedQuote, CoreError>>,
-    Option<(Duffs, Duffs)>,
-    Option<String>,
-    bool,
-) {
+) -> MixedTerms {
     let to_core = !typed.is_empty() && !typed.starts_with('@') && !platform_typed;
     // BUG-266: a plan answered «wait for the sync» is asked again a moment later.
     if source.source == Source::Mixed {
@@ -151,7 +162,24 @@ pub(super) fn mixed_terms(
     let mixed_hint = super::super::mixed::card_hint(cx.wallet());
     let mixed_to_recipient =
         source.source == Source::Mixed && (typed.starts_with('@') || platform_typed);
-    (mixed_quote, mixed_refused, mixed_hint, mixed_to_recipient)
+    MixedTerms {
+        mixed_quote,
+        mixed_refused,
+        mixed_hint,
+        mixed_to_recipient,
+    }
+}
+
+/// What «Mixed» answers for the payment.
+pub(super) struct MixedTerms {
+    /// The core's plan for each amount and recipient.
+    pub(super) mixed_quote: Option<Result<evolite_api::MixedQuote, CoreError>>,
+    /// The core refuses the plan's excess: the excess and the amount that burns nothing.
+    pub(super) mixed_refused: Option<(Duffs, Duffs)>,
+    /// The card's hint.
+    pub(super) mixed_hint: Option<String>,
+    /// Whether the refusal is about the recipient.
+    pub(super) mixed_to_recipient: bool,
 }
 
 /// What is left after the payment, whether the wallet knows all its coins, and what is wrong
@@ -163,7 +191,7 @@ pub(super) fn amount_terms(
     amount: Option<Duffs>,
     mixed_quote: Option<&Result<evolite_api::MixedQuote, CoreError>>,
     rate: Option<&super::super::currency::Rate>,
-) -> (Option<Duffs>, bool, Option<AmountProblem>) {
+) -> AmountTerms {
     // What the payment takes from «Mixed»: the excess too, which goes to the miners.
     // (A refused plan's too: «Left» as the summary shows it, S3.)
     let excess = match mixed_quote {
@@ -181,7 +209,20 @@ pub(super) fn amount_terms(
     } else {
         form_problem(&form.amount, source, synced)
     };
-    (left, synced, problem)
+    AmountTerms {
+        left,
+        synced,
+        problem,
+    }
+}
+
+/// What [`amount_terms`] makes of the amount.
+pub(super) struct AmountTerms {
+    /// What is left after the payment, when the source's balance is read.
+    pub(super) left: Option<Duffs>,
+    /// The wallet knows all its coins.
+    pub(super) synced: bool,
+    pub(super) problem: Option<AmountProblem>,
 }
 
 /// Why the source cannot pay this recipient at all (it says why, not "more than there is");
@@ -301,6 +342,20 @@ pub(super) fn unsignable_refusal(
     })
 }
 
+/// What [`recipient_view`] works from besides the form.
+#[derive(Clone, Copy)]
+pub(super) struct RecipientTerms<'a> {
+    pub(super) all: &'a [SourceView],
+    pub(super) source: &'a SourceView,
+    pub(super) to: &'a Recipient<'a>,
+    pub(super) typed: &'a str,
+    pub(super) resolved_name: Option<&'a ResolvedName>,
+    /// Nothing is wrong with the typed address.
+    pub(super) no_address_problem: bool,
+    /// A Core address is typed.
+    pub(super) typed_address: bool,
+}
+
 /// What the recipient typed makes of the form, worked out by [`recipient_view`].
 pub(super) struct RecipientView {
     pub(super) to_self: bool,
@@ -322,18 +377,16 @@ pub(super) struct RecipientView {
 
 /// Who the payment goes to and what the form says of it: the wallet itself, a name and its
 /// problem, a contact or not, the address book, the summary's recipient and note.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn recipient_view(
-    cx: &Ctx,
-    form: &SendForm,
-    all: &[SourceView],
-    source: &SourceView,
-    to: &Recipient,
-    typed: &str,
-    resolved_name: Option<&ResolvedName>,
-    no_address_problem: bool,
-    typed_address: bool,
-) -> RecipientView {
+pub(super) fn recipient_view(cx: &Ctx, form: &SendForm, terms: RecipientTerms) -> RecipientView {
+    let RecipientTerms {
+        all,
+        source,
+        to,
+        typed,
+        resolved_name,
+        no_address_problem,
+        typed_address,
+    } = terms;
     // Credits to the wallet's own identity would only cost the fee.
     let to_self = all[form.source].source == Source::Credits
         && resolved_name.is_some_and(|n| {

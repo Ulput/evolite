@@ -12,7 +12,7 @@ use evolite_api::SyncStage;
 /// same frame — again while it does not hold. The staged first sync of the demo core sends a
 /// snapshot every 250 ms tick; under load every frame is longer than a tick (BUG-120): see
 /// [`show_edited`].
-fn shows(
+fn shows_stage(
     kit: &mut Kit,
     stage: SyncStage,
     progress: Option<f32>,
@@ -51,7 +51,7 @@ fn stopped(kit: &mut Kit, what: &str, seen: impl Fn(&Kit) -> bool) {
 }
 
 /// What the sync card in the sidebar says to a screen reader (a label: its words are its value): all of it, as painted.
-fn card(kit: &Kit) -> String {
+fn sync_card(kit: &Kit) -> String {
     kit.query_all_by(|n| {
         n.value()
             .is_some_and(|l| l.ends_with("Core nodes") || l.ends_with(" Core"))
@@ -84,7 +84,7 @@ fn the_sync_card_gives_a_percent_only_for_what_is_counted() {
             "Looking for network nodes · 3 Core nodes",
         ),
     ] {
-        shows(&mut kit, stage, progress, said, |k| card(k) == said);
+        shows_stage(&mut kit, stage, progress, said, |k| sync_card(k) == said);
     }
 }
 
@@ -94,14 +94,14 @@ fn the_sync_card_gives_a_percent_only_for_what_is_counted() {
 fn after_the_masternode_lists_the_card_names_the_quorum_check() {
     let (_turn, mut kit) = demo_app("overview", "ru");
     full_menu(&mut kit);
-    shows(
+    shows_stage(
         &mut kit,
         SyncStage::Quorums,
         None,
         "the quorum check",
-        |k| card(k).starts_with("Проверка кворумов мастернод · "),
+        |k| sync_card(k).starts_with("Проверка кворумов мастернод · "),
     );
-    assert!(!card(&kit).contains('%'), "{}", card(&kit));
+    assert!(!sync_card(&kit).contains('%'), "{}", sync_card(&kit));
 }
 
 /// BUG-60 on the first sync (onboarding O6): the same — no number and no bar standing for a
@@ -117,7 +117,7 @@ fn the_first_sync_gives_a_percent_only_for_what_is_counted() {
         })
         .any(|_| true)
     };
-    shows(
+    shows_stage(
         &mut kit,
         SyncStage::Quorums,
         None,
@@ -125,7 +125,7 @@ fn the_first_sync_gives_a_percent_only_for_what_is_counted() {
         |k| has_text(k, "Checking masternode quorums"),
     );
     assert!(!percent_on_quorums(&kit), "no percent on the quorum check");
-    shows(
+    shows_stage(
         &mut kit,
         SyncStage::Filters,
         Some(0.25),
@@ -179,7 +179,7 @@ fn the_rail_mark_moves_while_it_syncs_and_stands_full_when_done() {
             )
         )
     };
-    shows(
+    shows_stage(
         &mut kit,
         SyncStage::Filters,
         Some(0.64),
@@ -189,7 +189,7 @@ fn the_rail_mark_moves_while_it_syncs_and_stands_full_when_done() {
     assert_eq!(rail_status(&kit), "Block filters · 64 % · 3 Core nodes");
     // A frame of the harness is 0.25 s of the app's time.
     let before = rail_mark(&kit).0;
-    shows(
+    shows_stage(
         &mut kit,
         SyncStage::Filters,
         Some(0.64),
@@ -197,7 +197,7 @@ fn the_rail_mark_moves_while_it_syncs_and_stands_full_when_done() {
         |k| moving(k) && rail_mark(k).0 != before,
     );
     // Done: the block goes home in 400 ms, then the full logo and no frames.
-    shows(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
+    shows_stage(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
     assert!(
         matches!(rail_mark(&kit), (RailMark::Block { dim: false, .. }, true)),
         "on its way home first: {:?}",
@@ -207,10 +207,10 @@ fn the_rail_mark_moves_while_it_syncs_and_stands_full_when_done() {
     while rail_mark(&kit) != (RailMark::Done, false) {
         frames += 1;
         assert!(frames <= 3, "not done in 400 ms: {:?}", rail_mark(&kit));
-        shows(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
+        shows_stage(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
     }
     // Still from now on: no more frames asked for.
-    shows(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
+    shows_stage(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
     assert_eq!(rail_mark(&kit), (RailMark::Done, false));
     assert!(
         // FEAT-0051 R-7: the block's number is the advanced user's; «Synced» either way.
@@ -235,14 +235,14 @@ fn with_the_systems_animations_off_the_rail_mark_stands_still() {
         },
         false,
     );
-    shows(
+    shows_stage(
         &mut kit,
         SyncStage::Filters,
         Some(0.64),
         "still at 60 %",
         |k| rail_mark(k) == still,
     );
-    shows(&mut kit, SyncStage::Done, Some(1.0), "done at once", |k| {
+    shows_stage(&mut kit, SyncStage::Done, Some(1.0), "done at once", |k| {
         rail_mark(k) == (RailMark::Done, false)
     });
 }
@@ -272,10 +272,10 @@ fn the_full_menu_keeps_its_sync_card() {
     let (_turn, mut kit) = demo_app("overview", "en");
     system_motion(&mut kit, true);
     full_menu(&mut kit);
-    shows(&mut kit, SyncStage::Filters, Some(0.25), "the card", |k| {
-        card(k) == "Block filters · 25 % · 3 Core nodes"
+    shows_stage(&mut kit, SyncStage::Filters, Some(0.25), "the card", |k| {
+        sync_card(k) == "Block filters · 25 % · 3 Core nodes"
     });
-    shows(
+    shows_stage(
         &mut kit,
         SyncStage::Filters,
         Some(0.25),
@@ -323,7 +323,7 @@ fn the_sidebar_asks_for_frames(kit: &Kit) -> bool {
 fn once_done_the_rail_mark_asks_for_no_frames() {
     let (_turn, mut kit) = demo_app("overview", "en");
     system_motion(&mut kit, true);
-    shows(
+    shows_stage(
         &mut kit,
         SyncStage::Filters,
         Some(0.64),
@@ -332,17 +332,17 @@ fn once_done_the_rail_mark_asks_for_no_frames() {
     );
     // Done: 400 ms home, and the status quiet after its second (a frame of the harness is
     // 0.25 s of the app's time).
-    shows(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
+    shows_stage(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
     let mut frames = 0;
     while rail_mark(&kit) != (RailMark::Done, false)
         || rail_live(&kit) != Some(egui::accesskit::Live::Off)
     {
         frames += 1;
         assert!(frames <= 8, "not home and quiet: {:?}", rail_mark(&kit));
-        shows(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
+        shows_stage(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
     }
     for _ in 0..3 {
-        shows(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
+        shows_stage(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
         assert!(
             !the_sidebar_asks_for_frames(&kit),
             "frames asked for once done: {:?}",
@@ -362,7 +362,7 @@ fn the_rail_status_is_polite_for_a_second_after_a_change() {
     // Quiet after a second (a frame of the harness is 0.25 s), the percent moving meanwhile.
     let goes_quiet = |kit: &mut Kit, stage: SyncStage, what: &str| {
         for (i, progress) in [0.30, 0.35, 0.40, 0.45, 0.50, 0.55].into_iter().enumerate() {
-            shows(kit, stage, Some(progress), what, |_| true);
+            shows_stage(kit, stage, Some(progress), what, |_| true);
             if rail_live(kit) == Some(Live::Off) {
                 assert!(i >= 2, "{what}: quiet before its second: frame {i}");
                 return;
@@ -370,7 +370,7 @@ fn the_rail_status_is_polite_for_a_second_after_a_change() {
         }
         panic!("{what}: still polite after a second: {:?}", rail_live(kit));
     };
-    shows(
+    shows_stage(
         &mut kit,
         SyncStage::Filters,
         Some(0.25),
@@ -378,7 +378,7 @@ fn the_rail_status_is_polite_for_a_second_after_a_change() {
         |k| polite(k) && rail_status(k).starts_with("Block filters"),
     );
     goes_quiet(&mut kit, SyncStage::Filters, "the stage");
-    shows(
+    shows_stage(
         &mut kit,
         SyncStage::Done,
         Some(1.0),
@@ -579,7 +579,7 @@ fn nothing_on_the_sync_card_moves_between_its_states() {
         system_motion(&mut kit, false);
         kit.set_size(size);
         kit.run_steps(2);
-        shows(&mut kit, SyncStage::Filters, Some(0.4), "syncing", |k| {
+        shows_stage(&mut kit, SyncStage::Filters, Some(0.4), "syncing", |k| {
             card_now(k).bar == Bar::Part(0.4)
         });
         let syncing = card_now(&kit);
@@ -725,7 +725,7 @@ fn a_long_reason_stays_inside_the_card() {
 fn the_keyboard_on_the_wide_card_shows_its_whole_words() {
     let (_turn, mut kit) = demo_app("overview", "en");
     full_menu(&mut kit);
-    shows(&mut kit, SyncStage::Quorums, Some(0.45), "quorums", |k| {
+    shows_stage(&mut kit, SyncStage::Quorums, Some(0.45), "quorums", |k| {
         card_now(k).words.title == "Masternode quorums"
     });
     assert!(
@@ -785,7 +785,7 @@ fn o6_card(kit: &Kit) -> egui::Rect {
 fn the_first_sync_s_mark_moves_while_it_syncs_and_stands_when_done() {
     let (_turn, mut kit) = demo_app("sync", "en");
     system_motion(&mut kit, true);
-    shows(&mut kit, SyncStage::Filters, Some(0.4), "syncing", moving);
+    shows_stage(&mut kit, SyncStage::Filters, Some(0.4), "syncing", moving);
     let (mark, _) = rail_mark(&kit);
     assert!(
         matches!(mark, RailMark::Block { dim: false, .. }),
@@ -826,7 +826,7 @@ fn the_first_sync_s_mark_moves_while_it_syncs_and_stands_when_done() {
 fn with_animations_off_the_first_sync_s_mark_stands_still() {
     let (_turn, mut kit) = demo_app("sync", "en");
     system_motion(&mut kit, false);
-    shows(&mut kit, SyncStage::Filters, Some(0.4), "syncing", |k| {
+    shows_stage(&mut kit, SyncStage::Filters, Some(0.4), "syncing", |k| {
         crate::screens::sidebar::rail_mark_shown(&k.ctx)
             .is_some_and(|(m, _)| matches!(m, RailMark::Block { dim: true, .. }))
     });
@@ -839,11 +839,11 @@ fn with_animations_off_the_first_sync_s_mark_stands_still() {
 fn the_menu_s_mark_goes_on_with_the_first_sync_s_cycle() {
     let (_turn, mut kit) = demo_app("sync", "en");
     system_motion(&mut kit, true);
-    shows(&mut kit, SyncStage::Filters, Some(0.4), "syncing", moving);
+    shows_stage(&mut kit, SyncStage::Filters, Some(0.4), "syncing", moving);
     let started = crate::screens::sidebar::mark_cycle(&kit.ctx).expect("a cycle runs");
     super::button(&kit, "Open the wallet").click();
     for _ in 0..3 {
-        shows(&mut kit, SyncStage::Filters, Some(0.4), "the menu", |k| {
+        shows_stage(&mut kit, SyncStage::Filters, Some(0.4), "the menu", |k| {
             k.query_all_by_role(egui::accesskit::Role::Status)
                 .next()
                 .is_some()

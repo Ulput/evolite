@@ -2,6 +2,10 @@
 //! password, and its footer.
 
 use super::*;
+use crate::components::{
+    confirmed_notice, danger_para, danger_txt, kv_mono, muted_para, muted_txt, text_para,
+};
+use crate::format::{Precision, amount_as};
 
 /// What an issuer window shows in one frame, reckoned before the window is drawn.
 struct IssuerView<'v> {
@@ -117,14 +121,9 @@ pub(in crate::screens::tokens) fn issuer_dialog(
         danger,
         payer_credits,
     };
-    let closed = crate::components::dialog_with_summary(
-        ui,
-        a,
-        "token-issuer",
-        "token",
-        &title,
-        460.0,
-        |ui, a, part| {
+    let closed = crate::components::Dialog::titled("token-issuer", "token", &title, 460.0)
+        .summary()
+        .show(ui, a, |ui, a, part| {
             // BUG-249: what is agreed to, pinned over the password: the change as it was and as
             // it becomes, the fee, and the tick the button waits for.
             if part == Part::Summary {
@@ -136,8 +135,7 @@ pub(in crate::screens::tokens) fn issuer_dialog(
             }
             issuer_body(ui, a, form, &view);
             false
-        },
-    );
+        });
     if let Some(op) = send
         && let Some(command) = form.flow.command(op, ask, ())
     {
@@ -186,20 +184,18 @@ fn issuer_summary(ui: &mut Ui, a: &mut Assets, form: &mut IssuerForm, view: &Iss
             SettingEdit::Value => setting_value(s, page, state::name(&view.row.info), decimals),
         };
         let then = change_text(change, page, decimals);
-        ui.add(para(
+        ui.add(muted_para(
+            &p,
             &format!(tr!("was {}, becomes {}"), now, then),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
     }
     divider(ui, &p);
-    kv_row(
+    kv_mono(
         ui,
         &p,
         &format!(tr!("Fee, in credits of {}"), crate::i18n::own(view.from)),
-        &format!("≈ {}", crate::format::amount(view.fee as i64)),
-        mono(13.0, Weight::Medium),
+        &amount_as(view.fee as i64, Precision::About),
     );
     // FEAT-0057 П3: the credits now and after this write.
     crate::components::credits_after(
@@ -253,7 +249,7 @@ fn issuer_footer(
         .filter(|_| !form.flow.password.is_wrong())
     {
         Some(Ok(())) => {
-            notice(ui, a, "confirmed", p.accent, tr!("Done: it is in History."));
+            confirmed_notice(ui, a, tr!("Done: it is in History."));
             button_row(ui, |ui| {
                 if button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked() {
                     close = true;
@@ -337,14 +333,13 @@ fn issuer_body(ui: &mut Ui, a: &mut Assets, form: &mut IssuerForm, view: &Issuer
             }
         }
         IssuerWindow::Pause => {
-            ui.add(para(
+            ui.add(text_para(
+                &p,
                 &format!(
                     tr!("All transfers of {} stop — for every holder and for you too. Buying too. You can lift the pause here."),
                     state::name_in_text(&view.row.info)
                 ),
                 13.0,
-                Weight::Regular,
-                p.text,
             ));
         }
         IssuerWindow::Resume => {}
@@ -355,12 +350,7 @@ fn issuer_body(ui: &mut Ui, a: &mut Assets, form: &mut IssuerForm, view: &Issuer
         }
     }
     if view.same {
-        ui.label(txt(
-            tr!("It is set this way already."),
-            12.0,
-            Weight::Regular,
-            p.danger,
-        ));
+        ui.label(danger_txt(&p, tr!("It is set this way already."), 12.0));
     }
 }
 
@@ -385,12 +375,7 @@ fn amount_body(ui: &mut Ui, p: &crate::theme::Palette, form: &mut IssuerForm, vi
         "0",
         FieldKind::Amount,
         |ui| {
-            ui.label(txt(
-                &state::name_in_text(&row.info),
-                13.0,
-                Weight::Regular,
-                p.muted,
-            ));
+            ui.label(muted_txt(p, &state::name_in_text(&row.info), 13.0));
         },
     );
     let n = state::typed(&form.amount, decimals).ok().unwrap_or(0);
@@ -476,22 +461,16 @@ fn burn_lines(ui: &mut Ui, p: &crate::theme::Palette, view: &IssuerView, n: u64)
         value.clone(),
     );
     if n > have {
-        ui.label(txt(
+        ui.label(danger_txt(
+            p,
             &format!(
                 tr!("More than you have: {} available."),
                 state::held_amount(have, decimals)
             ),
             12.0,
-            Weight::Regular,
-            p.danger,
         ));
     }
-    ui.label(txt(
-        tr!("Burned tokens are gone for good."),
-        12.0,
-        Weight::Regular,
-        p.muted,
-    ));
+    ui.label(muted_txt(p, tr!("Burned tokens are gone for good."), 12.0));
 }
 
 /// The price (M6): not sold, one price or tiers, the price as it will be kept, and who gets the
@@ -510,15 +489,14 @@ fn price_body(ui: &mut Ui, a: &mut Assets, form: &mut IssuerForm, view: &IssuerV
     if form.price_kind > 0 {
         price_tiers(ui, a, form);
         if view.inexact {
-            ui.add(para(
+            ui.add(danger_para(
+                &p,
                 &format!(
                     tr!("With {} decimals the price can be set in steps of {} per token."),
                     decimals,
                     crate::format::amount(price_step(decimals))
                 ),
                 12.0,
-                Weight::Regular,
-                p.danger,
             ));
         }
         // «Check»: the price as it will be kept, worked back from the credits.
@@ -535,14 +513,13 @@ fn price_body(ui: &mut Ui, a: &mut Assets, form: &mut IssuerForm, view: &IssuerV
             kv_row(ui, &p, &label, &each, value.clone());
         }
     }
-    ui.label(txt(
+    ui.label(muted_txt(
+        &p,
         &format!(
             tr!("Everyone sees the price. Buyers pay in credits, which go to the contract owner — {}."),
             crate::i18n::own(&crate::text::whole(&view.page.owner))
         ),
         12.0,
-        Weight::Regular,
-        p.muted,
     ));
 }
 
@@ -629,14 +606,13 @@ fn setting_body(
                 FieldKind::Amount,
                 |_| {},
             );
-            ui.label(txt(
+            ui.label(muted_txt(
+                &p,
                 &format!(
                     tr!("Not below what is out: {}"),
                     state::written(page.supply, decimals)
                 ),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
         }
         (SettingField::NewTokensTo, SettingEdit::Value) => {
@@ -686,7 +662,8 @@ fn setting_body(
 fn names_body(ui: &mut Ui, a: &mut Assets, form: &mut IssuerForm, decimals: u8) {
     let p = a.p;
     names_rows(ui, a, form);
-    ui.add(para(
+    ui.add(muted_para(
+        &p,
         &format!(
             tr!(
                 "Each name takes 3 to 25 bytes and no spaces, English is needed; the decimals stay {}."
@@ -694,8 +671,6 @@ fn names_body(ui: &mut Ui, a: &mut Assets, form: &mut IssuerForm, decimals: u8) 
             decimals
         ),
         12.0,
-        Weight::Regular,
-        p.muted,
     ));
     let typed: Vec<TokenName> = form
         .names
@@ -709,11 +684,6 @@ fn names_body(ui: &mut Ui, a: &mut Assets, form: &mut IssuerForm, decimals: u8) 
         .filter(|n| !(n.lang.is_empty() && n.one.is_empty() && n.many.is_empty()))
         .collect();
     if let Some(problem) = names_problem(&typed) {
-        ui.add(para(
-            &names_problem_text(&problem),
-            12.0,
-            Weight::Regular,
-            p.danger,
-        ));
+        ui.add(danger_para(&p, &names_problem_text(&problem), 12.0));
     }
 }

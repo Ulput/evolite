@@ -3,7 +3,7 @@
 //! more, no password, nothing new spent. The button is behind the advanced switch (UC-4); the
 //! words are for everyone.
 
-use crate::components::{Assets, ButtonKind, button_enabled, notice};
+use crate::components::{Assets, ButtonKind, button_enabled, warning_notice};
 use evolite_api::{Activity, Chain, Command, CoreError, Detail, Proof, Timestamp};
 
 /// R-6: how long after a broadcast again the button waits, seconds (the core's own rule too).
@@ -84,7 +84,7 @@ pub fn plate(
                 }
                 words
             };
-            notice(ui, a, "warning", p.accent, &words);
+            warning_notice(ui, a, &words);
             if can {
                 let waiting = asked.as_ref().is_some_and(|q| q.waiting);
                 let left = detail
@@ -113,19 +113,17 @@ pub fn plate(
         if let Some(at) = detail.resent_at {
             // R-10: when, after a restart too.
             let when = crate::text::time_of_day(at, chrono::Local::now());
-            ui.label(crate::components::txt(
+            ui.label(crate::components::muted_txt(
+                &p,
                 &crate::i18n::t(tr!("Broadcast again {}")).replacen("{}", &when, 1),
                 12.0,
-                crate::theme::Weight::Regular,
-                p.muted,
             ));
         }
         if let Some(why) = asked.as_ref().and_then(|q| q.refused.as_deref()) {
-            ui.label(crate::components::txt(
+            ui.label(crate::components::danger_txt(
+                &p,
                 &crate::i18n::t(why),
                 12.0,
-                crate::theme::Weight::Regular,
-                p.danger,
             ));
         }
     });

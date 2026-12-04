@@ -3,6 +3,9 @@
 //! action's fields in the middle.
 
 use super::*;
+use crate::components::{
+    Dialog, DialogFooter, Pressed as FooterPressed, error_notice, info_notice, muted_txt,
+};
 use std::collections::BTreeMap;
 
 /// What the series window shows and signs this frame, counted before it is drawn.
@@ -176,33 +179,31 @@ pub(super) fn frame(
     body: impl FnMut(&mut Ui, &mut Assets, Part) -> bool,
 ) -> bool {
     match (action, under) {
-        (Action::Sell, Some(under)) => {
-            dialog_with_summary_under(ui, a, "workshop-sell", "send", (title, under), 480.0, body)
+        (Action::Sell, Some(under)) => Dialog::titled("workshop-sell", "send", title, 480.0)
+            .under(under)
+            .summary()
+            .show(ui, a, body),
+        (Action::Reprice { .. }, Some(under)) => {
+            Dialog::titled("workshop-reprice", "edit", title, 480.0)
+                .under(under)
+                .summary()
+                .show(ui, a, body)
         }
-        (Action::Reprice { .. }, Some(under)) => dialog_with_summary_under(
-            ui,
-            a,
-            "workshop-reprice",
-            "edit",
-            (title, under),
-            480.0,
-            body,
-        ),
-        (Action::Unprice, Some(under)) => dialog_with_summary_under(
-            ui,
-            a,
-            "workshop-unprice",
-            "send",
-            (title, under),
-            480.0,
-            body,
-        ),
+        (Action::Unprice, Some(under)) => Dialog::titled("workshop-unprice", "send", title, 480.0)
+            .under(under)
+            .summary()
+            .show(ui, a, body),
         // W10: a gift of one copy says which copy leaves (the designer's check).
-        (Action::Give, Some(under)) => {
-            dialog_with_summary_under(ui, a, "workshop-give", "nft", (title, under), 480.0, body)
-        }
-        _ if gives => dialog_with_summary(ui, a, "workshop-give", "nft", title, 480.0, body),
-        _ => dialog_with_summary(ui, a, "workshop-issue", "nft", title, 480.0, body),
+        (Action::Give, Some(under)) => Dialog::titled("workshop-give", "nft", title, 480.0)
+            .under(under)
+            .summary()
+            .show(ui, a, body),
+        _ if gives => Dialog::titled("workshop-give", "nft", title, 480.0)
+            .summary()
+            .show(ui, a, body),
+        _ => Dialog::titled("workshop-issue", "nft", title, 480.0)
+            .summary()
+            .show(ui, a, body),
     }
 }
 
@@ -237,13 +238,12 @@ pub(super) fn summary(ui: &mut Ui, a: &mut Assets, form: &mut SeriesForm, w: &Wi
     }
     if w.fees.is_some() || w.counting {
         if form.action == Action::Unprice {
-            ui.add(crate::components::para(
+            ui.add(crate::components::muted_para(
+                &p,
                 tr!(
                     "A price can only be removed by passing the item to yourself, so the fee is the same as for a gift."
                 ),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
         }
         // FEAT-0057 П3 (R-3.1): the one line «Credits: now › after» for the series.
@@ -299,13 +299,13 @@ pub(super) fn footer(
     let ready =
         w.why.is_none() && w.op.is_some() && form.flow.password.ready(true) && form.flow.can_act();
     let label = sign_label(form, w.records);
-    let mut go = false;
-    crate::components::button_row(ui, |ui| {
-        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-            close = true;
-        }
-        go = button_enabled(ui, a, &label, ButtonKind::Primary, None, ready).clicked();
-    });
+    let pressed = DialogFooter::new(tr!("Cancel"), &label)
+        .ready(ready)
+        .show(ui, a);
+    if pressed == FooterPressed::Cancel {
+        close = true;
+    }
+    let go = pressed == FooterPressed::Action;
     if go
         && let Some(op) = w.op.clone()
         && let Some(command) = form.flow.command(op, true, ())
@@ -365,11 +365,10 @@ pub(super) fn middle(
         Action::Reprice { from } => reprice_fields(ui, a, form, w, from),
         // W10: the one copy at its price — no «Which», no «How many».
         Action::Unprice if form.copy.is_some() => {
-            ui.label(txt(
+            ui.label(muted_txt(
+                &p,
                 tr!("The copy stays yours; only its price is taken off."),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
         }
         Action::Unprice => unprice_fields(ui, a, form, have, w),
@@ -381,7 +380,7 @@ pub(super) fn middle(
         form.which,
     ) != before;
     if let Some(why) = w.why.as_deref().filter(|w| !w.is_empty()) {
-        notice(ui, a, "warning", p.danger, why);
+        error_notice(ui, a, why, None);
     }
     // W10: one record, of a model whose page may be another's.
     if form.copy.is_none() {
@@ -443,10 +442,10 @@ fn give_or_issue_fields(
             ),
         );
     } else if let Some(words) = serials_words(form.action == Action::Give, &w.serials) {
-        ui.label(txt(&words, 12.0, Weight::Regular, p.muted));
+        ui.label(muted_txt(&p, &words, 12.0));
     } else if w.counting {
         // BUG-349: the numbers' line has its place while they are counted.
-        ui.label(txt("", 12.0, Weight::Regular, p.muted));
+        ui.label(muted_txt(&p, "", 12.0));
     }
 }
 
@@ -483,21 +482,18 @@ fn sell_fields(ui: &mut Ui, a: &mut Assets, form: &mut SeriesForm, have: &Have, 
         if_all_bought(ui, &p, price.saturating_mul(count as Duffs));
     }
     if !w.serials.is_empty() {
-        ui.label(txt(
+        ui.label(muted_txt(
+            &p,
             &format!(
                 tr!("evolite takes the free copies with the lowest numbers — here {}."),
                 numbers_line(&w.serials, RANGES_SHOWN)
             ),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
     }
-    notice(
+    info_notice(
         ui,
         a,
-        "info",
-        p.muted,
         tr!(
             "Anyone can buy them — at once, without your confirmation (a direct purchase). A gift or a transfer takes the price off. After a sale the copy is the new owner's, and they set its price."
         ),
@@ -512,7 +508,7 @@ fn reprice_fields(ui: &mut Ui, a: &mut Assets, form: &mut SeriesForm, w: &Window
     let group = w.by_price.get(&from).map_or(0, |s| s.len() as u32);
     price_field(ui, &p, form, tr!("New price per copy"));
     if form.same_price() {
-        ui.label(txt(tr!("The same price"), 12.0, Weight::Regular, p.muted));
+        ui.label(muted_txt(&p, tr!("The same price"), 12.0));
     }
     let per_copy = |d: Duffs| format!(tr!("{} per copy"), crate::format::amount(d));
     crate::components::kv_row_in(ui, &p, tr!("Now"), &per_copy(from), words.clone(), p.muted);
@@ -523,7 +519,8 @@ fn reprice_fields(ui: &mut Ui, a: &mut Assets, form: &mut SeriesForm, w: &Window
             if_all_bought(ui, &p, price.saturating_mul(group as Duffs));
         }
     }
-    ui.label(txt(
+    ui.label(muted_txt(
+        &p,
         &match form.copy {
             Some(c) => format!(
                 tr!(
@@ -539,8 +536,6 @@ fn reprice_fields(ui: &mut Ui, a: &mut Assets, form: &mut SeriesForm, w: &Window
             ),
         },
         12.0,
-        Weight::Regular,
-        p.muted,
     ));
 }
 
@@ -577,12 +572,11 @@ fn unprice_fields(ui: &mut Ui, a: &mut Assets, form: &mut SeriesForm, have: &Hav
         form.how_many = n.to_string();
     }
     how_many(ui, a, form, Some(u64::from(w.which_count)), false);
-    ui.label(txt(
+    ui.label(muted_txt(
+        &p,
         tr!(
             "Copies at this price are taken off, from the highest numbers. They stay yours, the price is taken off them."
         ),
         12.0,
-        Weight::Regular,
-        p.muted,
     ));
 }

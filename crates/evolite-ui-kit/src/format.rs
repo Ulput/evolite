@@ -231,6 +231,28 @@ pub fn amount(duffs: i64) -> String {
     format!("{} {}", number(duffs, false), unit_name())
 }
 
+/// How sure an amount on a review is: the words in front of it say no more than is known. An
+/// amount known to the duff is plain [`amount`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Precision {
+    /// An estimate either way: «≈ 0,0010 DASH».
+    About,
+    /// An estimate the real amount does not go over (a fee): «up to ≈ …».
+    UpTo,
+    /// An estimate the real amount does not go under (what arrives): «at least ≈ …».
+    AtLeast,
+}
+
+/// [`amount`] with the words of its [`Precision`] in front.
+pub fn amount_as(duffs: i64, precision: Precision) -> String {
+    let shown = amount(duffs);
+    match precision {
+        Precision::About => format!("≈ {shown}"),
+        Precision::UpTo => format!(tr!("up to ≈ {}"), shown),
+        Precision::AtLeast => format!(tr!("at least ≈ {}"), shown),
+    }
+}
+
 /// A balance as [`amount`], or "•••• DASH" with "Hide amounts" (FEAT-0007): what a person has,
 /// not what they typed or pay as a fee.
 pub fn balance(duffs: i64) -> String {
@@ -290,6 +312,11 @@ pub fn short_number(duffs: i64) -> String {
         out.push_str(fraction);
     }
     out
+}
+
+/// [`short_number`] with the unit: a limit as the mockups write it, «0.5 DASH».
+pub fn short_amount(duffs: i64) -> String {
+    format!("{} {}", short_number(duffs), unit_name())
 }
 
 /// A suggested amount (an example or a default) kept in the chosen unit and format, called each
@@ -575,6 +602,20 @@ pub fn amount_hint(input: &str) -> Option<String> {
     })
 }
 
+/// A moment as local clock time, «14:32»: when a rate or a price was read, when a wait ends.
+/// Nothing for a moment out of range.
+pub fn clock(at: evolite_api::Timestamp) -> String {
+    chrono::DateTime::from_timestamp(at, 0)
+        .map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string())
+        .unwrap_or_default()
+}
+
+/// A countdown, `m:ss` without a leading zero for the minutes (0:45, 4:12, 14:59): the same
+/// digits in every language.
+pub fn countdown(secs: u64) -> String {
+    format!("{}:{:02}", secs / 60, secs % 60)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -594,6 +635,17 @@ mod tests {
             style,
             ..Display::default()
         });
+    }
+
+    /// Each precision has its own words in front; an exact amount is plain [`amount`].
+    #[test]
+    fn an_amount_says_how_sure_it_is() {
+        with(Unit::Dash, NumberStyle::SpaceComma);
+        let fee = 100_000;
+        assert_eq!(amount(fee), "0,0010 DASH");
+        assert_eq!(amount_as(fee, Precision::About), "≈ 0,0010 DASH");
+        assert_eq!(amount_as(fee, Precision::UpTo), "up to ≈ 0,0010 DASH");
+        assert_eq!(amount_as(fee, Precision::AtLeast), "at least ≈ 0,0010 DASH");
     }
 
     #[test]
@@ -1031,7 +1083,7 @@ mod tests {
         ];
         // (file under crates/, how many, why it is not an amount typed by the person)
         const NOT_AMOUNTS: &[(&str, usize, &str)] = &[
-            ("evolite-ui/src/format.rs", 2, "the one rule itself"),
+            ("evolite-ui-kit/src/format.rs", 2, "the one rule itself"),
             (
                 "evolite-ui/src/screens/workshop/model_page.rs",
                 3,
@@ -1059,16 +1111,20 @@ mod tests {
                 "--window WxH, and --zoom's factor (dev-tools, 0.5 to 4: how large the app is drawn), not amounts",
             ),
             (
-                "evolite-ui/src/clipboard.rs",
+                "evolite-ui-kit/src/clipboard.rs",
                 1,
                 "the hex SHA-256 of the clipboard-secret mark (SEC-2 B5)",
             ),
             (
-                "evolite-ui/src/components/para.rs",
+                "evolite-ui-kit/src/components/para.rs",
                 1,
                 "an e-mail's domain, to set it in mono (BUG-159)",
             ),
-            ("evolite-ui/src/i18n/catalog.rs", 2, "a plural form's index"),
+            (
+                "evolite-ui-kit/src/i18n/catalog.rs",
+                2,
+                "a plural form's index",
+            ),
             ("evolite-ui/src/network_choice.rs", 1, "a node's port"),
             ("evolite-ui/src/payment_uri.rs", 1, "a link's %XX escapes"),
             (
@@ -1107,6 +1163,7 @@ mod tests {
         let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut all = Vec::new();
         files(&crates.join("evolite-ui/src"), &mut all);
+        files(&crates.join("evolite-ui-kit/src"), &mut all);
         files(&crates.join("evolite-api/src"), &mut all);
         files(&crates.join("evolite-setup/src"), &mut all);
         let mut found = Vec::new();

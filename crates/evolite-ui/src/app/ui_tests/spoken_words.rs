@@ -97,7 +97,7 @@ const DEMO_PEOPLE: &[&str] = &[
 ];
 
 /// The words of the English interface, lowercased, three letters or more.
-fn interface_words() -> BTreeSet<String> {
+fn interface_key_words() -> BTreeSet<String> {
     let keys: Vec<String> =
         serde_json::from_str(include_str!("../../../locales/_keys.json")).expect("the keys");
     let latin: BTreeSet<&str> = LATIN.iter().copied().collect();
@@ -129,7 +129,7 @@ const DEMO_PHRASES: &[&str] = &[
 ];
 
 fn english_in_spoken(lang: &str) {
-    let words = interface_words();
+    let words = interface_key_words();
     let mut wrong = BTreeSet::new();
     for preset in PRESETS {
         if matches!(*preset, "sync" | "sync-nodes") {
@@ -187,22 +187,6 @@ fn no_english_interface_word_is_spoken_in_uk() {
     english_in_spoken("uk");
 }
 
-/// The painted words of the frame, nested shapes included.
-fn painted(kit: &Kit) -> Vec<String> {
-    fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
-        match shape {
-            egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
-            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    for c in &kit.output().shapes {
-        walk(&c.shape, &mut out);
-    }
-    out
-}
-
 /// A Latin «identity» or «identities» standing as a word (BUG-250's glossary: never in ru or uk).
 /// A DPNS name is the person's own («@werner555-identity-number-1…», BUG-265's long names): its
 /// words are not the interface's.
@@ -239,7 +223,10 @@ fn identity_drawn_in_latin(lang: &str) {
         }
         let (_turn, mut kit) = demo_app(preset, lang);
         settle(&mut kit);
-        for text in painted(&kit).into_iter().filter(|t| latin_identity(t)) {
+        for text in painted_texts(&kit)
+            .into_iter()
+            .filter(|t| latin_identity(t))
+        {
             wrong.insert(format!("{preset}: «{text}»"));
         }
     }
@@ -274,7 +261,7 @@ fn add_a_name_for_a_nameless_identity_says_it_in_ru() {
         },
         |_| true,
     );
-    let latin: Vec<String> = painted(&kit)
+    let latin: Vec<String> = painted_texts(&kit)
         .into_iter()
         .chain(
             kit.query_all_by(|n| n.label().is_some())

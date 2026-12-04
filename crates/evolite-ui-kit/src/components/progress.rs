@@ -128,10 +128,11 @@ pub fn numbered_step_then(
         }
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            ui.label(txt(title, 13.0, Weight::SemiBold, p.text));
-            ui.add(
-                crate::components::para(detail, 12.0, Weight::Regular, p.muted).line_height(17.0),
-            );
+            ui.label(semibold_txt(&p, title, 13.0));
+            // A step with nothing to add under its title has no empty line.
+            if !detail.is_empty() {
+                ui.add(crate::components::muted_para(&p, detail, 12.0).line_height(17.0));
+            }
             below(ui);
         });
     });

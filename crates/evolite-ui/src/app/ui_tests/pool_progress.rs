@@ -5,22 +5,7 @@
 use super::*;
 use crate::components::dialog_seen;
 
-/// A real click (pointer events) at `at`.
-fn click_at(kit: &mut Kit, at: egui::Pos2) {
-    kit.hover_at(at);
-    kit.run_steps(1);
-    for pressed in [true, false] {
-        kit.event(egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Default::default(),
-        });
-    }
-    kit.run_steps(2);
-}
-
-fn type_password(kit: &mut Kit) {
+fn type_any_password(kit: &mut Kit) {
     for _ in 0..2 {
         if let Some(field) = kit.query_all_by_role(Role::PasswordInput).next() {
             field.click();
@@ -48,14 +33,14 @@ fn a_top_up_from_the_pool_leaves_no_progress_on_the_pool() {
             break;
         }
         if kit.query_all_by_role(Role::PasswordInput).next().is_some() {
-            type_password(&mut kit);
+            type_any_password(&mut kit);
         }
         let ready = dialog_seen(&kit.ctx).and_then(|d| d.spend_ready);
         let Some(at) = ready else {
             settle(&mut kit);
             continue;
         };
-        click_at(&mut kit, at.center());
+        click_at(&mut kit, at.center(), 2);
         settle(&mut kit);
     }
     assert!(

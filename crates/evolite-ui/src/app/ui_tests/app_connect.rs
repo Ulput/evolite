@@ -17,25 +17,6 @@ fn open_request(kit: &mut Kit) {
     kit.run_steps(3);
 }
 
-fn type_password(kit: &mut Kit, password: &str) {
-    kit.query_all_by_role(Role::PasswordInput)
-        .next()
-        .expect("the password field")
-        .click();
-    kit.run_steps(2);
-    kit.query_all_by_role(Role::PasswordInput)
-        .next()
-        .expect("the password field")
-        .type_text(password);
-    kit.run_steps(2);
-}
-
-fn enabled(kit: &Kit, name: &str) -> bool {
-    kit.query_all_by_role_and_label(Role::Button, name)
-        .last()
-        .is_some_and(|b| !b.accesskit_node().is_disabled())
-}
-
 /// AC-D1–D3: the request says who the app is in its own words, what it may and may not do, the
 /// limit and period it asks (selected), the warning about older apps before the password, and
 /// what it costs; «Connect» waits for the password, which is asked even with the setting off.
@@ -267,7 +248,7 @@ fn a_v1_link_is_refused_with_its_version() {
 }
 
 /// The rect of the first node whose label or value starts with `words`.
-fn rect_of(kit: &Kit, words: &str) -> egui::Rect {
+fn rect_starting(kit: &Kit, words: &str) -> egui::Rect {
     kit.query_all_by(|n| {
         n.label().is_some_and(|l| l.starts_with(words))
             || n.value().is_some_and(|v| v.starts_with(words))
@@ -280,7 +261,7 @@ fn rect_of(kit: &Kit, words: &str) -> egui::Rect {
 /// The room between the line starting with `under` and the nearest title above it starting with
 /// `title` (the list behind the dialog has the same titles).
 fn gap_above(kit: &Kit, under: &str, title: &str) -> f32 {
-    let line = rect_of(kit, under);
+    let line = rect_starting(kit, under);
     kit.query_all_by(|n| {
         n.label().is_some_and(|l| l.starts_with(title))
             || n.value().is_some_and(|v| v.starts_with(title))
@@ -318,7 +299,7 @@ fn the_line_under_each_key_is_as_close_to_its_title() {
 fn a_state_chip_has_its_icon_before_its_words() {
     let (_turn, mut kit) = demo_app("apps", "en");
     kit.run_steps(3);
-    let words = rect_of(&kit, "Active");
+    let words = rect_starting(&kit, "Active");
     let icon = kit
         .query_all_by(|n| n.role() == Role::Image)
         .map(|n| n.rect())

@@ -1,7 +1,11 @@
 //! Topping up credits: the dialog, what it says of a top-up under way, its errors.
 
 use super::*;
-use crate::components::{Part, dialog_with_summary};
+use crate::components::{
+    Dialog, DialogFooter, Part, Pressed, confirmed_notice, info_notice, pending_notice, primary_if,
+    warning_notice,
+};
+use crate::format::{Precision, amount_as};
 use crate::screens::mixed_lock::{self, MixedLock, TOP_UP};
 use evolite_api::{Duffs, MixedTo};
 
@@ -32,19 +36,32 @@ type Sums = (Option<i64>, i64, i64, i64, bool);
 /// little.
 type Checked = (Option<i64>, bool, bool);
 
+/// What the top-up dialog shows besides its own state.
+#[derive(Clone, Copy)]
+pub(super) struct TopUpView<'a> {
+    pub(super) wallet: &'a Wallet,
+    /// The identity topped up.
+    pub(super) id: &'a Identity,
+    /// The sync, for SPV 2a's line.
+    pub(super) sync: &'a evolite_api::SyncInfo,
+    pub(super) now: chrono::DateTime<chrono::Local>,
+}
+
 /// "Top up the identity": DASH from Core into the identity's credits, what it costs and what
 /// it gives. Closing the window does not stop a top-up that is running.
-#[allow(clippy::too_many_arguments)] // the sync for SPV 2a's line beside the wallet and identity it shows
 pub(super) fn top_up_dialog(
     ui: &mut Ui,
     a: &mut Assets,
     state: &mut IdentityState,
-    wallet: &Wallet,
-    id: &Identity,
-    sync: &evolite_api::SyncInfo,
-    now: chrono::DateTime<chrono::Local>,
+    view: TopUpView,
     asked: &mut Vec<Command>,
 ) {
+    let TopUpView {
+        wallet,
+        id,
+        sync,
+        now,
+    } = view;
     let running = state.topping_up();
     let Some(form) = &mut state.top_up else {
         return;
@@ -91,14 +108,9 @@ pub(super) fn top_up_dialog(
     let mut checked: Checked = (None, false, false);
     // BUG-249: what the middle reckoned for the summary.
     let mut sums: Sums = (None, fee, fees.top_up_on_top(), 0, false);
-    let close = dialog_with_summary(
-        ui,
-        a,
-        "top-up",
-        "top-up",
-        tr!("Top up the identity"),
-        464.0,
-        |ui, a, part| {
+    let close = Dialog::titled("top-up", "top-up", tr!("Top up the identity"), 464.0)
+        .summary()
+        .show(ui, a, |ui, a, part| {
             if part == Part::Summary {
                 core_summary(ui, a, &v, sums, &mut state.top_up_flow);
                 return false;
@@ -116,8 +128,7 @@ pub(super) fn top_up_dialog(
             }
             (checked, sums) = core_middle(ui, a, &v, form, &state.top_up_result);
             false
-        },
-    );
+        });
     if again {
         // «Top up again»: a new top-up from an empty field, on the balances of now — and from the
         // source by the order again (BUG-346 r1 nit: a source kept from before is not this one's).
@@ -163,7 +174,7 @@ fn core_summary(ui: &mut Ui, a: &mut Assets, v: &CoreTopUp, sums: Sums, flow: &m
         ui,
         &p,
         tr!("Core fee"),
-        &format!("≈ {}", dash(fee)),
+        &amount_as(fee, Precision::About),
         value.clone(),
     );
     // BUG-93: the fee of Platform goes on top, the amount reaches the identity whole.
@@ -171,7 +182,7 @@ fn core_summary(ui: &mut Ui, a: &mut Assets, v: &CoreTopUp, sums: Sums, flow: &m
         ui,
         &p,
         tr!("Platform fee"),
-        &format!("≈ {}", dash(on_top)),
+        &amount_as(on_top, Precision::About),
         value.clone(),
     );
     if let Some(d) = amount {
@@ -179,7 +190,7 @@ fn core_summary(ui: &mut Ui, a: &mut Assets, v: &CoreTopUp, sums: Sums, flow: &m
             ui,
             &p,
             tr!("Total from Core"),
-            &format!("≈ {}", dash(d + on_top + fee)),
+            &amount_as(d + on_top + fee, Precision::About),
             value.clone(),
         );
     }
@@ -244,26 +255,27 @@ fn core_footer(
     let ask = v.wallet.password_each_send && running.is_none();
     let entered = flow.password.field(ui, &p, "top-up-password", ask);
     let mut close = false;
-    crate::components::button_row_spend(ui, |ui| {
-        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-            close = true;
-        }
-        let label = match (running, amount) {
-            (Some(_), _) => tr!("Topping up…").to_string(),
-            (None, Some(d)) => format!(tr!("Top up by {}"), dash(d)),
-            (None, None) => tr!("Top up").to_string(),
-        };
-        let ready = running.is_none()
-            && amount.is_some()
-            && !too_much
-            && !too_little
-            && flow.password.ready(ask);
-        if button_enabled(ui, a, &label, ButtonKind::Primary, None, ready).clicked()
-            || (entered && ready)
-        {
-            *send = amount;
-        }
-    });
+    let label = match amount {
+        Some(d) => format!(tr!("Top up by {}"), dash(d)),
+        None => tr!("Top up").to_string(),
+    };
+    let ready = running.is_none()
+        && amount.is_some()
+        && !too_much
+        && !too_little
+        && flow.password.ready(ask);
+    let pressed = DialogFooter::new(tr!("Cancel"), &label)
+        .spend()
+        .busy(running.is_some(), tr!("Topping up…"))
+        .ready(ready)
+        .entered(entered)
+        .show(ui, a);
+    if pressed == Pressed::Cancel {
+        close = true;
+    }
+    if pressed == Pressed::Action {
+        *send = amount;
+    }
     close
 }
 
@@ -437,11 +449,9 @@ fn progress_notices(
         ),
     );
     match (&running, result) {
-        (Some(_), _) => notice(
+        (Some(_), _) => pending_notice(
             ui,
             a,
-            "pending",
-            p.muted,
             tr!(
                 "Topping up: locking DASH on Core, waiting for InstantSend, Platform adds the credits — usually under a minute. You can close the window."
             ),
@@ -463,11 +473,9 @@ pub(super) fn top_up_status(
     let p = a.p;
     if state.top_up.is_none() {
         match (&state.topping_up(), &state.top_up_result) {
-            (Some(duffs), _) => notice(
+            (Some(duffs), _) => pending_notice(
                 ui,
                 a,
-                "pending",
-                p.muted,
                 &format!(
                     tr!(
                         "Topping up the identity by {}: asset lock, InstantSend, Platform — usually under a minute."
@@ -486,7 +494,7 @@ pub(super) fn top_up_status(
         return;
     }
     let (text, action) = unfinished_top_up_text(&unfinished, state.top_up_result.as_ref());
-    notice(ui, a, "warning", p.accent, &text);
+    warning_notice(ui, a, &text);
     // Continuing spends the lock already made: "password for every payment" asks too.
     let ask = wallet.password_each_send;
     let entered = state
@@ -494,8 +502,7 @@ pub(super) fn top_up_status(
         .password
         .field(ui, &p, "resume-top-up-password", ask);
     let ready = state.resume_flow.password.ready(ask);
-    if (button_enabled(ui, a, action, ButtonKind::Primary, None, ready).clicked()
-        || (entered && ready))
+    if (primary_if(ui, a, action, ready).clicked() || (entered && ready))
         && let Some(command) = state
             .resume_flow
             .command(Spend::ResumeTopUp, ask, unfinished.locked)
@@ -561,8 +568,7 @@ fn top_up_answer(
 ) {
     match (top_up_done_text(duffs, result), result) {
         (Some(text), _) => {
-            let p = a.p;
-            notice(ui, a, "confirmed", p.accent, &text);
+            confirmed_notice(ui, a, &text);
         }
         (None, Err(e)) => crate::components::error_notice(
             ui,
@@ -761,7 +767,7 @@ fn from_rows(
                         crate::format::amount(w.balances.shielded)
                     )
                 };
-                notice(ui, a, "info", p.muted, &why);
+                info_notice(ui, a, &why);
             }
         }
     });
@@ -807,143 +813,131 @@ fn top_up_private_dialog(
     let checked = wallet.balances.credits_checked;
     let now = chrono::Local::now();
     let mut send = None;
-    let close = dialog_with_summary(
-        ui,
-        a,
-        "top-up",
-        "top-up",
-        tr!("Top up the identity"),
-        464.0,
-        |ui, a, part| {
-            let p = a.p;
-            let value = style(UI.weight(Weight::Medium).mono());
-            match part {
-                Part::Summary => {
-                    if done {
-                        return false;
-                    }
-                    match from {
-                        TopUpFrom::Mixed => {
-                            if let Some(d) = amount {
-                                mixed_lock::plan_lines(ui, a, &mut form.mixed, MixedTo::TopUp, d);
-                            }
+    let shell = Dialog::titled("top-up", "top-up", tr!("Top up the identity"), 464.0).summary();
+    let close = shell.show(ui, a, |ui, a, part| {
+        let p = a.p;
+        let value = style(UI.weight(Weight::Medium).mono());
+        match part {
+            Part::Summary => {
+                if done {
+                    return false;
+                }
+                match from {
+                    TopUpFrom::Mixed => {
+                        if let Some(d) = amount {
+                            mixed_lock::plan_lines(ui, a, &mut form.mixed, MixedTo::TopUp, d);
                         }
-                        // BUG-319 r3: the fee as the pool's are promised — at most, never a bare
-                        // «≈» the network may beat (it took 0.00111 of a declared 0.0011436); it
-                        // comes from the pool on top, so the identity gets the amount itself.
-                        _ => kv_row(
-                            ui,
-                            &p,
-                            tr!("Platform fee"),
-                            &format!(tr!("up to ≈ {}"), dash(fees.pool_top_up)),
-                            value.clone(),
-                        ),
                     }
-                    kv_row(
+                    // BUG-319 r3: the fee as the pool's are promised — at most, never a bare
+                    // «≈» the network may beat (it took 0.00111 of a declared 0.0011436); it
+                    // comes from the pool on top, so the identity gets the amount itself.
+                    _ => kv_row(
                         ui,
                         &p,
-                        tr!("On the identity after"),
-                        &if checked {
-                            crate::format::balance(credits.saturating_add(amount.unwrap_or(0)))
-                        } else {
-                            "—".to_string()
-                        },
-                        value,
-                    );
-                    flow.password.summary_tick(ui, &p);
-                    false
+                        tr!("Platform fee"),
+                        &amount_as(fees.pool_top_up, Precision::UpTo),
+                        value.clone(),
+                    ),
                 }
-                Part::Footer => {
-                    if done {
-                        let mut close = false;
-                        crate::components::button_row(ui, |ui| {
-                            close = button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked();
-                        });
-                        return close;
-                    }
-                    let ask = wallet.password_each_send && !busy;
-                    let entered = flow.password.field(ui, &p, "top-up-password", ask);
+                kv_row(
+                    ui,
+                    &p,
+                    tr!("On the identity after"),
+                    &if checked {
+                        crate::format::balance(credits.saturating_add(amount.unwrap_or(0)))
+                    } else {
+                        "—".to_string()
+                    },
+                    value,
+                );
+                flow.password.summary_tick(ui, &p);
+                false
+            }
+            Part::Footer => {
+                if done {
                     let mut close = false;
-                    crate::components::button_row_spend(ui, |ui| {
-                        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                            close = true;
-                        }
-                        let fits = amount.is_some_and(|d| match from {
-                            TopUpFrom::Mixed => d >= least && form.mixed.ready(MixedTo::TopUp, d),
-                            _ => d + fees.pool_top_up <= wallet.balances.shielded,
-                        });
-                        let label = match (busy, amount) {
-                            (true, _) => tr!("Topping up…").to_string(),
-                            (false, Some(d)) => format!(tr!("Top up by {}"), dash(d)),
-                            (false, None) => tr!("Top up").to_string(),
-                        };
-                        let ready = !busy && fits && flow.password.ready(ask);
-                        if button_enabled(ui, a, &label, ButtonKind::Primary, None, ready).clicked()
-                            || (entered && ready)
-                        {
-                            send = amount;
-                        }
+                    crate::components::button_row(ui, |ui| {
+                        close = button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked();
                     });
-                    close
+                    return close;
                 }
-                Part::Middle => {
-                    if done {
-                        if let Some((duffs, result)) = &answer {
-                            top_up_answer(ui, a, *duffs, result);
-                        }
-                        return false;
-                    }
-                    from_rows(ui, a, form, wallet, from, busy, now);
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 8.0;
-                        field_label(ui, &p, tr!("How much to turn into credits"));
-                        amount_field(ui, &p, "top-up-amount", &mut form.amount, false);
-                    });
-                    match from {
-                        TopUpFrom::Mixed => {
-                            if amount.is_some_and(|d| d < least) {
-                                ui.label(text(
-                                    &format!(
-                                        tr!("At least {} — Dash Platform takes no smaller asset lock"),
-                                        dash(least)
-                                    ),
-                                    SMALL,
-                                    p.danger,
-                                ));
-                            }
-                            match amount.and_then(|d| form.mixed.quote_for(MixedTo::TopUp, d)) {
-                                Some(Ok(q)) => {
-                                    let q = q.clone();
-                                    if let Some(take) = mixed_lock::exactly_hint(ui, a, &q) {
-                                        form.amount = crate::format::input_text(take);
-                                    }
-                                }
-                                Some(Err(e)) => {
-                                    ui.label(text(&mixed_lock::error_text(e), SMALL, p.danger));
-                                }
-                                None => {}
-                            }
-                        }
-                        _ => {
-                            if amount
-                                .is_some_and(|d| d + fees.pool_top_up > wallet.balances.shielded)
-                            {
-                                ui.label(text(
-                                    tr!("More than there is in the pool"),
-                                    SMALL,
-                                    p.danger,
-                                ));
-                            }
-                        }
-                    }
-                    if let Some((duffs, result @ Err(_))) = &answer {
+                let ask = wallet.password_each_send && !busy;
+                let entered = flow.password.field(ui, &p, "top-up-password", ask);
+                let mut close = false;
+                let fits = amount.is_some_and(|d| match from {
+                    TopUpFrom::Mixed => d >= least && form.mixed.ready(MixedTo::TopUp, d),
+                    _ => d + fees.pool_top_up <= wallet.balances.shielded,
+                });
+                let label = match amount {
+                    Some(d) => format!(tr!("Top up by {}"), dash(d)),
+                    None => tr!("Top up").to_string(),
+                };
+                let ready = !busy && fits && flow.password.ready(ask);
+                let pressed = DialogFooter::new(tr!("Cancel"), &label)
+                    .spend()
+                    .busy(busy, tr!("Topping up…"))
+                    .ready(ready)
+                    .entered(entered)
+                    .show(ui, a);
+                if pressed == Pressed::Cancel {
+                    close = true;
+                }
+                if pressed == Pressed::Action {
+                    send = amount;
+                }
+                close
+            }
+            Part::Middle => {
+                if done {
+                    if let Some((duffs, result)) = &answer {
                         top_up_answer(ui, a, *duffs, result);
                     }
-                    false
+                    return false;
                 }
+                from_rows(ui, a, form, wallet, from, busy, now);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 8.0;
+                    field_label(ui, &p, tr!("How much to turn into credits"));
+                    amount_field(ui, &p, "top-up-amount", &mut form.amount, false);
+                });
+                match from {
+                    TopUpFrom::Mixed => {
+                        if amount.is_some_and(|d| d < least) {
+                            ui.label(text(
+                                &format!(
+                                    tr!("At least {} — Dash Platform takes no smaller asset lock"),
+                                    dash(least)
+                                ),
+                                SMALL,
+                                p.danger,
+                            ));
+                        }
+                        match amount.and_then(|d| form.mixed.quote_for(MixedTo::TopUp, d)) {
+                            Some(Ok(q)) => {
+                                let q = q.clone();
+                                if let Some(take) = mixed_lock::exactly_hint(ui, a, &q) {
+                                    form.amount = crate::format::input_text(take);
+                                }
+                            }
+                            Some(Err(e)) => {
+                                ui.label(text(&mixed_lock::error_text(e), SMALL, p.danger));
+                            }
+                            None => {}
+                        }
+                    }
+                    _ => {
+                        if amount.is_some_and(|d| d + fees.pool_top_up > wallet.balances.shielded) {
+                            ui.label(text(tr!("More than there is in the pool"), SMALL, p.danger));
+                        }
+                    }
+                }
+                if let Some((duffs, result @ Err(_))) = &answer {
+                    top_up_answer(ui, a, *duffs, result);
+                }
+                false
             }
-        },
-    );
+        }
+    });
     if let Some(amount) = send {
         let op = match from {
             TopUpFrom::Mixed => Spend::TopUpFromMixed {

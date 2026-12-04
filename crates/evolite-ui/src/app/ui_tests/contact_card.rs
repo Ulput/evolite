@@ -8,7 +8,7 @@ const ALICE: &str = "3Ah7Kp2Qx9Lm4Vt8Rn5Wc1Jd6Yb2Fs7Ge4Hu3Mz9Lp1";
 const DASH_CORE_DEV: &str = "6Hk2Ft9wQmRz8LpXcV4nB7sYd3Ke1JaPu5q9W5";
 const KATE: &str = "2Lx8Vb5Nq3Rt7Wm1Kc9Hd4Fj6Ys2Pg8Tr4N";
 
-fn card(id: &str) -> (std::sync::MutexGuard<'static, ()>, Kit) {
+fn contact_card_open(id: &str) -> (std::sync::MutexGuard<'static, ()>, Kit) {
     let (turn, mut kit) = demo_app("contacts", "en");
     settle(&mut kit);
     kit.state_mut().contacts.profile = Some(id.into());
@@ -20,7 +20,7 @@ fn card(id: &str) -> (std::sync::MutexGuard<'static, ()>, Kit) {
 /// out, 0.25 in 1 in); no «In contacts since».
 #[test]
 fn a_contacts_card_says_both_dates_and_each_ways_payments() {
-    let (_turn, kit) = card(ALICE);
+    let (_turn, kit) = contact_card_open(ALICE);
     for words in [
         "You added",
         "They added",
@@ -36,7 +36,7 @@ fn a_contacts_card_says_both_dates_and_each_ways_payments() {
 /// A5.2: no payment one way — «0.0000 DASH», no count.
 #[test]
 fn no_payment_one_way_is_a_zero_without_a_count() {
-    let (_turn, kit) = card(DASH_CORE_DEV);
+    let (_turn, kit) = contact_card_open(DASH_CORE_DEV);
     assert!(has_words(&kit, "0.1000 DASH · 1 payment"), "sent");
     assert!(has_text(&kit, "Received: 0.0000 DASH") || has_words(&kit, "0.0000 DASH"));
     assert!(!has_words(&kit, "0.0000 DASH ·"), "no count by a zero");
@@ -45,7 +45,7 @@ fn no_payment_one_way_is_a_zero_without_a_count() {
 /// A5.3: a request one way — its one date, no sums.
 #[test]
 fn a_request_one_way_has_one_date_and_no_sums() {
-    let (_turn, kit) = card(KATE);
+    let (_turn, kit) = contact_card_open(KATE);
     assert!(has_words(&kit, "Request sent"));
     assert!(!has_words(&kit, "They added"));
     assert!(!has_words(&kit, "Received"), "no sums");
@@ -55,7 +55,7 @@ fn a_request_one_way_has_one_date_and_no_sums() {
 /// rescanned, «still looking for payments…».
 #[test]
 fn hidden_amounts_and_the_rescan_are_said_on_the_card() {
-    let (_turn, mut kit) = card(ALICE);
+    let (_turn, mut kit) = contact_card_open(ALICE);
     kit.state_mut().settings.flip_hide_amounts();
     kit.run_steps(3);
     assert!(!has_words(&kit, "0.3500 DASH"), "the sum hidden");
@@ -108,7 +108,7 @@ fn the_list_says_the_later_date_both_had_a_request() {
 /// Must 3: a fee not known — «≈» before the sent sum, the count as it is.
 #[test]
 fn a_sent_sum_with_a_fee_not_known_is_approximate() {
-    let (_turn, mut kit) = card(ALICE);
+    let (_turn, mut kit) = contact_card_open(ALICE);
     show_wallet_edited(
         &mut kit,
         2,

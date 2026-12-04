@@ -127,7 +127,7 @@ pub struct App {
     /// The vault as the last snapshot had it: a lock is seen once, when it happens.
     vault: Option<VaultState>,
     /// What the core was last told of "New address…" and "Fiat rate".
-    core_told: Option<(bool, Option<&'static str>, bool, bool)>,
+    core_told: Option<CoreSettings>,
     /// The «Advanced» mode last said to the core while its snapshot said otherwise:
     /// said once, again only when what is wanted changes ([`advanced_to_tell`]).
     advanced_asked: Option<bool>,
@@ -204,6 +204,19 @@ pub struct App {
     secret_scope: bool,
     /// Screens and long frames for the journal.
     watch: crate::diagnostics::FrameWatch,
+}
+
+/// The settings the core keeps, as the app has them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CoreSettings {
+    /// A new receive address after each payment («new-address»).
+    fresh: bool,
+    /// The fiat rate's currency; none while «Fiat rate» is off.
+    currency: Option<&'static str>,
+    /// Strangers' NFT pictures are downloaded.
+    strangers: bool,
+    /// Updates are checked for.
+    updates: bool,
 }
 
 impl App {
@@ -532,14 +545,14 @@ impl App {
         })
     }
 
-    fn core_settings(&self) -> (bool, Option<&'static str>, bool, bool) {
-        (
-            self.settings.is_on("new-address"),
-            self.settings.fiat_currency(),
-            self.settings.is_on("stranger-pictures"),
+    fn core_settings(&self) -> CoreSettings {
+        CoreSettings {
+            fresh: self.settings.is_on("new-address"),
+            currency: self.settings.fiat_currency(),
+            strangers: self.settings.is_on("stranger-pictures"),
             // Р1: turned on or off, the core is told at once.
-            self.settings.is_on("update-check"),
-        )
+            updates: self.settings.is_on("update-check"),
+        }
     }
 
     /// FEAT-0045: a backup button pressed opens its dialog; the path chosen goes to the core,

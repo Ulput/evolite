@@ -5,25 +5,6 @@
 use super::*;
 use crate::screens::Screen;
 
-fn enabled(kit: &Kit, name: &str) -> bool {
-    kit.query_all_by_role_and_label(Role::Button, name)
-        .last()
-        .is_some_and(|b| !b.accesskit_node().is_disabled())
-}
-
-fn type_password(kit: &mut Kit, password: &str) {
-    kit.query_all_by_role(Role::PasswordInput)
-        .next()
-        .expect("the password field")
-        .click();
-    kit.run_steps(2);
-    kit.query_all_by_role(Role::PasswordInput)
-        .next()
-        .expect("the password field")
-        .type_text(password);
-    kit.run_steps(2);
-}
-
 fn platform_address(kit: &Kit) -> evolite_api::Duffs {
     kit.state()
         .snapshot

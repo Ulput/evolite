@@ -7,7 +7,7 @@ use crate::format;
 use crate::text::group_thousands;
 
 /// The node whose words (name or label's value) are `text`, found once the card is up.
-fn shown(kit: &mut Kit, text: &str) -> egui::Rect {
+fn shown_rect(kit: &mut Kit, text: &str) -> egui::Rect {
     wait_for(kit, text, |kit| has_text(kit, text));
     kit.query_all_by(|n| n.label().as_deref() == Some(text) || n.value().as_deref() == Some(text))
         .next()
@@ -30,16 +30,16 @@ fn any_starts(kit: &Kit, start: &str) -> bool {
 #[test]
 fn a_transfer_between_own_addresses_shows_both_addresses_and_the_fee() {
     let (_turn, mut kit) = demo_app("activity-card-self", "en");
-    shown(
+    shown_rect(
         &mut kit,
         "From: yNBw5qT8mK2vL6pR9xC3sD1fG7hZ4aE2iReb · this wallet's address",
     );
-    shown(
+    shown_rect(
         &mut kit,
         "To: yhR9mK3vT6pL2wQ8xN5cB1sD7fG4aZ9eo4nr · this wallet's address",
     );
     let moved = format::balance(1_000_000);
-    shown(
+    shown_rect(
         &mut kit,
         &format!("Moved {moved} inside the wallet: only the fee left it."),
     );
@@ -50,9 +50,9 @@ fn a_transfer_between_own_addresses_shows_both_addresses_and_the_fee() {
             .is_none(),
         "a «Moved» row"
     );
-    shown(&mut kit, &format!("Fee: {}", format::amount(226)));
+    shown_rect(&mut kit, &format!("Fee: {}", format::amount(226)));
     // FEAT-0051 R-2: what the seal says in plain words, the block for advanced users.
-    shown(
+    shown_rect(
         &mut kit,
         "Cryptographically checked: evolite checked the signature itself.",
     );
@@ -69,18 +69,18 @@ fn a_transfer_between_own_addresses_shows_both_addresses_and_the_fee() {
 #[test]
 fn a_payment_out_comes_from_this_wallet_and_its_note_sits_over_the_txid() {
     let (_turn, mut kit) = demo_app("activity-card", "en");
-    let from = shown(&mut kit, "From: Core · this wallet · 3 inputs");
+    let from = shown_rect(&mut kit, "From: Core · this wallet · 3 inputs");
     // The payee as the person named it in the address book.
-    let to = shown(
+    let to = shown_rect(
         &mut kit,
         "To: yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5a9f2c · “Exchange · withdrawal” · from the address book",
     );
     assert!(from.top() < to.top());
-    let proof = shown(
+    let proof = shown_rect(
         &mut kit,
         "Cryptographically checked: evolite checked the signature itself.",
     );
-    let note = shown(
+    let note = shown_rect(
         &mut kit,
         "For the logo design · invoice no. 14 of 30 October",
     );
@@ -97,15 +97,15 @@ fn a_payment_out_comes_from_this_wallet_and_its_note_sits_over_the_txid() {
 #[test]
 fn a_payment_in_names_the_sender_and_our_address() {
     let (_turn, mut kit) = demo_app("activity-card-received", "en");
-    shown(&mut kit, "From: exchange");
-    shown(
+    shown_rect(&mut kit, "From: exchange");
+    shown_rect(
         &mut kit,
         "To: yNw3Hc6bV1qK8tR5mZ2xF9jD4sL7gP3aE6u · this wallet's address",
     );
     drop(kit);
     drop(_turn);
     let (_turn, mut kit) = demo_app("activity-card-received", "ru");
-    shown(
+    shown_rect(
         &mut kit,
         "Куда: yNw3Hc6bV1qK8tR5mZ2xF9jD4sL7gP3aE6u · адрес этого кошелька",
     );
@@ -118,12 +118,12 @@ fn a_line_without_detail_keeps_its_rows() {
     let (_turn, mut kit) = demo_app("activity", "en");
     kit.run_steps(2);
     crate::screens::open_card(&kit.ctx, 5);
-    shown(&mut kit, "Where: Platform");
+    shown_rect(&mut kit, "Where: Platform");
     assert!(!any_starts(&kit, "From:"));
 }
 
 /// The button whose name starts with `start`.
-fn press(kit: &mut Kit, start: &str) {
+fn press_starting(kit: &mut Kit, start: &str) {
     wait_for(kit, start, |kit| any_starts(kit, start));
     kit.query_all_by(|n| {
         n.role() == Role::Button && n.label().is_some_and(|l| l.starts_with(start))
@@ -142,20 +142,20 @@ fn a_name_says_its_identity_and_copies_its_document_id() {
     wait_for(&mut kit, "the identity", |kit| {
         any_starts(kit, "From: @satoshi · your identity")
     });
-    shown(
+    shown_rect(
         &mut kit,
         "To: Dash Platform · DPNS · domain document “nakamoto-dev.dash”",
     );
-    shown(
+    shown_rect(
         &mut kit,
         "Cryptographically checked: evolite checked the answer itself.",
     );
-    shown(&mut kit, "7Yd3kQw9nV2mRt6pLx4Hs8Fc1Bz5Jg3AeU6tNq2PvWk");
+    shown_rect(&mut kit, "7Yd3kQw9nV2mRt6pLx4Hs8Fc1Bz5Jg3AeU6tNq2PvWk");
     assert!(!any_starts(&kit, "Where:"));
-    press(&mut kit, "Copy the ID");
+    press_starting(&mut kit, "Copy the ID");
     wait_for(&mut kit, "Copied", |kit| has_text(kit, "Copied"));
     assert!(crate::links::opened().is_empty(), "no explorer by itself");
-    press(&mut kit, "Open in the Platform explorer");
+    press_starting(&mut kit, "Open in the Platform explorer");
     let opened = crate::links::opened();
     assert_eq!(opened.len(), 1);
     assert!(
@@ -173,11 +173,11 @@ fn a_withdrawal_not_paid_waits_and_opens_nothing() {
     wait_for(&mut kit, "waiting", |kit| {
         any_starts(kit, "Waiting for the Platform payout")
     });
-    shown(
+    shown_rect(
         &mut kit,
         &format!("Withdrawn: {}", format::amount(1_000_000)),
     );
-    shown(&mut kit, &format!("Fee: {}", format::amount(215_053)));
+    shown_rect(&mut kit, &format!("Fee: {}", format::amount(215_053)));
     assert!(
         kit.query_all_by(|n| {
             n.role() == Role::Button
@@ -205,11 +205,11 @@ fn back_to_the_withdrawal() -> String {
 fn a_paid_withdrawal_and_its_payout_open_each_other() {
     let (_turn, mut kit) = demo_app("activity-card-withdrawal-paid", "en");
     let paid = format!("Paid · block {}", group_thousands(1_283_802));
-    press(&mut kit, &paid);
+    press_starting(&mut kit, &paid);
     let back = back_to_the_withdrawal();
     wait_for(&mut kit, "the payout's card", |kit| any_starts(kit, &back));
     assert!(any_starts(&kit, "From: @satoshi · your identity"));
-    press(&mut kit, &back);
+    press_starting(&mut kit, &back);
     wait_for(&mut kit, "the withdrawal again", |kit| {
         any_starts(kit, &paid)
     });
@@ -261,7 +261,7 @@ fn open_in_identity_switches_to_that_identity() {
         },
         |_| true,
     );
-    press(&mut kit, "Open in Identity");
+    press_starting(&mut kit, "Open in Identity");
     wait_for(&mut kit, "the Identity screen", |kit| {
         kit.state().screen == crate::screens::Screen::Identity
     });
@@ -279,16 +279,16 @@ fn open_in_identity_switches_to_that_identity() {
 #[test]
 fn a_lock_not_added_leads_to_the_identity_screen() {
     let (_turn, mut kit) = demo_app("activity-card-lock-not-added", "en");
-    shown(&mut kit, "From: Core · this wallet · asset lock");
+    shown_rect(&mut kit, "From: Core · this wallet · asset lock");
     wait_for(&mut kit, "the identity", |kit| {
         any_starts(kit, "To: @satoshi · your identity")
     });
-    shown(&mut kit, "Credits: not added");
+    shown_rect(&mut kit, "Credits: not added");
     assert!(
         !any_starts(&kit, "Open in Identity"),
         "«Continue» is the way"
     );
-    press(&mut kit, "The credits are not added yet");
+    press_starting(&mut kit, "The credits are not added yet");
     wait_for(&mut kit, "the Identity screen", |kit| {
         kit.state().screen == crate::screens::Screen::Identity
     });
@@ -298,12 +298,12 @@ fn a_lock_not_added_leads_to_the_identity_screen() {
 #[test]
 fn a_shield_shows_the_part_and_the_fee_apart() {
     let (_turn, mut kit) = demo_app("activity-card-shield", "en");
-    shown(&mut kit, "To: This wallet's private pool");
-    shown(
+    shown_rect(&mut kit, "To: This wallet's private pool");
+    shown_rect(
         &mut kit,
         &format!("Into the pool: {}", format::amount(248_788_300)),
     );
-    shown(&mut kit, &format!("Fee: {}", format::amount(1_211_700)));
+    shown_rect(&mut kit, &format!("Fee: {}", format::amount(1_211_700)));
     assert!(
         !any_starts(&kit, "Copy the ID"),
         "a shield writes no document"
@@ -315,8 +315,8 @@ fn a_shield_shows_the_part_and_the_fee_apart() {
 #[test]
 fn the_pools_lines_say_their_direction() {
     let (_turn, mut kit) = demo_app("activity-card-pool-sent", "en");
-    shown(&mut kit, "From: This wallet's private pool");
-    shown(
+    shown_rect(&mut kit, "From: This wallet's private pool");
+    shown_rect(
         &mut kit,
         "Part of the details of this operation was not saved",
     );
@@ -325,7 +325,7 @@ fn the_pools_lines_say_their_direction() {
         drop(_turn);
         demo_app("activity-card-pool-received", "en")
     };
-    shown(&mut kit, "To: This wallet's private pool");
+    shown_rect(&mut kit, "To: This wallet's private pool");
     assert!(!any_starts(&kit, "Part of the details"));
 }
 
@@ -333,7 +333,7 @@ fn the_pools_lines_say_their_direction() {
 #[test]
 fn a_top_up_says_how_much_was_added() {
     let (_turn, mut kit) = demo_app("activity-card-top-up", "en");
-    shown(
+    shown_rect(
         &mut kit,
         &format!("Credits: {} were added", format::amount(49_990_000)),
     );
@@ -344,11 +344,11 @@ fn a_top_up_says_how_much_was_added() {
 #[test]
 fn an_old_entry_has_no_empty_rows_and_one_line() {
     let (_turn, mut kit) = demo_app("activity-card-old", "en");
-    shown(
+    shown_rect(
         &mut kit,
         "Part of the details of this operation was not saved",
     );
-    shown(&mut kit, "To: @bob");
+    shown_rect(&mut kit, "To: @bob");
     assert!(!any_starts(&kit, "From:"));
     assert!(!any_starts(&kit, "Copy the ID"));
     assert!(!any_starts(&kit, "Open in Identity"));
@@ -371,7 +371,7 @@ fn the_from_of_a_payment_out_is_heard_in_the_language_shown() {
 fn a_card_with_details_not_saved_says_so() {
     const LINE: &str = "Part of the details of this operation was not saved";
     let (_turn, mut kit) = demo_app("activity-card", "en");
-    shown(&mut kit, "From: Core · this wallet · 3 inputs");
+    shown_rect(&mut kit, "From: Core · this wallet · 3 inputs");
     assert!(!has_text(&kit, LINE));
     kit.state_mut().dev.incomplete_details = true;
     show_wallet_edited(
@@ -983,7 +983,7 @@ fn a_long_title_stays_clear_of_the_cross() {
 #[test]
 fn a_lock_platform_proved_used_says_so_and_offers_no_continue() {
     let (_turn, mut kit) = demo_app("activity-card-lock-used", "en");
-    shown(&mut kit, "Credits: used in Platform");
+    shown_rect(&mut kit, "Credits: used in Platform");
     assert!(any_starts(
         &kit,
         "Platform has proved that these DASH were used."
@@ -995,7 +995,7 @@ fn a_lock_platform_proved_used_says_so_and_offers_no_continue() {
         !any_starts(&kit, "Open in Identity"),
         "it does not say whose"
     );
-    press(&mut kit, "Open Identity");
+    press_starting(&mut kit, "Open Identity");
     wait_for(&mut kit, "the Identity screen", |kit| {
         kit.state().screen == crate::screens::Screen::Identity
     });
@@ -1006,11 +1006,11 @@ fn a_lock_platform_proved_used_says_so_and_offers_no_continue() {
 #[test]
 fn a_lock_without_a_record_says_so_and_offers_no_continue() {
     let (_turn, mut kit) = demo_app("activity-card-lock-unknown", "en");
-    shown(&mut kit, "Credits: no record");
+    shown_rect(&mut kit, "Credits: no record");
     assert!(any_starts(&kit, "This top-up was made on another computer"));
     assert!(any_starts(&kit, "Core · Completed"));
     assert!(!any_starts(&kit, "Continue on the Identity screen"));
-    press(&mut kit, "Open Identity");
+    press_starting(&mut kit, "Open Identity");
     wait_for(&mut kit, "the Identity screen", |kit| {
         kit.state().screen == crate::screens::Screen::Identity
     });
@@ -1020,7 +1020,7 @@ fn a_lock_without_a_record_says_so_and_offers_no_continue() {
 #[test]
 fn only_a_lock_not_added_is_red_but_every_lock_not_added_names_core() {
     let (_turn, mut kit) = demo_app("activity-card-lock-not-added", "en");
-    shown(&mut kit, "Credits: not added");
+    shown_rect(&mut kit, "Credits: not added");
     assert!(any_starts(&kit, "Core · Completed"));
     assert!(any_starts(&kit, "Continue on the Identity screen"));
     assert!(!any_starts(&kit, "Open Identity"));
@@ -1031,7 +1031,7 @@ fn only_a_lock_not_added_is_red_but_every_lock_not_added_names_core() {
 fn a_lock_used_in_part_says_what_is_left() {
     let (_turn, mut kit) = demo_app("activity-card-lock-partly", "en");
     let left = format::amount(10_000_000);
-    shown(&mut kit, &format!("Credits: partly used, {left} left"));
+    shown_rect(&mut kit, &format!("Credits: partly used, {left} left"));
     assert!(any_starts(
         &kit,
         &format!("Platform has proved that only part of these DASH was used: {left} is left.")
@@ -1042,7 +1042,7 @@ fn a_lock_used_in_part_says_what_is_left() {
 #[test]
 fn a_lock_platform_has_not_seen_offers_no_continue() {
     let (_turn, mut kit) = demo_app("activity-card-lock-not-received", "en");
-    shown(&mut kit, "Credits: Platform has not received these DASH");
+    shown_rect(&mut kit, "Credits: Platform has not received these DASH");
     assert!(any_starts(
         &kit,
         "Platform has proved that these DASH have not reached it."

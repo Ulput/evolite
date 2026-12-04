@@ -9,7 +9,7 @@ use crate::components::{MIN_MIDDLE, dialog_seen};
 
 const SMALLEST: [f32; 2] = [800.0, 440.0];
 
-/// Every dialog made with `dialog_with_summary`, by the id written in its code, and whether it
+/// Every dialog built with `Dialog::summary`, by the id written in its code, and whether it
 /// spends (a spend's row of buttons or password field). Each must be seen by the presets with its
 /// summary, spending where it spends; and the code holds no other
 /// (`the_summary_dialogs_are_all_listed`). BUG-249 r3, the architect.
@@ -137,7 +137,7 @@ fn dialog_kept(kit: &Kit) -> Option<String> {
     None
 }
 
-fn sweep(lang: &str) {
+fn sweep_smallest(lang: &str) {
     let mut wrong = Vec::new();
     for preset in PRESETS {
         // The staged sync never goes quiet; it has no page of its own to check.
@@ -164,27 +164,27 @@ fn sweep(lang: &str) {
 
 #[test]
 fn every_preset_fits_the_smallest_window_en() {
-    sweep(LANGUAGES[0]);
+    sweep_smallest(LANGUAGES[0]);
 }
 
 #[test]
 fn every_preset_fits_the_smallest_window_ru() {
-    sweep(LANGUAGES[1]);
+    sweep_smallest(LANGUAGES[1]);
 }
 
 #[test]
 fn every_preset_fits_the_smallest_window_ja() {
-    sweep(LANGUAGES[2]);
+    sweep_smallest(LANGUAGES[2]);
 }
 
 #[test]
 fn every_preset_fits_the_smallest_window_de() {
-    sweep(LANGUAGES[3]);
+    sweep_smallest(LANGUAGES[3]);
 }
 
 #[test]
 fn every_preset_fits_the_smallest_window_ar() {
-    sweep(LANGUAGES[4]);
+    sweep_smallest(LANGUAGES[4]);
 }
 
 /// BUG-249 r3 (QA: the identity top-up signed on a first press with its total out of sight):
@@ -245,7 +245,7 @@ fn every_dialog_that_spends_has_its_summary() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The list above is the code's: every `dialog_with_summary` written in the screens has its id
+/// The list above is the code's: every dialog built with its summary in the screens has its id
 /// there, and the list holds no id the code has not (BUG-249 r3).
 #[test]
 fn the_summary_dialogs_are_all_listed() {
@@ -263,24 +263,24 @@ fn the_summary_dialogs_are_all_listed() {
                 continue;
             }
             let text = std::fs::read_to_string(&path).unwrap();
-            // The summary dialog and its form with a line under the title (`_under`); this
-            // comment names neither whole, or the search would read it.
-            for (at, needle) in ["summary(", "summary_under("]
-                .iter()
-                .flat_map(|end| {
-                    let needle = ["dialog_with_", end].concat();
-                    text.match_indices(&needle)
-                        .map(|(at, _)| (at, needle.clone()))
-                        .collect::<Vec<_>>()
-                })
-                .collect::<Vec<_>>()
-            {
-                if text[..at].ends_with("fn ") {
+            // A titled dialog built with its summary: the builder's titled form with
+            // `.summary()` before its `.show(`. The needle is put together, so this comment and
+            // the builder's own code are not read as a dialog.
+            let needle = ["Dialog::", "titled("].concat();
+            for (at, _) in text.match_indices(&needle) {
+                let rest = &text[at + needle.len()..];
+                // The end of this dialog's chain: `.show(` or `.show_middle(`, whichever is
+                // first — else a dialog without a summary would take the next one's.
+                let shown = [".show(", ".show_middle("]
+                    .iter()
+                    .filter_map(|end| rest.find(end))
+                    .min()
+                    .unwrap_or(rest.len());
+                if !rest[..shown].contains(".summary()") {
                     continue;
                 }
-                // `(ui, a, "id", …`: the third argument.
-                let args: Vec<&str> = text[at + needle.len()..].splitn(4, ',').collect();
-                let id = args.get(2).map(|a| a.trim()).unwrap_or_default();
+                // `("id", …`: the first argument.
+                let id = rest.split(',').next().map(|a| a.trim()).unwrap_or_default();
                 let literal = id.strip_prefix('"').and_then(|i| i.strip_suffix('"'));
                 assert!(
                     literal.is_some(),

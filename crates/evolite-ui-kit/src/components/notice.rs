@@ -14,7 +14,7 @@ pub fn notice(ui: &mut Ui, a: &mut Assets, icon: &str, icon_color: Color32, text
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 ui.add(a.icons.icon(icon, icon_color, &p, 18.0));
-                ui.add(para(text, 13.0, Weight::Regular, p.text).line_height(18.0));
+                ui.add(text_para(&p, text, 13.0).line_height(18.0));
             });
         });
 }
@@ -43,7 +43,7 @@ pub fn notice_with_action(
                 ui.add(a.icons.icon(icon, icon_color, &p, 18.0));
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 6.0;
-                    ui.add(para(text, 13.0, Weight::Regular, p.text).line_height(18.0));
+                    ui.add(text_para(&p, text, 13.0).line_height(18.0));
                     let link = ui
                         .add(
                             egui::Label::new(txt(action, 13.0, Weight::SemiBold, p.accent))
@@ -102,12 +102,7 @@ pub fn notice_closable(
                             Weight::SemiBold,
                             p.text,
                         ));
-                        ui.add(crate::components::para(
-                            text,
-                            12.0,
-                            Weight::Regular,
-                            p.muted,
-                        ));
+                        ui.add(crate::components::muted_para(&p, text, 12.0));
                         if let Some((icon, label)) = action {
                             answer.action = text_action(ui, a, icon, label).clicked();
                         }
@@ -145,7 +140,7 @@ pub fn notice_parts(
                             ui.add_space(8.0);
                         }
                         ui.add(para(heading, 13.0, Weight::SemiBold, p.text).line_height(18.0));
-                        ui.add(para(text, 13.0, Weight::Regular, p.text).line_height(18.0));
+                        ui.add(text_para(&p, text, 13.0).line_height(18.0));
                     }
                 });
             });
@@ -173,7 +168,7 @@ pub fn attention_line(ui: &mut Ui, a: &mut Assets, text: &str) {
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         ui.add(a.icons.icon("warning", attention_color(&p), &p, 14.0));
-        ui.add(crate::components::para(text, 12.0, Weight::Regular, p.text));
+        ui.add(crate::components::text_para(&p, text, 12.0));
     });
 }
 
@@ -222,9 +217,7 @@ pub fn warning(ui: &mut Ui, a: &mut Assets, text: &str) {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
                 ui.add(a.icons.icon("warning", p.muted, &p, 18.0));
-                ui.add(
-                    crate::components::para(text, 13.0, Weight::Regular, p.text).line_height(19.5),
-                );
+                ui.add(crate::components::text_para(&p, text, 13.0).line_height(19.5));
             });
         });
 }
@@ -243,22 +236,9 @@ pub fn danger_warning(ui: &mut Ui, a: &mut Assets, text: &str) {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
                 ui.add(a.icons.icon("warning", p.text, &p, 18.0));
-                ui.add(
-                    crate::components::para(text, 13.0, Weight::Regular, p.text).line_height(19.5),
-                );
+                ui.add(crate::components::text_para(&p, text, 13.0).line_height(19.5));
             });
         });
-}
-
-/// One muted line with an info icon: the screen shows an example, not the wallet (the demo).
-#[cfg(demo_core)]
-pub fn demo_line(ui: &mut Ui, a: &mut Assets, text: &str) {
-    let p = a.p;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
-        ui.add(a.icons.icon("info", p.muted, &p, 16.0));
-        ui.label(txt(text, 13.0, Weight::Regular, p.muted));
-    });
 }
 
 #[cfg(test)]

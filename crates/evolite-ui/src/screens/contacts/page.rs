@@ -2,6 +2,7 @@
 //! nothing-found states, «How it works» and the dialogs it opens.
 
 use super::*;
+use crate::components::{primary_if, semibold_txt};
 
 /// The page header's «Add a contact» and «My QR», each off with its reason when it cannot act.
 pub(super) fn header_buttons(
@@ -19,16 +20,9 @@ pub(super) fn header_buttons(
     } else {
         tr!("An identity is needed first: it signs the request")
     };
-    if button_enabled(
-        ui,
-        a,
-        tr!("Add a contact"),
-        ButtonKind::Primary,
-        None,
-        has_identity && dashpay,
-    )
-    .on_disabled_hover_text(crate::i18n::t(why).into_owned())
-    .clicked()
+    if primary_if(ui, a, tr!("Add a contact"), has_identity && dashpay)
+        .on_disabled_hover_text(crate::i18n::t(why).into_owned())
+        .clicked()
     {
         state.adding = Some(AddContact::default());
         state.result = None;
@@ -84,12 +78,7 @@ pub(super) fn intro(
 ) {
     let p = a.p;
     ui.add(
-        crate::components::para(
-            tr!("DashPay contacts: you exchanged requests. The requests themselves are public; the payment keys inside them are encrypted. Each payment goes to a new address from the contact's keys. A request is a write to Platform paid for by the identity's credits."),
-            14.0,
-            Weight::Regular,
-            p.muted,
-        )
+        crate::components::muted_para(&p, tr!("DashPay contacts: you exchanged requests. The requests themselves are public; the payment keys inside them are encrypted. Each payment goes to a new address from the contact's keys. A request is a write to Platform paid for by the identity's credits."), 14.0)
         .line_height(21.0),
     );
     // FEAT-0057 П2: what contacts need, in place of K7's card and BUG-286's warning; the
@@ -120,24 +109,11 @@ pub(super) fn intro(
 
 /// UC-4.3: «No contacts match …», and «Find @… in DPNS» when what is typed can be a name.
 pub(super) fn nothing_found(ui: &mut Ui, a: &mut Assets, state: &mut ContactsState, query: &str) {
-    let p = a.p;
-    ui.label(txt(
-        &format!(tr!("No contacts match \"{}\""), crate::i18n::own(query)),
-        14.0,
-        Weight::Regular,
-        p.muted,
-    ));
     let bare = query.trim_start_matches('@');
-    if crate::screens::collection::is_dash_name(bare)
-        && button(
-            ui,
-            a,
-            &format!(tr!("Find @{} in DPNS"), crate::i18n::own(bare)),
-            ButtonKind::Secondary,
-            None,
-        )
-        .clicked()
-    {
+    let find = crate::screens::collection::is_dash_name(bare)
+        .then(|| format!(tr!("Find @{} in DPNS"), crate::i18n::own(bare)));
+    let none = format!(tr!("No contacts match \"{}\""), crate::i18n::own(query));
+    if crate::components::empty_line(ui, a, &none, find.as_deref()) {
         state.adding = Some(AddContact {
             name: format!("@{bare}"),
             ..AddContact::default()
@@ -146,18 +122,15 @@ pub(super) fn nothing_found(ui: &mut Ui, a: &mut Assets, state: &mut ContactsSta
 }
 
 /// The card in place of an empty list.
-pub(super) fn no_contacts_card(ui: &mut Ui, p: &crate::theme::Palette, total: f32) {
-    card(p, Margin::same(28)).show(ui, |ui| {
-        ui.set_width(inner(total, 28));
-        ui.vertical_centered(|ui| {
-            ui.label(txt(
-                tr!("No contacts yet. Add someone by their @name."),
-                14.0,
-                Weight::Regular,
-                p.muted,
-            ))
-        });
-    });
+pub(super) fn no_contacts_card(ui: &mut Ui, a: &mut Assets, total: f32) {
+    let _ = crate::components::EmptyCard {
+        icon: None,
+        title: None,
+        text: tr!("No contacts yet. Add someone by their @name."),
+        action: None,
+        note: None,
+    }
+    .show(ui, a, total);
 }
 
 /// Three explanations side by side from about 760 px, else one under another. The
@@ -179,9 +152,9 @@ pub(super) fn how_it_works(ui: &mut Ui, a: &mut Assets) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 ui.add(a.icons.icon(icon, p.text, &p, 18.0));
-                ui.label(txt(title, 14.0, Weight::SemiBold, p.text));
+                ui.label(semibold_txt(&p, title, 14.0));
             });
-            ui.add(crate::components::para(body, 12.0, Weight::Regular, p.muted).line_height(18.0));
+            ui.add(crate::components::muted_para(&p, body, 12.0).line_height(18.0));
         });
     });
 }

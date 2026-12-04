@@ -4,7 +4,7 @@
 //! The numbers are the core's proved counts ([`WorkshopAsk::Counts`]), «—» until they come.
 
 use super::*;
-use crate::components::{Part, dialog_with_footer, kv_row_fit};
+use crate::components::{Dialog, Part, kv_row_fit, muted_txt};
 use evolite_api::workshop::{Count, Model};
 
 /// The tile's width and gap, and the picture's side (BUG-188).
@@ -41,7 +41,7 @@ pub(super) fn page(
             }
             None => tr!("Reading your collections…").into(),
         };
-        ui.label(txt(&words, 13.0, Weight::Regular, p.muted));
+        ui.label(muted_txt(&p, &words, 13.0));
         if state.collections.is_some()
             && button(ui, a, tr!("Refresh"), ButtonKind::Secondary, None).clicked()
         {
@@ -79,25 +79,26 @@ pub(super) fn page(
             tag_chip(ui, &p, tag);
         }
         ui.label(txt("NFT evolite v1", 11.0, Weight::Medium, p.accent));
-        ui.label(txt(
+        ui.label(muted_txt(
+            &p,
             &format!(
                 tr!("id {id} · by {name}"),
                 id = crate::text::whole(&c.contract),
                 name = crate::i18n::own(&who)
             ),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
     });
     if c.models.is_empty() {
         ui.add_space(8.0);
-        ui.label(txt(
-            tr!("No models yet. A model is a picture with its name and supply; its copies are issued from it."),
-            13.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        crate::components::empty_line(
+            ui,
+            a,
+            tr!(
+                "No models yet. A model is a picture with its name and supply; its copies are issued from it."
+            ),
+            None,
+        );
     } else {
         // Each model's numbers, asked once per visit.
         for m in &c.models {
@@ -243,14 +244,13 @@ fn model_tile(
 
 /// «About the collection»: what it is, its id, its rules. Whether it closed.
 fn about_window(ui: &mut Ui, a: &mut Assets, c: &Collection, name: &str) -> bool {
-    dialog_with_footer(
-        ui,
-        a,
+    let shell = Dialog::titled(
         "workshop-about-collection",
         "nft",
         tr!("About the collection"),
         480.0,
-        |ui, a, part| {
+    );
+    shell.show(ui, a, |ui, a, part| {
             let p = a.p;
             if part == Part::Footer {
                 let mut close = false;
@@ -293,6 +293,5 @@ fn about_window(ui: &mut Ui, a: &mut Assets, c: &Collection, name: &str) -> bool
                 None,
             );
             false
-        },
-    )
+        })
 }

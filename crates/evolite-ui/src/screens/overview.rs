@@ -2,9 +2,10 @@
 
 use super::{Screen, txt};
 use crate::components::{
-    Assets, ButtonKind, CardAmount, GridSpec, TxRow, amount_label, balance_card_action,
+    ActionCard, Assets, ButtonKind, CardAmount, GridSpec, TxRow, amount_label, balance_card_action,
     balance_card_at_most, balance_card_in, button, button_enabled, chip, grid, grid_layout,
-    page_header, status_chip, tile_amount_font, tx_row_clickable,
+    muted_txt, page_header, primary_if, semibold_txt, status_chip, tile_amount_font,
+    tx_row_clickable,
 };
 use crate::context::Ctx;
 use crate::text::{self};
@@ -47,7 +48,7 @@ pub fn overview(
     };
     ui.spacing_mut().item_spacing.y = 22.0;
     page_header(ui, a, tr!("Overview"), None, |ui, a| {
-        if button_enabled(ui, a, tr!("Send"), ButtonKind::Primary, None, synced)
+        if primary_if(ui, a, tr!("Send"), synced)
             .on_disabled_hover_text(crate::i18n::t(text::WAIT_FOR_SYNC).into_owned())
             .clicked()
         {
@@ -92,14 +93,16 @@ pub fn overview(
     if balance_cards(
         ui,
         a,
-        wallet,
-        pool,
-        &as_of,
-        unknown,
-        network,
-        fund.may_start(wallet),
-        cx.snap.sync.contacts_rescan,
-        cx.advanced(),
+        CardsView {
+            wallet,
+            pool,
+            as_of: &as_of,
+            unknown,
+            network,
+            may_fund: fund.may_start(wallet),
+            rescan: cx.snap.sync.contacts_rescan,
+            advanced: cx.advanced(),
+        },
     ) {
         fund.open();
     }
@@ -155,7 +158,7 @@ fn total_block(
         let total = sum.map_or_else(|| "—".to_owned(), crate::format::amount);
         amount_label(ui, &total, mono(44.0, Weight::Medium), total_color);
         if let Some(line) = &total_line {
-            ui.label(txt(line, 13.0, Weight::Regular, p.muted));
+            ui.label(muted_txt(&p, line, 13.0));
         }
         // "Fiat rate": the mainnet price, hidden with the amount.
         if let Some(fiat) = sum.and_then(crate::format::fiat) {
@@ -164,7 +167,7 @@ fn total_block(
             } else {
                 "••••".into()
             };
-            ui.label(txt(&line, 13.0, Weight::Regular, p.muted));
+            ui.label(muted_txt(&p, &line, 13.0));
         }
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
@@ -176,11 +179,10 @@ fn total_block(
                     crate::i18n::t(tr!("The balance may be incomplete until the sync finishes"))
                         .into_owned(),
                 );
-                ui.label(txt(
+                ui.label(muted_txt(
+                    &p,
                     tr!("The balance may be incomplete until the sync finishes"),
                     13.0,
-                    Weight::Regular,
-                    p.muted,
                 ));
                 return;
             }
@@ -213,7 +215,7 @@ fn total_block(
                 )
             };
             status_chip(ui, a, proof);
-            ui.label(txt(&line, 13.0, Weight::Regular, p.muted));
+            ui.label(muted_txt(&p, &line, 13.0));
         });
     });
 }
@@ -226,7 +228,6 @@ fn hidden_in_simple(ui: &mut Ui, a: &mut Assets, cx: &Ctx, wallet: &evolite_api:
     if cx.advanced() {
         return;
     }
-    let p = a.p;
     let b = &wallet.balances;
     let mut lines = Vec::new();
     if b.platform_address_read && b.platform_address > 0 {
@@ -243,35 +244,48 @@ fn hidden_in_simple(ui: &mut Ui, a: &mut Assets, cx: &Ctx, wallet: &evolite_api:
     }
     for line in lines {
         ui.add_space(8.0);
-        crate::components::notice(ui, a, "info", p.muted, &line);
+        crate::components::info_notice(ui, a, &line);
         if crate::components::text_action(ui, a, "settings", tr!("Change the mode")).clicked() {
             crate::screens::settings::open_mode(ui.ctx());
         }
     }
 }
 
+/// What the balance cards show: the cards' own state and the network's.
+struct CardsView<'a> {
+    wallet: &'a evolite_api::Wallet,
+    /// The private pool's amount.
+    pool: CardAmount,
+    /// When Core was last checked, or that it is not known yet.
+    as_of: &'a Option<String>,
+    /// Core's balance is not known yet.
+    unknown: bool,
+    network: evolite_api::Network,
+    /// «Top up from Core ›» is active (FEAT-0015 stage 2).
+    may_fund: bool,
+    /// The contacts' accounts are being rescanned.
+    rescan: bool,
+    /// The Advanced mode: the Platform address tile is shown.
+    advanced: bool,
+}
+
 /// The four balance cards. Whether «Top up from Core ›» on the Platform address tile was
-/// clicked; `may_fund`: it is active (FEAT-0015 stage 2).
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the cards' own state and the network's, each used once (FEAT-0015, FEAT-0037)"
-)]
+/// clicked.
 #[allow(
     clippy::too_many_lines,
     reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
 )]
-fn balance_cards(
-    ui: &mut Ui,
-    a: &mut Assets,
-    wallet: &evolite_api::Wallet,
-    pool: CardAmount,
-    as_of: &Option<String>,
-    unknown: bool,
-    network: evolite_api::Network,
-    may_fund: bool,
-    rescan: bool,
-    advanced: bool,
-) -> bool {
+fn balance_cards(ui: &mut Ui, a: &mut Assets, view: CardsView) -> bool {
+    let CardsView {
+        wallet,
+        pool,
+        as_of,
+        unknown,
+        network,
+        may_fund,
+        rescan,
+        advanced,
+    } = view;
     let mut fund = false;
     // «Top up from Core ›» only where the network matrix has it (FEAT-0037: not on mainnet).
     let top_up = evolite_api::features::on(
@@ -438,11 +452,16 @@ fn balance_cards(
                 ui,
                 a,
                 cell,
-                (icon, title),
-                (*amount, font),
-                detail,
-                w,
-                (tr!("Top up from Core ›"), may_fund),
+                ActionCard {
+                    icon,
+                    title,
+                    amount: *amount,
+                    font,
+                    detail,
+                    width: w,
+                    action: tr!("Top up from Core ›"),
+                    enabled: may_fund,
+                },
             );
         } else {
             balance_card_in(ui, a, cell, (icon, title), (*amount, font), detail, w);
@@ -567,12 +586,7 @@ fn latest_operations(
             vec2(ui.available_width(), 41.0),
             Layout::left_to_right(Align::Center),
             |ui| {
-                ui.label(txt(
-                    tr!("Latest operations"),
-                    16.0,
-                    Weight::SemiBold,
-                    p.text,
-                ));
+                ui.label(semibold_txt(&p, tr!("Latest operations"), 16.0));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if button(ui, a, tr!("All history"), ButtonKind::Ghost, None).clicked() {
                         cx.go(Screen::Activity);
@@ -582,17 +596,13 @@ fn latest_operations(
         );
         ui.add_space(2.0);
         if wallet.activity.is_empty() {
-            ui.label(txt(
-                // Platform's operations count too: «none yet» waits for the end of its search.
-                if synced && b.credits_read {
-                    tr!("No operations yet. Receive DASH on the “Receive” screen.")
-                } else {
-                    tr!("Still reading the operations — they appear here as soon as they are found")
-                },
-                14.0,
-                Weight::Regular,
-                p.muted,
-            ));
+            // Platform's operations count too: «none yet» waits for the end of its search.
+            let words = if synced && b.credits_read {
+                tr!("No operations yet. Receive DASH on the “Receive” screen.")
+            } else {
+                tr!("Still reading the operations — they appear here as soon as they are found")
+            };
+            crate::components::empty_line(ui, a, words, None);
         }
         // FEAT-0052 UC-4: a day of CoinJoin's operations is one line here too.
         let all: Vec<usize> = (0..wallet.activity.len()).collect();

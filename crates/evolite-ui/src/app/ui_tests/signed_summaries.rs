@@ -3,16 +3,7 @@
 //! has already moved. The pool's dialogs are in `pool_moves`; here FEAT-0057 П3's «Credits:
 //! now › after» and Send's «Left».
 
-use super::identity_pool::with_wallet;
 use super::*;
-
-fn wallet_of(kit: &Kit) -> evolite_api::Wallet {
-    kit.state()
-        .snapshot
-        .as_ref()
-        .and_then(|s| s.wallet.clone())
-        .expect("a wallet")
-}
 
 /// П3 (reproduced): «Accept the request» is signed with the credits it shows; the write runs
 /// and the credits drop meanwhile (a balance pass reads the identity charged) — «now › after»

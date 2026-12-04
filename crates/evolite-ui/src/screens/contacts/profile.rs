@@ -1,6 +1,7 @@
 //! The parts of a contact's profile (22): its header, footer, dates, payments and notes.
 
 use super::*;
+use crate::components::{error_notice, muted_txt, warning_notice};
 
 /// The profile's header: the picture, the name, the @name (or none) and the identity id.
 pub(super) fn profile_header(
@@ -84,12 +85,7 @@ pub(super) fn profile_dates(
                 &day(c.record.they_added),
                 value.clone(),
             );
-            ui.label(txt(
-                tr!("Time of the write in Platform"),
-                11.0,
-                Weight::Regular,
-                p.muted,
-            ));
+            ui.label(muted_txt(&p, tr!("Time of the write in Platform"), 11.0));
             let way = |total: evolite_api::Duffs, count: u32, exact: bool| {
                 let amount = crate::format::balance(total);
                 // A fee not known: the sum has it in it (Must 3, §8d).
@@ -124,12 +120,7 @@ pub(super) fn profile_dates(
             );
             // §8d: the contacts' receiving accounts still being rescanned (BUG-221).
             if rescan {
-                ui.label(txt(
-                    tr!("still looking for payments…"),
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
+                ui.label(muted_txt(&p, tr!("still looking for payments…"), 12.0));
             }
         }
         ContactState::Outgoing => {
@@ -213,19 +204,16 @@ pub(super) fn profile_notices(
     );
     // FEAT-0020-resend R-9, R-11: it cannot pay us until we send a new request.
     if crate::screens::identity::resend::blocked(state.owed.as_ref(), &c.identity_id) {
-        notice(
+        error_notice(
             ui,
             a,
-            "warning",
-            p.danger,
             crate::screens::identity::resend::blocked_words(),
+            None,
         );
     } else if waits_for_us(state.owed.as_ref(), c) {
-        notice(
+        warning_notice(
             ui,
             a,
-            "warning",
-            p.accent,
             tr!("This contact cannot pay you until you send them a new request."),
         );
         if button(
@@ -242,14 +230,13 @@ pub(super) fn profile_notices(
     }
     // BUG-231 R-3: over «Send», which stays: the payment is refused before the password.
     if needs_request(c).is_some() {
-        notice(
+        error_notice(
             ui,
             a,
-            "warning",
-            p.danger,
             tr!(
                 "You cannot pay this contact by DashPay yet: their contact request points to a disabled key. Payments will work again once they send you a new contact request."
             ),
+            None,
         );
     }
     resend

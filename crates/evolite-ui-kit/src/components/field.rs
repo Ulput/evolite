@@ -33,20 +33,6 @@ pub fn forget_typing(ctx: &egui::Context, id: egui::Id) {
     }
 }
 
-/// TECH-secret-wrapper: [`text_field`] typing into a [`crate::secret::Secret`] — a password or a
-/// word of the phrase — in place: the text never leaves it for an ordinary `String`.
-pub fn text_field_secret(
-    ui: &mut Ui,
-    p: &Palette,
-    id: &str,
-    value: &mut crate::secret::Secret<String>,
-    hint: &str,
-    kind: FieldKind,
-    end: impl FnOnce(&mut Ui),
-) -> Response {
-    value.expose_mut(|text| text_field(ui, p, id, text, hint, kind, end))
-}
-
 /// input/text · input/amount: raised field, 1 px line (the text colour while focused), radius
 /// 10. `end` paints extra content on the right (a unit, a button) inside the field. A password
 /// field has "Show" / "Hide" at its end: a long password is typed blind twice otherwise.
@@ -62,7 +48,7 @@ pub fn text_field(
     let (font, margin) = match kind {
         // An address typed or pasted: in the monospace font, as everywhere (BUG-154); a name or
         // words stay in Inter.
-        FieldKind::Text if !crate::text::address_runs(value).is_empty() => {
+        FieldKind::Text if !super::address_runs(value).is_empty() => {
             (mono(14.0, Weight::Regular), Margin::symmetric(14, 12))
         }
         FieldKind::Text | FieldKind::Password => {
@@ -219,7 +205,7 @@ pub fn amount_field(
     // BUG-161: what cannot be read as one amount is said under the field, never guessed. «Send»
     // and «Receive» (`amount_field_in`) say it in their own lines.
     if let Some(hint) = crate::format::amount_hint(value) {
-        ui.label(super::txt(&hint, 12.0, Weight::Regular, p.danger));
+        ui.label(super::danger_txt(p, &hint, 12.0));
     }
     field
 }
@@ -345,11 +331,12 @@ mod tests {
                 }
             }
         }
+        // The kit and the app.
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut all = Vec::new();
-        files(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-            &mut all,
-        );
+        for root in ["evolite-ui-kit/src", "evolite-ui/src"] {
+            files(&crates.join(root), &mut all);
+        }
         let decimal = |s: &str| {
             let mut parts = s.splitn(2, ['.', ',']);
             let (a, b) = (parts.next().unwrap_or(""), parts.next());

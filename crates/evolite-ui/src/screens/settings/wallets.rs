@@ -5,8 +5,8 @@ use super::SettingsState;
 use super::parts::heading;
 use crate::components::text;
 use crate::components::{
-    Assets, ButtonKind, FieldKind, button, button_enabled, button_row, card, dialog_with_header,
-    field_label, inner, notice, paint_text, paint_wallet_dot, section_label, text_field,
+    Assets, ButtonKind, Dialog, DialogFooter, FieldKind, Pressed, button, card, field_label, inner,
+    notice, paint_text, paint_wallet_dot, section_label, text_field,
 };
 use crate::context::{Ctx, WalletRequest};
 use crate::screens::onboarding::Flow;
@@ -452,12 +452,7 @@ pub(super) fn rename_dialog(
         ..wallet.clone()
     };
     let title = format!(tr!("Wallet “{}”"), crate::i18n::own(&wallet.name));
-    dialog_with_header(
-        ui,
-        a,
-        "rename-wallet",
-        460.0,
-        |ui, a| {
+    Dialog::headed("rename-wallet", 460.0, |ui, a| {
             let p = a.p;
             let (boxr, _) = ui.allocate_exact_size(vec2(52.0, 52.0), Sense::hover());
             ui.painter()
@@ -468,8 +463,7 @@ pub(super) fn rename_dialog(
                 &preview,
             );
             ui.label(text(&title, HEADING, p.text));
-        },
-        |ui, a| {
+        }).show_middle(ui, a, |ui, a| {
             let p = a.p;
             let mut close = false;
             ui.spacing_mut().item_spacing.y = 6.0;
@@ -533,24 +527,23 @@ pub(super) fn rename_dialog(
             );
             ui.add_space(10.0);
             let ready = (1..=NAME_MAX).contains(&len) && !form.waiting;
-            button_row(ui, |ui| {
-                if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                    close = true;
-                }
-                let save =
-                    button_enabled(ui, a, tr!("Save"), ButtonKind::Primary, None, ready).clicked();
-                if ready && save {
-                    cx.send(Command::RenameWallet {
-                        id: form.id.clone(),
-                        name: form.name.trim().to_owned(),
-                        color: form.color,
-                    });
-                    form.waiting = true;
-                }
-            });
+            let pressed = DialogFooter::new(tr!("Cancel"), tr!("Save"))
+                .ready(ready)
+                .show(ui, a);
+            if pressed == Pressed::Cancel {
+                close = true;
+            }
+            let save = pressed == Pressed::Action;
+            if ready && save {
+                cx.send(Command::RenameWallet {
+                    id: form.id.clone(),
+                    name: form.name.trim().to_owned(),
+                    color: form.color,
+                });
+                form.waiting = true;
+            }
             close
-        },
-    )
+        })
 }
 
 /// The six wallet colours by name, for screen readers and the hover hint.

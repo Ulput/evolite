@@ -208,7 +208,8 @@ fn brackets_in_arabic_face_the_right_way_and_lines_keep_their_place() {
 #[test]
 fn every_catalog_covers_every_key() {
     let keys: Vec<String> =
-        serde_json::from_str(include_str!("../../locales/_keys.json")).expect("the key list");
+        serde_json::from_str(include_str!("../../../evolite-ui/locales/_keys.json"))
+            .expect("the key list");
     let mut gaps = Vec::new();
     for lang in Lang::ALL {
         let Some(json) = lang.catalog_json() else {
@@ -437,7 +438,8 @@ fn a_name_inside_arabic_keeps_its_at_sign_in_front() {
 #[test]
 fn english_quotes_with_curly_quotes() {
     let keys: Vec<String> =
-        serde_json::from_str(include_str!("../../locales/_keys.json")).expect("the key list");
+        serde_json::from_str(include_str!("../../../evolite-ui/locales/_keys.json"))
+            .expect("the key list");
     let guillemets: Vec<&String> = keys.iter().filter(|k| k.contains(['«', '»'])).collect();
     assert!(guillemets.is_empty(), "«…» in English: {guillemets:#?}");
 }
@@ -504,13 +506,13 @@ fn app_fonts() -> egui::epaint::text::Fonts {
     defs.font_data.insert(
         "latin".into(),
         Arc::new(FontData::from_static(include_bytes!(
-            "../../assets/fonts/Inter-latin-400.ttf"
+            "../../../evolite-ui/assets/fonts/Inter-latin-400.ttf"
         ))),
     );
     defs.font_data.insert(
         "arabic".into(),
         Arc::new(FontData::from_static(include_bytes!(
-            "../../assets/fonts/NotoSansArabic-arabic-400.ttf"
+            "../../../evolite-ui/assets/fonts/NotoSansArabic-arabic-400.ttf"
         ))),
     );
     defs.families.insert(
@@ -796,7 +798,7 @@ fn core_in_the_coins_line_is_its_own_left_to_right_run() {
 /// writes the catalog next, each of the three keeps it.
 #[test]
 fn the_arabic_coins_lines_keep_core_isolated() {
-    let json = include_str!("../../locales/ar.json");
+    let json = include_str!("../../../evolite-ui/locales/ar.json");
     let catalog: serde_json::Value = serde_json::from_str(json).expect("ar.json");
     for key in [
         "Core · {} of {} coins",

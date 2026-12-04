@@ -375,20 +375,30 @@ fn an_own_models_card_says_where_one_copy_is_given_now() {
         .and_then(|w| w.identity.as_ref())
         .map(|i| i.id.clone())
         .expect("the shown identity");
+    let own = |w: &mut evolite_api::Wallet| {
+        for n in w.nfts.iter_mut().filter(|n| n.name == "Djembe") {
+            n.issuer = me.clone();
+            n.chosen = true;
+        }
+    };
     show_wallet_edited(
         &mut kit,
         3,
         "Djembe issued by the shown identity",
-        move |w| {
-            for n in w.nfts.iter_mut().filter(|n| n.name == "Djembe") {
-                n.issuer = me.clone();
-                n.chosen = true;
-            }
-        },
+        own,
         |_| true,
     );
-    open_djembe(&mut kit);
-    assert!(has_words(&kit, NOW), "its own model");
+    // The edit stays in while the card opens: a snapshot the demo core sends meanwhile would
+    // undo it, and the card would show another's model.
+    kit.get_by_role_and_label(Role::Button, "Djembe · ×3")
+        .click();
+    show_wallet_edited(
+        &mut kit,
+        3,
+        "its own model's card says where one copy is given now",
+        own,
+        |kit| has_text(kit, "COPIES") && has_words(kit, NOW),
+    );
 }
 
 /// BUG-359: «Always show from …» can be taken back. Settings › Appearance lists the issuer under

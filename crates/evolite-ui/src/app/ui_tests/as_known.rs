@@ -2,41 +2,7 @@
 //! (BUG-66), the date under the recovery phrase of a restored wallet (BUG-59).
 
 use super::*;
-use evolite_api::{Wallet, WalletOrigin};
-
-/// A label or value with `text` in it.
-fn shows(kit: &Kit, text: &str) -> bool {
-    kit.query_all_by(|n| {
-        n.label().is_some_and(|l| l.contains(text)) || n.value().is_some_and(|v| v.contains(text))
-    })
-    .next()
-    .is_some()
-}
-
-/// Changes the shown wallet with `change` and draws until `seen` holds on the same frame: the
-/// demo core's own snapshots may come first and put theirs back.
-fn shown_with(
-    kit: &mut Kit,
-    change: impl Fn(&mut evolite_api::Snapshot),
-    what: &str,
-    seen: impl Fn(&Kit) -> bool,
-) {
-    show_edited(
-        kit,
-        1,
-        what,
-        |app| {
-            if let Some(s) = app.snapshot.as_mut() {
-                change(s);
-            }
-        },
-        seen,
-    );
-}
-
-fn wallet(s: &mut evolite_api::Snapshot) -> &mut Wallet {
-    s.wallet.as_mut().expect("a wallet")
-}
+use evolite_api::WalletOrigin;
 
 /// BUG-66: right after the login the pool is not read yet — its tile says «Ещё не знаем» with
 /// «—», never «0,0000», and «Total» says it does not count the pool; an amount the pool's store

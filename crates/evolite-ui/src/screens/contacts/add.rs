@@ -2,6 +2,7 @@
 //! the footer, the field and its answer.
 
 use super::*;
+use crate::components::{confirmed_notice, danger_txt, info_notice, muted_txt, pending_notice};
 
 /// A picture dropped on the dialog, then what a scan brought: a name goes into the field as
 /// if typed (UC-5); anything else says why and leaves what was typed.
@@ -83,7 +84,7 @@ pub(super) fn add_summary(
         ui,
         &p,
         tr!("A write to Platform"),
-        &format!("≈ {}", crate::format::amount(fee)),
+        &amount_as(fee, Precision::About),
         value.clone(),
     );
     kv_row(
@@ -99,19 +100,34 @@ pub(super) fn add_summary(
     password.summary_tick(ui, &p);
 }
 
+/// What «Add a contact»'s footer reads.
+#[derive(Clone, Copy)]
+pub(super) struct AddFooter<'a> {
+    /// The request's answer, if one came.
+    pub(super) result: &'a Option<Result<(), CoreError>>,
+    /// The password is asked.
+    pub(super) ask: bool,
+    /// The name is found and can be asked.
+    pub(super) found_ready: bool,
+    /// The request is on its way.
+    pub(super) waiting: bool,
+}
+
 /// «Add a contact»'s footer: the request's error, the password, what becomes public, «Cancel»
 /// and «Send the request» (which sets `send`). Returns whether «Cancel» was pressed.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn add_footer(
     ui: &mut Ui,
     a: &mut Assets,
     password: &mut crate::components::SpendPassword,
-    result: &Option<Result<(), CoreError>>,
-    ask: bool,
-    found_ready: bool,
-    waiting: bool,
+    footer: AddFooter<'_>,
     send: &mut bool,
 ) -> bool {
+    let AddFooter {
+        result,
+        ask,
+        found_ready,
+        waiting,
+    } = footer;
     let p = a.p;
     if let Some(Err(e)) = result
         && !password.is_wrong()
@@ -133,21 +149,17 @@ pub(super) fn add_footer(
     );
     let ready = found_ready && !waiting && password.ready(ask);
     let mut close = false;
-    button_row(ui, |ui| {
-        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-            close = true;
-        }
-        let label = if waiting {
-            tr!("Sending…")
-        } else {
-            tr!("Send the request")
-        };
-        if button_enabled(ui, a, label, ButtonKind::Primary, None, ready).clicked()
-            || (entered && ready)
-        {
-            *send = true;
-        }
-    });
+    let pressed = DialogFooter::new(tr!("Cancel"), tr!("Send the request"))
+        .busy(waiting, tr!("Sending…"))
+        .ready(ready)
+        .entered(entered)
+        .show(ui, a);
+    if pressed == Pressed::Cancel {
+        close = true;
+    }
+    if pressed == Pressed::Action {
+        *send = true;
+    }
     // A picture dragged over the dialog: the overlay covers it (Figma 10).
     if crate::qr_scan::dragging_picture(ui.ctx()) {
         crate::components::drop_overlay(ui.ctx(), a, ui.min_rect().expand(12.0));
@@ -231,26 +243,18 @@ pub(super) fn name_answer(
                 .is_some_and(|i| i.id == found.identity_id);
             found_box(ui, a, found, asked);
             match (is_self, found.contact) {
-                (true, _) => notice(ui, a, "info", p.muted, tr!("This is you.")),
-                (false, Some(ContactState::Established)) => notice(
+                (true, _) => info_notice(ui, a, tr!("This is you.")),
+                (false, Some(ContactState::Established)) => {
+                    confirmed_notice(ui, a, tr!("Already in your contacts."))
+                }
+                (false, Some(ContactState::Outgoing)) => pending_notice(
                     ui,
                     a,
-                    "confirmed",
-                    p.accent,
-                    tr!("Already in your contacts."),
-                ),
-                (false, Some(ContactState::Outgoing)) => notice(
-                    ui,
-                    a,
-                    "pending",
-                    p.muted,
                     tr!("Your request has been sent — waiting for the answer."),
                 ),
-                (false, Some(ContactState::Incoming)) => notice(
+                (false, Some(ContactState::Incoming)) => info_notice(
                     ui,
                     a,
-                    "info",
-                    p.muted,
                     tr!(
                         "This person already sent you a request: accept it in the “Requests” list."
                     ),
@@ -270,22 +274,16 @@ pub(super) fn name_answer(
         // One or two letters are not asked about: say why "Send" stays off, as the Send
         // screen does for `@ab` (BUG-39 №4).
         _ if (1..3).contains(&typed.trim_start_matches('@').len()) => {
-            ui.label(txt(
+            ui.label(danger_txt(
+                &p,
                 tr!("This is not a Dash name: 3–63 letters, digits and hyphens"),
                 12.0,
-                Weight::Regular,
-                p.danger,
             ));
         }
         _ if typed.trim_start_matches('@').len() >= 3 => {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_secs(1));
-            ui.label(txt(
-                text::name_waiting(adding.asked_at),
-                12.0,
-                Weight::Regular,
-                p.muted,
-            ));
+            ui.label(muted_txt(&p, text::name_waiting(adding.asked_at), 12.0));
         }
         _ => {}
     }

@@ -6,7 +6,7 @@
 //! middle between them scrolls, with a fade at its bottom while there is more below. A dialog
 //! that fits looks as before: no bar, no fade.
 //!
-//! BUG-249: a dialog that asks agreement ([`dialog_with_summary`]) pins its summary — the amount,
+//! BUG-249: a dialog that asks agreement ([`Dialog::summary`]) pins its summary — the amount,
 //! the fee, the total, an app's limit, a required tick — with the footer. A window too low for
 //! the pinned part and a middle of a few lines ([`MIN_MIDDLE`]) scrolls everything under the
 //! header as one; the primary button then never acts while the summary is out of sight: its
@@ -14,8 +14,8 @@
 
 use super::prelude::*;
 
-/// The parts of a dialog with a footer ([`dialog_with_footer`]): its body is called once for
-/// each, in this order. [`Part::Summary`] only in a [`dialog_with_summary`].
+/// The parts of a dialog ([`Dialog::show`]): its body is called once for
+/// each, in this order. [`Part::Summary`] only with [`Dialog::summary`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
     /// Everything between the header and the footer: it scrolls when the window is too low.
@@ -27,164 +27,200 @@ pub enum Part {
     Footer,
 }
 
-/// Shows the dialog and runs `body`, which returns true to close it. Returns true when the
-/// dialog should close (by the body, the cross, Escape or a click outside). The whole body is
-/// the dialog's middle: a dialog with a password, a line of error or buttons uses
-/// [`dialog_with_footer`], so that they are never out of the window.
+/// A header drawn by the caller (a person's picture and name instead of an icon and a title).
+pub type OwnHeader<'a> = Box<dyn FnOnce(&mut Ui, &mut Assets) + 'a>;
+
+/// What stands on the left of the close cross.
+enum Head<'a> {
+    /// The icon in its box, the title, and a line under it when there is one.
+    Titled {
+        icon: &'a str,
+        title: &'a str,
+        under: Option<&'a str>,
+    },
+    Own(OwnHeader<'a>),
+}
+
+/// Every dialog of the app: one builder for its parts. `Dialog::titled` or `Dialog::headed`, then
+/// what it has — [`Dialog::under`], [`Dialog::summary`], [`Dialog::held`], [`Dialog::cross_top`]
+/// — then [`Dialog::show`] (a middle, a summary and a footer) or [`Dialog::show_middle`] (all of
+/// it the middle). Both return true when the dialog should close.
 ///
 /// The keyboard (the designer's rule b′, 2026-11-06): when it opens, the focus is in its first
 /// field; without fields, on the primary button of its [`super::button_row`], or on «Cancel»
 /// with its ring shown when the dialog's action cannot be undone (a Danger button, or a
 /// [`super::button_row_destructive`]). Enter in a field presses the primary; in a destructive
 /// dialog it never presses anything and goes on to the next field.
-pub fn dialog(
-    ui: &mut Ui,
-    a: &mut Assets,
-    id: &str,
-    icon: &str,
-    title: &str,
+#[must_use = "a dialog is drawn only by `show` or `show_middle`"]
+pub struct Dialog<'a> {
+    id: &'a str,
     width: f32,
-    body: impl FnOnce(&mut Ui, &mut Assets) -> bool,
-) -> bool {
-    dialog_with_footer(ui, a, id, icon, title, width, middle_only(body))
-}
-
-/// [`dialog()`] whose `body` is called for its [`Part::Middle`], then for its [`Part::Footer`];
-/// either returns true to close it. The footer is never scrolled (BUG-122).
-///
-/// The body runs twice a frame: outside its branch on `part` only lay out (spacing, values
-/// read). What acts — a command sent, a value taken out of the state, a write to egui's memory —
-/// goes inside the branch of its part, or it happens twice (the architect, BUG-122 r1 P3 1).
-pub fn dialog_with_footer(
-    ui: &mut Ui,
-    a: &mut Assets,
-    id: &str,
-    icon: &str,
-    title: &str,
-    width: f32,
-    body: impl FnMut(&mut Ui, &mut Assets, Part) -> bool,
-) -> bool {
-    titled(ui, a, (id, icon, title, None), width, false, body)
-}
-
-/// BUG-249: [`dialog_with_footer`] whose body also draws a [`Part::Summary`], pinned with the
-/// footer over it.
-pub fn dialog_with_summary(
-    ui: &mut Ui,
-    a: &mut Assets,
-    id: &str,
-    icon: &str,
-    title: &str,
-    width: f32,
-    body: impl FnMut(&mut Ui, &mut Assets, Part) -> bool,
-) -> bool {
-    titled(ui, a, (id, icon, title, None), width, true, body)
-}
-
-/// [`dialog_with_summary`] with a line under its title: what the window is about (W9: «“Winter
-/// tram” · free 27»), 13 `muted`, wrapping short of the cross.
-pub fn dialog_with_summary_under(
-    ui: &mut Ui,
-    a: &mut Assets,
-    id: &str,
-    icon: &str,
-    (title, under): (&str, &str),
-    width: f32,
-    body: impl FnMut(&mut Ui, &mut Assets, Part) -> bool,
-) -> bool {
-    titled(ui, a, (id, icon, title, Some(under)), width, true, body)
-}
-
-/// A dialog with an icon and a title, with or without a summary.
-fn titled(
-    ui: &mut Ui,
-    a: &mut Assets,
-    (id, icon, title, under): (&str, &str, &str, Option<&str>),
-    width: f32,
+    head: Head<'a>,
     summary: bool,
-    body: impl FnMut(&mut Ui, &mut Assets, Part) -> bool,
-) -> bool {
-    header_dialog(
-        ui,
-        a,
-        id,
-        width,
-        (false, summary),
-        Align::Center,
-        |ui, a| {
-            let p = a.p;
-            let (boxr, _) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
-            super::paint_icon_box(ui, a, boxr, 12, icon, 20.0, p.text);
-            // BUG-335: the title keeps clear of the close cross, as a header of its own does
-            // (BUG-114): a long one takes a second line, never the cross's place.
-            let room = (ui.available_width() - CROSS - 10.0).max(0.0);
-            let Some(under) = under else {
-                ui.vertical(|ui| {
-                    ui.set_max_width(room);
-                    ui.add(super::para(title, 20.0, Weight::Bold, p.text));
-                });
-                return;
-            };
-            ui.vertical(|ui| {
-                ui.set_max_width(room);
-                ui.spacing_mut().item_spacing.y = 2.0;
-                ui.add(super::para(title, 20.0, Weight::Bold, p.text));
-                ui.add(super::para(under, 13.0, Weight::Regular, p.muted));
-            });
-        },
-        body,
-    )
-}
-
-/// [`dialog()`] with its own header on the left of the close button (a person's picture and
-/// name instead of an icon and a title).
-pub fn dialog_with_header(
-    ui: &mut Ui,
-    a: &mut Assets,
-    id: &str,
-    width: f32,
-    header: impl FnOnce(&mut Ui, &mut Assets),
-    body: impl FnOnce(&mut Ui, &mut Assets) -> bool,
-) -> bool {
-    dialog_with_header_and_footer(ui, a, id, width, header, middle_only(body))
-}
-
-/// [`dialog_with_header`] with a footer, as [`dialog_with_footer`].
-pub fn dialog_with_header_and_footer(
-    ui: &mut Ui,
-    a: &mut Assets,
-    id: &str,
-    width: f32,
-    header: impl FnOnce(&mut Ui, &mut Assets),
-    body: impl FnMut(&mut Ui, &mut Assets, Part) -> bool,
-) -> bool {
-    header_dialog(
-        ui,
-        a,
-        id,
-        width,
-        (false, false),
-        Align::Center,
-        header,
-        body,
-    )
-}
-
-/// [`dialog_with_header_and_footer`] that Escape and a click outside do not close while `held`:
-/// something inside is being edited and Escape is its own (FEAT-0003: a note edited in an
-/// operation's card). The cross and the body still close it.
-pub fn dialog_with_header_held(
-    ui: &mut Ui,
-    a: &mut Assets,
-    id: &str,
-    width: f32,
     held: bool,
-    header: impl FnOnce(&mut Ui, &mut Assets),
-    body: impl FnMut(&mut Ui, &mut Assets, Part) -> bool,
-) -> bool {
-    // The operation's card, its only user: a title of two lines keeps the cross at the top
-    // (BUG-114).
-    header_dialog(ui, a, id, width, (held, false), Align::Min, header, body)
+    corner: Corner<'a>,
+}
+
+/// What closes a dialog from its header's right: the cross, or words in its place.
+#[derive(Clone, Copy)]
+struct Corner<'a> {
+    /// Where on the header's height it stands.
+    align: Align,
+    /// Words instead of the cross («Hide»).
+    words: Option<&'a str>,
+}
+
+impl<'a> Dialog<'a> {
+    /// A dialog with an icon and a title.
+    pub fn titled(id: &'a str, icon: &'a str, title: &'a str, width: f32) -> Self {
+        Self::with(
+            id,
+            width,
+            Head::Titled {
+                icon,
+                title,
+                under: None,
+            },
+        )
+    }
+
+    /// A dialog whose header the caller draws.
+    pub fn headed(id: &'a str, width: f32, header: impl FnOnce(&mut Ui, &mut Assets) + 'a) -> Self {
+        Self::with(id, width, Head::Own(Box::new(header)))
+    }
+
+    fn with(id: &'a str, width: f32, head: Head<'a>) -> Self {
+        Self {
+            id,
+            width,
+            head,
+            summary: false,
+            held: false,
+            corner: Corner {
+                align: Align::Center,
+                words: None,
+            },
+        }
+    }
+
+    /// A line under the title: what the window is about (W9: «“Winter tram” · free 27»), 13
+    /// `muted`, wrapping short of the cross. Only under a title of [`Dialog::titled`].
+    pub fn under(mut self, line: &'a str) -> Self {
+        if let Head::Titled { under, .. } = &mut self.head {
+            *under = Some(line);
+        }
+        self
+    }
+
+    /// The body also draws a [`Part::Summary`], pinned with the footer over it.
+    pub fn summary(mut self) -> Self {
+        self.summary = true;
+        self
+    }
+
+    /// Escape and a click outside do not close it while `held`: something inside is being edited
+    /// and Escape is its own (a note edited in an operation's card). The cross and the body
+    /// still close it.
+    pub fn held(mut self, held: bool) -> Self {
+        self.held = held;
+        self
+    }
+
+    /// The cross at the top of the header, not in its middle: a header of two lines keeps it
+    /// there.
+    pub fn cross_top(mut self) -> Self {
+        self.corner.align = Align::Min;
+        self
+    }
+
+    /// `words` («Hide») in the place of the cross: a window of steps that goes on without it.
+    /// They close it as the cross does.
+    pub fn hide_top(mut self, words: &'a str) -> Self {
+        self.corner.words = Some(words);
+        self
+    }
+
+    /// Shows it; `body` is called for its [`Part::Middle`], its [`Part::Summary`] (with
+    /// [`Dialog::summary`]) and its [`Part::Footer`], and returns true to close it. The footer
+    /// is never scrolled.
+    ///
+    /// The body runs once for each part a frame: outside its branch on `part` only lay out.
+    /// What acts — a command sent, a value taken out of the state, a write to egui's memory —
+    /// goes inside the branch of its part, or it happens more than once.
+    pub fn show(
+        self,
+        ui: &mut Ui,
+        a: &mut Assets,
+        body: impl FnMut(&mut Ui, &mut Assets, Part) -> bool,
+    ) -> bool {
+        let Self {
+            id,
+            width,
+            head,
+            summary,
+            held,
+            corner,
+        } = self;
+        let header = move |ui: &mut Ui, a: &mut Assets| match head {
+            Head::Titled { icon, title, under } => {
+                let room = corner_width(ui, corner);
+                title_head(ui, a, (icon, title, under), room);
+            }
+            Head::Own(header) => header(ui, a),
+        };
+        header_dialog(
+            ui,
+            a,
+            Shape {
+                id,
+                width,
+                held,
+                summary,
+                corner,
+            },
+            header,
+            body,
+        )
+    }
+
+    /// Shows it with all of `body` its middle: a dialog without a password, a line of error or
+    /// buttons that must stay in the window.
+    pub fn show_middle(
+        self,
+        ui: &mut Ui,
+        a: &mut Assets,
+        body: impl FnOnce(&mut Ui, &mut Assets) -> bool,
+    ) -> bool {
+        self.show(ui, a, middle_only(body))
+    }
+}
+
+/// The header of a titled dialog: the icon on its tile ([`super::Tile::Row`]), the title (20 Bold) and the line
+/// under it (13 `muted`) when there is one.
+fn title_head(
+    ui: &mut Ui,
+    a: &mut Assets,
+    (icon, title, under): (&str, &str, Option<&str>),
+    corner: f32,
+) {
+    let p = a.p;
+    super::icon_tile_here(ui, a, super::Tile::Row, icon, p.text);
+    // The title keeps clear of the close cross, as a header of its own does: a long one takes a
+    // second line, never the cross's place.
+    let room = (ui.available_width() - corner - 10.0).max(0.0);
+    let Some(under) = under else {
+        ui.vertical(|ui| {
+            ui.set_max_width(room);
+            ui.add(super::para(title, 20.0, Weight::Bold, p.text));
+        });
+        return;
+    };
+    ui.vertical(|ui| {
+        ui.set_max_width(room);
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.add(super::para(title, 20.0, Weight::Bold, p.text));
+        ui.add(super::muted_para(&p, under, 13.0));
+    });
 }
 
 /// A body without a footer: all of it is the middle.
@@ -219,9 +255,9 @@ pub fn dialog_summary_scrolls(ctx: &egui::Context, id: &str) -> bool {
 }
 
 /// The dialog drawn last (for tests).
-#[cfg(all(test, demo_core, feature = "dev-tools"))]
+#[cfg(feature = "test-hooks")]
 #[derive(Clone, Debug)]
-pub(crate) struct DialogSeen {
+pub struct DialogSeen {
     pub id: egui::Id,
     /// The id it was made with, as written in its code (BUG-249 r3: the list of every dialog
     /// with a summary is checked against what the presets show).
@@ -252,21 +288,34 @@ pub(crate) struct DialogSeen {
     pub nodes: [u64; 2],
 }
 
-#[cfg(all(test, demo_core, feature = "dev-tools"))]
+#[cfg(feature = "test-hooks")]
 fn seen_id() -> egui::Id {
     egui::Id::new("evolite-dialog-seen")
 }
 
 /// The dialog drawn in the last frame (for tests); `None` when none was.
-#[cfg(all(test, demo_core, feature = "dev-tools"))]
-pub(crate) fn dialog_seen(ctx: &egui::Context) -> Option<DialogSeen> {
+#[cfg(feature = "test-hooks")]
+pub fn dialog_seen(ctx: &egui::Context) -> Option<DialogSeen> {
     let pass = ctx.cumulative_pass_nr();
     ctx.data(|d| d.get_temp::<DialogSeen>(seen_id()))
         .filter(|s| s.pass + 1 >= pass)
 }
 
-/// The dialogs with a header: the cross stands at `cross` of the header's height.
-#[allow(clippy::too_many_arguments)]
+/// How a dialog with a header is made, as [`Dialog`]'s builder left it.
+#[derive(Clone, Copy)]
+struct Shape<'a> {
+    /// The id it was made with, as written in its code.
+    id: &'a str,
+    width: f32,
+    /// Escape and a click outside do not close it ([`Dialog::held`]).
+    held: bool,
+    /// The body also draws a [`Part::Summary`] ([`Dialog::summary`]).
+    summary: bool,
+    /// The cross, or its words, at the header's right.
+    corner: Corner<'a>,
+}
+
+/// The dialogs with a header: the cross, or its words, at `shape.corner` of the header's right.
 #[allow(
     clippy::too_many_lines,
     reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
@@ -274,15 +323,19 @@ pub(crate) fn dialog_seen(ctx: &egui::Context) -> Option<DialogSeen> {
 fn header_dialog(
     ui: &mut Ui,
     a: &mut Assets,
-    id: &str,
-    width: f32,
-    (held, summary): (bool, bool),
-    cross: Align,
+    shape: Shape,
     header: impl FnOnce(&mut Ui, &mut Assets),
     mut body: impl FnMut(&mut Ui, &mut Assets, Part) -> bool,
 ) -> bool {
+    let Shape {
+        id,
+        width,
+        held,
+        summary,
+        corner,
+    } = shape;
     let p = a.p;
-    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    #[cfg(feature = "test-hooks")]
     let name = id;
     let id = egui::Id::new(id);
     let ctx = ui.ctx().clone();
@@ -318,8 +371,12 @@ fn header_dialog(
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
             header(ui, a);
-            ui.with_layout(Layout::right_to_left(cross), |ui| {
-                if close_cross(ui, a, CROSS).clicked() {
+            ui.with_layout(Layout::right_to_left(corner.align), |ui| {
+                let closing = match corner.words {
+                    None => close_cross(ui, a, CROSS),
+                    Some(words) => corner_words(ui, a, words),
+                };
+                if closing.clicked() {
                     close = true;
                 }
             });
@@ -410,7 +467,7 @@ fn header_dialog(
             d.insert_temp(guard_id(), false);
         });
         crate::a11y::dialog_end(ui.ctx(), outer);
-        #[cfg(all(test, demo_core, feature = "dev-tools"))]
+        #[cfg(feature = "test-hooks")]
         {
             let drawn = ui.min_rect();
             let seen = DialogSeen {
@@ -756,9 +813,40 @@ fn follow_focus(ui: &Ui, id: egui::Id) {
         || (view.intersects(widget.rect)
             && !view.contains_rect(widget.rect.expand2(vec2(0.0, AIR))));
     if cut {
-        crate::diagnostics::ask_scroll(ui.ctx());
+        crate::scroll::ask_scroll(ui.ctx());
         ui.scroll_to_rect(widget.rect.expand(AIR), None);
     }
+}
+
+/// How wide the header's right is: the cross, or its words.
+fn corner_width(ui: &Ui, corner: Corner) -> f32 {
+    corner.words.map_or(CROSS, |words| {
+        super::text_width(ui, words, sans(13.0, Weight::Medium))
+    })
+}
+
+/// Words that act, in a header: 13 Medium, muted, the text colour under the pointer or the
+/// focus.
+fn corner_words(ui: &mut Ui, a: &mut Assets, words: &str) -> Response {
+    let p = a.p;
+    let font = sans(13.0, Weight::Medium);
+    let width = super::text_width(ui, words, font.clone());
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 20.0), Sense::click());
+    let color = if resp.hovered() || resp.has_focus() {
+        p.text
+    } else {
+        p.muted
+    };
+    super::paint_text(
+        ui,
+        rect.left_center(),
+        Align2::LEFT_CENTER,
+        words,
+        font,
+        color,
+    );
+    named(&resp, egui::WidgetType::Button, true, words);
+    resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// The size of a dialog's close cross: a header that lays out its own title keeps clear of it

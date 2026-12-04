@@ -4,7 +4,8 @@
 //! a payment to one stays [`evolite_api::Spend::Send`], untouched.
 
 use super::*;
-use crate::components::Part;
+use crate::components::{DialogFooter, Part, Pressed, danger_txt, kv_mono, muted_txt, primary_if};
+use crate::format::{Precision, amount_as};
 use std::collections::HashMap;
 
 /// The rows of a payment to several, with what the core said of each recipient.
@@ -420,11 +421,10 @@ pub(super) fn rows_card(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, mv: &M
                     }
                 });
                 if let Some(problem) = &mv.problems[i] {
-                    ui.add(crate::components::para(
+                    ui.add(crate::components::danger_para(
+                        &p,
                         &crate::i18n::t(problem),
                         12.0,
-                        Weight::Regular,
-                        p.danger,
                     ));
                 }
             });
@@ -455,7 +455,7 @@ pub(super) fn rows_card(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, mv: &M
             }
         });
         for error in &many.paste_errors {
-            ui.label(txt(error, 12.0, Weight::Regular, p.danger));
+            ui.label(danger_txt(&p, error, 12.0));
         }
     });
     if changed {
@@ -485,13 +485,12 @@ pub(super) fn privacy_line(ui: &mut Ui, p: &crate::theme::Palette, form: &SendFo
         return;
     }
     ui.add(
-        crate::components::para(
+        crate::components::muted_para(
+            p,
             tr!(
                 "Every recipient sees the whole transaction: the other recipients' addresses and amounts. Contacts know it is from you."
             ),
             12.0,
-            Weight::Regular,
-            p.muted,
         )
         .line_height(17.0),
     );
@@ -508,41 +507,33 @@ pub(super) fn paste_dialog(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, dem
     };
     let p = a.p;
     let mut parse = false;
-    let closed = crate::components::dialog(
-        ui,
-        a,
-        "send-paste-list",
-        "send",
-        tr!("Paste a list"),
-        460.0,
-        |ui, a| {
-            ui.spacing_mut().item_spacing.y = 10.0;
-            ui.label(txt(
-                tr!("One per line: an address or @name, then the amount"),
-                13.0,
-                Weight::Regular,
-                p.muted,
-            ));
-            ui.add(
-                egui::TextEdit::multiline(text)
-                    .id_salt("send-paste-text")
-                    .desired_rows(8)
-                    .desired_width(f32::INFINITY)
-                    .font(crate::theme::mono(13.0, Weight::Regular)),
-            );
-            let mut close = false;
-            crate::components::button_row(ui, |ui| {
-                if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
+    let closed =
+        crate::components::Dialog::titled("send-paste-list", "send", tr!("Paste a list"), 460.0)
+            .show_middle(ui, a, |ui, a| {
+                ui.spacing_mut().item_spacing.y = 10.0;
+                ui.label(muted_txt(
+                    &p,
+                    tr!("One per line: an address or @name, then the amount"),
+                    13.0,
+                ));
+                ui.add(
+                    egui::TextEdit::multiline(text)
+                        .id_salt("send-paste-text")
+                        .desired_rows(8)
+                        .desired_width(f32::INFINITY)
+                        .font(crate::theme::mono(13.0, Weight::Regular)),
+                );
+                let mut close = false;
+                let pressed = DialogFooter::new(tr!("Cancel"), tr!("Parse")).show(ui, a);
+                if pressed == Pressed::Cancel {
                     close = true;
                 }
-                if button(ui, a, tr!("Parse"), ButtonKind::Primary, None).clicked() {
+                if pressed == Pressed::Action {
                     parse = true;
                     close = true;
                 }
+                close
             });
-            close
-        },
-    );
     if parse {
         let check = Recipients {
             // An @name's own check comes with the rows: the list takes it as it is.
@@ -586,7 +577,7 @@ pub(super) fn totals(ui: &mut Ui, p: &crate::theme::Palette, mv: &ManyView) {
         ui,
         p,
         tr!("Fee"),
-        &format!("≈ {}", crate::format::amount(mv.fee)),
+        &amount_as(mv.fee, Precision::About),
         value.clone(),
     );
     if let Some(change) = mv.change {
@@ -594,23 +585,21 @@ pub(super) fn totals(ui: &mut Ui, p: &crate::theme::Palette, mv: &ManyView) {
             ui,
             p,
             tr!("Change back"),
-            &format!("≈ {}", crate::format::amount(change)),
+            &amount_as(change, Precision::About),
             value.clone(),
         );
     }
-    kv_row(
+    kv_mono(
         ui,
         p,
         tr!("Total spent"),
         &crate::format::amount(mv.to_recipients + mv.fee),
-        crate::theme::mono(13.0, Weight::Medium),
     );
     if let Some(short) = mv.short {
-        ui.label(txt(
+        ui.label(danger_txt(
+            p,
             &format!(tr!("{} short"), crate::format::amount(short)),
             12.0,
-            Weight::Regular,
-            p.danger,
         ));
     }
 }
@@ -646,16 +635,7 @@ pub(super) fn send_row(
     let ready = mv.ready && synced && !signed;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
-        if button_enabled(
-            ui,
-            a,
-            tr!("Check and send"),
-            ButtonKind::Primary,
-            None,
-            ready,
-        )
-        .clicked()
-        {
+        if primary_if(ui, a, tr!("Check and send"), ready).clicked() {
             if !form.coins.chosen.is_empty() {
                 asked.commands.push(form.coins.ask_again());
             }
@@ -667,11 +647,10 @@ pub(super) fn send_row(
         }
     });
     if !synced {
-        ui.add(crate::components::para(
+        ui.add(crate::components::muted_para(
+            &p,
             crate::text::WAIT_FOR_SYNC,
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
     }
 }
@@ -748,115 +727,106 @@ pub(super) fn confirm(
         ui.ctx().request_repaint_after(SIGNING_HOLD);
     }
     let mut send_now = false;
-    let closed = crate::components::dialog_with_summary(
-        ui,
-        a,
+    let closed = crate::components::Dialog::titled(
         "send-many-confirm",
         "send",
         tr!("Check the payment"),
         460.0,
-        |ui, a, part| {
-            ui.spacing_mut().item_spacing.y = 12.0;
-            if part == Part::Summary {
-                totals(ui, &p, mv);
-                if form.large.is_some() {
-                    crate::components::checkbox(
-                        ui,
-                        a,
-                        &mut form.large_ticked,
-                        crate::components::tick_text(),
-                    );
-                }
-                return false;
+    )
+    .summary()
+    .show(ui, a, |ui, a, part| {
+        ui.spacing_mut().item_spacing.y = 12.0;
+        if part == Part::Summary {
+            totals(ui, &p, mv);
+            if form.large.is_some() {
+                crate::components::checkbox(
+                    ui,
+                    a,
+                    &mut form.large_ticked,
+                    crate::components::tick_text(),
+                );
             }
-            if part == Part::Footer {
-                if ask_password {
-                    password_field(ui, a, form);
-                }
-                let mut close = false;
-                crate::components::button_row_spend(ui, |ui| {
-                    if !signing && button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    let paused = ask_password && crate::components::spend_pause(ui.ctx()).paused();
-                    let ready = !signing
-                        && !paused
-                        && mv.ready
-                        && all_shown
-                        && (form.large.is_none() || form.large_ticked)
-                        && (!ask_password || !form.password.is_empty());
-                    let label = if signing {
-                        tr!("Sending…").to_owned()
-                    } else {
-                        crate::text::plural_in(
-                            n as u32,
-                            tr!("Sign and send to {} recipient"),
-                            tr!("Sign and send to {} recipients"),
-                        )
-                    };
-                    if button_enabled(ui, a, &label, ButtonKind::Primary, None, ready).clicked()
-                        && ready
-                    {
-                        send_now = true;
-                        close = !ask_password || form.waiting > 0;
-                    }
-                });
-                return close || timed_out;
+            return false;
+        }
+        if part == Part::Footer {
+            if ask_password {
+                password_field(ui, a, form);
             }
-            crate::screens::stale_core_line(ui, &p, &cx.snap.sync);
-            // FEAT-0051 UC-4: every address whole, a mono block without «Copy» — the one typed
-            // and the one a contact is paid at alike; a name stays in its line.
-            for (r, address) in recipients.iter().zip(&addresses) {
-                let typed = r.to.trim();
-                let named = typed.starts_with('@');
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.horizontal(|ui| {
-                        if named {
-                            ui.label(txt(&crate::i18n::own(typed), 13.0, Weight::Medium, p.text));
-                        }
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(txt(
-                                &crate::format::amount(r.amount),
-                                13.0,
-                                Weight::Medium,
-                                p.text,
-                            ));
-                        });
+            let mut close = false;
+            crate::components::button_row_spend(ui, |ui| {
+                if !signing && button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
+                    close = true;
+                }
+                let paused = ask_password && crate::components::spend_pause(ui.ctx()).paused();
+                let ready = !signing
+                    && !paused
+                    && mv.ready
+                    && all_shown
+                    && (form.large.is_none() || form.large_ticked)
+                    && (!ask_password || !form.password.is_empty());
+                let label = if signing {
+                    tr!("Sending…").to_owned()
+                } else {
+                    crate::text::plural_in(
+                        n as u32,
+                        tr!("Sign and send to {} recipient"),
+                        tr!("Sign and send to {} recipients"),
+                    )
+                };
+                if primary_if(ui, a, &label, ready).clicked() && ready {
+                    send_now = true;
+                    close = !ask_password || form.waiting > 0;
+                }
+            });
+            return close || timed_out;
+        }
+        crate::screens::stale_core_line(ui, &p, &cx.snap.sync);
+        // FEAT-0051 UC-4: every address whole, a mono block without «Copy» — the one typed
+        // and the one a contact is paid at alike; a name stays in its line.
+        for (r, address) in recipients.iter().zip(&addresses) {
+            let typed = r.to.trim();
+            let named = typed.starts_with('@');
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.horizontal(|ui| {
+                    if named {
+                        ui.label(txt(&crate::i18n::own(typed), 13.0, Weight::Medium, p.text));
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(txt(
+                            &crate::format::amount(r.amount),
+                            13.0,
+                            Weight::Medium,
+                            p.text,
+                        ));
                     });
-                    if !named {
-                        crate::components::full_id(ui, a, typed, false);
-                    }
-                    match address {
-                        Some(Ok(address)) if address != typed => {
-                            crate::components::full_id(ui, a, address, false);
-                        }
-                        Some(Ok(_)) => {}
-                        Some(Err(e)) => {
-                            ui.add(crate::components::para(
-                                &send_error(e),
-                                12.0,
-                                Weight::Regular,
-                                p.danger,
-                            ));
-                        }
-                        None => {
-                            ui.label(txt(
-                                &format!(tr!("Looking for {}…"), crate::i18n::own(&r.to)),
-                                12.0,
-                                Weight::Regular,
-                                p.muted,
-                            ));
-                        }
-                    }
                 });
-            }
-            if let Some(note) = form.note_shown() {
-                confirm_note(ui, a, &note, form.note_from_link());
-            }
-            false
-        },
-    );
+                if !named {
+                    crate::components::full_id(ui, a, typed, false);
+                }
+                match address {
+                    Some(Ok(address)) if address != typed => {
+                        crate::components::full_id(ui, a, address, false);
+                    }
+                    Some(Ok(_)) => {}
+                    Some(Err(e)) => {
+                        ui.add(crate::components::danger_para(&p, &send_error(e), 12.0));
+                    }
+                    None => {
+                        ui.label(muted_txt(
+                            &p,
+                            &format!(tr!("Looking for {}…"), crate::i18n::own(&r.to)),
+                            12.0,
+                        ));
+                    }
+                }
+            });
+        }
+        if let Some(note) = form.note_shown() {
+            confirm_note(ui, a, &note, form.note_from_link());
+        }
+        false
+    });
     if send_now {
         sign_and_send_many(cx, form, recipients, mv, ask_password);
     }

@@ -7,7 +7,7 @@
 use super::*;
 use crate::screens::Screen;
 
-fn balances(kit: &Kit) -> (i64, i64, usize) {
+fn pool_balances(kit: &Kit) -> (i64, i64, usize) {
     let w = kit
         .state()
         .snapshot
@@ -24,7 +24,7 @@ fn balances(kit: &Kit) -> (i64, i64, usize) {
 fn an_identity_is_made_from_the_pool_and_nothing_moves_on_core() {
     let (_turn, mut kit) = demo_app("create-identity-pool", "en");
     settle(&mut kit);
-    let (core, pool, identities) = balances(&kit);
+    let (core, pool, identities) = pool_balances(&kit);
     assert!(
         has_text(&kit, "2 · From the pool"),
         "the pool path by default"
@@ -45,9 +45,9 @@ fn an_identity_is_made_from_the_pool_and_nothing_moves_on_core() {
     assert!(!has_words(&kit, "anonym"), "R-5: never «anonymous»");
     button(&kit, "Sign and create").click();
     wait_for(&mut kit, "the identity from the pool", |kit| {
-        balances(kit).2 > identities
+        pool_balances(kit).2 > identities
     });
-    let (core_after, pool_after, _) = balances(&kit);
+    let (core_after, pool_after, _) = pool_balances(&kit);
     assert_eq!(core_after, core, "A1: nothing moved on Core");
     assert_eq!(pool - pool_after, 3_000_000, "the 0.03 exit left the pool");
 }

@@ -6,12 +6,6 @@
 use super::super::dev::{EARLIER_COINJOIN, EARLIER_SHOWN, earlier_address};
 use super::*;
 
-fn names(kit: &Kit) -> Vec<String> {
-    kit.query_all_by(|n| n.label().is_some())
-        .filter_map(|n| n.accesskit_node().label())
-        .collect()
-}
-
 /// The earlier addresses as the screen lists them, newest first: from the app's own snapshot.
 fn listed(kit: &Kit) -> Vec<String> {
     let snap = kit.state().snapshot.as_ref().expect("a snapshot");
@@ -23,16 +17,8 @@ fn listed(kit: &Kit) -> Vec<String> {
 }
 
 /// Whether an action named `name` is drawn (a text action is a button with a label of its words).
-fn shown(kit: &Kit, name: &str) -> bool {
+fn has_name(kit: &Kit, name: &str) -> bool {
     kit.query_all_by_label(name).next().is_some()
-}
-
-/// Brings the button named `name` into the window, then clicks it with the pointer: the tile is
-/// under the window's edge, «Show more» at the end of a list that scrolls.
-fn press(kit: &mut Kit, name: &str) {
-    button(kit, name).scroll_to_me();
-    kit.run_steps(3);
-    button(kit, name).click();
 }
 
 /// The row of the dialog's list named with `address`: the last drawn (the tile is under it).
@@ -46,7 +32,7 @@ fn dialog_row<'k>(kit: &'k Kit, address: &'k str) -> egui_kittest::Node<'k> {
 
 /// Whether a row named with `address` is drawn.
 fn row_of(kit: &Kit, address: &str) -> bool {
-    names(kit).iter().any(|n| n.contains(address))
+    node_names(kit).iter().any(|n| n.contains(address))
 }
 
 fn coinjoin_seen(kit: &Kit) -> Vec<String> {
@@ -64,7 +50,7 @@ fn coinjoin_seen(kit: &Kit) -> Vec<String> {
 fn the_tile_shows_five_and_counts_all_but_the_coinjoin_ones() {
     let (_turn, mut kit) = demo_app("receive-earlier", "en");
     wait_for(&mut kit, "«Show all (33)»", |kit| {
-        shown(kit, "Show all (33)")
+        has_name(kit, "Show all (33)")
     });
     let all = listed(&kit);
     assert_eq!(all.len(), EARLIER_SHOWN);
@@ -77,7 +63,7 @@ fn the_tile_shows_five_and_counts_all_but_the_coinjoin_ones() {
         assert!(!all.contains(&earlier_address(n)), "R-1: {n}");
     }
     press(&mut kit, "Show all (33)");
-    wait_for(&mut kit, "the whole list", |kit| shown(kit, "Show more"));
+    wait_for(&mut kit, "the whole list", |kit| has_name(kit, "Show more"));
     assert_eq!(coinjoin_seen(&kit), Vec::<String>::new());
 }
 
@@ -86,7 +72,7 @@ fn the_tile_shows_five_and_counts_all_but_the_coinjoin_ones() {
 #[test]
 fn the_whole_list_shows_twenty_then_the_rest() {
     let (_turn, mut kit) = demo_app("receive-earlier-all", "en");
-    wait_for(&mut kit, "«Show more»", |kit| shown(kit, "Show more"));
+    wait_for(&mut kit, "«Show more»", |kit| has_name(kit, "Show more"));
     let all = listed(&kit);
     for a in &all[..20] {
         assert!(row_of(&kit, a), "page 1: {a}");
@@ -97,7 +83,7 @@ fn the_whole_list_shows_twenty_then_the_rest() {
     for a in &all {
         assert!(row_of(&kit, a), "all 33: {a}");
     }
-    assert!(!shown(&kit, "Show more"), "nothing more");
+    assert!(!has_name(&kit, "Show more"), "nothing more");
 }
 
 /// AC-A3, UC-3: «9f2c» finds the address with that end; «XK3» the one with «xk3» in its middle
@@ -147,7 +133,7 @@ fn a_search_that_finds_nothing_says_so() {
 #[test]
 fn a_click_copies_the_whole_address_and_the_hint_says_a_new_one_is_better() {
     let (_turn, mut kit) = demo_app("receive-earlier-all", "en");
-    wait_for(&mut kit, "«Show more»", |kit| shown(kit, "Show more"));
+    wait_for(&mut kit, "«Show more»", |kit| has_name(kit, "Show more"));
     // The sixth: in the list, not in the tile behind the dialog.
     let first = listed(&kit)[5].clone();
     dialog_row(&kit, &first).scroll_to_me();
@@ -188,7 +174,7 @@ fn a_small_window_shortens_the_addresses_in_their_middle() {
     let (_turn, mut kit) = demo_app("receive-earlier-all", "ru");
     kit.set_size(egui::vec2(800.0, 440.0));
     let more = crate::i18n::t("Show more").into_owned();
-    wait_for(&mut kit, "«Show more»", |kit| shown(kit, &more));
+    wait_for(&mut kit, "«Show more»", |kit| has_name(kit, &more));
     let first = listed(&kit)[0].clone();
     assert!(row_of(&kit, &first), "the whole address in the row's name");
     let (head, tail) = (&first[..4], &first[first.len() - 4..]);
@@ -213,7 +199,7 @@ fn a_small_window_shortens_the_addresses_in_their_middle() {
 #[test]
 fn the_window_says_how_many_and_how_many_are_shown() {
     let (_turn, mut kit) = demo_app("receive-earlier-all", "en");
-    wait_for(&mut kit, "«Show more»", |kit| shown(kit, "Show more"));
+    wait_for(&mut kit, "«Show more»", |kit| has_name(kit, "Show more"));
     assert!(has_words(&kit, "33 addresses · newest first"), "the header");
     assert!(has_words(&kit, "Shown 20 of 33"), "page 1");
     press(&mut kit, "Show more");

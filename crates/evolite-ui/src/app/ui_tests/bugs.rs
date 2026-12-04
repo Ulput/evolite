@@ -147,7 +147,7 @@ fn amounts(kit: &Kit) -> Vec<String> {
 }
 
 /// An enabled button a screen reader calls `english`, in the language on screen.
-fn enabled(kit: &Kit, english: &str) -> bool {
+fn any_enabled_spoken(kit: &Kit, english: &str) -> bool {
     let name = crate::i18n::spoken(english);
     kit.query_all_by_role(Role::Button).any(|n| {
         n.accesskit_node().label().as_deref() == Some(&name) && !n.accesskit_node().is_disabled()
@@ -175,7 +175,7 @@ fn suggested_amounts_are_taken_in_english_and_arabic() {
             });
             if let Some(action) = action {
                 let what = format!("{preset} {lang}: «{action}» on");
-                wait_for(&mut kit, &what, |kit| enabled(kit, action));
+                wait_for(&mut kit, &what, |kit| any_enabled_spoken(kit, action));
             }
         }
         // The top-up's button says the amount only once it is taken.
@@ -1491,7 +1491,9 @@ fn the_balance_says_it_may_be_incomplete_during_a_contacts_rescan() {
 #[test]
 fn every_file_dialog_belongs_to_the_window() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = vec![src.clone()];
+    // The app and its UI kit.
+    let kit = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../evolite-ui-kit/src");
+    let mut files = vec![src, kit];
     let mut missing = Vec::new();
     while let Some(path) = files.pop() {
         if path.is_dir() {

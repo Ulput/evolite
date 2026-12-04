@@ -2,7 +2,6 @@
 //! is not a reason to reproach it. Progress and the answer are set on the app's own state: the
 //! demo core has no asset lock to remember and answers at once.
 
-use super::identity_pool::with_wallet;
 use super::*;
 use crate::screens::shielded::PoolMove;
 use evolite_api::CoreError;
@@ -209,14 +208,6 @@ fn a_shields_success_is_not_an_unshields() {
         p.result = Some((PoolMove::Shield, Ok(())));
     });
     assert!(has_words(&kit, POOL_TOO_LITTLE));
-}
-
-fn wallet_of(kit: &Kit) -> evolite_api::Wallet {
-    kit.state()
-        .snapshot
-        .as_ref()
-        .and_then(|s| s.wallet.clone())
-        .expect("a wallet")
 }
 
 /// A move sent and still running as the dialog leaves it: its answer not come.

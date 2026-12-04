@@ -3,20 +3,6 @@
 
 use super::*;
 use crate::screens::message::{Tab, is_open, type_in};
-use evolite_api::Command;
-
-fn advanced_on(kit: &mut Kit) {
-    kit.state_mut().settings.set("advanced", true);
-    kit.state()
-        .core
-        .send(Command::AdvancedFeatures { on: true });
-    wait_for(kit, "the switch in the core", |kit| {
-        kit.state()
-            .snapshot
-            .as_ref()
-            .is_some_and(|s| s.advanced_features)
-    });
-}
 
 /// UC-5, AC-A11: with the advanced switch off neither entry is there; on, «Receive» has «Sign a
 /// message» and it opens the window.

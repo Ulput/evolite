@@ -2,20 +2,6 @@
 //! published test vector, never a wallet's key).
 
 use super::*;
-use evolite_api::Command;
-
-fn advanced_on(kit: &mut Kit) {
-    kit.state_mut().settings.set("advanced", true);
-    kit.state()
-        .core
-        .send(Command::AdvancedFeatures { on: true });
-    wait_for(kit, "the switch in the core", |kit| {
-        kit.state()
-            .snapshot
-            .as_ref()
-            .is_some_and(|s| s.advanced_features)
-    });
-}
 
 fn press_show(kit: &mut Kit) {
     // The dialog's «Show» is the last one (the page's are behind it).

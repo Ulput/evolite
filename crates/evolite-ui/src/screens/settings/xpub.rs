@@ -5,8 +5,8 @@
 
 use super::SettingsState;
 use crate::components::{
-    Assets, ButtonKind, FieldKind, button, button_row, dialog, field_label, notice,
-    secret_password, text_field_secret,
+    Assets, ButtonKind, Dialog, DialogFooter, FieldKind, Pressed, button, button_row, field_label,
+    secret_password, text_field_secret, warning_notice,
 };
 use crate::context::Ctx;
 use crate::theme::Weight;
@@ -25,138 +25,130 @@ pub const ONLY_CORE: &str =
 /// The key's dialog, while it is open.
 pub(super) fn xpub_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut SettingsState) {
     let p = a.p;
-    let closed = dialog(
-        ui,
-        a,
+    let closed = Dialog::titled(
         "xpub-dialog",
         "eye",
         tr!("Account public key (xpub)"),
         462.0,
-        |ui, a| {
-            let mut close = false;
-            notice(ui, a, "warning", p.accent, WARNING);
-            ui.add_space(8.0);
-            match &state.xpub {
-                Some(Ok(xpub)) => {
-                    ui.vertical_centered(|ui| {
-                        crate::screens::receive::qr_card(ui, &p, xpub.expose());
-                    });
-                    // R-11: the whole key, wrapped by the window, left to right in every
-                    // language.
-                    ui.add(
-                        egui::Label::new(crate::components::txt(
-                            &crate::i18n::own(xpub.expose()),
-                            13.0,
-                            Weight::Medium,
-                            p.text,
-                        ))
-                        .wrap(),
-                    );
-                    let network = match evolite_core::network::current() {
-                        evolite_api::Network::Mainnet => tr!("{} · mainnet"),
-                        evolite_api::Network::Testnet => tr!("{} · testnet"),
-                    };
-                    ui.label(crate::components::txt(
-                        &crate::i18n::t(network).replacen("{}", xpub.path(), 1),
-                        12.0,
-                        Weight::Regular,
-                        p.muted,
-                    ));
-                    ui.add(crate::components::para(
-                        &crate::i18n::t(ONLY_CORE),
-                        12.0,
-                        Weight::Regular,
-                        p.muted,
-                    ));
-                    let key = xpub.expose().to_owned();
-                    button_row(ui, |ui| {
-                        if button(ui, a, tr!("Done"), ButtonKind::Ghost, None).clicked() {
-                            close = true;
-                        }
-                        let label = if state.xpub_copied == Some(true) {
-                            tr!("Copied")
-                        } else {
-                            tr!("Copy")
-                        };
-                        if button(ui, a, label, ButtonKind::Primary, None).clicked() {
-                            state.xpub_copied =
-                                Some(crate::clipboard::copy_public_excluded(ui.ctx(), &key));
-                        }
-                    });
-                    if state.xpub_copied == Some(false) {
-                        ui.label(crate::components::txt(
-                            &crate::i18n::t(tr!(
-                                "Could not copy — write the key down or scan the QR"
-                            )),
-                            12.0,
-                            Weight::Regular,
-                            p.danger,
-                        ));
-                    }
+    )
+    .show_middle(ui, a, |ui, a| {
+        let mut close = false;
+        warning_notice(ui, a, WARNING);
+        ui.add_space(8.0);
+        match &state.xpub {
+            Some(Ok(xpub)) => {
+                ui.vertical_centered(|ui| {
+                    crate::screens::receive::qr_card(ui, &p, xpub.expose());
+                });
+                // R-11: the whole key, wrapped by the window, left to right in every
+                // language.
+                ui.add(
+                    egui::Label::new(crate::components::txt(
+                        &crate::i18n::own(xpub.expose()),
+                        13.0,
+                        Weight::Medium,
+                        p.text,
+                    ))
+                    .wrap(),
+                );
+                let network = match evolite_core::network::current() {
+                    evolite_api::Network::Mainnet => tr!("{} · mainnet"),
+                    evolite_api::Network::Testnet => tr!("{} · testnet"),
+                };
+                ui.label(crate::components::muted_txt(
+                    &p,
+                    &crate::i18n::t(network).replacen("{}", xpub.path(), 1),
+                    12.0,
+                ));
+                ui.add(crate::components::muted_para(
+                    &p,
+                    &crate::i18n::t(ONLY_CORE),
+                    12.0,
+                ));
+                let key = xpub.expose().to_owned();
+                let label = if state.xpub_copied == Some(true) {
+                    tr!("Copied")
+                } else {
+                    tr!("Copy")
+                };
+                let pressed = DialogFooter::new(tr!("Done"), label).show(ui, a);
+                if pressed == Pressed::Cancel {
+                    close = true;
                 }
-                answer => {
-                    let refused = match answer {
-                        Some(Err(e)) => secret_password::refused(Some(e)),
-                        _ => None,
-                    };
-                    let gate = secret_password::Gate::of(
-                        cx.snap.wallets.iter().find(|w| w.open),
-                        refused,
-                        &mut state.xpub_cut,
-                        cx.now.timestamp(),
-                    );
-                    let error = match answer {
-                        Some(Err(CoreError::WrongPassword)) => {
-                            Some(crate::i18n::t(tr!("Wrong password")).into_owned())
-                        }
-                        Some(Err(CoreError::TooManyTries { .. })) | None | Some(Ok(_)) => None,
-                        Some(Err(CoreError::NotAvailable(why))) => {
-                            Some(crate::i18n::t(why).into_owned())
-                        }
-                        Some(Err(other)) => Some(crate::text::error_text(other)),
-                    };
-                    field_label(ui, &p, tr!("Wallet password"));
-                    if text_field_secret(
-                        ui,
+                if pressed == Pressed::Action {
+                    state.xpub_copied =
+                        Some(crate::clipboard::copy_public_excluded(ui.ctx(), &key));
+                }
+                if state.xpub_copied == Some(false) {
+                    ui.label(crate::components::danger_txt(
                         &p,
-                        "xpub-password",
-                        &mut state.xpub_password,
-                        "",
-                        FieldKind::Password,
-                        |_| {},
-                    )
-                    .changed()
-                    {
-                        state.xpub = None;
-                    }
-                    secret_password::lines(ui, a, &gate, error.as_deref(), cx.now);
-                    button_row(ui, |ui| {
-                        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                            close = true;
-                        }
-                        let ready = !state.xpub_password.is_empty();
-                        if secret_password::send_button(
-                            ui,
-                            a,
-                            tr!("Show"),
-                            ButtonKind::Primary,
-                            None,
-                            ready,
-                            &gate,
-                        )
-                        .clicked()
-                        {
-                            cx.send(Command::ExportXpub {
-                                password: state.xpub_password.to_password(),
-                            });
-                            state.xpub = None;
-                        }
-                    });
+                        &crate::i18n::t(tr!("Could not copy — write the key down or scan the QR")),
+                        12.0,
+                    ));
                 }
             }
-            close
-        },
-    );
+            answer => {
+                let refused = match answer {
+                    Some(Err(e)) => secret_password::refused(Some(e)),
+                    _ => None,
+                };
+                let gate = secret_password::Gate::of(
+                    cx.snap.wallets.iter().find(|w| w.open),
+                    refused,
+                    &mut state.xpub_cut,
+                    cx.now.timestamp(),
+                );
+                let error = match answer {
+                    Some(Err(CoreError::WrongPassword)) => {
+                        Some(crate::i18n::t(tr!("Wrong password")).into_owned())
+                    }
+                    Some(Err(CoreError::TooManyTries { .. })) | None | Some(Ok(_)) => None,
+                    Some(Err(CoreError::NotAvailable(why))) => {
+                        Some(crate::i18n::t(why).into_owned())
+                    }
+                    Some(Err(other)) => Some(crate::text::error_text(other)),
+                };
+                field_label(ui, &p, tr!("Wallet password"));
+                if text_field_secret(
+                    ui,
+                    &p,
+                    "xpub-password",
+                    &mut state.xpub_password,
+                    "",
+                    FieldKind::Password,
+                    |_| {},
+                )
+                .changed()
+                {
+                    state.xpub = None;
+                }
+                secret_password::lines(ui, a, &gate, error.as_deref(), cx.now);
+                button_row(ui, |ui| {
+                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
+                        close = true;
+                    }
+                    let ready = !state.xpub_password.is_empty();
+                    if secret_password::send_button(
+                        ui,
+                        a,
+                        tr!("Show"),
+                        ButtonKind::Primary,
+                        None,
+                        ready,
+                        &gate,
+                    )
+                    .clicked()
+                    {
+                        cx.send(Command::ExportXpub {
+                            password: state.xpub_password.to_password(),
+                        });
+                        state.xpub = None;
+                    }
+                });
+            }
+        }
+        close
+    });
     if closed {
         state.close_xpub();
     }

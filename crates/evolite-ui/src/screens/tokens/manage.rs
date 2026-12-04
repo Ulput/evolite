@@ -5,10 +5,10 @@
 //! (R-23).
 
 use super::{TokensState, sender, shown_name, state};
-use crate::components::para;
 use crate::components::{
     Assets, ButtonKind, FieldKind, Part, button, button_enabled, button_row, button_row_spend,
-    checkbox, divider, field_label, kv_row, notice, password_asked, segmented, text_field, txt,
+    checkbox, danger_txt, divider, field_label, kv_row, muted_para, muted_txt, password_asked,
+    segmented, semibold_txt, text_field, txt,
 };
 use crate::context::Ctx;
 use crate::theme::{Weight, mono, sans};
@@ -437,7 +437,7 @@ fn setting_line(ui: &mut Ui, a: &mut Assets, text: &str, action: bool) -> bool {
     if action {
         crate::components::text_action(ui, a, "edit", text).clicked()
     } else {
-        ui.label(txt(text, 12.0, Weight::Regular, a.p.muted));
+        ui.label(muted_txt(&a.p, text, 12.0));
         false
     }
 }
@@ -558,26 +558,19 @@ pub fn page_screen(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut Token
 fn page_unread(ui: &mut Ui, a: &mut Assets, failed: bool, retry_in: Option<u64>) -> bool {
     let p = a.p;
     if !failed {
-        ui.label(txt(
-            tr!("Reading the token's rules…"),
-            13.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        ui.label(muted_txt(&p, tr!("Reading the token's rules…"), 13.0));
         return false;
     }
-    ui.label(txt(
+    ui.label(danger_txt(
+        &p,
         tr!("The token's rules could not be read from the network."),
         13.0,
-        Weight::Regular,
-        p.danger,
     ));
     if let Some(secs) = retry_in {
-        ui.label(txt(
+        ui.label(muted_txt(
+            &p,
             &format!(tr!("Trying again in {} s"), secs),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(500));
@@ -622,7 +615,7 @@ fn page_numbers(ui: &mut Ui, a: &mut Assets, cx: &Ctx, page: &TokenPage, row: &T
             crate::i18n::own(&crate::text::whole(&page.owner))
         )
     };
-    ui.add(para(&owner, 13.0, Weight::Regular, p.muted));
+    ui.add(muted_para(&p, &owner, 13.0));
     kv_row(
         ui,
         &p,
@@ -665,14 +658,13 @@ fn page_numbers(ui: &mut Ui, a: &mut Assets, cx: &Ctx, page: &TokenPage, row: &T
 fn management(ui: &mut Ui, a: &mut Assets, page: &TokenPage, open: &mut Option<IssuerWindow>) {
     let p = a.p;
     divider(ui, &p);
-    ui.label(txt(tr!("Management"), 15.0, Weight::SemiBold, p.text));
+    ui.label(semibold_txt(&p, tr!("Management"), 15.0));
     alone_buttons(ui, a, page, open);
     if page.right(IssuerAction::Mint) == Right::Alone && !mint_goes_somewhere(page) {
-        ui.add(para(
+        ui.add(muted_para(
+            &p,
             tr!("Minting is impossible: the token’s rule does not say whom new tokens go to."),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
     }
     group_lines(ui, &p, page);
@@ -719,7 +711,8 @@ fn group_lines(ui: &mut Ui, p: &crate::theme::Palette, page: &TokenPage) {
             // One sentence, its action a place the template translates: put in reading
             // order once (translated first and joined, the action's words came out
             // reversed in Arabic, and a joined template was not translated at all).
-            ui.add(para(
+            ui.add(muted_para(
+                p,
                 &format!(
                     tr!("{} · This needs signatures from the group: {} of {}"),
                     action_label(*action),
@@ -727,8 +720,6 @@ fn group_lines(ui: &mut Ui, p: &crate::theme::Palette, page: &TokenPage) {
                     of
                 ),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
         }
     }
@@ -737,11 +728,10 @@ fn group_lines(ui: &mut Ui, p: &crate::theme::Palette, page: &TokenPage) {
         .iter()
         .any(|(_, r)| matches!(r, Right::Group { .. }))
     {
-        ui.add(para(
+        ui.add(muted_para(
+            p,
             tr!("evolite cannot sign group actions yet. Here you see who manages the token and how many signatures are needed."),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
     }
 }
@@ -760,15 +750,14 @@ fn frozen_balances(
     let destroy = page.right(IssuerAction::DestroyFrozen) == Right::Alone;
     if page.right(IssuerAction::Freeze) != Right::No || unfreeze || destroy {
         divider(ui, &p);
-        ui.label(txt(tr!("Frozen balances"), 13.0, Weight::SemiBold, p.text));
+        ui.label(semibold_txt(&p, tr!("Frozen balances"), 13.0));
         for who in &page.frozen {
             frozen_row(ui, a, who, (unfreeze, destroy), open);
         }
-        ui.add(para(
+        ui.add(muted_para(
+            &p,
             tr!("Shown are those this wallet knows of; check others by “Check”."),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
         check_field(ui, a, pst, check);
         // BUG-222 QA: the answer to «Check», under the field.
@@ -866,7 +855,7 @@ fn settings_list(
     let p = a.p;
     let decimals = row.info.decimals;
     divider(ui, &p);
-    ui.label(txt(tr!("Settings"), 13.0, Weight::SemiBold, p.text));
+    ui.label(semibold_txt(&p, tr!("Settings"), 13.0));
     egui::Frame::new()
         .stroke(egui::Stroke::new(1.0, p.line))
         .corner_radius(egui::CornerRadius::same(12))
@@ -922,18 +911,12 @@ fn setting_row(
         ui.vertical(|ui| {
             ui.set_width(left);
             ui.spacing_mut().item_spacing.y = 4.0;
-            ui.label(txt(
-                &field_label_of(s.field),
-                13.0,
-                Weight::SemiBold,
-                p.text,
-            ));
+            ui.label(semibold_txt(&p, &field_label_of(s.field), 13.0));
             if s.never {
-                ui.label(txt(
+                ui.label(muted_txt(
+                    &p,
                     tr!("Can never change: “nobody” was chosen at creation"),
                     12.0,
-                    Weight::Regular,
-                    p.muted,
                 ));
                 if !value.is_empty() {
                     ui.horizontal(|ui| {
@@ -956,7 +939,7 @@ fn setting_row(
                 *open = Some(IssuerWindow::Setting(s.field, SettingEdit::Admins));
             }
             if let Right::Group { needed, of } = s.change {
-                ui.label(txt(&group_line(needed, of), 12.0, Weight::Regular, p.muted));
+                ui.label(muted_txt(&p, &group_line(needed, of), 12.0));
             }
         });
         if !label.is_empty() {

@@ -4,7 +4,7 @@
 //! leaving K1 and when the dialog closes. The window is kept out of captures while it shows.
 
 use super::*;
-use crate::components::{Part, dialog_with_footer, secret_password};
+use crate::components::{Dialog, Part, info_notice, secret_password, warning_notice};
 use evolite_api::{IdentityKey, KeyLevel, KeyPurpose, Network, Password, RevealedKey};
 use std::time::{Duration, Instant};
 use zeroize::{Zeroize, Zeroizing};
@@ -78,12 +78,6 @@ fn gives(key: &IdentityKey) -> &'static str {
     }
 }
 
-/// «m:ss».
-fn clock(left: Duration) -> String {
-    let s = left.as_secs();
-    format!("{}:{:02}", s / 60, s % 60)
-}
-
 /// K6 / K6b over K1, for the identity `id` named `me`. Sends the command when asked; closes
 /// (and drops the key) on «Cancel», «Hide», Esc and the timer.
 pub(super) fn reveal_dialog(
@@ -138,7 +132,7 @@ fn shown_dialog(
     ui.ctx().request_repaint_after(Duration::from_secs(1));
     let left = SHOWN_FOR.saturating_sub(r.touched.map_or(Duration::ZERO, |t| t.elapsed()));
     let title = format!(tr!("Private key {} · {}"), key.id, me);
-    dialog_with_footer(ui, a, "key-shown", "key", &title, 480.0, |ui, a, part| {
+    Dialog::titled("key-shown", "key", &title, 480.0).show(ui, a, |ui, a, part| {
         if part == Part::Footer {
             let mut hide = false;
             button_row(ui, |ui| {
@@ -161,7 +155,6 @@ fn shown_body(
     shown: &RevealedKey,
     left: Duration,
 ) {
-    let p = a.p;
     ui.spacing_mut().item_spacing.y = 8.0;
     let network = match network {
         Network::Testnet => tr!("testnet · compressed key"),
@@ -194,16 +187,14 @@ fn shown_body(
     if !reader && !hidden {
         crate::secret_words::toggle(ui, a, &mut r.reading);
     }
-    notice(
+    info_notice(
         ui,
         a,
-        "info",
-        p.muted,
         &format!(
             tr!(
                 "The key hides in {} — and at once on a lock or on leaving the screen. Copied, it is wiped from the clipboard in 60 s."
             ),
-            clock(left)
+            crate::format::countdown(left.as_secs())
         ),
     );
 }
@@ -284,21 +275,13 @@ fn ask_dialog(
         &mut r.cut,
         now.timestamp(),
     );
-    dialog_with_footer(
-        ui,
-        a,
-        "key-reveal",
-        "warning",
-        &title,
-        480.0,
-        |ui, a, part| {
-            if part == Part::Footer {
-                return password_footer(ui, a, r, &gate, now);
-            }
-            ask_body(ui, a, r, key, (me, &purpose));
-            false
-        },
-    )
+    Dialog::titled("key-reveal", "warning", &title, 480.0).show(ui, a, |ui, a, part| {
+        if part == Part::Footer {
+            return password_footer(ui, a, r, &gate, now);
+        }
+        ask_body(ui, a, r, key, (me, &purpose));
+        false
+    })
 }
 
 /// K6's footer: the wallet password with what is wrong, «Cancel» and «Show the key», and the
@@ -385,11 +368,9 @@ fn ask_body(
         BODY,
         p.text,
     ));
-    notice(
+    warning_notice(
         ui,
         a,
-        "warning",
-        p.accent,
         &format!(
             tr!(
                 "Whoever knows this key can act as {} within its purpose: {}. evolite never asks you to enter it. Do not paste it on websites or send it in messages."
@@ -448,7 +429,10 @@ mod tests {
         assert!(!r.timed_out());
         r.touched = Instant::now().checked_sub(SHOWN_FOR);
         assert!(r.timed_out());
-        assert_eq!(clock(Duration::from_secs(114)), "1:54");
+        assert_eq!(
+            crate::format::countdown(Duration::from_secs(114).as_secs()),
+            "1:54"
+        );
     }
 
     /// AC-T14: the dialog copies a key only with `copy_secret` — never with the plain copy,

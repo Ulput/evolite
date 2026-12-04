@@ -7,8 +7,8 @@ use super::{PasswordChange, SettingsState};
 use crate::components::secret_password;
 use crate::components::text;
 use crate::components::{
-    Assets, ButtonKind, FieldKind, Part, button, button_enabled, button_row, dialog_with_footer,
-    field_label, notice, text_field_secret,
+    Assets, ButtonKind, Dialog, DialogFooter, FieldKind, Part, Pressed, button, button_row,
+    confirmed_notice, field_label, text_field_secret,
 };
 use crate::context::Ctx;
 use crate::screens::onboarding::{missing, missing_line, strength};
@@ -230,143 +230,123 @@ pub(super) fn password_dialog(
     // FEAT-0004 B (batch 52): the fields, the pause's plate and the buttons in the footer, which
     // stays in the window however low it is — the plate made the dialog too tall for 800×440,
     // and without a footer its passwords and buttons scrolled away with it.
-    let closed = dialog_with_footer(
-        ui,
-        a,
-        "password-dialog",
-        "lock",
-        tr!("Change password"),
-        442.0,
-        |ui, a, part| {
-            let mut close = false;
-            let done = change.result == Some(Ok(()));
-            if part != Part::Footer {
-                if done {
-                    notice(
-                        ui,
-                        a,
-                        "confirmed",
-                        p.accent,
-                        tr!(
-                            "Password changed. The phrase is the same — your paper copy is still right."
-                        ),
-                    );
-                }
-                return false;
-            }
+    let shell = Dialog::titled("password-dialog", "lock", tr!("Change password"), 442.0);
+    let closed = shell.show(ui, a, |ui, a, part| {
+        let mut close = false;
+        let done = change.result == Some(Ok(()));
+        if part != Part::Footer {
             if done {
-                button_row(ui, |ui| {
-                    if button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked() {
-                        close = true;
-                    }
-                });
-                return close;
-            }
-            // FEAT-0004 B (AC-T3): the wallet's pause, as on the unlock screen — its plate and
-            // countdown, the button disabled until it is over. Nothing can be changed meanwhile,
-            // so the fields give way to the plate (what is typed stays): the footer fits the
-            // smallest window (batch 52).
-            let refused =
-                secret_password::refused(change.result.as_ref().and_then(|r| r.as_ref().err()));
-            let open = cx.snap.wallets.iter().find(|w| w.open);
-            let gate =
-                secret_password::Gate::of(open, refused, &mut change.cut, cx.now.timestamp());
-            if gate.paused() {
-                secret_password::lines(ui, a, &gate, None, cx.now);
-            } else {
-                let field = |ui: &mut Ui, id: &str, label: &str, value: &mut Secret<String>| {
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 6.0;
-                        field_label(ui, &p, label);
-                        text_field_secret(ui, &p, id, value, "", FieldKind::Password, |_| {})
-                            .changed()
-                    })
-                    .inner
-                };
-                let mut edited =
-                    field(ui, "password-old", tr!("Current password"), &mut change.old);
-                edited |= field(ui, "password-new", tr!("New password"), &mut change.new);
-                let level = change.new.expose(|t| strength(t));
-                if level > 0 {
-                    let label = [
-                        "",
-                        tr!("Too short"),
-                        tr!("Weak"),
-                        tr!("Good"),
-                        tr!("Strong"),
-                    ][level];
-                    ui.label(text(label, SMALL, p.muted));
-                }
-                if let Some(line) = change.new.expose(|t| missing_line(t)) {
-                    ui.label(text(&line, SMALL, p.muted));
-                }
-                edited |= field(
-                    ui,
-                    "password-repeat",
-                    tr!("Repeat the new one"),
-                    &mut change.repeat,
-                );
-                if edited {
-                    change.result = None;
-                }
-            }
-            let mismatch = !change.repeat.is_empty() && !change.repeat.same_as(&change.new);
-            let answer = match &change.result {
-                _ if mismatch => Some(tr!("The passwords do not match").to_string()),
-                Some(Err(CoreError::WrongPassword)) => {
-                    Some(tr!("The current password is wrong").into())
-                }
-                Some(Err(CoreError::NotAvailable(why))) => Some(format!("{why}.")),
-                Some(Err(e)) => Some(crate::text::failed(tr!("Not changed"), e)),
-                _ => None,
-            };
-            if !gate.paused() {
-                if let Some(line) = answer {
-                    ui.label(text(&line, SMALL, p.danger));
-                }
-                // FEAT-0004 B QA (b): the warning after the 3rd and 4th wrong password, and after
-                // a pause what the next one costs — as on the unlock screen.
-                secret_password::tries_lines(ui, a, gate.wrong_tries);
-            }
-            button_row(ui, |ui| {
-                if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                    close = true;
-                }
-                let ready = !change.old.is_empty()
-                    && change.new.expose(|t| missing(t)).is_empty()
-                    && change.new.same_as(&change.repeat)
-                    && !change.new.same_as(&change.old)
-                    && !change.waiting;
-                let label = if change.waiting {
-                    tr!("Encrypting…")
-                } else {
-                    tr!("Change password")
-                };
-                if secret_password::send_button(
+                confirmed_notice(
                     ui,
                     a,
-                    label,
-                    ButtonKind::Primary,
-                    None,
-                    ready,
-                    &gate,
-                )
-                .clicked()
-                {
-                    // The passwords go to the core and are wiped here at once.
-                    cx.send(Command::ChangePassword {
-                        old: change.old.to_password(),
-                        new: change.new.to_password(),
-                    });
-                    change.old.zeroize();
-                    change.new.zeroize();
-                    change.repeat.zeroize();
-                    change.waiting = true;
+                    tr!(
+                        "Password changed. The phrase is the same — your paper copy is still right."
+                    ),
+                );
+            }
+            return false;
+        }
+        if done {
+            button_row(ui, |ui| {
+                if button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked() {
+                    close = true;
                 }
             });
-            close
-        },
-    );
+            return close;
+        }
+        // FEAT-0004 B (AC-T3): the wallet's pause, as on the unlock screen — its plate and
+        // countdown, the button disabled until it is over. Nothing can be changed meanwhile,
+        // so the fields give way to the plate (what is typed stays): the footer fits the
+        // smallest window (batch 52).
+        let refused =
+            secret_password::refused(change.result.as_ref().and_then(|r| r.as_ref().err()));
+        let open = cx.snap.wallets.iter().find(|w| w.open);
+        let gate = secret_password::Gate::of(open, refused, &mut change.cut, cx.now.timestamp());
+        if gate.paused() {
+            secret_password::lines(ui, a, &gate, None, cx.now);
+        } else {
+            let field = |ui: &mut Ui, id: &str, label: &str, value: &mut Secret<String>| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    field_label(ui, &p, label);
+                    text_field_secret(ui, &p, id, value, "", FieldKind::Password, |_| {}).changed()
+                })
+                .inner
+            };
+            let mut edited = field(ui, "password-old", tr!("Current password"), &mut change.old);
+            edited |= field(ui, "password-new", tr!("New password"), &mut change.new);
+            let level = change.new.expose(|t| strength(t));
+            if level > 0 {
+                let label = [
+                    "",
+                    tr!("Too short"),
+                    tr!("Weak"),
+                    tr!("Good"),
+                    tr!("Strong"),
+                ][level];
+                ui.label(text(label, SMALL, p.muted));
+            }
+            if let Some(line) = change.new.expose(|t| missing_line(t)) {
+                ui.label(text(&line, SMALL, p.muted));
+            }
+            edited |= field(
+                ui,
+                "password-repeat",
+                tr!("Repeat the new one"),
+                &mut change.repeat,
+            );
+            if edited {
+                change.result = None;
+            }
+        }
+        let mismatch = !change.repeat.is_empty() && !change.repeat.same_as(&change.new);
+        let answer = match &change.result {
+            _ if mismatch => Some(tr!("The passwords do not match").to_string()),
+            Some(Err(CoreError::WrongPassword)) => {
+                Some(tr!("The current password is wrong").into())
+            }
+            Some(Err(CoreError::NotAvailable(why))) => Some(format!("{why}.")),
+            Some(Err(e)) => Some(crate::text::failed(tr!("Not changed"), e)),
+            _ => None,
+        };
+        if !gate.paused() {
+            if let Some(line) = answer {
+                ui.label(text(&line, SMALL, p.danger));
+            }
+            // FEAT-0004 B QA (b): the warning after the 3rd and 4th wrong password, and after
+            // a pause what the next one costs — as on the unlock screen.
+            secret_password::tries_lines(ui, a, gate.wrong_tries);
+        }
+        button_row(ui, |ui| {
+            if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
+                close = true;
+            }
+            let ready = !change.old.is_empty()
+                && change.new.expose(|t| missing(t)).is_empty()
+                && change.new.same_as(&change.repeat)
+                && !change.new.same_as(&change.old)
+                && !change.waiting;
+            let label = if change.waiting {
+                tr!("Encrypting…")
+            } else {
+                tr!("Change password")
+            };
+            if secret_password::send_button(ui, a, label, ButtonKind::Primary, None, ready, &gate)
+                .clicked()
+            {
+                // The passwords go to the core and are wiped here at once.
+                cx.send(Command::ChangePassword {
+                    old: change.old.to_password(),
+                    new: change.new.to_password(),
+                });
+                change.old.zeroize();
+                change.new.zeroize();
+                change.repeat.zeroize();
+                change.waiting = true;
+            }
+        });
+        close
+    });
     if closed && let Some(mut change) = state.change.take() {
         change.old.zeroize();
         change.new.zeroize();
@@ -401,46 +381,41 @@ fn large_weaker_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Se
     };
     let p = a.p;
     let mut send = false;
-    let closed = dialog_with_footer(
-        ui,
-        a,
+    let closed = Dialog::titled(
         "large-spend-weaker",
         "lock",
         tr!("Confirm spends over"),
         440.0,
-        |ui, a, part| {
-            if part == Part::Footer {
-                let entered = form.field(ui, &p, "large-spend-password", true);
-                let ready = form.ready(true);
-                let mut close = false;
-                button_row(ui, |ui| {
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    if button_enabled(ui, a, tr!("Change"), ButtonKind::Primary, None, ready)
-                        .clicked()
-                        || (entered && ready)
-                    {
-                        send = true;
-                    }
-                });
-                return close;
+    )
+    .show(ui, a, |ui, a, part| {
+        if part == Part::Footer {
+            let entered = form.field(ui, &p, "large-spend-password", true);
+            let ready = form.ready(true);
+            let mut close = false;
+            let pressed = DialogFooter::new(tr!("Cancel"), tr!("Change"))
+                .ready(ready)
+                .entered(entered)
+                .show(ui, a);
+            if pressed == Pressed::Cancel {
+                close = true;
             }
-            ui.spacing_mut().item_spacing.y = 14.0;
-            // The analyst: «Off» says what it does; a higher threshold, the general words.
-            let words = if duffs.is_none() {
-                tr!(
-                    "Then no spend will ask for the tick. Enter the wallet password to turn it off."
-                )
-            } else {
-                tr!(
-                    "Then more spends will go without the tick. Enter the wallet password to change it."
-                )
-            };
-            ui.label(text(words, BODY, p.text));
-            false
-        },
-    );
+            if pressed == Pressed::Action {
+                send = true;
+            }
+            return close;
+        }
+        ui.spacing_mut().item_spacing.y = 14.0;
+        // The analyst: «Off» says what it does; a higher threshold, the general words.
+        let words = if duffs.is_none() {
+            tr!("Then no spend will ask for the tick. Enter the wallet password to turn it off.")
+        } else {
+            tr!(
+                "Then more spends will go without the tick. Enter the wallet password to change it."
+            )
+        };
+        ui.label(text(words, BODY, p.text));
+        false
+    });
     if send {
         cx.send(Command::SetLargeSpend {
             duffs: *duffs,
@@ -459,30 +434,28 @@ fn each_off_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Settin
     };
     let p = a.p;
     let mut turn_off = false;
-    let closed = dialog_with_footer(
-        ui,
-        a,
+    let shell = Dialog::titled(
         "password-each-send-off",
         "lock",
         tr!("Payments without the password"),
         440.0,
-        |ui, a, part| {
+    );
+    let closed = shell.show(ui, a, |ui, a, part| {
             if part == Part::Footer {
                 // The footer (BUG-122): always in the window.
                 let entered = form.field(ui, &p, "password-each-send-off", true);
                 let ready = form.ready(true);
                 let mut close = false;
-                button_row(ui, |ui| {
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    if button_enabled(ui, a, tr!("Turn off"), ButtonKind::Primary, None, ready)
-                        .clicked()
-                        || (entered && ready)
-                    {
-                        turn_off = true;
-                    }
-                });
+                let pressed = DialogFooter::new(tr!("Cancel"), tr!("Turn off"))
+                    .ready(ready)
+                    .entered(entered)
+                    .show(ui, a);
+                if pressed == Pressed::Cancel {
+                    close = true;
+                }
+                if pressed == Pressed::Action {
+                    turn_off = true;
+                }
                 return close;
             }
             ui.spacing_mut().item_spacing.y = 14.0;
@@ -491,8 +464,7 @@ fn each_off_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Settin
                     "While the wallet is unlocked, anyone at this computer could then send its money. Enter the wallet password to turn the check off."
                 ), BODY, p.text));
             false
-        },
-    );
+        });
     if turn_off {
         cx.send(Command::SetPasswordEachSend {
             on: false,

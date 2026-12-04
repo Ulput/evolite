@@ -1,7 +1,6 @@
 //! Rows and tiles: sidebar item, transaction row, balance card, icon box.
 
 use super::prelude::*;
-use evolite_api::Proof;
 
 /// A menu item's height; the sidebar gives 36 in a low window (FEAT-0036).
 pub const NAV_ITEM: f32 = 40.0;
@@ -59,266 +58,13 @@ pub fn nav_item(
     }
 }
 
-/// One operation, already in words. `proof` is `None` where a status means nothing (the
-/// owner's own pool operations).
-pub struct TxRow<'a> {
-    pub icon: &'a str,
-    pub title: &'a str,
-    pub detail: &'a str,
-    pub proof: Option<Proof>,
-    pub amount: &'a str,
-    /// What went wrong, in red after `detail` (BUG-57: credits not added); `None` mostly.
-    pub alert: Option<&'a str>,
-    /// `alert` is only said, not something to act on: muted (FEAT-0016, BUG-57).
-    pub quiet: bool,
-    /// The chip names the Core transaction: the credits are not known to have arrived.
-    pub core_chip: bool,
-    /// A neutral chip with these words instead of the proof's (FEAT-0019 T-1: a token's balance
-    /// changed between two reads — read with a proof, but no operation: «from network data»).
-    pub neutral: Option<&'a str>,
-    /// The person's note to the operation (FEAT-0003), quoted after the line and cut with «…»
-    /// before the status; its own direction kept.
-    pub note: Option<&'a str>,
-    /// The amount in the currency of «Fiat rate», grey under it (FEAT-0008, frame 6).
-    pub fiat: Option<&'a str>,
-    /// The amount is not checked in this run (or not known yet): dimmed, as a balance kept from
-    /// an earlier run is (BUG-115, BUG-201).
-    pub dim_amount: bool,
-    /// The row's whole name for a screen reader instead of the one put together from its parts
-    /// (FEAT-0052 R-9: a day of mixing is said as one sentence). In the interface language.
-    pub name: Option<&'a str>,
-}
-
-/// row/transaction: 54 px; icon box 36, title and line under it, status chip, amount in mono.
-pub fn tx_row(ui: &mut Ui, a: &mut Assets, row: &TxRow) {
-    let _ = tx_row_sensed(ui, a, row, Sense::hover());
-}
-
-/// [`tx_row`] that can be clicked (it opens the operation's card).
-pub fn tx_row_clickable(ui: &mut Ui, a: &mut Assets, row: &TxRow) -> egui::Response {
-    tx_row_sensed(ui, a, row, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
-fn tx_row_sensed(ui: &mut Ui, a: &mut Assets, row: &TxRow, sense: Sense) -> egui::Response {
-    let p = a.p;
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), sense);
-    // "Hide amounts": "••••" under the pointer too (FEAT-0007: no reveal on hover), and for a
-    // screen reader, which reads the row's name.
-    let hidden = crate::format::display().hide;
-    let masked = hidden.then(|| crate::format::mask(row.amount));
-    let amount = masked.as_deref().unwrap_or(row.amount);
-    let kind = if sense.senses_click() {
-        egui::WidgetType::Button
-    } else {
-        egui::WidgetType::Label
-    };
-    // BUG-270: each part in the interface language on its own, then joined. The whole line
-    // translated at once let a template take a piece of it — «Received{}» heard as «Пришло
-    // privately…», «Signed out из Yappr · keys disabled» — and words stayed in English.
-    let spoken = crate::i18n::spoken;
-    let mut parts = vec![spoken(row.title), amount.to_owned()];
-    if let Some(fiat) = row.fiat {
-        parts.push(spoken(fiat));
-    }
-    parts.push(spoken(row.detail));
-    if let Some(alert) = row.alert {
-        parts.push(spoken(alert));
-    }
-    // The neutral chip's words are what the line is (FEAT-0019 T-1): the reader hears them too.
-    if let Some(neutral) = row.neutral {
-        parts.push(spoken(neutral));
-    }
-    // FEAT-0051 R-3: the seal is no Tab stop of its own; the line says it was checked.
-    if row.neutral.is_none() && row.proof.is_some_and(crate::text::checked) {
-        parts.push(spoken(crate::text::CHECKED));
-    }
-    // The note in its quotes is read apart: a « · » of the person's own would split it from its
-    // quotes in the line's pieces (FEAT-0003).
-    if let Some(note) = row.note {
-        parts.push(spoken(&quoted_note(note)));
-    }
-    // Already in the interface language: not put through it a second time (a wallet's own
-    // name, «Main», would be).
-    let name = row.name.map_or_else(|| parts.join(" · "), str::to_owned);
-    resp.widget_info(|| egui::WidgetInfo::labeled(kind, true, &name));
-    if resp.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(12), p.surface);
-    }
-    let cy = rect.center().y;
-    let boxr = Rect::from_min_size(pos2(rect.left() + 16.0, cy - 18.0), vec2(36.0, 36.0));
-    paint_icon_box(ui, a, boxr, 10, row.icon, 18.0, p.ink);
-
-    let amount_right = rect.right() - 16.0;
-    // With the currency under it, the amount goes up as the title does.
-    let amount_y = if row.fiat.is_some() { cy - 8.0 } else { cy };
-    paint_text(
-        ui,
-        pos2(amount_right, amount_y),
-        Align2::RIGHT_CENTER,
-        amount,
-        mono(14.0, Weight::Medium),
-        if row.dim_amount {
-            p.text.gamma_multiply(0.6)
-        } else {
-            p.text
-        },
-    );
-    if let Some(fiat) = row.fiat {
-        paint_text(
-            ui,
-            pos2(amount_right, cy + 10.0),
-            Align2::RIGHT_CENTER,
-            fiat,
-            mono(12.0, Weight::Regular),
-            p.muted,
-        );
-    }
-
-    // The chip sits left of a 150 px amount column, as in Figma.
-    let mut text_right = amount_right - 150.0;
-    if let Some(words) = row.neutral {
-        let words = crate::i18n::t(words).into_owned();
-        let font = sans(12.0, Weight::SemiBold);
-        let chip_w = 10.0 + text_width(ui, &words, font.clone()) + 10.0;
-        let chip_rect = Rect::from_min_size(
-            pos2(amount_right - 150.0 - 14.0 - chip_w, cy - 12.5),
-            vec2(chip_w, 25.0),
-        );
-        ui.painter().rect(
-            chip_rect,
-            CornerRadius::same(12),
-            egui::Color32::TRANSPARENT,
-            Stroke::new(1.0, p.line),
-            egui::StrokeKind::Inside,
-        );
-        ui.painter().text(
-            chip_rect.center(),
-            Align2::CENTER_CENTER,
-            words,
-            font,
-            p.muted,
-        );
-        text_right = chip_rect.left();
-    } else if let Some(proof) = row.proof {
-        let label = status_words(proof, row.core_chip);
-        let chip_w = 8.0 + 14.0 + 6.0 + text_width(ui, &label, sans(12.0, Weight::SemiBold)) + 10.0;
-        let chip_rect = Rect::from_min_size(
-            pos2(amount_right - 150.0 - 14.0 - chip_w, cy - 12.5),
-            vec2(chip_w, 25.0),
-        );
-        let mut chip_ui = ui.new_child(egui::UiBuilder::new().max_rect(chip_rect));
-        status_chip_of(&mut chip_ui, a, proof, row.core_chip);
-        text_right = chip_rect.left();
-        // FEAT-0051 R-2: the seal left of the chip, 8 apart; the chip keeps its place.
-        if let Some(seal) = proof_seal_at(ui, a, proof, pos2(chip_rect.left() - 8.0 - 8.0, cy)) {
-            text_right = seal.left();
-        }
-    }
-
-    let tx = boxr.right() + 14.0;
-    let title_w = text_right - 14.0 - tx;
-    // FEAT-0051 R-5 (BUG-254's order): an id in the title whole when the line has room, else
-    // shortened in its middle to what the rest of the title leaves; the line's «…» below is
-    // only the last resort. The row's name keeps it whole.
-    let fitted = fit_title_id(ui, row.title, title_w);
-    // In Arabic broken in reading order first (BUG-119), measured with its mono codes.
-    let title_text = lines_measured(&fitted, &sans(14.0, Weight::SemiBold), title_w, |line| {
-        ui.painter()
-            .layout_job(title_job(line, p.text, f32::INFINITY))
-            .size()
-            .x
-    });
-    // One line: the row is 54 high, and a second one went over the line under it (BUG-254: an
-    // identity's id in Russian at 800 wide). Cut with «…»; the row's name keeps it whole.
-    let title = ui
-        .painter()
-        .layout_job(row_title_job(&title_text, p.text, title_w));
-    // R-5: a title shortened — its id in the middle or its end with «…» — whole under the pointer.
-    let shortened = fitted != row.title || title.elided;
-    ui.painter().galley(pos2(tx, cy - 17.0), title, p.text);
-    // §8d-2 (the class sweep): the line under the title is cut with «…» to its room too, the
-    // alert's words kept whole after it — a long one ran under the status chip (ru at 800).
-    let alert_w = row.alert.map_or(0.0, |alert| {
-        text_width(ui, " · ", sans(12.0, Weight::Regular))
-            + text_width(ui, alert, sans(12.0, Weight::Medium))
-    });
-    let room = (title_w - alert_w).max(40.0);
-    let mut job = egui::text::LayoutJob::single_section(
-        cut_to(ui.ctx(), row.detail, &sans(12.0, Weight::Regular), room, 1),
-        egui::TextFormat::simple(sans(12.0, Weight::Regular), p.muted),
-    );
-    job.wrap = egui::text::TextWrapping {
-        max_width: room,
-        max_rows: 1,
-        break_anywhere: true,
-        overflow_character: Some('…'),
-    };
-    let detail = ui.painter().layout_job(job);
-    let line = Rect::from_min_size(pos2(tx, cy + 9.0 - detail.size().y / 2.0), detail.size());
-    ui.painter().galley(line.min, detail, p.muted);
-    let mut line_end = line.right();
-    if let Some(alert) = row.alert {
-        let dot = paint_text(
-            ui,
-            pos2(line.right(), cy + 9.0),
-            Align2::LEFT_CENTER,
-            " · ",
-            sans(12.0, Weight::Regular),
-            p.muted,
-        );
-        line_end = paint_text(
-            ui,
-            pos2(dot.right(), cy + 9.0),
-            Align2::LEFT_CENTER,
-            alert,
-            sans(12.0, Weight::Medium),
-            // A state to finish, not an error (calm states CS-1); an answer is only said.
-            if row.quiet {
-                p.muted
-            } else {
-                attention_color(&p)
-            },
-        )
-        .right();
-    }
-    if let Some(note) = row.note {
-        let dot = paint_text(
-            ui,
-            pos2(line_end, cy + 9.0),
-            Align2::LEFT_CENTER,
-            " · ",
-            sans(12.0, Weight::Regular),
-            p.muted,
-        );
-        let room = text_right - 14.0 - dot.right();
-        if room > 0.0 {
-            let galley = note_galley(ui, note, room, p.muted);
-            ui.painter().galley(
-                pos2(dot.right(), cy + 9.0 - galley.size().y / 2.0),
-                galley,
-                p.muted,
-            );
-        }
-    }
-    if shortened {
-        resp.on_hover_text(crate::i18n::t(row.title).into_owned())
-    } else {
-        resp
-    }
-}
-
 /// A note in its quotes (N14: the language's own), the person's words kept as they are.
 pub fn quoted_note(note: &str) -> String {
     format!(tr!("“{}”"), crate::i18n::own(note))
 }
 
 /// A note as a history line shows it: one row, cut with «…» to `width`.
-pub(crate) fn note_galley(
+pub fn note_galley(
     ui: &Ui,
     note: &str,
     width: f32,
@@ -359,7 +105,7 @@ thread_local! {
 /// FEAT-0051 R-5: `title` with its longest id (the mono span, 26+ characters) shortened in its
 /// middle so the title fits `width` on one line — whole when it fits. A title with no id, or
 /// one that fits, as it is.
-fn fit_title_id(ui: &Ui, title: &str, width: f32) -> String {
+pub fn fit_title_id(ui: &Ui, title: &str, width: f32) -> String {
     let key = (
         title.to_owned(),
         width.round() as u32,
@@ -406,7 +152,7 @@ fn fit_title_id(ui: &Ui, title: &str, width: f32) -> String {
 /// An operation's title as drawn: Inter, with the Dash addresses, short ids and txids in it
 /// in mono ("amounts, addresses, txid and hashes — monospaced", design review summary №10).
 /// A row's title as drawn: [`title_job`] on one line, cut with «…» (BUG-254).
-fn row_title_job(title: &str, color: Color32, width: f32) -> egui::text::LayoutJob {
+pub fn row_title_job(title: &str, color: Color32, width: f32) -> egui::text::LayoutJob {
     let mut job = title_job(title, color, width);
     job.wrap.max_rows = 1;
     job.wrap.break_anywhere = true;
@@ -414,7 +160,7 @@ fn row_title_job(title: &str, color: Color32, width: f32) -> egui::text::LayoutJ
     job
 }
 
-fn title_job(title: &str, color: Color32, width: f32) -> egui::text::LayoutJob {
+pub fn title_job(title: &str, color: Color32, width: f32) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = width;
     let words = egui::TextFormat::simple(sans(14.0, Weight::SemiBold), color);
@@ -581,20 +327,40 @@ pub fn balance_card_in(
     );
 }
 
+/// What a balance card with an action shows ([`balance_card_action`]).
+pub struct ActionCard<'a> {
+    pub icon: &'a str,
+    pub title: &'a str,
+    pub amount: CardAmount,
+    /// The amount's font: one size for the whole row ([`tile_amount_font`]).
+    pub font: FontId,
+    pub detail: &'a str,
+    pub width: f32,
+    /// The action's words under the line.
+    pub action: &'a str,
+    /// The action is active; else dim and inactive.
+    pub enabled: bool,
+}
+
 /// [`balance_card_in`] with an action under its line (FEAT-0015 stage 2, frame 21: «Top up from
 /// Core ›», 12 SemiBold, the accent); dim and inactive when `enabled` is false (24). Whether it
 /// was clicked.
-#[allow(clippy::too_many_arguments)]
 pub fn balance_card_action(
     ui: &mut Ui,
     a: &mut Assets,
     cell: &mut RowCell,
-    (icon, title): (&str, &str),
-    (amount, font): (CardAmount, FontId),
-    detail: &str,
-    width: f32,
-    (action, enabled): (&str, bool),
+    view: ActionCard,
 ) -> bool {
+    let ActionCard {
+        icon,
+        title,
+        amount,
+        font,
+        detail,
+        width,
+        action,
+        enabled,
+    } = view;
     let p = a.p;
     let frame = card(
         &p,
@@ -866,6 +632,51 @@ pub fn paint_icon_box(
         ui,
         Rect::from_center_size(rect.center(), vec2(icon_size, icon_size)),
     );
+}
+
+/// The two sizes of [`icon_tile`]: one look for every icon on a raised square.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tile {
+    /// 36 × 36, the icon 18: a row, a dialog's header, an action.
+    Row,
+    /// 40 × 40, the icon 20: an empty state, a token.
+    Large,
+}
+
+impl Tile {
+    pub fn side(self) -> f32 {
+        match self {
+            Tile::Row => 36.0,
+            Tile::Large => 40.0,
+        }
+    }
+
+    fn icon(self) -> f32 {
+        match self {
+            Tile::Row => 18.0,
+            Tile::Large => 20.0,
+        }
+    }
+}
+
+/// An icon on a raised square of `tile`'s size, its top-left corner at `min`; the square.
+pub fn icon_tile(
+    ui: &Ui,
+    a: &mut Assets,
+    min: egui::Pos2,
+    tile: Tile,
+    icon: &str,
+    color: Color32,
+) -> Rect {
+    let rect = Rect::from_min_size(min, vec2(tile.side(), tile.side()));
+    paint_icon_box(ui, a, rect, 10, icon, tile.icon(), color);
+    rect
+}
+
+/// [`icon_tile`] in the next place of `ui`'s layout.
+pub fn icon_tile_here(ui: &mut Ui, a: &mut Assets, tile: Tile, icon: &str, color: Color32) -> Rect {
+    let (rect, _) = ui.allocate_exact_size(vec2(tile.side(), tile.side()), Sense::hover());
+    icon_tile(ui, a, rect.min, tile, icon, color)
 }
 
 /// A wallet's circle (Figma 26 "wallet dot"): its colour and its name's first letter.

@@ -170,11 +170,7 @@ impl Rate {
 }
 
 /// The time of a rate: «10:42».
-pub fn clock(at: Timestamp) -> String {
-    chrono::DateTime::from_timestamp(at, 0)
-        .map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string())
-        .unwrap_or_default()
-}
+pub use crate::format::clock;
 
 #[cfg(test)]
 mod tests {

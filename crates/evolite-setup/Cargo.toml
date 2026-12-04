@@ -1,6 +1,6 @@
 [package]
 name = "evolite-setup"
-description = "evolite's installer and uninstaller for Windows, Linux and macOS (docs/installer.md). Shares the app's palette, fonts, languages and right-to-left mirror with evolite-ui by path."
+description = "evolite's installer and uninstaller for Windows, Linux and macOS (docs/installer.md). Shares the palette, fonts, languages and right-to-left mirror of the UI kit (evolite-ui-kit) by path."
 version.workspace = true
 license.workspace = true
 edition.workspace = true
@@ -10,9 +10,14 @@ publish.workspace = true
 name = "evolite-setup"
 path = "src/main.rs"
 
+[features]
+# Read by the kit's i18n module, which the installer shares by path; the installer never turns
+# it on (its own tests run on `cfg(test)`).
+test-hooks = []
+
 [package.metadata.cargo-machete]
-# Used by the evolite-ui modules this crate includes with #[path] (i18n, rtl, theme, …),
-# which cargo-machete does not follow.
+# Used by the UI kit's modules this crate includes with #[path] (i18n, rtl, theme, …), which
+# cargo-machete does not follow.
 ignored = ["evolite-api", "unicode-bidi"]
 
 [dependencies]

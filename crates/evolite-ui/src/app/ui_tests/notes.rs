@@ -42,7 +42,7 @@ fn card_open(kit: &Kit) -> bool {
 }
 
 /// A press and release of the pointer at `at`.
-fn click_at(kit: &mut Kit, at: egui::Pos2) {
+fn click_at_in_one_frame(kit: &mut Kit, at: egui::Pos2) {
     let input = kit.input_mut();
     input.events.push(egui::Event::PointerMoved(at));
     for pressed in [true, false] {
@@ -115,7 +115,7 @@ fn a_note_is_added_in_the_card_and_shows_in_its_row() {
 fn escape_and_a_click_outside_belong_to_the_edit_not_to_the_card() {
     let (_turn, mut kit) = demo_app("activity-card-note-edit", "en");
     wait_for(&mut kit, "the note's field", |kit| field(kit).is_some());
-    click_at(&mut kit, egui::pos2(12.0, 760.0));
+    click_at_in_one_frame(&mut kit, egui::pos2(12.0, 760.0));
     assert!(field(&kit).is_some(), "still editing");
     assert!(card_open(&kit), "a click outside");
     kit.key_press(Key::Escape);
@@ -133,7 +133,7 @@ fn escape_and_a_click_outside_belong_to_the_edit_not_to_the_card() {
     screens::open_card(&kit.ctx, 3);
     kit.run_steps(3);
     assert!(card_open(&kit));
-    click_at(&mut kit, egui::pos2(12.0, 760.0));
+    click_at_in_one_frame(&mut kit, egui::pos2(12.0, 760.0));
     assert!(!card_open(&kit));
 }
 

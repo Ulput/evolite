@@ -3,11 +3,10 @@
 //! the phrase brings it back, so the dialog asks for proof the person has it and for the word
 //! "delete". The balance is shown only when the wallet is open.
 
-use super::txt;
 use crate::components::secret_password;
 use crate::components::{
-    Assets, ButtonKind, CardAmount, FieldKind, Part, button, button_row, checkbox, field_label,
-    notice, text_field, text_field_secret,
+    Assets, ButtonKind, CardAmount, FieldKind, Part, button, button_row, checkbox, error_notice,
+    field_label, muted_txt, notice, text_field, text_field_secret,
 };
 use crate::context::Ctx;
 use crate::theme::Weight;
@@ -111,14 +110,8 @@ pub fn delete_dialog(
     } else {
         tr!("Delete the wallet from the computer")
     };
-    let closed = crate::components::dialog_with_summary(
-        ui,
-        a,
-        "delete-wallet",
-        "trash",
-        title,
-        470.0,
-        |ui, a, part| {
+    let shell = crate::components::Dialog::titled("delete-wallet", "trash", title, 470.0).summary();
+    let closed = shell.show(ui, a, |ui, a, part| {
             if part == Part::Footer {
                 return delete_footer(ui, a, cx, form);
             }
@@ -126,7 +119,7 @@ pub fn delete_dialog(
             // operation, and the tick the button waits for (the architect's condition 2).
             if part == Part::Summary {
                 if unfinished {
-                    notice(ui, a, "warning", p.danger, UNFINISHED);
+                    error_notice(ui, a, UNFINISHED, None);
                 }
                 let has = if form.forgot {
                     tr!("I have this wallet's recovery phrase")
@@ -154,7 +147,7 @@ pub fn delete_dialog(
                 // The total counts Core: as sure as Core is (BUG-80), never a 0 not known yet.
                 let total = CardAmount::total(balances);
                 ui.horizontal(|ui| {
-                    ui.label(txt(tr!("Balance"), 13.0, Weight::Regular, p.muted));
+                    ui.label(muted_txt(&p, tr!("Balance"), 13.0));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
                             egui::RichText::new(crate::text::core_amount(balances, total, now))
@@ -165,7 +158,7 @@ pub fn delete_dialog(
                 });
             }
             for line in lines {
-                ui.add(crate::components::para(line, 13.0, Weight::Regular, p.text));
+                ui.add(crate::components::text_para(&p, line, 13.0));
             }
             // The wallet has payment notes: they go with it for good (FEAT-0003, AC-D7).
             if notes {
@@ -183,11 +176,10 @@ pub fn delete_dialog(
                 )],
             );
             if let Some(line) = &auto_copies {
-                crate::components::notice(ui, a, "info", p.muted, line);
+                crate::components::info_notice(ui, a, line);
             }
             false
-        },
-    );
+        });
     if closed {
         form.password.zeroize();
     }
@@ -260,12 +252,7 @@ fn delete_footer(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut DeleteFor
     if gate.paused() {
         secret_password::lines(ui, a, &gate, None, cx.now);
     } else if let Some(error) = error {
-        ui.add(crate::components::para(
-            &error,
-            12.0,
-            Weight::Regular,
-            p.danger,
-        ));
+        ui.add(crate::components::danger_para(&p, &error, 12.0));
     }
     button_row(ui, |ui| {
         if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {

@@ -20,7 +20,7 @@ fn open_wallet(kit: &Kit) -> Option<String> {
 }
 
 /// Clicks a field, so that it takes the typing, and types `text` into it.
-fn type_into(kit: &mut Kit, role: Role, nth_from_end: usize, text: &str) {
+fn type_into_nth_last(kit: &mut Kit, role: Role, nth_from_end: usize, text: &str) {
     kit.query_all_by_role(role)
         .collect::<Vec<_>>()
         .into_iter()
@@ -68,13 +68,13 @@ fn another_wallet_is_deleted_in_place_and_the_open_one_stays() {
         "Main stays open"
     );
 
-    type_into(&mut kit, Role::PasswordInput, 0, "savings-password");
-    type_into(&mut kit, Role::TextInput, 0, "delete");
+    type_into_nth_last(&mut kit, Role::PasswordInput, 0, "savings-password");
+    type_into_nth_last(&mut kit, Role::TextInput, 0, "delete");
     // On its box (its words tick it too since BUG-40: `focus::the_words_of_a_checkbox_tick_it`).
     let rect = kit
         .get_by_role_and_label(Role::CheckBox, "The phrase is written down and checked")
         .rect();
-    click_at(&mut kit, egui::pos2(rect.left() + 10.0, rect.center().y));
+    click_at_frame_by_frame(&mut kit, egui::pos2(rect.left() + 10.0, rect.center().y));
     let words: Vec<String> = kit
         .query_all_by_role(Role::TextInput)
         .map(|n| format!("{:?}", n.accesskit_node().value()))
@@ -239,7 +239,7 @@ fn switching_shows_from_back_to_until_the_core_is_back() {
 }
 
 /// A click of the pointer at `pos`, as a person makes it.
-fn click_at(kit: &mut Kit, pos: egui::Pos2) {
+fn click_at_frame_by_frame(kit: &mut Kit, pos: egui::Pos2) {
     kit.event(egui::Event::PointerMoved(pos));
     kit.run_steps(1);
     for pressed in [true, false] {

@@ -5,8 +5,8 @@
 //! closes it and its texts go (R-10). The person's text is shown as it is (`i18n::own`, R-15).
 
 use crate::components::{
-    Assets, ButtonKind, FieldKind, button, button_enabled, button_row, dialog, field_label, notice,
-    para, text_field, txt,
+    Assets, ButtonKind, Dialog, DialogFooter, FieldKind, Pressed, button, button_row, danger_txt,
+    field_label, muted_para, muted_txt, para, text_field, txt, warning_notice,
 };
 use crate::context::Ctx;
 use crate::theme::Weight;
@@ -132,13 +132,9 @@ pub fn window(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
     };
     let p = a.p;
     let mut send = None;
-    let closed = dialog(
+    let closed = Dialog::titled("message-dialog", "edit", tr!("Message"), 520.0).show_middle(
         ui,
         a,
-        "message-dialog",
-        "edit",
-        tr!("Message"),
-        520.0,
         |ui, a| {
             let mut close = false;
             ui.horizontal(|ui| {
@@ -187,7 +183,7 @@ fn sign_tab(
 ) {
     let p = a.p;
     // R-5: before anything is typed.
-    notice(ui, a, "warning", p.accent, WARNING);
+    warning_notice(ui, a, WARNING);
     field_label(ui, &p, tr!("Address"));
     if text_field(
         ui,
@@ -213,11 +209,10 @@ fn sign_tab(
         state.signed = None;
     }
     if state.message.chars().count() >= MESSAGE_MAX {
-        ui.label(txt(
+        ui.label(muted_txt(
+            &p,
             &crate::i18n::t(tr!("At most 10,000 characters")),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
     }
     match &state.signed {
@@ -225,15 +220,14 @@ fn sign_tab(
             field_label(ui, &p, tr!("Signature"));
             ui.add(egui::Label::new(txt(signature, 13.0, Weight::Medium, p.text)).wrap());
             let signature = signature.clone();
-            button_row(ui, |ui| {
-                if button(ui, a, tr!("Done"), ButtonKind::Ghost, None).clicked() {
-                    *close = true;
-                }
-                if button(ui, a, tr!("Copy the signature"), ButtonKind::Primary, None).clicked() {
-                    // R-14: not a secret — as an address is copied.
-                    crate::clipboard::copy(ui.ctx(), signature.clone());
-                }
-            });
+            let pressed = DialogFooter::new(tr!("Done"), tr!("Copy the signature")).show(ui, a);
+            if pressed == Pressed::Cancel {
+                *close = true;
+            }
+            if pressed == Pressed::Action {
+                // R-14: not a secret — as an address is copied.
+                crate::clipboard::copy(ui.ctx(), signature.clone());
+            }
         }
         answer => {
             field_label(ui, &p, tr!("Wallet password"));
@@ -247,27 +241,28 @@ fn sign_tab(
                 |_| {},
             );
             if let Some(Err(why)) = answer {
-                ui.label(txt(&crate::i18n::t(why), 12.0, Weight::Regular, p.danger));
+                ui.label(danger_txt(&p, &crate::i18n::t(why), 12.0));
             }
-            button_row(ui, |ui| {
-                if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                    *close = true;
-                }
-                // An empty message proves nothing: not signed (the card's edge case).
-                let ready = !state.waiting
-                    && !state.message.is_empty()
-                    && !state.address.trim().is_empty()
-                    && !state.password.is_empty();
-                if button_enabled(ui, a, tr!("Sign"), ButtonKind::Primary, None, ready).clicked() {
-                    *send = Some(Command::SignMessage {
-                        address: state.address.trim().to_owned(),
-                        message: state.message.clone(),
-                        password: Password::new(state.password.to_string()),
-                    });
-                    state.waiting = true;
-                    state.signed = None;
-                }
-            });
+            // An empty message proves nothing: not signed (the card's edge case).
+            let ready = !state.waiting
+                && !state.message.is_empty()
+                && !state.address.trim().is_empty()
+                && !state.password.is_empty();
+            let pressed = DialogFooter::new(tr!("Cancel"), tr!("Sign"))
+                .ready(ready)
+                .show(ui, a);
+            if pressed == Pressed::Cancel {
+                *close = true;
+            }
+            if pressed == Pressed::Action {
+                *send = Some(Command::SignMessage {
+                    address: state.address.trim().to_owned(),
+                    message: state.message.clone(),
+                    password: Password::new(state.password.to_string()),
+                });
+                state.waiting = true;
+                state.signed = None;
+            }
         }
     }
     let _ = cx;
@@ -320,13 +315,12 @@ fn check_tab(ui: &mut Ui, a: &mut Assets, state: &mut State, close: &mut bool) {
             if color { p.accent } else { p.danger },
         ));
         if !color {
-            ui.add(para(
+            ui.add(muted_para(
+                &p,
                 &crate::i18n::t(tr!(
                     "The message must match to the character, spaces and line breaks included"
                 )),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
         }
     }

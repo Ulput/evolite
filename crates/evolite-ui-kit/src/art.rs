@@ -76,7 +76,7 @@ impl Consent {
 
 impl ArtCache {
     /// Some picture asked for has not come back yet, or not whole (a screenshot waits).
-    #[cfg(any(feature = "dev-tools", test))]
+    #[cfg(any(feature = "dev-tools", any(test, feature = "test-hooks")))]
     pub fn busy(&self) -> bool {
         self.pictures.values().any(|s| {
             matches!(
@@ -429,18 +429,18 @@ fn current(now_ms: u64, picture: &Picture, total: u64) -> (usize, Duration) {
 /// TEAM.md §8d-2 (BUG-277): in tests, an invisible rectangle where a picture goes, in paint
 /// order, so the class check finds words of the page drawn over a picture. A picture's own
 /// words (its stand-in) are clipped to it.
-#[cfg(test)]
-pub(crate) const PICTURE_MARK: f32 = 0.0277;
+#[cfg(any(test, feature = "test-hooks"))]
+pub const PICTURE_MARK: f32 = 0.0277;
 
-#[cfg(test)]
-pub(crate) fn picture_mark(ui: &Ui, rect: Rect) {
+#[cfg(any(test, feature = "test-hooks"))]
+pub fn picture_mark(ui: &Ui, rect: Rect) {
     let mut mark = egui::epaint::RectShape::filled(rect, 0, egui::Color32::TRANSPARENT);
     mark.blur_width = PICTURE_MARK;
     ui.painter().add(mark);
 }
 
-#[cfg(not(test))]
-pub(crate) fn picture_mark(_: &Ui, _: Rect) {}
+#[cfg(not(any(test, feature = "test-hooks")))]
+pub fn picture_mark(_: &Ui, _: Rect) {}
 
 fn placeholder(ui: &Ui, p: &Palette, rect: Rect, title: &str, why: &str) {
     let painter = ui.painter_at(rect);

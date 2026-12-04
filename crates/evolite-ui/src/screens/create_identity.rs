@@ -13,11 +13,13 @@ pub(crate) use pool::{exit_for, pool_step};
 
 use super::txt;
 use crate::components::{
-    Assets, ButtonKind, CardAmount, CardColumn, FieldKind, Part, StepState, amount_field, button,
-    button_enabled, card, dialog_with_footer, divider, field_label, inner, kv_row, notice,
-    numbered_step_at, option_card_in, option_card_width, page_header, password_asked, text_field,
+    Assets, ButtonKind, CardAmount, CardColumn, Dialog, FieldKind, Part, StepState, amount_field,
+    button, card, danger_txt, divider, error_notice, field_label, info_notice, inner, kv_row,
+    muted_txt, notice, numbered_step_at, option_card_in, option_card_width, page_header,
+    password_asked, pending_notice, primary_if, semibold_txt, text_field,
 };
 use crate::context::Ctx;
+use crate::format::{Precision, amount as dash, amount_as};
 use crate::text::name_problem;
 use crate::theme::{Weight, mono, sans};
 use egui::{Align, Layout, Margin, Ui, vec2};
@@ -175,10 +177,6 @@ fn claim_least(fees: &evolite_api::Fees) -> Duffs {
     fees.name_credits_needed()
         .saturating_add(fees.name_contest_fund)
         .max(fees.identity_amount_least(false))
-}
-
-fn dash(d: i64) -> String {
-    crate::format::amount(d)
 }
 
 /// What «Create» would lock, as the review lists it (FEAT-0014, frame 7).
@@ -388,12 +386,7 @@ fn page_top(ui: &mut Ui, a: &mut Assets, more: bool) {
     // BUG-250 (PD-22): what an identity is, said once, on the first one's screen.
     if !more {
         ui.add(
-            crate::components::para(
-                tr!("An identity is your record on the Dash network: a name, keys and credits. You can have several."),
-                13.0,
-                Weight::Regular,
-                a.p.muted,
-            )
+            crate::components::muted_para(&a.p, tr!("An identity is your record on the Dash network: a name, keys and credits. You can have several."), 13.0)
             .line_height(20.0),
         );
     }
@@ -551,7 +544,7 @@ fn page_body(
         card(&p, Margin::same(24)).show(ui, |ui| {
             ui.set_width(inner(if side { steps_w } else { total_w }, 24));
             ui.spacing_mut().item_spacing.y = 14.0;
-            ui.label(txt(tr!("What happens"), 15.0, Weight::SemiBold, p.text));
+            ui.label(semibold_txt(&p, tr!("What happens"), 16.0));
             steps.draw(ui, a);
         });
     };
@@ -626,7 +619,7 @@ fn new_identity_card(
         };
         name_section(ui, a, form, &name);
         divider(ui, &p);
-        ui.label(txt(tr!("2 · Top-up"), 15.0, Weight::SemiBold, p.text));
+        ui.label(semibold_txt(&p, tr!("2 · Top-up"), 15.0));
         pay_from(ui, a, v.core_text);
         top_up_field(ui, form, v, &p);
         cost_rows(ui, a, v);
@@ -657,7 +650,7 @@ fn name_section(ui: &mut Ui, a: &mut Assets, form: &mut CreateIdentityForm, v: &
     } else {
         tr!("1 · Name")
     };
-    ui.label(txt(heading, 15.0, Weight::SemiBold, p.text));
+    ui.label(semibold_txt(&p, heading, 15.0));
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
         field_label(ui, &p, tr!("Username"));
@@ -763,7 +756,7 @@ fn name_section(ui: &mut Ui, a: &mut Assets, form: &mut CreateIdentityForm, v: &
                 span = super::identity::contest::span(secs)
             )
         };
-        notice(ui, a, "info", p.muted, &note);
+        info_notice(ui, a, &note);
     }
 }
 
@@ -802,16 +795,11 @@ fn top_up_field(
                     dash(least)
                 )
             };
-            ui.label(txt(&hint, 12.0, Weight::Regular, p.danger));
+            ui.label(danger_txt(&p, &hint, 12.0));
         } else if v.for_claim {
-            ui.label(txt(
-                tr!("The least for the name's claim right after: its write and the fund. You may put in more."),
-                12.0,
-                Weight::Regular,
-                p.muted,
-            ));
+            ui.label(muted_txt(&p, tr!("The least for the name's claim right after: its write and the fund. You may put in more."), 12.0));
         } else {
-            ui.label(txt(fees_note(), 12.0, Weight::Regular, p.muted));
+            ui.label(muted_txt(&p, fees_note(), 12.0));
         }
     });
 }
@@ -834,21 +822,21 @@ fn cost_rows(ui: &mut Ui, a: &mut Assets, v: &FormFacts) {
     let name_cost = if nameless {
         tr!("no name · 0").to_string()
     } else {
-        format!("≈ {}", dash(name_fee))
+        amount_as(name_fee, Precision::About)
     };
     kv_row(ui, &p, tr!("Name registration"), &name_cost, value.clone());
     kv_row(
         ui,
         &p,
         tr!("Making an identity"),
-        &format!("≈ {}", dash(fees.identity_create)),
+        &amount_as(fees.identity_create, Precision::About),
         value.clone(),
     );
     kv_row(
         ui,
         &p,
         tr!("Core fee"),
-        &format!("≈ {}", dash(core_fee)),
+        &amount_as(core_fee, Precision::About),
         value,
     );
 }
@@ -907,11 +895,11 @@ fn form_buttons(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         let label = match total {
-            Some(t) => format!(tr!("Create for {}"), format!("≈ {}", dash(t))),
+            Some(t) => format!(tr!("Create for {}"), amount_as(t, Precision::About)),
             None => tr!("Create").into(),
         };
         // The password and the last look come in «Check the new identity» (frame 7).
-        if button_enabled(ui, a, &label, ButtonKind::Primary, None, ready).clicked() {
+        if primary_if(ui, a, &label, ready).clicked() {
             form.confirming = true;
             form.result = None;
         }
@@ -923,29 +911,26 @@ fn form_buttons(
 
 /// While the core works, and its answer.
 fn form_answer(ui: &mut Ui, a: &mut Assets, form: &CreateIdentityForm) {
-    let p = a.p;
-    match &form.result {
-        _ if form.waiting() => notice(
+    if form.waiting() {
+        pending_notice(
             ui,
             a,
-            "pending",
-            p.muted,
             tr!(
                 "Creating: asset lock, confirmation, identity and name — about a minute. Do not close evolite."
             ),
-        ),
-        Some(Err(e @ (CoreError::NotAvailable(_) | CoreError::NotSynced))) => {
-            notice(ui, a, "info", p.muted, &create_error(e))
-        }
-        Some(Err(e)) => crate::components::error_notice(
-            ui,
-            a,
-            &create_error(e),
-            crate::text::error_details(e).as_deref(),
-        ),
-        Some(Ok(())) => notice(ui, a, "confirmed", p.accent, tr!("Identity made.")),
-        None => {}
+        );
+        return;
     }
+    created_answer(ui, a, form);
+}
+
+/// The creation's answer: made, «not now» (not synced, not available), or failed.
+pub(super) fn created_answer(ui: &mut Ui, a: &mut Assets, form: &CreateIdentityForm) {
+    let said = |e: &CoreError| {
+        let quiet = matches!(e, CoreError::NotAvailable(_) | CoreError::NotSynced);
+        (create_error(e), quiet)
+    };
+    crate::components::answer_notice(ui, a, form.result.as_ref(), tr!("Identity made."), said);
 }
 
 /// The four steps of «What happens» (frame 4) and of the steps over the form (frame 8): what
@@ -1010,42 +995,23 @@ impl Steps {
         numbered_step_at(ui, a, 4, &name_step, &name_detail, state(4));
         divider(ui, &p);
         ui.add(
-            crate::components::para(
-                    tr!("If the connection drops after step 1, the money is not lost: evolite shows “Continue” here and finishes from the same place."),
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                )
+            crate::components::muted_para(&p, tr!("If the connection drops after step 1, the money is not lost: evolite shows “Continue” here and finishes from the same place."), 12.0)
                 .line_height(18.0),
         );
     }
 }
 
-/// «Creating identity …» (frame 8, AC-D9): the core's steps over the form while it works.
-/// «Hide» or «×» closes the window only — the creation goes on, and its steps stay in «What
-/// happens». True when closed.
+/// «Creating identity …»: the core's steps over the form while it works. «Hide» in the header
+/// closes the window only — the creation goes on, and its steps stay in «What happens». True
+/// when closed.
 fn creating_steps(ui: &mut Ui, a: &mut Assets, title: &str, steps: &Steps) -> bool {
-    dialog_with_footer(
-        ui,
-        a,
-        "create-identity-steps",
-        "identity",
-        title,
-        440.0,
-        |ui, a, part| {
-            if part == Part::Footer {
-                // The footer (BUG-122): always in the window.
-                let mut hide = false;
-                crate::components::button_row(ui, |ui| {
-                    hide = button(ui, a, tr!("Hide"), ButtonKind::Secondary, None).clicked();
-                });
-                return hide;
-            }
-            ui.spacing_mut().item_spacing.y = 14.0;
-            steps.draw(ui, a);
-            false
-        },
-    )
+    let shell =
+        Dialog::titled("create-identity-steps", "identity", title, 440.0).hide_top(tr!("Hide"));
+    shell.show_middle(ui, a, |ui, a| {
+        ui.spacing_mut().item_spacing.y = 14.0;
+        steps.draw(ui, a);
+        false
+    })
 }
 
 /// «Pay from» (the customer, 2026-11-07): the sources of the money in equal columns as Send's
@@ -1104,14 +1070,14 @@ fn check_new_identity(
         chosen,
     } = can;
     let mut create = false;
-    let closed = crate::components::dialog_with_summary(
-        ui,
-        a,
+    let shell = crate::components::Dialog::titled(
         "create-identity-confirm",
         "identity",
         tr!("Check the new identity"),
         440.0,
-        |ui, a, part| {
+    )
+    .summary();
+    let closed = shell.show(ui, a, |ui, a, part| {
             // BUG-249: what is agreed to, pinned over the password: what goes into credits, the
             // name's and the identity's fees, the Core fee, the total and that it cannot be undone.
             if part == Part::Summary {
@@ -1129,7 +1095,7 @@ fn check_new_identity(
                         ui,
                         &p,
                         &format!(tr!("Name {}"), crate::i18n::own(&format!("@{label}"))),
-                        &format!("≈ {}", dash(plan.name_fee)),
+                        &amount_as(plan.name_fee, Precision::About),
                         value.clone(),
                     );
                 }
@@ -1137,30 +1103,25 @@ fn check_new_identity(
                     ui,
                     &p,
                     tr!("Making an identity"),
-                    &format!("≈ {}", dash(plan.create_fee)),
+                    &amount_as(plan.create_fee, Precision::About),
                     value.clone(),
                 );
                 kv_row(
                     ui,
                     &p,
                     tr!("Core fee"),
-                    &format!("≈ {}", dash(plan.core_fee)),
+                    &amount_as(plan.core_fee, Precision::About),
                     value.clone(),
                 );
                 kv_row(
                     ui,
                     &p,
                     tr!("Total from Core"),
-                    &format!("≈ {}", dash(plan.total())),
+                    &amount_as(plan.total(), Precision::About),
                     value,
                 );
                 ui.add(
-                crate::components::para(
-                        tr!("The DASH are locked in Core for Platform. Once signed, this cannot be undone; if the connection drops, evolite continues from the same place."),
-                        12.0,
-                        Weight::Regular,
-                        p.muted,
-                    )
+                crate::components::muted_para(&p, tr!("The DASH are locked in Core for Platform. Once signed, this cannot be undone; if the connection drops, evolite continues from the same place."), 12.0)
                     .line_height(18.0),
             );
                 // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
@@ -1174,26 +1135,21 @@ fn check_new_identity(
                     .password
                     .field(ui, &p, "create-identity-password", ask);
                 let mut close = false;
-                crate::components::button_row_spend(ui, |ui| {
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    let ready = form_ready && form.flow.password.ready(ask);
-                    if button_enabled(
-                        ui,
-                        a,
-                        tr!("Sign and create"),
-                        ButtonKind::Primary,
-                        None,
-                        ready,
-                    )
-                    .clicked()
-                        && ready
-                    {
-                        create = true;
-                        close = true;
-                    }
-                });
+                let ready = form_ready && form.flow.password.ready(ask);
+                let pressed = crate::components::DialogFooter::new(
+                    tr!("Cancel"),
+                    tr!("Sign and create"),
+                )
+                .spend()
+                .ready(ready)
+                .show(ui, a);
+                if pressed == crate::components::Pressed::Cancel {
+                    close = true;
+                }
+                if pressed == crate::components::Pressed::Action && ready {
+                    create = true;
+                    close = true;
+                }
                 return close;
             }
             // SPV item 2a: Core coins over an hour with no new block.
@@ -1225,12 +1181,7 @@ fn check_new_identity(
                     }
                 }
             });
-            ui.add(crate::components::para(
-                fees_note(),
-                12.0,
-                Weight::Regular,
-                p.muted,
-            ));
+            ui.add(crate::components::muted_para(&p, fees_note(), 12.0));
             let public = match &plan.label {
                 Some(label) => format!(
                     tr!("The name {} will be visible to everyone: people find you by it and can add you to contacts."),
@@ -1240,7 +1191,7 @@ fn check_new_identity(
             };
             notice(ui, a, "eye", p.muted, &public);
             // FEAT-0048 R-8 (A5): from Core is never private — said before the password.
-            notice(ui, a, "warning", p.danger, pool::core_link_warning());
+            error_notice(ui, a, pool::core_link_warning(), None);
             // FEAT-0021 UC-5 (AC-T23): the contested name is not part of this spend; its claim
             // and fund are, said here before the password.
             if let Some(label) = &form.claim {
@@ -1260,8 +1211,7 @@ fn check_new_identity(
                 );
             }
             false
-        },
-    );
+        });
     if create {
         let op = Spend::CreateIdentity {
             name: plan.label.clone(),
@@ -1292,7 +1242,7 @@ fn resume_card(
     card(&p, Margin::same(24)).show(ui, |ui| {
         ui.set_width(inner(total_w, 24));
         ui.spacing_mut().item_spacing.y = 14.0;
-        ui.label(txt(tr!("Making the identity stopped"), 15.0, Weight::SemiBold, p.text));
+        ui.label(semibold_txt(&p, tr!("Making the identity stopped"), 15.0));
         let name = unfinished
             .name
             .as_deref()
@@ -1307,7 +1257,7 @@ fn resume_card(
             , name = name),
         };
         ui.add(
-            crate::components::para(&what, 13.0, Weight::Regular, p.muted).line_height(20.0),
+            crate::components::muted_para(&p, &what, 13.0).line_height(20.0),
         );
         if let Some(Err(e)) = &form.result {
             let text = match (e, unfinished.locked) {
@@ -1326,13 +1276,7 @@ fn resume_card(
             }
         }
         if form.waiting() {
-            notice(
-                ui,
-                a,
-                "pending",
-                p.muted,
-                tr!("Continuing: confirmation, identity and name — about a minute. Do not close evolite."),
-            );
+            pending_notice(ui, a, tr!("Continuing: confirmation, identity and name — about a minute. Do not close evolite."));
         }
         let ask = password_asked(cx.snap) && !form.waiting();
         // BUG-97: the made identity's credits have to carry the name again; only known for
@@ -1351,7 +1295,7 @@ fn resume_card(
                 dash(needed),
                 has
             );
-            ui.add(crate::components::para(&text, 13.0, Weight::Regular, p.muted));
+            ui.add(crate::components::muted_para(&p, &text, 13.0));
             if let Some(id) = unfinished.identity.as_ref()
                 && button(ui, a, tr!("Top up"), ButtonKind::Secondary, None).clicked()
             {
@@ -1362,7 +1306,7 @@ fn resume_card(
         let entered = form.flow.password.field(ui, &p, "resume-identity-password", ask);
         let ready = !form.waiting() && form.flow.password.ready(ask) && !shown_short;
         let label = if form.waiting() { tr!("Continuing…") } else { tr!("Continue") };
-        if button_enabled(ui, a, label, ButtonKind::Primary, None, ready).clicked()
+        if primary_if(ui, a, label, ready).clicked()
             || (entered && ready)
         {
             let command = form.flow.command(Spend::ResumeIdentity, ask, ());

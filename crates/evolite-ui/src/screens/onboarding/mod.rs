@@ -18,7 +18,7 @@ use restore::{found, restore};
 use sync::sync;
 
 use super::txt;
-use crate::components::{Assets, ButtonKind, button, button_enabled, network_chip};
+use crate::components::{Assets, ButtonKind, button, network_chip, primary_if};
 use crate::context::Ctx;
 use crate::icons::Logo;
 use crate::theme::{Palette, Weight, mono, sans};
@@ -416,7 +416,7 @@ fn heading(ui: &mut Ui, p: &Palette, title: &str, lead: &str) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
         ui.label(txt(title, 28.0, Weight::Bold, p.text));
-        ui.add(crate::components::para(lead, 15.0, Weight::Regular, p.muted).line_height(22.5));
+        ui.add(crate::components::muted_para(p, lead, 15.0).line_height(22.5));
     });
 }
 
@@ -434,7 +434,7 @@ fn actions(
             out.0 = button(ui, a, label, ButtonKind::Ghost, None).clicked();
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            out.1 = button_enabled(ui, a, primary, ButtonKind::Primary, None, enabled).clicked();
+            out.1 = primary_if(ui, a, primary, enabled).clicked();
         });
     });
     out

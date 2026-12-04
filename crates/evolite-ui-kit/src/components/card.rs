@@ -133,7 +133,7 @@ pub fn kv_row_in(
 
 /// A row's value: in mono, its words in Inter ([`with_figures`], BUG-154) — «@satoshi ·
 /// credits»; in another font, as [`paint_text`] draws it.
-pub(crate) fn paint_value(
+pub fn paint_value(
     ui: &Ui,
     pos: egui::Pos2,
     anchor: Align2,
@@ -174,7 +174,7 @@ pub fn kv_row_eye_in(
     let p = a.p;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        ui.label(txt(label, 13.0, Weight::Regular, p.muted));
+        ui.label(muted_txt(&p, label, 13.0));
         amount_toggle(ui, a, true);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.label(
@@ -441,7 +441,7 @@ fn list_card_framed(
         ui.set_width(inner(width, 20));
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.horizontal(|ui| {
-            ui.label(txt(title, 15.0, Weight::SemiBold, p.text));
+            ui.label(semibold_txt(&p, title, 15.0));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 right(ui, a);
                 ui.label(txt(note, 13.0, Weight::Medium, p.muted));

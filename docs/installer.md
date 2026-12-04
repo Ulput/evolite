@@ -18,7 +18,7 @@ The installer had to do three things the usual tools make hard:
   separate confirmation before the data goes.
 
 Built from evolite's own parts — the palette, the fonts, `i18n` (catalog per language) and the
-right-to-left mirror (`rtl.rs`) — the installer looks and reads like the app, in every
+right-to-left mirror (`rtl.rs`), shared by path from `evolite-ui-kit` — the installer looks and reads like the app, in every
 language, with no second toolchain in the build. The cost is code we keep ourselves: shortcuts
 (COM `IShellLinkW`), the «Installed apps» entry, the folder picker. These are small and per user.
 

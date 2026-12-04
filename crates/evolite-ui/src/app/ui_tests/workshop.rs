@@ -5,7 +5,7 @@
 use super::*;
 
 /// Types `text` into the field named `label`: focused first, as a person clicks into it.
-fn type_into(kit: &mut Kit, label: &str, text: &str) {
+fn type_text_into(kit: &mut Kit, label: &str, text: &str) {
     kit.get_by_role_and_label(Role::TextInput, label).click();
     kit.run_steps(2);
     kit.get_by_role_and_label(Role::TextInput, label)
@@ -107,7 +107,7 @@ fn a_link_in_the_name_stops_the_check() {
     wait_for(&mut kit, "W1", |kit| has_text(kit, "NFT collection"));
     button(&kit, "Create NFT").click();
     wait_for(&mut kit, "W2", |kit| has_text(kit, "New NFT collection"));
-    type_into(&mut kit, "Collection name", "Pins at pins.example.com");
+    type_text_into(&mut kit, "Collection name", "Pins at pins.example.com");
     kit.run_steps(3);
     assert!(
         has_text(
@@ -129,8 +129,8 @@ fn a_collection_is_checked_signed_and_opened() {
     wait_for(&mut kit, "W1", |kit| has_text(kit, "Seasons of the city"));
     button(&kit, "Create NFT").click();
     wait_for(&mut kit, "W2", |kit| has_text(kit, "Collection rules"));
-    type_into(&mut kit, "Collection name", "Dash Pins");
-    type_into(
+    type_text_into(&mut kit, "Collection name", "Dash Pins");
+    type_text_into(
         &mut kit,
         "Belongs to a contract · optional",
         "7Yowk46VwwHqmD5yZyyygggh937aP6h2UW7aQWBdWpM5",
@@ -220,7 +220,7 @@ fn new_model_with(kit: &mut Kit, name: &str, file: Vec<u8>) {
         .unwrap() = Some((name.into(), file));
     button(kit, "Choose a file").click();
     wait_for(kit, "the file", |kit| has_words(kit, name));
-    type_into(kit, "Model name", "Orange pin");
+    type_text_into(kit, "Model name", "Orange pin");
 }
 
 /// UC-5a, AC-A19 (on the demo's quick copy): a PNG over the record's room gets the offer, not
@@ -277,7 +277,7 @@ fn a_model_file_and_a_wrong_name_are_said() {
 }
 
 /// The `tr!` strings of `source`, as written (escapes kept as they are; none here need them).
-fn marked(source: &str) -> Vec<String> {
+fn tr_marked(source: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = source;
     while let Some(at) = rest.find("tr!(") {
@@ -304,7 +304,7 @@ fn no_workshop_string_promises_a_refund() {
         include_str!("../../screens/workshop/collection_page.rs"),
         include_str!("../../screens/workshop/new_model.rs"),
     ];
-    let keys: Vec<String> = sources.iter().flat_map(|s| marked(s)).collect();
+    let keys: Vec<String> = sources.iter().flat_map(|s| tr_marked(s)).collect();
     assert!(keys.len() > 80, "{} strings found", keys.len());
     let only_negated = |text: &str, word: &str, not: &str| {
         text.match_indices(word)
@@ -572,7 +572,7 @@ fn giving_copies_is_one_series_with_one_check() {
     kit.key_press(egui::Key::Backspace);
     kit.get_by_role_and_label(Role::TextInput, "How many")
         .type_text("2");
-    type_into(&mut kit, "Recipient", "@alice");
+    type_text_into(&mut kit, "Recipient", "@alice");
     wait_for_plan(&mut kit, "2 records");
     assert!(
         has_words(&kit, "you cannot take a gift back")
@@ -665,7 +665,7 @@ fn a_check_said_not_synced_is_asked_again() {
     button(&kit, "Create NFT").click();
     wait_for(&mut kit, "W2", |kit| has_text(kit, "Collection rules"));
     // The demo answers this name «not synced» once.
-    type_into(&mut kit, "Collection name", "Sync pending");
+    type_text_into(&mut kit, "Collection name", "Sync pending");
     wait_for(&mut kit, "the «not synced» answer", |kit| {
         has_words(kit, "wait for the sync to finish")
     });
@@ -692,7 +692,7 @@ fn the_price_says_it_is_being_calculated() {
     wait_for(&mut kit, "W1", |kit| has_text(kit, "Seasons of the city"));
     button(&kit, "Create NFT").click();
     wait_for(&mut kit, "W2", |kit| has_text(kit, "Collection rules"));
-    type_into(&mut kit, "Collection name", "Dash Pins");
+    type_text_into(&mut kit, "Collection name", "Dash Pins");
     // The form rests 0.6 s before it asks: the price is coming, and says so.
     assert!(has_words(&kit, "Calculating…"), "{:?}", painted_texts(&kit));
     wait_for(&mut kit, "the price", |kit| has_words(kit, "≈ 0.19"));
@@ -935,34 +935,6 @@ fn a_gift_series_is_one_line_in_history_and_recent() {
     wait_for(&mut kit, "«Recent»", |kit| {
         has_words(kit, "Given 1 “Winter tram”")
     });
-}
-
-/// Types `text` into the field named `label` in place of what it holds.
-fn retype(kit: &mut Kit, label: &str, text: &str) {
-    kit.get_by_role_and_label(Role::TextInput, label).click();
-    kit.run_steps(2);
-    for _ in 0..12 {
-        kit.key_press(egui::Key::Backspace);
-    }
-    kit.get_by_role_and_label(Role::TextInput, label)
-        .type_text(text);
-    kit.run_steps(2);
-}
-
-/// The password typed and the window's main button pressed.
-fn sign(kit: &mut Kit, label: &str) {
-    // A tall window scrolls at the kit's size: the field brought into view, or the click
-    // misses it and the password is never typed.
-    kit.get_by_role(Role::PasswordInput).scroll_to_me();
-    kit.run_steps(3);
-    kit.get_by_role(Role::PasswordInput).click();
-    kit.run_steps(2);
-    kit.get_by_role(Role::PasswordInput).type_text("demo");
-    kit.run_steps(2);
-    wait_for(kit, "the button", |kit| {
-        !button(kit, label).accesskit_node().is_disabled()
-    });
-    button(kit, label).click();
 }
 
 /// The model page with its numbers and its «Prices» read.
@@ -1308,8 +1280,8 @@ fn a_main_contract_not_read_keeps_the_fee_and_says_why() {
     wait_for(&mut kit, "W1", |kit| has_text(kit, "Seasons of the city"));
     button(&kit, "Create NFT").click();
     wait_for(&mut kit, "W2", |kit| has_text(kit, "Collection rules"));
-    type_into(&mut kit, "Collection name", "Dash Pins");
-    type_into(
+    type_text_into(&mut kit, "Collection name", "Dash Pins");
+    type_text_into(
         &mut kit,
         "Belongs to a contract · optional",
         "UnreadWHqD5yZyyygggh937aP6h2UW7aQWBdWpM5",

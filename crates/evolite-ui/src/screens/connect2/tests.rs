@@ -210,11 +210,11 @@ fn each_refusal_says_nothing_was_spent() {
         R::OldNetwork,
         R::Malformed,
     ] {
-        let (title, body, hint) = refusal_words(&why, "Yappr");
+        let RefusalWords { title, body, hint } = refusal_words(&why, "Yappr");
         assert!(!title.is_empty() && !body.is_empty(), "{why:?}");
         assert!(hint.contains("Nothing was spent"), "{why:?}: {hint}");
     }
-    let (_, body, _) = refusal_words(&R::Version { v: "1".into() }, "Yappr");
+    let RefusalWords { body, .. } = refusal_words(&R::Version { v: "1".into() }, "Yappr");
     assert!(body.contains("(v=1)"), "{body}");
 }
 
@@ -401,7 +401,7 @@ fn a_failed_read_says_which_by_its_id() {
             details: "decoding".into(),
             link: "dashpay://connect?v=2".into(),
         };
-        let (title, body, hint) = refusal_words(&why, "Yappr");
+        let RefusalWords { title, body, hint } = refusal_words(&why, "Yappr");
         assert_eq!(title, "Could not read the app's request");
         assert!(body.contains(says), "{stage:?}: {body}");
         assert!(body.contains(id), "the whole id: {body}");
@@ -424,7 +424,7 @@ fn a_contract_is_called_newer_only_when_its_answer_was_not_taken() {
             },
             "Yappr",
         )
-        .1
+        .body
     };
     assert!(
         words(true).contains("newer than this version"),

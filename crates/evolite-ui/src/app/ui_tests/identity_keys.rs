@@ -6,7 +6,7 @@ use super::*;
 use crate::screens::Screen;
 
 /// The table's row of key `id`: its words read whole start with «{id} · ».
-fn row(kit: &Kit, id: u32) -> egui::Rect {
+fn key_row(kit: &Kit, id: u32) -> egui::Rect {
     let start = format!("{id} · ");
     kit.query_all_by(|n| {
         n.role() == Role::Label
@@ -19,7 +19,7 @@ fn row(kit: &Kit, id: u32) -> egui::Rect {
 }
 
 /// The words of key `id`'s row, read whole.
-fn row_words(kit: &Kit, id: u32) -> String {
+fn key_row_words(kit: &Kit, id: u32) -> String {
     let start = format!("{id} · ");
     let node = kit
         .query_all_by(|n| {
@@ -37,11 +37,6 @@ fn row_words(kit: &Kit, id: u32) -> String {
     }
 }
 
-fn link_to(kit: &Kit, place: &str) -> bool {
-    kit.query_by_role_and_label(Role::Link, &format!("Back: {place}"))
-        .is_some()
-}
-
 /// The demo's identity: its keys one row each, by number, the disabled key 5 after the others;
 /// whose each key is and its state in words.
 #[test]
@@ -55,32 +50,32 @@ fn every_key_has_a_row_and_the_disabled_one_comes_last() {
     assert!(has_text(&kit, "All keys"));
     let tops: Vec<f32> = [0, 1, 2, 3, 4, 6, 5]
         .iter()
-        .map(|id| row(&kit, *id).top())
+        .map(|id| key_row(&kit, *id).top())
         .collect();
     assert!(
         tops.windows(2).all(|w| w[0] < w[1]),
         "by number, the disabled last: {tops:?}"
     );
     assert!(
-        row_words(&kit, 0).contains("this wallet's"),
+        key_row_words(&kit, 0).contains("this wallet's"),
         "{}",
-        row_words(&kit, 0)
+        key_row_words(&kit, 0)
     );
-    assert!(row_words(&kit, 0).ends_with("active"));
+    assert!(key_row_words(&kit, 0).ends_with("active"));
     assert!(
-        row_words(&kit, 3).contains("app Yappr"),
+        key_row_words(&kit, 3).contains("app Yappr"),
         "{}",
-        row_words(&kit, 3)
-    );
-    assert!(
-        row_words(&kit, 6).contains("Encryption · DashPay"),
-        "{}",
-        row_words(&kit, 6)
+        key_row_words(&kit, 3)
     );
     assert!(
-        row_words(&kit, 5).contains("disabled "),
+        key_row_words(&kit, 6).contains("Encryption · DashPay"),
         "{}",
-        row_words(&kit, 5)
+        key_row_words(&kit, 6)
+    );
+    assert!(
+        key_row_words(&kit, 5).contains("disabled "),
+        "{}",
+        key_row_words(&kit, 5)
     );
 }
 
@@ -315,17 +310,6 @@ fn key_now(kit: &Kit, id: u32) -> Option<evolite_api::IdentityKey> {
         .cloned()
 }
 
-/// Types `password` into the open change dialog and presses its main button `act`.
-fn confirm(kit: &mut Kit, password: &str, act: &str) {
-    // BUG-298: after the last sign-in key's warning its button is gone: the field is clicked.
-    kit.get_by_role(Role::PasswordInput).click();
-    kit.run_steps(2);
-    kit.get_by_role(Role::PasswordInput).type_text(password);
-    kit.run_steps(3);
-    button(kit, act).click();
-    kit.run_steps(2);
-}
-
 /// K3, R-3, R-4, R-6: «Disable key…» says what stops working and that it is for good; a wrong
 /// password keeps the dialog; the right one disables the key and K1 says the keys changed.
 #[test]
@@ -535,12 +519,12 @@ fn another_wallets_encryption_key_is_not_dashpays() {
         }
     };
     show_edited(&mut kit, 2, "key 6 another wallet's", theirs, |k| {
-        row_words(k, 6).contains("another wallet")
+        key_row_words(k, 6).contains("another wallet")
     });
     assert!(
-        row_words(&kit, 6).contains("Encryption · unbound"),
+        key_row_words(&kit, 6).contains("Encryption · unbound"),
         "{}",
-        row_words(&kit, 6)
+        key_row_words(&kit, 6)
     );
     kit.get_by_role_and_label(Role::Button, "Key 6 — actions")
         .click();

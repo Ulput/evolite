@@ -2,7 +2,9 @@
 
 use super::txt;
 use super::{Flow, Onboarding, Step, actions, heading};
-use crate::components::{Assets, card, inner, notice, segmented, text_action};
+use crate::components::{
+    Assets, card, danger_txt, info_notice, inner, muted_txt, segmented, text_action,
+};
 use crate::context::Ctx;
 use crate::theme::{Weight, mono, sans};
 use egui::{
@@ -65,20 +67,18 @@ pub(super) fn restore(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, o: &mut Onboard
 
     paste_row(ui, a, o);
     if o.paste_error {
-        ui.label(txt(
+        ui.label(danger_txt(
+            &p,
             tr!("The clipboard holds no phrase of 12 or 24 words"),
             12.0,
-            Weight::Regular,
-            p.danger,
         ));
     }
     // SEC-2 B4: the phrase pasted is not left on the clipboard.
     if o.paste_wiped {
-        ui.label(txt(
+        ui.label(muted_txt(
+            &p,
             tr!("The phrase was taken off the clipboard."),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
     }
 
@@ -91,17 +91,15 @@ pub(super) fn restore(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, o: &mut Onboard
     let refs: Vec<&str> = words.iter().map(String::as_str).collect();
     let result = bip39::check(&refs);
     phrase_problem(ui, &p, &result, &words, filled);
-    notice(
+    info_notice(
         ui,
         a,
-        "info",
-        p.muted,
         tr!(
             "Words are checked against the BIP39 word list, the checksum after the last word. evolite shows the addresses, identities and names it found on the next step."
         ),
     );
     if let Some(error) = &o.error {
-        ui.label(txt(error, 12.0, Weight::Regular, p.danger));
+        ui.label(danger_txt(&p, error, 12.0));
     }
     // FEAT-0041 R-1: always there, the switch on or off (analyst-158); not in the import from
     // DashPay, whose Android app has none.
@@ -293,14 +291,13 @@ fn suggestions(ui: &mut Ui, o: &mut Onboarding, p: &crate::theme::Palette, read:
                 Layout::left_to_right(Align::Center),
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    ui.label(txt(
+                    ui.label(muted_txt(
+                        &p,
                         &format!(
                             tr!("Suggestions for no. {} (Enter takes the first):"),
                             i + 1
                         ),
                         13.0,
-                        Weight::Regular,
-                        p.muted,
                     ));
                     for (n, hint) in hints.into_iter().enumerate() {
                         let font = mono(13.0, Weight::Medium);
@@ -393,19 +390,17 @@ fn phrase_problem(
         (Err(bip39::PhraseError::UnknownWord(i)), filled)
             if !words[*i].is_empty() && (filled || bip39::suggest(&words[*i], 1).is_empty()) =>
         {
-            ui.label(txt(
+            ui.label(danger_txt(
+                &p,
                 &format!(tr!("Word no. {} is not in the BIP39 word list"), i + 1),
                 12.0,
-                Weight::Regular,
-                p.danger,
             ));
         }
         (Err(bip39::PhraseError::Checksum), true) => {
-            ui.add(crate::components::para(
+            ui.add(crate::components::danger_para(
+                &p,
                 tr!("The checksum does not match: check the order and spelling of the words"),
                 12.0,
-                Weight::Regular,
-                p.danger,
             ));
         }
         _ => {}
@@ -577,8 +572,14 @@ pub(super) fn found(ui: &mut Ui, a: &mut Assets, o: &mut Onboarding) {
             let (rect, _) =
                 ui.allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::hover());
             let cy = rect.center().y;
-            let boxr = Rect::from_min_size(pos2(rect.left() + 18.0, cy - 18.0), vec2(36.0, 36.0));
-            crate::components::paint_icon_box(ui, a, boxr, 10, icon, 18.0, p.text);
+            let boxr = crate::components::icon_tile(
+                ui,
+                a,
+                pos2(rect.left() + 18.0, cy - 18.0),
+                crate::components::Tile::Row,
+                icon,
+                p.text,
+            );
             let x = boxr.right() + 14.0;
             // BUG-348: the identity's id ends before the amount — shortened in its middle to
             // what is left of the row («8rd3…J38R» at the least), as in the identity lists.
@@ -643,11 +644,9 @@ pub(super) fn found(ui: &mut Ui, a: &mut Assets, o: &mut Onboarding) {
     });
     // Nothing to agree to any more: the coins are not lost, only apart (FEAT-0030 R1).
     if scan.coinjoin.is_some() {
-        notice(
+        info_notice(
             ui,
             a,
-            "info",
-            p.muted,
             tr!(
                 "Mixed coins will be shown apart, on the “Mixed” tile, and you can spend them. evolite does not mix coins yet."
             ),

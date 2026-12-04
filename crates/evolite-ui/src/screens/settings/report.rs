@@ -4,8 +4,9 @@
 //! Nothing private goes in but what the person types — and a phrase is refused even then.
 
 use crate::components::{
-    Assets, ButtonKind, FieldKind, button, button_enabled, button_row, checkbox, dialog,
-    field_label, notice, segmented, text_area, text_field,
+    Assets, ButtonKind, Dialog, DialogFooter, FieldKind, Pressed, button, button_enabled,
+    button_row, checkbox, confirmed_notice, error_notice, field_label, notice, primary_if,
+    segmented, text_area, text_field,
 };
 use crate::context::Ctx;
 use crate::theme::type_scale::{SMALL, UI};
@@ -351,35 +352,26 @@ pub fn report_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut Repor
     let system = system(cx, a.p.dark, scale);
     // The title, the buttons, a notice and the margins take about this much.
     let room = (ui.ctx().content_rect().height() - 230.0).max(140.0);
-    dialog(
-        ui,
-        a,
-        "report",
-        "help",
-        tr!("Report a problem"),
-        560.0,
-        |ui, a| {
-            if form.letter {
-                letter_step(ui, a, form, &system, room)
-            } else {
-                fields_step(ui, a, form, room)
-            }
-        },
-    )
+    Dialog::titled("report", "help", tr!("Report a problem"), 560.0).show_middle(ui, a, |ui, a| {
+        if form.letter {
+            letter_step(ui, a, form, &system, room)
+        } else {
+            fields_step(ui, a, form, room)
+        }
+    })
 }
 
 /// The phrase warning under either step; whether a phrase was found.
 fn phrase_notice(ui: &mut Ui, a: &mut Assets, form: &ReportForm) -> bool {
     let phrase = form.holds_phrase();
     if phrase {
-        notice(
+        error_notice(
             ui,
             a,
-            "warning",
-            a.p.danger,
             tr!(
                 "The text seems to contain words of a recovery phrase. Remove them — such a report cannot be sent."
             ),
+            None,
         );
     }
     phrase
@@ -431,24 +423,16 @@ fn fields_step(ui: &mut Ui, a: &mut Assets, form: &mut ReportForm, room: f32) ->
             });
     let phrase = phrase_notice(ui, a, form);
     let ready = !form.summary.trim().is_empty() && !phrase;
-    button_row(ui, |ui| {
-        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-            close = true;
-        }
-        if button_enabled(
-            ui,
-            a,
-            tr!("Next: review the email"),
-            ButtonKind::Primary,
-            None,
-            ready,
-        )
-        .clicked()
-        {
-            form.letter = true;
-            form.done = None;
-        }
-    });
+    let pressed = DialogFooter::new(tr!("Cancel"), tr!("Next: review the email"))
+        .ready(ready)
+        .show(ui, a);
+    if pressed == Pressed::Cancel {
+        close = true;
+    }
+    if pressed == Pressed::Action {
+        form.letter = true;
+        form.done = None;
+    }
     close
 }
 
@@ -512,8 +496,8 @@ fn letter_step(
         });
     let phrase = phrase_notice(ui, a, form);
     match &form.done {
-        Some(Ok(what)) => notice(ui, a, "confirmed", p.accent, what),
-        Some(Err(why)) => notice(ui, a, "warning", p.danger, why),
+        Some(Ok(what)) => confirmed_notice(ui, a, what),
+        Some(Err(why)) => error_notice(ui, a, why, None),
         None => {}
     }
     let ready = !form.summary.trim().is_empty() && !phrase;
@@ -552,16 +536,7 @@ fn letter_step(
                 },
             );
         }
-        if button_enabled(
-            ui,
-            a,
-            tr!("Open in email"),
-            ButtonKind::Primary,
-            None,
-            ready,
-        )
-        .clicked()
-        {
+        if primary_if(ui, a, tr!("Open in email"), ready).clicked() {
             form.done = Some(open(&mailto(&subject, &body)).map(|()| {
                 tr!("The email is open in your mail app: check it and press “Send”.").to_string()
             }));

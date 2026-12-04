@@ -7,7 +7,7 @@ const LINK: &str = "imgur.com, opens in the browser";
 const PAGE: &str = "This is a link to an Imgur page";
 
 /// The form's link as typed now.
-fn typed(kit: &Kit) -> String {
+fn typed_url(kit: &Kit) -> String {
     kit.state()
         .identity
         .editing
@@ -66,7 +66,7 @@ fn a_page_link_warns_and_the_direct_link_replaces_it() {
         "and R-5"
     );
     click_words_of(&mut kit, "Use the direct link");
-    assert_eq!(typed(&kit), "https://i.imgur.com/MXLYfwq.png");
+    assert_eq!(typed_url(&kit), "https://i.imgur.com/MXLYfwq.png");
     let form = kit.state().identity.editing.as_ref().unwrap();
     assert!(
         !form.flow.waiting() && form.result.is_none(),
@@ -116,7 +116,7 @@ fn tab_reaches_the_link_and_the_direct_link() {
     tab(&mut kit, false);
     assert_eq!(focused(&kit).as_deref(), Some("Use the direct link"));
     enter(&mut kit);
-    assert_eq!(typed(&kit), "https://i.imgur.com/MXLYfwq.png");
+    assert_eq!(typed_url(&kit), "https://i.imgur.com/MXLYfwq.png");
 }
 
 /// AC-T4, AC-A6: in Arabic the warning is there and the field's address is kept as typed (left
@@ -130,7 +130,7 @@ fn in_arabic_the_page_link_warns_and_the_address_is_not_mirrored() {
         has_words(&kit, "هذا رابط لصفحة على Imgur"),
         "the warning in Arabic"
     );
-    assert_eq!(typed(&kit), "https://imgur.com/a/Xq3b9Tz");
+    assert_eq!(typed_url(&kit), "https://imgur.com/a/Xq3b9Tz");
     assert!(
         kit.query_all(By::new().value("https://imgur.com/a/Xq3b9Tz"))
             .next()

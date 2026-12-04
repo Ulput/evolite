@@ -7,7 +7,7 @@
 //! is what the row shows: the half asked for is shown only until the answer, and a refusal puts
 //! the row back with the reason under it.
 
-use crate::components::{Assets, ButtonKind, Part, button, dialog_with_footer, para};
+use crate::components::{Assets, ButtonKind, Dialog, Part, button, muted_para, para};
 use crate::csv_export::TaxCategory;
 use crate::theme::{Weight, mono, sans};
 use egui::{Align, Align2, CornerRadius, Layout, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
@@ -186,7 +186,7 @@ pub fn tax_row(
                 });
             }
             None => {
-                ui.add(para(caption(shown), 12.0, Weight::Regular, p.muted));
+                ui.add(muted_para(&p, caption(shown), 12.0));
             }
         }
     });
@@ -338,27 +338,20 @@ pub fn explainer(ui: &mut Ui, a: &mut Assets) {
     if !explainer_open(ui.ctx()) {
         return;
     }
-    let closed = dialog_with_footer(
-        ui,
-        a,
-        "tax-explainer",
-        "help",
-        tr!("Tax category"),
-        440.0,
-        |ui, a, part| {
+    let shell = Dialog::titled("tax-explainer", "help", tr!("Tax category"), 440.0);
+    let closed = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
             match part {
                 // Not a dialog with a summary (BUG-249): never asked.
                 Part::Summary => false,
                 Part::Middle => {
                     ui.spacing_mut().item_spacing.y = 12.0;
-                    ui.add(para(
+                    ui.add(muted_para(
+                        &p,
                         tr!(
                             "The category goes to the “Transaction Type” column of the CSV file, as in DashPay. A tax service uses it to tell income from moving your own money."
                         ),
                         13.0,
-                        Weight::Regular,
-                        p.muted,
                     ));
                     for (category, meaning) in [
                         (
@@ -396,7 +389,7 @@ pub fn explainer(ui: &mut Ui, a: &mut Assets) {
                                         .color(p.muted),
                                 );
                             });
-                            ui.add(para(meaning, 12.0, Weight::Regular, p.muted));
+                            ui.add(muted_para(&p, meaning, 12.0));
                         });
                     }
                     crate::components::notice(
@@ -419,8 +412,7 @@ pub fn explainer(ui: &mut Ui, a: &mut Assets) {
                     close
                 }
             }
-        },
-    );
+        });
     // Over the card (which is held meanwhile), Escape is this window's: egui's own check of the
     // top modal does not see a window drawn inside another one's frame.
     let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));

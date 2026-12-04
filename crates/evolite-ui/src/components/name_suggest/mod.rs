@@ -383,7 +383,7 @@ impl NameSuggest {
                     if spin {
                         ui.add(egui::Spinner::new().size(12.0).color(p.muted));
                     }
-                    ui.label(txt(&text, size, Weight::Regular, p.muted));
+                    ui.label(muted_txt(p, &text, size));
                 });
             });
     }

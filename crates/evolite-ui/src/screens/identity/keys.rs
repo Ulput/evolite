@@ -4,7 +4,7 @@
 //! K1, Y1, round 2 and 3).
 
 use super::*;
-use crate::screens::txt;
+use crate::components::{danger_txt, info_notice, muted_txt, semibold_txt};
 use evolite_api::{IdentityKey, KeyLevel, KeyOwner, KeyPurpose};
 
 /// DashPay's data contract, the same on every network: a key bound to it is DashPay's.
@@ -320,14 +320,7 @@ pub fn identity_keys(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Keys
                 && id
                     .active_keys()
                     .any(|k| k.level == KeyLevel::Master && k.owner == KeyOwner::This);
-            let add = crate::components::button_enabled(
-                ui,
-                a,
-                tr!("+ Add a key"),
-                ButtonKind::Primary,
-                None,
-                ours,
-            );
+            let add = crate::components::primary_if(ui, a, tr!("+ Add a key"), ours);
             if !id.read {
                 add.clone().on_disabled_hover_text(waiting_for_the_read(id));
             }
@@ -351,12 +344,7 @@ pub fn identity_keys(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Keys
                 state.open_change(KeyChange::new(ChangeKind::ReplaceMaster));
             }
         });
-        ui.label(txt(
-            &state.read_words(cx.now),
-            12.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        ui.label(muted_txt(&p, &state.read_words(cx.now), 12.0));
     });
     // K7: an identity made elsewhere without encryption keys gets DashPay's pair here (AC-D8).
     if needs_dashpay(id) && enable_dashpay_card(ui, a, id, &me, &cx.wallet().fees) {
@@ -385,7 +373,7 @@ pub fn identity_keys(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Keys
     card(&p, Margin::same(20)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 0.0;
-        ui.label(txt(tr!("All keys"), 16.0, Weight::SemiBold, p.text));
+        ui.label(semibold_txt(&p, tr!("All keys"), 16.0));
         ui.add_space(12.0);
         if let Some(more) = key_table(ui, a, &id.keys, cx.now) {
             state.menu = match state.menu {
@@ -428,18 +416,15 @@ pub fn identity_keys(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Keys
     }
     super::resend::window(ui, a, cx, &mut state.resend, &id.id);
     if id.keys.iter().any(|k| k.owner == KeyOwner::Unknown) {
-        ui.label(txt(
+        ui.label(muted_txt(
+            &p,
             tr!("Whose a key is shows when the wallet is open."),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
     }
-    notice(
+    info_notice(
         ui,
         a,
-        "info",
-        p.muted,
         tr!(
             "A key is never deleted — only disabled, for good. evolite derives new keys from this wallet's phrase; another key cannot be entered."
         ),
@@ -491,7 +476,7 @@ pub fn enable_dashpay_card(
             )
             .into(),
         };
-        ui.add(crate::components::para(&why, 13.0, Weight::Regular, p.muted).line_height(18.0));
+        ui.add(crate::components::muted_para(&p, &why, 13.0).line_height(18.0));
         ui.horizontal(|ui| {
             // BUG-338: a key change waits for the identity's read.
             let enable = crate::components::button_enabled(
@@ -506,11 +491,10 @@ pub fn enable_dashpay_card(
                 enable.clone().on_disabled_hover_text(waiting_for_the_read(id));
             }
             clicked = enable.clicked();
-            ui.label(txt(
+            ui.label(muted_txt(
+                &p,
                 &format!(tr!("≈ {} in credits"), crate::format::amount(fee)),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
         });
     });
@@ -602,12 +586,7 @@ pub fn missing_keys_card(
         }
         if let Err(refusal) = &plan {
             ui.add(
-                crate::components::para(
-                    &evolite_core::key_refusal::words(refusal),
-                    13.0,
-                    Weight::Regular,
-                    p.muted,
-                )
+                crate::components::muted_para(&p, &evolite_core::key_refusal::words(refusal), 13.0)
                 .line_height(18.0),
             );
         }
@@ -648,14 +627,13 @@ pub fn missing_keys_card(
             }
         });
         if plan.is_ok() && short {
-            ui.label(txt(
+            ui.label(danger_txt(
+                &p,
                 &format!(
                     tr!("≈ {} of credits needed"),
                     crate::format::amount(fee)
                 ),
                 12.0,
-                Weight::Regular,
-                p.danger,
             ));
         }
     });
@@ -899,14 +877,37 @@ pub(crate) enum MenuItem {
 }
 
 impl MenuItem {
-    fn words(self, p: &crate::theme::Palette) -> (&'static str, &'static str, egui::Color32) {
+    fn words(self, p: &crate::theme::Palette) -> MenuWords {
         match self {
-            MenuItem::Show => ("key", tr!("Show the private key"), p.text),
-            MenuItem::Disable => ("trash", tr!("Disable key…"), p.danger),
-            MenuItem::ReplaceMaster => ("key", tr!("Replace the main key…"), p.text),
-            MenuItem::ReplaceDashPay => ("key", tr!("Replace the DashPay pair…"), p.text),
+            MenuItem::Show => MenuWords {
+                icon: "key",
+                label: tr!("Show the private key"),
+                color: p.text,
+            },
+            MenuItem::Disable => MenuWords {
+                icon: "trash",
+                label: tr!("Disable key…"),
+                color: p.danger,
+            },
+            MenuItem::ReplaceMaster => MenuWords {
+                icon: "key",
+                label: tr!("Replace the main key…"),
+                color: p.text,
+            },
+            MenuItem::ReplaceDashPay => MenuWords {
+                icon: "key",
+                label: tr!("Replace the DashPay pair…"),
+                color: p.text,
+            },
         }
     }
+}
+
+/// How a menu item is drawn: its icon, its words and their colour.
+struct MenuWords {
+    icon: &'static str,
+    label: &'static str,
+    color: egui::Color32,
 }
 
 /// What can be done with `key` (the designer's table): this wallet's acting keys are shown;
@@ -958,7 +959,7 @@ fn row_menu(
                     ui.set_width(238.0);
                     ui.spacing_mut().item_spacing.y = 0.0;
                     for item in items {
-                        let (icon, label, color) = item.words(&p);
+                        let MenuWords { icon, label, color } = item.words(&p);
                         let (row, resp) = ui.allocate_exact_size(vec2(238.0, 34.0), Sense::click());
                         crate::components::named(&resp, egui::WidgetType::Button, true, label);
                         if resp.hovered() {

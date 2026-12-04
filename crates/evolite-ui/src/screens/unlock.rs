@@ -133,7 +133,16 @@ pub fn unlock(
                 ui.allocate_ui_with_layout(
                     vec2(column, 0.0),
                     egui::Layout::top_down(egui::Align::Min),
-                    |ui| password_column(ui, a, cx, form, chosen, several, column, low, &gate),
+                    |ui| {
+                        let view = PasswordColumn {
+                            chosen,
+                            several,
+                            column,
+                            low,
+                            gate: &gate,
+                        };
+                        password_column(ui, a, cx, form, view);
+                    },
                 );
                 if !several {
                     ui.label(txt(
@@ -198,20 +207,37 @@ fn wallet_list(
     });
 }
 
+/// What the password column reads.
+#[derive(Clone, Copy)]
+struct PasswordColumn<'a> {
+    /// The wallet chosen in the list; it may be another than the open one.
+    chosen: Option<&'a WalletEntry>,
+    /// There are several wallets.
+    several: bool,
+    /// The column's width.
+    column: f32,
+    /// The window is below 640 px high.
+    low: bool,
+    /// The pause after wrong passwords.
+    gate: &'a secret_password::Gate,
+}
+
 /// The password's label and field, the pause or error lines under it, and «Open»: the
 /// password goes to the core from here.
-#[allow(clippy::too_many_arguments)]
 fn password_column(
     ui: &mut Ui,
     a: &mut Assets,
     cx: &mut Ctx,
     form: &mut UnlockForm,
-    chosen: Option<&WalletEntry>,
-    several: bool,
-    column: f32,
-    low: bool,
-    gate: &secret_password::Gate,
+    view: PasswordColumn<'_>,
 ) {
+    let PasswordColumn {
+        chosen,
+        several,
+        column,
+        low,
+        gate,
+    } = view;
     let p = a.p;
     let paused = gate.left;
     ui.spacing_mut().item_spacing.y = 6.0;

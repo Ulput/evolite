@@ -2,8 +2,8 @@
 //! the screens asked for, and what follows. The steps run in the order they always ran.
 
 use super::{
-    App, WalletBusy, advanced_to_tell, back, give_up_return, keys_gone, network, scrolled,
-    start_again, wallet_busy_indicator,
+    App, CoreSettings, WalletBusy, advanced_to_tell, back, give_up_return, keys_gone, network,
+    scrolled, start_again, wallet_busy_indicator,
 };
 use crate::components::txt;
 use crate::context::{Ctx, Pay, WalletRequest};
@@ -381,7 +381,12 @@ impl App {
             }
             self.core_told = Some(self.core_settings());
         } else if self.core_told != Some(self.core_settings()) {
-            let (fresh, currency, strangers, updates) = self.core_settings();
+            let CoreSettings {
+                fresh,
+                currency,
+                strangers,
+                updates,
+            } = self.core_settings();
             self.core.send(Command::ReceiveAddress { fresh });
             self.core.send(Command::FiatRate {
                 currency: currency.map(str::to_owned),
@@ -390,7 +395,12 @@ impl App {
             self.core.send(Command::StrangerPictures { on: strangers });
             // Р1: off, the check stops and what it learnt is forgotten at once.
             self.core.send(Command::CheckUpdate { on: updates });
-            self.core_told = Some((fresh, currency, strangers, updates));
+            self.core_told = Some(CoreSettings {
+                fresh,
+                currency,
+                strangers,
+                updates,
+            });
         }
         // FEAT-0040…0046: the core has the app's switch while the wallet is open; the lock turns
         // it off there and it stays off until the unlock (BUG-252), then it is said again — so
@@ -756,7 +766,7 @@ impl App {
                             tr!("Open the backup settings ›"),
                         )
                     } else {
-                        crate::components::notice(ui, a, "warning", a.p.danger, &line);
+                        crate::components::error_notice(ui, a, &line, None);
                         false
                     };
                     if open {

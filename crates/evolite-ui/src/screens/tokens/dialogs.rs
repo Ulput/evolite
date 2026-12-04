@@ -5,10 +5,12 @@
 
 use super::{TokensState, id_line, issuer, sender, shown_name, state};
 use crate::components::{
-    Assets, ButtonKind, FieldKind, Part, button, button_enabled, button_row, button_row_spend,
-    card, dialog_with_footer, field_label, kv_row, notice, password_asked, text_field, txt,
+    Assets, ButtonKind, Dialog, DialogFooter, FieldKind, Part, Pressed, button, button_enabled,
+    button_row, card, confirmed_notice, danger_txt, field_label, info_notice, kv_mono, kv_row,
+    muted_txt, notice, password_asked, semibold_txt, text_field, txt,
 };
 use crate::context::Ctx;
+use crate::format::{Precision, amount_as};
 use crate::theme::{Weight, mono, sans};
 use egui::{Align, Layout, Margin, Sense, Ui, vec2};
 use evolite_api::tokens::{TokenAmount, TokenInfo, TokenRefusal, TokenRow};
@@ -228,14 +230,9 @@ pub(super) fn send_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mu
     } else {
         tr!("Send a token")
     };
-    let closed = crate::components::dialog_with_summary(
-        ui,
-        a,
-        "token-send",
-        "token",
-        title,
-        dialog_width(ui),
-        |ui, a, part| {
+    let closed = crate::components::Dialog::titled("token-send", "token", title, dialog_width(ui))
+        .summary()
+        .show(ui, a, |ui, a, part| {
             // BUG-249: the review's summary, pinned over the password: the amount, the fee, what
             // is left after, and that it cannot be undone. The form (before «Check») has none.
             if part == Part::Summary {
@@ -259,8 +256,7 @@ pub(super) fn send_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mu
                 review_body(ui, &a.p, form, &view);
             }
             false
-        },
-    );
+        });
     if let Some(name) = resolve {
         form.checking = Some(name.clone());
         form.to_problem = None;
@@ -297,12 +293,11 @@ fn review_summary(ui: &mut Ui, a: &mut Assets, form: &mut SendState, view: &Send
         &crate::i18n::own(&with_name(amount, &row.info)),
         value.clone(),
     );
-    kv_row(
+    kv_mono(
         ui,
         &p,
         &format!(tr!("Fee, in credits of {}"), crate::i18n::own(from)),
-        &format!("≈ {}", crate::format::amount(fee)),
-        mono(13.0, Weight::Medium),
+        &amount_as(fee, Precision::About),
     );
     // FEAT-0057 П3: the credits now and after this write.
     crate::components::credits_after(
@@ -322,11 +317,9 @@ fn review_summary(ui: &mut Ui, a: &mut Assets, form: &mut SendState, view: &Send
         )),
         value,
     );
-    notice(
+    info_notice(
         ui,
         a,
-        "info",
-        p.muted,
         tr!(
             "The transfer cannot be undone. It and token balances are visible to everyone on the network."
         ),
@@ -347,33 +340,29 @@ fn form_footer(
 ) -> bool {
     let p = a.p;
     let mut close = false;
-    button_row(ui, |ui| {
-        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-            close = true;
+    let ready = view.problem.is_none()
+        && form.to_problem.is_none()
+        && form.checking.is_none()
+        && !form.to.trim().is_empty()
+        && view.amount.is_some_and(|a| a > 0);
+    let pressed = DialogFooter::new(tr!("Cancel"), tr!("Check"))
+        .ready(ready)
+        .show(ui, a);
+    if pressed == Pressed::Cancel {
+        close = true;
+    }
+    if pressed == Pressed::Action {
+        let to = form.to.trim().to_owned();
+        if to.starts_with('@') {
+            // The name is asked of the network before the review (R-3).
+            *resolve = Some(to);
+        } else {
+            form.recipient = Some((crate::text::whole(&to), to));
+            form.review = true;
         }
-        let ready = view.problem.is_none()
-            && form.to_problem.is_none()
-            && form.checking.is_none()
-            && !form.to.trim().is_empty()
-            && view.amount.is_some_and(|a| a > 0);
-        if button_enabled(ui, a, tr!("Check"), ButtonKind::Primary, None, ready).clicked() {
-            let to = form.to.trim().to_owned();
-            if to.starts_with('@') {
-                // The name is asked of the network before the review (R-3).
-                *resolve = Some(to);
-            } else {
-                form.recipient = Some((crate::text::whole(&to), to));
-                form.review = true;
-            }
-        }
-    });
+    }
     if form.checking.is_some() {
-        ui.label(txt(
-            tr!("Checking the recipient…"),
-            12.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        ui.label(muted_txt(&p, tr!("Checking the recipient…"), 12.0));
     }
     close
 }
@@ -401,7 +390,7 @@ fn review_footer(
         .filter(|_| !form.flow.password.is_wrong())
     {
         Some(Ok(())) => {
-            notice(ui, a, "confirmed", p.accent, tr!("The token is sent."));
+            confirmed_notice(ui, a, tr!("The token is sent."));
             button_row(ui, |ui| {
                 if button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked() {
                     close = true;
@@ -421,29 +410,22 @@ fn review_footer(
         ),
         None => {}
     }
-    button_row_spend(ui, |ui| {
-        if button(ui, a, tr!("Back"), ButtonKind::Ghost, None).clicked() {
-            form.review = false;
-            form.result = None;
-        }
-        let ready = !form.flow.waiting() && form.flow.password.ready(ask) && view.problem.is_none();
-        if button_enabled(
-            ui,
-            a,
-            tr!("Sign and send"),
-            ButtonKind::Primary,
-            None,
-            ready,
-        )
-        .clicked()
-        {
-            *send = Some(Spend::SendToken {
-                token_id: view.row.info.token_id.clone(),
-                to: to_id.clone(),
-                amount,
-            });
-        }
-    });
+    let ready = !form.flow.waiting() && form.flow.password.ready(ask) && view.problem.is_none();
+    let pressed = DialogFooter::new(tr!("Back"), tr!("Sign and send"))
+        .spend()
+        .ready(ready)
+        .show(ui, a);
+    if pressed == Pressed::Cancel {
+        form.review = false;
+        form.result = None;
+    }
+    if pressed == Pressed::Action {
+        *send = Some(Spend::SendToken {
+            token_id: view.row.info.token_id.clone(),
+            to: to_id.clone(),
+            amount,
+        });
+    }
     close
 }
 
@@ -486,18 +468,8 @@ fn token_card(ui: &mut Ui, p: &crate::theme::Palette, view: &SendView) {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                ui.label(txt(
-                    &state::name_in_text(&row.info),
-                    14.0,
-                    Weight::SemiBold,
-                    p.text,
-                ));
-                ui.label(txt(
-                    &id_line(&row.info, false),
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
+                ui.label(semibold_txt(p, &state::name_in_text(&row.info), 14.0));
+                ui.label(muted_txt(p, &id_line(&row.info, false), 12.0));
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(
@@ -505,7 +477,7 @@ fn token_card(ui: &mut Ui, p: &crate::theme::Palette, view: &SendView) {
                         .font(mono(13.0, Weight::Medium))
                         .color(p.text),
                 );
-                ui.label(txt(tr!("available"), 12.0, Weight::Regular, p.muted));
+                ui.label(muted_txt(p, tr!("available"), 12.0));
             });
         });
     });
@@ -558,12 +530,7 @@ fn amount_field(ui: &mut Ui, p: &crate::theme::Palette, form: &mut SendState, vi
             FieldKind::Amount,
             |ui| {
                 all = crate::components::mini_button(ui, p, tr!("Max")).clicked();
-                ui.label(txt(
-                    &state::name_in_text(&row.info),
-                    13.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
+                ui.label(muted_txt(p, &state::name_in_text(&row.info), 13.0));
             },
         );
         if all {
@@ -585,11 +552,10 @@ fn fee_line(ui: &mut Ui, a: &mut Assets, view: &SendView, top_up: &mut bool) {
     let number = mono(13.0, Weight::Medium);
     if view.problem == Some(state::FormProblem::NoCredits) {
         ui.horizontal_wrapped(|ui| {
-            ui.label(txt(
+            ui.label(danger_txt(
+                &p,
                 &problem_text(&state::FormProblem::NoCredits, &view.row.info, from),
                 12.0,
-                Weight::Regular,
-                p.danger,
             ));
             let link = ui.add(
                 egui::Label::new(txt(tr!("Top up"), 12.0, Weight::Medium, p.text).underline())
@@ -603,7 +569,7 @@ fn fee_line(ui: &mut Ui, a: &mut Assets, view: &SendView, top_up: &mut bool) {
             ui,
             &p,
             &format!(tr!("Fee, in credits of {}"), crate::i18n::own(from)),
-            &format!("≈ {}", crate::format::amount(fee)),
+            &amount_as(fee, Precision::About),
             number,
         );
         // FEAT-0057 П3: the credits now and after this write.
@@ -788,13 +754,8 @@ fn found_row(
         ui.vertical(|ui| {
             ui.set_max_width(words);
             ui.spacing_mut().item_spacing.y = 2.0;
-            ui.label(txt(
-                &state::name_in_text(info),
-                14.0,
-                Weight::SemiBold,
-                p.text,
-            ));
-            ui.label(txt(&id_line(info, false), 12.0, Weight::Regular, p.muted));
+            ui.label(semibold_txt(&p, &state::name_in_text(info), 14.0));
+            ui.label(muted_txt(&p, &id_line(info, false), 12.0));
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let right_side = ui.cursor().max.x;
@@ -805,12 +766,7 @@ fn found_row(
                     // BUG-238: in the list already — and one click away, not a dead end.
                     Listed::Shown => {
                         open = button(ui, a, tr!("Open"), ButtonKind::Secondary, None).clicked();
-                        ui.label(txt(
-                            tr!("Already in the list"),
-                            13.0,
-                            Weight::Regular,
-                            p.muted,
-                        ));
+                        ui.label(muted_txt(&p, tr!("Already in the list"), 13.0));
                     }
                     // Hidden by the person: «Hide» is not for good (architect, part 4).
                     Listed::Hidden => {
@@ -873,13 +829,9 @@ pub(super) fn add_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut
     let mut open: Option<String> = None;
     // Enter in the token's field, for the footer's «Find».
     let mut enter = false;
-    let closed = dialog_with_footer(
+    let closed = Dialog::titled("token-add", "token", tr!("Add a token"), dialog_width(ui)).show(
         ui,
         a,
-        "token-add",
-        "token",
-        tr!("Add a token"),
-        dialog_width(ui),
         |ui, a, part| {
             if part == Part::Footer {
                 // The footer (BUG-122): always in the window.
@@ -892,18 +844,17 @@ pub(super) fn add_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut
                         crate::text::error_details(e).as_deref(),
                     );
                 }
-                button_row(ui, |ui| {
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    let ready = !add.query.trim().is_empty() && add.asked.is_none();
-                    if button_enabled(ui, a, tr!("Find"), ButtonKind::Primary, None, ready)
-                        .clicked()
-                        || (enter && ready)
-                    {
-                        ask = add_command(&add.query);
-                    }
-                });
+                let ready = !add.query.trim().is_empty() && add.asked.is_none();
+                let pressed = DialogFooter::new(tr!("Cancel"), tr!("Find"))
+                    .ready(ready)
+                    .entered(enter)
+                    .show(ui, a);
+                if pressed == Pressed::Cancel {
+                    close = true;
+                }
+                if pressed == Pressed::Action {
+                    ask = add_command(&add.query);
+                }
                 return close;
             }
             ui.spacing_mut().item_spacing.y = 10.0;
@@ -934,7 +885,7 @@ pub(super) fn add_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut
             });
             match &add.found {
                 None if add.asked.is_some() => {
-                    ui.label(txt(tr!("Searching…"), 13.0, Weight::Regular, p.muted));
+                    ui.label(muted_txt(&p, tr!("Searching…"), 13.0));
                 }
                 Some(Ok(list)) => {
                     for (i, info) in list.iter().enumerate() {
