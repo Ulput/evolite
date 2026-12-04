@@ -6,14 +6,14 @@ use crate::components::text;
 use crate::components::{
     Assets, ButtonKind, Dialog, DialogFooter, FieldKind, Part, Pressed, button, button_row,
     confirmed_notice, error_notice, field_label, info_notice, notice, secret_password, text_action,
-    text_field,
+    text_field_secret,
 };
 use crate::context::Ctx;
 use crate::text;
 use crate::theme::Weight;
 use crate::theme::type_scale::{SMALL, UI};
 use egui::{Align, Layout, Ui};
-use evolite_api::{Command, CoreError, Password, Timestamp, Wallet, WalletOrigin};
+use evolite_api::{Command, CoreError, Timestamp, Wallet, WalletOrigin};
 use std::time::Duration;
 use zeroize::Zeroize;
 
@@ -355,16 +355,17 @@ pub(super) fn check_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mu
         });
     if ask {
         cx.send(Command::AskPhraseCheck {
-            password: Password::new(form.password.to_string()),
+            password: form.password.to_password(),
         });
         form.password.zeroize();
         form.waiting = true;
         form.error = None;
     }
     if let Some(picks) = check {
-        let passphrase = form
-            .passphrase_asked
-            .then(|| evolite_api::passphrase::Passphrase::new(form.passphrase.to_string()));
+        let passphrase = form.passphrase_asked.then(|| {
+            form.passphrase
+                .expose(|typed| evolite_api::passphrase::Passphrase::new(typed.clone()))
+        });
         cx.send(Command::CheckPhraseWords { picks, passphrase });
         form.passphrase.zeroize();
         form.waiting = true;
@@ -453,7 +454,7 @@ fn questions_step(
     a: &mut Assets,
     view: QuestionsView<'_>,
     picks: &mut [Option<usize>],
-    passphrase: &mut zeroize::Zeroizing<String>,
+    passphrase: &mut crate::secret::Secret<String>,
     reading: &mut crate::secret_words::Reading,
 ) -> (bool, Option<Vec<String>>) {
     let QuestionsView {
@@ -490,7 +491,7 @@ fn questions_step(
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             field_label(ui, &p, tr!("BIP-39 passphrase"));
-            text_field(
+            crate::components::text_field_secret(
                 ui,
                 &p,
                 "check-bip39",
@@ -588,7 +589,7 @@ fn password_step(
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
         field_label(ui, &p, tr!("Wallet password"));
-        if text_field(
+        if text_field_secret(
             ui,
             &p,
             "check-password",
@@ -736,7 +737,7 @@ fn phrase_footer(
         .clicked()
         {
             cx.send(Command::RevealPhrase {
-                password: Password::new(state.password.to_string()),
+                password: state.password.to_password(),
                 wallet: state.phrase_wallet.clone(),
             });
             state.revealed = None;
@@ -767,7 +768,7 @@ fn phrase_lines(
         ),
         None => field_label(ui, &p, tr!("Wallet password")),
     }
-    if text_field(
+    if text_field_secret(
         ui,
         &p,
         "phrase-password",
@@ -788,7 +789,8 @@ fn phrase_lines(
         }
         Some(Err(CoreError::WrongPassword)) => Some((tr!("Wrong password").to_string(), p.danger)),
         Some(Err(e)) => Some((crate::text::failed(tr!("It did not work"), e), p.danger)),
-        Some(Ok(phrase)) => Some((crate::i18n::phrase_word(&phrase.words().join(" ")), p.text)),
+        // The words are drawn below, never as an answer line: no copy of them here.
+        Some(Ok(_)) => None,
         None => None,
     };
     // BUG-228: the phrase is painted; its words reach the tree only with
@@ -838,7 +840,8 @@ fn revealed_words(
     reading: &mut crate::secret_words::Reading,
 ) {
     let p = a.p;
-    let words = phrase.words().join(" ");
+    // The words in one line for this call only, wiped when it ends.
+    let words = zeroize::Zeroizing::new(phrase.words().join(" "));
     let read = reading.showing(ui.ctx());
     let reader = crate::secret_words::screen_reader_running();
     if reader {

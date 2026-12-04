@@ -118,7 +118,7 @@ fn the_txid_buttons_of_an_operation_card_stand_apart() {
 fn a_wrong_password_and_enter_show_the_error_at_once() {
     let (_turn, mut kit) = demo_app("wallet-unlock", "en");
     // The preset types a password; from an empty field, as a person starts.
-    kit.state_mut().unlock.password.clear();
+    kit.state_mut().unlock.password.forget();
     kit.run_steps(3);
     let field = kit
         .query_all_by_role(Role::PasswordInput)

@@ -345,7 +345,7 @@ fn reading_off_and_hide_take_the_words_out_in_the_same_frame() {
 fn a_password_shown_stays_out_of_the_tree() {
     let (_turn, mut kit) = demo_app("phrase", "en");
     kit.run_steps(5);
-    kit.state_mut().settings.password = "zebra-walnut-7".to_string().into();
+    kit.state_mut().settings.password = crate::secret::Secret::new("zebra-walnut-7".into());
     kit.run_steps(2);
     // The field's «Show» (the page's «Show the phrase» row is behind the dialog).
     kit.query_all_by_role_and_label(Role::Button, "Show")
@@ -360,7 +360,7 @@ fn a_password_shown_stays_out_of_the_tree() {
     // The sign-in screen's own field (review r1, S1): its «Show» masks the same way.
     let (_turn, mut kit) = demo_app("unlock", "en");
     kit.run_steps(3);
-    kit.state_mut().unlock.password = "zebra-walnut-7".to_string().into();
+    kit.state_mut().unlock.password = crate::secret::Secret::new("zebra-walnut-7".into());
     kit.run_steps(2);
     kit.query_all_by_role_and_label(Role::Button, "Show")
         .last()

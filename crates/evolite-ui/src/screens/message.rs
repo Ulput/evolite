@@ -6,13 +6,13 @@
 
 use crate::components::{
     Assets, ButtonKind, Dialog, DialogFooter, FieldKind, Pressed, button, button_row, danger_txt,
-    field_label, muted_para, muted_txt, para, text_field, txt, warning_notice,
+    field_label, muted_para, muted_txt, para, text_field, text_field_secret, txt, warning_notice,
 };
 use crate::context::Ctx;
 use crate::theme::Weight;
 use egui::Ui;
-use evolite_api::{Command, CoreError, Password};
-use zeroize::Zeroizing;
+use evolite_api::{Command, CoreError};
+use std::sync::{Arc, Mutex};
 
 /// R-9: the most characters a message may have.
 const MESSAGE_MAX: usize = 10_000;
@@ -23,12 +23,14 @@ pub enum Tab {
     Check,
 }
 
-#[derive(Clone)]
-struct State {
+/// The window's state. Not `Clone`: it holds the password; egui's memory keeps it behind one
+/// [`Shared`], and closing the window takes that out, so the last owner drops it and the password
+/// is wiped.
+struct MessageState {
     tab: Tab,
     address: String,
     message: String,
-    password: Zeroizing<String>,
+    password: crate::secret::Secret<String>,
     waiting: bool,
     signed: Option<Result<String, String>>,
     check_address: String,
@@ -40,36 +42,39 @@ fn state_id() -> egui::Id {
     egui::Id::new("message-dialog")
 }
 
-fn get(ctx: &egui::Context) -> Option<State> {
-    ctx.data(|d| d.get_temp::<Option<State>>(state_id()))
-        .flatten()
+/// What egui's memory holds while the window is open; taken for one frame, never kept.
+type Shared = Arc<Mutex<MessageState>>;
+
+fn get(ctx: &egui::Context) -> Option<Shared> {
+    ctx.data(|d| d.get_temp::<Shared>(state_id()))
 }
 
-fn put(ctx: &egui::Context, state: Option<State>) {
-    ctx.data_mut(|d| d.insert_temp(state_id(), state));
+/// Runs `change` on the open window's state, if any.
+fn with_state(ctx: &egui::Context, change: impl FnOnce(&mut MessageState)) {
+    if let Some(shared) = get(ctx) {
+        change(&mut shared.lock().unwrap_or_else(|e| e.into_inner()));
+    }
 }
 
 /// Opens the window on `tab`, signing with `address` by default (the current receiving one).
 pub fn open(ctx: &egui::Context, tab: Tab, address: &str) {
-    put(
-        ctx,
-        Some(State {
-            tab,
-            address: address.to_owned(),
-            message: String::new(),
-            password: Zeroizing::new(String::new()),
-            waiting: false,
-            signed: None,
-            check_address: String::new(),
-            check_message: String::new(),
-            check_signature: String::new(),
-        }),
-    );
+    let state = MessageState {
+        tab,
+        address: address.to_owned(),
+        message: String::new(),
+        password: crate::secret::Secret::empty(),
+        waiting: false,
+        signed: None,
+        check_address: String::new(),
+        check_message: String::new(),
+        check_signature: String::new(),
+    };
+    ctx.data_mut(|d| d.insert_temp::<Shared>(state_id(), Arc::new(Mutex::new(state))));
 }
 
 /// R-10: the lock closes it; the texts and the signature go.
 pub fn close(ctx: &egui::Context) {
-    put(ctx, None);
+    ctx.data_mut(|d| d.remove::<Shared>(state_id()));
 }
 
 /// Whether the window is open (tests).
@@ -85,14 +90,19 @@ pub fn type_in(
     tab: Tab,
     (address, message, third): (Option<&str>, Option<&str>, Option<&str>),
 ) {
-    if let Some(mut state) = get(ctx) {
+    with_state(ctx, |state| {
         state.tab = tab;
         // As typing does: the last answer goes.
         if tab == Tab::Sign {
             state.signed = None;
         }
         let (a, m, t) = match tab {
-            Tab::Sign => (&mut state.address, &mut state.message, &mut *state.password),
+            Tab::Sign => {
+                if let Some(password) = third {
+                    state.password = crate::secret::Secret::new(password.to_owned());
+                }
+                (&mut state.address, &mut state.message, &mut String::new())
+            }
             Tab::Check => (
                 &mut state.check_address,
                 &mut state.check_message,
@@ -104,33 +114,31 @@ pub fn type_in(
                 *field = value.to_owned();
             }
         }
-        put(ctx, Some(state));
-    }
+    });
 }
 
 /// The core's answer to `SignMessage`.
 pub fn on_signed(ctx: &egui::Context, result: &Result<String, CoreError>) {
-    if let Some(mut state) = get(ctx) {
+    with_state(ctx, |state| {
         state.waiting = false;
         state.signed = Some(match result {
             Ok(signature) => {
-                state.password = Zeroizing::new(String::new());
+                state.password.forget();
                 Ok(signature.clone())
             }
             Err(CoreError::WrongPassword) => Err(tr!("Wrong password").into()),
             Err(CoreError::NotAvailable(why)) => Err(why.clone()),
             Err(e) => Err(crate::text::error_text(e)),
         });
-        put(ctx, Some(state));
-    }
+    });
 }
 
 /// The window, while it is open.
 pub fn window(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
-    let Some(mut state) = get(ui.ctx()) else {
+    let Some(shared) = get(ui.ctx()) else {
         return;
     };
-    let p = a.p;
+    let mut state = shared.lock().unwrap_or_else(|e| e.into_inner());
     let mut send = None;
     let closed = Dialog::titled("message-dialog", "edit", tr!("Message"), 520.0).show_middle(
         ui,
@@ -159,11 +167,10 @@ pub fn window(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
     if let Some(command) = send {
         cx.send(command);
     }
+    drop(state);
+    drop(shared);
     if closed {
         close(ui.ctx());
-    } else {
-        let _ = p;
-        put(ui.ctx(), Some(state));
     }
 }
 
@@ -177,7 +184,7 @@ fn sign_tab(
     ui: &mut Ui,
     a: &mut Assets,
     cx: &mut Ctx,
-    state: &mut State,
+    state: &mut MessageState,
     send: &mut Option<Command>,
     close: &mut bool,
 ) {
@@ -231,7 +238,7 @@ fn sign_tab(
         }
         answer => {
             field_label(ui, &p, tr!("Wallet password"));
-            text_field(
+            text_field_secret(
                 ui,
                 &p,
                 "message-password",
@@ -258,7 +265,7 @@ fn sign_tab(
                 *send = Some(Command::SignMessage {
                     address: state.address.trim().to_owned(),
                     message: state.message.clone(),
-                    password: Password::new(state.password.to_string()),
+                    password: state.password.to_password(),
                 });
                 state.waiting = true;
                 state.signed = None;
@@ -268,7 +275,7 @@ fn sign_tab(
     let _ = cx;
 }
 
-fn check_tab(ui: &mut Ui, a: &mut Assets, state: &mut State, close: &mut bool) {
+fn check_tab(ui: &mut Ui, a: &mut Assets, state: &mut MessageState, close: &mut bool) {
     let p = a.p;
     field_label(ui, &p, tr!("Address"));
     text_field(

@@ -274,7 +274,7 @@ impl KeysState {
     pub fn reveal_for_preset(&mut self) {
         let mut r = super::key_reveal::Reveal::of(2);
         r.understood = true;
-        r.password = zeroize::Zeroizing::new("demo".into());
+        r.password = crate::secret::Secret::new("demo".into());
         r.ask = true;
         self.reveal = Some(r);
     }

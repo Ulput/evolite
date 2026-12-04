@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::components::{Dialog, Part, info_notice, secret_password, warning_notice};
-use evolite_api::{IdentityKey, KeyLevel, KeyPurpose, Network, Password, RevealedKey};
+use evolite_api::{IdentityKey, KeyLevel, KeyPurpose, Network, RevealedKey};
 use std::time::{Duration, Instant};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -17,7 +17,7 @@ pub(crate) const SHOWN_FOR: Duration = Duration::from_secs(120);
 pub struct Reveal {
     pub(crate) key_id: u32,
     pub(crate) understood: bool,
-    pub(crate) password: Zeroizing<String>,
+    pub(crate) password: crate::secret::Secret<String>,
     /// Asked for this frame: the command goes as soon as K1 knows the identity.
     pub(crate) ask: bool,
     pub(crate) waiting: bool,
@@ -103,7 +103,7 @@ pub(super) fn reveal_dialog(
         cx.send(Command::RevealIdentityKey {
             identity: id.id.clone(),
             key_id: r.key_id,
-            password: Password::new(r.password.to_string()),
+            password: r.password.to_password(),
         });
         r.waiting = true;
         r.refused = None;
@@ -298,7 +298,7 @@ fn password_footer(
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
         field_label(ui, &p, tr!("Wallet password"));
-        if text_field(
+        if crate::components::text_field_secret(
             ui,
             &p,
             "key-password",
@@ -405,13 +405,13 @@ mod tests {
     #[test]
     fn the_answer_shows_the_key_and_wipes_the_password() {
         let mut r = Reveal::of(2);
-        r.password = Zeroizing::new("pw".into());
+        r.password = crate::secret::Secret::new("pw".into());
         r.on_revealed(Ok(shown(2)));
         assert!(r.shown.is_none(), "not waited for");
         r.waiting = true;
         r.on_revealed(Err(CoreError::WrongPassword));
         assert_eq!(r.refused, Some(CoreError::WrongPassword));
-        assert_eq!(r.password.as_str(), "pw");
+        assert_eq!(r.password.expose(String::clone), "pw");
         r.waiting = true;
         r.on_revealed(Ok(shown(3)));
         assert!(r.shown.is_none(), "another key's");

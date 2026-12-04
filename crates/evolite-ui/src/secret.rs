@@ -1,4 +1,4 @@
-//! TECH-secret-wrapper: a password, a word of the phrase or a key the interface holds — one type.
+//! A password, a word of the phrase or a key the interface holds — one type.
 //! [`Secret`] wipes its memory when dropped or forgotten; it cannot be cloned, printed or
 //! serialized by mistake (no `Clone`, `Debug`, `Display`, `Serialize`), and is read only inside
 //! [`Secret::expose`], so a copy in an ordinary `String` is something the code says out loud.
@@ -15,14 +15,9 @@ impl<T: Zeroize + Default> Secret<T> {
         Self(Zeroizing::new(T::default()))
     }
 
-    /// The secret `value`; the caller's own copy is theirs to wipe.
-    #[cfg_attr(
-        not(any(test, feature = "dev-tools")),
-        expect(
-            dead_code,
-            reason = "a value set whole: the tests and the dev-tools presets"
-        )
-    )]
+    /// The secret `value`; the caller's own copy is theirs to wipe. The app itself only fills a
+    /// secret through a field: this is for tests and presets.
+    #[cfg(any(test, feature = "dev-tools"))]
     pub fn new(value: T) -> Self {
         Self(Zeroizing::new(value))
     }
@@ -208,13 +203,20 @@ mod tests {
     const HELD_BY_APP: [(&str, &str); 2] = [
         (
             "SwitchForm",
-            "App::switching: «Open …» — closed and wiped in keys_gone (BUG-366)",
+            "App::switching: «Open …» — closed and wiped in on_keys_gone",
         ),
         (
             "Onboarding",
             "App::onboarding: shown with no wallet open (nothing to lock), dropped when left",
         ),
     ];
+
+    /// Kept in egui's memory behind one `Arc`, never in a field: closing the window takes the
+    /// entry out, the last owner drops it and the secret is wiped.
+    const HELD_BY_EGUI: [(&str, &str); 1] = [(
+        "MessageState",
+        "egui memory «message-dialog»: message::close, called by the lock (on_keys_gone)",
+    )];
 
     /// The structs holding a secret (`Secret<…>`, in an `Option` or a `Vec` too) that no screen
     /// state reaches through its fields and `App` does not hold by name.
@@ -241,11 +243,14 @@ mod tests {
         all.iter()
             .filter(|(_, body)| body.contains("Secret<"))
             .map(|(name, _)| name.clone())
-            .filter(|n| !reached.contains(n) && !HELD_BY_APP.iter().any(|(h, _)| h == n))
+            .filter(|n| {
+                !reached.contains(n)
+                    && !HELD_BY_APP.iter().chain(&HELD_BY_EGUI).any(|(h, _)| h == n)
+            })
             .collect()
     }
 
-    /// TECH-secret-wrapper / BUG-367: every struct that holds a secret is forgotten — reached
+    /// Every struct that holds a secret is forgotten — reached
     /// from a screen state (`App::screen_states`, the one list the lock goes through) or held by
     /// `App` by name with where it is wiped. Mutant: a new form with a `Secret` field that no
     /// screen state holds → red.
@@ -256,7 +261,20 @@ mod tests {
         assert!(missed.is_empty(), "secrets no lock forgets: {missed:?}");
         // The list by name holds only what still holds a secret.
         let all: Vec<(String, String)> = files.iter().flat_map(|(_, t)| structs(t)).collect();
-        for (held, why) in HELD_BY_APP {
+        // What egui's memory holds is closed by the lock, which lives with the frame.
+        let app = files
+            .iter()
+            .find(|(path, _)| path.ends_with("frame.rs") && !path.contains("ui_tests"))
+            .map(|(_, text)| text.as_str())
+            .unwrap_or_default();
+        assert!(
+            app.lines().any(|line| {
+                let code = line.trim_start();
+                !code.starts_with("//") && code.contains("screens::message::close(")
+            }),
+            "the lock no longer closes the message window"
+        );
+        for (held, why) in HELD_BY_APP.iter().chain(&HELD_BY_EGUI) {
             assert!(
                 all.iter().any(|(n, b)| n == held && b.contains("Secret<")),
                 "{held} ({why}) holds no secret any more: take it off the list"

@@ -297,11 +297,13 @@ pub(super) fn verify(ui: &mut Ui, a: &mut Assets, o: &mut Onboarding) {
         ),
     );
     let width = ui.available_width();
-    let words: Vec<String> = o
-        .phrase
-        .as_ref()
-        .map(|ph| ph.words().to_vec())
-        .unwrap_or_default();
+    // A copy for this frame only, wiped when it ends.
+    let words: zeroize::Zeroizing<Vec<String>> = zeroize::Zeroizing::new(
+        o.phrase
+            .as_ref()
+            .map(|ph| ph.words().to_vec())
+            .unwrap_or_default(),
+    );
     if words.len() < 12 {
         ui.label(txt(
             tr!("Preparing the phrase…"),

@@ -33,7 +33,7 @@ use crate::theme::{Weight, sans};
 use egui::{CornerRadius, CursorIcon, Rect, Response, Sense, Ui, pos2, vec2};
 use evolite_api::{Command, CoreError, FiatRate, Phrase, PhraseQuestion, PhraseQuiz, Timestamp};
 use std::time::Instant;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroize;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum ThemeChoice {
@@ -136,7 +136,7 @@ pub struct SettingsState {
     /// "Restart evolite" was pressed: the app starts again (a new Core node).
     pub restart: bool,
     pub phrase_dialog: bool,
-    pub password: Zeroizing<String>,
+    pub password: crate::secret::Secret<String>,
     /// The core's answer to "Show for 60 seconds", and when it came: the phrase hides after
     /// a minute.
     pub revealed: Option<Result<Phrase, CoreError>>,
@@ -218,7 +218,7 @@ pub const SNOOZE: Timestamp = 7 * 24 * 60 * 60;
 /// it goes to the core; the choices go with the dialog.
 #[derive(Default)]
 pub struct PhraseCheckForm {
-    pub password: Zeroizing<String>,
+    pub password: crate::secret::Secret<String>,
     /// Sent to the core, no answer yet.
     pub waiting: bool,
     /// Press "Start" on the first frame (the screenshot of the asked words).
@@ -231,7 +231,7 @@ pub struct PhraseCheckForm {
     /// FEAT-0041 R-6: the wallet has a BIP-39 passphrase, asked with the words; what is typed
     /// (wiped when it goes to the core), and whether the core said it is not the saved one.
     pub passphrase_asked: bool,
-    pub passphrase: Zeroizing<String>,
+    pub passphrase: crate::secret::Secret<String>,
     pub passphrase_wrong: bool,
     /// Why the words could not be asked (a wrong password).
     pub error: Option<CoreError>,
@@ -332,7 +332,7 @@ impl SettingsState {
             keys_not_now: Default::default(),
             restart: false,
             phrase_dialog: phrase,
-            password: Zeroizing::default(),
+            password: crate::secret::Secret::empty(),
             revealed: None,
             revealed_at: None,
             change: None,
@@ -743,12 +743,12 @@ impl SettingsState {
             change.new.zeroize();
             change.repeat.zeroize();
         }
-        // BUG-367: «Make the large-payment check weaker» asks the password too.
+        // «Make the large-payment check weaker» asks the password too.
         self.large_weaker = None;
     }
 }
 
-/// BUG-367, TECH-secret-wrapper: Settings forgets through the one list of `App` (`screen_states!`)
+/// Settings forgets through the one list of `App` (`screen_states!`)
 /// like every screen, not a call of its own in the lock's code.
 impl crate::screen_state::ScreenState for SettingsState {
     #[cfg(all(test, demo_core, feature = "dev-tools"))]
@@ -972,7 +972,7 @@ mod tests {
 
     fn shown(state: &mut SettingsState) {
         state.phrase_dialog = true;
-        state.password = Zeroizing::new("password".into());
+        state.password = crate::secret::Secret::new("password".into());
         state.on_revealed(Ok(Phrase::new(vec!["abandon".into(); 12])));
     }
 

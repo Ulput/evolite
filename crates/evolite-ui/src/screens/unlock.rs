@@ -7,19 +7,19 @@ use super::pause;
 use super::txt;
 use crate::components::{
     Assets, ButtonKind, FieldKind, field_label, paint_text, paint_wallet_dot, secret_password,
-    text_field,
+    text_field_secret,
 };
 use crate::context::{Ctx, WalletRequest};
 use crate::theme::{Weight, sans};
 use egui::{
     Align2, CornerRadius, CursorIcon, Key, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
 };
-use evolite_api::{Command, CoreError, Password, Timestamp, WalletEntry};
-use zeroize::{Zeroize, Zeroizing};
+use evolite_api::{Command, CoreError, Timestamp, WalletEntry};
+use zeroize::Zeroize;
 
 #[derive(Default)]
 pub struct UnlockForm {
-    pub password: Zeroizing<String>,
+    pub password: crate::secret::Secret<String>,
     /// The password is with the core; the answer comes as `Done { what: DoneWhat::Unlock }` (or
     /// `"switch"` for another wallet chosen).
     pub waiting: bool,
@@ -249,7 +249,7 @@ fn password_column(
         ),
         None => field_label(ui, &p, tr!("Password")),
     }
-    let field = text_field(
+    let field = text_field_secret(
         ui,
         &p,
         "unlock-password",
@@ -290,7 +290,7 @@ fn password_column(
     let clicked = button.clicked();
     if ready && (clicked || entered) {
         // The password goes to the core and is wiped here at once.
-        let password = Password::new(form.password.to_string());
+        let password = form.password.to_password();
         let other = chosen.filter(|w| !w.open);
         cx.send(match other {
             // Another wallet: the core checks its password before it locks this one.

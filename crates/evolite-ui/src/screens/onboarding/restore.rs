@@ -82,11 +82,13 @@ pub(super) fn restore(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, o: &mut Onboard
         ));
     }
 
-    let words: Vec<String> = o
-        .restore_words
-        .iter()
-        .map(|w| w.trim().to_lowercase())
-        .collect();
+    // The words as checked, for this frame only, wiped when it ends.
+    let words: zeroize::Zeroizing<Vec<String>> = zeroize::Zeroizing::new(
+        o.restore_words
+            .iter()
+            .map(|w| w.trim().to_lowercase())
+            .collect(),
+    );
     let filled = words.iter().all(|w| !w.is_empty());
     let refs: Vec<&str> = words.iter().map(String::as_str).collect();
     let result = bip39::check(&refs);
@@ -120,7 +122,7 @@ pub(super) fn restore(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, o: &mut Onboard
         // The phrase goes to the core and is wiped here at once.
         let passphrase = super::bip39::typed(o).filter(|_| o.flow != Flow::DashPay);
         cx.send(Command::UsePhrase {
-            phrase: Phrase::with_passphrase(words, passphrase.unwrap_or_default()),
+            phrase: Phrase::with_passphrase(words.to_vec(), passphrase.unwrap_or_default()),
             dashpay: o.flow == Flow::DashPay,
         });
         for w in o.restore_words.iter_mut() {

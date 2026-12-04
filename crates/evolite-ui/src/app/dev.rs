@@ -2418,7 +2418,7 @@ impl App {
         // `--screen check-phrase` opens "Check the phrase" over Backup with the words asked.
         if preset("check-phrase") {
             self.settings.check = Some(screens::settings::PhraseCheckForm {
-                password: zeroize::Zeroizing::new(if real_shot {
+                password: crate::secret::Secret::new(if real_shot {
                     String::new()
                 } else {
                     "demo".into()
@@ -2474,7 +2474,7 @@ impl App {
             self.dev.preset_forgot = true;
         }
         if preset("unlock-wait") || preset("unlock-wait-end") {
-            self.unlock.password = zeroize::Zeroizing::new("main-wallet-26".into());
+            self.unlock.password = crate::secret::Secret::new("main-wallet-26".into());
         }
         if preset("unlock-warn") {
             self.unlock.error = Some(tr!("Wrong password").into());
@@ -2487,7 +2487,7 @@ impl App {
         }
         if preset("wallet-unlock") {
             self.dev.preset_forgot = true;
-            self.unlock.password = zeroize::Zeroizing::new("main-wallet-26".into());
+            self.unlock.password = crate::secret::Secret::new("main-wallet-26".into());
         }
         if preset("wallet-switch") {
             let mut form = screens::switch_wallet::SwitchForm::new(demo_other.into());

@@ -230,7 +230,7 @@ fn the_key_shows_after_i_understand_and_the_password() {
         .reveal
         .as_mut()
         .unwrap()
-        .password = zeroize::Zeroizing::new("demo".into());
+        .password = crate::secret::Secret::new("demo".into());
     kit.run_steps(2);
     button(&kit, "Show the key").click();
     wait_for(&mut kit, "the key", key_on_screen);

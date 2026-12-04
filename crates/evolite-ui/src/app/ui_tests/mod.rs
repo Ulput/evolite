@@ -87,6 +87,7 @@ mod receive_label;
 mod resend;
 mod scrolling;
 mod secret_input;
+mod secret_lock;
 mod send;
 mod send_back;
 mod set_aside;

@@ -85,7 +85,10 @@ fn the_fifth_wrong_password_pauses_the_unlock_screen() {
     kit.run_steps(3);
     assert_eq!(open_enabled(&kit, "Open the wallet"), Some(false));
     assert!(!kit.state().unlock.waiting, "nothing went to the core");
-    assert_eq!(kit.state().unlock.password.as_str(), "typed in the pause");
+    assert_eq!(
+        kit.state().unlock.password.expose(String::clone),
+        "typed in the pause"
+    );
     // The links stay (AC-A8).
     assert!(has_text(&kit, "Forgot the password? · Another wallet"));
     // The pause over (its end moved to now): the plate goes, «Wrong password» does not come

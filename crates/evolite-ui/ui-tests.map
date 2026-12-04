@@ -182,6 +182,7 @@ test receive_label      Overview Receive
 test resend             Activity
 test scrolling          Activity Identity Overview Send Shielded Unlock
 test secret_input       Activity Onboarding Unlock Welcome
+test secret_lock        Identity IdentityKeys Overview Send Settings Unlock
 test send               Send Settings
 test send_back          Activity Contacts Identity Overview Send Shielded
 test set_aside          Activity Apps Contacts Identity Overview Send Settings
