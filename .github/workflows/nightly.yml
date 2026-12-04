@@ -1,0 +1,263 @@
+# The nightly full check of dev, on GitHub's machines: what the local full check
+# (check-branch.sh) runs and ci.yml does not. ci.yml already checks every push to dev — rustfmt,
+# clippy with dev-tools and the default one, deny, machete, release-deps-guard, the tests on
+# Linux, macOS and Windows — so this run does not build those again; its verdict reads that run
+# of the same commit. Here:
+#   windows — the class sweeps (#[ignore]d word sweeps: every preset, the sweep's sizes, five
+#             languages), clippy for the real core without the pool and for the demo core only,
+#             the demo-only build's command line;
+#   linux   — the translation keys, duplicate keys in the catalogs, the repository's guards;
+#   verdict — GREEN / GREEN-KNOWN / RED with ci/known-red.txt (ci/nightly-verdict.py), the
+#             report as an artifact, the failures in the run's summary.
+# A commit already green is not checked again: the green report is the artifact
+# `nightly-green-<sha>`. The logs and artifacts are public: no step reads a phrase, a key or a
+# wallet's data (live tests stay #[ignore]d and out of the filter).
+#
+# The schedule runs the copy of this file on the default branch (master); the check itself is
+# of dev.
+name: nightly
+
+on:
+  schedule:
+    # 01:00 in Moscow.
+    - cron: "0 22 * * *"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch or commit to check"
+        default: dev
+      force:
+        description: "Check even if this commit was green already"
+        type: boolean
+        default: false
+      ci:
+        description: "Read the ci.yml run of the same commit (off for a branch ci.yml does not run on)"
+        type: boolean
+        default: true
+  # Trial of this branch before the merge: workflow_dispatch reaches only a workflow on the
+  # default branch. Checks dev, as the schedule does. Removed before the merge.
+  push:
+    branches: [tech/nightly-ci]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  PROTOC_VERSION: "32.0"
+  TENDERDASH_VERSION: "v1.8.0"
+  NEXTEST_VERSION: "0.9.152"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  which:
+    name: which commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+      skip: ${{ steps.green.outputs.skip }}
+    steps:
+      - name: The commit
+        id: sha
+        env:
+          REF: ${{ inputs.ref || 'dev' }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [[ "$REF" =~ ^[0-9a-f]{40}$ ]]; then sha=$REF
+          else sha=$(git ls-remote "https://github.com/$REPO" "refs/heads/$REF" | cut -f1); fi
+          [ -n "$sha" ] || { echo "no branch $REF"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Checking $REF at $sha" >> "$GITHUB_STEP_SUMMARY"
+      - name: Green already?
+        id: green
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.sha.outputs.sha }}
+          FORCE: ${{ inputs.force || false }}
+          REPO: ${{ github.repository }}
+        run: |
+          n=$(curl -sSf -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/actions/artifacts?name=nightly-green-$SHA&per_page=1" | jq '.total_count')
+          if [ "$n" != 0 ] && [ "$FORCE" != true ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "$SHA was green already (artifact nightly-green-$SHA): nothing to check." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  windows:
+    name: windows (sweeps, clippy, command line)
+    needs: which
+    if: needs.which.outputs.skip != 'true'
+    runs-on: windows-latest
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: bash
+        working-directory: evolite-rust
+    env:
+      NIGHTLY_REPORTS: ${{ github.workspace }}/reports-windows
+    steps:
+      # As in ci.yml: Platform's paths over 260 characters, rust-bitcoin's symbolic links.
+      - name: Long paths and symbolic links
+        working-directory: .
+        run: |
+          git config --global core.longpaths true
+          git config --global core.symlinks true
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          path: evolite-rust
+          ref: ${{ needs.which.outputs.sha }}
+          persist-credentials: false
+      - name: protoc ${{ env.PROTOC_VERSION }}
+        working-directory: .
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 15 -o protoc.zip "https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/protoc-${PROTOC_VERSION}-win64.zip"
+          mkdir -p tools/protoc && unzip -q protoc.zip -d tools/protoc
+          echo "PROTOC=$GITHUB_WORKSPACE/tools/protoc/bin/protoc.exe" >> "$GITHUB_ENV"
+      - name: Rust
+        run: |
+          rustup toolchain install
+          rustc --version
+          cargo clippy --version
+      # Registry, git and the installed tools (nextest) only, as ci.yml's Windows job: a Windows
+      # `target` would not fit the repository's 10 GB cache beside ci.yml's.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: evolite-rust
+          shared-key: nightly-win
+          cache-targets: false
+          save-if: ${{ github.event_name == 'schedule' }}
+      - name: tenderdash ${{ env.TENDERDASH_VERSION }} sources
+        working-directory: .
+        run: |
+          mkdir -p evolite-rust/target
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 15 -o "evolite-rust/target/tenderdash-${TENDERDASH_VERSION}.zip" "https://github.com/dashpay/tenderdash/archive/${TENDERDASH_VERSION}.zip"
+          echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/evolite-rust/target" >> "$GITHUB_ENV"
+      # From crates.io with its lock file, the version the team runs locally.
+      - name: cargo-nextest ${{ env.NEXTEST_VERSION }}
+        run: |
+          cargo nextest --version 2>/dev/null | grep -q " $NEXTEST_VERSION " \
+            || cargo install cargo-nextest --locked --version "$NEXTEST_VERSION"
+          cargo nextest --version
+      # Each step below runs whatever the one before it gave; the verdict job reads them all.
+      - name: "tests: class sweeps (ignored)"
+        run: >-
+          bash ci/nightly-step.sh "tests: class sweeps (ignored)"
+          cargo nextest run --workspace --locked --features evolite-ui/dev-tools
+          --run-ignored only -E 'test(no_preset_cuts_or_overlaps_words)'
+          --no-fail-fast --test-threads 4 --success-output final --failure-output final
+      - name: "clippy: real without the pool"
+        run: >-
+          bash ci/nightly-step.sh "clippy: real without the pool"
+          cargo clippy -p evolite-ui --all-targets --locked --no-default-features --features real -- -D warnings
+      - name: "clippy: demo core only"
+        run: >-
+          bash ci/nightly-step.sh "clippy: demo core only"
+          cargo clippy -p evolite-ui --all-targets --locked --no-default-features -- -D warnings
+      - name: "tests: the demo-only build's command line"
+        run: >-
+          bash ci/nightly-step.sh "tests: the demo-only build's command line"
+          cargo test -p evolite-ui --bin evolite --locked --no-default-features -- cli::tests
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: reports-windows
+          path: reports-windows
+          retention-days: 14
+
+  linux:
+    name: linux (catalogs, guards)
+    needs: which
+    if: needs.which.outputs.skip != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: evolite-rust
+    env:
+      NIGHTLY_REPORTS: ${{ github.workspace }}/reports-linux
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          path: evolite-rust
+          ref: ${{ needs.which.outputs.sha }}
+          persist-credentials: false
+      - name: "translation keys"
+        run: >-
+          bash ci/nightly-step.sh "translation keys"
+          bash -c 'perl crates/evolite-ui/locales/extract.pl > /dev/null
+          && git diff --exit-code --ignore-cr-at-eol -- crates/evolite-ui/locales/_keys.json'
+      - name: "duplicate keys in catalogs"
+        run: >-
+          bash ci/nightly-step.sh "duplicate keys in catalogs"
+          bash -c 'shopt -s nullglob; perl ci/dup-keys.pl crates/evolite-ui/locales/*.json
+          crates/evolite-ui/locales/setup/*.json crates/evolite-setup/locales/*.json'
+      # The guards the branch has; one that is not there yet is not a failure.
+      - name: guards
+        run: |
+          bash ci/nightly-step.sh "ui-tests-for: self-test" bash scripts/ui-tests-for.sh --self-test
+          for guard in internal-doc-refs lint-allows file-length no-todo; do
+            if [ -f "scripts/$guard.sh" ]; then
+              bash ci/nightly-step.sh "guard: $guard" bash "scripts/$guard.sh"
+            fi
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: reports-linux
+          path: reports-linux
+          retention-days: 14
+
+  verdict:
+    name: verdict
+    needs: [which, windows, linux]
+    if: ${{ !cancelled() && needs.which.outputs.skip != 'true' }}
+    runs-on: ubuntu-24.04
+    # Waits up to 90 minutes for ci.yml's run of the same commit.
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          path: evolite-rust
+          ref: ${{ needs.which.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: ci
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: reports-*
+          path: reports
+      - name: Verdict
+        id: verdict
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.which.outputs.sha }}
+          # Off only when asked by hand: on the schedule `inputs` is empty.
+          READ_CI: ${{ (github.event_name == 'workflow_dispatch' && inputs.ci == false && '--no-ci') || '--ci' }}
+        run: |
+          mkdir -p out
+          set +e
+          python3 evolite-rust/ci/nightly-verdict.py --sha "$SHA" --out "out/nightly-${SHA:0:8}.txt" "$READ_CI" \
+            reports/reports-windows reports/reports-linux
+          rc=$?
+          set -e
+          if [ "$rc" = 0 ]; then echo "name=nightly-green-$SHA" >> "$GITHUB_OUTPUT"
+          else echo "name=nightly-red-$SHA" >> "$GITHUB_OUTPUT"; fi
+          exit "$rc"
+      # The green report is also the mark «this commit was green» the next night looks for.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() && steps.verdict.outputs.name }}
+        with:
+          name: ${{ steps.verdict.outputs.name }}
+          path: out
+          retention-days: 90
