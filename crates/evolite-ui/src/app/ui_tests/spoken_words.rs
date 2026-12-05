@@ -128,9 +128,10 @@ const DEMO_PHRASES: &[&str] = &[
     "English",
 ];
 
-fn english_in_spoken(lang: &str) {
+fn check_localized_frame_texts(lang: &str) {
     let words = interface_key_words();
-    let mut wrong = BTreeSet::new();
+    let mut spoken = BTreeSet::new();
+    let mut painted = BTreeSet::new();
     for preset in PRESETS {
         if matches!(*preset, "sync" | "sync-nodes") {
             continue;
@@ -167,24 +168,36 @@ fn english_in_spoken(lang: &str) {
                         continue;
                     }
                     if words.contains(&w) {
-                        wrong.insert(format!("{preset}: «{w}» in «{label}»"));
+                        spoken.insert(format!("{preset}: «{w}» in «{label}»"));
                     }
                 }
             }
         }
+        for text in painted_texts(&kit)
+            .into_iter()
+            .filter(|t| latin_identity(t))
+        {
+            painted.insert(format!("{preset}: «{text}»"));
+        }
     }
-    let wrong: Vec<_> = wrong.into_iter().take(40).collect();
-    assert!(wrong.is_empty(), "{lang}:\n{}", wrong.join("\n"));
+    let examples =
+        |hits: BTreeSet<String>| hits.into_iter().take(40).collect::<Vec<_>>().join("\n");
+    assert!(
+        spoken.is_empty() && painted.is_empty(),
+        "{lang}: English interface words in spoken labels:\n{}\nLatin identity in painted text:\n{}",
+        examples(spoken),
+        examples(painted),
+    );
 }
 
 #[test]
-fn no_english_interface_word_is_spoken_in_ru() {
-    english_in_spoken("ru");
+fn spoken_labels_and_painted_identity_are_localized_in_ru() {
+    check_localized_frame_texts("ru");
 }
 
 #[test]
-fn no_english_interface_word_is_spoken_in_uk() {
-    english_in_spoken("uk");
+fn spoken_labels_and_painted_identity_are_localized_in_uk() {
+    check_localized_frame_texts("uk");
 }
 
 /// A Latin «identity» or «identities» standing as a word (BUG-250's glossary: never in ru or uk).
@@ -210,38 +223,6 @@ fn latin_identity_in(text: &str) -> bool {
                     .is_some_and(char::is_alphanumeric)
         })
     })
-}
-
-/// BUG-270 (QA: «для identity», «Платит identity · кредиты» in «Add a name»): the glossary's
-/// «identity» held where the catalog cannot see it — text put together in code. No preset's
-/// screen draws a Latin «identity» in ru or uk.
-fn identity_drawn_in_latin(lang: &str) {
-    let mut wrong = BTreeSet::new();
-    for preset in PRESETS {
-        if matches!(*preset, "sync" | "sync-nodes") {
-            continue;
-        }
-        let (_turn, mut kit) = demo_app(preset, lang);
-        settle(&mut kit);
-        for text in painted_texts(&kit)
-            .into_iter()
-            .filter(|t| latin_identity(t))
-        {
-            wrong.insert(format!("{preset}: «{text}»"));
-        }
-    }
-    let wrong: Vec<_> = wrong.into_iter().take(40).collect();
-    assert!(wrong.is_empty(), "{lang}:\n{}", wrong.join("\n"));
-}
-
-#[test]
-fn no_latin_identity_is_drawn_in_ru() {
-    identity_drawn_in_latin("ru");
-}
-
-#[test]
-fn no_latin_identity_is_drawn_in_uk() {
-    identity_drawn_in_latin("uk");
 }
 
 /// BUG-270, QA's case itself: «Add a name» for an identity without a name, in ru — its sentences

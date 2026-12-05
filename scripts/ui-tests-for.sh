@@ -40,11 +40,21 @@ select_for() { # files on stdin -> the lines
       } elsif ($kind eq "test") { $tests{$what} = \@screens }
       else { die "$map: what is «$kind»: $_\n" }
     }
-    my (%screens, %langs, $all, @notes, %also);
+    my (%screens, %langs, %changed_tests, $all, $catalog, @notes, %also);
+    # These mapped modules also expose helpers to sibling tests. Unmapped helpers (kit, mod,
+    # map) and unknown paths already take the broad app/* rule.
+    my %shared_test = map { $_ => 1 } qw(identity_picker paid_once smallest_window);
     my %swept = map { $_ => 1 } split " ", $ENV{SWEPT};
     while (my $f = <STDIN>) {
       $f =~ s/\r?\n$//; next if $f eq "";
+      if ($f =~ m{^crates/evolite-ui/src/app/ui_tests/(\w+)\.rs$}
+          && exists $tests{$1} && !$shared_test{$1}) {
+        $changed_tests{$1} = 1;
+        print STDERR "$f -> test $1\n" if $ENV{EXPLAIN};
+        next;
+      }
       if ($f =~ m{^crates/evolite-ui/locales/([A-Za-z-]+)\.json$} && $1 ne "_keys" && $1 ne "languages") {
+        $catalog = 1;
         if ($swept{$1}) { $langs{$1} = 1 } else { push @notes, "$1.json: no word sweep in that language" }
         $langs{en} = 1 if $1 eq "en";
         print STDERR "$f -> locale $1\n" if $ENV{EXPLAIN};
@@ -63,17 +73,16 @@ select_for() { # files on stdin -> the lines
       for (@s) { if ($_ eq "*") { $all = 1 } else { $screens{$_} = 1 } }
     }
     my $any = $all || %screens || %langs;
-    if ($all) { print "tests: all\n" }
-    elsif (%screens || %langs) {
-      # A catalog alone changes the words of every screen: all tests, the sweep only in that language.
-      if (!%screens) { print "tests: all\n" }
-      else {
-        my @mods = sort grep { my $t = $tests{$_};
-          grep { $_ eq "*" || $screens{$_} } @$t } keys %tests;
-        my $ui = "package(evolite-ui) and (not test(/^app::ui_tests::/)"
-          . (@mods ? " or test(/^app::ui_tests::(" . join("|", @mods) . ")::/)" : "") . ")";
-        print "tests: $ui\n";
-      }
+    if ($all || ($catalog && %changed_tests) || (%langs && !%screens)) { print "tests: all\n" }
+    elsif (%screens || %changed_tests) {
+      my @mods = sort grep { my $t = $tests{$_};
+        $changed_tests{$_} || (%screens && grep { $_ eq "*" || $screens{$_} } @$t) } keys %tests;
+      # On test edits check helper uniqueness, map coverage and the guards in ui_tests/mod.rs.
+      @mods = sort (@mods, qw(kit map)) if %changed_tests;
+      my $subtree = %changed_tests ? "^app::ui_tests::[^:]+::" : "^app::ui_tests::";
+      my $ui = "package(evolite-ui) and (not test(/$subtree/)"
+        . (@mods ? " or test(/^app::ui_tests::(" . join("|", @mods) . ")::/)" : "") . ")";
+      print "tests: $ui\n";
     } else { print "tests: none\n" }
     if ($all) { print "sweep: screens=* langs=*\n" }
     else {
@@ -133,7 +142,35 @@ crates/evolite-ui/locales/ar.json|sweep: screens=* langs=ar|langs=*
 crates/evolite-ui/locales/ar.json|tests: all|
 crates/evolite-ui/locales/es.json|note: es.json: no word sweep in that language|langs=*
 docs/team/TEAM.md|tests: none|
+crates/evolite-ui/src/app/ui_tests/workshop.rs|sweep: none|tests: all
+crates/evolite-ui/src/app/ui_tests/mod.rs|sweep: screens=* langs=*|
+crates/evolite-ui/src/app/ui_tests/kit.rs|tests: all|
+crates/evolite-ui/src/app/ui_tests/map.rs|tests: all|
+crates/evolite-ui/src/app/ui_tests/identity_picker.rs|tests: all|
+crates/evolite-ui/src/app/ui_tests/smallest_window.rs|tests: all|
+crates/evolite-ui/src/app/ui_tests/new_module.rs|tests: all|
+crates/evolite-ui/src/app/ui_tests/workshop.rs crates/evolite-ui/locales/ar.json|tests: all|
+crates/evolite-ui/src/app/ui_tests/workshop.rs crates/evolite-ui/locales/ar.json|sweep: screens=* langs=ar|
+crates/evolite-ui/src/app/ui_tests/workshop.rs crates/evolite-ui/locales/es.json|tests: all|
 EOF
+  # Production files select screens. A test file adds its module even if it checks other screens.
+  local src=crates/evolite-ui/src
+  local workshop_files=("$src"/screens/workshop/{mod.rs,model_page/series_parts.rs,new_collection.rs,new_model.rs})
+  out=$(printf '%s\n' "${workshop_files[@]}" "$src/app/ui_tests/workshop.rs" | select_for)
+  grep -qxF 'sweep: screens=Collection,Send,Workshop langs=*' <<< "$out" || { echo "WRONG: Workshop sweep"; bad=1; }
+  local expected
+  expected=$(awk '$1 == "test" {
+    for (i = 3; i <= NF; i++) {
+      if ($i ~ /^(Workshop|Collection|Send|\*)$/) { print $2; break }
+    }
+  } END {print "kit"; print "map"}' "$MAP" | LC_ALL=C sort | paste -sd '|')
+  grep -qxF "tests: package(evolite-ui) and (not test(/^app::ui_tests::[^:]+::/) or test(/^app::ui_tests::($expected)::/))" <<< "$out" || {
+    echo "WRONG: Workshop test modules differ from the map"; bad=1;
+  }
+  out=$(printf '%s\n' "${workshop_files[@]}" "$src/app/ui_tests/token_actions.rs" | select_for)
+  grep -q '[(|]token_actions[|)]' <<< "$out" || { echo "WRONG: changed test module omitted"; bad=1; }
+  out=$(printf '%s\n' "$src/app/ui_tests/workshop.rs" | select_for)
+  grep -qF '(kit|map|workshop)' <<< "$out" || { echo "WRONG: test-only change omits guards"; bad=1; }
   # The send fix runs the send tests and the tests that walk every preset, not the tokens'.
   out=$(echo crates/evolite-ui/src/screens/send/fee.rs | select_for)
   for m in send coins smallest_window tab_sweep; do
