@@ -213,7 +213,7 @@ impl Flight {
     pub(in crate::real) fn answered(&self, journal: &journal::Journal) {
         finish(&self.file, &self.key);
         if journal.folder_there() {
-            journal.settle(&self.key, |_| false);
+            journal.settle(&self.key, |line| line.kind.is_none());
         }
     }
 }
@@ -307,7 +307,11 @@ pub(in crate::real) fn hold(
     // record is there from before it went out; kept again if it is not.
     keep(&h.file, &record);
     if h.journal.folder_there() {
-        h.journal.put(record.line(false));
+        h.journal.restore_pending_payment(
+            &record.key,
+            record.done_key.as_deref(),
+            record.line(false),
+        );
     }
     let pending = pending_of(&record, held.clone(), &h.file);
     let done = {
@@ -353,21 +357,24 @@ pub(in crate::real) fn hold_back(
         if unclear.has_line(&record.key) || unclear.flies(&record.key) {
             continue;
         }
-        let done_key = record.done_key.as_deref().unwrap_or(&record.key);
-        if there && journal.payment_saved(done_key) {
+        let held = record.held.held();
+        if there
+            && !journal.restore_pending_payment(
+                &record.key,
+                record.done_key.as_deref(),
+                record.line(held.is_err()),
+            )
+        {
             finish(file, &record.key);
             continue;
         }
-        let Ok(held) = record.held.held() else {
+        let Ok(held) = held else {
             crate::diag::platform_failed("held_restore", "Unreadable");
             finish(file, &record.key);
-            if there {
-                journal.put(record.line(true));
-            }
             continue;
         };
-        if there {
-            journal.put(record.line(false));
+        if !kept(file, &record.key) {
+            continue;
         }
         let held = Arc::new(held);
         let ticket = unclear.keep(pending_of(&record, held.clone(), file));

@@ -956,23 +956,65 @@ impl Journal {
             .key
             .get_or_insert_with(|| pending_key.to_owned())
             .clone();
+        self.write_payment(pending_key, &done_key, entry)
+            .map(|(_, line)| line)
+    }
+
+    /// Restore a pending line unless a concurrent confirmation already reached disk.
+    /// Return false only for a durable final line. A failed write still needs recovery.
+    pub fn restore_pending_payment(
+        &self,
+        pending_key: &str,
+        done_key: Option<&str>,
+        entry: Entry,
+    ) -> bool {
+        !self.folder_there()
+            || !self
+                .write_payment(pending_key, done_key.unwrap_or(pending_key), entry)
+                .is_some_and(|(done, _)| done)
+    }
+
+    fn write_payment(
+        &self,
+        pending_key: &str,
+        done_key: &str,
+        mut entry: Entry,
+    ) -> Option<(bool, u64)> {
         self.store
             .update(|history| {
-                if let Some(line) = history.known.iter_mut().find(|line| {
-                    line.key
-                        .as_deref()
-                        .is_some_and(|key| key == done_key || key == pending_key)
-                }) {
-                    if line.kind.is_none() {
-                        return (line.line, false);
+                let final_row = history.known.iter().find(|line| {
+                    line.kind.is_none()
+                        && line
+                            .key
+                            .as_deref()
+                            .is_some_and(|key| key == done_key || key == pending_key)
+                });
+                if let Some(line) = final_row {
+                    return (line.line.map(|n| (true, n)), false);
+                }
+                let done = entry.kind.is_none();
+                if let Some(line) = history
+                    .known
+                    .iter_mut()
+                    .find(|line| line.key.as_deref() == Some(pending_key))
+                {
+                    if same_line(line, &entry) {
+                        return (line.line.map(|n| (done, n)), false);
                     }
                     entry.line = line.line;
                     *line = entry;
-                    return (line.line, true);
+                    return (line.line.map(|n| (done, n)), true);
                 }
                 history.known.push(entry);
                 give_lines(&mut history.known);
-                (history.known.last().and_then(|line| line.line), true)
+                (
+                    history
+                        .known
+                        .last()
+                        .and_then(|line| line.line)
+                        .map(|n| (done, n)),
+                    true,
+                )
             })
             .ok()
             .flatten()

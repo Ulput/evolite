@@ -892,7 +892,7 @@ impl Unclear {
                         Some(pending) => {
                             // Nothing was paid but a fee it may have cost: its own line.
                             if let Some(key) = &key {
-                                journal.settle(key, |_| false);
+                                journal.settle(key, |line| line.kind.is_none());
                             }
                             side.refused(held, pending, &journal).await;
                             Some(evolite_api::Settled::NotDone)
@@ -1034,7 +1034,9 @@ fn write_done(journal: &journal::Journal, key: Option<&str>, entry: journal::Ent
 pub(in crate::real) fn not_checked(journal: &journal::Journal, key: Option<&str>) {
     if let Some(key) = key {
         journal.settle(key, |line| {
-            line.kind = Some(journal::Kind::Unsettled { not_known: true });
+            if matches!(line.kind, Some(journal::Kind::Unsettled { .. })) {
+                line.kind = Some(journal::Kind::Unsettled { not_known: true });
+            }
             true
         });
     }

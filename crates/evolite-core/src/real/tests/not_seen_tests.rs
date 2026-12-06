@@ -1170,7 +1170,10 @@ fn a_saved_payment_is_not_judged_again_after_a_restart() {
             key: record.done_key.clone(),
             ..Default::default()
         };
+        let previously_pending = record.line(false);
         let number = journal.save_payment(&record.key, entry.clone()).unwrap();
+        assert!(!journal.restore_pending_payment(&record.key, document, previously_pending));
+        sent::not_checked(&journal, Some(&record.key));
         assert_eq!(journal.save_payment(&record.key, entry), Some(number));
         let reopened = journal::Journal::new(dir.join("platform-history.json"));
         let file = Arc::new(held::File::new(dir.join("held-payments.json")));
