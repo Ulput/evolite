@@ -686,7 +686,7 @@ pub fn send(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut SendForm) {
         form.source = form.source.min(all.len().saturating_sub(1));
     }
     // FEAT-0040 (R-7): the Core fee at the wallet's rate, everywhere it shows.
-    fee::rate_core(&mut all, fee::rate(cx, form, &typed));
+    fee::rate_core(&mut all, fee::rate(cx, form, &typed), &cx.wallet().fees);
     // «Mixed»: the fee of the core's plan for this very amount (FEAT-0030).
     let typed_amount = crate::format::parse_amount(&form.amount).unwrap_or(0);
     apply_quote(

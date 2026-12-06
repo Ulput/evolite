@@ -51,6 +51,7 @@ path crates/evolite-ui/src/screens/fund_address/*     Send Overview Settings
 path crates/evolite-ui/src/screens/identity/contest.rs Identity + *
 path crates/evolite-ui/src/screens/identity/key*      IdentityKeys Identity
 path crates/evolite-ui/src/screens/identity/*         Identity + Contacts IdentityKeys Settings
+path crates/evolite-ui/src/screens/masternodes.rs     Masternodes + *
 path crates/evolite-ui/src/screens/message.rs         Receive + Settings
 path crates/evolite-ui/src/screens/mixed_lock.rs      CreateIdentity Identity Shielded
 path crates/evolite-ui/src/screens/no_identity.rs     Apps Collection Contacts Identity Tokens Workshop + TokenPage
@@ -153,6 +154,7 @@ test login              Settings Unlock Welcome
 test low_login          Unlock Welcome
 test low_menu           Contacts Overview
 test many_recipients    Send Settings
+test masternodes        Masternodes Overview
 test message            Receive
 test missing_keys       Apps Contacts Identity IdentityKeys Overview Settings Workshop
 test mixed              Activity Onboarding Overview Send

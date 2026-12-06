@@ -233,12 +233,14 @@ impl Real {
             }
             self.chosen_can_pay(&wallet, choice, amount, 1).await?;
         }
-        core_pays(&wallet, amount).await?;
+        let collateral = convert::collateral_for(self.chain.collateral(), coins.as_ref());
+        core_pays(&wallet, amount, &collateral).await?;
         coins_settled(
             &wallet.state().await.core_wallet,
             amount,
             matches!(payee, CorePayee::Contact(_)),
             |txid| self.chain.instant_lock_verified(txid),
+            &collateral,
         )?;
         let keys = self
             .unlocked
@@ -247,10 +249,7 @@ impl Real {
             .ok_or(CoreError::NotAvailable(tr!("The keys are not open").into()))?;
         // In the history from now on, as "sending", until the wallet sees it; its fee as the
         // payment's own coins make it (BUG-55 review, should 2).
-        let values: Vec<u64> = convert::coins_once(&wallet.state().await.core_wallet)
-            .iter()
-            .map(|u| u.value())
-            .collect();
+        let values = can_pay_values(&wallet.state().await.core_wallet, &collateral);
         // FEAT-0040: at the chosen rate, for a payment to an address (a contact's is normal).
         let fee_rate = fee_rate.filter(|_| matches!(payee, CorePayee::Address(_)));
         // R-7 (AC-T-F4): never more than the fee the last look showed (with dust change).
@@ -434,17 +433,16 @@ impl Real {
         if let Some(choice) = &coins {
             self.chosen_can_pay(&wallet, choice, total, outputs).await?;
         }
-        core_pays(&wallet, total).await?;
-        let values: Vec<u64> = convert::coins_once(&wallet.state().await.core_wallet)
-            .iter()
-            .map(|u| u.value())
-            .collect();
+        let collateral = convert::collateral_for(self.chain.collateral(), coins.as_ref());
+        core_pays(&wallet, total, &collateral).await?;
+        let values = can_pay_values(&wallet.state().await.core_wallet, &collateral);
         let extra = evolite_api::extra_outputs_fee(outputs - 1) as u64;
         coins_settled(
             &wallet.state().await.core_wallet,
             total.saturating_add(extra),
             false,
             |txid| self.chain.instant_lock_verified(txid),
+            &collateral,
         )?;
         // А-2: before anything is signed, the size the coins it would take make.
         let inputs = match &coins {
@@ -571,26 +569,46 @@ pub(in crate::real) fn first_receive_address(
     }
 }
 
-/// What a payment from Core may spend: the wallet's coins, each once (BUG-77) — not
-/// platform-wallet's `balance()`, which counts a coin two accounts hold twice. The callers ask
-/// [`coins_known`] first: an unchecked balance is no basis for a payment.
+/// What a payment from Core may spend: the coins it can take (`convert::spendable_coins`: each
+/// once, signable, neither a collateral `collateral` guards nor a reward still
+/// maturing) — not platform-wallet's `balance()`, which counts a coin two accounts hold twice.
+/// The callers ask [`coins_known`] first: an unchecked balance is no basis for a payment.
 pub(in crate::real) async fn core_pays(
     wallet: &platform_wallet::PlatformWallet,
     amount: u64,
+    collateral: &convert::Collateral,
 ) -> Result<(), CoreError> {
-    core_covers(&wallet.state().await.core_wallet, amount)
+    core_covers(&wallet.state().await.core_wallet, amount, collateral)
 }
 
-/// [`core_pays`] on the wallet's state: [`CoreError::NotEnough`] when its coins, each once, are
-/// less than `amount`.
+/// [`core_pays`] on the wallet's state: [`CoreError::NotEnough`] when the coins a payment can
+/// take are less than `amount`.
 pub(in crate::real) fn core_covers(
     info: &key_wallet::wallet::ManagedWalletInfo,
     amount: u64,
+    collateral: &convert::Collateral,
 ) -> Result<(), CoreError> {
-    if (convert::core_balance(info).max(0) as u64) < amount {
+    let can_pay = can_pay_values(info, collateral)
+        .iter()
+        .fold(0u64, |sum, value| sum.saturating_add(*value));
+    if can_pay < amount {
         return Err(CoreError::NotEnough);
     }
     Ok(())
+}
+
+/// The values of the coins a payment from Core can take (`convert::spendable_coins`): the one
+/// list the check of an amount, the fee shown and «Max» are counted from, by the rule the
+/// signing takes its coins by. Counted from all the wallet's coins instead, the fee shown is
+/// not the one signed, and «Max» promises what is then refused.
+pub(in crate::real) fn can_pay_values(
+    info: &key_wallet::wallet::ManagedWalletInfo,
+    collateral: &convert::Collateral,
+) -> Vec<u64> {
+    convert::spendable_coins(info, collateral)
+        .iter()
+        .map(|u| u.value())
+        .collect()
 }
 
 /// A failed Core payment or asset lock, in the interface's terms.
@@ -606,15 +624,22 @@ pub(in crate::real) fn core_failure(text: String) -> CoreError {
 /// nor InstantSend-locked by a lock `verified` in this run (R-5, BUG-111). `contact`: such a payment is built by platform-wallet, which takes
 /// any coin, largest first: it waits only if that walk reaches someone's coin that is not final.
 /// A coin no block ever takes stays in the wallet without end, so one the payment would not take
-/// must not stop it.
+/// must not stop it. Nor is a coin no payment takes (`collateral`, a reward still maturing)
+/// counted as settled money.
 pub(in crate::real) fn coins_settled(
     info: &key_wallet::wallet::ManagedWalletInfo,
     amount: u64,
     contact: bool,
     verified: impl Fn(&key_wallet::dashcore::Txid) -> bool,
+    collateral: &convert::Collateral,
 ) -> Result<(), CoreError> {
     let waiting = || CoreError::NotAvailable(NOT_SETTLED.into());
-    let coins = convert::coins_once(info);
+    let can_pay = convert::spendable_coins(info, collateral);
+    let coins = if contact {
+        convert::coins_once(info)
+    } else {
+        can_pay.iter().collect()
+    };
     let is_final = |coin: &&key_wallet::Utxo| convert::coin_is_final(coin, &verified);
     if contact {
         let risky = |coin: &&key_wallet::Utxo| !is_final(coin) && !coin.is_trusted;
@@ -712,14 +737,12 @@ impl Real {
     ) -> Result<(), CoreError> {
         // FEAT-0056: each output past the first adds its bytes to the fee.
         let extra = evolite_api::extra_outputs_fee(outputs.saturating_sub(1));
+        // A masternode's collateral chosen by hand is refused unless that very coin was taken
+        // on purpose (the warning «the node stops» was shown for it).
+        let collateral = convert::collateral_for(self.chain.collateral(), Some(choice));
         let (payable, unfinished) = {
             let state = wallet.state().await;
-            // FEAT-0070 R-4: a masternode's collateral chosen by hand is refused unless on
-            // purpose (the warning «the node stops» was shown).
-            let collateral = convert::collateral_for(self.chain.collateral(), Some(choice));
-            if !choice.allows_collateral()
-                && convert::chosen_collateral(&state.core_wallet, &collateral, choice.outpoints())
-            {
+            if convert::chosen_collateral(&state.core_wallet, &collateral, choice.outpoints()) {
                 return Err(CoreError::CollateralChosen);
             }
             let verified =
@@ -731,7 +754,7 @@ impl Real {
                     .filter(|u| !u.is_locked && convert::coin_is_final(u, verified))
                     .collect();
             (
-                // FEAT-0070 R-4: a collateral only when chosen on purpose.
+                // A collateral only when chosen on purpose.
                 convert::payable_coins(&state.core_wallet, verified, &collateral),
                 unfinished,
             )
@@ -739,14 +762,21 @@ impl Real {
         // Not fully mixed coins only alone (FEAT-0030 AC-A6).
         let (set, _) = evolite_chain::coins::within_apart(payable, unfinished, choice.outpoints())
             .map_err(|e| core_failure(evolite_chain::coins::refusal(&e)))?;
-        // The form's own plan (`coin_plan`), with the fees of this wallet's coins.
+        // The form's own plan (`coin_plan`), with the fees of this wallet's coins; a collateral
+        // taken on purpose pays only when the other chosen coins do not, as the signing does.
         let values: Vec<u64> = set.iter().map(|u| u.value()).collect();
         let mut fees = fees(values.len());
-        fees.core_coins = convert::core_coins(values.clone());
-        let values: Vec<Duffs> = values.into_iter().map(|v| v as Duffs).collect();
-        match evolite_api::coin_plan::coin_plan(&values, amount as Duffs, choice.all(), |k| {
-            fees.core_fee_for_inputs(k).saturating_add(extra)
-        }) {
+        fees.core_coins = convert::core_coins(values);
+        let duffs = |coins: &[key_wallet::Utxo]| -> Vec<Duffs> {
+            coins.iter().map(|u| u.value() as Duffs).collect()
+        };
+        let (ordinary, node) = convert::ordinary_first(set, &collateral);
+        match evolite_api::coin_plan::coin_plan_apart(
+            (&duffs(&ordinary), &duffs(&node)),
+            amount as Duffs,
+            choice.all(),
+            |k| fees.core_fee_for_inputs(k).saturating_add(extra),
+        ) {
             Ok(_) => Ok(()),
             Err(short) => {
                 let short = format!(tr!("{} short"), dash_text(short as u64));

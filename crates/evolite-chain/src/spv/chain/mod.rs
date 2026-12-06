@@ -30,7 +30,10 @@ mod tokens;
 pub use contacts::*;
 pub use contracts::WriteToken;
 pub use identities::*;
-pub use masternodes::{MasternodesRead, Mine, fork_v24, list_has_v3, wallet_masternodes};
+pub use masternodes::{
+    MasternodesRead, Mine, PHRASE_VOTING_KEYS, fork_v24, held_collateral, list_has_v3,
+    our_voting_keys, same_masternode_history, wallet_masternodes,
+};
 pub use store_read::*;
 pub use token_actions::{Bought, BuyRefused, ClaimDoc, Claimable, Every, Offer, Perpetual};
 pub use token_manage::{IssuerDoc, IssuerDocKind, IssuerDone, IssuerOp};
@@ -1500,8 +1503,8 @@ impl Chain {
         // Coins of the mixing account not fully mixed go only alone, chosen by hand (FEAT-0030
         // AC-A6); then that account signs them too, and the change goes to the first source.
         let mut sources = SEND_FUNDING_SOURCES.to_vec();
-        let builder = match chosen {
-            None => multi_payment_builder(recipients, fee_rate).add_inputs(coins),
+        let sets = match chosen {
+            None => vec![coins],
             Some(choice) => {
                 let unfinished: Vec<_> = {
                     let state = wallet.state().await;
@@ -1530,20 +1533,39 @@ impl Chain {
                         key_wallet::wallet::managed_wallet_info::transaction_building::AccountTypePreference::CoinJoin,
                     );
                 }
-                multi_payment_builder(recipients, fee_rate)
-                    .add_inputs(coins)
-                    .set_selection_strategy(if choice.all() {
-                        SelectionStrategy::All
-                    } else {
-                        SelectionStrategy::LargestFirst
-                    })
+                // A collateral taken on purpose pays only when the other chosen coins do not.
+                crate::convert::sets_to_try(coins, &collateral, choice.all())
             }
         };
-        let signed = wallet
-            .core()
-            .finalize_transaction_with_options(builder, &sources, 0, keys, true)
-            .await
-            .map_err(|e| e.to_string())?;
+        let strategy = chosen.map(|choice| {
+            if choice.all() {
+                SelectionStrategy::All
+            } else {
+                SelectionStrategy::LargestFirst
+            }
+        });
+        let mut built = Err(String::new());
+        for set in sets {
+            let builder = multi_payment_builder(recipients, fee_rate).add_inputs(set);
+            let builder = match strategy {
+                Some(strategy) => builder.set_selection_strategy(strategy),
+                None => builder,
+            };
+            // A set that does not cover the payment reserves nothing: the next one is tried.
+            match wallet
+                .core()
+                .finalize_transaction_with_options(builder, &sources, 0, keys, true)
+                .await
+            {
+                Ok(signed) => {
+                    built = Ok(signed);
+                    break;
+                }
+                Err(error) if insufficient_core_funds(&error) => built = Err(error.to_string()),
+                Err(error) => return Err(error.to_string()),
+            }
+        }
+        let signed = built?;
         let tx = signed.transaction();
         let refused = if key_wallet::dashcore::consensus::encode::serialize(tx).len()
             > MAX_SIGNED_SIZE
@@ -1797,5 +1819,14 @@ pub const CORE_PEERS: u32 = 8;
 
 #[cfg(test)]
 mod query_index_tests;
+fn insufficient_core_funds(error: &platform_wallet::PlatformWalletError) -> bool {
+    use platform_wallet::PlatformWalletError;
+    matches!(
+        error,
+        PlatformWalletError::CoreInsufficientFunds { .. }
+            | PlatformWalletError::CorePooledInsufficientFunds { .. }
+    )
+}
+
 #[cfg(test)]
 mod tests;

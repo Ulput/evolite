@@ -97,6 +97,29 @@ fn a_checkbox_click_turns_it_on_and_off() {
     assert!(!h.state().s, "the second click turns it off");
 }
 
+/// A word chip is a label in both its looks, never a Tab stop.
+#[test]
+fn a_word_chip_is_a_label_with_and_without_its_border() {
+    for bordered in [false, true] {
+        let mut h = kit(bordered, |ui, a, bordered| {
+            word_chip(ui, &a.p, "Working", a.p.accent, *bordered);
+        });
+        let role = h
+            .query_all_by_label("Working")
+            .next()
+            .unwrap_or_else(|| panic!("no chip, bordered: {bordered}"))
+            .accesskit_node()
+            .role();
+        assert_eq!(role, Role::Label, "bordered: {bordered}");
+        h.key_press(egui::Key::Tab);
+        h.run_steps(2);
+        assert!(
+            h.ctx.memory(|m| m.focused()).is_none(),
+            "no Tab stop, bordered: {bordered}"
+        );
+    }
+}
+
 #[test]
 fn a_pill_and_a_menu_item_say_whether_they_are_chosen() {
     for on in [false, true] {

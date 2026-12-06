@@ -130,6 +130,8 @@ mod tests {
         let mut fees = Fees {
             core_payment: 522,
             core_unsignable: 0,
+            core_collateral: 0,
+            core_immature: 0,
             lock_coins: Vec::new(),
             lock_inputs_max: 0,
             core_coins: Vec::new(),

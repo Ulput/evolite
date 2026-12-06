@@ -703,6 +703,7 @@ impl App {
                 Screen::Tokens => scrolled(ui, |ui| {
                     screens::tokens::tokens(ui, a, cx, &mut self.tokens)
                 }),
+                Screen::Masternodes => screens::masternodes::masternodes(ui, a, cx),
                 Screen::Workshop => screens::workshop::workshop(
                     ui,
                     a,

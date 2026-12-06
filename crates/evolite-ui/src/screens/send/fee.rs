@@ -20,12 +20,14 @@ pub(super) fn rate(cx: &Ctx, form: &SendForm, typed: &str) -> Option<u64> {
     }
 }
 
-/// The Core source's fees in `all` at `rate`.
-pub(super) fn rate_core(all: &mut [SourceView], rate: Option<u64>) {
+/// The Core source's fees in `all` at `rate`. Of what «Max» leaves, only the fee goes by the
+/// rate: the part no payment takes (`fees`) stays as it is.
+pub(super) fn rate_core(all: &mut [SourceView], rate: Option<u64>, fees: &evolite_api::Fees) {
     let Some(rate) = rate else { return };
     for s in all.iter_mut().filter(|s| s.source == Source::Core) {
+        let kept = s.duffs - fees.core_sendable(s.duffs);
         s.fee = fee_choice::at_rate(s.fee, rate);
-        s.max_fee = fee_choice::at_rate(s.max_fee, rate);
+        s.max_fee = fee_choice::at_rate(s.max_fee - kept, rate) + kept;
     }
 }
 
@@ -34,7 +36,6 @@ pub(super) fn rated(fees: &evolite_api::Fees, rate: Option<u64>) -> evolite_api:
     let mut fees = fees.clone();
     if let Some(rate) = rate {
         fees.core_payment = fee_choice::at_rate(fees.core_payment, rate);
-        fees.core_unsignable = fee_choice::at_rate(fees.core_unsignable, rate);
         for coin in &mut fees.core_coins {
             coin.fee = fee_choice::at_rate(coin.fee, rate);
         }
@@ -243,5 +244,37 @@ mod tests {
         let higher = rated(&fees, Some(fee_choice::HIGHER));
         assert_eq!(higher.core_payment, 452);
         assert_eq!(rated(&fees, None).core_payment, 226);
+    }
+
+    /// At a higher rate «Max» leaves twice the fee, and what no payment takes — a collateral, a
+    /// reward still maturing, a coin not to sign for — once, as it is. Mutant: all of it by
+    /// the rate — «Max» loses the collateral twice: red.
+    #[test]
+    fn the_rate_is_of_the_fee_not_of_what_no_payment_takes() {
+        let mut fees = crate::screens::shielded::tests::fees();
+        fees.core_payment = 226;
+        fees.core_collateral = 100_000_000_000;
+        fees.core_immature = 200_000;
+        fees.core_unsignable = 100_000;
+        let core = 100_700_000_000;
+        let mut all = vec![SourceView {
+            source: Source::Core,
+            icon: "core",
+            title: "Core",
+            duffs: core,
+            fee: 226,
+            max_fee: 226 + core - fees.core_sendable(core),
+            withdrawal: None,
+            read: true,
+            note_icon: "",
+            note: "",
+        }];
+        rate_core(&mut all, Some(fee_choice::HIGHER), &fees);
+        assert_eq!(all[0].fee, 452);
+        assert_eq!(all[0].max_fee, 452 + 100_000_000_000 + 200_000 + 100_000);
+        assert_eq!(
+            rated(&fees, Some(fee_choice::HIGHER)).core_unsignable,
+            100_000
+        );
     }
 }

@@ -390,6 +390,10 @@ presets! {
     UnlockWaitEnd "unlock-wait-end", "End of password pause" => Screen::Welcome => { Stall::Pause(Pause::Single(5, None)) },
     WalletUnlockWait "wallet-unlock-wait", "Other wallet paused" => Screen::Welcome => { Stall::Pause(Pause::Savings) },
     WalletSwitchWait "wallet-switch-wait", "Switch to paused wallet" => Screen::Overview => { Stall::Pause(Pause::Savings) },
+    CoinsCollateral "coins-collateral", "Collateral and a matching-value coin" => Screen::Send => [State::CollateralCoins],
+    SendCollateral "send-collateral", "Payment with registered collateral in wallet" => Screen::Send => [State::CollateralCoins],
+    Masternodes "masternodes", "Working, PoSe-banned and voting-only nodes" => Screen::Masternodes => [State::Masternodes { statuses: false }],
+    MasternodesStatuses "masternodes-statuses", "Pending, revoked, retired and unknown nodes" => Screen::Masternodes => [State::Masternodes { statuses: true }],
 }
 
 pub fn named(name: &str) -> Option<&'static Preset> {

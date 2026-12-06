@@ -126,6 +126,8 @@ mod tests {
                 .map(|&value| CoreCoin { value, fee: 522 })
                 .collect(),
             core_unsignable: 0,
+            core_collateral: 0,
+            core_immature: 0,
             lock_coins: Vec::new(),
             lock_inputs_max: 0,
             credit_transfer: 0,
@@ -166,6 +168,36 @@ mod tests {
 
     /// AC-T2 and the mockups (22): 0,1 DASH to the address locks 0,10021 (one estimate,
     /// BUG-171), and 0,10021522 leave Core; the address gets at least 0,1.
+    /// What Core can pay with leaves out a masternode's collateral, a reward still maturing
+    /// and what cannot be signed for — each alone and all together; never below 0.
+    #[test]
+    fn what_core_can_send_leaves_out_what_no_payment_takes() {
+        let core = 100_700_000_000;
+        let with = |collateral, immature, unsignable| Fees {
+            core_collateral: collateral,
+            core_immature: immature,
+            core_unsignable: unsignable,
+            ..fees(&[])
+        };
+        assert_eq!(with(0, 0, 0).core_sendable(core), core);
+        assert_eq!(
+            with(100_000_000_000, 0, 0).core_sendable(core),
+            700_000_000,
+            "the collateral"
+        );
+        assert_eq!(
+            with(0, 200_000_000, 0).core_sendable(core),
+            100_500_000_000,
+            "the reward"
+        );
+        assert_eq!(
+            with(100_000_000_000, 200_000_000, 100_000).core_sendable(core),
+            499_900_000,
+            "all three"
+        );
+        assert_eq!(with(core, 200_000_000, 0).core_sendable(core), 0);
+    }
+
     #[test]
     fn the_lock_is_the_amount_and_what_is_on_top() {
         let plan = fund_plan(10_000_000, false, 50_000_000, &fees(&[50_000_000])).unwrap();

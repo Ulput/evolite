@@ -793,7 +793,7 @@ fn amount_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView) {
         if v.fund_own
             && let Some(amount) = v.amount
         {
-            let spendable = (v.source.duffs - v.fees.core_unsignable).max(0);
+            let spendable = v.fees.core_sendable(v.source.duffs);
             let fees = match evolite_api::address_fund::fund_plan(amount, false, spendable, &v.fees)
             {
                 Ok(plan) => plan.on_top + plan.core_fee,
@@ -1255,7 +1255,7 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
     let fund = v
         .fund_own
         .then(|| {
-            let spendable = (source.duffs - v.fees.core_unsignable).max(0);
+            let spendable = v.fees.core_sendable(source.duffs);
             v.amount.and_then(|amount| {
                 evolite_api::address_fund::fund_plan(amount, false, spendable, &v.fees).ok()
             })

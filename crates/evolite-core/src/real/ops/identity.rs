@@ -247,7 +247,7 @@ impl Real {
             return Err(CoreError::NotSynced);
         }
         let wallet = loaded(&self.chain, &id).await?;
-        core_pays(&wallet, amount).await?;
+        core_pays(&wallet, amount, &self.chain.collateral()).await?;
         // A cut-short top-up is finished first, with the money already locked for it; one that
         // Platform already took (awaiting its ChainLock) does not hold a new one back.
         if self.top_up_to_finish(&wallet).await {
@@ -1116,7 +1116,7 @@ impl Real {
             return Err(CoreError::NotSynced);
         }
         let wallet = loaded(&self.chain, &id).await?;
-        core_pays(&wallet, amount).await?;
+        core_pays(&wallet, amount, &self.chain.collateral()).await?;
         // A cut-short identity is finished first, with the money already locked for it.
         if self.unfinished_identity(&wallet).await.is_some() {
             return Err(CoreError::NotAvailable(

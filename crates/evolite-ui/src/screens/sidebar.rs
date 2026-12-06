@@ -162,6 +162,10 @@ pub fn sidebar(
         .into_iter()
         .filter(|(screen, _, _)| super::shown_on(*screen, network))
         .collect();
+    // «Masternodes» after «Tokens», only for a wallet with masternodes.
+    if super::masternodes::shown(snap) {
+        items.push(super::masternodes::ITEM);
+    }
     #[cfg(test)]
     items.extend(more_items(ui.ctx()));
     let height = if compact { NAV_ITEM_LOW } else { NAV_ITEM };

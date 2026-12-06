@@ -84,6 +84,25 @@ pub fn coin_plan(
     Err(amount.saturating_add(fee).saturating_sub(total))
 }
 
+/// [`coin_plan`] of chosen coins some of which hold a masternode up, taken on purpose
+/// (`collateral`): the others (`ordinary`) pay first, and a collateral is spent only when they
+/// do not cover the amount and the fee. With `all` («Max») every chosen coin goes.
+pub fn coin_plan_apart(
+    (ordinary, collateral): (&[Duffs], &[Duffs]),
+    amount: Duffs,
+    all: bool,
+    fee_of: impl Fn(usize) -> Duffs,
+) -> Result<CoinPlan, Duffs> {
+    if !all
+        && !ordinary.is_empty()
+        && let Ok(plan) = coin_plan(ordinary, amount, false, &fee_of)
+    {
+        return Ok(plan);
+    }
+    let every: Vec<Duffs> = ordinary.iter().chain(collateral).copied().collect();
+    coin_plan(&every, amount, all, fee_of)
+}
+
 /// «Max» of the chosen coins: what they hold less the fee of spending them all (R-7).
 pub fn max_of(values: &[Duffs], fee_of: impl Fn(usize) -> Duffs) -> Duffs {
     let total: Duffs = values.iter().sum();
@@ -121,6 +140,26 @@ mod tests {
         assert_eq!((plan.taken, plan.fee), (2, 374));
     }
 
+    /// A collateral taken on purpose is spent only when the other chosen coins fall short: 5
+    /// DASH and a collateral of 1000 chosen, 3 to pay — the 5 alone; 6 to pay — the collateral; «Max» —
+    /// both. Mutant: the largest first over them all — the collateral pays the 3, red.
+    #[test]
+    fn a_chosen_collateral_pays_only_when_the_other_coins_fall_short() {
+        let (five, node) = ([500_000_000], [100_000_000_000]);
+        let plan = coin_plan_apart((&five, &node), 300_000_000, false, fees()).unwrap();
+        assert_eq!((plan.taken, plan.inputs), (1, 500_000_000), "the 5 alone");
+        let plan = coin_plan_apart((&five, &node), 600_000_000, false, fees()).unwrap();
+        assert_eq!(
+            (plan.taken, plan.inputs),
+            (1, 100_000_000_000),
+            "the 5 fall short: the collateral, the largest first"
+        );
+        let plan = coin_plan_apart((&five, &node), 0, true, fees()).unwrap();
+        assert_eq!((plan.taken, plan.inputs), (2, 100_500_000_000), "«Max»");
+        let plan = coin_plan_apart((&[], &node), 300_000_000, false, fees()).unwrap();
+        assert_eq!(plan.taken, 1, "the collateral alone, chosen alone");
+    }
+
     #[test]
     fn a_set_too_small_says_how_much_is_short() {
         let short = coin_plan(&[5_000_000, 3_000_000], 8_000_000, false, fees()).unwrap_err();
@@ -141,7 +180,7 @@ mod tests {
             coins: Some(crate::CoinChoice::Within {
                 coins: vec![outpoint.clone()],
                 all: true,
-                allow_collateral: false,
+                allowed: Default::default(),
             }),
             fee_rate: None,
             fee_shown: None,

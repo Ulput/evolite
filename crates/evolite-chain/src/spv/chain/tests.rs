@@ -1,5 +1,20 @@
 use super::*;
 
+#[test]
+fn a_builder_error_cannot_unlock_a_collateral_retry() {
+    use platform_wallet::PlatformWalletError;
+    assert!(!insufficient_core_funds(
+        &PlatformWalletError::TransactionBuild("insufficient funds".into())
+    ));
+    assert!(insufficient_core_funds(
+        &PlatformWalletError::CorePooledInsufficientFunds {
+            sources: vec![],
+            available: Some(5),
+            required: Some(8),
+        }
+    ));
+}
+
 /// R-5: a coin that is neither in a block nor InstantSend-locked is not spent: its parent may
 /// never be mined, and the payment with it. Only such inputs can get an InstantSend lock.
 #[test]

@@ -343,8 +343,7 @@ type ShownIdentity = (Identity, Duffs, Vec<Contact>);
 #[derive(Default)]
 struct WalletRead {
     balance: Option<Duffs>,
-    /// The coins, and the addresses holding them (the overview counts those).
-    coins: usize,
+    /// The addresses holding the coins (the overview counts those).
     addresses: usize,
     /// The coins' values for the fee of a payment (BUG-55).
     coin_values: Vec<u64>,
@@ -352,6 +351,8 @@ struct WalletRead {
     lock_values: Vec<u64>,
     /// What of the balance no payment can sign for yet (BUG-142).
     unsignable: Duffs,
+    /// What no payment takes though it could sign for it: the collaterals, the maturing rewards.
+    set_aside: (Duffs, Duffs),
     /// The contacts' receiving accounts, by [`contact_scans::ContactScans::key`] (BUG-150).
     /// Each DashPay receiving account, with the height its contact begins at (SYNC-7).
     contact_accounts: Vec<(String, Option<u32>)>,
@@ -648,11 +649,11 @@ impl Real {
         let status_before = self.chain.status();
         let WalletRead {
             balance,
-            coins,
             addresses,
             coin_values,
             lock_values,
             unsignable,
+            set_aside,
             contact_accounts,
             mut history,
             shown,
@@ -675,10 +676,13 @@ impl Real {
         // default-ok: not read: `platform_address_read` says «—», not 0 (BUG-91)
         let (platform_address, platform_credits) = platform.unwrap_or_default();
         let (mut pool, unfinished_shield, connecting_pool) = self.read_pool(id, &own_core).await;
-        let mut fees = turn::timed("fees_now", self.fees_now(coins)).await;
+        // The fees of the coins a payment can take, as the signing counts them: «Max» and the
+        // fee shown are then what gets signed.
+        let mut fees = turn::timed("fees_now", self.fees_now(coin_values.len())).await;
         fees.core_coins = convert::core_coins(coin_values);
         fees.lock_coins = convert::core_coins(lock_values);
         fees.core_unsignable = unsignable;
+        (fees.core_collateral, fees.core_immature) = set_aside;
         // A funding of the address cut short: finished to the address it was signed for (or,
         // after a restore, the one shown), with what Platform keeps: one estimate, whatever the
         // proof (BUG-171 AC-T5).
@@ -1135,9 +1139,8 @@ impl Real {
         WalletRead {
             // Each coin once, not platform-wallet's sum of the accounts (BUG-77).
             balance: Some(convert::core_balance(&state.core_wallet)),
-            coins: utxos.len(),
             addresses: holding.len(),
-            coin_values: utxos.iter().map(|u| u.value()).collect(),
+            coin_values: can_pay_values(&state.core_wallet, &self.chain.collateral()),
             lock_values: convert::payable_coins(
                 &state.core_wallet,
                 |txid| self.chain.instant_lock_verified(txid),
@@ -1147,6 +1150,7 @@ impl Real {
             .map(|u| u.value())
             .collect(),
             unsignable: convert::unsignable(&state.core_wallet),
+            set_aside: convert::set_aside(&state.core_wallet, &self.chain.collateral()),
             contact_accounts: state
                 .core_wallet
                 .accounts
@@ -1267,6 +1271,9 @@ impl Real {
     ) -> Vec<(String, Activity)> {
         let now = now();
         let tip = self.chain.status().headers.map_or(0, |h| h.height);
+        // The payout addresses of the wallet's nodes, as they were last read.
+        let payouts =
+            convert::reward_addresses(self.masternodes.iter().flat_map(|(_, nodes)| nodes));
         all.iter()
             .map(|r| {
                 let txid = r.txid.to_string();
@@ -1280,6 +1287,7 @@ impl Real {
                 let mut line = activity(r, seen, verified);
                 // FEAT-0030 A3: mixing rounds, the preparation, payments from «Mixed».
                 convert::mark_mixing(&mut line, r, coinjoin);
+                convert::mark_reward(&mut line, r, &payouts, tip);
                 (txid, line)
             })
             .collect()
@@ -1997,6 +2005,9 @@ impl Real {
         if let Ok((records, consumed, own)) = read {
             if let Ok(records) = records {
                 // BUG-260: the chain counts rounds over them too.
+                if !chain::same_masternode_history(&self.stored_history, &records) {
+                    self.masternodes = None;
+                }
                 self.chain.set_stored_history(Arc::new(records.clone()));
                 self.stored_history = records;
             }
