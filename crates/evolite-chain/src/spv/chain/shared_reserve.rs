@@ -1,5 +1,5 @@
 //! Inputs already offered to a shared registration remain reserved across wallet openings.
-//! A self-return voids the old signatures only when the exact inputs are known spent in a block.
+//! A self-return voids the old signatures only when the exact inputs are known spent in a ChainLocked block.
 
 use super::*;
 use key_wallet::dashcore::OutPoint;
@@ -24,22 +24,21 @@ pub(super) struct Reserve {
 
 fn read(path: &std::path::Path) -> Result<Reservations, String> {
     let bad = || "The shared registration reservations could not be read".to_string();
+    // A previous version could save an incomplete replacement after moving the damaged
+    // file aside. Both must be reconciled before the replacement can be trusted.
+    for entry in std::fs::read_dir(path.parent().ok_or_else(bad)?).map_err(|_| bad())? {
+        if entry
+            .map_err(|_| bad())?
+            .file_name()
+            .to_string_lossy()
+            .starts_with("shared-reserve.json.unreadable-")
+        {
+            return Err(bad());
+        }
+    }
     let bytes = match evolite_local::json_file::read(path) {
         Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            // Older versions moved unreadable files aside. Missing after that is not new.
-            for entry in std::fs::read_dir(path.parent().ok_or_else(bad)?).map_err(|_| bad())? {
-                if entry
-                    .map_err(|_| bad())?
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with("shared-reserve.json.unreadable-")
-                {
-                    return Err(bad());
-                }
-            }
-            return Ok(BTreeMap::new());
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
         Err(_) => return Err(bad()),
     };
     serde_json::from_slice::<BTreeMap<OutPoint, u64>>(&bytes).map_err(|_| bad())
@@ -185,7 +184,7 @@ impl Chain {
             if reserved.is_empty() {
                 return;
             }
-            for record in records.iter().filter(|r| r.context.block_info().is_some()) {
+            for record in records.iter().filter(|r| r.context.is_chain_locked()) {
                 for input in &record.transaction.input {
                     reserved.remove(&input.previous_output);
                 }
@@ -194,7 +193,7 @@ impl Chain {
     }
 
     /// The wallet derives the sole recipient itself. Relay or a lost response leaves the
-    /// reservation in place until the wallet records the exact input spent in a block.
+    /// reservation in place until the wallet records the exact input spent in a ChainLocked block.
     pub async fn decline_shared(
         &self,
         wallet: &PlatformWallet,
@@ -299,6 +298,16 @@ mod tests {
             key_wallet::dashcore::BlockHash::from_byte_array([2; 32]),
             123,
         ));
+        again.set_stored_history(Arc::new(vec![record.clone()]));
+        assert!(held(&again, &coin(1)), "block can still roll back");
+        again.set_stored_history(Arc::new(vec![]));
+        let reopened = Chain::default();
+        reopened
+            .load_shared_reserve(&dir.join("held-since.json"))
+            .unwrap();
+        assert!(held(&reopened, &coin(1)), "restart after a reorg");
+        record.context =
+            TransactionContext::InChainLockedBlock(*record.context.block_info().unwrap());
         again.set_stored_history(Arc::new(vec![record]));
         assert!(!held(&again, &coin(1)) && held(&again, &coin(2)));
         let third = Chain::default();
@@ -405,6 +414,14 @@ mod tests {
         std::fs::rename(&primary, dir.join("shared-reserve.json.unreadable-1")).unwrap();
         assert!(chain.load_shared_reserve(&held).is_err());
         std::fs::write(&primary, b"{}").unwrap();
+        assert!(chain.load_shared_reserve(&held).is_err());
+        assert_eq!(std::fs::read(&primary).unwrap(), b"{}");
+        assert!(chain.collateral().guards_outpoint(&coin(1), 10));
+        std::fs::rename(
+            dir.join("shared-reserve.json.unreadable-1"),
+            dir.join("reviewed-original"),
+        )
+        .unwrap();
         chain.load_shared_reserve(&held).unwrap();
         assert!(!chain.collateral().guards_outpoint(&coin(1), 10));
         let _ = std::fs::remove_dir_all(dir);
