@@ -75,6 +75,21 @@ pub fn check_refund_outputs(
     else {
         return Err("bad-prodis-type");
     };
+    check_outputs(tx, node, spend_height, p.signatures.len())
+}
+
+pub(crate) fn check_outputs(
+    tx: &Transaction,
+    node: &RegisteredShares<'_>,
+    spend_height: u32,
+    signature_count: usize,
+) -> Result<(), &'static str> {
+    use key_wallet::dashcore::blockdata::transaction::special_transaction::TransactionPayload;
+    let Some(TransactionPayload::ProviderDissolvePayloadType(p)) =
+        tx.special_transaction_payload.as_ref()
+    else {
+        return Err("bad-prodis-type");
+    };
     if p.pro_tx_hash != node.collateral.txid {
         return Err("bad-prodis-hash");
     }
@@ -86,14 +101,14 @@ pub fn check_refund_outputs(
     }
     let actor_index = usize::from(p.actor_index);
     let actor = node.shares.get(actor_index).ok_or("bad-prodis-actor")?;
-    let unanimous = p.signatures.len() == node.shares.len();
+    let unanimous = signature_count == node.shares.len();
     if !(crate::shared_terms::MIN_SHARES..=crate::shared_terms::MAX_SHARES)
         .contains(&node.shares.len())
         || node.shares.iter().any(|s| s.amount <= 0)
     {
         return Err("bad-prodis-not-shared");
     }
-    if p.signatures.len() != 1 && !unanimous {
+    if signature_count != 1 && !unanimous {
         return Err("bad-prodis-sig-count");
     }
     // Standard relay checks dust before the special transaction rules are applied.

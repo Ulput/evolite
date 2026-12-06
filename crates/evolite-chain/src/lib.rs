@@ -26,6 +26,7 @@ pub mod read_failure;
 pub mod shared_collateral;
 pub mod shared_consent;
 pub mod shared_dissolve;
+mod shared_exit;
 pub mod shared_inputs;
 #[cfg(test)]
 mod shared_oracle_tests;

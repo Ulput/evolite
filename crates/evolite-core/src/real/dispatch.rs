@@ -612,6 +612,38 @@ impl Real {
                 });
                 Event::PhraseRevealed(result)
             }
+            Command::ReviewSharedExit {
+                pro_tx,
+                share_index,
+                fee,
+            } => Event::SharedExitReviewed(
+                async {
+                    let id = self.unlocked.as_ref().ok_or_else(locked)?.id;
+                    let wallet = loaded(&self.chain, &id).await?;
+                    self.chain
+                        .review_shared_exit(&wallet, &pro_tx, share_index, fee)
+                        .await
+                        .map_err(CoreError::Failed)
+                }
+                .await,
+            ),
+            Command::PrepareSharedExit { approved, password } => Event::SharedExitPrepared(
+                async {
+                    let id = self.unlocked.as_ref().ok_or_else(locked)?.id;
+                    self.checked_vault(&password).await?;
+                    let wallet = loaded(&self.chain, &id).await?;
+                    let keys = self
+                        .unlocked
+                        .as_ref()
+                        .and_then(|u| u.keys.as_ref())
+                        .ok_or_else(locked)?;
+                    self.chain
+                        .prepare_shared_exit(&wallet, keys, &approved)
+                        .await
+                        .map_err(CoreError::Failed)
+                }
+                .await,
+            ),
             Command::SignMessage {
                 address,
                 message,

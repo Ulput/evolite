@@ -2025,6 +2025,35 @@ pub struct MasternodeShare {
     pub others: Vec<String>,
 }
 
+/// Terms displayed before preparing a unilateral shared masternode exit. The digest binds
+/// the registration and every input and output to what the person reviewed.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SharedExitReview {
+    pub pro_tx: String,
+    pub share_index: u16,
+    pub share: Duffs,
+    pub penalty: Duffs,
+    pub fee: Duffs,
+    pub refund: Duffs,
+    pub refund_address: String,
+    pub early_until: Option<u32>,
+    pub digest: String,
+}
+
+impl fmt::Debug for SharedExitReview {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SharedExitReview(redacted)")
+    }
+}
+
+/// Signed bytes for the local export. Never printed in event or command diagnostics.
+pub struct SharedExitFile(pub Vec<u8>);
+impl fmt::Debug for SharedExitFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SharedExitFile(redacted)")
+    }
+}
+
 /// FEAT-0071: whether Dash Core v24 (shared masternodes) is active on the network, as checked
 /// data shows it (a proved coinbase of version 4 or later, or a version-3 entry in the checked
 /// masternode list). No signal: inactive — the safe side.
@@ -2706,6 +2735,17 @@ impl fmt::Debug for NoteText {
 
 #[derive(Debug)]
 pub enum Command {
+    /// Review the exact unilateral dissolution terms against the verified testnet chain.
+    ReviewSharedExit {
+        pro_tx: String,
+        share_index: u16,
+        fee: u64,
+    },
+    /// Authenticate and serialize the transaction reviewed. Never relay it.
+    PrepareSharedExit {
+        approved: SharedExitReview,
+        password: Password,
+    },
     /// A fresh phrase for a new wallet (12 or 24 words). Answered with [`Event::NewPhrase`].
     NewPhrase {
         words: usize,
@@ -3748,6 +3788,8 @@ impl fmt::Display for DoneWhat {
 
 #[derive(Debug)]
 pub enum Event {
+    SharedExitReviewed(Result<SharedExitReview, CoreError>),
+    SharedExitPrepared(Result<SharedExitFile, CoreError>),
     Snapshot(Box<Snapshot>),
     /// The answer to `Command::CheckContract`, for that draft.
     ContractChecked {

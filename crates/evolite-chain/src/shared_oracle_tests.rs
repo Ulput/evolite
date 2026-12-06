@@ -146,3 +146,75 @@ fn shared_refund_outputs_match_dashd_admission() {
         }
     }
 }
+
+#[test]
+fn shared_exit_uses_the_reviewed_funding_and_real_owner_key() {
+    use crate::shared_exit::Exit;
+    use key_wallet::account::AccountType;
+    use key_wallet::bip32::ChildNumber;
+    use key_wallet::dashcore::{Network, PublicKey};
+    let cases: Vec<Vector> =
+        serde_json::from_str(include_str!("testdata/shared_dashd.json")).unwrap();
+    let tx = |name: &str| -> Transaction {
+        let v = cases.iter().find(|c| c.name == name).unwrap();
+        deserialize(&bytes(&v.tx)).unwrap()
+    };
+    let mut reg = tx("three_shares_early");
+    let expected = tx("standby_penalty_early");
+    let actor = 1;
+    let path = AccountType::ProviderOwnerKeys
+        .derivation_path(Network::Testnet)
+        .unwrap()
+        .child(ChildNumber::from_normal_idx(7).unwrap());
+    let exit = Exit::build(&reg, 604, 608, actor, 100_000, path.clone()).unwrap();
+    let Some(TransactionPayload::ProviderDissolvePayloadType(p)) =
+        expected.special_transaction_payload.as_ref()
+    else {
+        panic!()
+    };
+    assert_eq!(
+        exit.review.digest,
+        crate::shared_dissolve::dissolve_sighash(&expected, p, 1).to_string()
+    );
+    let keys = key_wallet::Wallet::from_seed_bytes(
+        [37u8; 64],
+        Network::Testnet,
+        key_wallet::wallet::initialization::WalletAccountCreationOptions::Default,
+    )
+    .unwrap();
+    let approved = exit.review.clone();
+    assert!(
+        exit.sign(&keys, &approved).is_err(),
+        "refund or reward address alone cannot sign"
+    );
+    let public = keys.derive_public_key(&path).unwrap();
+    let owner = PublicKey::new(public).pubkey_hash();
+    let Some(TransactionPayload::ProviderRegistrationPayloadType(p)) =
+        reg.special_transaction_payload.as_mut()
+    else {
+        panic!()
+    };
+    p.shared_collateral.as_mut().unwrap().shares[usize::from(actor)].owner_key_hash = owner;
+    let make = || Exit::build(&reg, 604, 608, actor, 100_000, path.clone()).unwrap();
+    let requested = make();
+    let correct = requested.review.clone();
+    let mut changed = correct.clone();
+    changed.refund -= 1;
+    assert!(requested.sign(&keys, &changed).is_err());
+    let file = make().sign(&keys, &correct).unwrap();
+    let signed: Transaction = deserialize(&file.0).unwrap();
+    let Some(TransactionPayload::ProviderDissolvePayloadType(p)) =
+        signed.special_transaction_payload.as_ref()
+    else {
+        panic!()
+    };
+    let hash = crate::shared_dissolve::dissolve_sighash(&signed, p, 1);
+    assert_eq!(p.signatures.len(), 1);
+    assert!(crate::shared_consent::signed_by(
+        hash,
+        &p.signatures[0],
+        owner
+    ));
+    assert_eq!(hash.to_string(), correct.digest);
+    assert_eq!(signed.output, expected.output);
+}

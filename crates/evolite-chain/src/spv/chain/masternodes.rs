@@ -1149,3 +1149,141 @@ mod tests {
         assert!(list_has_v3(&[entry]));
     }
 }
+
+impl Chain {
+    /// Rebuild the proposed transaction from a registration seen in a block and from the
+    /// current verified masternode list. An address paid by the node does not prove ownership.
+    pub(crate) async fn shared_exit(
+        &self,
+        wallet: &PlatformWallet,
+        pro_tx: &str,
+        actor: u16,
+        fee: u64,
+    ) -> Result<crate::shared_exit::Exit, String> {
+        use key_wallet::dashcore::blockdata::transaction::special_transaction::TransactionPayload;
+        use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
+        if crate::network::dash() != dashcore::Network::Testnet {
+            return Err("Shared exits require testnet".into());
+        }
+        let hash: dashcore::Txid = pro_tx.parse().map_err(|_| "Invalid registration ID")?;
+        let sync = self.status();
+        let tip = sync
+            .headers
+            .filter(|s| s.done)
+            .ok_or("Headers are not synchronized")?
+            .height;
+        if sync.phase != crate::spv::sync::Phase::Synced
+            || !sync.masternodes.is_some_and(|s| s.done)
+        {
+            return Err("Masternode list is not synchronized".into());
+        }
+        let list = self
+            .manager()
+            .await?
+            .spv()
+            .masternode_list_summaries()
+            .await
+            .ok_or("Masternode list unavailable")?;
+        if !fork_v24(sync.masternodes_coinbase, list_has_v3(&list))
+            || !list
+                .iter()
+                .any(|entry| entry.pro_tx_hash == hash.to_byte_array() && !entry.is_evonode)
+        {
+            return Err("Shared registration is not in the active list".into());
+        }
+        let manager = wallet.wallet_manager().read().await;
+        let (held, info) = manager
+            .get_wallet_and_info(&wallet.wallet_id())
+            .ok_or("Wallet not open")?;
+        let stored = self.stored_history();
+        let accounts = info.core_wallet.accounts.all_accounts();
+        let record = accounts
+            .iter()
+            .flat_map(|a| a.transactions().values())
+            .chain(stored.iter())
+            .find(|r| r.txid == hash && r.context.block_info().is_some())
+            .ok_or("Confirmed registration unavailable")?;
+        let Some(TransactionPayload::ProviderRegistrationPayloadType(p)) =
+            record.transaction.special_transaction_payload.as_ref()
+        else {
+            return Err("Not a provider registration".into());
+        };
+        let terms = crate::shared_terms::check_shared_registration(p)
+            .map_err(|e| e.reason().to_string())?;
+        let owner = terms
+            .shares
+            .get(usize::from(actor))
+            .ok_or("Unknown share")?
+            .owner_key_hash;
+        let owner_address = dashcore::Address::from_script(
+            &dashcore::ScriptBuf::new_p2pkh(&owner),
+            dashcore::Network::Testnet,
+        )
+        .map_err(|e| e.to_string())?;
+        let known = info
+            .core_wallet
+            .accounts
+            .provider_owner_keys
+            .as_ref()
+            .and_then(|a| a.address_derivation_path(&owner_address));
+        let path = match known {
+            Some(path) => path,
+            None => {
+                let account = held
+                    .accounts
+                    .provider_owner_keys
+                    .as_ref()
+                    .ok_or("No share owner account")?;
+                let parent = account.derivation_path().map_err(|e| e.to_string())?;
+                let index = (0..PHRASE_VOTING_KEYS)
+                    .find_map(|index| {
+                        let child = key_wallet::bip32::ChildNumber::from_normal_idx(index).ok()?;
+                        let key = account.account_xpub.derive_pub(&[child]).ok()?;
+                        (dashcore::PublicKey::new(key.public_key).pubkey_hash() == owner)
+                            .then_some(child)
+                    })
+                    .ok_or("This wallet does not own the share")?;
+                parent.child(index)
+            }
+        };
+        let height = record
+            .context
+            .block_info()
+            .ok_or("Registration height unavailable")?
+            .height();
+        crate::shared_exit::Exit::build(
+            &record.transaction,
+            height,
+            tip.checked_add(1).ok_or("Invalid height")?,
+            actor,
+            fee,
+            path,
+        )
+    }
+
+    pub async fn review_shared_exit(
+        &self,
+        wallet: &PlatformWallet,
+        pro_tx: &str,
+        actor: u16,
+        fee: u64,
+    ) -> Result<evolite_api::SharedExitReview, String> {
+        Ok(self.shared_exit(wallet, pro_tx, actor, fee).await?.review)
+    }
+
+    pub async fn prepare_shared_exit(
+        &self,
+        wallet: &PlatformWallet,
+        keys: &key_wallet::Wallet,
+        approved: &evolite_api::SharedExitReview,
+    ) -> Result<evolite_api::SharedExitFile, String> {
+        self.shared_exit(
+            wallet,
+            &approved.pro_tx,
+            approved.share_index,
+            approved.fee.try_into().map_err(|_| "Invalid fee")?,
+        )
+        .await?
+        .sign(keys, approved)
+    }
+}

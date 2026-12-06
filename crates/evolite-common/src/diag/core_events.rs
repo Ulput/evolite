@@ -39,6 +39,8 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::DrawArt { .. } => "draw_art",
         Command::RevealPhrase { .. } => "reveal_phrase",
         // FEAT-0044 R-7: no address, no text.
+        Command::ReviewSharedExit { .. } => "review_shared_exit",
+        Command::PrepareSharedExit { .. } => "prepare_shared_exit",
         Command::SignMessage { .. } => "sign_message",
         Command::ExportXpub { .. } => "export_xpub",
         Command::RevealIdentityKey { .. } => "reveal_identity_key",
@@ -246,6 +248,8 @@ pub fn answer(event: &Event) -> Option<Record> {
         Event::Done { what, result, .. } => (what.as_str(), outcome(result)),
         Event::PhraseRevealed(r) => ("phrase_revealed", outcome(r)),
         // FEAT-0044 R-7: «message signed», never the signature.
+        Event::SharedExitReviewed(r) => ("shared_exit_reviewed", outcome(r)),
+        Event::SharedExitPrepared(r) => ("shared_exit_prepared", outcome(r)),
         Event::MessageSigned(r) => ("message_signed", outcome(r)),
         // FEAT-0042 R-5: «xpub shown», never the key.
         Event::Xpub(r) => ("xpub", outcome(r)),

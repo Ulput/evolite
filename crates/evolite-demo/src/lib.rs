@@ -1407,6 +1407,12 @@ impl Mock {
                     Err(CoreError::NotAvailable(NO_WALLET.into()))
                 })
             }
+            Command::ReviewSharedExit { .. } => {
+                Event::SharedExitReviewed(Err(CoreError::NotAvailable(NO_WALLET.into())))
+            }
+            Command::PrepareSharedExit { .. } => {
+                Event::SharedExitPrepared(Err(CoreError::NotAvailable(NO_WALLET.into())))
+            }
             // FEAT-0044: a fixed test string as the signature (`evolite_core::message`), never a wallet's; the
             // switch, the address (this wallet's receiving one) and the password as the core.
             Command::SignMessage {
