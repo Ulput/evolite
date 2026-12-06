@@ -1304,3 +1304,60 @@ async fn proved_and_late_successes_keep_recovery_until_history_is_writable() {
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn returning_to_a_wallet_preserves_other_writes_during_a_history_retry() {
+    use crate::real::held;
+    let (dir, _, record, _) = kept_payment("wallet-return");
+    let history_dir = dir.join("history-folder");
+    let history_path = history_dir.join("history.json");
+    let held_path = dir.join("held-payments.json");
+    let (old_journal, old_file) = held::payment_stores(&history_path, &held_path);
+    // Prime the older core's history cache before the other core opens the wallet.
+    assert!(old_journal.entries().is_empty());
+    let unclear = sent::Unclear::default();
+    let flight = held::Flight::start(&old_file, &unclear, &record).unwrap();
+    let (saved, received) = tokio::sync::oneshot::channel();
+    flight
+        .paid(
+            &old_journal,
+            &record,
+            &held_payment(),
+            journal::Entry {
+                spent: 3,
+                ..Default::default()
+            },
+            move |line| async move {
+                let _ = saved.send(line);
+            },
+        )
+        .await;
+    drop(flight);
+    assert!(held::kept(&old_file, &record.key));
+    std::fs::create_dir(&history_dir).unwrap();
+    let (new_journal, new_file) = held::payment_stores(&history_path, &held_path);
+    let mut other = record.clone();
+    other.key = "held:other".into();
+    assert!(held::keep(&new_file, &other));
+    assert!(
+        new_journal
+            .add(journal::Entry {
+                spent: 17,
+                ..Default::default()
+            })
+            .is_some()
+    );
+    tokio::time::advance(sent::JUDGE_EVERY).await;
+    assert!(received.await.is_ok());
+    let rows = journal::Journal::new(history_path).entries();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().any(|e| e.spent == 17));
+    assert!(
+        rows.iter()
+            .any(|e| e.spent == 3 && e.key.as_deref() == Some(&record.key))
+    );
+    let reopened = held::File::new(held_path);
+    assert!(!held::kept(&reopened, &record.key));
+    assert!(held::kept(&reopened, &other.key));
+    std::fs::remove_dir_all(dir).unwrap();
+}

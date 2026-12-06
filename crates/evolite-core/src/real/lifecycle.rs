@@ -28,8 +28,7 @@ impl Real {
                 created_at: 0,
             }),
         };
-        let journal = Arc::new(journal::Journal::new(paths.journal.clone()));
-        let held_file = Arc::new(held::File::new(paths.held.clone()));
+        let (journal, held_file) = held::payment_stores(&paths.journal, &paths.held);
         let mempool = mempool::MempoolSeen::new(paths.mempool.clone());
         let mined = mined::Mined::new(paths.mined.clone());
         let contact_scans = contact_scans::ContactScans::new(paths.contact_scans.clone());

@@ -14,6 +14,37 @@ use evolite_local::json_file;
 /// The held payments of a wallet, on the disk.
 pub(in crate::real) type File = json_file::Store<Vec<Record>>;
 
+/// Background saves can outlive a wallet switch. Keep a single live cache for each
+/// history and recovery file until its last user has finished.
+pub(in crate::real) fn payment_stores(
+    history: &std::path::Path,
+    records: &std::path::Path,
+) -> (Arc<journal::Journal>, Arc<File>) {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex, Weak};
+
+    #[derive(Default)]
+    struct Open {
+        journal: Weak<journal::Journal>,
+        records: Weak<File>,
+    }
+    static OPEN: LazyLock<Mutex<HashMap<PathBuf, Open>>> = LazyLock::new(Default::default);
+    let mut stores = OPEN.lock().unwrap_or_else(|error| error.into_inner());
+    stores.retain(|_, pair| pair.journal.strong_count() > 0 || pair.records.strong_count() > 0);
+    let pair = stores.entry(history.to_owned()).or_default();
+    let journal = pair
+        .journal
+        .upgrade()
+        .unwrap_or_else(|| Arc::new(journal::Journal::new(history.to_owned())));
+    let file = pair
+        .records
+        .upgrade()
+        .unwrap_or_else(|| Arc::new(File::new(records.to_owned())));
+    pair.journal = Arc::downgrade(&journal);
+    pair.records = Arc::downgrade(&file);
+    (journal, file)
+}
+
 /// A held payment as it is kept: what judges it, and what its History line says.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(in crate::real) struct Record {
