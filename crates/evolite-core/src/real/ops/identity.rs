@@ -2,6 +2,9 @@
 
 use crate::real::*;
 
+mod credit_intent;
+use credit_intent::CreditIntent;
+
 /// Where credits go, before a name is resolved: a name, or a payee known already.
 enum CreditsTo {
     Name(String),
@@ -69,7 +72,7 @@ fn kept_unclear_credits(
     journal: &Arc<journal::Journal>,
     payer: CreditsPayer,
     (what, amount): (journal::What, Duffs),
-    late: Option<tokio::task::JoinHandle<Result<(), String>>>,
+    late: Option<tokio::task::JoinHandle<Result<(), chain::CreditSendError>>>,
 ) -> CoreError {
     let pending = sent::Pending::new(
         payer.acting.clone(),
@@ -812,6 +815,7 @@ impl Real {
         // and signs as it even if the choice moves while it runs, and refuses if it is gone.
         let pinned = self.shown_now(id);
         let unclear = self.unclear.clone();
+        let journal_path = self.paths.journal.clone();
         self.answer_later("task:send_credits", async move {
             let result = async {
                 let wallet = loaded(&chain, &id).await?;
@@ -828,30 +832,22 @@ impl Real {
                 }
                 let before = chain.identity_credits(&wallet, &me, false).await;
                 let payee = credits_payee(&chain, to).await?;
-                // BUG-363 (code review 2026-12-02 H1): by the one rule (TECH-after-send-outcome).
-                // An error after the send is not «failed»: the credits read again, proved, lower
-                // by the amount show it done; else it is not known — kept, its late answer writes
-                // its line, and a repeat waits its quiet.
+                let intent = CreditIntent::reserve(&journal_path, &me, &payee, credits)?;
                 let send = {
                     let (chain, wallet, keys) = (chain.clone(), wallet.clone(), keys.clone());
                     async move {
-                        chain
+                        let result = chain
                             .send_credits(&wallet, &keys, &me, payee, credits)
-                            .await
+                            .await;
+                        intent.answered(&result);
+                        result
                     }
                 };
-                let outcome = sent::run(
-                    send,
-                    sent::SEND_WAIT,
-                    |e: &String| sent::refused_before(e),
-                    || async { chain.identity_credits(&wallet, &me, true).await },
-                    |now: &u64| sent::credits_down(before, *now, credits),
-                )
-                .await;
-                match outcome {
-                    sent::Outcome::Done(()) | sent::Outcome::Shown(_) => {}
-                    sent::Outcome::Refused(e) => return Err(dashpay_failure(e)),
-                    sent::Outcome::Unclear { late } => {
+                match sent::own_answer(send, sent::SEND_WAIT, chain::CreditSendError::refused).await
+                {
+                    Ok(()) => {}
+                    Err(sent::NoAnswer::Refused(e)) => return Err(dashpay_failure(e.reason)),
+                    Err(sent::NoAnswer::Unclear(late)) => {
                         let payer = CreditsPayer {
                             chain: chain.clone(),
                             wallet: wallet.clone(),

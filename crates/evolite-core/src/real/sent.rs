@@ -121,20 +121,33 @@ where
     R: FnOnce() -> F,
     F: Future<Output = Option<S>>,
 {
-    let mut task = tokio::spawn(send);
-    // The waiting has a deadline, the send none: past it the task goes on (p. 2).
-    match tokio::time::timeout(wait, &mut task).await {
-        Ok(Ok(Ok(done))) => return Outcome::Done(done),
-        Ok(Ok(Err(e))) if refused(&e) => return Outcome::Refused(e),
-        // An error after it may have gone out, or a panic of the send: where it stopped is not
-        // known.
-        Ok(Ok(Err(_))) | Ok(Err(_)) => {}
-        Err(_) => crate::diag::platform_failed("send_wait", "Late"),
-    }
-    let late = (!task.is_finished()).then_some(task);
+    let late = match own_answer(send, wait, refused).await {
+        Ok(done) => return Outcome::Done(done),
+        Err(NoAnswer::Refused(error)) => return Outcome::Refused(error),
+        Err(NoAnswer::Unclear(late)) => late,
+    };
     match reread().await {
         Some(state) if shows(&state) => Outcome::Shown(state),
         _ => Outcome::Unclear { late },
+    }
+}
+
+/// Wait for the submitted transition itself. Preserve its handle on timeout so even an
+/// answer arriving just after the deadline can still settle this request.
+pub(in crate::real) async fn own_answer<T: Send + 'static, E: Send + 'static>(
+    send: impl Future<Output = Result<T, E>> + Send + 'static,
+    wait: Duration,
+    refused: impl FnOnce(&E) -> bool,
+) -> Result<T, NoAnswer<T, E>> {
+    let mut task = tokio::spawn(send);
+    match tokio::time::timeout(wait, &mut task).await {
+        Ok(Ok(Ok(done))) => Ok(done),
+        Ok(Ok(Err(e))) if refused(&e) => Err(NoAnswer::Refused(e)),
+        Ok(Ok(Err(_)) | Err(_)) => Err(NoAnswer::Unclear(None)),
+        Err(_) => {
+            crate::diag::platform_failed("send_wait", "Late");
+            Err(NoAnswer::Unclear(Some(task)))
+        }
     }
 }
 
