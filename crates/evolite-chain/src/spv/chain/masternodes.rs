@@ -1148,6 +1148,59 @@ mod tests {
         entry.has_extended_net_info = true;
         assert!(list_has_v3(&[entry]));
     }
+    #[test]
+    fn shared_exit_uses_the_chainlocked_registration_height_in_either_order() {
+        use key_wallet::transaction_checking::{BlockInfo, TransactionContext};
+        let stale = stored(pro_reg_tx());
+        let hash = stale.txid;
+        let mut current = stale.clone();
+        let other = BlockInfo::new(108, dashcore::BlockHash::from_byte_array([2; 32]), 123);
+        current.context = TransactionContext::InBlock(other);
+        for records in [[&stale, &current], [&current, &stale]] {
+            assert!(confirmed_registration(records.into_iter(), hash).is_err());
+        }
+        current.context = TransactionContext::InChainLockedBlock(other);
+        for records in [[&stale, &current], [&current, &stale]] {
+            assert_eq!(
+                confirmed_registration(records.into_iter(), hash).unwrap().1,
+                108
+            );
+        }
+        let mut incompatible = stale;
+        incompatible.context =
+            TransactionContext::InChainLockedBlock(*incompatible.context.block_info().unwrap());
+        for records in [[&incompatible, &current], [&current, &incompatible]] {
+            assert!(confirmed_registration(records.into_iter(), hash).is_err());
+        }
+    }
+}
+
+/// The registration height determines the early-exit penalty. A chainlocked copy supersedes
+/// a stale confirmation after a reorg. Conflicting evidence at the same strength is insufficient.
+fn confirmed_registration<'a>(
+    records: impl Iterator<Item = &'a TransactionRecord>,
+    hash: dashcore::Txid,
+) -> Result<(&'a Transaction, u32), String> {
+    let candidates: Vec<_> = records
+        .filter(|r| r.txid == hash)
+        .filter_map(|r| r.context.block_info().map(|b| (r, b)))
+        .collect();
+    let finalized = candidates.iter().any(|(r, _)| r.context.is_chain_locked());
+    let mut strongest = candidates
+        .into_iter()
+        .filter(|(r, _)| r.context.is_chain_locked() == finalized);
+    let (record, block) = strongest
+        .next()
+        .ok_or("Confirmed registration unavailable")?;
+    if record.transaction.txid() != hash
+        || strongest.any(|(r, b)| {
+            r.transaction.txid() != hash
+                || (b.height(), b.block_hash()) != (block.height(), block.block_hash())
+        })
+    {
+        return Err("Conflicting registration blocks".into());
+    }
+    Ok((&record.transaction, block.height()))
 }
 
 impl Chain {
@@ -1197,14 +1250,15 @@ impl Chain {
             .ok_or("Wallet not open")?;
         let stored = self.stored_history();
         let accounts = info.core_wallet.accounts.all_accounts();
-        let record = accounts
-            .iter()
-            .flat_map(|a| a.transactions().values())
-            .chain(stored.iter())
-            .find(|r| r.txid == hash && r.context.block_info().is_some())
-            .ok_or("Confirmed registration unavailable")?;
+        let (registration, height) = confirmed_registration(
+            accounts
+                .iter()
+                .flat_map(|a| a.transactions().values())
+                .chain(stored.iter()),
+            hash,
+        )?;
         let Some(TransactionPayload::ProviderRegistrationPayloadType(p)) =
-            record.transaction.special_transaction_payload.as_ref()
+            registration.special_transaction_payload.as_ref()
         else {
             return Err("Not a provider registration".into());
         };
@@ -1246,13 +1300,8 @@ impl Chain {
                 parent.child(index)
             }
         };
-        let height = record
-            .context
-            .block_info()
-            .ok_or("Registration height unavailable")?
-            .height();
         crate::shared_exit::Exit::build(
-            &record.transaction,
+            registration,
             height,
             tip.checked_add(1).ok_or("Invalid height")?,
             actor,
