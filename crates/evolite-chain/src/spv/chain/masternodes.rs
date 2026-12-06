@@ -4,7 +4,7 @@
 //! The status is the checked masternode list's (SPV), never a server's: a light client sees no
 //! PoSe score and no payment queue, only valid or not.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use dashcore::Transaction;
 use evolite_api::{Masternode, MasternodeKind, MasternodeStatus};
@@ -29,18 +29,45 @@ fn provider_txs<'a>(records: impl Iterator<Item = &'a TransactionRecord>) -> Pro
             continue;
         }
         let block = r.context.block_info();
-        txs.entry(r.txid).or_insert_with(|| {
+        if let Some((height, position, _)) = txs.get_mut(&r.txid) {
+            if *height == 0
+                && let Some(block) = block
+            {
+                *height = block.height();
+                *position = block.position().unwrap_or_default();
+            }
+            continue;
+        }
+        txs.insert(
+            r.txid,
             (
                 block.map_or(0, |b| b.height()),
-                // A row stored before positions were kept, or not in a block yet, comes first
-                // of its height, as platform-wallet orders it (feed order among them).
-                // default-ok: no position known: first of its height
-                block.and_then(|b| b.position()).unwrap_or(0),
+                block.and_then(|b| b.position()).unwrap_or_default(),
                 r.transaction.clone(),
-            )
-        });
+            ),
+        );
     }
     txs
+}
+
+/// Changes in a stored provider transaction or coinbase can update a node even at the same tip.
+pub fn same_masternode_history(a: &[TransactionRecord], b: &[TransactionRecord]) -> bool {
+    fn relevant(
+        records: &[TransactionRecord],
+    ) -> impl Iterator<
+        Item = (
+            dashcore::Txid,
+            Option<&key_wallet::transaction_checking::BlockInfo>,
+        ),
+    > {
+        records
+            .iter()
+            .filter(|r| {
+                r.transaction.special_transaction_payload.is_some() || r.transaction.is_coin_base()
+            })
+            .map(|r| (r.txid, r.context.block_info()))
+    }
+    relevant(a).eq(relevant(b))
 }
 
 /// The membership of `pro_tx` in the checked list: `None` — the list is not loaded yet.
@@ -58,15 +85,17 @@ fn membership(list: Option<&HashMap<[u8; 32], bool>>, pro_tx: &[u8; 32]) -> List
 /// What the interface says of a node's state. Absent from the list is «Retired» only when the
 /// list (`list_height`) is as high as the registration; below it, or with the list's height
 /// unknown, the node is «Pending» — a registration the list has not reached yet keeps its
-/// collateral protected (r1 Must).
+/// collateral protected. A registration not in a block yet (height 0) is «Pending» too: no
+/// list can hold it, and «Retired» would say its collateral is free to spend.
 fn status_of(record: &MasternodeRecord, list_height: Option<u32>) -> MasternodeStatus {
+    let unconfirmed = record.registration_height == 0;
     match record.status {
         Listed::Active => MasternodeStatus::Active,
         Listed::Inactive if record.revoked => MasternodeStatus::Revoked,
         Listed::Inactive => MasternodeStatus::PoseBanned,
         Listed::Retired
             if record.has_registration
-                && list_height.is_none_or(|h| h < record.registration_height) =>
+                && (unconfirmed || list_height.is_none_or(|h| h < record.registration_height)) =>
         {
             MasternodeStatus::Pending
         }
@@ -80,14 +109,88 @@ fn display_hex(wire: &[u8; 32]) -> String {
     wire.iter().rev().map(|b| format!("{b:02x}")).collect()
 }
 
+/// A node's collateral as the output it is. A registration that carries its own collateral
+/// names it by a zero txid and the output's index in that same transaction: then the output
+/// is the registration's own.
+fn collateral_of(record: &MasternodeRecord) -> Option<([u8; 32], u32)> {
+    record.collateral.map(|(txid, vout)| {
+        if txid == [0; 32] {
+            (record.pro_tx_hash, vout)
+        } else {
+            (txid, vout)
+        }
+    })
+}
+
+/// The collateral outputs a payment must leave alone: of every node shown but a retired one
+/// (its collateral is spent, or free). A node waiting for the list, or with the list not read,
+/// is held: spending its collateral would end it.
+pub fn held_collateral(nodes: &[Masternode]) -> BTreeSet<dashcore::OutPoint> {
+    nodes
+        .iter()
+        .filter(|m| m.status != MasternodeStatus::Retired)
+        .filter_map(|m| m.collateral.as_deref()?.parse().ok())
+        .collect()
+}
+
+/// How many of the phrase's voting keys are looked at: indexes 0–19.
+pub const PHRASE_VOTING_KEYS: u32 = 20;
+
+/// The wallet's voting keys, as key hashes: the phrase's own at indexes 0–19, derived here from
+/// the voting account's public key (`account`), and whatever the account's pool holds (`pool`).
+/// The pool alone starts with five addresses, so a node whose voting key is the phrase's sixth
+/// or later would not be found by it. One function for «My masternodes» and for voting.
+pub fn our_voting_keys(
+    account: Option<&key_wallet::bip32::ExtendedPubKey>,
+    pool: impl IntoIterator<Item = [u8; 20]>,
+) -> HashSet<[u8; 20]> {
+    let derived = account.into_iter().flat_map(|xpub| {
+        (0..PHRASE_VOTING_KEYS).filter_map(move |index| {
+            let child = key_wallet::bip32::ChildNumber::from_normal_idx(index).ok()?;
+            let key = xpub.derive_pub(&[child]).ok()?;
+            let key = dashcore::PublicKey::new(key.public_key);
+            key_hash(
+                dashcore::Address::p2pkh(&key, xpub.network)
+                    .script_pubkey()
+                    .as_bytes(),
+            )
+        })
+    });
+    derived.chain(pool).collect()
+}
+
+/// The P2PKH script of a key hash.
+fn p2pkh_of(hash: &[u8; 20]) -> Vec<u8> {
+    let mut script = vec![0x76, 0xa9, 0x14];
+    script.extend_from_slice(hash);
+    script.extend_from_slice(&[0x88, 0xac]);
+    script
+}
+
+/// Whether the wallet has only the vote of the node `record`: its voting key is one of ours,
+/// and neither its owner key nor its payout address is. Such a node is shown as «voting only»
+/// from its stored registration or update alone, before the list is read.
+fn only_votes(record: &MasternodeRecord, mine: &Mine) -> bool {
+    let votes = record
+        .voting_key_hash
+        .is_some_and(|hash| mine.voting.contains(&hash));
+    let owns = record
+        .owner_key_hash
+        .is_some_and(|hash| mine.scripts.contains(&p2pkh_of(&hash)));
+    let paid = record
+        .payout_script
+        .as_ref()
+        .is_some_and(|script| mine.scripts.contains(script));
+    votes && !owns && !paid
+}
+
 /// The last coinbase reward to `payout` among `records`: when (block time) and how much.
 fn last_reward<'a>(
     records: impl Iterator<Item = &'a TransactionRecord>,
     payout: &[u8],
 ) -> Option<(evolite_api::Timestamp, evolite_api::Duffs)> {
-    let mut seen = HashSet::new();
     records
-        .filter(|r| r.transaction.is_coin_base() && seen.insert(r.txid))
+        .filter(|r| r.transaction.is_coin_base())
         .filter_map(|r| {
             let paid: u64 = r
                 .transaction
@@ -125,6 +228,15 @@ pub fn masternodes_of(
     let records = aggregate_masternodes(txs.values().map(|(h, p, tx)| (*h, *p, tx)), |pro_tx| {
         membership(valid.as_ref(), pro_tx)
     });
+    // A payout address two of the wallet's nodes share: a reward to it is not known to be this
+    // node's, so none is shown for either.
+    let shared_payout = |script: &[u8]| {
+        records
+            .iter()
+            .filter(|other| other.payout_script.as_deref() == Some(script))
+            .count()
+            > 1
+    };
     let mut shown: Vec<Masternode> = records
         .iter()
         .map(|r| {
@@ -146,11 +258,12 @@ pub fn masternodes_of(
                     .ok()
                     .map(|a| a.to_string())
                 }),
-                collateral: r
-                    .collateral
+                collateral: collateral_of(r)
                     .map(|(txid, vout)| format!("{}:{vout}", display_hex(&txid))),
-                last_reward: payout.and_then(|script| last_reward(history.iter().copied(), script)),
-                voting_only: false,
+                last_reward: payout
+                    .filter(|script| !shared_payout(*script))
+                    .and_then(|script| last_reward(history.iter().copied(), script)),
+                voting_only: only_votes(r, mine),
                 share: share_of(txs, &r.pro_tx_hash, mine.scripts, network),
             }
         })
@@ -163,8 +276,7 @@ pub fn masternodes_of(
         })
         .collect();
     let ours: HashSet<[u8; 32]> = records.iter().map(|r| r.pro_tx_hash).collect();
-    // default-ok: no checked list yet: no node is found by a voting key until it is loaded
-    for s in list.unwrap_or_default() {
+    for s in list.into_iter().flatten() {
         if voting.contains(&s.voting_key_id) && !ours.contains(&s.pro_tx_hash) {
             shown.push(Masternode {
                 pro_tx: display_hex(&s.pro_tx_hash),
@@ -199,7 +311,7 @@ impl Chain {
         let stored = self.stored_history();
         let (live, voting, scripts) = {
             let manager = wallet.wallet_manager().read().await;
-            let Some(info) = manager.get_wallet_info(&wallet.wallet_id()) else {
+            let Some((held, info)) = manager.get_wallet_and_info(&wallet.wallet_id()) else {
                 return MasternodesRead::default();
             };
             let accounts = info.core_wallet.accounts.all_accounts();
@@ -212,21 +324,16 @@ impl Chain {
                 })
                 .cloned()
                 .collect();
-            // The voting keys from the phrase (DIP-9), as P2PKH scripts' key hashes.
-            let voting: HashSet<[u8; 20]> = info
+            // The voting keys from the phrase, as key hashes: indexes 0–19 and the pool's.
+            let pool = info
                 .core_wallet
                 .accounts
                 .provider_voting_keys
-                .as_ref()
-                .map(|a| {
-                    a.managed_account_type()
-                        .all_addresses()
-                        .into_iter()
-                        .filter_map(|address| key_hash(address.script_pubkey().as_bytes()))
-                        .collect()
-                })
-                // default-ok: a wallet without the voting-keys account has no voting key
-                .unwrap_or_default();
+                .iter()
+                .flat_map(|a| a.managed_account_type().all_addresses())
+                .filter_map(|address| key_hash(address.script_pubkey().as_bytes()));
+            let account = held.accounts.provider_voting_keys.as_ref();
+            let voting = our_voting_keys(account.map(|a| &a.account_xpub), pool);
             // FEAT-0071: the wallet's own scripts, for a share's refund or reward address.
             let scripts: HashSet<Vec<u8>> = accounts
                 .iter()
@@ -246,16 +353,31 @@ impl Chain {
             scripts: &scripts,
         };
         MasternodesRead {
-            nodes: wallet_masternodes(
-                &live,
-                &stored,
+            nodes: read_and_hold(
+                (&live, &stored),
                 list.as_deref().map(|l| (l, list_height)),
                 &mine,
                 crate::network::dash(),
+                |collateral| self.set_collateral_outpoints(collateral),
             ),
             list_v3: list.as_deref().is_some_and(list_has_v3),
         }
     }
+}
+
+/// [`wallet_masternodes`] of this run's and the store's records (`records`), with the
+/// collateral its nodes hold given to `hold` — after every read, so a payment made next leaves
+/// it alone.
+fn read_and_hold(
+    records: (&[TransactionRecord], &[TransactionRecord]),
+    list: Option<(&[MasternodeListSummary], Option<u32>)>,
+    mine: &Mine,
+    network: dashcore::Network,
+    hold: impl FnOnce(BTreeSet<dashcore::OutPoint>),
+) -> Vec<Masternode> {
+    let nodes = wallet_masternodes(records.0, records.1, list, mine, network);
+    hold(held_collateral(&nodes));
+    nodes
 }
 
 /// What [`Chain::masternodes`] read.
@@ -565,6 +687,274 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert!(found[0].voting_only);
         assert_eq!(found[0].status, MasternodeStatus::Active);
+    }
+
+    /// The registration `tx` with `change` made to its payload: another transaction, another node.
+    fn registration(
+        change: impl FnOnce(
+            &mut dashcore::blockdata::transaction::special_transaction::provider_registration::ProviderRegistrationPayload,
+        ),
+    ) -> Transaction {
+        use dashcore::transaction::TransactionPayload;
+        let mut tx = pro_reg_tx();
+        let Some(TransactionPayload::ProviderRegistrationPayloadType(p)) =
+            &mut tx.special_transaction_payload
+        else {
+            panic!("a ProRegTx");
+        };
+        change(p);
+        tx
+    }
+
+    /// What [`read_and_hold`] gives to hold for the store's `tx` against `list`.
+    fn held_of(
+        tx: &Transaction,
+        list: Option<(&[MasternodeListSummary], Option<u32>)>,
+    ) -> BTreeSet<dashcore::OutPoint> {
+        let mut held = None;
+        read_and_hold(
+            (&[], &[stored(tx.clone())]),
+            list,
+            &nobody(),
+            dashcore::Network::Testnet,
+            |collateral| held = Some(collateral),
+        );
+        held.expect("held after the read")
+    }
+
+    /// After every read the collateral of the wallet's nodes is given to hold: an output of
+    /// another transaction as the registration names it, and a registration's own output (named
+    /// by a zero txid) as that registration's txid and index. Before the list is read, and while
+    /// it has not reached the registration, it is held; a retired node's is not. Mutant: nothing
+    /// given to hold → red; the zero txid kept as it is → red.
+    #[test]
+    fn the_collateral_of_every_node_but_a_retired_one_is_held() {
+        let named = dashcore::OutPoint {
+            txid: dashcore::Txid::from_byte_array([0x42; 32]),
+            vout: 2,
+        };
+        let outside = registration(|p| p.collateral_outpoint = named);
+        assert_ne!(outside.txid(), named.txid);
+        assert_eq!(
+            held_of(&outside, None),
+            BTreeSet::from([named]),
+            "no list yet"
+        );
+        assert_eq!(
+            held_of(&outside, Some((&[], Some(99)))),
+            BTreeSet::from([named]),
+            "the list below the registration"
+        );
+        assert!(
+            held_of(&outside, Some((&[], Some(5_000)))).is_empty(),
+            "retired"
+        );
+        // Its own output: a zero txid and the index.
+        let inside = registration(|p| {
+            p.collateral_outpoint = dashcore::OutPoint {
+                txid: dashcore::Txid::from_byte_array([0; 32]),
+                vout: 1,
+            };
+        });
+        let own = dashcore::OutPoint {
+            txid: inside.txid(),
+            vout: 1,
+        };
+        assert_eq!(held_of(&inside, None), BTreeSet::from([own]));
+        let shown = wallet_masternodes(
+            &[],
+            &[stored(inside.clone())],
+            None,
+            &nobody(),
+            dashcore::Network::Testnet,
+        );
+        assert_eq!(shown[0].collateral, Some(format!("{}:1", inside.txid())));
+    }
+
+    /// A registration not in a block yet is «Pending», whatever the list's height: no list can
+    /// hold it, and its collateral stays held. Mutant: the height alone compared → red.
+    #[test]
+    fn an_unconfirmed_registration_is_pending() {
+        let tx = pro_reg_tx();
+        let mut txs = ProviderTxs::new();
+        txs.insert(tx.txid(), (0, 0, tx.clone()));
+        let found = masternodes_of(
+            &txs,
+            Some(&[]),
+            Some(5_000),
+            &nobody(),
+            &[],
+            dashcore::Network::Testnet,
+        );
+        assert_eq!(found[0].status, MasternodeStatus::Pending);
+        assert_eq!(held_collateral(&found).len(), 1, "its collateral is held");
+    }
+
+    /// A coinbase paying `value` to `script`, in a block at `time`.
+    fn reward(script: &[u8], value: u64, time: u32) -> TransactionRecord {
+        let mut record = stored(Transaction {
+            version: 3,
+            lock_time: 0,
+            input: vec![dashcore::TxIn {
+                previous_output: dashcore::OutPoint::null(),
+                ..Default::default()
+            }],
+            output: vec![dashcore::TxOut {
+                value,
+                script_pubkey: dashcore::ScriptBuf::from(script.to_vec()),
+            }],
+            special_transaction_payload: None,
+        });
+        record.context = key_wallet::transaction_checking::TransactionContext::InBlock(
+            key_wallet::transaction_checking::BlockInfo::new(
+                200,
+                dashcore::BlockHash::from_byte_array([0; 32]),
+                time,
+            ),
+        );
+        record
+    }
+
+    /// «Last reward» is a coinbase output to this node's payout address, and only when no other
+    /// node of the wallet is paid to the same address: shared, the reward may be the other's,
+    /// and none is shown. Mutant: shown for a shared address too → red.
+    #[test]
+    fn the_last_reward_is_shown_only_for_a_payout_address_of_one_node() {
+        let one = pro_reg_tx();
+        let records = aggregate_masternodes([(100, 1, &one)].into_iter(), |_| {
+            ListMembership::ListUnavailable
+        });
+        let payout = records[0].payout_script.clone().expect("one payout script");
+        let paid = [reward(&payout, 175_000_000, 1_700_000_500)];
+        let history: Vec<&TransactionRecord> = paid.iter().collect();
+        let alone = masternodes_of(
+            &txs_of(&one),
+            None,
+            None,
+            &nobody(),
+            &history,
+            dashcore::Network::Testnet,
+        );
+        assert_eq!(alone[0].last_reward, Some((1_700_000_500, 175_000_000)));
+        // Another node of ours with the same payout address.
+        let other = registration(|p| p.collateral_outpoint.vout += 1);
+        let mut both = txs_of(&one);
+        both.insert(other.txid(), (101, 1, other.clone()));
+        let shared = masternodes_of(
+            &both,
+            None,
+            None,
+            &nobody(),
+            &history,
+            dashcore::Network::Testnet,
+        );
+        assert_eq!(shared.len(), 2);
+        assert!(shared.iter().all(|m| m.last_reward.is_none()), "{shared:?}");
+    }
+
+    /// A node whose stored registration names one of our voting keys, and neither an owner key
+    /// nor a payout address of ours, is «voting only» before the list is read, its status
+    /// «Unknown». With an owner key of ours it is our node.
+    #[test]
+    fn confirmed_masternode_records_win_in_either_order() {
+        let registration = stored(pro_reg_tx());
+        let paid = reward(&[0x51], 47, 1234);
+        for confirmed in [&registration, &paid] {
+            let mut pending = confirmed.clone();
+            pending.context = key_wallet::transaction_checking::TransactionContext::Mempool;
+            assert!(!same_masternode_history(
+                std::slice::from_ref(&pending),
+                std::slice::from_ref(confirmed)
+            ));
+            assert!(same_masternode_history(
+                std::slice::from_ref(confirmed),
+                std::slice::from_ref(confirmed)
+            ));
+            for records in [[&pending, confirmed], [confirmed, &pending]] {
+                if confirmed.transaction.is_coin_base() {
+                    assert_eq!(last_reward(records.into_iter(), &[0x51]), Some((1234, 47)));
+                } else {
+                    assert_eq!(provider_txs(records.into_iter())[&confirmed.txid].0, 100);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_stored_registration_of_our_voting_key_is_voting_only_before_the_list() {
+        let tx = pro_reg_tx();
+        let records = aggregate_masternodes([(100, 1, &tx)].into_iter(), |_| {
+            ListMembership::ListUnavailable
+        });
+        let voting: HashSet<[u8; 20]> = [records[0].voting_key_hash.expect("a voting key")].into();
+        let found = |scripts: &HashSet<Vec<u8>>| {
+            masternodes_of(
+                &txs_of(&tx),
+                None,
+                None,
+                &Mine {
+                    voting: &voting,
+                    scripts,
+                },
+                &[],
+                dashcore::Network::Testnet,
+            )
+        };
+        let only = found(&HashSet::new());
+        assert_eq!(only.len(), 1);
+        assert!(only[0].voting_only);
+        assert_eq!(only[0].status, MasternodeStatus::Unknown);
+        let owner = p2pkh_of(&records[0].owner_key_hash.expect("an owner key"));
+        assert!(!found(&[owner].into())[0].voting_only, "our own node");
+    }
+
+    /// The phrase's voting keys are looked at up to index 19, whatever the account's pool holds
+    /// (it starts with five): a node of the list whose voting key is the phrase's eighth is
+    /// found, «voting only». Mutant: the pool alone → red.
+    #[test]
+    fn a_node_of_the_phrases_eighth_voting_key_is_found() {
+        const PHRASE: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+        let keys = crate::keys_from(&crate::seed_from(PHRASE, "").expect("a seed")).expect("keys");
+        let account = keys
+            .accounts
+            .provider_voting_keys
+            .as_ref()
+            .expect("the voting account");
+        let coin = if account.account_xpub.network == dashcore::Network::Mainnet {
+            5
+        } else {
+            1
+        };
+        let path: key_wallet::DerivationPath =
+            format!("m/9'/{coin}'/3'/1'/7").parse().expect("a path");
+        let eighth = dashcore::PublicKey::new(keys.derive_public_key(&path).expect("a key"));
+        let hash = key_hash(
+            dashcore::Address::p2pkh(&eighth, account.account_xpub.network)
+                .script_pubkey()
+                .as_bytes(),
+        )
+        .expect("a key hash");
+        let voting = our_voting_keys(Some(&account.account_xpub), []);
+        assert_eq!(voting.len(), PHRASE_VOTING_KEYS as usize);
+        assert!(voting.contains(&hash), "index 7");
+        assert!(
+            our_voting_keys(None, [[3; 20]]).contains(&[3; 20]),
+            "the pool's too"
+        );
+        let list = [summary([1; 32], true, hash)];
+        let found = masternodes_of(
+            &ProviderTxs::new(),
+            Some(&list),
+            Some(1_000),
+            &Mine {
+                voting: &voting,
+                scripts: &HashSet::new(),
+            },
+            &[],
+            dashcore::Network::Testnet,
+        );
+        assert_eq!(found.len(), 1);
+        assert!(found[0].voting_only);
     }
 
     #[test]

@@ -269,12 +269,7 @@ fn a_coin_two_accounts_hold_does_not_pay_twice() {
     use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
     let keys = keys_of(PHRASE).unwrap();
     let mut info = ManagedWalletInfo::from_wallet(&keys, 0);
-    let address = key_wallet::dashcore::Address::new(
-        key_wallet::Network::Testnet,
-        key_wallet::dashcore::address::Payload::PubkeyHash(
-            key_wallet::dashcore::PubkeyHash::from_byte_array([2; 20]),
-        ),
-    );
+    let address = own_address(&info);
     let mut coin = key_wallet::Utxo::new(
         key_wallet::dashcore::OutPoint::new(
             key_wallet::dashcore::Txid::from_byte_array([2; 32]),
@@ -296,13 +291,13 @@ fn a_coin_two_accounts_hold_does_not_pay_twice() {
     }
     info.update_balance();
     assert_eq!(info.balance().total(), 10_100_000, "upstream: twice");
-    assert!(core_covers(&info, 5_050_000).is_ok());
+    assert!(core_covers(&info, 5_050_000, &Default::default()).is_ok());
     assert!(matches!(
-        core_covers(&info, 5_050_001),
+        core_covers(&info, 5_050_001, &Default::default()),
         Err(CoreError::NotEnough)
     ));
     assert!(matches!(
-        core_covers(&info, 10_100_000),
+        core_covers(&info, 10_100_000, &Default::default()),
         Err(CoreError::NotEnough)
     ));
 }
@@ -336,12 +331,7 @@ fn a_payment_waits_for_coins_that_are_not_final() {
     let keys = keys_of(PHRASE).unwrap();
     let wallet = |coins: &[(u8, u64, bool, bool)]| {
         let mut info = ManagedWalletInfo::from_wallet(&keys, 0);
-        let address = key_wallet::dashcore::Address::new(
-            key_wallet::Network::Testnet,
-            key_wallet::dashcore::address::Payload::PubkeyHash(
-                key_wallet::dashcore::PubkeyHash::from_byte_array([2; 20]),
-            ),
-        );
+        let address = own_address(&info);
         let mut accounts = info.accounts_mut().all_funding_accounts_mut();
         for (n, value, is_final, trusted) in coins {
             let mut coin = key_wallet::Utxo::new(
@@ -367,42 +357,169 @@ fn a_payment_waits_for_coins_that_are_not_final() {
     let waits = |r: Result<(), CoreError>| matches!(r, Err(CoreError::NotAvailable(why)) if why.contains("not confirmed yet"));
     let mixed = wallet(&[(1, 1_000_000, true, false), (2, 5_000_000, false, false)]);
     assert_eq!(
-        coins_settled(&mixed, 500_000, false, |_| true),
+        coins_settled(&mixed, 500_000, false, |_| true, &Default::default()),
         Ok(()),
         "final coins cover it"
     );
     assert!(
-        waits(coins_settled(&mixed, 2_000_000, false, |_| true)),
+        waits(coins_settled(
+            &mixed,
+            2_000_000,
+            false,
+            |_| true,
+            &Default::default()
+        )),
         "only with the waiting coin"
     );
     let settled = wallet(&[(1, 1_000_000, true, false)]);
     assert_eq!(
-        coins_settled(&settled, 2_000_000, false, |_| true),
+        coins_settled(&settled, 2_000_000, false, |_| true, &Default::default()),
         Ok(()),
         "left to `core_covers`"
     );
     assert!(
-        waits(coins_settled(&mixed, 500_000, true, |_| true)),
+        waits(coins_settled(
+            &mixed,
+            500_000,
+            true,
+            |_| true,
+            &Default::default()
+        )),
         "a contact: others' coin waits"
     );
     let own = wallet(&[(1, 1_000_000, true, false), (2, 5_000_000, false, true)]);
     assert_eq!(
-        coins_settled(&own, 500_000, true, |_| true),
+        coins_settled(&own, 500_000, true, |_| true, &Default::default()),
         Ok(()),
         "a contact: own change is no risk"
     );
+}
+
+/// The first address of the wallet's first account: a coin there is one a payment can sign for.
+fn own_address(info: &key_wallet::wallet::ManagedWalletInfo) -> key_wallet::dashcore::Address {
+    use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
+    use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
+    info.accounts().standard_bip44_accounts[&0]
+        .keys()
+        .managed_account_type()
+        .all_addresses()[0]
+        .clone()
+}
+
+/// What the snapshot shows of `info`'s Core coins: the fees, as it fills them.
+fn fees_shown(
+    info: &key_wallet::wallet::ManagedWalletInfo,
+    collateral: &convert::Collateral,
+) -> Fees {
+    let values = can_pay_values(info, collateral);
+    let mut shown = fees(values.len());
+    shown.core_coins = convert::core_coins(values);
+    shown.core_unsignable = convert::unsignable(info);
+    (shown.core_collateral, shown.core_immature) = convert::set_aside(info, collateral);
+    shown
+}
+
+/// A wallet of a masternode's collateral (1000 DASH) and 5 DASH pays with the 5 alone, and
+/// says so everywhere: «Max» is the 5 less the fee of one coin, the fee shown for it is the
+/// fee the payment is signed with, and an amount the 5 do not cover is refused as not enough.
+/// Mutant: the values of all the coins in `can_pay_values` — «Max» and the fee are those of
+/// two coins, 1000 DASH pass the check: red.
+#[test]
+fn max_and_the_fee_shown_count_only_what_a_payment_takes() {
+    let info = wallet_of_coins(&[
+        coin(100_000_000_000, CONFIRMED),
+        coin(500_000_000, CONFIRMED),
+    ]);
+    let collateral = convert::Collateral::default();
+    let shown = fees_shown(&info, &collateral);
+    let one_coin = fees(1).core_payment;
+    assert_eq!(shown.core_collateral, 100_000_000_000);
+    let max = shown.core_sendable(convert::core_balance(&info)) - shown.core_payment;
+    assert_eq!(max, 500_000_000 - one_coin, "«Max»: the 5 less its fee");
+    // What the signing takes: the final coins by the same rule — the one coin of 5.
+    let signed: Vec<u64> = convert::payable_coins(&info, |_| true, &collateral)
+        .iter()
+        .map(|u| u.value())
+        .collect();
+    assert_eq!(signed, [500_000_000]);
+    assert_eq!(
+        shown.core_payment_for(max),
+        payment_fee(signed, max),
+        "the fee shown is the fee signed"
+    );
+    assert_eq!(shown.core_payment_for(max), one_coin);
+    assert!(core_covers(&info, 500_000_000, &collateral).is_ok());
+    assert_eq!(
+        core_covers(&info, 500_000_001, &collateral),
+        Err(CoreError::NotEnough),
+        "the collateral pays nothing"
+    );
+    assert_eq!(
+        coins_settled(&info, 600_000_000, false, |_| true, &collateral),
+        Ok(()),
+        "nothing waits: left to `core_covers`"
+    );
+    // Taken on purpose, it pays as any coin.
+    let on_purpose = collateral.allowing(
+        convert::coins_once(&info)
+            .iter()
+            .filter(|u| u.value() == 100_000_000_000)
+            .map(|u| u.outpoint),
+    );
+    assert!(core_covers(&info, 100_400_000_000, &on_purpose).is_ok());
+    assert_eq!(fees_shown(&info, &on_purpose).core_collateral, 0);
+}
+
+/// A block reward still maturing (100 blocks) pays nothing — the network would refuse the
+/// payment: «Max» leaves it out, an amount needing it is not enough, the signing does not take
+/// it. Matured, it pays. Mutant: maturity not asked in `coins_to_pay` — red.
+#[test]
+fn a_reward_still_maturing_pays_nothing() {
+    use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
+    let mut info = wallet_of_coins(&[coin(200_000_000, CONFIRMED), coin(500_000_000, CONFIRMED)]);
+    for account in info.accounts_mut().all_funding_accounts_mut() {
+        for reward in account
+            .utxos
+            .values_mut()
+            .filter(|u| u.value() == 200_000_000)
+        {
+            reward.is_coinbase = true;
+        }
+    }
+    let collateral = convert::Collateral::default();
+    let signed = |info: &key_wallet::wallet::ManagedWalletInfo| -> Vec<u64> {
+        let mut values: Vec<u64> = convert::payable_coins(info, |_| true, &collateral)
+            .iter()
+            .map(|u| u.value())
+            .collect();
+        values.sort();
+        values
+    };
+    // The reward's block is 1 570 000: 99 blocks on it is not spendable yet.
+    info.update_last_processed_height(1_570_099);
+    let shown = fees_shown(&info, &collateral);
+    assert_eq!(shown.core_immature, 200_000_000);
+    assert_eq!(
+        shown.core_sendable(convert::core_balance(&info)) - shown.core_payment,
+        500_000_000 - fees(1).core_payment,
+        "«Max» without the reward"
+    );
+    assert_eq!(signed(&info), [500_000_000], "the signing leaves it");
+    assert_eq!(
+        core_covers(&info, 600_000_000, &collateral),
+        Err(CoreError::NotEnough)
+    );
+    info.update_last_processed_height(1_570_100);
+    assert_eq!(fees_shown(&info, &collateral).core_immature, 0);
+    assert_eq!(signed(&info), [200_000_000, 500_000_000], "matured");
+    assert!(core_covers(&info, 600_000_000, &collateral).is_ok());
 }
 
 /// `(value, in a block, InstantSend-locked, own change)` of each coin.
 fn wallet_of_coins(coins: &[(u64, bool, bool, bool)]) -> key_wallet::wallet::ManagedWalletInfo {
     let keys = keys_of(PHRASE).unwrap();
     let mut info = key_wallet::wallet::ManagedWalletInfo::from_wallet(&keys, 0);
-    let address = key_wallet::dashcore::Address::new(
-        key_wallet::Network::Testnet,
-        key_wallet::dashcore::address::Payload::PubkeyHash(
-            key_wallet::dashcore::PubkeyHash::from_byte_array([2; 20]),
-        ),
-    );
+    let address = own_address(&info);
     let mut accounts = info.accounts_mut().all_funding_accounts_mut();
     for (n, (value, confirmed, instant, trusted)) in coins.iter().enumerate() {
         let mut coin = key_wallet::Utxo::new(
@@ -412,7 +529,7 @@ fn wallet_of_coins(coins: &[(u64, bool, bool, bool)]) -> key_wallet::wallet::Man
             ),
             key_wallet::dashcore::TxOut {
                 value: *value,
-                script_pubkey: Default::default(),
+                script_pubkey: address.script_pubkey(),
             },
             address.clone(),
             1_570_000,
@@ -446,7 +563,13 @@ fn coin(value: u64, (confirmed, instant, trusted): (bool, bool, bool)) -> (u64, 
 #[test]
 fn a_contact_payment_waits_only_for_coins_it_would_take() {
     let check = |coins: &[(u64, bool, bool, bool)], amount| {
-        coins_settled(&wallet_of_coins(coins), amount, true, |_| true)
+        coins_settled(
+            &wallet_of_coins(coins),
+            amount,
+            true,
+            |_| true,
+            &Default::default(),
+        )
     };
     let big_and_stuck = [coin(100_000_000, CONFIRMED), coin(1_000, OTHERS)];
     assert_eq!(check(&big_and_stuck, 500_000), Ok(()), "never reached");
@@ -474,10 +597,13 @@ fn a_contact_payment_waits_only_for_coins_it_would_take() {
 #[test]
 fn an_instantsend_locked_coin_is_final() {
     let locked = wallet_of_coins(&[coin(3_000_000, LOCKED), coin(5_000_000, OTHERS)]);
-    assert_eq!(coins_settled(&locked, 2_000_000, false, |_| true), Ok(()));
+    assert_eq!(
+        coins_settled(&locked, 2_000_000, false, |_| true, &Default::default()),
+        Ok(())
+    );
     let only_locked = wallet_of_coins(&[coin(5_000_000, LOCKED)]);
     assert_eq!(
-        coins_settled(&only_locked, 2_000_000, true, |_| true),
+        coins_settled(&only_locked, 2_000_000, true, |_| true, &Default::default()),
         Ok(())
     );
 }
@@ -487,12 +613,33 @@ fn an_instantsend_locked_coin_is_final() {
 #[test]
 fn a_coin_with_an_unverified_instant_lock_waits() {
     let locked = wallet_of_coins(&[coin(3_000_000, LOCKED)]);
-    assert!(waits(coins_settled(&locked, 2_000_000, false, |_| false)));
-    assert!(waits(coins_settled(&locked, 2_000_000, true, |_| false)));
-    assert_eq!(coins_settled(&locked, 2_000_000, false, |_| true), Ok(()));
-    assert_eq!(coins_settled(&locked, 2_000_000, true, |_| true), Ok(()));
+    assert!(waits(coins_settled(
+        &locked,
+        2_000_000,
+        false,
+        |_| false,
+        &Default::default()
+    )));
+    assert!(waits(coins_settled(
+        &locked,
+        2_000_000,
+        true,
+        |_| false,
+        &Default::default()
+    )));
+    assert_eq!(
+        coins_settled(&locked, 2_000_000, false, |_| true, &Default::default()),
+        Ok(())
+    );
+    assert_eq!(
+        coins_settled(&locked, 2_000_000, true, |_| true, &Default::default()),
+        Ok(())
+    );
     let mined = wallet_of_coins(&[coin(3_000_000, CONFIRMED)]);
-    assert_eq!(coins_settled(&mined, 2_000_000, false, |_| false), Ok(()));
+    assert_eq!(
+        coins_settled(&mined, 2_000_000, false, |_| false, &Default::default()),
+        Ok(())
+    );
 }
 
 /// R-10 r1 should 2: a refusal, from the gate or from `send`, says the payment's own number.

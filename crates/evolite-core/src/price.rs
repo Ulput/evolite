@@ -460,6 +460,8 @@ pub(crate) mod tests {
         Fees {
             core_payment: 11,
             core_unsignable: 0,
+            core_collateral: 0,
+            core_immature: 0,
             lock_coins: Vec::new(),
             lock_inputs_max: 0,
             core_coins: Vec::new(),

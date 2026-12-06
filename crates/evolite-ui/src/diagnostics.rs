@@ -253,6 +253,7 @@ pub fn screen_name(screen: crate::screens::Screen) -> &'static str {
         Collection => "collection",
         Tokens => "tokens",
         TokenPage => "token_page",
+        Masternodes => "masternodes",
         Workshop => "workshop",
         Settings => "settings",
         CreateIdentity => "create_identity",

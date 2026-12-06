@@ -49,6 +49,36 @@ pub fn chip_in(
     resp
 }
 
+/// A state in words alone, no icon: 25 high, 12 SemiBold, raised fill; with `bordered`, a 1 px
+/// border in `color` (a working or a banned state), else no border (the muted states). A label
+/// for a screen reader, no Tab stop.
+pub fn word_chip(
+    ui: &mut Ui,
+    p: &Palette,
+    label: &str,
+    color: Color32,
+    bordered: bool,
+) -> Response {
+    let font = sans(12.0, Weight::SemiBold);
+    let w = 10.0 + text_width(ui, label, font.clone()) + 10.0;
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 25.0), Sense::hover());
+    let stroke = if bordered {
+        Stroke::new(1.0, color)
+    } else {
+        Stroke::NONE
+    };
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(255),
+        p.raised,
+        stroke,
+        StrokeKind::Inside,
+    );
+    paint_text(ui, rect.center(), Align2::CENTER_CENTER, label, font, color);
+    named(&resp, egui::WidgetType::Label, true, label);
+    resp
+}
+
 /// The height of a pill and of the buttons that stand in a row with pills («Filters»): one
 /// height, so a row of them stands on one axis (FEAT-0034 item 2).
 pub const PILL_HEIGHT: f32 = 34.0;

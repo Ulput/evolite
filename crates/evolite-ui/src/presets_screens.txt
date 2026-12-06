@@ -330,3 +330,7 @@ unlock-wait	Welcome
 unlock-wait-end	Welcome
 wallet-unlock-wait	Welcome
 wallet-switch-wait	Overview
+coins-collateral	Send
+send-collateral	Send
+masternodes	Masternodes
+masternodes-statuses	Masternodes

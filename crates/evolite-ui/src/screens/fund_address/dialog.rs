@@ -18,13 +18,9 @@ use evolite_api::{Command, Duffs, Spend, Wallet};
 /// The plan for what is typed, or why it cannot be (none while nothing is typed).
 type Plan = Option<Result<FundPlan, FundRefusal>>;
 
-/// What Core can pay with: its balance less what no payment can sign for yet (BUG-142).
+/// What Core can pay with: its balance less what no payment takes.
 fn spendable(wallet: &Wallet) -> Duffs {
-    wallet
-        .balances
-        .core
-        .saturating_sub(wallet.fees.core_unsignable)
-        .max(0)
+    wallet.fees.core_sendable(wallet.balances.core)
 }
 
 /// The plan for what is typed, as the core will make it (AC-T2).

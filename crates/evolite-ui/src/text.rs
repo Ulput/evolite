@@ -579,11 +579,34 @@ pub fn row_time(act: &Activity, now: DateTime<Local>) -> String {
 /// when it was read first, then why the sender is unknown (the designer's H1).
 pub fn row_detail(act: &Activity, now: DateTime<Local>) -> String {
     let (place, time) = (row_place(act), row_time(act, now));
+    if let Some(maturity) = reward_maturity(act) {
+        return format!("{place} · {time} · {maturity}");
+    }
     match act.kind {
         ActivityKind::TokenBalance { .. } if place.is_empty() => time,
         ActivityKind::TokenBalance { .. } => format!("{time} · {place}"),
         _ => format!("{place} · {time}"),
     }
+}
+
+pub fn reward_maturity(act: &Activity) -> Option<String> {
+    let ActivityKind::MasternodeReward {
+        matures_in: Some(n),
+        ..
+    } = act.kind
+    else {
+        return None;
+    };
+    // Dash Core targets 2.5 minutes per block.
+    Some(format!(
+        tr!("Maturing · blocks left: {} (≈ {} h)"),
+        n,
+        n.div_ceil(24)
+    ))
+}
+
+pub fn short_pro_tx(id: &str) -> String {
+    evolite_ui_kit::words::middle_fit(id, &|s| s.chars().count() <= 13, (8, 4))
 }
 
 /// Our fonts have no "→", so an asset lock reads "Core to Platform".
@@ -650,6 +673,10 @@ pub fn activity_title(a: &Activity) -> String {
             from = crate::i18n::own(&crate::i18n::t(from))
         ),
         ActivityKind::Received { from: None } => tr!("Received").into(),
+        ActivityKind::MasternodeReward {
+            pro_tx: Some(id), ..
+        } => format!(tr!("Masternode reward {}"), short_pro_tx(id)),
+        ActivityKind::MasternodeReward { pro_tx: None, .. } => tr!("Masternode reward").into(),
         // FEAT-0056 (Н3): one line a payment to several, by their count.
         ActivityKind::Sent { .. } if !sent_to(a).is_empty() => plural_in(
             sent_to(a).len() as u32,
@@ -1146,6 +1173,7 @@ pub fn activity_for(a: &Activity) -> Option<String> {
 
 pub fn activity_icon(a: &Activity) -> &'static str {
     match &a.kind {
+        ActivityKind::MasternodeReward { .. } => "masternode",
         ActivityKind::Received { .. }
         | ActivityKind::PlatformReceived
         | ActivityKind::PoolReceived

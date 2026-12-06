@@ -353,7 +353,18 @@ impl Mock {
                     Some(_) if self.scenario.state.contains(&scenario::State::ManyCoins) => {
                         Ok(many_coins(now()))
                     }
-                    Some(_) => Ok(demo::demo_coins(now())),
+                    Some(_) => {
+                        let at = now();
+                        let mut coins = demo::demo_coins(at);
+                        if self
+                            .scenario
+                            .state
+                            .contains(&scenario::State::CollateralCoins)
+                        {
+                            coins.extend(scenario::collateral_coins(at));
+                        }
+                        Ok(coins)
+                    }
                     None => Err(CoreError::NotAvailable(NO_WALLET.into())),
                 },
             },
@@ -1668,6 +1679,26 @@ impl Mock {
         if bad_amount {
             return op.refused(CoreError::BadAmount);
         }
+        if self
+            .scenario
+            .state
+            .contains(&scenario::State::CollateralCoins)
+            && let Spend::Send {
+                from: Source::Core,
+                coins: Some(choice),
+                ..
+            }
+            | Spend::SendMany {
+                coins: Some(choice),
+                ..
+            } = &op
+            && scenario::collateral_coins(0).iter().any(|coin| {
+                choice.outpoints().contains(&coin.outpoint)
+                    && !choice.allowed().contains(&coin.outpoint)
+            })
+        {
+            return op.refused(CoreError::CollateralChosen);
+        }
         if let Spend::Send {
             id,
             from: Source::PlatformAddress,
@@ -2281,7 +2312,7 @@ impl Mock {
         let total: Duffs = recipients.iter().map(|r| r.amount).sum();
         let fee = wallet.fees.core_payment_to(total, recipients.len());
         let fee = fee_rate.map_or(fee, |rate| evolite_api::fee_choice::at_rate(fee, rate));
-        if wallet.balances.core < total + fee {
+        if wallet.fees.core_sendable(wallet.balances.core) < total.saturating_add(fee) {
             return Err(CoreError::NotEnough);
         }
         wallet.balances.core -= total + fee;
@@ -2463,7 +2494,7 @@ impl Mock {
                 tr!("First finish the stopped top-up of the Platform address — its money is already locked").into(),
             ));
         }
-        let spendable = wallet.balances.core - wallet.fees.core_unsignable;
+        let spendable = wallet.fees.core_sendable(wallet.balances.core);
         let plan = fund_plan(amount, false, spendable, &wallet.fees).map_err(|why| match why {
             FundRefusal::BelowLeast { .. } => CoreError::BadAmount,
             FundRefusal::NotEnough { .. } => CoreError::NotEnough,

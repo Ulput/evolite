@@ -535,6 +535,41 @@ fn max_from_core_leaves_out_a_coin_that_cannot_be_signed_for() {
     );
 }
 
+/// «Max» from Core leaves out a masternode's collateral and a block reward still maturing:
+/// neither can pay, and with them in it the payment was refused after «Max» promised it.
+/// Mutant: «Max» without what `Fees::core_sendable` leaves out — red.
+#[test]
+fn max_from_core_leaves_out_a_collateral_and_a_reward_still_maturing() {
+    let (_turn, mut kit) = demo_app("send", "en");
+    show_wallet_edited(
+        &mut kit,
+        4,
+        "a collateral and a reward",
+        |w| {
+            w.balances.core += 100_000_200_000 - w.fees.core_collateral - w.fees.core_immature;
+            w.fees.core_collateral = 100_000_000_000;
+            w.fees.core_immature = 200_000;
+        },
+        |_| true,
+    );
+    let (core, fee) = {
+        let w = kit
+            .state()
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.wallet.as_ref())
+            .expect("the demo wallet");
+        (w.balances.core, w.fees.core_payment)
+    };
+    kit.state_mut().send.pick(evolite_api::Source::Core);
+    kit.state_mut().send.max = true;
+    kit.run_steps(4);
+    assert_eq!(
+        crate::format::parse_amount(&kit.state().send.amount),
+        Some(core - fee - 100_000_200_000)
+    );
+}
+
 /// BUG-142 AC-142-1…5: from Core, a part of the balance no payment can sign for yet is said
 /// under the amount, hidden with «Hide amounts»; an amount within the balance but past it is
 /// refused in its words; other sources say nothing; it goes when the part is 0.

@@ -52,7 +52,7 @@ pub(super) fn confirm(
     let mut all = sources(cx.wallet(), &to, amount);
     // FEAT-0040 (R-7): the same rate as the form, shown and signed.
     let fee_rate = super::fee::rate(cx, form, &to);
-    super::fee::rate_core(&mut all, fee_rate);
+    super::fee::rate_core(&mut all, fee_rate, &cx.wallet().fees);
     apply_quote(&mut all, usable(mixed_quote.as_ref()));
     let source = &all[form.source.min(all.len() - 1)];
     let from_mixed = source.source == Source::Mixed;
@@ -857,7 +857,7 @@ fn sign_and_send(
         let chosen = form.coins.chosen_coins();
         if chosen.is_empty() {
             let mut all = sources(cx.wallet(), &to, amount);
-            super::fee::rate_core(&mut all, fee_rate);
+            super::fee::rate_core(&mut all, fee_rate, &cx.wallet().fees);
             all.iter()
                 .find(|s| s.source == Source::Core)
                 .map_or(fees.core_payment, |s| s.fee)

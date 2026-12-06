@@ -45,7 +45,7 @@ impl Own<'_> {
 pub fn of(kind: &ActivityKind, chain: Chain) -> (u8, Flow) {
     use ActivityKind::*;
     match kind {
-        Received { .. } => (CORE, Flow::In),
+        Received { .. } | MasternodeReward { .. } => (CORE, Flow::In),
         Sent { .. } => (CORE, Flow::Out),
         // The pool's own transfer to a private address of ours is on Platform.
         SelfTransfer { .. } if chain == Chain::Platform => (POOL, Flow::Between),

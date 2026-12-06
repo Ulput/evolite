@@ -37,6 +37,7 @@ pub fn card_window(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
         };
         let around = Around {
             now: cx.now,
+            nodes: &wallet.masternodes,
             book: &wallet.address_book,
             linked,
             identities: &wallet.identities,
@@ -568,6 +569,7 @@ fn card_detail(act: &Activity) -> Option<&Detail> {
         || matches!(
             act.kind,
             ActivityKind::Received { .. }
+                | ActivityKind::MasternodeReward { .. }
                 | ActivityKind::Sent { .. }
                 | ActivityKind::SelfTransfer { .. }
                 | ActivityKind::IdentityTransfer { .. }
@@ -723,6 +725,9 @@ fn sides(act: &Activity, detail: &Detail, book: &[SavedAddress]) -> (Vec<Side>, 
             detail.identity.iter().map(Side::identity).collect(),
             own_to(),
         ),
+        ActivityKind::MasternodeReward { .. } => {
+            (vec![Side::words(tr!("Block reward"), None)], own_to())
+        }
         ActivityKind::Received { from } => {
             let from = from.iter().map(|who| Side::words(who.clone(), None));
             (from.collect(), own_to())
@@ -1582,6 +1587,7 @@ struct CardAnswer {
 
 /// What the card reads besides its operation.
 struct Around<'a> {
+    nodes: &'a [evolite_api::Masternode],
     now: DateTime<Local>,
     book: &'a [SavedAddress],
     /// The operation [`Detail::link`] points at, when it is in the history.
@@ -1702,6 +1708,38 @@ fn card(ui: &mut Ui, a: &mut Assets, act: &Activity, around: &Around) -> CardAns
             } else {
                 plain_body(ui, a, act, now, book, not_added);
             }
+            if let ActivityKind::MasternodeReward { pro_tx, .. } = &act.kind {
+                if card_detail(act).is_none() {
+                    kv_row(
+                        ui,
+                        &p,
+                        tr!("From"),
+                        tr!("Block reward"),
+                        sans(13.0, Weight::Medium),
+                    );
+                }
+                if let Some(maturity) = text::reward_maturity(act) {
+                    kv_row(ui, &p, tr!("Status"), &maturity, sans(13.0, Weight::Medium));
+                }
+                if let Some(id) = pro_tx {
+                    let node = around.nodes.iter().find(|node| &node.pro_tx == id);
+                    let label = node
+                        .and_then(|n| n.service.clone())
+                        .unwrap_or_else(|| text::short_pro_tx(id));
+                    kv_row(
+                        ui,
+                        &p,
+                        tr!("Masternode"),
+                        &label,
+                        mono(13.0, Weight::Medium),
+                    );
+                    if node.is_some() && text_action(ui, a, "chevron-right", tr!("Open")).clicked()
+                    {
+                        answer.go = Some(super::Screen::Masternodes);
+                        answer.closed = true;
+                    }
+                }
+            }
             // The person's note, between the related operation and the txid (FEAT-0005 item 9,
             // FEAT-0003); none where no note can be kept.
             if !act.key.is_empty() {
@@ -1750,7 +1788,12 @@ fn card_header(
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         ui.add_space(4.0);
-        card_title(ui, &p, &text::activity_title_in(act, book), width);
+        let title = if matches!(act.kind, ActivityKind::MasternodeReward { .. }) {
+            tr!("Masternode reward").into()
+        } else {
+            text::activity_title_in(act, book)
+        };
+        card_title(ui, &p, &title, width);
         ui.label(txt(
             &text::with_date(&text::row_place(act), &text::when(act.at, now)),
             14.0,

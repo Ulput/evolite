@@ -690,6 +690,8 @@ impl App {
             // TECH-bug-prevention (г): over 300 coins (`many_coins`), the chosen ones below.
             ("coins-many", &[][..], 50_000_000, true),
             ("send-coins-many", &[][..], 50_000_000, false),
+            ("coins-collateral", &[][..], 0, true),
+            ("send-collateral", &[][..], 0, false),
         ];
         if let Some((name, chosen, amount, dialog)) =
             coins_preset.into_iter().find(|(n, ..)| preset(n))
@@ -1095,7 +1097,11 @@ impl App {
                     }
                     plan
                 },
-                from: if dev.opens(Open::ShieldCore) { 2 } else { 0 },
+                from: if dev.opens(Open::ShieldCore) {
+                    2
+                } else {
+                    0
+                },
                 // An example amount only in `--screen shield-core`: the dialog opens empty.
                 amount: if dev.opens(Open::ShieldCore) && !real_shot {
                     crate::format::input_text(50_000_000)

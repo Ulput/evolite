@@ -4,6 +4,8 @@ pub mod mixing;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum State {
+    CollateralCoins,
+    Masternodes { statuses: bool },
     UnknownProfileFee,
     MixingDay(bool),
     EarlierAddresses,
@@ -89,6 +91,16 @@ impl Scenario {
         }
         for &state in self.state {
             match state {
+                State::CollateralCoins => {
+                    if let Some(wallet) = snapshot.wallet.as_mut() {
+                        collateral_wallet(wallet, now);
+                    }
+                }
+                State::Masternodes { statuses } => {
+                    if let Some(wallet) = snapshot.wallet.as_mut() {
+                        wallet.masternodes = demo_masternodes(statuses, now);
+                    }
+                }
                 State::UnknownProfileFee => unknown_profile_fee_state(snapshot),
                 State::MixingDay(overview) => mixing_day_state(snapshot, overview, now),
                 State::EarlierAddresses => earlier_addresses_state(snapshot, now),
@@ -1009,5 +1021,103 @@ fn configure_token_page(w: &mut evolite_api::Wallet, state: TokenState) {
                 *right = evolite_api::tokens::Right::Alone;
             }
         }
+    }
+}
+
+/// The collateral the demo's masternode names (`txid:vout`).
+const DEMO_COLLATERAL: &str = "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0:1";
+
+/// The collateral of the demo's masternode, and a coin of exactly 1000 DASH that
+/// no registration of the wallet names — it only looks like a collateral.
+pub(super) fn collateral_coins(t: evolite_api::Timestamp) -> [evolite_api::Coin; 2] {
+    let day = 24 * 60 * 60;
+    let coin = |outpoint: &str, address: &str, ago| evolite_api::Coin {
+        outpoint: outpoint.into(),
+        value: 100_000_000_000,
+        address: address.into(),
+        from_contact: None,
+        state: evolite_api::CoinState::Final,
+        at: Some(t - ago),
+        mixing: None,
+    };
+    [
+        coin(
+            DEMO_COLLATERAL,
+            "yMnK4rT8vQ2wX6pB9cJ3hL7sD5fG1aZ8eM",
+            400 * day,
+        ),
+        coin(
+            "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1:0",
+            "yLk7Pq2Ws5Ed8Rf1Tg4Yh6Uj9Ik3Ol0Zax",
+            30 * day,
+        ),
+    ]
+}
+
+/// The demo's masternode, an active one, whose collateral is [`DEMO_COLLATERAL`].
+fn demo_masternode(t: evolite_api::Timestamp) -> evolite_api::Masternode {
+    evolite_api::Masternode {
+        pro_tx: "5b3e".repeat(16),
+        kind: evolite_api::MasternodeKind::Regular,
+        service: Some("203.0.113.24:19999".into()),
+        status: evolite_api::MasternodeStatus::Active,
+        payout: Some("yMnK4rT8vQ2wX6pB9cJ3hL7sD5fG1aZ8eM".into()),
+        collateral: Some(DEMO_COLLATERAL.into()),
+        last_reward: Some((t - 6 * 24 * 60 * 60, 1_270_000_000)),
+        voting_only: false,
+        share: None,
+    }
+}
+
+/// S1, S2: the masternodes of `preset` — `masternodes`: a working masternode with
+/// its last payment, a PoSe-banned evonode never paid here, a working one found only by a
+/// voting key; `masternodes-statuses`: one in each of the other states.
+fn demo_masternodes(statuses: bool, t: evolite_api::Timestamp) -> Vec<evolite_api::Masternode> {
+    use evolite_api::{MasternodeKind::*, MasternodeStatus::*};
+    let node = |n: u8, kind, status| evolite_api::Masternode {
+        pro_tx: format!("{n:02x}").repeat(32),
+        kind,
+        service: Some(format!("203.0.113.{n}:19999")),
+        status,
+        payout: Some("yPq8RkT2vW6nX4mB9cJ3hL7sD5fG1aZ8e4k".into()),
+        collateral: Some(format!("{}:1", format!("{:02x}", n + 0x40).repeat(32))),
+        last_reward: None,
+        voting_only: false,
+        share: None,
+    };
+    if statuses {
+        return vec![
+            node(7, Regular, Pending),
+            node(8, Regular, Revoked),
+            node(9, Regular, Retired),
+            node(10, Regular, Unknown),
+        ];
+    }
+    vec![
+        evolite_api::Masternode {
+            last_reward: Some((t - 3 * 60 * 60, 44_310_000)),
+            ..node(7, Regular, Active)
+        },
+        evolite_api::Masternode {
+            service: Some("198.51.100.4:19999".into()),
+            payout: None,
+            ..node(4, Evonode, PoseBanned)
+        },
+        evolite_api::Masternode {
+            payout: None,
+            collateral: None,
+            voting_only: true,
+            ..node(22, Regular, Active)
+        },
+    ]
+}
+
+/// The wallet with the collateral coins: in its Core balance, its masternode listed.
+fn collateral_wallet(w: &mut evolite_api::Wallet, now: i64) {
+    if w.masternodes.is_empty() {
+        let held: evolite_api::Duffs = collateral_coins(now).iter().map(|c| c.value).sum();
+        w.balances.core += held;
+        w.fees.core_collateral += held;
+        w.masternodes.push(demo_masternode(now));
     }
 }

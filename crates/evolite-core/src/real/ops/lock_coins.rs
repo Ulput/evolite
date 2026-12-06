@@ -19,8 +19,10 @@ pub(in crate::real) fn lock_coins_allow(
     // FEAT-0070 R-4: a masternode's collateral never funds a lock.
     let finals = convert::payable_coins(info, &verified, collateral);
     let finals = convert::core_coins(finals.iter().map(|u| u.value()).collect());
+    // «Not confirmed yet» is said of what a payment can take once final: neither of a
+    // collateral nor of a reward still maturing.
     let all = convert::core_coins(
-        convert::coins_once(info)
+        convert::spendable_coins(info, collateral)
             .iter()
             .map(|u| u.value())
             .collect(),
