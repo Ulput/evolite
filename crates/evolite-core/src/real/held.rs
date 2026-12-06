@@ -24,6 +24,9 @@ pub(in crate::real) struct Record {
     pub(in crate::real) acting: Option<String>,
     /// The payer's credits before it.
     pub(in crate::real) before: Option<u64>,
+    /// Whether an address balance was measured over the signed inputs.
+    #[serde(default)]
+    pub(in crate::real) inputs_only: bool,
     pub(in crate::real) at: Timestamp,
     pub(in crate::real) what: journal::What,
     /// What the payee gets, in duffs.
@@ -135,7 +138,41 @@ impl Flight {
         Ok(flight)
     }
 
-    /// Its answer came — done, shown done, or refused before it went out: its record goes, and
+    /// Keep a payment whose success is known guarded until its history is on disk.
+    pub(in crate::real) fn paid(
+        &self,
+        journal: &Arc<journal::Journal>,
+        record: &Record,
+        signed: &Arc<evolite_chain::outcome::Held>,
+        entry: journal::Entry,
+    ) -> Option<u64> {
+        if let Some(line) = journal.save_payment(&self.key, entry.clone()) {
+            finish(&self.file, &self.key);
+            return Some(line);
+        }
+        let ticket = self
+            .unclear
+            .keep(pending_of(record, signed.clone(), &self.file));
+        let (file, key, unclear, journal) = (
+            self.file.clone(),
+            self.key.clone(),
+            self.unclear.clone(),
+            journal.clone(),
+        );
+        tokio::spawn(async move {
+            while file.path().parent().is_some_and(|dir| dir.is_dir()) && kept(&file, &key) {
+                tokio::time::sleep(sent::JUDGE_EVERY).await;
+                if journal.save_payment(&key, entry.clone()).is_some() {
+                    finish(&file, &key);
+                    break;
+                }
+            }
+            unclear.take(ticket);
+        });
+        None
+    }
+
+    /// A refusal before the payment went out: its record goes, and
     /// a line «being checked» of it, if a core opened meanwhile wrote one.
     pub(in crate::real) fn answered(&self, journal: &journal::Journal) {
         finish(&self.file, &self.key);
@@ -182,11 +219,10 @@ pub(in crate::real) async fn done_line(
             let after = chain.identity_credits(wallet, id, true).await;
             super::spent_credits(record.before, after).unwrap_or(record.moved)
         }
-        Payer::Addresses(_) => {
+        Payer::Addresses(inputs) => {
             let after: u64 = chain
-                .address_balances_now(wallet)
+                .inputs_credits_proved(inputs)
                 .await
-                .map(|now| now.iter().map(|(_, c)| *c).sum())
                 // default-ok: not read again — the least it took stands for what left
                 .unwrap_or(u64::MAX);
             let left = record
@@ -274,8 +310,16 @@ pub(in crate::real) fn hold_back(
 ) -> Vec<Back> {
     let mut back = Vec::new();
     let there = journal.folder_there();
-    for record in file.read(|all| all.clone()) {
+    for mut record in file.read(|all| all.clone()) {
+        if record.payer == sent::ADDRESSES && !record.inputs_only {
+            record.before = None;
+        }
         if unclear.has_line(&record.key) || unclear.flies(&record.key) {
+            continue;
+        }
+        let done_key = record.done_key.as_deref().unwrap_or(&record.key);
+        if there && journal.payment_saved(done_key) {
+            finish(file, &record.key);
             continue;
         }
         let Ok(held) = record.held.held() else {

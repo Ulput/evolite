@@ -4,6 +4,7 @@
 //! carries it ([`evolite_api::Spend::Send::fee_rate`]).
 
 use super::*;
+use crate::components::{danger_txt, muted_txt};
 use evolite_api::fee_choice::{self, FeeChoice};
 
 /// The rate the form counts and pays at, when it is not the normal one: the advanced features
@@ -95,15 +96,14 @@ pub(super) fn fee_row(
         ui.spacing_mut().item_spacing.y = 6.0;
         field_label(ui, &p, tr!("Fee"));
         if to_contact {
-            ui.label(txt(
+            ui.label(muted_txt(
+                &p,
                 &format!(
                     "{} · {}",
                     tr!("Normal"),
                     tr!("A payment to a contact is built with the normal fee")
                 ),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
             return;
         }
@@ -129,14 +129,13 @@ pub(super) fn fee_row(
         }
         match choice {
             FeeChoice::Higher => {
-                ui.label(txt(
+                ui.label(muted_txt(
+                    &p,
                     &format!(
                         tr!("{} duffs per kB — twice the normal"),
                         crate::text::group_thousands(fee_choice::HIGHER as i64)
                     ),
                     12.0,
-                    Weight::Regular,
-                    p.muted,
                 ));
             }
             FeeChoice::Custom(kept) => {
@@ -174,11 +173,11 @@ pub(super) fn fee_row(
                     {
                         asked.fee = Some(FeeChoice::Custom(rate));
                     }
-                    ui.label(txt(tr!("duffs per kB"), 12.0, Weight::Regular, p.muted));
+                    ui.label(muted_txt(&p, tr!("duffs per kB"), 12.0));
                 });
                 match custom_problem(&form.fee_custom) {
                     Some(why) => {
-                        ui.label(txt(why, 12.0, Weight::Regular, p.danger));
+                        ui.label(danger_txt(&p, why, 12.0));
                     }
                     None if parse_custom(&form.fee_custom)
                         .is_some_and(|r| r > fee_choice::WARN_OVER) =>
@@ -195,12 +194,7 @@ pub(super) fn fee_row(
             }
             FeeChoice::Normal => {}
         }
-        ui.label(txt(
-            tr!("Dash blocks are rarely full, so the normal fee is almost always enough. InstantSend confirms a payment in seconds at any rate."),
-            12.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        ui.label(muted_txt(&p, tr!("Dash blocks are rarely full, so the normal fee is almost always enough. InstantSend confirms a payment in seconds at any rate."), 12.0));
     });
 }
 

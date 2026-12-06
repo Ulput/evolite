@@ -4,31 +4,6 @@
 use super::*;
 use evolite_api::{FiatRate, Snapshot};
 
-/// A label or value with `text` in it.
-fn shows(kit: &Kit, text: &str) -> bool {
-    has_words(kit, text)
-}
-
-/// Frames until `seen`, the snapshot changed by `change` before each.
-fn shown_with(
-    kit: &mut Kit,
-    change: impl Fn(&mut Snapshot),
-    what: &str,
-    seen: impl Fn(&Kit) -> bool,
-) {
-    show_edited(
-        kit,
-        1,
-        what,
-        |app| {
-            if let Some(s) = app.snapshot.as_mut() {
-                change(s);
-            }
-        },
-        seen,
-    );
-}
-
 fn usd_at(price: i64, at: i64) -> impl Fn(&mut Snapshot) {
     move |s: &mut Snapshot| {
         s.fiat = Some(FiatRate {
@@ -49,14 +24,14 @@ fn with_the_rate_off_send_shows_nothing_new() {
     let (_turn, mut kit) = demo_app("send", "en");
     kit.run_steps(3);
     assert!(kit.query_by_label("USD").is_none(), "no switch");
-    assert!(!shows(&kit, "by the rate"));
+    assert!(!has_words(&kit, "by the rate"));
 }
 
 #[test]
 fn with_the_rate_off_history_shows_no_currency() {
     let (_turn, mut kit) = demo_app("activity", "en");
     kit.run_steps(3);
-    assert!(!shows(&kit, "USD"));
+    assert!(!has_words(&kit, "USD"));
 }
 
 /// UC-1, AC-T2: 25 USD typed make the amount in DASH, rounded down, and «Summary» says
@@ -69,8 +44,8 @@ fn twenty_five_dollars_are_sent_in_dash() {
     });
     // 25 USD at 47.9615 = 0.52125142… DASH, down to the duff.
     assert_eq!(kit.state().send.amount, "0.52125142");
-    assert!(shows(&kit, "The amount is sent in DASH"));
-    assert!(shows(&kit, "≈ 25.00 USD"), "Summary");
+    assert!(has_words(&kit, "The amount is sent in DASH"));
+    assert!(has_words(&kit, "≈ 25.00 USD"), "Summary");
     let usd = kit.get_by_label("USD");
     assert_eq!(
         usd.accesskit_node().toggled(),
@@ -90,7 +65,7 @@ fn a_new_rate_in_the_last_look_changes_nothing() {
         &mut kit,
         usd_at(9_000_000_000, now()),
         "the new rate",
-        |k| shows(k, "90.00 USD"),
+        |k| has_words(k, "90.00 USD"),
     );
     assert_eq!(kit.state().send.amount, before);
 }
@@ -101,9 +76,9 @@ fn a_new_rate_in_the_last_look_changes_nothing() {
 fn an_old_rate_takes_the_currency_away() {
     let (_turn, mut kit) = demo_app("send-fiat-stale", "en");
     wait_for(&mut kit, "the line", |k| {
-        shows(k, "The rate has not been updated since")
+        has_words(k, "The rate has not been updated since")
     });
-    assert!(shows(&kit, "rate at"));
+    assert!(has_words(&kit, "rate at"));
     let usd = kit.get_by_label("USD");
     assert!(usd.accesskit_node().is_disabled());
 }
@@ -126,23 +101,23 @@ fn the_unit_switch_takes_the_arrows() {
 #[test]
 fn history_says_the_currency_under_each_amount() {
     let (_turn, mut kit) = demo_app("activity-fiat", "en");
-    wait_for(&mut kit, "a line in USD", |k| shows(k, "USD · now"));
+    wait_for(&mut kit, "a line in USD", |k| has_words(k, "USD · now"));
     // The demo's line 2 kept its rate: 0.25 DASH at 30.78.
-    assert!(shows(&kit, "≈ 7.70 USD"));
+    assert!(has_words(&kit, "≈ 7.70 USD"));
 }
 
 /// Frames 7–8: the card's «In currency» — kept and now apart, or today's said so.
 #[test]
 fn the_card_says_the_rate_kept_and_now() {
     let (_turn, mut kit) = demo_app("activity-card-fiat", "en");
-    wait_for(&mut kit, "In currency", |k| shows(k, "In currency"));
-    assert!(shows(&kit, "30.78 USD for a DASH"));
-    assert!(shows(&kit, "Now ≈"));
+    wait_for(&mut kit, "In currency", |k| has_words(k, "In currency"));
+    assert!(has_words(&kit, "30.78 USD for a DASH"));
+    assert!(has_words(&kit, "Now ≈"));
     drop(kit);
     drop(_turn);
     let (_turn, mut kit) = demo_app("activity-card-fiat-old", "en");
-    wait_for(&mut kit, "In currency", |k| shows(k, "In currency"));
-    assert!(shows(
+    wait_for(&mut kit, "In currency", |k| has_words(k, "In currency"));
+    assert!(has_words(
         &kit,
         "the rate at the time of the operation was not saved"
     ));
@@ -153,6 +128,6 @@ fn the_card_says_the_rate_kept_and_now() {
 fn hidden_amounts_hide_the_currency() {
     let (_turn, mut kit) = demo_app("activity-card-fiat", "en");
     kit.state_mut().settings.turn_on("hide-amounts");
-    wait_for(&mut kit, "hidden", |k| shows(k, "≈ •••• USD"));
-    assert!(!shows(&kit, "≈ 7.70 USD"));
+    wait_for(&mut kit, "hidden", |k| has_words(k, "≈ •••• USD"));
+    assert!(!has_words(&kit, "≈ 7.70 USD"));
 }

@@ -13,7 +13,7 @@ const NAMELESS: &str =
 const MINUTE: &str = "try again in a minute";
 
 /// The Contacts list of `preset`, its established contacts drawn.
-fn contacts(preset: &str) -> (MutexGuard<'static, ()>, Kit) {
+fn contacts_with_alice(preset: &str) -> (MutexGuard<'static, ()>, Kit) {
     let (turn, mut kit) = demo_app(preset, "en");
     kit.set_size(egui::vec2(1280.0, 1000.0));
     wait_for(&mut kit, "@alice's row", |kit| {
@@ -53,7 +53,7 @@ fn check_and_send_enabled(kit: &Kit) -> bool {
 /// AC-A2: «Needs a new request» on @alice's row only.
 #[test]
 fn the_broken_contacts_row_says_it_needs_a_new_request() {
-    let (_turn, kit) = contacts("contacts-channel-broken");
+    let (_turn, kit) = contacts_with_alice("contacts-channel-broken");
     assert!(row_named(&kit, "@alice").ends_with(&format!(" · {TAG}")));
     assert!(has_words(&kit, TAG));
     assert!(!row_named(&kit, "@dash-core-dev").contains(TAG));
@@ -62,7 +62,7 @@ fn the_broken_contacts_row_says_it_needs_a_new_request() {
 /// AC-A1: paying @alice is refused by name before the password, not «in a minute».
 #[test]
 fn paying_the_broken_contact_is_refused_in_words() {
-    let (_turn, mut kit) = contacts("contacts-channel-broken");
+    let (_turn, mut kit) = contacts_with_alice("contacts-channel-broken");
     pay_alice(&mut kit);
     wait_for(&mut kit, "the refusal", |kit| has_words(kit, BY_NAME));
     assert!(!has_words(&kit, MINUTE));
@@ -73,7 +73,7 @@ fn paying_the_broken_contact_is_refused_in_words() {
 /// R-3: the contact's card has the notice without the name; «Send» stays.
 #[test]
 fn the_broken_contacts_card_has_the_notice() {
-    let (_turn, mut kit) = contacts("contacts-channel-broken");
+    let (_turn, mut kit) = contacts_with_alice("contacts-channel-broken");
     let alice = kit
         .state()
         .snapshot
@@ -97,7 +97,7 @@ fn the_broken_contacts_card_has_the_notice() {
 /// AC-A3: without the mark there is no tag and @alice can be paid.
 #[test]
 fn without_the_mark_there_is_no_tag_and_no_refusal() {
-    let (_turn, mut kit) = contacts("contacts");
+    let (_turn, mut kit) = contacts_with_alice("contacts");
     assert!(!row_named(&kit, "@alice").contains(TAG));
     assert!(!has_words(&kit, TAG));
     pay_alice(&mut kit);

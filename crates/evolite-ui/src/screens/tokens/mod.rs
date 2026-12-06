@@ -13,7 +13,8 @@ pub mod manage;
 pub mod state;
 
 use crate::components::{
-    Assets, ButtonKind, button, button_enabled, card, divider, page_header, txt,
+    Assets, ButtonKind, button, button_enabled, card, danger_txt, divider, muted_txt, page_header,
+    semibold_txt, txt,
 };
 use crate::context::Ctx;
 use crate::text;
@@ -137,8 +138,7 @@ impl TokensState {
 /// words of `error` ([`CoreError::Unclear`] or [`CoreError::UnclearWhich`]), and «Close» only
 /// — no «Sign» to repeat it. Whether the window closes.
 pub(crate) fn unclear_footer(ui: &mut egui::Ui, a: &mut Assets, error: &CoreError) -> bool {
-    let p = a.p;
-    crate::components::notice(ui, a, "warning", p.accent, &crate::text::error_text(error));
+    crate::components::warning_notice(ui, a, &crate::text::error_text(error));
     let mut close = false;
     crate::components::button_row(ui, |ui| {
         if crate::components::button(
@@ -254,10 +254,9 @@ pub(crate) fn para(ui: &mut Ui, text: &str, size: f32, color: egui::Color32, max
     }
 }
 
-/// A 40 px `raised` tile with an icon, as the token icon of T1.
+/// A token's icon on its tile.
 fn tile(ui: &mut Ui, a: &mut Assets, icon: &str, color: egui::Color32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
-    crate::components::paint_icon_box(ui, a, rect, 10, icon, 20.0, color);
+    crate::components::icon_tile_here(ui, a, crate::components::Tile::Large, icon, color);
 }
 
 /// The search's bar: 6 high, the track `raised`, the part done in `fill`. `None`: the share is
@@ -510,7 +509,7 @@ fn mainnet(ui: &mut Ui, a: &mut Assets) {
         ui.vertical_centered(|ui| {
             ui.spacing_mut().item_spacing.y = 12.0;
             tile(ui, a, "testnet", p.muted);
-            ui.label(txt(title, 18.0, Weight::SemiBold, p.text));
+            ui.label(semibold_txt(&p, title, 18.0));
             para(ui, words, 13.0, p.muted, Some(NOTE_W));
         });
     });
@@ -566,7 +565,7 @@ fn identity_row(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
         ui.allocate_ui_with_layout(
             vec2(ui.available_width(), 28.0),
             Layout::right_to_left(Align::Center),
-            |ui| ui.label(txt(checked, 12.0, Weight::Regular, p.muted)),
+            |ui| ui.label(muted_txt(&p, checked, 12.0)),
         );
     }
 }
@@ -700,12 +699,7 @@ fn searching(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, search: &TokenSearch) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             tile(ui, a, "token", p.text);
-            ui.label(txt(
-                tr!("Looking for your tokens on the network…"),
-                16.0,
-                Weight::SemiBold,
-                p.text,
-            ));
+            ui.label(semibold_txt(&p, tr!("Looking for your tokens on the network…"), 16.0));
         });
         para(ui, searching_words(search), 12.0, p.muted, None);
         bar(ui, p.raised, p.accent, checked_share(search));
@@ -715,14 +709,13 @@ fn searching(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, search: &TokenSearch) {
                 let clock = format!("{}:{:02}", left / 60, left % 60);
                 ui.horizontal(|ui| {
                     ui.add(a.icons.icon("auto-lock", p.muted, &p, 14.0));
-                    ui.label(txt(
+                    ui.label(muted_txt(
+                        &p,
                         &format!(
                             tr!("Pause {} — the node asked us to slow down. The search will go on by itself."),
                             clock
                         ),
                         12.0,
-                        Weight::Regular,
-                        p.muted,
                     ));
                 });
                 // The count goes down every second.
@@ -731,7 +724,7 @@ fn searching(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, search: &TokenSearch) {
             }
             _ => {
                 // A sentence, not an id: Inter, not Mono (review 3b).
-                ui.label(txt(&progress_text(search), 12.0, Weight::Regular, p.muted));
+                ui.label(muted_txt(&p, &progress_text(search), 12.0));
             }
         }
     });
@@ -747,7 +740,7 @@ fn no_network(ui: &mut Ui, a: &mut Assets, search: &TokenSearch) -> bool {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             tile(ui, a, "warning", p.accent);
-            ui.label(txt(stopped_title(search), 16.0, Weight::SemiBold, p.text));
+            ui.label(semibold_txt(&p, stopped_title(search), 16.0));
         });
         // The part checked stays shown, muted (review 3c).
         // Stopped: the bar stands, even while the share is unknown.
@@ -757,14 +750,13 @@ fn no_network(ui: &mut Ui, a: &mut Assets, search: &TokenSearch) -> bool {
             p.muted,
             Some(checked_share(search).unwrap_or(0.0)),
         );
-        ui.label(txt(
+        ui.label(muted_txt(
+            &p,
             &progress_text(&TokenSearch {
                 left_secs: None,
                 ..search.clone()
             }),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
         para(ui, &stopped_why(search), 12.0, p.muted, None);
         retry = button(ui, a, tr!("Retry now"), ButtonKind::Secondary, None).clicked();
@@ -829,42 +821,21 @@ fn refresh_failed(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, search: &TokenSearc
 
 /// T3: nothing found on the shown identity; true when «Add a token» was clicked.
 fn empty(ui: &mut Ui, a: &mut Assets, name: &str, search: &TokenSearch) -> bool {
-    let p = a.p;
-    let mut add = false;
-    card(&p, Margin::same(32)).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.vertical_centered(|ui| {
-            ui.spacing_mut().item_spacing.y = 12.0;
-            tile(ui, a, "token", p.muted);
-            ui.label(txt(
-                &format!(tr!("No tokens found for {}"), crate::i18n::own(name)),
-                18.0,
-                Weight::SemiBold,
-                p.text,
-            ));
-            para(
-                ui,
-                tr!("Tokens are issued by Dash Platform apps: points, coupons, game money. They sit on an identity, not on an address. If the search did not find your token — for example, one with a zero balance — add it by id."),
-                13.0,
-                p.muted,
-                Some(NOTE_W),
-            );
-            // The one thing to do here: the primary (review 3g).
-            add = button(ui, a, tr!("Add a token"), ButtonKind::Primary, None).clicked();
-            if let Some((_, checked)) = search.done {
-                ui.label(txt(
-                    &format!(
-                        tr!("Checked {} contracts on the network"),
-                        crate::format::count(checked as u64)
-                    ),
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
-            }
-        });
+    let title = format!(tr!("No tokens found for {}"), crate::i18n::own(name));
+    let checked = search.done.map(|(_, checked)| {
+        format!(
+            tr!("Checked {} contracts on the network"),
+            crate::format::count(checked as u64)
+        )
     });
-    add
+    crate::components::EmptyCard {
+        icon: Some("token"),
+        title: Some(&title),
+        text: tr!("Tokens are issued by Dash Platform apps: points, coupons, game money. They sit on an identity, not on an address. If the search did not find your token — for example, one with a zero balance — add it by id."),
+        action: Some(tr!("Add a token")),
+        note: checked.as_deref(),
+    }
+    .show(ui, a, ui.available_width())
 }
 
 /// BUG-230 R-5–R-9: «Hidden tokens (N)», a card of its own under the list (designer H2–H4):
@@ -926,13 +897,12 @@ fn hidden_tokens(
                     bottom: 12,
                 })
                 .show(ui, |ui| {
-                    ui.add(crate::components::para(
+                    ui.add(crate::components::muted_para(
+                        &p,
                         tr!(
                             "Hidden tokens are not shown in the list and the search does not bring them back. Their balance stays where it is."
                         ),
                         12.0,
-                        Weight::Regular,
-                        p.muted,
                     ));
                 });
             for (i, token) in hidden.iter().enumerate() {
@@ -953,18 +923,8 @@ fn hidden_tokens(
                         ui.add_space(12.0);
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
-                            ui.label(txt(
-                                &state::name_in_text(&token.info),
-                                14.0,
-                                Weight::SemiBold,
-                                p.text,
-                            ));
-                            ui.label(txt(
-                                &id_line(&token.info, false),
-                                12.0,
-                                Weight::Regular,
-                                p.muted,
-                            ));
+                            ui.label(semibold_txt(&p, &state::name_in_text(&token.info), 14.0));
+                            ui.label(muted_txt(&p, &id_line(&token.info, false), 12.0));
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.add_space(20.0);
@@ -993,11 +953,10 @@ fn hidden_tokens(
         });
     // R-9: why the last «Return to the list» did not go through.
     if let Some(e) = &state.return_failed {
-        ui.label(txt(
+        ui.label(danger_txt(
+            &p,
             &crate::text::failed(tr!("It did not work"), e),
             12.0,
-            Weight::Regular,
-            p.danger,
         ));
     }
 }
@@ -1094,11 +1053,10 @@ fn token_row(ui: &mut Ui, a: &mut Assets, row: &TokenRow, who: Sender) -> RowAct
                         // FEAT-0019 T-3: the name opens the token page.
                         let name = ui
                             .add(
-                                egui::Label::new(txt(
+                                egui::Label::new(semibold_txt(
+                                    &p,
                                     &state::name_in_text(&row.info),
                                     14.0,
-                                    Weight::SemiBold,
-                                    p.text,
                                 ))
                                 .sense(Sense::click()),
                             )
@@ -1125,11 +1083,9 @@ fn token_row(ui: &mut Ui, a: &mut Assets, row: &TokenRow, who: Sender) -> RowAct
                         // words beside it are.
                         let out = ui
                             .add(
-                                egui::Label::new(
-                                    txt(take_out, 12.0, Weight::Regular, p.muted).underline(),
-                                )
-                                .extend()
-                                .sense(Sense::click()),
+                                egui::Label::new(muted_txt(&p, take_out, 12.0).underline())
+                                    .extend()
+                                    .sense(Sense::click()),
                             )
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
                         crate::components::named(&out, egui::WidgetType::Button, true, take_out);
@@ -1146,11 +1102,10 @@ fn token_row(ui: &mut Ui, a: &mut Assets, row: &TokenRow, who: Sender) -> RowAct
                             flag(ui, a, "plus", tr!("something to claim"));
                         }
                     });
-                    ui.label(txt(
+                    ui.label(muted_txt(
+                        &p,
                         &id_line(&row.info, row.origin == TokenOrigin::ByHand),
                         12.0,
-                        Weight::Regular,
-                        p.muted,
                     ));
                     // Why it cannot be sent, then the claim note: Inter 12 Medium (review 4d).
                     for why in reason.into_iter().chain(claim) {
@@ -1223,7 +1178,7 @@ fn keep_in_mind(ui: &mut Ui, a: &mut Assets) {
         ui.spacing_mut().item_spacing.y = 6.0;
         ui.horizontal(|ui| {
             ui.add(a.icons.icon("info", p.muted, &p, 16.0));
-            ui.label(txt(tr!("Keep in mind"), 13.0, Weight::SemiBold, p.text));
+            ui.label(semibold_txt(&p, tr!("Keep in mind"), 13.0));
         });
         para(
             ui,

@@ -1,9 +1,9 @@
 //! O6 · First sync: the core's sync, stage by stage.
 
-use super::txt;
 use super::{Outcome, heading};
 use crate::components::{
-    Assets, ButtonKind, Mark, button, card, check_line, inner, notice, text_action,
+    Assets, ButtonKind, Mark, button, card, check_line, info_notice, inner, semibold_txt,
+    text_action,
 };
 use crate::screens::sidebar;
 use crate::text::group_thousands;
@@ -62,7 +62,7 @@ pub(super) fn sync(ui: &mut Ui, a: &mut Assets, sync: &SyncInfo, demo: bool) -> 
             let (column, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
             let block = ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 10.0;
-                ui.label(txt(&title, 15.0, Weight::SemiBold, p.text));
+                ui.label(semibold_txt(&p, &title, 15.0));
                 let (bar, _) =
                     ui.allocate_exact_size(vec2(ui.available_width(), 4.0), Sense::hover());
                 ui.label(
@@ -116,12 +116,14 @@ pub(super) fn sync(ui: &mut Ui, a: &mut Assets, sync: &SyncInfo, demo: bool) -> 
     sidebar::card_status(
         ui,
         a,
-        sync,
-        shown.response.rect,
-        egui::Id::new("o6-sync"),
-        &clock,
-        &words,
-        false,
+        sidebar::CardStatus {
+            status: sync,
+            sync: shown.response.rect,
+            id: egui::Id::new("o6-sync"),
+            clock: &clock,
+            words: &words,
+            tooltip: false,
+        },
     );
     let fmt = |n: u32| group_thousands(n as i64);
     let tip = sync.tip_height;
@@ -179,11 +181,9 @@ pub(super) fn sync(ui: &mut Ui, a: &mut Assets, sync: &SyncInfo, demo: bool) -> 
             );
         }
     });
-    notice(
+    info_notice(
         ui,
         a,
-        "info",
-        p.muted,
         tr!(
             "You can open the wallet now: the balance appears once your transactions are verified. Sending becomes available after a ChainLock."
         ),

@@ -23,9 +23,11 @@ use crate::components::text;
 use crate::components::{
     Assets, ButtonKind, CardAmount, FieldKind, RowCell, amount_field, avatar, button,
     button_enabled, button_row, card, chip, divider, field_label, inner, kv_row, list_card_in,
-    notice, page_header, pill, text_action, text_field, two_columns,
+    notice, page_header, pending_notice, pill, primary_if, text_action, text_field, two_columns,
+    warning_notice,
 };
 use crate::context::Ctx;
+use crate::format::amount as dash;
 use crate::text::{self, group_thousands};
 use crate::theme::Weight;
 use crate::theme::style;
@@ -285,14 +287,7 @@ pub fn identity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut IdentityS
         // Without an identity there is nothing to top up or name: "Create an identity" below.
         if has_identity {
             let why_not = top_up_blocked(wallet, state);
-            let resp = button_enabled(
-                ui,
-                a,
-                tr!("Top up"),
-                ButtonKind::Primary,
-                None,
-                why_not.is_none(),
-            );
+            let resp = primary_if(ui, a, tr!("Top up"), why_not.is_none());
             if let Some(why) = why_not {
                 resp.on_disabled_hover_text(crate::i18n::t(why).into_owned());
             } else if resp.clicked() {
@@ -328,7 +323,6 @@ pub fn identity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut IdentityS
             identity_choice(ui, a, cx, state, &mut asked);
             top_up_status(ui, a, wallet, state, &mut asked);
             if let Some(unfinished) = &wallet.unfinished_identity {
-                let p = a.p;
                 let text = match unfinished.locked {
                     Some(locked) => format!(
                         tr!(
@@ -341,7 +335,7 @@ pub fn identity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut IdentityS
                             .into()
                     }
                 };
-                notice(ui, a, "warning", p.accent, &text);
+                warning_notice(ui, a, &text);
                 if button(ui, a, tr!("Continue creating"), ButtonKind::Primary, None).clicked() {
                     cx.go(Screen::CreateIdentity);
                 }
@@ -428,16 +422,13 @@ pub fn identity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut IdentityS
         );
     }
     if state.top_up.is_some() {
-        top_up_dialog(
-            ui,
-            a,
-            state,
+        let view = TopUpView {
             wallet,
-            identity,
-            &cx.snap.sync,
-            cx.now,
-            &mut asked,
-        );
+            id: identity,
+            sync: &cx.snap.sync,
+            now: cx.now,
+        };
+        top_up_dialog(ui, a, state, view, &mut asked);
     }
     if state.adding_name.is_some() {
         add_name_dialog(ui, a, state, wallet, identity, &mut asked);
@@ -510,51 +501,12 @@ fn profile(
                     if let Some(display) = &display {
                         ui.label(text(display, BODY.weight(Weight::Medium), p.text));
                     }
-                    // The ID with a copy icon; the icon turns into «Copied» for a moment.
-                    // SEC-12: the shared copy and «Copied», as every other copy control.
+                    // The id with a copy icon; the id turns into «Copied» for a moment, as
+                    // every other copy control does.
+                    // Whole when the header has room, else shortened in its middle; a click on
+                    // the id copies as one on the icon does.
                     let what = ui.id().with("copy-identity-id");
-                    let copied = crate::clipboard::just_copied(ui.ctx(), what);
-                    // FEAT-0051 R-5: whole when the header has room, else shortened in its
-                    // middle; whole on hover and for a screen reader.
-                    let room = ui.available_width() - 14.0 - 6.0 - 8.0;
-                    let font = style(UI.mono());
-                    let label = if copied {
-                        tr!("Copied").to_string()
-                    } else {
-                        crate::components::fit_id(&id.id, &|s: &str| {
-                            crate::components::text_width(ui, s, font.clone()) <= room
-                        })
-                    };
-                    // The words do not take the click for selecting text, and the row senses
-                    // it under its own id, so a click on the ID copies as one on the icon
-                    // does (BUG-39 №2).
-                    let row = ui
-                        .horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(crate::i18n::t(&label))
-                                        .font(style(UI.mono()))
-                                        .color(p.muted),
-                                )
-                                .selectable(false),
-                            );
-                            ui.add(a.icons.icon("copy", p.muted, &p, 14.0));
-                        })
-                        .response;
-                    let resp = ui
-                        .interact(row.rect, what, Sense::click())
-                        .on_hover_cursor(CursorIcon::PointingHand)
-                        .on_hover_text(crate::i18n::t(&id.id).into_owned());
-                    crate::components::named(
-                        &resp,
-                        egui::WidgetType::Button,
-                        true,
-                        &format!("{} · {}", crate::i18n::spoken(tr!("Copy")), id.id),
-                    );
-                    if resp.clicked() {
-                        crate::clipboard::copy_answered(ui.ctx(), id.id.clone(), what);
-                    }
+                    crate::components::id_row(ui, a, &id.id, style(UI.mono()), what);
                 },
             );
         });
@@ -764,19 +716,16 @@ fn searching_text(search: &IdentitySearch, has_identity: bool) -> Option<&'stati
 /// A search for the phrase's identities still going on, or, with none shown, a failed one: why,
 /// and "Search again". Returns true when that was clicked.
 fn search_status(ui: &mut Ui, a: &mut Assets, search: &IdentitySearch, has_identity: bool) -> bool {
-    let p = a.p;
     if let Some(text) = searching_text(search, has_identity) {
-        notice(ui, a, "pending", p.muted, text);
+        pending_notice(ui, a, text);
         return false;
     }
     let IdentitySearch::Failed(why) = search else {
         return false;
     };
-    notice(
+    warning_notice(
         ui,
         a,
-        "warning",
-        p.accent,
         &format!(
             tr!(
                 "Could not ask Platform about this phrase's identities ({why}). evolite will try again by itself."
@@ -912,10 +861,6 @@ fn operations(duffs: i64, fees: &Fees) -> String {
     } else {
         group_thousands(duffs / fees.document_write.max(1))
     }
-}
-
-fn dash(d: i64) -> String {
-    crate::format::amount(d)
 }
 
 /// A short action in a line of words (12 SemiBold, the accent): «Top up ›». One Tab stop, a

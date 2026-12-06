@@ -946,6 +946,53 @@ impl Journal {
         }
     }
 
+    /// Write a confirmed payment before the caller releases its recovery record.
+    /// Repeating the write preserves its line number and any note attached to it.
+    pub fn save_payment(&self, pending_key: &str, mut entry: Entry) -> Option<u64> {
+        if !self.folder_there() {
+            return None;
+        }
+        let done_key = entry
+            .key
+            .get_or_insert_with(|| pending_key.to_owned())
+            .clone();
+        self.store
+            .update(|history| {
+                if let Some(line) = history.known.iter_mut().find(|line| {
+                    line.key
+                        .as_deref()
+                        .is_some_and(|key| key == done_key || key == pending_key)
+                }) {
+                    if line.kind.is_none() {
+                        return (line.line, false);
+                    }
+                    entry.line = line.line;
+                    *line = entry;
+                    return (line.line, true);
+                }
+                history.known.push(entry);
+                give_lines(&mut history.known);
+                (history.known.last().and_then(|line| line.line), true)
+            })
+            .ok()
+            .flatten()
+    }
+
+    /// Whether a confirmed line is on disk, including any previously deferred write.
+    pub fn payment_saved(&self, key: &str) -> bool {
+        self.store
+            .update(|history| {
+                (
+                    history
+                        .known
+                        .iter()
+                        .any(|line| line.key.as_deref() == Some(key) && line.kind.is_none()),
+                    false,
+                )
+            })
+            .unwrap_or(false)
+    }
+
     /// BUG-307: `entry` in place of the one of its key, or added when there is none — a series'
     /// line written again as it goes stays one line, its number in History (notes) kept.
     /// Whether the file changed.

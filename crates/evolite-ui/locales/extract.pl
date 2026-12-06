@@ -1,10 +1,10 @@
 #!/usr/bin/env perl
 # Collects the text of the interface into locales/_keys.json: every string literal marked
-# `tr!("…")` in crates/evolite-ui/src and crates/evolite-core/src (what the core says to the
-# person), outside tests. The marked text is English, and it is the key. A `format!`
-# placeholder ({}, {name}, {x:?}) becomes {}; a `plural(n, tr!("a"), tr!("b"))` call becomes
-# the key "{} a|{} b". The catalogs (locales/<code>.json) translate these keys; `cargo test`
-# checks none is missing.
+# `tr!("…")` in crates/evolite-ui/src, crates/evolite-ui-kit/src and crates/evolite-core/src
+# (what the core says to the person), outside tests. The marked text is English, and it is the
+# key. A `format!` placeholder ({}, {name}, {x:?}) becomes {}; a `plural(n, tr!("a"), tr!("b"))`
+# call becomes the key "{} a|{} b". The catalogs (locales/<code>.json) translate these keys;
+# `cargo test` checks none is missing.
 #
 #   perl crates/evolite-ui/locales/extract.pl      (from the repository root)
 use strict;
@@ -16,14 +16,14 @@ binmode STDOUT, ':encoding(UTF-8)';
 my %keys;
 # How often each text is marked, and how often as a form of a plural (BUG-137).
 my (%marked, %in_plural);
-my @dirs = map { "crates/$_/src" } qw(evolite-ui evolite-core evolite-api evolite-chain evolite-art evolite-common evolite-demo evolite-local);
+my @dirs = map { "crates/$_/src" } qw(evolite-ui evolite-ui-kit evolite-core evolite-api evolite-chain evolite-art evolite-common evolite-demo evolite-local);
 my $lit = qr/"((?:[^"\\]|\\.)*)"/s;
 
 find(sub {
     return unless /\.rs$/;
     my $path = $File::Find::name;
     return if $path =~ m{/i18n/} || $path =~ m{/tests?\.rs$} || $path =~ m{_tests\.rs$};
-    # The installer has catalogs of its own (locales/setup/<code>.json) and its own check.
+    # The installer (crates/evolite-setup) has catalogs of its own and its own check; it is not in @dirs.
     return if $path =~ m{/src/setup/};
     open my $fh, '<:encoding(UTF-8)', $_ or die "$path: $!";
     local $/; my $src = <$fh>; close $fh;

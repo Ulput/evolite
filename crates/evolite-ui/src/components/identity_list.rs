@@ -102,20 +102,35 @@ pub fn found(choice: &IdentityChoice, query: &str) -> bool {
         || choice.id.to_lowercase().starts_with(&q)
 }
 
-/// The button and, while open, the list. `on`: the identity shown (or the Collection's one
-/// filtered by); `all: Some(on)`: «All» first (the Collection); `new`: «+ New identity» at the
-/// end (Identity); `aside`: muted words on the right after the count.
-#[allow(clippy::too_many_arguments)]
+/// What a picker shows — the chips of [`super::identity_picker`] and this list alike.
+#[derive(Clone, Copy)]
+pub(super) struct PickerAsk<'a> {
+    /// The words before the picker («Work as»).
+    pub label: &'a str,
+    /// The identity shown (or the Collection's one filtered by).
+    pub on: Option<&'a str>,
+    /// `Some(on)`: «All» first (the Collection).
+    pub all: Option<bool>,
+    /// `Some(enabled)`: «+ New identity» at the end (Identity).
+    pub new: Option<bool>,
+    /// Muted words on the right after the count.
+    pub aside: Option<&'a str>,
+}
+
+/// The button and, while open, the list of `wallet`'s identities, as `ask` says.
 pub(super) fn identity_list(
     ui: &mut Ui,
     a: &mut Assets,
     wallet: &Wallet,
-    label: &str,
-    on: Option<&str>,
-    all: Option<bool>,
-    new: Option<bool>,
-    aside: Option<&str>,
+    ask: PickerAsk,
 ) -> ListPicked {
+    let PickerAsk {
+        label,
+        on,
+        all,
+        new: _,
+        aside,
+    } = ask;
     let p = a.p;
     let identities = &wallet.identities;
     let mut picked = ListPicked::default();
@@ -181,20 +196,15 @@ pub(super) fn identity_list(
                 .unwrap_or(0);
             state.focused = false;
         }
-        ui.label(txt(&count, 13.0, Weight::Regular, p.muted));
+        ui.label(muted_txt(&p, &count, 13.0));
         if let Some(aside) = aside.filter(|_| aside_below.is_none()) {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(txt(aside, 13.0, Weight::Regular, p.muted))
+                ui.label(muted_txt(&p, aside, 13.0))
             });
         }
     });
     if let Some(aside) = aside_below {
-        ui.add(crate::components::para(
-            aside,
-            13.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        ui.add(crate::components::muted_para(&p, aside, 13.0));
     }
     // А-1, r1 (Must): every identity's credits when the list opens, and once a minute while it
     // stays open — not every frame (the core reads them all at most once a minute anyway).
@@ -208,15 +218,7 @@ pub(super) fn identity_list(
         ASKED.with(|n| n.set(n.get() + 1));
     }
     if state.open {
-        let closed = list(
-            ui,
-            a,
-            wallet,
-            (on, all, new),
-            button_rect,
-            &mut state,
-            &mut picked,
-        );
+        let closed = list(ui, a, wallet, ask, button_rect, &mut state, &mut picked);
         if closed {
             state.open = false;
             if let Some(id) = button_id {
@@ -250,7 +252,6 @@ fn entries_of<'a>(
 
 /// The pill: the avatar, the name (or «All»), «▾»; named «{label}: …» for a screen reader
 /// («Work as: @kestrel7»).
-#[allow(clippy::too_many_arguments)]
 fn list_button(
     ui: &mut Ui,
     a: &mut Assets,
@@ -318,7 +319,6 @@ fn list_button(
 }
 
 /// The list under the button. True when it closes (a choice, Esc, a click elsewhere).
-#[allow(clippy::too_many_arguments)]
 #[allow(
     clippy::too_many_lines,
     reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
@@ -327,11 +327,12 @@ fn list(
     ui: &mut Ui,
     a: &mut Assets,
     wallet: &Wallet,
-    (on, all, new): (Option<&str>, Option<bool>, Option<bool>),
+    ask: PickerAsk,
     button: Rect,
     state: &mut ListState,
     picked: &mut ListPicked,
 ) -> bool {
+    let PickerAsk { on, all, new, .. } = ask;
     let p = a.p;
     let screen = ui.ctx().content_rect();
     let width = LIST_W.min(screen.width() - 32.0);
@@ -409,14 +410,13 @@ fn list(
                     if entries.is_empty() {
                         // R-1.5.
                         ui.add_space(6.0);
-                        ui.add(para(
+                        ui.add(muted_para(
+                            &p,
                             &format!(
                                 tr!("No identities for “{}”"),
                                 crate::i18n::own(state.query.trim())
                             ),
                             13.0,
-                            Weight::Regular,
-                            p.muted,
                         ));
                         ui.add_space(6.0);
                     }
@@ -443,24 +443,18 @@ fn list(
                         .len()
                         .saturating_sub(((seen_to + 1.0) / (ROW_H + 2.0)).floor() as usize);
                     if below > 0 {
-                        ui.label(txt(
+                        ui.label(muted_txt(
+                            &p,
                             &format!(
                                 tr!("{} more · scroll or search"),
                                 crate::format::count(below as u64)
                             ),
                             11.0,
-                            Weight::Regular,
-                            p.muted,
                         ));
                     }
                     // §8d: the search for identities still running.
                     if wallet.identity_search == IdentitySearch::Searching {
-                        ui.label(txt(
-                            tr!("Searching for your identities…"),
-                            11.0,
-                            Weight::Regular,
-                            p.muted,
-                        ));
+                        ui.label(muted_txt(&p, tr!("Searching for your identities…"), 11.0));
                     }
                     if let Some(enabled) = new {
                         divider(ui, &p);

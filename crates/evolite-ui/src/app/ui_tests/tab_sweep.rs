@@ -2,7 +2,7 @@
 //! and never land on a widget without a name (a screen reader says nothing there).
 
 use super::*;
-use crate::cli::PRESETS;
+use crate::presets::NAMES;
 
 /// Known problems not fixed yet, `preset: problem`. A fixed one must leave this list (the test
 /// says so), a new one must not join it. Empty since BUG-40 and BUG-41: the 15 screens that lost
@@ -152,7 +152,7 @@ const FOCUS_SETTLES: std::time::Duration = std::time::Duration::from_millis(1500
 /// gives it back to no one by itself.
 fn settle_focus(kit: &mut Kit) {
     let until = std::time::Instant::now() + FOCUS_SETTLES;
-    while focused(kit).is_none() && std::time::Instant::now() < until {
+    while kit.ctx.memory(|m| m.focused().is_none()) && std::time::Instant::now() < until {
         kit.run_steps(1);
     }
 }
@@ -160,6 +160,10 @@ fn settle_focus(kit: &mut Kit) {
 /// One Tab round of `preset`; `None` when `moved` said, after a press, that the core answered.
 fn round(kit: &mut Kit, preset: &str, moved: impl Fn(&Kit) -> bool) -> Option<Vec<String>> {
     let start = place(kit);
+    let inventory = std::env::var_os("EVOLITE_TAB_INVENTORY").is_some();
+    if inventory {
+        eprintln!("tab-round | {preset} | {start}");
+    }
     let mut found: Vec<String> = Vec::new();
     let mut note = |problem: String| {
         let kind = problem
@@ -187,19 +191,32 @@ fn round(kit: &mut Kit, preset: &str, moved: impl Fn(&Kit) -> bool) -> Option<Ve
             break;
         }
         let id = kit.ctx.memory(|m| m.focused());
-        // The focused node's role, when the tree has one.
-        let role = kit
-            .query_by(|n| n.is_focused())
-            .map(|n| format!("{:?}", n.accesskit_node().role()));
-        match (focused(kit), role) {
+        // Read role and name from the same focused node of this completed frame.
+        match (id, focused_node(kit)) {
             (None, _) => note(format!("{preset}: focus lost after «{last}»")),
             (Some(_), None) => note(format!(
                 "{preset}: focus on a widget missing from the tree after «{last}»"
             )),
-            (Some(name), Some(role)) if name.is_empty() => note(format!(
-                "{preset}: a nameless Tab stop ({role}) after «{last}»"
-            )),
-            (Some(name), _) => last = name,
+            (Some(_), Some(node)) => {
+                let node = node.accesskit_node();
+                let role = node.role();
+                let name = node.label().unwrap_or_default();
+                if inventory {
+                    eprintln!(
+                        "tab-stop | {preset} | {press} | {:?} | {:?} | {name}",
+                        node.id(),
+                        role
+                    );
+                }
+                if name.is_empty() {
+                    note(format!(
+                        "{preset}: a nameless Tab stop ({:?}) after «{last}»",
+                        role
+                    ));
+                } else {
+                    last = name;
+                }
+            }
         }
         // Round once: back at the first widget Tab reached.
         match (first, id) {
@@ -213,7 +230,7 @@ fn round(kit: &mut Kit, preset: &str, moved: impl Fn(&Kit) -> bool) -> Option<Ve
 
 #[test]
 fn tab_never_loses_the_focus_on_any_screen() {
-    let found: Vec<String> = PRESETS
+    let found: Vec<String> = NAMES
         .iter()
         .flat_map(|p| {
             sweep(p, false).into_iter().chain(
@@ -223,7 +240,7 @@ fn tab_never_loses_the_focus_on_any_screen() {
             )
         })
         .collect();
-    println!("Tab sweep, {} presets:", PRESETS.len());
+    println!("Tab sweep, {} presets:", NAMES.len());
     for f in &found {
         println!("  {f}");
     }

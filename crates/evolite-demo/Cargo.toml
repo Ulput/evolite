@@ -7,6 +7,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+chrono = "0.4.45"
 evolite-api = { path = "../evolite-api" }
 evolite-art = { path = "../evolite-art" }
 evolite-common = { path = "../evolite-common" }

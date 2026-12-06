@@ -55,7 +55,24 @@ fn the_language_in_the_login_foot_opens_the_language_dialog() {
         );
         // The screen as the demo core's late answers leave it: a click on a link that moved
         // meanwhile missed it (flaky under load, BUG-144).
-        settle(&mut kit);
+        let preset = if screen == "welcome" {
+            screen
+        } else {
+            "wallet-unlock"
+        };
+        let one_wallet = |app: &mut App| {
+            if let Some(s) = &mut app.snapshot {
+                s.wallets.truncate(1);
+            }
+        };
+        let edit: Option<fn(&mut App)> = (screen == "welcome-back").then_some(one_wallet);
+        let size = kit.ctx.content_rect().size();
+        super::smallest_window::opening_layout(&mut kit, preset, size, edit, |k| {
+            settle(k);
+            if let Some(edit) = edit {
+                show_edited(k, 2, "one saved wallet", edit, |_| true);
+            }
+        });
         link(&kit, "English").click();
         wait_for(&mut kit, &format!("{screen}: the dialog"), |kit| {
             kit.state().settings.lang_picker

@@ -240,13 +240,13 @@ fn the_strangers_pictures_switch_is_under_hide_amounts_and_reaches_the_core() {
     click(&mut kit);
     assert!(kit.state().settings.is_on("stranger-pictures"));
     assert_eq!(
-        kit.state().core_told.map(|t| t.2),
+        kit.state().core_told.map(|t| t.strangers),
         Some(true),
         "the core is told"
     );
     click(&mut kit);
     assert_eq!(
-        kit.state().core_told.map(|t| t.2),
+        kit.state().core_told.map(|t| t.strangers),
         Some(false),
         "off at once"
     );

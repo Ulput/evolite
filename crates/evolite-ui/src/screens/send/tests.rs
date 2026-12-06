@@ -676,7 +676,7 @@ fn a_lock_closes_the_last_look_but_not_a_payment_with_the_network() {
         recipient: "@alice".into(),
         amount: "0,1".into(),
         confirming: true,
-        password: Zeroizing::new("password".into()),
+        password: crate::secret::Secret::new("password".into()),
         ..SendForm::default()
     };
     form.on_lock();
@@ -700,7 +700,7 @@ fn the_last_look_stays_only_for_a_wrong_password() {
         signed: "0,1".into(),
         confirming: true,
         waiting: 1,
-        password: Zeroizing::new("nope".into()),
+        password: crate::secret::Secret::new("nope".into()),
         signing: Some(std::time::Instant::now()),
         ..SendForm::default()
     };
@@ -710,7 +710,11 @@ fn the_last_look_stays_only_for_a_wrong_password() {
     assert!(form.refocus_password && !form.reveal_result);
     assert!(form.result.is_none(), "not said twice");
     assert_eq!(form.amount, "0,1", "the amount is back");
-    assert_eq!(form.password.as_str(), "nope", "to correct, not to retype");
+    assert_eq!(
+        form.password.expose(String::clone),
+        "nope",
+        "to correct, not to retype"
+    );
     assert_eq!(form.waiting, 0);
 
     let mut form = held();
@@ -1040,11 +1044,11 @@ fn the_price_on_record_is_the_one_the_send_form_shows() {
 /// on the fee and on the total. A Core fee is known before signing and stays "at most".
 #[test]
 fn only_a_fee_known_before_signing_says_at_most() {
-    let (label, fee, total) = confirm::fee_lines(100_000, 5_000, true);
+    let confirm::FeeLines { label, fee, total } = confirm::fee_lines(100_000, 5_000, true);
     assert_eq!(label, "Fee, about");
     assert!(fee.starts_with("≈ "), "{fee}");
     assert!(total.starts_with("≈ "), "{total}");
-    let (label, fee, total) = confirm::fee_lines(100_000, 226, false);
+    let confirm::FeeLines { label, fee, total } = confirm::fee_lines(100_000, 226, false);
     assert_eq!(label, "Fee, at most");
     assert!(!fee.contains('≈') && !total.contains('≈'), "{fee} {total}");
 }

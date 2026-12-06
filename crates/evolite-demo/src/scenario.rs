@@ -1,0 +1,1013 @@
+//! Wallet data for named demo startup states.
+use evolite_api::Snapshot;
+pub mod mixing;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum State {
+    UnknownProfileFee,
+    MixingDay(bool),
+    EarlierAddresses,
+    Tokens(TokenState),
+    SetAside(evolite_api::LocalFile),
+    LongTitle,
+    LongNote,
+    EmptyNetwork,
+    LockCoins(bool),
+    PoolUnread(bool),
+    PoolIdentity(PoolState),
+    InterruptedAddressFunding(bool),
+    ContestedNames(bool),
+    CoreChecked(bool),
+    NoDecryption,
+    ForeignKey,
+    LongIdentities,
+    InterruptedTopUp(bool),
+    NoIdentity(bool),
+    NoEncryption,
+    NoSignIn,
+    SecondIdentity,
+    InterruptedIdentity,
+    StaleRate,
+    UncheckedMixedBalance,
+    UnsignableCoins,
+    PasswordEachSend,
+    ManyCoins,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Scenario {
+    pub stall: Option<Stall>,
+    pub frozen_now: Option<i64>,
+    pub state: &'static [State],
+}
+
+impl Scenario {
+    /// Build the same initial wallet used by the demo worker, at the caller's time.
+    pub fn snapshot(self, now: i64) -> Snapshot {
+        use super::{VaultState, demo_wallet, demo_wallets, synced};
+        let now = self.frozen_now.unwrap_or(now);
+        let mut snapshot = Snapshot {
+            network: evolite_common::network::current(),
+            sync: synced(),
+            core_v24: Default::default(),
+            vault: VaultState::Unlocked,
+            wallet: Some(demo_wallet(now)),
+            demo: true,
+            elsewhere: false,
+            fiat: None,
+            update: None,
+            advanced_features: false,
+            advanced_allowed: false,
+            wallets: demo_wallets(now),
+            adding_wallet: false,
+        };
+        self.apply(&mut snapshot, now);
+        snapshot
+    }
+
+    pub(crate) fn apply_token_page(self, snapshot: &mut Snapshot, now: i64) {
+        for &state in self.state {
+            if let State::Tokens(token @ (TokenState::Names | TokenState::PageDestroy)) = state {
+                tokens_state(snapshot, token, now);
+            }
+        }
+    }
+
+    pub fn opens_advanced(self) -> bool {
+        self.state.iter().any(|state| {
+            matches!(
+                state,
+                State::PoolIdentity(PoolState::Core) | State::NoIdentity(true)
+            )
+        })
+    }
+
+    pub fn apply(self, snapshot: &mut Snapshot, now: i64) {
+        let now = self.frozen_now.unwrap_or(now);
+        if let Some(stall) = self.stall {
+            stall.apply(snapshot, now);
+        }
+        for &state in self.state {
+            match state {
+                State::UnknownProfileFee => unknown_profile_fee_state(snapshot),
+                State::MixingDay(overview) => mixing_day_state(snapshot, overview, now),
+                State::EarlierAddresses => earlier_addresses_state(snapshot, now),
+                State::Tokens(state) => tokens_state(snapshot, state, now),
+                State::SetAside(file) => {
+                    if let Some(wallet) = snapshot.wallet.as_mut() {
+                        wallet.set_aside.push(evolite_api::SetAside {
+                            file,
+                            path: demo_set_aside_dir()
+                                .join(format!("{file:?}.json.unreadable-1763302200"))
+                                .to_string_lossy()
+                                .into_owned(),
+                        });
+                    }
+                }
+
+                State::LongTitle => long_title_state(snapshot),
+                State::LongNote => {
+                    if let Some(w) = snapshot.wallet.as_mut()
+                        && let Some(line) = w.activity.iter_mut().find(|a| a.note.is_some())
+                    {
+                        line.note = Some(
+                "مقابل تصميم الشعار والهوية البصرية الكاملة للمتجر الجديد في وسط المدينة · الفاتورة رقم 14"
+                    .into(),
+            );
+                    }
+                }
+
+                State::EmptyNetwork => {
+                    snapshot.wallets.clear();
+                }
+                State::LockCoins(many) => lock_coins_state(snapshot, many),
+                State::PoolUnread(kept) => {
+                    if let Some(w) = snapshot.wallet.as_mut() {
+                        w.pool.checked_at = None;
+                        if !kept {
+                            w.balances.shielded = 0;
+                        }
+                    }
+                }
+                State::PoolIdentity(which) => {
+                    pool_identity_state(snapshot, which, now);
+                }
+                State::InterruptedAddressFunding(recovered) => {
+                    interrupted_address_funding_state(snapshot, recovered)
+                }
+                State::ContestedNames(hidden) => contested_names_state(snapshot, hidden, now),
+                State::CoreChecked(checked) => core_checked_state(snapshot, checked, now),
+                State::NoDecryption => {
+                    if let Some(id) = snapshot.wallet.as_mut().and_then(|w| w.identity.as_mut()) {
+                        id.keys.retain(|k| !k.decrypts);
+                    }
+                }
+                State::ForeignKey => {
+                    if let Some(key) = snapshot
+                        .wallet
+                        .as_mut()
+                        .and_then(|w| w.identity.as_mut())
+                        .and_then(|i| i.keys.iter_mut().find(|k| k.id == 6))
+                    {
+                        key.owner = evolite_api::KeyOwner::Other;
+                    }
+                }
+                State::LongIdentities => long_identities_state(snapshot),
+                State::InterruptedTopUp(awaiting_chain_lock) => {
+                    if let Some(w) = snapshot.wallet.as_mut() {
+                        w.unfinished_top_up = Some(evolite_api::UnfinishedTopUp {
+                            locked: 50_000_000,
+                            awaiting_chain_lock,
+                        });
+                    }
+                }
+                State::NoIdentity(workshop) => no_identity_state(snapshot, workshop),
+
+                State::NoEncryption => {
+                    if let Some(id) = snapshot.wallet.as_mut().and_then(|w| w.identity.as_mut()) {
+                        id.keys
+                            .retain(|k| k.purpose != evolite_api::KeyPurpose::Encryption);
+                    }
+                }
+                State::NoSignIn => {
+                    if let Some(key) = snapshot
+                        .wallet
+                        .as_mut()
+                        .and_then(|w| w.identity.as_mut())
+                        .and_then(|i| i.keys.iter_mut().find(|k| k.id == 1))
+                    {
+                        key.disabled_at = Some(1_762_300_800);
+                    }
+                }
+                State::SecondIdentity => {
+                    if let Some(id) = snapshot.wallet.as_mut().and_then(|w| w.identity.as_mut()) {
+                        id.slot = 1;
+                    }
+                }
+                State::InterruptedIdentity => {
+                    if let Some(w) = snapshot.wallet.as_mut() {
+                        w.unfinished_identity = Some(evolite_api::UnfinishedIdentity {
+                            identity: None,
+                            locked: Some(31_000_000),
+                            name: None,
+                        });
+                    }
+                }
+                State::StaleRate => {
+                    if let Some(rate) = snapshot.fiat.as_mut() {
+                        rate.at = now - 2 * 60 * 60;
+                    }
+                }
+                State::UncheckedMixedBalance => {
+                    if let Some(w) = snapshot.wallet.as_mut() {
+                        w.balances.core_as_of = Some(evolite_api::CoreAsOf::Checked(now - 60 * 60));
+                    }
+                }
+                State::UnsignableCoins => {
+                    if let Some(w) = snapshot.wallet.as_mut() {
+                        w.fees.core_unsignable = 100_000;
+                    }
+                }
+                State::PasswordEachSend => {
+                    if let Some(w) = snapshot.wallet.as_mut() {
+                        w.password_each_send = true;
+                    }
+                }
+                State::ManyCoins => {
+                    if let Some(wallet) = snapshot.wallet.as_mut() {
+                        many_coins_balances(wallet, now);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The history frames include ChainLocked blocks at the designer's original heights.
+fn include_history_through(sync: &mut evolite_api::SyncInfo, block: u32) {
+    sync.tip_height = sync.tip_height.max(block);
+    sync.headers_height = sync.headers_height.max(block);
+    sync.filters_height = sync.filters_height.max(block);
+}
+
+fn many_coins_balances(w: &mut evolite_api::Wallet, now: i64) {
+    let coins = crate::many_coins(now);
+    let (mixing, ordinary): (Vec<_>, Vec<_>) = coins.iter().partition(|c| c.mixing.is_some());
+    w.balances.core = ordinary.iter().map(|c| c.value).sum();
+    w.balances.core_addresses = 30;
+    let unfinished = mixing.iter().map(|c| c.value).sum();
+    let mixed = w.balances.mixed.get_or_insert(evolite_api::Mixed {
+        spendable: 0,
+        unfinished: 0,
+        checking: 0,
+        rounds_needed: crate::MANY_COINS_ROUNDS,
+        max: 0,
+    });
+    mixed.unfinished = unfinished;
+    mixed.rounds_needed = crate::MANY_COINS_ROUNDS;
+}
+
+pub fn long_identities(first: &evolite_api::IdentityChoice) -> Vec<evolite_api::IdentityChoice> {
+    let mut all = vec![evolite_api::IdentityChoice {
+        name: Some("werner555-the-first-identity-with-a-very-long-name".into()),
+        ..first.clone()
+    }];
+    let ready = evolite_api::IdentityReady {
+        ours: true,
+        sign_in: true,
+        dashpay: true,
+        master_ours: true,
+    };
+    for i in 1..10u32 {
+        let state = match i {
+            1 => Some(evolite_api::IdentityReady::default()),
+            2 => Some(evolite_api::IdentityReady {
+                sign_in: false,
+                ..ready
+            }),
+            3 => Some(evolite_api::IdentityReady {
+                dashpay: false,
+                ..ready
+            }),
+            5 => None,
+            _ => Some(ready),
+        };
+        all.push(evolite_api::IdentityChoice {
+            id: format!("{i}Hk2Wm4nPq8rSt3uVw5xYz6aBc9dEf2gHj7kLm1n9QwP"),
+            name: (i != 9).then(|| format!("werner555-identity-number-{i}-with-a-long-name")),
+            slot: i,
+            credits: (i != 5).then(|| i64::from(i) * 2_500_000),
+            ready: state,
+        });
+    }
+    all
+}
+
+fn contested_names(identity: &str, now: i64) -> Vec<evolite_api::DpnsName> {
+    use evolite_api::{DpnsName, NameContest, NameState};
+    let day = 86_400;
+    let other = "9vXqKpTzR4mWdEh8LcYb2NsFgJuA6oQi3t7nZk5yHwC";
+    let contest = |ours: u32, theirs: u32, winner: Option<&str>, listed| NameContest {
+        contenders: vec![(identity.to_owned(), ours), (other.to_owned(), theirs)],
+        winner: winner.map(str::to_owned),
+        fund: 10_000_000,
+        sent_at: now - 12 * day,
+        checked_at: Some(now - 90),
+        listed,
+        notice_closed: false,
+        result_notice_closed: false,
+        link: None,
+        link_written: false,
+    };
+    let name = |label: &str, state, contest| DpnsName {
+        label: label.into(),
+        primary: false,
+        state,
+        contest,
+    };
+    let mut names = vec![
+        name("satoshi", NameState::Registered, None),
+        name(
+            "nakamoto-dev",
+            NameState::Voting {
+                join_until: now + 2 * day,
+                ends_about: now + 9 * day,
+                contenders: 3,
+                ours: 12,
+                lock: 3,
+                abstain: 1,
+            },
+            // The claim kept a link that Platform did not take.
+            Some(NameContest {
+                link: Some("https://example.com/sam".into()),
+                ..contest(12, 9, None, true)
+            }),
+        ),
+        name(
+            "sam",
+            NameState::AwaitingResult {
+                ends_about: now - 3600,
+            },
+            Some(contest(7, 7, None, true)),
+        ),
+        name(
+            "won",
+            NameState::Won { at: now - 5 * day },
+            Some(contest(20, 4, Some(identity), true)),
+        ),
+        name(
+            "bob",
+            NameState::Lost { at: now - 24 * day },
+            Some(contest(3, 14, Some(other), true)),
+        ),
+        name(
+            "zed",
+            NameState::Locked { at: now - 2 * day },
+            Some(contest(2, 1, None, true)),
+        ),
+    ];
+    names[0].primary = true;
+    names
+}
+
+fn contest_lines(
+    who: &evolite_api::IdentityRef,
+    now: i64,
+    claim: evolite_api::Duffs,
+    fund: evolite_api::Duffs,
+) -> Vec<evolite_api::Activity> {
+    use evolite_api::{Activity, ActivityKind, Chain, Detail, NameOutcome, Proof};
+    let day = 86_400;
+    let line = |id: u64, kind: ActivityKind, at: i64, amount: i64| {
+        let (layers, flow) = evolite_common::layers::of(&kind, Chain::Platform);
+        Activity {
+            id,
+            kind,
+            chain: Chain::Platform,
+            at,
+            amount,
+            proof: Proof::Proved,
+            txid: None,
+            fee: None,
+            block: None,
+            address: None,
+            layers,
+            flow,
+            key: format!("contest-{id}"),
+            detail: Some(Box::new(Detail {
+                identity: Some(who.clone()),
+                ..Default::default()
+            })),
+            note: None,
+            rate: None,
+            tax_transfer: false,
+        }
+    };
+    // A claim's fee is its writes; the fund is the rest of what it took.
+    let claimed = |mut line: Activity| {
+        line.fee = Some(claim.saturating_sub(fund));
+        line
+    };
+    vec![
+        line(
+            CLAIM_IDS,
+            ActivityKind::NameContestEnded {
+                label: "bob".into(),
+                outcome: NameOutcome::Lost,
+            },
+            now - 24 * day,
+            0,
+        ),
+        claimed(line(
+            CLAIM_IDS + 1,
+            ActivityKind::NameClaimed {
+                label: "nakamoto-dev".into(),
+            },
+            now - 5 * day,
+            -claim,
+        )),
+        claimed(line(
+            CLAIM_IDS + 2,
+            ActivityKind::NameClaimed {
+                label: "bob".into(),
+            },
+            now - 38 * day,
+            -claim,
+        )),
+    ]
+}
+
+const CLAIM_IDS: u64 = 9_021_000;
+
+pub fn recovered_to(network: evolite_api::Network) -> String {
+    format!(
+        "{}kpmx2t8gs39wnd5v7n4k3l2qx9y8w6e5r4t3d2wd62z",
+        evolite_api::address::hrp(network)
+    )
+}
+
+fn pool_identity_state(s: &mut evolite_api::Snapshot, which: PoolState, now: i64) {
+    if which == PoolState::Core {
+        s.advanced_features = true;
+    }
+    let Some(w) = s.wallet.as_mut() else {
+        return;
+    };
+
+    match which {
+        PoolState::Short => w.balances.shielded = 1_200_000,
+        PoolState::Connecting => {
+            w.pool.connecting = true;
+            w.pool.checked_at = None;
+        }
+        PoolState::Off => {
+            w.pool.address = None;
+            w.pool.connecting = false;
+        }
+        PoolState::Checking | PoolState::Refused | PoolState::Refund | PoolState::NotDelivered => {
+            let refused = matches!(which, PoolState::Refused | PoolState::Refund);
+            w.unfinished_pool_identity = Some(evolite_api::UnfinishedPoolIdentity {
+                exit: 3_000_000,
+                name: Some("satoshi-2026".into()),
+                sent_at: now - 7 * 60,
+                refusal_address: "tdashevo1qz7mv8w5c3n6k2r4y9x0l5p8t2h6j3d4f7g9s2a".into(),
+                refused: refused.then_some(2_742_313),
+                not_delivered: which == PoolState::NotDelivered,
+            });
+        }
+        _ => {}
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PoolState {
+    Core,
+    Short,
+    Connecting,
+    Off,
+    Checking,
+    Refused,
+    Refund,
+    NotDelivered,
+}
+
+pub fn demo_set_aside_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join("evolite-demo")
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TokenState {
+    Review,
+    SendCredits,
+    FirstSearch,
+    FirstCount,
+    Balances,
+    Again,
+    NoNetworkFirst,
+    Pause,
+    NoNetwork,
+    RefreshFailed,
+    NotRead,
+    Newer,
+    Empty,
+    AllHidden,
+    Mainnet,
+    ClaimUnknown,
+    PageDestroy,
+    Names,
+}
+
+fn tokens_state(s: &mut evolite_api::Snapshot, state: TokenState, at: i64) {
+    use evolite_api::tokens::{SearchState, TokenSearch};
+    if state == TokenState::Mainnet {
+        s.network = evolite_api::Network::Mainnet;
+        return;
+    }
+    let Some(w) = s.wallet.as_mut() else {
+        return;
+    };
+    configure_token_page(w, state);
+    // What a claim pays is not known before it.
+    if state == TokenState::ClaimUnknown {
+        for row in &mut w.tokens.rows {
+            if let Some(p) = row.claims.as_mut().and_then(|c| c.perpetual.as_mut()) {
+                p.at_least = None;
+            }
+        }
+        return;
+    }
+    // T6b: the wallet's password asked as for every spend with «Password for every send» on.
+    if state == TokenState::Review {
+        w.password_each_send = true;
+        return;
+    }
+    // T6 refused: the identity's credits do not cover the fee.
+    if state == TokenState::SendCredits {
+        if let Some(selected) = w
+            .identity
+            .as_ref()
+            .and_then(|identity| w.identities.iter_mut().find(|row| row.id == identity.id))
+        {
+            selected.credits = Some(10);
+        }
+        w.balances.credits = 10;
+        w.balances.all_credits = w.identities.iter().filter_map(|row| row.credits).sum();
+        return;
+    }
+    let first = |state| TokenSearch {
+        state,
+        stage: evolite_api::tokens::SearchStage::Contracts,
+        checked: 1_840,
+        total: Some(4_175),
+        left_secs: Some(60),
+        done: None,
+        failed: false,
+        failure: Default::default(),
+    };
+    match state {
+        TokenState::FirstSearch => {
+            w.tokens.rows.clear();
+            w.tokens.search = first(SearchState::Running);
+        }
+        // The first pass before the network's count is known.
+        TokenState::FirstCount => {
+            w.tokens.rows.clear();
+            w.tokens.search = TokenSearch {
+                total: None,
+                left_secs: None,
+                ..first(SearchState::Running)
+            };
+        }
+        // F: after the contracts, the balances of what was found, identity by identity.
+        TokenState::Balances => {
+            w.tokens.rows.clear();
+            w.tokens.search = TokenSearch {
+                stage: evolite_api::tokens::SearchStage::Balances { identity: 3, of: 8 },
+                checked: 4_175,
+                total: Some(4_175),
+                left_secs: None,
+                ..first(SearchState::Running)
+            };
+        }
+        // A repeated search: the list stays, and it is not called the first (design review).
+        TokenState::Again => {
+            let done = w.tokens.search.done;
+            w.tokens.search = TokenSearch {
+                done,
+                ..first(SearchState::Running)
+            };
+        }
+        // T4 before the network's count is known: no total made up.
+        TokenState::NoNetworkFirst => {
+            w.tokens.rows.clear();
+            w.tokens.search = TokenSearch {
+                total: None,
+                left_secs: None,
+                ..first(SearchState::NoNetwork)
+            };
+        }
+        TokenState::Pause => {
+            w.tokens.rows.clear();
+            w.tokens.search = first(SearchState::Paused { until: at + 42 });
+        }
+        TokenState::NoNetwork => {
+            w.tokens.rows.clear();
+            w.tokens.search = TokenSearch {
+                left_secs: None,
+                ..first(SearchState::NoNetwork)
+            };
+        }
+        // Stopped: the network answered and its answer was not read / is of a newer
+        // protocol — not «no connection».
+        TokenState::NotRead | TokenState::Newer => {
+            w.tokens.rows.clear();
+            w.tokens.search = TokenSearch {
+                left_secs: None,
+                failure: if state == TokenState::Newer {
+                    evolite_api::tokens::SearchFailure::NewerProtocol {
+                        network: 16,
+                        known: 15,
+                    }
+                } else {
+                    evolite_api::tokens::SearchFailure::NotRead
+                },
+                ..first(SearchState::NoNetwork)
+            };
+        }
+        TokenState::RefreshFailed => {
+            w.tokens.search.state = SearchState::NoNetwork;
+            w.tokens.search.failed = true;
+        }
+        TokenState::Empty => w.tokens.rows.clear(),
+        // Every token hidden on the shown identity: «No tokens» and, under it,
+        // «Hidden tokens (N)».
+        TokenState::AllHidden => {
+            let rows = std::mem::take(&mut w.tokens.rows);
+            w.tokens.hidden = rows
+                .into_iter()
+                .map(|r| evolite_api::tokens::HiddenToken { info: r.info })
+                .collect();
+        }
+        _ => {}
+    }
+}
+
+/// The first id of [`earlier_lines`].
+const EARLIER_IDS: u64 = 9_031_000;
+
+/// How many earlier addresses the presets show (A1): 37 the wallet received at, 4 of them its
+/// CoinJoin account's, left out.
+pub const EARLIER_SHOWN: usize = 33;
+
+/// Which of [`earlier_lines`]' addresses are the CoinJoin account's (R-1).
+pub const EARLIER_COINJOIN: [usize; 4] = [3, 11, 19, 30];
+
+fn earlier_lines(now: i64, ordinary: usize, tip: u32) -> Vec<evolite_api::Activity> {
+    use evolite_api::{Activity, ActivityKind, Chain, Confirm, Detail, Flow, Proof, layer};
+    let all = ordinary + EARLIER_COINJOIN.len();
+    let mut ordinary_left = ordinary;
+    (0..all.max(EARLIER_COINJOIN.iter().max().map_or(0, |m| m + 1)))
+        .filter_map(|n| {
+            let coinjoin = EARLIER_COINJOIN.contains(&n);
+            if !coinjoin {
+                if ordinary_left == 0 {
+                    return None;
+                }
+                ordinary_left -= 1;
+            }
+            let address = earlier_address(n);
+            let amount = 1_000_000 * (n as i64 % 7 + 1);
+            let block = tip.min(1_500_000).saturating_sub(n as u32);
+            let txid = format!("{:064x}", EARLIER_IDS + n as u64);
+            Some(Activity {
+                id: EARLIER_IDS + n as u64,
+                kind: ActivityKind::Received { from: None },
+                chain: Chain::Core,
+                at: now - 7 * 3_600 * (n as i64 + 1),
+                amount,
+                proof: Proof::ChainLock,
+                key: format!("core:{txid}"),
+                txid: Some(txid),
+                fee: None,
+                block: Some(block),
+                address: Some(address.clone()),
+                layers: layer::CORE,
+                flow: Flow::In,
+                detail: Some(Box::new(Detail {
+                    confirm: Some(Confirm::ChainLock { block }),
+                    own_to: vec![(address, amount)],
+                    coinjoin_address: coinjoin,
+                    ..Default::default()
+                })),
+                note: None,
+                rate: None,
+                tax_transfer: false,
+            })
+        })
+        .collect()
+}
+
+/// The `n`-th made-up testnet address of the presets: `y` and 33 base58 characters, the same
+/// each run. A3: the third ends in «9f2c», the sixth has «xk3» in its middle.
+pub fn earlier_address(n: usize) -> String {
+    const B58: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    let mut seed = (n as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let mut s: Vec<u8> = (0..33)
+        .map(|_| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            B58[(seed % B58.len() as u64) as usize]
+        })
+        .collect();
+    if n == 2 {
+        s[29..].copy_from_slice(b"9f2c");
+    }
+    if n == 5 {
+        s[14..17].copy_from_slice(b"xk3");
+    }
+    format!("y{}", String::from_utf8(s).unwrap_or_default())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Pause {
+    Single(u32, Option<i64>),
+    Savings,
+    Spend,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Stall {
+    Pause(Pause),
+    Syncing,
+    Platform { short: bool },
+    Stale(u32),
+    BrokenChannel,
+    StuckPayment,
+    UnreadableNotes,
+}
+
+impl Stall {
+    fn apply(self, snapshot: &mut Snapshot, now: i64) {
+        match self {
+            Self::Pause(pause) => {
+                let (wrong, left) = match pause {
+                    Pause::Single(wrong, left) => {
+                        snapshot.wallets.retain(|wallet| wallet.open);
+                        (wrong, left)
+                    }
+                    Pause::Savings => (8, Some(252)),
+                    Pause::Spend => {
+                        if let Some(wallet) = snapshot.wallet.as_mut() {
+                            wallet.password_each_send = true;
+                        }
+                        (6, Some(45))
+                    }
+                };
+                if let Some(wallet) = snapshot.wallets.iter_mut().find(|wallet| match pause {
+                    Pause::Savings => wallet.id == "5e6f7a8b",
+                    _ => wallet.open,
+                }) {
+                    wallet.wrong_tries = wrong;
+                    wallet.wait_until = left.map(|seconds| now + seconds);
+                }
+            }
+            Self::Syncing => {
+                snapshot.sync.stage = evolite_api::SyncStage::Filters;
+                snapshot.sync.progress = Some(0.58);
+                snapshot.sync.chainlocked = false;
+            }
+            Self::Platform { .. } => {
+                snapshot.sync.platform = vec![
+                    evolite_api::PlatformWork::Identities,
+                    evolite_api::PlatformWork::Tokens,
+                ];
+            }
+            Self::Stale(minutes) => {
+                snapshot.sync.stale_minutes = Some(minutes);
+            }
+            Self::BrokenChannel => {
+                if let Some(w) = snapshot.wallet.as_mut() {
+                    for c in w
+                        .contacts
+                        .iter_mut()
+                        .filter(|c| c.name.as_deref() == Some("alice"))
+                    {
+                        c.channel_broken = true;
+                    }
+                }
+            }
+            Self::StuckPayment => {
+                if let Some(w) = snapshot.wallet.as_mut()
+                    && let Some(line) = w.activity.iter_mut().find(|a| a.id == 3)
+                    && let Some(detail) = line.detail.as_mut()
+                {
+                    detail.resendable = true;
+                    if detail.resent_at.is_none() {
+                        line.proof = evolite_api::Proof::Unconfirmed;
+                        line.block = None;
+                    }
+                }
+            }
+            Self::UnreadableNotes => {
+                if let Some(wallet) = snapshot.wallet.as_mut() {
+                    wallet.notes_error = Some(evolite_api::NotesError::PutAside);
+                }
+            }
+        }
+    }
+}
+
+fn mixing_day_state(snapshot: &mut Snapshot, overview: bool, now: i64) {
+    include_history_through(&mut snapshot.sync, 1_390_008);
+    if let Some(w) = snapshot.wallet.as_mut() {
+        let local_now = chrono::DateTime::from_timestamp(now, 0)
+            .expect("demo timestamp")
+            .with_timezone(&chrono::Local);
+        mixing::with_example_day(&mut w.activity, local_now, snapshot.sync.tip_height);
+        // A9's frame at any hour: the demo's lines move with the clock and its later
+        // ones of yesterday took the day out of the latest five — its two newest only.
+        if overview {
+            let ids = mixing::EXAMPLE_IDS;
+            let mut kept = 0;
+            w.activity.retain(|a| {
+                let example = a.id > ids && a.id <= ids + 8;
+                kept += usize::from(!example);
+                example || kept <= 2
+            });
+        }
+    }
+}
+
+fn earlier_addresses_state(snapshot: &mut Snapshot, now: i64) {
+    include_history_through(&mut snapshot.sync, 1_500_000);
+    if let Some(wallet) = snapshot.wallet.as_mut() {
+        let previous = evolite_api::receive::past_addresses(&wallet.activity, &wallet.core_address);
+        wallet.activity.extend(earlier_lines(
+            now,
+            EARLIER_SHOWN.saturating_sub(previous.len()),
+            snapshot.sync.tip_height,
+        ));
+        wallet
+            .activity
+            .sort_by_key(|activity| std::cmp::Reverse(activity.at));
+    }
+}
+
+fn lock_coins_state(snapshot: &mut Snapshot, many: bool) {
+    if let Some(w) = snapshot.wallet.as_mut() {
+        let values = if many {
+            vec![10_000; 300]
+        } else {
+            vec![1_000_000]
+        };
+        let coins: Vec<_> = values
+            .into_iter()
+            .enumerate()
+            .map(|(n, value)| evolite_api::CoreCoin {
+                value,
+                fee: 226 + 148 * n as evolite_api::Duffs,
+            })
+            .collect();
+        if many {
+            w.fees.core_coins = coins.clone();
+        }
+        w.fees.lock_coins = coins;
+        w.fees.lock_inputs_max = 100;
+    }
+}
+
+fn contested_names_state(snapshot: &mut Snapshot, hidden: bool, now: i64) {
+    if let Some(w) = snapshot.wallet.as_mut()
+        && let Some(id) = w.identity.as_mut()
+    {
+        id.names = contested_names(&id.id, now);
+        if hidden
+            && let Some(c) = id
+                .names
+                .iter_mut()
+                .find(|n| n.label == "bob")
+                .and_then(|n| n.contest.as_mut())
+        {
+            c.listed = false;
+        }
+        // History's lines of the claims and of the lost one's result (N6).
+        let who = evolite_api::IdentityRef {
+            id: id.id.clone(),
+            name: id.name().map(str::to_owned),
+        };
+        if !w.activity.iter().any(|a| a.id == CLAIM_IDS) {
+            w.activity.splice(
+                0..0,
+                contest_lines(&who, now, w.fees.name_contested, w.fees.name_contest_fund),
+            );
+        }
+    }
+}
+
+fn long_identities_state(snapshot: &mut Snapshot) {
+    if let Some(w) = snapshot.wallet.as_mut()
+        && let Some(first) = w.identities.first()
+        && w.identities.len() != 10
+    {
+        w.identities = long_identities(first);
+        w.balances.all_credits = w.identities.iter().filter_map(|i| i.credits).sum();
+        w.balances.credits_checked = false;
+        // The identity shown is the one chosen — its card, credits and tokens
+        // under its own long name, not the demo's @satoshi.
+        let chosen = w.identities[0].name.clone();
+        if let Some(identity) = w.identity.as_mut() {
+            for name in identity.names.iter_mut().filter(|n| n.primary) {
+                name.label = chosen.clone().unwrap_or_default();
+            }
+            if let Some(profile) = identity.profile.as_mut() {
+                profile.display = None;
+            }
+        }
+        // The NFTs spread over them, so the Collection's filter has something
+        // in each identity's.
+        for (k, nft) in w.nfts.iter_mut().enumerate() {
+            let owner = &w.identities[k % w.identities.len()];
+            nft.owner_id = owner.id.clone();
+            nft.owner = owner
+                .name
+                .as_ref()
+                .map_or_else(|| owner.id.clone(), |name| format!("@{name}"));
+        }
+    }
+}
+
+fn interrupted_address_funding_state(snapshot: &mut Snapshot, recovered: bool) {
+    if let Some(w) = snapshot.wallet.as_mut() {
+        w.unfinished_address_top_up = Some(evolite_api::UnfinishedAddressTopUp {
+            locked: 10_012_000,
+            // After a restore: the address shown now, not the one signed for.
+            address: if recovered {
+                recovered_to(snapshot.network)
+            } else {
+                w.platform_address.clone()
+            },
+            on_top: w.fees.address_fund_on_top(),
+            holds_back: true,
+        });
+    }
+}
+
+fn unknown_profile_fee_state(snapshot: &mut Snapshot) {
+    if let Some(w) = snapshot.wallet.as_mut() {
+        for act in w
+            .activity
+            .iter_mut()
+            .filter(|a| a.kind == evolite_api::ActivityKind::ProfileSaved)
+        {
+            act.amount = 0;
+            act.detail.get_or_insert_default().cost_unknown = true;
+        }
+    }
+}
+
+fn no_identity_state(snapshot: &mut Snapshot, workshop: bool) {
+    if workshop {
+        snapshot.advanced_features = true;
+    }
+    if let Some(w) = snapshot.wallet.as_mut() {
+        w.identity = None;
+        w.identities.clear();
+        w.balances.credits = 0;
+        w.balances.all_credits = 0;
+        w.unfinished_identity = None;
+        w.identity_search = evolite_api::IdentitySearch::Done;
+    }
+}
+
+fn core_checked_state(snapshot: &mut Snapshot, checked: bool, now: i64) {
+    if let Some(w) = snapshot.wallet.as_mut() {
+        match checked {
+            true => w.balances.core = 15_000_000,
+            false => {
+                let at = now - 20 * 60;
+                w.balances.core_as_of = Some(evolite_api::CoreAsOf::Checked(at));
+            }
+        }
+    }
+}
+
+fn long_title_state(snapshot: &mut Snapshot) {
+    if let Some(w) = snapshot.wallet.as_mut()
+        && let Some(line) = w.activity.iter_mut().find(|a| a.id == 14)
+    {
+        line.kind = evolite_api::ActivityKind::ContactRequest {
+            to: "@qa-kestrel-1108b-with-a-name-long-enough-to-reach-the-cross".into(),
+            accepting: true,
+            ours: None,
+        };
+    }
+}
+
+fn configure_token_page(w: &mut evolite_api::Wallet, state: TokenState) {
+    // The owner destroys frozen funds alone, so «Destroy»
+    // stands beside «Unfreeze» in the frozen row; the demo gives it to a group.
+    // The demo locks them for good; here this identity may change them.
+    if state == TokenState::Names
+        && let Some(page) = w.tokens.page.as_mut()
+    {
+        for s in &mut page.settings {
+            if s.field == evolite_api::tokens::SettingField::Names {
+                s.never = false;
+                s.change = evolite_api::tokens::Right::Alone;
+                s.change_who = evolite_api::tokens::Right::Alone;
+                s.makers = evolite_api::tokens::Taker::ContractOwner;
+                s.admins = evolite_api::tokens::Taker::ContractOwner;
+            }
+        }
+    }
+    if state == TokenState::PageDestroy
+        && let Some(page) = w.tokens.page.as_mut()
+    {
+        for (action, right) in &mut page.actions {
+            if *action == evolite_api::tokens::IssuerAction::DestroyFrozen {
+                *right = evolite_api::tokens::Right::Alone;
+            }
+        }
+    }
+}

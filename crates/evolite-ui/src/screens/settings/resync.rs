@@ -2,10 +2,7 @@
 //! and that evolite starts again for it. The core clears at the next start, before anything
 //! opens; the app then starts itself again.
 
-use crate::components::{
-    Assets, ButtonKind, Part, button, button_enabled, button_row_destructive, dialog_with_footer,
-    kv_row,
-};
+use crate::components::{Assets, Dialog, DialogFooter, Part, Pressed, kv_row};
 use crate::context::Ctx;
 use crate::text;
 use crate::theme::Weight;
@@ -37,14 +34,7 @@ pub(super) fn resync_dialog(
     form: &mut ResyncForm,
 ) -> bool {
     let p = a.p;
-    dialog_with_footer(
-        ui,
-        a,
-        "resync",
-        "sync",
-        tr!("Sync again"),
-        470.0,
-        |ui, a, part| {
+    Dialog::titled("resync", "sync", tr!("Sync again"), 470.0).show(ui, a, |ui, a, part| {
             if part == Part::Footer {
                 // The footer (BUG-122): always in the window.
                 let mut close = false;
@@ -60,23 +50,18 @@ pub(super) fn resync_dialog(
                     );
                 }
                 // It restarts the app and takes 10–20 minutes: «Cancel» first (the designer's rule b′).
-                button_row_destructive(ui, |ui| {
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    let label = if form.waiting {
-                        tr!("Preparing…")
-                    } else {
-                        tr!("Sync again")
-                    };
-                    if button_enabled(ui, a, label, ButtonKind::Primary, None, !form.waiting)
-                        .clicked()
-                    {
-                        cx.send(Command::Resync);
-                        form.waiting = true;
-                        form.error = None;
-                    }
-                });
+                let pressed = DialogFooter::new(tr!("Cancel"), tr!("Sync again"))
+                    .destructive()
+                    .busy(form.waiting, tr!("Preparing…"))
+                    .show(ui, a);
+                if pressed == Pressed::Cancel {
+                    close = true;
+                }
+                if pressed == Pressed::Action {
+                    cx.send(Command::Resync);
+                    form.waiting = true;
+                    form.error = None;
+                }
                 return close;
             }
             ui.add(
@@ -117,8 +102,7 @@ pub(super) fn resync_dialog(
                 .line_height(SMALL.line),
             );
             false
-        },
-    ) && !form.waiting
+        }) && !form.waiting
 }
 
 #[cfg(test)]

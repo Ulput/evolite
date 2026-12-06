@@ -438,21 +438,11 @@ impl crate::chain::Chain {
                             })
                     }
                     // Its inputs together, read with proof at one height.
-                    (Some(before), Payer::Addresses(inputs)) => {
-                        use dash_sdk::platform::FetchMany;
-                        use dash_sdk::query_types::{AddressInfo, AddressInfos};
-                        let asked: std::collections::BTreeSet<_> = inputs.iter().copied().collect();
-                        AddressInfo::fetch_many_with_metadata(sdk.as_ref(), asked, None)
-                            .await
-                            .ok()
-                            .map(|(infos, md): (AddressInfos, _)| {
-                                let now: u64 = infos
-                                    .values()
-                                    .map(|i| i.as_ref().map_or(0, |i| i.balance))
-                                    .sum();
-                                (md.height, seen_balance(before, now, held.amount))
-                            })
-                    }
+                    (Some(before), Payer::Addresses(inputs)) => self
+                        .inputs_credits_at_height(inputs)
+                        .await
+                        .ok()
+                        .map(|(height, now)| (height, seen_balance(before, now, held.amount))),
                     // Not known before: the balance cannot prove it.
                     (None, _) => Some((u64::MAX, Seen::Unclear)),
                 },

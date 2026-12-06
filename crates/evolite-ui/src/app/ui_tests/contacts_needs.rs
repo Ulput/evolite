@@ -49,17 +49,16 @@ fn disabled(kit: &Kit, name: &str) -> bool {
         .is_some_and(|b| b.accesskit_node().is_disabled())
 }
 
-fn contacts() -> (std::sync::MutexGuard<'static, ()>, Kit) {
+fn contacts_tall() -> (std::sync::MutexGuard<'static, ()>, Kit) {
     let (turn, mut kit) = demo_app("contacts", "en");
-    kit.set_size(egui::vec2(1280.0, 1000.0));
-    settle(&mut kit);
+    settled_preset(&mut kit, "contacts", egui::vec2(1280.0, 1000.0));
     (turn, kit)
 }
 
 /// UC-2.3: the demo's identity has its name and its keys — no block.
 #[test]
 fn all_there_no_block() {
-    let (_turn, kit) = contacts();
+    let (_turn, kit) = contacts_tall();
     assert!(!has_words(&kit, BLOCK));
     assert!(!disabled(&kit, "Add a contact"));
     assert!(!disabled(&kit, "Accept"));
@@ -69,7 +68,7 @@ fn all_there_no_block() {
 /// the keys are there, so «Add a contact» stays on (a name is a hint, not a bar: R-2.2).
 #[test]
 fn without_a_name_two_of_three_and_add_a_name() {
-    let (_turn, mut kit) = contacts();
+    let (_turn, mut kit) = contacts_tall();
     show_edited(&mut kit, 2, "the block", edit_identity(no_name), |k| {
         has_words(k, BLOCK)
     });
@@ -88,7 +87,7 @@ fn without_a_name_two_of_three_and_add_a_name() {
 /// key) — opening BUG-286/298's one update.
 #[test]
 fn without_decryption_add_keys_with_the_plans_fee() {
-    let (_turn, mut kit) = contacts();
+    let (_turn, mut kit) = contacts_tall();
     show_edited(
         &mut kit,
         2,
@@ -130,7 +129,7 @@ fn without_decryption_add_keys_with_the_plans_fee() {
 /// always false → «Accept» on.
 #[test]
 fn without_the_pair_requests_are_off_and_the_pair_is_added() {
-    let (_turn, mut kit) = contacts();
+    let (_turn, mut kit) = contacts_tall();
     show_edited(&mut kit, 2, "the block", edit_identity(no_pair), |k| {
         has_words(k, BLOCK)
     });
@@ -153,7 +152,7 @@ fn without_the_pair_requests_are_off_and_the_pair_is_added() {
 /// A2.4, §8d: while whose a key is is not known, no block — no «no» before it is known.
 #[test]
 fn not_known_yet_no_block() {
-    let (_turn, mut kit) = contacts();
+    let (_turn, mut kit) = contacts_tall();
     let unknown = edit_identity(|id| {
         no_decryption(id);
         if let Some(k) = id.keys.first_mut() {
@@ -170,8 +169,7 @@ fn not_known_yet_no_block() {
 fn the_block_fits_the_small_windows() {
     for size in [egui::vec2(1024.0, 768.0), egui::vec2(800.0, 440.0)] {
         let (_turn, mut kit) = demo_app("contacts", "en");
-        kit.set_size(size);
-        settle(&mut kit);
+        settled_preset(&mut kit, "contacts", size);
         let both = edit_identity(|id| {
             no_name(id);
             no_decryption(id);
@@ -193,7 +191,7 @@ fn the_block_fits_the_small_windows() {
 /// and `keys_missing` from the kept keys (`id.read` not asked) → «no» and «Accept» off.
 #[test]
 fn keys_kept_from_before_are_checking_not_missing() {
-    let (_turn, mut kit) = contacts();
+    let (_turn, mut kit) = contacts_tall();
     let kept = edit_identity(|id| {
         no_pair(id);
         id.names.clear();
@@ -216,7 +214,7 @@ fn keys_kept_from_before_are_checking_not_missing() {
 /// core to read the identity again (BUG-338's way).
 #[test]
 fn a_failed_read_offers_check_again() {
-    let (_turn, mut kit) = contacts();
+    let (_turn, mut kit) = contacts_tall();
     let failed = edit_identity(|id| {
         no_pair(id);
         id.read = false;
@@ -241,7 +239,7 @@ fn a_failed_read_offers_check_again() {
 /// П2 r2: read in this run — as before: «no» and «Add keys», the list's buttons off.
 #[test]
 fn keys_read_now_say_no_and_add_keys() {
-    let (_turn, mut kit) = contacts();
+    let (_turn, mut kit) = contacts_tall();
     let read = edit_identity(|id| {
         no_pair(id);
         id.read = true;
@@ -256,7 +254,7 @@ fn keys_read_now_say_no_and_add_keys() {
 /// until the core answers; then what the read found. Mutant: `keys_row_shown` ignoring `asked`.
 #[test]
 fn check_again_says_checking_until_the_answer() {
-    let (_turn, mut kit) = contacts();
+    let (_turn, mut kit) = contacts_tall();
     let failed = edit_identity(|id| {
         no_pair(id);
         id.read = false;

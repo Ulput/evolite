@@ -3,8 +3,8 @@
 
 use super::txt;
 use crate::components::{
-    Assets, ButtonKind, Part, button, button_enabled, button_row, dialog_with_header_held,
-    field_label, kv_row, kv_row_in, notice, paint_icon_box, text_action,
+    Assets, ButtonKind, Dialog, Part, button, button_row, field_label, info_notice, kv_mono,
+    kv_row, kv_row_in, muted_txt, notice, paint_icon_box, primary_if, text_action,
 };
 use crate::context::Ctx;
 use crate::text::{self};
@@ -283,11 +283,10 @@ fn note_block(ui: &mut Ui, a: &mut Assets, act: &Activity) -> Option<Command> {
                             }
                         });
                     });
-                    ui.add(crate::components::para(
+                    ui.add(crate::components::text_para(
+                        &p,
                         &crate::i18n::own(note),
                         14.0,
-                        Weight::Regular,
-                        p.text,
                     ));
                 });
             }
@@ -384,11 +383,10 @@ fn note_block(ui: &mut Ui, a: &mut Assets, act: &Activity) -> Option<Command> {
                 });
             });
         } else {
-            ui.add(crate::components::para(
+            ui.add(crate::components::muted_para(
+                &p,
                 tr!("Enter saves, Esc cancels. An empty note is deleted."),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
         }
         let kept = evolite_core::note_text::kept(&edit.text).ok().flatten();
@@ -404,7 +402,7 @@ fn note_block(ui: &mut Ui, a: &mut Assets, act: &Activity) -> Option<Command> {
         let mut save = enter && can_save;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            if button_enabled(ui, a, label, ButtonKind::Primary, None, can_save).clicked() {
+            if primary_if(ui, a, label, can_save).clicked() {
                 save = true;
             }
             if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
@@ -1290,14 +1288,13 @@ fn detail_body(
         _ => None,
     };
     if let Some(moved) = moved {
-        ui.add(crate::components::para(
+        ui.add(crate::components::muted_para(
+            &p,
             &format!(
                 tr!("Moved {} inside the wallet: only the fee left it."),
                 crate::format::balance(moved)
             ),
             13.0,
-            Weight::Regular,
-            p.muted,
         ));
     }
     let (from, to) = sides(act, detail, book);
@@ -1379,11 +1376,9 @@ fn detail_body(
     };
     kv_row(ui, &p, tr!("When"), &when, words);
     if spent_by_app {
-        notice(
+        info_notice(
             ui,
             a,
-            "info",
-            p.muted,
             tr!(
                 "The amount is from the limit's remainder Platform confirmed. What exactly the app wrote, evolite does not see."
             ),
@@ -1391,11 +1386,9 @@ fn detail_body(
     }
     // FEAT-0019 T-1 (the designer's H1): a change of a token's balance is no operation.
     if matches!(act.kind, ActivityKind::TokenBalance { .. }) {
-        notice(
+        info_notice(
             ui,
             a,
-            "info",
-            p.muted,
             tr!(
                 "This is not an operation but a change of balance between two checks. The network keeps no transfer history for this token, so the sender is unknown."
             ),
@@ -1446,11 +1439,10 @@ fn detail_body(
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             ui.add(a.icons.icon("info", p.muted, &p, 16.0));
-            ui.add(crate::components::para(
+            ui.add(crate::components::muted_para(
+                &p,
                 tr!("Part of the details of this operation was not saved"),
                 13.0,
-                Weight::Regular,
-                p.muted,
             ));
         });
     }
@@ -1489,12 +1481,7 @@ fn proof_line(ui: &mut Ui, a: &mut Assets, proof: Proof) {
             job.wrap.max_width = ui.available_width();
             ui.label(job).on_hover_text(full);
             if text::advanced() {
-                ui.add(crate::components::para(
-                    technical,
-                    13.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
+                ui.add(crate::components::muted_para(&p, technical, 13.0));
             }
         });
     });
@@ -1519,7 +1506,7 @@ fn credits_lines(ui: &mut Ui, a: &mut Assets, act: &Activity, added: Option<Duff
     let words = sans(13.0, Weight::Medium);
     kv_row_in(ui, &p, tr!("Credits"), &said, words, color);
     if let Some(explained) = text::credits_explained(act) {
-        notice(ui, a, "info", p.muted, &explained);
+        info_notice(ui, a, &explained);
     }
 }
 
@@ -1558,7 +1545,7 @@ fn mono_block(ui: &mut Ui, a: &mut Assets, label: &str, value: &str, note: Optio
             crate::components::full_id(ui, a, value, false);
         }
         if let Some(note) = note {
-            ui.label(txt(note, 12.0, Weight::Regular, p.muted));
+            ui.label(muted_txt(&p, note, 12.0));
         }
     });
 }
@@ -1676,75 +1663,70 @@ fn card(ui: &mut Ui, a: &mut Assets, act: &Activity, around: &Around) -> CardAns
         ui.data_mut(|d| d.insert_temp(body_of_id(), act.id));
         crate::components::dialog_middle_to_top(ui.ctx(), "activity-card");
     }
-    let closed = dialog_with_header_held(
-        ui,
-        a,
-        "activity-card",
-        464.0,
-        held,
-        |ui, a| {
-            card_header(ui, a, act, now, book);
-        },
-        |ui, a, part| {
-            let p = a.p;
-            // Everything but the header and the buttons scrolls, so neither is ever out of the
-            // window, however long the operation is (AC-D7, BUG-90; every dialog's, BUG-122).
-            let mut content = |ui: &mut Ui, a: &mut Assets| {
-                ui.horizontal(|ui| {
-                    crate::components::amount_label(
-                        ui,
-                        &if text::cost_unknown(act) {
-                            "—".to_owned()
-                        } else {
-                            text::signed_amount(act.amount)
-                        },
-                        mono(28.0, Weight::Medium),
-                        p.text,
-                    );
-                    // The app's one «Hide amounts», as an icon right after the sum (BUG-73): a
-                    // click hides the list under the card too.
-                    ui.add_space(8.0 - ui.spacing().item_spacing.x);
-                    crate::components::amount_toggle(ui, a, true);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        crate::components::status_chip_of(ui, a, act.proof, text::core_chip(act));
-                        // FEAT-0051 R-2: the seal left of the chip, as in the line.
-                        crate::components::proof_seal(ui, a, act.proof);
-                    });
+    let closed = Dialog::headed("activity-card", 464.0, |ui, a| {
+        card_header(ui, a, act, now, book);
+    })
+    .held(held)
+    .cross_top()
+    .show(ui, a, |ui, a, part| {
+        let p = a.p;
+        // Everything but the header and the buttons scrolls, so neither is ever out of the
+        // window, however long the operation is (AC-D7, BUG-90; every dialog's, BUG-122).
+        let mut content = |ui: &mut Ui, a: &mut Assets| {
+            ui.horizontal(|ui| {
+                crate::components::amount_label(
+                    ui,
+                    &if text::cost_unknown(act) {
+                        "—".to_owned()
+                    } else {
+                        text::signed_amount(act.amount)
+                    },
+                    mono(28.0, Weight::Medium),
+                    p.text,
+                );
+                // The app's one «Hide amounts», as an icon right after the sum (BUG-73): a
+                // click hides the list under the card too.
+                ui.add_space(8.0 - ui.spacing().item_spacing.x);
+                crate::components::amount_toggle(ui, a, true);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    crate::components::status_chip_of(ui, a, act.proof, text::core_chip(act));
+                    // FEAT-0051 R-2: the seal left of the chip, as in the line.
+                    crate::components::proof_seal(ui, a, act.proof);
                 });
-                if let Some(detail) = card_detail(act) {
-                    // FEAT-0005 (mockups 01-08): from where to where, the parts of the amount,
-                    // when, and what proved it in words. The chain is in the header and the block
-                    // in the proof's line.
-                    detail_body(ui, a, act, detail, around, &mut answer);
-                } else {
-                    plain_body(ui, a, act, now, book, not_added);
-                }
-                // The person's note, between the related operation and the txid (FEAT-0005 item 9,
-                // FEAT-0003); none where no note can be kept.
-                if !act.key.is_empty() {
-                    answer.note = note_block(ui, a, act);
-                }
-                // FEAT-0012: the tax category, after the note and above the txid (frames 01-03).
-                if let Some(category) = around.tax.filter(|_| !act.key.is_empty()) {
-                    answer.tax = super::activity_tax::tax_row(ui, a, act, category);
-                }
-                if let Some(txid) = &act.txid {
-                    txid_block(ui, a, act, txid);
-                }
-                // The Platform document's id, in place of a state transition's (AC-A5).
-                if let Some(id) = card_detail(act).and_then(|d| d.document.as_deref()) {
-                    document_block(ui, a, act, id);
-                }
-            };
-            match part {
-                // Not a dialog with a summary (BUG-249): never asked.
-                Part::Summary => {}
-                Part::Middle => content(ui, a),
-                Part::Footer => return card_footer(ui, a, &footer, &mut answer),
+            });
+            if let Some(detail) = card_detail(act) {
+                // FEAT-0005 (mockups 01-08): from where to where, the parts of the amount,
+                // when, and what proved it in words. The chain is in the header and the block
+                // in the proof's line.
+                detail_body(ui, a, act, detail, around, &mut answer);
+            } else {
+                plain_body(ui, a, act, now, book, not_added);
             }
-            false
-        },
-    );
+            // The person's note, between the related operation and the txid (FEAT-0005 item 9,
+            // FEAT-0003); none where no note can be kept.
+            if !act.key.is_empty() {
+                answer.note = note_block(ui, a, act);
+            }
+            // FEAT-0012: the tax category, after the note and above the txid (frames 01-03).
+            if let Some(category) = around.tax.filter(|_| !act.key.is_empty()) {
+                answer.tax = super::activity_tax::tax_row(ui, a, act, category);
+            }
+            if let Some(txid) = &act.txid {
+                txid_block(ui, a, act, txid);
+            }
+            // The Platform document's id, in place of a state transition's (AC-A5).
+            if let Some(id) = card_detail(act).and_then(|d| d.document.as_deref()) {
+                document_block(ui, a, act, id);
+            }
+        };
+        match part {
+            // Not a dialog with a summary (BUG-249): never asked.
+            Part::Summary => {}
+            Part::Middle => content(ui, a),
+            Part::Footer => return card_footer(ui, a, &footer, &mut answer),
+        }
+        false
+    });
     answer.closed |= closed;
     // FEAT-0012 frame 04: over the card while open.
     super::activity_tax::explainer(ui, a);
@@ -1811,7 +1793,7 @@ fn card_title(ui: &mut Ui, p: &crate::theme::Palette, title: &str, width: f32) {
 /// Splits `title` into at most two lines no wider than `width` by `measure` (BUG-114): words
 /// fill a line in order; an @name is never broken — it moves whole to the next line, and one
 /// that does not fit a line alone keeps its start and end around «…» (the end at least
-/// [`crate::text::NAME_END`] characters). What is left after the second line ends it with «…».
+/// [`evolite_ui_kit::words::NAME_END`] characters). What is left after the second line ends it with «…».
 fn fit_title(title: &str, width: f32, measure: impl Fn(&str) -> f32) -> Vec<String> {
     let fits = |s: &str| measure(s) <= width;
     let mut lines: Vec<String> = Vec::new();
@@ -2001,7 +1983,7 @@ fn txid_block(ui: &mut Ui, a: &mut Assets, act: &Activity, txid: &str) {
             });
         });
         ui.add(
-            crate::components::para(txid, 12.0, Weight::Regular, p.text)
+            crate::components::text_para(&p, txid, 12.0)
                 .font(mono(12.0, Weight::Regular))
                 .line_height(18.0),
         );
@@ -2623,21 +2605,10 @@ fn fiat_block(
     let Some(block) = crate::fiat_lines::card(act, now) else {
         return;
     };
-    kv_row(
-        ui,
-        p,
-        tr!("In currency"),
-        &block.value,
-        mono(13.0, Weight::Medium),
-    );
+    kv_mono(ui, p, tr!("In currency"), &block.value);
     for line in &block.lines {
         ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
-            ui.add(crate::components::para(
-                line,
-                12.0,
-                Weight::Regular,
-                p.muted,
-            ));
+            ui.add(crate::components::muted_para(p, line, 12.0));
         });
     }
 }

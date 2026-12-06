@@ -57,6 +57,8 @@ pub use mock::UNCLEAR_UNITS as DEMO_UNCLEAR_UNITS;
 /// The password the demo core refuses (the UI tests' "Wrong password").
 #[cfg(any(feature = "demo", not(feature = "real"), test))]
 pub use mock::WRONG_PASSWORD as DEMO_WRONG_PASSWORD;
+#[cfg(any(feature = "demo", not(feature = "real"), test))]
+pub use mock::scenario;
 /// The test key the demo core shows as a private key (FEAT-0020 AC-T16).
 #[cfg(any(feature = "demo", not(feature = "real"), test))]
 pub use mock::{DEMO_KEY_HEX, DEMO_KEY_WIF};
@@ -187,17 +189,27 @@ impl Core {
     /// Starts the mock core in a thread. `wake` is called after every event, so the UI can
     /// repaint (egui: `ctx.request_repaint()`).
     #[cfg(any(feature = "demo", not(feature = "real"), test))]
+    pub fn mock(art: ArtOptions, wake: impl Fn() + Send + Sync + 'static) -> Self {
+        Self::mock_scenario(Default::default(), art, wake)
+    }
+
+    /// Starts a demo core with the wallet state described by the preset.
+    #[cfg(any(feature = "demo", not(feature = "real"), test))]
     #[allow(
         clippy::expect_used,
         reason = "a thread the core cannot run without: stopping loudly is right"
     )]
-    pub fn mock(art: ArtOptions, wake: impl Fn() + Send + Sync + 'static) -> Self {
+    pub fn mock_scenario(
+        scenario: scenario::Scenario,
+        art: ArtOptions,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
         let (commands, inbox) = channel();
         let (outbox, events) = channel();
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
         std::thread::Builder::new()
             .name("evolite-core".into())
-            .spawn(move || mock::run(inbox, outbox, wake, art))
+            .spawn(move || mock::run(scenario, inbox, outbox, wake, art))
             .expect("start the core thread");
         Self::new(commands, events)
     }

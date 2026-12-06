@@ -255,6 +255,9 @@ async fn the_snapshot_settles_its_lines_with_the_wallets_own_addresses() {
             ..Default::default()
         });
     }
+    let snapshot = core.snapshot().await;
+    assert!(snapshot.wallet.is_some());
+    assert_eq!(evolite_api::snapshot::problems(&snapshot), []);
     let shown = core.wallet(id, meta).await;
     let flow_to = |to: &str| {
         shown
@@ -394,7 +397,9 @@ fn a_lock_takes_its_amount_from_the_status_it_has_just_got() {
 async fn the_snapshot_names_the_platform_work_under_way() {
     let dir = fresh_dir("platform-work");
     let mut core = core_at(&dir, TEST_WALLET);
-    assert!(core.snapshot().await.sync.platform.is_empty());
+    let first = core.snapshot().await;
+    assert!(evolite_api::snapshot::problems(&first).is_empty());
+    assert!(first.sync.platform.is_empty());
     core.dirty.store(false, Ordering::Relaxed);
     let tokens = core.work(PlatformWork::Tokens);
     assert!(

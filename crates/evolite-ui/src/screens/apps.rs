@@ -7,8 +7,8 @@ use super::app_requests::{self, AppRequests, app_label};
 use super::connect2::{self, binding_title};
 use super::txt;
 use crate::components::{
-    Assets, ButtonKind, attention_color, button, button_enabled, card, inner, notice,
-    notice_closable, page_header, paint_letter_box,
+    Assets, ButtonKind, attention_color, button, card, info_notice, inner, muted_txt,
+    notice_closable, page_header, paint_letter_box, primary_if, semibold_txt,
 };
 use crate::context::Ctx;
 use crate::text;
@@ -194,7 +194,7 @@ fn app_card(
             paint_letter_box(ui, &p, logo, &label);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
-                ui.label(txt(&label, 15.0, Weight::SemiBold, p.text));
+                ui.label(semibold_txt(&p, &label, 15.0));
                 let under = match app.disconnected_at {
                     Some(at) => format!(
                         tr!("disconnected on {} · the keys on the identity are disabled"),
@@ -222,7 +222,7 @@ fn app_card(
                         )
                     }
                 };
-                ui.label(txt(&under, 12.0, Weight::Regular, p.muted));
+                ui.label(muted_txt(&p, &under, 12.0));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 state_chip(ui, a, state, now);
@@ -238,7 +238,7 @@ fn app_card(
                         p.text,
                     ));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(txt(&spent_line(key, now), 12.0, Weight::Regular, p.muted));
+                        ui.label(muted_txt(&p, &spent_line(key, now), 12.0));
                     });
                 });
                 let color = match state {
@@ -249,11 +249,9 @@ fn app_card(
                 bar(ui, p.line, color, spent_fraction(key));
             }
             if state == AppState::UsedUp {
-                notice(
+                info_notice(
                     ui,
                     a,
-                    "info",
-                    p.muted,
                     tr!("The app can no longer write anything in your name. Renew the connection to set a new limit."),
                 );
             }
@@ -343,7 +341,7 @@ pub fn apps(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, requests: &mut AppRequest
     let mut scan_now = false;
     page_header(ui, a, tr!("Apps"), None, |ui, a| {
         let scanning = requests.scanner.busy();
-        let scan = button_enabled(ui, a, tr!("Scan QR"), ButtonKind::Primary, None, !scanning);
+        let scan = primary_if(ui, a, tr!("Scan QR"), !scanning);
         crate::components::qr_menu_under(ui, a, "apps", &scan, &mut requests.scanner);
         if button(ui, a, tr!("Paste a link"), ButtonKind::Secondary, None).clicked() {
             requests.start_pasting();
@@ -396,13 +394,12 @@ pub fn apps(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, requests: &mut AppRequest
         ui.spacing_mut().item_spacing.y = 16.0;
         let total = ui.available_width();
         ui.add(
-            crate::components::para(
-                    tr!("Apps on Dash Platform you allowed to sign in as your identity. Each connection has its own spending limit and period; the app cannot spend more."),
-                    14.0,
-                    Weight::Regular,
-                    p.muted,
-                )
-                .line_height(21.0),
+            crate::components::muted_para(
+                &p,
+                tr!("Apps on Dash Platform you allowed to sign in as your identity. Each connection has its own spending limit and period; the app cannot spend more."),
+                14.0,
+            )
+            .line_height(21.0),
         );
         // The demo's example: a real app gives a real link.
         #[cfg(demo_core)]
@@ -418,25 +415,18 @@ pub fn apps(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, requests: &mut AppRequest
             }
         }
         if wallet.apps.is_empty() {
-            card(&p, Margin::ZERO).show(ui, |ui| {
-                ui.set_width(inner(total, 0));
-                ui.add_space(32.0);
-                // With the next step (designer review №17): the app's link is the way in.
-                ui.vertical_centered(|ui| {
-                    ui.spacing_mut().item_spacing.y = 12.0;
-                    ui.label(txt(tr!("No connected apps"), 14.0, Weight::Regular, p.muted));
-                    ui.label(txt(
-                        tr!("To connect one, paste the link the app shows."),
-                        13.0,
-                        Weight::Regular,
-                        p.muted,
-                    ));
-                    if button(ui, a, tr!("Paste a link"), ButtonKind::Secondary, None).clicked() {
-                        requests.start_pasting();
-                    }
-                });
-                ui.add_space(32.0);
-            });
+            // With the next step: the app's link is the way in.
+            let paste = crate::components::EmptyCard {
+                icon: Some("apps"),
+                title: Some(tr!("No connected apps")),
+                text: tr!("To connect one, paste the link the app shows."),
+                action: Some(tr!("Paste a link")),
+                note: None,
+            }
+            .show(ui, a, total);
+            if paste {
+                requests.start_pasting();
+            }
         }
         for (title, apps) in [
             (format!(tr!("Connected · {}"), connected.len()), &connected),

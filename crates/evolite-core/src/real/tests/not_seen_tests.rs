@@ -773,6 +773,7 @@ fn kept_payment(
     let file = Arc::new(held::File::new(dir.join("held-payments.json")));
     let journal = Arc::new(journal::Journal::new(dir.join("platform-history.json")));
     let record = held::Record {
+        inputs_only: false,
         key: "held:1".into(),
         payer: "me".into(),
         acting: Some("me".into()),
@@ -1120,4 +1121,92 @@ fn a_line_being_checked_without_its_record_says_it_could_not_be_checked() {
     );
     assert!(!held::kept(&file, "held:5"), "the unreadable record gone");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_old_address_total_is_never_used_as_a_signed_input_balance() {
+    use crate::real::held;
+    let (dir, _, mut record, journal) = kept_payment("old-address-before");
+    record.payer = sent::ADDRESSES.into();
+    let mut signed = held_payment();
+    Arc::make_mut(&mut signed).payer =
+        evolite_chain::outcome::Payer::Addresses(vec![dpp::address_funds::PlatformAddress::P2pkh(
+            [1; 20],
+        )]);
+    record.held = signed.kept().unwrap();
+    record.before = Some(14_000);
+    let mut legacy = serde_json::to_value(&record).unwrap();
+    legacy.as_object_mut().unwrap().remove("inputs_only");
+    let path = dir.join("held-payments.json");
+    std::fs::write(&path, serde_json::to_vec(&vec![legacy]).unwrap()).unwrap();
+    let file = Arc::new(held::File::new(path));
+    let unclear = sent::Unclear::default();
+    let back = held::hold_back(&unclear, &file, &journal);
+    assert_eq!(back.len(), 1);
+    assert_eq!(back[0].1.before, None);
+    assert!(unclear.credits_on_their_way(sent::ADDRESSES));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_saved_payment_is_not_judged_again_after_a_restart() {
+    use crate::real::held;
+    for document in [None, Some("wd:stored")] {
+        let (dir, file, mut record, journal) = kept_payment(if document.is_some() {
+            "saved-withdrawal"
+        } else {
+            "saved-transfer"
+        });
+        record.done_key = document.map(str::to_owned);
+        file.update(|all| {
+            all[0] = record.clone();
+            ((), true)
+        })
+        .unwrap();
+        let entry = journal::Entry {
+            what: record.what.clone(),
+            moved: 2,
+            spent: 3,
+            key: record.done_key.clone(),
+            ..Default::default()
+        };
+        let number = journal.save_payment(&record.key, entry.clone()).unwrap();
+        assert_eq!(journal.save_payment(&record.key, entry), Some(number));
+        let reopened = journal::Journal::new(dir.join("platform-history.json"));
+        let file = Arc::new(held::File::new(dir.join("held-payments.json")));
+        assert!(held::hold_back(&sent::Unclear::default(), &file, &reopened).is_empty());
+        assert!(!held::kept(&file, &record.key));
+        let lines = reopened.entries();
+        assert_eq!(lines.len(), 1);
+        assert_eq!((lines[0].kind.clone(), lines[0].line), (None, Some(number)));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_history_write_failure_retains_the_payment_and_guards_the_payer() {
+    use crate::real::held;
+    let (dir, file, record, _) = kept_payment("unwritten-history");
+    let path = dir.join("cannot-be-a-folder");
+    std::fs::write(&path, b"x").unwrap();
+    let journal = Arc::new(journal::Journal::new(path.join("history.json")));
+    let unclear = sent::Unclear::default();
+    let flight = held::Flight::start(&file, &unclear, &record).unwrap();
+    assert!(
+        flight
+            .paid(
+                &journal,
+                &record,
+                &held_payment(),
+                journal::Entry::default()
+            )
+            .is_none()
+    );
+    drop(flight);
+    assert!(held::kept(&file, &record.key));
+    assert!(unclear.credits_on_their_way("me"));
+    let reopened = sent::Unclear::default();
+    assert_eq!(held::hold_back(&reopened, &file, &journal).len(), 1);
+    assert!(reopened.credits_on_their_way("me"));
+    std::fs::remove_dir_all(dir).unwrap();
 }

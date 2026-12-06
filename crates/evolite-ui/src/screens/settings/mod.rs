@@ -33,7 +33,7 @@ use crate::theme::{Weight, sans};
 use egui::{CornerRadius, CursorIcon, Rect, Response, Sense, Ui, pos2, vec2};
 use evolite_api::{Command, CoreError, FiatRate, Phrase, PhraseQuestion, PhraseQuiz, Timestamp};
 use std::time::Instant;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroize;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum ThemeChoice {
@@ -123,7 +123,7 @@ pub struct SettingsState {
     pub xpub_dialog: bool,
     /// FEAT-0054: «Add a collection by id» (Advanced).
     pub collections: collections::CollectionsForm,
-    pub xpub_password: Zeroizing<String>,
+    pub xpub_password: crate::secret::Secret<String>,
     pub xpub: Option<Result<evolite_api::Xpub, CoreError>>,
     xpub_cut: crate::screens::pause::Cut,
     xpub_copied: Option<bool>,
@@ -136,7 +136,7 @@ pub struct SettingsState {
     /// "Restart evolite" was pressed: the app starts again (a new Core node).
     pub restart: bool,
     pub phrase_dialog: bool,
-    pub password: Zeroizing<String>,
+    pub password: crate::secret::Secret<String>,
     /// The core's answer to "Show for 60 seconds", and when it came: the phrase hides after
     /// a minute.
     pub revealed: Option<Result<Phrase, CoreError>>,
@@ -218,7 +218,7 @@ pub const SNOOZE: Timestamp = 7 * 24 * 60 * 60;
 /// it goes to the core; the choices go with the dialog.
 #[derive(Default)]
 pub struct PhraseCheckForm {
-    pub password: Zeroizing<String>,
+    pub password: crate::secret::Secret<String>,
     /// Sent to the core, no answer yet.
     pub waiting: bool,
     /// Press "Start" on the first frame (the screenshot of the asked words).
@@ -231,7 +231,7 @@ pub struct PhraseCheckForm {
     /// FEAT-0041 R-6: the wallet has a BIP-39 passphrase, asked with the words; what is typed
     /// (wiped when it goes to the core), and whether the core said it is not the saved one.
     pub passphrase_asked: bool,
-    pub passphrase: Zeroizing<String>,
+    pub passphrase: crate::secret::Secret<String>,
     pub passphrase_wrong: bool,
     /// Why the words could not be asked (a wrong password).
     pub error: Option<CoreError>,
@@ -243,9 +243,9 @@ pub struct PhraseCheckForm {
 /// closes.
 #[derive(Default)]
 pub struct PasswordChange {
-    pub old: Zeroizing<String>,
-    pub new: Zeroizing<String>,
-    pub repeat: Zeroizing<String>,
+    pub old: crate::secret::Secret<String>,
+    pub new: crate::secret::Secret<String>,
+    pub repeat: crate::secret::Secret<String>,
     pub waiting: bool,
     pub result: Option<Result<(), CoreError>>,
     /// FEAT-0004 B: the wallet's pause, cut as the core cuts it when the clock is set back.
@@ -332,7 +332,7 @@ impl SettingsState {
             keys_not_now: Default::default(),
             restart: false,
             phrase_dialog: phrase,
-            password: Zeroizing::default(),
+            password: crate::secret::Secret::empty(),
             revealed: None,
             revealed_at: None,
             change: None,
@@ -743,6 +743,28 @@ impl SettingsState {
             change.new.zeroize();
             change.repeat.zeroize();
         }
+        // «Make the large-payment check weaker» asks the password too.
+        self.large_weaker = None;
+    }
+}
+
+/// Settings forgets through the one list of `App` (`screen_states!`)
+/// like every screen, not a call of its own in the lock's code.
+impl crate::screen_state::ScreenState for SettingsState {
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    fn flows(&mut self) -> Vec<&mut dyn crate::components::spend_flow::AnyFlow> {
+        Vec::new()
+    }
+
+    fn forget(&mut self, why: crate::screen_state::Why) {
+        match why {
+            crate::screen_state::Why::Lock | crate::screen_state::Why::WalletSwitch => {
+                self.forget_secrets()
+            }
+            // The password dialogs of Settings are the wallet's, not an identity's: the same
+            // wallet stays open and what was typed for it still opens it, as before the switch.
+            crate::screen_state::Why::IdentitySwitch => {}
+        }
     }
 }
 
@@ -754,6 +776,7 @@ pub fn settings(
     cx: &mut Ctx,
     state: &mut SettingsState,
     trusted: &mut std::collections::HashSet<String>,
+    message: &mut crate::screens::message::MessageWindow,
 ) {
     let wallet = cx.wallet();
     let p = a.p;
@@ -820,15 +843,14 @@ pub fn settings(
             }
         });
     });
-    // FEAT-0044: «Tools › Sign / check a message» opens the message window here.
+    // «Tools › Sign / check a message» opens the message window here.
     if std::mem::take(&mut state.open_message) {
-        crate::screens::message::open(
-            ui.ctx(),
+        message.open(
             crate::screens::message::Tab::Sign,
             &cx.wallet().core_address,
         );
     }
-    crate::screens::message::window(ui, a, cx);
+    message.show(ui, a, cx);
     if state.xpub_dialog {
         xpub::xpub_dialog(ui, a, cx, state);
     }
@@ -950,7 +972,7 @@ mod tests {
 
     fn shown(state: &mut SettingsState) {
         state.phrase_dialog = true;
-        state.password = Zeroizing::new("password".into());
+        state.password = crate::secret::Secret::new("password".into());
         state.on_revealed(Ok(Phrase::new(vec!["abandon".into(); 12])));
     }
 
@@ -1116,9 +1138,9 @@ mod tests {
         let mut state = SettingsState::new(true, Section::Backup, false);
         shown(&mut state);
         state.change = Some(PasswordChange {
-            old: Zeroizing::new("old".into()),
-            new: Zeroizing::new("new".into()),
-            repeat: Zeroizing::new("new".into()),
+            old: crate::secret::Secret::new("old".into()),
+            new: crate::secret::Secret::new("new".into()),
+            repeat: crate::secret::Secret::new("new".into()),
             ..Default::default()
         });
         state.forget_secrets();

@@ -665,13 +665,18 @@ fn card_line(
     ui.painter().galley(pos, galley, color);
 }
 
+/// Where the sync card's parts stand.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CardLayout {
+    pub(crate) mark: egui::Rect,
+    /// Where the words' column starts.
+    pub(crate) words: egui::Pos2,
+    pub(crate) bar: egui::Rect,
+}
+
 /// Where the card's parts stand (BUG-155, the designer's table): the mark, the words' column and
 /// the bar, for a card `sync` of the wide menu or the rail.
-pub(crate) fn card_layout(
-    sync: egui::Rect,
-    rail: bool,
-    compact: bool,
-) -> (egui::Rect, egui::Pos2, egui::Rect) {
+pub(crate) fn card_layout(sync: egui::Rect, rail: bool, compact: bool) -> CardLayout {
     let mark = if rail {
         egui::Rect::from_center_size(sync.center(), vec2(28.0, 28.0))
     } else {
@@ -700,7 +705,7 @@ pub(crate) fn card_layout(
             vec2(sync.width() - 24.0, 3.0),
         )
     };
-    (mark, words, bar)
+    CardLayout { mark, words, bar }
 }
 
 #[cfg(test)]
@@ -746,7 +751,11 @@ fn sync_card(
 ) {
     let p = a.p;
     let id = ui.id().with("sync-card");
-    let (mark, at, bar_rect) = card_layout(sync, rail, compact);
+    let CardLayout {
+        mark,
+        words: at,
+        bar: bar_rect,
+    } = card_layout(sync, rail, compact);
     // The same mark in every size (BUG-137 AC-D1).
     let clock = sync_mark(ui, a, status, mark);
     let words = card_words(
@@ -821,7 +830,18 @@ fn sync_card(
             },
         )
     });
-    card_status(ui, a, status, sync, id, &clock, &words, true);
+    card_status(
+        ui,
+        a,
+        CardStatus {
+            status,
+            sync,
+            id,
+            clock: &clock,
+            words: &words,
+            tooltip: true,
+        },
+    );
 }
 
 /// The bar's way to the end when sync is done, seconds (as the mark's, `TO_DONE`).
@@ -1269,24 +1289,30 @@ pub(crate) fn words_status(
     shown
 }
 
+/// What [`card_status`] tells: the sync, the card's place, its clock and words.
+pub(crate) struct CardStatus<'a> {
+    pub(crate) status: &'a evolite_api::SyncInfo,
+    /// The card's rect.
+    pub(crate) sync: egui::Rect,
+    pub(crate) id: egui::Id,
+    pub(crate) clock: &'a MarkClock,
+    pub(crate) words: &'a CardWords,
+    /// Off where the words stand whole already (the first sync, BUG-163).
+    pub(crate) tooltip: bool,
+}
+
 /// The sync card's whole words (BUG-155 AC-A3, A4): a tooltip on hover and on keyboard focus in
 /// every size, and one name for the screen reader — a polite status that changes with the stage,
-/// the end and a stop, not with each percent (BUG-137 AC-D7). `tooltip`: off where the words
-/// stand whole already (the first sync, BUG-163).
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the card's place, its clock and words, each used once"
-)]
-pub(crate) fn card_status(
-    ui: &mut Ui,
-    a: &mut Assets,
-    status: &evolite_api::SyncInfo,
-    sync: egui::Rect,
-    id: egui::Id,
-    clock: &MarkClock,
-    words: &CardWords,
-    tooltip: bool,
-) {
+/// the end and a stop, not with each percent (BUG-137 AC-D7).
+pub(crate) fn card_status(ui: &mut Ui, a: &mut Assets, card: CardStatus) {
+    let CardStatus {
+        status,
+        sync,
+        id,
+        clock,
+        words,
+        tooltip,
+    } = card;
     let p = a.p;
     let platform = clock.platform();
     let stopped = words.stopped;
@@ -1828,25 +1854,25 @@ mod tests {
     #[test]
     fn the_card_s_parts_stand_where_the_designer_put_them() {
         let wide = egui::Rect::from_min_size(egui::pos2(16.0, 600.0), vec2(216.0, SYNC_WIDE));
-        let (mark, words, bar) = card_layout(wide, false, false);
+        let CardLayout { mark, words, bar } = card_layout(wide, false, false);
         assert_eq!(mark.min - wide.min, vec2(12.0, 18.0));
         assert_eq!(words - wide.min, vec2(50.0, 14.0));
         assert_eq!(wide.right() - 10.0 - words.x, WORDS);
         assert_eq!(bar.min - wide.min, vec2(12.0, 57.0));
         assert_eq!(bar.size(), vec2(192.0, 3.0));
         let low = egui::Rect::from_min_size(egui::pos2(16.0, 300.0), vec2(216.0, SYNC_LOW));
-        let (mark, words, bar) = card_layout(low, false, true);
+        let CardLayout { mark, words, bar } = card_layout(low, false, true);
         assert_eq!(mark.min - low.min, vec2(12.0, 8.0));
         assert_eq!(words - low.min, vec2(50.0, 13.0));
         assert_eq!(bar.min - low.min, vec2(50.0, 37.0));
         assert_eq!(bar.width(), WORDS);
         let rail = egui::Rect::from_min_size(egui::pos2(12.0, 600.0), vec2(52.0, SYNC_RAIL));
-        let (mark, _, bar) = card_layout(rail, true, false);
+        let CardLayout { mark, bar, .. } = card_layout(rail, true, false);
         assert_eq!(mark.min - rail.min, vec2(12.0, 12.0));
         assert_eq!(bar.min - rail.min, vec2(10.0, 45.0));
         assert_eq!(bar.size(), vec2(32.0, 3.0));
         let rail = egui::Rect::from_min_size(egui::pos2(12.0, 300.0), vec2(52.0, SYNC_LOW));
-        let (mark, _, bar) = card_layout(rail, true, true);
+        let CardLayout { mark, bar, .. } = card_layout(rail, true, true);
         assert_eq!(mark.min - rail.min, vec2(12.0, 8.0));
         assert_eq!(bar.min - rail.min, vec2(10.0, 39.0));
     }

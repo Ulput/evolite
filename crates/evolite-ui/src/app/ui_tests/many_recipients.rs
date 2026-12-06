@@ -22,7 +22,7 @@ fn send_screen(advanced: bool, size: egui::Vec2) -> (std::sync::MutexGuard<'stat
 }
 
 /// An established contact of the demo, as `@name`.
-fn contact(kit: &Kit) -> String {
+fn established_name(kit: &Kit) -> String {
     let w = kit
         .state()
         .snapshot
@@ -39,7 +39,7 @@ fn contact(kit: &Kit) -> String {
     format!("@{}", c.name.as_deref().unwrap())
 }
 
-fn rows(kit: &mut Kit, rows: Vec<Row>) {
+fn set_rows(kit: &mut Kit, rows: Vec<Row>) {
     kit.state_mut().send.many.as_mut().expect("rows").rows = rows;
     kit.run_steps(4);
 }
@@ -52,7 +52,7 @@ fn row(to: &str, amount: &str) -> Row {
     }
 }
 
-fn core(kit: &Kit) -> evolite_api::Duffs {
+fn core_balance(kit: &Kit) -> evolite_api::Duffs {
     kit.state()
         .snapshot
         .as_ref()
@@ -64,7 +64,7 @@ fn core(kit: &Kit) -> evolite_api::Duffs {
         .core
 }
 
-fn enabled(kit: &Kit, name: &str) -> bool {
+fn first_enabled(kit: &Kit, name: &str) -> bool {
     kit.query_all_by_role_and_label(Role::Button, name)
         .next()
         .is_some_and(|b| !b.accesskit_node().is_disabled())
@@ -93,13 +93,13 @@ fn three_recipients_are_one_payment_and_one_line() {
     let (_turn, mut kit) = send_screen(true, TALL);
     button(&kit, "+ Recipient").click();
     kit.run_steps(3);
-    let name = contact(&kit);
-    rows(
+    let name = established_name(&kit);
+    set_rows(
         &mut kit,
         vec![row(A, "0.1"), row(&name, "0.2"), row(B, "0.3")],
     );
     assert!(has_words(&kit, "To recipients"));
-    let before = core(&kit);
+    let before = core_balance(&kit);
     button(&kit, "Check and send").click();
     wait_for(&mut kit, "the recipients checked", |k| {
         k.state()
@@ -109,7 +109,7 @@ fn three_recipients_are_one_payment_and_one_line() {
             .is_some_and(|m| m.previews.len() == 3 && m.previews.values().all(Result::is_ok))
     });
     kit.run_steps(3);
-    assert_eq!(core(&kit), before, "A3: nothing spent by the look");
+    assert_eq!(core_balance(&kit), before, "A3: nothing spent by the look");
     if kit.query_by_role(Role::PasswordInput).is_some() {
         kit.get_by_role(Role::PasswordInput).click();
         kit.run_steps(2);
@@ -143,7 +143,7 @@ fn three_recipients_are_one_payment_and_one_line() {
     let line = &w.activity[0];
     assert_eq!(crate::text::activity_title(line), "Sent to 3 recipients");
     assert_eq!(crate::text::sent_to(line).len(), 3);
-    assert_eq!(core(&kit), before + line.amount);
+    assert_eq!(core_balance(&kit), before + line.amount);
 }
 
 /// A2 (UC-2): «All» on the second row gives it the rest after the others and the fee; the other
@@ -155,7 +155,7 @@ fn all_goes_to_one_recipient_only() {
     kit.run_steps(3);
     let mut second = row(B, "");
     second.all = true;
-    rows(&mut kit, vec![row(A, "0.1"), second]);
+    set_rows(&mut kit, vec![row(A, "0.1"), second]);
     let buttons: Vec<bool> = kit
         .query_all_by_role_and_label(Role::Button, "All (the rest)")
         .map(|b| b.accesskit_node().is_disabled())
@@ -188,7 +188,7 @@ fn a_pasted_list_adds_rows_and_fifty_is_the_limit() {
     let (_turn, mut kit) = send_screen(true, TALL);
     button(&kit, "+ Recipient").click();
     kit.run_steps(3);
-    rows(&mut kit, vec![row(A, "0.1"), row("", "")]);
+    set_rows(&mut kit, vec![row(A, "0.1"), row("", "")]);
     button(&kit, "Paste a list").click();
     kit.run_steps(3);
     if let Some(many) = kit.state_mut().send.many.as_mut() {
@@ -202,8 +202,8 @@ fn a_pasted_list_adds_rows_and_fifty_is_the_limit() {
     let many = kit.state().send.many.as_ref().unwrap();
     assert_eq!(many.rows.len(), 5, "the first and four from the list");
     assert!(has_words(&kit, "Line 4: "));
-    rows(&mut kit, (0..50).map(|_| row(A, "0.001")).collect());
-    assert!(!enabled(&kit, "+ Recipient"), "no 51st");
+    set_rows(&mut kit, (0..50).map(|_| row(A, "0.001")).collect());
+    assert!(!first_enabled(&kit, "+ Recipient"), "no 51st");
 }
 
 /// §8d (A9): at 1024 × 768 and 800 × 440 the rows, «+ Recipient» and «Check and send» are
@@ -214,7 +214,7 @@ fn the_rows_and_the_last_look_fit_small_windows() {
         let (_turn, mut kit) = send_screen(true, size);
         kit.state_mut().send.add_recipient();
         kit.run_steps(3);
-        rows(&mut kit, vec![row(A, "0.1"), row(B, "0.2"), row(A, "0.3")]);
+        set_rows(&mut kit, vec![row(A, "0.1"), row(B, "0.2"), row(A, "0.3")]);
         for name in ["+ Recipient", "Check and send"] {
             let r = button(&kit, name).rect();
             assert!(r.right() <= size.x, "{name} at {size:?}: {r:?}");
@@ -255,8 +255,8 @@ fn a_payment_with_a_contact_among_several_says_what_recipients_see() {
         let (_turn, mut kit) = send_screen(true, size);
         kit.state_mut().send.add_recipient();
         kit.run_steps(3);
-        let name = contact(&kit);
-        rows(&mut kit, vec![row(A, "0.1"), row(&name, "0.2")]);
+        let name = established_name(&kit);
+        set_rows(&mut kit, vec![row(A, "0.1"), row(&name, "0.2")]);
         assert!(
             has_words(&kit, PRIVACY),
             "a contact and an address at {size:?}"
@@ -271,9 +271,9 @@ fn a_payment_with_a_contact_among_several_says_what_recipients_see() {
             line.right() <= size.x && check.right() <= size.x,
             "{line:?} {check:?} at {size:?}"
         );
-        rows(&mut kit, vec![row(A, "0.1"), row(B, "0.2")]);
+        set_rows(&mut kit, vec![row(A, "0.1"), row(B, "0.2")]);
         assert!(!has_words(&kit, PRIVACY), "addresses only");
-        rows(&mut kit, vec![row(&name, "0.2"), row("", "")]);
+        set_rows(&mut kit, vec![row(&name, "0.2"), row("", "")]);
         assert!(!has_words(&kit, PRIVACY), "one contact alone");
     }
 }

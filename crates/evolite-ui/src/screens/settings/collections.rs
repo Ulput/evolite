@@ -4,7 +4,7 @@
 
 use super::SettingsState;
 use crate::components::{
-    Assets, ButtonKind, FieldKind, button, button_enabled, dialog, field_label, text_field,
+    Assets, ButtonKind, Dialog, FieldKind, button, field_label, primary_if, text_field,
 };
 use crate::context::Ctx;
 use crate::theme::Weight;
@@ -47,22 +47,20 @@ pub(super) fn collections_dialog(
     let p = a.p;
     let added = cx.wallet().added_collections.clone();
     let mut send = None;
-    let closed = dialog(
-        ui,
-        a,
+    let shell = Dialog::titled(
         "collections-dialog",
         "nft",
         tr!("Add a collection by id"),
         462.0,
-        |ui, a| {
+    );
+    let closed = shell.show_middle(ui, a, |ui, a| {
             let form = &mut state.collections;
-            ui.add(crate::components::para(
+            ui.add(crate::components::muted_para(
+                &p,
                 tr!(
                     "The Collection shows the NFTs of your identities in this collection too. Only NFT collections of the evolite standard."
                 ),
                 13.0,
-                Weight::Regular,
-                p.muted,
             ));
             field_label(ui, &p, tr!("Contract id"));
             text_field(
@@ -75,15 +73,10 @@ pub(super) fn collections_dialog(
                 |_| {},
             );
             if let Some(error) = &form.error {
-                ui.add(crate::components::para(
-                    error,
-                    12.0,
-                    Weight::Regular,
-                    p.danger,
-                ));
+                ui.add(crate::components::danger_para(&p, error, 12.0));
             }
             let ready = !form.waiting && !form.id.trim().is_empty();
-            if button_enabled(ui, a, tr!("Add"), ButtonKind::Primary, None, ready).clicked()
+            if primary_if(ui, a, tr!("Add"), ready).clicked()
                 && ready
             {
                 form.waiting = true;
@@ -116,8 +109,7 @@ pub(super) fn collections_dialog(
                 }
             }
             button(ui, a, tr!("Done"), ButtonKind::Secondary, None).clicked()
-        },
-    );
+        });
     if let Some(command) = send {
         cx.send(command);
     }

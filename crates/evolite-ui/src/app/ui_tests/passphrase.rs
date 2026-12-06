@@ -8,7 +8,7 @@ use evolite_api::passphrase::Passphrase;
 use evolite_api::{Phrase, PhraseQuestion, PhraseQuiz, SyncStage, WalletOrigin};
 
 /// Clicks the `nth` password field (from the top) and types `text` into it.
-fn type_password(kit: &mut Kit, nth: usize, text: &str) {
+fn type_password_nth(kit: &mut Kit, nth: usize, text: &str) {
     kit.query_all_by_role(Role::PasswordInput)
         .nth(nth)
         .expect("the field")
@@ -53,10 +53,10 @@ fn restore_offers_the_passphrase_with_the_switch_off() {
         !has_text(&kit, "Repeat the BIP-39 passphrase"),
         "no repeat on «Restore»"
     );
-    type_password(&mut kit, 0, " пароль");
+    type_password_nth(&mut kit, 0, " пароль");
     assert!(has_words(&kit, "spaces at the ends or double spaces"));
     assert!(has_words(&kit, "letters outside the Latin alphabet"));
-    type_password(&mut kit, 0, &"a".repeat(257));
+    type_password_nth(&mut kit, 0, &"a".repeat(257));
     assert!(has_text(&kit, "The BIP-39 passphrase is too long"));
 }
 

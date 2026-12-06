@@ -26,6 +26,10 @@ concurrency:
 env:
   PROTOC_VERSION: "32.0"
   TENDERDASH_VERSION: "v1.8.0"
+  CARGO_DENY_VERSION: "0.22.2"
+  CARGO_DENY_SHA256: "9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf"
+  CARGO_MACHETE_VERSION: "v0.10.1"
+  CARGO_MACHETE_SHA256: "785d381985140ffa172246d82089adeb7f2eb9c774d961c48f77a4494023afb5"
   CARGO_TERM_COLOR: always
   # CI builds each commit once: incremental state would only fill the cache.
   CARGO_INCREMENTAL: "0"
@@ -85,6 +89,27 @@ jobs:
       # through dash-sdk → dpp, on the six release targets — the guard says what is red.
       - name: release carries no test-only packages
         run: bash scripts/release-deps-guard.sh
+      # RustSec advisories, licences, sources and the PV15 bans (deny.toml), on the six release
+      # targets. The binary from the project's release, checked against its SHA-256.
+      - name: cargo-deny ${{ env.CARGO_DENY_VERSION }}
+        working-directory: .
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 15 -o deny.tar.gz "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          echo "${CARGO_DENY_SHA256}  deny.tar.gz" | sha256sum -c -
+          mkdir -p tools/deny && tar -xzf deny.tar.gz -C tools/deny --strip-components=1
+          echo "$GITHUB_WORKSPACE/tools/deny" >> "$GITHUB_PATH"
+      - name: deny (advisories, licences, sources, bans)
+        run: cargo deny --all-features --locked check
+      # A dependency no crate uses (false positives: [package.metadata.cargo-machete] with why).
+      - name: cargo-machete ${{ env.CARGO_MACHETE_VERSION }}
+        working-directory: .
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 15 -o machete.tar.gz "https://github.com/bnjbvr/cargo-machete/releases/download/${CARGO_MACHETE_VERSION}/cargo-machete-${CARGO_MACHETE_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          echo "${CARGO_MACHETE_SHA256}  machete.tar.gz" | sha256sum -c -
+          mkdir -p tools/machete && tar -xzf machete.tar.gz -C tools/machete --strip-components=1
+          echo "$GITHUB_WORKSPACE/tools/machete" >> "$GITHUB_PATH"
+      - name: no unused dependencies
+        run: cargo machete
       - name: tests (default features)
         run: cargo test --workspace --locked
       - name: tests (dev-tools)

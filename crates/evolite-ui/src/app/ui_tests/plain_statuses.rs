@@ -7,12 +7,6 @@ use super::*;
 /// The demo's paid withdrawal: its title names this address.
 const TO: &str = "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f2c";
 
-fn names(kit: &Kit) -> Vec<String> {
-    kit.query_all_by(|n| n.label().is_some())
-        .filter_map(|n| n.accesskit_node().label())
-        .collect()
-}
-
 /// AC-A1: plain — «Completed» on the History's lines that went through; advanced — the Dash
 /// terms, InstantLock and ChainLock, in Latin letters.
 #[test]
@@ -38,7 +32,7 @@ fn history_says_completed_in_plain_words_and_the_terms_for_advanced_users() {
 fn a_checked_line_says_so_and_a_pending_one_does_not() {
     let (_turn, mut kit) = demo_app("activity", "en");
     wait_for(&mut kit, "the lines", |kit| painted_has(kit, "Completed"));
-    let all = names(&kit);
+    let all = node_names(&kit);
     let checked: Vec<&String> = all
         .iter()
         .filter(|n| n.ends_with("cryptographically checked"))
@@ -99,7 +93,7 @@ fn a_small_window_shortens_the_id_in_its_middle_and_says_it_whole() {
             assert!(TO.starts_with(front), "{lang}: {shown}");
         }
         assert!(
-            names(&kit).iter().any(|n| n.contains(TO)),
+            node_names(&kit).iter().any(|n| n.contains(TO)),
             "{lang}: the whole id in the line's name"
         );
         if !title.contains(TO) {

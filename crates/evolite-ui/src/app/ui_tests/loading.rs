@@ -8,7 +8,7 @@ use evolite_api::{IdentitySearch, NftsStatus, Wallet};
 
 /// Changes the wallet the app shows and draws, again for a few frames: a snapshot of the demo
 /// core in between would put its own back.
-fn with_wallet(kit: &mut Kit, change: impl Fn(&mut Wallet)) {
+fn with_wallet_drawn(kit: &mut Kit, change: impl Fn(&mut Wallet)) {
     draw_edited(kit, 4, |app| {
         if let Some(w) = app.snapshot.as_mut().and_then(|s| s.wallet.as_mut()) {
             change(w);
@@ -17,7 +17,7 @@ fn with_wallet(kit: &mut Kit, change: impl Fn(&mut Wallet)) {
 }
 
 /// Whether the button `name` is drawn and can be pressed.
-fn enabled(kit: &Kit, name: &str) -> bool {
+fn any_enabled(kit: &Kit, name: &str) -> bool {
     kit.query_all_by_role_and_label(Role::Button, name)
         .any(|b| !b.accesskit_node().is_disabled())
 }
@@ -29,7 +29,7 @@ const PREPARING: &str =
 #[test]
 fn receive_shows_no_qr_and_copies_nothing_without_the_address() {
     let (_turn, mut kit) = demo_app("receive", "en");
-    assert!(enabled(&kit, "Copy address") && enabled(&kit, "dash: link"));
+    assert!(any_enabled(&kit, "Copy address") && any_enabled(&kit, "dash: link"));
     assert!(!has_text(&kit, PREPARING));
     let address = kit
         .state()
@@ -38,14 +38,14 @@ fn receive_shows_no_qr_and_copies_nothing_without_the_address() {
         .and_then(|s| s.wallet.as_ref())
         .map(|w| w.core_address.clone())
         .expect("a wallet");
-    with_wallet(&mut kit, |w| w.core_address.clear());
+    with_wallet_drawn(&mut kit, |w| w.core_address.clear());
     assert!(has_text(&kit, PREPARING), "why there is no address");
     assert!(
-        !enabled(&kit, "Copy address") && !enabled(&kit, "dash: link"),
+        !any_enabled(&kit, "Copy address") && !any_enabled(&kit, "dash: link"),
         "nothing to copy"
     );
-    with_wallet(&mut kit, |w| w.core_address = address.clone());
-    assert!(has_text(&kit, &address) && enabled(&kit, "Copy address"));
+    with_wallet_drawn(&mut kit, |w| w.core_address = address.clone());
+    assert!(has_text(&kit, &address) && any_enabled(&kit, "Copy address"));
     assert!(!has_text(&kit, PREPARING));
 }
 
@@ -71,7 +71,7 @@ fn identity_says_nothing_of_money_while_it_searches() {
         w.identity_search = search;
         w.balances.core = 0;
     };
-    with_wallet(&mut kit, |w| none_yet(w, IdentitySearch::Searching));
+    with_wallet_drawn(&mut kit, |w| none_yet(w, IdentitySearch::Searching));
     assert!(
         says_start(&kit, "Looking for this phrase's identity on Platform"),
         "the search is said"
@@ -90,14 +90,14 @@ fn identity_says_nothing_of_money_while_it_searches() {
             "«{none}» while it searches"
         );
     }
-    with_wallet(&mut kit, |w| {
+    with_wallet_drawn(&mut kit, |w| {
         none_yet(w, IdentitySearch::Failed("no answer".into()))
     });
     assert!(
         !says_start(&kit, "At least ≈ "),
         "no money line after a failed search"
     );
-    with_wallet(&mut kit, |w| none_yet(w, IdentitySearch::Done));
+    with_wallet_drawn(&mut kit, |w| none_yet(w, IdentitySearch::Done));
     // BUG-262: after the search, the empty state — no money line at all (creation is from the
     // pool by default, FEAT-0048).
     assert!(
@@ -128,13 +128,13 @@ fn the_collection_counts_only_nfts_there_are() {
         .map_or(0, |w| w.nfts.len());
     assert!(n > 0, "the demo has NFTs");
     assert!(has_text(&kit, &n.to_string()), "the count beside the title");
-    with_wallet(&mut kit, |w| {
+    with_wallet_drawn(&mut kit, |w| {
         w.nfts.clear();
         w.nfts_status = NftsStatus::Loading;
     });
     assert!(has_text(&kit, "Looking for your NFTs…"));
     assert!(!has_text(&kit, "0"), "no «0» while it loads");
-    with_wallet(&mut kit, |w| {
+    with_wallet_drawn(&mut kit, |w| {
         w.nfts.clear();
         w.nfts_status = NftsStatus::Ready;
     });

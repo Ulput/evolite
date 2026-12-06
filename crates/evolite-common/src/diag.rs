@@ -50,6 +50,17 @@ pub struct Build {
     pub spv_log: &'static str,
 }
 
+/// Record only invariant names. The snapshot can contain private wallet data.
+pub fn check_snapshot(snapshot: &evolite_api::Snapshot) -> Vec<evolite_api::snapshot::Problem> {
+    let problems = evolite_api::snapshot::problems(snapshot);
+    for problem in &problems {
+        record(Record::SnapshotProblem {
+            rule: problem.name(),
+        });
+    }
+    problems
+}
+
 /// An amount in duffs as the journal writes it (BUG-216): two significant digits, the rest
 /// zeros (125 342 101 → 120 000 000). The size stays for a report; the exact sum, which with
 /// the time finds a transaction on the chain, does not.
@@ -64,6 +75,9 @@ pub fn rough(duffs: i64) -> i64 {
 /// One record of the journal.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Record {
+    SnapshotProblem {
+        rule: &'static str,
+    },
     Start(Build),
     /// The sync's stage, heights and peers, when the stage or the number of peers changes.
     Sync {
@@ -510,6 +524,7 @@ impl Record {
     fn fields(&self) -> serde_json::Value {
         use serde_json::json;
         match self {
+            Record::SnapshotProblem { rule } => json!({"k": "snapshot_problem", "rule": rule}),
             Record::Start(b) => json!({
                 "k": "start", "version": b.version, "commit": b.commit, "profile": b.profile,
                 "os": b.os, "osVersion": b.os_version, "language": b.language,

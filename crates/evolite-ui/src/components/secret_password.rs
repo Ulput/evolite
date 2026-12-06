@@ -88,24 +88,19 @@ pub fn error_line(ui: &mut Ui, a: &mut Assets, error: Option<&str>) {
     // under it when it comes (FEAT-0034 item 8).
     match error {
         Some(error) => {
-            ui.label(txt(error, 12.0, Weight::Regular, a.p.danger));
+            ui.label(danger_txt(&a.p, error, 12.0));
         }
         None => {
             // As tall as the error's own label would be.
-            let line = egui::WidgetText::from(txt(
-                tr!("Wrong password"),
-                12.0,
-                Weight::Regular,
-                a.p.danger,
-            ))
-            .into_galley(
-                ui,
-                Some(egui::TextWrapMode::Extend),
-                f32::INFINITY,
-                egui::TextStyle::Body,
-            )
-            .size()
-            .y;
+            let line = egui::WidgetText::from(danger_txt(&a.p, tr!("Wrong password"), 12.0))
+                .into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Extend),
+                    f32::INFINITY,
+                    egui::TextStyle::Body,
+                )
+                .size()
+                .y;
             ui.allocate_space(egui::vec2(0.0, line));
         }
     }
@@ -140,12 +135,7 @@ pub fn tries_lines_plain(ui: &mut Ui, p: &crate::theme::Palette, wrong_tries: u3
         .into_iter()
         .flatten()
     {
-        ui.add(crate::components::para(
-            &line,
-            12.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        ui.add(crate::components::muted_para(p, &line, 12.0));
     }
 }
 

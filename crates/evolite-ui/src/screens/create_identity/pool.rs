@@ -13,10 +13,12 @@
 
 use super::{CreateIdentityForm, NameFacts, dash, name_section};
 use crate::components::{
-    Assets, ButtonKind, Part, StepState, button, button_enabled, button_row, button_row_spend,
-    card, divider, error_notice, inner, kv_row, notice, numbered_step_at,
+    Assets, ButtonKind, DialogFooter, Part, Pressed, StepState, button, button_row, card,
+    confirmed_notice, divider, error_notice, info_notice, inner, kv_mono, kv_row, notice,
+    numbered_step_at, pending_notice, primary_if,
 };
 use crate::context::Ctx;
+use crate::format::{Precision, amount_as};
 use crate::screens::mixed_lock::{self, MixedLock};
 use crate::screens::shielded::{PoolMove, PoolState};
 use crate::theme::{Weight, mono};
@@ -141,15 +143,12 @@ pub enum CoreBanner {
 /// The warning at the top of the Core form, in its scroll with it. True: «Create privately
 /// instead» was pressed.
 pub fn core_banner(ui: &mut Ui, a: &mut Assets, banner: CoreBanner) -> bool {
-    let p = a.p;
-    notice(ui, a, "warning", p.danger, core_link_warning());
+    error_notice(ui, a, core_link_warning(), None);
     match banner {
         CoreBanner::PoolUnavailable => {
-            notice(
+            info_notice(
                 ui,
                 a,
-                "info",
-                p.muted,
                 tr!("Private creation becomes available once the pool works."),
             );
             false
@@ -184,10 +183,34 @@ pub fn draw(
     handed
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
+/// What the private path is drawn from, worked out once a frame.
+struct PoolFacts {
+    /// r1: the last one proved never to reach the network.
+    not_delivered: bool,
+    /// The advanced level: «Create from Core (not private)» is offered (R-1, A5).
+    advanced: bool,
+    now: PoolNow,
+    /// What leaves the pool (R-2).
+    exit: Duffs,
+    /// Platform's fee, at most (BUG-319).
+    fee: Duffs,
+    in_pool: Duffs,
+    /// What the pool must hold for the exit (BUG-319 r1).
+    needed: Duffs,
+    enough: bool,
+    /// Step 2 (path M): fully mixed coins can pay the exit.
+    mixed_ok: bool,
+    use_mixed: bool,
+    /// One more identity (FEAT-0014).
+    more: bool,
+    name_ok: bool,
+    waiting: bool,
+    ready: bool,
+    /// The scroll's width.
+    width: f32,
+}
+
+/// The private path, drawn; `None` when it drew the screen, else the Core form's banner ([`draw`]).
 fn draw_path(
     ui: &mut Ui,
     a: &mut Assets,
@@ -196,7 +219,6 @@ fn draw_path(
     shield: &mut PoolState,
     name: &NameNow,
 ) -> Option<CoreBanner> {
-    let p = a.p;
     let wallet = cx.wallet();
     // UC-3, UC-4: one sent from the pool comes first — nothing new until its outcome is known.
     // r1: one proved never to reach the network is said, and a new creation may start.
@@ -209,19 +231,7 @@ fn draw_path(
         .as_ref()
         .filter(|s| !s.not_delivered)
     {
-        // r1 Should 1: no second «Shield again» while one runs, or once it went through and the
-        // plate is not gone yet.
-        let refunding = shield.flow.waiting()
-            || form.pool.refund.is_some()
-            || matches!(shield.result, Some((PoolMove::Shield, Ok(()))));
-        match unfinished_plate(ui, a, sent, cx.now, !refunding) {
-            Some(Plate::Again(back)) => {
-                form.pool.refund = Some(back);
-                shield.result = None;
-            }
-            Some(Plate::Back) => cx.go(crate::screens::Screen::Identity),
-            None => {}
-        }
+        sent_plate(ui, a, cx, form, shield, sent);
         return None;
     }
     let advanced = cx.snap.advanced_features;
@@ -239,7 +249,95 @@ fn draw_path(
         invitation(ui, a, form);
         return None;
     }
-    // Made from the pool: what the person signs, worked out once.
+    let (f, preview) = pool_facts(
+        ui,
+        form,
+        shield,
+        wallet,
+        name,
+        (now, advanced, not_delivered),
+    );
+    let ask = crate::components::password_asked(cx.snap) && !f.waiting;
+    let chosen = wallet.identity.as_ref().map(|i| i.id.clone());
+
+    egui::ScrollArea::vertical()
+        .id_salt("create-identity-pool")
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 24.0;
+            pool_card(ui, a, cx, form, shield, name, &f);
+            if f.use_mixed || (f.waiting && form.pool.sent_mixed) {
+                mixed_steps_card(ui, a, form, f.width, name, f.exit);
+            } else {
+                steps_card(ui, a, form, f.width, name);
+            }
+        });
+    if let Some(command) = preview {
+        cx.send(command);
+    }
+
+    if shield.shielding {
+        crate::screens::shielded::shield_dialog(ui, a, cx, shield);
+    }
+    if form.pool.confirming {
+        let plan = Plan {
+            exit: f.exit,
+            fee: f.fee,
+            label: (!name.nameless && name.claim.is_none()).then(|| name.label.to_owned()),
+            claim: name.claim.map(str::to_owned),
+            mixed: f.use_mixed,
+        };
+        review(
+            ui,
+            a,
+            cx,
+            form,
+            PoolReview {
+                plan: &plan,
+                ask,
+                form_ready: f.ready,
+                chosen,
+            },
+        );
+    }
+    None
+}
+
+/// UC-3, UC-4: the plate of one sent from the pool, with «Shield again» or «Back».
+fn sent_plate(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    form: &mut CreateIdentityForm,
+    shield: &mut PoolState,
+    sent: &UnfinishedPoolIdentity,
+) {
+    // r1 Should 1: no second «Shield again» while one runs, or once it went through and the
+    // plate is not gone yet.
+    let refunding = shield.flow.waiting()
+        || form.pool.refund.is_some()
+        || matches!(shield.result, Some((PoolMove::Shield, Ok(()))));
+    match unfinished_plate(ui, a, sent, cx.now, !refunding) {
+        Some(Plate::Again(back)) => {
+            form.pool.refund = Some(back);
+            shield.result = None;
+        }
+        Some(Plate::Back) => cx.go(crate::screens::Screen::Identity),
+        None => {}
+    }
+}
+
+/// Made from the pool: what the person signs, worked out once — the exit, the fee, what the
+/// pool holds and needs, whether mixed coins pay it, and whether «Create» can go. The mixed
+/// coins' plan asked for the exit, to be sent after the screen is drawn.
+fn pool_facts(
+    ui: &mut Ui,
+    form: &mut CreateIdentityForm,
+    shield: &PoolState,
+    wallet: &Wallet,
+    name: &NameNow,
+    (now, advanced, not_delivered): (PoolNow, bool, bool),
+) -> (PoolFacts, Option<evolite_api::Command>) {
     let fees = &wallet.fees;
     let exit = exit_for(fees, name.claim.is_some());
     let fee = fees.pool_identity_create;
@@ -278,173 +376,202 @@ fn draw_path(
     } else {
         now == PoolNow::Ready && enough && name_ok && !waiting && !shield.flow.waiting()
     };
-    let ask = crate::components::password_asked(cx.snap) && !waiting;
-    let chosen = wallet.identity.as_ref().map(|i| i.id.clone());
+    let facts = PoolFacts {
+        not_delivered,
+        advanced,
+        now,
+        exit,
+        fee,
+        in_pool,
+        needed,
+        enough,
+        mixed_ok,
+        use_mixed,
+        more,
+        name_ok,
+        waiting,
+        ready,
+        width: ui.available_width(),
+    };
+    (facts, preview)
+}
 
-    let width = ui.available_width();
-    egui::ScrollArea::vertical()
-        .id_salt("create-identity-pool")
-        .auto_shrink(false)
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 24.0;
-            card(&p, Margin::same(24)).show(ui, |ui| {
-                ui.set_width(inner(width, 24));
-                ui.spacing_mut().item_spacing.y = 16.0;
-                if not_delivered {
-                    notice(
-                        ui,
-                        a,
-                        "info",
-                        p.muted,
-                        tr!(
-                            "It did not reach the network: the money is in the pool, and you can create again."
-                        ),
-                    );
-                }
-                let facts = NameFacts {
-                    wallet,
-                    more,
-                    label: name.label,
-                    check: name.check,
-                    nameless: name.nameless,
-                    name_ok,
-                };
-                name_section(ui, a, form, &facts);
-                divider(ui, &p);
-                ui.label(super::txt(
-                    if use_mixed {
-                        tr!("2 · From mixed coins")
-                    } else {
-                        tr!("2 · From the pool")
-                    },
-                    15.0,
-                    Weight::SemiBold,
-                    p.text,
-                ));
-                // И6: both possible — the pool first, mixed coins the second choice; И8: the pool
-                // short, mixed coins by default, no «First put DASH into the pool».
-                if mixed_ok && !waiting {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        if crate::components::pill(ui, &p, tr!("From the pool"), !use_mixed).clicked() {
-                            form.pool.from_mixed = Some(false);
-                        }
-                        if crate::components::pill(ui, &p, tr!("From mixed coins"), use_mixed).clicked()
-                        {
-                            form.pool.from_mixed = Some(true);
-                        }
-                    });
-                }
-                if use_mixed {
-                    mixed_lock::plan_lines(ui, a, &mut form.pool.mixed, MixedTo::Identity, exit);
-                    mixed_private_lines(ui, a);
-                } else {
-                match now {
-                    PoolNow::Connecting => notice(
-                        ui,
-                        a,
-                        "pending",
-                        p.muted,
-                        tr!(
-                            "The private pool is connecting. The first pool check can take up to ~10 minutes; then you can create."
-                        ),
-                    ),
-                    _ => {
-                        let value = mono(13.0, Weight::Medium);
-                        kv_row(ui, &p, tr!("In the pool"), &dash(in_pool), value.clone());
-                        kv_row(ui, &p, tr!("From the pool"), &dash(exit), value.clone());
-                        // BUG-319: an upper estimate — the network may take less, never shown less.
-                        kv_row(
-                            ui,
-                            &p,
-                            tr!("Platform fee"),
-                            &format!(tr!("up to ≈ {}"), dash(fee)),
-                            value,
-                        );
-                    }
-                }
-                if now == PoolNow::Ready && !enough {
-                    let core = Core::of(wallet);
-                    if first_into_pool(ui, a, form, shield, needed, in_pool, core) {
-                        cx.go(crate::screens::Screen::Receive);
-                    }
-                } else if now == PoolNow::Ready && form.pool.shielded_for_it {
-                    // R-7: advice only, never a wait imposed.
-                    notice(
-                        ui,
-                        a,
-                        "info",
-                        p.muted,
-                        tr!(
-                            "The longer between putting into the pool and creating, the harder it is to link them."
-                        ),
-                    );
-                }
-                private_lines(ui, a, exit);
-                }
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = 10.0;
-                    let label = if form.pool.shielded_for_it && !use_mixed {
-                        tr!("Create now")
-                    } else {
-                        tr!("Create privately")
-                    };
-                    if button_enabled(ui, a, label, ButtonKind::Primary, None, ready).clicked() {
-                        form.pool.confirming = true;
-                        form.result = None;
-                    }
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        cx.go(crate::screens::Screen::Identity);
-                    }
-                });
-                // The other ways, each said for what it is: not private.
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = 10.0;
-                    if button(ui, a, tr!("I have an invitation"), ButtonKind::Ghost, None)
-                        .clicked()
-                    {
-                        form.pool.invitation = true;
-                    }
-                    // R-1, A5: from Core only on the advanced level.
-                    if advanced
-                        && button(
-                            ui,
-                            a,
-                            tr!("Create from Core (not private)"),
-                            ButtonKind::Ghost,
-                            None,
-                        )
-                        .clicked()
-                    {
-                        form.pool.core = true;
-                    }
-                });
-                answer(ui, a, form);
-            });
-            if use_mixed || (waiting && form.pool.sent_mixed) {
-                mixed_steps_card(ui, a, form, width, name, exit);
-            } else {
-                steps_card(ui, a, form, width, name);
-            }
-        });
-    if let Some(command) = preview {
-        cx.send(command);
-    }
-
-    if shield.shielding {
-        crate::screens::shielded::shield_dialog(ui, a, cx, shield);
-    }
-    if form.pool.confirming {
-        let plan = Plan {
-            exit,
-            fee,
-            label: (!name.nameless && name.claim.is_none()).then(|| name.label.to_owned()),
-            claim: name.claim.map(str::to_owned),
-            mixed: use_mixed,
+/// The private path's card: the name, where the exit comes from with its sums, «Create
+/// privately», the other ways, and the core's answer.
+fn pool_card(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    form: &mut CreateIdentityForm,
+    shield: &mut PoolState,
+    name: &NameNow,
+    f: &PoolFacts,
+) {
+    let p = a.p;
+    card(&p, Margin::same(24)).show(ui, |ui| {
+        ui.set_width(inner(f.width, 24));
+        ui.spacing_mut().item_spacing.y = 16.0;
+        if f.not_delivered {
+            info_notice(
+                ui,
+                a,
+                tr!(
+                    "It did not reach the network: the money is in the pool, and you can create again."
+                ),
+            );
+        }
+        let facts = NameFacts {
+            wallet: cx.wallet(),
+            more: f.more,
+            label: name.label,
+            check: name.check,
+            nameless: name.nameless,
+            name_ok: f.name_ok,
         };
-        review(ui, a, cx, form, &plan, ask, ready, chosen);
+        name_section(ui, a, form, &facts);
+        divider(ui, &p);
+        ui.label(super::semibold_txt(
+            &p,
+            if f.use_mixed {
+                tr!("2 · From mixed coins")
+            } else {
+                tr!("2 · From the pool")
+            },
+            15.0,
+        ));
+        // И6: both possible — the pool first, mixed coins the second choice; И8: the pool
+        // short, mixed coins by default, no «First put DASH into the pool».
+        if f.mixed_ok && !f.waiting {
+            source_pills(ui, &p, form, f.use_mixed);
+        }
+        if f.use_mixed {
+            mixed_lock::plan_lines(ui, a, &mut form.pool.mixed, MixedTo::Identity, f.exit);
+            mixed_private_lines(ui, a);
+        } else {
+            pool_lines(ui, a, cx, form, shield, f);
+        }
+        create_buttons(ui, a, cx, form, f);
+        other_ways(ui, a, form, f.advanced);
+        answer(ui, a, form);
+    });
+}
+
+/// И6: «From the pool» and «From mixed coins», the pool first.
+fn source_pills(
+    ui: &mut Ui,
+    p: &crate::theme::Palette,
+    form: &mut CreateIdentityForm,
+    use_mixed: bool,
+) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        if crate::components::pill(ui, p, tr!("From the pool"), !use_mixed).clicked() {
+            form.pool.from_mixed = Some(false);
+        }
+        if crate::components::pill(ui, p, tr!("From mixed coins"), use_mixed).clicked() {
+            form.pool.from_mixed = Some(true);
+        }
+    });
+}
+
+/// From the pool: the pool connecting, or what it holds, the exit and the fee; «First put DASH
+/// into the pool» when it is short, the advice on waiting once it is in; what is private.
+fn pool_lines(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    form: &mut CreateIdentityForm,
+    shield: &mut PoolState,
+    f: &PoolFacts,
+) {
+    let p = a.p;
+    match f.now {
+        PoolNow::Connecting => pending_notice(
+            ui,
+            a,
+            tr!(
+                "The private pool is connecting. The first pool check can take up to ~10 minutes; then you can create."
+            ),
+        ),
+        _ => {
+            let value = mono(13.0, Weight::Medium);
+            kv_row(ui, &p, tr!("In the pool"), &dash(f.in_pool), value.clone());
+            kv_row(ui, &p, tr!("From the pool"), &dash(f.exit), value.clone());
+            // BUG-319: an upper estimate — the network may take less, never shown less.
+            kv_row(
+                ui,
+                &p,
+                tr!("Platform fee"),
+                &amount_as(f.fee, Precision::UpTo),
+                value,
+            );
+        }
     }
-    None
+    if f.now == PoolNow::Ready && !f.enough {
+        let core = Core::of(cx.wallet());
+        if first_into_pool(ui, a, form, shield, f.needed, f.in_pool, core) {
+            cx.go(crate::screens::Screen::Receive);
+        }
+    } else if f.now == PoolNow::Ready && form.pool.shielded_for_it {
+        // R-7: advice only, never a wait imposed.
+        info_notice(
+            ui,
+            a,
+            tr!(
+                "The longer between putting into the pool and creating, the harder it is to link them."
+            ),
+        );
+    }
+    private_lines(ui, a, f.exit);
+}
+
+/// «Create privately» (or «Create now» once shielded for it) and «Cancel».
+fn create_buttons(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    form: &mut CreateIdentityForm,
+    f: &PoolFacts,
+) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        let label = if form.pool.shielded_for_it && !f.use_mixed {
+            tr!("Create now")
+        } else {
+            tr!("Create privately")
+        };
+        if primary_if(ui, a, label, f.ready).clicked() {
+            form.pool.confirming = true;
+            form.result = None;
+        }
+        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
+            cx.go(crate::screens::Screen::Identity);
+        }
+    });
+}
+
+/// The other ways, each said for what it is: not private — an invitation, and from Core on the
+/// advanced level.
+fn other_ways(ui: &mut Ui, a: &mut Assets, form: &mut CreateIdentityForm, advanced: bool) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        if button(ui, a, tr!("I have an invitation"), ButtonKind::Ghost, None).clicked() {
+            form.pool.invitation = true;
+        }
+        // R-1, A5: from Core only on the advanced level.
+        if advanced
+            && button(
+                ui,
+                a,
+                tr!("Create from Core (not private)"),
+                ButtonKind::Ghost,
+                None,
+            )
+            .clicked()
+        {
+            form.pool.core = true;
+        }
+    });
 }
 
 /// What Core can put into the pool, as far as it is known (BUG-315).
@@ -538,11 +665,10 @@ fn first_into_pool(
             dash(in_pool)
         ),
     );
-    ui.label(super::txt(
+    ui.label(super::semibold_txt(
+        &p,
         tr!("First put DASH into the pool"),
         14.0,
-        Weight::SemiBold,
-        p.text,
     ));
     let put = match into_pool(short, core) {
         Ok(put) => put,
@@ -563,7 +689,8 @@ fn first_into_pool(
             return button(ui, a, tr!("Receive"), ButtonKind::Secondary, None).clicked();
         }
     };
-    ui.add(crate::components::para(
+    ui.add(crate::components::muted_para(
+        &p,
         &format!(
             tr!(
                 "It is visible that you put {} into the pool. It is not visible that the identity was created from this money."
@@ -571,8 +698,6 @@ fn first_into_pool(
             dash(put)
         ),
         13.0,
-        Weight::Regular,
-        p.muted,
     ));
     if button(
         ui,
@@ -657,12 +782,7 @@ fn mixed_steps_card(
     card(&p, Margin::same(24)).show(ui, |ui| {
         ui.set_width(inner(width, 24));
         ui.spacing_mut().item_spacing.y = 14.0;
-        ui.label(super::txt(
-            tr!("What happens"),
-            15.0,
-            Weight::SemiBold,
-            p.text,
-        ));
+        ui.label(super::semibold_txt(&p, tr!("What happens"), 16.0));
         super::Steps {
             locked,
             current: form.waiting().then_some(form.step.unwrap_or(1)),
@@ -675,20 +795,8 @@ fn mixed_steps_card(
 
 /// The core's answer, as on the Core form.
 fn answer(ui: &mut Ui, a: &mut Assets, form: &CreateIdentityForm) {
-    let p = a.p;
-    match &form.result {
-        _ if form.waiting() => {}
-        Some(Err(e @ (CoreError::NotAvailable(_) | CoreError::NotSynced))) => {
-            notice(ui, a, "info", p.muted, &super::create_error(e))
-        }
-        Some(Err(e)) => crate::components::error_notice(
-            ui,
-            a,
-            &super::create_error(e),
-            crate::text::error_details(e).as_deref(),
-        ),
-        Some(Ok(())) => notice(ui, a, "confirmed", p.accent, tr!("Identity made.")),
-        None => {}
+    if !form.waiting() {
+        super::created_answer(ui, a, form);
     }
 }
 
@@ -714,12 +822,7 @@ fn steps_card(ui: &mut Ui, a: &mut Assets, form: &CreateIdentityForm, width: f32
     card(&p, Margin::same(24)).show(ui, |ui| {
         ui.set_width(inner(width, 24));
         ui.spacing_mut().item_spacing.y = 14.0;
-        ui.label(super::txt(
-            tr!("What happens"),
-            15.0,
-            Weight::SemiBold,
-            p.text,
-        ));
+        ui.label(super::semibold_txt(&p, tr!("What happens"), 16.0));
         numbered_step_at(
             ui,
             a,
@@ -778,13 +881,13 @@ fn unfinished_plate(
         ui.spacing_mut().item_spacing.y = 12.0;
         match sent.refused {
             None => {
-                ui.label(super::txt(
+                ui.label(super::semibold_txt(
+                    &p,
                     tr!("The identity from the pool is being checked"),
                     15.0,
-                    Weight::SemiBold,
-                    p.text,
                 ));
-                ui.add(crate::components::para(
+                ui.add(crate::components::muted_para(
+                    &p,
                     &format!(
                         tr!(
                             "{} went from the pool {}. Nothing is sent again: evolite finds out from Platform whether the identity was made."
@@ -793,27 +896,19 @@ fn unfinished_plate(
                         crate::text::date_time_in_line(sent.sent_at, now)
                     ),
                     13.0,
-                    Weight::Regular,
-                    p.muted,
                 ));
             }
             Some(back) => {
-                notice(
+                error_notice(
                     ui,
                     a,
-                    "warning",
-                    p.danger,
                     &format!(
                         tr!("The identity was not created: {} went to your Platform address."),
                         dash(back)
                     ),
+                    None,
                 );
-                ui.add(crate::components::para(
-                    &sent.refusal_address,
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
+                ui.add(crate::components::muted_para(&p, &sent.refusal_address, 12.0));
                 // UC-4: one action, from this address back into the pool (`Spend::ShieldRefund`).
                 if offer && button(ui, a, tr!("Shield again"), ButtonKind::Primary, None).clicked() {
                     again = Some(Plate::Again(back));
@@ -865,24 +960,19 @@ fn refund_dialog(
     };
     let done = matches!(answer, Some(Ok(())));
     let mut send = false;
-    let closed = crate::components::dialog_with_summary(
-        ui,
-        a,
-        "shield-refund",
-        "shield",
-        tr!("Shield again"),
-        440.0,
-        |ui, a, part| {
+    let shell =
+        crate::components::Dialog::titled("shield-refund", "shield", tr!("Shield again"), 440.0)
+            .summary();
+    let closed = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
             match part {
                 Part::Summary => {
                     if !done {
-                        kv_row(
+                        kv_mono(
                             ui,
                             &p,
                             tr!("Back into the pool"),
-                            &format!("≈ {}", dash(back)),
-                            mono(13.0, Weight::Medium),
+                            &amount_as(back, Precision::About),
                         );
                     }
                     false
@@ -900,31 +990,26 @@ fn refund_dialog(
                         .password
                         .field(ui, &p, "shield-refund-password", ask);
                     let mut close = false;
-                    button_row_spend(ui, |ui| {
-                        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                            close = true;
-                        }
-                        let ready = !busy && shield.flow.password.ready(ask);
-                        let label = if busy {
-                            tr!("Shielding…")
-                        } else {
-                            tr!("Shield again")
-                        };
-                        if button_enabled(ui, a, label, ButtonKind::Primary, None, ready).clicked()
-                            || (entered && ready)
-                        {
-                            send = true;
-                        }
-                    });
+                    let ready = !busy && shield.flow.password.ready(ask);
+                    let pressed = DialogFooter::new(tr!("Cancel"), tr!("Shield again"))
+                        .spend()
+                        .busy(busy, tr!("Shielding…"))
+                        .ready(ready)
+                        .entered(entered)
+                        .show(ui, a);
+                    if pressed == Pressed::Cancel {
+                        close = true;
+                    }
+                    if pressed == Pressed::Action {
+                        send = true;
+                    }
                     close
                 }
                 Part::Middle => {
                     match &answer {
-                        Some(Ok(())) => notice(
+                        Some(Ok(())) => confirmed_notice(
                             ui,
                             a,
-                            "confirmed",
-                            p.accent,
                             tr!("The money is back in the pool."),
                         ),
                         Some(Err(e)) => error_notice(
@@ -934,13 +1019,12 @@ fn refund_dialog(
                             crate::text::error_details(e).as_deref(),
                         ),
                         None => {
-                            ui.add(crate::components::para(
+                            ui.add(crate::components::muted_para(
+                                &p,
                                 tr!(
                                     "What Platform returned goes back into the pool, less the fee. Nothing moves on Core."
                                 ),
                                 13.0,
-                                Weight::Regular,
-                                p.muted,
                             ));
                             if let Some(fraction) = shield.progress {
                                 crate::screens::shielded::proof_progress(ui, a, fraction);
@@ -950,8 +1034,7 @@ fn refund_dialog(
                     false
                 }
             }
-        },
-    );
+        });
     if send
         && let Some(command) = shield
             .flow
@@ -976,28 +1059,16 @@ fn invitation(ui: &mut Ui, a: &mut Assets, form: &mut CreateIdentityForm) {
     card(&p, Margin::same(24)).show(ui, |ui| {
         ui.set_width(inner(width, 24));
         ui.spacing_mut().item_spacing.y = 14.0;
-        ui.label(super::txt(
-            tr!("I have an invitation"),
-            15.0,
-            Weight::SemiBold,
-            p.text,
-        ));
-        notice(
+        ui.label(super::semibold_txt(&p, tr!("I have an invitation"), 15.0));
+        error_notice(
             ui,
             a,
-            "warning",
-            p.danger,
             tr!(
                 "An identity from an invitation is not private: the person who invited you paid for it from their Core coins and knows which identity it is."
             ),
+            None,
         );
-        notice(
-            ui,
-            a,
-            "info",
-            p.muted,
-            tr!("Accepting invitations comes in a later version."),
-        );
+        info_notice(ui, a, tr!("Accepting invitations comes in a later version."));
         if button(ui, a, tr!("Back"), ButtonKind::Secondary, None).clicked() {
             form.pool.invitation = false;
         }
@@ -1015,29 +1086,42 @@ struct Plan {
     mixed: bool,
 }
 
+/// What the review shows and signs.
+struct PoolReview<'a> {
+    plan: &'a Plan,
+    /// The password is asked.
+    ask: bool,
+    /// The form itself is ready to sign.
+    form_ready: bool,
+    /// The identity the wallet acts as now.
+    chosen: Option<String>,
+}
+
 /// The review: what leaves the pool, what the identity gets, what is private and what is seen,
 /// and the password. «Sign and create» sends `CreateIdentityFromPool`.
-#[allow(clippy::too_many_arguments)]
 fn review(
     ui: &mut Ui,
     a: &mut Assets,
     cx: &mut Ctx,
     form: &mut CreateIdentityForm,
-    plan: &Plan,
-    ask: bool,
-    form_ready: bool,
-    chosen: Option<String>,
+    view: PoolReview<'_>,
 ) {
+    let PoolReview {
+        plan,
+        ask,
+        form_ready,
+        chosen,
+    } = view;
     let p = a.p;
     let mut create = false;
-    let closed = crate::components::dialog_with_summary(
-        ui,
-        a,
+    let shell = crate::components::Dialog::titled(
         "create-identity-pool",
         "identity",
         tr!("Create privately"),
         440.0,
-        |ui, a, part| {
+    )
+    .summary();
+    let closed = shell.show(ui, a, |ui, a, part| {
             // BUG-249: what is agreed to, pinned over the password.
             if part == Part::Summary && plan.mixed {
                 ui.spacing_mut().item_spacing.y = 14.0;
@@ -1060,24 +1144,20 @@ fn review(
                     ui,
                     &p,
                     tr!("Platform fee"),
-                    &format!(tr!("up to ≈ {}"), dash(plan.fee)),
+                    &amount_as(plan.fee, Precision::UpTo),
                     value.clone(),
                 );
                 kv_row(
                     ui,
                     &p,
                     tr!("Into credits"),
-                    &format!(
-                        tr!("at least ≈ {}"),
-                        dash(plan.exit.saturating_sub(plan.fee))
-                    ),
+                    &amount_as(plan.exit.saturating_sub(plan.fee), Precision::AtLeast),
                     value,
                 );
-                ui.add(crate::components::para(
+                ui.add(crate::components::muted_para(
+                    &p,
                     tr!("The exact fee depends on the network's load; what came in is in History."),
                     12.0,
-                    Weight::Regular,
-                    p.muted,
                 ));
                 form.flow.password.summary_tick(ui, &p);
                 return false;
@@ -1087,28 +1167,20 @@ fn review(
                     .password
                     .field(ui, &p, "create-identity-pool-password", ask);
                 let mut close = false;
-                crate::components::button_row_spend(ui, |ui| {
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    let ready = form_ready
-                        && form.flow.password.ready(ask)
-                        && (!plan.mixed || form.pool.mixed.ready(MixedTo::Identity, plan.exit));
-                    if button_enabled(
-                        ui,
-                        a,
-                        tr!("Sign and create"),
-                        ButtonKind::Primary,
-                        None,
-                        ready,
-                    )
-                    .clicked()
-                        && ready
-                    {
-                        create = true;
-                        close = true;
-                    }
-                });
+                let ready = form_ready
+                    && form.flow.password.ready(ask)
+                    && (!plan.mixed || form.pool.mixed.ready(MixedTo::Identity, plan.exit));
+                let pressed = DialogFooter::new(tr!("Cancel"), tr!("Sign and create"))
+                    .spend()
+                    .ready(ready)
+                    .show(ui, a);
+                if pressed == Pressed::Cancel {
+                    close = true;
+                }
+                if pressed == Pressed::Action && ready {
+                    create = true;
+                    close = true;
+                }
                 return close;
             }
             ui.spacing_mut().item_spacing.y = 14.0;
@@ -1133,8 +1205,7 @@ fn review(
             };
             notice(ui, a, "eye", p.muted, &public);
             false
-        },
-    );
+        });
     if create {
         let op = if plan.mixed {
             Spend::CreateIdentityFromMixed {
