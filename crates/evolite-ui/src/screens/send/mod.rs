@@ -68,6 +68,9 @@ pub struct SendForm {
     pub(crate) signed_identity_payment: Option<u64>,
     /// The last payment whose own answer has come: after it an earlier one's changes nothing.
     pub last_answered: u64,
+    outstanding_credit: std::collections::BTreeMap<u64, (String, Duffs, Option<String>)>,
+    credit_message_owner: Option<u64>,
+    settled_credit: Option<(u64, String, evolite_api::Settled)>,
     /// The amount as typed for the last payment signed: cleared from the form at once, put back
     /// if the core refuses it.
     pub signed: String,
@@ -195,6 +198,8 @@ impl SendForm {
             waiting,
             last_payment,
             last_answered,
+            credit_message_owner: self.credit_message_owner,
+            outstanding_credit: std::mem::take(&mut self.outstanding_credit),
             sent_to,
             in_currency,
             ..next
@@ -214,6 +219,8 @@ impl SendForm {
         if let Some(note) = &mut self.link_note {
             note.zeroize();
         }
+        self.outstanding_credit.clear();
+        self.credit_message_owner = None;
         self.contact_flow.forget();
         self.replace(SendForm::empty());
     }
@@ -230,7 +237,40 @@ impl SendForm {
         }
     }
 
+    fn track_credit(&mut self, to: String, amount: Duffs, payer: Option<String>) {
+        let payment = (to, amount, payer);
+        self.credit_message_owner = self
+            .outstanding_credit
+            .iter()
+            .find(|(_, older)| *older == &payment)
+            .map(|(id, _)| *id);
+        self.outstanding_credit.insert(self.last_payment, payment);
+    }
+
+    pub fn on_settled(&mut self, id: u64, outcome: evolite_api::Settled) {
+        if outcome == evolite_api::Settled::NotKnown {
+            return;
+        }
+        if let Some((to, _, _)) = self.outstanding_credit.remove(&id) {
+            self.settled_credit = Some((id, to, outcome));
+            if self.credit_message_owner == Some(id) {
+                self.result = None;
+            }
+            self.reveal_result = true;
+        }
+    }
+
     pub fn on_sent(&mut self, id: u64, result: &Result<SentPayment, CoreError>) {
+        if id == self.last_payment {
+            self.credit_message_owner = match result {
+                Err(CoreError::Unclear) => Some(id),
+                Err(CoreError::PaymentOnItsWay) => self.credit_message_owner,
+                _ => None,
+            };
+        }
+        if !matches!(result, Err(CoreError::Unclear)) {
+            self.outstanding_credit.remove(&id);
+        }
         // A number this form never gave.
         if id > self.last_payment {
             return;
@@ -338,8 +378,18 @@ impl SendForm {
             return;
         }
         // Under the buttons, which may be below the window's edge at 1024×768 (BUG-92).
-        self.reveal_result = result.is_err();
-        self.result = Some(result.clone());
+        // The observer can deliver its verdict before the original timeout reaches the UI.
+        if self
+            .settled_credit
+            .as_ref()
+            .is_some_and(|(owner, _, _)| Some(*owner) == self.credit_message_owner)
+        {
+            self.result = None;
+            self.reveal_result = true;
+        } else {
+            self.reveal_result = result.is_err();
+            self.result = Some(result.clone());
+        }
     }
 
     pub fn on_book_done(&mut self, result: &Result<(), CoreError>) {
@@ -570,6 +620,9 @@ impl Default for SendForm {
             last_payment: 0,
             signed_identity_payment: None,
             last_answered: 0,
+            outstanding_credit: Default::default(),
+            credit_message_owner: None,
+            settled_credit: None,
             signed: String::new(),
             sent_to: String::new(),
             naming: None,

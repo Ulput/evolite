@@ -256,14 +256,7 @@ impl Flight {
     /// A refusal before the payment went out: its record goes, and
     /// a line «being checked» of it, if a core opened meanwhile wrote one.
     pub(in crate::real) fn refused(&self, journal: &journal::Journal, record: &Record) {
-        let entry = own_line(
-            journal::Kind::NotDone {
-                token: String::new(),
-            },
-            record.before,
-            None,
-            record.acting.clone(),
-        );
+        let entry = refusal_entry(record.acting.clone());
         store_refusal(&self.file, &self.key, journal, entry);
     }
 
@@ -296,6 +289,17 @@ pub(in crate::real) fn mark_refused(file: &File, key: &str) -> bool {
 
 pub(in crate::real) fn refusal_kept(file: &File, key: &str) -> bool {
     file.read(|records| records.iter().any(|r| r.key == key && r.refused))
+}
+
+pub(in crate::real) fn refusal_entry(acting: Option<String>) -> journal::Entry {
+    own_line(
+        journal::Kind::NotDone {
+            token: String::new(),
+        },
+        None,
+        None,
+        acting,
+    )
 }
 
 pub(in crate::real) fn store_refusal(
@@ -498,6 +502,15 @@ pub(in crate::real) fn hold_back(
             record.before = None;
         }
         if unclear.actively_checks(&record.key) || unclear.flies(&record.key) {
+            continue;
+        }
+        if record.refused {
+            store_refusal(
+                file,
+                &record.key,
+                journal,
+                refusal_entry(record.acting.clone()),
+            );
             continue;
         }
         let held = record.held.held();

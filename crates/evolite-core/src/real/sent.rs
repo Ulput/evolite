@@ -235,24 +235,10 @@ impl Judge for OnChain {
 
     fn refused<'a>(
         &'a self,
-        held: &'a evolite_chain::outcome::Held,
+        _held: &'a evolite_chain::outcome::Held,
         pending: Pending,
     ) -> Asked<'a, Option<journal::Entry>> {
-        Box::pin(async move {
-            let after = if let evolite_chain::outcome::Payer::Identity(id) = &held.payer {
-                self.chain.identity_credits(&self.wallet, id, true).await
-            } else {
-                None
-            };
-            Some(own_line(
-                journal::Kind::NotDone {
-                    token: String::new(),
-                },
-                pending.before,
-                after,
-                pending.acting,
-            ))
-        })
+        Box::pin(async move { Some(super::held::refusal_entry(pending.acting)) })
     }
 }
 
@@ -469,6 +455,8 @@ pub(in crate::real) struct Pending {
     /// FEAT-0066: the payment signed by evolite and kept, judged by the network's proofs
     /// ([`Unclear::settle_held`]); while it is, it is on its way whatever its quiet.
     held: Option<Arc<evolite_chain::outcome::Held>>,
+    /// The original RPC may decide an identity transfer even after bounded polling stops.
+    poll_only: bool,
     /// The key of its History line while it is not known («being checked», «could not be
     /// checked»): the line it ends with takes that one's place.
     line: Option<String>,
@@ -499,6 +487,7 @@ impl Pending {
             ended: None,
             no_since: None,
             held: None,
+            poll_only: false,
             line: None,
             file: None,
             notice: None,
@@ -519,6 +508,7 @@ impl Pending {
 
     /// FEAT-0066: with its signed transition kept, for the proofs to judge.
     pub(in crate::real) fn holding(mut self, held: Arc<evolite_chain::outcome::Held>) -> Self {
+        self.poll_only = held.poll_only();
         self.held = Some(held);
         self
     }
@@ -605,7 +595,7 @@ impl Unclear {
             .any(|p| p.line.as_deref() == Some(key) && !p.parked)
     }
 
-    fn park_payment(&self, ticket: u64) {
+    pub(in crate::real) fn park_payment(&self, ticket: u64) {
         if let Some(p) = self.held().1.iter_mut().find(|p| p.ticket == ticket) {
             p.parked = true;
             p.held = None;
@@ -1080,6 +1070,10 @@ impl Unclear {
         let Some(pending) = self.pending_ticket(ticket) else {
             return false;
         };
+        // A later rejection of one RPC cannot decide an operation that can be rebroadcast.
+        if !pending.poll_only {
+            return false;
+        }
         let _settling = pending.settlement.lock().await;
         let (Some(super::held::Shared(file)), Some(key)) = (&pending.file, &pending.line) else {
             return false;

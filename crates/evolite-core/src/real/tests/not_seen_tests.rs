@@ -727,6 +727,80 @@ fn an_identity_transfer_with_a_free_nonce_polls_without_sending_again() {
     assert!(network.resent.lock().unwrap().is_empty());
 }
 
+#[tokio::test]
+async fn first_rpc_refusal_after_rebroadcast_keeps_the_address_transfer_reserved() {
+    use crate::real::held;
+    use dpp::state_transition::{
+        StateTransition,
+        identity_credit_transfer_to_addresses_transition::IdentityCreditTransferToAddressesTransition,
+    };
+    use evolite_chain::outcome::Judged::{Checking, MayLand};
+    let (dir, file, mut record, journal) = kept_payment("refusal-after-resend");
+    let mut signed = held_payment();
+    Arc::make_mut(&mut signed).transition =
+        Arc::new(StateTransition::IdentityCreditTransferToAddresses(
+            IdentityCreditTransferToAddressesTransition::V0(Default::default()),
+        ));
+    record.held = signed.kept().unwrap();
+    file.update(|records| {
+        records[0] = record.clone();
+        ((), true)
+    })
+    .unwrap();
+    let pending = sent::Unclear::default();
+    let (ticket, _, _) = held::hold_back(&pending, &file, &journal).pop().unwrap();
+    let (out, events) = std::sync::mpsc::channel();
+    let (release, wait) = tokio::sync::oneshot::channel();
+    let original = tokio::spawn(async move { wait.await.unwrap() });
+    let (armed, observer) = held::credit_observer(
+        Some(original),
+        pending.clone(),
+        journal.clone(),
+        out.clone(),
+        17,
+    );
+    armed.send(ticket).unwrap();
+    let network = Network::answering(&[MayLand, Checking]);
+    pending.settle_held(
+        sent::Settling {
+            ticket,
+            payment: 17,
+            side: network.clone(),
+            journal: journal.clone(),
+            out,
+            every: std::time::Duration::from_secs(30),
+            kept: Some(held::Kept {
+                file: file.clone(),
+                record: record.clone(),
+            }),
+        },
+        |_| async { None },
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        while network.resent.lock().unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let refusal = evolite_chain::chain::test_identity_credit_refusal(
+        dpp::prelude::Identifier::from([4u8; 32]),
+        false,
+    );
+    release.send(Err(refusal)).unwrap();
+    assert!(observer.unwrap().await.unwrap().is_err());
+    assert!(held::kept(&file, &record.key));
+    assert!(pending.credits_on_their_way("me"));
+    assert!(events.try_recv().is_err());
+    assert!(
+        journal
+            .entries()
+            .iter()
+            .all(|row| !matches!(row.kind, Some(journal::Kind::NotDone { .. })))
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// FEAT-0066 AC-T 4: never more than RESENDS sends again; past every judgment, «not known» and
 /// the old rule (its quiet) from then.
 #[test]

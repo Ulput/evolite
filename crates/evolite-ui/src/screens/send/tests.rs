@@ -1575,3 +1575,30 @@ fn an_unknown_identity_payment_closes_its_old_confirmation() {
     assert_eq!(form.amount, "1");
     assert_eq!(form.recipient, "@alice");
 }
+
+#[test]
+fn a_blocked_retry_and_its_original_verdict_can_arrive_in_either_order() {
+    for late_first in [true, false] {
+        for outcome in [evolite_api::Settled::Done, evolite_api::Settled::NotDone] {
+            let mut form = SendForm::empty();
+            form.take_for_signing("@alice");
+            let first = form.last_payment;
+            form.signed_identity_payment = Some(first);
+            form.track_credit("@alice".into(), 20, Some("payer".into()));
+            form.on_sent(first, &Err(CoreError::Unclear));
+            form.take_for_signing("@alice");
+            let retry = form.last_payment;
+            form.signed_identity_payment = Some(retry);
+            form.track_credit("@alice".into(), 20, Some("payer".into()));
+            if late_first {
+                form.on_settled(first, outcome);
+            }
+            form.on_sent(retry, &Err(CoreError::PaymentOnItsWay));
+            if !late_first {
+                form.on_settled(first, outcome);
+            }
+            assert!(form.result.is_none());
+            assert_eq!(form.settled_credit, Some((first, "@alice".into(), outcome)));
+        }
+    }
+}

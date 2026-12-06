@@ -99,7 +99,7 @@ impl App {
                 self.tokens.on_resolved(name, result);
             }
             Event::Sent { id, result } => self.send.on_sent(*id, result),
-            Event::Settled { .. } => {}
+            Event::Settled { id, outcome } => self.send.on_settled(*id, *outcome),
             Event::PaymentPreview { to, result } => self.send.on_preview(to, result),
             Event::Coins { ask, result } => {
                 // Each takes only the answer to its own ask (BUG-201).

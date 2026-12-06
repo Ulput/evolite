@@ -391,8 +391,10 @@ impl crate::chain::Chain {
             .broadcast_and_wait::<StateTransitionProofResult>(&sdk, None)
             .await
             .map_err(|error| match &held.payer {
-                Payer::Identity(id) => CreditSendError::identity_transfer(id, error),
-                Payer::Addresses(_) => CreditSendError::ambiguous(error.to_string()),
+                Payer::Identity(id) if held.poll_only() => {
+                    CreditSendError::identity_transfer(id, error)
+                }
+                _ => CreditSendError::ambiguous(error.to_string()),
             })?;
         match &held.payer {
             Payer::Identity(id) => {

@@ -66,6 +66,8 @@ impl Wallet {
         F: Future<Output = Result<(), chain::CreditSendError>> + Send + 'static,
     {
         let (file, journal) = self.stores();
+        // Open the existing history before submitting, as in a running wallet.
+        let _ = journal.entries();
         let unclear = sent::Unclear::default();
         let request = CreditRequest {
             file: &file,
@@ -258,6 +260,7 @@ async fn a_late_result_from_the_original_attempt_settles_its_ticket_once() {
                 ..Default::default()
             }
         });
+        pending.park_payment(ticket);
         if paid {
             release.send(Ok(())).unwrap();
             for _ in 0..100 {
@@ -287,6 +290,12 @@ async fn a_late_result_from_the_original_attempt_settles_its_ticket_once() {
                     outcome: evolite_api::Settled::NotDone
                 }
             ));
+            let (reopened, history) = wallet.stores();
+            assert!(held::hold_back(&sent::Unclear::default(), &reopened, &history).is_empty());
+            assert!(matches!(
+                history.entries()[0].kind,
+                Some(journal::Kind::NotDone { .. })
+            ));
             let retry = wallet.confirm(true, async { Ok(()) }).await.unwrap();
             wallet.persist_success(retry).await;
             assert_eq!(wallet.counts(), (2, 2, 1));
@@ -301,6 +310,8 @@ pub struct OfflineCreditTransport {
     release: Option<tokio::sync::oneshot::Sender<Result<(), chain::CreditSendError>>>,
     events: Vec<Event>,
     payment: u64,
+    apply_first: bool,
+    settlements: Option<std::sync::mpsc::Receiver<Event>>,
 }
 
 #[cfg(feature = "credit-test-transport")]
@@ -318,6 +329,8 @@ impl Default for OfflineCreditTransport {
             release: None,
             events: vec![],
             payment: 0,
+            apply_first: true,
+            settlements: None,
         }
     }
 }
@@ -342,6 +355,10 @@ impl OfflineCreditTransport {
             .count()
     }
 
+    pub fn refuse_original(&mut self) {
+        self.apply_first = false;
+    }
+
     pub fn events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.events)
     }
@@ -356,7 +373,7 @@ impl OfflineCreditTransport {
                 .runtime
                 .block_on(
                     self.wallet
-                        .confirm(true, async move { wait.await.unwrap() }),
+                        .confirm(self.apply_first, async move { wait.await.unwrap() }),
                 )
                 .unwrap();
             let Answer::Unknown(Some(task)) = attempt.answer else {
@@ -366,7 +383,8 @@ impl OfflineCreditTransport {
             let (file, journal) = self.wallet.stores();
             let pending = sent::Unclear::default();
             let (ticket, _, _) = held::hold_back(&pending, &file, &journal).pop().unwrap();
-            let (out, _) = std::sync::mpsc::channel();
+            let (out, events) = std::sync::mpsc::channel();
+            self.settlements = Some(events);
             {
                 let _rt = self.runtime.enter();
                 let (armed, observer) =
@@ -396,62 +414,62 @@ impl OfflineCreditTransport {
         self.events.push(Event::Sent { id, result });
     }
 
-    pub fn deliver_late_success(&mut self) {
-        self.release.take().unwrap().send(Ok(())).unwrap();
-        self.runtime.block_on(async {
-            for _ in 0..200 {
-                if self.history_count() == 1 {
-                    return;
-                }
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-            panic!("missing durable confirmation of the original payment");
-        });
+    pub fn deliver_original_result(&mut self) {
+        let reply = if self.apply_first {
+            Ok(())
+        } else {
+            Err(chain::test_identity_credit_refusal(
+                self.wallet.payer,
+                false,
+            ))
+        };
+        self.release.take().unwrap().send(reply).unwrap();
+        let event = self
+            .settlements
+            .as_ref()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(3))
+            .expect("the original attempt must publish its durable outcome");
+        self.events.push(event);
     }
 }
 
 #[tokio::test]
-async fn a_crash_on_either_side_of_the_refusal_history_write_preserves_the_fee_and_retry_gate() {
+async fn a_refusal_survives_a_failed_history_write_and_recovers_without_inventing_a_fee() {
     let wallet = Wallet::new("refusal-crash");
-    let refusal = platform_wallet::PlatformWalletError::InvalidIdentityData("lost".into()).into();
-    let attempt = wallet.confirm(false, async { Err(refusal) }).await.unwrap();
-    let key = attempt.record.key.clone();
-    drop(attempt);
-    let (file, _) = wallet.stores();
-    let parent = wallet.root.join("blocked-storage");
-    std::fs::write(&parent, b"not a folder").unwrap();
-    let unavailable = journal::Journal::new(parent.join("history.json"));
-    let fee = || journal::Entry {
-        at: 123,
-        spent: 7,
-        cost_known: true,
-        kind: Some(journal::Kind::NotDone {
-            token: String::new(),
-        }),
-        ..Default::default()
-    };
-    assert!(!held::store_refusal(&file, &key, &unavailable, fee()));
-    drop(file);
-    let (file, journal) = wallet.stores();
-    assert!(held::refusal_kept(&file, &key));
+    let history_path = wallet.root.join("history.json");
+    let blocked = history_path.clone();
+    let refusal = chain::test_identity_credit_refusal(wallet.payer, false);
+    assert!(matches!(
+        wallet
+            .confirm(false, async move {
+                std::fs::create_dir(&blocked).unwrap();
+                Err(refusal)
+            })
+            .await,
+        Err(CoreError::NotEnough)
+    ));
+    std::fs::remove_dir(&history_path).unwrap();
     wallet.top_up();
     assert!(matches!(
         wallet.confirm(true, async { Ok(()) }).await,
         Err(CoreError::PaymentOnItsWay)
     ));
     assert_eq!(wallet.counts(), (1, 1, 0));
-    // Abrupt stop after the final line, before the held record is removed.
-    assert!(journal.save_credit_refusal(&key, fee()));
-    drop((file, journal));
     let (file, journal) = wallet.stores();
+    let record = file.read(|records| records[0].clone());
+    assert!(record.refused);
     assert!(held::hold_back(&sent::Unclear::default(), &file, &journal).is_empty());
-    assert!(!held::kept(&file, &key));
+    assert!(!held::kept(&file, &record.key));
     let entries = journal.entries();
     assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].spent, 7);
-    assert!(
-        entries[0].cost_known && matches!(entries[0].kind, Some(journal::Kind::NotDone { .. }))
-    );
+    assert_eq!(entries[0].key.as_deref(), Some(record.key.as_str()));
+    assert!(!entries[0].cost_known);
+    assert_eq!(entries[0].spent, 0);
+    assert!(matches!(
+        entries[0].kind,
+        Some(journal::Kind::NotDone { .. })
+    ));
     assert_eq!(wallet.counts(), (1, 1, 0));
     let retry = wallet.confirm(true, async { Ok(()) }).await.unwrap();
     wallet.persist_success(retry).await;

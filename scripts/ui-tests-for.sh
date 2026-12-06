@@ -47,6 +47,12 @@ select_for() { # files on stdin -> the lines
     my %swept = map { $_ => 1 } split " ", $ENV{SWEPT};
     while (my $f = <STDIN>) {
       $f =~ s/\r?\n$//; next if $f eq "";
+      if ($f =~ m{^crates/evolite-ui/src/(?:screens/send/(?:mod|confirm)\.rs|app/ui_tests/credit_retry\.rs)$}
+          || $f =~ m{^crates/evolite-core/src/real/(?:ops/identity(?:\.rs|/credit_(?:intent|request)(?:\.rs|/))|(?:held|sent)\.rs)}
+          || $f =~ m{^crates/evolite-chain/src/(?:platform/outcome\.rs|spv/chain/(?:mod|identity_transfer_status)\.rs)$}
+          || $f eq "crates/evolite-local/src/history/journal.rs") {
+        $also{"credit-retry"} = 1;
+      }
       if ($f =~ m{^crates/evolite-ui/src/app/ui_tests/(\w+)\.rs$}
           && exists $tests{$1} && !$shared_test{$1}) {
         $changed_tests{$1} = 1;
@@ -104,6 +110,7 @@ commands() { # the lines on stdin -> cargo commands
       "tests: all") echo "cargo nextest run$nx -p evolite-ui -p evolite-ui-kit --features evolite-ui/dev-tools";;
       "tests: "*) echo "cargo nextest run$nx -p evolite-ui --features evolite-ui/dev-tools -E '${line#tests: }'";;
       "sweep: none") echo "# no word sweep";;
+      "also: credit-retry") echo "cargo nextest run$nx -p evolite-ui --features evolite-ui/dev-tools,evolite-ui/credit-test-transport -E 'test(/::credit_retry::/)'";;
       "also: "*) echo "cargo nextest run$nx -p ${line#also: }";;
       "sweep: "*)
         sweep=${line#sweep: }; screens=${sweep%% *}; screens=${screens#screens=}; langs=${sweep##*langs=}
@@ -127,6 +134,7 @@ self_test() {
 crates/evolite-ui/src/screens/send/fee.rs|sweep: screens=Activity,Overview,Send langs=*|token_actions
 crates/evolite-ui/src/screens/send/fee.rs|sweep: screens=Activity,Overview,Send langs=*|tests: all
 crates/evolite-ui/src/screens/tokens/actions.rs|sweep: screens=TokenPage,Tokens,Workshop langs=*|
+crates/evolite-core/src/real/ops/identity/credit_request.rs|also: credit-retry|also: evolite-setup
 crates/evolite-setup/src/main.rs|also: evolite-setup|
 crates/evolite-setup/src/main.rs|tests: none|
 crates/evolite-ui-kit/src/components/button.rs|tests: all|
