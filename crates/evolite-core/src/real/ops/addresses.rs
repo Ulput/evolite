@@ -5,7 +5,7 @@
 
 use crate::real::*;
 use evolite_api::address_plan::{AddressMove, AddressPlan, duffs_up, move_for, plan_to};
-use evolite_chain::chain::addresses::{AddressPaid, AddressPayee};
+use evolite_chain::chain::addresses::{AddressPaid, AddressPayee, inputs_sum, plan_inputs};
 
 /// Where a payment from the addresses goes, as read from what was typed.
 #[derive(Debug, PartialEq)]
@@ -285,8 +285,11 @@ impl Real {
                 // BUG-363 (code review 2026-12-02 H1): by the one rule (TECH-after-send-outcome).
                 // An error after the send is not «failed»: the addresses read again, proved,
                 // lower by what the payee receives show it done; else not known — kept, its late
-                // answer writes its line, and a repeat waits its quiet.
-                let held: u64 = credits_now.iter().sum();
+                // answer writes its line, and a repeat waits its quiet. Only the plan's inputs
+                // are read, before and after: another spend from the wallet's other addresses
+                // must not show this one done.
+                let inputs = plan_inputs(&plan, &balances);
+                let held = inputs_sum(&inputs, &balances);
                 let send = {
                     let (chain, wallet, keys) = (chain.clone(), wallet.clone(), keys.clone());
                     let (plan, balances) = (plan.clone(), balances.clone());
@@ -300,13 +303,7 @@ impl Real {
                     send,
                     sent::SEND_WAIT,
                     |e: &String| sent::refused_before(e),
-                    || async {
-                        chain
-                            .address_balances_now(&wallet)
-                            .await
-                            .ok()
-                            .map(|now| now.iter().map(|(_, c)| *c).sum::<u64>())
-                    },
+                    || async { chain.inputs_credits_proved(&inputs).await.ok() },
                     |now: &u64| sent::credits_down(Some(held), *now, plan.receives),
                 )
                 .await;
@@ -427,7 +424,7 @@ mod tests {
 
 #[cfg(test)]
 mod held_tests {
-    use super::held_duffs;
+    use super::*;
 
     /// BUG-141: the balance in the journal is whole duffs of all the addresses' credits,
     /// rounded down.
@@ -436,5 +433,52 @@ mod held_tests {
         assert_eq!(held_duffs(&[]), 0);
         assert_eq!(held_duffs(&[2_875_110_000]), 2_875_110);
         assert_eq!(held_duffs(&[1_999, 1_000]), 2);
+    }
+
+    /// A payment from the addresses is judged by its inputs alone. Its send failed and its
+    /// input holds what it held, while another address of the wallet went down by more than
+    /// the amount (another spend of the wallet): not shown done. Its input down by what the
+    /// payee receives: done. Credits come in on the input meanwhile: not shown. Mutant: the sum
+    /// of all the addresses again — red.
+    #[test]
+    fn a_payment_from_the_addresses_is_judged_by_its_inputs_alone() {
+        let (input, other) = (
+            PlatformAddress::P2pkh([1; 20]),
+            PlatformAddress::P2pkh([2; 20]),
+        );
+        let before = vec![(input, 5_000), (other, 9_000)];
+        let plan = AddressPlan {
+            inputs: vec![(0, 2_000)],
+            fee: 30,
+            fee_payer: Some(0),
+            receives: 2_000,
+        };
+        let inputs = plan_inputs(&plan, &before);
+        assert_eq!(inputs, vec![input]);
+        let held = inputs_sum(&inputs, &before);
+        assert_eq!(held, 5_000, "the input, not all the addresses");
+        let shown = |now: &[(PlatformAddress, u64)]| {
+            sent::credits_down(Some(held), inputs_sum(&inputs, now), plan.receives)
+        };
+        assert!(
+            !shown(&[(input, 5_000), (other, 6_000)]),
+            "another address went down: not this payment"
+        );
+        assert!(shown(&[(input, 2_970), (other, 9_000)]), "the input paid");
+        assert!(
+            !shown(&[(input, 3_500), (other, 9_000)]),
+            "credits came in on the input: not shown"
+        );
+        // The site reads only the inputs back, and holds only what they held.
+        let source = include_str!("addresses.rs").replace("\r\n", "\n");
+        let at = source.find("fn send_from_addresses(").unwrap_or(0);
+        let site = &source[at..source[at..]
+            .find("\n    }\n")
+            .map_or(source.len(), |e| at + e)];
+        assert!(
+            site.contains("let held = inputs_sum(&inputs, &balances);")
+                && site.contains("chain.inputs_credits_proved(&inputs)"),
+            "the site judges by all the addresses"
+        );
     }
 }
