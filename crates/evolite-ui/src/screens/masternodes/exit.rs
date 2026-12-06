@@ -57,6 +57,21 @@ impl Flow {
         };
     }
 
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(crate) fn arm_for_test(&mut self, ask: u64, path: PathBuf) {
+        *self = Self {
+            step: Step::Password,
+            ask,
+            waiting: true,
+            password: Secret::new("example".into()),
+            destination: Some(path),
+            ..Default::default()
+        };
+    }
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(crate) fn cleared_for_test(&self) -> bool {
+        self.step == Step::Closed && self.password.is_empty() && self.destination.is_none()
+    }
     fn request_review(&mut self, cx: &mut Ctx) {
         self.step = Step::Review;
         self.ask = ticket();

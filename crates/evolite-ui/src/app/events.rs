@@ -216,6 +216,21 @@ impl App {
     }
 
     fn on_snapshot(&mut self, ctx: &egui::Context, snapshot: &Snapshot) {
+        fn open_wallet(snapshot: &Snapshot) -> Option<&str> {
+            snapshot
+                .wallets
+                .iter()
+                .find(|wallet| wallet.open)
+                .map(|w| w.id.as_str())
+        }
+        if snapshot.vault != evolite_api::VaultState::Unlocked
+            || self.snapshot.as_ref().is_some_and(|previous| {
+                previous.network != snapshot.network
+                    || open_wallet(previous) != open_wallet(snapshot)
+            })
+        {
+            self.shared_exit = Default::default();
+        }
         self.follow_open_wallet(snapshot);
         self.follow_wallet_screens(ctx, snapshot);
         self.name_unnamed(snapshot);
@@ -440,6 +455,44 @@ impl App {
         // W10: a series on one copy, from the Collection's card.
         if !taken && let Some(form) = &mut self.collection.series {
             form.on_done(ask, result);
+        }
+    }
+}
+
+#[cfg(all(test, demo_core, feature = "dev-tools"))]
+mod shared_exit_events_tests {
+    use super::*;
+    #[test]
+    fn shared_exit_snapshot_invalidates_a_signed_reply_in_the_same_batch() {
+        let (_turn, mut kit) = super::super::ui_tests::demo_app("masternode-share", "en");
+        kit.run_steps(5);
+        let ctx = kit.ctx.clone();
+        let app = kit.state_mut();
+        let original = app.snapshot.clone().unwrap();
+        for lock in [true, false] {
+            app.hand_over(&ctx, &Event::Snapshot(Box::new(original.clone())));
+            let ask = 479;
+            let file =
+                std::env::temp_dir().join(format!("exit-late-{}-{lock}.hex", std::process::id()));
+            app.shared_exit.arm_for_test(ask, file.clone());
+            let mut changed = original.clone();
+            if lock {
+                changed.vault = evolite_api::VaultState::Locked;
+            } else {
+                changed
+                    .wallets
+                    .iter_mut()
+                    .find(|w| w.open)
+                    .unwrap()
+                    .id
+                    .push_str("-other");
+            }
+            app.hand_over(&ctx, &Event::Snapshot(Box::new(changed)));
+            app.hand_over(
+                &ctx,
+                &Event::SharedExitPrepared(ask, Ok(evolite_api::SharedExitFile(vec![1]))),
+            );
+            assert!(app.shared_exit.cleared_for_test() && !file.exists());
         }
     }
 }

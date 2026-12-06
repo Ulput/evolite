@@ -4419,5 +4419,35 @@ pub fn export_shared_exit(
     path: &std::path::Path,
     tx: &evolite_api::SharedExitFile,
 ) -> std::io::Result<()> {
-    evolite_local::json_file::write(path, evolite_common::hex(&tx.0).as_bytes())
+    use std::io::Write;
+    let dir = path
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    tmp.write_all(evolite_common::hex(&tx.0).as_bytes())?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod shared_exit_export_tests {
+    #[test]
+    fn shared_exit_replaces_only_the_chosen_path_even_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("exit.hex");
+        let neighbor = dir.path().join("exit.hex.tmp");
+        std::fs::write(&path, "old").unwrap();
+        std::fs::write(&neighbor, "keep me").unwrap();
+        let bytes = evolite_api::SharedExitFile(vec![0xaf, 0x01]);
+        super::export_shared_exit(&path, &bytes).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "af01");
+        assert_eq!(std::fs::read_to_string(&neighbor).unwrap(), "keep me");
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(super::export_shared_exit(&path, &bytes).is_err());
+        assert_eq!(std::fs::read_to_string(&neighbor).unwrap(), "keep me");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
 }
