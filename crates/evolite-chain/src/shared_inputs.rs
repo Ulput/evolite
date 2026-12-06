@@ -566,8 +566,13 @@ mod tests {
             height: 1_000,
         };
         let mut tx = tx;
-        let mut payload = payload_mut(&mut tx).clone();
-        let hash = crate::shared_consent::consent_hash(&tx, &payload).unwrap();
+        consent_to(&mut tx);
+        (tx, agreed)
+    }
+
+    fn consent_to(tx: &mut Transaction) {
+        let mut payload = payload_mut(tx).clone();
+        let hash = crate::shared_consent::consent_hash(tx, &payload).unwrap();
         payload.shared_collateral.as_mut().unwrap().join_sigs = [0x41, 0x21]
             .map(|n| {
                 let sig = dpp::secp256k1::ecdsa::RecoverableSignature::sign_ecdsa_recoverable(
@@ -581,8 +586,7 @@ mod tests {
                 key_wallet::dashcore::ecdsa::EcdsaRecSignature::from(raw)
             })
             .to_vec();
-        *payload_mut(&mut tx) = payload;
-        (tx, agreed)
+        *payload_mut(tx) = payload;
     }
 
     fn payload_mut(tx: &mut Transaction) -> &mut key_wallet::dashcore::blockdata::transaction::special_transaction::provider_registration::ProviderRegistrationPayload{
@@ -774,6 +778,7 @@ mod tests {
                 ..Default::default()
             })
             .to_vec();
+        consent_to(&mut tx);
         agreed.coins = vec![outpoint(3), outpoint(1), outpoint(2)];
         let checked = check_offer(&tx, &info, &agreed).unwrap();
         assert_eq!(
