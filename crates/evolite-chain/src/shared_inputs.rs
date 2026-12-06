@@ -445,10 +445,9 @@ mod tests {
     }
 
     fn owner(n: u8) -> key_wallet::dashcore::PubkeyHash {
-        use key_wallet::dashcore::hashes::Hash;
-        key_wallet::dashcore::PubkeyHash::hash(
-            &dpp::secp256k1::PublicKey::from_secret_key(&consent_key(n)).serialize(),
-        )
+        let public = dpp::secp256k1::PublicKey::from_secret_key(&consent_key(n)).serialize();
+        let hash = key_wallet::dashcore::hashes::hash160::Hash::hash(&public);
+        key_wallet::dashcore::PubkeyHash::from_byte_array(hash.to_byte_array())
     }
 
     const COIN: u64 = 100_000_000;
