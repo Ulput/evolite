@@ -143,10 +143,7 @@ pub struct Chain {
         Arc<std::sync::RwLock<std::collections::BTreeSet<key_wallet::dashcore::OutPoint>>>,
     /// FEAT-0071 M, R-4: the coins held for shared registrations not yet sent, with when
     /// ([`shared_reserve`]); read from its file when the store opens.
-    shared_reserved:
-        std::sync::RwLock<std::collections::BTreeMap<key_wallet::dashcore::OutPoint, u64>>,
-    /// The file of [`Self::shared_reserved`] for the store open.
-    shared_reserve_path: Mutex<Option<PathBuf>>,
+    shared_reserve: Mutex<Option<Arc<shared_reserve::Reserve>>>,
     /// The network's contracts kept on this computer (FEAT-0031 C5), opened with the store.
     contracts: Mutex<Option<Arc<crate::platform::contracts::ContractCache>>>,
     /// W7 «Given»: which model a Workshop copy is of — read once, kept (it never changes).
@@ -243,8 +240,7 @@ impl Default for Chain {
             persister: Mutex::new(None),
             frozen: Default::default(),
             collateral_outpoints: Default::default(),
-            shared_reserved: Default::default(),
-            shared_reserve_path: Default::default(),
+            shared_reserve: Default::default(),
             contracts: Mutex::new(None),
             instance_models: Mutex::new(std::collections::HashMap::new()),
             workshop_pictures: Mutex::new(Vec::new()),
@@ -764,6 +760,9 @@ impl Chain {
         &self,
         records: Arc<Vec<key_wallet::managed_account::transaction_record::TransactionRecord>>,
     ) {
+        if let Err(error) = self.reconcile_shared(&records) {
+            crate::diag::platform_failed("shared_reserve", &error);
+        }
         *self
             .stored_history
             .lock()
@@ -908,13 +907,14 @@ impl Chain {
             .as_ref()
             .err()
             .and_then(crate::store_refusal::refused);
+        self.load_shared_reserve(&paths.held_since)?;
         let persister = Arc::new(crate::store::Store::new(
             opened.map_err(|e| e.to_string())?,
             store.to_path_buf(),
         ));
         *self.persister.lock().unwrap_or_else(|e| e.into_inner()) = Some(persister.clone());
         *self.held_since.lock().unwrap_or_else(|e| e.into_inner()) = Some(paths.held_since.clone());
-        self.load_shared_reserve(&paths.held_since);
+
         let manager = Arc::new(PlatformWalletManager::new(
             Arc::new(sdk),
             persister,
@@ -1373,13 +1373,12 @@ impl Chain {
     /// collaterals of the wallet's nodes and (FEAT-0071 M, R-4) the coins held for a shared
     /// registration ([`shared_reserve`]).
     pub fn collateral(&self) -> crate::convert::Collateral {
-        let mut held = self
+        let collateral = self
             .collateral_outpoints
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        held.extend(self.shared_reserved());
-        crate::convert::Collateral::new(held)
+        crate::convert::Collateral::new(collateral).with_reserve(self.shared_reserved())
     }
 
     /// FEAT-0049 r1, r2: where a withdrawal to the wallet's own Core balance goes — the next
@@ -1504,10 +1503,30 @@ impl Chain {
         chosen: Option<&evolite_api::CoinChoice>,
         fee_rate: Option<u64>,
     ) -> Result<platform_wallet::SignedCoreTransaction, String> {
+        self.fund_with_collateral(
+            wallet,
+            keys,
+            recipients,
+            chosen,
+            fee_rate,
+            self.collateral(),
+        )
+        .await
+    }
+
+    async fn fund_with_collateral(
+        &self,
+        wallet: &PlatformWallet,
+        keys: &key_wallet::Wallet,
+        recipients: &[Recipient],
+        chosen: Option<&evolite_api::CoinChoice>,
+        fee_rate: Option<u64>,
+        collateral: crate::convert::Collateral,
+    ) -> Result<platform_wallet::SignedCoreTransaction, String> {
         use key_wallet::wallet::managed_wallet_info::coin_selection::SelectionStrategy;
         // The candidates are ours to give, and the accounts only keep the books (`true`): left to
         // itself the builder takes any coin marked locked, verified or not (BUG-111).
-        let collateral = crate::convert::collateral_for(self.collateral(), chosen);
+        let collateral = crate::convert::collateral_for(collateral, chosen);
         let coins = crate::convert::payable_coins(
             &wallet.state().await.core_wallet,
             |txid| self.instant_lock_verified(txid),
@@ -1528,7 +1547,8 @@ impl Chain {
                     .into_iter()
                     .map(|(u, _)| u)
                     .filter(|u| {
-                        !u.is_locked
+                        !collateral.guards(u)
+                            && !u.is_locked
                             && crate::convert::coin_is_final(
                                 u,
                                 |txid: &key_wallet::dashcore::Txid| {
@@ -1645,6 +1665,17 @@ impl Chain {
         let signed = self
             .funded_many(wallet, keys, recipients, chosen, fee_rate)
             .await?;
+        self.relay_payment(wallet, recipients, signed, fee_shown)
+            .await
+    }
+
+    async fn relay_payment(
+        &self,
+        wallet: &PlatformWallet,
+        recipients: &[Recipient],
+        signed: platform_wallet::SignedCoreTransaction,
+        fee_shown: Option<u64>,
+    ) -> Result<Paid, String> {
         // FEAT-0040 R-7 (AC-T-F4): the coins moved since the last look and the fee grew past
         // what it showed — not sent, the coins it reserved back at once.
         if fee_grew(signed.fee(), fee_shown) {
@@ -1690,6 +1721,10 @@ impl Chain {
         plan: &crate::mixed_pay::MixedPlan,
     ) -> Result<Paid, String> {
         use key_wallet::wallet::managed_wallet_info::transaction_building::AccountTypePreference;
+        let collateral = self.collateral();
+        if plan.coins.iter().any(|coin| collateral.guards(coin)) {
+            return Err("The selected coins are reserved".into());
+        }
         let rate = crate::mixed_pay::burning_rate(to, amount, plan)?;
         let builder = crate::mixed_pay::mixed_builder(to, amount, &plan.coins, rate);
         let signed = wallet

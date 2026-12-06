@@ -1,14 +1,5 @@
-//! FEAT-0071 M, R-4: the coins the wallet brought into a shared registration (DIP-0035) not yet
-//! sent. Their inputs are signed and in the coordinator's hands: spent elsewhere, the
-//! registration fails for everyone. So no payment takes them — they are held as a masternode's
-//! collateral is ([`crate::convert::Collateral`], FEAT-0070 R-4: left out at every build, not a
-//! flag) — until the person declines ([`Chain::decline_shared`]: the coins are paid back to the
-//! wallet, which voids the signatures given) or the registration is released.
-//!
-//! key-wallet's locks do not outlive a run, so the set is kept in `shared-reserve.json` beside
-//! `held-since.json` (outpoint → seconds since 1970 it was reserved) and read back when the
-//! store opens. A reservation that cannot be saved is refused: one lost at a restart would let
-//! the coins go to the next payment.
+//! Inputs already offered to a shared registration remain reserved across wallet openings.
+//! A self-return voids the old signatures only when the exact inputs are known spent in a block.
 
 use super::*;
 use key_wallet::dashcore::OutPoint;
@@ -24,16 +15,83 @@ fn now_secs() -> u64 {
         .unwrap_or_default() // default-ok: a clock before 1970 only stamps the reservation 0
 }
 
-/// The file's reservations, by outpoint. A row that is not an outpoint is left out; a file that
-/// does not read is set aside and journaled by `read_cache`, and holds nothing.
-pub(super) fn read(path: &std::path::Path) -> BTreeMap<OutPoint, u64> {
-    evolite_local::json_file::read_cache(path, |bytes| {
-        serde_json::from_slice::<BTreeMap<String, u64>>(bytes).ok()
-    })
-    .unwrap_or_default() // default-ok: no file yet, or one set aside: nothing reserved
-    .into_iter()
-    .filter_map(|(outpoint, since)| Some((outpoint.parse().ok()?, since)))
-    .collect()
+type Reservations = BTreeMap<OutPoint, u64>;
+
+pub(super) struct Reserve {
+    path: PathBuf,
+    coins: Mutex<Option<Reservations>>,
+}
+
+fn read(path: &std::path::Path) -> Result<Reservations, String> {
+    let bad = || "The shared registration reservations could not be read".to_string();
+    let bytes = match evolite_local::json_file::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // Older versions moved unreadable files aside. Missing after that is not new.
+            for entry in std::fs::read_dir(path.parent().ok_or_else(bad)?).map_err(|_| bad())? {
+                if entry
+                    .map_err(|_| bad())?
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("shared-reserve.json.unreadable-")
+                {
+                    return Err(bad());
+                }
+            }
+            return Ok(BTreeMap::new());
+        }
+        Err(_) => return Err(bad()),
+    };
+    serde_json::from_slice::<BTreeMap<OutPoint, u64>>(&bytes).map_err(|_| bad())
+}
+
+impl Reserve {
+    fn at(path: PathBuf) -> Arc<Self> {
+        use std::sync::{OnceLock, Weak};
+        static FILES: OnceLock<Mutex<BTreeMap<PathBuf, Weak<Reserve>>>> = OnceLock::new();
+        let mut files = FILES
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        files.retain(|_, r| r.strong_count() > 0);
+        if let Some(r) = files.get(&path).and_then(Weak::upgrade) {
+            return r;
+        }
+        let reserve = Arc::new(Self {
+            path: path.clone(),
+            coins: Mutex::new(None),
+        });
+        files.insert(path, Arc::downgrade(&reserve));
+        reserve
+    }
+
+    fn reload(&self) -> Result<(), String> {
+        let mut coins = self.coins.lock().unwrap_or_else(|e| e.into_inner());
+        match read(&self.path) {
+            Ok(restored) => {
+                *coins = Some(restored);
+                Ok(())
+            }
+            Err(error) => {
+                *coins = None;
+                Err(error)
+            }
+        }
+    }
+
+    fn change(&self, apply: impl FnOnce(&mut Reservations)) -> Result<(), String> {
+        let mut lock = self.coins.lock().unwrap_or_else(|e| e.into_inner());
+        let current = lock
+            .as_mut()
+            .ok_or("Shared registration reservations unavailable")?;
+        let mut next = current.clone();
+        apply(&mut next);
+        if *current != next {
+            save(&self.path, &next)?;
+            *current = next;
+        }
+        Ok(())
+    }
 }
 
 fn save(path: &std::path::Path, reserved: &BTreeMap<OutPoint, u64>) -> Result<(), String> {
@@ -46,7 +104,7 @@ fn save(path: &std::path::Path, reserved: &BTreeMap<OutPoint, u64>) -> Result<()
 
 /// The coin choice that declines: every reserved coin, all of it, to the wallet itself — a
 /// collateral on purpose, since that is how the reserved coins are held.
-pub fn decline_choice(coins: &BTreeSet<OutPoint>) -> evolite_api::CoinChoice {
+fn decline_choice(coins: &BTreeSet<OutPoint>) -> evolite_api::CoinChoice {
     evolite_api::CoinChoice::Within {
         coins: coins.iter().map(ToString::to_string).collect(),
         all: true,
@@ -54,89 +112,89 @@ pub fn decline_choice(coins: &BTreeSet<OutPoint>) -> evolite_api::CoinChoice {
     }
 }
 
-/// What «Decline» pays back: the reserved `coins`, all of them, to `to` (the wallet's own
-/// address); `amount` is what they hold less the fee, as «Max» counts it
+/// All reserved coins to pay back to a newly derived address of this wallet.
+/// `amount` is what they hold less the fee, as «Max» counts it
 /// (`evolite_api::coin_plan::max_of`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decline {
     pub coins: BTreeSet<OutPoint>,
-    pub to: Address,
     pub amount: u64,
 }
 
-/// Whether `coins` may be declined: some, and every one reserved.
-fn declinable(coins: &BTreeSet<OutPoint>, reserved: &BTreeSet<OutPoint>) -> bool {
-    !coins.is_empty() && coins.is_subset(reserved)
+fn exact_return(
+    tx: &key_wallet::dashcore::Transaction,
+    coins: &BTreeSet<OutPoint>,
+    destination: &key_wallet::dashcore::ScriptBuf,
+) -> bool {
+    let spent: BTreeSet<_> = tx.input.iter().map(|input| input.previous_output).collect();
+    !coins.is_empty()
+        && tx.input.len() == coins.len()
+        && &spent == coins
+        && tx.output.len() == 1
+        && &tx.output[0].script_pubkey == destination
 }
 
 impl Chain {
-    /// At the store's opening: the reservations kept beside `held_since`.
-    pub(super) fn load_shared_reserve(&self, held_since: &std::path::Path) {
-        let path = held_since.with_file_name(FILE);
+    pub(super) fn load_shared_reserve(&self, held_since: &std::path::Path) -> Result<(), String> {
+        let file = Reserve::at(held_since.with_file_name(FILE));
+        let result = file.reload();
         *self
-            .shared_reserved
-            .write()
-            .unwrap_or_else(|e| e.into_inner()) = read(&path);
-        *self
-            .shared_reserve_path
+            .shared_reserve
             .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(path);
+            .unwrap_or_else(|e| e.into_inner()) = Some(file);
+        result
     }
 
-    /// FEAT-0071 M, R-4: `coins` held for a shared registration — no payment takes them until
-    /// [`Self::release_shared`] or [`Self::decline_shared`]. Saved first: refused, nothing
-    /// held, when the file cannot be written or no store is open.
+    fn reserve_file(&self) -> Option<Arc<Reserve>> {
+        self.shared_reserve
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
     pub fn reserve_shared(&self, coins: &BTreeSet<OutPoint>) -> Result<(), String> {
-        self.change_shared(|reserved| {
-            let now = now_secs();
-            for coin in coins {
-                reserved.entry(*coin).or_insert(now);
+        self.reserve_file()
+            .ok_or("No wallet store open")?
+            .change(|reserved| {
+                let now = now_secs();
+                for coin in coins {
+                    reserved.entry(*coin).or_insert(now);
+                }
+            })
+    }
+
+    pub(super) fn shared_reserved(&self) -> Option<BTreeSet<OutPoint>> {
+        let Some(file) = self.reserve_file() else {
+            return Some(BTreeSet::new());
+        };
+        file.coins
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|coins| coins.keys().copied().collect())
+    }
+
+    pub(super) fn reconcile_shared(
+        &self,
+        records: &[key_wallet::managed_account::transaction_record::TransactionRecord],
+    ) -> Result<(), String> {
+        let Some(file) = self.reserve_file() else {
+            return Ok(());
+        };
+        file.change(|reserved| {
+            if reserved.is_empty() {
+                return;
+            }
+            for record in records.iter().filter(|r| r.context.block_info().is_some()) {
+                for input in &record.transaction.input {
+                    reserved.remove(&input.previous_output);
+                }
             }
         })
     }
 
-    /// `coins` held no more (the registration is in a block, or the coins were paid back).
-    pub fn release_shared(&self, coins: &BTreeSet<OutPoint>) -> Result<(), String> {
-        self.change_shared(|reserved| reserved.retain(|coin, _| !coins.contains(coin)))
-    }
-
-    /// The coins held for shared registrations.
-    pub fn shared_reserved(&self) -> BTreeSet<OutPoint> {
-        self.shared_reserved
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .keys()
-            .copied()
-            .collect()
-    }
-
-    /// The reservations changed by `change`, saved, then kept in memory: when the save fails the
-    /// memory stays as it was.
-    fn change_shared(
-        &self,
-        change: impl FnOnce(&mut BTreeMap<OutPoint, u64>),
-    ) -> Result<(), String> {
-        let path = self
-            .shared_reserve_path
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let path = path.as_ref().ok_or("No wallet store open")?;
-        let mut kept = self
-            .shared_reserved
-            .write()
-            .unwrap_or_else(|e| e.into_inner());
-        let mut next = kept.clone();
-        change(&mut next);
-        save(path, &next)?;
-        *kept = next;
-        Ok(())
-    }
-
-    /// FEAT-0071 M, R-4 «Decline»: the reserved coins paid back to the wallet in one
-    /// transaction, which spends the inputs the coordinator holds signatures for: the
-    /// registration can no longer use them. Then they are reserved no more — also when the
-    /// answer is unclear, since our own spend of them is out. Only reserved coins: one not
-    /// reserved is refused, nothing sent.
+    /// The wallet derives the sole recipient itself. Relay or a lost response leaves the
+    /// reservation in place until the wallet records the exact input spent in a block.
     pub async fn decline_shared(
         &self,
         wallet: &PlatformWallet,
@@ -144,23 +202,26 @@ impl Chain {
         decline: &Decline,
         fees: (Option<u64>, Option<u64>),
     ) -> Result<Paid, String> {
-        if !declinable(&decline.coins, &self.shared_reserved()) {
-            return Err("Only coins held for a shared masternode can be declined".into());
-        }
+        let collateral = self.collateral().for_self_return(&decline.coins)?;
+        let to=self.own_change_address(wallet).await?.parse::<key_wallet::dashcore::Address<key_wallet::dashcore::address::NetworkUnchecked>>().map_err(|e|e.to_string())?.require_network(crate::network::dash()).map_err(|e|e.to_string())?;
+        let recipient = [Recipient {
+            to,
+            amount: decline.amount,
+            all: true,
+        }];
         let choice = decline_choice(&decline.coins);
-        let paid = self
-            .pay(
-                wallet,
-                keys,
-                &decline.to,
-                decline.amount,
-                Some(&choice),
-                fees,
-            )
+        let signed = self
+            .fund_with_collateral(wallet, keys, &recipient, Some(&choice), fees.0, collateral)
             .await?;
-        // The coins are spent by our own transaction: held or not, no payment takes them now.
-        let _ = self.release_shared(&decline.coins);
-        Ok(paid)
+        if !exact_return(
+            signed.transaction(),
+            &decline.coins,
+            &recipient[0].to.script_pubkey(),
+        ) {
+            wallet.core().abandon_transaction(&signed).await;
+            return Err("The shared registration return changed".into());
+        }
+        self.relay_payment(wallet, &recipient, signed, fees.1).await
     }
 }
 
@@ -180,7 +241,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let chain = Chain::default();
-        chain.load_shared_reserve(&dir.join("held-since.json"));
+        chain
+            .load_shared_reserve(&dir.join("held-since.json"))
+            .unwrap();
         (chain, dir)
     }
 
@@ -198,15 +261,51 @@ mod tests {
         assert!(!held(&chain, &coin(3)));
 
         let again = Chain::default();
-        again.load_shared_reserve(&dir.join("held-since.json"));
-        assert_eq!(again.shared_reserved(), coins, "after a restart");
+        again
+            .load_shared_reserve(&dir.join("held-since.json"))
+            .unwrap();
+        assert_eq!(
+            again.shared_reserved(),
+            Some(coins.clone()),
+            "after a restart"
+        );
         assert!(held(&again, &coin(2)));
 
-        again.release_shared(&BTreeSet::from([coin(1)])).unwrap();
+        use key_wallet::transaction_checking::{BlockInfo, TransactionContext};
+        let spend = key_wallet::dashcore::Transaction {
+            version: 2,
+            lock_time: 0,
+            input: vec![key_wallet::dashcore::TxIn {
+                previous_output: coin(1),
+                ..Default::default()
+            }],
+            output: vec![],
+            special_transaction_payload: None,
+        };
+        let mut record = key_wallet::managed_account::transaction_record::TransactionRecord::new(
+            spend,
+            key_wallet::account::AccountType::ProviderOwnerKeys,
+            TransactionContext::Mempool,
+            key_wallet::transaction_checking::transaction_router::TransactionType::Standard,
+            key_wallet::managed_account::transaction_record::TransactionDirection::Outgoing,
+            vec![],
+            vec![],
+            0,
+        );
+        again.set_stored_history(Arc::new(vec![record.clone()]));
+        assert_eq!(again.shared_reserved(), Some(coins));
+        record.context = TransactionContext::InBlock(BlockInfo::new(
+            100,
+            key_wallet::dashcore::BlockHash::from_byte_array([2; 32]),
+            123,
+        ));
+        again.set_stored_history(Arc::new(vec![record]));
         assert!(!held(&again, &coin(1)) && held(&again, &coin(2)));
         let third = Chain::default();
-        third.load_shared_reserve(&dir.join("held-since.json"));
-        assert_eq!(third.shared_reserved(), BTreeSet::from([coin(2)]));
+        third
+            .load_shared_reserve(&dir.join("held-since.json"))
+            .unwrap();
+        assert_eq!(third.shared_reserved(), Some(BTreeSet::from([coin(2)])));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -223,7 +322,7 @@ mod tests {
         // The file's place taken by a folder: the save fails.
         std::fs::create_dir_all(dir.join(FILE)).unwrap();
         assert!(chain.reserve_shared(&BTreeSet::from([coin(1)])).is_err());
-        assert!(chain.shared_reserved().is_empty());
+        assert_eq!(chain.shared_reserved(), Some(BTreeSet::new()));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -242,11 +341,72 @@ mod tests {
         chosen.sort();
         assert_eq!(chosen, vec![coin(1).to_string(), coin(2).to_string()]);
         let reserved = BTreeSet::from([coin(1), coin(2), coin(3)]);
-        assert!(declinable(&coins, &reserved));
+        let held = crate::convert::Collateral::default().with_reserve(Some(reserved));
+        let ordinary = crate::convert::collateral_for(held.clone(), Some(&choice));
+        assert!(ordinary.guards_outpoint(&coin(1), 1000));
+        assert!(held.clone().for_self_return(&BTreeSet::new()).is_err());
         assert!(
-            !declinable(&BTreeSet::from([coin(4)]), &reserved),
-            "not reserved"
+            held.clone()
+                .for_self_return(&BTreeSet::from([coin(4)]))
+                .is_err()
         );
-        assert!(!declinable(&BTreeSet::new(), &reserved), "nothing");
+        let declining =
+            crate::convert::collateral_for(held.for_self_return(&coins).unwrap(), Some(&choice));
+        assert!(!declining.guards_outpoint(&coin(1), 1000));
+        assert!(declining.guards_outpoint(&coin(3), 1000));
+    }
+
+    #[test]
+    fn only_a_return_to_the_derived_address_with_all_reserved_inputs_can_relay() {
+        use key_wallet::dashcore::{ScriptBuf, Transaction, TxIn, TxOut};
+        let destination = ScriptBuf::from_bytes(vec![0x51]);
+        let coins = BTreeSet::from([coin(1), coin(2)]);
+        let mut tx = Transaction {
+            version: 2,
+            lock_time: 0,
+            input: coins
+                .iter()
+                .map(|o| TxIn {
+                    previous_output: *o,
+                    ..Default::default()
+                })
+                .collect(),
+            output: vec![TxOut {
+                value: 1000,
+                script_pubkey: destination.clone(),
+            }],
+            special_transaction_payload: None,
+        };
+        assert!(exact_return(&tx, &coins, &destination));
+        assert!(!exact_return(&tx, &coins, &ScriptBuf::new()));
+        tx.input[0].previous_output = coin(2);
+        assert!(!exact_return(&tx, &coins, &destination));
+    }
+
+    #[test]
+    fn unreadable_reservations_fail_closed_across_opens() {
+        let (chain, dir) = chain_in("corrupt");
+        let primary = dir.join(FILE);
+        let held = dir.join("held-since.json");
+        for bad in [b"broken".as_slice(), br#"{"bad-outpoint":5}"#] {
+            std::fs::write(&primary, bad).unwrap();
+            let reopened = Chain::default();
+            assert!(reopened.load_shared_reserve(&held).is_err());
+            assert!(reopened.reserve_shared(&BTreeSet::from([coin(1)])).is_err());
+            for view in [&chain, &reopened] {
+                assert!(
+                    view.collateral()
+                        .allowing([coin(1)])
+                        .guards_outpoint(&coin(1), 10)
+                );
+            }
+            assert_eq!(std::fs::read(&primary).unwrap(), bad);
+        }
+        std::fs::rename(&primary, dir.join("shared-reserve.json.unreadable-1")).unwrap();
+        assert!(chain.load_shared_reserve(&held).is_err());
+        std::fs::write(&primary, b"{}").unwrap();
+        chain.load_shared_reserve(&held).unwrap();
+        assert!(!chain.collateral().guards_outpoint(&coin(1), 10));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

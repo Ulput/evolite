@@ -1486,6 +1486,8 @@ pub fn looks_like_collateral(duffs: u64) -> bool {
 /// build, never kept as a flag on the coin: a lock does not outlive a restart or a rescan.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Collateral {
+    reserved: std::collections::BTreeSet<key_wallet::dashcore::OutPoint>,
+    reserve_unreadable: bool,
     known: std::collections::BTreeSet<key_wallet::dashcore::OutPoint>,
     allowed: std::collections::BTreeSet<key_wallet::dashcore::OutPoint>,
 }
@@ -1494,8 +1496,32 @@ impl Collateral {
     pub fn new(known: std::collections::BTreeSet<key_wallet::dashcore::OutPoint>) -> Self {
         Self {
             known,
-            allowed: Default::default(),
+            ..Default::default()
         }
+    }
+
+    pub(crate) fn with_reserve(
+        mut self,
+        reserved: Option<std::collections::BTreeSet<key_wallet::dashcore::OutPoint>>,
+    ) -> Self {
+        self.reserve_unreadable = reserved.is_none();
+        self.reserved = reserved.unwrap_or_default();
+        self
+    }
+
+    pub(super) fn for_self_return(
+        mut self,
+        coins: &std::collections::BTreeSet<key_wallet::dashcore::OutPoint>,
+    ) -> Result<Self, String> {
+        if self.reserve_unreadable || coins.is_empty() || !coins.is_subset(&self.reserved) {
+            return Err("The coins are not reserved for a shared registration".into());
+        }
+        self.reserved.retain(|p| !coins.contains(p));
+        Ok(self)
+    }
+
+    fn reserved(&self, outpoint: &key_wallet::dashcore::OutPoint) -> bool {
+        self.reserve_unreadable || self.reserved.contains(outpoint)
     }
 
     /// The same, with `chosen` taken on purpose (`CoinChoice`'s `allowed`).
@@ -1509,12 +1535,20 @@ impl Collateral {
 
     /// Whether `outpoint` of `duffs` holds a node up: a known collateral or one that looks like it.
     pub fn holds(&self, outpoint: &key_wallet::dashcore::OutPoint, duffs: u64) -> bool {
-        self.known.contains(outpoint) || looks_like_collateral(duffs)
+        self.reserved(outpoint) || self.known.contains(outpoint) || looks_like_collateral(duffs)
     }
 
     /// Whether a payment must leave `utxo` alone: it holds a node up and was not chosen on purpose.
     pub fn guards(&self, utxo: &key_wallet::Utxo) -> bool {
-        !self.allowed.contains(&utxo.outpoint) && self.holds(&utxo.outpoint, utxo.value())
+        self.guards_outpoint(&utxo.outpoint, utxo.value())
+    }
+
+    pub(crate) fn guards_outpoint(
+        &self,
+        outpoint: &key_wallet::dashcore::OutPoint,
+        value: u64,
+    ) -> bool {
+        self.reserved(outpoint) || (!self.allowed.contains(outpoint) && self.holds(outpoint, value))
     }
 }
 
