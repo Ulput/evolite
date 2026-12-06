@@ -27,8 +27,10 @@ pub mod key_plan;
 pub mod lock_coins;
 pub mod message;
 pub mod passphrase;
+pub mod receive;
 pub mod retry;
 pub mod series;
+pub mod snapshot;
 /// Platform tokens (FEAT-0019).
 pub mod tokens;
 /// What the Workshop reads (FEAT-0038 item 2, FEAT-0031 stage 1).

@@ -2,6 +2,7 @@
 //! (AC-A2), a new collection checked before the password and made with one (AC-A4), and its
 //! page (W4).
 
+use super::smallest_window::startup_frame;
 use super::*;
 
 /// Types `text` into the field named `label`: focused first, as a person clicks into it.
@@ -593,7 +594,12 @@ fn a_stopped_series_can_be_continued_from_the_model_page() {
     let (_turn, mut kit) = demo_app("workshop-model-page", "en");
     // What the page asked for when it opened (the sales, BUG-314) has come: a snapshot after the
     // edit would take the plate away before «Continue» is pressed.
-    settle(&mut kit);
+    startup_frame(
+        &mut kit,
+        "workshop-model-page",
+        egui::vec2(1024., 768.),
+        settle,
+    );
     show_wallet_edited(
         &mut kit,
         4,
@@ -849,8 +855,22 @@ fn a_visit_after_a_minute_reads_the_sales_again() {
     let read_at = |kit: &Kit| kit.state().workshop.sales_read_at();
     let time = |kit: &Kit| kit.ctx.input(|i| i.time);
     open_model(&mut kit);
-    wait_for(&mut kit, "the sales read", |kit| read_at(kit).is_some());
-    settle(&mut kit);
+    let model_ready = |k: &Kit| {
+        let w = &k.state().workshop;
+        matches!(&w.page, crate::screens::workshop::Page::Model { contract, model }
+            if contract == DEMO_CONTRACT && model == DEMO_MODEL)
+            && w.word_page_ready(
+                k.state()
+                    .snapshot
+                    .as_ref()
+                    .and_then(|s| s.wallet.as_ref())
+                    .and_then(|w| w.identity.as_ref())
+                    .map(|i| i.id.as_str()),
+            )
+    };
+    super::smallest_window::action_frame(&mut kit, "the model's sales and counts", |k| {
+        read_at(k).is_some() && model_ready(k)
+    });
     let first = read_at(&kit);
     back(&mut kit);
     open_model(&mut kit);
@@ -869,8 +889,9 @@ fn a_visit_after_a_minute_reads_the_sales_again() {
     assert_eq!(read_at(&kit), first, "staying on the page reads nothing");
     back(&mut kit);
     open_model(&mut kit);
-    wait_for(&mut kit, "the sales read again", |kit| read_at(kit) > first);
-    settle(&mut kit);
+    super::smallest_window::action_frame(&mut kit, "the reopened model's sales and counts", |k| {
+        read_at(k) > first && model_ready(k)
+    });
     assert_eq!(
         kit.state().workshop.sold_read(DEMO_CONTRACT, DEMO_MODEL),
         Some(Some(1)),
@@ -1192,7 +1213,7 @@ fn a_running_series_holds_the_price_actions() {
 fn a_take_off_opened_before_the_copies_are_read_keeps_its_price() {
     let (_turn, mut kit) = demo_app("workshop-unprice", "en");
     wait_for_plan(&mut kit, "2 records");
-    settle(&mut kit);
+    settled_preset(&mut kit, "workshop-unprice", egui::vec2(1024., 768.));
     assert!(
         kit.query_by_role_and_label(Role::Button, "Sign and take off 2")
             .is_some(),

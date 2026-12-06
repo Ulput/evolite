@@ -167,7 +167,12 @@ pub fn load_wallet(data_dir: &Path, id: &str, app: &Prefs) -> Option<Prefs> {
 /// older build. With neither, nothing is written: the common file comes with the first change.
 /// With `--data-dir` the common folder is the network's (`common == network_dir`): its file is
 /// read whole, as before.
-pub fn app_prefs(common: &Path, network_dir: &Path, other_dir: Option<&Path>) -> Prefs {
+pub fn app_prefs(
+    common: &Path,
+    network_dir: &Path,
+    other_dir: Option<&Path>,
+    migrate: bool,
+) -> Prefs {
     let file = path(common);
     if common == network_dir || file.exists() {
         return load(&file);
@@ -180,7 +185,7 @@ pub fn app_prefs(common: &Path, network_dir: &Path, other_dir: Option<&Path>) ->
         return Prefs::default();
     };
     let (app, _) = split(&load(&old));
-    if let Err(e) = save(&file, &app) {
+    if migrate && let Err(e) = save(&file, &app) {
         eprintln!("settings not moved to the common folder: {e}");
     }
     app
@@ -382,7 +387,13 @@ mod tests {
         };
         save(&path(&testnet), &old).unwrap();
         let before = std::fs::read(path(&testnet)).unwrap();
-        let app = app_prefs(&common, &testnet, Some(&mainnet));
+        let preview = app_prefs(&common, &testnet, Some(&mainnet), false);
+        assert_eq!(preview.lang.as_deref(), Some("en"));
+        assert!(
+            !path(&common).exists(),
+            "opening a snapshot must not migrate settings"
+        );
+        let app = app_prefs(&common, &testnet, Some(&mainnet), true);
         assert_eq!(
             (app.theme.as_deref(), app.lang.as_deref()),
             (Some("light"), Some("en"))
@@ -404,14 +415,14 @@ mod tests {
         };
         save(&path(&mainnet), &dark).unwrap();
         assert_eq!(
-            app_prefs(&common, &mainnet, Some(&testnet))
+            app_prefs(&common, &mainnet, Some(&testnet), true)
                 .theme
                 .as_deref(),
             Some("light")
         );
         // With --data-dir the common folder is that folder: the file is the one it had.
         assert_eq!(
-            app_prefs(&testnet, &testnet, None).lock_after,
+            app_prefs(&testnet, &testnet, None, true).lock_after,
             Some(5),
             "read whole, as before"
         );
@@ -434,7 +445,7 @@ mod tests {
             root.join("evolite-mainnet"),
         );
         assert_eq!(
-            app_prefs(&common, &mainnet, Some(&testnet)),
+            app_prefs(&common, &mainnet, Some(&testnet), true),
             Prefs::default()
         );
         assert!(!path(&common).exists(), "nothing found: nothing written");
@@ -444,7 +455,7 @@ mod tests {
         };
         save(&path(&testnet), &old).unwrap();
         assert_eq!(
-            app_prefs(&common, &mainnet, Some(&testnet))
+            app_prefs(&common, &mainnet, Some(&testnet), true)
                 .theme
                 .as_deref(),
             Some("light"),

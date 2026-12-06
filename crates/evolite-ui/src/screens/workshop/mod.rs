@@ -203,6 +203,55 @@ pub(super) const SALES_AGAIN: f64 = 60.0;
 
 impl WorkshopState {
     /// [`evolite_api::Event::Workshop`]: kept when it is for what was asked.
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(crate) fn word_read_pending(&self) -> bool {
+        self.sales_asked.asking
+            || self.counts_asked.values().any(|r| r.asking)
+            || self.given_asked.values().any(|r| r.asking)
+            || self.instances.values().any(|page| page.retry.asking)
+            || match self.page {
+                Page::New => self.new.word_plan_pending(),
+                Page::NewModel(_) => self.model.word_plan_pending(),
+                _ => self.series.as_ref().is_some_and(|s| s.word_plan_pending()),
+            }
+    }
+
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(crate) fn word_page_ready(&self, identity: Option<&str>) -> bool {
+        let Some(Ok(collections)) = &self.collections else {
+            return false;
+        };
+        if self.identity.as_deref() != identity || self.scroll_to_actions {
+            return false;
+        }
+        match &self.page {
+            Page::Home => true,
+            Page::New => self.new.word_plan_ready(),
+            Page::NewModel(_) => !self.model.fitting && self.model.word_plan_ready(),
+            Page::Collection(contract) => collections
+                .iter()
+                .find(|c| &c.contract == contract)
+                .is_some_and(|c| {
+                    c.models
+                        .iter()
+                        .all(|m| self.counts.contains_key(&(contract.clone(), m.id.clone())))
+                }),
+            Page::Model { contract, model } => {
+                let key = (contract.clone(), model.clone());
+                self.sales_answered
+                    && self.counts.contains_key(&key)
+                    && self.given.contains_key(&key)
+                    && !self.given_wait.contains_key(&key)
+                    && [true, false].into_iter().all(|sale| {
+                        self.instances
+                            .get(&(contract.clone(), model.clone(), sale))
+                            .is_some_and(|r| r.done)
+                    })
+                    && self.series.as_ref().is_none_or(|s| s.word_plan_ready())
+            }
+        }
+    }
+
     pub fn on_read(&mut self, ask: &WorkshopAsk, result: &Result<WorkshopRead, CoreError>) {
         match (ask, result) {
             (WorkshopAsk::Collections, Ok(WorkshopRead::Collections(all))) => {

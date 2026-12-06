@@ -55,6 +55,8 @@ mod notify;
 mod payment_uri;
 mod phrase_warning;
 mod prefs;
+#[cfg(feature = "dev-tools")]
+mod presets;
 mod private_dir;
 mod qr_scan;
 mod relaunch;
@@ -102,6 +104,11 @@ fn main() {
         );
     }
     let args: Vec<String> = std::env::args().collect();
+    #[cfg(feature = "dev-tools")]
+    if args.iter().any(|arg| arg == "--list-presets") {
+        print!("{}", presets::markdown());
+        return;
+    }
     let launch = cli::Launch::from_args(&args);
     let lang = launch.lang.unwrap_or_else(i18n::system);
     // A data folder made now is its owner's alone, wherever --data-dir puts it — before the

@@ -339,19 +339,22 @@ fn a_groups_actions_say_they_are_not_there_yet() {
 fn open_djembe(kit: &mut Kit) {
     kit.get_by_role_and_label(Role::Button, "Djembe · ×3")
         .click();
-    let shown = |kit: &Kit| has_text(kit, "COPIES");
-    for _ in 0..200 {
-        if shown(kit) {
-            return;
-        }
-        kit.step();
-        std::thread::sleep(std::time::Duration::from_millis(5));
+    kit.step();
+    wait_for_frame(kit, "the Djembe selection", |k| {
+        let app = k.state();
+        app.snapshot
+            .as_ref()
+            .and_then(|s| s.wallet.as_ref())
+            .and_then(|w| w.nfts.get(app.collection.selected))
+            .is_some_and(|n| n.name.starts_with("Djembe"))
+    });
+    if !has_text(kit, "COPIES") {
+        let buttons: Vec<String> = kit
+            .query_all_by_role(Role::Button)
+            .filter_map(|n| n.accesskit_node().label())
+            .collect();
+        panic!("no group card; buttons: {buttons:?}");
     }
-    let buttons: Vec<String> = kit
-        .query_all_by_role(Role::Button)
-        .filter_map(|n| n.accesskit_node().label())
-        .collect();
-    panic!("no group card; buttons: {buttons:?}");
 }
 
 /// BUG-308 r1 (Should): a group of the shown identity's own model says where one copy can be

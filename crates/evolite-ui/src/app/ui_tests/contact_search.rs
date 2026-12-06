@@ -34,7 +34,7 @@ fn grown(total: usize) -> impl Fn(&mut evolite_api::Wallet) {
 
 fn contacts_grown(total: usize) -> (std::sync::MutexGuard<'static, ()>, Kit) {
     let (turn, mut kit) = demo_app("contacts", "en");
-    settle(&mut kit);
+    settled_preset(&mut kit, "contacts", egui::vec2(1024., 768.));
     show_wallet_edited(&mut kit, 2, "the contacts", grown(total), |_| true);
     (turn, kit)
 }

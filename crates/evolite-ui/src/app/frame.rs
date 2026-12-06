@@ -60,7 +60,7 @@ impl App {
         theme::fonts_applied();
         let fonts = (crate::i18n::current(), theme::take_name_fonts());
         if fonts != self.fonts {
-            theme::install_fonts(ui.ctx(), fonts.0, fonts.1);
+            super::install_app_fonts(ui.ctx(), fonts.0, fonts.1);
             self.fonts = fonts;
             ui.ctx().request_repaint();
         }
@@ -243,13 +243,13 @@ impl App {
         // FEAT-0004 FR-7: the threshold and the fees every spend's flow judges by this frame.
         crate::components::set_large_rule(snapshot);
         // FEAT-0004 B: the open wallet's pause for every spend's password field this frame.
+        #[cfg(feature = "dev-tools")]
+        let now = self.dev.frozen_now.unwrap_or_else(chrono::Local::now);
+        #[cfg(not(feature = "dev-tools"))]
+        let now = chrono::Local::now();
         crate::components::set_pause(
             ui.ctx(),
-            crate::components::open_wallet_pause(
-                snapshot,
-                &mut self.spend_pause,
-                chrono::Local::now().timestamp(),
-            ),
+            crate::components::open_wallet_pause(snapshot, &mut self.spend_pause, now.timestamp()),
         );
         // Mainnet: a band over every screen, so real money is never taken for test coins (N3).
         if snapshot.network == evolite_api::Network::Mainnet {
@@ -965,6 +965,10 @@ impl App {
 
     fn send_commands(&mut self, commands: Vec<Command>) {
         for command in commands {
+            #[cfg(all(test, demo_core, feature = "dev-tools"))]
+            if matches!(command, Command::FindMyTokens) {
+                self.word_replies.token_search_requested = true;
+            }
             // `--screen names-offline`: a network that never answers the suggestions.
             #[cfg(feature = "dev-tools")]
             if self.dev.names_offline && matches!(command, Command::SuggestNames { .. }) {

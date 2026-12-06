@@ -9,6 +9,8 @@ extern crate evolite_common;
 
 #[cfg(test)]
 mod layers_tests;
+#[cfg(test)]
+mod snapshot_tests;
 
 use evolite_api::*;
 use evolite_art::Artist;
@@ -47,6 +49,42 @@ fn refused(password: &Password) -> bool {
     password.expose().is_empty() || password.expose() == WRONG_PASSWORD
 }
 
+/// Keep the identity picker and the selected and combined balances in sync after a write.
+fn change_credits(
+    balances: &mut Balances,
+    identity: &mut IdentityChoice,
+    selected: bool,
+    delta: Duffs,
+) {
+    let applied = match &mut identity.credits {
+        Some(credits) => {
+            let previous = *credits;
+            *credits = previous.saturating_add(delta).max(0);
+            *credits - previous
+        }
+        None => delta,
+    };
+    if selected {
+        balances.credits = identity
+            .credits
+            .unwrap_or_else(|| balances.credits.saturating_add(applied).max(0));
+    }
+    balances.all_credits = balances.all_credits.saturating_add(applied).max(0);
+}
+
+fn spend_selected_credits(
+    balances: &mut Balances,
+    identities: &mut [IdentityChoice],
+    selected: Option<&Identity>,
+    cost: Duffs,
+) {
+    if let Some(row) =
+        selected.and_then(|selected| identities.iter_mut().find(|row| row.id == selected.id))
+    {
+        change_credits(balances, row, true, -cost);
+    }
+}
+
 /// `duffs` arrive on the demo's Platform address (FEAT-0015 stage 2): on its largest input,
 /// as one address of the wallet.
 fn credit_address(wallet: &mut Wallet, duffs: Duffs) {
@@ -69,6 +107,7 @@ const DEMO_CHECK: [(usize, [&str; 3], usize); 4] = [
 
 mod answers;
 mod demo;
+pub mod scenario;
 /// TECH-bug-prevention (г): the 300 coins of the many-coins presets.
 pub use demo::{MANY_COINS, MANY_COINS_MIXING, MANY_COINS_ROUNDS, many_coin_outpoint, many_coins};
 mod tokens;
@@ -84,6 +123,8 @@ pub fn example_wallet(t: Timestamp) -> Wallet {
 }
 
 struct Mock {
+    platform_finish: Option<Instant>,
+    scenario: scenario::Scenario,
     snapshot: Snapshot,
     /// The phrase between "new phrase / use phrase" and "create wallet".
     pending: Option<Phrase>,
@@ -309,6 +350,9 @@ impl Mock {
             Command::ListCoins { ask } => Event::Coins {
                 ask,
                 result: match &self.snapshot.wallet {
+                    Some(_) if self.scenario.state.contains(&scenario::State::ManyCoins) => {
+                        Ok(many_coins(now()))
+                    }
                     Some(_) => Ok(demo::demo_coins(now())),
                     None => Err(CoreError::NotAvailable(NO_WALLET.into())),
                 },
@@ -1170,11 +1214,16 @@ impl Mock {
                 )),
                 ask: None,
             },
-            Command::StartFileOver { .. } => Event::Done {
-                what: DoneWhat::LocalFile,
-                result: Ok(()),
-                ask: None,
-            },
+            Command::StartFileOver { file } => {
+                if let Some(wallet) = self.snapshot.wallet.as_mut() {
+                    wallet.set_aside.retain(|entry| entry.file != file);
+                }
+                Event::Done {
+                    what: DoneWhat::LocalFile,
+                    result: Ok(()),
+                    ask: None,
+                }
+            }
             Command::RenameWallet { id, name, color } => {
                 let name = name.trim().to_owned();
                 let result = match self.snapshot.wallets.iter_mut().find(|w| w.id == id) {
@@ -1272,6 +1321,7 @@ impl Mock {
                     page.checked = check.map(|c| tokens::demo_check(&page, &c));
                     w.tokens.page = Some(page);
                 }
+                self.scenario.apply_token_page(&mut self.snapshot, now);
                 Event::Snapshot(Box::new(self.shown()))
             }
             // FEAT-0057 П8: the open wallet locks, as the real core's (its unlock takes the demo
@@ -1307,7 +1357,11 @@ impl Mock {
                 self.snapshot.fiat = currency.map(|currency| FiatRate {
                     currency,
                     price: 4_796_150_000,
-                    at: now(),
+                    at: if self.scenario.state.contains(&scenario::State::StaleRate) {
+                        now() - 2 * 60 * 60
+                    } else {
+                        now()
+                    },
                 });
                 return true;
             }
@@ -1445,6 +1499,11 @@ impl Mock {
     fn shown(&self) -> Snapshot {
         let mut s = self.snapshot.clone();
         s.advanced_allowed = self.advanced_allowed();
+        let problems = evolite_common::diag::check_snapshot(&s);
+        #[cfg(test)]
+        debug_assert!(problems.is_empty(), "{problems:?}");
+        #[cfg(not(test))]
+        let _ = problems;
         s
     }
 
@@ -1555,7 +1614,12 @@ impl Mock {
             }
         }
         let total = serials.len() as u32;
-        wallet.balances.credits -= per_write * total as Duffs;
+        spend_selected_credits(
+            &mut wallet.balances,
+            &mut wallet.identities,
+            wallet.identity.as_ref(),
+            per_write * total as Duffs,
+        );
         let id = wallet.series.iter().map(|s| s.id).max().unwrap_or(0) + 1;
         // BUG-307: its one History line — «Taken off sale N», never a gift.
         let duffs = |credits: u64| Duffs::try_from(credits / 1_000).unwrap_or(Duffs::MAX);
@@ -1874,7 +1938,12 @@ impl Mock {
             .identity
             .as_mut()
             .ok_or(CoreError::NotAvailable(NO_WALLET.into()))?;
-        wallet.balances.credits -= cost;
+        spend_selected_credits(
+            &mut wallet.balances,
+            &mut wallet.identities,
+            Some(identity),
+            cost,
+        );
         let contest = state.open().then(|| NameContest {
             contenders: vec![(identity.id.clone(), 0)],
             winner: None,
@@ -2327,8 +2396,18 @@ impl Mock {
         let left: u64 = wallet.platform_inputs.iter().sum();
         wallet.balances.platform_address = (left / CREDITS_PER_DUFF) as Duffs;
         if kind == AddressMove::TopUp {
-            wallet.balances.credits += amount;
-            wallet.balances.all_credits += amount;
+            let label = to.trim_start_matches('@');
+            if let Some(row) = wallet.identities.iter_mut().find(|row| {
+                row.name
+                    .as_deref()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(label))
+            }) {
+                let selected = wallet
+                    .identity
+                    .as_ref()
+                    .is_some_and(|identity| identity.id == row.id);
+                change_credits(&mut wallet.balances, row, selected, amount);
+            }
         }
         let fee = duffs_up(plan.fee);
         let line = wallet.activity.iter().map(|a| a.id).max().unwrap_or(0) + 1;
@@ -2516,7 +2595,12 @@ impl Mock {
             return;
         };
         let fee = wallet.fees.contact_request.saturating_mul(sent as Duffs);
-        wallet.balances.credits = wallet.balances.credits.saturating_sub(fee);
+        spend_selected_credits(
+            &mut wallet.balances,
+            &mut wallet.identities,
+            wallet.identity.as_ref(),
+            fee,
+        );
         let kind = ActivityKind::ContactsResent {
             sent,
             of,
@@ -2670,7 +2754,14 @@ impl Mock {
     }
 
     fn tick(&mut self, out: &Sender<Event>) -> bool {
-        let tokens = self.tick_tokens();
+        let platform_finished = self
+            .platform_finish
+            .is_some_and(|end| Instant::now() >= end);
+        if platform_finished {
+            self.platform_finish = None;
+            self.snapshot.sync.platform.clear();
+        }
+        let tokens = self.tick_tokens() || platform_finished;
         // The proof for "Hide in the pool": about six seconds, then the honest "no wallet".
         if let Some(started) = self.shield_started {
             let fraction = (started.elapsed().as_secs_f32() / 6.0).min(1.0);
@@ -2721,27 +2812,20 @@ impl Mock {
 }
 
 pub fn run(
+    scenario: scenario::Scenario,
     inbox: Receiver<Command>,
     out: Sender<Event>,
     wake: Arc<dyn Fn() + Send + Sync>,
     art: evolite_art::ArtOptions,
 ) {
     let mut mock = Mock {
-        snapshot: Snapshot {
-            network: evolite_common::network::current(),
-            sync: synced(),
-            core_v24: Default::default(),
-            vault: VaultState::Unlocked,
-            wallet: Some(demo_wallet(now())),
-            demo: true,
-            elsewhere: false,
-            fiat: None,
-            update: None,
-            advanced_features: false,
-            advanced_allowed: false,
-            wallets: demo_wallets(now()),
-            adding_wallet: false,
-        },
+        scenario,
+        platform_finish: matches!(
+            scenario.stall,
+            Some(scenario::Stall::Platform { short: true })
+        )
+        .then(|| Instant::now() + Duration::from_millis(300)),
+        snapshot: scenario.snapshot(now()),
         pending: None,
         sync_started: None,
         shield_started: None,
@@ -2800,6 +2884,8 @@ mod tests {
     fn mock() -> (Mock, Sender<Event>, Receiver<Event>) {
         let (tx, rx) = channel();
         let m = Mock {
+            scenario: Default::default(),
+            platform_finish: None,
             snapshot: Snapshot {
                 network: evolite_common::network::current(),
                 sync: synced(),
@@ -2941,13 +3027,13 @@ mod tests {
     }
 
     #[test]
-    fn demo_balances_add_up_to_the_figma_total() {
-        // Figma's 12.846, and the coins mixed in DashPay (FEAT-0030, O1: «Total» counts them).
+    fn demo_total_includes_both_identities_and_the_mixed_account() {
+        // The original 12.846 DASH includes the first identity. The second holds 0.15 DASH.
         let b = demo_wallet(0).balances;
         let mixed = b.mixed.expect("the demo's mixed coins");
         assert_eq!(
             b.total(),
-            1_284_600_000 + mixed.spendable + mixed.unfinished
+            1_284_600_000 + 15_000_000 + mixed.spendable + mixed.unfinished
         );
     }
 
@@ -3629,6 +3715,31 @@ mod tests {
         let line = &m.snapshot.wallet.as_ref().unwrap().activity[0];
         assert!(matches!(line.kind, ActivityKind::AddressSent { .. }));
         assert_eq!((line.amount, line.fee), (-(1_000_000 + fee), Some(fee)));
+
+        for index in 0..2 {
+            let wallet = m.snapshot.wallet.as_ref().unwrap();
+            let recipient = &wallet.identities[index];
+            let name = format!("@{}", recipient.name.as_ref().unwrap());
+            let selected = wallet
+                .identity
+                .as_ref()
+                .is_some_and(|id| id.id == recipient.id);
+            let before = (
+                wallet.balances.credits,
+                wallet.balances.all_credits,
+                recipient.credits.unwrap(),
+            );
+            assert!(send(&mut m, &name, 1_000_000).is_ok());
+            let shown = m.shown();
+            assert!(evolite_api::snapshot::problems(&shown).is_empty());
+            let wallet = shown.wallet.unwrap();
+            assert_eq!(
+                wallet.balances.credits,
+                before.0 + if selected { 1_000_000 } else { 0 }
+            );
+            assert_eq!(wallet.balances.all_credits, before.1 + 1_000_000);
+            assert_eq!(wallet.identities[index].credits, Some(before.2 + 1_000_000));
+        }
 
         let own = m.snapshot.wallet.as_ref().unwrap().core_address.clone();
         assert!(send(&mut m, &own, 10_000_000).is_ok(), "own Core address");

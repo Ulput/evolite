@@ -11,7 +11,14 @@ type Answer = Result<(), CoreError>;
 impl App {
     /// Hands each answer from the core to whoever asked.
     pub(super) fn take_events(&mut self, ctx: &egui::Context) {
-        for event in self.core.events() {
+        let events = self.core.events();
+        #[cfg(all(test, demo_core, feature = "dev-tools"))]
+        let events = super::ui_tests::HeldCoinReply::route(&mut self.held_coin_reply, events);
+        for event in events {
+            #[cfg(all(test, demo_core, feature = "dev-tools"))]
+            if super::ui_tests::observe_dialog_checkpoint(&event) {
+                continue;
+            }
             #[cfg(test)]
             let event = self.as_paid(event);
             #[cfg(test)]
@@ -20,6 +27,8 @@ impl App {
             if let Some(o) = &mut self.onboarding {
                 o.on_event(&event);
             }
+            #[cfg(all(test, demo_core, feature = "dev-tools"))]
+            self.word_replies.delivered(&event);
         }
     }
 
@@ -92,9 +101,6 @@ impl App {
             Event::Sent { id, result } => self.send.on_sent(*id, result),
             Event::PaymentPreview { to, result } => self.send.on_preview(to, result),
             Event::Coins { ask, result } => {
-                // TECH-bug-prevention (г): the 300 coins of a many-coins preset.
-                #[cfg(feature = "dev-tools")]
-                let result = &self.dev_coins(result);
                 // Each takes only the answer to its own ask (BUG-201).
                 self.send.on_coins(*ask, result);
                 self.receive.on_coins(*ask, result);
@@ -362,12 +368,10 @@ impl App {
         });
         screens::set_aside::on_done(ctx, file, result);
         // Read again or started over: its banner goes now, before the next snapshot.
-        if result.is_ok() {
-            if let Some(w) = self.snapshot.as_mut().and_then(|s| s.wallet.as_mut()) {
-                w.set_aside.retain(|s| Some(s.file) != file);
-            }
-            #[cfg(feature = "dev-tools")]
-            self.dev.set_aside.retain(|f| Some(*f) != file);
+        if result.is_ok()
+            && let Some(w) = self.snapshot.as_mut().and_then(|s| s.wallet.as_mut())
+        {
+            w.set_aside.retain(|s| Some(s.file) != file);
         }
     }
 

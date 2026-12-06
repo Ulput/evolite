@@ -37,7 +37,7 @@ fn window_at(preset: &str, lang: &str, size: egui::Vec2) -> (MutexGuard<'static,
     let (turn, mut kit) = demo_app(preset, lang);
     kit.set_size(size);
     kit.run_steps(4);
-    settle(&mut kit);
+    settled_preset(&mut kit, preset, size);
     (turn, kit)
 }
 
@@ -193,9 +193,7 @@ fn in_the_smallest_window_the_wallets_are_8_under_the_title() {
 fn on_mainnet_open_is_in_sight_under_the_band_in_the_smallest_window() {
     for lang in ["en", "ru", "ar"] {
         let (_turn, mut kit) = window_at("wallet-unlock", lang, LOW);
-        // TECH-flaky-kittests r2: the core quiet first, then the band kept in (a late snapshot
-        // put testnet back, as in the unlock-scroll test).
-        settle(&mut kit);
+        // window_at has prepared the startup snapshot before we override its network.
         show_edited(
             &mut kit,
             4,

@@ -43,7 +43,7 @@ select_for() { # files on stdin -> the lines
     my (%screens, %langs, %changed_tests, $all, $catalog, @notes, %also);
     # These mapped modules also expose helpers to sibling tests. Unmapped helpers (kit, mod,
     # map) and unknown paths already take the broad app/* rule.
-    my %shared_test = map { $_ => 1 } qw(identity_picker paid_once smallest_window);
+    my %shared_test = map { $_ => 1 } qw(coins dialog_scroll identity_picker paid_once smallest_window spoken_words);
     my %swept = map { $_ => 1 } split " ", $ENV{SWEPT};
     while (my $f = <STDIN>) {
       $f =~ s/\r?\n$//; next if $f eq "";
@@ -154,7 +154,13 @@ crates/evolite-ui/src/app/ui_tests/workshop.rs crates/evolite-ui/locales/ar.json
 crates/evolite-ui/src/app/ui_tests/workshop.rs crates/evolite-ui/locales/es.json|tests: all|
 EOF
   # Production files select screens. A test file adds its module even if it checks other screens.
-  local src=crates/evolite-ui/src
+  local src=crates/evolite-ui/src shared
+  for shared in coins dialog_scroll identity_picker paid_once smallest_window spoken_words; do
+    out=$(echo "$src/app/ui_tests/$shared.rs" | select_for)
+    grep -qxF 'tests: all' <<< "$out" && grep -qxF 'sweep: screens=* langs=*' <<< "$out" || {
+      echo "WRONG: consumers of $shared are missing"; bad=1;
+    }
+  done
   local workshop_files=("$src"/screens/workshop/{mod.rs,model_page/series_parts.rs,new_collection.rs,new_model.rs})
   out=$(printf '%s\n' "${workshop_files[@]}" "$src/app/ui_tests/workshop.rs" | select_for)
   grep -qxF 'sweep: screens=Collection,Send,Workshop langs=*' <<< "$out" || { echo "WRONG: Workshop sweep"; bad=1; }

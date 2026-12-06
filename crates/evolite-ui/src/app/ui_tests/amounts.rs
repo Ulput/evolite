@@ -323,7 +323,7 @@ fn after_max(hide: bool) -> (String, Vec<String>) {
     let (_turn, mut kit) = demo_app("send", "en");
     // The demo core's late answers first: «Max» counted from a snapshot that came later in one
     // run than in the other, and the two amounts differed (flaky under load, the BUG-144 kind).
-    settle(&mut kit);
+    settled_preset(&mut kit, "send", egui::vec2(1024., 768.));
     if hide {
         kit.state_mut().settings.flip_hide_amounts();
         kit.run_steps(3);

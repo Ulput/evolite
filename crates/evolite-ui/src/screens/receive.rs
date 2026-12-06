@@ -11,9 +11,7 @@ use crate::format::DUFFS_PER_DASH;
 use crate::screens::message::{MessageWindow, Tab};
 use crate::theme::{Weight, mono};
 use egui::{Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
-use evolite_api::{
-    Activity, ActivityKind, Chain, Coin, Command, CoreError, Duffs, Network, Wallet,
-};
+use evolite_api::{Activity, Coin, Command, CoreError, Duffs, Network, Wallet};
 
 struct Target {
     icon: &'static str,
@@ -98,6 +96,8 @@ pub struct ReceiveForm {
     /// answer to Receive's last `ListCoins`, none until it comes.
     pub coins: Option<Vec<Coin>>,
     coins_ask: u64,
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    last_coins_reply: Option<u64>,
     /// What the coins were last asked for: the history's length, the Core balance, whether it
     /// is checked in this sync, the address shown.
     coins_for: Option<CoinsFor>,
@@ -218,8 +218,17 @@ impl ReceiveForm {
     /// amounts unknown («—»), never a guess.
     pub fn on_coins(&mut self, ask: u64, result: &Result<Vec<Coin>, CoreError>) {
         if ask != 0 && ask == self.coins_ask {
+            #[cfg(all(test, demo_core, feature = "dev-tools"))]
+            {
+                self.last_coins_reply = Some(ask);
+            }
             self.coins = result.as_ref().ok().cloned();
         }
+    }
+
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(crate) fn current_coins_answered(&self) -> bool {
+        self.last_coins_reply == Some(self.coins_ask)
     }
 
     /// Whether «Request an amount» is on screen: a target with a `dash:` link (Core).
@@ -960,14 +969,7 @@ const EARLIER_FOOTER_ROOM: f32 = 120.0;
 /// How many earlier addresses "Receive" lists: the latest ones.
 const PAST_SHOWN: usize = 5;
 
-/// An address of ours that received before, from the history.
-#[derive(Debug, PartialEq)]
-pub(crate) struct PastAddress {
-    pub address: String,
-    pub received: i64,
-    pub payments: u32,
-    pub last: evolite_api::Timestamp,
-}
+pub(crate) use evolite_api::receive::{PastAddress, past_addresses};
 
 /// What is left on an earlier address (BUG-201): its unspent coins, not all it ever received.
 /// `None` while the wallet's coins are not listed yet; 0 for an address with none left, which
@@ -980,51 +982,6 @@ pub(crate) fn left_on(address: &str, coins: Option<&[Coin]>) -> Option<Duffs> {
             .map(|c| c.value)
             .sum()
     })
-}
-
-/// Our Core addresses that received payments, newest first, without `current` (shown above).
-/// A transfer between our own addresses counts for the address it came to (BUG-33).
-/// FEAT-0053 R-1: never an address of the CoinJoin account — one line saying so is enough.
-pub(crate) fn past_addresses(history: &[Activity], current: &str) -> Vec<PastAddress> {
-    let coinjoin: std::collections::HashSet<&str> = history
-        .iter()
-        .filter(|act| act.detail.as_ref().is_some_and(|d| d.coinjoin_address))
-        .filter_map(|act| act.address.as_deref())
-        .collect();
-    let mut out: Vec<PastAddress> = Vec::new();
-    for act in history {
-        let (Chain::Core, Some(address)) = (act.chain, &act.address) else {
-            continue;
-        };
-        if coinjoin.contains(address.as_str()) {
-            continue;
-        }
-        let amount = match act.kind {
-            ActivityKind::Received { .. } => act.amount,
-            ActivityKind::SelfTransfer { moved } | ActivityKind::IdentityTransfer { moved, .. } => {
-                moved
-            }
-            _ => continue,
-        };
-        if address == current || amount <= 0 {
-            continue;
-        }
-        match out.iter_mut().find(|p| &p.address == address) {
-            Some(p) => {
-                p.received += amount;
-                p.payments += 1;
-                p.last = p.last.max(act.at);
-            }
-            None => out.push(PastAddress {
-                address: address.clone(),
-                received: amount,
-                payments: 1,
-                last: act.at,
-            }),
-        }
-    }
-    out.sort_by_key(|p| std::cmp::Reverse(p.last));
-    out
 }
 
 /// How far below a galley's top its highest letter starts: the font's ascent leaves a few

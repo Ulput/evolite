@@ -95,6 +95,18 @@ impl NewCollection {
     }
 
     /// The draft the form makes now.
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(super) fn word_plan_pending(&self) -> bool {
+        self.asked.is_some() && self.check.is_none()
+    }
+
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(super) fn word_plan_ready(&self) -> bool {
+        self.check
+            .as_ref()
+            .is_some_and(|(draft, result)| draft == &self.draft() && result.is_ok())
+    }
+
     fn draft(&self) -> ContractDraft {
         let main = self.main.trim();
         ContractDraft::NftCollection {

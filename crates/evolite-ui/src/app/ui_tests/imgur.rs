@@ -21,8 +21,7 @@ fn typed_url(kit: &Kit) -> String {
 #[test]
 fn the_imgur_link_opens_the_upload_page_and_nothing_else() {
     let (_turn, mut kit) = demo_app("edit-profile", "en");
-    kit.set_size(egui::vec2(1024.0, 900.0));
-    settle(&mut kit);
+    settled_preset(&mut kit, "edit-profile", egui::vec2(1024.0, 900.0));
     assert!(has_words(&kit, "No link? Upload the picture"), "the hint");
     assert!(has_words(&kit, "Imgur is a third-party service"), "R-5");
     assert!(!has_words(&kit, PAGE), "no warning for an ordinary link");
@@ -47,8 +46,7 @@ fn the_imgur_link_opens_the_upload_page_and_nothing_else() {
 #[test]
 fn a_page_link_warns_and_the_direct_link_replaces_it() {
     let (_turn, mut kit) = demo_app("edit-profile", "en");
-    kit.set_size(egui::vec2(1024.0, 900.0));
-    settle(&mut kit);
+    settled_preset(&mut kit, "edit-profile", egui::vec2(1024.0, 900.0));
     kit.state_mut()
         .identity
         .editing
@@ -82,8 +80,11 @@ fn a_page_link_warns_and_the_direct_link_replaces_it() {
 #[test]
 fn an_album_link_warns_without_a_direct_link() {
     let (_turn, mut kit) = demo_app("edit-profile-imgur-page", "en");
-    kit.set_size(egui::vec2(1024.0, 900.0));
-    settle(&mut kit);
+    settled_preset(
+        &mut kit,
+        "edit-profile-imgur-page",
+        egui::vec2(1024.0, 900.0),
+    );
     assert!(has_words(&kit, PAGE));
     assert!(
         kit.query_all_by_label("Use the direct link")
@@ -98,8 +99,7 @@ fn an_album_link_warns_without_a_direct_link() {
 #[test]
 fn tab_reaches_the_link_and_the_direct_link() {
     let (_turn, mut kit) = demo_app("edit-profile", "en");
-    kit.set_size(egui::vec2(1024.0, 900.0));
-    settle(&mut kit);
+    settled_preset(&mut kit, "edit-profile", egui::vec2(1024.0, 900.0));
     tab_to(&mut kit, "Picture link");
     tab(&mut kit, false);
     assert_eq!(focused(&kit).as_deref(), Some(LINK), "after the field");
@@ -124,8 +124,11 @@ fn tab_reaches_the_link_and_the_direct_link() {
 #[test]
 fn in_arabic_the_page_link_warns_and_the_address_is_not_mirrored() {
     let (_turn, mut kit) = demo_app("edit-profile-imgur-page", "ar");
-    kit.set_size(egui::vec2(1024.0, 900.0));
-    settle(&mut kit);
+    settled_preset(
+        &mut kit,
+        "edit-profile-imgur-page",
+        egui::vec2(1024.0, 900.0),
+    );
     assert!(
         has_words(&kit, "هذا رابط لصفحة على Imgur"),
         "the warning in Arabic"

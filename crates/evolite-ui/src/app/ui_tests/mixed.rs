@@ -111,7 +111,16 @@ fn a_contact_is_paid_from_mixed_coins_to_their_core_address() {
     assert!(ready(&kit), "«Check and send» on");
     // The last look, as the other tests open it.
     kit.state_mut().send.confirming = true;
-    settle(&mut kit);
+    super::smallest_window::action_frame(&mut kit, "the current mixed review", |k| {
+        let form = &k.state().send;
+        form.confirming
+            && form
+                .mixed
+                .asked
+                .as_ref()
+                .is_some_and(|(to, _)| to == "@alice")
+            && form.mixed.quote.is_some()
+    });
     let open = crate::components::dialog_seen(&kit.ctx).map(|d| d.name);
     assert_eq!(open.as_deref(), Some("send-confirm"), "the review is open");
     assert!(has_words(&kit, "To @alice · their Core address for you"));
@@ -400,7 +409,7 @@ fn a_low_last_look_shows_the_excess_to_agree_to() {
         // middle to be brought down (settled at 90, 4 of 10 under a full suite). The last look
         // opens again once the core is quiet (bounded by `PATIENCE`), as the app opens it: from
         // a form already filled. Shut for a frame, it is a new opening, its middle at its top.
-        settle(&mut kit);
+        settled_preset(&mut kit, preset, egui::vec2(800.0, 440.0));
         kit.state_mut().send.confirming = false;
         kit.run_steps(2);
         // As the last look opens at this size.

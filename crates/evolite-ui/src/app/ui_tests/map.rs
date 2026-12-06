@@ -191,6 +191,7 @@ const ROUTERS: &[&str] = &[
     "crates/evolite-ui/src/app/*",
     "crates/evolite-ui/src/screens/mod.rs",
     "crates/evolite-ui/src/cli.rs",
+    "crates/evolite-ui/src/presets.rs",
     "crates/evolite-ui/src/context.rs",
 ];
 

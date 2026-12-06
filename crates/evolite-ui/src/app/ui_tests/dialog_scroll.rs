@@ -5,8 +5,8 @@
 //! footer scrolls with the middle under the header.
 
 use super::*;
-use crate::cli::PRESETS;
 use crate::components::{DialogSeen, dialog_seen};
+use crate::presets::NAMES;
 
 /// The windows of AC-T1: 800×600, the smallest the app allows (800×440) and 1280×720 at 150 %
 /// (FEAT-0030's block of change).
@@ -138,7 +138,7 @@ fn dialog_at(kit: &mut Kit, size: [f32; 2]) {
 fn the_tallest_dialogs_keep_their_password_and_buttons_in_a_low_window() {
     for preset in ["send-coins-confirm", "edit-profile", "activity-card"] {
         let (_turn, mut kit) = demo_app(preset, "en");
-        settle(&mut kit);
+        opening_frame(&mut kit, preset);
         for size in LOW {
             dialog_at(&mut kit, size);
             let wrong = kept(&kit);
@@ -153,39 +153,114 @@ fn the_tallest_dialogs_keep_their_password_and_buttons_in_a_low_window() {
     }
 }
 
-/// AC-T1, every dialog: each preset that opens one, in the smallest window, keeps its footer,
-/// its buttons and its password in it. A new dialog with a password and no footer fails here.
+/// A fresh English app at 1024×768, with the link request visible on connect presets.
+pub(super) fn start_dialog_preset(preset: &str) -> (MutexGuard<'static, ()>, Kit) {
+    let (turn, mut kit) = demo_app(preset, "en");
+    if preset.starts_with("connect") {
+        wait_for(&mut kit, "the app's request", |kit| {
+            dialog_seen(&kit.ctx).is_some()
+        });
+    }
+    (turn, kit)
+}
+
+// These shells expose no spending action until a user changes page or form. The
+// payment sweep only inspects them; the independent footer check can start here.
+fn read_only_dialog(d: &DialogSeen) -> bool {
+    !d.spends
+        && matches!(
+            d.name.as_str(),
+            "activity-card"
+                | "send-coins"
+                | "receive-earlier"
+                | "lang-picker"
+                | "rename-wallet"
+                | "network-switch"
+                | "nodes-dialog"
+                | "report"
+                | "resync"
+                | "token-add"
+                | "app-link-refused"
+                | "tax-explainer"
+                | "my-qr"
+                | "contact-profile"
+                | "contest"
+                | "phrase-dialog"
+                | "check-phrase"
+                | "nft-card"
+                | "mixing-day"
+                | "app-remove"
+                | "pool-address-dialog"
+        )
+}
+
+/// Payment discovery always visits the preset. Only an observed, audited read-only form
+/// whose startup commands and layout are complete can share its original app with the footer.
+pub(super) fn payment_dialog(kit: &mut Kit, preset: &str) -> (Option<DialogSeen>, bool, bool) {
+    let at_start = dialog_seen(&kit.ctx).is_some();
+    let stable = close_frame(kit, preset, kit.ctx.content_rect().size());
+    let previous = dialog_seen(&kit.ctx);
+    let current = drawn_now(kit);
+    let saw_dialog = at_start || previous.is_some() || current.is_some();
+    let share = stable
+        && previous.zip(current.as_ref()).is_some_and(|(old, now)| {
+            read_only_dialog(now) && old.id == now.id && old.footer == now.footer
+        });
+    (current, share, saw_dialog)
+}
+
+/// AC-T1 checks its own fresh dialog, including ones only seen briefly during startup.
+pub(super) fn footer_at_smallest(preset: &str) -> Option<Vec<String>> {
+    let (_turn, mut kit) = start_dialog_preset(preset);
+    let size = kit.ctx.content_rect().size();
+    close_frame(&mut kit, preset, size);
+    footer_from_start(&mut kit, preset)
+}
+
+pub(super) fn footer_from_start(kit: &mut Kit, preset: &str) -> Option<Vec<String>> {
+    let original = dialog_seen(&kit.ctx);
+    kit.set_size(egui::vec2(SMALLEST[0], SMALLEST[1]));
+    if original.is_none() {
+        // The small viewport can open its own dialog even when the regular page has none.
+        settle(kit);
+    } else {
+        kit.run_steps(3);
+    }
+    let Some(dialog) = drawn_now(kit) else {
+        original?;
+        return Some(vec![format!("{preset}: the dialog went at 800×440")]);
+    };
+    if let Some(original) = original
+        && dialog.id != original.id
+    {
+        return Some(vec![format!(
+            "{preset}: {} replaced {} at 800×440",
+            dialog.name, original.name
+        )]);
+    }
+    let id = dialog.id;
+    Some(
+        kept(kit)
+            .into_iter()
+            .map(|w| format!("{preset} ({id:?}): {w}"))
+            .collect(),
+    )
+}
+
+/// Standalone footer diagnosis. The regular payment sweep also checks every discovered footer.
 #[test]
+#[ignore = "also covered by paid_once; run alone for a footer-only diagnosis"]
 fn every_dialog_keeps_its_footer_in_the_smallest_window() {
     let mut wrong = Vec::new();
     let mut dialogs = 0;
-    for preset in PRESETS {
-        // The staged sync never goes quiet; it has no dialog.
+    for preset in NAMES {
         if matches!(*preset, "sync" | "sync-nodes") {
             continue;
         }
-        let (_turn, mut kit) = demo_app(preset, "en");
-        if preset.starts_with("connect") {
-            wait_for(&mut kit, "the app's request", |kit| {
-                dialog_seen(&kit.ctx).is_some()
-            });
+        if let Some(findings) = footer_at_smallest(preset) {
+            dialogs += 1;
+            wrong.extend(findings);
         }
-        settle(&mut kit);
-        if dialog_seen(&kit.ctx).is_none() {
-            continue;
-        }
-        dialogs += 1;
-        kit.set_size(egui::vec2(SMALLEST[0], SMALLEST[1]));
-        kit.run_steps(4);
-        if dialog_seen(&kit.ctx).is_none() {
-            wrong.push(format!("{preset}: the dialog went at 800×440"));
-            continue;
-        }
-        wrong.extend(
-            kept(&kit)
-                .into_iter()
-                .map(|w| format!("{preset} ({:?}): {w}", seen(&kit).id)),
-        );
     }
     assert!(dialogs > 30, "only {dialogs} presets open a dialog");
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -196,7 +271,7 @@ fn every_dialog_keeps_its_footer_in_the_smallest_window() {
 #[test]
 fn a_short_dialog_in_a_tall_window_is_as_before() {
     let (_turn, mut kit) = demo_app("wallet-rename", "en");
-    settle(&mut kit);
+    opening_frame(&mut kit, "wallet-rename");
     kit.set_size(egui::vec2(1280.0, 800.0));
     kit.run_steps(4);
     let dialog = seen(&kit);
@@ -220,7 +295,7 @@ fn a_short_dialog_in_a_tall_window_is_as_before() {
 #[test]
 fn a_dialog_open_while_the_window_shrinks_stays_in_it() {
     let (_turn, mut kit) = demo_app("send-coins-confirm", "en");
-    settle(&mut kit);
+    opening_frame(&mut kit, "send-coins-confirm");
     dialog_at(&mut kit, [1024.0, 768.0]);
     kit.set_size(egui::vec2(SMALLEST[0], SMALLEST[1]));
     kit.step();
@@ -240,7 +315,7 @@ fn a_dialog_open_while_the_window_shrinks_stays_in_it() {
 #[test]
 fn tab_brings_into_view_and_the_password_moves_nothing() {
     let (_turn, mut kit) = demo_app("edit-profile", "en");
-    settle(&mut kit);
+    opening_frame(&mut kit, "edit-profile");
     dialog_at(&mut kit, SMALLEST);
     let field = passwords(&kit)[0];
     let mut seen_in_middle = 0;
@@ -289,7 +364,7 @@ fn wheel(kit: &mut Kit, by: f32) {
 #[test]
 fn the_fade_shows_only_while_there_is_more_below() {
     let (_turn, mut kit) = demo_app("send-coins-confirm", "en");
-    settle(&mut kit);
+    opening_frame(&mut kit, "send-coins-confirm");
     dialog_at(&mut kit, SMALLEST);
     let view = seen(&kit).scrolled.expect("the middle scrolls");
     let fade = seen(&kit).fade.expect("a fade at the top");
@@ -326,7 +401,7 @@ fn press_the_bar(kit: &mut Kit, x: f32) -> bool {
 fn the_bar_is_on_the_left_in_arabic() {
     for lang in ["en", "ar"] {
         let (_turn, mut kit) = demo_app("send-coins-confirm", lang);
-        settle(&mut kit);
+        opening_frame(&mut kit, "send-coins-confirm");
         dialog_at(&mut kit, SMALLEST);
         assert!(seen(&kit).fade.is_some(), "{lang}: no fade");
         // The layout is left to right; the picture and the pointer are turned over in Arabic.
@@ -353,7 +428,7 @@ fn margins(kit: &Kit) -> (f32, f32) {
 #[test]
 fn a_dialog_that_scrolls_stands_16_from_the_window() {
     let (_turn, mut kit) = demo_app("send-coins-confirm", "ru");
-    settle(&mut kit);
+    opening_frame(&mut kit, "send-coins-confirm");
     dialog_at(&mut kit, SMALLEST);
     kit.run_steps(4);
     assert!(seen(&kit).scrolled.is_some(), "nothing scrolls");
@@ -416,7 +491,7 @@ fn a_new_opening_shows_the_middle_from_its_top() {
 fn a_field_in_a_scrolling_middle_keeps_its_text_left_to_right_in_arabic() {
     const TYPED: &str = "yXk3Tq9mD8";
     let (_turn, mut kit) = demo_app("edit-profile", "ar");
-    settle(&mut kit);
+    opening_frame(&mut kit, "edit-profile");
     dialog_at(&mut kit, SMALLEST);
     let view = seen(&kit).scrolled.expect("the middle scrolls");
     let field = in_dialog(&kit, Role::TextInput)
@@ -482,7 +557,7 @@ fn the_wheel_brings_every_button_of_a_low_dialog_into_sight() {
     for lang in ["ru", "en"] {
         for preset in ["top-up", "send-confirm", "send-confirm-tall"] {
             let (_turn, mut kit) = demo_app(preset, lang);
-            settle(&mut kit);
+            opening_frame(&mut kit, preset);
             if preset == "top-up" {
                 kit.state_mut()
                     .identity
@@ -547,7 +622,7 @@ fn a_grown_footer_keeps_its_buttons_and_password_in_the_window() {
         for preset in ["top-up", "send-confirm-tall"] {
             for (tries, paused, wrong, failed) in CASES {
                 let (_turn, mut kit) = demo_app(preset, lang);
-                settle(&mut kit);
+                opening_frame(&mut kit, preset);
                 if preset == "top-up" {
                     kit.state_mut()
                         .identity
@@ -621,13 +696,321 @@ fn a_grown_footer_keeps_its_buttons_and_password_in_the_window() {
     }
 }
 
-/// Whether the dialog is still drawn: its record from this frame (a closed one keeps last
-/// frame's).
-fn still_up(kit: &mut Kit) -> bool {
+/// The dialog drawn in the frame just run, if any: its record from this frame, not the last.
+pub(super) fn drawn_now(kit: &mut Kit) -> Option<DialogSeen> {
     let before = dialog_seen(&kit.ctx).map(|d| d.pass);
     kit.run_steps(1);
-    let after = dialog_seen(&kit.ctx).map(|d| d.pass);
-    after.is_some() && after != before
+    dialog_seen(&kit.ctx).filter(|d| Some(d.pass) != before)
+}
+
+// ListCoins is read-only. The demo's single FIFO worker answers it only after publishing
+// all previous commands' replies and snapshots. Send increments its counter before asking
+// (first ask 1); Receive starts above 1 << 48. Neither sends ask 0. Only our scoped reply
+// is consumed; all other events continue through the ordinary application's event handler.
+const CHECKPOINT_ASK: u64 = 0;
+
+#[derive(Clone, Copy, Default)]
+struct Checkpoint {
+    acknowledged: bool,
+    saw_other_event: bool,
+}
+
+std::thread_local! {
+    static CHECKPOINT: std::cell::Cell<Option<Checkpoint>> = const { std::cell::Cell::new(None) };
+}
+
+pub(in crate::app) fn observe_dialog_checkpoint(event: &evolite_api::Event) -> bool {
+    let Some(mut progress) = CHECKPOINT.get() else {
+        return false;
+    };
+    let marker = matches!(
+        event,
+        evolite_api::Event::Coins {
+            ask: CHECKPOINT_ASK,
+            ..
+        }
+    );
+    progress.acknowledged |= marker;
+    progress.saw_other_event |= !marker;
+    CHECKPOINT.set(Some(progress));
+    marker
+}
+
+/// Wait for replies to commands from the previous frame, rendering the replies normally.
+/// Returns true when that frame had already taken all real events.
+pub(super) fn finish_commands(kit: &mut Kit) -> bool {
+    CHECKPOINT.set(Some(Checkpoint::default()));
+    kit.state().core.send(evolite_api::Command::ListCoins {
+        ask: CHECKPOINT_ASK,
+    });
+    // Give the core a turn, then render the common immediate reply. A slower reply
+    // still goes through the normal bounded wait for this exact marker.
+    kit.state()
+        .core
+        .wait_for_event(std::time::Duration::from_millis(1));
+    kit.step();
+    wait_for(kit, "the demo's startup command checkpoint", |_| {
+        CHECKPOINT.get().is_some_and(|p| p.acknowledged)
+    });
+    !CHECKPOINT
+        .take()
+        .expect("active checkpoint")
+        .saw_other_event
+}
+
+/// Only audited preset/dialog pairs may bypass timed observation. Their form is already open
+/// and its outstanding lookup or write (if any) must have finished. Unknown presets retain the
+/// full observation window even when they happen to render the same kind of dialog.
+pub(super) fn known_open_form(app: &App, preset: &str, dialog: &str) -> bool {
+    match (preset, dialog) {
+        (
+            "activity-card"
+            | "activity-card-self"
+            | "activity-card-received"
+            | "activity-card-name"
+            | "activity-card-withdrawal-waiting"
+            | "activity-card-withdrawal-paid"
+            | "activity-card-payout"
+            | "activity-card-lock-not-added"
+            | "activity-card-shield"
+            | "activity-card-old"
+            | "activity-card-pool-sent"
+            | "activity-card-pool-received"
+            | "activity-card-top-up"
+            | "activity-card-lock-used"
+            | "activity-card-lock-partly"
+            | "activity-card-lock-not-received"
+            | "activity-card-lock-unknown"
+            | "activity-card-long-title"
+            | "activity-card-note"
+            | "activity-card-add-note"
+            | "activity-card-note-edit"
+            | "activity-card-note-error"
+            | "activity-card-tax-transfer"
+            | "activity-card-tax-received"
+            | "activity-card-tax-error"
+            | "activity-mixing-card"
+            | "activity-card-fiat"
+            | "activity-card-fiat-old",
+            "activity-card",
+        ) => true,
+        (
+            "coins-manual"
+            | "coins-auto"
+            | "coins-not-enough"
+            | "coins-spent"
+            | "coins-mixed"
+            | "coins-mixed-refused"
+            | "coins-many",
+            "send-coins",
+        ) => app.send.coins.dialog && app.send.coins.coins.is_some(),
+        (
+            "send-confirm-note" | "send-confirm" | "send-confirm-link" | "address-confirm"
+            | "send-fiat-confirm" | "send-coins-confirm" | "send-lookalike" | "send-confirm-tall",
+            "send-confirm",
+        ) => app.send.confirming && app.send.signing.is_none() && app.send.waiting == 0,
+        ("send-many-confirm", "send-many-confirm") => {
+            app.send.confirming && app.send.signing.is_none() && app.send.waiting == 0
+        }
+        (
+            "receive-earlier-all" | "receive-earlier-search" | "receive-earlier-none",
+            "receive-earlier",
+        ) => app.receive.earlier.is_some(),
+        (
+            "tokens-send"
+            | "tokens-review"
+            | "tokens-send-address"
+            | "tokens-send-more"
+            | "tokens-send-credits"
+            | "tokens-send-unknown",
+            "token-send",
+        ) => app
+            .tokens
+            .sending
+            .as_ref()
+            .is_some_and(|s| s.checking.is_none() && !s.flow.waiting()),
+        (
+            "tokens-add" | "tokens-add-one" | "tokens-add-many" | "tokens-add-none"
+            | "tokens-add-hidden",
+            "token-add",
+        ) => app
+            .tokens
+            .adding
+            .as_ref()
+            .is_some_and(|s| s.query.is_empty() || s.answered()),
+        (
+            "tokens-names" | "tokens-mint" | "tokens-burn" | "tokens-destroy" | "tokens-suspend"
+            | "tokens-price" | "tokens-setting",
+            "token-issuer",
+        ) => app
+            .tokens
+            .issuer
+            .as_ref()
+            .is_some_and(|f| !f.flow.waiting()),
+        ("tokens-claim" | "tokens-claim-unknown", "token-claim") => app
+            .tokens
+            .claiming
+            .as_ref()
+            .is_some_and(|f| !f.flow.waiting()),
+        ("tokens-buy" | "tokens-buy-changed", "token-buy") => app
+            .tokens
+            .buying
+            .as_ref()
+            .is_some_and(|f| !f.flow.waiting() && f.pending.is_none() && !f.asked_price),
+        (
+            "add-name" | "add-name-contested" | "add-name-review" | "add-name-sent"
+            | "add-name-fund-rose",
+            "add-name",
+        ) => app.identity.adding_name.as_ref().is_some_and(|f| {
+            !f.flow.waiting() && !f.review_asap && (f.asked.is_empty() || f.check.is_some())
+        }),
+        ("edit-profile" | "edit-profile-password" | "edit-profile-imgur-page", "edit-profile") => {
+            app.identity
+                .editing
+                .as_ref()
+                .is_some_and(|f| !f.flow.waiting())
+        }
+        (
+            "top-up" | "top-up-bad-amount" | "top-up-many-coins" | "top-up-not-final"
+            | "top-up-pool",
+            "top-up",
+        ) => {
+            app.identity
+                .top_up
+                .as_ref()
+                .is_some_and(|f| f.signed.is_none() && !f.mixed.waiting())
+                && !app.identity.top_up_flow.waiting()
+        }
+        ("language", "lang-picker") => app.settings.lang_picker,
+        ("wallet-rename", "rename-wallet") => app.settings.rename.is_some(),
+        ("network-switch", "network-switch") => app.settings.switch_to.is_some(),
+        ("nodes" | "nodes-dapi", "nodes-dialog") => app.settings.nodes.is_some(),
+        ("report" | "report-letter", "report") => app.settings.report.is_some(),
+        ("resync", "resync") => app.settings.resync.is_some(),
+        ("change-password", "password-dialog") => app.settings.change.is_some(),
+        _ => false,
+    }
+}
+
+/// Missing and transient dialogs cannot prove their readiness by an empty command queue.
+fn ready_for_close(kit: &mut Kit, preset: &str) -> bool {
+    let Some(definition) = crate::presets::named(preset) else {
+        return false;
+    };
+    if !matches!(definition.startup, crate::presets::Startup::Screen)
+        || definition
+            .data
+            .is_some_and(|scenario| scenario.stall.is_some())
+    {
+        return false;
+    }
+    let Some(mut previous) = dialog_seen(&kit.ctx) else {
+        return false;
+    };
+    if !known_open_form(kit.state(), preset, &previous.name) {
+        return false;
+    }
+    // A reply can cause a second command during rendering. Require two complete, quiet
+    // command boundaries after the resize, each with a fresh matching dialog and geometry.
+    let mut consecutive = 0;
+    for _ in 0..6 {
+        let quiet = finish_commands(kit);
+        let Some(now) = drawn_now(kit) else {
+            return false;
+        };
+        if now.id != previous.id || !known_open_form(kit.state(), preset, &now.name) {
+            return false;
+        }
+        if quiet && now.rect == previous.rect && now.footer == previous.footer {
+            consecutive += 1;
+            if consecutive == 2 {
+                return true;
+            }
+        } else {
+            consecutive = 0;
+        }
+        previous = now;
+    }
+    false
+}
+
+/// Prepare a known fixture at its opening size. Callers independently exercise the later
+/// resize, scroll or form edit; a transient or unrecognized opening keeps its quiet window.
+pub(super) fn opening_frame(kit: &mut Kit, preset: &str) {
+    if !ready_for_close(kit, preset) {
+        settle(kit);
+    }
+}
+
+/// Confirm the current header (or the absence of a dialog in an audited passive
+/// fixture) behind two FIFO boundaries. A missing or moving control in a form
+/// retains the old observation and its ordinary missing-cross diagnostic.
+fn stable_close_target(kit: &mut Kit, current: &dyn Fn(&Kit) -> bool, empty: bool) -> bool {
+    let mut previous = None;
+    for _ in 0..4 {
+        let clean = finish_commands(kit);
+        let target = match dialog_seen(&kit.ctx) {
+            Some(dialog) if !empty => {
+                let Some(cross) = close_control(kit, &dialog) else {
+                    return false;
+                };
+                Some((dialog.id, dialog.rect, cross))
+            }
+            None if empty => None,
+            _ => return false,
+        };
+        if clean && current(kit) {
+            if previous == Some(target) {
+                return true;
+            }
+            previous = Some(target);
+        } else {
+            previous = None;
+        }
+    }
+    false
+}
+
+fn close_control(kit: &Kit, dialog: &DialogSeen) -> Option<egui::Rect> {
+    let frame = dialog.rect.expand(32.0);
+    kit.query_all_by_role_and_label(Role::Button, "Close")
+        .chain(kit.query_all_by_role_and_label(Role::Button, "Hide"))
+        .map(|n| n.rect())
+        .filter(|r| frame.contains_rect(*r) && r.top() < frame.top() + 72.0)
+        .max_by(|a, b| a.right().total_cmp(&b.right()))
+}
+
+/// Positive and empty openings use the fixture's declared result and modal state.
+/// Unknown stages, pending animations and unexpected dialogs keep the timed observation.
+fn close_frame(kit: &mut Kit, preset: &str, size: egui::Vec2) -> bool {
+    if matches!(preset, "connect-limits" | "connect-renew") {
+        let request = kit.state().requests.open.as_ref().map(|r| r.id);
+        let current = |k: &Kit| {
+            k.ctx.content_rect().size() == size
+                && k.state().screen == crate::screens::Screen::Apps
+                && super::smallest_window::connect_delivered(k.state(), preset, request)
+                && dialog_seen(&k.ctx).is_some_and(|d| d.name == "app-connect-v2")
+        };
+        if stable_close_target(kit, &current, false) {
+            return true;
+        }
+    }
+    // The passive progress indicators repaint without opening a window. The
+    // source must confirm the seeded stage and absence of an actual operation.
+    // The contact form similarly requires its declared completed contact read.
+    let passive = matches!(
+        preset,
+        "tokens-first-count" | "overview-syncing" | "send-syncing"
+    );
+    if preset == "add-contact" || passive {
+        return super::smallest_window::checked_opening(kit, preset, size, settle, |k, current| {
+            stable_close_target(k, current, passive)
+        });
+    }
+    if ready_for_close(kit, preset) {
+        return true;
+    }
+    super::smallest_window::opening_layout(kit, preset, size, None, settle)
 }
 
 /// BUG-267 (the customer, dev 284687bf): in a large window the coin picker's «×» did not answer
@@ -636,36 +1019,64 @@ fn still_up(kit: &mut Kit) -> bool {
 #[test]
 fn every_dialogs_cross_and_escape_close_it_in_a_large_window() {
     let mut wrong = Vec::new();
+    let inventory = std::env::var_os("EVOLITE_DIALOG_INVENTORY").is_some();
     for size in [[1440.0, 900.0], [1920.0, 1080.0]] {
-        for preset in PRESETS {
+        for preset in NAMES {
             if matches!(*preset, "sync" | "sync-nodes") {
                 continue;
             }
             for how in ["cross", "escape"] {
+                let opened = Instant::now();
                 let (_turn, mut kit) = demo_app(preset, "en");
+                let setup = opened.elapsed();
+                let preparing = Instant::now();
                 if preset.starts_with("connect") {
                     wait_for(&mut kit, "the app's request", |kit| {
                         dialog_seen(&kit.ctx).is_some()
                     });
                 }
                 kit.set_size(egui::vec2(size[0], size[1]));
-                settle(&mut kit);
-                if !still_up(&mut kit) {
-                    continue;
+                let ready = close_frame(&mut kit, preset, egui::vec2(size[0], size[1]));
+                if inventory && ready {
+                    eprintln!("dialog-ready {preset} {how} {}x{}", size[0], size[1]);
                 }
-                let name = seen(&kit).name.clone();
+                // A confirmed opening ends on a real frame at this size. dialog_seen
+                // filters its record by the last completed pass. Unknown openings
+                // retain the extra observation for late or transient windows.
+                let dialog_to_close = if ready {
+                    dialog_seen(&kit.ctx)
+                } else {
+                    drawn_now(&mut kit)
+                };
+                let prepare = preparing.elapsed();
+                if inventory {
+                    eprintln!(
+                        "close-phase | {preset} | {how} | {}x{} | {ready} | {} | {}",
+                        size[0],
+                        size[1],
+                        setup.as_micros(),
+                        prepare.as_micros()
+                    );
+                }
+                let pressing = Instant::now();
+                let Some(dialog) = dialog_to_close else {
+                    if inventory {
+                        eprintln!("inventory\t{}x{}\t{preset}\t{how}\t-", size[0], size[1]);
+                    }
+                    continue;
+                };
+                let name = dialog.name.as_str();
+                if inventory {
+                    eprintln!(
+                        "inventory\t{}x{}\t{preset}\t{how}\t{name}",
+                        size[0], size[1]
+                    );
+                }
                 match how {
                     "cross" => {
                         // The dialog's own «×» — or «Hide» in its place in a window of steps:
                         // the right-most of them on its header's line.
-                        let frame = seen(&kit).rect.expand(32.0);
-                        let Some(cross) = kit
-                            .query_all_by_role_and_label(Role::Button, "Close")
-                            .chain(kit.query_all_by_role_and_label(Role::Button, "Hide"))
-                            .map(|n| n.rect())
-                            .filter(|r| frame.contains_rect(*r) && r.top() < frame.top() + 72.0)
-                            .max_by(|a, b| a.right().total_cmp(&b.right()))
-                        else {
+                        let Some(cross) = close_control(&kit, &dialog) else {
                             wrong.push(format!("{size:?} {preset} ({name}): no «×»"));
                             continue;
                         };
@@ -686,16 +1097,24 @@ fn every_dialogs_cross_and_escape_close_it_in_a_large_window() {
                         kit.run_steps(4);
                         // A focused field takes the first Escape (it leaves the field); the
                         // second closes the dialog.
-                        if still_up(&mut kit) && seen(&kit).name == name {
+                        if drawn_now(&mut kit).is_some_and(|after| after.name == name) {
                             kit.key_press(egui::Key::Escape);
                         }
                     }
                 }
                 kit.run_steps(4);
-                if still_up(&mut kit) && seen(&kit).name == name {
+                if drawn_now(&mut kit).is_some_and(|after| after.name == name) {
                     wrong.push(format!(
                         "{size:?} {preset} ({name}): {how} did not close it"
                     ));
+                }
+                if inventory {
+                    eprintln!(
+                        "close-action | {preset} | {how} | {}x{} | {}",
+                        size[0],
+                        size[1],
+                        pressing.elapsed().as_micros()
+                    );
                 }
             }
         }

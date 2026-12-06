@@ -5,6 +5,56 @@
 
 use super::*;
 
+/// For wallet navigation fixtures with one selected identity, the refresh triggered by
+/// entering a page can replace the snapshot. Deliver frame-issued demo commands before
+/// clicking and recheck the selected identity and page on the frame used by the test.
+pub(super) fn selected_identity_frame(kit: &mut Kit, screen: crate::screens::Screen) {
+    fn selected_wallet(k: &Kit) -> Option<&evolite_api::Wallet> {
+        k.state().snapshot.as_ref()?.wallet.as_ref()
+    }
+    let case = format!("{screen:?} with the selected identity");
+    wait_for(kit, &case, |k| {
+        selected_wallet(k)
+            .is_some_and(|w| !matches!(w.identity_search, evolite_api::IdentitySearch::Searching))
+    });
+    let id = selected_wallet(kit)
+        .unwrap()
+        .identity
+        .as_ref()
+        .expect("the fixture has a selected identity")
+        .id
+        .clone();
+    let start = Instant::now();
+    let mut consecutive = 0;
+    while consecutive < 2 {
+        assert!(
+            start.elapsed() < PATIENCE,
+            "{case}: demo commands kept changing"
+        );
+        if super::dialog_scroll::finish_commands(kit) {
+            consecutive += 1;
+        } else {
+            consecutive = 0;
+        }
+    }
+    wait_for_frame(kit, &case, |k| k.state().screen == screen);
+    let w = selected_wallet(kit).unwrap();
+    assert_eq!(
+        w.identity_search,
+        evolite_api::IdentitySearch::Done,
+        "{case}"
+    );
+    assert_eq!(w.identity.as_ref().map(|i| &i.id), Some(&id), "{case}");
+}
+
+/// Receive accepts either a list or a refusal for its current wallet/activity/address key.
+pub(super) fn receive_coin_frame(kit: &mut Kit) {
+    wait_for_frame(kit, "Receive's current coin response", |k| {
+        k.state().screen == crate::screens::Screen::Receive
+            && k.state().receive.current_coins_answered()
+    });
+}
+
 /// The words of a label as drawn: a label node whose text is exactly `words`.
 pub(super) fn words<'k>(kit: &'k Kit, words: &'k str) -> egui_kittest::Node<'k> {
     kit.get(By::new().role(Role::Label).value(words))
@@ -278,12 +328,21 @@ pub(super) fn gap(a: egui::Rect, b: egui::Rect) -> f32 {
     .fold(f32::MIN, f32::max)
 }
 
+/// The focused descendant in the current AccessKit tree. The consumer maintains this
+/// index whenever a frame is applied, including when a node disappears or loses its label.
+pub(super) fn focused_node(kit: &Kit) -> Option<egui_kittest::Node<'_>> {
+    let root = kit.root();
+    let tree_root = root.accesskit_node();
+    let node = tree_root.tree_state.focus()?;
+    (node.id() != tree_root.id()).then(|| root.new_related(node))
+}
+
 /// The keyboard focus: `None` when no widget has it, else the AccessKit name of the one that
 /// has it (empty for a nameless widget).
 pub(super) fn focused(kit: &Kit) -> Option<String> {
     kit.ctx.memory(|m| m.focused())?;
     Some(
-        kit.query_by(|n| n.is_focused())
+        focused_node(kit)
             .and_then(|n| n.accesskit_node().label())
             .unwrap_or_default(),
     )

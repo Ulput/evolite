@@ -3,11 +3,126 @@
 //! payment on its way, one from @alice; and 3 of the mixing account not fully mixed, FEAT-0030).
 
 use super::*;
+use evolite_api::{Coin, CoreError, Event};
+
+/// A test may hold one real ListCoins answer for this app. Other events retain their order.
+pub(in crate::app) struct HeldCoinReply {
+    ask: u64,
+    reply: Option<Result<Vec<Coin>, CoreError>>,
+    release: bool,
+}
+
+impl HeldCoinReply {
+    pub(in crate::app) fn route(gate: &mut Option<Self>, mut events: Vec<Event>) -> Vec<Event> {
+        if let Some(hold) = gate {
+            if hold.release {
+                events.insert(
+                    0,
+                    Event::Coins {
+                        ask: hold.ask,
+                        result: hold.reply.take().expect("release a captured coin reply"),
+                    },
+                );
+                *gate = None;
+            } else if hold.reply.is_none()
+                && let Some(index) = events
+                    .iter()
+                    .position(|event| matches!(event, Event::Coins {ask, ..} if *ask == hold.ask))
+            {
+                let Event::Coins { result, .. } = events.remove(index) else {
+                    unreachable!()
+                };
+                hold.reply = Some(result);
+            }
+        }
+        events
+    }
+}
 
 /// The demo's answer to the preset's `ListCoins` is in.
 fn coins_in(kit: &mut Kit) {
-    wait_for(kit, "the coins", |k| k.state().send.coins.coins.is_some());
-    kit.run_steps(2);
+    wait_for(kit, "the preset's coin request", |k| {
+        k.state().send.coins.ask > 0
+    });
+    let ask = kit.state().send.coins.ask;
+    wait_for_frame(kit, &format!("send coin request {ask}"), |k| {
+        current_coin_reply(k, ask)
+    });
+}
+
+fn current_coin_reply(kit: &Kit, ask: u64) -> bool {
+    let pick = &kit.state().send.coins;
+    assert_eq!(pick.ask, ask, "send coin request was replaced");
+    pick.answered_ask == Some(ask)
+}
+
+/// Pause the actual reply to a refresh before it reaches the form.
+fn held_refresh(kit: &mut Kit) -> u64 {
+    let app = kit.state_mut();
+    assert!(app.held_coin_reply.is_none());
+    let command = app.send.coins.ask_again();
+    let ask = app.send.coins.ask;
+    app.held_coin_reply = Some(HeldCoinReply {
+        ask,
+        reply: None,
+        release: false,
+    });
+    app.core.send(command);
+    wait_for(kit, &format!("capture coin reply {ask}"), |k| {
+        k.state()
+            .held_coin_reply
+            .as_ref()
+            .is_some_and(|gate| gate.reply.is_some())
+    });
+    assert!(
+        !current_coin_reply(kit, ask),
+        "a held reply must not satisfy the current request"
+    );
+    ask
+}
+
+#[test]
+fn a_cached_coin_list_waits_for_the_current_reply_and_its_frame() {
+    let (_turn, mut kit) = demo_app("coins-manual", "en");
+    coins_in(&mut kit);
+    let first = held_refresh(&mut kit);
+    kit.state_mut().held_coin_reply.as_mut().unwrap().release = true;
+    coins_in(&mut kit);
+    assert!(current_coin_reply(&kit, first) && has_words(&kit, "Chosen 2 of 12"));
+    let stale = held_refresh(&mut kit);
+    assert!(
+        has_words(&kit, "Chosen 2 of 12"),
+        "the previous list is still on screen"
+    );
+    let command = kit.state_mut().send.coins.ask_again();
+    kit.state().core.send(command);
+    coins_in(&mut kit);
+    let current = kit.state().send.coins.ask;
+    assert_ne!(current, stale);
+    // The superseded response differs visibly if the form erroneously accepts it.
+    let hold = kit.state_mut().held_coin_reply.as_mut().unwrap();
+    hold.reply = Some(Ok(Vec::new()));
+    hold.release = true;
+    kit.step();
+    assert_eq!(kit.state().send.coins.answered_ask, Some(current));
+    assert!(has_words(&kit, "Chosen 2 of 12"));
+
+    // Empty and failed reads both finish. Verify each outcome independently of readiness.
+    for result in [
+        Ok(Vec::new()),
+        Err(evolite_api::CoreError::NotAvailable("fixture".into())),
+    ] {
+        held_refresh(&mut kit);
+        let hold = kit.state_mut().held_coin_reply.as_mut().unwrap();
+        hold.reply = Some(result.clone());
+        hold.release = true;
+        coins_in(&mut kit);
+        assert_eq!(kit.state().send.coins.coins.as_ref(), Some(&result));
+        assert!(
+            has_words(&kit, "Chosen 0 of 0"),
+            "empty rows after the current reply"
+        );
+    }
 }
 
 /// F1, R-1, R-2: from Core the row says «automatic»; from another source there is none.

@@ -54,6 +54,9 @@ pub struct CoinPick {
     pub show_small: bool,
     /// The number of the last `ListCoins`: only its answer is taken.
     pub ask: u64,
+    /// The response accepted by this form. A refresh keeps the previous list on screen.
+    #[cfg(test)]
+    pub answered_ask: Option<u64>,
     /// The core's answer to it.
     pub coins: Option<Result<Vec<Coin>, CoreError>>,
     /// The dialog has just opened: a ticked coin of the group not fully mixed is brought into
@@ -156,6 +159,10 @@ impl SendForm {
     pub fn on_coins(&mut self, ask: u64, result: &Result<Vec<Coin>, CoreError>) {
         if ask == self.coins.ask {
             self.coins.coins = Some(result.clone());
+            #[cfg(test)]
+            {
+                self.coins.answered_ask = Some(ask);
+            }
         }
     }
 }

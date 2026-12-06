@@ -271,7 +271,6 @@ fn the_notes_line_says_what_became_of_the_file() {
         has_text(kit, ASIDE)
     });
     assert!(!has_text(&kit, NOT_READ));
-    kit.state_mut().dev.notes_error = Some(evolite_api::NotesError::NotRead);
     show_wallet_edited(
         &mut kit,
         1,

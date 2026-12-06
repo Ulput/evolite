@@ -7,6 +7,10 @@ mod dev;
 // opens screens by their `--screen` presets, which exist only with `dev-tools`.
 #[cfg(all(test, demo_core, feature = "dev-tools"))]
 mod ui_tests;
+#[cfg(not(all(test, demo_core, feature = "dev-tools")))]
+use crate::theme::install_fonts as install_app_fonts;
+#[cfg(all(test, demo_core, feature = "dev-tools"))]
+use ui_tests::install_fixture_fonts as install_app_fonts;
 // FEAT-0037: testnet and mainnet, a switch by starting again.
 mod network;
 // BUG-169: a screen entered from several places goes back to where it was entered from.
@@ -74,7 +78,10 @@ mod frame;
 
 pub struct App {
     a: Assets,
+    #[cfg(not(all(test, demo_core, feature = "dev-tools")))]
     pub core: Core,
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(crate) core: ui_tests::TestCore,
     /// The last snapshot from the core; `None` until the first one arrives.
     snapshot: Option<Snapshot>,
     /// FEAT-0004 B: the open wallet's pause as the spends' password fields count it down, cut
@@ -124,6 +131,10 @@ pub struct App {
     /// (BUG-274) sees what each does after a success.
     #[cfg(test)]
     pub pretend_paid: bool,
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    held_coin_reply: Option<ui_tests::HeldCoinReply>,
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    word_replies: ui_tests::WordReplies,
     /// When the core was last told the person is here (for its auto-lock).
     touched: Option<std::time::Instant>,
     /// The system's "show animations", and when it was read.
@@ -311,24 +322,40 @@ impl App {
             app_dir: app_dir.clone(),
             switched: launch.switched,
         };
+        #[cfg(feature = "dev-tools")]
+        let mut scenario = launch.dev.scenario().unwrap_or_default();
+        #[cfg(feature = "dev-tools")]
+        if matches!(
+            scenario.stall,
+            Some(evolite_core::scenario::Stall::Pause(_))
+        ) {
+            scenario.frozen_now = Some(chrono::Local::now().timestamp());
+        }
+        #[cfg(all(test, demo_core, feature = "dev-tools"))]
+        let (notify, core_woke) = std::sync::mpsc::sync_channel(1);
+        let wake = move || {
+            repaint.request_repaint();
+            #[cfg(all(test, demo_core, feature = "dev-tools"))]
+            let _ = notify.try_send(());
+        };
         let core = match launch.core {
             // The demo on mainnet only for screenshots of how mainnet looks; it has no wallet.
             #[cfg(demo_core)]
             CoreChoice::Mock => {
                 evolite_core::network::choose(launch.network);
-                Core::mock(art, move || repaint.request_repaint())
+                #[cfg(not(feature = "dev-tools"))]
+                let scenario = Default::default();
+                Core::mock_scenario(scenario, art, wake)
             }
             #[cfg(feature = "real")]
-            CoreChoice::Real(ref dir) => {
-                Core::real_on(launch.network, dir.clone(), art, move || {
-                    repaint.request_repaint()
-                })
-                .expect("one network per process")
-            }
+            CoreChoice::Real(ref dir) => Core::real_on(launch.network, dir.clone(), art, wake)
+                .expect("one network per process"),
             // Built without the real core: the demo is all there is.
             #[cfg(not(feature = "real"))]
-            CoreChoice::Real(_) => Core::mock(art, move || repaint.request_repaint()),
+            CoreChoice::Real(_) => Core::mock(art, wake),
         };
+        #[cfg(all(test, demo_core, feature = "dev-tools"))]
+        let core = ui_tests::TestCore::new(core, core_woke);
         // The Figma example only with the example wallet.
         let send = if demo {
             screens::send::SendForm {
@@ -368,11 +395,15 @@ impl App {
             sync_was_done: false,
             identity_keys: Default::default(),
             #[cfg(feature = "dev-tools")]
-            dev: dev::DevState::new(&launch.dev, launch.screen),
+            dev: dev::DevState::new(&launch.dev, launch.screen, scenario),
             #[cfg(test)]
             last_done: None,
             #[cfg(test)]
             pretend_paid: false,
+            #[cfg(all(test, demo_core, feature = "dev-tools"))]
+            held_coin_reply: None,
+            #[cfg(all(test, demo_core, feature = "dev-tools"))]
+            word_replies: Default::default(),
             system_motion: None,
             #[cfg(feature = "dev-tools")]
             onboarding: launch.dev.onboarding.take(),
@@ -425,7 +456,12 @@ impl App {
         if let (Some(dir), Some(common)) = (&app.data_dir, &app.app_dir) {
             // The app's settings from the common folder (FEAT-0037); the network folder's file
             // from before for a wallet's part not taken yet.
-            let saved = crate::prefs::app_prefs(common, dir, app.networks.other_dir.as_deref());
+            let saved = crate::prefs::app_prefs(
+                common,
+                dir,
+                app.networks.other_dir.as_deref(),
+                !app.looking_only(),
+            );
             app.settings.apply(&saved, &mut app.collection.trusted);
             let old = crate::prefs::load(&crate::prefs::path(dir));
             app.chosen_identity = old.identity.clone().or(saved.identity.clone());
@@ -445,7 +481,7 @@ impl App {
             }
         });
         crate::i18n::set(lang);
-        theme::install_fonts(&cc.egui_ctx, lang, false);
+        install_app_fonts(&cc.egui_ctx, lang, false);
         app.fonts = (lang, false);
         app.tell_core_settings();
         evolite_core::diag::record(evolite_core::diag::Record::Start(

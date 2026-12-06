@@ -639,7 +639,10 @@ fn a_link_being_read_says_so_and_can_be_left() {
         text: link.into(),
         ask: a,
     });
-    settle(&mut kit);
+    // The single demo worker sends A's tagged result before our FIFO reply. Assert
+    // separately that the form which is now waiting for B rejected it.
+    super::dialog_scroll::finish_commands(&mut kit);
+    kit.step();
     assert!(kit.state().requests.open.is_none(), "A's answer dropped");
     assert_eq!(kit.state().requests.reading, b);
     // B's answer: its request.

@@ -373,7 +373,6 @@ fn a_card_with_details_not_saved_says_so() {
     let (_turn, mut kit) = demo_app("activity-card", "en");
     shown_rect(&mut kit, "From: Core · this wallet · 3 inputs");
     assert!(!has_text(&kit, LINE));
-    kit.state_mut().dev.incomplete_details = true;
     show_wallet_edited(
         &mut kit,
         2,

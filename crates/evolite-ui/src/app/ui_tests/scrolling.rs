@@ -45,8 +45,7 @@ fn wheel_at(kit: &mut Kit, x: f32, by: f32) {
 fn the_wheel_over_the_side_margins_scrolls_the_screen() {
     for preset in ["overview", "send", "activity", "identity", "shielded"] {
         let (_turn, mut kit) = demo_app(preset, "en");
-        kit.set_size(WIDE);
-        settle(&mut kit);
+        settled_preset(&mut kit, preset, WIDE);
         let top = screen_places(&kit);
         for x in [LEFT_MARGIN, RIGHT_EDGE] {
             wheel_at(&mut kit, x, -120.0);
@@ -65,8 +64,7 @@ fn the_wheel_over_the_side_margins_scrolls_the_screen() {
 #[test]
 fn the_wheel_elsewhere_leaves_the_screen_where_it_is() {
     let (_turn, mut kit) = demo_app("overview", "en");
-    kit.set_size(WIDE);
-    settle(&mut kit);
+    settled_preset(&mut kit, "overview", WIDE);
     let top = screen_places(&kit);
     wheel_at(&mut kit, 100.0, -120.0);
     assert_eq!(screen_places(&kit), top, "over the menu");
@@ -86,8 +84,7 @@ const LOW: egui::Vec2 = egui::vec2(1024.0, 460.0);
 
 /// Overview scrolled down: where the words now stand are not where they stood.
 fn scroll_overview_down(kit: &mut Kit) {
-    kit.set_size(LOW);
-    settle(kit);
+    settled_preset(kit, "overview", LOW);
     let top = screen_places(kit);
     wheel_at(kit, 500.0, -250.0);
     assert_ne!(screen_places(kit), top, "the Overview did not scroll");
@@ -111,7 +108,7 @@ fn places_in_a_new_app(preset: &str, memory: Option<egui::Memory>) -> Vec<f32> {
     wait_for(&mut kit, "first snapshot", |kit| {
         kit.state().snapshot.is_some()
     });
-    settle(&mut kit);
+    settled_preset(&mut kit, preset, LOW);
     screen_places(&kit)
 }
 
@@ -140,8 +137,7 @@ fn a_new_run_opens_every_screen_at_the_top() {
 #[test]
 fn the_overview_after_a_lock_opens_at_the_top() {
     let (_turn, mut kit) = demo_app("overview", "en");
-    kit.set_size(LOW);
-    settle(&mut kit);
+    settled_preset(&mut kit, "overview", LOW);
     let top = screen_places(&kit);
     scroll_overview_down(&mut kit);
     let wallet = kit.state().snapshot.as_ref().and_then(|s| s.wallet.clone());
@@ -183,8 +179,7 @@ fn another_wallet_opens_at_the_top() {
             .as_ref()
             .is_some_and(|s| s.wallets.iter().any(|w| w.open))
     });
-    kit.set_size(LOW);
-    settle(&mut kit);
+    settled_preset(&mut kit, "overview", LOW);
     let top = screen_places(&kit);
     scroll_overview_down(&mut kit);
     kit.state_mut().core.send(Command::SwitchWallet {

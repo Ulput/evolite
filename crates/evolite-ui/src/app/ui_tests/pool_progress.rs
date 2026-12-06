@@ -22,9 +22,15 @@ fn type_any_password(kit: &mut Kit) {
 #[test]
 fn a_top_up_from_the_pool_leaves_no_progress_on_the_pool() {
     let (_turn, mut kit) = demo_app("top-up-pool", "en");
-    settle(&mut kit);
+    settled_preset(&mut kit, "top-up-pool", egui::vec2(1024., 768.));
     kit.state_mut().identity.top_up.as_mut().unwrap().amount = crate::format::input_text(1_000_000);
-    settle(&mut kit);
+    super::smallest_window::action_frame(&mut kit, "the edited pool top-up", |k| {
+        k.state()
+            .identity
+            .top_up
+            .as_ref()
+            .is_some_and(|f| crate::format::parse_amount(&f.amount) == Some(1_000_000))
+    });
     kit.state_mut().pretend_paid = true;
     kit.state_mut().last_done = None;
     // The top-up's act, then its review's with the password: as a person presses them.

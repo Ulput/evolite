@@ -209,11 +209,10 @@ fn enter_cannot_delete_a_wallet() {
     for _ in 0..3 {
         enter(&mut kit);
     }
-    // The demo core answers a deletion at once ("nothing to delete"): give it the time.
-    for _ in 0..20 {
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        kit.step();
-    }
+    // Enter submits synchronously during its frame. The single demo worker publishes a
+    // deletion result before the next FIFO reply, including the "nothing to delete" error.
+    super::dialog_scroll::finish_commands(&mut kit);
+    kit.step();
     assert!(
         !says_part(&kit, "nothing to delete")
             && kit.query_all_by_label("Deleting…").next().is_none()

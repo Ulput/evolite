@@ -659,7 +659,7 @@ fn a_contact_line_starting_with_latin_is_drawn_as_written_in_arabic() {
 fn contact_lines_in_arabic_are_drawn_as_their_words() {
     let (_turn, mut kit) = demo_app("contacts", "ar");
     // What the screen asked for has come: no late snapshot puts Kate's profile name back.
-    settle(&mut kit);
+    settled_preset(&mut kit, "contacts", egui::vec2(1024., 768.));
     kit.set_size(egui::vec2(1600.0, 1200.0));
     show_wallet_edited(
         &mut kit,
@@ -1050,7 +1050,7 @@ fn the_unlock_screen_scrolls_to_its_buttons_in_the_smallest_window() {
         // snapshot of the demo core coming after it was set put testnet back, and under load
         // «Add wallet» then fitted: wait for the core to go quiet, and keep the band in until
         // frames are drawn with it.
-        settle(&mut kit);
+        settled_preset(&mut kit, "wallet-unlock", egui::vec2(800.0, 440.0));
         show_edited(
             &mut kit,
             4,
@@ -1339,8 +1339,7 @@ fn ink_of(galley: &egui::Galley) -> String {
 fn lines_of_pieces_in_arabic_turn_each_piece_once() {
     use crate::i18n::{Lang, t_in, visual};
     let (_turn, mut kit) = demo_app("activity", "ar");
-    kit.set_size(egui::vec2(1280.0, 1600.0));
-    settle(&mut kit);
+    settled_preset(&mut kit, "activity", egui::vec2(1280.0, 1600.0));
     let ctx = kit.ctx.clone();
     let status = kit
         .state()
@@ -1372,8 +1371,7 @@ fn lines_of_pieces_in_arabic_turn_each_piece_once() {
 
     drop((_turn, kit));
     let (_turn, mut kit) = demo_app("activity-filters", "ar");
-    kit.set_size(egui::vec2(1280.0, 900.0));
-    settle(&mut kit);
+    settled_preset(&mut kit, "activity-filters", egui::vec2(1280.0, 900.0));
     kit.state_mut().history.export = Some(true);
     kit.run_steps(4);
     let ctx = kit.ctx.clone();
@@ -1421,7 +1419,13 @@ fn names_of_pieces_in_arabic_are_in_reading_order() {
 fn the_unlock_warning_in_arabic_reads_from_its_first_phrase() {
     use crate::i18n::{Lang, t_in};
     let (_turn, mut kit) = demo_app("unlock-warn", "ar");
-    settle(&mut kit);
+    super::smallest_window::opening_layout(
+        &mut kit,
+        "unlock-warn",
+        egui::vec2(1024., 768.),
+        None,
+        settle,
+    );
     let line = crate::screens::pause::warning(4).expect("the warning after 4 wrong passwords");
     let check = t_in(Lang::Ar, "Check the keyboard layout and Caps Lock.").into_owned();
     assert!(

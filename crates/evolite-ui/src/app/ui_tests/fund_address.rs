@@ -21,15 +21,23 @@ fn platform_address(kit: &Kit) -> evolite_api::Duffs {
 fn the_tile_opens_the_form_without_a_password() {
     let (_turn, mut kit) = demo_app("overview", "en");
     kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
-    settle(&mut kit);
+    wait_for_frame(&mut kit, "advanced overview with its wallet", |k| {
+        k.state().screen == Screen::Overview
+            && k.state()
+                .snapshot
+                .as_ref()
+                .is_some_and(|s| s.wallet.is_some())
+    });
     assert!(enabled(&kit, "Top up from Core ›"), "the tile's action");
+    assert!(kit.state().fund_address.form.is_none());
     kit.query_all_by_role_and_label(Role::Button, "Top up from Core ›")
         .next()
         .unwrap()
         .click();
-    wait_for(&mut kit, "the form", |kit| {
-        has_text(kit, "Top up the Platform address")
+    wait_for_frame(&mut kit, "the top-up form opened by the tile", |k| {
+        k.state().fund_address.form.is_some()
     });
+    assert!(has_text(&kit, "Top up the Platform address"));
     assert!(
         kit.query_all_by_role(Role::PasswordInput).next().is_none(),
         "no password in the form"
@@ -67,7 +75,9 @@ fn the_tile_opens_the_form_without_a_password() {
 #[test]
 fn under_the_threshold_the_form_says_the_least() {
     let (_turn, mut kit) = demo_app("fund-address", "en");
-    settle(&mut kit);
+    wait_for_frame(&mut kit, "funding form", |k| {
+        k.state().fund_address.form.is_some()
+    });
     kit.state_mut().fund_address.form.as_mut().unwrap().amount = crate::format::input_text(1_000);
     kit.state_mut()
         .fund_address
@@ -88,7 +98,13 @@ fn under_the_threshold_the_form_says_the_least() {
 #[test]
 fn the_review_asks_the_password_and_the_address_is_credited() {
     let (_turn, mut kit) = demo_app("fund-address-review", "en");
-    settle(&mut kit);
+    wait_for_frame(&mut kit, "funding review", |k| {
+        k.state()
+            .fund_address
+            .form
+            .as_ref()
+            .is_some_and(|f| f.review)
+    });
     let before = platform_address(&kit);
     assert!(
         kit.query_all_by_role(Role::PasswordInput).next().is_some(),
@@ -128,7 +144,9 @@ fn the_review_asks_the_password_and_the_address_is_credited() {
 #[test]
 fn the_steps_show_and_hide() {
     let (_turn, mut kit) = demo_app("fund-address-steps", "en");
-    settle(&mut kit);
+    wait_for_frame(&mut kit, "funding progress window", |k| {
+        k.state().fund_address.steps_open && k.state().fund_address.running().is_some()
+    });
     for step in [
         "Asset lock in Core",
         "Confirmation",
@@ -150,7 +168,17 @@ fn the_steps_show_and_hide() {
 #[test]
 fn a_stopped_one_is_continued() {
     let (_turn, mut kit) = demo_app("fund-address-unfinished", "en");
-    settle(&mut kit);
+    wait_for_frame(
+        &mut kit,
+        "snapshot of the unfinished address funding",
+        |k| {
+            k.state()
+                .snapshot
+                .as_ref()
+                .and_then(|s| s.wallet.as_ref())
+                .is_some_and(|w| w.unfinished_address_top_up.is_some())
+        },
+    );
     assert!(
         !enabled(&kit, "Top up from Core ›"),
         "no new top-up while one is stopped"
@@ -160,12 +188,12 @@ fn a_stopped_one_is_continued() {
         .next()
         .expect("«Continue the top-up»")
         .click();
-    wait_for(&mut kit, "the dialog", |kit| {
+    wait_for_frame(&mut kit, "the dialog", |kit| {
         kit.state().fund_address.resume_open
     });
     // «Password for every send» off in the plain preset: nothing to type.
     let sign = |kit: &Kit| enabled(kit, "Sign and continue");
-    wait_for(&mut kit, "«Sign and continue»", sign);
+    assert!(sign(&kit), "«Sign and continue»");
     kit.query_all_by_role_and_label(Role::Button, "Sign and continue")
         .next()
         .unwrap()
@@ -181,9 +209,8 @@ fn a_stopped_one_is_continued() {
 fn a_failed_continue_does_not_dim_the_tile() {
     let (_turn, mut kit) = demo_app("fund-address-unfinished", "en");
     kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
-    settle(&mut kit);
+    settled_preset(&mut kit, "fund-address-unfinished", egui::vec2(1024., 768.));
     assert!(!enabled(&kit, "Top up from Core ›"), "held back first");
-    kit.state_mut().dev.fund_unfinished_preset = false;
     show_wallet_edited(
         &mut kit,
         2,
@@ -217,14 +244,24 @@ fn a_failed_continue_does_not_dim_the_tile() {
 fn continuing_a_recovered_lock_says_where_and_how_much() {
     let (_turn, mut kit) = demo_app("fund-address-recovered", "en");
     kit.set_size(egui::vec2(1024.0, 1000.0));
-    settle(&mut kit);
-    wait_for(&mut kit, "the dialog", |kit| {
-        kit.state().fund_address.resume_open
-    });
-    kit.run_steps(2);
+    wait_for_frame(
+        &mut kit,
+        "recovered funding record and resume dialog",
+        |k| {
+            k.state().fund_address.resume_open
+                && k.state()
+                    .snapshot
+                    .as_ref()
+                    .and_then(|s| s.wallet.as_ref())
+                    .is_some_and(|w| w.unfinished_address_top_up.is_some())
+        },
+    );
     assert!(has_text(&kit, "To · this wallet's Platform address"));
     assert!(
-        has_words(&kit, &crate::app::dev::recovered_to()),
+        has_words(
+            &kit,
+            &evolite_core::scenario::recovered_to(crate::context::network())
+        ),
         "the address it goes to"
     );
     let at_least =
@@ -236,7 +273,6 @@ fn continuing_a_recovered_lock_says_where_and_how_much() {
 #[test]
 fn credited_says_what_came() {
     let (_turn, mut kit) = demo_app("overview", "en");
-    settle(&mut kit);
     let state = &mut kit.state_mut().fund_address;
     let ask = |command: evolite_api::Command| match command {
         evolite_api::Command::Spend { ask, .. } => Some(ask),
@@ -267,7 +303,7 @@ fn credited_says_what_came() {
 fn a_stopped_lock_is_said_only_after_the_sync() {
     const PLATE: &str = "are already locked in Core";
     let (_turn, mut kit) = demo_app("fund-address-unfinished", "en");
-    settle(&mut kit);
+    settled_preset(&mut kit, "fund-address-unfinished", egui::vec2(1024., 768.));
     assert!(has_words(&kit, PLATE), "synced and stopped: said");
     for stage in [
         evolite_api::SyncStage::Headers,
@@ -299,7 +335,6 @@ fn a_stopped_lock_is_said_only_after_the_sync() {
         |kit| has_words(kit, PLATE),
     );
     // Finished: no plate.
-    kit.state_mut().dev.fund_unfinished_preset = false;
     show_wallet_edited(
         &mut kit,
         3,
@@ -316,7 +351,7 @@ fn a_stopped_lock_is_said_only_after_the_sync() {
 #[test]
 fn every_lock_waits_for_the_sync() {
     let (_turn, mut kit) = demo_app("fund-address-unfinished", "en");
-    settle(&mut kit);
+    settled_preset(&mut kit, "fund-address-unfinished", egui::vec2(1024., 768.));
     let stopped = |w: &mut evolite_api::Wallet, locked: Option<evolite_api::Duffs>| {
         w.unfinished_identity = Some(evolite_api::UnfinishedIdentity {
             locked,

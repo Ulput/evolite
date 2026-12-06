@@ -51,8 +51,7 @@ fn disabled(kit: &Kit, name: &str) -> bool {
 
 fn contacts_tall() -> (std::sync::MutexGuard<'static, ()>, Kit) {
     let (turn, mut kit) = demo_app("contacts", "en");
-    kit.set_size(egui::vec2(1280.0, 1000.0));
-    settle(&mut kit);
+    settled_preset(&mut kit, "contacts", egui::vec2(1280.0, 1000.0));
     (turn, kit)
 }
 
@@ -170,8 +169,7 @@ fn not_known_yet_no_block() {
 fn the_block_fits_the_small_windows() {
     for size in [egui::vec2(1024.0, 768.0), egui::vec2(800.0, 440.0)] {
         let (_turn, mut kit) = demo_app("contacts", "en");
-        kit.set_size(size);
-        settle(&mut kit);
+        settled_preset(&mut kit, "contacts", size);
         let both = edit_identity(|id| {
             no_name(id);
             no_decryption(id);

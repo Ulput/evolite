@@ -2763,6 +2763,7 @@ dependencies = [
 name = "evolite-demo"
 version = "1.0.0-demo.2"
 dependencies = [
+ "chrono",
  "evolite-api",
  "evolite-art",
  "evolite-common",

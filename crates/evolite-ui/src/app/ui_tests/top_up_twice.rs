@@ -168,7 +168,7 @@ fn pool_label() -> String {
 #[test]
 fn a_top_up_from_the_pool_stays_the_pools_while_it_runs_and_after() {
     let (_turn, mut kit) = demo_app("top-up-pool", "en");
-    settle(&mut kit);
+    settled_preset(&mut kit, "top-up-pool", egui::vec2(1024., 768.));
     assert!(has_words(&kit, "From the pool"));
     if let Some(form) = &mut kit.state_mut().identity.top_up {
         form.amount = crate::format::input_text(FROM_POOL);
@@ -223,11 +223,17 @@ fn a_top_up_from_the_pool_stays_the_pools_while_it_runs_and_after() {
 #[test]
 fn a_top_up_from_the_pool_promises_the_fee_at_most() {
     let (_turn, mut kit) = demo_app("top-up-pool", "en");
-    settle(&mut kit);
+    settled_preset(&mut kit, "top-up-pool", egui::vec2(1024., 768.));
     if let Some(form) = &mut kit.state_mut().identity.top_up {
         form.amount = crate::format::input_text(FROM_POOL);
     }
-    settle(&mut kit);
+    super::smallest_window::action_frame(&mut kit, "the amount of the pool top-up", |k| {
+        k.state()
+            .identity
+            .top_up
+            .as_ref()
+            .is_some_and(|f| crate::format::parse_amount(&f.amount) == Some(FROM_POOL))
+    });
     let fee = kit
         .state()
         .snapshot

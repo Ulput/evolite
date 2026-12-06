@@ -54,7 +54,7 @@ fn off(kit: &Kit) -> Vec<String> {
 fn each_screen_without_an_identity_shows_its_empty_state() {
     for (preset, title, line) in SCREENS {
         let (_turn, mut kit) = demo_app(preset, "en");
-        settle(&mut kit);
+        settled_preset(&mut kit, preset, egui::vec2(1024., 768.));
         assert!(has_text(&kit, title), "{preset}: «{title}»");
         assert!(has_words(&kit, line), "{preset}: «{line}»");
         assert!(
@@ -71,8 +71,11 @@ fn each_screen_without_an_identity_shows_its_empty_state() {
         );
         let create = button(&kit, "Create an identity");
         assert!(!create.accesskit_node().is_disabled());
+        let previous = kit.state().screen;
         create.click();
-        settle(&mut kit);
+        wait_for_frame(&mut kit, "navigation after Create an identity", |k| {
+            k.state().screen != previous
+        });
         assert_eq!(
             kit.state().screen,
             Screen::CreateIdentity,
@@ -86,7 +89,7 @@ fn each_screen_without_an_identity_shows_its_empty_state() {
 #[test]
 fn while_the_identity_is_looked_for_nothing_is_offered() {
     let (_turn, mut kit) = demo_app("no-identity-contacts", "en");
-    settle(&mut kit);
+    settled_preset(&mut kit, "no-identity-contacts", egui::vec2(1024., 768.));
     show_wallet_edited(
         &mut kit,
         3,
@@ -115,7 +118,7 @@ fn a_failed_search_offers_to_search_again_not_to_create() {
         .filter(|(p, ..)| *p != "no-identity-identity")
     {
         let (_turn, mut kit) = demo_app(preset, "en");
-        settle(&mut kit);
+        settled_preset(&mut kit, preset, egui::vec2(1024., 768.));
         show_wallet_edited(
             &mut kit,
             3,
@@ -153,7 +156,7 @@ fn a_failed_search_offers_to_search_again_not_to_create() {
 #[test]
 fn a_creation_cut_short_is_continued_not_started_anew() {
     let (_turn, mut kit) = demo_app("no-identity-tokens", "en");
-    settle(&mut kit);
+    settled_preset(&mut kit, "no-identity-tokens", egui::vec2(1024., 768.));
     show_wallet_edited(
         &mut kit,
         3,
@@ -183,7 +186,7 @@ fn a_creation_cut_short_is_continued_not_started_anew() {
 #[test]
 fn no_empty_state_while_any_identity_is_there() {
     let (_turn, mut kit) = demo_app("contacts", "en");
-    settle(&mut kit);
+    settled_preset(&mut kit, "contacts", egui::vec2(1024., 768.));
     let identities = kit
         .state()
         .snapshot

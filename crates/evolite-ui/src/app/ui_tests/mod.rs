@@ -23,6 +23,7 @@ mod bugs;
 mod calm_states;
 mod card;
 mod coins;
+pub(super) use coins::HeldCoinReply;
 mod collection_filter;
 mod collection_grid;
 mod contact_card;
@@ -35,6 +36,7 @@ mod core_known;
 mod credits_after;
 mod dialog_keys;
 mod dialog_scroll;
+pub(super) use dialog_scroll::observe_dialog_checkpoint;
 mod dialogs;
 mod earlier_addresses;
 mod fee_choice;
@@ -94,6 +96,7 @@ mod set_aside;
 mod settings_apps;
 mod signed_summaries;
 mod smallest_window;
+pub(in crate::app) use smallest_window::WordReplies;
 mod spend;
 mod spend_flows;
 mod spoken_words;
@@ -126,12 +129,56 @@ use kit::*;
 
 pub(super) type Kit = Harness<'static, App>;
 
+/// Passive progress fixtures seed a snapshot without starting a worker operation.
+/// Record actual dispatches from the first frame; never store command contents.
+pub(crate) struct TestCore {
+    inner: evolite_core::Core,
+    wake: std::sync::mpsc::Receiver<()>,
+    started_operation: std::cell::Cell<bool>,
+    spend_dispatches: std::cell::Cell<u64>,
+}
+
+impl TestCore {
+    pub(super) fn new(inner: evolite_core::Core, wake: std::sync::mpsc::Receiver<()>) -> Self {
+        Self {
+            inner,
+            wake,
+            started_operation: Default::default(),
+            spend_dispatches: Default::default(),
+        }
+    }
+
+    /// One wake permits a frame. Callers still check the actual response and repaint.
+    fn wait_for_event(&self, timeout: Duration) {
+        let _ = self.wake.recv_timeout(timeout);
+    }
+
+    pub(crate) fn events(&self) -> Vec<evolite_api::Event> {
+        self.inner.events()
+    }
+
+    pub(crate) fn send(&self, command: evolite_api::Command) {
+        use evolite_api::Command;
+        if matches!(command, Command::Spend { .. }) {
+            self.spend_dispatches.set(self.spend_dispatches.get() + 1);
+        }
+        if matches!(
+            command,
+            Command::CreateWallet { .. } | Command::Spend { .. }
+        ) {
+            self.started_operation.set(true);
+        }
+        self.inner.send(command);
+    }
+}
+
 /// App tests take turns: the interface language and the capture request are per thread now,
 /// but the network and the core and art threads are one per process.
 static ONE_APP: Mutex<()> = Mutex::new(());
 
 /// The thread that took [`ONE_APP`] last (through [`take_turn`]).
 static TURN_HOLDER: Mutex<Option<std::thread::ThreadId>> = Mutex::new(None);
+static TURN_CHANGED: std::sync::Condvar = std::sync::Condvar::new();
 
 /// This test's turn at the app. A test that still holds its turn and asks for another would
 /// wait for itself forever (BUG-307's test hung three hours): that panics at once, saying so.
@@ -139,31 +186,45 @@ static TURN_HOLDER: Mutex<Option<std::thread::ThreadId>> = Mutex::new(None);
 /// gives up after [`PATIENCE`] at each wait.
 pub(super) fn take_turn() -> MutexGuard<'static, ()> {
     let me = std::thread::current().id();
-    let mut mine_since: Option<Instant> = None;
-    loop {
-        match ONE_APP.try_lock() {
-            Ok(turn) => return held_by(turn, me),
-            Err(std::sync::TryLockError::Poisoned(e)) => return held_by(e.into_inner(), me),
-            Err(std::sync::TryLockError::WouldBlock) => {}
-        }
-        let holder = *TURN_HOLDER.lock().unwrap_or_else(|e| e.into_inner());
-        // A turn just passed on may not have its holder written yet: «mine» only when it stays.
-        mine_since = match (holder == Some(me), mine_since) {
-            (true, None) => Some(Instant::now()),
-            (true, since) => since,
-            (false, _) => None,
-        };
-        assert!(
-            !mine_since.is_some_and(|t| t.elapsed() > Duration::from_secs(1)),
-            "ONE_APP is still held: drop the previous app (its _turn) before opening another"
-        );
-        std::thread::sleep(Duration::from_millis(10));
+    match ONE_APP.try_lock() {
+        Ok(turn) => return held_by(turn, me),
+        Err(std::sync::TryLockError::Poisoned(e)) => return held_by(e.into_inner(), me),
+        Err(std::sync::TryLockError::WouldBlock) => {}
     }
+    // A previous owner may see its own ID while the new holder is entering held_by.
+    // Listen for that handoff. A genuine recursive acquisition retains its diagnostic.
+    let holder = TURN_HOLDER.lock().unwrap_or_else(|e| e.into_inner());
+    let (holder, _) = TURN_CHANGED
+        .wait_timeout_while(holder, Duration::from_secs(1), |id| *id == Some(me))
+        .unwrap_or_else(|e| e.into_inner());
+    assert_ne!(
+        *holder,
+        Some(me),
+        "ONE_APP is still held: drop the previous app (its _turn) before opening another"
+    );
+    drop(holder);
+    held_by(ONE_APP.lock().unwrap_or_else(|e| e.into_inner()), me)
 }
 
 fn held_by(turn: MutexGuard<'static, ()>, me: std::thread::ThreadId) -> MutexGuard<'static, ()> {
     *TURN_HOLDER.lock().unwrap_or_else(|e| e.into_inner()) = Some(me);
+    TURN_CHANGED.notify_all();
     turn
+}
+
+/// Each fixture builds a fresh context and atlas. Reuse just the immutable font file
+/// data for the current language, separately for its normal and language-picker sets.
+/// Dropping the previous language bounds large CJK files in multilingual tests.
+pub(super) fn install_fixture_fonts(ctx: &egui::Context, lang: crate::i18n::Lang, names: bool) {
+    type Sets = std::collections::HashMap<(crate::i18n::Lang, bool), (egui::FontDefinitions, u8)>;
+    thread_local! { static FONTS: std::cell::RefCell<Sets> = Default::default(); }
+    FONTS.with_borrow_mut(|sets| {
+        sets.retain(|(cached, _), _| *cached == lang);
+        let prepared = sets
+            .entry((lang, names))
+            .or_insert_with(|| crate::theme::definitions(lang, names, true));
+        crate::theme::apply_prepared_fonts(ctx, prepared.clone());
+    });
 }
 
 /// The app as `evolite --screen <preset> --lang <lang>` starts it — the demo core, dark,
@@ -213,9 +274,21 @@ pub(super) fn wait_for(kit: &mut Kit, what: &str, done: impl Fn(&Kit) -> bool) {
     let started = Instant::now();
     while !done(kit) {
         assert!(started.elapsed() < PATIENCE, "no {what}");
-        std::thread::sleep(Duration::from_millis(5));
+        kit.state().core.wait_for_event(Duration::from_millis(5));
         kit.step();
     }
+}
+
+/// Wait for the current action to finish, then render from its result. The caller checks
+/// the contents of that frame separately, so a wrong result produces a direct assertion.
+fn wait_for_frame(kit: &mut Kit, what: &str, current: impl Fn(&Kit) -> bool) {
+    wait_for(kit, what, &current);
+    let before = kit.ctx.cumulative_pass_nr();
+    kit.step();
+    assert!(
+        kit.ctx.cumulative_pass_nr() > before && current(kit),
+        "{what}: result changed before the fresh frame"
+    );
 }
 
 /// Frames until the demo core has sent nothing new for half a second (at most [`PATIENCE`]):
@@ -241,6 +314,12 @@ pub(super) fn settle(kit: &mut Kit) {
     }
     // Drawn from the last snapshot and laid out.
     kit.run_steps(2);
+}
+
+/// Prepare the initial fixture at this viewport, preserving the original observation
+/// for a source, transition or geometry the fixture cannot positively identify.
+pub(super) fn settled_preset(kit: &mut Kit, preset: &str, size: egui::Vec2) {
+    smallest_window::startup_frame(kit, preset, size, settle);
 }
 
 /// Puts `edit` into the app (most often its snapshot) and draws, until `frames` frames in a row

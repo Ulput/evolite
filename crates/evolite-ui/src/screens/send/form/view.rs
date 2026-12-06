@@ -89,6 +89,10 @@ pub(super) fn address_preview(
         form.previewed = typed.to_owned();
         form.preview = None;
     }
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    {
+        form.word_route = Some((source.source, typed_address));
+    }
     let address_problem = match &form.preview {
         // Nothing was being sent yet: the reason alone (the catalogs translate it with the full
         // stop after it, BUG-35).

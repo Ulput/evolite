@@ -4,6 +4,7 @@
 //! every run of text that is an address, a txid, an id or a key — whole or shortened — must be
 //! in a monospace family.
 
+use super::smallest_window::startup_frame;
 use super::*;
 
 /// Whether `family` is one of the monospace families (`theme::mono`).
@@ -17,11 +18,22 @@ fn is_mono(family: &egui::FontFamily) -> bool {
 
 use crate::components::{address_like, address_runs as runs};
 
-/// Every text shape of the last frame.
-fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<std::sync::Arc<egui::Galley>> {
-    fn walk(shape: &egui::Shape, out: &mut Vec<std::sync::Arc<egui::Galley>>) {
+/// A painted line and the address ranges shared by its two font checks.
+struct PaintedLine<'a> {
+    job: &'a egui::text::LayoutJob,
+    ids: Vec<std::ops::Range<usize>>,
+}
+
+fn painted_lines(shapes: &[egui::epaint::ClippedShape]) -> Vec<PaintedLine<'_>> {
+    fn walk<'a>(shape: &'a egui::Shape, out: &mut Vec<PaintedLine<'a>>) {
         match shape {
-            egui::Shape::Text(text) => out.push(text.galley.clone()),
+            egui::Shape::Text(text) => {
+                let job = &text.galley.job;
+                out.push(PaintedLine {
+                    job,
+                    ids: runs(&job.text),
+                });
+            }
             egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
             _ => {}
         }
@@ -34,11 +46,10 @@ fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<std::sync::Arc<egui::Gall
 }
 
 /// The runs drawn in a proportional font on the screen as it is now: «run» in «its text».
-fn not_mono(kit: &Kit) -> Vec<String> {
+fn not_mono(lines: &[PaintedLine<'_>]) -> Vec<String> {
     let mut wrong = Vec::new();
-    for galley in texts(&kit.output().shapes) {
-        let job = &galley.job;
-        for run in runs(&job.text) {
+    for PaintedLine { job, ids } in lines {
+        for run in ids {
             let proportional = job.sections.iter().any(|section| {
                 usize::from(section.byte_range.start) < run.end
                     && run.start < usize::from(section.byte_range.end)
@@ -83,27 +94,40 @@ fn the_sweep_knows_an_address_when_it_sees_one() {
     assert_eq!(runs("To tdash1qq7x4m · 0,1 DASH").len(), 1);
 }
 
-/// The sweep over every preset (en): no address, hash, id or key in a proportional font.
-#[test]
-fn every_address_on_every_screen_is_in_the_monospace_font() {
-    let mut wrong = Vec::new();
-    for preset in crate::cli::PRESETS {
-        let (_turn, mut kit) = demo_app(preset, "en");
-        // A few frames for the demo core's answers: some presets (the sync) never go quiet.
+/// Transient presets, including staged sync, retain the original sampling window.
+fn font_frame(kit: &mut Kit, preset: &str) {
+    startup_frame(kit, preset, egui::vec2(1024., 768.), |k| {
         for _ in 0..12 {
-            kit.step();
+            k.step();
             std::thread::sleep(Duration::from_millis(10));
         }
-        for found in not_mono(&kit) {
-            wrong.push(format!("{preset}: {found}"));
+    });
+}
+
+/// Inspect both halves of each English frame: the address and the words around it.
+#[test]
+fn every_preset_uses_monospace_for_addresses_and_not_the_words_beside_them() {
+    let mut addresses = Vec::new();
+    let mut words = Vec::new();
+    for preset in crate::presets::NAMES {
+        let (_turn, mut kit) = demo_app(preset, "en");
+        font_frame(&mut kit, preset);
+        let lines = painted_lines(&kit.output().shapes);
+        for found in not_mono(&lines) {
+            addresses.push(format!("{preset}: {found}"));
+        }
+        for found in mono_words(&lines) {
+            words.push(format!("{preset}: {found}"));
         }
     }
-    wrong.dedup();
+    addresses.dedup();
     assert!(
-        wrong.is_empty(),
-        "{} addresses in a proportional font:\n{}",
-        wrong.len(),
-        wrong.join("\n")
+        addresses.is_empty() && words.is_empty(),
+        "{} addresses in a proportional font:\n{}\n{} words in the monospace font:\n{}",
+        addresses.len(),
+        addresses.join("\n"),
+        words.len(),
+        words.join("\n")
     );
 }
 
@@ -122,11 +146,9 @@ fn in_arabic_too_an_address_is_in_the_monospace_font() {
         "contacts",
     ] {
         let (_turn, mut kit) = demo_app(preset, "ar");
-        for _ in 0..12 {
-            kit.step();
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        for found in not_mono(&kit) {
+        font_frame(&mut kit, preset);
+        let lines = painted_lines(&kit.output().shapes);
+        for found in not_mono(&lines) {
             wrong.push(format!("{preset}: {found}"));
         }
     }
@@ -137,11 +159,9 @@ fn in_arabic_too_an_address_is_in_the_monospace_font() {
 /// «its text». Amounts, the recovery phrase and section headings are mono on their own lines by
 /// design; the words around an id or a name are not (the designer, BUG-154: «@alice · Alice
 /// Chen» and «to an address from the contact's key: …» were all in mono).
-fn mono_words(kit: &Kit) -> Vec<String> {
+fn mono_words(lines: &[PaintedLine<'_>]) -> Vec<String> {
     let mut wrong = Vec::new();
-    for galley in texts(&kit.output().shapes) {
-        let job = &galley.job;
-        let ids = runs(&job.text);
+    for PaintedLine { job, ids } in lines {
         // An @name starts a word (an e-mail is not one); a link or a payment URI is code.
         let named = job.text.starts_with('@') || job.text.contains(" @");
         let code = job.text.contains("://") || job.text.starts_with("dash:");
@@ -184,29 +204,6 @@ fn mono_words(kit: &Kit) -> Vec<String> {
     wrong.sort();
     wrong.dedup();
     wrong
-}
-
-/// The other half of the sweep: no words in the monospace font beside an id or a name, every
-/// preset (en).
-#[test]
-fn no_words_beside_an_id_are_in_the_monospace_font() {
-    let mut wrong = Vec::new();
-    for preset in crate::cli::PRESETS {
-        let (_turn, mut kit) = demo_app(preset, "en");
-        for _ in 0..12 {
-            kit.step();
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        for found in mono_words(&kit) {
-            wrong.push(format!("{preset}: {found}"));
-        }
-    }
-    assert!(
-        wrong.is_empty(),
-        "{} words in the monospace font:\n{}",
-        wrong.len(),
-        wrong.join("\n")
-    );
 }
 
 /// BUG-159: an e-mail, a version (0.1.0) and a short commit hash (7–12 hex) are code too, in the

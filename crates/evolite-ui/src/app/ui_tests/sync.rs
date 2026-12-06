@@ -2,7 +2,8 @@
 //! count, and a name for the step after the masternode lists.
 
 use super::{
-    Kit, demo_app, draw_edited, has_text, has_words, settle, show_edited, tab_to, wait_for,
+    Kit, demo_app, draw_edited, has_text, has_words, settled_preset, show_edited, tab_to, wait_for,
+    wait_for_frame,
 };
 use crate::screens::sidebar::RailMark;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -878,7 +879,12 @@ fn status_words(kit: &Kit) -> String {
 fn no_new_blocks_is_said_in_place_of_synced() {
     let (_turn, mut kit) = demo_app("sync-stale-30", "ru");
     kit.set_size(egui::vec2(1280.0, 900.0));
-    settle(&mut kit);
+    wait_for_frame(&mut kit, "the stale chain snapshot", |k| {
+        k.state()
+            .snapshot
+            .as_ref()
+            .is_some_and(|s| s.sync.stale_minutes.is_some())
+    });
     wait_for(&mut kit, "34 minutes", |k| {
         status_words(k).contains("Новых блоков нет уже 34 минуты.")
     });
@@ -891,7 +897,12 @@ fn no_new_blocks_is_said_in_place_of_synced() {
     drop(_turn);
     let (_turn, mut kit) = demo_app("sync-stale-60", "ru");
     kit.set_size(egui::vec2(1280.0, 900.0));
-    settle(&mut kit);
+    wait_for_frame(&mut kit, "the stale chain snapshot", |k| {
+        k.state()
+            .snapshot
+            .as_ref()
+            .is_some_and(|s| s.sync.stale_minutes.is_some())
+    });
     wait_for(&mut kit, "over 2 hours", |k| {
         status_words(k).contains("Новых блоков нет больше 2 часов.")
     });
@@ -905,8 +916,7 @@ fn no_new_blocks_is_said_in_place_of_synced() {
 #[test]
 fn a_core_payment_warns_after_an_hour_without_blocks() {
     let (_turn, mut kit) = demo_app("send-confirm", "en");
-    kit.set_size(egui::vec2(1280.0, 1000.0));
-    settle(&mut kit);
+    settled_preset(&mut kit, "send-confirm", egui::vec2(1280.0, 1000.0));
     wait_for(&mut kit, "the review", |k| k.state().send.confirming);
     assert!(!has_words(&kit, "No new blocks for over"));
     show_edited(

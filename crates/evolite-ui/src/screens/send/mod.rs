@@ -106,6 +106,9 @@ pub struct SendForm {
     /// signing), and its answer: the address the payment will go to.
     pub previewed: String,
     pub preview: Option<Result<String, CoreError>>,
+    /// What the current rendered route actually asks for before showing its recipient.
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(crate) word_route: Option<(Source, bool)>,
     /// «Coins» (FEAT-0013): the coins chosen for a payment from Core, and the dialog.
     pub coins: coins::CoinPick,
     /// «Mixed» (FEAT-0030): the core's plan for the amount typed, and the excess agreed to.
@@ -569,6 +572,8 @@ impl Default for SendForm {
             contact_flow: Default::default(),
             previewed: String::new(),
             preview: None,
+            #[cfg(all(test, demo_core, feature = "dev-tools"))]
+            word_route: None,
             coins: Default::default(),
             mixed: Default::default(),
             note: String::new(),

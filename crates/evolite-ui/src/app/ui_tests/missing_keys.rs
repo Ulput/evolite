@@ -3,6 +3,7 @@
 //! without one, and the warning on Contacts, Identity and the keys screen with «Add the missing
 //! keys» (one update) and «Not now».
 
+use super::smallest_window::startup_frame;
 use super::*;
 use crate::screens::Screen;
 use evolite_api::Command;
@@ -11,9 +12,7 @@ use evolite_api::key_plan::KeyRequest;
 fn keys_screen() -> (std::sync::MutexGuard<'static, ()>, Kit) {
     let (turn, mut kit) = demo_app("identity-keys", "en");
     kit.set_size(egui::vec2(1280.0, 1000.0));
-    settle(&mut kit);
-    wait_for(&mut kit, "K1", |k| k.state().screen == Screen::IdentityKeys);
-    kit.run_steps(3);
+    selected_identity_frame(&mut kit, Screen::IdentityKeys);
     (turn, kit)
 }
 
@@ -169,8 +168,7 @@ fn a_missing_decryption_key_is_said_on_identity() {
     for preset in ["identity"] {
         for size in [egui::vec2(1024.0, 768.0), egui::vec2(800.0, 440.0)] {
             let (_turn, mut kit) = demo_app(preset, "en");
-            kit.set_size(size);
-            settle(&mut kit);
+            settled_preset(&mut kit, preset, size);
             assert!(
                 !has_words(&kit, NO_DECRYPTION),
                 "{preset}: with key 7, none"
@@ -206,8 +204,7 @@ fn a_missing_decryption_key_is_said_on_identity() {
 #[test]
 fn the_missing_keys_open_one_dialog_from_contacts() {
     let (_turn, mut kit) = demo_app("contacts", "en");
-    kit.set_size(egui::vec2(1280.0, 1000.0));
-    settle(&mut kit);
+    startup_frame(&mut kit, "contacts", egui::vec2(1280.0, 1000.0), settle);
     show_edited(&mut kit, 2, "the block", without_decryption, |k| {
         button_starting(k, "Add keys · ≈").is_some()
     });
@@ -244,9 +241,8 @@ fn in_simple_mode_the_missing_keys_still_open_their_dialog() {
         ("identity", "Add the missing keys"),
     ] {
         let (_turn, mut kit) = demo_app(preset, "en");
-        kit.set_size(egui::vec2(1280.0, 1000.0));
         kit.state_mut().settings.set("advanced", false);
-        settle(&mut kit);
+        startup_frame(&mut kit, preset, egui::vec2(1280.0, 1000.0), settle);
         show_edited(&mut kit, 2, "the button", without_decryption, |k| {
             button_starting(k, add).is_some()
         });
@@ -283,7 +279,7 @@ fn in_simple_mode_the_missing_keys_still_open_their_dialog() {
 #[test]
 fn without_a_sign_in_key_the_workshop_says_it_before_creating() {
     let (_turn, mut kit) = demo_app("workshop", "en");
-    settle(&mut kit);
+    startup_frame(&mut kit, "workshop", egui::vec2(1024., 768.), settle);
     assert!(!button(&kit, "Create NFT").accesskit_node().is_disabled());
     let no_sign_in = |app: &mut crate::app::App| {
         if let Some(key) = app
@@ -309,8 +305,7 @@ fn without_a_sign_in_key_the_workshop_says_it_before_creating() {
 #[test]
 fn not_now_for_one_key_does_not_hide_another_missing_later() {
     let (_turn, mut kit) = demo_app("identity", "en");
-    kit.set_size(egui::vec2(1280.0, 1000.0));
-    settle(&mut kit);
+    startup_frame(&mut kit, "identity", egui::vec2(1280.0, 1000.0), settle);
     show_edited(&mut kit, 2, "the warning", without_decryption, |k| {
         has_words(k, NO_DECRYPTION)
     });
@@ -346,7 +341,7 @@ fn not_now_for_one_key_does_not_hide_another_missing_later() {
 #[test]
 fn a_dash_key_link_without_a_sign_in_key_is_refused_before_anything() {
     let (_turn, mut kit) = demo_app("apps", "en");
-    settle(&mut kit);
+    startup_frame(&mut kit, "apps", egui::vec2(1024., 768.), settle);
     let id = identity(&kit).id;
     kit.state_mut().core.send(Command::Spend {
         op: evolite_api::Spend::UpdateKeys {
@@ -420,7 +415,7 @@ fn keys_kept_from_before_are_not_checked_and_wait_for_the_read() {
     let (_turn, mut kit) = demo_app("identity", "en");
     // The keys' card on Identity is Advanced only (FEAT-0050).
     kit.state_mut().settings.set("advanced", true);
-    settle(&mut kit);
+    settled_preset(&mut kit, "identity", egui::vec2(1024., 768.));
     show_edited(&mut kit, 2, "kept from before", kept_from_before, |k| {
         has_words(k, NO_DECRYPTION)
     });
@@ -462,7 +457,7 @@ fn keys_kept_from_before_are_not_checked_and_wait_for_the_read() {
 #[test]
 fn a_failed_read_offers_to_read_again() {
     let (_turn, mut kit) = demo_app("identity", "en");
-    settle(&mut kit);
+    settled_preset(&mut kit, "identity", egui::vec2(1024., 768.));
     show_edited(&mut kit, 2, "waiting", kept_from_before, |k| {
         has_words(k, NO_DECRYPTION)
     });

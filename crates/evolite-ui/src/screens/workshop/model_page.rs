@@ -256,6 +256,16 @@ impl SeriesForm {
         self.flow.on_done(ask, result)
     }
 
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(super) fn word_plan_pending(&self) -> bool {
+        self.asked.is_some() && self.plan.is_none()
+    }
+
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(crate) fn word_plan_ready(&self) -> bool {
+        self.planned().is_some_and(Result::is_ok) && !self.flow.waiting()
+    }
+
     fn planned(&self) -> Option<&Result<SeriesPlan, CoreError>> {
         let kind = self.kind()?;
         self.plan

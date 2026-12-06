@@ -134,7 +134,7 @@ fn the_credits_row_does_not_overlap_its_label() {
     // snapshot the demo core sent later took them away under a loaded run. First the core goes
     // quiet; then they are put in, again whenever a snapshot replaced them, until the row says
     // the long name — bounded by `PATIENCE`, not a count of frames.
-    settle(&mut kit);
+    settled_preset(&mut kit, "tokens-buy", egui::vec2(1024., 768.));
     let long = |w: &mut evolite_api::Wallet| {
         w.balances.credits_read = true;
         if let Some(i) = w.identity.as_mut() {

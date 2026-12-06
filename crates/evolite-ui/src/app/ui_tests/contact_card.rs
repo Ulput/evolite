@@ -10,9 +10,24 @@ const KATE: &str = "2Lx8Vb5Nq3Rt7Wm1Kc9Hd4Fj6Ys2Pg8Tr4N";
 
 fn contact_card_open(id: &str) -> (std::sync::MutexGuard<'static, ()>, Kit) {
     let (turn, mut kit) = demo_app("contacts", "en");
-    settle(&mut kit);
+    selected_identity_frame(&mut kit, crate::screens::Screen::Contacts);
     kit.state_mut().contacts.profile = Some(id.into());
-    settle(&mut kit);
+    wait_for_frame(&mut kit, "the selected contact profile", |k| {
+        k.state().contacts.profile.as_deref() == Some(id)
+            && crate::components::dialog_seen(&k.ctx).is_some_and(|d| d.name == "contact-profile")
+    });
+    let wallet = kit
+        .state()
+        .snapshot
+        .as_ref()
+        .unwrap()
+        .wallet
+        .as_ref()
+        .unwrap();
+    assert!(
+        wallet.contacts.iter().any(|c| c.identity_id == id),
+        "contact {id}"
+    );
     (turn, kit)
 }
 
@@ -79,7 +94,7 @@ fn hidden_amounts_and_the_rescan_are_said_on_the_card() {
 #[test]
 fn the_list_says_the_later_date_both_had_a_request() {
     let (_turn, mut kit) = demo_app("contacts", "en");
-    settle(&mut kit);
+    selected_identity_frame(&mut kit, crate::screens::Screen::Contacts);
     let alice = kit
         .state()
         .snapshot

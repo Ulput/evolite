@@ -19,12 +19,34 @@ fn a_contested_name_is_answered_with_its_vote_and_goes_to_the_review() {
     wait_for(&mut kit, "«Check the request» on", |k| {
         on(k, "Check the request") == Some(true)
     });
+    let form = kit.state().identity.adding_name.as_ref().unwrap();
+    assert!(form.review.is_none());
+    let label = form.asked.clone();
+    kit.state_mut().last_done = None;
     button(&kit, "Check the request").click();
-    wait_for(&mut kit, "the review", |k| {
-        has_text(k, "Check the name request")
+    wait_for_frame(&mut kit, "the current name's review after Check", |k| {
+        k.state()
+            .identity
+            .adding_name
+            .as_ref()
+            .is_some_and(|f| f.asked == label && f.review.is_some())
     });
+    assert!(has_text(&kit, "Check the name request"));
     assert!(has_words(&kit, "Fund for the vote"));
     assert!(has_words(&kit, "The masternode vote lasts "));
+    // Any name submission queued by the review click precedes this demo FIFO checkpoint.
+    super::dialog_scroll::finish_commands(&mut kit);
+    let form = kit.state().identity.adding_name.as_ref().unwrap();
+    assert!(
+        !form.flow.waiting() && form.result.is_none(),
+        "review must not submit the name"
+    );
+    assert!(
+        !kit.state()
+            .last_done
+            .as_ref()
+            .is_some_and(|(what, _)| what.starts_with("Name "))
+    );
 }
 
 /// AC-T6 and AC-D2: the review says the fund is not returned, in its summary, in a wide window
@@ -321,7 +343,10 @@ fn overviews_notice_closed_stays_closed() {
     wait_for(&mut kit, "the notice gone", |k| {
         !has_words(k, "The name @nakamoto-dev is in the masternode vote · ")
     });
-    settle(&mut kit);
+    // CloseNameNotice applies the edit and publishes its snapshot on the demo worker
+    // before servicing this checkpoint. The assertion below still checks the UI.
+    super::dialog_scroll::finish_commands(&mut kit);
+    kit.step();
     assert!(
         !has_words(&kit, "The name @nakamoto-dev is in the masternode vote · "),
         "the next snapshot keeps it closed"

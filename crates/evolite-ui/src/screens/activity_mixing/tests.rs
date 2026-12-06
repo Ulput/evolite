@@ -304,7 +304,7 @@ fn the_words_follow_the_mode_and_the_name_is_one_sentence() {
 /// before (none of the day's lines is merged).
 #[test]
 fn the_csv_keeps_a_line_a_transaction() {
-    let day = example_day(Local::now());
+    let day = example_day(Local::now(), 1_000_000);
     let csv = crate::csv_export::taxbit(&day, &crate::csv_export::Own::default());
     assert_eq!(csv.lines().count() - 1, 3, "{csv}");
     assert_eq!(
@@ -319,7 +319,7 @@ fn the_csv_keeps_a_line_a_transaction() {
 #[test]
 fn the_example_day_is_one_line_and_a_payment() {
     let now = Local::now();
-    let day = example_day(now);
+    let day = example_day(now, 1_000_000);
     assert_eq!(day.iter().filter(|a| is_mixing(a)).count(), 6);
     assert_eq!(
         lines(&day, &all(&day), &Local),
@@ -332,8 +332,8 @@ fn the_example_day_is_one_line_and_a_payment() {
         line(2, paid(), t - 3 * 86_400, 1, Proof::ChainLock),
         line(3, paid(), 0, 1, Proof::Proved),
     ];
-    with_example_day(&mut history, now);
-    with_example_day(&mut history, now);
+    with_example_day(&mut history, now, 1_000_000);
+    with_example_day(&mut history, now, 1_000_000);
     assert_eq!(history.len(), 3 + 7, "once");
     let ids: Vec<u64> = history.iter().map(|a| a.id).collect();
     assert_eq!(ids[0], 1);

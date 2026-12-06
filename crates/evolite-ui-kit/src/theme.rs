@@ -483,7 +483,12 @@ pub fn name_font(lang: crate::i18n::Lang, size: f32, weight: Weight) -> FontId {
 /// every language of [`CJK`] gets a family for its own name ([`name_font`]). Installed again
 /// when the interface language changes and when the language picker opens or closes.
 pub fn install_fonts(ctx: &egui::Context, lang: crate::i18n::Lang, names: bool) {
-    let (fonts, installed) = definitions(lang, names, true);
+    apply_prepared_fonts(ctx, definitions(lang, names, true));
+}
+
+/// Install a prepared set in this context. Egui creates the context's own font atlas;
+/// names become available on the following frame just as they do after a fresh load.
+pub fn apply_prepared_fonts(ctx: &egui::Context, (fonts, installed): (FontDefinitions, u8)) {
     ctx.set_fonts(fonts);
     NAMES_PENDING.store(installed, Ordering::Relaxed);
 }
