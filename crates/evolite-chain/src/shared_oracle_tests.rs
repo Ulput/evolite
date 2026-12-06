@@ -60,3 +60,89 @@ fn shared_hashes_match_dashd_rpc() {
         }
     }
 }
+
+#[test]
+fn shared_refund_outputs_match_dashd_admission() {
+    use crate::shared_dissolve::{RegisteredShares, check_refund_outputs};
+    use key_wallet::dashcore::blockdata::transaction::special_transaction::provider_registration::CollateralShare;
+    use key_wallet::dashcore::{OutPoint, ScriptBuf};
+    use std::collections::BTreeMap;
+
+    #[derive(Deserialize)]
+    struct Node {
+        registered: u32,
+        period: u32,
+        penalty: u64,
+        shares: Vec<(i64, String, String, String)>,
+    }
+    #[derive(Deserialize)]
+    struct Case {
+        name: String,
+        collateral: OutPoint,
+        tip: u32,
+        refusal: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct Data {
+        nodes: BTreeMap<OutPoint, Node>,
+        cases: Vec<Case>,
+    }
+    let data: Data = serde_json::from_str(include_str!("testdata/shared_refunds.json")).unwrap();
+    let wire: Vec<Vector> =
+        serde_json::from_str(include_str!("testdata/shared_dashd.json")).unwrap();
+    assert_eq!(data.cases.len(), 9);
+    for case in data.cases {
+        let v = wire.iter().find(|v| v.name == case.name).unwrap();
+        let tx: Transaction = deserialize(&bytes(&v.tx)).unwrap();
+        let saved = &data.nodes[&case.collateral];
+        let shares: Vec<_> = saved
+            .shares
+            .iter()
+            .map(|(amount, refund, reward, owner)| CollateralShare {
+                amount: *amount,
+                script_refund: ScriptBuf::from_bytes(bytes(refund)),
+                script_reward: ScriptBuf::from_bytes(bytes(reward)),
+                owner_key_hash: PubkeyHash::from_byte_array(bytes(owner).try_into().unwrap()),
+            })
+            .collect();
+        let node = RegisteredShares {
+            collateral: case.collateral,
+            registered_height: saved.registered,
+            early_period_blocks: saved.period,
+            early_penalty: saved.penalty,
+            shares: &shares,
+        };
+        assert_eq!(
+            check_refund_outputs(&tx, &node, case.tip + 1).err(),
+            case.refusal.as_deref(),
+            "{}",
+            case.name
+        );
+        if case.name == "standby_no_penalty_early" {
+            let end = saved.registered + saved.period;
+            assert_eq!(
+                check_refund_outputs(&tx, &node, end - 1),
+                Err("bad-prodis-penalty-floor")
+            );
+            assert_eq!(check_refund_outputs(&tx, &node, end), Ok(()));
+        }
+        if case.name == "last_actor_dust" {
+            let mut adjusted = tx.clone();
+            let limit = adjusted
+                .output
+                .last()
+                .unwrap()
+                .script_pubkey
+                .dust_value()
+                .to_sat();
+            assert_eq!(limit, 546);
+            for (value, expected) in [(limit - 1, Err("dust")), (limit, Ok(()))] {
+                adjusted.output.last_mut().unwrap().value = value;
+                assert_eq!(
+                    check_refund_outputs(&adjusted, &node, case.tip + 1),
+                    expected
+                );
+            }
+        }
+    }
+}

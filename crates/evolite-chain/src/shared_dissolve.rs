@@ -52,6 +52,105 @@ pub fn dissolve_sighash(
     sha256d::Hash::from_engine(h)
 }
 
+/// Facts from the confirmed registration and the active masternode list. Never take
+/// them from the dissolution being checked. DIP-0035 shared collateral is internal.
+pub struct RegisteredShares<'a> {
+    pub collateral: key_wallet::dashcore::OutPoint,
+    pub registered_height: u32,
+    pub early_period_blocks: u32,
+    pub early_penalty: u64,
+    pub shares: &'a [key_wallet::dashcore::blockdata::transaction::special_transaction::provider_registration::CollateralShare],
+}
+
+/// Check the payees, penalty distribution and standard dust policy for a signed dissolution
+/// at its prospective block height. This checks refund outputs, not the signatures or fee policy.
+pub fn check_refund_outputs(
+    tx: &Transaction,
+    node: &RegisteredShares<'_>,
+    spend_height: u32,
+) -> Result<(), &'static str> {
+    use key_wallet::dashcore::blockdata::transaction::special_transaction::TransactionPayload;
+    let Some(TransactionPayload::ProviderDissolvePayloadType(p)) =
+        tx.special_transaction_payload.as_ref()
+    else {
+        return Err("bad-prodis-type");
+    };
+    if p.pro_tx_hash != node.collateral.txid {
+        return Err("bad-prodis-hash");
+    }
+    if tx.input.len() != 1
+        || tx.input[0].previous_output != node.collateral
+        || !tx.input[0].script_sig.is_empty()
+    {
+        return Err("bad-prodis-input");
+    }
+    let actor_index = usize::from(p.actor_index);
+    let actor = node.shares.get(actor_index).ok_or("bad-prodis-actor")?;
+    let unanimous = p.signatures.len() == node.shares.len();
+    if !(crate::shared_terms::MIN_SHARES..=crate::shared_terms::MAX_SHARES)
+        .contains(&node.shares.len())
+        || node.shares.iter().any(|s| s.amount <= 0)
+    {
+        return Err("bad-prodis-not-shared");
+    }
+    if p.signatures.len() != 1 && !unanimous {
+        return Err("bad-prodis-sig-count");
+    }
+    // Standard relay checks dust before the special transaction rules are applied.
+    if tx
+        .output
+        .iter()
+        .any(|o| o.value < o.script_pubkey.dust_value().to_sat())
+    {
+        return Err("dust");
+    }
+    let other_count = node.shares.len() - 1;
+    if !(other_count..=node.shares.len()).contains(&tx.output.len()) {
+        return Err("bad-prodis-payee-count");
+    }
+    let others = || {
+        node.shares
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != actor_index)
+            .map(|(_, share)| share)
+    };
+    let weight: i128 = others().map(|s| i128::from(s.amount)).sum();
+    let age = spend_height
+        .checked_sub(node.registered_height)
+        .ok_or("bad-prodis-height")?;
+    let required = if !unanimous && age < node.early_period_blocks {
+        i128::from(node.early_penalty)
+    } else {
+        0
+    };
+    let mut bonus = 0i128;
+    for (out, share) in tx.output.iter().zip(others()) {
+        if out.script_pubkey != share.script_refund {
+            return Err("bad-prodis-payee");
+        }
+        let received = i128::from(out.value) - i128::from(share.amount);
+        if received < required * i128::from(share.amount) / weight {
+            return Err("bad-prodis-penalty-floor");
+        }
+        bonus += received;
+    }
+    if tx
+        .output
+        .get(other_count)
+        .is_some_and(|o| o.script_pubkey != actor.script_refund)
+    {
+        return Err("bad-prodis-payee");
+    }
+    if bonus < required {
+        return Err("bad-prodis-penalty-sum");
+    }
+    if !unanimous && bonus > i128::from(node.early_penalty) {
+        return Err("bad-prodis-bonus");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
