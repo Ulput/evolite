@@ -1154,6 +1154,7 @@ mod tests {
         let stale = stored(pro_reg_tx());
         let hash = stale.txid;
         let mut current = stale.clone();
+        assert!(confirmed_registration([&stale].into_iter(), hash).is_err());
         let other = BlockInfo::new(108, dashcore::BlockHash::from_byte_array([2; 32]), 123);
         current.context = TransactionContext::InBlock(other);
         for records in [[&stale, &current], [&current, &stale]] {
@@ -1181,14 +1182,9 @@ fn confirmed_registration<'a>(
     records: impl Iterator<Item = &'a TransactionRecord>,
     hash: dashcore::Txid,
 ) -> Result<(&'a Transaction, u32), String> {
-    let candidates: Vec<_> = records
-        .filter(|r| r.txid == hash)
-        .filter_map(|r| r.context.block_info().map(|b| (r, b)))
-        .collect();
-    let finalized = candidates.iter().any(|(r, _)| r.context.is_chain_locked());
-    let mut strongest = candidates
-        .into_iter()
-        .filter(|(r, _)| r.context.is_chain_locked() == finalized);
+    let mut strongest = records
+        .filter(|r| r.txid == hash && r.context.is_chain_locked())
+        .filter_map(|r| r.context.block_info().map(|b| (r, b)));
     let (record, block) = strongest
         .next()
         .ok_or("Confirmed registration unavailable")?;
