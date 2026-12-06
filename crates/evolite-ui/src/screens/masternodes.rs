@@ -3,6 +3,7 @@
 //! nothing here registers a node or changes its keys. The menu has the item only while
 //! the list is not empty ([`shown`]).
 
+pub mod exit;
 use super::txt;
 use crate::components::{
     Assets, card, copy_icon_at, fit_id, page_header, paint_text, para, text_width, word_chip,
@@ -27,7 +28,12 @@ pub fn shown(snap: &evolite_api::Snapshot) -> bool {
 const UNKNOWN: &str = "—";
 
 /// The screen: the header with the count, the line that it is view only, a card for each node.
-pub fn masternodes(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
+pub fn masternodes(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, flow: &mut exit::Flow) {
+    if flow.show(ui, a, cx) {
+        return;
+    }
+    let mut request = None;
+    let testnet = cx.network() == evolite_api::Network::Testnet;
     let wallet = cx.wallet();
     // The list emptied under the screen (another wallet, a node gone): no section any more.
     if wallet.masternodes.is_empty() {
@@ -39,15 +45,17 @@ pub fn masternodes(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
     let count = wallet.masternodes.len().to_string();
     page_header(ui, a, tr!("Masternodes"), Some(&count), |_, _| {});
     ui.add_space(4.0);
-    ui.add(
-        para(
-            tr!("View only: a node cannot be registered or its keys changed here."),
-            13.0,
-            Weight::Regular,
-            p.muted,
-        )
-        .line_height(18.0),
-    );
+    if !testnet || !wallet.masternodes.iter().any(|n| n.share.is_some()) {
+        ui.add(
+            para(
+                tr!("View only: a node cannot be registered or its keys changed here."),
+                13.0,
+                Weight::Regular,
+                p.muted,
+            )
+            .line_height(18.0),
+        );
+    }
     ui.add_space(12.0);
     // S5: the cards scroll, the header stays in its place.
     let out = egui::ScrollArea::vertical()
@@ -55,7 +63,7 @@ pub fn masternodes(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
         .show(ui, |ui| {
             if wallet.masternodes.len() <= 3 {
                 for node in &wallet.masternodes {
-                    node_card(ui, a, node, now);
+                    node_card(ui, a, node, now, testnet, &mut request);
                     ui.add_space(12.0);
                 }
             } else {
@@ -65,16 +73,28 @@ pub fn masternodes(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
                         if i > 0 {
                             crate::components::divider(ui, &p);
                         }
-                        ui.push_id(&node.pro_tx, |ui| node_row(ui, a, node, now));
+                        ui.push_id(&node.pro_tx, |ui| {
+                            node_row(ui, a, node, now, testnet, &mut request)
+                        });
                     }
                 });
             }
         });
     crate::diagnostics::screen_offset(out.state.offset.y);
+    if let Some((hash, index, service)) = request {
+        flow.begin(hash, index, service);
+    }
 }
 
 /// A compact row keeps the full read-only card within reach of the keyboard.
-fn node_row(ui: &mut Ui, a: &mut Assets, node: &Masternode, now: chrono::DateTime<chrono::Local>) {
+fn node_row(
+    ui: &mut Ui,
+    a: &mut Assets,
+    node: &Masternode,
+    now: chrono::DateTime<chrono::Local>,
+    testnet: bool,
+    request: &mut Option<(String, u16, String)>,
+) {
     let p = a.p;
     let key = ui.id().with("node-details");
     let mut expanded = ui.data(|d| d.get_temp::<bool>(key)).unwrap_or_default();
@@ -140,7 +160,7 @@ fn node_row(ui: &mut Ui, a: &mut Assets, node: &Masternode, now: chrono::DateTim
         Rect::from_center_size(at(row.right() - 18.0), vec2(16.0, 16.0)),
     );
     if expanded {
-        node_card(ui, a, node, now);
+        node_card(ui, a, node, now, testnet, request);
     }
 }
 
@@ -207,13 +227,28 @@ pub fn last_reward(
 
 /// One node: its kind, service and chip; the payout, last payment and collateral rows (none for
 /// a node found only by a voting key); its ProTxHash to copy; what its status means.
-fn node_card(ui: &mut Ui, a: &mut Assets, node: &Masternode, now: chrono::DateTime<chrono::Local>) {
+fn node_card(
+    ui: &mut Ui,
+    a: &mut Assets,
+    node: &Masternode,
+    now: chrono::DateTime<chrono::Local>,
+    testnet: bool,
+    request: &mut Option<(String, u16, String)>,
+) {
     let p = a.p;
     card(&p, Margin::same(20)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 8.0;
         head(ui, a, node);
         ui.add_space(4.0);
+        if let Some(share)=&node.share {
+            if testnet { word_chip(ui,&p,"Testnet",p.accent,true); }
+            let quantity = format!("{} / {}", crate::format::balance(share.mine), crate::format::balance(share.total));
+            crate::components::kv_row_fit(ui,&p,tr!("Your share"),&quantity,mono(14.0,Weight::Medium));
+            if testnet && matches!(node.status,MasternodeStatus::Active|MasternodeStatus::PoseBanned) && node.kind==MasternodeKind::Regular && crate::components::button(ui,a,tr!("Your share"),crate::components::ButtonKind::Secondary,None).clicked(){
+                *request=Some((node.pro_tx.clone(),share.index,node.service.clone().unwrap_or_else(||node.pro_tx.clone())));
+            }
+        }
         if !node.voting_only {
             id_row(ui, a, tr!("Payout address"), node.payout.as_deref(), false);
             let reward = last_reward(node.last_reward, now);

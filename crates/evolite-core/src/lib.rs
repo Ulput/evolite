@@ -4412,3 +4412,12 @@ mod tests {
         last
     }
 }
+
+/// Save a signed transaction locally as consensus hex. The atomic writer preserves an
+/// existing file on failure. This operation does not use a network client.
+pub fn export_shared_exit(
+    path: &std::path::Path,
+    tx: &evolite_api::SharedExitFile,
+) -> std::io::Result<()> {
+    evolite_local::json_file::write(path, evolite_common::hex(&tx.0).as_bytes())
+}

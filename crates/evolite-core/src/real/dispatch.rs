@@ -613,10 +613,12 @@ impl Real {
                 Event::PhraseRevealed(result)
             }
             Command::ReviewSharedExit {
+                ask,
                 pro_tx,
                 share_index,
                 fee,
             } => Event::SharedExitReviewed(
+                ask,
                 async {
                     let id = self.unlocked.as_ref().ok_or_else(locked)?.id;
                     let wallet = loaded(&self.chain, &id).await?;
@@ -627,7 +629,12 @@ impl Real {
                 }
                 .await,
             ),
-            Command::PrepareSharedExit { approved, password } => Event::SharedExitPrepared(
+            Command::PrepareSharedExit {
+                ask,
+                approved,
+                password,
+            } => Event::SharedExitPrepared(
+                ask,
                 async {
                     let id = self.unlocked.as_ref().ok_or_else(locked)?.id;
                     self.checked_vault(&password).await?;

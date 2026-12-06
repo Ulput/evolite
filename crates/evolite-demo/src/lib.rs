@@ -1407,11 +1407,41 @@ impl Mock {
                     Err(CoreError::NotAvailable(NO_WALLET.into()))
                 })
             }
-            Command::ReviewSharedExit { .. } => {
-                Event::SharedExitReviewed(Err(CoreError::NotAvailable(NO_WALLET.into())))
+            Command::ReviewSharedExit {
+                ask,
+                pro_tx,
+                share_index,
+                fee,
+            } => {
+                let review = self.snapshot.wallet.as_ref().and_then(|wallet| {
+                    let fee = i64::try_from(fee).ok()?;
+                    let share = wallet
+                        .masternodes
+                        .iter()
+                        .find(|node| node.pro_tx == pro_tx)?
+                        .share
+                        .as_ref()?;
+                    (share_index == share.index && fee == 1000).then(|| {
+                        evolite_api::SharedExitReview {
+                            pro_tx,
+                            share_index,
+                            fee,
+                            share: share.mine,
+                            penalty: share.penalty,
+                            refund: share.mine - share.penalty - fee,
+                            refund_address: share.refund_address.clone().unwrap_or_default(),
+                            early_until: share.early_until,
+                            digest: String::new(),
+                        }
+                    })
+                });
+                Event::SharedExitReviewed(
+                    ask,
+                    review.ok_or_else(|| CoreError::NotAvailable(NO_WALLET.into())),
+                )
             }
-            Command::PrepareSharedExit { .. } => {
-                Event::SharedExitPrepared(Err(CoreError::NotAvailable(NO_WALLET.into())))
+            Command::PrepareSharedExit { ask, .. } => {
+                Event::SharedExitPrepared(ask, Err(CoreError::NotAvailable(NO_WALLET.into())))
             }
             // FEAT-0044: a fixed test string as the signature (`evolite_core::message`), never a wallet's; the
             // switch, the address (this wallet's receiving one) and the password as the core.

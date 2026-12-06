@@ -117,8 +117,8 @@ impl App {
                 }
             }
             Event::PhraseRevealed(result) => self.settings.on_revealed(result.clone()),
-            // The read-only masternode screen cannot initiate these commands.
-            Event::SharedExitReviewed(_) | Event::SharedExitPrepared(_) => {}
+            Event::SharedExitReviewed(ask, result) => self.shared_exit.reviewed(*ask, result),
+            Event::SharedExitPrepared(ask, result) => self.shared_exit.prepared(*ask, result),
             Event::MessageSigned(result) => self.message.on_signed(result),
             Event::Xpub(result) => self.settings.on_xpub(result.clone()),
             Event::BackupSaved(result) => {

@@ -2737,12 +2737,14 @@ impl fmt::Debug for NoteText {
 pub enum Command {
     /// Review the exact unilateral dissolution terms against the verified testnet chain.
     ReviewSharedExit {
+        ask: u64,
         pro_tx: String,
         share_index: u16,
         fee: u64,
     },
     /// Authenticate and serialize the transaction reviewed. Never relay it.
     PrepareSharedExit {
+        ask: u64,
         approved: SharedExitReview,
         password: Password,
     },
@@ -3788,8 +3790,8 @@ impl fmt::Display for DoneWhat {
 
 #[derive(Debug)]
 pub enum Event {
-    SharedExitReviewed(Result<SharedExitReview, CoreError>),
-    SharedExitPrepared(Result<SharedExitFile, CoreError>),
+    SharedExitReviewed(u64, Result<SharedExitReview, CoreError>),
+    SharedExitPrepared(u64, Result<SharedExitFile, CoreError>),
     Snapshot(Box<Snapshot>),
     /// The answer to `Command::CheckContract`, for that draft.
     ContractChecked {

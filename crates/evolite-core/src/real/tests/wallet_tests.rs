@@ -1560,11 +1560,12 @@ async fn shared_exit_requires_an_unlocked_wallet_and_fresh_password() {
         digest: "bb".repeat(32),
     };
     let ask = |password| Command::PrepareSharedExit {
+        ask: 1,
         approved: review.clone(),
         password: pw(password),
     };
     let answer = |e| match e {
-        Some(Event::SharedExitPrepared(Err(err))) => err,
+        Some(Event::SharedExitPrepared(1, Err(err))) => err,
         _ => panic!("expected a refusal without a signed file"),
     };
     assert_eq!(answer(core.handle(ask("right")).await.0), locked());

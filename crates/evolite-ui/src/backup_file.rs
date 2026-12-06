@@ -8,6 +8,7 @@ use std::sync::mpsc::{Receiver, channel};
 /// What the dialog is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pick {
+    SharedExit,
     Save,
     Open,
     /// The folder of the automatic copies (FEAT-0045 step 2).
@@ -49,6 +50,7 @@ pub fn ask(pick: Pick, name: &str) -> Receiver<Option<PathBuf>> {
         let parent = crate::qr_scan::Parent::now();
         let name = name.to_owned();
         let title = crate::i18n::t(match pick {
+            Pick::SharedExit => tr!("Sign and save…"),
             Pick::Save => tr!("Save a backup file…"),
             Pick::Open => tr!("Restore from a file…"),
             Pick::Folder => tr!("Save a copy once a week"),
@@ -56,16 +58,20 @@ pub fn ask(pick: Pick, name: &str) -> Receiver<Option<PathBuf>> {
         .trim_end_matches('…')
         .to_owned();
         std::thread::spawn(move || {
-            let ext = evolite_api::backup::EXTENSION;
+            let (filter, ext) = if matches!(pick, Pick::SharedExit) {
+                ("Dash transaction", "hex")
+            } else {
+                ("evolite backup", evolite_api::backup::EXTENSION)
+            };
             let dialog = rfd::FileDialog::new()
                 .set_title(&title)
-                .add_filter("evolite backup", &[ext]);
+                .add_filter(filter, &[ext]);
             #[cfg(windows)]
             let dialog = dialog.set_parent(&parent);
             #[cfg(not(windows))]
             let _ = parent;
             let chosen = match pick {
-                Pick::Save => {
+                Pick::Save | Pick::SharedExit => {
                     let dialog = dialog.set_file_name(&name);
                     let dialog = match crate::csv_export::downloads() {
                         Some(dir) => dialog.set_directory(dir),
