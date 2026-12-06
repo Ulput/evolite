@@ -68,9 +68,9 @@ pub struct SendForm {
     pub(crate) signed_identity_payment: Option<u64>,
     /// The last payment whose own answer has come: after it an earlier one's changes nothing.
     pub last_answered: u64,
-    outstanding_credit: std::collections::BTreeMap<u64, (String, Duffs, Option<String>)>,
-    credit_message_owner: Option<u64>,
-    settled_credit: Option<(u64, String, evolite_api::Settled)>,
+    pub(crate) outstanding_credit: std::collections::BTreeMap<u64, (String, Duffs, Option<String>)>,
+    pub(crate) credit_message_owner: Option<u64>,
+    pub(crate) settled_credit: Option<(u64, String, evolite_api::Settled)>,
     /// The amount as typed for the last payment signed: cleared from the form at once, put back
     /// if the core refuses it.
     pub signed: String,
