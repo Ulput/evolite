@@ -1183,7 +1183,7 @@ fn a_saved_payment_is_not_judged_again_after_a_restart() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_history_write_failure_retains_the_payment_and_guards_the_payer() {
     use crate::real::held;
     let (dir, file, record, _) = kept_payment("unwritten-history");
@@ -1192,21 +1192,115 @@ async fn a_history_write_failure_retains_the_payment_and_guards_the_payer() {
     let journal = Arc::new(journal::Journal::new(path.join("history.json")));
     let unclear = sent::Unclear::default();
     let flight = held::Flight::start(&file, &unclear, &record).unwrap();
-    assert!(
-        flight
-            .paid(
-                &journal,
-                &record,
-                &held_payment(),
-                journal::Entry::default()
-            )
-            .is_none()
-    );
+    let note_path = dir.join("payment-notes");
+    let notes = Arc::new(std::sync::Mutex::new(Some(notes::Notes::open(
+        note_path.clone(),
+        &[7; 64],
+        "ab",
+    ))));
+    let note = crate::real::ops::notes::Kept {
+        note: Some("lunch".into()),
+        rate: None,
+    };
+    let (saved, received) = tokio::sync::oneshot::channel();
+    flight
+        .paid(
+            &journal,
+            &record,
+            &held_payment(),
+            journal::Entry::default(),
+            move |line| async move {
+                note.save_for_line(notes, line).await;
+                let _ = saved.send(line);
+            },
+        )
+        .await;
     drop(flight);
     assert!(held::kept(&file, &record.key));
     assert!(unclear.credits_on_their_way("me"));
     let reopened = sent::Unclear::default();
     assert_eq!(held::hold_back(&reopened, &file, &journal).len(), 1);
     assert!(reopened.credits_on_their_way("me"));
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    tokio::time::advance(sent::JUDGE_EVERY).await;
+    let line = received.await.unwrap();
+    let notes = notes::Notes::open(note_path, &[7; 64], "ab");
+    assert_eq!(notes.get(&format!("platform:{line:016x}")), Some("lunch"));
+    assert!(!held::kept(&file, &record.key));
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn proved_and_late_successes_keep_recovery_until_history_is_writable() {
+    use crate::real::held;
+    use evolite_chain::outcome::Judged;
+    for late in [false, true] {
+        let (dir, file, record, _) = kept_payment(if late {
+            "late-write-failed"
+        } else {
+            "proof-write-failed"
+        });
+        let path = dir.join("history-folder");
+        let journal = Arc::new(journal::Journal::new(path.join("history.json")));
+        let unclear = sent::Unclear::default();
+        let ticket = held::hold_back(&unclear, &file, &journal)[0].0;
+        let (reached, mut ready) = tokio::sync::mpsc::unbounded_channel();
+        let entry = move || {
+            reached.send(()).unwrap();
+            journal::Entry {
+                spent: 3,
+                moved: 2,
+                ..Default::default()
+            }
+        };
+        let (out, answers) = std::sync::mpsc::channel();
+        if late {
+            unclear.settle_late(
+                ticket,
+                tokio::spawn(async { Ok::<(), String>(()) }),
+                journal.clone(),
+                move |_, _| {
+                    let done = entry();
+                    async move { done }
+                },
+            );
+        } else {
+            unclear.settle_held(
+                sent::Settling {
+                    ticket,
+                    payment: 9,
+                    side: Network::answering(&[Judged::Done]),
+                    journal: journal.clone(),
+                    out,
+                    every: sent::JUDGE_EVERY,
+                    kept: Some(held::Kept {
+                        file: file.clone(),
+                        record: record.clone(),
+                    }),
+                },
+                move |_| {
+                    let done = entry();
+                    async move { Some(done) }
+                },
+            );
+        }
+        ready.recv().await.unwrap();
+        assert!(held::kept(&file, &record.key));
+        assert!(unclear.credits_on_their_way("me"));
+        assert!(answers.try_recv().is_err());
+        let restarted = sent::Unclear::default();
+        let reopened = Arc::new(held::File::new(dir.join("held-payments.json")));
+        assert_eq!(held::hold_back(&restarted, &reopened, &journal).len(), 1);
+        assert!(restarted.credits_on_their_way("me"));
+        std::fs::create_dir(&path).unwrap();
+        tokio::time::advance(sent::JUDGE_EVERY).await;
+        tokio::task::yield_now().await;
+        assert!(!held::kept(&file, &record.key));
+        assert!(!unclear.credits_on_their_way("me"));
+        let saved = journal::Journal::new(path.join("history.json")).entries();
+        assert_eq!(saved.len(), 1);
+        assert_eq!((saved[0].kind.clone(), saved[0].spent), (None, 3));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

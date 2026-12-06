@@ -863,24 +863,22 @@ impl Real {
                 }
                 // `send_credits` read the balance back: the difference is the amount and fee.
                 let after = chain.identity_credits(&wallet, &me, false).await;
-                let line = flight.paid(
-                    &journal,
-                    &record,
-                    &held,
-                    journal::Entry {
-                        at: now(),
-                        what,
-                        spent: spent_credits(before, after).unwrap_or(amount),
-                        moved: amount,
-                        identity: Some(acting),
-                        ..Default::default()
-                    },
-                );
-                // The journal's line is the transfer's for good: its note goes there (AC-T3).
-                if let Some(line) = line.filter(|_| !kept.is_empty()) {
-                    let key = format!("platform:{line:016x}");
-                    keep_note(notes, move |n| kept.into_notes(n, &key)).await;
-                }
+                flight
+                    .paid(
+                        &journal,
+                        &record,
+                        &held,
+                        journal::Entry {
+                            at: now(),
+                            what,
+                            spent: spent_credits(before, after).unwrap_or(amount),
+                            moved: amount,
+                            identity: Some(acting),
+                            ..Default::default()
+                        },
+                        move |line| kept.save_for_line(notes, line),
+                    )
+                    .await;
                 Ok::<(), CoreError>(())
             }
             .await

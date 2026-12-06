@@ -139,16 +139,21 @@ impl Flight {
     }
 
     /// Keep a payment whose success is known guarded until its history is on disk.
-    pub(in crate::real) fn paid(
+    pub(in crate::real) async fn paid<F, Fut>(
         &self,
         journal: &Arc<journal::Journal>,
         record: &Record,
         signed: &Arc<evolite_chain::outcome::Held>,
         entry: journal::Entry,
-    ) -> Option<u64> {
+        on_saved: F,
+    ) where
+        F: FnOnce(u64) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = ()> + Send,
+    {
         if let Some(line) = journal.save_payment(&self.key, entry.clone()) {
             finish(&self.file, &self.key);
-            return Some(line);
+            on_saved(line).await;
+            return;
         }
         let ticket = self
             .unclear
@@ -162,14 +167,14 @@ impl Flight {
         tokio::spawn(async move {
             while file.path().parent().is_some_and(|dir| dir.is_dir()) && kept(&file, &key) {
                 tokio::time::sleep(sent::JUDGE_EVERY).await;
-                if journal.save_payment(&key, entry.clone()).is_some() {
+                if let Some(line) = journal.save_payment(&key, entry.clone()) {
                     finish(&file, &key);
+                    on_saved(line).await;
                     break;
                 }
             }
             unclear.take(ticket);
         });
-        None
     }
 
     /// A refusal before the payment went out: its record goes, and
@@ -479,6 +484,7 @@ mod tests {
         };
         Record {
             key: key.into(),
+            inputs_only: false,
             payer: "me".into(),
             acting: Some("me".into()),
             before: Some(10_000),

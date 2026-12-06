@@ -186,6 +186,17 @@ pub(in crate::real) struct Kept {
 }
 
 impl Kept {
+    pub(in crate::real) async fn save_for_line(
+        self,
+        notes: Arc<std::sync::Mutex<Option<notes::Notes>>>,
+        line: u64,
+    ) {
+        if !self.is_empty() {
+            let key = format!("platform:{line:016x}");
+            keep_note(notes, move |n| self.into_notes(n, &key)).await;
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.note.is_none() && self.rate.is_none()
     }

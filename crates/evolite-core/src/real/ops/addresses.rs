@@ -334,11 +334,11 @@ impl Real {
                 };
                 let entry = paid_line(what, &plan, paid);
                 let fee = entry.spent - entry.moved;
-                let line = flight.paid(&journal, &record, &signed, entry);
-                if let Some(line) = line.filter(|_| !kept.is_empty()) {
-                    let key = format!("platform:{line:016x}");
-                    keep_note(notes, move |n| kept.into_notes(n, &key)).await;
-                }
+                flight
+                    .paid(&journal, &record, &signed, entry, move |line| {
+                        kept.save_for_line(notes, line)
+                    })
+                    .await;
                 Ok::<Duffs, CoreError>(fee)
             }
             .await

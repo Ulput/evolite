@@ -464,6 +464,8 @@ pub(in crate::real) struct Pending {
     line: Option<String>,
     /// The file its record is kept in, when it is ([`super::held`]).
     file: Option<super::held::Shared>,
+    /// A late reply and the proof reader can settle this ticket concurrently.
+    settlement: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Pending {
@@ -487,6 +489,7 @@ impl Pending {
             held: None,
             line: None,
             file: None,
+            settlement: Default::default(),
         }
     }
 
@@ -782,6 +785,10 @@ impl Unclear {
         self.held().1.iter().any(|p| p.line.as_deref() == Some(key))
     }
 
+    fn pending_ticket(&self, ticket: u64) -> Option<Pending> {
+        self.held().1.iter().find(|p| p.ticket == ticket).cloned()
+    }
+
     /// Whether the write of `ticket` still waits.
     fn waits_ticket(&self, ticket: u64) -> bool {
         self.held().1.iter().any(|p| p.ticket == ticket)
@@ -845,26 +852,29 @@ impl Unclear {
                 if round > 0 {
                     tokio::time::sleep(every).await;
                 }
+                if !unclear.waits_ticket(ticket) {
+                    left();
+                    return;
+                }
+                let Some(pending) = unclear.pending_ticket(ticket) else {
+                    left();
+                    return;
+                };
+                let Some(held) = pending.held.as_ref() else {
+                    left();
+                    return;
+                };
+                let judged = side.judge(held, pending.before).await;
+                let _settling = pending.settlement.lock().await;
                 if !unclear.waits_ticket(ticket) || !still() {
                     left();
                     return;
                 }
-                let Some(held) = unclear
-                    .held()
-                    .1
-                    .iter()
-                    .find(|p| p.ticket == ticket)
-                    .and_then(|p| p.held.clone().map(|h| (h, p.before)))
-                else {
-                    left();
-                    return;
-                };
-                let judged = side.judge(&held.0, held.1).await;
                 crate::diag::platform_failed("credits_outcome", judged.kind());
                 use evolite_chain::outcome::Judged;
                 let decides = matches!(
                     judged,
-                    Judged::Done | Judged::NotDone | Judged::UnclearWhich | Judged::Unsupported
+                    Judged::NotDone | Judged::UnclearWhich | Judged::Unsupported
                 );
                 if decides && !mine() {
                     left();
@@ -872,11 +882,10 @@ impl Unclear {
                 }
                 let settled = match judged {
                     Judged::Done => {
-                        if let Some(pending) = unclear.take(ticket)
-                            && let Some(entry) = line(pending).await
-                        {
-                            write_done(&journal, key.as_deref(), entry);
+                        if let Some(entry) = line(pending.clone()).await {
+                            persist_done(&journal, &pending, entry).await;
                         }
+                        unclear.take(ticket);
                         Some(evolite_api::Settled::Done)
                     }
                     Judged::NotDone => match unclear.take(ticket) {
@@ -885,7 +894,7 @@ impl Unclear {
                             if let Some(key) = &key {
                                 journal.settle(key, |_| false);
                             }
-                            side.refused(&held.0, pending, &journal).await;
+                            side.refused(held, pending, &journal).await;
                             Some(evolite_api::Settled::NotDone)
                         }
                         // Its late success took it out meanwhile: that answer is the proof.
@@ -895,7 +904,7 @@ impl Unclear {
                         if resends < RESENDS {
                             resends += 1;
                             crate::diag::platform_failed("credits_resend", "Sent");
-                            side.resend(&held.0).await;
+                            side.resend(held).await;
                         }
                         None
                     }
@@ -913,6 +922,15 @@ impl Unclear {
                     });
                     return;
                 }
+            }
+            let Some(pending) = unclear.pending_ticket(ticket) else {
+                left();
+                return;
+            };
+            let _settling = pending.settlement.lock().await;
+            if !unclear.waits_ticket(ticket) {
+                left();
+                return;
             }
             // Past every round: not decided; the old rule from now.
             if !mine() {
@@ -945,14 +963,22 @@ impl Unclear {
         tokio::spawn(async move {
             let ended = late.await;
             if let Ok(Ok(answer)) = ended {
-                if let Some(pending) = unclear.take(ticket) {
-                    crate::diag::platform_failed("send_late", "Done");
-                    let key = pending.line.clone();
-                    if let (Some(super::held::Shared(file)), Some(key)) = (&pending.file, &key) {
-                        super::held::finish(file, key);
+                if let Some(pending) = unclear.pending_ticket(ticket) {
+                    if pending.file.is_none() {
+                        if let Some(pending) = unclear.take(ticket) {
+                            let key = pending.line.clone();
+                            let entry = line(answer, pending).await;
+                            write_done(&journal, key.as_deref(), entry);
+                        }
+                        return;
                     }
-                    let line = line(answer, pending).await;
-                    write_done(&journal, key.as_deref(), line);
+                    let _settling = pending.settlement.lock().await;
+                    if unclear.waits_ticket(ticket) {
+                        crate::diag::platform_failed("send_late", "Done");
+                        let entry = line(answer, pending.clone()).await;
+                        persist_done(&journal, &pending, entry).await;
+                        unclear.take(ticket);
+                    }
                 }
             } else if let Some(p) = unclear.held().1.iter_mut().find(|p| p.ticket == ticket) {
                 // Ended without an answer: still not known, but no longer on its way.
@@ -960,6 +986,21 @@ impl Unclear {
                 p.ended = Some(std::time::Instant::now());
             }
         });
+    }
+}
+
+/// Keep the recovery record and ticket until the confirmed history entry is on disk.
+async fn persist_done(journal: &journal::Journal, pending: &Pending, entry: journal::Entry) {
+    if let (Some(super::held::Shared(file)), Some(key)) = (&pending.file, &pending.line) {
+        while file.path().parent().is_some_and(|dir| dir.is_dir()) {
+            if journal.save_payment(key, entry.clone()).is_some() {
+                super::held::finish(file, key);
+                return;
+            }
+            tokio::time::sleep(JUDGE_EVERY).await;
+        }
+    } else {
+        write_done(journal, pending.line.as_deref(), entry);
     }
 }
 
