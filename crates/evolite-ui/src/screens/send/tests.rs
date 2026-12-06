@@ -1547,3 +1547,31 @@ fn a_mainnet_platform_address_is_one_in_the_send_form() {
         );
     }
 }
+
+#[test]
+fn an_unknown_identity_payment_closes_its_old_confirmation() {
+    let mut form = SendForm::empty();
+    form.recipient = "@alice".into();
+    form.amount = "1".into();
+    form.confirming = true;
+    form.take_for_signing("@alice");
+    form.signed_identity_payment = Some(form.last_payment);
+    form.on_sent(form.last_payment, &Err(CoreError::Unclear));
+    assert!(!form.confirming);
+    assert!(form.amount.is_empty() && form.recipient.is_empty());
+    assert!(matches!(form.result, Some(Err(CoreError::Unclear))));
+
+    form.recipient = "@alice".into();
+    form.amount = "1".into();
+    form.on_sent(form.last_payment, &sent());
+    assert_eq!(
+        form.recipient, "@alice",
+        "late success cannot clear a new draft"
+    );
+    assert_eq!(form.amount, "1");
+    form.take_for_signing("@alice");
+    form.signed_identity_payment = Some(form.last_payment);
+    form.on_sent(form.last_payment, &Err(CoreError::NotEnough));
+    assert_eq!(form.amount, "1");
+    assert_eq!(form.recipient, "@alice");
+}

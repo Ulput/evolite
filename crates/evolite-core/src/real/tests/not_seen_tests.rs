@@ -349,26 +349,33 @@ fn payments_of_credits_guard_before_and_keep_what_they_do_not_know() {
     before(
         credits,
         ".sign_credits(",
-        "held::Flight::start_credit(",
-        "signed attempt recorded",
+        ".broadcast_credit_attempt(",
+        "original credit submission",
     );
     before(
         credits,
+        ".broadcast_credit_attempt(",
+        "held::hold_credit(",
+        "unknown original is held",
+    );
+    let request = include_str!("../ops/identity/credit_request.rs");
+    before(
+        request,
+        "intent.ensure_available(",
+        "sign.await",
+        "blocked before signing",
+    );
+    before(
+        request,
         "held::Flight::start_credit(",
-        ".broadcast_held(",
+        "let send = broadcast(",
         "durable before broadcast",
     );
     before(
-        credits,
-        ".broadcast_held(",
+        request,
+        "let send = broadcast(",
         "sent::own_answer(",
-        "only this attempt may confirm payment",
-    );
-    before(
-        credits,
-        "sent::own_answer(",
-        "held::hold(",
-        "unknown payment held",
+        "only this attempt answers",
     );
     assert!(!credits.contains("sent::credits_down("));
     assert!(
@@ -412,7 +419,7 @@ fn payments_of_credits_guard_before_and_keep_what_they_do_not_know() {
     );
     // Kept on the disk and in the History first, then held, then judged by proofs.
     let held = include_str!("../held.rs").replace("\r\n", "\n");
-    let hold = body(&held, "fn hold(");
+    let hold = body(&held, "fn hold_inner(");
     before(
         hold,
         "keep(&h.file, &record)",
@@ -545,10 +552,9 @@ impl sent::Judge for Network {
         &'a self,
         _: &'a evolite_chain::outcome::Held,
         _: sent::Pending,
-        _: &'a journal::Journal,
-    ) -> sent::Asked<'a, ()> {
+    ) -> sent::Asked<'a, Option<journal::Entry>> {
         *self.refused.lock().unwrap() += 1;
-        Box::pin(async {})
+        Box::pin(async { None })
     }
 }
 
@@ -810,6 +816,7 @@ fn kept_payment(
         what: journal::What::Credits { to: "@bob".into() },
         moved: 2,
         least: 0,
+        refused: false,
         done_key: None,
         held: held_payment().kept().unwrap(),
     };

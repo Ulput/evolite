@@ -141,6 +141,7 @@ fn held_record(
         what,
         moved: moved_of(plan),
         least: plan.spent(),
+        refused: false,
         done_key: document,
         held: on_disk,
     }

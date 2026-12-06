@@ -21,6 +21,7 @@ name = "macos_capture"
 harness = false
 
 [features]
+credit-test-transport = ["real", "evolite-core/credit-test-transport"]
 default = ["real", "pool"]
 # The real core (dash-spv, keys, Platform). Without it the app runs the demo core only, and its
 # tests build in seconds: `cargo test -p evolite-ui --no-default-features`.

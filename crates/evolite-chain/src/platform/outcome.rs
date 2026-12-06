@@ -367,14 +367,33 @@ impl crate::chain::Chain {
         wallet: &platform_wallet::PlatformWallet,
         held: &Held,
     ) -> Result<(), String> {
+        self.broadcast_credit_attempt(wallet, held)
+            .await
+            .map_err(|error| error.reason)
+    }
+
+    /// The original call's typed result is tied to this signed transition. A transport
+    /// retry may use the string wrapper, but its refusal cannot settle an older submission.
+    pub async fn broadcast_credit_attempt(
+        &self,
+        wallet: &platform_wallet::PlatformWallet,
+        held: &Held,
+    ) -> Result<(), crate::chain::CreditSendError> {
+        use crate::chain::CreditSendError;
         use dash_sdk::platform::transition::broadcast::BroadcastStateTransition;
         use dpp::state_transition::proof_result::StateTransitionProofResult;
-        self.ready()?;
-        let sdk = self.sdk().await?;
+        self.ready().map_err(CreditSendError::before_submission)?;
+        let sdk = self
+            .sdk()
+            .await
+            .map_err(CreditSendError::before_submission)?;
         held.transition
             .broadcast_and_wait::<StateTransitionProofResult>(&sdk, None)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|error| match &held.payer {
+                Payer::Identity(id) => CreditSendError::identity_transfer(id, error),
+                Payer::Addresses(_) => CreditSendError::ambiguous(error.to_string()),
+            })?;
         match &held.payer {
             Payer::Identity(id) => {
                 // FEAT-0066 r1 Should: a failed read again is said in the journal, by its kind.

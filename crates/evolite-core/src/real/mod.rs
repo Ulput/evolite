@@ -22,6 +22,8 @@ mod dispatch;
 mod held;
 mod lifecycle;
 mod ops;
+#[cfg(feature = "credit-test-transport")]
+pub use ops::identity::credit_request::tests::OfflineCreditTransport;
 mod prices;
 mod run;
 mod sent;

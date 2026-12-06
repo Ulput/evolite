@@ -209,8 +209,7 @@ pub(in crate::real) trait Judge: Send + Sync {
         &'a self,
         held: &'a evolite_chain::outcome::Held,
         pending: Pending,
-        journal: &'a journal::Journal,
-    ) -> Asked<'a, ()>;
+    ) -> Asked<'a, Option<journal::Entry>>;
 }
 
 /// The chain as [`Judge`].
@@ -238,25 +237,21 @@ impl Judge for OnChain {
         &'a self,
         held: &'a evolite_chain::outcome::Held,
         pending: Pending,
-        journal: &'a journal::Journal,
-    ) -> Asked<'a, ()> {
+    ) -> Asked<'a, Option<journal::Entry>> {
         Box::pin(async move {
-            // A fee an identity's refused payment may have cost, its «not done» line. From
-            // Platform addresses there is no identity's credits to read: the addresses' next
-            // reading shows what is left on them.
-            if let evolite_chain::outcome::Payer::Identity(id) = &held.payer {
-                refused_line(
-                    &self.chain,
-                    &self.wallet,
-                    *id,
-                    pending.before,
-                    String::new(),
-                    // default-ok: a payment of credits always keeps who pays; without it the line names no one
-                    pending.acting.unwrap_or_default(),
-                    journal,
-                )
-                .await;
-            }
+            let after = if let evolite_chain::outcome::Payer::Identity(id) = &held.payer {
+                self.chain.identity_credits(&self.wallet, id, true).await
+            } else {
+                None
+            };
+            Some(own_line(
+                journal::Kind::NotDone {
+                    token: String::new(),
+                },
+                pending.before,
+                after,
+                pending.acting,
+            ))
         })
     }
 }
@@ -479,6 +474,7 @@ pub(in crate::real) struct Pending {
     line: Option<String>,
     /// The file its record is kept in, when it is ([`super::held`]).
     file: Option<super::held::Shared>,
+    notice: Option<(u64, std::sync::mpsc::Sender<Event>)>,
     /// A late reply and the proof reader can settle this ticket concurrently.
     settlement: Arc<tokio::sync::Mutex<()>>,
 }
@@ -505,6 +501,7 @@ impl Pending {
             held: None,
             line: None,
             file: None,
+            notice: None,
             settlement: Default::default(),
         }
     }
@@ -553,11 +550,13 @@ impl Pending {
     }
 }
 
+type Waiting = (u64, Vec<Pending>, Vec<(u64, evolite_api::Settled)>);
+
 /// The writes whose outcome is not known yet (TECH-after-send-outcome p. 3; BUG-184's slot for
 /// key changes, for every kind). Shared by the tasks; the lock forgets them.
 #[derive(Clone, Default)]
 pub(in crate::real) struct Unclear(
-    Arc<std::sync::Mutex<(u64, Vec<Pending>)>>,
+    Arc<std::sync::Mutex<Waiting>>,
     /// The History keys of the payments whose send is running now ([`super::held::Flight`]).
     Arc<std::sync::Mutex<Vec<String>>>,
     Option<std::sync::Weak<()>>,
@@ -615,7 +614,7 @@ impl Unclear {
         }
     }
 
-    fn held(&self) -> std::sync::MutexGuard<'_, (u64, Vec<Pending>)> {
+    fn held(&self) -> std::sync::MutexGuard<'_, Waiting> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -857,6 +856,36 @@ impl Unclear {
         self.held().1.iter().find(|p| p.ticket == ticket).cloned()
     }
 
+    /// Bind the original payment id before polling. A late task may already have won.
+    pub(in crate::real) fn watch_payment(
+        &self,
+        ticket: u64,
+        id: u64,
+        out: &std::sync::mpsc::Sender<Event>,
+    ) {
+        let mut waiting = self.held();
+        if let Some(p) = waiting.1.iter_mut().find(|p| p.ticket == ticket) {
+            p.notice.get_or_insert_with(|| (id, out.clone()));
+        } else if let Some(at) = waiting.2.iter().position(|(t, _)| *t == ticket) {
+            let (_, outcome) = waiting.2.swap_remove(at);
+            let _ = out.send(Event::Settled { id, outcome });
+        }
+    }
+
+    /// The observer that persisted the outcome removes the ticket and publishes that outcome.
+    pub(in crate::real) fn complete_payment(&self, ticket: u64, outcome: evolite_api::Settled) {
+        let mut waiting = self.held();
+        let Some(at) = waiting.1.iter().position(|p| p.ticket == ticket) else {
+            return;
+        };
+        let pending = waiting.1.remove(at);
+        if let Some((id, out)) = pending.notice {
+            let _ = out.send(Event::Settled { id, outcome });
+        } else if pending.held.is_some() {
+            waiting.2.push((ticket, outcome));
+        }
+    }
+
     /// Whether the write of `ticket` still waits.
     fn waits_ticket(&self, ticket: u64) -> bool {
         self.held().1.iter().any(|p| p.ticket == ticket)
@@ -870,10 +899,7 @@ impl Unclear {
     ///   new signature (a repeat with the next nonce is what pays twice);
     /// - not decided by proofs: the old rule from now (its quiet), «Settled: not known».
     ///
-    /// Its own late answer settles it too (`settle_late` takes it out and writes its line):
-    /// then this says «Settled: done» and stops. Nothing else takes a held payment out — the
-    /// lock keeps it — so a payment gone from [`Unclear`] is one its late success settled, and
-    /// this is the one place that says how it ended: once.
+    /// The late reply and the poll share the same terminal notification.
     pub(in crate::real) fn settle_held<J, F>(&self, settling: Settling, line: J)
     where
         J: Fn(Pending) -> F + Send + Sync + 'static,
@@ -888,6 +914,7 @@ impl Unclear {
             every,
             kept,
         } = settling;
+        self.watch_payment(ticket, payment, &out);
         let unclear = self.clone();
         tokio::spawn(async move {
             // Whether this judge is the one that decides it: its record still kept (another
@@ -901,20 +928,8 @@ impl Unclear {
                     .is_none_or(|k| super::held::kept(&k.file, &k.record.key))
             };
             let key = kept.as_ref().map(|k| k.record.key.clone());
-            // Out of this judge's hands without a decision of its own. Its late success took
-            // it out of `Unclear` (before its record, so asked here, at the moment of leaving,
-            // not earlier): that is «done», and this is the one place that says so. Else
-            // another judge of it took its record: nothing to say, its quiet here.
-            let left = || {
-                if unclear.waits_ticket(ticket) {
-                    unclear.unhold(ticket);
-                } else {
-                    let _ = out.send(Event::Settled {
-                        id: payment,
-                        outcome: evolite_api::Settled::Done,
-                    });
-                }
-            };
+            // A different observer owns the saved outcome and its notification.
+            let left = || unclear.unhold(ticket);
             let mut resends = 0;
             let protected = kept.as_ref().is_some_and(|k| k.record.guards_credit());
             for round in 0..JUDGE_ROUNDS {
@@ -936,7 +951,14 @@ impl Unclear {
                 if !unclear.wallet_open() {
                     return;
                 }
-                let judged = side.judge(held, pending.before).await;
+                let judged = if kept
+                    .as_ref()
+                    .is_some_and(|k| super::held::refusal_kept(&k.file, &k.record.key))
+                {
+                    evolite_chain::outcome::Judged::NotDone
+                } else {
+                    side.judge(held, pending.before).await
+                };
                 let _settling = pending.settlement.lock().await;
                 if !unclear.wallet_open() {
                     return;
@@ -947,10 +969,7 @@ impl Unclear {
                 }
                 crate::diag::platform_failed("credits_outcome", judged.kind());
                 use evolite_chain::outcome::Judged;
-                let decides = matches!(
-                    judged,
-                    Judged::NotDone | Judged::UnclearWhich | Judged::Unsupported
-                );
+                let decides = matches!(judged, Judged::UnclearWhich | Judged::Unsupported);
                 if protected && matches!(judged, Judged::UnclearWhich | Judged::Unsupported) {
                     if held.poll_only() {
                         continue;
@@ -964,23 +983,42 @@ impl Unclear {
                 let settled = match judged {
                     Judged::Done => {
                         if let Some(entry) = line(pending.clone()).await {
-                            persist_done(&journal, &pending, entry).await;
-                        }
-                        unclear.take(ticket);
-                        Some(evolite_api::Settled::Done)
-                    }
-                    Judged::NotDone => match unclear.take(ticket) {
-                        Some(pending) => {
-                            // Nothing was paid but a fee it may have cost: its own line.
-                            if let Some(key) = &key {
-                                journal.settle(key, |line| line.kind.is_none());
+                            if !persist_done(&journal, &pending, entry).await {
+                                unclear.take(ticket);
+                                return;
                             }
-                            side.refused(held, pending, &journal).await;
-                            Some(evolite_api::Settled::NotDone)
                         }
-                        // Its late success took it out meanwhile: that answer is the proof.
-                        None => Some(evolite_api::Settled::Done),
-                    },
+                        unclear.complete_payment(ticket, evolite_api::Settled::Done);
+                        return;
+                    }
+                    Judged::NotDone => {
+                        if let Some(k) = &kept
+                            && !super::held::mark_refused(&k.file, &k.record.key)
+                        {
+                            continue;
+                        }
+                        let entry = side.refused(held, pending.clone()).await;
+                        if let Some(k) = &kept {
+                            let entry = entry.unwrap_or_else(|| {
+                                own_line(
+                                    journal::Kind::NotDone {
+                                        token: String::new(),
+                                    },
+                                    pending.before,
+                                    None,
+                                    pending.acting.clone(),
+                                )
+                            });
+                            if !super::held::store_refusal(&k.file, &k.record.key, &journal, entry)
+                            {
+                                continue;
+                            }
+                        } else if let Some(entry) = entry {
+                            journal.add(entry);
+                        }
+                        unclear.complete_payment(ticket, evolite_api::Settled::NotDone);
+                        return;
+                    }
                     Judged::MayLand => {
                         if !held.poll_only() && resends < RESENDS {
                             resends += 1;
@@ -1033,6 +1071,34 @@ impl Unclear {
         });
     }
 
+    /// Drop only the matching original attempt, under the same lock as its proved block result.
+    pub(in crate::real) async fn finish_late_refusal(
+        &self,
+        ticket: u64,
+        journal: &journal::Journal,
+    ) -> bool {
+        let Some(pending) = self.pending_ticket(ticket) else {
+            return false;
+        };
+        let _settling = pending.settlement.lock().await;
+        let (Some(super::held::Shared(file)), Some(key)) = (&pending.file, &pending.line) else {
+            return false;
+        };
+        let entry = own_line(
+            journal::Kind::NotDone {
+                token: String::new(),
+            },
+            pending.before,
+            None,
+            pending.acting.clone(),
+        );
+        if !self.waits_ticket(ticket) || !super::held::store_refusal(file, key, journal, entry) {
+            return false;
+        }
+        self.complete_payment(ticket, evolite_api::Settled::NotDone);
+        true
+    }
+
     /// The send of `ticket` still running past the wait: if it ends with a success while its
     /// write still waits, `line` makes its History line from the answer, and it is written once.
     pub(in crate::real) fn settle_late<T, E, F>(
@@ -1051,7 +1117,8 @@ impl Unclear {
             let ended = late.await;
             if let Ok(Ok(answer)) = ended {
                 if let Some(pending) = unclear.pending_ticket(ticket) {
-                    if pending.file.is_none() {
+                    if pending.file.is_none() && pending.held.is_none() && pending.notice.is_none()
+                    {
                         if let Some(pending) = unclear.take(ticket) {
                             let key = pending.line.clone();
                             let entry = line(answer, pending).await;
@@ -1063,8 +1130,11 @@ impl Unclear {
                     if unclear.waits_ticket(ticket) {
                         crate::diag::platform_failed("send_late", "Done");
                         let entry = line(answer, pending.clone()).await;
-                        persist_done(&journal, &pending, entry).await;
-                        unclear.take(ticket);
+                        if persist_done(&journal, &pending, entry).await {
+                            unclear.complete_payment(ticket, evolite_api::Settled::Done);
+                        } else {
+                            unclear.take(ticket);
+                        }
                     }
                 }
             } else if let Some(p) = unclear.held().1.iter_mut().find(|p| p.ticket == ticket) {
@@ -1077,17 +1147,27 @@ impl Unclear {
 }
 
 /// Keep the recovery record and ticket until the confirmed history entry is on disk.
-async fn persist_done(journal: &journal::Journal, pending: &Pending, entry: journal::Entry) {
+async fn persist_done(
+    journal: &journal::Journal,
+    pending: &Pending,
+    entry: journal::Entry,
+) -> bool {
     if let (Some(super::held::Shared(file)), Some(key)) = (&pending.file, &pending.line) {
         while file.path().parent().is_some_and(|dir| dir.is_dir()) {
             if journal.save_payment(key, entry.clone()).is_some() {
-                super::held::finish(file, key);
-                return;
+                if super::held::finish(file, key) {
+                    return true;
+                }
+                if !super::held::kept(file, key) {
+                    return false;
+                }
             }
             tokio::time::sleep(JUDGE_EVERY).await;
         }
+        false
     } else {
         write_done(journal, pending.line.as_deref(), entry);
+        true
     }
 }
 
@@ -1296,6 +1376,25 @@ mod tests {
         assert!(unclear.has_line("held:resume"));
         assert_eq!(unclear.restore_payment(pending()), Some(ticket));
         assert!(unclear.actively_checks("held:resume"));
+    }
+
+    #[test]
+    fn only_the_recorded_outcome_is_sent_after_parking() {
+        for outcome in [evolite_api::Settled::NotDone, evolite_api::Settled::Done] {
+            let unclear = Unclear::default();
+            let ticket = unclear.keep(pending("A"));
+            let (out, events) = std::sync::mpsc::channel();
+            unclear.watch_payment(ticket, 31, &out);
+            unclear.park_payment(ticket);
+            unclear.watch_payment(ticket, 42, &out);
+            unclear.complete_payment(ticket, outcome);
+            unclear.complete_payment(ticket, evolite_api::Settled::Done);
+            unclear.watch_payment(ticket, 100, &out);
+            assert!(
+                matches!(events.try_recv(), Ok(Event::Settled { id: 31, outcome: actual }) if actual == outcome)
+            );
+            assert!(events.try_recv().is_err());
+        }
     }
 
     #[test]

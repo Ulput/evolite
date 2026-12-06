@@ -150,6 +150,8 @@ pub mod message {
 }
 #[cfg(feature = "real")]
 mod real;
+#[cfg(feature = "credit-test-transport")]
+pub use real::OfflineCreditTransport;
 
 /// QA's deterministic interruptions (dev-tools only, BUG-160).
 #[cfg(feature = "dev-stops")]

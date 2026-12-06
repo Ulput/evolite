@@ -271,7 +271,7 @@ pub struct CreditSendError {
 }
 
 impl CreditSendError {
-    fn before_submission(reason: String) -> Self {
+    pub(crate) fn before_submission(reason: String) -> Self {
         Self {
             reason,
             refused: true,
@@ -292,6 +292,13 @@ impl CreditSendError {
         }
         Self {
             reason: error.to_string(),
+            refused: false,
+        }
+    }
+
+    pub(crate) fn ambiguous(reason: String) -> Self {
+        Self {
+            reason,
             refused: false,
         }
     }
@@ -350,6 +357,38 @@ mod credit_send_error_tests {
             assert!(!CreditSendError::from(error).refused());
         }
     }
+}
+
+/// Build the pinned SDK's real consensus refusal for offline payment transport tests.
+#[cfg(feature = "test-support")]
+pub fn test_identity_credit_refusal(payer: Identifier, unconfirmed: bool) -> CreditSendError {
+    test_identity_refusal_of(payer, payer, unconfirmed)
+}
+
+#[cfg(feature = "test-support")]
+pub fn test_foreign_identity_credit_refusal(
+    payer: Identifier,
+    other: Identifier,
+) -> CreditSendError {
+    test_identity_refusal_of(payer, other, false)
+}
+
+#[cfg(feature = "test-support")]
+fn test_identity_refusal_of(
+    payer: Identifier,
+    refused: Identifier,
+    unconfirmed: bool,
+) -> CreditSendError {
+    use dpp::consensus::state::identity::IdentityInsufficientBalanceError;
+    let cause = IdentityInsufficientBalanceError::new(refused, 0, 20_000);
+    let error =
+        dash_sdk::Error::Protocol(dpp::ProtocolError::ConsensusError(Box::new(cause.into())));
+    let error = if unconfirmed {
+        dash_sdk::Error::StateTransitionResultUnconfirmed(Box::new(error))
+    } else {
+        error
+    };
+    CreditSendError::identity_transfer(&payer, error)
 }
 
 /// How many times a top-up's lock is sent again as a new transition when the network answers

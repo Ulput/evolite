@@ -64,6 +64,8 @@ pub struct SendForm {
     /// The number of the last payment handed to the core: its answer ([`Event::Sent`]) is told
     /// from an earlier one's by it (ids only grow, also across a form replaced).
     pub last_payment: u64,
+    /// A signed identity-to-name payment; an unknown outcome closes the old payment form.
+    pub(crate) signed_identity_payment: Option<u64>,
     /// The last payment whose own answer has come: after it an earlier one's changes nothing.
     pub last_answered: u64,
     /// The amount as typed for the last payment signed: cleared from the form at once, put back
@@ -233,6 +235,12 @@ impl SendForm {
         if id > self.last_payment {
             return;
         }
+        // A later verdict belongs to the closed confirmation. Preserve the new draft.
+        if self.signed_identity_payment == Some(id) && self.last_answered == id {
+            self.result = Some(result.clone());
+            self.reveal_result = result.is_err();
+            return;
+        }
         self.waiting = self.waiting.saturating_sub(1);
         // What the form holds (the amount, the note, the recipient) is the last payment's.
         let last = id == self.last_payment;
@@ -261,19 +269,26 @@ impl SendForm {
             }
         }
         if last {
+            let unknown_payment = self.signed_identity_payment == Some(id)
+                && matches!(result, Err(CoreError::Unclear | CoreError::PaymentOnItsWay));
+            let finished_form = result.is_ok() || unknown_payment;
+            if unknown_payment {
+                self.confirming = false;
+                self.password.zeroize();
+            }
             // Not sent: the form has it again (AC-A3); sent: the core keeps the note with it.
-            if result.is_err() && self.amount.is_empty() {
+            if !finished_form && self.amount.is_empty() {
                 self.amount = std::mem::take(&mut self.signed);
                 self.max = self.signed_max;
             }
             self.signed_max = false;
-            if result.is_err() && self.note.is_empty() {
+            if !finished_form && self.note.is_empty() {
                 self.note = std::mem::take(&mut self.signed_note);
             } else {
                 self.signed_note.zeroize();
             }
             // Gone: "To" is cleared for the next payment, unless the person already typed another.
-            if result.is_ok() && self.recipient.trim() == self.sent_to.trim() {
+            if finished_form && self.recipient.trim() == self.sent_to.trim() {
                 self.recipient.clear();
                 self.naming = None;
                 self.book_error = None;
@@ -553,6 +568,7 @@ impl Default for SendForm {
             confirming: false,
             waiting: 0,
             last_payment: 0,
+            signed_identity_payment: None,
             last_answered: 0,
             signed: String::new(),
             sent_to: String::new(),

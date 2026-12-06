@@ -71,6 +71,9 @@ pub(in crate::real) struct Record {
     pub(in crate::real) least: u64,
     /// Its line's key once it is done (a withdrawal's document).
     pub(in crate::real) done_key: Option<String>,
+    /// A proved refusal survives a crash while its final history entry is written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(in crate::real) refused: bool,
     pub(in crate::real) held: KeptHeld,
 }
 
@@ -252,6 +255,18 @@ impl Flight {
 
     /// A refusal before the payment went out: its record goes, and
     /// a line «being checked» of it, if a core opened meanwhile wrote one.
+    pub(in crate::real) fn refused(&self, journal: &journal::Journal, record: &Record) {
+        let entry = own_line(
+            journal::Kind::NotDone {
+                token: String::new(),
+            },
+            record.before,
+            None,
+            record.acting.clone(),
+        );
+        store_refusal(&self.file, &self.key, journal, entry);
+    }
+
     pub(in crate::real) fn answered(&self, journal: &journal::Journal) {
         finish(&self.file, &self.key);
         if journal.folder_there() {
@@ -264,6 +279,32 @@ impl Drop for Flight {
     fn drop(&mut self) {
         self.unclear.landed(&self.key);
     }
+}
+
+/// Persist the decision before reading a possible fee or changing the recovery reservation.
+pub(in crate::real) fn mark_refused(file: &File, key: &str) -> bool {
+    file.update(|records| {
+        let Some(record) = records.iter_mut().find(|r| r.key == key) else {
+            return (false, false);
+        };
+        let changed = !record.refused;
+        record.refused = true;
+        (true, changed)
+    })
+    .unwrap_or(false)
+}
+
+pub(in crate::real) fn refusal_kept(file: &File, key: &str) -> bool {
+    file.read(|records| records.iter().any(|r| r.key == key && r.refused))
+}
+
+pub(in crate::real) fn store_refusal(
+    file: &File,
+    key: &str,
+    journal: &journal::Journal,
+    entry: journal::Entry,
+) -> bool {
+    mark_refused(file, key) && journal.save_credit_refusal(key, entry) && finish(file, key)
 }
 
 /// Takes the record of `key` out: whether it was there — then the caller is the one that
@@ -339,11 +380,68 @@ pub(in crate::real) struct Hold {
 /// A payment of credits answered `Unclear`: kept, on the disk too, its History line «being
 /// checked», judged by the network's proofs from now; its own late answer, a success, ends it
 /// too. The answer for the window.
+/// Register the late observer only after the pending ticket exists: the SDK may already
+/// have answered between the timeout and installation of the recovery record.
+pub(in crate::real) fn hold_credit(
+    h: Hold,
+    record: Record,
+    signed: Arc<evolite_chain::outcome::Held>,
+    late: Option<tokio::task::JoinHandle<Result<(), chain::CreditSendError>>>,
+) -> CoreError {
+    let (armed, late) = credit_observer(
+        late,
+        h.unclear.clone(),
+        h.journal.clone(),
+        h.out.clone(),
+        h.payment,
+    );
+    hold_inner(h, record, signed, late, Some(armed))
+}
+
+type CreditObserver = (
+    tokio::sync::oneshot::Sender<u64>,
+    Option<tokio::task::JoinHandle<Result<(), String>>>,
+);
+
+pub(in crate::real) fn credit_observer(
+    late: Option<tokio::task::JoinHandle<Result<(), chain::CreditSendError>>>,
+    unclear: sent::Unclear,
+    journal: Arc<journal::Journal>,
+    out: std::sync::mpsc::Sender<Event>,
+    payment: u64,
+) -> CreditObserver {
+    let (armed, ticket) = tokio::sync::oneshot::channel();
+    let late = late.map(|task| {
+        tokio::spawn(async move {
+            let ticket = ticket
+                .await
+                .map_err(|_| "credit observer ended".to_string())?;
+            unclear.watch_payment(ticket, payment, &out);
+            let result = task.await.map_err(|e| e.to_string())?;
+            if result.as_ref().is_err_and(chain::CreditSendError::refused) {
+                unclear.finish_late_refusal(ticket, &journal).await;
+            }
+            result.map_err(|error| error.reason)
+        })
+    });
+    (armed, late)
+}
+
 pub(in crate::real) fn hold(
     h: Hold,
     record: Record,
     held: Arc<evolite_chain::outcome::Held>,
     late: Option<tokio::task::JoinHandle<Result<(), String>>>,
+) -> CoreError {
+    hold_inner(h, record, held, late, None)
+}
+
+fn hold_inner(
+    h: Hold,
+    record: Record,
+    held: Arc<evolite_chain::outcome::Held>,
+    late: Option<tokio::task::JoinHandle<Result<(), String>>>,
+    armed: Option<tokio::sync::oneshot::Sender<u64>>,
 ) -> CoreError {
     // Before anything can end it: its late answer puts its line in this one's place. Its
     // record is there from before it went out; kept again if it is not.
@@ -368,6 +466,9 @@ pub(in crate::real) fn hold(
     let (ticket, unknown) = h
         .unclear
         .not_known_ticket(pending, late, h.journal.clone(), done);
+    if let Some(armed) = armed {
+        let _ = armed.send(ticket);
+    }
     judge(h, ticket, record, held);
     unknown
 }
@@ -579,6 +680,7 @@ pub(in crate::real) mod tests {
             what: journal::What::Credits { to: "@bob".into() },
             moved: 2,
             least: 0,
+            refused: false,
             done_key: None,
             held: held.kept().unwrap(),
         }

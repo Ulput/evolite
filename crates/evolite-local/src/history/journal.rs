@@ -960,6 +960,15 @@ impl Journal {
             .map(|(_, line)| line)
     }
 
+    /// Store the terminal refusal and its fee (or unknown fee) under the original attempt.
+    pub fn save_credit_refusal(&self, key: &str, mut entry: Entry) -> bool {
+        if !self.folder_there() {
+            return false;
+        }
+        entry.key = Some(key.to_owned());
+        self.write_payment(key, key, entry).is_some()
+    }
+
     /// Restore a pending line unless a concurrent confirmation already reached disk.
     /// Return false only for a durable final line. A failed write still needs recovery.
     pub fn restore_pending_payment(
@@ -983,16 +992,20 @@ impl Journal {
         self.store
             .update(|history| {
                 let final_row = history.known.iter().find(|line| {
-                    line.kind.is_none()
+                    (line.kind.is_none() || matches!(line.kind, Some(Kind::NotDone { .. })))
                         && line
                             .key
                             .as_deref()
                             .is_some_and(|key| key == done_key || key == pending_key)
                 });
                 if let Some(line) = final_row {
+                    let is_pending = matches!(entry.kind, Some(Kind::Unsettled { .. }));
+                    if !is_pending && line.kind.is_none() != entry.kind.is_none() {
+                        return (None, false);
+                    }
                     return (line.line.map(|n| (true, n)), false);
                 }
-                let done = entry.kind.is_none();
+                let done = entry.kind.is_none() || matches!(entry.kind, Some(Kind::NotDone { .. }));
                 if let Some(line) = history
                     .known
                     .iter_mut()

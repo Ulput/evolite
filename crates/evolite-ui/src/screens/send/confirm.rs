@@ -869,6 +869,8 @@ fn sign_and_send(
     form.sent_to = to.clone();
     // The password goes to the core and is wiped here at once.
     form.last_payment += 1;
+    form.signed_identity_payment =
+        (from == Source::Credits && to.starts_with('@')).then_some(form.last_payment);
     cx.send(Command::Spend {
         op: Spend::Send {
             // The coins chosen, «Max» spending them all (FEAT-0013); none: the wallet chooses.

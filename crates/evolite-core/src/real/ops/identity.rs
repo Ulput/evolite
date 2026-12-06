@@ -4,6 +4,7 @@ use crate::real::*;
 
 pub(in crate::real) mod credit_intent;
 use credit_intent::CreditIntent;
+pub(in crate::real) mod credit_request;
 
 /// Where credits go, before a name is resolved: a name, or a payee known already.
 enum CreditsTo {
@@ -74,6 +75,7 @@ fn held_credits(
         what,
         moved: amount,
         least: 0,
+        refused: false,
         done_key: None,
         held: on_disk,
     }
@@ -800,86 +802,80 @@ impl Real {
         let out = self.out.clone();
         let held_file = self.held_file.clone();
         self.answer_later("task:send_credits", async move {
-            let result = async {
-                let wallet = loaded(&chain, &id).await?;
-                let (acting, me) =
-                    pinned_acting(&wallet, pinned)
-                        .await
-                        .ok_or(CoreError::NotAvailable(
-                            tr!("The wallet has no identity").into(),
-                        ))?;
-                // BUG-363: an earlier payment of this identity not known to have gone through
-                // may still land: another now, signed with the next nonce, could pay twice.
-                if unclear.credits_on_their_way(&acting) {
-                    return Err(sent::payment_on_its_way());
-                }
-                let before = chain.identity_credits(&wallet, &me, false).await;
-                let payee = credits_payee(&chain, to).await?;
-                let intent = CreditIntent::new(&me, &payee, credits);
-                intent.ensure_available(&held_file)?;
-                let held = Arc::new(
-                    chain
-                        .sign_credits(&wallet, &keys, &me, payee, credits)
-                        .await
-                        .map_err(dashpay_failure)?,
-                );
-                // What is kept of it on the disk if its answer is lost: before it goes out.
-                let on_disk = held.kept().map_err(CoreError::Failed)?;
-                let mut record = held_credits(&acting, before, (what.clone(), amount), on_disk);
-                let flight = held::Flight::start_credit(&held_file, &unclear, &mut record, intent)?;
-                let send = {
-                    let (chain, wallet, held) = (chain.clone(), wallet.clone(), held.clone());
-                    async move { chain.broadcast_held(&wallet, &held).await }
-                };
-                // A transport error alone cannot establish that the signed payment failed.
-                match sent::own_answer(send, sent::SEND_WAIT, |_| false).await {
-                    Ok(()) => {}
-                    Err(sent::NoAnswer::Refused(e)) => {
-                        flight.answered(&journal);
-                        return Err(dashpay_failure(e));
+            let result =
+                async {
+                    let wallet = loaded(&chain, &id).await?;
+                    let (acting, me) =
+                        pinned_acting(&wallet, pinned)
+                            .await
+                            .ok_or(CoreError::NotAvailable(
+                                tr!("The wallet has no identity").into(),
+                            ))?;
+                    // BUG-363: an earlier payment of this identity not known to have gone through
+                    // may still land: another now, signed with the next nonce, could pay twice.
+                    if unclear.credits_on_their_way(&acting) {
+                        return Err(sent::payment_on_its_way());
                     }
-                    Err(sent::NoAnswer::Unclear(late)) => {
-                        // Its record stays; «being checked» in History, judged by the network's
-                        // proofs from now; its line, once, by its late answer or them.
+                    let before = chain.identity_credits(&wallet, &me, false).await;
+                    let payee = credits_payee(&chain, to).await?;
+                    let intent = CreditIntent::new(&me, &payee, credits);
+                    let request = credit_request::CreditRequest {
+                        file: &held_file,
+                        unclear: &unclear,
+                        journal: &journal,
+                        wait: sent::SEND_WAIT,
+                    };
+                    let credit_request::Attempt { signed, record, flight, answer } = request.submit(
+                    intent,
+                    async {
+                        chain.sign_credits(&wallet, &keys, &me, payee, credits)
+                            .await.map_err(dashpay_failure)
+                    },
+                    |signed| held_credits(&acting, before, (what.clone(), amount), signed),
+                    |signed| {
+                        let (chain, wallet) = (chain.clone(), wallet.clone());
+                        async move { chain.broadcast_credit_attempt(&wallet, &signed).await }
+                    },
+                ).await?;
+                    if let credit_request::Answer::Unknown(late) = answer {
                         let hold = held::Hold {
-                            chain: chain.clone(),
-                            wallet: wallet.clone(),
+                            chain,
+                            wallet,
                             unclear: unclear.clone(),
-                            journal: journal.clone(),
+                            journal,
                             out,
                             file: held_file,
                             payment,
                         };
-                        return Err(held::hold(hold, record, held.clone(), late));
+                        return Err(held::hold_credit(hold, record, signed, late));
                     }
+                    // `send_credits` read the balance back: the difference is the amount and fee.
+                    let after = chain.identity_credits(&wallet, &me, false).await;
+                    flight
+                        .paid(
+                            &journal,
+                            &record,
+                            &signed,
+                            journal::Entry {
+                                at: now(),
+                                what,
+                                spent: spent_credits(before, after).unwrap_or(amount),
+                                moved: amount,
+                                identity: Some(acting),
+                                ..Default::default()
+                            },
+                            move |line| kept.save_for_line(notes, line),
+                        )
+                        .await;
+                    Ok::<(), CoreError>(())
                 }
-                // `send_credits` read the balance back: the difference is the amount and fee.
-                let after = chain.identity_credits(&wallet, &me, false).await;
-                flight
-                    .paid(
-                        &journal,
-                        &record,
-                        &held,
-                        journal::Entry {
-                            at: now(),
-                            what,
-                            spent: spent_credits(before, after).unwrap_or(amount),
-                            moved: amount,
-                            identity: Some(acting),
-                            ..Default::default()
-                        },
-                        move |line| kept.save_for_line(notes, line),
-                    )
-                    .await;
-                Ok::<(), CoreError>(())
-            }
-            .await
-            .map(|()| SentPayment {
-                txid: String::new(),
-                amount,
-                fee: 0,
-                relayed: true,
-            });
+                .await
+                .map(|()| SentPayment {
+                    txid: String::new(),
+                    amount,
+                    fee: 0,
+                    relayed: true,
+                });
             // BUG-363: not known is maybe taken — «being sent» stays until its line comes.
             sending.lock().unwrap_or_else(|e| e.into_inner()).answered(
                 key,
