@@ -153,6 +153,10 @@ fn unhex(text: &str) -> Result<Vec<u8>, VaultError> {
         .collect()
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "no wallet without the OS random generator: stopping loudly is right"
+)]
 fn random<const N: usize>() -> [u8; N] {
     let mut bytes = [0u8; N];
     getrandom::fill(&mut bytes).expect("the OS random generator is available");

@@ -2,7 +2,8 @@
 
 use super::txt;
 use crate::components::{
-    Assets, ButtonKind, button, card, inner, section_label, segmented, text_width, toggle,
+    Assets, ButtonKind, button, card, inner, section_label, segmented, semibold_txt, text_width,
+    toggle,
 };
 use crate::theme::{Palette, Weight, mono, sans};
 use egui::{
@@ -15,12 +16,7 @@ pub(super) fn heading(ui: &mut Ui, p: &Palette, title: &str, lead: Option<&str>)
         ui.spacing_mut().item_spacing.y = 4.0;
         ui.label(txt(title, 20.0, Weight::Bold, p.text));
         if let Some(lead) = lead {
-            ui.add(crate::components::para(
-                lead,
-                13.0,
-                Weight::Regular,
-                p.muted,
-            ));
+            ui.add(crate::components::muted_para(p, lead, 13.0));
         }
     });
 }
@@ -111,11 +107,8 @@ fn row(ui: &mut Ui, a: &mut Assets, title: &str, sub: &str, control: Control) ->
                 ui.spacing_mut().item_spacing.y = 12.0;
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 3.0;
-                    ui.label(txt(title, 14.0, Weight::SemiBold, p.text));
-                    ui.add(
-                        crate::components::para(sub, 12.0, Weight::Regular, p.muted)
-                            .line_height(17.4),
-                    );
+                    ui.label(semibold_txt(&p, title, 14.0));
+                    ui.add(crate::components::muted_para(&p, sub, 12.0).line_height(17.4));
                 });
                 // Wrapped: two buttons wider than the row go on two lines (A8).
                 ui.horizontal_wrapped(|ui| {
@@ -150,11 +143,8 @@ fn row(ui: &mut Ui, a: &mut Assets, title: &str, sub: &str, control: Control) ->
                 ui.vertical(|ui| {
                     ui.set_width(text_w);
                     ui.spacing_mut().item_spacing.y = 3.0;
-                    ui.label(txt(title, 14.0, Weight::SemiBold, p.text));
-                    ui.add(
-                        crate::components::para(sub, 12.0, Weight::Regular, p.muted)
-                            .line_height(17.4),
-                    );
+                    ui.label(semibold_txt(&p, title, 14.0));
+                    ui.add(crate::components::muted_para(&p, sub, 12.0).line_height(17.4));
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     clicked = draw_control(ui, a, title, control);

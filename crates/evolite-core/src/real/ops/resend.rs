@@ -328,6 +328,10 @@ impl<S: Side> Batch<S> {
     }
 
     /// One request, `from` to `to`, to be signed with our encryption key `key`.
+    #[allow(
+        clippy::expect_used,
+        reason = "each expect's message is the invariant that holds there"
+    )]
     async fn one(
         &self,
         from: Identifier,

@@ -172,6 +172,28 @@ impl Chain {
         Ok(found)
     }
 
+    /// What `inputs` hold now, in all, read with proof in one read — one height for all of
+    /// them (`0` for an address Platform holds nothing on). What a payment is judged by: it
+    /// spends from its inputs only, so the wallet's other addresses are not read.
+    pub async fn inputs_credits_proved(&self, inputs: &[PlatformAddress]) -> Result<u64, String> {
+        use dash_sdk::platform::FetchMany;
+        use dash_sdk::query_types::{AddressInfo, AddressInfos};
+        if inputs.is_empty() {
+            return Ok(0);
+        }
+        let asked: std::collections::BTreeSet<PlatformAddress> = inputs.iter().copied().collect();
+        let sdk = self.sdk().await?;
+        let (proved, _): (AddressInfos, _) =
+            AddressInfo::fetch_many_with_metadata(sdk.as_ref(), asked, None)
+                .await
+                .map_err(|e| e.to_string())?;
+        let now: Vec<(PlatformAddress, u64)> = proved
+            .into_iter()
+            .map(|(address, info)| (address, info.map_or(0, |i| i.balance)))
+            .collect();
+        Ok(inputs_sum(inputs, &now))
+    }
+
     /// Pays from the addresses as `plan` says. `balances`: those the plan was made from
     /// ([`Self::address_balances_now`]), whose indexes it uses.
     pub async fn address_pay(
@@ -183,7 +205,8 @@ impl Chain {
         balances: &[(PlatformAddress, u64)],
     ) -> Result<AddressPaid, String> {
         let Transition { inputs, payer_at } = transition(plan, balances);
-        let before: u64 = inputs.keys().map(|a| balance_of(balances, a)).sum();
+        let spends: Vec<PlatformAddress> = inputs.keys().copied().collect();
+        let before = inputs_sum(&spends, balances);
         let signer = address_signer(wallet, keys).await?;
         let platform = wallet.platform();
         let mut document = None;
@@ -238,7 +261,7 @@ impl Chain {
             }
         }
         let now: Vec<(PlatformAddress, u64)> = wallet.platform().addresses_with_balances().await;
-        let after: u64 = inputs.keys().map(|a| balance_of(&now, a)).sum();
+        let after = inputs_sum(&spends, &now);
         Ok(AddressPaid {
             before,
             after,
@@ -511,6 +534,25 @@ fn transfer_outputs(
         None => vec![AddressFundsFeeStrategyStep::ReduceOutput(0)],
     };
     (BTreeMap::from([(to, given)]), strategy)
+}
+
+/// The addresses a payment by `plan` spends from: its inputs, by their indexes into
+/// `balances` (those the plan was made from).
+pub fn plan_inputs(
+    plan: &AddressPlan,
+    balances: &[(PlatformAddress, u64)],
+) -> Vec<PlatformAddress> {
+    plan.inputs
+        .iter()
+        .filter_map(|&(i, _)| balances.get(i).map(|(address, _)| *address))
+        .collect()
+}
+
+/// What `inputs` hold in `balances`, in all. The one count a payment from the addresses is
+/// judged by, before and after: never the sum of all the wallet's addresses, which another
+/// spend of the wallet lowers too.
+pub fn inputs_sum(inputs: &[PlatformAddress], balances: &[(PlatformAddress, u64)]) -> u64 {
+    inputs.iter().map(|a| balance_of(balances, a)).sum()
 }
 
 fn balance_of(balances: &[(PlatformAddress, u64)], address: &PlatformAddress) -> u64 {

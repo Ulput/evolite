@@ -85,7 +85,10 @@ fn the_fifth_wrong_password_pauses_the_unlock_screen() {
     kit.run_steps(3);
     assert_eq!(open_enabled(&kit, "Open the wallet"), Some(false));
     assert!(!kit.state().unlock.waiting, "nothing went to the core");
-    assert_eq!(kit.state().unlock.password.as_str(), "typed in the pause");
+    assert_eq!(
+        kit.state().unlock.password.expose(String::clone),
+        "typed in the pause"
+    );
     // The links stay (AC-A8).
     assert!(has_text(&kit, "Forgot the password? · Another wallet"));
     // The pause over (its end moved to now): the plate goes, «Wrong password» does not come
@@ -256,7 +259,7 @@ fn the_payments_password_waits_out_the_pause() {
         has_text(kit, "Too many wrong passwords")
     });
     assert!(has_words(&kit, "You can try again in 0:"));
-    kit.state_mut().send.password = zeroize::Zeroizing::new("main-wallet-26".into());
+    kit.state_mut().send.password = crate::secret::Secret::new("main-wallet-26".into());
     kit.run_steps(2);
     assert_eq!(last_enabled(&kit, "Sign and send"), Some(false), "paused");
     kit.state_mut().end_pause_preset();
@@ -274,9 +277,9 @@ fn the_payments_password_waits_out_the_pause() {
 fn changing_the_password_waits_out_the_pause() {
     let (_turn, mut kit) = demo_app("change-password-wait", "en");
     if let Some(change) = kit.state_mut().settings.change.as_mut() {
-        change.old = zeroize::Zeroizing::new("main-wallet-26".into());
-        change.new = zeroize::Zeroizing::new("Another-wallet-27!".into());
-        change.repeat = zeroize::Zeroizing::new("Another-wallet-27!".into());
+        change.old = crate::secret::Secret::new("main-wallet-26".into());
+        change.new = crate::secret::Secret::new("Another-wallet-27!".into());
+        change.repeat = crate::secret::Secret::new("Another-wallet-27!".into());
     }
     wait_for(&mut kit, "the pause's plate", |kit| {
         has_text(kit, "Too many wrong passwords")

@@ -364,6 +364,10 @@ fn linked(mut detail: Option<Box<Detail>>, to: u64, payout: Option<u32>) -> Opti
 }
 
 /// The example wallet from the Figma screens, with times relative to `t`.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn demo_wallet(t: Timestamp) -> Wallet {
     let min = 60;
     let hour = 60 * min;
@@ -392,15 +396,17 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
         }
     };
     use ActivityKind::*;
-    Wallet {
+    let mut wallet = Wallet {
         auto_backup: None,
+        // FEAT-0070: the demo's masternodes come with the UI step (preset `masternodes`).
+        masternodes: Vec::new(),
         balances: Balances {
             core: 841_200_000,
             core_as_of: None,
             core_addresses: 3,
             credits: 120_000_000,
-            // @satoshi-lab has no credits in the demo.
-            all_credits: 120_000_000,
+            // Counted below from the identities.
+            all_credits: 0,
             platform_address: 73_400_000,
             shielded: 250_000_000,
             credits_read: true,
@@ -1573,6 +1579,8 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
             core_payment: 522,
             // The Core balance in three coins (BUG-55): a payment costs the coins it takes.
             core_unsignable: 0,
+            core_collateral: 0,
+            core_immature: 0,
             lock_coins: Vec::new(),
             lock_inputs_max: 0,
             core_coins: vec![
@@ -1626,7 +1634,11 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
         },
         phrase_words: 12,
         created_at: t - 17 * day,
-    }
+    };
+    // As the real core: «all credits» is what the identities hold, added up — never a
+    // number of its own.
+    wallet.balances.all_credits = wallet.identities.iter().filter_map(|i| i.credits).sum();
+    wallet
 }
 
 /// The staged first sync: filters from 68 % to 100 % over 30 s, then four seconds per stage.

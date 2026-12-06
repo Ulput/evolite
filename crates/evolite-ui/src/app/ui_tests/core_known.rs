@@ -3,44 +3,10 @@
 //! says «Больше, чем есть на Core» against a balance not known.
 
 use super::*;
-use evolite_api::{CoreAsOf, Snapshot, Wallet};
-
-/// A label or value with `text` in it.
-fn shows(kit: &Kit, text: &str) -> bool {
-    kit.query_all_by(|n| {
-        n.label().is_some_and(|l| l.contains(text)) || n.value().is_some_and(|v| v.contains(text))
-    })
-    .next()
-    .is_some()
-}
-
-fn wallet(s: &mut Snapshot) -> &mut Wallet {
-    s.wallet.as_mut().expect("a wallet")
-}
-
-/// Puts `change` on every snapshot and draws until `seen` holds on the same frame: the demo
-/// core's own snapshots come in between.
-fn shown_with(
-    kit: &mut Kit,
-    change: impl Fn(&mut Snapshot),
-    what: &str,
-    seen: impl Fn(&Kit) -> bool,
-) {
-    show_edited(
-        kit,
-        1,
-        what,
-        |app| {
-            if let Some(s) = app.snapshot.as_mut() {
-                change(s);
-            }
-        },
-        seen,
-    );
-}
+use evolite_api::{CoreAsOf, Snapshot};
 
 /// Core empty and as sure as `as_of`.
-fn core(as_of: Option<CoreAsOf>) -> impl Fn(&mut Snapshot) {
+fn zeroed_core_as_of(as_of: Option<CoreAsOf>) -> impl Fn(&mut Snapshot) {
     move |s| {
         let w = wallet(s);
         w.balances.core = 0;
@@ -60,13 +26,16 @@ fn create_identity_does_not_measure_against_core_not_known() {
     let (_turn, mut kit) = demo_app("create-identity", "ru");
     shown_with(
         &mut kit,
-        core(Some(CoreAsOf::NotYet)),
+        zeroed_core_as_of(Some(CoreAsOf::NotYet)),
         "Core not known yet",
         |k| has_text(k, NOT_KNOWN) && !shows(k, NEEDED),
     );
-    shown_with(&mut kit, core(None), "Core checked at 0", |k| {
-        shows(k, NEEDED) && !has_text(k, NOT_KNOWN)
-    });
+    shown_with(
+        &mut kit,
+        zeroed_core_as_of(None),
+        "Core checked at 0",
+        |k| shows(k, NEEDED) && !has_text(k, NOT_KNOWN),
+    );
 }
 
 /// Identity → «Пополнить»: the same for the top-up's Core row.
@@ -75,13 +44,16 @@ fn top_up_does_not_measure_against_core_not_known() {
     let (_turn, mut kit) = demo_app("top-up", "ru");
     shown_with(
         &mut kit,
-        core(Some(CoreAsOf::NotYet)),
+        zeroed_core_as_of(Some(CoreAsOf::NotYet)),
         "Core not known yet",
         |k| has_text(k, NOT_KNOWN) && !has_text(k, MORE),
     );
-    shown_with(&mut kit, core(None), "Core checked at 0", |k| {
-        has_text(k, MORE)
-    });
+    shown_with(
+        &mut kit,
+        zeroed_core_as_of(None),
+        "Core checked at 0",
+        |k| has_text(k, MORE),
+    );
 }
 
 /// Identity without an identity (BUG-262): the empty state, «У вас пока нет личности», and no
@@ -91,7 +63,7 @@ fn identity_without_one_says_no_core_amount() {
     let (_turn, mut kit) = demo_app("identity", "ru");
     let no_identity = |as_of: Option<CoreAsOf>| {
         move |s: &mut Snapshot| {
-            core(as_of)(s);
+            zeroed_core_as_of(as_of)(s);
             let w = wallet(s);
             w.identity = None;
             w.identities.clear();
@@ -117,7 +89,7 @@ fn shield_from_core_not_known_is_not_zero() {
     let (_turn, mut kit) = demo_app("shield-core", "ru");
     shown_with(
         &mut kit,
-        core(Some(CoreAsOf::NotYet)),
+        zeroed_core_as_of(Some(CoreAsOf::NotYet)),
         "Core not known yet",
         |k| shows(k, &format!("Core: {NOT_KNOWN}")) && !shows(k, "комиссия Platform берётся"),
     );
@@ -126,7 +98,7 @@ fn shield_from_core_not_known_is_not_zero() {
         crate::text::core_as_of(Some(CoreAsOf::Checked(at)), chrono::Local::now()).expect("a line");
     shown_with(
         &mut kit,
-        core(Some(CoreAsOf::Checked(at))),
+        zeroed_core_as_of(Some(CoreAsOf::Checked(at))),
         "Core checked earlier",
         |k| shows(k, &format!(" · {line}")),
     );
@@ -147,11 +119,11 @@ fn wallet_menu_total_is_a_dash_while_core_is_not_known() {
         .clone();
     let now = chrono::Local::now();
     let line = |snap: &Snapshot| crate::screens::wallets::menu_line(&open, snap, now);
-    core(None)(&mut snap);
+    zeroed_core_as_of(None)(&mut snap);
     assert_ne!(line(&snap), "open · —", "checked: an amount");
-    core(Some(CoreAsOf::Checked(1)))(&mut snap);
+    zeroed_core_as_of(Some(CoreAsOf::Checked(1)))(&mut snap);
     assert_ne!(line(&snap), "open · —", "checked earlier: the amount");
-    core(Some(CoreAsOf::NotYet))(&mut snap);
+    zeroed_core_as_of(Some(CoreAsOf::NotYet))(&mut snap);
     assert_eq!(line(&snap), "open · —");
 }
 
@@ -163,7 +135,7 @@ fn delete_dialog_balance_is_not_known_not_zero() {
     shown_with(
         &mut kit,
         |s| {
-            core(Some(CoreAsOf::NotYet))(s);
+            zeroed_core_as_of(Some(CoreAsOf::NotYet))(s);
             let b = &mut wallet(s).balances;
             b.all_credits = 0;
             b.platform_address = 0;

@@ -398,6 +398,10 @@ pub struct Response {
     pub payload: Vec<u8>,
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "no wallet without the OS random generator: stopping loudly is right"
+)]
 fn random<const N: usize>() -> Zeroizing<[u8; N]> {
     let mut bytes = Zeroizing::new([0u8; N]);
     getrandom::fill(bytes.as_mut()).expect("the OS random generator is available");

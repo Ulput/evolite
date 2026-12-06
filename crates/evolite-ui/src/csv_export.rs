@@ -574,6 +574,10 @@ mod tests {
     /// move inside the wallet is one Expense of its fee; the payout of a withdrawal, the
     /// wallet's own note in the pool and operations not final are no lines.
     #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     fn every_operation_is_a_line_as_dashpay_writes_it() {
         use ActivityKind as K;
         let ops = vec![

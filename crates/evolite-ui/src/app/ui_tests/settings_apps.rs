@@ -81,10 +81,18 @@ fn the_source_code_row_opens_the_repository() {
     let (_turn, mut kit) = demo_app("about-end", "en");
     kit.run_steps(3);
     let before = crate::links::opened().len();
-    words(&kit, "Source code").click();
-    kit.run_steps(2);
-    words(&kit, "GitHub").click();
-    kit.run_steps(2);
+    // Each click again, where its words stand now, until its link is noted: the frame that takes
+    // a click can take a late snapshot of the demo core too, and what it brings moves the row
+    // from under the click (seen once, in a loaded check).
+    for label in ["Source code", "GitHub"] {
+        let noted = crate::links::opened().len();
+        let started = std::time::Instant::now();
+        while crate::links::opened().len() == noted {
+            assert!(started.elapsed() < PATIENCE, "no link from «{label}»");
+            words(&kit, label).click();
+            kit.run_steps(2);
+        }
+    }
     assert_eq!(
         crate::links::opened()[before..],
         [

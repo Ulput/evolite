@@ -50,7 +50,7 @@ pub fn decline_choice(coins: &BTreeSet<OutPoint>) -> evolite_api::CoinChoice {
     evolite_api::CoinChoice::Within {
         coins: coins.iter().map(ToString::to_string).collect(),
         all: true,
-        allow_collateral: true,
+        allowed: coins.iter().map(ToString::to_string).collect(),
     }
 }
 
@@ -233,7 +233,11 @@ mod tests {
     fn decline_takes_the_reserved_coins_whole_on_purpose() {
         let coins = BTreeSet::from([coin(1), coin(2)]);
         let choice = decline_choice(&coins);
-        assert!(choice.all() && choice.allows_collateral());
+        assert!(choice.all());
+        assert_eq!(
+            choice.allowed(),
+            &coins.iter().map(ToString::to_string).collect()
+        );
         let mut chosen = choice.outpoints().to_vec();
         chosen.sort();
         assert_eq!(chosen, vec![coin(1).to_string(), coin(2).to_string()]);

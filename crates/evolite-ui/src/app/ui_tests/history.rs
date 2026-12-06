@@ -39,15 +39,6 @@ fn undated(wallet: &mut evolite_api::Wallet) {
     }
 }
 
-/// Whether some node's name or words contain `part`.
-fn says(kit: &Kit, part: &str) -> bool {
-    kit.query_all_by(|n| {
-        n.label().is_some_and(|l| l.contains(part)) || n.value().is_some_and(|v| v.contains(part))
-    })
-    .next()
-    .is_some()
-}
-
 /// FEAT-0049 r1 Must: a withdrawal from the pool to the wallet's own Core is its own line —
 /// «From the pool to your Core balance», with «Arrives on Core in a few minutes» until the
 /// Core payment it became is here — and never «Sent privately».
@@ -76,7 +67,7 @@ fn a_withdrawal_to_own_core_is_not_sent_privately() {
         .count();
     assert!(lines >= 2, "both lines say where it went: {lines}");
     assert!(
-        says(&kit, " · Arrives on Core in a few minutes"),
+        shows(&kit, " · Arrives on Core in a few minutes"),
         "the one on its way says when"
     );
 }
@@ -91,17 +82,17 @@ fn an_operation_without_a_time_is_not_dated_1970() {
     with_undated(&mut kit);
     assert!(has_text(&kit, "NO DATE"), "the day header");
     assert!(
-        says(&kit, "Received privately · ") && says(&kit, " · Platform · time unknown"),
+        shows(&kit, "Received privately · ") && shows(&kit, " · Platform · time unknown"),
         "the row"
     );
-    assert!(!says(&kit, "JANUARY") && !says(&kit, "1970"));
+    assert!(!shows(&kit, "JANUARY") && !shows(&kit, "1970"));
     crate::screens::open_card(&kit.ctx, UNDATED);
     with_undated(&mut kit);
     assert!(
         has_text(&kit, "Platform · time unknown"),
         "the card's header"
     );
-    assert!(!says(&kit, "1970") && !says(&kit, "Jan"));
+    assert!(!shows(&kit, "1970") && !shows(&kit, "Jan"));
 }
 
 /// BUG-39 №1: «Copy txid» in an operation's card says «Copied» for a moment, then is itself
@@ -284,22 +275,22 @@ fn requests_to_us_and_withdrawals_say_how_they_stand() {
             ),
         ],
     );
-    assert!(says(&kit, "Contact request from @carol"), "the request");
+    assert!(shows(&kit, "Contact request from @carol"), "the request");
     assert!(
-        says(&kit, " · for @satoshi · Waiting for an answer"),
+        shows(&kit, " · for @satoshi · Waiting for an answer"),
         "who it came to, how it stands"
     );
-    assert!(says(&kit, "Your request was accepted: @dave"));
-    assert!(says(&kit, " · You are contacts now"));
-    assert!(says(&kit, "You accepted the request from @erin"));
+    assert!(shows(&kit, "Your request was accepted: @dave"));
+    assert!(shows(&kit, " · You are contacts now"));
+    assert!(shows(&kit, "You accepted the request from @erin"));
     // BUG-69: ours says which identity of ours it went from.
-    assert!(says(&kit, "Contact request to @frank"));
-    assert!(says(&kit, " · from @satoshi"), "who sent it");
-    assert!(says(&kit, " · Paid out"), "the withdrawal's status");
+    assert!(shows(&kit, "Contact request to @frank"));
+    assert!(shows(&kit, " · from @satoshi"), "who sent it");
+    assert!(shows(&kit, " · Paid out"), "the withdrawal's status");
     crate::screens::open_card(&kit.ctx, waiting);
     with_ops(&mut kit, &[]);
     assert!(
-        says(&kit, "Status: Waiting for an answer"),
+        shows(&kit, "Status: Waiting for an answer"),
         "the card's status"
     );
     button(&kit, "Open in Contacts").click();
@@ -502,11 +493,11 @@ fn a_top_up_without_credits_says_so_and_leads_to_identity() {
     let (_turn, mut kit) = demo_app("activity", "en");
     kit.state_mut().history.filters.layer = 5;
     with_op(&mut kit, &lock(false, Credits::NotAdded));
-    assert!(says(&kit, "Top-up of @werner555 · "), "the row's title");
-    assert!(says(&kit, " · credits not added"), "the row says it");
+    assert!(shows(&kit, "Top-up of @werner555 · "), "the row's title");
+    assert!(shows(&kit, " · credits not added"), "the row says it");
     crate::screens::open_card(&kit.ctx, LOCK);
     with_op(&mut kit, &lock(false, Credits::NotAdded));
-    assert!(says(&kit, "Credits: not added"), "the card's line");
+    assert!(shows(&kit, "Credits: not added"), "the card's line");
     assert!(has_text(&kit, "@werner555"), "to whom");
     assert!(has_text(&kit, "your identity"));
     assert!(has_text(
@@ -514,7 +505,7 @@ fn a_top_up_without_credits_says_so_and_leads_to_identity() {
         "The top-up was interrupted. You can continue it on the Identity screen; the DASH are not lost"
     ));
     assert!(
-        !says(&kit, "An identity or the Platform address of this wallet"),
+        !shows(&kit, "An identity or the Platform address of this wallet"),
         "no vague recipient"
     );
     button(&kit, "Continue on the Identity screen").click();
@@ -554,30 +545,30 @@ fn a_top_up_that_finishes_stops_saying_not_added() {
     with_the_demos_first_lines(&mut kit);
     kit.state_mut().history.filters.layer = 5;
     with_op(&mut kit, &lock(false, Credits::NotAdded));
-    assert!(says(&kit, " · credits not added"));
+    assert!(shows(&kit, " · credits not added"));
     with_op(&mut kit, &lock(false, Credits::Added));
-    assert!(says(&kit, "Top-up of @werner555 · "));
-    assert!(!says(&kit, "credits not added"), "the row updated");
+    assert!(shows(&kit, "Top-up of @werner555 · "));
+    assert!(!shows(&kit, "credits not added"), "the row updated");
     crate::screens::open_card(&kit.ctx, LOCK);
     with_op(&mut kit, &lock(false, Credits::Added));
-    assert!(says(&kit, "Credits: added"));
+    assert!(shows(&kit, "Credits: added"));
     assert!(
         kit.query_by_label("Continue on the Identity screen")
             .is_none()
     );
-    assert!(!says(&kit, "The top-up was interrupted"));
+    assert!(!shows(&kit, "The top-up was interrupted"));
     // Not known (a restore found the lock): said calmly, as BUG-57 decided (FEAT-0016 R-3а).
     with_op(&mut kit, &lock(false, Credits::Unknown));
-    assert!(says(&kit, "Credits: no record"), "said when not known");
-    assert!(!says(&kit, "Credits: added"));
+    assert!(shows(&kit, "Credits: no record"), "said when not known");
+    assert!(!shows(&kit, "Credits: added"));
     // Overview's latest operations draw the same row.
     kit.ctx
         .data_mut(|d| d.remove::<u64>(egui::Id::new("activity-card")));
     kit.state_mut().screen = Screen::Overview;
     with_op(&mut kit, &lock(false, Credits::NotAdded));
-    assert!(says(&kit, " · credits not added"), "Overview too");
+    assert!(shows(&kit, " · credits not added"), "Overview too");
     with_op(&mut kit, &lock(false, Credits::Added));
-    assert!(!says(&kit, "credits not added"));
+    assert!(!shows(&kit, "credits not added"));
 }
 
 /// BUG-57: an asset lock that made the identity is its creation, not a top-up — in Russian
@@ -589,13 +580,13 @@ fn an_identity_creation_is_not_called_a_top_up() {
     with_the_demos_first_lines(&mut kit);
     kit.state_mut().history.filters.layer = 5;
     with_op(&mut kit, &lock(true, Credits::Added));
-    assert!(says(&kit, "Создание личности @werner555 · "), "the row");
-    assert!(!says(&kit, "Пополнение @werner555"));
+    assert!(shows(&kit, "Создание личности @werner555 · "), "the row");
+    assert!(!shows(&kit, "Пополнение @werner555"));
     with_op(&mut kit, &lock(true, Credits::NotAdded));
-    assert!(says(&kit, " · кредиты не зачислены"));
+    assert!(shows(&kit, " · кредиты не зачислены"));
     crate::screens::open_card(&kit.ctx, LOCK);
     with_op(&mut kit, &lock(true, Credits::NotAdded));
-    assert!(says(&kit, "Кредиты: не зачислены"));
+    assert!(shows(&kit, "Кредиты: не зачислены"));
     assert!(has_text(
         &kit,
         "Создание личности прервалось. Его можно продолжить на экране «Личность» — DASH не потеряны"
@@ -1188,13 +1179,13 @@ fn a_top_ups_line_says_the_credits_it_added() {
     let (_turn, mut kit) = demo_app("activity", "en");
     with_the_demos_first_lines(&mut kit);
     // The demo's top-up of @satoshi: 0.4999 DASH added, measured.
-    assert!(says(
+    assert!(shows(
         &kit,
         &format!(" · credits +{}", crate::format::amount(49_990_000))
     ));
     kit.state_mut().history.filters.layer = 5;
     with_op(&mut kit, &lock(false, Credits::Added));
-    assert!(says(&kit, "Top-up of @werner555 · "));
+    assert!(shows(&kit, "Top-up of @werner555 · "));
     assert!(
         !kit.query_all_by(|n| n
             .label()
@@ -1281,7 +1272,7 @@ fn the_totals_of_the_lines_shown() {
             .is_some_and(|w| !w.activity.is_empty())
     });
     kit.run_steps(2);
-    assert!(!says(&kit, "Shown "), "no filter: no line");
+    assert!(!shows(&kit, "Shown "), "no filter: no line");
     assert!(!has_words(&kit, "in +"));
     kit.state_mut().history.filters.layer = 1;
     kit.run_steps(3);

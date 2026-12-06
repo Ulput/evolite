@@ -189,3 +189,54 @@ fn the_rails_lock_is_there_on_the_first_frame() {
         .map(|b| b.rect());
     assert_eq!(first, Some(at), "the lock in its place on the first frame");
 }
+
+/// BUG-366: a lock closes «Open "…"» and wipes the other wallet's password typed in it — it
+/// stayed over the unlock screen, ready to open that wallet.
+#[test]
+fn a_lock_closes_the_switch_dialog_and_its_password() {
+    let (_turn, mut kit) = demo_app("overview", "en");
+    kit.run_steps(3);
+    let other = kit
+        .state()
+        .snapshot
+        .as_ref()
+        .and_then(|s| s.wallets.iter().find(|w| !w.open).map(|w| w.id.clone()))
+        .expect("another wallet");
+    let mut form = crate::screens::switch_wallet::SwitchForm::new(other);
+    form.password.expose_mut(|p| p.push_str("typed"));
+    kit.state_mut().switching = Some(form);
+    kit.run_steps(2);
+    assert!(kit.state().switching.is_some(), "the dialog is open");
+    kit.state_mut().core.send(evolite_api::Command::Lock);
+    wait_for(&mut kit, "the unlock screen", locked);
+    kit.run_steps(2);
+    assert!(kit.state().switching.is_none(), "closed, its password gone");
+}
+
+/// BUG-367, TECH-secret-wrapper: Settings forgets through the one list the lock goes through —
+/// «Make the large-payment check weaker» (its password field) and «Change password» with what
+/// was typed close. Mutant: `large_weaker` not forgotten → red.
+#[test]
+fn a_lock_closes_the_settings_password_dialogs() {
+    let (_turn, mut kit) = demo_app("overview", "en");
+    kit.run_steps(3);
+    let change = crate::screens::settings::PasswordChange {
+        old: crate::secret::Secret::new("main-wallet-26".into()),
+        new: crate::secret::Secret::new("Another-wallet-27!".into()),
+        ..Default::default()
+    };
+    kit.state_mut().settings.change = Some(change);
+    kit.state_mut().settings.large_weaker = Some((None, Default::default()));
+    kit.state_mut().core.send(evolite_api::Command::Lock);
+    wait_for(&mut kit, "the unlock screen", locked);
+    kit.run_steps(2);
+    let settings = &kit.state().settings;
+    assert!(
+        settings.large_weaker.is_none(),
+        "the weaker-check dialog closed"
+    );
+    assert!(
+        settings.change.is_none(),
+        "the change-password dialog closed"
+    );
+}

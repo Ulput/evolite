@@ -343,8 +343,7 @@ type ShownIdentity = (Identity, Duffs, Vec<Contact>);
 #[derive(Default)]
 struct WalletRead {
     balance: Option<Duffs>,
-    /// The coins, and the addresses holding them (the overview counts those).
-    coins: usize,
+    /// The addresses holding the coins (the overview counts those).
     addresses: usize,
     /// The coins' values for the fee of a payment (BUG-55).
     coin_values: Vec<u64>,
@@ -352,6 +351,8 @@ struct WalletRead {
     lock_values: Vec<u64>,
     /// What of the balance no payment can sign for yet (BUG-142).
     unsignable: Duffs,
+    /// What no payment takes though it could sign for it: the collaterals, the maturing rewards.
+    set_aside: (Duffs, Duffs),
     /// The contacts' receiving accounts, by [`contact_scans::ContactScans::key`] (BUG-150).
     /// Each DashPay receiving account, with the height its contact begins at (SYNC-7).
     contact_accounts: Vec<(String, Option<u32>)>,
@@ -422,6 +423,11 @@ impl Real {
             .count() as u32;
         Snapshot {
             network: crate::network::current(),
+            core_v24: if self.core_v24 {
+                evolite_api::ForkState::Active
+            } else {
+                evolite_api::ForkState::Inactive
+            },
             sync: SyncInfo {
                 disk_bytes: turn::during("disk_bytes", || self.disk_bytes()),
                 platform_nodes,
@@ -574,6 +580,64 @@ impl Real {
             .map(|r| r.name.clone())
     }
 
+    /// FEAT-0070: the wallet's masternodes, read again only when the masternode list's height
+    /// or the stored history moved (one copy of the list each time); R-7: their number in the
+    /// journal, nothing else.
+    async fn shown_masternodes(&mut self, id: &WalletId) -> Vec<evolite_api::Masternode> {
+        // FEAT-0071: v24 by the newest checked coinbase, on every snapshot (it costs nothing).
+        if !self.core_v24 && chain::fork_v24(self.chain.status().masternodes_coinbase, false) {
+            self.core_v24 = true;
+            crate::diag::record(crate::diag::Record::CoreV24 { by: "coinbase" });
+        }
+        let key = (
+            self.chain.status().masternodes.map(|m| m.height),
+            self.chain.stored_history().len(),
+        );
+        if let Some((seen, found)) = &self.masternodes
+            && *seen == key
+        {
+            return found.clone();
+        }
+        let Some(wallet) = self.chain.wallet(id).await else {
+            return Vec::new();
+        };
+        let read = turn::timed("masternodes", self.chain.masternodes(&wallet)).await;
+        // FEAT-0071: v24 seen once by checked data stays seen this run (a network does not
+        // go back).
+        if !self.core_v24 && chain::fork_v24(None, read.list_v3) {
+            self.core_v24 = true;
+            crate::diag::record(crate::diag::Record::CoreV24 {
+                by: "masternode_list",
+            });
+        }
+        let found = read.nodes;
+        let counts = |nodes: &[evolite_api::Masternode]| {
+            (
+                nodes.len(),
+                nodes
+                    .iter()
+                    .filter(|m| m.status == evolite_api::MasternodeStatus::Active)
+                    .count(),
+                nodes.iter().filter(|m| m.share.is_some()).count(),
+            )
+        };
+        let before = self.masternodes.as_ref().map(|(_, was)| counts(was));
+        if before != Some(counts(&found)) && !found.is_empty() {
+            let (n, active, shares) = counts(&found);
+            crate::diag::record(crate::diag::Record::Masternodes {
+                found: n as u32,
+                active: active as u32,
+                shares: shares as u32,
+            });
+        }
+        self.masternodes = Some((key, found.clone()));
+        found
+    }
+
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     pub(super) async fn wallet(&mut self, id: WalletId, meta: VaultMeta) -> Wallet {
         // BUG-162: how far this wallet itself is synced — its coins are known by that, not by
         // the client's filters, which may have reached the tip before the wallet joined.
@@ -585,11 +649,11 @@ impl Real {
         let status_before = self.chain.status();
         let WalletRead {
             balance,
-            coins,
             addresses,
             coin_values,
             lock_values,
             unsignable,
+            set_aside,
             contact_accounts,
             mut history,
             shown,
@@ -612,10 +676,13 @@ impl Real {
         // default-ok: not read: `platform_address_read` says «—», not 0 (BUG-91)
         let (platform_address, platform_credits) = platform.unwrap_or_default();
         let (mut pool, unfinished_shield, connecting_pool) = self.read_pool(id, &own_core).await;
-        let mut fees = turn::timed("fees_now", self.fees_now(coins)).await;
+        // The fees of the coins a payment can take, as the signing counts them: «Max» and the
+        // fee shown are then what gets signed.
+        let mut fees = turn::timed("fees_now", self.fees_now(coin_values.len())).await;
         fees.core_coins = convert::core_coins(coin_values);
         fees.lock_coins = convert::core_coins(lock_values);
         fees.core_unsignable = unsignable;
+        (fees.core_collateral, fees.core_immature) = set_aside;
         // A funding of the address cut short: finished to the address it was signed for (or,
         // after a restore, the one shown), with what Platform keeps: one estimate, whatever the
         // proof (BUG-171 AC-T5).
@@ -760,7 +827,9 @@ impl Real {
             count_checked(balance.is_some(), &status_before, &self.chain.status()),
             now(),
         );
+        let masternodes = self.shown_masternodes(&id).await;
         let mut shown_wallet = Wallet {
+            masternodes,
             auto_backup: self.auto_backup_view(),
             bip39_passphrase: self.unlocked.as_ref().is_some_and(|u| u.passphrase),
             password_each_send: self.password_each_send,
@@ -848,6 +917,10 @@ impl Real {
     }
 
     /// Everything a snapshot takes from the wallet's own state, under one read of it.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     async fn read_wallet(&mut self, id: WalletId) -> WalletRead {
         let found = turn::timed("wallet_lookup", self.chain.wallet(&id)).await;
         let Some(wallet) = found else {
@@ -1066,9 +1139,8 @@ impl Real {
         WalletRead {
             // Each coin once, not platform-wallet's sum of the accounts (BUG-77).
             balance: Some(convert::core_balance(&state.core_wallet)),
-            coins: utxos.len(),
             addresses: holding.len(),
-            coin_values: utxos.iter().map(|u| u.value()).collect(),
+            coin_values: can_pay_values(&state.core_wallet, &self.chain.collateral()),
             lock_values: convert::payable_coins(
                 &state.core_wallet,
                 |txid| self.chain.instant_lock_verified(txid),
@@ -1078,6 +1150,7 @@ impl Real {
             .map(|u| u.value())
             .collect(),
             unsignable: convert::unsignable(&state.core_wallet),
+            set_aside: convert::set_aside(&state.core_wallet, &self.chain.collateral()),
             contact_accounts: state
                 .core_wallet
                 .accounts
@@ -1198,6 +1271,9 @@ impl Real {
     ) -> Vec<(String, Activity)> {
         let now = now();
         let tip = self.chain.status().headers.map_or(0, |h| h.height);
+        // The payout addresses of the wallet's nodes, as they were last read.
+        let payouts =
+            convert::reward_addresses(self.masternodes.iter().flat_map(|(_, nodes)| nodes));
         all.iter()
             .map(|r| {
                 let txid = r.txid.to_string();
@@ -1211,6 +1287,7 @@ impl Real {
                 let mut line = activity(r, seen, verified);
                 // FEAT-0030 A3: mixing rounds, the preparation, payments from «Mixed».
                 convert::mark_mixing(&mut line, r, coinjoin);
+                convert::mark_reward(&mut line, r, &payouts, tip);
                 (txid, line)
             })
             .collect()
@@ -1928,6 +2005,9 @@ impl Real {
         if let Ok((records, consumed, own)) = read {
             if let Ok(records) = records {
                 // BUG-260: the chain counts rounds over them too.
+                if !chain::same_masternode_history(&self.stored_history, &records) {
+                    self.masternodes = None;
+                }
                 self.chain.set_stored_history(Arc::new(records.clone()));
                 self.stored_history = records;
             }
@@ -1941,7 +2021,8 @@ impl Real {
     }
 
     /// Reads Platform back into the journal off the loop (BUG-58, R-33): first once the
-    /// wallet's identities are known and proofs can be checked, then every [`HISTORY_EVERY`];
+    /// wallet's identities are known and proofs can be checked, then every [`HISTORY_EVERY`]
+    /// (every [`WITHDRAWAL_EVERY`] while a withdrawal is on its way, FEAT-0067);
     /// at once again after a new identity lookup. One pass at a time. Its result is kept only
     /// for the wallet and the unlock it was started for. A failed pass (the network, or a
     /// journal that cannot be written) leaves the marks where they were and is tried again
@@ -1964,7 +2045,16 @@ impl Real {
         {
             return;
         }
-        self.history_next = Some(std::time::Instant::now() + HISTORY_EVERY);
+        // FEAT-0067: sooner while a withdrawal is on its way (the diag: their number only).
+        let lines = self.journal.entries();
+        let on_its_way = lines.iter().filter(|l| withdrawal_on_its_way(l)).count();
+        if on_its_way != self.withdrawals_said {
+            self.withdrawals_said = on_its_way;
+            crate::diag::record(crate::diag::Record::WithdrawalsOnTheirWay {
+                count: u32::try_from(on_its_way).unwrap_or(u32::MAX),
+            });
+        }
+        self.history_next = Some(std::time::Instant::now() + history_every(&lines));
         self.history_busy.store(true, Ordering::Relaxed);
         let busy = self.history_busy.clone();
         let run = self.discovery_run.load(Ordering::Relaxed);

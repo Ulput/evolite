@@ -130,6 +130,8 @@ mod tests {
         let mut fees = Fees {
             core_payment: 522,
             core_unsignable: 0,
+            core_collateral: 0,
+            core_immature: 0,
             lock_coins: Vec::new(),
             lock_inputs_max: 0,
             core_coins: Vec::new(),
@@ -173,6 +175,10 @@ mod tests {
 
     /// AC-T4: every kind of spend, the ones in DASH with what they take and the others `None`.
     #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     fn every_spend_says_what_it_takes_in_dash() {
         let f = fees();
         let send = Spend::Send {

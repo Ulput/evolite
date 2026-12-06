@@ -203,64 +203,62 @@ pub(super) fn lang_dialog(ui: &mut Ui, a: &mut Assets, state: &mut SettingsState
     let p = a.p;
     let now = i18n::current();
     crate::theme::want_name_fonts();
-    let closed = crate::components::dialog(
-        ui,
-        a,
+    let closed = crate::components::Dialog::titled(
         "lang-picker",
         "language",
         tr!("Interface language"),
         420.0,
-        |ui, a| {
-            let mut close = false;
-            ui.spacing_mut().item_spacing.y = 2.0;
-            for lang in picker_order() {
-                let on = lang == now;
-                let (rect, resp) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
-                crate::components::named_choice(
-                    &resp,
-                    egui::WidgetType::RadioButton,
-                    on,
-                    lang.native(),
-                );
-                if on || resp.hovered() {
-                    ui.painter()
-                        .rect_filled(rect, CornerRadius::same(8), p.raised);
-                }
-                // A language's own name is never translated.
-                ui.painter().text(
-                    pos2(rect.left() + 12.0, rect.center().y),
-                    Align2::LEFT_CENTER,
-                    lang.native(),
-                    crate::theme::name_font(
-                        lang,
-                        14.0,
-                        if on {
-                            Weight::SemiBold
-                        } else {
-                            Weight::Regular
-                        },
-                    ),
-                    p.text,
-                );
-                if on {
-                    a.icons.icon("check", p.text, &p, 16.0).paint_at(
-                        ui,
-                        Rect::from_center_size(
-                            pos2(rect.right() - 18.0, rect.center().y),
-                            vec2(16.0, 16.0),
-                        ),
-                    );
-                }
-                if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                    state.lang = Some(lang);
-                    i18n::set(lang);
-                    close = true;
-                }
+    )
+    .show_middle(ui, a, |ui, a| {
+        let mut close = false;
+        ui.spacing_mut().item_spacing.y = 2.0;
+        for lang in picker_order() {
+            let on = lang == now;
+            let (rect, resp) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
+            crate::components::named_choice(
+                &resp,
+                egui::WidgetType::RadioButton,
+                on,
+                lang.native(),
+            );
+            if on || resp.hovered() {
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::same(8), p.raised);
             }
-            close
-        },
-    );
+            // A language's own name is never translated.
+            ui.painter().text(
+                pos2(rect.left() + 12.0, rect.center().y),
+                Align2::LEFT_CENTER,
+                lang.native(),
+                crate::theme::name_font(
+                    lang,
+                    14.0,
+                    if on {
+                        Weight::SemiBold
+                    } else {
+                        Weight::Regular
+                    },
+                ),
+                p.text,
+            );
+            if on {
+                a.icons.icon("check", p.text, &p, 16.0).paint_at(
+                    ui,
+                    Rect::from_center_size(
+                        pos2(rect.right() - 18.0, rect.center().y),
+                        vec2(16.0, 16.0),
+                    ),
+                );
+            }
+            if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                state.lang = Some(lang);
+                i18n::set(lang);
+                close = true;
+            }
+        }
+        close
+    });
     if closed {
         state.lang_picker = false;
     }
@@ -408,7 +406,7 @@ pub(crate) fn language_and_theme(
         if foot_link(ui, &p, &lang).clicked() {
             state.lang_picker = true;
         }
-        ui.label(crate::screens::txt(" · ", 13.0, Weight::Regular, p.muted));
+        ui.label(crate::components::muted_txt(&p, " · ", 13.0));
         if foot_link(ui, &p, theme).clicked() {
             state.theme = if p.dark {
                 ThemeChoice::Light
@@ -426,10 +424,7 @@ pub(crate) fn language_and_theme(
 /// screen readers.
 fn foot_link(ui: &mut Ui, p: &Palette, text: &str) -> Response {
     let resp = ui
-        .add(
-            egui::Label::new(crate::screens::txt(text, 13.0, Weight::Regular, p.muted))
-                .sense(Sense::click()),
-        )
+        .add(egui::Label::new(crate::components::muted_txt(p, text, 13.0)).sense(Sense::click()))
         .on_hover_cursor(CursorIcon::PointingHand);
     if resp.hovered() {
         let r = resp.rect;

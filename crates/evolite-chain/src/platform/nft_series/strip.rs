@@ -46,18 +46,30 @@ pub fn strip_metadata(bytes: &[u8]) -> Result<Stripped, Unreadable> {
 }
 
 /// A big-endian u16 at `at`, inside `b`.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+)]
 fn be16(b: &[u8], at: usize) -> Result<usize, Unreadable> {
     b.get(at..at + 2)
         .map(|s| u16::from_be_bytes([s[0], s[1]]) as usize)
         .ok_or(Unreadable("cut short"))
 }
 
+#[allow(
+    clippy::indexing_slicing,
+    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+)]
 fn be32(b: &[u8], at: usize) -> Result<usize, Unreadable> {
     b.get(at..at + 4)
         .map(|s| u32::from_be_bytes([s[0], s[1], s[2], s[3]]) as usize)
         .ok_or(Unreadable("cut short"))
 }
 
+#[allow(
+    clippy::indexing_slicing,
+    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+)]
 fn le32(b: &[u8], at: usize) -> Result<usize, Unreadable> {
     b.get(at..at + 4)
         .map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]) as usize)
@@ -76,6 +88,10 @@ fn span(b: &[u8], from: usize, len: usize) -> Result<&[u8], Unreadable> {
 /// thumbnail in it), every other APPn (APP2 «MPF» too), COM, and everything after the first EOI
 /// of the main picture (a «live photo»'s video). The end is found by walking the segments, not
 /// by looking for FF D9: in scan data FF 00 is a stuffed byte and FF D0…D7 are restarts.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+)]
 fn jpeg(b: &[u8]) -> Result<Vec<u8>, Unreadable> {
     let mut out = Vec::with_capacity(b.len());
     out.extend_from_slice(&b[..2]); // SOI, checked by `image_type`.
@@ -188,6 +204,10 @@ fn crc32(parts: &[&[u8]]) -> u32 {
 /// sRGB, iCCP, pHYs, sBIT, bKGD, and APNG's acTL, fcTL, fdAT, their CRCs untouched. Gone: tEXt,
 /// zTXt, iTXt, eXIf, tIME and every other ancillary chunk, and anything after IEND. An unknown
 /// critical chunk cannot be dropped: refused.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+)]
 fn png(b: &[u8]) -> Result<Vec<u8>, Unreadable> {
     const KEEP: [&[u8; 4]; 15] = [
         b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS", b"gAMA", b"cHRM", b"sRGB", b"iCCP", b"pHYs",
@@ -227,6 +247,10 @@ fn png(b: &[u8]) -> Result<Vec<u8>, Unreadable> {
 /// WebP's RIFF chunks. Gone: EXIF and «XMP », their flags in VP8X cleared, everything past the
 /// size RIFF gives, and chunks this does not know; the RIFF size counted again. Each chunk is
 /// padded to an even length.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+)]
 fn webp(b: &[u8]) -> Result<Vec<u8>, Unreadable> {
     const KEEP: [&[u8; 4]; 7] = [
         b"VP8 ", b"VP8L", b"VP8X", b"ALPH", b"ANIM", b"ANMF", b"ICCP",
@@ -271,6 +295,10 @@ fn webp(b: &[u8]) -> Result<Vec<u8>, Unreadable> {
 
 /// GIF's blocks. Gone: comment extensions, application extensions other than «NETSCAPE2.0» (the
 /// animation's loop), and anything after the trailer.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+)]
 fn gif(b: &[u8]) -> Result<Vec<u8>, Unreadable> {
     // Header 6, logical screen 7, then the global colour table if its flag is set.
     let packed = *b.get(10).ok_or(Unreadable("cut short"))?;

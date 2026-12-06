@@ -5,11 +5,6 @@
 
 use super::*;
 
-/// Whether «Check and send» takes a click.
-fn ready(kit: &Kit) -> bool {
-    !button(kit, "Check and send").accesskit_node().is_disabled()
-}
-
 /// The form from «Mixed» to an address with `amount` duffs, once the core planned it.
 fn mixed_form(amount: i64) -> (std::sync::MutexGuard<'static, ()>, Kit) {
     let (turn, mut kit) = demo_app("send-mixed", "en");
@@ -116,7 +111,16 @@ fn a_contact_is_paid_from_mixed_coins_to_their_core_address() {
     assert!(ready(&kit), "«Check and send» on");
     // The last look, as the other tests open it.
     kit.state_mut().send.confirming = true;
-    settle(&mut kit);
+    super::smallest_window::action_frame(&mut kit, "the current mixed review", |k| {
+        let form = &k.state().send;
+        form.confirming
+            && form
+                .mixed
+                .asked
+                .as_ref()
+                .is_some_and(|(to, _)| to == "@alice")
+            && form.mixed.quote.is_some()
+    });
     let open = crate::components::dialog_seen(&kit.ctx).map(|d| d.name);
     assert_eq!(open.as_deref(), Some("send-confirm"), "the review is open");
     assert!(has_words(&kit, "To @alice · their Core address for you"));
@@ -385,7 +389,7 @@ fn the_mixed_tip_stays_under_its_tile() {
 }
 
 /// The words of a label that says `part`, the first found.
-fn said(kit: &Kit, part: &str) -> Option<egui::Rect> {
+fn rect_saying(kit: &Kit, part: &str) -> Option<egui::Rect> {
     kit.query_all_by(|n| n.value().is_some_and(|v| v.contains(part)))
         .map(|n| n.rect())
         .next()
@@ -405,14 +409,14 @@ fn a_low_last_look_shows_the_excess_to_agree_to() {
         // middle to be brought down (settled at 90, 4 of 10 under a full suite). The last look
         // opens again once the core is quiet (bounded by `PATIENCE`), as the app opens it: from
         // a form already filled. Shut for a frame, it is a new opening, its middle at its top.
-        settle(&mut kit);
+        settled_preset(&mut kit, preset, egui::vec2(800.0, 440.0));
         kit.state_mut().send.confirming = false;
         kit.run_steps(2);
         // As the last look opens at this size.
         kit.state_mut().send.mixed.revealed = None;
         kit.state_mut().send.confirming = true;
         wait_for(&mut kit, "the block", |kit| {
-            said(kit, "goes to the miners as part of the fee").is_some()
+            rect_saying(kit, "goes to the miners as part of the fee").is_some()
                 && dialog_seen(&kit.ctx).is_some_and(|d| d.scrolled.is_some())
         });
         // Brought down by its scroll: waited for, not a number of frames, as a loaded machine
@@ -422,7 +426,7 @@ fn a_low_last_look_shows_the_excess_to_agree_to() {
             dialog_seen(&kit.ctx).is_some_and(|d| {
                 d.offset > 0.0
                     && d.scrolled
-                        .zip(said(kit, "goes to the miners as part of the fee"))
+                        .zip(rect_saying(kit, "goes to the miners as part of the fee"))
                         .is_some_and(|(view, block)| view.expand(1.0).contains_rect(block))
             })
         };
@@ -437,7 +441,7 @@ fn a_low_last_look_shows_the_excess_to_agree_to() {
         };
         let dialog = dialog_seen(&kit.ctx).expect("the last look");
         let view = dialog.scrolled.expect("its middle scrolls at 800 × 440");
-        let block = said(&kit, "goes to the miners as part of the fee").expect("the block");
+        let block = rect_saying(&kit, "goes to the miners as part of the fee").expect("the block");
         if brought {
             // Its first line, the reason, in view (the middle is lower than the block here).
             assert!(
@@ -509,9 +513,9 @@ fn a_low_form_brings_the_refusal_into_view() {
 fn a_name_is_refused_under_to() {
     let (_turn, mut kit) = demo_app("send-mixed-name", "en");
     wait_for(&mut kit, "the reason", |kit| {
-        said(kit, "only as a DashPay contact").is_some()
+        rect_saying(kit, "only as a DashPay contact").is_some()
     });
-    let reason = said(&kit, "only as a DashPay contact").expect("the reason");
+    let reason = rect_saying(&kit, "only as a DashPay contact").expect("the reason");
     let amount = kit
         .query_all_by(|n| n.value().as_deref() == Some("Amount"))
         .map(|n| n.rect())

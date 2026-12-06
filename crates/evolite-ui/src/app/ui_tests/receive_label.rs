@@ -43,7 +43,7 @@ fn core_address(kit: &Kit) -> String {
 #[test]
 fn a_typed_label_goes_into_the_link() {
     let (_turn, mut kit) = demo_app("receive", "en");
-    settle(&mut kit);
+    receive_coin_frame(&mut kit);
     assert!(has_words(&kit, "0 / 60"), "the count");
     kit.get_by_role_and_label(Role::TextInput, LABEL).click();
     kit.run_steps(2);
@@ -67,7 +67,7 @@ fn a_typed_label_goes_into_the_link() {
 #[test]
 fn controls_and_the_sixty_first_character_are_not_typed() {
     let (_turn, mut kit) = demo_app("receive", "en");
-    settle(&mut kit);
+    receive_coin_frame(&mut kit);
     kit.get_by_role_and_label(Role::TextInput, LABEL).click();
     kit.run_steps(2);
     kit.get_by_role_and_label(Role::TextInput, LABEL)
@@ -87,7 +87,7 @@ fn controls_and_the_sixty_first_character_are_not_typed() {
 #[test]
 fn leaving_the_screen_clears_the_label() {
     let (_turn, mut kit) = demo_app("receive", "en");
-    settle(&mut kit);
+    receive_coin_frame(&mut kit);
     kit.state_mut().receive.label = "Invoice 7".into();
     kit.run_steps(2);
     kit.state_mut().screen = Screen::Overview;
@@ -106,7 +106,7 @@ fn leaving_the_screen_clears_the_label() {
 #[test]
 fn a_platform_address_has_no_label() {
     let (_turn, mut kit) = demo_app("receive", "en");
-    settle(&mut kit);
+    receive_coin_frame(&mut kit);
     assert!(has_text(&kit, LABEL) || kit.query_all_by_label(LABEL).next().is_some());
     kit.state_mut().receive.target = 1;
     kit.run_steps(3);
@@ -122,8 +122,7 @@ fn a_platform_address_has_no_label() {
 fn the_label_fits_at_1024_and_in_the_smallest_window() {
     for (w, h) in [(1024.0, 768.0), (800.0, 440.0)] {
         let (_turn, mut kit) = demo_app("receive", "ru");
-        kit.set_size(egui::vec2(w, h));
-        settle(&mut kit);
+        settled_preset(&mut kit, "receive", egui::vec2(w, h));
         kit.state_mut().receive.label = "Счёт № 14 · ".repeat(5);
         kit.run_steps(3);
         let label = crate::i18n::spoken(LABEL);
@@ -151,7 +150,7 @@ fn the_label_fits_at_1024_and_in_the_smallest_window() {
 #[test]
 fn a_dropped_mark_keeps_the_cursor_after_the_text() {
     let (_turn, mut kit) = demo_app("receive", "en");
-    settle(&mut kit);
+    receive_coin_frame(&mut kit);
     kit.get_by_role_and_label(Role::TextInput, LABEL).click();
     kit.run_steps(2);
     kit.get_by_role_and_label(Role::TextInput, LABEL)

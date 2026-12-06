@@ -4,6 +4,7 @@
 //! carries it ([`evolite_api::Spend::Send::fee_rate`]).
 
 use super::*;
+use crate::components::{danger_txt, muted_txt};
 use evolite_api::fee_choice::{self, FeeChoice};
 
 /// The rate the form counts and pays at, when it is not the normal one: the advanced features
@@ -19,12 +20,14 @@ pub(super) fn rate(cx: &Ctx, form: &SendForm, typed: &str) -> Option<u64> {
     }
 }
 
-/// The Core source's fees in `all` at `rate`.
-pub(super) fn rate_core(all: &mut [SourceView], rate: Option<u64>) {
+/// The Core source's fees in `all` at `rate`. Of what «Max» leaves, only the fee goes by the
+/// rate: the part no payment takes (`fees`) stays as it is.
+pub(super) fn rate_core(all: &mut [SourceView], rate: Option<u64>, fees: &evolite_api::Fees) {
     let Some(rate) = rate else { return };
     for s in all.iter_mut().filter(|s| s.source == Source::Core) {
+        let kept = s.duffs - fees.core_sendable(s.duffs);
         s.fee = fee_choice::at_rate(s.fee, rate);
-        s.max_fee = fee_choice::at_rate(s.max_fee, rate);
+        s.max_fee = fee_choice::at_rate(s.max_fee - kept, rate) + kept;
     }
 }
 
@@ -33,7 +36,6 @@ pub(super) fn rated(fees: &evolite_api::Fees, rate: Option<u64>) -> evolite_api:
     let mut fees = fees.clone();
     if let Some(rate) = rate {
         fees.core_payment = fee_choice::at_rate(fees.core_payment, rate);
-        fees.core_unsignable = fee_choice::at_rate(fees.core_unsignable, rate);
         for coin in &mut fees.core_coins {
             coin.fee = fee_choice::at_rate(coin.fee, rate);
         }
@@ -95,15 +97,14 @@ pub(super) fn fee_row(
         ui.spacing_mut().item_spacing.y = 6.0;
         field_label(ui, &p, tr!("Fee"));
         if to_contact {
-            ui.label(txt(
+            ui.label(muted_txt(
+                &p,
                 &format!(
                     "{} · {}",
                     tr!("Normal"),
                     tr!("A payment to a contact is built with the normal fee")
                 ),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
             return;
         }
@@ -129,14 +130,13 @@ pub(super) fn fee_row(
         }
         match choice {
             FeeChoice::Higher => {
-                ui.label(txt(
+                ui.label(muted_txt(
+                    &p,
                     &format!(
                         tr!("{} duffs per kB — twice the normal"),
                         crate::text::group_thousands(fee_choice::HIGHER as i64)
                     ),
                     12.0,
-                    Weight::Regular,
-                    p.muted,
                 ));
             }
             FeeChoice::Custom(kept) => {
@@ -174,11 +174,11 @@ pub(super) fn fee_row(
                     {
                         asked.fee = Some(FeeChoice::Custom(rate));
                     }
-                    ui.label(txt(tr!("duffs per kB"), 12.0, Weight::Regular, p.muted));
+                    ui.label(muted_txt(&p, tr!("duffs per kB"), 12.0));
                 });
                 match custom_problem(&form.fee_custom) {
                     Some(why) => {
-                        ui.label(txt(why, 12.0, Weight::Regular, p.danger));
+                        ui.label(danger_txt(&p, why, 12.0));
                     }
                     None if parse_custom(&form.fee_custom)
                         .is_some_and(|r| r > fee_choice::WARN_OVER) =>
@@ -195,12 +195,7 @@ pub(super) fn fee_row(
             }
             FeeChoice::Normal => {}
         }
-        ui.label(txt(
-            tr!("Dash blocks are rarely full, so the normal fee is almost always enough. InstantSend confirms a payment in seconds at any rate."),
-            12.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        ui.label(muted_txt(&p, tr!("Dash blocks are rarely full, so the normal fee is almost always enough. InstantSend confirms a payment in seconds at any rate."), 12.0));
     });
 }
 
@@ -249,5 +244,37 @@ mod tests {
         let higher = rated(&fees, Some(fee_choice::HIGHER));
         assert_eq!(higher.core_payment, 452);
         assert_eq!(rated(&fees, None).core_payment, 226);
+    }
+
+    /// At a higher rate «Max» leaves twice the fee, and what no payment takes — a collateral, a
+    /// reward still maturing, a coin not to sign for — once, as it is. Mutant: all of it by
+    /// the rate — «Max» loses the collateral twice: red.
+    #[test]
+    fn the_rate_is_of_the_fee_not_of_what_no_payment_takes() {
+        let mut fees = crate::screens::shielded::tests::fees();
+        fees.core_payment = 226;
+        fees.core_collateral = 100_000_000_000;
+        fees.core_immature = 200_000;
+        fees.core_unsignable = 100_000;
+        let core = 100_700_000_000;
+        let mut all = vec![SourceView {
+            source: Source::Core,
+            icon: "core",
+            title: "Core",
+            duffs: core,
+            fee: 226,
+            max_fee: 226 + core - fees.core_sendable(core),
+            withdrawal: None,
+            read: true,
+            note_icon: "",
+            note: "",
+        }];
+        rate_core(&mut all, Some(fee_choice::HIGHER), &fees);
+        assert_eq!(all[0].fee, 452);
+        assert_eq!(all[0].max_fee, 452 + 100_000_000_000 + 200_000 + 100_000);
+        assert_eq!(
+            rated(&fees, Some(fee_choice::HIGHER)).core_unsignable,
+            100_000
+        );
     }
 }

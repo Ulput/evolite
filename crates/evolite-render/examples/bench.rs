@@ -3,6 +3,11 @@
 //!
 //! `cargo run --release -p evolite-render --example bench -- <worker.exe> picture.svg …`
 //! with the worker from `cargo build --release -p evolite-render --bin evolite-render-worker`.
+#![allow(
+    clippy::print_stderr,
+    clippy::print_stdout,
+    reason = "a developer's example or the installer's entry point: its own command line"
+)]
 
 use std::time::{Duration, Instant};
 

@@ -13,8 +13,11 @@ pub mod new_model;
 
 use std::collections::HashMap;
 
-use crate::components::{Assets, ButtonKind, button, button_enabled, page_header, section_label};
+use crate::components::{
+    Assets, ButtonKind, button, button_enabled, muted_txt, page_header, section_label, semibold_txt,
+};
 use crate::context::Ctx;
+use crate::format::{Precision, amount_as};
 use crate::screens::txt;
 use crate::theme::Weight;
 use egui::{Align, Layout, Sense, Ui, vec2};
@@ -184,10 +187,14 @@ pub struct WorkshopState {
     pub series: Option<SeriesForm>,
     /// W4: «About the collection» open.
     about: bool,
-    /// `--screen workshop-*-actions` (W9 frames at 800): the model page kept scrolled to its
+    /// `--screen workshop-*-actions` (the smallest window): the model page opens scrolled to its
     /// actions, «Prices» under them.
     #[cfg(feature = "dev-tools")]
     pub scroll_to_actions: bool,
+    /// The window size that scroll was last made for, and the frames of it left. Made
+    /// on every frame, it took the wheel away: what is under the actions was never reached.
+    #[cfg(feature = "dev-tools")]
+    scrolled_to_actions: Option<(egui::Vec2, u8)>,
 }
 
 /// BUG-314 r1 (the coordinator, 2026-11-25): the sales are read again on a visit to a model
@@ -196,6 +203,55 @@ pub(super) const SALES_AGAIN: f64 = 60.0;
 
 impl WorkshopState {
     /// [`evolite_api::Event::Workshop`]: kept when it is for what was asked.
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(crate) fn word_read_pending(&self) -> bool {
+        self.sales_asked.asking
+            || self.counts_asked.values().any(|r| r.asking)
+            || self.given_asked.values().any(|r| r.asking)
+            || self.instances.values().any(|page| page.retry.asking)
+            || match self.page {
+                Page::New => self.new.word_plan_pending(),
+                Page::NewModel(_) => self.model.word_plan_pending(),
+                _ => self.series.as_ref().is_some_and(|s| s.word_plan_pending()),
+            }
+    }
+
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(crate) fn word_page_ready(&self, identity: Option<&str>) -> bool {
+        let Some(Ok(collections)) = &self.collections else {
+            return false;
+        };
+        if self.identity.as_deref() != identity || self.scroll_to_actions {
+            return false;
+        }
+        match &self.page {
+            Page::Home => true,
+            Page::New => self.new.word_plan_ready(),
+            Page::NewModel(_) => !self.model.fitting && self.model.word_plan_ready(),
+            Page::Collection(contract) => collections
+                .iter()
+                .find(|c| &c.contract == contract)
+                .is_some_and(|c| {
+                    c.models
+                        .iter()
+                        .all(|m| self.counts.contains_key(&(contract.clone(), m.id.clone())))
+                }),
+            Page::Model { contract, model } => {
+                let key = (contract.clone(), model.clone());
+                self.sales_answered
+                    && self.counts.contains_key(&key)
+                    && self.given.contains_key(&key)
+                    && !self.given_wait.contains_key(&key)
+                    && [true, false].into_iter().all(|sale| {
+                        self.instances
+                            .get(&(contract.clone(), model.clone(), sale))
+                            .is_some_and(|r| r.done)
+                    })
+                    && self.series.as_ref().is_none_or(|s| s.word_plan_ready())
+            }
+        }
+    }
+
     pub fn on_read(&mut self, ask: &WorkshopAsk, result: &Result<WorkshopRead, CoreError>) {
         match (ask, result) {
             (WorkshopAsk::Collections, Ok(WorkshopRead::Collections(all))) => {
@@ -620,13 +676,15 @@ fn home(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut WorkshopState) {
         ui,
         a,
         width,
-        "nft",
-        tr!("NFT collection"),
-        tr!(
-            "A contract by the NFT evolite v1 standard: models with a picture and numbered copies that can be given."
-        ),
-        tr!("Create NFT"),
-        no_sign_in_key(&wallet),
+        CreateCard {
+            icon: "nft",
+            title: tr!("NFT collection"),
+            about: tr!(
+                "A contract by the NFT evolite v1 standard: models with a picture and numbered copies that can be given."
+            ),
+            action: tr!("Create NFT"),
+            later: no_sign_in_key(&wallet),
+        },
     ) {
         state.new.open();
         state.page = Page::New;
@@ -636,13 +694,15 @@ fn home(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut WorkshopState) {
         ui,
         a,
         width,
-        "token",
-        tr!("Token"),
-        tr!(
-            "Your own Dash Platform token: its name, how much to issue and who may issue more, burn, freeze. Three ready rule sets or your own."
-        ),
-        tr!("Create a token"),
-        Some(tr!("Creating tokens comes in the next version")),
+        CreateCard {
+            icon: "token",
+            title: tr!("Token"),
+            about: tr!(
+                "Your own Dash Platform token: its name, how much to issue and who may issue more, burn, freeze. Three ready rule sets or your own."
+            ),
+            action: tr!("Create a token"),
+            later: Some(tr!("Creating tokens comes in the next version")),
+        },
     );
     collections(ui, a, cx, state);
 }
@@ -667,19 +727,30 @@ pub(crate) fn no_sign_in_key(wallet: &evolite_api::Wallet) -> Option<&'static st
     )
 }
 
-/// A «Create» card: its icon, name, what it is and its button on the right (W1). `later`: the
-/// button is inactive, with this said under it. Whether the button was pressed.
-#[allow(clippy::too_many_arguments)]
-fn create_card(
-    ui: &mut Ui,
-    a: &mut Assets,
-    width: f32,
-    icon: &str,
-    title: &str,
-    about: &str,
-    action: &str,
-    later: Option<&str>,
-) -> bool {
+/// What a «Create» card shows (W1).
+#[derive(Clone, Copy)]
+struct CreateCard<'a> {
+    icon: &'a str,
+    /// Its name.
+    title: &'a str,
+    /// What it is.
+    about: &'a str,
+    /// The button's words.
+    action: &'a str,
+    /// The button is inactive, with this said under it.
+    later: Option<&'a str>,
+}
+
+/// A «Create» card: its icon, name, what it is and its button on the right (W1). Whether the
+/// button was pressed.
+fn create_card(ui: &mut Ui, a: &mut Assets, width: f32, card: CreateCard<'_>) -> bool {
+    let CreateCard {
+        icon,
+        title,
+        about,
+        action,
+        later,
+    } = card;
     let p = a.p;
     let mut pressed = false;
     crate::components::card(&p, egui::Margin::same(20)).show(ui, |ui| {
@@ -698,10 +769,10 @@ fn create_card(
             ui.vertical(|ui| {
                 ui.set_width(text_w);
                 ui.spacing_mut().item_spacing.y = 4.0;
-                ui.label(txt(title, 16.0, Weight::SemiBold, p.text));
+                ui.label(semibold_txt(&p, title, 16.0));
                 super::tokens::para(ui, about, 13.0, p.muted, Some(text_w));
                 if let Some(later) = later {
-                    ui.label(txt(later, 12.0, Weight::Regular, p.muted));
+                    ui.label(muted_txt(&p, later, 12.0));
                 }
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -719,12 +790,7 @@ fn collections(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut WorkshopSt
     match &state.collections {
         None => {
             section_label(ui, &p, tr!("My collections"));
-            ui.label(txt(
-                tr!("Reading your collections…"),
-                13.0,
-                Weight::Regular,
-                p.muted,
-            ));
+            ui.label(muted_txt(&p, tr!("Reading your collections…"), 13.0));
         }
         Some(Err(e)) => {
             section_label(ui, &p, tr!("My collections"));
@@ -783,11 +849,10 @@ fn own_search(
     match search {
         OwnSearch::Done => {}
         OwnSearch::Searching => {
-            ui.add(crate::components::para(
+            ui.add(crate::components::muted_para(
+                &p,
                 tr!("Looking for your collections…"),
                 13.0,
-                Weight::Regular,
-                p.muted,
             ));
         }
         OwnSearch::Failed => {
@@ -824,17 +889,12 @@ fn collection_row(ui: &mut Ui, a: &mut Assets, c: &Collection) -> egui::Response
                     ui.spacing_mut().item_spacing.y = 4.0;
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        ui.label(txt(
-                            &crate::i18n::own(&name),
-                            15.0,
-                            Weight::SemiBold,
-                            p.text,
-                        ));
+                        ui.label(semibold_txt(&p, &crate::i18n::own(&name), 15.0));
                         for tag in kind_tags(c) {
                             tag_chip(ui, &p, tag);
                         }
                     });
-                    ui.label(txt(&models, 12.0, Weight::Regular, p.muted));
+                    ui.label(muted_txt(&p, &models, 12.0));
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add(a.icons.icon("chevron-right", p.muted, &p, 18.0));
@@ -859,7 +919,7 @@ fn collection_row(ui: &mut Ui, a: &mut Assets, c: &Collection) -> egui::Response
 /// nothing is asked.
 pub(super) fn estimate(sum: Option<evolite_api::Duffs>, counting: bool) -> String {
     match sum {
-        Some(d) => format!("≈ {}", crate::format::amount(d)),
+        Some(d) => amount_as(d, Precision::About),
         None if counting => tr!("Calculating…").to_owned(),
         None => "—".to_owned(),
     }

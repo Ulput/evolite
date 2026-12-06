@@ -339,19 +339,22 @@ fn a_groups_actions_say_they_are_not_there_yet() {
 fn open_djembe(kit: &mut Kit) {
     kit.get_by_role_and_label(Role::Button, "Djembe · ×3")
         .click();
-    let shown = |kit: &Kit| has_text(kit, "COPIES");
-    for _ in 0..200 {
-        if shown(kit) {
-            return;
-        }
-        kit.step();
-        std::thread::sleep(std::time::Duration::from_millis(5));
+    kit.step();
+    wait_for_frame(kit, "the Djembe selection", |k| {
+        let app = k.state();
+        app.snapshot
+            .as_ref()
+            .and_then(|s| s.wallet.as_ref())
+            .and_then(|w| w.nfts.get(app.collection.selected))
+            .is_some_and(|n| n.name.starts_with("Djembe"))
+    });
+    if !has_text(kit, "COPIES") {
+        let buttons: Vec<String> = kit
+            .query_all_by_role(Role::Button)
+            .filter_map(|n| n.accesskit_node().label())
+            .collect();
+        panic!("no group card; buttons: {buttons:?}");
     }
-    let buttons: Vec<String> = kit
-        .query_all_by_role(Role::Button)
-        .filter_map(|n| n.accesskit_node().label())
-        .collect();
-    panic!("no group card; buttons: {buttons:?}");
 }
 
 /// BUG-308 r1 (Should): a group of the shown identity's own model says where one copy can be
@@ -375,20 +378,30 @@ fn an_own_models_card_says_where_one_copy_is_given_now() {
         .and_then(|w| w.identity.as_ref())
         .map(|i| i.id.clone())
         .expect("the shown identity");
+    let own = |w: &mut evolite_api::Wallet| {
+        for n in w.nfts.iter_mut().filter(|n| n.name == "Djembe") {
+            n.issuer = me.clone();
+            n.chosen = true;
+        }
+    };
     show_wallet_edited(
         &mut kit,
         3,
         "Djembe issued by the shown identity",
-        move |w| {
-            for n in w.nfts.iter_mut().filter(|n| n.name == "Djembe") {
-                n.issuer = me.clone();
-                n.chosen = true;
-            }
-        },
+        own,
         |_| true,
     );
-    open_djembe(&mut kit);
-    assert!(has_words(&kit, NOW), "its own model");
+    // The edit stays in while the card opens: a snapshot the demo core sends meanwhile would
+    // undo it, and the card would show another's model.
+    kit.get_by_role_and_label(Role::Button, "Djembe · ×3")
+        .click();
+    show_wallet_edited(
+        &mut kit,
+        3,
+        "its own model's card says where one copy is given now",
+        own,
+        |kit| has_text(kit, "COPIES") && has_words(kit, NOW),
+    );
 }
 
 /// BUG-359: «Always show from …» can be taken back. Settings › Appearance lists the issuer under

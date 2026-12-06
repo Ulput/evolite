@@ -162,6 +162,10 @@ pub(in crate::real) async fn run<N: SeriesNet>(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::expect_used,
+    reason = "each expect's message is the invariant that holds there"
+)]
 async fn run_inner<N: SeriesNet>(
     net: &Arc<N>,
     store: &Arc<NftSeries>,

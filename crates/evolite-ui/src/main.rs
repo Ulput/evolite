@@ -8,7 +8,11 @@
 //! With the `dev-tools` feature, for screenshots and checks: `--demo` (the mock with the Figma
 //! example), `--screen NAME` (a screen in a Figma state, over the mock), `--open NAME` (the same
 //! over the real wallet), `--screenshot out.png`, `--window WxH`, `--zoom <f>` (the app drawn f times larger, for 2× marketing shots).
-
+#![allow(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "an entry point: its own messages before the journal is up and for the command line"
+)]
 // A release build is a windowed program on Windows: no console opens with it. What it would have
 // printed goes to the journal, and a start that fails says so in a message box.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -28,23 +32,22 @@ fn is_demo(snap: &evolite_api::Snapshot) -> bool {
     cfg!(demo_core) && snap.demo
 }
 
-mod a11y;
+// The UI kit (`evolite-ui-kit`) by the names the screens use: `crate::theme`, `crate::i18n` and
+// the rest; `components` adds the ones that know the wallet to the kit's.
+use evolite_ui_kit::{
+    a11y, art, clipboard, focus, format, i18n, icons, rtl, secret_input, secret_words, theme,
+};
+
 mod app;
-mod art;
 mod backup_file;
 mod capture;
 mod cli;
-mod clipboard;
 mod components;
 mod context;
 mod crash_reports;
 mod csv_export;
 mod diagnostics;
 mod fiat_lines;
-mod focus;
-mod format;
-mod i18n;
-mod icons;
 mod links;
 mod motion;
 mod network_choice;
@@ -52,23 +55,22 @@ mod notify;
 mod payment_uri;
 mod phrase_warning;
 mod prefs;
+#[cfg(feature = "dev-tools")]
+mod presets;
 mod private_dir;
 mod qr_scan;
 mod relaunch;
-mod rtl;
 mod screen_state;
 mod screens;
-mod secret_input;
-mod secret_words;
+mod secret;
 #[cfg(feature = "dev-tools")]
 mod shot;
 mod text;
-mod theme;
 mod window;
 
 /// SEC-8 (Пр3): in a build with `dev-tools` only (the screenshot flags, `--open` with a
 /// password from the environment, the demo core): the installer's `--pack` finds it in the
-/// program and refuses to pack it (`setup::main::not_a_release`).
+/// program and refuses to pack it (`evolite-setup`, `not_a_release`).
 #[cfg(feature = "dev-tools")]
 #[used]
 static DEV_TOOLS_MARK: [u8; 23] = *b"evolite:dev-tools-build";
@@ -102,6 +104,11 @@ fn main() {
         );
     }
     let args: Vec<String> = std::env::args().collect();
+    #[cfg(feature = "dev-tools")]
+    if args.iter().any(|arg| arg == "--list-presets") {
+        print!("{}", presets::markdown());
+        return;
+    }
     let launch = cli::Launch::from_args(&args);
     let lang = launch.lang.unwrap_or_else(i18n::system);
     // A data folder made now is its owner's alone, wherever --data-dir puts it — before the

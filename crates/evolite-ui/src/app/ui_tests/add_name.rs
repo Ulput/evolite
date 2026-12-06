@@ -7,24 +7,9 @@ use evolite_api::{UnfinishedIdentity, Wallet};
 
 const NEEDED: i64 = 165_000;
 
-fn shows(kit: &Kit, text: &str) -> bool {
-    kit.query_all_by(|n| {
-        n.label().is_some_and(|l| l.contains(text)) || n.value().is_some_and(|v| v.contains(text))
-    })
-    .next()
-    .is_some()
-}
-
-/// Whether the button called `name` is drawn, and on.
-fn on(kit: &Kit, name: &str) -> Option<bool> {
-    kit.query_all_by_role(Role::Button)
-        .find(|b| b.accesskit_node().label().as_deref() == Some(name))
-        .map(|b| !b.accesskit_node().is_disabled())
-}
-
 /// Puts `change` on the wallet the app shows until `seen` holds on the same frame: the demo
 /// core's own snapshots may come first and put theirs back.
-fn shown_with(
+fn wallet_shown_with(
     kit: &mut Kit,
     change: impl Fn(&mut Wallet),
     seen: impl Fn(&Kit) -> bool,
@@ -56,7 +41,7 @@ fn form_with(credits: i64, read: bool, first: bool) -> (std::sync::MutexGuard<'s
         }
     };
     let price = if first { 78_000 } else { 57_979 };
-    shown_with(
+    wallet_shown_with(
         &mut kit,
         change,
         move |kit| {
@@ -164,7 +149,7 @@ fn continue_is_off_while_the_made_identity_cannot_pay_for_the_name() {
             identity: id,
         });
     };
-    shown_with(
+    wallet_shown_with(
         &mut kit,
         |w| unfinished(w, 102_105),
         |kit| on(kit, "Continue") == Some(false),
@@ -179,7 +164,7 @@ fn continue_is_off_while_the_made_identity_cannot_pay_for_the_name() {
         Some(true),
         "the top-up of that identity"
     );
-    shown_with(
+    wallet_shown_with(
         &mut kit,
         |w| unfinished(w, 180_406),
         |kit| on(kit, "Continue") == Some(true),

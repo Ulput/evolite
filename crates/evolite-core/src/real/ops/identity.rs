@@ -2,6 +2,101 @@
 
 use crate::real::*;
 
+mod credit_intent;
+use credit_intent::CreditIntent;
+
+/// Where credits go, before a name is resolved: a name, or a payee known already.
+enum CreditsTo {
+    Name(String),
+    Ready(CreditPayee),
+}
+
+/// What `to` is for a payment of credits — `@name`, a Platform address of this network, a Core
+/// address (a withdrawal) — and how the history will say it.
+fn credits_to(to: &str) -> Result<(CreditsTo, journal::What), CoreError> {
+    let to = to.trim();
+    if to.starts_with('@') {
+        let label = dpns::label(to)?;
+        let what = journal::What::Credits {
+            to: format!("@{label}"),
+        };
+        return Ok((CreditsTo::Name(label), what));
+    }
+    if let Ok(address) = PlatformAddress::from_bech32m_string(to) {
+        // The same key's address on the other network is not where the person meant.
+        if !platform_address_here(to) {
+            return Err(CoreError::BadAddress);
+        }
+        let what = journal::What::Credits { to: to.to_owned() };
+        return Ok((CreditsTo::Ready(CreditPayee::Platform(address)), what));
+    }
+    let address = payee(to)?
+        .require_network(crate::network::dash())
+        .map_err(|_| CoreError::BadAddress)?;
+    let what = journal::What::Withdrawal {
+        to: address.to_string(),
+    };
+    Ok((CreditsTo::Ready(CreditPayee::Core(address)), what))
+}
+
+/// The payee of credits: a name resolved now (within the read limit), or the one known.
+async fn credits_payee(chain: &Arc<Chain>, to: CreditsTo) -> Result<CreditPayee, CoreError> {
+    let label = match to {
+        CreditsTo::Ready(payee) => return Ok(payee),
+        CreditsTo::Name(label) => label,
+    };
+    match super::names::within(chain, |c| async move { c.resolve_name(&label).await }).await {
+        Ok(Some(id)) => Ok(CreditPayee::Identity(
+            Identifier::from_string(&id, Encoding::Base58)
+                .map_err(|e| CoreError::Failed(e.to_string()))?,
+        )),
+        Ok(None) => Err(CoreError::NameNotFound),
+        Err(e) => Err(read_failure(e)),
+    }
+}
+
+/// The identity paying credits, and its credits before.
+struct CreditsPayer {
+    chain: Arc<Chain>,
+    wallet: Arc<platform_wallet::PlatformWallet>,
+    me: Identifier,
+    acting: String,
+    before: Option<u64>,
+}
+
+/// BUG-363: a payment of credits not known to have gone through, kept under its identity: its
+/// late answer writes its line (what left the credits, read again), and a repeat waits its
+/// quiet.
+fn kept_unclear_credits(
+    unclear: &sent::Unclear,
+    journal: &Arc<journal::Journal>,
+    payer: CreditsPayer,
+    (what, amount): (journal::What, Duffs),
+    late: Option<tokio::task::JoinHandle<Result<(), chain::CreditSendError>>>,
+) -> CoreError {
+    let pending = sent::Pending::new(
+        payer.acting.clone(),
+        sent::Watch::Credits,
+        None,
+        payer.before,
+        Some(payer.acting.clone()),
+    );
+    let CreditsPayer {
+        chain, wallet, me, ..
+    } = payer;
+    unclear.not_known(pending, late, journal.clone(), move |(), p| async move {
+        let after = chain.identity_credits(&wallet, &me, true).await;
+        journal::Entry {
+            at: now(),
+            what,
+            spent: spent_credits(p.before, after).unwrap_or(amount),
+            moved: amount,
+            identity: p.acting,
+            ..Default::default()
+        }
+    })
+}
+
 impl Real {
     pub(in crate::real) fn pending_names(&self) -> pending::PendingNames {
         pending::PendingNames::new(self.paths.pending_names.clone())
@@ -152,7 +247,7 @@ impl Real {
             return Err(CoreError::NotSynced);
         }
         let wallet = loaded(&self.chain, &id).await?;
-        core_pays(&wallet, amount).await?;
+        core_pays(&wallet, amount, &self.chain.collateral()).await?;
         // A cut-short top-up is finished first, with the money already locked for it; one that
         // Platform already took (awaiting its ChainLock) does not hold a new one back.
         if self.top_up_to_finish(&wallet).await {
@@ -235,43 +330,54 @@ impl Real {
         // and signs as it even if the choice moves while it runs, and refuses if it is gone.
         let pinned = self.shown_now(id);
         self.answer_later("task:add_name", async move {
-            let free = {
-                let label = label.clone();
-                super::names::within(&chain, |c| async move { c.name_available(&label).await })
-            };
-            let result = match free.await {
-                Ok(false) => Err(CoreError::NotAvailable(format!(
-                    tr!("The name @{label} is already taken"),
-                    label = label
-                ))),
-                Err(e) => Err(read_failure(e)),
-                Ok(true) => async {
-                    let wallet = chain.wallet(&id).await.ok_or(NOT_LOADED)?;
-                    let (acting, me) = pinned_acting(&wallet, pinned)
-                        .await
-                        .ok_or_else(|| tr!("The wallet has no identity").to_string())?;
-                    // BUG-243 (1): an earlier request of this name not known to have gone
-                    // through may still land, and «free» read meanwhile may be a node behind.
-                    if unclear.on_their_way(&acting, |p| claims(&p.watch, &label)) {
-                        return Err(name_may_land_text().to_string());
+            let result = async {
+                let wallet = chain
+                    .wallet(&id)
+                    .await
+                    .ok_or_else(|| identity_failure(NOT_LOADED.to_string()))?;
+                let (acting, me) = pinned_acting(&wallet, pinned).await.ok_or_else(|| {
+                    identity_failure(tr!("The wallet has no identity").to_string())
+                })?;
+                // BUG-243 (1), BUG-363 (review 2026-12-02 M4): an earlier request of this name
+                // not known to have gone through may still land — asked before «free?»: read
+                // meanwhile it says «taken» of the person's own name.
+                if unclear.on_their_way(&acting, |p| claims(&p.watch, &label)) {
+                    return Err(name_on_its_way());
+                }
+                let free = {
+                    let label = label.clone();
+                    super::names::within(&chain, |c| async move { c.name_available(&label).await })
+                };
+                match free.await {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        return Err(CoreError::NotAvailable(format!(
+                            tr!("The name @{label} is already taken"),
+                            label = label
+                        )));
                     }
+                    Err(e) => return Err(read_failure(e)),
+                }
+                {
                     let before = chain.identity_credits(&wallet, &me, false).await;
                     if let Err(e) = chain
                         .add_name(&wallet, &keys, &me, &label, needed, None)
                         .await
                     {
-                        if !sent::refused_before(&e) {
-                            let _ = unclear.not_seen(sent::Pending::new(
-                                acting.clone(),
-                                sent::Watch::Name {
-                                    label: label.clone(),
-                                },
-                                None,
-                                before,
-                                Some(acting.clone()),
-                            ));
+                        if sent::refused_before(&e) {
+                            return Err(identity_failure(e));
                         }
-                        return Err(e);
+                        // BUG-363: sent, outcome not known — «Unclear», never «failed»: kept
+                        // for the read that shows it, and a repeat waits its quiet.
+                        return Err(unclear.not_seen(sent::Pending::new(
+                            acting.clone(),
+                            sent::Watch::Name {
+                                label: label.clone(),
+                            },
+                            None,
+                            before,
+                            Some(acting.clone()),
+                        )));
                     }
                     // In the history, with what it cost: the next name is estimated from it.
                     let after = chain.identity_credits(&wallet, &me, true).await;
@@ -286,11 +392,10 @@ impl Real {
                         identity: Some(acting),
                         ..Default::default()
                     });
-                    Ok::<(), String>(())
+                    Ok::<(), CoreError>(())
                 }
-                .await
-                .map_err(identity_failure),
-            };
+            }
+            .await;
             drop(busy);
             refresh();
             Event::Done {
@@ -310,6 +415,10 @@ impl Real {
     /// `name-requests.json` once in. `link` (АРХ-6), checked already, is written after the claim
     /// as a document of its own; if that write fails the claim stays in and the request keeps the
     /// link «not written» for its retry, which pays only the link (AC-T12).
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    )]
     async fn claim_name(
         &self,
         label: String,
@@ -682,34 +791,7 @@ impl Real {
         kept: Kept,
     ) -> Result<(), CoreError> {
         let credits = positive_credits(amount)?;
-        let to = to.trim();
-        enum To {
-            Name(String),
-            Ready(CreditPayee),
-        }
-        // And how the history will say it.
-        let (to, what) = if to.starts_with('@') {
-            let label = dpns::label(to)?;
-            let what = journal::What::Credits {
-                to: format!("@{label}"),
-            };
-            (To::Name(label), what)
-        } else if let Ok(address) = PlatformAddress::from_bech32m_string(to) {
-            // The same key's address on the other network is not where the person meant.
-            if !platform_address_here(to) {
-                return Err(CoreError::BadAddress);
-            }
-            let what = journal::What::Credits { to: to.to_owned() };
-            (To::Ready(CreditPayee::Platform(address)), what)
-        } else {
-            let address = payee(to)?
-                .require_network(crate::network::dash())
-                .map_err(|_| CoreError::BadAddress)?;
-            let what = journal::What::Withdrawal {
-                to: address.to_string(),
-            };
-            (To::Ready(CreditPayee::Core(address)), what)
-        };
+        let (to, what) = credits_to(to)?;
         if !self.chain.platform_ready() {
             return Err(CoreError::NotSynced);
         }
@@ -732,6 +814,8 @@ impl Real {
         // BUG-206: the identity the screen shows when the command comes: the task checks, pays
         // and signs as it even if the choice moves while it runs, and refuses if it is gone.
         let pinned = self.shown_now(id);
+        let unclear = self.unclear.clone();
+        let journal_path = self.paths.journal.clone();
         self.answer_later("task:send_credits", async move {
             let result = async {
                 let wallet = loaded(&chain, &id).await?;
@@ -741,26 +825,45 @@ impl Real {
                         .ok_or(CoreError::NotAvailable(
                             tr!("The wallet has no identity").into(),
                         ))?;
+                // BUG-363: an earlier payment of this identity not known to have gone through
+                // may still land: another now, signed with the next nonce, could pay twice.
+                if unclear.credits_on_their_way(&acting) {
+                    return Err(sent::payment_on_its_way());
+                }
                 let before = chain.identity_credits(&wallet, &me, false).await;
-                let payee = match to {
-                    To::Ready(payee) => payee,
-                    To::Name(label) => match super::names::within(&chain, |c| async move {
-                        c.resolve_name(&label).await
-                    })
-                    .await
-                    {
-                        Ok(Some(id)) => CreditPayee::Identity(
-                            Identifier::from_string(&id, Encoding::Base58)
-                                .map_err(|e| CoreError::Failed(e.to_string()))?,
-                        ),
-                        Ok(None) => return Err(CoreError::NameNotFound),
-                        Err(e) => return Err(read_failure(e)),
-                    },
+                let payee = credits_payee(&chain, to).await?;
+                let intent = CreditIntent::reserve(&journal_path, &me, &payee, credits)?;
+                let send = {
+                    let (chain, wallet, keys) = (chain.clone(), wallet.clone(), keys.clone());
+                    async move {
+                        let result = chain
+                            .send_credits(&wallet, &keys, &me, payee, credits)
+                            .await;
+                        intent.answered(&result);
+                        result
+                    }
                 };
-                chain
-                    .send_credits(&wallet, &keys, &me, payee, credits)
-                    .await
-                    .map_err(dashpay_failure)?;
+                match sent::own_answer(send, sent::SEND_WAIT, chain::CreditSendError::refused).await
+                {
+                    Ok(()) => {}
+                    Err(sent::NoAnswer::Refused(e)) => return Err(dashpay_failure(e.reason)),
+                    Err(sent::NoAnswer::Unclear(late)) => {
+                        let payer = CreditsPayer {
+                            chain: chain.clone(),
+                            wallet: wallet.clone(),
+                            me,
+                            acting: acting.clone(),
+                            before,
+                        };
+                        return Err(kept_unclear_credits(
+                            &unclear,
+                            &journal,
+                            payer,
+                            (what.clone(), amount),
+                            late,
+                        ));
+                    }
+                }
                 // `send_credits` read the balance back: the difference is the amount and fee.
                 let after = chain.identity_credits(&wallet, &me, false).await;
                 let line = journal.add(journal::Entry {
@@ -785,10 +888,12 @@ impl Real {
                 fee: 0,
                 relayed: true,
             });
-            sending
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .answered(key, result.is_ok(), now());
+            // BUG-363: not known is maybe taken — «being sent» stays until its line comes.
+            sending.lock().unwrap_or_else(|e| e.into_inner()).answered(
+                key,
+                matches!(result, Ok(_) | Err(CoreError::Unclear)),
+                now(),
+            );
             dirty.store(true, Ordering::Relaxed);
             Event::Sent {
                 id: payment,
@@ -1011,7 +1116,7 @@ impl Real {
             return Err(CoreError::NotSynced);
         }
         let wallet = loaded(&self.chain, &id).await?;
-        core_pays(&wallet, amount).await?;
+        core_pays(&wallet, amount, &self.chain.collateral()).await?;
         // A cut-short identity is finished first, with the money already locked for it.
         if self.unfinished_identity(&wallet).await.is_some() {
             return Err(CoreError::NotAvailable(

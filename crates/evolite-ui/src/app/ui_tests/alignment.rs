@@ -131,7 +131,7 @@ fn the_toggle_is_clicked_only_where_it_is() {
 #[test]
 fn a_wrong_password_does_not_move_the_button() {
     let (_turn, mut kit) = demo_app("wallet-unlock", "en");
-    kit.state_mut().unlock.password.clear();
+    kit.state_mut().unlock.password.forget();
     kit.run_steps(3);
     let button = |kit: &Kit| {
         kit.query_all_by(|n| {

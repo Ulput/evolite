@@ -37,7 +37,7 @@ pub fn keep_out() -> bool {
 
 /// Takes `exe` off Windows Error Reporting's exclusions again (this user's); true when it is
 /// off or was never on. The tests' own binaries use it; the uninstaller has its own copy
-/// (`setup::system`), being another program.
+/// (`evolite-setup`'s `system`), being another program.
 #[cfg(all(test, windows))]
 fn let_in(exe: &std::path::Path) -> bool {
     use std::os::windows::ffi::OsStrExt;

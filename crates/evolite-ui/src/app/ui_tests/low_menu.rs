@@ -130,7 +130,7 @@ fn the_mainnet_band_takes_its_height_from_the_menu() {
     let (_turn, mut kit) = menu_at("en", egui::vec2(1024.0, 640.0), 0);
     assert_eq!(rhythm(&kit).0, 40.0);
     // TECH-flaky-kittests r2: the core quiet first, then the band kept in.
-    settle(&mut kit);
+    settled_preset(&mut kit, "overview", egui::vec2(1024., 640.));
     show_edited(
         &mut kit,
         3,

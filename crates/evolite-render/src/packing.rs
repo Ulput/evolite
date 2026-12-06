@@ -22,6 +22,10 @@ pub(crate) fn inflate(bytes: &[u8], limit: usize) -> Result<Vec<u8>, RenderError
 }
 
 /// A gzip member (RFC 1952), unpacked to at most `limit` bytes, its CRC and length checked.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+)]
 pub(crate) fn gunzip(bytes: &[u8], limit: usize) -> Result<Vec<u8>, RenderError> {
     const FHCRC: u8 = 2;
     const FEXTRA: u8 = 4;

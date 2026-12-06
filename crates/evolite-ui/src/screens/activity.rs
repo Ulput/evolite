@@ -4,8 +4,9 @@ use super::activity_filters::{self, Filters, History, Period, Status};
 use super::activity_mixing;
 use super::txt;
 use crate::components::{
-    Assets, ButtonKind, TxRow, button, button_enabled, button_row, checkbox, notice, page_header,
-    pill, section_label, text_action, tx_row_clickable,
+    Assets, ButtonKind, TxRow, button, button_enabled, button_row, checkbox, confirmed_notice,
+    danger_txt, error_notice, info_notice, muted_txt, page_header, pill, section_label,
+    text_action, tx_row_clickable,
 };
 use crate::context::Ctx;
 use crate::csv_export;
@@ -201,11 +202,9 @@ pub fn activity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, h: &mut History) {
                     });
                 }
                 ui.add_space(8.0);
-                notice(
+                info_notice(
                     ui,
                     a,
-                    "info",
-                    a.p.muted,
                     tr!("For tokens without a transfer history evolite sees only a change of balance — where it came from is unknown. There are no tokens in the CSV: the export is DASH only."),
                 );
             }
@@ -431,11 +430,9 @@ fn export_banner(
     let p = a.p;
     match saved {
         Some(Ok((path, lines))) => {
-            notice(
+            confirmed_notice(
                 ui,
                 a,
-                "confirmed",
-                p.accent,
                 &format!(
                     tr!("Saved {} in DashPay's (TaxBit) format: {}"),
                     text::plural(lines as u32, tr!("operation"), tr!("operations")),
@@ -443,30 +440,23 @@ fn export_banner(
                 ),
             );
             // A move between own balances is no income or expense (BUG-37, rule 6).
-            ui.label(txt(
+            ui.label(muted_txt(
+                &p,
                 tr!("Transfers between your own balances are written as their fee only"),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
             if ui.data(|d| d.get_temp::<bool>(left_out_id()).unwrap_or(false)) {
-                ui.add(crate::components::para(
-                    LEFT_OUT,
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
+                ui.add(crate::components::muted_para(&p, LEFT_OUT, 12.0));
             }
             if button(ui, a, tr!("Show in folder"), ButtonKind::Ghost, None).clicked() {
                 crate::links::show_in_folder(&path);
             }
         }
-        Some(Err(why)) => notice(
+        Some(Err(why)) => error_notice(
             ui,
             a,
-            "warning",
-            p.danger,
             &format!(tr!("The file was not saved: {why}."), why = why),
+            None,
         ),
         None => {}
     }
@@ -589,12 +579,7 @@ fn search_and_filters(
                     crate::rtl::text_edit(
                         ui,
                         egui::TextEdit::singleline(&mut h.query)
-                            .hint_text(txt(
-                                tr!("Address, name, amount, note"),
-                                14.0,
-                                Weight::Regular,
-                                p.muted,
-                            ))
+                            .hint_text(muted_txt(&p, tr!("Address, name, amount, note"), 14.0))
                             .font(sans(14.0, Weight::Regular))
                             .frame(egui::Frame::NONE)
                             .desired_width(search_width),
@@ -694,7 +679,7 @@ fn chips_row(
                 below = !fits;
                 if let Some(w) = sums.as_ref().filter(|_| fits) {
                     if !w.tail.is_empty() {
-                        let said = ui.label(txt(&w.tail, 13.0, Weight::Regular, p.muted));
+                        let said = ui.label(muted_txt(&p, &w.tail, 13.0));
                         estimate_hint(said, w);
                     }
                     ui.label(
@@ -702,9 +687,9 @@ fn chips_row(
                             .font(mono(13.0, Weight::Medium))
                             .color(p.text),
                     );
-                    ui.label(txt(" · ", 13.0, Weight::Regular, p.muted));
+                    ui.label(muted_txt(&p, " · ", 13.0));
                 }
-                ui.label(txt(&count, 13.0, Weight::Regular, p.muted));
+                ui.label(muted_txt(&p, &count, 13.0));
             });
         });
     }
@@ -715,7 +700,7 @@ fn chips_row(
             let mut first = true;
             for part in w.sums.split(" · ") {
                 if !first {
-                    ui.label(txt(" · ", 13.0, Weight::Regular, p.muted));
+                    ui.label(muted_txt(&p, " · ", 13.0));
                 }
                 first = false;
                 ui.label(
@@ -725,8 +710,8 @@ fn chips_row(
                 );
             }
             for part in w.tail.split(" · ").filter(|s| !s.is_empty()) {
-                ui.label(txt(" · ", 13.0, Weight::Regular, p.muted));
-                let said = ui.label(txt(part, 13.0, Weight::Regular, p.muted));
+                ui.label(muted_txt(&p, " · ", 13.0));
+                let said = ui.label(muted_txt(&p, part, 13.0));
                 estimate_hint(said, w);
             }
         });
@@ -854,22 +839,18 @@ pub(crate) fn totals_words(
 
 /// What the list says when it has no lines.
 fn empty_list(ui: &mut Ui, a: &mut Assets, h: &mut History, cx: &Ctx, filtered: bool) {
-    let p = a.p;
     let wallet = cx.wallet();
     if filtered {
-        // UC-8: the panel's filters leave nothing.
-        ui.vertical_centered(|ui| {
-            ui.label(txt(
-                tr!("Nothing matches these filters"),
-                14.0,
-                Weight::Regular,
-                p.muted,
-            ));
-            ui.add_space(12.0);
-            if button(ui, a, tr!("Reset the filters"), ButtonKind::Secondary, None).clicked() {
-                h.filters.reset();
-            }
-        });
+        // The panel's filters leave nothing.
+        let reset = crate::components::empty_line(
+            ui,
+            a,
+            tr!("Nothing matches these filters"),
+            Some(tr!("Reset the filters")),
+        );
+        if reset {
+            h.filters.reset();
+        }
     } else {
         // Nothing at all is not "nothing found".
         let empty = if wallet.activity.is_empty() {
@@ -881,7 +862,7 @@ fn empty_list(ui: &mut Ui, a: &mut Assets, h: &mut History, cx: &Ctx, filtered: 
         } else {
             tr!("Nothing found")
         };
-        ui.vertical_centered(|ui| ui.label(txt(empty, 14.0, Weight::Regular, p.muted)));
+        crate::components::empty_line(ui, a, empty, None);
     }
 }
 
@@ -1213,7 +1194,7 @@ fn panel_bottom(ui: &mut Ui, a: &mut Assets, h: &mut History, (shown, total): (u
         if button(ui, a, tr!("Reset"), ButtonKind::Ghost, None).clicked() {
             h.filters.reset();
         }
-        ui.label(txt(&shown_of(shown, total), 13.0, Weight::Regular, p.muted));
+        ui.label(muted_txt(&p, &shown_of(shown, total), 13.0));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked() {
                 h.open = false;
@@ -1230,7 +1211,7 @@ fn date_fields(ui: &mut Ui, a: &mut Assets, h: &mut History) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         for (word, from) in [(tr!("from"), true), (tr!("to"), false)] {
-            ui.label(txt(word, 13.0, Weight::Regular, p.muted));
+            ui.label(muted_txt(&p, word, 13.0));
             let typed = if from { &mut h.from } else { &mut h.to };
             egui::Frame::new()
                 .fill(p.raised)
@@ -1243,7 +1224,7 @@ fn date_fields(ui: &mut Ui, a: &mut Assets, h: &mut History) {
                         crate::rtl::text_edit(
                             ui,
                             egui::TextEdit::singleline(typed)
-                                .hint_text(txt("31.10.2026", 13.0, Weight::Regular, p.muted))
+                                .hint_text(muted_txt(&p, "31.10.2026", 13.0))
                                 .font(mono(13.0, Weight::Regular))
                                 .frame(egui::Frame::NONE)
                                 .desired_width(92.0),
@@ -1263,12 +1244,7 @@ fn date_fields(ui: &mut Ui, a: &mut Assets, h: &mut History) {
         h.filters.period = Period::Custom(from, to);
     }
     if wrong {
-        ui.label(txt(
-            tr!("A date as 31.10.2026"),
-            12.0,
-            Weight::Regular,
-            p.danger,
-        ));
+        ui.label(danger_txt(&p, tr!("A date as 31.10.2026"), 12.0));
     }
 }
 
@@ -1295,75 +1271,68 @@ fn export_question(
     filters: &Filters,
 ) -> Ask {
     let mut go = false;
-    let closed = crate::components::dialog_with_footer(
-        ui,
-        a,
+    let closed = crate::components::Dialog::titled(
         "history-export-filtered",
         "export-csv",
         tr!("Export CSV"),
         440.0,
-        |ui, a, part| {
-            let p = a.p;
-            if part == crate::components::Part::Footer {
-                // The footer (BUG-122): always in the window.
-                let mut close = false;
-                button_row(ui, |ui| {
-                    if button(ui, a, tr!("Export"), ButtonKind::Primary, None).clicked() {
-                        go = true;
-                    }
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                });
-                return close || go;
-            }
-            ui.label(txt(
-                tr!("Filters are on. What to export?"),
-                14.0,
-                Weight::Regular,
-                p.text,
-            ));
-            // In reading order: the card turns the whole line to visual order once (BUG-152).
-            let what = filters
-                .chips()
-                .into_iter()
-                .map(|c| {
-                    crate::i18n::t_in(crate::i18n::current(), &activity_filters::chip_label(c))
-                        .into_owned()
-                })
-                .collect::<Vec<_>>()
-                .join(" · ");
-            let only = format!(
-                tr!("Only the shown ones · {}"),
-                crate::format::count(shown_lines as u64)
-            );
-            if crate::components::option_card(ui, a, "check", &only, &what, only_shown).clicked() {
-                only_shown = true;
-            }
-            let all = format!(
-                tr!("The whole history · {}"),
-                crate::format::count(total_lines as u64)
-            );
-            if crate::components::option_card(ui, a, "activity", &all, "", !only_shown).clicked() {
-                only_shown = false;
-            }
-            // Rows and lines differ for the choice made: why, in plain words (BUG-100).
-            let (rows, lines) = if only_shown {
-                (shown, shown_lines)
-            } else {
-                (total, total_lines)
-            };
-            if lines != rows {
-                ui.add(crate::components::para(
-                    LEFT_OUT,
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
-            }
-            false
-        },
-    );
+    )
+    .show(ui, a, |ui, a, part| {
+        let p = a.p;
+        if part == crate::components::Part::Footer {
+            // The footer (BUG-122): always in the window.
+            let mut close = false;
+            button_row(ui, |ui| {
+                if button(ui, a, tr!("Export"), ButtonKind::Primary, None).clicked() {
+                    go = true;
+                }
+                if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
+                    close = true;
+                }
+            });
+            return close || go;
+        }
+        ui.label(txt(
+            tr!("Filters are on. What to export?"),
+            14.0,
+            Weight::Regular,
+            p.text,
+        ));
+        // In reading order: the card turns the whole line to visual order once (BUG-152).
+        let what = filters
+            .chips()
+            .into_iter()
+            .map(|c| {
+                crate::i18n::t_in(crate::i18n::current(), &activity_filters::chip_label(c))
+                    .into_owned()
+            })
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let only = format!(
+            tr!("Only the shown ones · {}"),
+            crate::format::count(shown_lines as u64)
+        );
+        if crate::components::option_card(ui, a, "check", &only, &what, only_shown).clicked() {
+            only_shown = true;
+        }
+        let all = format!(
+            tr!("The whole history · {}"),
+            crate::format::count(total_lines as u64)
+        );
+        if crate::components::option_card(ui, a, "activity", &all, "", !only_shown).clicked() {
+            only_shown = false;
+        }
+        // Rows and lines differ for the choice made: why, in plain words (BUG-100).
+        let (rows, lines) = if only_shown {
+            (shown, shown_lines)
+        } else {
+            (total, total_lines)
+        };
+        if lines != rows {
+            ui.add(crate::components::muted_para(&p, LEFT_OUT, 12.0));
+        }
+        false
+    });
     if go {
         Ask::Export(only_shown)
     } else if closed {

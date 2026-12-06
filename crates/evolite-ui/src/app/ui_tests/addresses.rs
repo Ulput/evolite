@@ -1,13 +1,9 @@
 //! FEAT-0015 stage 1: paying from the Platform addresses, on the demo core — the fourth source,
 //! what the recipient makes of it, what it refuses before the last look, and a payment through.
 
+use super::smallest_window::startup_frame;
 use super::*;
 use evolite_api::ActivityKind;
-
-/// Whether «Check and send» takes a click.
-fn ready(kit: &Kit) -> bool {
-    !button(kit, "Check and send").accesskit_node().is_disabled()
-}
 
 /// AC-D1, AC-T8 (R-10): «Platform address» is a source of its own, says it is public, and a
 /// transfer to a Platform address says what it is; its fee is an estimate («≈», BUG-108).
@@ -101,7 +97,7 @@ fn an_empty_platform_address_card_fills_the_address() {
     // TECH-flaky-kittests r2: a late snapshot of the demo core put the address's credits back
     // and the card was a source again («To» kept «@alice»): the core quiet first, then the
     // empty address kept in until frames are drawn with it.
-    settle(&mut kit);
+    startup_frame(&mut kit, "send", egui::vec2(1024., 768.), settle);
     show_wallet_edited(&mut kit, 2, "the empty Platform address", empty, |_| true);
     let own = kit
         .state()
@@ -188,8 +184,13 @@ fn a_transfer_to_the_wallets_own_platform_address_says_it_is_ours() {
 fn from_core_the_wallets_own_platform_address_is_not_someone_elses() {
     let (_turn, mut kit) = demo_app("core-to-platform-address", "en");
     // Tall enough for the plate, the fee line and «Check and top up» together.
-    kit.set_size(egui::vec2(1024.0, 1100.0));
-    settle(&mut kit);
+
+    startup_frame(
+        &mut kit,
+        "core-to-platform-address",
+        egui::vec2(1024.0, 1100.0),
+        settle,
+    );
     let own = kit
         .state()
         .snapshot
@@ -237,8 +238,12 @@ fn from_core_the_wallets_own_platform_address_is_not_someone_elses() {
 #[test]
 fn on_mainnet_core_to_the_own_platform_address_is_not_available_yet() {
     let (_turn, mut kit) = demo_app("core-to-platform-address", "en");
-    kit.set_size(egui::vec2(1024.0, 1100.0));
-    settle(&mut kit);
+    startup_frame(
+        &mut kit,
+        "core-to-platform-address",
+        egui::vec2(1024.0, 1100.0),
+        settle,
+    );
     let own = kit
         .state()
         .snapshot
@@ -284,7 +289,12 @@ fn to_its_own_funded_address_the_fee_is_the_plans_and_max_is_the_others() {
     use evolite_api::address_plan::{AddressMove, duffs_up};
     let (_turn, mut kit) = demo_app("send-from-address", "en");
     kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
-    settle(&mut kit);
+    startup_frame(
+        &mut kit,
+        "send-from-address",
+        egui::vec2(1024., 768.),
+        settle,
+    );
     let (own, other) = {
         let w = kit
             .state()

@@ -207,6 +207,10 @@ fn name_galley(
 /// The menu under the switcher (Figma 26 "Wallet menu", 320 wide): every wallet, the open
 /// one ticked; a locked one opens at its unlock screen. "Add wallet", "Manage
 /// wallets" and why the other one asks for its password.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 fn wallet_menu(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, anchor: Rect, menu: &mut bool) {
     let p = a.p;
     let snap = cx.snap;

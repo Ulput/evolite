@@ -1,6 +1,10 @@
 //! The commit this build is from, for the journal and problem reports (`EVOLITE_COMMIT`);
 //! `unknown` outside a git checkout. `demo_core`: the demo core is in this build — with
 //! `dev-tools`, or without `real`, where it is the only core.
+#![allow(
+    clippy::print_stdout,
+    reason = "a build script speaks to cargo on stdout"
+)]
 
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(demo_core)");
@@ -25,8 +29,6 @@ fn main() {
     // The app icon in the executable (Windows only; elsewhere the window icon is enough).
     // Before `examples/app_icon.rs` has drawn the ICO there is nothing to embed.
     println!("cargo:rerun-if-changed=evolite.rc");
-    println!("cargo:rerun-if-changed=setup.rc");
-    println!("cargo:rerun-if-changed=setup.manifest");
     println!("cargo:rerun-if-changed=assets/app/evolite-app.ico");
     #[cfg(windows)]
     if std::path::Path::new("assets/app/evolite-app.ico").exists() {
@@ -37,9 +39,5 @@ fn main() {
         )
         .manifest_optional()
         .expect("the icon resource");
-        // The installer: the icon and a manifest that asks for no administrator rights.
-        embed_resource::compile_for("setup.rc", ["evolite-setup"], embed_resource::NONE)
-            .manifest_required()
-            .expect("the installer's resources");
     }
 }

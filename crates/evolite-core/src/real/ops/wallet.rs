@@ -893,6 +893,10 @@ impl Real {
 
 /// A random number below `n` from the system's generator: which words of the phrase a check
 /// asks must not be guessable.
+#[allow(
+    clippy::expect_used,
+    reason = "no wallet without the OS random generator: stopping loudly is right"
+)]
 pub(in crate::real) fn os_dice(n: usize) -> usize {
     let mut bytes = [0u8; 8];
     getrandom::fill(&mut bytes).expect("the OS random generator is available");

@@ -253,6 +253,7 @@ pub fn screen_name(screen: crate::screens::Screen) -> &'static str {
         Collection => "collection",
         Tokens => "tokens",
         TokenPage => "token_page",
+        Masternodes => "masternodes",
         Workshop => "workshop",
         Settings => "settings",
         CreateIdentity => "create_identity",
@@ -314,22 +315,13 @@ pub struct ScrollInput {
     pub typing: bool,
 }
 
-/// Where [`ask_scroll`] marks this frame.
-fn asked_id() -> egui::Id {
-    egui::Id::new("diag-scroll-asked")
-}
-
-/// BUG-71: our code is about to ask egui to scroll to something; the journal hears of it while a
-/// screen is new.
-pub fn ask_scroll(ctx: &egui::Context) {
-    ctx.data_mut(|d| d.insert_temp(asked_id(), true));
-}
+pub use evolite_ui_kit::scroll::ask_scroll;
 
 impl ScrollInput {
     /// This frame's input, with the scrolls our code or a focused field asked for since the last.
     pub fn of_frame(ctx: &egui::Context) -> Self {
         let mut seen = ctx.input(Self::of);
-        seen.scroll_asked = ctx.data_mut(|d| d.remove_temp::<bool>(asked_id()).unwrap_or(false));
+        seen.scroll_asked = evolite_ui_kit::scroll::take_asked(ctx);
         seen.typing = seen.text && ctx.memory(|m| m.focused().is_some());
         seen
     }
@@ -607,6 +599,10 @@ mod tests {
     /// dash-spv's network lines, a ban among them, and nothing from other targets.
     #[cfg(feature = "dev-tools")]
     #[test]
+    #[allow(
+        clippy::cognitive_complexity,
+        reason = "tracing's macros expand into branches (over 30 on Linux and macOS); a test"
+    )]
     fn spv_network_lines_go_to_their_file_beside_the_journal() {
         let logs = std::env::temp_dir()
             .join(format!("evolite-spv-network-{}", std::process::id()))

@@ -86,6 +86,10 @@ pub(in crate::real) async fn refused_line(
 
 /// The History line of a write that went through after all (BUG-145): its cost from the credits
 /// before (kept) and after (read now); `kind` from the late answer, else the kept one.
+#[allow(
+    clippy::expect_used,
+    reason = "each expect's message is the invariant that holds there"
+)]
 pub(in crate::real) async fn line_after(
     chain: Arc<Chain>,
     wallet: Arc<platform_wallet::PlatformWallet>,
@@ -117,20 +121,33 @@ where
     R: FnOnce() -> F,
     F: Future<Output = Option<S>>,
 {
-    let mut task = tokio::spawn(send);
-    // The waiting has a deadline, the send none: past it the task goes on (p. 2).
-    match tokio::time::timeout(wait, &mut task).await {
-        Ok(Ok(Ok(done))) => return Outcome::Done(done),
-        Ok(Ok(Err(e))) if refused(&e) => return Outcome::Refused(e),
-        // An error after it may have gone out, or a panic of the send: where it stopped is not
-        // known.
-        Ok(Ok(Err(_))) | Ok(Err(_)) => {}
-        Err(_) => crate::diag::platform_failed("send_wait", "Late"),
-    }
-    let late = (!task.is_finished()).then_some(task);
+    let late = match own_answer(send, wait, refused).await {
+        Ok(done) => return Outcome::Done(done),
+        Err(NoAnswer::Refused(error)) => return Outcome::Refused(error),
+        Err(NoAnswer::Unclear(late)) => late,
+    };
     match reread().await {
         Some(state) if shows(&state) => Outcome::Shown(state),
         _ => Outcome::Unclear { late },
+    }
+}
+
+/// Wait for the submitted transition itself. Preserve its handle on timeout so even an
+/// answer arriving just after the deadline can still settle this request.
+pub(in crate::real) async fn own_answer<T: Send + 'static, E: Send + 'static>(
+    send: impl Future<Output = Result<T, E>> + Send + 'static,
+    wait: Duration,
+    refused: impl FnOnce(&E) -> bool,
+) -> Result<T, NoAnswer<T, E>> {
+    let mut task = tokio::spawn(send);
+    match tokio::time::timeout(wait, &mut task).await {
+        Ok(Ok(Ok(done))) => Ok(done),
+        Ok(Ok(Err(e))) if refused(&e) => Err(NoAnswer::Refused(e)),
+        Ok(Ok(Err(_)) | Err(_)) => Err(NoAnswer::Unclear(None)),
+        Err(_) => {
+            crate::diag::platform_failed("send_wait", "Late");
+            Err(NoAnswer::Unclear(Some(task)))
+        }
     }
 }
 
@@ -148,6 +165,24 @@ pub(in crate::real) fn refused_before(text: &str) -> bool {
             super::platform_failure(text.to_owned()),
             CoreError::Failed(_)
         )
+}
+
+/// BUG-363: the payer of a payment from the wallet's Platform addresses, as [`Pending`] names it
+/// (they are the wallet's, not an identity's).
+pub(in crate::real) const ADDRESSES: &str = "platform-addresses";
+
+/// BUG-363: whether a balance read again, proved (`now`), shows a payment of `amount` gone from
+/// what it was before it (`before`): lower by at least the amount. Not known before: never.
+pub(in crate::real) fn credits_down(before: Option<u64>, now: u64, amount: u64) -> bool {
+    before.is_some_and(|before| now.saturating_add(amount) <= before)
+}
+
+/// BUG-363: a payment of credits that may still land, refused: wait for it first.
+pub(in crate::real) fn payment_on_its_way() -> CoreError {
+    CoreError::NotAvailable(
+        tr!("The earlier payment may still go through: wait two minutes, then look at the History")
+            .into(),
+    )
 }
 
 /// What a read that shows an unclear write done looks for.
@@ -168,6 +203,10 @@ pub(in crate::real) enum Watch {
         nonce: u64,
         shows: Option<TokenShows>,
     },
+    /// BUG-364: a token write whose nonce before it was not read: no read can prove it did not
+    /// land, so only its late answer settles it — and while it waits, no other write of its
+    /// identity with `token` goes ([`Unclear::of_token`] finds it).
+    TokenUnread { token: String },
     /// Only the send's own late answer settles it.
     Answer,
     /// BUG-243: a name claimed (or registered) by the identity: a read of the name or its
@@ -177,6 +216,10 @@ pub(in crate::real) enum Watch {
     Link { label: String },
     /// BUG-243: the identity's DashPay profile.
     Profile,
+    /// BUG-363: a payment of credits — a transfer or a withdrawal of an identity's, or one from
+    /// the wallet's Platform addresses ([`ADDRESSES`]). Settled by its own late answer; while
+    /// it may land no other payment of the same payer goes ([`Unclear::credits_on_their_way`]).
+    Credits,
     /// FEAT-0038 module V1 (r1 Must 1): a contract registered by identity `owner`, its id
     /// made from the identity's nonce after `nonce`; a proved read of those ids settles it.
     Contract { owner: String, nonce: u64 },
@@ -288,7 +331,10 @@ pub(in crate::real) fn token_watch(
             nonce,
             shows,
         },
-        None => Watch::Answer,
+        // BUG-364: not `Answer` — that one the guard of a repeat did not see.
+        None => Watch::TokenUnread {
+            token: token.to_owned(),
+        },
     }
 }
 
@@ -430,7 +476,10 @@ impl Unclear {
     pub(in crate::real) fn keys_on_their_way(&self, identity: &str) -> bool {
         self.on_their_way(identity, |p| {
             matches!(p.watch, Watch::Keys(_))
-                || matches!(p.kind, Some(journal::Kind::AppConnect { .. }))
+                || matches!(
+                    p.kind,
+                    Some(journal::Kind::AppConnect { .. } | journal::Kind::AppDisconnect { .. })
+                )
         })
     }
 
@@ -472,6 +521,13 @@ impl Unclear {
         CoreError::Unclear
     }
 
+    /// BUG-363: whether a payment of credits by `payer` (an identity, or [`ADDRESSES`]) not
+    /// known to have gone through may still land: its send runs, or ended less than [`QUIET`]
+    /// ago. Another one now would be signed with the next nonce, and both could land.
+    pub(in crate::real) fn credits_on_their_way(&self, payer: &str) -> bool {
+        self.on_their_way(payer, |p| matches!(p.watch, Watch::Credits))
+    }
+
     /// The first write of `identity` on `token` that waits, as it is (BUG-205).
     /// Whether a contact request of `identity` sent again may still land (FEAT-0020-resend,
     /// review condition 5): its send runs, or ended less than [`QUIET`] ago. Another one now
@@ -490,7 +546,8 @@ impl Unclear {
             .iter()
             .find(|p| {
                 p.identity == identity
-                    && matches!(&p.watch, Watch::Token { token: t, .. } if t == token)
+                    && matches!(&p.watch,
+                        Watch::Token { token: t, .. } | Watch::TokenUnread { token: t } if t == token)
             })
             .cloned()
     }
@@ -599,11 +656,13 @@ impl Watch {
             Watch::Keys(_) => "keys",
             Watch::ContactRequest => "request",
             Watch::Token { .. } => "token",
+            Watch::TokenUnread { .. } => "token_unread",
             Watch::Answer => "answer",
             Watch::Name { .. } => "name",
             Watch::Link { .. } => "link",
             Watch::Profile => "profile",
             Watch::Contract { .. } => "contract",
+            Watch::Credits => "credits",
         }
     }
 }
@@ -764,7 +823,10 @@ mod tests {
             !none.shows(7, None),
             "a write with no value to read: never by its value"
         );
-        assert_eq!(token_watch("T", "C", None, bought).clone_kind(), "answer");
+        assert_eq!(
+            token_watch("T", "C", None, bought).clone_kind(),
+            "token_unread"
+        );
     }
 
     /// BUG-205: a token write that waits is found by its token; its send, running past the

@@ -18,6 +18,7 @@ mod held_spends;
 pub mod shared_reserve;
 pub use held_spends::unconfirmed_txids;
 mod identities;
+mod masternodes;
 pub mod mixed_lock;
 mod nft_series;
 pub mod rebroadcast;
@@ -30,6 +31,10 @@ mod tokens;
 pub use contacts::*;
 pub use contracts::WriteToken;
 pub use identities::*;
+pub use masternodes::{
+    MasternodesRead, Mine, PHRASE_VOTING_KEYS, fork_v24, held_collateral, list_has_v3,
+    our_voting_keys, same_masternode_history, wallet_masternodes,
+};
 pub use store_read::*;
 pub use token_actions::{Bought, BuyRefused, ClaimDoc, Claimable, Every, Offer, Perpetual};
 pub use token_manage::{IssuerDoc, IssuerDocKind, IssuerDone, IssuerOp};
@@ -266,6 +271,59 @@ pub enum CreditPayee {
     Platform(PlatformAddress),
     /// A Core address: a withdrawal, paid out by masternodes some blocks later.
     Core(Address),
+}
+
+/// Whether a failed identity payment can safely release its reservation.
+#[derive(Debug)]
+pub struct CreditSendError {
+    pub reason: String,
+    refused: bool,
+}
+
+impl CreditSendError {
+    fn before_submission(reason: String) -> Self {
+        Self {
+            reason,
+            refused: true,
+        }
+    }
+
+    pub fn refused(&self) -> bool {
+        self.refused
+    }
+}
+
+impl From<platform_wallet::PlatformWalletError> for CreditSendError {
+    fn from(error: platform_wallet::PlatformWalletError) -> Self {
+        // Only a typed consensus refusal establishes that the transfer did not execute.
+        // Even WalletNotFound may arise while the SDK updates the wallet after the write.
+        let refused = matches!(
+            error,
+            platform_wallet::PlatformWalletError::InsufficientIdentityCredits { .. }
+        );
+        Self {
+            reason: error.to_string(),
+            refused,
+        }
+    }
+}
+
+#[cfg(test)]
+mod credit_send_error_tests {
+    use super::*;
+    use platform_wallet::PlatformWalletError;
+
+    #[test]
+    fn only_a_known_refusal_allows_another_identity_payment() {
+        assert!(CreditSendError::before_submission("signer unavailable".into()).refused());
+        for error in [
+            PlatformWalletError::InvalidIdentityData(newer_protocol_error_text(16, 15)),
+            PlatformWalletError::InvalidIdentityData("Proof verification error".into()),
+            PlatformWalletError::WalletNotFound("wallet".into()),
+        ] {
+            assert!(!CreditSendError::from(error).refused());
+        }
+    }
 }
 
 /// How many times a top-up's lock is sent again as a new transition when the network answers
@@ -1377,15 +1435,18 @@ impl Chain {
         me: &Identifier,
         to: CreditPayee,
         credits: u64,
-    ) -> Result<(), String> {
-        let (from, signer) = Self::signing(wallet, keys, me).await?;
+    ) -> Result<(), CreditSendError> {
+        let (from, signer) = Self::signing(wallet, keys, me)
+            .await
+            .map_err(CreditSendError::before_submission)?;
         let id = from.id();
         let identities = wallet.identity();
         match to {
-            CreditPayee::Identity(to) => identities
-                .transfer_credits_with_external_signer(&id, &to, credits, &signer, None)
-                .await
-                .map_err(|e| e.to_string())?,
+            CreditPayee::Identity(to) => {
+                identities
+                    .transfer_credits_with_external_signer(&id, &to, credits, &signer, None)
+                    .await?
+            }
             CreditPayee::Platform(address) => identities
                 .transfer_credits_to_addresses_with_external_signer(
                     &id,
@@ -1394,12 +1455,12 @@ impl Chain {
                     None,
                 )
                 .await
-                .map(|_| ())
-                .map_err(|e| e.to_string())?,
-            CreditPayee::Core(address) => identities
-                .withdraw_credits_with_external_signer(&id, credits, &address, &signer, None)
-                .await
-                .map_err(|e| e.to_string())?,
+                .map(|_| ())?,
+            CreditPayee::Core(address) => {
+                identities
+                    .withdraw_credits_with_external_signer(&id, credits, &address, &signer, None)
+                    .await?
+            }
         }
         let _ = identities.refresh_identity(&id).await;
         Ok(())
@@ -1455,8 +1516,8 @@ impl Chain {
         // Coins of the mixing account not fully mixed go only alone, chosen by hand (FEAT-0030
         // AC-A6); then that account signs them too, and the change goes to the first source.
         let mut sources = SEND_FUNDING_SOURCES.to_vec();
-        let builder = match chosen {
-            None => multi_payment_builder(recipients, fee_rate).add_inputs(coins),
+        let sets = match chosen {
+            None => vec![coins],
             Some(choice) => {
                 let unfinished: Vec<_> = {
                     let state = wallet.state().await;
@@ -1485,20 +1546,39 @@ impl Chain {
                         key_wallet::wallet::managed_wallet_info::transaction_building::AccountTypePreference::CoinJoin,
                     );
                 }
-                multi_payment_builder(recipients, fee_rate)
-                    .add_inputs(coins)
-                    .set_selection_strategy(if choice.all() {
-                        SelectionStrategy::All
-                    } else {
-                        SelectionStrategy::LargestFirst
-                    })
+                // A collateral taken on purpose pays only when the other chosen coins do not.
+                crate::convert::sets_to_try(coins, &collateral, choice.all())
             }
         };
-        let signed = wallet
-            .core()
-            .finalize_transaction_with_options(builder, &sources, 0, keys, true)
-            .await
-            .map_err(|e| e.to_string())?;
+        let strategy = chosen.map(|choice| {
+            if choice.all() {
+                SelectionStrategy::All
+            } else {
+                SelectionStrategy::LargestFirst
+            }
+        });
+        let mut built = Err(String::new());
+        for set in sets {
+            let builder = multi_payment_builder(recipients, fee_rate).add_inputs(set);
+            let builder = match strategy {
+                Some(strategy) => builder.set_selection_strategy(strategy),
+                None => builder,
+            };
+            // A set that does not cover the payment reserves nothing: the next one is tried.
+            match wallet
+                .core()
+                .finalize_transaction_with_options(builder, &sources, 0, keys, true)
+                .await
+            {
+                Ok(signed) => {
+                    built = Ok(signed);
+                    break;
+                }
+                Err(error) if insufficient_core_funds(&error) => built = Err(error.to_string()),
+                Err(error) => return Err(error.to_string()),
+            }
+        }
+        let signed = built?;
         let tx = signed.transaction();
         let refused = if key_wallet::dashcore::consensus::encode::serialize(tx).len()
             > MAX_SIGNED_SIZE
@@ -1752,5 +1832,14 @@ pub const CORE_PEERS: u32 = 8;
 
 #[cfg(test)]
 mod query_index_tests;
+fn insufficient_core_funds(error: &platform_wallet::PlatformWalletError) -> bool {
+    use platform_wallet::PlatformWalletError;
+    matches!(
+        error,
+        PlatformWalletError::CoreInsufficientFunds { .. }
+            | PlatformWalletError::CorePooledInsufficientFunds { .. }
+    )
+}
+
 #[cfg(test)]
 mod tests;

@@ -33,10 +33,10 @@ use crate::text::name_problem;
 use crate::theme::{Weight, mono, sans};
 use egui::{Align, Layout, Margin, Stroke, Ui, vec2};
 use evolite_api::{
-    Activity, ActivityKind, Command, ContactState, CoreError, Duffs, Password, ResolvedName,
-    SavedAddress, SentPayment, Source, Spend, Timestamp, Wallet,
+    Activity, ActivityKind, Command, ContactState, CoreError, Duffs, ResolvedName, SavedAddress,
+    SentPayment, Source, Spend, Timestamp, Wallet,
 };
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroize;
 
 pub struct SendForm {
     /// The source chosen, as its place in the list on screen ([`sources`]).
@@ -79,7 +79,7 @@ pub struct SendForm {
     pub result: Option<Result<SentPayment, CoreError>>,
     /// "Password for every payment": typed in the confirmation, wiped once answered or closed
     /// (BUG-92: kept for a correction when the core says it is wrong).
-    pub password: Zeroizing<String>,
+    pub password: crate::secret::Secret<String>,
     /// FEAT-0004 FR-7: what the payment in the last look sends, when that asks the tick (more
     /// than the threshold, on mainnet); the tick, for that amount as it is.
     pub large: Option<Duffs>,
@@ -106,6 +106,9 @@ pub struct SendForm {
     /// signing), and its answer: the address the payment will go to.
     pub previewed: String,
     pub preview: Option<Result<String, CoreError>>,
+    /// What the current rendered route actually asks for before showing its recipient.
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(crate) word_route: Option<(Source, bool)>,
     /// «Coins» (FEAT-0013): the coins chosen for a payment from Core, and the dialog.
     pub coins: coins::CoinPick,
     /// «Mixed» (FEAT-0030): the core's plan for the amount typed, and the excess agreed to.
@@ -556,7 +559,7 @@ impl Default for SendForm {
             naming: None,
             book_error: None,
             result: None,
-            password: Zeroizing::default(),
+            password: crate::secret::Secret::empty(),
             large: None,
             large_ticked: false,
             large_to: String::new(),
@@ -569,6 +572,8 @@ impl Default for SendForm {
             contact_flow: Default::default(),
             previewed: String::new(),
             preview: None,
+            #[cfg(all(test, demo_core, feature = "dev-tools"))]
+            word_route: None,
             coins: Default::default(),
             mixed: Default::default(),
             note: String::new(),
@@ -681,7 +686,7 @@ pub fn send(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut SendForm) {
         form.source = form.source.min(all.len().saturating_sub(1));
     }
     // FEAT-0040 (R-7): the Core fee at the wallet's rate, everywhere it shows.
-    fee::rate_core(&mut all, fee::rate(cx, form, &typed));
+    fee::rate_core(&mut all, fee::rate(cx, form, &typed), &cx.wallet().fees);
     // «Mixed»: the fee of the core's plan for this very amount (FEAT-0030).
     let typed_amount = crate::format::parse_amount(&form.amount).unwrap_or(0);
     apply_quote(

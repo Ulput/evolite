@@ -200,8 +200,9 @@ pub(super) fn sources_on(
             title: "Core",
             duffs: w.balances.core,
             fee: w.fees.core_payment_for(amount),
-            // «Max» leaves out the coins no payment can sign for yet (BUG-142).
-            max_fee: w.fees.core_payment + w.fees.core_unsignable,
+            // «Max» leaves out what no payment takes: coins it cannot sign for yet, a
+            // masternode's collateral, a reward still maturing.
+            max_fee: w.fees.core_payment + w.balances.core - w.fees.core_sendable(w.balances.core),
             withdrawal: None,
             read: true,
             note_icon: "instantsend",

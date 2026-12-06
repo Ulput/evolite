@@ -4,6 +4,11 @@
 //!
 //! `cargo run -p evolite-render --example preview -- picture.svg out.gif strip.png` (`-` for no
 //! GIF)
+#![allow(
+    clippy::print_stderr,
+    clippy::print_stdout,
+    reason = "a developer's example or the installer's entry point: its own command line"
+)]
 
 use image::codecs::gif::{GifEncoder, Repeat};
 use image::{Delay, Frame, RgbaImage};

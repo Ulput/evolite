@@ -714,6 +714,62 @@ pub fn activity(record: &TransactionRecord, seen: Timestamp, instant_verified: b
     }
 }
 
+/// How many blocks a block's reward waits before it can be spent.
+const REWARD_MATURITY: u32 = 100;
+
+/// How many more blocks until a reward in the block at `height` can be spent, the chain being
+/// at `tip`: `None` once it can — the same moment a payment may take the coin.
+pub fn matures_in(height: u32, tip: u32) -> Option<u32> {
+    let left = height.saturating_add(REWARD_MATURITY).saturating_sub(tip);
+    (left > 0).then_some(left)
+}
+
+/// The payout addresses of the wallet's own masternodes, each with its node (`pro_tx`); an
+/// address two nodes are paid to names neither.
+pub fn reward_addresses<'a>(
+    nodes: impl IntoIterator<Item = &'a evolite_api::Masternode>,
+) -> std::collections::HashMap<String, Option<String>> {
+    let mut found = std::collections::HashMap::new();
+    for node in nodes.into_iter().filter(|n| !n.voting_only) {
+        if let Some(address) = &node.payout {
+            found
+                .entry(address.clone())
+                .and_modify(|shared| *shared = None)
+                .or_insert_with(|| Some(node.pro_tx.clone()));
+        }
+    }
+    found
+}
+
+/// A block's reward that came to a payout address of one of the wallet's masternodes
+/// (`payouts`, [`reward_addresses`]) is «Masternode reward», with how long it still matures
+/// (`tip`: the chain's height). Any other line keeps what [`activity`] made of it.
+pub fn mark_reward(
+    act: &mut Activity,
+    record: &TransactionRecord,
+    payouts: &std::collections::HashMap<String, Option<String>>,
+    tip: u32,
+) {
+    if !record.transaction.is_coin_base() {
+        return;
+    }
+    let paid = record
+        .output_details
+        .iter()
+        .filter(|o| o.role == OutputRole::Received)
+        .filter_map(|o| Some(o.address.as_ref()?.to_string()))
+        .find_map(|address| payouts.get(&address).map(|node| (address, node.clone())));
+    let (Some((address, pro_tx)), Some(height)) = (paid, act.block) else {
+        return;
+    };
+    act.kind = ActivityKind::MasternodeReward {
+        pro_tx,
+        matures_in: matures_in(height, tip),
+    };
+    act.address = Some(address);
+    (act.layers, act.flow) = crate::layers::of(&act.kind, act.chain);
+}
+
 /// The addresses of the wallet's CoinJoin accounts, which [`mark_mixing`] tells mixing lines by.
 pub fn coinjoin_addresses(
     info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
@@ -1442,7 +1498,7 @@ impl Collateral {
         }
     }
 
-    /// The same, with `chosen` taken on purpose (`CoinChoice` with `allow_collateral`).
+    /// The same, with `chosen` taken on purpose (`CoinChoice`'s `allowed`).
     pub fn allowing(
         mut self,
         chosen: impl IntoIterator<Item = key_wallet::dashcore::OutPoint>,
@@ -1462,45 +1518,64 @@ impl Collateral {
     }
 }
 
-/// FEAT-0070 R-4: whether a coin of `chosen` (`txid:vout`) holds a node up — a collateral chosen
-/// by hand, which the core takes only on purpose.
+/// Whether a coin of `chosen` (`txid:vout`) holds a node up and was not taken on purpose
+/// ([`Collateral::guards`]): a collateral chosen by hand, which the core refuses.
 pub fn chosen_collateral(
     info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
     collateral: &Collateral,
     chosen: &[String],
 ) -> bool {
-    coins_once(info).iter().any(|u| {
-        let id = u.outpoint.to_string();
-        chosen.contains(&id) && collateral.holds(&u.outpoint, u.value())
-    })
+    coins_once(info)
+        .iter()
+        .any(|u| chosen.contains(&u.outpoint.to_string()) && collateral.guards(u))
 }
 
-/// FEAT-0070 R-4: `collateral`, with the chosen coins taken on purpose when `choice` says so.
+/// `collateral`, with those of the chosen coins that `choice` takes on purpose — each by its own
+/// outpoint: one collateral allowed does not allow another.
 pub fn collateral_for(
     collateral: Collateral,
     choice: Option<&evolite_api::CoinChoice>,
 ) -> Collateral {
-    match choice.filter(|c| c.allows_collateral()) {
+    match choice {
         Some(c) => collateral.allowing(
             c.outpoints()
                 .iter()
+                .filter(|o| c.allowed().contains(*o))
                 .filter_map(|o| o.parse::<key_wallet::dashcore::OutPoint>().ok()),
         ),
         None => collateral,
     }
 }
 
-/// The coins a payment may take: of the accounts of `SEND_FUNDING_SOURCES` at index 0, each once,
-/// and final ([`coin_is_final`]). Coins of another account could not be signed for. Nor a
-/// coin its account does not derive the address of (BUG-142, [`unsignable`]): a copy another
-/// account holds as its own is taken instead. FEAT-0070 R-4: nor a masternode's collateral,
-/// unless chosen on purpose ([`Collateral::guards`]) — for «Max» too.
-pub fn payable_coins(
-    info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
-    verified: impl Fn(&key_wallet::dashcore::Txid) -> bool,
+/// The chosen coins a payment takes, apart: the ordinary ones, which pay first, and the
+/// collaterals taken on purpose, spent only when the ordinary ones fall short.
+pub fn ordinary_first(
+    coins: Vec<key_wallet::Utxo>,
     collateral: &Collateral,
+) -> (Vec<key_wallet::Utxo>, Vec<key_wallet::Utxo>) {
+    coins
+        .into_iter()
+        .partition(|u| !collateral.holds(&u.outpoint, u.value()))
+}
+
+/// What a payment can ever pay with — the one rule for «Max», for the check of an amount, for
+/// the fee shown and for the signing: the coins of the accounts of `SEND_FUNDING_SOURCES` at
+/// index 0, each once, that
+/// - their account derives the address of ([`unsignable`]): a copy another account
+///   holds as its own is taken instead; coins of another account could not be signed for;
+/// - do not hold a masternode up, unless taken on purpose ([`Collateral::guards`]);
+/// - are not a block reward still maturing (100 blocks): the network refuses a payment spending
+///   one;
+/// - `also` lets through (finality, for the signing).
+fn coins_to_pay(
+    info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
+    collateral: &Collateral,
+    also: impl Fn(&key_wallet::Utxo) -> bool,
 ) -> Vec<key_wallet::Utxo> {
     use key_wallet::account::ManagedAccountTrait;
+    use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
+    // The height key-wallet's own selection asks maturity at.
+    let tip = info.last_processed_height();
     let mut seen = std::collections::HashSet::new();
     send_accounts(info)
         .flat_map(|account| {
@@ -1510,10 +1585,68 @@ pub fn payable_coins(
                 .filter(move |u| account.address_derivation_path(&u.address).is_some())
         })
         .filter(|utxo| {
-            coin_is_final(utxo, &verified) && !collateral.guards(utxo) && seen.insert(utxo.outpoint)
+            also(utxo)
+                && !collateral.guards(utxo)
+                && utxo.is_mature(tip)
+                && seen.insert(utxo.outpoint)
         })
         .cloned()
         .collect()
+}
+
+/// What a payment can pay with once its coins are final ([`coins_to_pay`], finality aside):
+/// what «Max» and the fee shown count, so that they say what the signing will do.
+pub fn spendable_coins(
+    info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
+    collateral: &Collateral,
+) -> Vec<key_wallet::Utxo> {
+    coins_to_pay(info, collateral, |_| true)
+}
+
+/// What of the Core balance no payment takes though it could sign for it, in duffs: the
+/// masternodes' collaterals not taken on purpose, and the block rewards still maturing. «Max»
+/// leaves both out: with [`unsignable`], the rest of the balance is [`spendable_coins`].
+pub fn set_aside(
+    info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
+    collateral: &Collateral,
+) -> (Duffs, Duffs) {
+    use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
+    let tip = info.last_processed_height();
+    let signable = signable_outpoints(info);
+    let sum = |held: bool| {
+        coins_once(info)
+            .into_iter()
+            .filter(|u| signable.contains(&u.outpoint))
+            .filter(|u| collateral.guards(u) == held && (held || !u.is_mature(tip)))
+            .filter_map(|u| coin_duffs(u.value()))
+            .fold(0, Duffs::saturating_add)
+    };
+    (sum(true), sum(false))
+}
+
+/// The sets of chosen coins a payment tries, in order ([`ordinary_first`]): the ordinary ones
+/// alone, and only if they do not cover it, with the collaterals taken on purpose. «Max» (`all`),
+/// or no such collateral among them: the one set, whole.
+pub fn sets_to_try(
+    coins: Vec<key_wallet::Utxo>,
+    collateral: &Collateral,
+    all: bool,
+) -> Vec<Vec<key_wallet::Utxo>> {
+    let (ordinary, node) = ordinary_first(coins, collateral);
+    if all || ordinary.is_empty() || node.is_empty() {
+        return vec![ordinary.into_iter().chain(node).collect()];
+    }
+    let every = ordinary.iter().cloned().chain(node).collect();
+    vec![ordinary, every]
+}
+
+/// The coins a payment may take now: [`coins_to_pay`], and final ([`coin_is_final`]).
+pub fn payable_coins(
+    info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
+    verified: impl Fn(&key_wallet::dashcore::Txid) -> bool,
+    collateral: &Collateral,
+) -> Vec<key_wallet::Utxo> {
+    coins_to_pay(info, collateral, |utxo| coin_is_final(utxo, &verified))
 }
 
 /// What each address of the live wallet's coin-bearing accounts is to it (BUG-194): change (an
@@ -2125,6 +2258,8 @@ pub fn fees(coins: usize) -> Fees {
         core_payment: fee_rate().calculate_fee(estimate_tx_size(coins.max(1), 1, true)) as Duffs,
         // The coins themselves: [`core_coins`], once the wallet's are read.
         core_unsignable: 0,
+        core_collateral: 0,
+        core_immature: 0,
         core_coins: Vec::new(),
         // The final coins: the snapshot's, once read (SPV item 3).
         lock_coins: Vec::new(),
@@ -6022,15 +6157,90 @@ mod coinjoin_tests {
         );
     }
 
-    /// FEAT-0070 AC-T 4: a choice with `allow_collateral` takes its collateral on purpose; the
-    /// same choice without the flag does not. Mutant: the flag ignored — red.
+    /// Each collateral is taken on purpose by its own outpoint: two chosen, one allowed — the
+    /// other is still refused and still not paid with. Mutant: every chosen coin allowed once
+    /// any is (`collateral_for` without its filter) — red.
+    #[test]
+    fn one_collateral_taken_on_purpose_does_not_take_another() {
+        let (info, [plain, lookalike, known]) = with_collaterals();
+        let choice = evolite_api::CoinChoice::Within {
+            coins: vec![plain.to_string(), lookalike.to_string(), known.to_string()],
+            all: false,
+            allowed: [known.to_string()].into(),
+        };
+        let collateral = collateral_for(Collateral::new([known].into()), Some(&choice));
+        assert!(
+            chosen_collateral(&info, &collateral, choice.outpoints()),
+            "the other one was not allowed"
+        );
+        let mut paid: Vec<_> = payable_coins(&info, |_| true, &collateral)
+            .iter()
+            .map(|u| u.outpoint)
+            .collect();
+        paid.sort();
+        let mut want = vec![plain, known];
+        want.sort();
+        assert_eq!(paid, want);
+        assert!(!chosen_collateral(
+            &info,
+            &collateral,
+            &[plain.to_string(), known.to_string()]
+        ));
+    }
+
+    /// A collateral taken on purpose is tried only after the other chosen coins: first they
+    /// alone, then with it. «Max», or the collateral chosen alone — the one set. Mutant: the
+    /// whole set at once — the signing takes the largest coin first, the collateral: red.
+    #[test]
+    fn a_collateral_taken_on_purpose_is_tried_after_the_other_coins() {
+        let (info, [plain, _, known]) = with_collaterals();
+        let collateral = Collateral::new([known].into()).allowing([known]);
+        let coins = || payable_coins(&info, |_| true, &collateral);
+        let ids = |sets: Vec<Vec<key_wallet::Utxo>>| -> Vec<Vec<OutPoint>> {
+            sets.iter()
+                .map(|set| {
+                    let mut ids: Vec<_> = set.iter().map(|u| u.outpoint).collect();
+                    ids.sort();
+                    ids
+                })
+                .collect()
+        };
+        let mut both = vec![plain, known];
+        both.sort();
+        assert_eq!(
+            ids(sets_to_try(coins(), &collateral, false)),
+            vec![vec![plain], both.clone()]
+        );
+        assert_eq!(ids(sets_to_try(coins(), &collateral, true)), vec![both]);
+        let alone: Vec<_> = coins()
+            .into_iter()
+            .filter(|u| u.outpoint == known)
+            .collect();
+        assert_eq!(
+            ids(sets_to_try(alone, &collateral, false)),
+            vec![vec![known]]
+        );
+        // No collateral among them: as before, the one set.
+        let plain_only = Collateral::new([known].into());
+        assert_eq!(
+            ids(sets_to_try(
+                payable_coins(&info, |_| true, &plain_only),
+                &plain_only,
+                false
+            )),
+            vec![vec![plain]]
+        );
+    }
+
+    /// A choice that allows its collateral takes it on purpose; the same
+    /// choice without it does not. Mutant: what is allowed ignored — red.
     #[test]
     fn only_a_choice_on_purpose_takes_a_collateral() {
         let (info, [_, _, known]) = with_collaterals();
         let choice = |allow: bool| evolite_api::CoinChoice::Within {
             coins: vec![known.to_string()],
             all: true,
-            allow_collateral: allow,
+            allowed: allow.then(|| known.to_string()).into_iter().collect(),
         };
         let takes = |allow: bool| {
             let c = collateral_for(Collateral::new([known].into()), Some(&choice(allow)));
@@ -7202,5 +7412,139 @@ pub(crate) mod merge_slices_tests {
             merge_slices(&bip44, &spends_too).account_type,
             bip44.account_type
         );
+    }
+}
+
+#[cfg(test)]
+mod reward_tests {
+    use super::*;
+    use key_wallet::dashcore::{self, hashes::Hash};
+    use key_wallet::managed_account::transaction_record::OutputDetail;
+    use key_wallet::transaction_checking::BlockInfo;
+
+    fn address(n: u8) -> Address {
+        Address::new(
+            key_wallet::Network::Testnet,
+            dashcore::address::Payload::PubkeyHash(dashcore::PubkeyHash::from_byte_array([n; 20])),
+        )
+    }
+
+    /// A payment of 1.75 DASH to `to` in the block at `height`: a block's reward (`coinbase`),
+    /// or an ordinary one.
+    fn paid(to: &Address, height: u32, coinbase: bool) -> TransactionRecord {
+        let from = if coinbase {
+            dashcore::OutPoint::null()
+        } else {
+            dashcore::OutPoint::new(dashcore::Txid::from_byte_array([7; 32]), 0)
+        };
+        let tx = dashcore::Transaction {
+            version: 3,
+            lock_time: 0,
+            input: vec![dashcore::TxIn {
+                previous_output: from,
+                ..Default::default()
+            }],
+            output: vec![dashcore::TxOut {
+                value: 175_000_000,
+                script_pubkey: to.script_pubkey(),
+            }],
+            special_transaction_payload: None,
+        };
+        TransactionRecord::new(
+            tx,
+            key_wallet::account::AccountType::Standard {
+                index: 0,
+                standard_account_type: key_wallet::account::StandardAccountType::BIP44Account,
+            },
+            TransactionContext::InBlock(BlockInfo::new(
+                height,
+                dashcore::BlockHash::from_byte_array([0; 32]),
+                1_700_000_000,
+            )),
+            TransactionType::Standard,
+            TransactionDirection::Incoming,
+            Vec::new(),
+            vec![OutputDetail {
+                index: 0,
+                role: OutputRole::Received,
+                address: Some(to.clone()),
+                value: 175_000_000,
+            }],
+            175_000_000,
+        )
+    }
+
+    fn node(pro_tx: &str, payout: &Address) -> evolite_api::Masternode {
+        evolite_api::Masternode {
+            pro_tx: pro_tx.to_owned(),
+            kind: evolite_api::MasternodeKind::Regular,
+            service: None,
+            status: evolite_api::MasternodeStatus::Active,
+            payout: Some(payout.to_string()),
+            collateral: None,
+            last_reward: None,
+            voting_only: false,
+            share: None,
+        }
+    }
+
+    /// A reward waits 100 blocks from its own: 100 left in its block, 1 at the 99th after it,
+    /// none from the 100th — when a payment may take the coin.
+    #[test]
+    fn a_reward_matures_in_a_hundred_blocks() {
+        assert_eq!(matures_in(1_000, 1_000), Some(100));
+        assert_eq!(matures_in(1_000, 1_099), Some(1));
+        assert_eq!(matures_in(1_000, 1_100), None);
+        assert_eq!(matures_in(1_000, 5_000), None);
+    }
+
+    /// A block's reward to the payout address of one of the wallet's nodes is «Masternode
+    /// reward» of that node, maturing while under 100 blocks old and plain after; an ordinary
+    /// payment to that address, and a reward to another address, stay «Received»; an address two
+    /// nodes are paid to names neither. Mutant: nothing marked → red; any payment to the address
+    /// marked → red.
+    #[test]
+    fn a_reward_to_a_nodes_payout_address_is_a_masternode_reward() {
+        let (payout, other) = (address(1), address(2));
+        let nodes = [node("aa", &payout)];
+        let payouts = reward_addresses(&nodes);
+        let line = |record: &TransactionRecord, tip| {
+            let mut act = activity(record, 0, false);
+            mark_reward(&mut act, record, &payouts, tip);
+            act
+        };
+        let young = line(&paid(&payout, 1_000, true), 1_040);
+        assert_eq!(
+            young.kind,
+            ActivityKind::MasternodeReward {
+                pro_tx: Some("aa".into()),
+                matures_in: Some(60),
+            }
+        );
+        assert_eq!(young.amount, 175_000_000);
+        assert_eq!(young.address, Some(payout.to_string()));
+        let ripe = line(&paid(&payout, 1_000, true), 1_100);
+        assert_eq!(
+            ripe.kind,
+            ActivityKind::MasternodeReward {
+                pro_tx: Some("aa".into()),
+                matures_in: None,
+            }
+        );
+        let plain = line(&paid(&payout, 1_000, false), 1_040);
+        assert!(
+            matches!(plain.kind, ActivityKind::Received { .. }),
+            "{plain:?}"
+        );
+        let elsewhere = line(&paid(&other, 1_000, true), 1_040);
+        assert!(matches!(elsewhere.kind, ActivityKind::Received { .. }));
+        // Two nodes paid to one address: the reward is one of theirs, not known which.
+        let two = [node("aa", &payout), node("bb", &payout)];
+        assert_eq!(reward_addresses(&two)[&payout.to_string()], None);
+        let voter = evolite_api::Masternode {
+            voting_only: true,
+            ..node("cc", &other)
+        };
+        assert!(reward_addresses(&[voter]).is_empty(), "not ours to be paid");
     }
 }

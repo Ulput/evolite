@@ -12,6 +12,10 @@ use super::Draft;
 const COLLECTION: &str = include_str!("collection-v1.json");
 
 /// A new collection: the profile's types, `readonly`, with `description` if given.
+#[allow(
+    clippy::expect_used,
+    reason = "a schema compiled into the program, checked by its tests"
+)]
 pub fn nft_collection(description: Option<String>) -> Draft {
     Draft {
         documents: serde_json::from_str::<Value>(COLLECTION).expect("the collection schema"),

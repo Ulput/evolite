@@ -20,7 +20,7 @@ fn open_wallet(kit: &Kit) -> Option<String> {
 }
 
 /// Clicks a field, so that it takes the typing, and types `text` into it.
-fn type_into(kit: &mut Kit, role: Role, nth_from_end: usize, text: &str) {
+fn type_into_nth_last(kit: &mut Kit, role: Role, nth_from_end: usize, text: &str) {
     kit.query_all_by_role(role)
         .collect::<Vec<_>>()
         .into_iter()
@@ -68,13 +68,13 @@ fn another_wallet_is_deleted_in_place_and_the_open_one_stays() {
         "Main stays open"
     );
 
-    type_into(&mut kit, Role::PasswordInput, 0, "savings-password");
-    type_into(&mut kit, Role::TextInput, 0, "delete");
+    type_into_nth_last(&mut kit, Role::PasswordInput, 0, "savings-password");
+    type_into_nth_last(&mut kit, Role::TextInput, 0, "delete");
     // On its box (its words tick it too since BUG-40: `focus::the_words_of_a_checkbox_tick_it`).
     let rect = kit
         .get_by_role_and_label(Role::CheckBox, "The phrase is written down and checked")
         .rect();
-    click_at(&mut kit, egui::pos2(rect.left() + 10.0, rect.center().y));
+    click_at_frame_by_frame(&mut kit, egui::pos2(rect.left() + 10.0, rect.center().y));
     let words: Vec<String> = kit
         .query_all_by_role(Role::TextInput)
         .map(|n| format!("{:?}", n.accesskit_node().value()))
@@ -239,7 +239,7 @@ fn switching_shows_from_back_to_until_the_core_is_back() {
 }
 
 /// A click of the pointer at `pos`, as a person makes it.
-fn click_at(kit: &mut Kit, pos: egui::Pos2) {
+fn click_at_frame_by_frame(kit: &mut Kit, pos: egui::Pos2) {
     kit.event(egui::Event::PointerMoved(pos));
     kit.run_steps(1);
     for pressed in [true, false] {
@@ -513,4 +513,34 @@ fn a_made_identity_chosen_closes_the_last_ones_forms() {
     assert!(id.created.is_some(), "the creation's banner");
     assert!(id.editing.is_none(), "A's profile form");
     assert!(id.adding_name.is_none(), "A's name form");
+}
+
+/// Another wallet closes the message window with both its tabs — the address it signed with was
+/// the last wallet's; another identity leaves it open.
+#[test]
+fn another_wallet_closes_the_message_window_another_identity_does_not() {
+    use crate::screen_state::{ScreenState, Why};
+    use crate::screens::message::Tab;
+    let (_turn, mut kit) = demo_app("receive", "en");
+    wait_for(&mut kit, "Main open", |kit| {
+        open_wallet(kit).as_deref() == Some("a1b2c3d4")
+    });
+    let message = &mut kit.state_mut().message;
+    message.open(Tab::Sign, "yAddress");
+    message.type_in(Tab::Sign, (None, Some("hello"), Some("main-wallet-26")));
+    message.type_in(Tab::Check, (Some("yOther"), Some("hi"), Some("sig")));
+    message.forget(Why::IdentitySwitch);
+    assert!(
+        kit.state().message.is_open(),
+        "another identity: still open"
+    );
+    kit.state_mut().core.send(Command::SwitchWallet {
+        id: SAVINGS.into(),
+        password: Some(Password::new("savings-password".into())),
+    });
+    wait_for(&mut kit, "Savings open", |kit| {
+        open_wallet(kit).as_deref() == Some(SAVINGS)
+    });
+    kit.run_steps(2);
+    assert!(!kit.state().message.is_open(), "another wallet: closed");
 }

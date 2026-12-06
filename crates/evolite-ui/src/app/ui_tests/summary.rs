@@ -2,23 +2,17 @@
 //! ticks) with the footer; in a window too low for that and a middle of a few lines, everything
 //! under the header scrolls as one, and the primary never acts on a summary not seen.
 
+use super::smallest_window::startup_frame;
 use super::*;
 use crate::components::dialog_seen;
 
 const SUMMARY_LINE: &str = "A payment cannot be undone.";
 
-/// Whether «Sign and send» went: the form waits for the core's answer, or has it (the demo core
-/// answers at once).
-fn sent(kit: &Kit) -> bool {
-    let send = &kit.state().send;
-    send.waiting > 0 || send.result.is_some()
-}
-
 /// «Check the payment» with «Password for every send» on, opened in a window of `size` (closed
 /// and opened again there: what a larger window showed does not count as seen).
 fn review_at(size: [f32; 2]) -> (std::sync::MutexGuard<'static, ()>, Kit) {
     let (turn, mut kit) = demo_app("send-confirm-tall", "en");
-    settle(&mut kit);
+    super::dialog_scroll::opening_frame(&mut kit, "send-confirm-tall");
     kit.set_size(egui::vec2(size[0], size[1]));
     kit.state_mut().send.confirming = false;
     kit.run_steps(2);
@@ -41,7 +35,7 @@ fn enter_with_the_summary_unseen_shows_it_and_sends_nothing() {
     let (_turn, mut kit) = review_at([800.0, 300.0]);
     assert!(dialog_seen(&kit.ctx).unwrap().one_scroll, "the one scroll");
     // The password typed, the focus in its field (as after typing it).
-    kit.state_mut().send.password = evolite_api::Zeroizing::new("demo".to_owned());
+    kit.state_mut().send.password = crate::secret::Secret::new("demo".to_owned());
     kit.query_all_by_role(Role::PasswordInput)
         .next()
         .expect("the password field")
@@ -130,7 +124,7 @@ fn at_an_ordinary_size_the_footer_and_summary_stay_put() {
 #[test]
 fn disconnect_with_the_summary_unseen_shows_it_and_sends_nothing() {
     let (_turn, mut kit) = demo_app("apps-disconnect", "en");
-    settle(&mut kit);
+    startup_frame(&mut kit, "apps-disconnect", egui::vec2(1024., 768.), settle);
     kit.set_size(egui::vec2(800.0, 300.0));
     // Opened again in the low window: what a larger one showed does not count as seen.
     let asked = kit.state().requests.disconnecting.clone();
@@ -244,7 +238,7 @@ fn the_collection_review_pins_its_summary() {
 #[test]
 fn the_top_up_with_its_summary_scrolled_away_first_brings_it_in() {
     let (_turn, mut kit) = demo_app("top-up", "en");
-    settle(&mut kit);
+    super::dialog_scroll::opening_frame(&mut kit, "top-up");
     kit.set_size(egui::vec2(800.0, 440.0));
     show_wallet_edited(
         &mut kit,
@@ -334,7 +328,7 @@ fn the_top_up_with_its_summary_scrolled_away_first_brings_it_in() {
 #[test]
 fn after_the_wheel_a_click_on_the_password_types_into_it() {
     let (_turn, mut kit) = demo_app("top-up", "en");
-    settle(&mut kit);
+    super::dialog_scroll::opening_frame(&mut kit, "top-up");
     kit.set_size(egui::vec2(800.0, 440.0));
     show_wallet_edited(
         &mut kit,
@@ -390,7 +384,7 @@ fn after_the_wheel_a_click_on_the_password_types_into_it() {
 #[test]
 fn after_a_wrong_password_a_click_on_the_password_types_into_it() {
     let (_turn, mut kit) = demo_app("top-up", "en");
-    settle(&mut kit);
+    super::dialog_scroll::opening_frame(&mut kit, "top-up");
     show_wallet_edited(
         &mut kit,
         4,
@@ -445,8 +439,8 @@ fn after_a_wrong_password_a_click_on_the_password_types_into_it() {
 fn one_click_on_top_up_opens_the_dialog_and_it_stays() {
     for size in [egui::vec2(1280.0, 800.0), egui::vec2(800.0, 440.0)] {
         let (_turn, mut kit) = demo_app("identity", "en");
-        kit.set_size(size);
-        settle(&mut kit);
+
+        startup_frame(&mut kit, "identity", size, settle);
         assert!(kit.state().identity.top_up.is_none(), "closed at first");
         kit.query_all_by_role_and_label(Role::Button, "Top up")
             .next()

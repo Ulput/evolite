@@ -7,7 +7,7 @@ const LINK: &str = "imgur.com, opens in the browser";
 const PAGE: &str = "This is a link to an Imgur page";
 
 /// The form's link as typed now.
-fn typed(kit: &Kit) -> String {
+fn typed_url(kit: &Kit) -> String {
     kit.state()
         .identity
         .editing
@@ -21,8 +21,7 @@ fn typed(kit: &Kit) -> String {
 #[test]
 fn the_imgur_link_opens_the_upload_page_and_nothing_else() {
     let (_turn, mut kit) = demo_app("edit-profile", "en");
-    kit.set_size(egui::vec2(1024.0, 900.0));
-    settle(&mut kit);
+    settled_preset(&mut kit, "edit-profile", egui::vec2(1024.0, 900.0));
     assert!(has_words(&kit, "No link? Upload the picture"), "the hint");
     assert!(has_words(&kit, "Imgur is a third-party service"), "R-5");
     assert!(!has_words(&kit, PAGE), "no warning for an ordinary link");
@@ -47,8 +46,7 @@ fn the_imgur_link_opens_the_upload_page_and_nothing_else() {
 #[test]
 fn a_page_link_warns_and_the_direct_link_replaces_it() {
     let (_turn, mut kit) = demo_app("edit-profile", "en");
-    kit.set_size(egui::vec2(1024.0, 900.0));
-    settle(&mut kit);
+    settled_preset(&mut kit, "edit-profile", egui::vec2(1024.0, 900.0));
     kit.state_mut()
         .identity
         .editing
@@ -66,7 +64,7 @@ fn a_page_link_warns_and_the_direct_link_replaces_it() {
         "and R-5"
     );
     click_words_of(&mut kit, "Use the direct link");
-    assert_eq!(typed(&kit), "https://i.imgur.com/MXLYfwq.png");
+    assert_eq!(typed_url(&kit), "https://i.imgur.com/MXLYfwq.png");
     let form = kit.state().identity.editing.as_ref().unwrap();
     assert!(
         !form.flow.waiting() && form.result.is_none(),
@@ -82,8 +80,11 @@ fn a_page_link_warns_and_the_direct_link_replaces_it() {
 #[test]
 fn an_album_link_warns_without_a_direct_link() {
     let (_turn, mut kit) = demo_app("edit-profile-imgur-page", "en");
-    kit.set_size(egui::vec2(1024.0, 900.0));
-    settle(&mut kit);
+    settled_preset(
+        &mut kit,
+        "edit-profile-imgur-page",
+        egui::vec2(1024.0, 900.0),
+    );
     assert!(has_words(&kit, PAGE));
     assert!(
         kit.query_all_by_label("Use the direct link")
@@ -98,8 +99,7 @@ fn an_album_link_warns_without_a_direct_link() {
 #[test]
 fn tab_reaches_the_link_and_the_direct_link() {
     let (_turn, mut kit) = demo_app("edit-profile", "en");
-    kit.set_size(egui::vec2(1024.0, 900.0));
-    settle(&mut kit);
+    settled_preset(&mut kit, "edit-profile", egui::vec2(1024.0, 900.0));
     tab_to(&mut kit, "Picture link");
     tab(&mut kit, false);
     assert_eq!(focused(&kit).as_deref(), Some(LINK), "after the field");
@@ -116,7 +116,7 @@ fn tab_reaches_the_link_and_the_direct_link() {
     tab(&mut kit, false);
     assert_eq!(focused(&kit).as_deref(), Some("Use the direct link"));
     enter(&mut kit);
-    assert_eq!(typed(&kit), "https://i.imgur.com/MXLYfwq.png");
+    assert_eq!(typed_url(&kit), "https://i.imgur.com/MXLYfwq.png");
 }
 
 /// AC-T4, AC-A6: in Arabic the warning is there and the field's address is kept as typed (left
@@ -124,13 +124,16 @@ fn tab_reaches_the_link_and_the_direct_link() {
 #[test]
 fn in_arabic_the_page_link_warns_and_the_address_is_not_mirrored() {
     let (_turn, mut kit) = demo_app("edit-profile-imgur-page", "ar");
-    kit.set_size(egui::vec2(1024.0, 900.0));
-    settle(&mut kit);
+    settled_preset(
+        &mut kit,
+        "edit-profile-imgur-page",
+        egui::vec2(1024.0, 900.0),
+    );
     assert!(
         has_words(&kit, "هذا رابط لصفحة على Imgur"),
         "the warning in Arabic"
     );
-    assert_eq!(typed(&kit), "https://imgur.com/a/Xq3b9Tz");
+    assert_eq!(typed_url(&kit), "https://imgur.com/a/Xq3b9Tz");
     assert!(
         kit.query_all(By::new().value("https://imgur.com/a/Xq3b9Tz"))
             .next()

@@ -6,8 +6,8 @@
 
 use super::txt;
 use crate::components::{
-    Assets, ButtonKind, Part, TxRow, button, button_row, dialog_with_header_and_footer, kv_row,
-    paint_icon_box, tx_row_clickable,
+    Assets, ButtonKind, Dialog, Part, TxRow, button, button_row, kv_row, paint_icon_box,
+    tx_row_clickable,
 };
 use crate::context::Ctx;
 use crate::text;
@@ -168,13 +168,10 @@ pub fn detail(s: &Summary, day: Option<DateTime<Local>>) -> String {
     if !text::known(s.latest) {
         return text::plural(s.count as u32, tr!("operation"), tr!("operations"));
     }
-    let clock = |at: Timestamp| {
-        Local
-            .timestamp_opt(at, 0)
-            .single()
-            .map_or_else(String::new, |t| t.format("%H:%M").to_string())
-    };
-    let (first, last) = (clock(s.earliest), clock(s.latest));
+    let (first, last) = (
+        crate::format::clock(s.earliest),
+        crate::format::clock(s.latest),
+    );
     // The range by the catalog's template: in Arabic its order is the language's.
     let times = if first == last {
         last
@@ -352,41 +349,35 @@ pub fn day_window(ui: &mut Ui, a: &mut Assets, cx: &Ctx) {
     };
     let now = cx.now;
     let mut open = None;
-    let closed = dialog_with_header_and_footer(
-        ui,
-        a,
-        "mixing-day",
-        464.0,
-        |ui, a| {
-            let p = a.p;
-            let (boxr, _) = ui.allocate_exact_size(egui::vec2(48.0, 48.0), egui::Sense::hover());
-            paint_icon_box(ui, a, boxr, 12, "mixed", 22.0, p.ink);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                ui.add_space(4.0);
-                ui.label(txt(title(), 20.0, Weight::Bold, p.text));
-                ui.label(txt(&dated(&s, now), 14.0, Weight::Medium, p.muted));
-            });
-        },
-        |ui, a, part| {
-            match part {
-                Part::Summary => {}
-                Part::Middle => {
-                    if let Some(id) = day_body(ui, a, &s, &members, now) {
-                        open = Some(id);
-                    }
-                }
-                Part::Footer => {
-                    let mut close = false;
-                    button_row(ui, |ui| {
-                        close = button(ui, a, tr!("Close"), ButtonKind::Ghost, None).clicked();
-                    });
-                    return close;
+    let closed = Dialog::headed("mixing-day", 464.0, |ui, a| {
+        let p = a.p;
+        let (boxr, _) = ui.allocate_exact_size(egui::vec2(48.0, 48.0), egui::Sense::hover());
+        paint_icon_box(ui, a, boxr, 12, "mixed", 22.0, p.ink);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.add_space(4.0);
+            ui.label(txt(title(), 20.0, Weight::Bold, p.text));
+            ui.label(txt(&dated(&s, now), 14.0, Weight::Medium, p.muted));
+        });
+    })
+    .show(ui, a, |ui, a, part| {
+        match part {
+            Part::Summary => {}
+            Part::Middle => {
+                if let Some(id) = day_body(ui, a, &s, &members, now) {
+                    open = Some(id);
                 }
             }
-            false
-        },
-    );
+            Part::Footer => {
+                let mut close = false;
+                button_row(ui, |ui| {
+                    close = button(ui, a, tr!("Close"), ButtonKind::Ghost, None).clicked();
+                });
+                return close;
+            }
+        }
+        false
+    });
     if closed {
         close_day(ui.ctx());
     } else if let Some(id) = open {
@@ -412,11 +403,10 @@ fn day_body(
             crate::components::proof_seal(ui, a, s.proof);
         });
     });
-    ui.add(crate::components::para(
+    ui.add(crate::components::muted_para(
+        &p,
         tr!("Mixing does not change the balance, only the fees leave."),
         13.0,
-        Weight::Regular,
-        p.muted,
     ));
     let value = mono(13.0, Weight::Medium);
     let count = |n: usize| crate::format::count(n as u64);
@@ -496,8 +486,14 @@ fn member_row(ui: &mut Ui, a: &mut Assets, act: &Activity, now: DateTime<Local>)
             .rect_filled(rect, egui::CornerRadius::same(12), p.surface);
     }
     let cy = rect.center().y;
-    let boxr = Rect::from_min_size(pos2(rect.left() + 16.0, cy - 18.0), vec2(36.0, 36.0));
-    paint_icon_box(ui, a, boxr, 10, text::activity_icon(act), 18.0, p.ink);
+    let boxr = crate::components::icon_tile(
+        ui,
+        a,
+        pos2(rect.left() + 16.0, cy - 18.0),
+        crate::components::Tile::Row,
+        text::activity_icon(act),
+        p.ink,
+    );
     // The right: the fee, and under it the seal, the status's icon and words.
     let right = rect.right() - 16.0;
     let amount_w = text_width(ui, &amount, amount_font.clone());
@@ -556,114 +552,10 @@ fn member_row(ui: &mut Ui, a: &mut Assets, act: &Activity, now: DateTime<Local>)
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// The designer's frames and the tests (`--screen activity-mixing*`, `overview-mixing`): a day
-/// of mixing yesterday — a preparation, four rounds and a collateral paid — and a payment from
-/// the mixed coins the same day, which stays a line of its own (A1).
-#[cfg(feature = "dev-tools")]
-pub fn example_day(now: DateTime<Local>) -> Vec<Activity> {
-    use evolite_api::{Chain, Detail, Flow, layer};
-    let yesterday = now.date_naive().pred_opt().unwrap_or(now.date_naive());
-    let at = |h: u32, m: u32| {
-        yesterday
-            .and_hms_opt(h, m, 0)
-            .and_then(|t| Local.from_local_datetime(&t).earliest())
-            .map_or(0, |t| t.timestamp())
-    };
-    let line = |n: u64, kind: ActivityKind, at: Timestamp, amount: Duffs| {
-        let (layers, flow) = match kind {
-            ActivityKind::IntoMixing => (layer::CORE | layer::MIXED, Flow::Between),
-            ActivityKind::Sent { .. } => (layer::MIXED, Flow::Out),
-            _ => (layer::MIXED, Flow::Between),
-        };
-        let id = EXAMPLE_IDS + n;
-        Activity {
-            id,
-            kind,
-            chain: Chain::Core,
-            at,
-            amount,
-            proof: Proof::ChainLock,
-            txid: Some(format!("{id:016x}{}", "5c".repeat(24))),
-            fee: (amount < 0).then_some(-amount),
-            block: Some(1_390_000 + n as u32),
-            address: None,
-            layers,
-            flow,
-            key: String::new(),
-            detail: None,
-            note: None,
-            rate: None,
-            tax_transfer: false,
-        }
-    };
-    let coinjoin = |n: u32| format!("yMixD{n:02}q7Kp2Wm9Nq6Tv1Bx8Hd3Lc5Fs4Gj");
-    let denominations = (1..=5)
-        .map(|n| (coinjoin(n), 10_000_100))
-        .collect::<Vec<_>>();
-    let mut prep = line(1, ActivityKind::IntoMixing, at(10, 0), -374);
-    prep.detail = Some(Box::new(Detail {
-        own_from: vec!["yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f".into()],
-        own_to: denominations.clone(),
-        ..Detail::default()
-    }));
-    let mut paid = line(
-        8,
-        ActivityKind::Sent {
-            to: "yZr4Kp8Wm2Nq6Tv1Bx9Hd3Lc7Fs5Gj0Aa".into(),
-        },
-        at(12, 30),
-        -10_002_200,
-    );
-    paid.fee = Some(2_200);
-    paid.address = Some("yZr4Kp8Wm2Nq6Tv1Bx9Hd3Lc7Fs5Gj0Aa".into());
-    let mut out = vec![
-        paid,
-        line(7, ActivityKind::Mixing { fee: 0 }, at(12, 5), 0),
-        line(6, ActivityKind::Mixing { fee: 0 }, at(11, 40), 0),
-        line(5, ActivityKind::Mixing { fee: 10_000 }, at(11, 10), -10_000),
-        line(4, ActivityKind::Mixing { fee: 0 }, at(10, 45), 0),
-        line(3, ActivityKind::Mixing { fee: 0 }, at(10, 20), 0),
-        prep,
-    ];
-    for act in out
-        .iter_mut()
-        .filter(|a| matches!(a.kind, ActivityKind::Mixing { .. }))
-    {
-        act.fee = match act.kind {
-            ActivityKind::Mixing { fee } if fee > 0 => Some(fee),
-            _ => None,
-        };
-        act.detail = Some(Box::new(Detail {
-            own_from: denominations.iter().map(|(a, _)| a.clone()).collect(),
-            own_to: denominations.clone(),
-            ..Detail::default()
-        }));
-    }
-    out
-}
-
-/// The ids of [`example_day`]'s lines start after this.
-#[cfg(feature = "dev-tools")]
-pub const EXAMPLE_IDS: u64 = 0x0052_0000;
-
-/// Puts [`example_day`] into a wallet's `activity` once, each line before the first older one —
-/// the wallet's own lines keep their order.
-#[cfg(feature = "dev-tools")]
-pub fn with_example_day(activity: &mut Vec<Activity>, now: DateTime<Local>) {
-    if activity
-        .iter()
-        .any(|a| a.id > EXAMPLE_IDS && a.id <= EXAMPLE_IDS + 8)
-    {
-        return;
-    }
-    for act in example_day(now) {
-        let at = activity
-            .iter()
-            .position(|old| text::known(old.at) && old.at < act.at)
-            .unwrap_or(activity.len());
-        activity.insert(at, act);
-    }
-}
+#[cfg(all(test, feature = "dev-tools"))]
+pub use evolite_core::scenario::mixing::EXAMPLE_IDS;
+#[cfg(all(test, feature = "dev-tools"))]
+pub use evolite_core::scenario::mixing::{example_day, with_example_day};
 
 #[cfg(test)]
 mod tests;

@@ -78,6 +78,7 @@ pub fn kind_of(a: &Activity) -> u8 {
     use ActivityKind::*;
     match a.kind {
         Received { .. }
+        | MasternodeReward { .. }
         | Sent { .. }
         | PlatformReceived
         | AddressSent { .. }

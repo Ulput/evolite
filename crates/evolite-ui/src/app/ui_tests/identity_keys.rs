@@ -6,7 +6,7 @@ use super::*;
 use crate::screens::Screen;
 
 /// The table's row of key `id`: its words read whole start with «{id} · ».
-fn row(kit: &Kit, id: u32) -> egui::Rect {
+fn key_row(kit: &Kit, id: u32) -> egui::Rect {
     let start = format!("{id} · ");
     kit.query_all_by(|n| {
         n.role() == Role::Label
@@ -19,7 +19,7 @@ fn row(kit: &Kit, id: u32) -> egui::Rect {
 }
 
 /// The words of key `id`'s row, read whole.
-fn row_words(kit: &Kit, id: u32) -> String {
+fn key_row_words(kit: &Kit, id: u32) -> String {
     let start = format!("{id} · ");
     let node = kit
         .query_all_by(|n| {
@@ -37,50 +37,43 @@ fn row_words(kit: &Kit, id: u32) -> String {
     }
 }
 
-fn link_to(kit: &Kit, place: &str) -> bool {
-    kit.query_by_role_and_label(Role::Link, &format!("Back: {place}"))
-        .is_some()
-}
-
 /// The demo's identity: its keys one row each, by number, the disabled key 5 after the others;
 /// whose each key is and its state in words.
 #[test]
 fn every_key_has_a_row_and_the_disabled_one_comes_last() {
     let (_turn, mut kit) = demo_app("identity-keys", "en");
     kit.set_size(egui::vec2(1280.0, 1000.0));
-    settle(&mut kit);
-    wait_for(&mut kit, "K1", |k| k.state().screen == Screen::IdentityKeys);
-    kit.run_steps(3);
+    selected_identity_frame(&mut kit, Screen::IdentityKeys);
     assert!(has_words(&kit, "Keys · "), "the title");
     assert!(has_text(&kit, "All keys"));
     let tops: Vec<f32> = [0, 1, 2, 3, 4, 6, 5]
         .iter()
-        .map(|id| row(&kit, *id).top())
+        .map(|id| key_row(&kit, *id).top())
         .collect();
     assert!(
         tops.windows(2).all(|w| w[0] < w[1]),
         "by number, the disabled last: {tops:?}"
     );
     assert!(
-        row_words(&kit, 0).contains("this wallet's"),
+        key_row_words(&kit, 0).contains("this wallet's"),
         "{}",
-        row_words(&kit, 0)
+        key_row_words(&kit, 0)
     );
-    assert!(row_words(&kit, 0).ends_with("active"));
+    assert!(key_row_words(&kit, 0).ends_with("active"));
     assert!(
-        row_words(&kit, 3).contains("app Yappr"),
+        key_row_words(&kit, 3).contains("app Yappr"),
         "{}",
-        row_words(&kit, 3)
-    );
-    assert!(
-        row_words(&kit, 6).contains("Encryption · DashPay"),
-        "{}",
-        row_words(&kit, 6)
+        key_row_words(&kit, 3)
     );
     assert!(
-        row_words(&kit, 5).contains("disabled "),
+        key_row_words(&kit, 6).contains("Encryption · DashPay"),
         "{}",
-        row_words(&kit, 5)
+        key_row_words(&kit, 6)
+    );
+    assert!(
+        key_row_words(&kit, 5).contains("disabled "),
+        "{}",
+        key_row_words(&kit, 5)
     );
 }
 
@@ -90,11 +83,10 @@ fn identitys_manage_keys_opens_k1_and_goes_back() {
     let (_turn, mut kit) = demo_app("identity", "en");
     kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
     kit.set_size(egui::vec2(1280.0, 1000.0));
-    settle(&mut kit);
+    selected_identity_frame(&mut kit, Screen::Identity);
     kit.get_by_role_and_label(Role::Button, "Manage keys ›")
         .click();
-    wait_for(&mut kit, "K1", |k| k.state().screen == Screen::IdentityKeys);
-    kit.run_steps(3);
+    wait_for_frame(&mut kit, "K1", |k| k.state().screen == Screen::IdentityKeys);
     assert!(link_to(&kit, "Identity"), "«‹ Identity»");
     kit.key_press(egui::Key::Escape);
     kit.run_steps(3);
@@ -118,7 +110,7 @@ fn securitys_keys_row_opens_k1_and_goes_back_to_security() {
     let (_turn, mut kit) = demo_app("security", "en");
     kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
     kit.set_size(egui::vec2(1280.0, 1000.0));
-    settle(&mut kit);
+    selected_identity_frame(&mut kit, Screen::Settings);
     assert!(has_text(&kit, "Identity keys") || has_words(&kit, "IDENTITY KEYS"));
     let name = kit
         .query_all_by(|n| n.label().is_some_and(|l| l.starts_with("Keys @")))
@@ -130,8 +122,7 @@ fn securitys_keys_row_opens_k1_and_goes_back_to_security() {
         .expect("the row")
         .click();
     kit.run_steps(3);
-    wait_for(&mut kit, "K1", |k| k.state().screen == Screen::IdentityKeys);
-    kit.run_steps(3);
+    wait_for_frame(&mut kit, "K1", |k| k.state().screen == Screen::IdentityKeys);
     assert!(link_to(&kit, "Settings"), "«‹ Settings»");
     kit.get_by_role_and_label(Role::Link, "Back: Settings")
         .click();
@@ -155,9 +146,7 @@ fn key_on_screen(kit: &Kit) -> bool {
 fn k1(preset: &str) -> (std::sync::MutexGuard<'static, ()>, Kit) {
     let (turn, mut kit) = demo_app(preset, "en");
     kit.set_size(egui::vec2(1280.0, 1000.0));
-    settle(&mut kit);
-    wait_for(&mut kit, "K1", |k| k.state().screen == Screen::IdentityKeys);
-    kit.run_steps(3);
+    selected_identity_frame(&mut kit, Screen::IdentityKeys);
     (turn, kit)
 }
 
@@ -235,7 +224,7 @@ fn the_key_shows_after_i_understand_and_the_password() {
         .reveal
         .as_mut()
         .unwrap()
-        .password = zeroize::Zeroizing::new("demo".into());
+        .password = crate::secret::Secret::new("demo".into());
     kit.run_steps(2);
     button(&kit, "Show the key").click();
     wait_for(&mut kit, "the key", key_on_screen);
@@ -313,17 +302,6 @@ fn key_now(kit: &Kit, id: u32) -> Option<evolite_api::IdentityKey> {
         .iter()
         .find(|k| k.id == id)
         .cloned()
-}
-
-/// Types `password` into the open change dialog and presses its main button `act`.
-fn confirm(kit: &mut Kit, password: &str, act: &str) {
-    // BUG-298: after the last sign-in key's warning its button is gone: the field is clicked.
-    kit.get_by_role(Role::PasswordInput).click();
-    kit.run_steps(2);
-    kit.get_by_role(Role::PasswordInput).type_text(password);
-    kit.run_steps(3);
-    button(kit, act).click();
-    kit.run_steps(2);
 }
 
 /// K3, R-3, R-4, R-6: «Disable key…» says what stops working and that it is for good; a wrong
@@ -465,8 +443,7 @@ fn k1_reads_the_identity_again_on_each_visit() {
 #[test]
 fn contacts_add_keys_opens_k1_with_the_pair() {
     let (_turn, mut kit) = demo_app("contacts", "en");
-    kit.set_size(egui::vec2(1280.0, 1000.0));
-    settle(&mut kit);
+    settled_preset(&mut kit, "contacts", egui::vec2(1280.0, 1000.0));
     let strip = |app: &mut crate::app::App| {
         if let Some(id) = app
             .snapshot
@@ -488,8 +465,7 @@ fn contacts_add_keys_opens_k1_with_the_pair() {
     .next()
     .expect("«Add keys»")
     .click();
-    wait_for(&mut kit, "K1", |k| k.state().screen == Screen::IdentityKeys);
-    kit.run_steps(3);
+    wait_for_frame(&mut kit, "K1", |k| k.state().screen == Screen::IdentityKeys);
     let missing = kit
         .state()
         .identity_keys
@@ -535,12 +511,12 @@ fn another_wallets_encryption_key_is_not_dashpays() {
         }
     };
     show_edited(&mut kit, 2, "key 6 another wallet's", theirs, |k| {
-        row_words(k, 6).contains("another wallet")
+        key_row_words(k, 6).contains("another wallet")
     });
     assert!(
-        row_words(&kit, 6).contains("Encryption · unbound"),
+        key_row_words(&kit, 6).contains("Encryption · unbound"),
         "{}",
-        row_words(&kit, 6)
+        key_row_words(&kit, 6)
     );
     kit.get_by_role_and_label(Role::Button, "Key 6 — actions")
         .click();
@@ -578,8 +554,7 @@ fn another_wallets_encryption_key_is_not_dashpays() {
 #[test]
 fn what_stops_is_translated() {
     let (_turn, mut kit) = demo_app("key-disable", "ru");
-    kit.set_size(egui::vec2(1280.0, 1000.0));
-    settle(&mut kit);
+    settled_preset(&mut kit, "key-disable", egui::vec2(1280.0, 1000.0));
     wait_for(&mut kit, "K3", |k| {
         has_words(k, "Вход в приложения и на сайты, подключённые этим ключом")
     });
@@ -590,8 +565,11 @@ fn what_stops_is_translated() {
 #[test]
 fn in_arabic_the_name_keeps_its_at_before_it() {
     let (_turn, mut kit) = demo_app("identity-keys-no-encryption", "ar");
-    kit.set_size(egui::vec2(1280.0, 1000.0));
-    settle(&mut kit);
+    settled_preset(
+        &mut kit,
+        "identity-keys-no-encryption",
+        egui::vec2(1280.0, 1000.0),
+    );
     wait_for(&mut kit, "K7", |k| has_words(k, "DashPay"));
     let texts: Vec<String> = kit
         .query_all_by(|n| {
@@ -950,8 +928,7 @@ fn show_the_key_stays_put_as_the_warning_comes() {
 #[test]
 fn a_disabled_apps_key_keeps_its_cells_apart_at_1024() {
     let (_turn, mut kit) = demo_app("identity-keys", "ru");
-    kit.set_size(egui::vec2(1024.0, 768.0));
-    settle(&mut kit);
+    settled_preset(&mut kit, "identity-keys", egui::vec2(1024.0, 768.0));
     wait_for(&mut kit, "K1", |k| k.state().screen == Screen::IdentityKeys);
     let app = evolite_api::KeyOwner::App("@ypstage26-084".into());
     with_identity(&mut kit, "two disabled app keys", |i| {
@@ -993,8 +970,7 @@ fn a_long_name_in_the_keys_title_is_not_cut_by_the_buttons() {
     const LONG: &str = "qa-kestrel-langes-identitaet-name-4-with-a-much-longer-tail-2026";
     for lang in ["en", "ru"] {
         let (_turn, mut kit) = demo_app("identity-keys", lang);
-        kit.set_size(egui::vec2(1024.0, 768.0));
-        settle(&mut kit);
+        settled_preset(&mut kit, "identity-keys", egui::vec2(1024.0, 768.0));
         wait_for(&mut kit, "K1", |k| k.state().screen == Screen::IdentityKeys);
         with_identity(&mut kit, "a long name", |i| {
             if let Some(n) = i.names.iter_mut().find(|n| n.primary) {

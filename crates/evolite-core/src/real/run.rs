@@ -77,6 +77,10 @@ impl Real {
 }
 
 /// The core's thread: a tokio runtime, the sync client, and the command loop.
+#[allow(
+    clippy::too_many_lines,
+    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+)]
 pub fn run(
     inbox: Receiver<Command>,
     out: Sender<Event>,
@@ -107,9 +111,10 @@ pub fn run(
             }
             if !said {
                 said = true;
-                let _ = out.send(Event::Snapshot(Box::new(Snapshot {
+                let _ = out.send(snapshot_event(Snapshot {
                     network: crate::network::current(),
                     sync: sync_info(&SyncStatus::default(), false),
+                    core_v24: Default::default(),
                     vault: VaultState::NoWallet,
                     wallet: None,
                     demo: false,
@@ -120,7 +125,7 @@ pub fn run(
                     advanced_allowed: false,
                     wallets: Vec::new(),
                     adding_wallet: false,
-                })));
+                }));
                 wake();
             }
             loop {
@@ -168,7 +173,7 @@ pub fn run(
         // password typed meanwhile opens the wallet at once (F3, BUG-24).
         let snapshot = turn::timed("snapshot", core.snapshot()).await;
         core.prices.saw(snapshot.wallet.as_ref());
-        let _ = out.send(Event::Snapshot(Box::new(snapshot)));
+        let _ = out.send(snapshot_event(snapshot));
         wake();
         core.start_chain(None, None, None, false);
         // When the last DashPay pass the snapshot knows of finished.
@@ -268,7 +273,7 @@ pub fn run(
                             core.dirty.store(false, Ordering::Relaxed);
                             let snapshot = turn::timed("snapshot", core.snapshot()).await;
                             core.prices.saw(snapshot.wallet.as_ref());
-                            let _ = out.send(Event::Snapshot(Box::new(snapshot)));
+                            let _ = out.send(snapshot_event(snapshot));
                             wake();
                         }
                     }
@@ -297,7 +302,7 @@ pub fn run(
             if core.dirty.swap(false, Ordering::Relaxed) {
                 let snapshot = turn::timed("snapshot", core.snapshot()).await;
                 core.prices.saw(snapshot.wallet.as_ref());
-                let _ = out.send(Event::Snapshot(Box::new(snapshot)));
+                let _ = out.send(snapshot_event(snapshot));
                 wake();
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
@@ -322,4 +327,9 @@ pub(super) fn new_pass(last: &mut Option<u64>, at: Option<u64>) -> bool {
     }
     *last = at;
     true
+}
+
+fn snapshot_event(snapshot: Snapshot) -> Event {
+    evolite_common::diag::check_snapshot(&snapshot);
+    Event::Snapshot(Box::new(snapshot))
 }

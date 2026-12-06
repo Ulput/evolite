@@ -61,11 +61,8 @@ pub fn left(until: Option<Timestamp>, now: Timestamp) -> Option<u64> {
     until.filter(|&u| u > now).map(|u| (u - now) as u64)
 }
 
-/// The countdown, `m:ss` without a leading zero for the minutes (0:45, 4:12, 14:59): the same
-/// digits in every language.
-pub fn clock(secs: u64) -> String {
-    format!("{}:{:02}", secs / 60, secs % 60)
-}
+// The countdown, `m:ss`.
+use crate::format::countdown as clock;
 
 /// A step of the scale in words: "30 s", "1 min" … "15 min".
 pub fn step_text(secs: u64) -> String {
@@ -168,13 +165,12 @@ fn plate_with(
                     );
                     ui.add(egui::Label::new(countdown_line(secs, p.text)).wrap());
                     ui.add(
-                        crate::components::para(
-                                tr!("Each new wrong password makes the pause longer. Nothing is deleted."),
-                                12.0,
-                                Weight::Regular,
-                                p.muted,
-                            )
-                            .line_height(17.0),
+                        crate::components::muted_para(
+                            &p,
+                            tr!("Each new wrong password makes the pause longer. Nothing is deleted."),
+                            12.0,
+                        )
+                        .line_height(17.0),
                     );
                 });
             });
@@ -244,24 +240,14 @@ pub fn after_line(ui: &mut Ui, a: &mut Assets, text: &str) {
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         ui.add(a.icons.icon("info", p.muted, &p, 16.0));
-        ui.add(crate::components::para(
-            text,
-            12.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        ui.add(crate::components::muted_para(&p, text, 12.0));
     });
 }
 
 /// The grey warning line under "Wrong password" (AC-D1): [`warning`]'s, translated and in
 /// reading order. `para` puts it in visual order once, wrapped in reading order (BUG-119, 174).
 pub fn warning_line(ui: &mut Ui, a: &Assets, text: &str) {
-    ui.add(crate::components::para(
-        text,
-        12.0,
-        Weight::Regular,
-        a.p.muted,
-    ));
+    ui.add(crate::components::muted_para(&a.p, text, 12.0));
 }
 
 /// While a pause lasts the countdown changes once a second: one frame at the next second, no

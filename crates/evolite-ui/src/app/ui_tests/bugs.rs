@@ -118,7 +118,7 @@ fn the_txid_buttons_of_an_operation_card_stand_apart() {
 fn a_wrong_password_and_enter_show_the_error_at_once() {
     let (_turn, mut kit) = demo_app("wallet-unlock", "en");
     // The preset types a password; from an empty field, as a person starts.
-    kit.state_mut().unlock.password.clear();
+    kit.state_mut().unlock.password.forget();
     kit.run_steps(3);
     let field = kit
         .query_all_by_role(Role::PasswordInput)
@@ -147,7 +147,7 @@ fn amounts(kit: &Kit) -> Vec<String> {
 }
 
 /// An enabled button a screen reader calls `english`, in the language on screen.
-fn enabled(kit: &Kit, english: &str) -> bool {
+fn any_enabled_spoken(kit: &Kit, english: &str) -> bool {
     let name = crate::i18n::spoken(english);
     kit.query_all_by_role(Role::Button).any(|n| {
         n.accesskit_node().label().as_deref() == Some(&name) && !n.accesskit_node().is_disabled()
@@ -175,7 +175,7 @@ fn suggested_amounts_are_taken_in_english_and_arabic() {
             });
             if let Some(action) = action {
                 let what = format!("{preset} {lang}: «{action}» on");
-                wait_for(&mut kit, &what, |kit| enabled(kit, action));
+                wait_for(&mut kit, &what, |kit| any_enabled_spoken(kit, action));
             }
         }
         // The top-up's button says the amount only once it is taken.
@@ -659,7 +659,7 @@ fn a_contact_line_starting_with_latin_is_drawn_as_written_in_arabic() {
 fn contact_lines_in_arabic_are_drawn_as_their_words() {
     let (_turn, mut kit) = demo_app("contacts", "ar");
     // What the screen asked for has come: no late snapshot puts Kate's profile name back.
-    settle(&mut kit);
+    settled_preset(&mut kit, "contacts", egui::vec2(1024., 768.));
     kit.set_size(egui::vec2(1600.0, 1200.0));
     show_wallet_edited(
         &mut kit,
@@ -1050,7 +1050,7 @@ fn the_unlock_screen_scrolls_to_its_buttons_in_the_smallest_window() {
         // snapshot of the demo core coming after it was set put testnet back, and under load
         // «Add wallet» then fitted: wait for the core to go quiet, and keep the band in until
         // frames are drawn with it.
-        settle(&mut kit);
+        settled_preset(&mut kit, "wallet-unlock", egui::vec2(800.0, 440.0));
         show_edited(
             &mut kit,
             4,
@@ -1339,8 +1339,7 @@ fn ink_of(galley: &egui::Galley) -> String {
 fn lines_of_pieces_in_arabic_turn_each_piece_once() {
     use crate::i18n::{Lang, t_in, visual};
     let (_turn, mut kit) = demo_app("activity", "ar");
-    kit.set_size(egui::vec2(1280.0, 1600.0));
-    settle(&mut kit);
+    settled_preset(&mut kit, "activity", egui::vec2(1280.0, 1600.0));
     let ctx = kit.ctx.clone();
     let status = kit
         .state()
@@ -1372,8 +1371,7 @@ fn lines_of_pieces_in_arabic_turn_each_piece_once() {
 
     drop((_turn, kit));
     let (_turn, mut kit) = demo_app("activity-filters", "ar");
-    kit.set_size(egui::vec2(1280.0, 900.0));
-    settle(&mut kit);
+    settled_preset(&mut kit, "activity-filters", egui::vec2(1280.0, 900.0));
     kit.state_mut().history.export = Some(true);
     kit.run_steps(4);
     let ctx = kit.ctx.clone();
@@ -1421,7 +1419,13 @@ fn names_of_pieces_in_arabic_are_in_reading_order() {
 fn the_unlock_warning_in_arabic_reads_from_its_first_phrase() {
     use crate::i18n::{Lang, t_in};
     let (_turn, mut kit) = demo_app("unlock-warn", "ar");
-    settle(&mut kit);
+    super::smallest_window::opening_layout(
+        &mut kit,
+        "unlock-warn",
+        egui::vec2(1024., 768.),
+        None,
+        settle,
+    );
     let line = crate::screens::pause::warning(4).expect("the warning after 4 wrong passwords");
     let check = t_in(Lang::Ar, "Check the keyboard layout and Caps Lock.").into_owned();
     assert!(
@@ -1491,7 +1495,9 @@ fn the_balance_says_it_may_be_incomplete_during_a_contacts_rescan() {
 #[test]
 fn every_file_dialog_belongs_to_the_window() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = vec![src.clone()];
+    // The app and its UI kit.
+    let kit = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../evolite-ui-kit/src");
+    let mut files = vec![src, kit];
     let mut missing = Vec::new();
     while let Some(path) = files.pop() {
         if path.is_dir() {

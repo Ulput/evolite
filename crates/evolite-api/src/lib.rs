@@ -27,8 +27,10 @@ pub mod key_plan;
 pub mod lock_coins;
 pub mod message;
 pub mod passphrase;
+pub mod receive;
 pub mod retry;
 pub mod series;
+pub mod snapshot;
 /// Platform tokens (FEAT-0019).
 pub mod tokens;
 /// What the Workshop reads (FEAT-0038 item 2, FEAT-0031 stage 1).
@@ -355,6 +357,14 @@ pub enum ActivityKind {
     /// its fee; a move between the wallet's own, so the arrival on the address is not a line of
     /// its own (AC-T7).
     AddressFunded,
+    /// A block's reward paid to the payout address of one of the wallet's own masternodes.
+    /// `pro_tx`: the node ([`Masternode::pro_tx`]); `None` when two of the wallet's nodes are
+    /// paid to that address. `matures_in`: how many more blocks until it can be spent (a
+    /// block's reward waits 100 blocks); `None` once it can.
+    MasternodeReward {
+        pro_tx: Option<String>,
+        matures_in: Option<u32>,
+    },
 }
 
 /// Whether the DASH of an asset lock became credits on Platform, as far as the wallet knows
@@ -1617,6 +1627,19 @@ impl fmt::Debug for Picture {
     }
 }
 
+impl Fees {
+    /// What of the Core balance `core` a payment can take: without what it cannot sign for
+    /// yet, a masternode's collateral and a reward still maturing. The one place «Max» and
+    /// every plan of a payment from Core take it from; the fees are counted over the same
+    /// coins, so «Max» — this less [`Self::core_payment`] — is what gets signed.
+    pub fn core_sendable(&self, core: Duffs) -> Duffs {
+        core.saturating_sub(self.core_unsignable)
+            .saturating_sub(self.core_collateral)
+            .saturating_sub(self.core_immature)
+            .max(0)
+    }
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct Fees {
     /// A Core payment spending every coin of the wallet (with change): the most one can cost,
@@ -1629,6 +1652,12 @@ pub struct Fees {
     /// account 0 by the store's early load before its own account holds it. «Max» from Core leaves
     /// it out.
     pub core_unsignable: Duffs,
+    /// What of the Core balance holds a masternode up: its collateral, which no payment takes
+    /// unless chosen on purpose. «Max» from Core leaves it out ([`Self::core_sendable`]).
+    pub core_collateral: Duffs,
+    /// What of the Core balance is a block reward still maturing (100 blocks): the network
+    /// refuses a payment spending it. «Max» from Core leaves it out ([`Self::core_sendable`]).
+    pub core_immature: Duffs,
     /// The coins an asset lock may take (SPV item 3): of [`Self::core_coins`], the final ones a
     /// payment can sign for, in the same form. Empty when not known.
     pub lock_coins: Vec<CoreCoin>,
@@ -1950,10 +1979,98 @@ pub struct SetAside {
     pub path: String,
 }
 
+/// FEAT-0070: one of the wallet's masternodes, as the checked masternode list and the wallet's
+/// own provider transactions show it. View only (R-6).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Masternode {
+    /// The proTxHash, as explorers show it (hex).
+    pub pro_tx: String,
+    pub kind: MasternodeKind,
+    /// The service address (`ip:port`), when known.
+    pub service: Option<String>,
+    pub status: MasternodeStatus,
+    /// The payout address, from the registration (`None`: not ours to read, or a script with
+    /// no address).
+    pub payout: Option<String>,
+    /// The collateral (`txid:vout`), from the registration.
+    pub collateral: Option<String>,
+    /// The last reward to the payout address in this wallet's history: when, and how much.
+    pub last_reward: Option<(Timestamp, Duffs)>,
+    /// Found only by a voting key of this wallet (no registration of ours): FEAT-0026's vote.
+    pub voting_only: bool,
+    /// FEAT-0071 stage S: this wallet's share of a shared masternode (DIP-0035), from the
+    /// registration itself (the masternode list has no shares).
+    pub share: Option<MasternodeShare>,
+}
+
+/// FEAT-0071 stage S: one share of a shared masternode, ours.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct MasternodeShare {
+    /// What our share put in.
+    pub mine: Duffs,
+    /// The whole collateral.
+    pub total: Duffs,
+    /// Our share's place in the registration (0-based) and how many shares there are.
+    pub index: u16,
+    pub of: u16,
+    /// The block the early period ends at (`None`: no early period).
+    pub early_until: Option<u32>,
+    /// What leaving within the early period costs.
+    pub penalty: Duffs,
+    /// Where our rewards go now (a ProUpShareTx changes it) and where our refund goes.
+    pub reward_address: Option<String>,
+    pub refund_address: Option<String>,
+    /// The other participants' reward addresses, in share order: shown on the screen, never in
+    /// the journal.
+    pub others: Vec<String>,
+}
+
+/// FEAT-0071: whether Dash Core v24 (shared masternodes) is active on the network, as checked
+/// data shows it (a proved coinbase of version 4 or later, or a version-3 entry in the checked
+/// masternode list). No signal: inactive — the safe side.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum ForkState {
+    #[default]
+    Inactive,
+    Active,
+}
+
+/// FEAT-0070: a regular masternode (1000 DASH) or an evonode (4000 DASH).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MasternodeKind {
+    Regular,
+    Evonode,
+}
+
+/// FEAT-0070: a masternode's state in the checked masternode list. A light client sees no PoSe
+/// score and no payment queue — only valid or not.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MasternodeStatus {
+    /// In the list and valid: «Active».
+    Active,
+    /// In the list and not valid: «PoSe banned».
+    PoseBanned,
+    /// Revoked by its operator (a revocation of ours seen): «Revoked».
+    Revoked,
+    /// Registered, and not in the checked list yet: the list is not as high as the
+    /// registration (r1 Must). Its collateral stays protected.
+    Pending,
+    /// Not in the list any more (the collateral spent, or removed), the list being as high as
+    /// the registration.
+    Retired,
+    /// FEAT-0071: a shared masternode dissolved (a ProDisTx of it seen).
+    Dissolved,
+    /// The masternode list is not loaded yet: never «Active» meanwhile.
+    Unknown,
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct Wallet {
     /// FEAT-0045 step 2: its automatic copies, while they are on.
     pub auto_backup: Option<backup::AutoBackup>,
+    /// FEAT-0070: the wallet's masternodes (by its provider transactions, or its voting keys in
+    /// the checked masternode list). Empty: no «Masternodes» section (R-2).
+    pub masternodes: Vec<Masternode>,
     pub balances: Balances,
     /// Newest first.
     pub activity: Vec<Activity>,
@@ -2060,6 +2177,8 @@ pub struct SavedAddress {
 pub struct Snapshot {
     pub network: Network,
     pub sync: SyncInfo,
+    /// FEAT-0071: Dash Core v24 on the network, by checked data ([`ForkState`]).
+    pub core_v24: ForkState,
     pub vault: VaultState,
     /// `None` until a wallet is created, restored or unlocked.
     pub wallet: Option<Wallet>,
@@ -2260,10 +2379,11 @@ pub enum CoinChoice {
         /// «Max»: every chosen coin, no change; the amount is what is left after the fee.
         /// Else the payment takes what it needs from them, largest first.
         all: bool,
-        /// FEAT-0070 R-4: a masternode's collateral among `coins` is taken on purpose — the
-        /// person was warned the node stops. Without it the core refuses
-        /// ([`CoreError::CollateralChosen`]).
-        allow_collateral: bool,
+        /// The masternode collaterals among `coins` (`txid:vout`) taken on purpose — the person
+        /// was warned, of each, that its node stops. A collateral among `coins` and not here is
+        /// refused ([`CoreError::CollateralChosen`]). One taken on purpose is spent only when
+        /// the other chosen coins do not cover the payment.
+        allowed: std::collections::BTreeSet<String>,
     },
 }
 
@@ -2280,12 +2400,10 @@ impl CoinChoice {
         }
     }
 
-    /// FEAT-0070 R-4: a collateral among the chosen coins is taken on purpose.
-    pub fn allows_collateral(&self) -> bool {
+    /// The collaterals among the chosen coins taken on purpose.
+    pub fn allowed(&self) -> &std::collections::BTreeSet<String> {
         match self {
-            CoinChoice::Within {
-                allow_collateral, ..
-            } => *allow_collateral,
+            CoinChoice::Within { allowed, .. } => allowed,
         }
     }
 }
@@ -3480,7 +3598,7 @@ pub enum CoreError {
         suggested: Option<Duffs>,
     },
     /// FEAT-0070 R-4: a masternode's collateral was among the coins chosen, not on purpose
-    /// (`CoinChoice::allows_collateral`): nothing was signed.
+    /// (`CoinChoice::allowed`): nothing was signed.
     CollateralChosen,
     /// A contested name's fund is now `fund`, not the one agreed to: nothing was sent; ask again
     /// (FEAT-0021 R-2).
@@ -3799,6 +3917,8 @@ mod tests {
         let mut fees = Fees {
             core_payment: 522,
             core_unsignable: 0,
+            core_collateral: 0,
+            core_immature: 0,
             lock_coins: Vec::new(),
             lock_inputs_max: 0,
             core_coins: Vec::new(),

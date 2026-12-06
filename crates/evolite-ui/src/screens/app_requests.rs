@@ -3,14 +3,14 @@
 //! Plus the dialogs to paste a link and to disconnect an app. The answer goes back to the
 //! core; nothing here holds a key.
 
-use super::txt;
 use crate::components::{
-    Assets, ButtonKind, FieldKind, Part, button, button_enabled, button_row, dialog_with_footer,
-    error_notice, field_label, kv_row, notice, password_asked, text_field,
+    Assets, ButtonKind, Dialog, DialogFooter, FieldKind, Part, Pressed, button, button_enabled,
+    button_row, danger_txt, error_notice, field_label, info_notice, kv_mono, password_asked,
+    text_field,
 };
 use crate::context::Ctx;
+use crate::format::{Precision, amount_as};
 use crate::text;
-use crate::theme::{Weight, mono};
 use egui::Ui;
 use evolite_api::{AppRequest, AppRequestKind, Command, CoreError, Spend};
 
@@ -300,10 +300,6 @@ fn quote(word: &str) -> String {
     crate::i18n::t(&format!(tr!("“{}”"), word)).into_owned()
 }
 
-fn dash(d: i64) -> String {
-    crate::format::amount(d)
-}
-
 /// Draws whichever dialog is open.
 pub fn show(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut AppRequests) {
     if state.pasting {
@@ -345,38 +341,22 @@ pub fn disconnect_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut 
         return;
     };
     let cost = cx.wallet().fees.add_key;
-    let closed = crate::components::dialog_with_summary(
-        ui,
-        a,
-        "app-disconnect",
-        "lock",
-        &format!(tr!("Disconnect {}"), app_label(&name)),
-        462.0,
-        |ui, a, part| {
+    let title = format!(tr!("Disconnect {}"), app_label(&name));
+    let shell =
+        crate::components::Dialog::titled("app-disconnect", "lock", &title, 462.0).summary();
+    let closed = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
             // BUG-249: what is agreed to, pinned over the password: the identity update and
             // who pays it. What it does stays in the middle above.
             if part == Part::Summary {
-                kv_row(
-                    ui,
-                    &p,
-                    tr!("Identity update"),
-                    &format!("≈ {}", dash(cost)),
-                    mono(13.0, Weight::Medium),
-                );
+                kv_mono(ui, &p, tr!("Identity update"), &amount_as(cost, Precision::About));
                 let pays = cx
                     .wallet()
                     .identity
                     .as_ref()
                     .and_then(|i| i.name())
                     .map_or_else(|| "identity".to_owned(), |n| format!("@{n}"));
-                kv_row(
-                    ui,
-                    &p,
-                    tr!("Pays"),
-                    &format!(tr!("{} · credits"), pays),
-                    mono(13.0, Weight::Medium),
-                );
+                kv_mono(ui, &p, tr!("Pays"), &format!(tr!("{} · credits"), pays));
                 // FEAT-0057 П3: the credits now and after the update.
                 crate::components::credits_after(
                     ui,
@@ -446,22 +426,19 @@ pub fn disconnect_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut 
                 return close;
             }
             ui.add(
-                crate::components::para(
-                        &format!(
+                crate::components::muted_para(
+                    &p,
+                    &format!(
                             tr!("The {name} keys on the identity will be disabled: the app can no longer sign with them. They cannot be turned back on — only signed in again.")
                         , name = name),
-                        14.0,
-                        Weight::Regular,
-                        p.muted,
-                    )
+                    14.0,
+                )
                     .line_height(21.0),
             );
             // D1: the encryption key stays (DIP, "Disconnect").
-            notice(
+            info_notice(
                 ui,
                 a,
-                "info",
-                p.muted,
                 &format!(
                     tr!(
                         "The encryption key for {} messages stays: it spends nothing, and without it old messages cannot be read."
@@ -470,8 +447,7 @@ pub fn disconnect_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut 
                 ),
             );
             false
-        },
-    );
+        });
     if closed && !state.disconnect_flow.waiting() {
         state.disconnecting = None;
         state.disconnect_result = None;
@@ -483,14 +459,13 @@ pub fn disconnect_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut 
 /// keys, from Platform with proofs, up to half a minute — the screen says so, and the read can
 /// be left (its answer is dropped then).
 fn reading_dialog(ui: &mut Ui, a: &mut Assets, state: &mut AppRequests) {
-    let closed = dialog_with_footer(
-        ui,
-        a,
+    let shell = Dialog::titled(
         "app-link-reading",
         "link",
         tr!("Reading the app's request…"),
         462.0,
-        |ui, a, part| {
+    );
+    let closed = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
             if part == Part::Footer {
                 let mut close = false;
@@ -504,18 +479,16 @@ fn reading_dialog(ui: &mut Ui, a: &mut Assets, state: &mut AppRequests) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
                 ui.add(egui::Spinner::new().size(18.0).color(p.muted));
-                ui.add(crate::components::para(
+                ui.add(crate::components::muted_para(
+                    &p,
                     tr!(
                         "evolite reads the app's contract and its owner from Platform and checks the proofs. It can take up to half a minute."
                     ),
                     13.0,
-                    Weight::Regular,
-                    p.muted,
                 ));
             });
             false
-        },
-    );
+        });
     if closed {
         state.cancel_reading();
     }
@@ -523,30 +496,25 @@ fn reading_dialog(ui: &mut Ui, a: &mut Assets, state: &mut AppRequests) {
 
 /// "Paste a link": an App Connect v2 link from an app (`dashpay://connect`, or `dash-key:` v2).
 fn paste_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut AppRequests) {
-    let closed = dialog_with_footer(
+    let closed = Dialog::titled("app-link", "link", tr!("Paste a link"), 462.0).show(
         ui,
         a,
-        "app-link",
-        "link",
-        tr!("Paste a link"),
-        462.0,
         |ui, a, part| {
             let p = a.p;
             if part == Part::Footer {
                 // The footer (BUG-122): always in the window.
                 let mut close = false;
-                button_row(ui, |ui| {
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    let ready = !state.link.trim().is_empty();
-                    if button_enabled(ui, a, tr!("Open"), ButtonKind::Primary, None, ready)
-                        .clicked()
-                    {
-                        let link = state.link.clone();
-                        cx.send(state.read(link));
-                    }
-                });
+                let ready = !state.link.trim().is_empty();
+                let pressed = DialogFooter::new(tr!("Cancel"), tr!("Open"))
+                    .ready(ready)
+                    .show(ui, a);
+                if pressed == Pressed::Cancel {
+                    close = true;
+                }
+                if pressed == Pressed::Action {
+                    let link = state.link.clone();
+                    cx.send(state.read(link));
+                }
                 return close;
             }
             ui.vertical(|ui| {
@@ -571,14 +539,12 @@ fn paste_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut AppReques
                         CoreError::NotAvailable(why) => why.clone(),
                         other => text::error_text(other),
                     };
-                    ui.label(txt(&line, 12.0, Weight::Regular, p.danger));
+                    ui.label(danger_txt(&p, &line, 12.0));
                 }
             });
-            notice(
+            info_notice(
                 ui,
                 a,
-                "info",
-                p.muted,
                 tr!("evolite decodes the link itself and shows exactly what the app asks for."),
             );
             false

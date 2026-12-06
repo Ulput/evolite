@@ -10,6 +10,7 @@ pub mod create_identity;
 pub mod delete_wallet;
 pub mod fund_address;
 pub mod identity;
+pub mod masternodes;
 pub mod message;
 pub mod mixed_lock;
 pub mod no_identity;
@@ -73,6 +74,9 @@ pub enum Screen {
     Tokens,
     /// FEAT-0019 T-3: one token's page (M1), entered from Tokens; the sidebar keeps Tokens lit.
     TokenPage,
+    /// The wallet's masternodes, view only; in the menu after «Tokens» only while the
+    /// wallet has some.
+    Masternodes,
     Settings,
     /// 07: opened from Identity; the sidebar keeps Identity lit.
     CreateIdentity,
@@ -127,6 +131,7 @@ pub fn place_name(screen: Screen) -> &'static str {
         Screen::Settings => tr!("Settings"),
         Screen::CreateIdentity | Screen::IdentityKeys => tr!("Identity"),
         Screen::TokenPage => tr!("Tokens"),
+        Screen::Masternodes => tr!("Masternodes"),
         _ => NAV
             .iter()
             .find(|(s, ..)| *s == screen)

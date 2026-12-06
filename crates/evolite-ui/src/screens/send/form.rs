@@ -1,6 +1,18 @@
 //! The form of Send and its summary, drawn from what one frame knows ([`FormView`]).
 
 use super::*;
+use crate::components::{
+    confirmed_notice, error_notice, info_notice, muted_txt, pending_notice, primary_if,
+    semibold_txt,
+};
+use crate::format::{Precision, amount_as};
+
+mod view;
+use view::{
+    AddressPreview, AmountTerms, FeeTerms, MixedTerms, RecipientTerms, address_preview,
+    amount_terms, coins_refusal, fee_terms, follow_form, mixed_terms, pick_source,
+    platform_address_refusal, recipient_view, source_refusal, unsignable_refusal,
+};
 
 /// What one frame of the form knows, worked out once before anything is drawn.
 pub(super) struct FormView<'a> {
@@ -141,178 +153,46 @@ impl<'a> FormView<'a> {
         // (BUG-77); a payment waits for the sync all the same.
         let core_as_of = cx.wallet().balances.core_as_of;
         let core_as_of_line = crate::text::core_as_of(core_as_of, cx.now);
-        // A source asked for by its kind; one the list does not have stays where it was.
-        if let Some(want) = form.want.take()
-            && let Some(i) = all.iter().position(|s| s.source == want)
-        {
-            form.source = i;
-        }
-        // A source the list no longer has (on mainnet, «Platform address»): the first.
-        if form.source >= all.len() {
-            form.source = 0;
-        }
+        pick_source(form, all);
         let source = &all[form.source];
-        // FEAT-0040 (R-7): the coins chosen and «Max» count at the wallet's rate.
-        let fees = super::fee::rated(&cx.wallet().fees, super::fee::rate(cx, form, &typed));
-        // FEAT-0040: the «Fee» row, from Core with the advanced features on; to a contact, shown
-        // and not active (R-8).
-        let fee_row = (cx.advanced() && source.source == Source::Core)
-            .then(|| (cx.fee(), typed.trim().starts_with('@')));
-        // R-9: «Custom» typed wrong holds «Check» with its reason.
-        let fee_problem = fee_row
-            .filter(|(choice, contact)| {
-                !contact && matches!(choice, evolite_api::fee_choice::FeeChoice::Custom(_))
-            })
-            .and_then(|_| super::fee::custom_problem(&form.fee_custom));
-        // Chosen coins are this form's for a payment from Core to an address (R-9).
-        if source.source != Source::Core || form.recipient.trim().starts_with('@') {
-            form.coins.reset();
-        }
-        form.follow_source(source);
-        form.follow_coins_max(&fees);
-        // «Max» may have put a new amount there: the currency shows it too (FEAT-0008).
-        let rate = super::currency::Rate::now(cx.now.timestamp());
-        form.sync_currency(rate.as_ref());
-        // An address for Core is checked as it is typed, so a typo shows before the password.
-        // A Platform address is no Core payee (FEAT-0015, frame 15): not asked of the core.
-        // Mainnet's start with «dash1» (FEAT-0037).
-        let platform_typed = evolite_api::address::looks_platform(&typed);
-        let typed_address = source.source == Source::Core
-            && !typed.is_empty()
-            && !typed.starts_with('@')
-            && !platform_typed;
-        if typed_address && typed != form.previewed {
-            cx.send(Command::PreviewPayment { to: typed.clone() });
-            form.previewed = typed.clone();
-            form.preview = None;
-        }
-        let address_problem = match &form.preview {
-            // Nothing was being sent yet: the reason alone (the catalogs translate it with the full
-            // stop after it, BUG-35).
-            Some(Err(CoreError::NotAvailable(why))) if typed_address && form.previewed == typed => {
-                Some(format!("{}.", why.trim_end_matches('.')))
-            }
-            Some(Err(e)) if typed_address && form.previewed == typed => Some(send_error(e)),
-            _ => None,
-        }
-        // BUG-231 R-1: a contact whose request points to a disabled key, said before the
-        // password, as the core refuses it.
-        .or_else(|| {
-            (source.source == Source::Core)
-                .then(|| broken_channel(cx, &typed))
-                .flatten()
-        });
+        let FeeTerms {
+            fees,
+            fee_row,
+            fee_problem,
+        } = fee_terms(cx, form, source, &typed);
+        let rate = follow_form(cx, form, source, &fees);
+        let AddressPreview {
+            platform_typed,
+            typed_address,
+            address_problem,
+        } = address_preview(cx, form, source, &typed);
         let amount = crate::format::parse_amount(&form.amount).filter(|d| *d > 0);
-        // From «Mixed» (FEAT-0030): the core plans each amount and recipient; a name or Platform
-        // is refused before it is asked.
-        let to_core = !typed.is_empty() && !typed.starts_with('@') && !platform_typed;
-        // BUG-266: a plan answered «wait for the sync» is asked again a moment later.
-        if source.source == Source::Mixed {
-            let answer = crate::screens::workshop::not_synced(
-                form.mixed.quote_for(&typed, amount.unwrap_or(0)),
-            );
-            let now = cx.now.timestamp_millis() as f64 / 1000.0;
-            if crate::screens::workshop::not_synced_retry_due(
-                now,
-                answer,
-                crate::screens::workshop::sync_moved(&mut form.mixed.sync_seen, cx.snap.sync.stage),
-                &mut form.mixed.not_synced,
-            ) {
-                form.mixed.ask_again();
-            }
-        }
-        // BUG-261: `@name` too — the core judges whether it is an established contact (A1, A2).
-        if source.source == Source::Mixed
-            && (to_core || typed.starts_with('@'))
-            && let Some(amount) = amount
-            && let Some(ask) = form.mixed.ask(&typed, amount)
-        {
-            cx.send(ask);
-        }
-        let mixed_quote = (source.source == Source::Mixed)
-            .then(|| form.mixed.quote_for(&typed, amount.unwrap_or(0)).cloned())
-            .flatten();
-        let mixed_refused = super::mixed::refused(mixed_quote.as_ref());
-        let mixed_hint = super::mixed::card_hint(cx.wallet());
-        let mixed_to_recipient =
-            source.source == Source::Mixed && (typed.starts_with('@') || platform_typed);
-        // What the payment takes from «Mixed»: the excess too, which goes to the miners.
-        // (A refused plan's too: «Left» as the summary shows it, S3.)
-        let excess = match &mixed_quote {
-            Some(Ok(q)) => q.excess,
-            _ => 0,
-        };
-        let left = amount
-            .filter(|_| source.read)
-            .map(|d| crate::format::left_after(source.duffs, d + excess, source.fee));
-        // Not before the wallet knows all its coins: the core would refuse, and a balance
-        // still syncing is no basis for a payment (nor for saying it is too small).
-        let synced = crate::text::coins_known(cx.snap.sync.stage);
-        let problem = if form.currency_not_an_amount(rate.as_ref()) {
-            Some(AmountProblem::NotAnAmount)
-        } else {
-            form_problem(&form.amount, source, synced)
-        };
-        // A source that cannot pay at all says why, not "more than there is".
-        let mixed_refusal = (source.source == Source::Mixed)
-            .then(|| {
-                super::mixed::refusal(
-                    cx.network(),
-                    &typed,
-                    mixed_quote.as_ref(),
-                    source.duffs,
-                    amount,
-                )
-            })
-            .flatten();
-        // FEAT-0015 stage 2 (frame 14): from Core to the wallet's own Platform address is a
-        // funding of the address — its plate and «Check and top up» — not «you can't» (BUG-143).
-        // Bech32m in capitals is the same address (QA21 r1 P3 1). Only where the network matrix
-        // has the top-up (FEAT-0037: not on mainnet), as the Overview's tile.
-        let own_from_core = source.source == Source::Core
-            && platform_typed
-            && typed
-                .trim()
-                .eq_ignore_ascii_case(cx.wallet().platform_address.trim());
-        let top_up_here = evolite_api::features::on(
-            evolite_api::features::Feature::PlatformAddressTopUp,
-            cx.snap.network,
+        let MixedTerms {
+            mixed_quote,
+            mixed_refused,
+            mixed_hint,
+            mixed_to_recipient,
+        } = mixed_terms(cx, form, source, &typed, amount, platform_typed);
+        let AmountTerms {
+            left,
+            synced,
+            problem,
+        } = amount_terms(
+            cx,
+            form,
+            source,
+            amount,
+            mixed_quote.as_ref(),
+            rate.as_ref(),
         );
-        let fund_own = own_from_core && top_up_here;
-        let unavailable = match source.source {
-            Source::Mixed => mixed_refusal.as_deref(),
-            Source::Core if fund_own => None,
-            Source::Core if own_from_core => Some(tr!(
-                "Topping up the Platform address from Core is not available on mainnet yet"
-            )),
-            Source::Credits if cx.wallet().identity.is_none() => Some(tr!(
-                "Only an identity has credits, and the wallet has none yet: make one on the “Identity” screen."
-            )),
-            Source::Pool if cx.wallet().pool.address.is_none() => Some(tr!(
-                "The private pool connects after syncing with Platform — usually a minute."
-            )),
-            // A private address in a DashPay profile is an open question. The wallet's own
-            // Platform address is not «someone else's» (BUG-143): bech32m in capitals is the same
-            // address, as in the notice from the Platform address (QA21 r1 P3 1).
-            Source::Core
-                if platform_typed
-                    && typed
-                        .trim()
-                        .eq_ignore_ascii_case(cx.wallet().platform_address.trim()) =>
-            {
-                Some(tr!(
-                    "This wallet's Platform address: you can't send to it from Core directly"
-                ))
-            }
-            Source::Core if platform_typed => Some(tr!(
-                "Someone else's Platform address: you can't send to it from Core directly"
-            )),
-            Source::Pool if typed.starts_with('@') => Some(tr!(
-                "You can't send from the pool to an @name. Enter an evolite private address, a Platform address or a Core address, or choose another source."
-            )),
-            _ => None,
-        }
-        .map(str::to_owned);
+        let (fund_own, unavailable) = source_refusal(
+            cx,
+            source,
+            &typed,
+            platform_typed,
+            amount,
+            mixed_quote.as_ref(),
+        );
         // Chosen coins that cannot make it: how much is short, or that the choice is stale.
         let coin_plan = (!form.coins.chosen.is_empty()).then(|| {
             super::coins::plan(
@@ -322,19 +202,7 @@ impl<'a> FormView<'a> {
                 &fees,
             )
         });
-        let unavailable = unavailable.or_else(|| {
-            if form.coins.gone(&form.coins.chosen.clone()).is_some() {
-                Some(tr!("Check the selection.").to_owned())
-            } else if let (Some(Err(short)), Some(_)) = (&coin_plan, amount) {
-                Some(format!(
-                    "{}. {}",
-                    format!(tr!("{} short"), crate::format::amount(*short)),
-                    tr!("Tick more coins or lower the amount.")
-                ))
-            } else {
-                None
-            }
-        });
+        let unavailable = unavailable.or_else(|| coins_refusal(form, &coin_plan, amount));
         let pool_to_name = source.source == Source::Pool
             && pool_route(&typed, cx.network()) == Some(PoolRoute::Name);
         let to = recipient(form);
@@ -342,90 +210,26 @@ impl<'a> FormView<'a> {
             Recipient::Name(n) => Some((*n).clone()),
             _ => None,
         };
-        // From the Platform addresses (FEAT-0015): what the recipient makes of it and what it
-        // may not be (R-3, R-1а), and a withdrawal that would not reach Core.
         let unavailable = unavailable.or_else(|| {
-            (source.source == Source::PlatformAddress)
-                .then(|| {
-                    address_refusal(
-                        cx.wallet(),
-                        &typed,
-                        resolved_name.as_ref(),
-                        amount,
-                        source.fee,
-                    )
-                })
-                .flatten()
+            platform_address_refusal(cx, source, &typed, resolved_name.as_ref(), amount)
         });
         // BUG-142 AC-142-2: within the balance, but not within what can be signed for now.
         let mut unsignable_short = false;
         let unavailable = unavailable.or_else(|| {
-            let unsignable = fees.core_unsignable;
-            let amount = amount.filter(|_| source.source == Source::Core && unsignable > 0)?;
-            let spendable = source.duffs - unsignable;
-            (amount <= source.duffs && amount.saturating_add(source.fee) > spendable).then(|| {
-                unsignable_short = true;
-                format!(
-                    tr!("Not enough to spend: {amount} of the balance can't be spent yet."),
-                    amount = crate::format::balance(unsignable)
-                )
-            })
+            let refusal = unsignable_refusal(&fees, source, amount);
+            unsignable_short = refusal.is_some();
+            refusal
         });
-        // Credits to the wallet's own identity would only cost the fee.
-        let to_self = all[form.source].source == Source::Credits
-            && resolved_name.as_ref().is_some_and(|n| {
-                cx.wallet()
-                    .identity
-                    .as_ref()
-                    .is_some_and(|i| i.id == n.identity_id)
-            });
-        let target_known = matches!(to, Recipient::Name(_) | Recipient::Address)
-            && !to_self
-            && address_problem.is_none();
-        let name_problem = match &to {
-            Recipient::NameProblem(e) => Some(name_problem(e)),
-            _ => None,
+        let terms = RecipientTerms {
+            all,
+            source,
+            to: &to,
+            typed: &typed,
+            resolved_name: resolved_name.as_ref(),
+            no_address_problem: address_problem.is_none(),
+            typed_address,
         };
-        let checking = matches!(to, Recipient::Checking);
-        // Core pays a name only as a DashPay contact: to the addresses its answer to our request
-        // gave us. Until then the form explains and offers the request instead of an amount.
-        let contact_fee = cx.wallet().fees.contact_request;
-        let contact_reserve = super::super::contacts::reserve_warning(cx.wallet());
-        let not_contact = all[form.source].source == Source::Core
-            && resolved_name
-                .as_ref()
-                .is_some_and(|n| n.contact != Some(ContactState::Established));
-        let recipient_label = form.recipient.trim().to_string();
-        // The address book: Core addresses the person named, to pick or to keep.
-        let book = cx.wallet().address_book.clone();
-        let address_ok =
-            typed_address && form.previewed == typed && matches!(&form.preview, Some(Ok(_)));
-        // The summary names the recipient only once it is one (BUG-39 №5), short (BUG-32).
-        let known = match &to {
-            Recipient::Name(_) => true,
-            Recipient::Address => {
-                looks_like_address(&typed) && (source.source != Source::Core || address_ok)
-            }
-            _ => false,
-        };
-        let summary_to = summary_recipient(&typed, known);
-        // The note, last in the summary (AC-D1); as it was when the frame began.
-        let summary_note = form.note_to_send();
-        // Nothing to keep in the address book: it is this wallet's own (BUG-39 №9).
-        let own = own_address(cx.wallet(), &typed);
-        // The kind of the last payment signed, for its answer: "To" may be cleared or new by then.
-        let sent_to = form.sent_to.trim().to_string();
-        let address_card = AddressCard::of(cx.wallet());
-        let own_platform_address = cx.wallet().platform_address.clone();
-        let fills_address = if cx.wallet().identity.is_some() {
-            Source::Credits
-        } else {
-            Source::Pool
-        };
-        let address_foreign_name = source.source == Source::PlatformAddress
-            && resolved_name
-                .as_ref()
-                .is_some_and(|n| !cx.wallet().identities.iter().any(|i| i.id == n.identity_id));
+        let r = recipient_view(cx, form, terms);
         FormView {
             many_allowed: false,
             many: None,
@@ -438,10 +242,14 @@ impl<'a> FormView<'a> {
             fees,
             coin_plan,
             coins_chosen: form.coins.chosen.len(),
-            address_card,
-            own_platform_address,
-            fills_address,
-            address_foreign_name,
+            address_card: AddressCard::of(cx.wallet()),
+            own_platform_address: cx.wallet().platform_address.clone(),
+            fills_address: if cx.wallet().identity.is_some() {
+                Source::Credits
+            } else {
+                Source::Pool
+            },
+            address_foreign_name: r.address_foreign_name,
             all,
             source,
             core_as_of,
@@ -457,25 +265,24 @@ impl<'a> FormView<'a> {
             pool_to_name,
             fund_own,
             resolved_name,
-            to_self,
-            target_known,
-            name_problem,
-            checking,
-            contact_fee,
-            contact_reserve,
-            not_contact,
-            recipient_label,
-            book,
-            address_ok,
+            to_self: r.to_self,
+            target_known: r.target_known,
+            name_problem: r.name_problem,
+            checking: r.checking,
+            contact_fee: r.contact_fee,
+            contact_reserve: r.contact_reserve,
+            not_contact: r.not_contact,
+            recipient_label: r.recipient_label,
+            book: r.book,
+            address_ok: r.address_ok,
             fee_row,
-            own,
-            summary_to,
-            summary_note,
-            sent_to,
+            own: r.own,
+            summary_to: r.summary_to,
+            summary_note: r.summary_note,
+            sent_to: r.sent_to,
         }
     }
 }
-
 /// The form's card: where from, to whom, how much, and the answer to the last payment.
 pub(super) fn form_card(
     ui: &mut Ui,
@@ -668,19 +475,12 @@ fn source_cards(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView) 
             }
         });
         if let Some(caption) = sources_caption(core_as_of, core_as_of_line.as_deref(), all) {
-            ui.add(crate::components::para(
-                &caption,
-                12.0,
-                Weight::Regular,
-                p.muted,
-            ));
+            ui.add(crate::components::muted_para(&p, &caption, 12.0));
         }
         // «Mixed»: why it gives no change and pays only Core, where the source is chosen (the
         // designer, S1): a plain line, not a banner at the bottom of the form.
         if let Some(s) = all.get(form.source).filter(|s| s.source == Source::Mixed) {
-            ui.add(
-                crate::components::para(s.note, 12.0, Weight::Regular, p.muted).line_height(18.0),
-            );
+            ui.add(crate::components::muted_para(&p, s.note, 12.0).line_height(18.0));
         }
     });
 }
@@ -697,24 +497,14 @@ fn recipient_state(
     // The other network's Platform address: said under the field, before the core refuses it.
     if let Some(why) = wrong_network_line(&form.recipient, crate::context::network()) {
         let p = a.p;
-        ui.add(crate::components::para(
-            &why,
-            12.0,
-            Weight::Regular,
-            p.danger,
-        ));
+        ui.add(crate::components::danger_para(&p, &why, 12.0));
     }
     // From «Mixed» to a name or to Platform: the reason is about the recipient (S2).
     if v.mixed_to_recipient
         && let Some(why) = v.unavailable.as_deref()
     {
         let p = a.p;
-        ui.add(crate::components::para(
-            why,
-            12.0,
-            Weight::Regular,
-            p.danger,
-        ));
+        ui.add(crate::components::danger_para(&p, why, 12.0));
     }
     // Said once, right under the recipient, not under the amount (BUG-112).
     if v.pool_to_name
@@ -781,12 +571,7 @@ fn recipient_lines(
         }
         // BUG-231 R-1: a contact that cannot be paid by DashPay now, under its name.
         if let Some(why) = &address_problem {
-            ui.add(crate::components::para(
-                why,
-                12.0,
-                Weight::Regular,
-                p.danger,
-            ));
+            ui.add(crate::components::danger_para(&p, why, 12.0));
         }
     } else if checking {
         ui.ctx()
@@ -797,20 +582,14 @@ fn recipient_lines(
         let color = if *typo { p.danger } else { p.muted };
         ui.label(txt(why, 12.0, Weight::Regular, color));
     } else if let Some(why) = &address_problem {
-        ui.add(crate::components::para(
-            why,
-            12.0,
-            Weight::Regular,
-            p.danger,
-        ));
+        ui.add(crate::components::danger_para(&p, why, 12.0));
     }
     if all[form.source].source == Source::Core {
         if own && address_ok {
-            ui.add(crate::components::para(
+            ui.add(crate::components::muted_para(
+                &p,
                 tr!("This is an address of this wallet: the money stays yours, only the fee goes."),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
         }
         address_book(ui, a, form, book, address_ok && !own, &mut asked.commands);
@@ -895,9 +674,7 @@ fn contact_first(
                 action
             };
             let ready = !form.contact_flow.waiting() && form.contact_flow.password.ready(ask);
-            if button_enabled(ui, a, &label, ButtonKind::Primary, None, ready).clicked()
-                || (entered && ready)
-            {
+            if primary_if(ui, a, &label, ready).clicked() || (entered && ready) {
                 if name.contact == Some(ContactState::Incoming) {
                     asked.open_contacts = true;
                 } else {
@@ -984,21 +761,15 @@ fn amount_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView) {
         {
             if v.unsignable_short {
                 // It wraps at 800 and in Arabic: in reading order (BUG-119).
-                ui.add(crate::components::para(
-                    why,
-                    12.0,
-                    Weight::Regular,
-                    p.danger,
-                ));
+                ui.add(crate::components::danger_para(&p, why, 12.0));
             } else {
-                ui.add(crate::components::para(why, 12.0, Weight::Regular, p.muted));
+                ui.add(crate::components::muted_para(&p, why, 12.0));
             }
         } else if let Some(problem) = problem {
-            ui.add(crate::components::para(
+            ui.add(crate::components::danger_para(
+                &p,
                 &amount_problem_text(problem, source.fee, source.withdrawal),
                 12.0,
-                Weight::Regular,
-                p.danger,
             ));
         }
         // BUG-142 AC-142-1: why «Max» is less than the balance, from Core only, while nothing else
@@ -1008,27 +779,21 @@ fn amount_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView) {
             && unavailable.is_none()
             && problem.is_none()
         {
-            ui.add(crate::components::para(
+            ui.add(crate::components::muted_para(
+                &p,
                 &unsignable_hint(v.fees.core_unsignable),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
         }
         // By which rate (frames 1–3), «Fiat rate» on only (R-1).
         if let Some(line) = super::currency::field_line(form, rate, v.amount) {
-            ui.add(crate::components::para(
-                &line,
-                12.0,
-                Weight::Regular,
-                p.muted,
-            ));
+            ui.add(crate::components::muted_para(&p, &line, 12.0));
         }
         // FEAT-0015 stage 2 (frame 14): the funding's fees in one line, as its review counts them.
         if v.fund_own
             && let Some(amount) = v.amount
         {
-            let spendable = (v.source.duffs - v.fees.core_unsignable).max(0);
+            let spendable = v.fees.core_sendable(v.source.duffs);
             let fees = match evolite_api::address_fund::fund_plan(amount, false, spendable, &v.fees)
             {
                 Ok(plan) => plan.on_top + plan.core_fee,
@@ -1038,7 +803,7 @@ fn amount_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView) {
                 ui,
                 &p,
                 tr!("Core fee + processing on Platform"),
-                &format!("≈ {}", crate::format::amount(fees)),
+                &amount_as(fees, Precision::About),
                 crate::theme::mono(13.0, Weight::Medium),
             );
         }
@@ -1219,11 +984,9 @@ fn address_notice(ui: &mut Ui, a: &mut Assets, v: &FormView) {
         AddressMove::Withdraw => {
             let fee = v.source.fee;
             match v.amount {
-                Some(amount) if fee.saturating_mul(10) > amount => notice(
+                Some(amount) if fee.saturating_mul(10) > amount => error_notice(
                     ui,
                     a,
-                    "warning",
-                    p.danger,
                     &format!(
                         tr!(
                             "A withdrawal to Core costs ≈ {}: that is {}% of the amount. It is cheaper to move it to an identity or the private pool first."
@@ -1231,6 +994,7 @@ fn address_notice(ui: &mut Ui, a: &mut Assets, v: &FormView) {
                         crate::format::amount(fee),
                         (fee.saturating_mul(100) / amount.max(1)).max(1)
                     ),
+                    None,
                 ),
                 _ => notice(
                     ui,
@@ -1312,11 +1076,10 @@ fn send_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView, aske
     };
     if form.waiting > 0 {
         ui.add(
-                    crate::components::para(
+                    crate::components::muted_para(
+                        &p,
                         tr!("The payment awaits the network's answer: it is in the history as “Sending”, and the answer will come. The form is free for the next one."),
                         12.0,
-                        Weight::Regular,
-                        p.muted,
                     ),
                 );
     }
@@ -1356,12 +1119,7 @@ fn send_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView, aske
             }
         });
         if let Some(missing) = missing {
-            ui.add(crate::components::para(
-                missing,
-                12.0,
-                Weight::Regular,
-                p.muted,
-            ));
+            ui.add(crate::components::muted_para(&p, missing, 12.0));
         }
         return;
     }
@@ -1408,28 +1166,20 @@ fn send_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView, aske
         }
     });
     if let Some(missing) = missing {
-        ui.add(crate::components::para(
-            missing,
-            12.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        ui.add(crate::components::muted_para(&p, missing, 12.0));
     }
 }
 
 /// The network's answer to the last payment.
 fn payment_answer(ui: &mut Ui, a: &mut Assets, form: &SendForm, v: &FormView) {
-    let p = a.p;
     let source = v.source;
     let sent_to = &v.sent_to;
     let reveal = v.reveal;
     let answer = ui.scope(|ui| match &form.result {
                 // No clear answer from the network: the payment may have gone.
-                Some(Ok(sent)) if !sent.relayed => notice(
+                Some(Ok(sent)) if !sent.relayed => pending_notice(
                     ui,
                     a,
-                    "pending",
-                    p.muted,
                     &format!(
                         tr!("The payment was handed to the nodes, but the network has not confirmed it yet. Do not send it again: it may go through. In the history it is “Sending”.{}"),
                         if sent.txid.is_empty() {
@@ -1442,11 +1192,9 @@ fn payment_answer(ui: &mut Ui, a: &mut Assets, form: &SendForm, v: &FormView) {
                 // Credits: Platform proves the transition, there is no Core transaction.
                 Some(Ok(sent)) if sent.txid.is_empty() && source.source == Source::Pool => {
                     let withdrawal = !evolite_api::address::is_platform(sent_to, crate::context::network());
-                    notice(
+                    confirmed_notice(
                         ui,
                         a,
-                        "confirmed",
-                        p.accent,
                         if withdrawal {
                             tr!("Platform accepted the withdrawal from the pool. The money arrives at the Core address in a few blocks, when the masternodes pay it out.")
                         } else {
@@ -1462,11 +1210,9 @@ fn payment_answer(ui: &mut Ui, a: &mut Assets, form: &SendForm, v: &FormView) {
                 Some(Ok(sent)) if sent.txid.is_empty() => {
                     let withdrawal = !sent_to.starts_with('@')
                         && !evolite_api::address::is_platform(sent_to, crate::context::network());
-                    notice(
+                    confirmed_notice(
                         ui,
                         a,
-                        "confirmed",
-                        p.accent,
                         if withdrawal {
                             tr!("Platform accepted the credit withdrawal. The money arrives at the Core address in a few blocks, when the masternodes pay it out.")
                         } else {
@@ -1479,11 +1225,9 @@ fn payment_answer(ui: &mut Ui, a: &mut Assets, form: &SendForm, v: &FormView) {
                         },
                     )
                 }
-                Some(Ok(sent)) => notice(
+                Some(Ok(sent)) => confirmed_notice(
                     ui,
                     a,
-                    "confirmed",
-                    p.accent,
                     &format!(
                         tr!("Payment sent, the network accepted it. Fee {} · {}"),
                         crate::format::amount(sent.fee),
@@ -1491,7 +1235,7 @@ fn payment_answer(ui: &mut Ui, a: &mut Assets, form: &SendForm, v: &FormView) {
                     ),
                 ),
                 Some(Err(e @ CoreError::NotAvailable(_))) => {
-                    notice(ui, a, "info", p.muted, &send_error(e))
+                    info_notice(ui, a, &send_error(e))
                 }
                 Some(Err(e)) => crate::components::error_notice(ui, a, &send_error(e), crate::text::error_details(e).as_deref()),
                 None => {}
@@ -1511,7 +1255,7 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
     let fund = v
         .fund_own
         .then(|| {
-            let spendable = (source.duffs - v.fees.core_unsignable).max(0);
+            let spendable = v.fees.core_sendable(source.duffs);
             v.amount.and_then(|amount| {
                 evolite_api::address_fund::fund_plan(amount, false, spendable, &v.fees).ok()
             })
@@ -1527,7 +1271,7 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
     card(p, Margin::same(24)).show(ui, |ui| {
         ui.set_width(width);
             ui.spacing_mut().item_spacing.y = 14.0;
-            ui.label(txt(tr!("Summary"), 16.0, Weight::SemiBold, p.text));
+            ui.label(semibold_txt(p, tr!("Summary"), 16.0));
             let value = mono(13.0, Weight::Medium);
             let dash = |d: Option<i64>| d.map_or("—".into(), crate::format::amount);
             // From chosen coins: «Core · of 3 coins», never a promise that all go (AC-D1).
@@ -1586,7 +1330,7 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
                 None => (fee, about, left),
             };
             let fee_text = match fee {
-                Some(fee) if about => format!("≈ {}", crate::format::amount(fee)),
+                Some(fee) if about => amount_as(fee, Precision::About),
                 _ => dash(fee),
             };
             // From chosen coins the fee and the change are estimates: how many coins the wallet
@@ -1597,7 +1341,7 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
                         ui,
                         p,
                         tr!("Fee"),
-                        &format!("≈ {}", crate::format::amount(plan.fee)),
+                        &amount_as(plan.fee, Precision::About),
                         value.clone(),
                     );
                     if plan.change > 0 {
@@ -1605,7 +1349,7 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
                             ui,
                             p,
                             tr!("Change back"),
-                            &format!("≈ {}", crate::format::amount(plan.change)),
+                            &amount_as(plan.change, Precision::About),
                             value.clone(),
                         );
                     }
@@ -1639,7 +1383,11 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
             }
             divider(ui, p);
             ui.add(
-                crate::components::para(tr!("A payment cannot be undone. Before signing, evolite shows the recipient's address once more."), 12.0, Weight::Regular, p.muted).line_height(18.0),
+                crate::components::muted_para(
+                    p,
+                    tr!("A payment cannot be undone. Before signing, evolite shows the recipient's address once more."),
+                    12.0,
+                ).line_height(18.0),
             );
     });
 }
@@ -1647,7 +1395,7 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
 /// A small muted line on the right, under a row's value: an amount in the currency.
 pub(super) fn small_right(ui: &mut Ui, p: &crate::theme::Palette, line: &str) {
     ui.with_layout(Layout::top_down(Align::Max), |ui| {
-        ui.label(txt(line, 12.0, Weight::Regular, p.muted));
+        ui.label(muted_txt(p, line, 12.0));
     });
 }
 
