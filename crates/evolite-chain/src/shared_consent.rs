@@ -114,6 +114,27 @@ pub fn consent_hash(
     Ok(sha256d::Hash::from_engine(h))
 }
 
+/// Dash Core requires a compact signature with a canonical header and low S, recovered
+/// against the owner key of this exact share.
+pub(crate) fn signed_by(
+    hash: sha256d::Hash,
+    sig: &key_wallet::dashcore::ecdsa::EcdsaRecSignature,
+    owner: key_wallet::dashcore::PubkeyHash,
+) -> bool {
+    let bytes: &[u8] = sig.as_ref();
+    if !(27..=34).contains(&bytes[0]) {
+        return false;
+    }
+    let Ok(s) = dpp::secp256k1::ecdsa::Signature::from_compact(&bytes[1..]) else {
+        return false;
+    };
+    let mut low = s;
+    low.normalize_s();
+    low == s
+        && key_wallet::dashcore::sign_message::recover_pubkey(sig, hash)
+            .is_ok_and(|key| key.pubkey_hash() == owner)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

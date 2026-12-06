@@ -121,6 +121,8 @@ pub enum OfferRefused {
     MissingOutput,
     /// A share's consent signature is not in yet (or is empty).
     ConsentIncomplete,
+    /// A consent signature does not match the transaction and its share owner.
+    InvalidConsent,
     /// Our coins do not cover our share and change.
     Short,
     /// Our coins would pay more fee than agreed.
@@ -257,6 +259,16 @@ pub fn check_offer(
             fee,
             max: agreed.max_fee,
         });
+    }
+    let digest = crate::shared_consent::consent_hash(tx, payload)
+        .map_err(|_| OfferRefused::InvalidConsent)?;
+    if !terms
+        .shares
+        .iter()
+        .zip(&terms.join_sigs)
+        .all(|(share, sig)| crate::shared_consent::signed_by(digest, sig, share.owner_key_hash))
+    {
+        return Err(OfferRefused::InvalidConsent);
     }
     Ok(Checked {
         tx: tx.clone(),
@@ -428,6 +440,16 @@ mod tests {
         info
     }
 
+    fn consent_key(n: u8) -> dpp::secp256k1::SecretKey {
+        dpp::secp256k1::SecretKey::from_secret_bytes([n; 32]).unwrap()
+    }
+
+    fn owner(n: u8) -> key_wallet::dashcore::PubkeyHash {
+        key_wallet::dashcore::PubkeyHash::hash(
+            &dpp::secp256k1::PublicKey::from_secret_key(&consent_key(n)).serialize(),
+        )
+    }
+
     const COIN: u64 = 100_000_000;
 
     /// Our share as the wallet derives it: 250 DASH, refund to its address 5, owner key 0x21.
@@ -436,7 +458,7 @@ mod tests {
             amount: 250 * COIN as i64,
             script_refund: own_address(info, 5).script_pubkey(),
             script_reward: ScriptBuf::new(),
-            owner_key_hash: key_wallet::dashcore::PubkeyHash::from_byte_array([0x21; 20]),
+            owner_key_hash: owner(0x21),
         }
     }
 
@@ -448,7 +470,7 @@ mod tests {
                 &key_wallet::dashcore::PubkeyHash::from_byte_array([0x40; 20]),
             ),
             script_reward: ScriptBuf::new(),
-            owner_key_hash: key_wallet::dashcore::PubkeyHash::from_byte_array([0x41; 20]),
+            owner_key_hash: owner(0x41),
         }
     }
 
@@ -543,6 +565,23 @@ mod tests {
             max_fee: 1_000,
             height: 1_000,
         };
+        let mut tx = tx;
+        let mut payload = payload_mut(&mut tx).clone();
+        let hash = crate::shared_consent::consent_hash(&tx, &payload).unwrap();
+        payload.shared_collateral.as_mut().unwrap().join_sigs = [0x41, 0x21]
+            .map(|n| {
+                let sig = dpp::secp256k1::ecdsa::RecoverableSignature::sign_ecdsa_recoverable(
+                    dpp::secp256k1::Message::from_digest(hash.to_byte_array()),
+                    &consent_key(n),
+                );
+                let (id, compact) = sig.serialize_compact();
+                let mut raw = [0u8; 65];
+                raw[0] = 31 + u8::from(id);
+                raw[1..].copy_from_slice(&compact);
+                key_wallet::dashcore::ecdsa::EcdsaRecSignature::from(raw)
+            })
+            .to_vec();
+        *payload_mut(&mut tx) = payload;
         (tx, agreed)
     }
 
@@ -632,6 +671,15 @@ mod tests {
             check(&unconsented, &agreed),
             Some(OfferRefused::ConsentIncomplete)
         );
+
+        let mut swapped = tx.clone();
+        payload_mut(&mut swapped)
+            .shared_collateral
+            .as_mut()
+            .unwrap()
+            .join_sigs
+            .swap(0, 1);
+        assert_eq!(check(&swapped, &agreed), Some(OfferRefused::InvalidConsent));
 
         let mut dearer = agreed.clone();
         dearer.max_fee = 999;

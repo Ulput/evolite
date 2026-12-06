@@ -27,6 +27,8 @@ pub mod shared_collateral;
 pub mod shared_consent;
 pub mod shared_dissolve;
 pub mod shared_inputs;
+#[cfg(test)]
+mod shared_oracle_tests;
 pub mod shared_terms;
 mod spv;
 pub mod store;
