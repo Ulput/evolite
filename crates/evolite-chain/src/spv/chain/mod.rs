@@ -261,6 +261,97 @@ pub enum CreditPayee {
     Core(Address),
 }
 
+mod identity_transfer_status;
+
+/// Whether a failed identity payment can safely release its reservation.
+#[derive(Debug)]
+pub struct CreditSendError {
+    pub reason: String,
+    refused: bool,
+}
+
+impl CreditSendError {
+    fn before_submission(reason: String) -> Self {
+        Self {
+            reason,
+            refused: true,
+        }
+    }
+
+    /// Classify only the SDK answer returned by this identity's own transfer.
+    pub fn identity_transfer(payer: &Identifier, error: dash_sdk::Error) -> Self {
+        if let Some(
+            refusal @ platform_wallet::PlatformWalletError::InsufficientIdentityCredits {
+                identity_id,
+                ..
+            },
+        ) = platform_wallet::error::promote_identity_insufficient_balance(&error)
+            && identity_id == *payer
+        {
+            return Self::from(refusal);
+        }
+        Self {
+            reason: error.to_string(),
+            refused: false,
+        }
+    }
+
+    pub fn refused(&self) -> bool {
+        self.refused
+    }
+}
+
+impl From<platform_wallet::PlatformWalletError> for CreditSendError {
+    fn from(error: platform_wallet::PlatformWalletError) -> Self {
+        // Only a typed consensus refusal establishes that the transfer did not execute.
+        // Even WalletNotFound may arise while the SDK updates the wallet after the write.
+        let refused = matches!(
+            error,
+            platform_wallet::PlatformWalletError::InsufficientIdentityCredits { .. }
+        );
+        Self {
+            reason: error.to_string(),
+            refused,
+        }
+    }
+}
+
+#[cfg(test)]
+mod credit_send_error_tests {
+    use super::*;
+    use platform_wallet::PlatformWalletError;
+
+    #[test]
+    fn only_the_original_consensus_balance_refusal_of_this_payer_is_definitive() {
+        use dpp::consensus::state::identity::IdentityInsufficientBalanceError;
+        let payer = Identifier::new([1; 32]);
+        let balance_error = |id| {
+            let refusal = IdentityInsufficientBalanceError::new(id, 1, 2);
+            dash_sdk::Error::Protocol(dpp::ProtocolError::ConsensusError(Box::new(refusal.into())))
+        };
+        assert!(CreditSendError::identity_transfer(&payer, balance_error(payer)).refused());
+        for error in [
+            balance_error(Identifier::new([2; 32])),
+            dash_sdk::Error::StateTransitionResultUnconfirmed(Box::new(balance_error(payer))),
+            dash_sdk::Error::Generic("identity has insufficient credits".into()),
+        ] {
+            assert!(!CreditSendError::identity_transfer(&payer, error).refused());
+        }
+    }
+
+    #[test]
+    fn only_a_known_refusal_allows_another_identity_payment() {
+        assert!(CreditSendError::before_submission("signer unavailable".into()).refused());
+        for error in [
+            PlatformWalletError::InvalidIdentityData(newer_protocol_error_text(16, 15)),
+            PlatformWalletError::InvalidIdentityData("Proof verification error".into()),
+            PlatformWalletError::WalletNotFound("wallet".into()),
+        ] {
+            assert!(!CreditSendError::from(error).refused());
+        }
+    }
+}
+
 /// How many times a top-up's lock is sent again as a new transition when the network answers
 /// "already in the cache" ([`is_cached_duplicate`]).
 const SAME_TRANSITION_RETRIES: u16 = 2;
@@ -1366,15 +1457,18 @@ impl Chain {
         me: &Identifier,
         to: CreditPayee,
         credits: u64,
-    ) -> Result<(), String> {
-        let (from, signer) = Self::signing(wallet, keys, me).await?;
+    ) -> Result<(), CreditSendError> {
+        let (from, signer) = Self::signing(wallet, keys, me)
+            .await
+            .map_err(CreditSendError::before_submission)?;
         let id = from.id();
         let identities = wallet.identity();
         match to {
-            CreditPayee::Identity(to) => identities
-                .transfer_credits_with_external_signer(&id, &to, credits, &signer, None)
-                .await
-                .map_err(|e| e.to_string())?,
+            CreditPayee::Identity(to) => {
+                identities
+                    .transfer_credits_with_external_signer(&id, &to, credits, &signer, None)
+                    .await?
+            }
             CreditPayee::Platform(address) => identities
                 .transfer_credits_to_addresses_with_external_signer(
                     &id,
@@ -1383,12 +1477,12 @@ impl Chain {
                     None,
                 )
                 .await
-                .map(|_| ())
-                .map_err(|e| e.to_string())?,
-            CreditPayee::Core(address) => identities
-                .withdraw_credits_with_external_signer(&id, credits, &address, &signer, None)
-                .await
-                .map_err(|e| e.to_string())?,
+                .map(|_| ())?,
+            CreditPayee::Core(address) => {
+                identities
+                    .withdraw_credits_with_external_signer(&id, credits, &address, &signer, None)
+                    .await?
+            }
         }
         let _ = identities.refresh_identity(&id).await;
         Ok(())

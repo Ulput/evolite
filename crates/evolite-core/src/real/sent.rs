@@ -121,20 +121,33 @@ where
     R: FnOnce() -> F,
     F: Future<Output = Option<S>>,
 {
-    let mut task = tokio::spawn(send);
-    // The waiting has a deadline, the send none: past it the task goes on (p. 2).
-    match tokio::time::timeout(wait, &mut task).await {
-        Ok(Ok(Ok(done))) => return Outcome::Done(done),
-        Ok(Ok(Err(e))) if refused(&e) => return Outcome::Refused(e),
-        // An error after it may have gone out, or a panic of the send: where it stopped is not
-        // known.
-        Ok(Ok(Err(_))) | Ok(Err(_)) => {}
-        Err(_) => crate::diag::platform_failed("send_wait", "Late"),
-    }
-    let late = (!task.is_finished()).then_some(task);
+    let late = match own_answer(send, wait, refused).await {
+        Ok(done) => return Outcome::Done(done),
+        Err(NoAnswer::Refused(error)) => return Outcome::Refused(error),
+        Err(NoAnswer::Unclear(late)) => late,
+    };
     match reread().await {
         Some(state) if shows(&state) => Outcome::Shown(state),
         _ => Outcome::Unclear { late },
+    }
+}
+
+/// Wait for the submitted transition itself. Preserve its handle on timeout so even an
+/// answer arriving just after the deadline can still settle this request.
+pub(in crate::real) async fn own_answer<T: Send + 'static, E: Send + 'static>(
+    send: impl Future<Output = Result<T, E>> + Send + 'static,
+    wait: Duration,
+    refused: impl FnOnce(&E) -> bool,
+) -> Result<T, NoAnswer<T, E>> {
+    let mut task = tokio::spawn(send);
+    match tokio::time::timeout(wait, &mut task).await {
+        Ok(Ok(Ok(done))) => Ok(done),
+        Ok(Ok(Err(e))) if refused(&e) => Err(NoAnswer::Refused(e)),
+        Ok(Ok(Err(_)) | Err(_)) => Err(NoAnswer::Unclear(None)),
+        Err(_) => {
+            crate::diag::platform_failed("send_wait", "Late");
+            Err(NoAnswer::Unclear(Some(task)))
+        }
     }
 }
 
@@ -452,6 +465,8 @@ pub(in crate::real) struct Pending {
     ticket: u64,
     /// Its send still runs past the wait (BUG-205: nothing of it is repeated meanwhile).
     running: bool,
+    /// A bounded proof poll ended with its recovery record still on disk.
+    parked: bool,
     /// When its send ended, for [`QUIET`].
     ended: Option<std::time::Instant>,
     /// BUG-243 (7): when a read past its quiet first showed nothing landed.
@@ -484,6 +499,7 @@ impl Pending {
             acting,
             ticket: 0,
             running: false,
+            parked: false,
             ended: None,
             no_since: None,
             held: None,
@@ -544,9 +560,61 @@ pub(in crate::real) struct Unclear(
     Arc<std::sync::Mutex<(u64, Vec<Pending>)>>,
     /// The History keys of the payments whose send is running now ([`super::held::Flight`]).
     Arc<std::sync::Mutex<Vec<String>>>,
+    Option<std::sync::Weak<()>>,
 );
 
 impl Unclear {
+    /// Background proof reads belong to this opening of the wallet.
+    pub(in crate::real) fn for_wallet() -> (Self, Arc<()>) {
+        let owner = Arc::new(());
+        (
+            Self(
+                Default::default(),
+                Default::default(),
+                Some(Arc::downgrade(&owner)),
+            ),
+            owner,
+        )
+    }
+
+    pub(in crate::real) fn wallet_open(&self) -> bool {
+        self.2.as_ref().is_none_or(|owner| owner.strong_count() > 0)
+    }
+
+    /// Reuse a parked ticket so that the original send's late answer still finds it.
+    pub(in crate::real) fn restore_payment(&self, mut pending: Pending) -> Option<u64> {
+        let mut held = self.held();
+        if let Some(old) = held.1.iter_mut().find(|p| p.line == pending.line) {
+            if !old.parked {
+                return None;
+            }
+            old.parked = false;
+            old.held = pending.held;
+            old.before = pending.before;
+            return Some(old.ticket);
+        }
+        held.0 += 1;
+        pending.ticket = held.0;
+        held.1.push(pending);
+        Some(held.0)
+    }
+
+    pub(in crate::real) fn actively_checks(&self, key: &str) -> bool {
+        self.held()
+            .1
+            .iter()
+            .any(|p| p.line.as_deref() == Some(key) && !p.parked)
+    }
+
+    fn park_payment(&self, ticket: u64) {
+        if let Some(p) = self.held().1.iter_mut().find(|p| p.ticket == ticket) {
+            p.parked = true;
+            p.held = None;
+            p.running = false;
+            p.ended = Some(std::time::Instant::now());
+        }
+    }
+
     fn held(&self) -> std::sync::MutexGuard<'_, (u64, Vec<Pending>)> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -740,9 +808,9 @@ impl Unclear {
     /// and both could land).
     pub(in crate::real) fn forget(&self) {
         // FEAT-0066: a held payment is judged by proofs, not by a quiet: kept until they decide.
-        self.held()
-            .1
-            .retain(|p| p.running || p.held.is_some() || p.quiet_for().is_some_and(|q| q < QUIET));
+        self.held().1.retain(|p| {
+            p.parked || p.running || p.held.is_some() || p.quiet_for().is_some_and(|q| q < QUIET)
+        });
     }
 
     /// FEAT-0066: the held payment of `ticket` judged no more — the proofs cannot decide it
@@ -848,6 +916,7 @@ impl Unclear {
                 }
             };
             let mut resends = 0;
+            let protected = kept.as_ref().is_some_and(|k| k.record.guards_credit());
             for round in 0..JUDGE_ROUNDS {
                 if round > 0 {
                     tokio::time::sleep(every).await;
@@ -864,8 +933,14 @@ impl Unclear {
                     left();
                     return;
                 };
+                if !unclear.wallet_open() {
+                    return;
+                }
                 let judged = side.judge(held, pending.before).await;
                 let _settling = pending.settlement.lock().await;
+                if !unclear.wallet_open() {
+                    return;
+                }
                 if !unclear.waits_ticket(ticket) || !still() {
                     left();
                     return;
@@ -876,6 +951,12 @@ impl Unclear {
                     judged,
                     Judged::NotDone | Judged::UnclearWhich | Judged::Unsupported
                 );
+                if protected && matches!(judged, Judged::UnclearWhich | Judged::Unsupported) {
+                    if held.poll_only() {
+                        continue;
+                    }
+                    break;
+                }
                 if decides && !mine() {
                     left();
                     return;
@@ -901,7 +982,7 @@ impl Unclear {
                         None => Some(evolite_api::Settled::Done),
                     },
                     Judged::MayLand => {
-                        if resends < RESENDS {
+                        if !held.poll_only() && resends < RESENDS {
                             resends += 1;
                             crate::diag::platform_failed("credits_resend", "Sent");
                             side.resend(held).await;
@@ -932,12 +1013,18 @@ impl Unclear {
                 left();
                 return;
             }
-            // Past every round: not decided; the old rule from now.
-            if !mine() {
-                left();
+            if !unclear.wallet_open() {
                 return;
             }
-            unclear.unhold(ticket);
+            if protected {
+                unclear.park_payment(ticket);
+            } else {
+                if !mine() {
+                    left();
+                    return;
+                }
+                unclear.unhold(ticket);
+            }
             not_checked(&journal, key.as_deref());
             let _ = out.send(Event::Settled {
                 id: payment,
@@ -1176,6 +1263,41 @@ mod tests {
     }
 
     /// BUG-205: what a token read shows of each kind of write.
+    #[test]
+    fn closing_a_wallet_stops_its_background_proof_reads() {
+        let (old, owner) = Unclear::for_wallet();
+        let background = old.clone();
+        let (new, _new_owner) = Unclear::for_wallet();
+        assert!(background.wallet_open());
+        drop(owner);
+        assert!(!background.wallet_open());
+        assert!(new.wallet_open());
+    }
+
+    #[test]
+    fn a_parked_payment_resumes_on_its_original_ticket_once() {
+        let unclear = Unclear::default();
+        let signed = Arc::new(
+            super::super::held::tests::record("held:resume")
+                .held
+                .held()
+                .unwrap(),
+        );
+        let pending = || {
+            Pending::new("me".into(), Watch::Credits, None, None, None)
+                .holding(signed.clone())
+                .with_line("held:resume".into(), None)
+        };
+        let ticket = unclear.restore_payment(pending()).unwrap();
+        assert!(unclear.restore_payment(pending()).is_none());
+        unclear.park_payment(ticket);
+        unclear.forget();
+        assert!(!unclear.actively_checks("held:resume"));
+        assert!(unclear.has_line("held:resume"));
+        assert_eq!(unclear.restore_payment(pending()), Some(ticket));
+        assert!(unclear.actively_checks("held:resume"));
+    }
+
     #[test]
     fn a_token_read_shows_a_write_past_its_bound() {
         assert!(TokenShows::BalanceAtMost(90).met(90));

@@ -144,9 +144,24 @@ fn shown(record: &PoolIdentityRecord) -> UnfinishedPoolIdentity {
     }
 }
 
-pub(in crate::real) fn read_record(path: &std::path::Path) -> Option<PoolIdentityRecord> {
-    let bytes = evolite_local::json_file::read(path).ok()?;
-    serde_json::from_slice(&bytes).ok()
+fn read_record(path: &std::path::Path) -> std::io::Result<Option<PoolIdentityRecord>> {
+    let result = match evolite_local::json_file::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidData)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    };
+    result.inspect_err(|error| evolite_common::diag::storage_failed(path, "read", error))
+}
+
+/// A refund still needs its pool record, but no longer reserves the identity slot.
+fn creation_blocked(path: &std::path::Path, from_pool: bool) -> bool {
+    match read_record(path) {
+        Ok(None) => false,
+        Ok(Some(record)) => !record.not_delivered && (from_pool || record.refused.is_none()),
+        Err(_) => true,
+    }
 }
 
 /// r1 Must 2: the refusal address's credits before sending, from a proved read; a read that
@@ -185,8 +200,7 @@ impl Real {
     /// A creation from the pool is waiting for its outcome: its slot may hold the identity
     /// Platform has not answered for, so no other creation takes a slot meanwhile.
     pub(in crate::real) fn pool_identity_waiting(&self) -> bool {
-        read_record(&self.paths.pool_identity.clone())
-            .is_some_and(|r| r.refused.is_none() && !r.not_delivered)
+        creation_blocked(&self.paths.pool_identity, false)
     }
 
     /// FEAT-0048 UC-3, UC-4: the creation from the pool whose outcome is not known yet, or which
@@ -200,7 +214,7 @@ impl Real {
             return None;
         }
         let path = self.paths.pool_identity.clone();
-        let mut record = read_record(&path)?;
+        let mut record = read_record(&path).ok()??;
         if record.not_delivered {
             return Some(shown(&record));
         }
@@ -275,7 +289,12 @@ impl Real {
     /// returned, the wallet locked, or the pool not connected or busy.
     pub(in crate::real) fn shield_refund(&mut self) -> Result<(), CoreError> {
         let path = self.paths.pool_identity.clone();
-        if read_record(&path).and_then(|r| r.refused).is_none() {
+        if read_record(&path)
+            .ok()
+            .flatten()
+            .and_then(|r| r.refused)
+            .is_none()
+        {
             return Err(CoreError::NotAvailable(
                 tr!("Nothing was returned to put back into the pool").into(),
             ));
@@ -326,7 +345,7 @@ impl Real {
         }
         let path = self.paths.pool_identity.clone();
         // r1 Must 1: one proved not delivered gives way to a new creation.
-        if read_record(&path).is_some_and(|r| !r.not_delivered) {
+        if creation_blocked(&path, true) {
             return Err(CoreError::NotAvailable(
                 tr!("The identity from the pool is still being checked — wait for its outcome")
                     .into(),
@@ -456,7 +475,7 @@ impl Real {
                         // snapshot; otherwise the next unlock's search (or «Find») finds it.
                         Err(e @ pool::PoolError::Unconfirmed) => {
                             // r1 Must 1: what it left armed, while platform-wallet holds it.
-                            if let (Some(pending), Some(mut record)) = (
+                            if let (Some(pending), Ok(Some(mut record))) = (
                                 chain.pending_identity_create(&wallet).await,
                                 read_record(&path),
                             ) {
@@ -544,7 +563,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("evolite-pool-id-{}", std::process::id()));
         let path = Paths::new(root.clone(), "aaaa0001").pool_identity;
         assert!(path.starts_with(evolite_local::wallets::wallet_dir(&root, "aaaa0001")));
-        assert_eq!(read_record(&path), None);
+        assert_eq!(read_record(&path).unwrap(), None);
         let record = PoolIdentityRecord {
             slot: 3,
             exit: 3_000_000,
@@ -557,8 +576,36 @@ mod tests {
             not_delivered: false,
         };
         write_record(&path, &record).unwrap();
-        assert_eq!(read_record(&path), Some(record));
+        assert_eq!(read_record(&path).unwrap(), Some(record));
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn creation_requires_a_readable_or_absent_record() {
+        let root =
+            std::env::temp_dir().join(format!("evolite-record-guard-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("record");
+        for from_pool in [false, true] {
+            assert!(!creation_blocked(&path, from_pool));
+        }
+        let damaged = b"{";
+        std::fs::write(&path, damaged).unwrap();
+        assert_eq!(
+            read_record(&path).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+        for from_pool in [false, true] {
+            assert!(creation_blocked(&path, from_pool));
+            assert!(creation_blocked(&root, from_pool));
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), damaged);
+        assert!(read_record(&root).is_err());
+        write_record(&path, &record(0, Some(99))).unwrap();
+        assert!(!creation_blocked(&path, false));
+        assert!(creation_blocked(&path, true));
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(root).unwrap();
     }
 
     fn record(before: u64, refused: Option<u64>) -> PoolIdentityRecord {

@@ -251,86 +251,76 @@ fn every_site_guards_before_its_write_and_keeps_what_it_did_not_see() {
     );
 }
 
-/// BUG-363: one payment of credits by the one rule, over the real `sent::run` and `Unclear`:
-/// the payer's balance `before`, the send ending with `error` after it went out (`None`: done),
-/// the balance read again `now`. Returns the payment's answer and whether a repeat now is held.
+/// Exercise the same send classification and repeat guard used for identity payments.
 async fn credits_payment(
     unclear: &sent::Unclear,
-    before: u64,
-    error: Option<&'static str>,
-    now: u64,
+    error: Option<platform_wallet::PlatformWalletError>,
 ) -> (Result<(), CoreError>, bool) {
-    const AMOUNT: u64 = 2_000;
     if unclear.credits_on_their_way("me") {
         return (Err(sent::payment_on_its_way()), true);
     }
     let send = async move {
         match error {
-            Some(e) => Err(e.to_owned()),
+            Some(e) => Err(chain::CreditSendError::from(e)),
             None => Ok(()),
         }
     };
-    let outcome = sent::run(
-        send,
-        sent::SEND_WAIT,
-        |e: &String| sent::refused_before(e),
-        || async move { Some(now) },
-        |now: &u64| sent::credits_down(Some(before), *now, AMOUNT),
-    )
-    .await;
-    let answer = match outcome {
-        sent::Outcome::Done(()) | sent::Outcome::Shown(_) => Ok(()),
-        sent::Outcome::Refused(e) => Err(crate::real::platform_failure(e)),
-        sent::Outcome::Unclear { late } => Err(unclear.not_known(
-            sent::Pending::new(
-                "me".into(),
-                sent::Watch::Credits,
-                None,
-                Some(before),
-                Some("me".into()),
-            ),
-            late,
-            std::sync::Arc::new(journal::Journal::new(
-                std::env::temp_dir().join("evolite-test-bug363-unused.json"),
+    let answer =
+        match sent::own_answer(send, sent::SEND_WAIT, chain::CreditSendError::refused).await {
+            Ok(()) => Ok(()),
+            Err(sent::NoAnswer::Refused(e)) => Err(crate::real::platform_failure(e.reason)),
+            Err(sent::NoAnswer::Unclear(late)) => Err(unclear.not_known(
+                sent::Pending::new(
+                    "me".into(),
+                    sent::Watch::Credits,
+                    None,
+                    Some(10_000),
+                    Some("me".into()),
+                ),
+                late,
+                std::sync::Arc::new(journal::Journal::new(
+                    std::env::temp_dir().join("evolite-test-bug363-unused.json"),
+                )),
+                |(), p| async move {
+                    journal::Entry {
+                        identity: p.acting,
+                        ..Default::default()
+                    }
+                },
             )),
-            |(), p| async move {
-                journal::Entry {
-                    identity: p.acting,
-                    ..Default::default()
-                }
-            },
-        )),
-    };
+        };
     (answer, unclear.credits_on_their_way("me"))
 }
 
-/// BUG-363 (code review 2026-12-02 H1): a transfer of credits whose send timed out after it
-/// went out, the balance read again not lower — «not known» (`Unclear`), never «failed»; the
-/// person presses «Send» again: held, no second payment signed with the next nonce. The read
-/// showing the balance lower by the amount — done; a refusal before the send — failed, and a
-/// repeat may go. Mutants: the after-send error answered as failed; the guard removed; the read
-/// never showing it — red.
 #[tokio::test]
 async fn a_credits_payment_timed_out_after_its_send_is_unclear_and_not_repeated() {
     let unclear = sent::Unclear::default();
-    let timeout = Some("Timeout: request timed out after 30s");
-    let (first, held) = credits_payment(&unclear, 10_000, timeout, 10_000).await;
+    let timeout = Some(platform_wallet::PlatformWalletError::InvalidIdentityData(
+        "Timeout: request timed out after 30s".into(),
+    ));
+    let (first, held) = credits_payment(&unclear, timeout).await;
     assert_eq!(first, Err(CoreError::Unclear), "not known, not failed");
     assert!(held, "the repeat waits");
-    let (again, _) = credits_payment(&unclear, 10_000, None, 7_000).await;
+    let (again, _) = credits_payment(&unclear, None).await;
     assert!(
         matches!(again, Err(CoreError::PaymentOnItsWay)),
         "held, not paid again: {again:?}"
     );
 
     let shown = sent::Unclear::default();
-    let (done, held) = credits_payment(&shown, 10_000, timeout, 7_900).await;
-    assert_eq!(done, Ok(()), "the read shows it gone: done");
+    let (done, held) = credits_payment(&shown, None).await;
+    assert_eq!(done, Ok(()), "its own successful answer settles it");
     assert!(!held);
 
     let refused = sent::Unclear::default();
-    let not_enough = Some("Current credits balance 1 is not enough to pay 2 fee");
-    let (no, held) = credits_payment(&refused, 10_000, not_enough, 10_000).await;
+    let not_enough = Some(
+        platform_wallet::PlatformWalletError::InsufficientIdentityCredits {
+            identity_id: Identifier::new([1; 32]),
+            required: 2,
+            available: 1,
+        },
+    );
+    let (no, held) = credits_payment(&refused, not_enough).await;
     assert_eq!(no, Err(CoreError::NotEnough), "refused before it went out");
     assert!(!held, "a refusal holds nothing");
 }
@@ -356,26 +346,31 @@ fn payments_of_credits_guard_before_and_keep_what_they_do_not_know() {
         ".sign_credits(",
         "credits guard",
     );
-    // FEAT-0066: signed and kept first, then the kept bytes sent by the one rule.
     before(
         credits,
         ".sign_credits(",
+        "held::Flight::start_credit(",
+        "signed attempt recorded",
+    );
+    before(
+        credits,
+        "held::Flight::start_credit(",
         ".broadcast_held(",
-        "credits held",
+        "durable before broadcast",
     );
     before(
         credits,
         ".broadcast_held(",
-        "sent::run(",
-        "credits by the one rule",
+        "sent::own_answer(",
+        "only this attempt may confirm payment",
     );
-    before(credits, "sent::run(", "held::hold(", "credits kept");
     before(
         credits,
-        "held::Flight::start(",
-        ".broadcast_held(",
-        "credits on the disk before they go out",
+        "sent::own_answer(",
+        "held::hold(",
+        "unknown payment held",
     );
+    assert!(!credits.contains("sent::credits_down("));
     assert!(
         credits.contains("matches!(result, Ok(_) | Err(CoreError::Unclear))"),
         "credits: «being sent» dropped as refused"
@@ -572,10 +567,26 @@ fn held_payment() -> Arc<evolite_chain::outcome::Held> {
     })
 }
 
+fn held_address_payment() -> Arc<evolite_chain::outcome::Held> {
+    use dpp::state_transition::address_funds_transfer_transition::AddressFundsTransferTransition;
+    let mut held = held_payment();
+    let payment = Arc::make_mut(&mut held);
+    payment.transition = Arc::new(
+        dpp::state_transition::StateTransition::AddressFundsTransfer(
+            AddressFundsTransferTransition::V0(Default::default()),
+        ),
+    );
+    payment.payer =
+        evolite_chain::outcome::Payer::Addresses(vec![dpp::address_funds::PlatformAddress::P2pkh(
+            [1; 20],
+        )]);
+    held
+}
+
 /// A held payment answered `Unclear`, judged by `network` every millisecond: what was said,
 /// how many lines were written, and the `Unclear` it is kept in.
 fn settled_by(network: Arc<Network>, name: &str) -> (evolite_api::Settled, usize, sent::Unclear) {
-    let (said, lines, unclear, _) = settled_with(network, name, false);
+    let (said, lines, unclear, _) = settled_with(network, name, false, held_address_payment());
     (said, lines, unclear)
 }
 
@@ -585,6 +596,7 @@ fn settled_with(
     network: Arc<Network>,
     name: &str,
     late: bool,
+    signed: Arc<evolite_chain::outcome::Held>,
 ) -> (evolite_api::Settled, usize, sent::Unclear, usize) {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -605,7 +617,7 @@ fn settled_with(
             Some(10_000),
             Some("me".into()),
         )
-        .holding(held_payment());
+        .holding(signed);
         let late = late.then(|| tokio::spawn(async { Ok::<(), String>(()) }));
         let counted = lines.clone();
         let (ticket, unknown) = unclear.not_known_ticket(pending, late, journal.clone(), {
@@ -667,7 +679,12 @@ fn settled_with(
 #[test]
 fn a_late_success_settles_a_held_payment_once() {
     use evolite_chain::outcome::Judged::*;
-    let (said, lines, unclear, more) = settled_with(Network::answering(&[Checking]), "late", true);
+    let (said, lines, unclear, more) = settled_with(
+        Network::answering(&[Checking]),
+        "late",
+        true,
+        held_payment(),
+    );
     assert_eq!(said, evolite_api::Settled::Done);
     assert_eq!(lines, 1, "its line once");
     assert_eq!(more, 0, "said once");
@@ -686,12 +703,22 @@ fn a_held_payment_is_sent_again_as_it_is_until_proved_done() {
     assert_eq!(lines, 1, "its line once");
     let resent = network.resent.lock().unwrap();
     assert_eq!(resent.len(), 2);
-    let first = held_payment();
+    let first = held_address_payment();
     assert!(
         resent.iter().all(|t| **t == *first.transition),
         "the very same transition"
     );
     assert!(!unclear.credits_on_their_way("me"), "settled: nothing held");
+}
+
+#[test]
+fn an_identity_transfer_with_a_free_nonce_polls_without_sending_again() {
+    use evolite_chain::outcome::Judged::*;
+    let network = Network::answering(&[MayLand, MayLand, Done]);
+    let (result, lines, _, _) = settled_with(network.clone(), "poll-only", false, held_payment());
+    assert_eq!(result, evolite_api::Settled::Done);
+    assert_eq!(lines, 1);
+    assert!(network.resent.lock().unwrap().is_empty());
 }
 
 /// FEAT-0066 AC-T 4: never more than RESENDS sends again; past every judgment, «not known» and
@@ -773,6 +800,7 @@ fn kept_payment(
     let file = Arc::new(held::File::new(dir.join("held-payments.json")));
     let journal = Arc::new(journal::Journal::new(dir.join("platform-history.json")));
     let record = held::Record {
+        intent: None,
         inputs_only: false,
         key: "held:1".into(),
         payer: "me".into(),
@@ -877,12 +905,19 @@ fn a_held_payment_survives_a_restart() {
 }
 
 /// What the proofs cannot decide stays in History — its payee and amount,
-/// «could not be checked» — and its record goes (the old rule from now). Mutant: the line left
+/// «could not be checked» — and an address payment returns to its normal quiet period. Mutant: the line left
 /// «being checked» — red.
 #[test]
 fn a_held_payment_not_checked_stays_in_history() {
     use evolite_chain::outcome::Judged::*;
-    let (dir, file, record, journal) = kept_payment("not-checked");
+    let (dir, file, mut record, journal) = kept_payment("not-checked");
+    record.payer = sent::ADDRESSES.into();
+    record.held = held_address_payment().kept().unwrap();
+    file.update(|records| {
+        records[0] = record.clone();
+        ((), true)
+    })
+    .unwrap();
     let unclear = sent::Unclear::default();
     let back = crate::real::held::hold_back(&unclear, &file, &journal);
     let said = judged_kept(
@@ -904,6 +939,26 @@ fn a_held_payment_not_checked_stays_in_history() {
     assert_eq!(shown.proof, evolite_api::Proof::NotChecked);
     assert!(!crate::real::held::kept(&file, "held:1"));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn restored_identity_payment_waits_for_its_result_after_unknown_answers() {
+    use evolite_chain::outcome::Judged::*;
+    let (dir, file, record, journal) = kept_payment("identity-poll");
+    let unclear = sent::Unclear::default();
+    let back = crate::real::held::hold_back(&unclear, &file, &journal);
+    let network = Network::answering(&[Unsupported, UnclearWhich, MayLand, Done]);
+    let result = judged_kept(
+        network.clone(),
+        &unclear,
+        back[0].0,
+        (file.clone(), record, journal.clone()),
+    );
+    assert_eq!(result, Some(evolite_api::Settled::Done));
+    assert!(network.resent.lock().unwrap().is_empty());
+    assert_eq!(journal.entries().len(), 1);
+    assert!(!crate::real::held::kept(&file, "held:1"));
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// A payment another judge already decided (the core's of before a
@@ -1082,8 +1137,7 @@ fn a_payment_whose_record_cannot_be_kept_is_not_sent() {
 
 /// A line «being checked» with no record (a History brought from a backup, which does not take
 /// the records) becomes «could not be checked» when the wallet is opened; one with its record
-/// stays. A record that cannot be read is taken out, its line «could not be checked». Mutants:
-/// the lines without records left as they are; the unreadable record left — red.
+/// stays. An unreadable identity transfer keeps its reservation and shows «could not be checked».
 #[test]
 fn a_line_being_checked_without_its_record_says_it_could_not_be_checked() {
     use crate::real::held;
@@ -1119,7 +1173,10 @@ fn a_line_being_checked_without_its_record_says_it_could_not_be_checked() {
         not_known,
         "unreadable: nothing can check it"
     );
-    assert!(!held::kept(&file, "held:5"), "the unreadable record gone");
+    assert!(
+        held::kept(&file, "held:5"),
+        "unreadable identity transfer still blocks a repeat"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

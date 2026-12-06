@@ -131,6 +131,7 @@ fn held_record(
     on_disk: evolite_chain::outcome::KeptHeld,
 ) -> held::Record {
     held::Record {
+        intent: None,
         key: held::line_key(),
         payer: sent::ADDRESSES.to_owned(),
         acting: None,

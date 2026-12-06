@@ -77,6 +77,7 @@ impl Real {
         let attempts =
             attempts::Attempts::read(&paths.root, index.wallets.iter().map(|r| r.id.as_str()));
         let tokens = ops::tokens::TokenState::new(&paths.tokens, &paths.root);
+        let (unclear, poll_lifetime) = sent::Unclear::for_wallet();
         Self {
             wallet,
             index,
@@ -187,7 +188,8 @@ impl Real {
             contacts: Vec::new(),
             name_search: Default::default(),
             identity_busy: Default::default(),
-            unclear: Default::default(),
+            unclear,
+            _poll_lifetime: poll_lifetime,
             held_file,
             address_busy: Arc::new(AtomicBool::new(false)),
             shown_address_inputs: Vec::new(),

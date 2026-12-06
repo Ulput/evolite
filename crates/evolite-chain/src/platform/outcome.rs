@@ -31,7 +31,7 @@ use dpp::state_transition::StateTransition;
 /// What a held payment does, for the read that proves it done.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
-    /// To an identity or a Platform address: proved by the sender's balance.
+    /// An outgoing transfer; only address inputs can be judged by their balance.
     Transfer,
     /// To Core: proved by its withdrawal document, whose id Drive makes from the nonce and the
     /// output script ([`withdrawal_document_id`]).
@@ -68,6 +68,15 @@ pub struct KeptHeld {
 }
 
 impl Held {
+    /// Re-submitting an identity transfer after a top-up could execute a payment the
+    /// person no longer expects. Its original signed transaction can only be observed.
+    pub fn poll_only(&self) -> bool {
+        matches!(
+            self.transition.as_ref(),
+            StateTransition::IdentityCreditTransfer(_)
+        )
+    }
+
     /// What is kept of it on the disk.
     pub fn kept(&self) -> Result<KeptHeld, String> {
         use dpp::serialization::PlatformSerializable;
@@ -391,7 +400,17 @@ impl crate::chain::Chain {
     /// before it). Never a write.
     pub async fn judge(&self, held: &Held, before: Option<u64>) -> Judged {
         use dash_sdk::platform::Fetch;
-        use dpp::identity::accessors::IdentityGettersV0;
+        use dpp::serialization::PlatformSerializable;
+        if held.poll_only() {
+            let Ok(bytes) = held.transition.serialize_to_bytes() else {
+                return Judged::Checking;
+            };
+            return match self.identity_transfer_execution(&bytes).await {
+                Some(true) => Judged::Done,
+                Some(false) => Judged::NotDone,
+                None => Judged::Checking,
+            };
+        }
         let Ok(sdk) = self.sdk().await else {
             return Judged::Checking;
         };
@@ -427,16 +446,9 @@ impl crate::chain::Chain {
                     Err(_) => None,
                 },
                 Effect::Transfer => match (before, &held.payer) {
-                    (Some(before), Payer::Identity(id)) => {
-                        dpp::identity::Identity::fetch_with_metadata(&sdk, *id, None)
-                            .await
-                            .ok()
-                            .and_then(|(identity, md)| {
-                                identity.map(|i| {
-                                    (md.height, seen_balance(before, i.balance(), held.amount))
-                                })
-                            })
-                    }
+                    // Another operation can debit the same identity. Its balance cannot
+                    // attribute a payment to this signed attempt.
+                    (_, Payer::Identity(_)) => Some((u64::MAX, Seen::Unclear)),
                     // Its inputs together, read with proof at one height.
                     (Some(before), Payer::Addresses(inputs)) => self
                         .inputs_credits_at_height(inputs)

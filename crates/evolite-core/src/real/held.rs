@@ -7,6 +7,7 @@
 //! judge that decides it ([`finish`]): only that one writes how it ended, so two judges of the
 //! same payment (one left running by the core of before a switch) never write it twice.
 
+use crate::real::ops::identity::credit_intent::CreditIntent;
 use crate::real::*;
 use evolite_chain::outcome::KeptHeld;
 use evolite_local::json_file;
@@ -58,6 +59,9 @@ pub(in crate::real) struct Record {
     /// Whether an address balance was measured over the signed inputs.
     #[serde(default)]
     pub(in crate::real) inputs_only: bool,
+    /// The canonical request guarded by this particular signed attempt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(in crate::real) intent: Option<CreditIntent>,
     pub(in crate::real) at: Timestamp,
     pub(in crate::real) what: journal::What,
     /// What the payee gets, in duffs.
@@ -99,6 +103,10 @@ pub(in crate::real) fn line_key() -> String {
 }
 
 impl Record {
+    pub(in crate::real) fn guards_credit(&self) -> bool {
+        self.intent.is_some() || self.payer != sent::ADDRESSES
+    }
+
     /// Its History line while it is judged: the payee and the amount, «being checked» — or,
     /// `not_known`, «could not be checked».
     pub(in crate::real) fn line(&self, not_known: bool) -> journal::Entry {
@@ -144,7 +152,51 @@ pub(in crate::real) struct Flight {
     key: String,
 }
 
+pub(in crate::real) fn write_refused() -> CoreError {
+    CoreError::NotAvailable(tr!("Nothing was sent: the data folder could not be written. Check the free space and the folder's rights.").into())
+}
+
 impl Flight {
+    /// Atomically reserve the request with its recovery data before broadcasting.
+    pub(in crate::real) fn start_credit(
+        file: &Arc<File>,
+        unclear: &sent::Unclear,
+        record: &mut Record,
+        intent: CreditIntent,
+    ) -> Result<Self, CoreError> {
+        intent.ensure_available(file)?;
+        // The key identifies this attempt, independently of other attempts with
+        // the same recipient and amount, even across a clock adjustment.
+        let mut nonce = [0; 16];
+        getrandom::fill(&mut nonce).map_err(|_| write_refused())?;
+        record.key = format!("held:{:032x}", u128::from_le_bytes(nonce));
+        record.intent = Some(intent.clone());
+        let flight = Self::track(file, unclear, &record.key);
+        let reserved = file
+            .update(|all| {
+                if intent.is_reserved_in(all) || all.iter().any(|r| r.key == record.key) {
+                    return (false, false);
+                }
+                all.push(record.clone());
+                (true, true)
+            })
+            .map_err(|_| write_refused())?;
+        if reserved {
+            Ok(flight)
+        } else {
+            Err(sent::payment_on_its_way())
+        }
+    }
+
+    fn track(file: &Arc<File>, unclear: &sent::Unclear, key: &str) -> Self {
+        unclear.fly(key);
+        Self {
+            file: file.clone(),
+            unclear: unclear.clone(),
+            key: key.to_owned(),
+        }
+    }
+
     /// Keeps `record` before its payment goes out. Not kept: nothing may be sent — a payment
     /// the disk does not know could be paid again after a restart.
     pub(in crate::real) fn start(
@@ -152,19 +204,9 @@ impl Flight {
         unclear: &sent::Unclear,
         record: &Record,
     ) -> Result<Self, CoreError> {
-        unclear.fly(&record.key);
-        let flight = Self {
-            file: file.clone(),
-            unclear: unclear.clone(),
-            key: record.key.clone(),
-        };
+        let flight = Self::track(file, unclear, &record.key);
         if !keep(file, record) {
-            return Err(CoreError::NotAvailable(
-                tr!(
-                    "Nothing was sent: the data folder could not be written. Check the free space and the folder's rights."
-                )
-                .into(),
-            ));
+            return Err(write_refused());
         }
         Ok(flight)
     }
@@ -354,7 +396,7 @@ pub(in crate::real) fn hold_back(
         if record.payer == sent::ADDRESSES && !record.inputs_only {
             record.before = None;
         }
-        if unclear.has_line(&record.key) || unclear.flies(&record.key) {
+        if unclear.actively_checks(&record.key) || unclear.flies(&record.key) {
             continue;
         }
         let held = record.held.held();
@@ -370,15 +412,18 @@ pub(in crate::real) fn hold_back(
         }
         let Ok(held) = held else {
             crate::diag::platform_failed("held_restore", "Unreadable");
-            finish(file, &record.key);
+            if !record.guards_credit() {
+                finish(file, &record.key);
+            }
             continue;
         };
         if !kept(file, &record.key) {
             continue;
         }
         let held = Arc::new(held);
-        let ticket = unclear.keep(pending_of(&record, held.clone(), file));
-        back.push((ticket, record, held));
+        if let Some(ticket) = unclear.restore_payment(pending_of(&record, held.clone(), file)) {
+            back.push((ticket, record, held));
+        }
     }
     if there {
         lines_without_records(unclear, file, journal);
@@ -481,6 +526,9 @@ impl Real {
         tokio::spawn(async move {
             // Asked again until it is loaded; held meanwhile, as it was before the restart.
             loop {
+                if !unclear.wallet_open() {
+                    return;
+                }
                 if let Ok(wallet) = super::lifecycle::loaded(&chain, &id).await {
                     let hold = Hold {
                         chain,
@@ -504,10 +552,10 @@ impl Real {
 const LOAD_AGAIN: Duration = Duration::from_secs(5);
 
 #[cfg(test)]
-mod tests {
+pub(in crate::real) mod tests {
     use super::*;
 
-    fn record(key: &str) -> Record {
+    pub(in crate::real) fn record(key: &str) -> Record {
         use dpp::state_transition::identity_credit_transfer_transition::IdentityCreditTransferTransition;
         let held = evolite_chain::outcome::Held {
             transition: Arc::new(
@@ -523,6 +571,7 @@ mod tests {
         Record {
             key: key.into(),
             inputs_only: false,
+            intent: None,
             payer: "me".into(),
             acting: Some("me".into()),
             before: Some(10_000),

@@ -639,6 +639,8 @@ struct Real {
     /// Paid writes whose outcome is not known yet (BUG-184, TECH-after-send-outcome): each
     /// line waits for a read that shows it.
     unclear: sent::Unclear,
+    /// Ends this wallet opening's background proof reads when its core is dropped.
+    _poll_lifetime: Arc<()>,
     /// The held payments of credits kept on the disk ([`held`]): judged again, their repeat
     /// refused, after a restart.
     held_file: Arc<held::File>,

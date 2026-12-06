@@ -2,6 +2,9 @@
 
 use crate::real::*;
 
+pub(in crate::real) mod credit_intent;
+use credit_intent::CreditIntent;
+
 /// Where credits go, before a name is resolved: a name, or a payee known already.
 enum CreditsTo {
     Name(String),
@@ -61,6 +64,7 @@ fn held_credits(
     on_disk: evolite_chain::outcome::KeptHeld,
 ) -> held::Record {
     held::Record {
+        intent: None,
         key: held::line_key(),
         payer: acting.to_owned(),
         acting: Some(acting.to_owned()),
@@ -811,13 +815,8 @@ impl Real {
                 }
                 let before = chain.identity_credits(&wallet, &me, false).await;
                 let payee = credits_payee(&chain, to).await?;
-                // BUG-363 (code review 2026-12-02 H1): by the one rule (TECH-after-send-outcome).
-                // An error after the send is not «failed»: the credits read again, proved, lower
-                // by the amount show it done; else it is not known — kept, its late answer writes
-                // its line, and a repeat waits its quiet.
-                // FEAT-0066: signed here and kept, not inside platform-wallet: sent again it is
-                // these very bytes, its nonce the same — at most one lands. A failure to sign
-                // is a refusal before anything went out.
+                let intent = CreditIntent::new(&me, &payee, credits);
+                intent.ensure_available(&held_file)?;
                 let held = Arc::new(
                     chain
                         .sign_credits(&wallet, &keys, &me, payee, credits)
@@ -826,27 +825,20 @@ impl Real {
                 );
                 // What is kept of it on the disk if its answer is lost: before it goes out.
                 let on_disk = held.kept().map_err(CoreError::Failed)?;
-                let record = held_credits(&acting, before, (what.clone(), amount), on_disk);
-                let flight = held::Flight::start(&held_file, &unclear, &record)?;
+                let mut record = held_credits(&acting, before, (what.clone(), amount), on_disk);
+                let flight = held::Flight::start_credit(&held_file, &unclear, &mut record, intent)?;
                 let send = {
                     let (chain, wallet, held) = (chain.clone(), wallet.clone(), held.clone());
                     async move { chain.broadcast_held(&wallet, &held).await }
                 };
-                let outcome = sent::run(
-                    send,
-                    sent::SEND_WAIT,
-                    |e: &String| sent::refused_before(e),
-                    || async { chain.identity_credits(&wallet, &me, true).await },
-                    |now: &u64| sent::credits_down(before, *now, credits),
-                )
-                .await;
-                match outcome {
-                    sent::Outcome::Done(()) | sent::Outcome::Shown(_) => {}
-                    sent::Outcome::Refused(e) => {
+                // A transport error alone cannot establish that the signed payment failed.
+                match sent::own_answer(send, sent::SEND_WAIT, |_| false).await {
+                    Ok(()) => {}
+                    Err(sent::NoAnswer::Refused(e)) => {
                         flight.answered(&journal);
                         return Err(dashpay_failure(e));
                     }
-                    sent::Outcome::Unclear { late } => {
+                    Err(sent::NoAnswer::Unclear(late)) => {
                         // Its record stays; «being checked» in History, judged by the network's
                         // proofs from now; its line, once, by its late answer or them.
                         let hold = held::Hold {
