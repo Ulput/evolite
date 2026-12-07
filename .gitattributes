@@ -1,0 +1,38 @@
+# Line endings: LF in the repository and on disk, whatever the machine's
+# core.autocrlf is (coordinator 2026-12-07, agent-friction conflicts.md §2).
+#
+# Why: with core.autocrlf=true and no attributes, git kept CRLF on disk while
+# extract.pl wrote LF, so every locale run showed a phantom diff of thousands of
+# lines and reviews could not read the real change. One renormalize commit fixed
+# the one file that was stored with CRLF (README.md).
+#
+# This supersedes the copy on tech/friction-1: it keeps every binary extension
+# that branch listed and adds the Windows scripts. When that branch merges, take
+# this version on conflict.
+* text=auto eol=lf
+
+# cmd.exe reads these and mis-parses LF-only files at labels and goto.
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Never text, whatever their bytes look like: fixtures and assets are compared
+# byte for byte.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.bmp binary
+*.ico binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.glb binary
+*.pdf binary
+*.exe binary
+*.dll binary
+*.pdb binary
+*.zip binary
+*.bin binary
+*.dat binary
