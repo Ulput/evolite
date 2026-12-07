@@ -461,9 +461,11 @@ fn set_length(o: &mut Onboarding, n: usize) {
 }
 
 /// Put `parts` into the fields from `start`, growing to 24 fields when needed.
+/// Never takes fields away: the phrase-length switch is the only way down, and it wipes the
+/// words of the fields it removes.
 fn spread(o: &mut Onboarding, start: usize, parts: &[String]) {
     let total = start + parts.len();
-    let size = if total > 12 { 24 } else { 12 };
+    let size = o.restore_words.len().max(if total > 12 { 24 } else { 12 });
     o.restore_words.resize(size, String::new());
     for (k, part) in parts.iter().enumerate().take(size - start) {
         o.restore_words[start + k] = part.clone();
@@ -701,6 +703,42 @@ mod tests {
         take_pasted(&mut o);
         assert_eq!(o.restore_words[11], "about");
         assert!(o.restore_hidden);
+    }
+
+    #[test]
+    fn a_second_word_in_a_field_keeps_the_twenty_four_word_form() {
+        let mut o = Onboarding::new(Flow::Restore);
+        set_length(&mut o, 24);
+        for (i, word) in o.restore_words.iter_mut().enumerate() {
+            *word = format!("word{i}");
+        }
+        // Two words typed into the third field: the fields before it and from the fifth on
+        // stay as they were.
+        o.restore_words[2] = "orbit canvas".into();
+        take_pasted(&mut o);
+        assert_eq!(o.restore_words.len(), 24);
+        assert_eq!(o.restore_words[0], "word0");
+        assert_eq!(o.restore_words[1], "word1");
+        assert_eq!(o.restore_words[2], "orbit");
+        assert_eq!(o.restore_words[3], "canvas");
+        assert_eq!(o.restore_words[4], "word4");
+        assert_eq!(o.restore_words[23], "word23");
+    }
+
+    #[test]
+    fn twelve_words_pasted_into_a_twenty_four_word_form_keep_the_rest() {
+        let mut o = Onboarding::new(Flow::Restore);
+        set_length(&mut o, 24);
+        for (i, word) in o.restore_words.iter_mut().enumerate() {
+            *word = format!("word{i}");
+        }
+        // A 12-word phrase pasted into the first field must not cut the form down to 12.
+        o.restore_words[0] = ["abandon"; 12].join(" ");
+        take_pasted(&mut o);
+        assert_eq!(o.restore_words.len(), 24);
+        assert!(o.restore_words[..12].iter().all(|word| word == "abandon"));
+        assert_eq!(o.restore_words[12], "word12");
+        assert_eq!(o.restore_words[23], "word23");
     }
 
     /// SEC-2 review r1, S1: Ctrl+V of a phrase ending in a line break into a field that held
