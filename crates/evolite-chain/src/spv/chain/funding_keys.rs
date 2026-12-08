@@ -1,4 +1,4 @@
-//! BUG-273: after a restart, an asset lock's credit key could be handed out again.
+//! After a restart, an asset lock's credit key could be handed out again.
 //! platform-wallet-storage restores the «used» state on load for the funds accounts only (BIP44,
 //! BIP32, CoinJoin; `sqlite/rehydrate.rs`), not for the keys accounts asset locks are credited
 //! to: identity registration, identity top-up, the Platform address and the pool. Until a sync
@@ -13,7 +13,7 @@ use key_wallet::dashcore::blockdata::transaction::special_transaction::Transacti
 use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
 
 impl Chain {
-    /// BUG-273: marks used, in memory, every key of the wallet's asset-lock funding accounts the
+    /// Marks used, in memory, every key of the wallet's asset-lock funding accounts the
     /// store recorded used and every key a tracked lock credits. Read only on the store; a key
     /// marked already stays so (idempotent). How many keys it marked now.
     pub(super) async fn mark_funding_keys_used(&self, wallet: &PlatformWallet) -> usize {
@@ -30,7 +30,7 @@ impl Chain {
         self.apply_funding_keys(wallet, read).await
     }
 
-    /// BUG-273 r1: whether this wallet's funding keys were checked against the store. A
+    /// Whether this wallet's funding keys were checked against the store. A
     /// failed read is not «none used» (TEAM.md §8d-4): until one succeeds, no new asset lock
     /// is built for the wallet. Read again here, so the next attempt can pass.
     pub async fn funding_keys_checked(&self, wallet: &PlatformWallet) -> bool {
@@ -41,7 +41,7 @@ impl Chain {
         !self.funding_keys_unchecked_now(&wallet.wallet_id())
     }
 
-    /// BUG-273 r1: the refusal of a new asset lock while the wallet's funding keys are unchecked.
+    /// The refusal of a new asset lock while the wallet's funding keys are unchecked.
     pub(crate) async fn require_funding_keys(&self, wallet: &PlatformWallet) -> Result<(), String> {
         if self.funding_keys_checked(wallet).await {
             Ok(())
@@ -165,7 +165,7 @@ mod tests {
 
     /// The funding accounts the test takes keys from, as a lock for each would: a registration,
     /// an identity top-up (bound to slot [`SLOT`], and unbound), a Platform address top-up and
-    /// a shield into the pool (r1 Should).
+    /// a shield into the pool.
     const KINDS: [AccountType; 5] = [
         AccountType::IdentityRegistration,
         AccountType::IdentityTopUp {
@@ -328,7 +328,7 @@ mod tests {
             .unwrap();
     }
 
-    /// BUG-273 (§8d-1, read back after a restart): a key a lock was built on is recorded used in
+    /// A key a lock was built on is recorded used in
     /// the store; a wallet loaded from the store alone hands it out again (the bug); opened, it
     /// marks it used, and the next lock of each kind takes another key.
     #[tokio::test(flavor = "multi_thread")]
@@ -412,7 +412,7 @@ mod tests {
         assert_eq!(found, vec![script]);
     }
 
-    /// BUG-273 r1 Must (§8d-4): a read of the store that failed is «unchecked», never «none
+    /// A read of the store that failed is «unchecked», never «none
     /// used»: a new asset lock — a creation from Core here — is refused with the words, and the
     /// next attempt reads again; once the read succeeds the lock is allowed.
     #[tokio::test(flavor = "multi_thread")]

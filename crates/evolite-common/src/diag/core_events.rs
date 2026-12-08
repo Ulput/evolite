@@ -38,19 +38,19 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::DeclineApp { .. } => "decline_app",
         Command::DrawArt { .. } => "draw_art",
         Command::RevealPhrase { .. } => "reveal_phrase",
-        // FEAT-0044 R-7: no address, no text.
+        // No address, no text.
         Command::SignMessage { .. } => "sign_message",
         Command::ExportXpub { .. } => "export_xpub",
         Command::RevealIdentityKey { .. } => "reveal_identity_key",
         Command::HideRequest { .. } => "hide_request",
         Command::PreviewPayment { .. } => "preview_payment",
         Command::ListCoins { .. } => "list_coins",
-        // Amount and address stay out (FEAT-0030 AC-T11).
+        // Amount and address stay out.
         Command::PreviewMixed { .. } => "preview_mixed",
         Command::PreviewMixedLock { .. } => "preview_mixed_lock",
         Command::FindIdentities => "find_identities",
         Command::RefreshNfts => "refresh_nfts",
-        // FEAT-0054: no id in the journal.
+        // No id in the journal.
         Command::AddCollection { .. } => "add_collection",
         Command::RemoveCollection { .. } => "remove_collection",
         Command::TrustIssuer { .. } => "trust_issuer",
@@ -80,17 +80,17 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::AddWallet => "add_wallet",
         Command::CancelAddWallet => "cancel_add_wallet",
         Command::SetNote { .. } => "set_note",
-        // FEAT-0046 R-4: which payment stays off the journal.
+        // Which payment stays off the journal.
         Command::Rebroadcast { .. } => "rebroadcast",
-        // Which operation, and its category, stay off the journal (FEAT-0012, AC-A5).
+        // Which operation, and its category, stay off the journal.
         Command::SetTaxTransfer { .. } => "set_tax_transfer",
-        // Which file only, never where it is (BUG-204, R-4).
+        // Which file only, never where it is.
         Command::TryFileAgain { .. } => "try_file_again",
         Command::StartFileOver { .. } => "start_file_over",
-        // FEAT-0045 R-14: never the path, nor the settings it carries.
+        // Never the path, nor the settings it carries.
         Command::SaveBackup { .. } => "save_backup",
         Command::RestoreBackup { .. } => "restore_backup",
-        // R-14: never the folder.
+        // Never the folder.
         Command::SetAutoBackup { .. } => "set_auto_backup",
         Command::RenameWallet { .. } => "rename_wallet",
         // Which token, and the word looked for, stay off the journal.
@@ -106,7 +106,7 @@ pub fn command_name(command: &Command) -> &'static str {
     }
 }
 
-/// A spend by the name its command had before the password gate (R-27), so old and new
+/// A spend by the name its command had before the password gate, so old and new
 /// journals read alike.
 fn spend(op: &Spend) -> &'static str {
     match op {
@@ -169,14 +169,14 @@ pub fn error_kind(error: &CoreError) -> &'static str {
         CoreError::TooManyTries { .. } => "too_many_tries",
         CoreError::LargeSpendNotConfirmed => "large_spend_not_confirmed",
         CoreError::PicturesOff(_) => "pictures_off",
-        // BUG-323: which read failed, no id.
+        // Which read failed, no id.
         CoreError::AppLink(evolite_api::AppLinkRefusal::ReadFailed { stage, .. }) => match stage {
             evolite_api::ConnectRead::Group => "app_link_read_group",
             evolite_api::ConnectRead::Contract => "app_link_read_contract",
             evolite_api::ConnectRead::EncKeys => "app_link_read_enc_keys",
         },
         CoreError::AppLink(_) => "app_link",
-        // The excess itself stays out (FEAT-0030 AC-T11).
+        // The excess itself stays out.
         CoreError::MixedExcess { .. } => "mixed_excess",
         CoreError::ContestFundChanged { .. } => "contest_fund_changed",
         CoreError::CollateralChosen => "collateral_chosen",
@@ -188,7 +188,7 @@ fn outcome<T>(result: &Result<T, CoreError>) -> &'static str {
     result.as_ref().map_or_else(error_kind, |_| "ok")
 }
 
-/// FEAT-0045 R-14: a backup's end as a code.
+/// A backup's end as a code.
 fn backup_outcome<T>(result: &Result<T, evolite_api::backup::BackupError>) -> &'static str {
     use evolite_api::backup::BackupError as E;
     match result {
@@ -225,7 +225,7 @@ fn art_reason(error: &CoreError) -> &'static str {
 /// answers (snapshots go through [`Watch`]).
 pub fn answer(event: &Event) -> Option<Record> {
     let (what, outcome) = match event {
-        // A funding's amount is in its own line (`Record::AddressFund`, BUG-171), not here.
+        // A funding's amount is in its own line (`Record::AddressFund`), not here.
         // A registration's numbers are in its own line (`Record::ContractRegistered`).
         Event::Snapshot(_)
         | Event::Progress { .. }
@@ -245,17 +245,17 @@ pub fn answer(event: &Event) -> Option<Record> {
         Event::PictureFitted { result } => ("picture_fitted", outcome(result)),
         Event::Done { what, result, .. } => (what.as_str(), outcome(result)),
         Event::PhraseRevealed(r) => ("phrase_revealed", outcome(r)),
-        // FEAT-0044 R-7: «message signed», never the signature.
+        // «message signed», never the signature.
         Event::MessageSigned(r) => ("message_signed", outcome(r)),
-        // FEAT-0042 R-5: «xpub shown», never the key.
+        // «xpub shown», never the key.
         Event::Xpub(r) => ("xpub", outcome(r)),
-        // FEAT-0045 R-14: how it ended only — no file, no folder, no counts.
+        // How it ended only — no file, no folder, no counts.
         Event::BackupSaved(r) => ("backup_saved", backup_outcome(r)),
         Event::BackupRestored(r) => ("backup_restored", backup_outcome(r)),
         Event::IdentityKeyRevealed(r) => ("identity_key_revealed", outcome(r)),
         Event::Sent { result: r, .. } => ("sent", outcome(r)),
         Event::NameChecked { result, .. } => ("name_checked", outcome(result)),
-        // How it ended only: no label, no identity (FEAT-0021).
+        // How it ended only: no label, no identity.
         Event::NameContestEnded { result, .. } => (
             "name_contest_ended",
             match result {
@@ -267,13 +267,13 @@ pub fn answer(event: &Event) -> Option<Record> {
         ),
         Event::AppRequest { request, .. } => ("app_request", outcome(request)),
         Event::PaymentPreview { result, .. } => ("payment_preview", outcome(result)),
-        // What the coins are stays out: no outpoint, address or amount (FEAT-0013, R-11).
+        // What the coins are stays out: no outpoint, address or amount.
         Event::Coins { result, .. } => ("coins", outcome(result)),
-        // Neither the fee nor the excess nor the coins: only how it ended (FEAT-0030 AC-T11).
+        // Neither the fee nor the excess nor the coins: only how it ended.
         Event::MixedPreview { result, .. } => ("mixed_preview", outcome(result)),
         Event::MixedLockPreview { result, .. } => ("mixed_lock_preview", outcome(result)),
         Event::PhraseCheck(r) => ("phrase_check", outcome(r)),
-        // FEAT-0041 R-14: a wrong passphrase is «wrong» as a wrong word is, so the journal does
+        // A wrong passphrase is «wrong» as a wrong word is, so the journal does
         // not tell that the wallet has one.
         Event::PhraseChecked {
             wrong,
@@ -356,7 +356,7 @@ mod tests {
     use evolite_api::DoneWhat;
     use evolite_api::{NoteText, Password, Source};
 
-    /// BUG-323: the answer's outcome says which read failed — group, contract, enc_keys —
+    /// The answer's outcome says which read failed — group, contract, enc_keys —
     /// with no id.
     #[test]
     fn a_failed_connect_read_is_named_by_its_stage() {
@@ -411,7 +411,7 @@ mod tests {
         assert_eq!(note, Record::Command { name: "set_note" });
         let line = note.line(std::time::UNIX_EPOCH);
         assert!(!line.contains("ZQX") && !line.contains("ab12"), "{line}");
-        // FEAT-0012 AC-T6: neither the operation nor its category, asked or answered.
+        // Neither the operation nor its category, asked or answered.
         let tax = command(&Command::SetTaxTransfer {
             key: "core:cd34QZ".into(),
             transfer: true,
@@ -436,7 +436,7 @@ mod tests {
                 assert!(!line.contains(secret), "{line}");
             }
         }
-        // FEAT-0019: no token id, recipient, amount or word looked for.
+        // No token id, recipient, amount or word looked for.
         let send = command(&Command::Spend {
             op: Spend::SendToken {
                 token_id: "7Hq2TokQZ".into(),
@@ -465,7 +465,7 @@ mod tests {
         }
     }
 
-    /// BUG-145 AC-T5: the app commands are their names only: no app, contract or label.
+    /// The app commands are their names only: no app, contract or label.
     #[test]
     fn an_apps_commands_are_names_only() {
         let disconnect = command(&Command::Spend {
@@ -487,7 +487,7 @@ mod tests {
         }
     }
 
-    /// FEAT-0020 AC-T12: a private key's command and answer are their names and the outcome:
+    /// A private key's command and answer are their names and the outcome:
     /// no identity, key, WIF, hex or password in the line.
     #[test]
     fn a_private_key_is_never_in_the_journal() {
@@ -558,7 +558,7 @@ mod tests {
         }
     }
 
-    /// FEAT-0030 AC-T11: a payment from «Mixed» and its review are journalled by name and
+    /// A payment from «Mixed» and its review are journalled by name and
     /// outcome only — no address, amount, excess or coin.
     #[test]
     fn a_mixed_payment_is_journalled_without_amounts_or_coins() {

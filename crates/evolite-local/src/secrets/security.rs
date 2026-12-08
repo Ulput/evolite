@@ -1,4 +1,4 @@
-//! "Password for every send" (BUG-42, R-27): the wallet's own switch, kept by the core beside
+//! "Password for every send": the wallet's own switch, kept by the core beside
 //! its vault (`wallets/<network>/<id>/security.json`), so that the interface cannot turn it off
 //! without the password. On by default, and on whenever the file is missing or damaged. The
 //! interface's old toggle (`toggles["password-each-send"]` in a `settings.json`) is not read:
@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Security {
     password_each_send: bool,
-    /// FEAT-0004 FR-7: the threshold of a large spend, duffs; `null`: off. A file without it
+    /// The threshold of a large spend, duffs; `null`: off. A file without it
     /// (made before) gives the default, never «off».
     #[serde(rename = "largeSpendDuffs", default = "default_large")]
     large_spend_duffs: Option<evolite_api::Duffs>,
@@ -58,7 +58,7 @@ pub fn save(root: &Path, wallet: &str, on: bool) -> Result<(), String> {
     )
 }
 
-/// FEAT-0004 FR-7: wallet `wallet`'s threshold of a large spend; the default (1 DASH) when the
+/// Wallet `wallet`'s threshold of a large spend; the default (1 DASH) when the
 /// file is missing or does not read — the safe side, never «off».
 pub fn load_large(root: &Path, wallet: &str) -> Option<evolite_api::Duffs> {
     match read(root, wallet) {
@@ -67,7 +67,7 @@ pub fn load_large(root: &Path, wallet: &str) -> Option<evolite_api::Duffs> {
     }
 }
 
-/// FEAT-0004 FR-7: keeps wallet `wallet`'s threshold (`None`: off), its switch kept as it is.
+/// Keeps wallet `wallet`'s threshold (`None`: off), its switch kept as it is.
 pub fn save_large(
     root: &Path,
     wallet: &str,
@@ -93,7 +93,7 @@ mod tests {
         root
     }
 
-    /// FEAT-0004 AC-T6: the threshold is 1 DASH without a file, in an older file and in a
+    /// The threshold is 1 DASH without a file, in an older file and in a
     /// damaged one; kept, and kept apart from the switch.
     #[test]
     fn the_threshold_is_one_dash_unless_set_and_survives_the_switch() {

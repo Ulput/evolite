@@ -1,7 +1,7 @@
-//! A token's issuer actions (FEAT-0019 T-3): the reads the token page needs — a fresh contract
+//! A token's issuer actions: the reads the token page needs — a fresh contract
 //! (rights are checked again right before signing, T-3.1), the supply, the frozen balances among
-//! the candidates the wallet knows of (Q2) — and the actions themselves, signed with the
-//! identity's CRITICAL authentication key as every token transition is (R-13).
+//! the candidates the wallet knows of — and the actions themselves, signed with the
+//! identity's CRITICAL authentication key as every token transition is.
 use super::WriteToken;
 
 use std::sync::Arc;
@@ -193,7 +193,7 @@ pub(crate) fn issuer_doc_query(
 
 /// A page of the `freeze` documents of `token_id`, by TokenHistory v2's `byFrozenIdentityId`
 /// index (tokenId, frozenIdentityId, $createdAt): ordered by whom they froze, after `after`
-/// (BUG-222 r2: by `$createdAt` alone no index serves it, and Drive refused it every time).
+/// (by `$createdAt` alone no index serves it, and Drive refused it every time).
 pub(crate) fn freeze_query(
     contract: Arc<DataContract>,
     token_id: Identifier,
@@ -266,7 +266,7 @@ impl Chain {
     }
 
     /// Which of `candidates` (base58) have their balance of `token` frozen, by a proved read of
-    /// each (Q2): only these are listed.
+    /// each: only these are listed.
     pub async fn frozen_among(
         &self,
         token: &str,
@@ -305,7 +305,7 @@ impl Chain {
     }
 
     /// Whom the `freeze` documents of `token` name (base58, once each): candidates for the
-    /// frozen list when the token keeps its freezing history (Q2).
+    /// frozen list when the token keeps its freezing history.
     pub async fn freeze_targets(&self, token: &str) -> Result<Vec<String>, String> {
         let sdk = self.sdk().await?;
         let contract = load_system_data_contract(SystemDataContract::TokenHistory, sdk.version())
@@ -366,7 +366,7 @@ impl Chain {
         use dpp::identity::accessors::IdentityGettersV0;
         let (contract_id, position) = (token.contract_id(), token.position());
         self.ready()?;
-        // The identity whose rights were checked, not the one shown now (BUG-13 r1 should 1).
+        // The identity whose rights were checked, not the one shown now.
         let (me, signer) = Self::signing(wallet, keys, me).await?;
         let me = me.id();
         let tokens = wallet.identity();

@@ -12,7 +12,7 @@ pub struct DashPayFound {
     pub contacts: u32,
 }
 
-/// How many names one search for the suggestions asks for (FEAT-0039, architect §1): the exact
+/// How many names one search for the suggestions asks for (architect §1): the exact
 /// name is always first among those starting with it, and the rest leave room for «shorter
 /// first» and for the contacts and own identities taken out.
 pub const NAMES_PER_SEARCH: u32 = 10;
@@ -50,7 +50,7 @@ impl Chain {
         Ok(docs.get(&id).map(dashpay::profile_from_document))
     }
 
-    /// The DashPay profiles of several identities in one proved read (FEAT-0039: the names of
+    /// The DashPay profiles of several identities in one proved read (the names of
     /// the strangers shown in the suggestions), by identity. Those without a profile are left out.
     pub async fn profiles_of(
         &self,
@@ -80,7 +80,7 @@ impl Chain {
 
     /// DPNS names under `.dash` whose homograph-safe form starts with `prefix` (already in that
     /// form, [`evolite_common::dpns::search_key`]), at most [`NAMES_PER_SEARCH`], in the order of
-    /// that form — proved (FEAT-0039 AC-T1). The DPNS contract comes from our context provider.
+    /// that form — proved. The DPNS contract comes from our context provider.
     /// Contested and blocked names have no domain and are not found.
     pub async fn search_names(&self, prefix: &str) -> Result<Vec<FoundName>, String> {
         self.ready()?;
@@ -195,7 +195,7 @@ impl Chain {
 
     /// Where `to` stands among the contacts of the identity a request goes from (the shown one,
     /// as [`Self::add_contact`] signs), read from platform-wallet now: the last snapshot may
-    /// still be of the identity shown before "Act as" (BUG-13). With the identity it goes from.
+    /// still be of the identity shown before "Act as". With the identity it goes from.
     pub async fn contact_standing(
         wallet: &PlatformWallet,
         to: &Identifier,
@@ -209,7 +209,7 @@ impl Chain {
     }
 
     /// When platform-wallet's DashPay sync last finished a pass (unix seconds); `None` before
-    /// the first one or without a chain. A new pass may have brought requests (BUG-13).
+    /// the first one or without a chain. A new pass may have brought requests.
     pub async fn dashpay_synced_at(&self) -> Option<u64> {
         self.manager()
             .await
@@ -220,7 +220,7 @@ impl Chain {
 
     /// Sends our DashPay contact request to `to`: an encrypted key to pay us with, signed by
     /// the keys of `from` — the identity [`Self::contact_standing`] checked it as, not whichever
-    /// is shown by now (BUG-13 r1 should 1).
+    /// is shown by now.
     pub async fn add_contact(
         &self,
         wallet: &PlatformWallet,
@@ -310,7 +310,7 @@ impl Chain {
         };
         let view = wallet.identity();
         let view = view.dashpay();
-        // BUG-243 (6): «no profile» from the store alone is not enough for a create — the
+        // «no profile» from the store alone is not enough for a create — the
         // profile's unique index refuses a second one, with a fee. Read from Platform first.
         let mut has_profile = has().await;
         if !has_profile {
@@ -327,7 +327,7 @@ impl Chain {
                 .write_dashpay_profile(&me.id(), input.clone(), &signer, true)
                 .await
             {
-                // BUG-243 (6): refused as a second profile — ours landed after all (a read
+                // Refused as a second profile — ours landed after all (a read
                 // before was a node behind): read again and replace it, never create again.
                 Err(e) if profile_exists(&e.to_string()) => {
                     let _ = view.sync_profiles().await;
@@ -345,7 +345,7 @@ impl Chain {
         written.map(|_| ()).map_err(|e| e.to_string())
     }
 
-    /// BUG-148: at the unlock, before the network, the receiving accounts of our contacts whose
+    /// At the unlock, before the network, the receiving accounts of our contacts whose
     /// build is queued in the store are built with the phrase's keys, and a contact's coin the
     /// store's early load filed in account 0 goes to its own account: it can be signed for. Answers
     /// how many coins moved.
@@ -354,7 +354,7 @@ impl Chain {
         wallet: &PlatformWallet,
         keys: &key_wallet::Wallet,
     ) -> Result<usize, String> {
-        // The coins as the store gave them, before the network (BUG-150: numbers only).
+        // The coins as the store gave them, before the network (numbers only).
         crate::diag::record(crate::convert::coins_record(
             "unlock",
             &wallet.state().await.core_wallet,
@@ -394,8 +394,7 @@ impl Chain {
         view.drain_pending_contact_crypto_verified(&crypto, None)
             .await
             .map_err(|e| e.to_string())?;
-        // A contact's coin filed in account 0 at the store's early load goes to its account now
-        // (BUG-148).
+        // A contact's coin filed in account 0 at the store's early load goes to its account now.
         crate::convert::rehome_filed_coins(&mut wallet.state_mut().await.core_wallet);
         let state = wallet.state().await;
         let me = me.id().to_buffer();
@@ -419,7 +418,7 @@ impl Chain {
         let state = wallet.state().await;
         let mut found = std::collections::HashMap::new();
         for (key, account) in state.core_wallet.accounts.dashpay_external_accounts.iter() {
-            // BUG-196: whose account it is too — a wallet's identities may share a contact.
+            // Whose account it is too — a wallet's identities may share a contact.
             let ours = Identifier::from(key.user_identity_id).to_string(Encoding::Base58);
             let friend = Identifier::from(key.friend_identity_id).to_string(Encoding::Base58);
             for pool in account.managed_account_type().address_pools() {
@@ -466,7 +465,7 @@ impl Chain {
             .and_then(|account| next_contact_address(account, paid)))
     }
 
-    /// FEAT-0056 А-1: pays several recipients — addresses and DashPay contacts — in one
+    /// Pays several recipients — addresses and DashPay contacts — in one
     /// transaction of this wallet's own builder ([`Self::pay_many`]), so the fee choice works with
     /// contacts too. A contact's output goes to the address its preview showed: each is checked
     /// again before anything is signed (as [`Self::pay_contact`]); one changed, nothing is
@@ -580,7 +579,7 @@ impl Chain {
         paid: &[String],
         amount: u64,
     ) -> Result<Paid, String> {
-        // The pair and the identity it counts for: `me`, pinned with the command (BUG-206 r1).
+        // The pair and the identity it counts for: `me`, pinned with the command.
         if self
             .contact_address(wallet, keys, me, to, paid)
             .await?
@@ -625,7 +624,7 @@ impl Chain {
     }
 }
 
-/// The address a payment to a contact takes next (BUG-212, BUG-261 r1): the addresses already
+/// The address a payment to a contact takes next: the addresses already
 /// paid (`paid`, from `contact-addresses.json`) marked used first, then the first of the pool
 /// not used, by index. Nothing is reserved: a payment that never reached the network leaves the
 /// same address for the next one, so a contact's wallet, which looks a few addresses ahead,
@@ -653,7 +652,7 @@ where
         .map(|info| info.address.to_string())
 }
 
-/// One of our contact requests to someone, as Platform proved it (FEAT-0020-resend): the
+/// One of our contact requests to someone, as Platform proved it: the
 /// encryption key it was signed with, and its account reference.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SentRequest {
@@ -684,7 +683,7 @@ pub fn versions_used_up(sent: &[SentRequest]) -> bool {
 }
 
 impl Chain {
-    /// Every contact request `owner` sent to `to`, proved (FEAT-0020-resend): DashPay's
+    /// Every contact request `owner` sent to `to`, proved: DashPay's
     /// `ownerIdUserId` index serves the pair, but not by date, so all of them — a handful, at
     /// most one per version of the reference.
     pub async fn sent_requests_to(
@@ -713,7 +712,7 @@ impl Chain {
             .collect())
     }
 
-    /// FEAT-0020-resend, from platform-wallet's state now: the key a new request of `me` is
+    /// From platform-wallet's state now: the key a new request of `me` is
     /// signed with — its choice (`select_own_encryption_key`): the first enabled ECDSA
     /// ENCRYPTION key — and each established contact with the sender key of our latest request
     /// to it (platform-wallet replaces it after a send to an established contact). `None`
@@ -757,7 +756,7 @@ pub(crate) fn sent_request(d: &dpp::document::Document) -> Option<SentRequest> {
     })
 }
 
-/// Our `contactRequest` documents to `to` (FEAT-0020-resend): by DashPay's `ownerIdUserId`
+/// Our `contactRequest` documents to `to`: by DashPay's `ownerIdUserId`
 /// index, both equal, no order (checked offline, `query_index_tests`).
 pub(crate) fn sent_to_query(
     contract: std::sync::Arc<dpp::data_contract::DataContract>,
@@ -779,7 +778,7 @@ pub(crate) fn sent_to_query(
         .map_err(|e| e.to_string())
 }
 
-/// BUG-287: how many contacts `me` has — the owners of requests to it (`got_from`) it sent a
+/// How many contacts `me` has — the owners of requests to it (`got_from`) it sent a
 /// request to as well (`sent_to`), each once: a contact who sent a second request (keys
 /// rotated, an account added) is one contact, as «Contacts» shows; never `me` itself.
 pub(crate) fn established_contacts(
@@ -818,7 +817,7 @@ pub(crate) fn contact_request_query(
         .map_err(|e| e.to_string())
 }
 
-/// BUG-243 (6): whether a profile create was refused because the identity has one already —
+/// Whether a profile create was refused because the identity has one already —
 /// the document's unique index (`$ownerId`), in Platform's words.
 fn profile_exists(error: &str) -> bool {
     let lower = error.to_lowercase();
@@ -829,7 +828,7 @@ fn profile_exists(error: &str) -> bool {
 mod sent_request_tests {
     use super::*;
 
-    /// FEAT-0020-resend, review condition 1: our requests to a contact come in any order (no
+    /// Review condition 1: our requests to a contact come in any order (no
     /// index orders them by date); a request with our key now is found wherever it is, and the
     /// versions are used up when any of them is at the last one.
     #[test]
@@ -875,7 +874,7 @@ mod next_address_tests {
         })
     }
 
-    /// BUG-261 r1 (as BUG-212): nothing is reserved — a payment refused before the network
+    /// Nothing is reserved — a payment refused before the network
     /// (its address not written as paid) leaves the same address for the next look; one the
     /// network answered (written as paid) moves the next look on to the next address.
     #[test]
@@ -899,7 +898,7 @@ mod next_address_tests {
 /// What evolite's profile edit writes: the name, the words and the avatar as typed (an empty
 /// one cleared). platform-wallet 5.1: a profile may publish payment addresses — evolite
 /// publishes none and leaves the ones another wallet published as they are (`Keep`: the SDK
-/// overlays only what is set onto the document on Platform; PV15 decision 2).
+/// overlays only what is set onto the document on Platform).
 pub(crate) fn profile_update(
     display: String,
     about: String,
@@ -924,7 +923,7 @@ pub(crate) fn profile_update(
 mod profile_update_tests {
     use super::*;
 
-    /// PV15 decision 2: an edit of the name or the avatar never touches the payment addresses a
+    /// An edit of the name or the avatar never touches the payment addresses a
     /// profile publishes — each is `Keep`, never `Set` or `Remove`. Mutant: `Remove` for one.
     #[test]
     fn a_profile_edit_keeps_the_payment_addresses() {

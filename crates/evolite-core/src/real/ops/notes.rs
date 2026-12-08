@@ -1,13 +1,14 @@
-//! Payment notes: opening them with the wallet, editing one, keeping the note of a payment being sent (FEAT-0003).
+//! Payment notes: opening them with the wallet, editing one, keeping the note of a payment being
+//! sent.
 
 use crate::real::*;
 
 impl Real {
-    /// The wallet's payment notes, opened with it (FEAT-0003): the key from the seed, the file
+    /// The wallet's payment notes, opened with it: the key from the seed, the file
     /// read once here, off the loop's thread (up to 6 MB to decrypt, AC-T9), and kept in memory
     /// until the lock.
     pub(in crate::real) async fn open_notes(&self, seed: &[u8], wallet_id: &str) {
-        // FEAT-0045: the backup's key comes from the seed with the notes' and goes with them.
+        // The backup's key comes from the seed with the notes' and goes with them.
         self.open_backup_key(seed);
         let path = self.paths.notes.clone();
         let seed = Zeroizing::new(seed.to_vec());
@@ -20,10 +21,10 @@ impl Real {
         *self.first_seen.lock().unwrap_or_else(|e| e.into_inner()) = FirstSeen::default();
     }
 
-    /// The keys of `history` that get the rate now as operations first seen in this unlock
-    /// (R-4, AC-T6). Every line known until the wallet first knows all its coins counts as
-    /// known at the unlock: what a sync finds (an old or restored wallet's history) gets none.
-    /// Lines older than [`RECENT`] neither: the rate of now is not theirs.
+    /// The keys of `history` that get the rate now as operations first seen in this unlock. Every
+    /// line known until the wallet first knows all its coins counts as known at the unlock: what a
+    /// sync finds (an old or restored wallet's history) gets none. Lines older than [`RECENT`]
+    /// neither: the rate of now is not theirs.
     pub(in crate::real) fn first_seen_keys(
         &self,
         history: &[Activity],
@@ -65,10 +66,10 @@ impl Real {
     }
 }
 
-/// How old a line may be and still get the rate of now as first seen (FEAT-0008).
+/// How old a line may be and still get the rate of now as first seen.
 const RECENT: Timestamp = 60 * 60;
 
-/// The history lines this unlock has seen (FEAT-0008, R-4).
+/// The history lines this unlock has seen.
 #[derive(Default)]
 pub(in crate::real) struct FirstSeen {
     /// The keys known before the wallet first knew all its coins.
@@ -124,7 +125,7 @@ impl Real {
 }
 
 impl Real {
-    /// `Command::SetTaxTransfer`: an operation's tax category (FEAT-0012), kept beside its
+    /// `Command::SetTaxTransfer`: an operation's tax category, kept beside its
     /// note and written off the loop's thread. Neither the key nor the value goes into an
     /// error or the journal.
     pub(in crate::real) async fn set_tax_transfer(
@@ -178,7 +179,7 @@ pub(in crate::real) fn send_note(note: Option<NoteText>) -> Result<Option<String
 }
 
 /// What a payment keeps on this computer once the network took it: the person's note and the
-/// rate of the time it was signed (FEAT-0008, АРХ-2). Neither is ever sent or logged.
+/// rate of the time it was signed (АРХ-2). Neither is ever sent or logged.
 #[derive(Default)]
 pub(in crate::real) struct Kept {
     pub note: Option<String>,
@@ -203,14 +204,14 @@ impl Kept {
 
 impl Real {
     /// The rate a payment keeps (АРХ-2): the one «Summary» showed, else the core's own, if it
-    /// is in the setting's currency and fresh; nothing with «Fiat rate» off (AC-T1).
+    /// is in the setting's currency and fresh; nothing with «Fiat rate» off.
     pub(in crate::real) fn payment_rate(&self, shown: Option<FiatRate>) -> Option<FiatRate> {
         let own = self.fiat.lock().unwrap_or_else(|e| e.into_inner()).clone();
         evolite_api::fiat::payment_rate(shown, own.as_ref(), self.fiat_currency.as_deref(), now())
     }
 }
 
-/// Keeps a send's note once the network took it (FEAT-0003, AC-T3), off the loop's thread and
+/// Keeps a send's note once the network took it, off the loop's thread and
 /// before the send's answer goes out. A wallet locked meanwhile keeps nothing: its key is gone.
 /// A failed write is in the journal by the file's name and the kind of error only.
 pub(in crate::real) async fn keep_note(

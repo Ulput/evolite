@@ -25,7 +25,7 @@ use super::{Cached, ContractCache, Next, decide};
 pub const NOT_ON_PLATFORM: &str = "the contract is not on Platform";
 
 /// What a write's read says before the error when the kept contract's version could not be
-/// checked; the error after it is the SDK's `{:?}` (BUG-342 r1: taken off before its type is
+/// checked; the error after it is the SDK's `{:?}` (taken off before its type is
 /// read, by this one constant).
 pub const VERSION_UNCHECKED: &str = "the contract's version could not be checked: ";
 

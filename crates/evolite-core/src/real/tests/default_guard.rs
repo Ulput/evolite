@@ -1,4 +1,4 @@
-//! TECH-bug-prevention (а), TEAM.md §8d-4: in the core's and the chain's own code a read that
+//! TEAM.md §8d-4: in the core's and the chain's own code a read that
 //! failed is never quietly taken as zero or empty. Every `.unwrap_or(0)`, `.unwrap_or(0.0)` and
 //! `.unwrap_or_default()` outside tests carries `// default-ok: <why>` on its line or the line
 //! above: a reason a default is right there (a count shown, a list that is honestly empty, a

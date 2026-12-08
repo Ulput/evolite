@@ -1,4 +1,4 @@
-//! A model's picture without what its file says besides the picture (FEAT-0038 R-22, the
+//! A model's picture without what its file says besides the picture (the
 //! architect's question-5 answer): EXIF and its geotag, XMP, text chunks, comments, times,
 //! and whatever follows the picture's end. Byte by byte, by the file's structure only —
 //! segments and chunks with every length checked — nothing is decoded or unpacked, so no
@@ -23,7 +23,7 @@ pub struct Stripped {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unreadable(pub &'static str);
 
-/// `bytes` without their metadata (R-22). The same type comes out, never larger.
+/// `bytes` without their metadata. The same type comes out, never larger.
 pub fn strip_metadata(bytes: &[u8]) -> Result<Stripped, Unreadable> {
     let kind = image_type(bytes).ok_or(Unreadable("not a picture"))?;
     let out = match kind {
@@ -508,7 +508,7 @@ mod tests {
         assert!(!has(&out.bytes, b"MPF") && !has(&out.bytes, b"Photoshop"));
     }
 
-    /// AC-A22: a PNG's text, EXIF and time chunks go, and what follows IEND; its pixels stay.
+    /// A PNG's text, EXIF and time chunks go, and what follows IEND; its pixels stay.
     #[test]
     fn a_png_loses_its_text_and_tail_not_its_pixels() {
         let clean = encoded(ImageFormat::Png, true);
@@ -525,7 +525,7 @@ mod tests {
         assert_eq!(pixels(&out.bytes), pixels(&clean));
     }
 
-    /// AC-A22: a PNG with nothing to take out: the same bytes, nothing said.
+    /// A PNG with nothing to take out: the same bytes, nothing said.
     #[test]
     fn a_clean_png_is_left_as_it_is() {
         let clean = encoded(ImageFormat::Png, true);

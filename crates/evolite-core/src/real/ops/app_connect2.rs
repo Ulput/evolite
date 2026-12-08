@@ -1,4 +1,4 @@
-//! App Connect v2 in the core's loop (FEAT-0023 round 3): a `dashpay://connect` or `dash-key:`
+//! App Connect v2 in the core's loop: a `dashpay://connect` or `dash-key:`
 //! v2 link becomes a request checked against Platform and shown with the wallet's limits;
 //! "Allow" with the person's choices adds the session keys and the encryption keys in
 //! MASTER-signed updates, waits until they are on the identity, and only then publishes the
@@ -31,10 +31,10 @@ use crate::real::{AppJob, Real, dashpay, dashpay_failure, journal, loaded, now};
 /// A v2 request shown and not answered yet.
 pub(in crate::real) struct Connect2Job {
     pub link: v2::Link,
-    /// The link as it was opened, for «Try again» (BUG-323).
+    /// The link as it was opened, for «Try again».
     pub text: String,
     pub name: String,
-    /// The identity the request was shown for (BUG-29).
+    /// The identity the request was shown for.
     pub identity: [u8; 32],
 }
 
@@ -104,7 +104,7 @@ pub(in crate::real) fn refusal(refused: Refusal, text: &str, system: bool) -> Co
             // default-ok: display only: a link without v shows none
             v: link_param(text, "v").unwrap_or_default(),
         },
-        // TECH-mainnet-all: the transitional carrier on mainnet (DIP-0015's rule, kept), and a
+        // The transitional carrier on mainnet (DIP-0015's rule, kept), and a
         // mainnet request on another network, are two different things to say.
         Refusal::Refused(_, Part::Carrier) => AppLinkRefusal::MainnetCarrier,
         Refusal::Refused(_, Part::Network) => match link_param(text, "n") {
@@ -128,7 +128,7 @@ pub(in crate::real) fn refusal(refused: Refusal, text: &str, system: bool) -> Co
     CoreError::AppLink(why)
 }
 
-/// BUG-323: a proved read the request needs failed: which one (no id in the journal, with the
+/// A proved read the request needs failed: which one (no id in the journal, with the
 /// protocol version the SDK saw), and the refusal that says it, with the link to open again.
 fn read_failed(
     stage: ConnectRead,
@@ -151,9 +151,9 @@ fn read_failed(
     })
 }
 
-/// BUG-323 r1 (Should 1): Platform answered and evolite could not take the answer — a protocol,
+/// Platform answered and evolite could not take the answer — a protocol,
 /// decoding, version or proof error; not a timeout or an unreachable node. Only then «perhaps
-/// newer than this evolite». BUG-345 r1: the one reading of a failure, as the token search's.
+/// newer than this evolite». The one reading of a failure, as the token search's.
 pub(in crate::real) fn undecoded(debug: &str) -> bool {
     evolite_chain::read_failure::ReadFailure::of(debug).answered()
 }
@@ -242,7 +242,7 @@ fn stored_key(id: u32, bounds: &Bounds, level: Level, limits: &Limits) -> Stored
     }
 }
 
-/// BUG-302: what each of `new` keys takes over from the renewed session's key of the same binding
+/// What each of `new` keys takes over from the renewed session's key of the same binding
 /// — what that one had spent (`reads`, read just before the renewal) and what it had taken over
 /// itself. An earlier key with no pair hands its spending to the first new key of the same target.
 /// A key not read, or one that had taken over an unknown, hands over «not known»: never a 0 that
@@ -278,7 +278,7 @@ pub(in crate::real) fn carry_spent(new: &mut [StoredKey], old: &App, reads: &Rea
     }
 }
 
-/// BUG-302: what is left of the budgets of `app`'s session keys, read now with its proof — what
+/// What is left of the budgets of `app`'s session keys, read now with its proof — what
 /// was read before may be old, the app spends till the renewal. A read that fails is no read:
 /// the map is left without it.
 async fn fresh_reads(chain: &evolite_chain::chain::Chain, app: &App) -> Reads {
@@ -345,7 +345,7 @@ pub(in crate::real) fn shown_session(
         .collect()
 }
 
-/// What app's session keys have spent of their budgets as last read, credits. BUG-350: `None`
+/// What app's session keys have spent of their budgets as last read, credits. `None`
 /// unless every key of it was read — a key not read is not known, not «nothing spent» (else a
 /// read without it lowers the baseline, and the next one with it counts its spending again).
 pub(in crate::real) fn spent_by_reads(app: &App, reads: &Reads) -> Option<u64> {
@@ -365,7 +365,7 @@ pub(in crate::real) fn spent_by_reads(app: &App, reads: &Reads) -> Option<u64> {
         .sum::<Option<u64>>()
 }
 
-/// BUG-350 (review nit): the keys of app's session whose budget is not read — why
+/// The keys of app's session whose budget is not read — why
 /// [`spent_by_reads`] is `None` — journaled once a run per key ([`diag::Record::AppSpentUnknown`]);
 /// the ones journaled by this call.
 pub(in crate::real) fn note_unknown_keys(app: &App, reads: &Reads) -> Vec<u32> {
@@ -386,7 +386,7 @@ pub(in crate::real) fn note_unknown_keys(app: &App, reads: &Reads) -> Vec<u32> {
     new
 }
 
-/// BUG-145 AC-T3: what a read of the budgets adds to History, in duffs, and the new baseline. The
+/// What a read of the budgets adds to History, in duffs, and the new baseline. The
 /// growth of what was spent since `seen` is the line (whole duffs of the totals, so nothing is
 /// lost to rounding over many reads); a fall (a renewal, a new budget) is no line, only the new
 /// baseline. Not read before: everything spent so far, once.
@@ -417,7 +417,7 @@ pub(in crate::real) fn renewal(
         return None;
     }
     let primary = session.keys.first()?;
-    // BUG-301 r2: what every key spent, together; one not read — not known.
+    // What every key spent, together; one not read — not known.
     let spent = session
         .keys
         .iter()
@@ -436,7 +436,7 @@ pub(in crate::real) fn renewal(
 }
 
 /// Whether the identity already has a key of the new kind (a budget or an end): if not, old
-/// clients stop reading it after this sign-in (R-6).
+/// clients stop reading it after this sign-in.
 fn has_v1_key(keys: &[IdentityPublicKey]) -> bool {
     keys.iter().any(|k| matches!(k, IdentityPublicKey::V1(_)))
 }
@@ -511,7 +511,7 @@ impl Real {
         let request_id = self.next_app_request.fetch_add(1, Ordering::Relaxed) + 1;
         self.answer_later("task:open_connect2", async move {
             let result = async {
-                // BUG-236: the fees every other form shows (measured by the journal), not the
+                // The fees every other form shows (measured by the journal), not the
                 // defaults — the request's price is not below the keys screen's for the same keys.
                 let fees = crate::real::snapshot::fees_from(&chain, &journal, &pool_fees, 0).await;
                 let wallet = loaded(&chain, &id).await?;
@@ -520,7 +520,7 @@ impl Real {
                     .await
                     .map_err(CoreError::NotAvailable)?;
                 let me = who.id_bytes();
-                // BUG-298: no key to sign the response with: said now, not after the password.
+                // No key to sign the response with: said now, not after the password.
                 if !who.can_sign_in() {
                     return Err(CoreError::AppLink(AppLinkRefusal::NoSignInKey));
                 }
@@ -535,7 +535,7 @@ impl Real {
                 if protocol < MIN_PROTOCOL {
                     return Err(not_on_this_network());
                 }
-                // BUG-323: a read that failed says which, not «the network refused».
+                // A read that failed says which, not «the network refused».
                 let facts = chain
                     .connect_facts(request)
                     .await
@@ -684,14 +684,14 @@ impl Real {
                 .into(),
         ))?;
         let (wallet_id, keys) = self.dashpay_ready()?;
-        // BUG-208 review r1 S1: an earlier change of these keys not known to have gone through
+        // An earlier change of these keys not known to have gone through
         // may still land; a new one now would pay again. The person waits, as for a token.
         if self.unclear.keys_on_their_way(&base58(&job.identity)) {
             return Err(CoreError::NotAvailable(
                 tr!("The earlier sign-in may still go through: wait two minutes, then open the app's link again").into(),
             ));
         }
-        // One change of the identity's keys at a time (FEAT-0020, the review's Should 1).
+        // One change of the identity's keys at a time (the review's Should 1).
         let Some(busy) = self.identity_busy.take() else {
             return Err(super::identity_keys::identity_busy());
         };
@@ -701,8 +701,8 @@ impl Real {
         self.answer_later("task:approve_connect2", async move {
             let result = async {
                 let wallet = loaded(&chain, &wallet_id).await?;
-                // BUG-145: what the update and the response cost, from the credits before and after.
-                // Shared with the key update's own task (BUG-208), never copied: it holds the
+                // What the update and the response cost, from the credits before and after.
+                // Shared with the key update's own task, never copied: it holds the
                 // private halves of the identity's keys.
                 let who = Arc::new(
                     chain
@@ -767,8 +767,7 @@ impl Real {
                     stored.push(stored_key(id, &b.bounds, b.level, &held));
                     auth_slots.push(secret);
                 }
-                // After the password too: which read failed, not «the network refused»
-                // (BUG-323 r1, Should 2).
+                // After the password too: which read failed, not «the network refused».
                 let steps = enc_steps(&chain, &keys, &me, &who.keys, &request)
                     .await
                     .map_err(|(contract, e)| {
@@ -796,7 +795,7 @@ impl Real {
                 }
                 // The previous session of the same connection: its keys go in the same update.
                 let previous = apps.get(&base58(&request.app_id), &base58(&me));
-                // BUG-302: the new keys keep what the renewed ones spent.
+                // The new keys keep what the renewed ones spent.
                 if let (Some(connection), Some(app)) = (&request.connection_id, &previous)
                     && app.session.as_ref().is_some_and(|s| {
                         s.connection.as_deref() == Some(evolite_common::hex(connection).as_str())
@@ -837,14 +836,14 @@ impl Real {
                     _ => Vec::new(),
                 };
                 let added: Vec<IdentityPublicKey> = add.iter().map(|k| k.key.clone()).collect();
-                // The app as it calls itself (R-8), else as the sign-in showed it; its own words
-                // cleaned (AC-A6).
+                // The app as it calls itself, else as the sign-in showed it; its own words
+                // cleaned.
                 let label = dashpay::shown(if request.label.trim().is_empty() {
                     &job.name
                 } else {
                     &request.label
                 });
-                // The same connection, still connected: its keys replaced (AC-A1).
+                // The same connection, still connected: its keys replaced.
                 let renewal = apps
                     .get(&base58(&request.app_id), &base58(&me))
                     .and_then(|app| renewal(&app, request.connection_id.as_ref(), &Reads::new()))
@@ -867,11 +866,11 @@ impl Real {
                         response,
                         label: request.label.clone(),
                         disconnected_at: None,
-                        // The new keys' budgets are unspent (BUG-145).
+                        // The new keys' budgets are unspent.
                         spent_seen: Some(0),
                     }),
                 };
-                // BUG-208, step 1, the keys: paid on its own. A sign-in again of this request
+                // Step 1, the keys: paid on its own. A sign-in again of this request
                 // whose keys are all on the identity already pays nothing here: on to the
                 // response it did not publish.
                 let paid_keys = !(add.is_empty() && disable.is_empty());
@@ -934,10 +933,10 @@ impl Real {
                 if let Some(fresh) = &fresh
                     && !all_on(&added, &fresh.keys)
                 {
-                    // Paid all the same (BUG-208): its line now.
+                    // Paid all the same: its line now.
                     let after = chain.identity_credits(&wallet, &who.id, true).await;
                     journal.add(own_line(kind.clone(), before, after, acting.clone()));
-                    // BUG-243 (3): the update's own answer came, but the read after it does not
+                    // The update's own answer came, but the read after it does not
                     // show the keys yet — a node a few blocks behind. Not «not on the identity»:
                     // not known, kept, and the record kept, so the link opened again within the
                     // quiet waits (`keys_on_their_way`) and later only publishes the response.
@@ -958,7 +957,7 @@ impl Real {
                 }
                 let response = grant::response(&auth_slots, &enc_slots, &request.app_ephemeral, &me)
                     .map_err(CoreError::Failed)?;
-                // BUG-208, step 2, the response.
+                // Step 2, the response.
                 let published = chain.publish_connect_response(&wallet, fresh, &response).await;
                 let after = chain.identity_credits(&wallet, &who.id, true).await;
                 let document = match published {
@@ -1048,7 +1047,7 @@ impl Real {
     }
 }
 
-/// What the core needs to read the connected apps' budgets by itself (BUG-147), so a card and
+/// What the core needs to read the connected apps' budgets by itself, so a card and
 /// History are right without opening «Apps».
 #[derive(Clone)]
 pub(in crate::real) struct AppBudgets {
@@ -1072,7 +1071,7 @@ impl AppBudgets {
     }
 }
 
-/// The app as History names it: as it calls itself (R-8), else as the sign-in showed it.
+/// The app as History names it: as it calls itself, else as the sign-in showed it.
 pub(in crate::real) fn app_label(app: &App) -> String {
     dashpay::shown(
         app.session
@@ -1083,8 +1082,8 @@ pub(in crate::real) fn app_label(app: &App) -> String {
     )
 }
 
-/// Reads what is left of the budgets of `app`'s session keys and keeps it in `reads` (BUG-147),
-/// then puts what the app spent since the last read into History (BUG-145): one line an app a
+/// Reads what is left of the budgets of `app`'s session keys and keeps it in `reads`,
+/// then puts what the app spent since the last read into History: one line an app a
 /// day. `keys`: the identity's keys if read just now, for which are disabled; without them a key
 /// stays as the last read found it.
 pub(in crate::real) async fn read_budgets(
@@ -1187,7 +1186,7 @@ pub(in crate::real) async fn finish_disconnect(
             .delete_connect_response(wallet, who, document, &values)
             .await;
     }
-    // The record stays, marked, until "Remove from the list" (D2).
+    // The record stays, marked, until "Remove from the list".
     apps.put(disconnected(app.clone(), now()))
         .map_err(CoreError::Failed)
 }
@@ -1201,7 +1200,7 @@ pub(in crate::real) fn disconnected(mut app: App, at: i64) -> App {
     app
 }
 
-/// "Remove from the list" (D2): only a disconnected app, and only the record on this computer.
+/// "Remove from the list": only a disconnected app, and only the record on this computer.
 pub(in crate::real) fn forget(
     apps: &crate::real::connected_apps::ConnectedApps,
     contract: &str,
@@ -1260,7 +1259,7 @@ fn stored_response(stored: &Stored) -> Option<([u8; 32], grant::Response)> {
 }
 
 /// The host of the app's return link, to name it on the screen.
-/// BUG-243 (3): App Connect's keys paid and not yet seen on the identity: kept for
+/// App Connect's keys paid and not yet seen on the identity: kept for
 /// [`sent::Unclear::keys_on_their_way`] (its line is written already).
 fn keys_not_seen(identity: String, kind: journal::Kind, acting: Option<String>) -> sent::Pending {
     sent::Pending::new(identity, sent::Watch::Answer, Some(kind), None, acting)
@@ -1298,7 +1297,7 @@ fn held_within(there: &IdentityPublicKey, key: &IdentityPublicKey) -> Option<Lim
     })
 }
 
-/// BUG-208: the response not published after the keys were paid (`paid_keys`): whether to write
+/// The response not published after the keys were paid (`paid_keys`): whether to write
 /// the keys' History line now, and whether to keep the record (its keys, no response) so the
 /// keys show as the app's and the link opened again only publishes. With nothing paid, neither.
 fn after_response_failed(paid_keys: bool) -> (bool, bool) {

@@ -1,6 +1,6 @@
 //! The slow-step probe: which step of the core took longer than [`SLOW`], or has not come back.
 //!
-//! A manual pass saw name lookups wait minutes and answer in the same second (BUG-87, BUG-88). The
+//! A manual pass saw name lookups wait minutes and answer in the same second. The
 //! journal could not say whether the core's loop stood or the tasks off it did. Here every step
 //! of the loop, of the snapshot and every task answering later is timed by name, and a thread
 //! outside the runtime, which a starved runtime cannot hold up, notes the ones still running.

@@ -1,4 +1,4 @@
-//! FEAT-0054 r2: the models of each collection, read once a run and kept for the Collection —
+//! The models of each collection, read once a run and kept for the Collection —
 //! every identity's list asks for them each REFRESH, and on mainnet a model is its picture
 //! (kilobytes each). One read per collection at a time: two identities with a collection in
 //! common wait for one read. Read again when [`MAX_AGE`] old, or when an instance names a model
@@ -102,7 +102,7 @@ mod tests {
         Ok(models)
     }
 
-    /// FEAT-0054 r2: two identities with a collection in common, asked at once: its models are
+    /// Two identities with a collection in common, asked at once: its models are
     /// read once; the next REFRESH reads none; an instance of a new model reads them again,
     /// but not before UNKNOWN_AFTER; MAX_AGE reads them again anyway.
     #[tokio::test]

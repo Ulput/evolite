@@ -4,11 +4,11 @@ use serde_json::Value;
 
 use super::Draft;
 
-/// The document types of a collection by the strict «NFT evolite v1» profile (FEAT-0031 P-1,
-/// FEAT-0038 AC-T-W1): «image» (permanent, its picture or parts), «nft» (transferable and for
-/// sale, deletable, transfer and purchase history, an index from `$ownerId`, a countable
-/// `[imageId, $ownerId]`, a unique `(imageId, serial)`, `serial ≤ supply`) and
-/// «collectionInfo» (one at most). Registered on testnet by the FEAT-0038 probe, 2026-11-19.
+/// The document types of a collection by the strict «NFT evolite v1» profile: «image» (permanent,
+/// its picture or parts), «nft» (transferable and for sale, deletable, transfer and purchase
+/// history, an index from `$ownerId`, a countable `[imageId, $ownerId]`, a unique `(imageId,
+/// serial)`, `serial ≤ supply`) and «collectionInfo» (one at most). Registered on testnet by the
+/// «Workshop» probe, 2026-11-19.
 const COLLECTION: &str = include_str!("collection-v1.json");
 
 /// A new collection: the profile's types, `readonly`, with `description` if given.

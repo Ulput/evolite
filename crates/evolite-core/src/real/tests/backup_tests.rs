@@ -39,7 +39,7 @@ async fn restore(core: &mut Real, path: &std::path::Path) -> Result<Restored, Ba
     }
 }
 
-/// FEAT-0054 r1: a collection's and an issuer's public ids, for the section `nft`.
+/// A collection's and an issuer's public ids, for the section `nft`.
 const COLLECTION: &str = "8rd3Ux7pQfAbCdEfGhJkLmNoPqRsTuVwXyZkV2mJ38R";
 const ISSUER: &str = "7Hk2Wm4nPq8rSt3uVw5xYz6aBc9dEf2gHj7kLm1n9QwP";
 
@@ -53,7 +53,7 @@ async fn saved(name: &str, file: &std::path::Path) -> Real {
     .await;
     core.address_book.save("yExchangeQZX", "Exchange").unwrap();
     core.hidden.add("Spammer1").unwrap();
-    // FEAT-0054 r1: a collection added by id and an issuer whose pictures are shown.
+    // A collection added by id and an issuer whose pictures are shown.
     core.added_collections
         .update(|all| {
             all.push(COLLECTION.into());
@@ -66,7 +66,7 @@ async fn saved(name: &str, file: &std::path::Path) -> Real {
     core
 }
 
-/// FEAT-0045 AC-A1 (the core's half): what the phrase does not bring back — a note, a named
+/// What the phrase does not bring back — a note, a named
 /// address, a hidden request, the interface's settings — comes back from the file into the same
 /// phrase on another computer (another data folder, another password). AC-A4: the same file
 /// again changes nothing. AC-A2: the file has neither the phrase nor any of it in the clear.
@@ -100,7 +100,7 @@ async fn a_backup_brings_back_what_the_phrase_does_not() {
             ..Restored::default()
         }
     );
-    // FEAT-0054 r1: the person's NFT choices came back with the file.
+    // The person's NFT choices came back with the file.
     assert_eq!(
         other.added_collections.read(Clone::clone),
         vec![COLLECTION.to_string()]
@@ -120,7 +120,7 @@ async fn a_backup_brings_back_what_the_phrase_does_not() {
     assert_eq!(note.as_deref(), Some("Rent for May"));
     assert_eq!(other.address_book.entries()[0].label, "Exchange");
     assert!(other.hidden.contains("Spammer1"));
-    // AC-A4: again — nothing added.
+    // Again — nothing added.
     let again = restore(&mut other, &file).await.expect("again");
     assert_eq!(
         (
@@ -134,7 +134,7 @@ async fn a_backup_brings_back_what_the_phrase_does_not() {
     let _ = std::fs::remove_file(&file);
 }
 
-/// AC-A3: a damaged file is refused and the wallet's files are not touched; locked, there is no
+/// A damaged file is refused and the wallet's files are not touched; locked, there is no
 /// key to save or open with.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_damaged_file_changes_nothing_and_a_locked_wallet_has_no_key() {
@@ -162,7 +162,7 @@ async fn a_damaged_file_changes_nothing_and_a_locked_wallet_has_no_key() {
     let _ = std::fs::remove_file(&file);
 }
 
-/// AC-A9 (R-10): a section that cannot be written stops the restore there — the sections
+/// A section that cannot be written stops the restore there — the sections
 /// before it are merged and written, it and the ones after are not; once it can be written, a
 /// repeat finishes it and duplicates nothing.
 #[tokio::test(flavor = "multi_thread")]
@@ -190,7 +190,7 @@ async fn a_restore_cut_short_is_finished_by_a_repeat() {
     let _ = std::fs::remove_file(&file);
 }
 
-/// AC-A6 (AC-T-B2′): every file `Paths` puts in a wallet's folder has a decision in
+/// Every file `Paths` puts in a wallet's folder has a decision in
 /// `backup::FOLDER_FILES` — taken or not, and why — and the list names no file the folder does
 /// not have. A file new in the folder fails here until it is decided.
 #[test]
@@ -235,7 +235,7 @@ fn every_file_of_the_wallet_folder_is_decided_for_the_backup() {
     }
 }
 
-/// A core over PHRASE sealed with the BIP-39 `passphrase` (FEAT-0041), unlocked with «pw».
+/// A core over PHRASE sealed with the BIP-39 `passphrase`, unlocked with «pw».
 async fn unlocked_with(name: &str, passphrase: &str) -> Real {
     let dir = std::env::temp_dir().join(format!("evolite-test-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -264,7 +264,7 @@ async fn unlocked_with(name: &str, passphrase: &str) -> Real {
     core
 }
 
-/// AC-A7 (review r1, Must 2): a copy of «the phrase + "x"» does not open in the phrase without a
+/// A copy of «the phrase + "x"» does not open in the phrase without a
 /// passphrase — «another wallet» — and opens in «the phrase + "x"» on another computer.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_copy_opens_only_with_its_own_passphrase() {
@@ -290,7 +290,7 @@ async fn a_copy_opens_only_with_its_own_passphrase() {
     let _ = std::fs::remove_file(&file);
 }
 
-/// FEAT-0045 step 2 (AC-T-B4′, AC-A11, AC-A13): turned on, a copy is written at once into the
+/// Turned on, a copy is written at once into the
 /// folder, off the loop, and the time kept; checked again within the hour, nothing more; once the
 /// wallet locks, nothing is written. With «advanced» off it works all the same.
 #[tokio::test(flavor = "multi_thread")]
@@ -418,7 +418,7 @@ async fn an_old_copy_that_stays_does_not_make_a_copy_every_hour() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// TECH-bug-prevention (а2), TEAM.md §8d-4: a weekly copy's setting that does not read is not
+/// TEAM.md §8d-4: a weekly copy's setting that does not read is not
 /// quietly «off». Read anew by another start (none of this run's memory): the file is set aside
 /// (`LocalFile::AutoBackup`), no copy is written, a change is refused with the screen's line and
 /// nothing is written over it. «Try again» once it reads brings the folder back and the copies
@@ -530,7 +530,7 @@ async fn a_backup_setting_that_does_not_read_is_not_quietly_off() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// BUG-359: «Remove» an issuer always shown — the wallet's file has it no more, so a restart (a
+/// «Remove» an issuer always shown — the wallet's file has it no more, so a restart (a
 /// new reading of the file) shows its pictures only on «Show»; another issuer stays.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_removed_issuer_stays_removed_after_a_restart() {

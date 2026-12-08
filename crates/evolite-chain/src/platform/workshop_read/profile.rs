@@ -1,8 +1,8 @@
-//! FEAT-0031 stage 1, AC-T-C1…C3: does a contract hold NFTs as evolite shows them? A pure
+//! AC-T-C1…C3: does a contract hold NFTs as evolite shows them? A pure
 //! function over the `DataContract`, no network. The «Изображение» (model) type is the one an
 //! instance type's `refersTo` `permanentDocument` points at; the instance type is the one with
-//! that link. What is required refuses the contract with a reason (C1); what is only wanted
-//! lets it in with the limits the screen names (C2).
+//! that link. What is required refuses the contract with a reason; what is only wanted
+//! lets it in with the limits the screen names.
 
 use std::collections::BTreeSet;
 
@@ -18,7 +18,7 @@ use dpp::document::transfer::Transferable;
 use dpp::nft::TradeMode;
 use dpp::platform_value::Value;
 
-/// The model type's fields (the schema of FEAT-0038, `collection-v1.json`).
+/// The model type's fields (the «Workshop» schema, `collection-v1.json`).
 pub const NAME: &str = "name";
 pub const DESCRIPTION: &str = "description";
 pub const IMAGE_TYPE: &str = "imageType";
@@ -27,10 +27,10 @@ pub const IMAGE: &str = "image";
 pub const PARTS: [&str; 4] = ["part0", "part1", "part2", "part3"];
 /// The instance type's fields.
 pub const SERIAL: &str = "serial";
-/// The most bytes of one picture field (AC-T-C1).
+/// The most bytes of one picture field.
 pub const PICTURE_BYTES: u64 = 5120;
 
-/// A contract that fits: its two types, open or closed, and what it lacks (C2).
+/// A contract that fits: its two types, open or closed, and what it lacks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Profile {
     /// The model («Изображение») type.
@@ -44,7 +44,7 @@ pub struct Profile {
     pub limits: BTreeSet<Limit>,
 }
 
-/// What a fitting contract lacks, said on its screen (AC-T-C2).
+/// What a fitting contract lacks, said on its screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Limit {
     /// No `keepsTransferHistory`: the sender is unknown, no «Вернуть».
@@ -53,13 +53,13 @@ pub enum Limit {
     NoDelete,
     /// No `keepsPurchaseHistory`: «Продано» without the buyer.
     NoBuyer,
-    /// No countable `[model, $ownerId]`: counted page by page, marked so (AC-T-M5).
+    /// No countable `[model, $ownerId]`: counted page by page, marked so.
     CountByPages,
     /// No unique `(model, serial)`: evolite checks numbers itself.
     SerialUnchecked,
 }
 
-/// Why a contract does not fit (AC-T-C1), each in words on the screen (AC-A9).
+/// Why a contract does not fit, each in words on the screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unfit {
     NotReadonly,
@@ -179,7 +179,7 @@ fn model_link(t: DocumentTypeRef) -> Option<(String, String)> {
     })
 }
 
-/// The fields the screens read, of the types and bounds they read them in (AC-T-C1).
+/// The fields the screens read, of the types and bounds they read them in.
 fn fields(model: DocumentTypeRef, instance: DocumentTypeRef, unfit: &mut Vec<Unfit>) {
     let schema = |t: DocumentTypeRef, name: &str| {
         t.schema()

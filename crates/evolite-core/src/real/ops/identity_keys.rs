@@ -1,5 +1,5 @@
-//! An identity's keys (FEAT-0020): whose each key is, for the keys screen (K1) and for what it
-//! may do — show a private key (R-10), disable, replace.
+//! An identity's keys: whose each key is, for the keys screen and for what it
+//! may do — show a private key, disable, replace.
 
 use crate::real::*;
 use evolite_api::KeyOwner;
@@ -18,10 +18,10 @@ pub(in crate::real) struct ThisKeys(std::sync::Mutex<HashMap<(String, u64), Deri
 type PublicKeys = HashMap<u32, [u8; 33]>;
 
 /// What the phrase says of one identity's keys: its DIP-13 public keys, and the encryption keys
-/// App Connect v2 registered from it with their contracts (BUG-290).
+/// App Connect v2 registered from it with their contracts.
 type Derived = (PublicKeys, Vec<(u32, [u8; 32])>);
 
-/// BUG-290: the encryption keys App Connect v2 registered from this phrase, each with the name
+/// The encryption keys App Connect v2 registered from this phrase, each with the name
 /// of the app signed in with that contract (as `identity` first), else the contract's id: an
 /// app's key, never «another wallet's».
 fn app_encryption_owners(
@@ -112,7 +112,7 @@ impl Real {
         }
     }
 
-    /// R-10: the private key `key_id` of `identity` as WIF and hex, after the password
+    /// The private key `key_id` of `identity` as WIF and hex, after the password
     /// ([`Real::checked_vault`]). Refused before the password: a closed wallet, an identity
     /// that is not one of this phrase's, a disabled key, an app's key (App Connect keys are
     /// not the phrase's) or another wallet's. After it, the key derived by DIP-13 is given only
@@ -183,7 +183,7 @@ impl Real {
     }
 }
 
-/// R-10: whether a key may be shown at all, before the password: still acting, and this
+/// Whether a key may be shown at all, before the password: still acting, and this
 /// phrase's — not an app's (App Connect keys are not made from the phrase) nor another's.
 fn may_reveal(disabled: bool, owner: Owner) -> Result<(), CoreError> {
     let refusal = match owner {
@@ -239,7 +239,7 @@ fn api_keys(
     api.keys
 }
 
-/// A key change refused before the password, in words (R-2, R-3, AC-T2).
+/// A key change refused before the password, in words.
 pub(in crate::real) fn key_refusal(refusal: &KeyRefusal) -> CoreError {
     CoreError::NotAvailable(evolite_common::key_refusal::words(refusal))
 }
@@ -286,9 +286,9 @@ impl Real {
                     .await
                     .map(|_| ())
                     .map_err(|e| CoreError::Failed(e.to_string()))?;
-                // BUG-338: read now — «checked».
+                // Read now — «checked».
                 crate::real::note_identities_read(&read, [identity.clone()]);
-                // BUG-184 p. 2: a change whose outcome was not known, now shown: its line.
+                // A change whose outcome was not known, now shown: its line.
                 let pending = unclear.waits(&identity, |w| matches!(w, sent::Watch::Keys(_)));
                 if let (true, Some(keys)) = (pending, keys.as_ref())
                     && let Ok(again) = chain.sign_in_identity(&wallet, keys).await
@@ -300,14 +300,14 @@ impl Real {
                     if let Some(kind) = done.kind {
                         journal.add(own_line(kind, done.before, after, done.acting));
                     }
-                    // FEAT-0020-resend: the requests waiting for this change are owed now —
+                    // The requests waiting for this change are owed now —
                     // for the button (scheme p. 1).
                     let _ = debt.after_change(&identity, true);
                 }
                 Ok(())
             }
             .await;
-            // BUG-338 r1: a failed read is said as such, with «Try again».
+            // A failed read is said as such, with «Try again».
             if result.is_err() {
                 crate::real::note_identities_failed(&read, [identity.clone()]);
             }
@@ -321,7 +321,7 @@ impl Real {
         Ok(())
     }
 
-    /// AC-T2: what [`Self::update_keys`] would refuse, said before the password is asked; the
+    /// What [`Self::update_keys`] would refuse, said before the password is asked; the
     /// job plans again on the identity read from Platform.
     pub(in crate::real) async fn key_update_refused(
         &self,
@@ -339,8 +339,8 @@ impl Real {
     }
 
     /// `Spend::UpdateKeys` (АРХ-5): in the background, the identity read again, the change
-    /// planned on it, sent, the identity read again to see it done (R-7). After an error it is
-    /// read again too, and nothing is sent twice by itself (AC-T4).
+    /// planned on it, sent, the identity read again to see it done. After an error it is
+    /// read again too, and nothing is sent twice by itself.
     #[allow(
         clippy::too_many_lines,
         reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
@@ -356,7 +356,7 @@ impl Real {
         disable: Vec<u32>,
     ) -> Result<(), CoreError> {
         let (wallet_id, keys) = self.dashpay_ready()?;
-        // TECH-platform-errors review r1 S1, as App Connect (BUG-208 S1): an earlier change of
+        // As App Connect: an earlier change of
         // these keys not known to have gone through may still land; signed again now, the same
         // change could be refused with a fee. The person waits, then looks at the keys.
         if self.unclear.keys_on_their_way(&identity) {
@@ -364,7 +364,7 @@ impl Real {
                 tr!("The earlier change of keys may still go through: wait two minutes, then look at the keys again").into(),
             ));
         }
-        // FEAT-0020-resend, review condition 5: a contact request of this identity that may
+        // Review condition 5: a contact request of this identity that may
         // still land would be signed with the key this change may disable.
         if self.unclear.requests_on_their_way(&identity) {
             return Err(super::resend::request_on_its_way());
@@ -378,11 +378,11 @@ impl Real {
         let (journal, unclear) = (self.journal.clone(), self.unclear.clone());
         let (debt, run) = (self.resend_debt.clone(), self.resend_run.clone());
         self.answer_later("task:update_keys", async move {
-            // FEAT-0020-resend: the requests to send again once the pair is replaced.
+            // The requests to send again once the pair is replaced.
             let mut batch: Option<super::resend::Batch<super::resend::OnChain>> = None;
             let result = async {
                 let wallet = loaded(&chain, &wallet_id).await?;
-                // Shared with the send's own task (TECH-after-send-outcome), never copied: it holds
+                // Shared with the send's own task, never copied: it holds
                 // the private halves of the identity's keys.
                 let who = Arc::new(
                     chain
@@ -403,12 +403,12 @@ impl Real {
                     api_keys(managed, &keys, &apps.all())
                 };
                 let plan = key_plan::plan(&fresh, &add, &disable).map_err(|r| key_refusal(&r))?;
-                // BUG-145: what the update cost, from the credits before and after.
+                // What the update cost, from the credits before and after.
                 // The identity whose keys change, not the one shown by now.
                 let acting = Some(identity.clone());
                 let before = chain.identity_credits(&wallet, &who.id, false).await;
-                // TECH-after-send-outcome: by the one rule. Every error has the identity read
-                // again, as before (BUG-184): showing the change, it is done; never sent twice.
+                // By the one rule. Every error has the identity read
+                // again, as before: showing the change, it is done; never sent twice.
                 let send = {
                     let (chain, wallet, keys) = (chain.clone(), wallet.clone(), keys.clone());
                     let (who, plan) = (who.clone(), plan.clone());
@@ -418,9 +418,9 @@ impl Real {
                     send,
                     sent::SEND_WAIT,
                     |e: &String| {
-                        // The kind of the error, never its text (BUG-184 p. 4).
+                        // The kind of the error, never its text.
                         crate::diag::platform_failed("update_keys", e);
-                        // TECH-platform-errors (audit Д4): a refusal before the send — no
+                        // A refusal before the send — no
                         // credits, a key, not ready — is said as such, not as «not known».
                         sent::refused_before(e)
                     },
@@ -441,7 +441,7 @@ impl Real {
                     }
                     sent::Outcome::Refused(e) => return Err(super::super::platform_failure(e)),
                     sent::Outcome::Unclear { late } => {
-                        // FEAT-0020-resend: nothing sent again before the change shows; the
+                        // Nothing sent again before the change shows; the
                         // contacts wait for it, then for the button (scheme p. 1).
                         if super::resend::replaces_the_pair(&fresh, &plan) {
                             let rows = super::resend::pairs_after_change(&wallet, who.id)
@@ -457,7 +457,7 @@ impl Real {
                             let _ = debt.replace(&identity, rows);
                         }
                         // Not known: kept, for the read that shows it, or the send's own late
-                        // answer, to write its line (BUG-184 p. 2) — by the one rule (Д4).
+                        // answer, to write its line — by the one rule (Д4).
                         let pending = sent::Pending::new(
                             identity.clone(),
                             sent::Watch::Keys(plan.clone()),
@@ -472,7 +472,7 @@ impl Real {
                             late,
                             journal.clone(),
                             move |_, p| async move {
-                                // FEAT-0020-resend: its late success makes the waiting
+                                // Its late success makes the waiting
                                 // requests owed.
                                 let _ = debt.after_change(&changed, true);
                                 let after = chain.identity_credits(&wallet, &id, true).await;
@@ -484,7 +484,7 @@ impl Real {
                 };
                 let after = chain.identity_credits(&wallet, &who.id, true).await;
                 journal.add(own_line(kind, before, after, acting));
-                // FEAT-0020-resend: the pair replaced and proved — the requests go now, in the
+                // The pair replaced and proved — the requests go now, in the
                 // background, with the keys of this opening; no second password (decision 1).
                 if super::resend::replaces_the_pair(&fresh, &plan) {
                     let _ = debt.replace(&identity, Vec::new());
@@ -506,7 +506,7 @@ impl Real {
                     }
                 }
                 let shown = evolite_chain::key_update::shows(&after_send, &plan);
-                // BUG-243 (5): done, but the read right after is a node behind: the store keeps
+                // Done, but the read right after is a node behind: the store keeps
                 // the old keys, and a plan made on them now would number on the old ones (the
                 // «−9, +10»). Kept as on its way (its line written): the next change waits its
                 // quiet, and the read that shows it takes it out.
@@ -540,7 +540,7 @@ impl Real {
     }
 }
 
-/// BUG-200: the answer to a key change Platform executed (the send proved it): done. The
+/// The answer to a key change Platform executed (the send proved it): done. The
 /// identity read right after may still be the old one — a DAPI node a block behind — and that
 /// is only journaled (`update_keys_stale_read`); the next read of the keys catches up. Answering
 /// it as a failure made the dialog plan again on the new keys («−9, +10») with its button on: a
@@ -552,13 +552,13 @@ pub(in crate::real) fn sent_answer(read_shows_it: bool) -> Result<(), CoreError>
     Ok(())
 }
 
-/// BUG-243 (5): a key change done whose read right after did not show it: kept for
+/// A key change done whose read right after did not show it: kept for
 /// [`sent::Unclear::keys_on_their_way`], with no line (written already).
 pub(in crate::real) fn stale_keys(identity: String, plan: key_plan::KeyPlan) -> sent::Pending {
     sent::Pending::new(identity, sent::Watch::Keys(plan), None, None, None)
 }
 
-/// BUG-184 p. 1: after an error of the send, whether `again` (the identity read again, if it
+/// After an error of the send, whether `again` (the identity read again, if it
 /// was) is the same identity and shows `plan` done.
 pub(in crate::real) fn done_after_error(
     again: Option<&evolite_chain::app_chain::SignInIdentity>,
@@ -568,7 +568,7 @@ pub(in crate::real) fn done_after_error(
     again.is_some_and(|a| a.id == who.id && evolite_chain::key_update::shows(a, plan))
 }
 
-/// BUG-184 p. 2: the unclear change of `identity`, taken out once `shows` says a read of it
+/// The unclear change of `identity`, taken out once `shows` says a read of it
 /// shows the change done; its line is then written, once.
 pub(in crate::real) fn take_if_done(
     unclear: &sent::Unclear,
@@ -623,7 +623,7 @@ mod tests {
         }
     }
 
-    /// FEAT-0020 AC-T1: an app's keys are the ids its sign-in left on this identity — an older
+    /// An app's keys are the ids its sign-in left on this identity — an older
     /// sign-in's pair and an App Connect v2 session's keys; another identity's apps are not
     /// this one's.
     #[test]
@@ -640,7 +640,7 @@ mod tests {
         assert_eq!(found, [7, 8, 9, 10]);
     }
 
-    /// BUG-290: an encryption key App Connect v2 made from this phrase is the app's that signed
+    /// An encryption key App Connect v2 made from this phrase is the app's that signed
     /// in with its contract — as this identity first, else as another — and, with no such app
     /// on this computer (a restored wallet), the contract's; never «another wallet's».
     #[test]
@@ -665,7 +665,7 @@ mod tests {
         assert_eq!(app_encryption_owners(&enc, &[], "id1"), [(7, id)]);
     }
 
-    /// FEAT-0020 AC-T11: refused before the password — a disabled key (also this wallet's), an
+    /// Refused before the password — a disabled key (also this wallet's), an
     /// app's, another wallet's; this wallet's acting key goes on to the password.
     #[test]
     fn only_this_wallets_acting_key_goes_on_to_the_password() {
@@ -702,8 +702,8 @@ mod tests {
         evolite_chain::app_chain::SignInIdentity::for_tests(Identifier::from([n; 32]), keys)
     }
 
-    /// BUG-184 AC-T1: the send failed, and the identity read again shows key 2 disabled: done.
-    /// AC-T2: not read again, or not showing it, or another identity: not known.
+    /// The send failed, and the identity read again shows key 2 disabled: done.
+    /// Not read again, or not showing it, or another identity: not known.
     #[test]
     fn a_change_the_identity_shows_after_an_error_is_done() {
         let plan = key_plan::KeyPlan {
@@ -722,7 +722,7 @@ mod tests {
         assert!(!done_after_error(Some(&other), &who, &plan));
     }
 
-    /// BUG-184 AC-T2: a change not known waits; the read that shows it done takes it once, for
+    /// A change not known waits; the read that shows it done takes it once, for
     /// its one line; another identity's read does not.
     #[test]
     fn a_late_line_is_written_once() {
@@ -754,7 +754,7 @@ mod tests {
         assert!(take_if_done(&slot, "A", |_| true).is_none(), "once");
     }
 
-    /// TECH-platform-errors (audit Д4): a change of keys refused before it was sent — no
+    /// A change of keys refused before it was sent — no
     /// credits, a key — is said as that refusal, not as «not known» after a read of the keys
     /// again; a failure of the network after it was sent is still not known. In the path, the
     /// refusal is asked of `sent::refused_before` and answered by `platform_failure`, and «not
@@ -788,8 +788,8 @@ mod tests {
         assert!(!f.contains("unclear.keep("), "kept by hand");
     }
 
-    /// TECH-platform-errors review r1 S1: a change of keys while an earlier one of the same
-    /// identity may still land (`Unclear::keys_on_their_way`, BUG-208 S1) is not signed: the
+    /// A change of keys while an earlier one of the same
+    /// identity may still land (`Unclear::keys_on_their_way`) is not signed: the
     /// check comes before the identity is taken and before the task that sends it.
     /// Mutant: the check removed, or put after `sent::run(`.
     #[test]
@@ -808,7 +808,7 @@ mod tests {
         assert!(check < busy && busy < task && task < update);
     }
 
-    /// BUG-200: a send Platform executed is done, whether or not the identity read right after
+    /// A send Platform executed is done, whether or not the identity read right after
     /// already shows it; its History line is the send's (`own_spend` on `Ok`), one.
     #[test]
     fn a_proved_send_is_done_even_when_the_read_after_is_stale() {

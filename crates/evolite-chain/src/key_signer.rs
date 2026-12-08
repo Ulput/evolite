@@ -1,8 +1,8 @@
-//! SEC-5 (П4): the signer of an operation, with the private keys it was given wiped when it goes,
+//! The signer of an operation, with the private keys it was given wiped when it goes,
 //! and never printed. dpp's `SimpleSigner` keeps its keys as plain `[u8; 32]` until the memory
 //! is reused, and its `Debug` writes them (base64): one `{:?}` would put a key in the journal.
 //! Every signer in this crate is a [`KeySigner`] (a test of the sources checks it). The
-//! `SimpleSigner` inside is never handed out (review r1, Should 1): no copy, no `take`, no
+//! `SimpleSigner` inside is never handed out: no copy, no `take`, no
 //! `{:?}` of it — only the two ways of adding keys and the `Signer` trait.
 
 use simple_signer::signer::SimpleSigner;
@@ -76,10 +76,10 @@ where
     }
 }
 
-/// PV15 (the architect, decision 1): a document write signed by the key evolite chose, and no
+/// A document write signed by the key evolite chose, and no
 /// other. platform-wallet 5.1 picks a document write's key itself — an unlimited key first, by
 /// its number — from every key the signer can sign with: given the whole [`KeySigner`] it takes
-/// CRITICAL #1 before HIGH #2, and could take a key App Connect added from this phrase (BUG-290)
+/// CRITICAL #1 before HIGH #2, and could take a key App Connect added from this phrase
 /// for an app's contract. This signer says it can sign with the one key only, and refuses any
 /// other, so 5.1's choice is ours again. One per write.
 pub struct OneKey<'a> {
@@ -156,7 +156,7 @@ impl std::fmt::Debug for KeySigner {
 mod tests {
     use super::*;
 
-    /// SEC-5 (П4): no key in `Debug`, and the keys are zeroed when it goes.
+    /// No key in `Debug`, and the keys are zeroed when it goes.
     #[test]
     fn a_signer_shows_no_key_and_wipes_them() {
         let mut signer = KeySigner::default();
@@ -188,7 +188,7 @@ mod tests {
         (key.into(), private)
     }
 
-    /// PV15 decision 1 (the class): an identity with CRITICAL #1, HIGH #2 and a key App Connect
+    /// An identity with CRITICAL #1, HIGH #2 and a key App Connect
     /// added from this phrase (#7), all in the signer. platform-wallet 5.1 takes the first key,
     /// by number, the signer can sign with (an unlimited one before a limited one) — with
     /// `OneKey` for HIGH #2 that is #2, never #1 or the app's #7; a write signed with another
@@ -224,7 +224,7 @@ mod tests {
         assert_eq!(format!("{only:?}"), "OneKey(key 2)", "no key in Debug");
     }
 
-    /// PV15 decision 1: every document write of the crate goes through a `OneKey` — the call
+    /// Every document write of the crate goes through a `OneKey` — the call
     /// passes `&only`, the one-key signer, never a signer that holds more.
     #[test]
     fn every_document_write_passes_one_key() {
@@ -290,7 +290,7 @@ mod tests {
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
-    /// SEC-5 (П4): every signer of the crate is a `KeySigner`, nothing names `SimpleSigner`
+    /// Every signer of the crate is a `KeySigner`, nothing names `SimpleSigner`
     /// outside it, and nothing prints one with `dbg!`.
     #[test]
     fn no_bare_simple_signer_in_the_sources() {
@@ -309,7 +309,7 @@ mod tests {
                 }
                 let text = std::fs::read_to_string(&path).unwrap();
                 for (n, line) in text.lines().enumerate() {
-                    // No `SimpleSigner` at all outside its wrapper (review r1, Should 1).
+                    // No `SimpleSigner` at all outside its wrapper.
                     if line.contains("SimpleSigner") || line.contains("dbg!(") {
                         found.push(format!("{}:{}: {}", path.display(), n + 1, line.trim()));
                     }

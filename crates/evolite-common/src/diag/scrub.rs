@@ -8,13 +8,13 @@ const MASK: &str = "‹…›";
 /// BIP-39 words in a row from this many on are a piece of a phrase.
 const PHRASE_RUN: usize = 3;
 
-/// A whole number of this many digits and more is an amount and masked (BUG-216), unless the
+/// A whole number of this many digits and more is an amount and masked, unless the
 /// word right before it says it is a count or a place ([`KEPT_AFTER`]).
 const WHOLE_AMOUNT: usize = 4;
 
 /// Words after which the one whole number right after is not an amount, up to so many digits:
 /// what a report needs to stay readable. A longer number is masked all the same (review r1,
-/// Must 1: `code 150000`).
+/// `code 150000`).
 const KEPT_AFTER: [(&str, usize); 14] = [
     // Codes of the system, Platform and HTTP, and ports.
     ("port", 5),
@@ -47,7 +47,7 @@ pub fn scrub(text: &str) -> String {
     let text = user_in_paths(text);
     let mut out = String::with_capacity(text.len());
     let mut chunk = String::new();
-    // The last word seen, lowercase: what a whole number after it is (BUG-216).
+    // The last word seen, lowercase: what a whole number after it is.
     let mut word = String::new();
     for c in text.chars() {
         if c.is_whitespace() {
@@ -357,7 +357,7 @@ mod tests {
         );
     }
 
-    /// BUG-216: a whole amount in an error is masked, as a decimal one is; a small number
+    /// A whole amount in an error is masked, as a decimal one is; a small number
     /// stays.
     #[test]
     fn masks_whole_amounts_after_any_word_but_one_that_keeps_short_ones() {

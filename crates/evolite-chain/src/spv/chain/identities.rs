@@ -17,8 +17,8 @@ pub fn choose_identity(wallet: WalletId, slot: u32) {
 /// Which of the wallet's identity `slots` it works with: the chosen one while the wallet has
 /// it, else the lowest.
 /// What a round of [`Chain::refresh_balances`] read: how many identities answered of how many
-/// were asked (BUG-115), and whether the shown one answered — in a round of all of them another
-/// one's answer says nothing of its credits (FEAT-0057 П3 r2, the architect's Must 1).
+/// were asked, and whether the shown one answered — in a round of all of them another
+/// one's answer says nothing of its credits (the architect's Must 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BalancesRead {
     pub read: usize,
@@ -34,7 +34,7 @@ pub fn shown_slot(wallet: WalletId, slots: impl Iterator<Item = u32>) -> Option<
         .or_else(|| slots.into_iter().min())
 }
 
-/// The slot a new identity takes (FEAT-0014 R-3): one past the highest of the phrase's
+/// The slot a new identity takes: one past the highest of the phrase's
 /// identities `taken` and of a lock still waiting for its identity (`locked`, which holds its
 /// slot), 0 for the first. Gaps are not filled: a slot left empty below the highest (say, by an
 /// identity made in another app past it) stays empty, so discovery, which stops after 5 empty
@@ -126,7 +126,7 @@ pub fn top_up_state(
     }
 }
 
-/// The lock this top-up attempt made, for when Platform's answer names none (BUG-106): of the
+/// The lock this top-up attempt made, for when Platform's answer names none: of the
 /// wallet's tracked locks `(out point, funding, status, slot)`, the one top-up lock of the
 /// identity's `slot` that was not among those `known` before the attempt. No such lock, or more
 /// than one, is `None`: another lock is someone's stopped top-up and is never sent in its place.
@@ -168,8 +168,7 @@ pub enum AlreadyTaken {
 }
 
 /// «Credited» only when both balances were read and the credits grew: with `before` not known,
-/// credits the identity had before prove nothing (review r1 of TECH-bug-prevention (а), Should
-/// 1), and the lock's status answers.
+/// credits the identity had before prove nothing, and the lock's status answers.
 pub fn already_taken(
     before: Option<u64>,
     after: Option<u64>,
@@ -188,7 +187,7 @@ pub fn already_taken(
     }
 }
 
-/// Whose DPNS names a discovery reads itself (BUG-9), of the wallet's identities `(id, named)`:
+/// Whose DPNS names a discovery reads itself, of the wallet's identities `(id, named)`:
 /// platform-wallet read those of the `new` ones only, and a failed read left them nameless.
 /// Those already read in this search (`read`) are not read again on its next pass.
 pub(super) fn names_to_read(
@@ -203,7 +202,7 @@ pub(super) fn names_to_read(
         .collect()
 }
 
-/// What one pass of [`Chain::discover_identities`] brought (BUG-9).
+/// What one pass of [`Chain::discover_identities`] brought.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Discovery {
     /// Identities new to the store.
@@ -212,13 +211,13 @@ pub struct Discovery {
     /// and the caller looks again.
     pub complete: bool,
     /// Every slot answered, names aside: no identity of the phrase is left unknown. Enough to
-    /// choose a new slot or use a lock (BUG-9 r2 should-1); names are read on the next pass.
+    /// choose a new slot or use a lock; names are read on the next pass.
     pub slots_complete: bool,
     /// Why it is not complete, for "Could not ask Platform … ({})". `None` when complete.
     pub missing: Option<String>,
 }
 
-/// A pass is complete only with every slot answered and every name read (BUG-9). With both
+/// A pass is complete only with every slot answered and every name read. With both
 /// missing, the unanswered slots are named: they may hide whole identities, names included.
 pub(super) fn discovery_answer(found: usize, incomplete: bool, names_failed: bool) -> Discovery {
     let missing = if incomplete {
@@ -253,7 +252,7 @@ impl Chain {
     /// Looks on Platform for the identities of the phrase (slots from 0 until a gap) with their
     /// DPNS names; platform-wallet keeps what it finds in the store. Needs [`Self::platform_ready`].
     ///
-    /// BUG-9: what it found even with slots or names missing, and whether it is
+    /// What it found even with slots or names missing, and whether it is
     /// [`Discovery::complete`]; an `Err` only when the scan itself failed. platform-wallet
     /// (575d961, `identity/network/discovery.rs`) answers `Ok` for a scan that left slots
     /// unanswered once it saw one identity ("the caller re-scans later"), and reads the names of
@@ -270,14 +269,14 @@ impl Chain {
 
     /// [`Self::discover_identities`] as the next pass of one search: the names in `names_read`
     /// were read on an earlier pass and are not read again; those read now are added.
-    /// Reads every identity of this wallet again from Platform (BUG-175): its revision and keys,
+    /// Reads every identity of this wallet again from Platform: its revision and keys,
     /// which platform-wallet otherwise reads only after an operation of this computer. One proved
     /// request each; one that fails leaves that identity as it was. How many failed.
     pub async fn refresh_known_identities(&self, wallet: &PlatformWallet) -> usize {
         self.refresh_known_identities_read(wallet).await.1.len()
     }
 
-    /// BUG-338: [`Self::refresh_known_identities`], answering which identities were read now,
+    /// [`Self::refresh_known_identities`], answering which identities were read now,
     /// and which were not.
     pub async fn refresh_known_identities_read(
         &self,
@@ -321,7 +320,7 @@ impl Chain {
         keys: &key_wallet::Wallet,
         names_read: &mut HashSet<Identifier>,
     ) -> Result<Discovery, String> {
-        // PV15 (the architect): the master key lives for the whole walk, inside this call only.
+        // The master key lives for the whole walk, inside this call only.
         // platform-wallet derives each probe's key hash from it as the network walk goes
         // (`discover_from_master`, discovery.rs:226/231), so it cannot go before the `.await`
         // without a walk of our own (its gap limit, folding and DPNS, duplicated). Its
@@ -381,7 +380,7 @@ impl Chain {
 
     /// [`Self::discover_identities`] that is an `Err` unless every slot answered: before a slot
     /// is chosen or a lock is used, an identity may sit in an unanswered slot. A name that did
-    /// not load does not stop either (BUG-9 r2 should-1): it changes neither.
+    /// not load does not stop either: it changes neither.
     async fn discover_every_identity(
         &self,
         wallet: &PlatformWallet,
@@ -414,7 +413,7 @@ impl Chain {
 
     /// Creates an identity in slot `index` from `amount` duffs of Core funds (an asset lock,
     /// proved by InstantSend or else ChainLock) and registers `label` for it in DPNS; `None`:
-    /// no name, the step is skipped (FEAT-0014 R-7) and the answer is `Ok`.
+    /// no name, the step is skipped and the answer is `Ok`.
     /// platform-wallet tracks the asset lock in the store until Platform takes it, so a run cut
     /// short is finished by [`Self::resume_identity`]. An identity made without the name it
     /// was to get is an `Err` that says so.
@@ -427,7 +426,7 @@ impl Chain {
         amount: u64,
         needed: evolite_api::Duffs,
     ) -> Result<String, String> {
-        // BUG-273 r1: no new asset lock while this wallet's funding keys are unchecked.
+        // No new asset lock while this wallet's funding keys are unchecked.
         self.require_funding_keys(wallet).await?;
         // Only final coins (SPV item 3).
         let id = self
@@ -452,7 +451,7 @@ impl Chain {
         Ok(id.to_string(Encoding::Base58))
     }
 
-    /// FEAT-0048 step 2 (path M): the identity in slot `index` from the mixed-coin lock
+    /// The identity in slot `index` from the mixed-coin lock
     /// `out_point` ([`Self::mixed_lock`] made it for this slot, tracked and broadcast), then
     /// `label` as [`Self::create_identity`] does. platform-wallet waits for the lock's proof
     /// (InstantSend, else ChainLock) and resumes it after a cut: «Continue» finds it as any
@@ -484,7 +483,7 @@ impl Chain {
         Ok(id.to_string(Encoding::Base58))
     }
 
-    /// FEAT-0048 step 2 (UC-7): tops up `me` from the mixed-coin lock `out_point`
+    /// Tops up `me` from the mixed-coin lock `out_point`
     /// ([`Self::mixed_lock`] made it for `me`'s slot). The credits added.
     pub async fn top_up_from_lock(
         &self,
@@ -562,12 +561,12 @@ impl Chain {
             .map(|m| m.identity.id())
     }
 
-    /// FEAT-0048: the wallet's identity in DIP-9 slot `index`, named or not, as the store knows
+    /// The wallet's identity in DIP-9 slot `index`, named or not, as the store knows
     /// it (a search of the phrase's identities puts it there).
-    /// PV15 (a creation from the pool under 5.1): whether Platform has an identity in slot
+    /// Whether Platform has an identity in slot
     /// `slot` of this phrase — proved. `Ok(None)` is Platform's proof there is none (nothing
     /// answers to the hash of the slot's MASTER key 0, the key the search of the phrase's
-    /// identities asks for: FEAT-0048 AC-T-2); `Err`, a read that did not answer.
+    /// identities asks for); `Err`, a read that did not answer.
     pub async fn slot_identity_proved(
         &self,
         keys: &key_wallet::Wallet,
@@ -577,7 +576,7 @@ impl Chain {
         use dash_sdk::platform::types::identity::PublicKeyHash;
         use dpp::identity::accessors::IdentityGettersV0;
         // The master key only for the hash, dropped — and wiped (key-wallet's `ExtendedPrivKey`
-        // zeroizes on drop) — before the network read, not kept across it (SEC-5).
+        // zeroizes on drop) — before the network read, not kept across it.
         let hash = {
             let master = keys
                 .derive_extended_private_key(&DerivationPath::master())
@@ -658,8 +657,8 @@ impl Chain {
     /// The store's balance is only what the last run of the app saw, and other apps (or other
     /// runs of this one) spend and top up the same identities. `all`: every identity, else only
     /// the one the interface shows (one query, not one per identity). Answers how many
-    /// were read and how many were asked (BUG-115: all of them read is a check of the credits),
-    /// and whether the shown one answered (FEAT-0057 П3 r2).
+    /// were read and how many were asked (all of them read is a check of the credits),
+    /// and whether the shown one answered.
     pub async fn refresh_balances(
         &self,
         wallet: &PlatformWallet,
@@ -683,7 +682,7 @@ impl Chain {
                 .collect();
             (ids, shown_id)
         };
-        // SYNC-2: four at once, not one after another.
+        // Four at once, not one after another.
         let answers = each_at_once(&ids, |id| {
             let wallet = wallet.clone();
             async move {
@@ -712,8 +711,8 @@ impl Chain {
 
     /// Registers `label` in DPNS as one more name of the wallet's first identity, signed with
     /// the keys the identity has (made here or elsewhere) and paid from its credits.
-    /// `contest_fund`: a contested name's fund, at most what the person agreed to (FEAT-0021 R-2);
-    /// `needed` holds the write and the fund, so credits short of both send nothing (R-3).
+    /// `contest_fund`: a contested name's fund, at most what the person agreed to;
+    /// `needed` holds the write and the fund, so credits short of both send nothing.
     pub async fn add_name(
         &self,
         wallet: &PlatformWallet,
@@ -729,7 +728,7 @@ impl Chain {
             .await
     }
 
-    /// The one way a DPNS name reaches Platform (BUG-97): the credits are read and judged first,
+    /// The one way a DPNS name reaches Platform: the credits are read and judged first,
     /// and a name they cannot finish is not sent, so nothing is charged. `trust_store`: the
     /// identity was just made, its balance in the store is the proved result of that, and a
     /// node that lags cannot refuse it; anywhere else a failed read means credits unknown.
@@ -790,7 +789,7 @@ impl Chain {
         me: &Identifier,
         amount: u64,
     ) -> Result<u64, String> {
-        // BUG-273 r1: no new asset lock while this wallet's funding keys are unchecked.
+        // No new asset lock while this wallet's funding keys are unchecked.
         self.require_funding_keys(wallet).await?;
         // Only final coins (SPV item 3).
         self.with_final_coins(
@@ -820,7 +819,7 @@ impl Chain {
     }
 
     /// Every top-up [`Self::unfinished_top_up`] could name, in no order: the History marks
-    /// each one's line (BUG-57).
+    /// each one's line.
     pub async fn unfinished_top_ups(&self, wallet: &PlatformWallet) -> Vec<Unfinished> {
         let notes = self
             .top_up_notes
@@ -921,7 +920,7 @@ impl Chain {
     /// answer `Ok`. Without a ChainLock for the lock's block that answer cannot be proved yet;
     /// the lock is then noted as awaiting it ([`TopUpNote`]) and the answer says so.
     ///
-    /// "This transition is already in the cache" (BUG-7, seen on testnet): the same lock sent
+    /// "This transition is already in the cache" (seen on testnet): the same lock sent
     /// again makes the very same transition, byte for byte, and the network's cache of seen
     /// transitions answers that without a verdict — on every "Continue". The lock is then sent
     /// once more with a raised `user_fee_increase` (+1 % of the processing fee), a new
@@ -1054,7 +1053,7 @@ impl Chain {
         Ok(created.id())
     }
 
-    /// FEAT-0048: registers `label` for the identity of slot `index` just created from the pool
+    /// Registers `label` for the identity of slot `index` just created from the pool
     /// (`id` base58), from its own credits, as a new identity's name is.
     pub async fn register_new_identity_name(
         &self,
@@ -1094,7 +1093,7 @@ impl Chain {
     }
 
     /// The identity the interface shows now (the chosen one, else the lowest slot: see
-    /// [`shown_slot`]), to read. Never to sign (TECH-signing-identity): it has no signer, and a
+    /// [`shown_slot`]), to read. Never to sign: it has no signer, and a
     /// write takes its identity as a parameter, signing with [`Self::signing`].
     pub async fn shown_identity(
         wallet: &PlatformWallet,
@@ -1108,8 +1107,7 @@ impl Chain {
     }
 
     /// The wallet's identity `id` with a signer of its keys: the only way a write signs. The
-    /// identity is the one the caller checked, even when "Act as" moved on in between (BUG-13 r1
-    /// should 1, TECH-signing-identity).
+    /// identity is the one the caller checked, even when "Act as" moved on in between.
     pub async fn signing(
         wallet: &PlatformWallet,
         keys: &key_wallet::Wallet,
@@ -1166,8 +1164,8 @@ impl Chain {
     }
 }
 
-/// Asks `refresh` of each identity once, in order; one that fails does not stop the others
-/// (BUG-175 AC-T4). How many failed.
+/// Asks `refresh` of each identity once, in order; one that fails does not stop the others. How
+/// many failed.
 #[cfg(test)]
 pub(super) async fn refresh_each<F, Fut>(ids: &[Identifier], refresh: F) -> usize
 where
@@ -1178,7 +1176,7 @@ where
     ids.len() - done.iter().filter(|(_, r)| r.is_ok()).count()
 }
 
-/// How many identities are read at once (SYNC-2): each read waits on the network by itself, and
+/// How many identities are read at once: each read waits on the network by itself, and
 /// one at a time a wallet of 3–8 identities waited 5–15 s for its balances.
 const AT_ONCE: usize = 4;
 
@@ -1213,7 +1211,7 @@ mod refresh_tests {
     use super::*;
     use std::sync::Mutex;
 
-    /// BUG-175 AC-T1, AC-T4: every identity of the wallet is asked once; one that fails is
+    /// Every identity of the wallet is asked once; one that fails is
     /// counted and the others are still read.
     #[tokio::test]
     async fn every_identity_is_read_again_once() {
@@ -1238,7 +1236,7 @@ mod refresh_tests {
         assert_eq!(*asked.lock().unwrap(), ids.to_vec(), "each once, in order");
     }
 
-    /// SYNC-2: identities are read four at a time, never more, and every one is read once.
+    /// Identities are read four at a time, never more, and every one is read once.
     /// Mutant: one at a time reaches 1, not 4.
     #[tokio::test]
     async fn identities_are_read_four_at_a_time() {

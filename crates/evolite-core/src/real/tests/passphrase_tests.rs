@@ -1,4 +1,4 @@
-//! FEAT-0041: the BIP-39 passphrase through the core — made with a new wallet (only with the
+//! The BIP-39 passphrase through the core — made with a new wallet (only with the
 //! advanced features on), brought by a restored phrase, kept in the vault with the phrase, shown
 //! with it, asked by the phrase check; one phrase with two passphrases is two wallets.
 
@@ -47,7 +47,7 @@ fn refusal(event: Option<Event>) -> String {
     }
 }
 
-/// R-2, FEAT-0040 «hidden is off»: a new wallet takes a passphrase only with the advanced
+/// «hidden is off»: a new wallet takes a passphrase only with the advanced
 /// features on; then the vault holds it with the phrase, the wallet's id is the seed's with it,
 /// and the unlock opens that wallet again.
 #[tokio::test]
@@ -88,7 +88,7 @@ async fn a_new_wallet_takes_its_passphrase_only_with_the_advanced_features() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// FEAT-0041 r1 (with BUG-252): «on» is taken (а) with no wallet on this computer — the first
+/// «on» is taken (а) with no wallet on this computer — the first
 /// onboarding, nothing is locked; (б) not while adding a wallet from a locked one's choice;
 /// (в) while adding from an open wallet. Where it is not taken, a new wallet's passphrase is
 /// refused, and the snapshot says so (`advanced_allowed`) — the app then offers none.
@@ -210,7 +210,7 @@ async fn one_phrase_with_two_passphrases_is_two_wallets() {
     let mut third = core_at(&dir, "cccc0003");
     let why = refusal(third.handle(use_phrase("TREZOR")).await.0);
     assert!(why.contains("already on this computer"), "{why}");
-    // R-8: a space is part of it, so this one is a third wallet.
+    // A space is part of it, so this one is a third wallet.
     assert!(matches!(
         third.handle(use_phrase(" TREZOR")).await.0,
         Some(Event::PhraseAccepted(Ok(None)))
@@ -288,7 +288,7 @@ async fn the_passphrase_is_shown_and_checked_with_the_phrase() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// R-15 (architect, condition 3): a new password seals the phrase and its passphrase again, as
+/// A new password seals the phrase and its passphrase again, as
 /// v2; the passphrase stays.
 #[tokio::test]
 async fn a_new_password_keeps_the_passphrase() {
@@ -312,7 +312,7 @@ async fn a_new_password_keeps_the_passphrase() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// AC-A13 (R-15): nothing outside the encryption tells a wallet with a passphrase — its vault
+/// Nothing outside the encryption tells a wallet with a passphrase — its vault
 /// file has the same fields and the same length as one without, its record in `wallets.json`
 /// the same fields; only the id differs.
 #[tokio::test]

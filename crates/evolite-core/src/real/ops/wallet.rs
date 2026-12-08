@@ -3,7 +3,7 @@
 use crate::real::*;
 
 impl Real {
-    /// Asks the wallet to scan its compact filters again from `from` (BUG-64): a block it
+    /// Asks the wallet to scan its compact filters again from `from`: a block it
     /// took a transaction out of is matched and applied again, and the store gets it. Once
     /// the sync is done, and only below the lowest height asked in this run, so it never
     /// repeats itself; the journal says why (`lost_block` or `stale`). What it is for — the
@@ -41,7 +41,7 @@ impl Real {
         }
     }
 
-    /// BUG-232: the filters scanned again from `from` after the pools took in addresses past
+    /// The filters scanned again from `from` after the pools took in addresses past
     /// their gap ([`Self::adopt_past_the_gap`]): the wallet gets their coins (a chain-locked
     /// record's output that became ours, vendor `evolite-finalized-outputs.patch`, review r1 M1)
     /// and reads the payments onward that are new to it. Asked even below
@@ -86,7 +86,7 @@ impl Real {
         }
     }
 
-    /// BUG-150: the filters scanned again from `from` (where the contacts begin, SYNC-7) for the contacts'
+    /// The filters scanned again from `from` (where the contacts begin) for the contacts'
     /// receiving `accounts` built after the scan went past their coins. Owed until the wallet's
     /// filters are at `up_to`, the tip when it was asked (`rescan_end`). Asked even after another
     /// rescan in this run (that one did not know these accounts), but not while one for them is
@@ -107,7 +107,7 @@ impl Real {
             return false;
         };
         self.rescanned_from = Some(self.rescanned_from.map_or(from, |asked| asked.min(from)));
-        // BUG-221: only when it is asked — not on every snapshot of the sync before it (QA saw
+        // Only when it is asked — not on every snapshot of the sync before it (QA saw
         // 29 lines in 40 s).
         crate::diag::record(crate::diag::Record::DashpayRescan {
             accounts: accounts.len() as u32,
@@ -167,10 +167,10 @@ impl Real {
             ));
         }
         too_short(new)?;
-        // The old password is counted as the unlock's (BUG-203 r1 Must 1).
+        // The old password is counted as the unlock's.
         let (file, secret) = self.open_vault_counted(old).await?;
         let new = Zeroizing::new(new.expose().to_owned());
-        // FEAT-0041 R-15: written as v2, a v1 file too.
+        // Written as v2, a v1 file too.
         let sealed = tokio::task::spawn_blocking(move || {
             vault::seal(&secret, &new, file.meta, KdfParams::default())
         })
@@ -199,7 +199,7 @@ impl Real {
         self.lock().await?;
         // Whatever happens next, the core starts again: the loop stops this chain off the
         // loop (seconds, while a sync pass ends) and the next core shows its wallet — or the
-        // onboarding — at once (F4, BUG-21).
+        // onboarding — at once.
         self.restart = true;
         let removed = match std::fs::remove_file(&self.paths.vault) {
             Ok(()) => Ok(()),
@@ -221,7 +221,7 @@ impl Real {
         }
     }
 
-    /// Removes another wallet of this computer (its "…" in Settings; R-28, BUG-44), by its
+    /// Removes another wallet of this computer (its "…" in Settings), by its
     /// own password — none is refused. Its store is never opened here: only its files go,
     /// the vault first (after it the folder is a leftover that [`clear_other_leftovers`] and
     /// the index's loading take), then the folder (best effort), its record and its pictures.
@@ -290,7 +290,7 @@ impl Real {
     /// Forgets the keys. platform-wallet keeps following the wallet watch-only, so opening it
     /// again shows the history at once.
     pub(in crate::real) async fn lock(&mut self) -> Result<(), CoreError> {
-        // FEAT-0040…0046: off until the app says it again after the unlock.
+        // Off until the app says it again after the unlock.
         self.advanced_features = false;
         // An identity lookup still retrying stops and lets go of the keys; the balance
         // reading that follows a lookup stops too.
@@ -298,7 +298,7 @@ impl Real {
         self.balances_stale.notify_one();
         // The token search stops; the next pass goes on from where it stopped.
         self.tokens.search.stop();
-        // SEC-6: the background tasks holding the keys or the seed end now, not when their pass
+        // The background tasks holding the keys or the seed end now, not when their pass
         // does; what they marked as under way is set back for the next unlock.
         let cut = self.keyed_tasks.cut();
         if cut.contains(&super::keyed::POOL) {
@@ -309,38 +309,38 @@ impl Real {
         }
         self.credits_checked.store(false, Ordering::Relaxed);
         self.credits_failed.store(false, Ordering::Relaxed);
-        // BUG-338: the next wallet's identities are read again before they are «checked».
+        // The next wallet's identities are read again before they are «checked».
         *self
             .identities_read
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = Default::default();
-        // BUG-320 p. 2: the key of the pool's note tags goes with the keys (and with a removal,
+        // The key of the pool's note tags goes with the keys (and with a removal,
         // which locks first); until the next unlock the pool's history ties lines by id only.
         self.chain.forget_pool_tags();
-        // The names searched in this session go with the wallet (FEAT-0039, architect §3).
+        // The names searched in this session go with the wallet (architect §3).
         self.name_search
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clear();
         // The right words of an unanswered phrase check go with the keys.
         self.phrase_check = None;
-        // A paid write not known to have gone through is forgotten (BUG-184), unless its send
-        // still runs: its late line comes after the lock too (BUG-205 S2).
+        // A paid write not known to have gone through is forgotten, unless its send
+        // still runs: its late line comes after the lock too.
         self.unclear.forget();
-        // FEAT-0020-resend R-7: a batch running stops before its next contact; the rest are owed.
+        // A batch running stops before its next contact; the rest are owed.
         self.resend_run.lock();
-        // FEAT-0038 (SEC-6): a series stops before its next write; the ones sent finish.
+        // A series stops before its next write; the ones sent finish.
         self.series_run.lock();
-        // BUG-194: the address pools as the lock leaves them, with what is used.
+        // The address pools as the lock leaves them, with what is used.
         if let Some(open) = self.unlocked.as_ref()
             && let Some(wallet) = self.chain.wallet(&open.id).await
         {
             self.chain.save_pools(&wallet).await;
         }
         self.pools_saved = None;
-        // BUG-232 review r2 S1: rescans owed for coins are owed again at the next start.
+        // Rescans owed for coins are owed again at the next start.
         self.gap_pending.clear();
-        // BUG-232 review S1 (fbc4326f): what was read of this wallet's store goes with it, so a
+        // What was read of this wallet's store goes with it, so a
         // read of the next wallet's that fails never shows this one's (its own addresses would
         // make a payment between the two wallets read as between own addresses).
         self.stored_history.clear();
@@ -354,12 +354,12 @@ impl Real {
             .clear();
         self.unlocked = None;
         self.attach = None;
-        // SEC-5 (П2): the onboarding's phrase and another wallet's opened by its password go
+        // The onboarding's phrase and another wallet's opened by its password go
         // with the lock too; a switch takes its own before it locks (`run.rs`).
         self.pending = None;
         self.switch_opened = None;
         self.receive_address = None;
-        // The notes' key and every decrypted note go with the keys (AC-T6).
+        // The notes' key and every decrypted note go with the keys.
         *self.notes.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *self.backup_key.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.auto_backup_locked();
@@ -371,7 +371,7 @@ impl Real {
         let _ = wallets::save(&self.paths.root, &self.index);
     }
 
-    /// [`Self::unlock`] with this wallet's wrong passwords counted (FEAT-0002): in a pause it
+    /// [`Self::unlock`] with this wallet's wrong passwords counted: in a pause it
     /// is refused before the vault is touched; else the try is written down as wrong before
     /// Argon2, then cleared by a right password or taken back by an error of another kind.
     pub(in crate::real) async fn unlock_counted(
@@ -385,9 +385,9 @@ impl Real {
         result
     }
 
-    /// The open wallet's password before a secret is shown that is not the phrase (FEAT-0020
-    /// R-10: a private key): always asked, whatever "Password for every payment" says, and its
-    /// wrong tries counted with the unlock's — the same count and pause (FEAT-0004).
+    /// The open wallet's password before a secret is shown that is not the phrase (a private key):
+    /// always asked, whatever "Password for every payment" says, and its wrong tries counted with
+    /// the unlock's — the same count and pause.
     pub(in crate::real) async fn checked_vault(
         &mut self,
         password: &Password,
@@ -396,7 +396,7 @@ impl Real {
     }
 
     /// [`Self::open_vault`] with the open wallet's wrong passwords counted, as
-    /// [`Self::unlock_counted`]: "Show the phrase" (BUG-203) and [`Self::checked_vault`].
+    /// [`Self::unlock_counted`]: "Show the phrase" and [`Self::checked_vault`].
     pub(in crate::real) async fn open_vault_counted(
         &mut self,
         password: &Password,
@@ -409,8 +409,8 @@ impl Real {
     }
 
     /// [`Self::open_wallet_vault`] for "Open "…"" (`SwitchWallet` with the password) and
-    /// "Show the phrase" of another wallet (BUG-203), counted as [`Self::unlock_counted`] for
-    /// wallet `id`. A payment's password counts too since FEAT-0004 A (R-31), through
+    /// "Show the phrase" of another wallet, counted as [`Self::unlock_counted`] for
+    /// wallet `id`. A payment's password counts too, through
     /// [`Self::open_vault_counted`].
     pub(in crate::real) async fn open_other_counted(
         &mut self,
@@ -430,7 +430,7 @@ impl Real {
     }
 
     /// Unlocks with a vault already opened by its password (one Argon2 per switch, F2). The
-    /// wallet is open at once; platform-wallet gets it when the chain runs (F3), so a password
+    /// wallet is open at once; platform-wallet gets it when the chain runs, so a password
     /// typed while the chain starts no longer waits for the start.
     pub(in crate::real) async fn unlock_opened(
         &mut self,
@@ -444,23 +444,23 @@ impl Real {
                 meta.network
             )));
         }
-        // Never over a deleted wallet's files (BUG-8): no store opens over them.
+        // Never over a deleted wallet's files: no store opens over them.
         if self.leftovers {
             return Err(CoreError::NotAvailable(LEFTOVERS.into()));
         }
         self.last_touch = tokio::time::Instant::now();
-        // FEAT-0041 R-4: the keys, the id and the notes' key from the one seed.
+        // The keys, the id and the notes' key from the one seed.
         let seed = seed_of(&secret)?;
         let passphrase = !secret.passphrase.is_empty();
         drop(secret);
         let keys = keys_from(seed_bytes(&seed))?;
         // The id platform-wallet gives the wallet: from the same root key.
-        // Р1 (review r1): the update check may ask from now on, not at a bare start.
+        // Р1: the update check may ask from now on, not at a bare start.
         self.wallet_opened
             .store(true, std::sync::atomic::Ordering::Relaxed);
         let id = keys.compute_wallet_id();
         self.open_notes(seed_bytes(&seed), &meta.wallet_id).await;
-        // SYNC-0: the sync-speed lines count from here.
+        // The sync-speed lines count from here.
         crate::diag::unlocked();
         self.note_unlock_locks();
         self.seed_contact_names();
@@ -493,7 +493,7 @@ impl Real {
 
     /// Seals the pending phrase with the password, saves the vault, starts the wallet's sync.
     /// A restored wallet is scanned from the start (its age is unknown); a new one from the tip.
-    /// BUG-252, FEAT-0041 r1: whether the «Advanced» mode may be on now — the wallet
+    /// Whether the «Advanced» mode may be on now — the wallet
     /// unlocked, no wallet on this computer yet (the first onboarding: nothing is locked), or a
     /// wallet being added from an open one. Locked wallets, or adding from their choice, keep it
     /// off.
@@ -504,7 +504,7 @@ impl Real {
     }
 
     /// The phrase stays pending until the vault is written, so a failure can be retried.
-    /// `passphrase`: a new phrase's BIP-39 passphrase (FEAT-0041 R-2), only with the advanced
+    /// `passphrase`: a new phrase's BIP-39 passphrase, only with the advanced
     /// features on — hidden is off, not only out of sight.
     pub(in crate::real) async fn create(
         &mut self,
@@ -551,7 +551,7 @@ impl Real {
             match known(self) {
                 Some(height) => height,
                 None if self.parked.is_some() => {
-                    // The parked chain's start, still under way, brings them (BUG-76).
+                    // The parked chain's start, still under way, brings them.
                     let deadline = tokio::time::Instant::now() + START_WAIT;
                     while known(self).is_none()
                         && tokio::time::Instant::now() < deadline
@@ -612,14 +612,14 @@ impl Real {
         self.index.last = Some(self.wallet.clone());
         self.save_index();
         self.adding_from = None;
-        // Added over a parked chain: that one stops, then this wallet's own starts (BUG-76).
+        // Added over a parked chain: that one stops, then this wallet's own starts.
         // Nothing to open ahead: a new wallet's store has nothing to show yet.
         if let Some(parked) = self.parked.take() {
             self.start_after(parked, false);
         }
         let id = keys.compute_wallet_id();
         self.open_notes(seed_bytes(&seed), &meta.wallet_id).await;
-        // SYNC-0: the sync-speed lines count from here.
+        // The sync-speed lines count from here.
         crate::diag::unlocked();
         self.note_unlock_locks();
         self.seed_contact_names();
@@ -647,30 +647,30 @@ impl Real {
         Ok(())
     }
 
-    /// "Password for every send" (BUG-42, R-27), before anything of a spend is checked, locked
+    /// "Password for every send", before anything of a spend is checked, locked
     /// or signed: when the wallet asks for it, no password is a refusal and a wrong one is
-    /// [`CoreError::WrongPassword`]. The attempt counter and the pauses are FEAT-0004's, here.
+    /// [`CoreError::WrongPassword`]. The attempt counter and the pauses are here.
     /// `always`: this spend asks for the password whatever the setting (an App Connect v2
-    /// sign-in, which cannot be undone for the identity: FEAT-0023 round 4).
+    /// sign-in, which cannot be undone for the identity).
     pub(in crate::real) async fn spend_gate(
         &mut self,
         password: Option<&Password>,
         always: bool,
     ) -> Result<(), CoreError> {
-        // AC-T2: a spend that asks no password touches no count.
+        // A spend that asks no password touches no count.
         if !self.password_each_send && !always {
             return Ok(());
         }
         match password {
             None => Err(CoreError::NotAvailable(crate::PASSWORD_NEEDED.into())),
-            // FEAT-0004 A (R-31, the customer agreed 2026-11-20): counted as every password of
+            // The customer agreed 2026-11-20: counted as every password of
             // the wallet — guessed in a spend's window, the right one would sign at once. Five
             // wrong ones pause the spends and the unlock alike; the right one clears the count.
             Some(password) => self.open_vault_counted(password).await.map(|_| ()),
         }
     }
 
-    /// FEAT-0004 FR-7: whether `op` sends more than the wallet's threshold on mainnet (the tick
+    /// Whether `op` sends more than the wallet's threshold on mainnet (the tick
     /// is then asked). Testnet has no threshold.
     pub(in crate::real) async fn large_unconfirmed(&self, op: &Spend) -> bool {
         if crate::network::current() != evolite_api::Network::Mainnet {
@@ -680,7 +680,7 @@ impl Real {
         large_refused_on(crate::network::current(), op, &fees, self.large_spend)
     }
 
-    /// FEAT-0004 FR-7 (AC-T6): Settings → Security → the threshold of a large spend. Lower or on
+    /// Settings → Security → the threshold of a large spend. Lower or on
     /// at once; higher or off only with the wallet's password, counted as every password.
     pub(in crate::real) async fn set_large_spend(
         &mut self,
@@ -747,7 +747,7 @@ impl Real {
         (Some(event), true)
     }
 
-    /// Takes a phrase to restore from, with its BIP-39 passphrase (FEAT-0041 R-1: always offered,
+    /// Takes a phrase to restore from, with its BIP-39 passphrase (always offered,
     /// the switch or not); with `dashpay`, reads what it has on Platform first.
     pub(in crate::real) async fn use_phrase(
         &mut self,
@@ -833,7 +833,7 @@ impl Real {
             };
         }
         // The other wallet's password first: a wrong one changes nothing here but its
-        // count, which the next snapshot shows (FEAT-0002).
+        // count, which the next snapshot shows.
         let opened = match &password {
             Some(password) => match self.open_other_counted(&id, password).await {
                 Ok(opened) => Some(opened),
@@ -920,7 +920,7 @@ async fn open_vault_at(
     Ok((file, secret))
 }
 
-/// FEAT-0041 R-8, R-10: a BIP-39 passphrase as BIP-39 salts it (NFKD), or refused when it is
+/// A BIP-39 passphrase as BIP-39 salts it (NFKD), or refused when it is
 /// longer than 256 bytes so — never cut: a cut one is another, empty wallet.
 pub(in crate::real) fn checked_passphrase(
     passphrase: &passphrase::Passphrase,
@@ -938,7 +938,7 @@ pub(in crate::real) fn locked() -> CoreError {
     CoreError::NotAvailable(tr!("The wallet is locked").into())
 }
 
-/// The answer while a pause lasts (FEAT-0002).
+/// The answer while a pause lasts.
 fn too_many(until: u64) -> CoreError {
     CoreError::TooManyTries {
         until: Timestamp::try_from(until).unwrap_or(Timestamp::MAX),
@@ -962,7 +962,7 @@ fn vault_error(e: VaultError) -> CoreError {
     }
 }
 
-/// FEAT-0004 FR-7 (AC-T5): whether a spend without the tick is refused — on mainnet only, when
+/// Whether a spend without the tick is refused — on mainnet only, when
 /// it sends more than `threshold` (exactly it goes).
 pub(in crate::real) fn large_refused_on(
     network: evolite_api::Network,

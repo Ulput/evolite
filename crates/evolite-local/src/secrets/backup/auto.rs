@@ -1,14 +1,14 @@
-//! FEAT-0045 step 2 (R-12): the automatic copies — written into the folder the person chose,
+//! The automatic copies — written into the folder the person chose,
 //! one a week while the wallet is open, the last [`KEEP`] of this wallet and network kept. A file
 //! is deleted only when its name is an automatic copy's **and** its open part says this network
-//! **and** this wallet's fingerprint: nothing else in the folder is ever touched (AC-A11).
+//! **and** this wallet's fingerprint: nothing else in the folder is ever touched.
 
 use super::{BackupKey, Contents, EXTENSION, header, seal};
 use std::path::{Path, PathBuf};
 
 /// How many automatic copies of a wallet are kept.
 pub const KEEP: usize = 5;
-/// How often a copy is written: a week (R-12).
+/// How often a copy is written: a week.
 pub const EVERY: i64 = 7 * 24 * 60 * 60;
 /// What an automatic copy's name ends with (a manual one has no `-auto`).
 pub const SUFFIX: &str = "-auto";

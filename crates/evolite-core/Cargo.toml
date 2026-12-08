@@ -31,7 +31,7 @@ pool = ["real", "evolite-chain/pool"]
 # screenshots and the demo; `evolite-ui`'s `dev-tools` turns it on. Built without `real` it is
 # the only core and needs no flag.
 demo = []
-# `--stop-after asset-lock` (evolite-ui's `dev-tools`, BUG-160): the process exits right after an
+# `--stop-after asset-lock` (evolite-ui's `dev-tools`): the process exits right after an
 # address funding's lock is broadcast, proved and stored, before Platform is asked.
 dev-stops = ["evolite-chain?/dev-stops"]
 
@@ -42,7 +42,7 @@ evolite-chain = { path = "../evolite-chain", optional = true }
 evolite-common = { path = "../evolite-common" }
 evolite-demo = { path = "../evolite-demo" }
 evolite-local = { path = "../evolite-local", optional = true }
-# The phrase and the seed locked to RAM (SEC-5).
+# The phrase and the seed locked to RAM.
 evolite-memlock = { path = "../evolite-memlock", optional = true }
 sha2 = { version = "0.10", default-features = false }
 evolite-render = { path = "../evolite-render" }

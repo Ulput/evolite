@@ -1,8 +1,8 @@
-//! One pass of the token search (FEAT-0019 UC-1а, R-11): the [`crawl`] state asks, the network
+//! One pass of the token search: the [`crawl`] state asks, the network
 //! answers, the [`pace`] keeps it to one request a second. The network, the clock and the sleep
 //! are the caller's, so the pass is tested without either. The SDK picks the node of each request
 //! itself, so the pool is paced as one node (HANDOFF part 3); a node that asks to slow down
-//! pauses the pass, never bans the node (BUG-78).
+//! pauses the pass, never bans the node.
 
 use std::future::Future;
 use std::time::Duration;
@@ -213,7 +213,7 @@ impl Tally {
 }
 
 /// The stage of the pass under way in `cache`, what it has done of it already (in this run or
-/// in one cut short before: the count does not go back after a cut and a retry, BUG-238) and
+/// in one cut short before: the count does not go back after a cut and a retry) and
 /// of how many, once known. A stage of contracts to read counts from where this run takes it:
 /// what was read before a cut is not told apart from what is left.
 pub fn so_far<P>(cache: &Cache<P>) -> Option<(Stage, u32, Option<u32>)> {

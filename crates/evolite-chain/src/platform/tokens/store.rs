@@ -49,7 +49,7 @@ enum StoredPass {
 }
 
 /// The cache kept at `path`, or a fresh one; one that does not read is set aside, not written
-/// over (BUG-235).
+/// over.
 pub fn load<P: DeserializeOwned>(path: &Path) -> Cache<P> {
     evolite_local::json_file::read_cache(path, |bytes| {
         serde_json::from_slice::<Stored<P>>(bytes)
@@ -59,7 +59,7 @@ pub fn load<P: DeserializeOwned>(path: &Path) -> Cache<P> {
     .unwrap_or_default() // default-ok: a cache: unread is set aside, start fresh
 }
 
-/// The search's state as the contracts cache's pass row keeps it (FEAT-0031 C5, condition 10).
+/// The search's state as the contracts cache's pass row keeps it (condition 10).
 pub fn to_bytes<P: Serialize + Clone>(cache: &Cache<P>) -> Result<Vec<u8>, String> {
     serde_json::to_vec(&to_stored(cache)).map_err(|e| e.to_string())
 }

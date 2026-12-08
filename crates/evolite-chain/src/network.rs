@@ -5,7 +5,7 @@ pub use evolite_common::network::*;
 
 use evolite_api::Network;
 
-/// PV15: the protocol each network was last known on — testnet on 15 since 2026-11-25, mainnet
+/// The protocol each network was last known on — testnet on 15 since 2026-11-25, mainnet
 /// on 14 until its evonodes move — for what is reckoned before the SDK says its own
 /// (`sdk.version()`). Not `PlatformVersion::latest()`: that is this build's newest (15), whatever
 /// the network, and mainnet's figures differ at 14.
@@ -16,7 +16,7 @@ pub const fn protocol_known(network: Network) -> u32 {
     }
 }
 
-/// PV15: the platform version of [`protocol_known`] for `network`.
+/// The platform version of [`protocol_known`] for `network`.
 pub fn version_known(network: Network) -> &'static dpp::version::PlatformVersion {
     dpp::version::PlatformVersion::get(protocol_known(network))
         // default-ok: both are in this build (`tests::each_network_has_its_version_here`); the
@@ -24,7 +24,7 @@ pub fn version_known(network: Network) -> &'static dpp::version::PlatformVersion
         .unwrap_or_else(|_| dpp::version::PlatformVersion::latest())
 }
 
-/// PV15: the platform version of this run's network before the SDK is up ([`version_known`]).
+/// The platform version of this run's network before the SDK is up ([`version_known`]).
 pub fn version_before_sdk() -> &'static dpp::version::PlatformVersion {
     version_known(current())
 }
@@ -65,7 +65,7 @@ pub fn platform_address_on(to: &str, network: Network) -> bool {
 mod tests {
     use super::*;
 
-    /// PV15: each network's known protocol is in this build, and the version read back for it is
+    /// Each network's known protocol is in this build, and the version read back for it is
     /// that protocol's — not the build's newest.
     #[test]
     fn each_network_has_its_version_here() {
@@ -87,7 +87,7 @@ mod tests {
         );
     }
 
-    /// PV15, the class: outside tests, no figure of the network is reckoned at this build's
+    /// The class: outside tests, no figure of the network is reckoned at this build's
     /// newest protocol (`PlatformVersion::latest()`) — the network's own is the SDK's or
     /// [`version_before_sdk`]. The kept places, each for its reason: the contracts' store
     /// (developer 3: a row's protocol before the SDK is up, for reading the file by hand), the

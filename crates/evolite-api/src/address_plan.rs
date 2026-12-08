@@ -1,12 +1,12 @@
-//! Spending from the wallet's Platform addresses (FEAT-0015): which addresses pay, how much
+//! Spending from the wallet's Platform addresses: which addresses pay, how much
 //! each gives, and the fee, by the protocol's own formulas. One pure function for the form and
-//! for the core, so that «Check the payment» shows the plan the core signs (R-7).
+//! for the core, so that «Check the payment» shows the plan the core signs.
 //!
 //! Amounts here are **credits** (1 duff = 1 000 credits): an address holds credits, not duffs.
 //! The fees are estimates of what Platform meters (processing and storage), not the protocol's
 //! minimums (`state_transition_min_fees`), which it charges above (QA pass 21, AC-T3: a top-up
 //! took 3 011 duffs against a minimum of 1 000, a transfer 9 478 against 6 500). Set from what
-//! testnet charged, with a margin, so the fee shown is not below the fee taken (BUG-108); the
+//! testnet charged, with a margin, so the fee shown is not below the fee taken; the
 //! form still says «about». There is no change output: each address gives only what
 //! the plan takes from it, and the rest stays where it was.
 
@@ -16,12 +16,12 @@ pub const CREDITS_PER_DUFF: u64 = 1_000;
 /// is a balance read, a signature checked and a balance written).
 pub const INPUT_COST: u64 = 1_000_000;
 /// Each output of a transfer (at least one is counted): with one input 10 500 000 credits, above
-/// the 9 478 000 testnet took for one (QA pass 21).
+/// the 9 478 000 testnet took for one.
 pub const OUTPUT_COST: u64 = 9_500_000;
 /// The base of a withdrawal to Core.
 pub const WITHDRAWAL_COST: u64 = 400_000_000;
 /// The base of an identity's top-up from addresses: with one input 3 500 000 credits, above the
-/// 3 011 000 testnet took (QA pass 21).
+/// 3 011 000 testnet took.
 pub const TOP_UP_COST: u64 = 2_500_000;
 /// The least an input may give.
 pub const MIN_INPUT: u64 = 100_000;
@@ -69,7 +69,7 @@ impl AddressMove {
 /// What a payment from the addresses to `to` is on `network` (UC-1): `@name` tops up an identity
 /// of the wallet, a Platform address is a transfer, anything else a withdrawal to Core. Whether
 /// the recipient may get it at all is the core's check: the other network's Platform address is
-/// a transfer it refuses as one (BUG-211).
+/// a transfer it refuses as one.
 pub fn move_for(to: &str, network: crate::Network) -> AddressMove {
     use crate::address::AddressKind;
     match crate::address::kind(to, network) {
@@ -157,7 +157,7 @@ pub fn address_plan(
 
 /// [`address_plan`] for a payment to `to`; `addresses` names each of `balances` (bech32m), in
 /// the same order. A transfer never takes the address it pays to as an input: Platform refuses
-/// «Output address cannot also be an input address» (BUG-141, QA pass 23). That address gives
+/// «Output address cannot also be an input address». That address gives
 /// nothing and keeps all it holds; its place in the order stays, so the plan's indexes still
 /// name the same addresses. The same address in capitals is the same (bech32m). A withdrawal
 /// and a top-up have no address output: nothing is left out.
@@ -256,11 +256,11 @@ fn take(
     if carries < amount || payer_most < MIN_INPUT {
         return Err(if payer_most < MIN_INPUT { 0 } else { carries });
     }
-    // The others give what they have, the largest first; the payer gives last, only what they
-    // do not: Platform takes the fee it meters from the payer's rest alone (`DeductFromInput`),
-    // and that may be more than the estimate. All the rest the payment leaves on the chosen
-    // addresses stays there, but the least input the payer must give to pay at all (BUG-141,
-    // reopened: two inputs, the payer drained to the estimate, refused «not enough»).
+    // The others give what they have, the largest first; the payer gives last, only what they do
+    // not: Platform takes the fee it meters from the payer's rest alone (`DeductFromInput`), and
+    // that may be more than the estimate. All the rest the payment leaves on the chosen addresses
+    // stays there, but the least input the payer must give to pay at all (reopened: two inputs, the
+    // payer drained to the estimate, refused «not enough»).
     let mut others: Vec<usize> = chosen.iter().copied().filter(|&i| i != payer).collect();
     others.sort_by(|&a, &b| balances[b].cmp(&balances[a]).then(a.cmp(&b)));
     let from_others: u64 = others.iter().map(|&i| balances[i]).sum();
@@ -312,7 +312,7 @@ fn take(
 mod tests {
     use super::*;
 
-    /// QA pass 21 (AC-T3): the fee shown is not below what Platform took. The journal of the pass:
+    /// The fee shown is not below what Platform took. The journal of the pass:
     /// a top-up of @kestrel7 from one address took 3 011 duffs, a transfer from one address to
     /// another 9 478 (spent − moved); the estimates were 1 000 and 6 500.
     #[test]
@@ -397,7 +397,7 @@ mod tests {
         }
     }
 
-    /// BUG-141, reopened by QA on dev `c251f87` («Повтор 3»): 0,001 DASH from the addresses,
+    /// Reopened by QA on dev `c251f87` («Повтор 3»): 0,001 DASH from the addresses,
     /// which held 0,00287511 in all (`held 287511`), none of them alone enough (the form planned
     /// two inputs: `declared` 11 500 and 4 500), to the wallet's own Platform address and into
     /// @kestrel7's credits. Both were refused after the password, «not enough». The plan left on
@@ -427,7 +427,7 @@ mod tests {
         }
     }
 
-    /// BUG-141, reopened in QA pass 23 (dev `ea0b9b4`): from the Platform address to the
+    /// Reopened in QA pass 23 (dev `ea0b9b4`): from the Platform address to the
     /// wallet's own Platform address — the funded one, which Receive shows — Platform refused
     /// «Output address cannot also be an input address»: the plan took the recipient as an input.
     /// A transfer never pays from the address it pays to; that address keeps all it holds. The

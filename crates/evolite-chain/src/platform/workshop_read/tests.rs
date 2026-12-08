@@ -165,7 +165,7 @@ fn sale(n: u8, contract: &str, at_ms: u64) -> SaleDoc {
     }
 }
 
-/// AC-T-W4: a sale is a line once, keyed by its `purchase`; reading again adds nothing, a new
+/// A sale is a line once, keyed by its `purchase`; reading again adds nothing, a new
 /// one in the same millisecond is still new; a contract that does not fit the profile is passed
 /// over.
 #[test]
@@ -215,7 +215,7 @@ fn a_sale_of_a_contract_not_read_waits_for_it() {
 }
 
 /// A `purchase` document read into a sale: buyer is its owner; its price, kept in credits, in
-/// duffs (BUG-276 r1: 100 000 000 000 credits are 1 DASH, not 1 000).
+/// duffs (100 000 000 000 credits are 1 DASH, not 1 000).
 #[test]
 fn a_purchase_document_is_a_sale() {
     let doc = Document::V0(DocumentV0 {
@@ -266,7 +266,7 @@ fn model_doc(n: u32, image_type: u8, parts: &[&[u8]]) -> Document {
     })
 }
 
-/// BUG-269: a JPEG model stored in three parts reads back as one picture — the parts joined in
+/// A JPEG model stored in three parts reads back as one picture — the parts joined in
 /// their order, plain, under the key the model is shown by — with nothing kept from its making.
 #[test]
 fn a_multi_part_jpeg_model_reads_back_as_its_picture() {
@@ -287,7 +287,7 @@ fn a_multi_part_jpeg_model_reads_back_as_its_picture() {
     );
 }
 
-/// BUG-269: an SVG the Workshop deflated is told by its first bytes; one stored plain is not.
+/// An SVG the Workshop deflated is told by its first bytes; one stored plain is not.
 #[test]
 fn a_deflated_svg_model_is_told_from_a_plain_one() {
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>"#;
@@ -299,7 +299,7 @@ fn a_deflated_svg_model_is_told_from_a_plain_one() {
     assert_eq!(model_picture(&model_doc(4, 3, &[])), None, "no picture");
 }
 
-/// BUG-271 (TEAM.md §8d, kind В1 — «works only where it was made»): a fresh data folder, with
+/// A fresh data folder, with
 /// no `contracts.db` from the copy that registered the collection, finds the identity's own
 /// collection through its identity nonces — and keeps it, so the Workshop's list (which reads
 /// the cache) shows it. A contract of the identity that is not of the NFT standard is kept but
@@ -394,7 +394,7 @@ fn transfer(by: u32, contract: u32, kind: &str, instance: u32, to: u32, at: u64)
     })
 }
 
-/// BUG-321: a transfer to the identity from another is a gift it got; one it made to itself
+/// A transfer to the identity from another is a gift it got; one it made to itself
 /// (a take-off) is not, nor one to another.
 #[test]
 fn only_a_transfer_from_another_is_received() {
@@ -416,7 +416,7 @@ fn only_a_transfer_from_another_is_received() {
     );
 }
 
-/// BUG-321 r1: a gift whose collection was not read fails the pass — the cursor stays — and
+/// A gift whose collection was not read fails the pass — the cursor stays — and
 /// the next pass, the collection read, has it once; another contract's transfer is not one.
 #[test]
 fn a_gift_of_a_collection_not_read_is_read_again() {
@@ -442,7 +442,7 @@ fn a_gift_of_a_collection_not_read_is_read_again() {
             Kind::Received,
             docs.iter().filter_map(super::search::contract_of),
         );
-        // As `find_received` keeps it after a pass that went through (BUG-330).
+        // As `find_received` keeps it after a pass that went through.
         found.gifts_from_start = true;
         Ok::<_, String>((kept, found))
     };
@@ -456,7 +456,7 @@ fn a_gift_of_a_collection_not_read_is_read_again() {
     assert_eq!(found.since(Kind::Received), 11);
 }
 
-/// BUG-321 r2 (the architect's Should): a contract not read three passes in a row is taken as
+/// A contract not read three passes in a row is taken as
 /// no NFT's — the pass goes on with the others' gifts, the contract named once; read again, its
 /// count starts over.
 #[test]
@@ -516,7 +516,7 @@ fn only_a_gift_of_ones_own_copy_counts() {
     );
 }
 
-/// F10: in an open collection anyone may write a model and a copy of it. An NFT is the issuer's
+/// In an open collection anyone may write a model and a copy of it. An NFT is the issuer's
 /// (its picture drawn at once from a chosen collection, «issue» of the issuer) only when the
 /// issuer wrote both: by the type in a closed collection, by `$creatorId` for a copy, by its
 /// owner for a model that never changes hands. Another's is shown as its writer's, never the
@@ -591,7 +591,7 @@ fn only_what_the_issuer_wrote_is_the_issuers() {
     );
 }
 
-/// BUG-327: `$price` as the network keeps it is in credits — 0.001 DASH is 100 000 000 — and the
+/// `$price` as the network keeps it is in credits — 0.001 DASH is 100 000 000 — and the
 /// model page's copies and «Prices» have it in duffs (100 000), as the Collection does; read as
 /// duffs it was 1 000 times the price (1.0000 DASH), and «Change the price» found no copy at it.
 #[test]
@@ -629,7 +629,7 @@ fn a_price_on_the_network_is_read_in_duffs_everywhere() {
     );
 }
 
-/// BUG-330: a copy that searched before BUG-321 kept a cursor past its gifts, which never got a
+/// A copy that searched before gifts were read kept a cursor past its gifts, which never got a
 /// History line. Its file (no `gifts_from_start`) reads the gifts from the start once; once read
 /// so, the cursor counts again, after a restart too; the purchases' cursor is not touched.
 #[test]

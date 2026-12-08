@@ -1,6 +1,6 @@
 [package]
 name = "evolite-coinjoin"
-description = "CoinJoin for evolite: denominations and rounds of mixed coins (FEAT-0030). Depends on no evolite crate (R-1)."
+description = "CoinJoin for evolite: denominations and rounds of mixed coins. Depends on no evolite crate."
 version.workspace = true
 license.workspace = true
 edition.workspace = true

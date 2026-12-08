@@ -1,4 +1,4 @@
-//! What a series takes and costs, without the network (FEAT-0038 R-6, R-7, R-10): the serials
+//! What a series takes and costs, without the network: the serials
 //! from instances read with proof, page by page by `byImageSerial`, and one write's estimate.
 
 use dpp::prelude::Identifier;
@@ -28,7 +28,7 @@ pub enum Pick {
     Free,
     /// On sale at this price, or at any — take off sale: read by serial descending.
     OnSale(Option<u64>),
-    /// W10: that one copy of mine, on sale or not — a gift from its card: read from its serial
+    /// That one copy of mine, on sale or not — a gift from its card: read from its serial
     /// up ([`Pick::first_after`]).
     Copy(u32),
 }
@@ -53,7 +53,7 @@ impl Pick {
             && match self {
                 Pick::Free => i.price.is_none(),
                 Pick::OnSale(None) => i.price.is_some(),
-                // BUG-327 r1 Should 2 (W10): by the price the screens show — in duffs. Another
+                // By the price the screens show — in duffs. Another
                 // app may set one that is not a whole duff (1 500 credits): shown as 1 duff,
                 // the window asks 1 000, and an exact match found no copy (`NoneAtPrice`).
                 Pick::OnSale(Some(p)) => i.price.is_some_and(|q| shown(q) == shown(p)),
@@ -83,7 +83,7 @@ pub fn take_from_page(
 }
 
 /// The serials a mint takes: after the highest ever issued, from the wallet's journal or proved
-/// in the network, whichever is higher (R-6); never past `supply`. `Err(left)`: only `left`
+/// in the network, whichever is higher; never past `supply`. `Err(left)`: only `left`
 /// more can be issued.
 pub fn next_serials(
     journal_max: Option<u32>,
@@ -101,10 +101,10 @@ pub fn next_serials(
 }
 
 /// What one write of a series is estimated at, in credits: the probe's measure on testnet
-/// (2026-11-19) and a third on top (AC-T-M4), never below what the network takes.
+/// (2026-11-19) and a third on top, never below what the network takes.
 pub mod per_write {
-    // Not below the probe's measures and a third (checked when it builds). BUG-259 (the
-    // architect): the margin stays — the windows say «at most» — but the first instance of a
+    // Not below the probe's measures and a third (checked when it builds). The margin
+    // stays — the windows say «at most» — but the first instance of a
     // contract (its document type's trees made) is its own; when the network's fact is again
     // more than a tenth below a measure, the measure is updated, not the margin.
     const _: () = assert!(MINT >= 38_869_000 * 4 / 3);
@@ -131,11 +131,11 @@ pub mod per_write {
     pub const PRICE: u64 = 5_400_000;
     /// A transfer, to another (a gift) or to oneself (off sale): 0.00108447.
     pub const TRANSFER: u64 = 145_000_000;
-    /// A model's «image» document, a line in its stored bytes (BUG-343), over both protocols the
-    /// build talks to (BUG-259 r2, the architect: a measure is the higher of the two):
+    /// A model's «image» document, a line in its stored bytes, over both protocols the
+    /// build talks to (the architect: a measure is the higher of the two):
     /// - **14**: the probe's 5 000 bytes took 0.0014857, QA's 446 bytes 0.00031902 (2026-11-27)
     ///   — ≈ 25 620 credits a byte over a base of ≈ 20 480 000;
-    /// - **15** (PV15, 2026-11-27): 4 930 bytes 0.00146794, 106 bytes 0.00014328 — ≈ 27 460
+    /// - **15** (2026-11-27): 4 930 bytes 0.00146794, 106 bytes 0.00014328 — ≈ 27 460
     ///   credits a byte over a base of ≈ 11 420 000: dearer a byte, so a large picture costs
     ///   more at 15.
     ///
@@ -168,21 +168,21 @@ pub mod per_write {
     /// write, with no promise of a refund (R-12, architect 2026-11-20).
     pub const DELETE: u64 = TRANSFER;
 
-    // PV15 (plan step 5, 2026-11-27): measured again at protocol 15 on testnet
+    // Measured again at protocol 15 on testnet
     // (`live_workshop_prices_pv15`, collection 6h8xMqBu…): a contract's first instance
     // 0.00064812, an instance 0.00038271 (three, on average), a model's first in a contract
     // already used 0.00057626 (its first too: `MINT_FIRST`), a price 0.00003472, a gift
     // 0.00092154, a transfer to oneself 0.00090816, a delete −0.00027691 (a refund), pictures
     // of 106 and 4 930 stored bytes 0.00014328 and 0.00146794. Every estimate holds over them
     // with its third. A price and a gift are now more than a tenth below the measures of 14
-    // (BUG-259's rule): kept — mainnet is on 14, where they are what the network takes.
+    // (the rule): kept — mainnet is on 14, where they are what the network takes.
     const _: () = assert!(MINT_FIRST >= 64_812_000 * 4 / 3);
     const _: () = assert!(MINT_FIRST >= 57_626_000 * 4 / 3);
     const _: () = assert!(MINT >= 38_271_000 * 4 / 3);
     const _: () = assert!(PRICE >= 3_472_000 * 4 / 3);
     const _: () = assert!(TRANSFER >= 92_154_000 * 4 / 3);
     const _: () = assert!(TRANSFER >= 90_816_000 * 4 / 3);
-    // The pictures' measures at 15: with BUG-343 r2's lines of 14 and 15 above.
+    // The pictures' measures at 15: with the lines of 14 and 15 above.
 }
 
 #[cfg(test)]
@@ -221,7 +221,7 @@ mod tests {
     #[test]
     fn on_sale_ones_at_a_price_highest_first() {
         let me = id(1);
-        // Prices in credits, whole duffs as the screens show them (BUG-327 r1 Should 2).
+        // Prices in credits, whole duffs as the screens show them.
         let desc = page(&[
             (9, 1, Some(5_000)),
             (8, 1, Some(7_000)),
@@ -244,9 +244,9 @@ mod tests {
         assert_eq!(any.len(), 3, "mine on sale at any price");
     }
 
-    /// W10: a copy's gift takes that copy of mine, on sale or not, and no other; its page starts
+    /// A copy's gift takes that copy of mine, on sale or not, and no other; its page starts
     /// right before it. Mutant: the price kept as `Free` keeps it → red.
-    /// BUG-327 r1 Should 2: another app's price of 1 500 credits shows as 1 duff; «Change the
+    /// Another app's price of 1 500 credits shows as 1 duff; «Change the
     /// price…» and «Take off sale» ask 1 000 — the copy is found, and only those shown at it.
     /// Mutant: the exact credits compared → none, red.
     #[test]
@@ -282,7 +282,7 @@ mod tests {
         assert_eq!(Pick::Free.first_after(), None);
     }
 
-    /// R-6: after the highest of the journal and the network; never past the supply.
+    /// After the highest of the journal and the network; never past the supply.
     #[test]
     fn mint_serials_follow_the_highest_ever_issued() {
         assert_eq!(next_serials(None, None, 3, 10), Ok(vec![1, 2, 3]));
@@ -294,13 +294,13 @@ mod tests {
         assert_eq!(next_serials(Some(10), None, 1, 10), Err(0));
     }
 
-    /// BUG-343: a picture's estimate is the measures' line and a third — at both sizes the
-    /// network was measured at, never below its fact and never half over it. r2 (PV15): at 15's
+    /// A picture's estimate is the measures' line and a third — at both sizes the
+    /// network was measured at, never below its fact and never half over it. r2: at 15's
     /// sizes too, never below — the bound of a half is 14's (15's base is lower).
     #[test]
     fn a_picture_s_estimate_follows_both_measures() {
         use super::per_write::image;
-        // BUG-343: at most a half over the network's fact at both sizes measured, never below.
+        // At most a half over the network's fact at both sizes measured, never below.
         for (bytes, fact) in [(446, 31_902_000u64), (5_000, 148_570_000)] {
             let estimate = image(bytes);
             assert!(
@@ -321,7 +321,7 @@ mod tests {
         }
     }
 
-    /// BUG-259 (the architect): a model with no instance yet — issuing 3 is the contract's first
+    /// A model with no instance yet — issuing 3 is the contract's first
     /// and two more; 3 more after them are three of the usual.
     #[test]
     fn the_first_instance_of_a_contract_costs_its_own() {

@@ -1,4 +1,4 @@
-//! The wallet's folders on Unix (BUG-94). platform-wallet's store walks every folder above its
+//! The wallet's folders on Unix. platform-wallet's store walks every folder above its
 //! database up to `/` and refuses to open under one that others can write to; a umask of 0002,
 //! the default of many Linux desktops, makes plain `create_dir_all` folders just that. On
 //! Windows the store checks nothing and these are plain folders.
@@ -14,8 +14,8 @@ pub fn create(dir: &Path) -> std::io::Result<()> {
     builder.create(dir)
 }
 
-/// What a version before BUG-94 made, put right at start. Inside the data folder `wallets` and
-/// below are evolite's alone: owner-only. The data folder may be one the person chose
+/// What older versions left open to other users, put right at start. Inside the data folder
+/// `wallets` and below are evolite's alone: owner-only. The data folder may be one the person chose
 /// (`--data-dir`), so it only loses the write access the store refuses. Nothing above it is
 /// touched: [`refused`] tells the person. A symbolic link is left as it is, and a folder that
 /// cannot be changed is the store's to refuse.

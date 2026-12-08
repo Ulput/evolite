@@ -1,4 +1,4 @@
-//! The chain's side of the contracts cache (FEAT-0031 C5, `platform/contracts`): Platform as the
+//! The chain's side of the contracts cache (`platform/contracts`): Platform as the
 //! cache's [`Source`] — versions and bodies with proofs — and every proved read kept and
 //! registered in one place.
 
@@ -140,7 +140,7 @@ fn ident(s: &str) -> Result<Identifier, String> {
         .map_err(|e| e.to_string())
 }
 
-/// A token to write to (TokenReader R1, review FEAT-0031-C5 r1 Must): its contract proved in this
+/// A token to write to (TokenReader R1): its contract proved in this
 /// run and its position the contract's own for this token id. Only [`Chain::token_to_write`]
 /// makes one, and every token write takes one, so no position or contract from a file on the
 /// disk reaches a signature.
@@ -236,7 +236,7 @@ impl Chain {
 impl Chain {
     /// The contracts the wallet's list names (base58), in the cache: the kept ones as they are,
     /// the others read with proofs (TokenReader R1). In place of handing the list's bytes to the
-    /// provider unproved (review FEAT-0031-C5 r1, could). A failure is left: the contract is read
+    /// provider unproved. A failure is left: the contract is read
     /// again when it is used.
     pub async fn keep_contracts(&self, ids: &[String]) {
         let ids: Vec<Identifier> = ids.iter().filter_map(|id| ident(id).ok()).collect();

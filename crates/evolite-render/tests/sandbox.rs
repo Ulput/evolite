@@ -66,7 +66,7 @@ fn inside_the_sandbox_nothing_gets_through() {
     let out = out.replace(" exec=ok", " exec=denied");
     let expected = "read=denied net=denied write=denied exec=denied chmod=denied truncate=denied";
     // On Linux also: no reaching other processes and no new ones, while the worker keeps its
-    // own threads and its own abort (BUG-96).
+    // own threads and its own abort.
     #[cfg(target_os = "linux")]
     let expected = format!(
         "{expected} kill=denied tkill=denied tgkill=denied owner=denied limit=denied \

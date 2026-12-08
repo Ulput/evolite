@@ -5,17 +5,17 @@
 //! - **Linux**: Landlock — of the file system only the font folders stay, read-only; TCP
 //!   neither out nor in (kernel 6.7+). Then seccomp — no sockets, no new programs, no new
 //!   processes (threads stay: they are how pictures are drawn), no signals to anyone but the
-//!   worker itself (BUG-96), no
+//!   worker itself, no
 //!   debugging or reading other processes, no namespaces, mounts or kernel modules, no changing
 //!   of a file's length or attributes by its path (Landlock leaves those: `truncate` before
 //!   ABI 3, `chmod`, `chown`, `setxattr` and `utimensat` at every ABI), and no
 //!   memory made executable (what shellcode needs). Landlock works on kernels from 5.13 and
 //!   is applied as far as the kernel goes, but a kernel without it is refused, as one without
-//!   seccomp: seccomp alone leaves the user's files open (BUG-95).
+//!   seccomp: seccomp alone leaves the user's files open.
 //! - **macOS**: the memory cap, then a Seatbelt profile — everything denied but reading the
 //!   font folders. The cap is set here and not between fork and exec, as on Linux: XNU refuses
 //!   a limit below what the process has mapped, and the dyld shared region alone is 6 GB. So
-//!   it is counted above what is mapped now (BUG-95).
+//!   it is counted above what is mapped now.
 
 use std::path::PathBuf;
 

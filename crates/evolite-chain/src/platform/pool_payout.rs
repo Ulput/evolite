@@ -1,4 +1,4 @@
-//! BUG-275 (the architect's decision, 2026-11-22): where a Core payout from Platform came from,
+//! Where a Core payout from Platform came from,
 //! proved from the network on any copy — not from the copy that made the withdrawal.
 //!
 //! - **The link:** an asset unlock's payload index is its withdrawal document's
@@ -128,7 +128,7 @@ pub fn classify(doc: &WithdrawalDoc, identities: &[Identifier], spent: &[[u8; 32
 }
 
 impl crate::chain::Chain {
-    /// BUG-275: the withdrawal document of the asset unlock with payload `index` paying
+    /// The withdrawal document of the asset unlock with payload `index` paying
     /// `address` (one of the wallet's), read with proof — a status at a time, as Drive asks.
     /// `None`: no document of that index pays that address (yet). Where it came from is the
     /// caller's to say, by the notes it knows then ([`classify`], r1 Must 1).

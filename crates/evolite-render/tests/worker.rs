@@ -11,7 +11,7 @@ const WORKER: &str = env!("CARGO_BIN_EXE_evolite-render-worker");
 
 /// A picture's deadline for the tests that are not about the deadline. The deadline counts the
 /// worker's start and its fonts, and a loaded check (several builds on the machine) once took
-/// longer than 3 s for that: three pictures came back `Timeout` (BUG-120). Generous, so only a
+/// longer than 3 s for that: three pictures came back `Timeout`. Generous, so only a
 /// worker that never answers reaches it.
 const PATIENT: Duration = Duration::from_secs(30);
 
@@ -59,7 +59,7 @@ fn a_hanging_worker_is_stopped_at_the_deadline() {
     assert!(started.elapsed() < Duration::from_secs(20));
 }
 
-/// BUG-215: a worker that stops reading, sent more than its pipe holds: the write itself is
+/// A worker that stops reading, sent more than its pipe holds: the write itself is
 /// held to the deadline and the worker is stopped (the next picture gets a fresh one). Without
 /// the deadline the write blocked for good, and every picture after it for the session.
 #[test]
@@ -97,7 +97,7 @@ fn an_answer_over_the_limits_is_refused() {
 fn the_memory_cap_ends_a_greedy_worker() {
     // A deadline far past what the cap takes even on a loaded machine: the check is how the
     // worker ended, not how fast. Without the cap it would wait here and answer `Timeout`.
-    // 20 s was reached once under a full check beside other builds (BUG-144): 90 now.
+    // 20 s was reached once under a full check beside other builds: 90 now.
     let mut settings = Settings::new(WORKER.into(), vec!["--test-allocate".into()]);
     settings.timeout = Duration::from_secs(90);
     settings.memory = 256 * 1024 * 1024;
@@ -243,7 +243,7 @@ fn a_model_turns_inside_the_memory_cap() {
     assert!(art.frames.len() > 1);
 }
 
-/// FEAT-0038 R-21: «Fit into the record» goes through the sandboxed worker: a large photo comes
+/// «Fit into the record» goes through the sandboxed worker: a large photo comes
 /// back as a JPEG within the limit, with its sizes; a vector picture is refused; the worker
 /// stays for the next picture.
 #[test]

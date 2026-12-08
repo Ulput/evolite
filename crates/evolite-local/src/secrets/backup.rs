@@ -1,17 +1,17 @@
-//! The backup file (FEAT-0045): what the phrase does not bring back — notes, the address book,
+//! The backup file: what the phrase does not bring back — notes, the address book,
 //! contacts' names, hidden requests, signed-in apps, the wallet's settings — in one file the
-//! person keeps. No phrase, no key, no password in it (R-1, AC-A2).
+//! person keeps. No phrase, no key, no password in it.
 //!
 //! - The file: JSON `{"format":"evolite/backup","version":1,"network":"testnet",
 //!   "wallet":<hex, 8 bytes>,"nonce":<hex, 12 bytes>,"ciphertext":<hex>}`. The open part says
 //!   what the file is, for which network and for which wallet, before anything is decrypted:
-//!   another wallet's file or another network's is refused by name (AC-T-B1).
+//!   another wallet's file or another network's is refused by name.
 //! - `wallet` is the wallet's fingerprint, not its id: `HKDF-SHA256(seed, salt =
 //!   "evolite/backup", info = "id/v1")[..8]`. It tells only that two files are of one wallet,
 //!   and only to whoever holds both.
 //! - The key: `HKDF-SHA256(seed, salt = "evolite/backup", info = "key/v1")`, AES-256-GCM with a
 //!   fresh nonce, the open part as the associated data. From the seed, so only the same
-//!   phrase (with the same BIP-39 password) opens it; no password of its own (R-2, R-8).
+//!   phrase (with the same BIP-39 password) opens it; no password of its own.
 //! - Inside: [`Contents`], one section per kind of record, each merged by its own rule
 //!   ([`Contents::merge_into`] and the stores' own merges, R-9).
 //!
@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use zeroize::Zeroizing;
 
 pub const FORMAT: &str = "evolite/backup";
-/// The version this build writes and the newest it reads (R-11).
+/// The version this build writes and the newest it reads.
 pub const VERSION: u32 = 1;
 pub use evolite_api::backup::EXTENSION;
 /// The largest backup file read (10 000 notes and the rest fit well under it).
@@ -64,11 +64,12 @@ impl BackupKey {
     }
 }
 
-/// What the file holds, one section per kind of record (AC-T-B2). A section this build does not
+/// What the file holds, one section per kind of record. A section this build does not
 /// know (a newer one's, of the same version) is skipped.
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Contents {
-    /// `notes/v1`, the deletions' marks too (FEAT-0024 shares the record).
+    /// `notes/v1`, the deletions' marks too (the copy of the wallet's data in the network will
+    /// share the record).
     #[serde(default)]
     pub notes: BTreeMap<String, Note>,
     #[serde(default)]
@@ -85,7 +86,7 @@ pub struct Contents {
     /// read it, it carries it (the architect, answer 5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<serde_json::Value>,
-    /// The NFT decisions (FEAT-0054 r1): the collections added by id and the issuers whose
+    /// The NFT decisions: the collections added by id and the issuers whose
     /// pictures are shown — the person's intent, which no search gives back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nft: Option<NftChoices>,
@@ -112,7 +113,7 @@ pub struct Contents {
     pub contact_addresses: crate::contact_addresses::Paid,
 }
 
-/// FEAT-0054 r1: the section `nft` — public ids only.
+/// The section `nft` — public ids only.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct NftChoices {
     /// Collections added by id (`collections.json`), base58.
@@ -142,7 +143,7 @@ pub const SECTIONS: [&str; 14] = [
     "contact_addresses",
 ];
 
-/// AC-A6 (AC-T-B2′): every file of a wallet's folder, by name, and whether the backup takes it —
+/// Every file of a wallet's folder, by name, and whether the backup takes it —
 /// with why not. A file new in the folder without a decision here fails the guard in the core,
 /// so no file is forgotten. `token-history.json` is the token reads' cursors and a balance cache:
 /// the token lines themselves are the journal's, which the file takes.
@@ -212,7 +213,7 @@ pub const FOLDER_FILES: &[(&str, bool, &str)] = &[
         false,
         "an operation not finished: the network goes on with it",
     ),
-    // FEAT-0048: a creation from the pool whose outcome is awaited; on another computer its
+    // A creation from the pool whose outcome is awaited; on another computer its
     // identity is found by its slot, and its reservation is the pool's own.
     (
         "pool-identity.json",
@@ -252,16 +253,16 @@ pub const FOLDER_FILES: &[(&str, bool, &str)] = &[
     ),
 ];
 
-/// Why a file was not opened. None of them changes anything (AC-A3).
+/// Why a file was not opened. None of them changes anything.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpenError {
     /// Not a backup, cut short or changed: «The file is damaged or changed».
     Damaged,
-    /// Made by a newer evolite (R-11).
+    /// Made by a newer evolite.
     Newer,
-    /// For this network (R-4).
+    /// For this network.
     OtherNetwork(String),
-    /// Another wallet's — or this phrase with another BIP-39 password (AC-A7).
+    /// Another wallet's — or this phrase with another BIP-39 password.
     OtherWallet,
     /// The file could not be read: the io error's kind.
     Read(&'static str),
@@ -278,7 +279,7 @@ struct Envelope {
 }
 
 /// The open part of a file, read without the key: what the rotation of the automatic copies
-/// checks before it deletes one (R-12).
+/// checks before it deletes one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Header {
     pub version: u32,

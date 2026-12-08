@@ -38,13 +38,13 @@ impl HiddenRequests {
         Ok(())
     }
 
-    /// FEAT-0045: every sender hidden, for the backup file.
+    /// Every sender hidden, for the backup file.
     pub fn all(&self) -> BTreeSet<String> {
         let mut hidden = self.hidden.lock().unwrap_or_else(|e| e.into_inner());
         hidden.get_or_insert_with(|| self.load()).clone()
     }
 
-    /// FEAT-0045 R-9: the senders a backup hid, added; written once, only when one was not
+    /// The senders a backup hid, added; written once, only when one was not
     /// hidden here. How many were added.
     pub fn merge(&self, from: &BTreeSet<String>) -> std::io::Result<usize> {
         let mut hidden = self.hidden.lock().unwrap_or_else(|e| e.into_inner());

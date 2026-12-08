@@ -1,4 +1,4 @@
-//! FEAT-0041: the BIP-39 seed with its passphrase — one way to it ([`crate::seed_from`]), the
+//! The BIP-39 seed with its passphrase — one way to it ([`crate::seed_from`]), the
 //! published vectors, NFKD, and the guard that nothing builds keys from the phrase any other way.
 
 use crate::{keys_from, seed_from};
@@ -30,8 +30,8 @@ fn the_bip39_vector_with_trezor() {
     );
 }
 
-/// AC-A1: with no passphrase nothing changes — the wallet's id and its first address are those
-/// key-wallet's `from_mnemonic` gave before FEAT-0041 (that is, `to_seed("")`).
+/// With no passphrase nothing changes — the wallet's id and its first address are those
+/// key-wallet's `from_mnemonic` gave before the passphrase (that is, `to_seed("")`).
 #[test]
 fn no_passphrase_is_the_wallet_as_before() {
     let before = key_wallet::Wallet::from_mnemonic(
@@ -66,7 +66,7 @@ fn the_passphrase_is_nfkd() {
 }
 
 /// AC-A9, AC-A16, AC-T-P3: one phrase, two passphrases — two wallets: other ids and other
-/// addresses; a space at the start is part of it (R-8).
+/// addresses; a space at the start is part of it.
 #[test]
 fn another_passphrase_is_another_wallet() {
     assert_ne!(id(PHRASE, ""), id(PHRASE, "TREZOR"));
@@ -79,7 +79,7 @@ fn another_passphrase_is_another_wallet() {
     );
 }
 
-/// AC-A3, AC-T-P4 (R-4): outside [`seed_from`] no source of the app builds a seed or keys from a
+/// AC-A3, AC-T-P4: outside [`seed_from`] no source of the app builds a seed or keys from a
 /// phrase — no `to_seed(`, `from_mnemonic(` or platform-wallet's `create_wallet_from_mnemonic`.
 /// One that did would make keys of **another** wallet (the one with no passphrase). Tests are
 /// not searched: they compare with the old way on purpose.

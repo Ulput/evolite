@@ -1,7 +1,7 @@
 //! The block each of the wallet's Core transactions was seen in, kept in `mined.json` beside the
 //! store (public data: txid, height, block hash and time).
 //!
-//! BUG-64: key-wallet can take a mined transaction back out of its block — dash-spv's fork
+//! Key-wallet can take a mined transaction back out of its block — dash-spv's fork
 //! recovery (`truncate_above`) leaves an InstantSend-locked one in the wallet as `Mempool` — and
 //! the store then keeps it so; the sync goes on above that block and never puts it back. The
 //! history showed a payment of weeks ago as "Pending · today" from then on, at every start.
@@ -23,7 +23,7 @@ struct Block {
     height: u32,
     hash: String,
     time: u32,
-    /// A rescan for the record out of this block ran to its end (BUG-64 review r2 should 2):
+    /// A rescan for the record out of this block ran to its end:
     /// not asked again for it, across restarts too, until the record is in a block again.
     #[serde(default)]
     rescanned: bool,
@@ -51,7 +51,7 @@ impl Mined {
     }
 
     fn load(&self) -> HashMap<String, Block> {
-        // BUG-235: one that does not read is set aside, not written over.
+        // One that does not read is set aside, not written over.
         crate::json_file::read_cache(&self.path, |b| serde_json::from_slice(b).ok())
             .unwrap_or_default() // default-ok: a cache: unread means not noted yet, set aside
     }
@@ -172,7 +172,7 @@ mod tests {
         ))
     }
 
-    /// BUG-64: a record that loses its block — in this run, or before a restart — is shown in
+    /// A record that loses its block — in this run, or before a restart — is shown in
     /// the block it was seen in, with that block's time; one never in a block stays out of one.
     #[test]
     fn a_record_that_lost_its_block_gets_it_back() {

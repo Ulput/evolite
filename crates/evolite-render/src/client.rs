@@ -134,7 +134,7 @@ impl Worker {
         self.process.wait();
     }
 
-    /// The request, written within `deadline` (BUG-215): a worker that stops reading would
+    /// The request, written within `deadline`: a worker that stops reading would
     /// block the write once the pipe is full, and every picture after it for the session. The
     /// write runs on its own thread; past the deadline the worker is killed, which breaks the
     /// pipe and ends the write. `None`: the deadline passed, the worker is killed.
@@ -163,7 +163,7 @@ impl Worker {
     }
 
     /// [`Self::start`], with the reason said on stderr: [`RenderError::Crashed`] has no room for
-    /// it, and a system that refuses the sandbox would read as a worker that died (BUG-95).
+    /// it, and a system that refuses the sandbox would read as a worker that died.
     /// Only the system's error is printed, nothing of the picture.
     #[allow(
         clippy::print_stderr,
@@ -265,7 +265,7 @@ impl Renderer {
         }
     }
 
-    /// FEAT-0038 R-21 «Fit into the record»: a copy of `bytes` of at most `limit` bytes, JPEG or
+    /// «Fit into the record»: a copy of `bytes` of at most `limit` bytes, JPEG or
     /// PNG with a palette, made in the worker (the wallet decodes nothing). Held again here: its
     /// length within `limit`, its type by its first bytes the one it claims.
     pub fn fit(&mut self, bytes: &[u8], limit: usize) -> Result<Fitted, RenderError> {

@@ -55,7 +55,7 @@ impl Real {
                 }
             }
         });
-        // SEC-6: the seed goes with the lock, not when the connection ends.
+        // The seed goes with the lock, not when the connection ends.
         self.keyed_tasks
             .add(super::keyed::POOL, task.abort_handle());
     }
@@ -143,7 +143,7 @@ impl Real {
         let (id, keys, _) = self.pool_move()?;
         let chain = self.chain.clone();
         let journal = self.journal.clone();
-        // BUG-206: the identity the screen shows when the command comes: the task checks, pays
+        // The identity the screen shows when the command comes: the task checks, pays
         // and signs as it even if the choice moves while it runs, and refuses if it is gone.
         let pinned = self.shown_now(id);
         self.pool_job(
@@ -160,7 +160,7 @@ impl Real {
                 // Credits and Platform addresses leave a line in the history (Core has its own,
                 // the asset lock); what left them is read before and after.
                 let (label, before) = match (from, &me) {
-                    // The labels the layers read the source from (FEAT-0009).
+                    // The labels the layers read the source from.
                     (ShieldSource::Credits, Some((_, me))) => (
                         crate::layers::FROM_CREDITS,
                         chain.identity_credits(&wallet, me, false).await,
@@ -185,7 +185,7 @@ impl Real {
                             .await
                     }
                     // Duffs locked on Core; an unfinished lock is finished instead — only when
-                    // that is what was asked (BUG-248 r1).
+                    // that is what was asked.
                     (ShieldSource::Core, _) => {
                         let duffs = credits / 1000;
                         stopped_shield_first(chain.unfinished_pool_shield(&wallet).await, duffs)?;
@@ -253,7 +253,7 @@ impl Real {
         Ok(())
     }
 
-    /// FEAT-0049 r1: «Unshield» to the wallet's own Core balance — out of the pool to the next
+    /// «Unshield» to the wallet's own Core balance — out of the pool to the next
     /// unused address of the BIP44 change chain (not the one «Receive» shows), which Platform pays
     /// out in a few minutes. Shown at once as «From the pool to your Core balance», being sent;
     /// the pool's line, matched by that address, takes its place.
@@ -271,7 +271,7 @@ impl Real {
             "unshield",
             async move {
                 let wallet = loaded(&chain, &id).await?;
-                // Reserved until the payout (r2): no other withdrawal and no Core payment's
+                // Reserved until the payout: no other withdrawal and no Core payment's
                 // change takes it meanwhile.
                 let to = chain
                     .own_change_address(&wallet)
@@ -308,14 +308,14 @@ impl Real {
         let credits = positive_credits(amount)?;
         let (id, _, seed) = self.pool_move()?;
         let chain = self.chain.clone();
-        // BUG-206: the identity the screen shows when the command comes: the task checks, pays
+        // The identity the screen shows when the command comes: the task checks, pays
         // and signs as it even if the choice moves while it runs, and refuses if it is gone.
         let pinned = self.shown_now(id);
         self.pool_job(
             "pool-top-up",
             async move {
                 let wallet = loaded(&chain, &id).await?;
-                // The recipient is the identity shown at the command (BUG-206 r1 Must 2).
+                // The recipient is the identity shown at the command.
                 let (_, me) =
                     pinned_acting(&wallet, pinned)
                         .await
@@ -371,7 +371,7 @@ impl Real {
         let (id, _, seed) = self.pool_move()?;
         let chain = self.chain.clone();
         // In the history from now on, as "being sent", until the pool's store has its line:
-        // the proof takes tens of seconds before Platform is even asked (BUG-12).
+        // the proof takes tens of seconds before Platform is even asked.
         let sending = self.platform_sending.clone();
         let key = sending.lock().unwrap_or_else(|e| e.into_inner()).start(
             ActivityKind::PoolSent,
@@ -408,7 +408,7 @@ impl Real {
                     other => Err(pool_error(other)),
                 });
                 // Its line (and so its key) comes with the pool's store: the note waits for it,
-                // encrypted, after a restart too (FEAT-0003).
+                // encrypted, after a restart too.
                 if sent.is_ok() && !kept.is_empty() {
                     keep_note(notes, move |n| {
                         n.set_pending(
@@ -445,7 +445,7 @@ impl Real {
 }
 
 /// A pool move that failed, for the screens; one that may have gone says so and is not retried.
-/// BUG-248 r1 Must: a shield from Core with a stopped one's lock still there (`locked`, duffs)
+/// A shield from Core with a stopped one's lock still there (`locked`, duffs)
 /// finishes that lock — so only when the amount asked is that lock's, as «Continue» asks.
 /// Another amount is refused: the person would see one amount and the other lock would go,
 /// past the threshold's tick for its size.
@@ -467,7 +467,7 @@ pub(in crate::real) fn pool_error(error: pool::PoolError) -> CoreError {
         pool::PoolError::Unconfirmed => CoreError::Failed(
             tr!("Handed to the network, but not confirmed yet — do not repeat it: the next pool check shows the outcome").into(),
         ),
-        // TECH-platform-errors: a key's refusal, a lack of credits — as for every write.
+        // A key's refusal, a lack of credits — as for every write.
         pool::PoolError::Failed(text) => super::super::platform_failure(text),
     }
 }
@@ -483,7 +483,7 @@ pub(in crate::real) fn positive_credits(amount: Duffs) -> Result<u64, CoreError>
 mod shield_tests {
     use super::*;
 
-    /// BUG-248 r1 Must 1: a shield from Core waits for the sync to know the coins — before the
+    /// A shield from Core waits for the sync to know the coins — before the
     /// wallet, the keys or the pool are even looked at.
     #[tokio::test]
     async fn a_shield_from_core_waits_for_the_sync() {
@@ -497,7 +497,7 @@ mod shield_tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// BUG-248 r1 Must 2: with a stopped shield's lock there, only its own amount goes on (that
+    /// With a stopped shield's lock there, only its own amount goes on (that
     /// lock, as «Continue» asks); another amount is refused with what to do first, and with no
     /// stopped one any amount goes.
     #[test]

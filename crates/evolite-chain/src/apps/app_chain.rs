@@ -1,7 +1,7 @@
 //! The identity an app signs in as (App Connect v2, [`crate::app_chain_v2`]): the shown one,
 //! read from Platform again, with the keys this phrase reproduces to sign its updates and the
 //! response. App Connect v1 (`dash-key:` v1, `dash-st:`) is not supported (the customer,
-//! 2026-11-11): its keys left on identities are for key management (FEAT-0020) to show.
+//! 2026-11-11): its keys left on identities are for key management to show.
 
 use dpp::identity::accessors::IdentityGettersV0;
 use dpp::identity::identity_public_key::accessors::v0::IdentityPublicKeyGettersV0;
@@ -23,7 +23,7 @@ pub struct SignInIdentity {
 }
 
 impl SignInIdentity {
-    /// An identity of `keys` as a test reads it again: no private halves (BUG-184's tests).
+    /// An identity of `keys` as a test reads it again: no private halves (the tests).
     #[cfg(any(test, feature = "test-support"))]
     pub fn for_tests(id: Identifier, keys: Vec<IdentityPublicKey>) -> Self {
         Self {
@@ -44,7 +44,7 @@ impl SignInIdentity {
         self.keys.iter().map(|k| k.id() + 1).max().unwrap_or(0)
     }
 
-    /// BUG-298: whether the response can be signed: an acting AUTHENTICATION HIGH of this phrase,
+    /// Whether the response can be signed: an acting AUTHENTICATION HIGH of this phrase,
     /// ECDSA, unbound (the one [`Self::signer`] takes). Checked before the dialog.
     pub fn can_sign_in(&self) -> bool {
         self.signer(Purpose::AUTHENTICATION, SecurityLevel::HIGH)
@@ -148,7 +148,7 @@ mod tests {
         who
     }
 
-    /// BUG-298: App Connect refuses before its dialog unless an acting, unbound HIGH of this
+    /// App Connect refuses before its dialog unless an acting, unbound HIGH of this
     /// phrase signs the response: CRITICAL (DashPay takes it) is not one, nor a disabled or bound
     /// HIGH, nor a HIGH this phrase does not reproduce. Mutant: `can_sign_in` true → red.
     #[test]

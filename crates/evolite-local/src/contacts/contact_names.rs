@@ -1,4 +1,4 @@
-//! Contacts' DPNS names kept on this computer (SYNC-4): shown at once after an unlock, before the
+//! Contacts' DPNS names kept on this computer: shown at once after an unlock, before the
 //! network answers. Only for the first paint: every name is still read from the network once a
 //! run, and what it says is kept here. Public data (identity ids and names). A file that does not
 //! read is set aside (`json_file::Store`); then the names come from the network only.
@@ -35,12 +35,12 @@ impl ContactNames {
         })
     }
 
-    /// FEAT-0045: every name with the time it was read, for the backup file.
+    /// Every name with the time it was read, for the backup file.
     pub fn records(&self) -> BTreeMap<String, Kept> {
         self.store.read(BTreeMap::clone)
     }
 
-    /// FEAT-0045 R-9: the names of a backup merged in, the later read winning; written once,
+    /// The names of a backup merged in, the later read winning; written once,
     /// only when something changed. How many changed.
     pub fn merge(&self, from: &BTreeMap<String, Kept>) -> Result<usize, String> {
         self.store
@@ -79,7 +79,7 @@ mod tests {
         dir
     }
 
-    /// SYNC-4: a name read is there after a restart; one the network now says otherwise is
+    /// A name read is there after a restart; one the network now says otherwise is
     /// replaced; the same name again writes nothing.
     #[test]
     fn names_read_are_kept_and_follow_the_network() {

@@ -1,9 +1,9 @@
-//! The wallet's tokens (FEAT-0019 АРХ-5): `tokens.json` in the wallet's folder. Which tokens the
+//! The wallet's tokens: `tokens.json` in the wallet's folder. Which tokens the
 //! wallet follows, how each came in (found by the search or added by hand), the proved contract
 //! of each so the provider can check a token's transition after a restart without the network
 //! (АРХ-2, AC-T2), and the "token × identity" pairs the person hid. Public data only. A missing or
 //! damaged file is no tokens: the search finds the found ones again and the person adds the rest.
-//! Not opened where the network matrix turns tokens off (FEAT-0037).
+//! Not opened where the network matrix turns tokens off.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -154,7 +154,7 @@ impl WalletTokens {
 
     /// Applies `edit` to a copy; when it changed something, the file is written and only then the
     /// copy kept, so a change that did not save did not happen.
-    /// FEAT-0045: what the person chose — the tokens added by hand, and the token × identity
+    /// What the person chose — the tokens added by hand, and the token × identity
     /// pairs hidden — for the backup file. The ones the search finds come back by themselves.
     pub fn chosen(&self) -> (Vec<Tracked>, BTreeSet<(String, String)>) {
         let mut file = self.file.lock().unwrap_or_else(|e| e.into_inner());
@@ -168,7 +168,7 @@ impl WalletTokens {
         (by_hand, file.hidden.clone())
     }
 
-    /// FEAT-0045 R-9: a backup's tokens added by hand and hidden pairs merged in by token id —
+    /// A backup's tokens added by hand and hidden pairs merged in by token id —
     /// one followed here stays as it is. How many tokens were added.
     pub fn merge_backup(
         &self,

@@ -1,4 +1,4 @@
-//! Asks Platform, with a proof, whether an asset lock was used (FEAT-0016): the outpoint in
+//! Asks Platform, with a proof, whether an asset lock was used: the outpoint in
 //! Drive's tree of spent locks. Read only: nothing is sent or signed here, and an answer is never
 //! guessed. A key absent from a proved answer is proved absent; an error says nothing.
 
@@ -23,7 +23,7 @@ use crate::chain::Chain;
 const SPENT_LOCKS_TREE: u8 = 72;
 /// Outpoints in one request: 10 were tried on testnet, Drive's real limit is not known.
 pub const BATCH: usize = 16;
-/// How soon a request that failed may be made again (R-5).
+/// How soon a request that failed may be made again.
 pub const RETRY: Duration = Duration::from_secs(10 * 60);
 
 /// What Platform proved about a lock.
@@ -39,14 +39,14 @@ pub enum Answer {
 }
 
 /// The 36 bytes Drive keys a lock by: the txid in its raw order, then the output's index,
-/// little-endian (R-8). A lock's credits are always its output 0.
+/// little-endian. A lock's credits are always its output 0.
 pub fn outpoint_key(txid: &str) -> Option<[u8; 36]> {
     let txid: Txid = txid.parse().ok()?;
     Some(OutPoint::new(txid, 0).into())
 }
 
-/// What a proved element says (AC-T1): none — not seen; an empty item — spent; a value — what is
-/// left of it. Anything else is an error, not an answer (R-5).
+/// What a proved element says: none — not seen; an empty item — spent; a value — what is
+/// left of it. Anything else is an error, not an answer.
 pub fn read_element(element: Option<&Element>) -> Result<Answer, String> {
     let Some(element) = element else {
         return Ok(Answer::NotSeen);
@@ -70,7 +70,7 @@ fn answer_of_remaining(credits: u64) -> Answer {
 
 /// The table of R-3. `identity`: an identity with the id from this outpoint exists (proved).
 /// `unfinished`: Identity offers «Continue» for this lock. A top-up is never `Added` from the
-/// network (R-4): Platform does not record who got its credits.
+/// network: Platform does not record who got its credits.
 pub fn credits_of(answer: Answer, creates: bool, identity: bool, unfinished: bool) -> Credits {
     match answer {
         Answer::Spent if creates && identity => Credits::Added,
@@ -146,21 +146,21 @@ struct File {
 struct State {
     /// `None` until the file is read.
     spent: Option<HashMap<String, bool>>,
-    /// This run's answers that are not for good (R-7): not seen, or used only in part.
+    /// This run's answers that are not for good: not seen, or used only in part.
     this_run: HashMap<String, Answer>,
-    /// Asked in this run, or being asked (R-1).
+    /// Asked in this run, or being asked.
     asked: HashSet<String>,
     /// The locks the last snapshot had no answer for.
     wanted: Vec<Lock>,
-    /// A request failed: not again before this (R-5).
+    /// A request failed: not again before this.
     not_before: Option<Instant>,
-    /// The file was there and did not read: set aside in this run (BUG-235 S1). Its «spent»
+    /// The file was there and did not read: set aside in this run. Its «spent»
     /// answers are not known, so a lock made here is not guessed to wait for «Continue».
     set_aside: bool,
 }
 
 /// What Platform answered about the wallet's locks. «Spent» does not change and is kept in
-/// `lock-status.json` in the wallet's folder; the rest is asked again next run (R-7).
+/// `lock-status.json` in the wallet's folder; the rest is asked again next run.
 pub struct LockStatuses {
     path: PathBuf,
     state: Mutex<State>,
@@ -180,8 +180,8 @@ impl LockStatuses {
 
     fn load(&self, state: &mut State) {
         if state.spent.is_none() {
-            // BUG-235: one that does not read is set aside, not written over — Platform's
-            // «taken» answers in it stay on the disk (BUG-160) — and asked again.
+            // One that does not read is set aside, not written over — Platform's
+            // «taken» answers in it stay on the disk — and asked again.
             let there = self.path.exists();
             let file: Option<File> =
                 crate::json_file::read_cache(&self.path, |b| serde_json::from_slice(b).ok());
@@ -210,7 +210,7 @@ impl LockStatuses {
         self.state().wanted = locks;
     }
 
-    /// [`Self::want`] for locks the history does not ask about (FEAT-0015 AC-T6: a funding of
+    /// [`Self::want`] for locks the history does not ask about (a funding of
     /// the address found on chain after a restore): added, not replacing.
     pub fn want_also(&self, locks: Vec<Lock>) {
         let mut state = self.state();
@@ -221,7 +221,7 @@ impl LockStatuses {
         }
     }
 
-    /// The file did not read in this run and was set aside (BUG-235 S1): what Platform took
+    /// The file did not read in this run and was set aside: what Platform took
     /// before is not known until it answers again.
     pub fn was_set_aside(&self) -> bool {
         let mut state = self.state();
@@ -240,7 +240,7 @@ impl LockStatuses {
         state.this_run.get(txid).copied()
     }
 
-    /// Forgets this run's answer about `txid` and asks Platform again (BUG-160: a «Continue»
+    /// Forgets this run's answer about `txid` and asks Platform again (a «Continue»
     /// from a lock Platform said it had not seen failed; Platform may have taken it since). A
     /// «spent» kept for good is not forgotten; the wait after a failed request still holds.
     pub fn ask_again(&self, txid: &str) {
@@ -289,7 +289,7 @@ impl LockStatuses {
         }
     }
 
-    /// A request, or one lock of it, failed at `now` (R-5): nothing is concluded; these locks
+    /// A request, or one lock of it, failed at `now`: nothing is concluded; these locks
     /// are asked again after [`RETRY`].
     pub fn failed(&self, locks: &[Lock], now: Instant) {
         let mut state = self.state();
@@ -307,7 +307,7 @@ pub fn worth_asking(credits: Credits) -> bool {
     matches!(credits, Credits::Unknown | Credits::NotAdded)
 }
 
-/// Whether a lock has a Core proof to ask about (R-1): an InstantLock or a ChainLock, or a block
+/// Whether a lock has a Core proof to ask about: an InstantLock or a ChainLock, or a block
 /// under the last ChainLock, which the snapshot's later step turns into one.
 pub fn core_proved(
     proof: evolite_api::Proof,
@@ -337,8 +337,8 @@ mod tests {
         (id.to_owned(), false)
     }
 
-    /// BUG-235: an unreadable `lock-status.json` is set aside, not written over by the next
-    /// answer — Platform's «taken» answers in it stay on the disk (BUG-160).
+    /// An unreadable `lock-status.json` is set aside, not written over by the next
+    /// answer — Platform's «taken» answers in it stay on the disk.
     #[test]
     fn an_unreadable_file_is_set_aside_not_written_over() {
         let path = folder("unreadable");
@@ -380,7 +380,7 @@ mod tests {
         format!("{n:064x}")
     }
 
-    /// R-8: a real lock Platform proved spent, in the order the chain and Drive use. A reversed
+    /// A real lock Platform proved spent, in the order the chain and Drive use. A reversed
     /// txid would give a proved «not seen».
     #[test]
     fn the_key_is_the_raw_txid_then_the_output() {
@@ -396,7 +396,7 @@ mod tests {
         assert_eq!(outpoint_key("not a txid"), None);
     }
 
-    /// AC-T1: what the proof's element means; what is not an item is no answer.
+    /// What the proof's element means; what is not an item is no answer.
     #[test]
     fn an_element_says_spent_or_nothing() {
         assert_eq!(read_element(None), Ok(Answer::NotSeen));
@@ -408,7 +408,7 @@ mod tests {
         assert!(read_element(Some(&junk)).is_err(), "cannot be read");
     }
 
-    /// AC-T1: what is left of a lock; nothing left is spent.
+    /// What is left of a lock; nothing left is spent.
     #[test]
     fn nothing_left_is_spent() {
         assert_eq!(answer_of_remaining(0), Answer::Spent);
@@ -447,7 +447,7 @@ mod tests {
         );
     }
 
-    /// Should 1 (review r1): a lock not added is asked too; one added, or already answered,
+    /// A lock not added is asked too; one added, or already answered,
     /// is not. Spent elsewhere, it is used; not seen, Identity still offers to continue it.
     #[test]
     fn a_lock_not_added_is_asked_too() {
@@ -468,7 +468,7 @@ mod tests {
         );
     }
 
-    /// R-1: only a lock with a Core proof.
+    /// Only a lock with a Core proof.
     #[test]
     fn a_lock_without_a_core_proof_is_not_asked() {
         assert!(core_proved(Proof::InstantLock, None, None));
@@ -479,7 +479,7 @@ mod tests {
         assert!(!core_proved(Proof::Mempool, None, Some(5)));
     }
 
-    /// R-1: at most a batch at a time, and a lock once a run.
+    /// At most a batch at a time, and a lock once a run.
     #[test]
     fn locks_are_asked_once_in_batches() {
         let status = LockStatuses::new(folder("batches"));
@@ -490,7 +490,7 @@ mod tests {
         assert!(status.next_batch(now).is_empty(), "all were asked");
     }
 
-    /// FEAT-0015 AC-T6: a recovered funding of the address is asked about beside the history's
+    /// A recovered funding of the address is asked about beside the history's
     /// locks — added, not replacing them, once — and its answer is read back as given.
     #[test]
     fn a_recovered_funding_is_asked_beside_the_history() {
@@ -518,7 +518,7 @@ mod tests {
         assert_eq!(status.answer(&txid(1)), Some(Answer::Spent));
     }
 
-    /// BUG-160: after a failed «Continue», a «not seen» of this run is forgotten and the lock is
+    /// After a failed «Continue», a «not seen» of this run is forgotten and the lock is
     /// asked again; a «spent» kept for good stays.
     #[test]
     fn a_lock_is_asked_again_after_a_failed_continue() {
@@ -544,7 +544,7 @@ mod tests {
         assert_eq!(status.answer(&txid(2)), Some(Answer::Spent), "spent stays");
     }
 
-    /// AC-T3: an error is no answer, and the next try waits ten minutes.
+    /// An error is no answer, and the next try waits ten minutes.
     #[test]
     fn a_failure_says_nothing_and_waits() {
         let status = LockStatuses::new(folder("failure"));

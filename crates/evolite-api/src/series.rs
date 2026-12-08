@@ -1,6 +1,6 @@
-//! «Workshop» series (FEAT-0038): one action over many instances of a model, one write per
-//! instance and one password for the series (R-7). The serials are evolite's to choose (R-10).
-//! Collections, models and their counts are `workshop`'s (FEAT-0038 reading core); a series
+//! «Workshop» series: one action over many instances of a model, one write per
+//! instance and one password for the series. The serials are evolite's to choose.
+//! Collections, models and their counts are `workshop`'s (the reading core); a series
 //! names them by id only.
 
 use crate::Duffs;
@@ -11,7 +11,7 @@ pub type Credits = u64;
 /// What a series does.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum SeriesKind {
-    /// Issue `count` more instances, on the serials after the highest ever issued (R-6).
+    /// Issue `count` more instances, on the serials after the highest ever issued.
     Mint { count: u32 },
     /// Put `count` free instances (held, no price) on sale at `price`, lowest serials first.
     Price { count: u32, price: Credits },
@@ -19,7 +19,7 @@ pub enum SeriesKind {
     /// write over the other, architect 2026-11-20).
     Reprice { from: Credits, price: Credits },
     /// Give `count` free instances to `to` (an @name or an identity id), lowest serials first.
-    /// W10 (UC-13): `copy` — that one copy of the identity's, by its serial, on sale or not
+    /// `copy` — that one copy of the identity's, by its serial, on sale or not
     /// (the transfer takes its price off, AC-A11); `count` is 1 then.
     Gift {
         count: u32,
@@ -29,11 +29,11 @@ pub enum SeriesKind {
     /// Take `count` instances off sale (at `price`, or at any price): a transfer to oneself,
     /// which drops `$price` (architect 2026-11-19), highest serials first.
     Unprice { count: u32, price: Option<Credits> },
-    /// Delete `count` free instances for good (R-20), lowest serials first.
+    /// Delete `count` free instances for good, lowest serials first.
     Delete { count: u32 },
 }
 
-/// What a series did, as its History line says it (BUG-307, R-15); prices in duffs.
+/// What a series did, as its History line says it; prices in duffs.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum SeriesAct {
     /// «Issued {n} “{model}”».
@@ -64,23 +64,23 @@ pub struct SeriesTarget {
 /// Why a series cannot go, said before the password.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum SeriesRefusal {
-    /// No AUTHENTICATION · CRITICAL key of this wallet (R-1, R-18).
+    /// No AUTHENTICATION · CRITICAL key of this wallet.
     NoKey,
-    /// The identity's credits are below the estimate (R-7).
+    /// The identity's credits are below the estimate.
     NotEnoughCredits { have: Duffs, need: Duffs },
-    /// Fewer free instances than asked (or none): «You have no free instances» (R-10).
+    /// Fewer free instances than asked (or none): «You have no free instances».
     NotEnoughInstances { have: u32 },
     /// Not enough could be found within the pages read: «try fewer» (architect).
     TooFewFound { found: u32 },
-    /// Past the supply: this many can still be issued (R-6).
+    /// Past the supply: this many can still be issued.
     PastSupply { left: u32 },
-    /// A price of 0 (R-9): «Take off sale» does that.
+    /// A price of 0: «Take off sale» does that.
     ZeroPrice,
-    /// A gift to oneself (R-11).
+    /// A gift to oneself.
     ToSelf,
-    /// The recipient was not found (R-11).
+    /// The recipient was not found.
     NoRecipient,
-    /// Another series of this identity is running (R-8).
+    /// Another series of this identity is running.
     SeriesRunning,
     /// No instance at that price.
     NoneAtPrice,
@@ -100,12 +100,12 @@ pub enum SeriesRefusal {
     /// Larger than the room in its write ([`PictureCheck::room`]), packed: its stored size in
     /// bytes. A raster may be made smaller ([`PictureCheck::can_fit`], R-21).
     ImageTooBig(usize),
-    /// The file's structure could not be followed to take its metadata out (R-22): «Could not
+    /// The file's structure could not be followed to take its metadata out: «Could not
     /// check the picture…». Never written as it is.
     ImageUnreadable,
 }
 
-/// What «Check» found of a new model's picture (R-21, R-22), with or without a refusal: what is
+/// What «Check» found of a new model's picture, with or without a refusal: what is
 /// shown under it in W5.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct PictureCheck {
@@ -120,11 +120,11 @@ pub struct PictureCheck {
     pub removed: bool,
     /// A 3D model: its details stay inside it (R-22, its own line).
     pub glb: bool,
-    /// Larger than the room and a raster: «Make a smaller copy» (R-21).
+    /// Larger than the room and a raster: «Make a smaller copy».
     pub can_fit: bool,
 }
 
-/// «Check» of a series (R-7, R-10): what it will do, before the password.
+/// «Check» of a series: what it will do, before the password.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct SeriesPlan {
     /// The serials it takes, in order.
@@ -138,7 +138,7 @@ pub struct SeriesPlan {
     pub refusal: Option<SeriesRefusal>,
     /// A new model's picture, written before the instances.
     pub model: Option<ModelWrite>,
-    /// A new model's picture as checked, also when it is refused (R-21, R-22).
+    /// A new model's picture as checked, also when it is refused.
     pub picture: Option<PictureCheck>,
 }
 
@@ -150,7 +150,7 @@ pub const DOES_NOT_FIT: &str = "does not fit";
 /// fitted: the picture may fit — another try, on a less busy machine, may find the copy.
 pub const OUT_OF_TIME: &str = "out of time";
 
-/// «Make a smaller copy» done (R-21): the copy, made by the renderer, never decoded here.
+/// «Make a smaller copy» done: the copy, made by the renderer, never decoded here.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct FittedPicture {
     /// The copy's bytes: what the model will carry if «Use» is pressed.
@@ -185,7 +185,7 @@ pub enum ItemState {
     Done,
     /// Not written: no longer ours, not enough credits, refused by the network.
     Refused,
-    /// Sent, not seen: it may still land (BUG-243); «Continue» reads it again first.
+    /// Sent, not seen: it may still land; «Continue» reads it again first.
     Unclear,
 }
 
@@ -207,7 +207,7 @@ pub struct SeriesState {
     pub per_write: Duffs,
 }
 
-/// Whether `text` holds a link by the «Collection»'s rule (FEAT-0031, R-4 of FEAT-0038): `://`,
+/// Whether `text` holds a link by the «Collection»'s rule: `://`,
 /// `www.`, or a word like `name.domain` — Latin letters, a dot, two or more Latin letters
 /// («v1.2» is not one). The «Workshop» refuses such a text before the password, the
 /// «Collection» does not show what holds one: one rule for both.
@@ -236,7 +236,7 @@ pub fn has_link(text: &str) -> bool {
     false
 }
 
-/// A model to create with its picture (FEAT-0038 UC-5).
+/// A model to create with its picture.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct NewModel {
     /// Up to 64 characters, no link.

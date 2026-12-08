@@ -14,7 +14,7 @@ use std::sync::Mutex;
 pub const STALE_AFTER: u32 = 12;
 
 /// The same by the clock (a block is 2,5 minutes), only before the chain has a height and for
-/// a sighting kept with none (BUG-82). Once both heights are known the chain decides, not this
+/// a sighting kept with none. Once both heights are known the chain decides, not this
 /// machine's clock: half an hour between two blocks is not a dropped payment (review r1
 /// should 2).
 const STALE_SECS: Timestamp = STALE_AFTER as Timestamp * 150;
@@ -23,11 +23,11 @@ const STALE_SECS: Timestamp = STALE_AFTER as Timestamp * 150;
 struct Seen {
     at: Timestamp,
     height: u32,
-    /// A rescan for its staleness ran to its end (BUG-64 review r1 should 1, r2 should 1):
+    /// A rescan for its staleness ran to its end:
     /// never again. One cut short (the app closed mid-way) is asked for at the next start.
     #[serde(default)]
     rescanned: bool,
-    /// FEAT-0046 R-8, R-10 (AC-T-T6): broadcast again from here — at this block (the count of
+    /// Broadcast again from here — at this block (the count of
     /// [`STALE_AFTER`] starts there again) and this time (shown in the card, after a restart
     /// too). A file without them reads as never; an older build drops them, and the count only
     /// starts from the sighting again.
@@ -54,15 +54,15 @@ impl MempoolSeen {
         }
     }
 
-    /// A file that does not read is set aside, not written over (FEAT-0046, as BUG-235): its
+    /// A file that does not read is set aside, not written over (as every file of ours): its
     /// sightings are lost, the payments' are seen again.
     fn load(&self) -> HashMap<String, Seen> {
         crate::json_file::read_cache(&self.path, |b| serde_json::from_slice(b).ok())
             .unwrap_or_default()
     }
 
-    /// FEAT-0046: `txid` was broadcast again at block `tip`, at `now`. The «not confirmed» count
-    /// starts again from `tip` (R-8). A payment not sighted yet is kept from now.
+    /// `txid` was broadcast again at block `tip`, at `now`. The «not confirmed» count
+    /// starts again from `tip`. A payment not sighted yet is kept from now.
     pub fn resent(&self, txid: &str, tip: u32, now: Timestamp) {
         let mut guard = self.seen.lock().unwrap_or_else(|e| e.into_inner());
         let seen = guard.get_or_insert_with(|| self.load());
@@ -78,7 +78,7 @@ impl MempoolSeen {
         let _ = crate::json_file::save(&self.path, seen);
     }
 
-    /// FEAT-0046: when `txid` was last broadcast again from here.
+    /// When `txid` was last broadcast again from here.
     pub fn resent_at(&self, txid: &str) -> Option<Timestamp> {
         let mut guard = self.seen.lock().unwrap_or_else(|e| e.into_inner());
         let seen = guard.get_or_insert_with(|| self.load());
@@ -113,15 +113,15 @@ impl MempoolSeen {
 
     /// Marks what has waited out of a block for [`STALE_AFTER`] blocks, and forgets what is
     /// in a block by now. An InstantSend payment is out of a block too until a block takes it:
-    /// its time stays when it was seen (BUG-12: forgotten at its lock, it was "now" again at
+    /// its time stays when it was seen (forgotten at its lock, it was "now" again at
     /// every snapshot and stood above newer payments). One that left the history is forgotten
     /// too (review r1 should 2: the file does not grow for ever) — but not while the history
     /// has no Core transaction at all: the chain is starting again and has not read them yet
-    /// (BUG-64: forgotten then, it was "just now" again after every restart).
+    /// (forgotten then, it was "just now" again after every restart).
     ///
     /// Stale by the clock (`now`) instead while the chain has no height yet, or for a sighting
     /// kept with none by an older build: a payment first seen half an hour ago or more is not
-    /// "Pending" at a start (BUG-82: two payments of a block the store had lost were «Ожидает
+    /// "Pending" at a start (two payments of a block the store had lost were «Ожидает
     /// · вчера» for the first 40 s). With both heights known only the heights count.
     pub fn mark_stale(&self, history: &mut [Activity], tip: u32, now: Timestamp) {
         let mut guard = self.seen.lock().unwrap_or_else(|e| e.into_inner());
@@ -151,7 +151,7 @@ impl MempoolSeen {
                 .as_deref()
                 .and_then(|t| seen.get(t))
                 .is_some_and(|s| {
-                    // R-8: after a broadcast again the count starts from it.
+                    // After a broadcast again the count starts from it.
                     let (at, height) = match (s.resent_at, s.resent_height) {
                         (Some(at), Some(height)) => (at, height),
                         _ => (s.at, s.height),
@@ -168,8 +168,8 @@ impl MempoolSeen {
         }
     }
 
-    /// The stale lines of `history` ([`Self::mark_stale`]) no rescan was asked for yet
-    /// (BUG-64 review r1 should 1): each one finished only once, across restarts too.
+    /// The stale lines of `history` ([`Self::mark_stale`]) no rescan was asked for yet: each one
+    /// finished only once, across restarts too.
     pub fn not_rescanned(&self, history: &[Activity]) -> Vec<String> {
         let mut guard = self.seen.lock().unwrap_or_else(|e| e.into_inner());
         let seen = guard.get_or_insert_with(|| self.load());
@@ -183,12 +183,12 @@ impl MempoolSeen {
     }
 
     /// Leaves out of `history` the stale lines first seen in an earlier run while their rescan
-    /// is still ahead or under way (BUG-82). Such a line is most likely a payment of a block
-    /// the store lost (BUG-64, before `mined.json` knew it): the rescan puts it back in its
+    /// is still ahead or under way. Such a line is most likely a payment of a block
+    /// the store lost (before `mined.json` knew it): the rescan puts it back in its
     /// block, and until then it showed as a payment of yesterday still waiting, ±1 DASH that
     /// was not coming.
     ///
-    /// Only while the rescan can still say (review r1 must 1): the sync is not done yet
+    /// Only while the rescan can still say: the sync is not done yet
     /// (`synced` false: none could be asked), or a rescan asked is owed for that line (`owed`,
     /// [`crate::OwedRescan`]). Synced with none owed for it — none asked, as for a second
     /// stale line after the first rescan from the birth — it is shown as not confirmed by the
@@ -209,7 +209,7 @@ impl MempoolSeen {
     }
 
     /// Notes that a rescan for `txids` ran to its end (kept in the file): not when it was asked,
-    /// or one cut short by closing the app would never be asked again (review r2 should 1).
+    /// or one cut short by closing the app would never be asked again.
     pub fn rescanned(&self, txids: &[String]) {
         let mut guard = self.seen.lock().unwrap_or_else(|e| e.into_inner());
         let seen = guard.get_or_insert_with(|| self.load());
@@ -255,7 +255,7 @@ mod tests {
         }
     }
 
-    /// FEAT-0046 AC-T-T6 (R-8, R-10): a file from before (no resend fields) reads; after a
+    /// A file from before (no resend fields) reads; after a
     /// broadcast again the «not confirmed» count starts from its block, and its time is kept
     /// after a restart; a file that does not read is set aside, not written over.
     #[test]
@@ -319,7 +319,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// BUG-64: a history without the payment (read while the chain starts again) does not
+    /// A history without the payment (read while the chain starts again) does not
     /// forget when it was first seen, nor is a sighting kept before the chain has a height.
     #[test]
     fn a_short_history_or_no_height_forgets_nothing() {
@@ -346,7 +346,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// BUG-64 review r1: a payment that left a read history is forgotten (the file does not grow
+    /// A payment that left a read history is forgotten (the file does not grow
     /// for ever); a stale one asks for a rescan once, also after a restart.
     #[test]
     fn a_line_that_left_is_forgotten_and_a_rescan_is_asked_once() {
@@ -367,7 +367,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// BUG-82: payments seen out of a block yesterday are not "Pending" at a start, before the
+    /// Payments seen out of a block yesterday are not "Pending" at a start, before the
     /// chain has a height — a sighting kept with a height or, by an older build, without one.
     #[test]
     fn a_sighting_of_yesterday_is_stale_before_the_chain_has_a_height() {
@@ -405,7 +405,7 @@ mod tests {
         h.into_iter().filter_map(|a| a.txid).collect()
     }
 
-    /// BUG-82: a stale line of an earlier run is left out while its rescan can still say —
+    /// A stale line of an earlier run is left out while its rescan can still say —
     /// before the sync is done, or while the rescan asked is owed for it — and until that
     /// rescan has run to its end; one that went stale in this run is not, nor one of an earlier
     /// run still pending (review r1 P3 3).
@@ -439,7 +439,7 @@ mod tests {
         assert_eq!(kept(&seen, &h, &[], false), without, "no rescan asked yet");
         assert_eq!(kept(&seen, &h, &["earlier"], true), without, "rescan owed");
         // Synced and none owed for it (none asked, or asked before "Add a wallet" and not
-        // carried back): shown as not confirmed, not hidden until a restart (review r1 must 1).
+        // carried back): shown as not confirmed, not hidden until a restart.
         assert_eq!(kept(&seen, &h, &[], true), all, "none owed");
         assert_eq!(
             kept(&seen, &h, &["this run"], true),
@@ -482,7 +482,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// BUG-12: an InstantSend payment out of a block keeps the time it was first seen, also
+    /// An InstantSend payment out of a block keeps the time it was first seen, also
     /// after a restart; once in a block it is forgotten.
     #[test]
     fn an_instant_payment_keeps_its_time_until_a_block() {

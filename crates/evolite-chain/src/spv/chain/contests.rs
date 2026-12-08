@@ -1,4 +1,4 @@
-//! Masternode votes on contested DPNS names (FEAT-0021, АРХ-1): whether a name's domain exists,
+//! Masternode votes on contested DPNS names (АРХ-1): whether a name's domain exists,
 //! a contest's proved vote state, and the fund a claim on it pays now. One proved query each; the
 //! vote state is read by the normalized label, as the network keys it.
 
@@ -16,7 +16,7 @@ use super::Chain;
 
 impl Chain {
     /// Whether a domain with this label exists (proved). For a contested label «no domain» is not
-    /// «free»: the name may be in a vote or blocked (R-1), which [`Self::contest`] tells.
+    /// «free»: the name may be in a vote or blocked, which [`Self::contest`] tells.
     pub async fn name_awarded(&self, label: &str) -> Result<bool, String> {
         Ok(!self.name_available(label).await?)
     }
@@ -52,8 +52,8 @@ impl Chain {
 }
 
 impl Chain {
-    /// Reads `identity`'s names from Platform into the store again: after a vote it won
-    /// (FEAT-0021 AC-T7), the domain Platform awarded it.
+    /// Reads `identity`'s names from Platform into the store again: after a vote it won, the domain
+    /// Platform awarded it.
     pub async fn sync_names(
         &self,
         wallet: &platform_wallet::PlatformWallet,
@@ -112,7 +112,7 @@ fn snapshot_of(
     }
 }
 
-/// The identity-verify contract by network (FEAT-0021 АРХ-6, AC-T13): where DashPay keeps the
+/// The identity-verify contract by network: where DashPay keeps the
 /// link «where my identity is confirmed» of a name's claim (`identityVerify` documents).
 pub fn identity_verify_contract_id(network: evolite_api::Network) -> &'static str {
     match network {
@@ -122,7 +122,7 @@ pub fn identity_verify_contract_id(network: evolite_api::Network) -> &'static st
 }
 
 impl Chain {
-    /// The identity-verify contract of this network, proved (AC-T13); `None` when the network has
+    /// The identity-verify contract of this network, proved; `None` when the network has
     /// none: the link is then not offered, and the claim works without it.
     pub async fn identity_verify_contract(
         &self,
@@ -142,7 +142,7 @@ impl Chain {
     }
 }
 
-/// The `identityVerify` document's three fields (FEAT-0021 АРХ-6, AC-T10), as the network's
+/// The `identityVerify` document's three fields, as the network's
 /// schema has them: the label in DPNS's normal form (lower case, o → 0, i and l → 1), the domain
 /// `dash`, the link.
 pub fn identity_verify_json(label: &str, url: &str) -> String {
@@ -155,7 +155,7 @@ pub fn identity_verify_json(label: &str, url: &str) -> String {
 }
 
 impl Chain {
-    /// FEAT-0045: the link «where my identity is confirmed» `owner` has on `label`, as Platform
+    /// The link «where my identity is confirmed» `owner` has on `label`, as Platform
     /// keeps it — its URL, or `None` when there is no such document. Reads only: a link restored
     /// from a backup as «not written» is checked with it before a retry is offered.
     pub async fn read_identity_link(
@@ -232,9 +232,9 @@ impl Chain {
             .await?
             .ok_or(tr!("This network has no contract for identity links"))?;
         // Signed as the identity whose claim was checked, even if "Act as" moved on since
-        // (FEAT-0021 r2 Should 3, as BUG-13).
+        // (as every write).
         let (identity, signer) = Self::signing(wallet, keys, as_identity).await?;
-        // PV15 decision 1: the HIGH key found here signs, and only it ([`OneKey`]).
+        // The HIGH key found here signs, and only it ([`OneKey`]).
         let key = identity
             .public_keys()
             .values()
@@ -317,7 +317,7 @@ impl Chain {
 mod tests {
     use super::*;
 
-    /// AC-T10: the document's fields as the schema has them; «Alice», «al1ce» and «AL1CE» are one
+    /// The document's fields as the schema has them; «Alice», «al1ce» and «AL1CE» are one
     /// label to DPNS, and so one link document.
     #[test]
     fn an_identity_link_names_the_label_as_dpns_does() {

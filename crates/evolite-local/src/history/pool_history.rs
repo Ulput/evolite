@@ -11,8 +11,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-/// One operation as kept: what the history line needs. Opaque outside: the backup file
-/// (FEAT-0045) carries it as it is.
+/// One operation as kept: what the history line needs. Opaque outside: the backup file carries it
+/// as it is.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Saved {
     id: u64,
@@ -21,13 +21,13 @@ pub struct Saved {
     fee: Option<Duffs>,
     at: Timestamp,
     block: Option<u32>,
-    /// BUG-320 p. 2: the tags of the notes it made ([`tag`]), never the notes themselves: what
+    /// The tags of the notes it made ([`tag`]), never the notes themselves: what
     /// ties a line the scan gives under another id to this one. None in a file from before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     tags: Vec<Tag>,
 }
 
-/// A note of the pool as this file may name it (BUG-320 p. 2): the first 8 bytes of a keyed
+/// A note of the pool as this file may name it: the first 8 bytes of a keyed
 /// BLAKE2b of its commitment (cmx). A plain cmx would tie the file — and a backup of it — to the
 /// wallet's notes in the pool; the tag cannot be checked against a cmx without the wallet's key
 /// ([`tag_key`]), and 8 bytes tell one wallet's notes apart.
@@ -36,7 +36,7 @@ pub type Tag = [u8; 8];
 /// The key of the note tags of the wallet whose `seed` it is: the same on every copy of the
 /// phrase, so a backup's lines meet the scan's. One way (a BLAKE2b of the seed under its own
 /// personalization: nothing of the seed comes back from it); wiped when dropped, kept in memory
-/// only — never in a file or the journal (the architect's conditions, BUG-320 p. 2).
+/// only — never in a file or the journal (the architect's conditions).
 pub fn tag_key(seed: &[u8]) -> zeroize::Zeroizing<[u8; 32]> {
     let hash = blake2b_simd::Params::new()
         .hash_length(32)
@@ -66,19 +66,19 @@ enum Kind {
     },
     Received,
     Sent,
-    /// FEAT-0049 r1: out of the pool to one of the wallet's own Core addresses, which the
+    /// Out of the pool to one of the wallet's own Core addresses, which the
     /// Core payment it becomes is matched by. Kept: after a restart the scan no longer knows
     /// where a withdrawal went.
     ToCore {
         address: Option<String>,
     },
-    /// Between the pool's own addresses (BUG-109).
+    /// Between the pool's own addresses.
     SelfTransfer {
         moved: Duffs,
     },
-    /// BUG-320: into an identity of ours, by its id — its creation or a top-up. Kept: after a
+    /// Into an identity of ours, by its id — its creation or a top-up. Kept: after a
     /// restart the scan gives it as a payment out with no recipient. A creation's `fee` is
-    /// what it cost the network (BUG-319 p. 3), `None` when not known.
+    /// what it cost the network, `None` when not known.
     ToIdentity {
         identity: String,
         creates: bool,
@@ -89,7 +89,7 @@ pub struct PoolHistory {
     path: PathBuf,
     /// By operation id; read once, kept up to date.
     saved: Mutex<Option<BTreeMap<u64, Saved>>>,
-    /// BUG-319 p. 3: what each creation of this run cost, by the identity's id, from its own
+    /// What each creation of this run cost, by the identity's id, from its own
     /// answer — put on its line when the scan gives it ([`Self::creation_cost`]).
     costs: Mutex<Vec<Cost>>,
 }
@@ -111,7 +111,7 @@ impl PoolHistory {
         }
     }
 
-    /// BUG-319 p. 3: what creating `identity` cost the network — the exit less the credits that
+    /// What creating `identity` cost the network — the exit less the credits that
     /// came in, `None` when they were not read. One truth for its line in History (its fee) and
     /// for the price record ([`Self::cost_since`]).
     pub fn creation_cost(&self, identity: &str, cost: Option<Duffs>, at: Timestamp) {
@@ -158,14 +158,14 @@ impl PoolHistory {
     /// comes back poorer (no amount, no fee) is shown as it was, one the scan no longer gives
     /// is shown from the file, and one known better now is kept for next time. One the scan gives
     /// empty with nothing better known is kept as it is: it is still the wallet's line, and it is
-    /// there at the next start before the scan is (BUG-103). Only what Platform took is kept: a move
-    /// seen pending may fail and leave the scan (review r1 should 2). With no note tags: by id only.
+    /// there at the next start before the scan is. Only what Platform took is kept: a move
+    /// seen pending may fail and leave the scan. With no note tags: by id only.
     pub fn merge(&self, operations: Vec<Activity>) -> Vec<Activity> {
         self.merge_scan(operations, &HashMap::new(), true, false)
     }
 
     /// [`Self::merge`] with each operation's note tags ([`tag`]) and whether the scan gave every
-    /// operation of the pool (`complete`). BUG-320 p. 2: after a restart the scan groups notes by
+    /// operation of the pool (`complete`). After a restart the scan groups notes by
     /// fetch batch, not by operation — a batch with our change and another note is a spend under
     /// a new id. By id first; then a scanned operation whose tags meet a kept one's is not new:
     /// with exactly one, that one takes what the scan knows better and its tags; with several,
@@ -217,7 +217,7 @@ impl PoolHistory {
                             }
                             kept.add_tags(op_tags);
                             changed |= *kept != before;
-                            // r1: the scan's proof and block, as for a kept line met by id.
+                            // The scan's proof and block, as for a kept line met by id.
                             met_by_tags.push(Activity {
                                 proof: op.proof,
                                 block: op.block.or(kept.block),
@@ -277,8 +277,8 @@ impl PoolHistory {
             };
             shown.push(line);
         }
-        // BUG-320 p. 2: the empty lines kept before tags that a complete scan no longer gives.
-        // A real one (BUG-103) the scan gives again, and it is kept with its tags above.
+        // The empty lines kept before tags that a complete scan no longer gives.
+        // A real one the scan gives again, and it is kept with its tags above.
         if complete && keyed {
             let before = all.len();
             all.retain(|id, kept| {
@@ -303,7 +303,7 @@ impl PoolHistory {
     }
 
     /// The operations the file keeps, for the history while the pool is not connected yet (a
-    /// start, BUG-103): the lines do not wait for the masternode lists and the scan.
+    /// start): the lines do not wait for the masternode lists and the scan.
     pub fn kept(&self) -> Vec<Activity> {
         let mut saved = self.saved.lock().unwrap_or_else(|e| e.into_inner());
         saved
@@ -313,7 +313,7 @@ impl PoolHistory {
             .collect()
     }
 
-    /// FEAT-0045: every operation kept (only proved ones are), for the backup file.
+    /// Every operation kept (only proved ones are), for the backup file.
     pub fn records(&self) -> Vec<Saved> {
         let mut saved = self.saved.lock().unwrap_or_else(|e| e.into_inner());
         saved
@@ -323,7 +323,7 @@ impl PoolHistory {
             .collect()
     }
 
-    /// FEAT-0045 R-9: a backup's operations added — one kept here stays. Written once, only
+    /// A backup's operations added — one kept here stays. Written once, only
     /// when one was added. How many were added.
     pub fn merge_backup(&self, from: &[Saved]) -> std::io::Result<usize> {
         let mut saved = self.saved.lock().unwrap_or_else(|e| e.into_inner());
@@ -353,18 +353,18 @@ impl PoolHistory {
 }
 
 /// The wallet's own shield, kept as made, that the scan now gives as a note received: the
-/// same outputs, so the same id (BUG-37). The kept kind and time stay.
+/// same outputs, so the same id. The kept kind and time stay.
 fn own_shield(kept: &Saved, op: &Activity) -> bool {
     matches!(kept.kind, Kind::Shielded { .. }) && op.kind == ActivityKind::PoolReceived
 }
 
-/// FEAT-0049 r1: the wallet's own withdrawal to Core, kept as made, that the scan now gives as
+/// The wallet's own withdrawal to Core, kept as made, that the scan now gives as
 /// a payment out with no address (after a restart). The kept kind and address stay.
 fn own_withdrawal(kept: &Saved, op: &Activity) -> bool {
     matches!(kept.kind, Kind::ToCore { .. }) && op.kind == ActivityKind::PoolSent
 }
 
-/// BUG-320: the wallet's own exit into an identity, kept as made, that the scan now gives as a
+/// The wallet's own exit into an identity, kept as made, that the scan now gives as a
 /// payment out with no recipient (after a restart). The kept kind, identity and cost stay.
 fn own_identity(kept: &Saved, op: &Activity) -> bool {
     matches!(kept.kind, Kind::ToIdentity { .. }) && op.kind == ActivityKind::PoolSent
@@ -483,7 +483,7 @@ mod tests {
             address: None,
             layers,
             flow,
-            // As `pool.rs` keys its lines and a saved one comes back (FEAT-0003).
+            // As `pool.rs` keys its lines and a saved one comes back.
             key: format!("pool:{id:016x}"),
             detail: None,
             note: None,
@@ -527,7 +527,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-37 r1 must 2: after a restart the scan gives the wallet's own shield as a note that
+    /// After a restart the scan gives the wallet's own shield as a note that
     /// came in, with no time. It is still the shield made then (same id), kept so in the file,
     /// and not counted again as money received.
     #[test]
@@ -560,7 +560,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// FEAT-0049 r1 Must: a withdrawal to the wallet's own Core stays one over a restart — the
+    /// A withdrawal to the wallet's own Core stays one over a restart — the
     /// scan then gives it as a payment out with no address; the kept kind and address come back,
     /// so the Core payment it became can still be matched.
     #[test]
@@ -635,7 +635,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-109: a transfer between the pool's own addresses is a line of the history too, and
+    /// A transfer between the pool's own addresses is a line of the history too, and
     /// comes back at the start with the rest.
     #[test]
     fn a_proved_self_transfer_is_kept() {
@@ -677,7 +677,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-109: as the screen had it: the scan gives this line with no fee, 0 moved and no time.
+    /// As the screen had it: the scan gives this line with no fee, 0 moved and no time.
     #[test]
     fn a_self_transfer_the_scan_gives_empty_is_kept() {
         let dir = std::env::temp_dir().join(format!(
@@ -696,7 +696,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-103: the scan gave a spend as 0 with no fee and no time (a restored wallet's own
+    /// The scan gave a spend as 0 with no fee and no time (a restored wallet's own
     /// spend). Nothing better is known of it, and it is still the wallet's operation: the file
     /// keeps it, so it is in the history at the next start before the pool connects.
     #[test]
@@ -717,7 +717,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-103: what the file holds is there with no scan at all, as the merge would show it.
+    /// What the file holds is there with no scan at all, as the merge would show it.
     #[test]
     fn the_kept_lines_are_there_before_any_scan() {
         let dir =
@@ -731,7 +731,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-320, BUG-319 p. 3: an identity created from the pool is its own line — by its id,
+    /// An identity created from the pool is its own line — by its id,
     /// with what the network took as its fee (not platform-wallet's prediction) — and stays so
     /// after a restart, when the scan gives it as a payment out with no recipient.
     #[test]
@@ -774,7 +774,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-319 p. 3: credits not read — the cost is not known: no fee, never 0, and the price
+    /// Credits not read — the cost is not known: no fee, never 0, and the price
     /// record gets none either.
     #[test]
     fn a_creation_whose_credits_were_not_read_has_no_cost() {
@@ -799,7 +799,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-320: a top-up of an identity from the pool keeps its own fee and is named after a
+    /// A top-up of an identity from the pool keeps its own fee and is named after a
     /// restart too.
     #[test]
     fn a_top_up_from_the_pool_is_named_after_a_restart() {
@@ -827,7 +827,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-320 p. 2: a fresh directory and its history file for one test.
+    /// A fresh directory and its history file for one test.
     fn fresh(name: &str) -> (PathBuf, PathBuf) {
         let dir = std::env::temp_dir().join(format!(
             "evolite-pool-history-{name}-{}",
@@ -858,7 +858,7 @@ mod tests {
         }
     }
 
-    /// BUG-320 p. 2 (QA: one more «Sent privately · time unknown · —» after a restart): after a
+    /// After a
     /// restart the scan groups by fetch batch — our change and another note in one batch is a
     /// spend of 0 under a new id. Its tags meet the kept spend's: no new line, now or later. The
     /// mutant «by id only» shows it.
@@ -872,7 +872,7 @@ mod tests {
         let made = op(1, top_up.clone(), -214_359, Some(114_359));
         let pool = PoolHistory::new(path.clone());
         pool.merge_scan(vec![made.clone()], &by(1, &[0xA1]), true, true);
-        // After a restart: the change (A1) and a note shielded later (B2) in one batch.
+        // After a restart: the change and a note shielded later in one batch.
         let batch = restored(77, ActivityKind::PoolSent, 0);
         let shown = PoolHistory::new(path.clone()).merge_scan(
             vec![batch],
@@ -894,7 +894,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-320 p. 2: met with exactly one kept line that the scan knows better — that line takes
+    /// Met with exactly one kept line that the scan knows better — that line takes
     /// it and the batch's tags, under its own id.
     #[test]
     fn met_with_one_poorer_line_it_is_updated() {
@@ -916,7 +916,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-320 r1: a kept line met by tags is shown with the scan's proof and block, as one met
+    /// A kept line met by tags is shown with the scan's proof and block, as one met
     /// by id is — not with the «Proved» it was kept with.
     #[test]
     fn met_by_tags_the_line_has_the_scans_proof() {
@@ -938,7 +938,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-320 p. 2: a batch over several kept operations adds nothing and changes none of them.
+    /// A batch over several kept operations adds nothing and changes none of them.
     #[test]
     fn met_with_several_lines_nothing_changes() {
         let (dir, path) = fresh("several");
@@ -959,7 +959,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-320 p. 2: tags that meet nothing kept — a new line, as before.
+    /// Tags that meet nothing kept — a new line, as before.
     #[test]
     fn tags_that_meet_nothing_are_a_new_line() {
         let (dir, path) = fresh("new");
@@ -981,7 +981,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-320 p. 2: the empty lines kept before tags (three on QA's copy) go once a complete scan
+    /// The empty lines kept before tags (three on QA's copy) go once a complete scan
     /// does not give them — never on a scan that may not have given everything yet.
     #[test]
     fn old_empty_lines_go_only_after_a_complete_scan() {
@@ -1007,7 +1007,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-103 with BUG-320 p. 2: a restored wallet's real spend the scan gives as 0 stays —
+    /// With the note tags: a restored wallet's real spend the scan gives as 0 stays —
     /// the complete scan gives it, and it is kept with its tags now.
     #[test]
     fn the_scans_own_empty_line_stays() {
@@ -1027,7 +1027,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-320 p. 2: a file from before the tags reads as it did; the field is left out while
+    /// A file from before the tags reads as it did; the field is left out while
     /// there are none, so an older build reads the new file too.
     #[test]
     fn a_file_from_before_the_tags_is_read() {
@@ -1046,7 +1046,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-320 p. 2 (the architect): the file names the wallet's notes by their tags only —
+    /// The file names the wallet's notes by their tags only —
     /// no commitment in it, as bytes, hex or base64.
     #[test]
     fn no_note_commitment_is_in_the_file() {
@@ -1071,7 +1071,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-320 p. 2 (the architect's condition): without the key — the wallet locked — lines are
+    /// Without the key — the wallet locked — lines are
     /// tied by id only; a new empty undated line is shown but not kept (it may be a batch the key
     /// would have tied), and nothing is cleaned up.
     #[test]

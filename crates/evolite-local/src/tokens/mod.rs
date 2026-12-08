@@ -1,3 +1,3 @@
-//! The wallet's tokens (FEAT-0019).
+//! The wallet's tokens.
 
 pub mod wallet_tokens;

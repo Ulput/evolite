@@ -1,9 +1,9 @@
-//! The wallet's own search of the network for its tokens (FEAT-0019 UC-1а, R-11): one task at a
-//! time, off the core's loop (R-12). "Find my tokens" starts a pass, and so does a day passing
-//! since the last one; a lock or another wallet stops it, and the next pass goes on from where it
-//! stopped (`token-search.json`, shared by the network's wallets). Off where the network matrix turns tokens off (FEAT-0037).
+//! The wallet's own search of the network for its tokens: one task at a time, off the core's loop.
+//! "Find my tokens" starts a pass, and so does a day passing since the last one; a lock or another
+//! wallet stops it, and the next pass goes on from where it stopped (`token-search.json`, shared by
+//! the network's wallets). Off where the network matrix turns tokens off.
 //!
-//! The speed-up (BUG-134…136, the architect's `analysis.md` §6):
+//! The speed-up (the architect's `analysis.md` §6):
 //! - the tokens found are asked of the wallet's identities while the contracts are still read,
 //!   100 at a time or 12 s after the first one not asked (A), up to 3 identities at once (D);
 //! - a token held is followed from the contract the pass proved, not read again (dev2-4), and its
@@ -53,7 +53,7 @@ const IDENTITIES_WAIT: Duration = Duration::from_secs(120);
 /// Requests answered before their pace gives a time (design §T1).
 const PACE_AFTER: u32 = 10;
 
-/// The search's row in the contracts cache's `pass` table (FEAT-0031 C5).
+/// The search's row in the contracts cache's `pass` table.
 const PASS_KEY: &str = "token_search";
 
 /// The search: where it stands for the snapshot, and which run is the live one.
@@ -68,7 +68,8 @@ pub(in crate::real) struct Search {
 
 impl Search {
     /// The search of the network in data folder `root`, where the last pass left it; on a network
-    /// without tokens (`here` false: where the network matrix turns tokens off (FEAT-0037)) nothing is read and the search is off.
+    /// without tokens (`here` false: where the network matrix turns tokens off) nothing is read and
+    /// the search is off.
     pub(in crate::real) fn on(here: bool, root: &Path) -> Self {
         let path = store::path(root);
         if !here {
@@ -440,8 +441,8 @@ impl Real {
             }
             state.state = SearchState::Running;
             state.stage = SearchStage::Contracts;
-            // What the pass read before stays on the screen until the pass row says (BUG-238,
-            // batch 39: «0 of 800» after «Retry»).
+            // What the pass read before stays on the screen until the pass row says (batch 39: «0
+            // of 800» after «Retry»).
             state.left_secs = None;
             state.failed = false;
             state.failure = SearchFailure::NoConnection;
@@ -486,11 +487,11 @@ impl Real {
                 }
                 tokio::time::sleep(Duration::from_secs(1)).await;
             }
-            // The pass and its balances, not the waits before it (BUG-137): the identities'
+            // The pass and its balances, not the waits before it: the identities'
             // lookup has its own guard.
             let _working = works.start(PlatformWork::Tokens);
-            // Where the pass stands: the contracts cache's row, kept with its page (FEAT-0031 C5,
-            // condition 10); before there is one, the search's own file.
+            // Where the pass stands: the contracts cache's row, kept with its page (condition 10);
+            // before there is one, the search's own file.
             let mut cache: Cache<chain::CrawlTokens> = chain
                 .contracts()
                 .and_then(|c| c.pass(PASS_KEY))
@@ -593,7 +594,7 @@ impl Real {
                     refresh();
                 },
                 |c| {
-                    // FEAT-0031 C5 (condition 10, BUG-238): the page's contracts and where the
+                    // The page's contracts and where the
                     // pass stands in one transaction; a cut keeps neither. The file after it, for
                     // the first display before the cache opens.
                     let proved =
@@ -616,7 +617,7 @@ impl Real {
             }
             drop(found_tx);
             let Ok(mut balances) = worker.await else {
-                // BUG-345: the balances' worker gone (a panic) — said, and the pass is not left
+                // The balances' worker gone (a panic) — said, and the pass is not left
                 // «searching» for ever.
                 end_line("lost", None, (cache.ids.len() as u32, 0, 0), now_ms());
                 set(&state, |s| {
@@ -677,7 +678,7 @@ impl Real {
                 run::Ended::Done | run::Ended::Stopped => Ok(()),
                 run::Ended::Failed(e) => Err(e.clone()),
             };
-            // BUG-345: every pass says how it ended; a failure its kind, never its text.
+            // Every pass says how it ended; a failure its kind, never its text.
             let (outcome, why) = ended_as(&ended, &result, live());
             let failure = match (&ended, &result) {
                 (run::Ended::Failed(e), _) | (_, Err(e)) => search_failure(e),
@@ -690,7 +691,7 @@ impl Real {
                 now_ms(),
             );
             if matches!(ended, run::Ended::Done) {
-                // FEAT-0031 C5 (review condition 4): what the contracts cache holds after it.
+                // What the contracts cache holds after it.
                 if let Some(cache) = chain.contracts() {
                     let (rows, bytes) = cache.counts();
                     diag::record(Record::ContractsCached { rows, bytes });
@@ -748,7 +749,7 @@ impl Real {
             failed: None,
         };
         let chain = self.chain.clone();
-        // A lock, another wallet or a new pass stops it, as it stops the search (Should 1). It
+        // A lock, another wallet or a new pass stops it, as it stops the search. It
         // asks beside a pass only rarely (it waits for `settled`): up to 6 requests a second to
         // the pool then, well below a node's 150 a minute, but outside the search's pace (r1 P3 2).
         let run = self.tokens.search.run.load(Ordering::Relaxed);
@@ -756,7 +757,7 @@ impl Real {
         let live = move || current.load(Ordering::Relaxed) == run;
         let working = self.work(PlatformWork::Tokens);
         tokio::spawn(async move {
-            // The new identities' balances are a token read too (BUG-137).
+            // The new identities' balances are a token read too.
             let _working = working;
             if !chain.platform_ready() {
                 return;
@@ -779,7 +780,7 @@ impl Real {
 }
 
 /// The journal's line for a stage of the contracts that ended.
-/// BUG-345: how a pass of the search ended (`outcome`, a failure's kind), with its contracts,
+/// How a pass of the search ended (`outcome`, a failure's kind), with its contracts,
 /// tokens and identities. Counts only.
 fn end_line(
     outcome: &'static str,
@@ -797,7 +798,7 @@ fn end_line(
     });
 }
 
-/// BUG-345: how a pass ended, as its journal line says it: what the screen shows from the same
+/// How a pass ended, as its journal line says it: what the screen shows from the same
 /// two (a failure of the contracts or of the balances is «no connection»).
 fn ended_as(
     ended: &run::Ended,
@@ -813,7 +814,7 @@ fn ended_as(
     }
 }
 
-/// BUG-345: what the screen says of a failed pass — the network's answer could not be read, or
+/// What the screen says of a failed pass — the network's answer could not be read, or
 /// its protocol is newer than this build's, is not «no connection». The one reading of a
 /// failure ([`ReadFailure`], r1).
 pub(in crate::real) fn search_failure(e: &str) -> SearchFailure {
@@ -826,7 +827,7 @@ pub(in crate::real) fn search_failure(e: &str) -> SearchFailure {
     }
 }
 
-/// BUG-345: the kind of a search's failure for the journal — its text may name a contract or an
+/// The kind of a search's failure for the journal — its text may name a contract or an
 /// identity.
 pub(in crate::real) fn failure_kind(e: &str) -> &'static str {
     ReadFailure::of(e).kind()
@@ -851,7 +852,7 @@ mod tests {
         dir
     }
 
-    /// BUG-345: «Search interrupted: no connection» at «175 of 175» left no line in the journal —
+    /// «Search interrupted: no connection» at «175 of 175» left no line in the journal —
     /// a pass that failed said nothing. Each way a pass ends has its line, a failure its kind and
     /// never its text. Mutant: a failed pass said as `done` → red.
     #[test]
@@ -896,7 +897,7 @@ mod tests {
         assert_eq!(search_failure("deadline"), SearchFailure::NoConnection);
     }
 
-    /// BUG-345 r1 (the class): one error reads as one kind on every screen — the token search's
+    /// One error reads as one kind on every screen — the token search's
     /// journal and card, and App Connect's «perhaps newer than this evolite» — from the one
     /// reading in evolite-chain. Mutant: App Connect's own words back in `undecoded` → red.
     #[test]
@@ -1020,7 +1021,7 @@ mod tests {
     }
 
     /// F: a time only from the pass's own pace, after ten requests, and only when what is left
-    /// can be counted: a first pass's pages promise nothing (BUG-132: «about a minute» held two).
+    /// can be counted: a first pass's pages promise nothing («about a minute» held two).
     #[test]
     fn the_time_left_comes_from_the_pace_measured() {
         assert_eq!(left_secs(&progress(9, 9_000, Some(30))), None, "before ten");

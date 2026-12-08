@@ -1,4 +1,4 @@
-//! The journal's price record (TECH-price-check): a spend is noted when it is asked, with the
+//! The journal's price record: a spend is noted when it is asked, with the
 //! price of the snapshot the person saw, and written when its answer comes, with what the wallet's
 //! history says it cost at that moment.
 
@@ -25,15 +25,15 @@ enum Line {
     ContactRequest,
     Profile,
     Name,
-    /// BUG-190: a contested name's claim and a link written on its own.
+    /// A contested name's claim and a link written on its own.
     NameClaim,
     NameLink,
     Shield,
-    /// BUG-145: App Connect v2 sign-in, disconnect and a token sent.
+    /// App Connect v2 sign-in, disconnect and a token sent.
     AppConnect,
     AppDisconnect,
     TokenSent,
-    /// BUG-319 p. 3: an identity created from the pool — its cost is in the pool's history,
+    /// An identity created from the pool — its cost is in the pool's history,
     /// not in the journal.
     PoolIdentity,
 }
@@ -65,7 +65,7 @@ impl Line {
         }
     }
 
-    /// The new kinds are written as `Credits` for older builds (BUG-145): told apart by `kind`.
+    /// The new kinds are written as `Credits` for older builds: told apart by `kind`.
     fn is(self, entry: &Entry) -> bool {
         match (&entry.kind, self) {
             (Some(journal::Kind::AppConnect { .. }), Line::AppConnect)
@@ -95,7 +95,7 @@ struct Waiting {
     started: Timestamp,
     declared: price::Declared,
     line: Option<Line>,
-    /// The balance the core judged the spend by, when it read one anew (BUG-141).
+    /// The balance the core judged the spend by, when it read one anew.
     held: Option<Duffs>,
 }
 
@@ -112,7 +112,7 @@ struct Watch {
 pub(super) struct PriceWatch {
     watch: Arc<std::sync::Mutex<Watch>>,
     journal: Arc<journal::Journal>,
-    /// BUG-319 p. 3: where a creation from the pool keeps what it cost.
+    /// Where a creation from the pool keeps what it cost.
     pool: Arc<pool_history::PoolHistory>,
 }
 
@@ -161,7 +161,7 @@ impl PriceWatch {
         };
         let declared = price::declared(op, seen, app_cost);
         let answer = match op {
-            // BUG-329: a payment to several is answered as a payment (`Event::Sent`), by its id.
+            // A payment to several is answered as a payment (`Event::Sent`), by its id.
             Spend::Send { id, .. } | Spend::SendMany { id, .. } | Spend::SendMixed { id, .. } => {
                 Answer::Sent(*id)
             }
@@ -179,7 +179,7 @@ impl PriceWatch {
         });
     }
 
-    /// Payment `payment` was judged by `duffs` the core read anew (BUG-141): its record says so,
+    /// Payment `payment` was judged by `duffs` the core read anew: its record says so,
     /// beside what the form had planned with.
     pub(super) fn held(&self, payment: u64, duffs: Duffs) {
         let mut watch = self.lock();
@@ -221,7 +221,7 @@ impl PriceWatch {
             (Some(_), ..) => None,
             // A payment's own answer knows its fee.
             (None, true, _) => Some(fee),
-            // BUG-319 p. 3: the same cost its line in History shows; not read — none.
+            // The same cost its line in History shows; not read — none.
             (None, false, Some(Line::PoolIdentity)) => {
                 self.pool.cost_since(spend.started).flatten()
             }
@@ -277,7 +277,7 @@ mod tests {
         op.refused(CoreError::NotEnough)
     }
 
-    /// AC-T1: every kind of spend leaves a record, whichever way it is answered.
+    /// Every kind of spend leaves a record, whichever way it is answered.
     #[test]
     fn every_spend_leaves_a_price_record() {
         for op in every_spend() {
@@ -294,7 +294,7 @@ mod tests {
         }
     }
 
-    /// BUG-141: a payment from the Platform addresses refused «not enough» after the password,
+    /// A payment from the Platform addresses refused «not enough» after the password,
     /// though the form planned it from enough: its record says the balance the core judged by,
     /// beside the price the form promised — only that amount, of that payment.
     #[test]
@@ -328,7 +328,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// BUG-145: a disconnect's actual price is its own line, not a credit transfer's, though both
+    /// A disconnect's actual price is its own line, not a credit transfer's, though both
     /// are written as `Credits` for older builds; and a credit transfer does not take it.
     #[test]
     fn an_apps_line_is_its_own_actual_price() {
@@ -458,7 +458,7 @@ mod tests {
         assert_eq!(cost_in_history(&[other], line, 10), None);
     }
 
-    /// BUG-329: a payment to several leaves its price record when it is sent — its own fee the
+    /// A payment to several leaves its price record when it is sent — its own fee the
     /// actual price, «send_many» what it was. Mutant: waited for as `Done` → no record, red.
     #[test]
     fn a_payment_to_several_leaves_its_price_record() {
@@ -679,7 +679,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// BUG-319 p. 3: an identity created from the pool — its actual price is the cost its line in
+    /// An identity created from the pool — its actual price is the cost its line in
     /// History shows (the pool's history), not nothing; credits not read — none, not 0.
     #[test]
     fn a_creation_from_the_pool_is_priced_by_its_cost() {

@@ -70,7 +70,7 @@ fn picture_key(stored: &[u8]) -> String {
         .collect()
 }
 
-/// BUG-269: a model's picture as the renderer takes it — its key, its stored bytes and whether
+/// A model's picture as the renderer takes it — its key, its stored bytes and whether
 /// they are raw deflate. The «Workshop» deflates an SVG or a GLB when that is smaller (the
 /// document does not say so): one whose bytes are not an SVG's or a GLB's by their first bytes
 /// is packed. `None` without a picture.
@@ -114,7 +114,7 @@ pub fn model_of(doc: &Document) -> Model {
     }
 }
 
-/// F10: who wrote `doc`, a document of `contract`'s type `kind`, as far as Platform vouches for
+/// Who wrote `doc`, a document of `contract`'s type `kind`, as far as Platform vouches for
 /// it. A type only the owner may create (`creationRestrictionMode` 1; the profile's contract is
 /// read-only, so for good): the contract's owner. In an open one anyone may write: a document
 /// that can change hands, its `$creatorId` (Platform keeps it for such a type; its owner is only
@@ -131,7 +131,7 @@ pub(super) fn writer_of(contract: &DataContract, kind: &str, doc: &Document) -> 
     }
 }
 
-/// F10: an NFT's issuer as shown, and whether it is the collection owner's (`owner`): only when
+/// An NFT's issuer as shown, and whether it is the collection owner's (`owner`): only when
 /// the owner wrote both the copy and its model (`writers`, by [`writer_of`]). Else the one who
 /// wrote what is not the owner's — "" when Platform does not keep who that was, never the owner.
 pub(super) fn issuer_of(owner: Identifier, writers: [Option<Identifier>; 2]) -> (String, bool) {
@@ -165,20 +165,20 @@ impl Chain {
         let query =
             DocumentQuery::new(contract.clone(), &profile.model).map_err(|e| format!("{e:?}"))?;
         let page = pages(&sdk, query, None, usize::MAX, MAX_PAGES, |_| true).await?;
-        // F10: the collection owner's own only — in an open collection anyone may write a model.
+        // The collection owner's own only — in an open collection anyone may write a model.
         let own: Vec<&Document> = page
             .docs
             .iter()
             .filter(|d| writer_of(&contract, &profile.model, d) == Some(contract.owner_id()))
             .collect();
-        // BUG-269: their pictures kept to draw, on any copy and after a restart.
+        // Their pictures kept to draw, on any copy and after a restart.
         for doc in &own {
             self.keep_workshop_picture(doc);
         }
         Ok(own.into_iter().map(model_of).collect())
     }
 
-    /// BUG-271 (the architect, 2026-11-22): the contracts `owner` (base58) registered, found on
+    /// The contracts `owner` (base58) registered, found on
     /// the network, not only those this computer once read. A contract's id comes from the
     /// identity nonce its registration took, and only identity-level transitions move that
     /// nonce (contracts, credits, keys): tens of candidates, not thousands. Every one found is
@@ -259,7 +259,7 @@ impl Chain {
         Ok(out)
     }
 
-    /// A model's numbers for `owner` (R-14): proved count by the countable index, else counted
+    /// A model's numbers for `owner`: proved count by the countable index, else counted
     /// over the pages read; for sale over at most [`MAX_PAGES`] pages; sold from `sold`, the
     /// sales already read for this model: how many and what they brought.
     pub async fn workshop_counts(
@@ -285,10 +285,10 @@ impl Chain {
         } else {
             Count::Proved(count_mine(&sdk, c, &profile, id_of(model)?, id_of(owner)?).await?)
         };
-        // BUG-327: in duffs, as the Collection's prices.
+        // In duffs, as the Collection's prices.
         let prices = super::prices_of(&page.docs);
         let for_sale: u64 = prices.iter().map(|(_, n)| *n as u64).sum();
-        // W4: issued is the highest number the network holds (R-6); a failed read is «—».
+        // Issued is the highest number the network holds; a failed read is «—».
         let issued = self
             .nft_max_serial(id_of(contract)?, id_of(model)?)
             .await
@@ -343,8 +343,8 @@ impl Chain {
         })
     }
 
-    /// `seller`'s sales since `cursor` (AC-T-W4) of any contract that fits the NFT profile — its
-    /// own collections and resales of others' (review r1 Should) — at most [`MAX_PAGES`] pages
+    /// `seller`'s sales since `cursor` of any contract that fits the NFT profile — its
+    /// own collections and resales of others' — at most [`MAX_PAGES`] pages
     /// per call, each resolved to its model and number where the instance is still there, and
     /// the buyer's name; with the cursor after them. A contract not kept is read with a proof; one
     /// that cannot be read stops the cursor before its sale.
@@ -436,7 +436,7 @@ impl Chain {
             Some(g) => {
                 let to = match self.name_of(g.to).await.ok().flatten() {
                     Some(name) => format!("@{name}"),
-                    // The screen shortens an id (FEAT-0051).
+                    // The screen shortens an id.
                     None => b58(g.to),
                 };
                 Some(((g.at_ms / 1000) as i64, to))
@@ -527,7 +527,7 @@ impl Chain {
         Some(profile::profile(&kept.contract).is_ok())
     }
 
-    /// BUG-307: model `model`'s name in collection `contract` (both base58), read with its
+    /// Model `model`'s name in collection `contract` (both base58), read with its
     /// proof; `None` when it cannot be read now (its series' line then names no model).
     pub async fn workshop_model_name(&self, contract: &str, model: &str) -> Option<String> {
         let read = async {
@@ -601,11 +601,11 @@ impl Chain {
         read.await.unwrap_or((None, None, None))
     }
 
-    /// FEAT-0054 part 2: the collections `identity` (base58) received or bought NFTs of, read
+    /// The collections `identity` (base58) received or bought NFTs of, read
     /// with proofs from DocumentHistory after `found`'s cursor, at most [`MAX_PAGES`] pages of
     /// each kind a pass; `found` with what is new. The contracts are candidates: which are of
     /// the standard is [`Self::standard_nfts`]'s to tell.
-    /// BUG-321: and from the same `transfer`s to it, the gifts of collections of the standard it
+    /// And from the same `transfer`s to it, the gifts of collections of the standard it
     /// got (not one it made to itself), each with its model, number and giver — its History
     /// lines, no read of its own.
     pub async fn find_received(
@@ -638,7 +638,7 @@ impl Chain {
                 gifts.extend(page.docs.iter().filter_map(|d| received_of(d, identity)));
             }
         }
-        // BUG-321 r1: a contract not read now fails the pass (the cursor stays).
+        // A contract not read now fails the pass (the cursor stays).
         let mut verdicts = BTreeMap::new();
         for contract in gifts
             .iter()
@@ -648,7 +648,7 @@ impl Chain {
             let verdict = self.fits_profile(&contract).await;
             verdicts.insert(contract, verdict);
         }
-        // r2: one not read three passes in a row is no NFT's until a restart, said once.
+        // One not read three passes in a row is no NFT's until a restart, said once.
         let (gifts, given_up) = {
             let mut not_read = self.nft_not_read.lock().unwrap_or_else(|e| e.into_inner());
             super::search::of_the_standard(
@@ -676,13 +676,13 @@ impl Chain {
                 at: (g.at_ms / 1000) as i64,
             });
         }
-        // BUG-330: read from the start once; kept with the cursor only when this pass went
+        // Read from the start once; kept with the cursor only when this pass went
         // through (a failed one leaves the file, and the next reads from the start again).
         found.gifts_from_start = true;
         Ok((found, out))
     }
 
-    /// FEAT-0054: whether contract `id` (base58) is an NFT collection of the evolite standard,
+    /// Whether contract `id` (base58) is an NFT collection of the evolite standard,
     /// its body read with its proof (or kept fresh): the one test, [`profile::profile`].
     pub async fn is_standard_collection(&self, id: &str) -> Result<bool, String> {
         self.ready()?;
@@ -690,13 +690,13 @@ impl Chain {
         Ok(profile::profile(&kept.contract).is_ok())
     }
 
-    /// FEAT-0054: the NFTs `owner` (base58) holds in `collections` (base58 contract ids), as the
-    /// Collection shows them — only collections of the evolite standard ([`profile::profile`]);
-    /// another contract is passed over, not an error. Each instance by the `$ownerId` index, at
-    /// most [`MAX_PAGES`] pages a collection, with its model's name and picture (kept to draw,
-    /// BUG-269). A failed read of a collection fails the whole: the screen keeps what it had.
-    /// `chosen`: the collections the person chose (one of the wallet's identities' own, one
-    /// added by id): their NFTs' pictures are drawn without asking (r1, answer 1).
+    /// The NFTs `owner` (base58) holds in `collections` (base58 contract ids), as the Collection
+    /// shows them — only collections of the evolite standard ([`profile::profile`]); another
+    /// contract is passed over, not an error. Each instance by the `$ownerId` index, at most
+    /// [`MAX_PAGES`] pages a collection, with its model's name and picture (kept to draw). A failed
+    /// read of a collection fails the whole: the screen keeps what it had. `chosen`: the
+    /// collections the person chose (one of the wallet's identities' own, one added by id): their
+    /// NFTs' pictures are drawn without asking (r1, answer 1).
     pub async fn standard_nfts(
         &self,
         owner: &str,
@@ -705,7 +705,7 @@ impl Chain {
         chosen: &[String],
     ) -> Result<Vec<evolite_api::Nft>, String> {
         self.ready()?;
-        // r2: no more than NFT_READS identities' lists read at once.
+        // No more than NFT_READS identities' lists read at once.
         let _turn = self.nft_reads.acquire().await.map_err(|e| e.to_string())?;
         let sdk = self.sdk().await?;
         let holder = id_of(owner)?;
@@ -751,7 +751,7 @@ impl Chain {
                     },
                 )
                 .await?;
-            // BUG-269: the pictures of the models shown, kept to draw.
+            // The pictures of the models shown, kept to draw.
             for doc in docs.iter().filter(|d| needed.contains(&b58(d.id()))) {
                 self.keep_workshop_picture(doc);
             }
@@ -770,7 +770,7 @@ impl Chain {
                 let Some((model, model_writer)) = model else {
                     continue;
                 };
-                // F10: in an open collection anyone may write a model or a copy. The issuer's
+                // In an open collection anyone may write a model or a copy. The issuer's
                 // only when the issuer wrote both; another's is shown as its writer's, is not of
                 // the source the person chose (its picture waits for «Show») nor of a release.
                 let (issuer, by_issuer) = issuer_of(

@@ -161,7 +161,7 @@ fn a_refusal_says_which_kind() {
         why(Status::Unsupported, Part::Version, link, false),
         R::Version { v: "3".into() }
     );
-    // TECH-mainnet-all: both directions by name; a code of no network evolite knows is a
+    // Both directions by name; a code of no network evolite knows is a
     // link that is not right.
     use evolite_api::Network;
     assert_eq!(
@@ -244,8 +244,8 @@ fn a_disconnected_app_stays_until_removed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// R2: a request with the connection of a kept sign-in renews it, told with what its keys spent
-/// together (BUG-301 r2: all of them read, or not known); another connection, none, or a
+/// A request with the connection of a kept sign-in renews it, told with what its keys spent
+/// together (all of them read, or not known); another connection, none, or a
 /// disconnected sign-in is no renewal.
 #[test]
 fn a_request_of_the_same_connection_is_a_renewal() {
@@ -271,7 +271,7 @@ fn a_request_of_the_same_connection_is_a_renewal() {
         renewal(&kept, Some(&same), &reads).and_then(|r| r.spent),
         Some(2_000_000)
     );
-    // BUG-301 r2: two keys — one read is not what both spent; both read, the sum.
+    // Two keys — one read is not what both spent; both read, the sum.
     let both = app(vec![stored(8, NOW_MS + 1), stored(9, NOW_MS + 1)]);
     assert_eq!(
         renewal(&both, Some(&same), &reads).and_then(|r| r.spent),
@@ -330,8 +330,8 @@ fn the_return_link_is_named_by_its_host() {
     assert_eq!(callback_host("https:///x"), None);
 }
 
-/// BUG-145 AC-T3: what an app spent is its keys' budgets less what Platform says is left; with
-/// a key not read there is nothing to compare (BUG-350).
+/// What an app spent is its keys' budgets less what Platform says is left; with
+/// a key not read there is nothing to compare.
 #[test]
 fn an_apps_spending_is_its_budgets_less_what_is_left() {
     let app = app(vec![stored(8, NOW_MS + 1), stored(9, NOW_MS + 1)]);
@@ -347,7 +347,7 @@ fn an_apps_spending_is_its_budgets_less_what_is_left() {
     assert_eq!(spent_by_reads(&app, &reads), Some(1_500_000));
 }
 
-/// BUG-350: reads that alternate — key A alone, then A and B, then A alone (B's read failed),
+/// Reads that alternate — key A alone, then A and B, then A alone (B's read failed),
 /// then both again — put B's spending into History once, not twice: a read without B is not
 /// known and leaves the baseline where it was.
 #[test]
@@ -380,7 +380,7 @@ fn alternating_reads_count_a_keys_spending_once() {
     assert_eq!(lines, vec![3_000], "A and B once");
 }
 
-/// BUG-350 (review nit): a key whose budget is not read is journaled, once a run.
+/// A key whose budget is not read is journaled, once a run.
 #[test]
 fn a_key_not_read_is_journaled_once() {
     let mut app = app(vec![stored(8, NOW_MS + 1), stored(9, NOW_MS + 1)]);
@@ -397,7 +397,7 @@ fn a_key_not_read_is_journaled_once() {
     assert_eq!(note_unknown_keys(&app, &reads), Vec::<u32>::new(), "once");
 }
 
-/// BUG-145 AC-T3: each read adds the growth since the last one, in whole duffs of the totals
+/// Each read adds the growth since the last one, in whole duffs of the totals
 /// (nothing lost to rounding over many reads); a fall (renewal, a new budget) adds nothing and
 /// only moves the baseline; never read before, everything spent so far once.
 #[test]
@@ -410,7 +410,7 @@ fn a_read_adds_only_what_was_spent_since_the_last() {
     assert_eq!(app_spent_step(None, 122_264_000), (122_264, 122_264_000));
 }
 
-/// BUG-208: the response is published only once every new key is on the identity, active; the
+/// The response is published only once every new key is on the identity, active; the
 /// keys read back with one missing or disabled are not «all on».
 #[test]
 fn the_response_waits_for_every_new_key_on_the_identity() {
@@ -504,7 +504,7 @@ fn a_key_on_the_identity_is_reused_only_within_this_allow() {
     assert!(reuse < kept && kept < update);
 }
 
-/// BUG-208: the response not published after the keys were paid: their History line and the
+/// The response not published after the keys were paid: their History line and the
 /// record (keys, no response) are written then, not lost; with nothing paid, neither. And the
 /// path writes them in that branch, after the keys went through the one rule. Mutant: returning
 /// the publish's error as before loses the paid line.
@@ -532,7 +532,7 @@ fn a_paid_key_update_keeps_its_line_when_the_response_fails() {
     assert!(line < back && record < back, "written before the answer");
 }
 
-/// BUG-208 review r1 S1: a second «Allow» while the first one's key update may still land does
+/// A second «Allow» while the first one's key update may still land does
 /// not reach the update: the check comes before the identity is taken and before the task that
 /// sends it. Mutant: the check removed, or put after `sent::run(`.
 #[test]
@@ -550,7 +550,7 @@ fn a_second_allow_waits_for_the_first_key_update() {
     assert!(check < busy && busy < task && task < update);
 }
 
-/// BUG-236: an App Connect request is priced with the fees every other form shows — measured by
+/// An App Connect request is priced with the fees every other form shows — measured by
 /// the journal, at the SDK's protocol — not the defaults, so its cost is not below the keys
 /// screen's for the same keys. Mutant: `convert::fees(0)` back in `open_connect2`.
 #[test]
@@ -565,8 +565,8 @@ fn a_request_is_priced_with_the_fees_of_every_form() {
     );
 }
 
-/// BUG-301: a renewal knows the connection's limit as chosen — all its keys' budgets together.
-/// BUG-302: the renewing keys take over what the renewed key of the same binding spent (read
+/// A renewal knows the connection's limit as chosen — all its keys' budgets together.
+/// The renewing keys take over what the renewed key of the same binding spent (read
 /// just before) and had taken over; an earlier key with no pair, to the first key of its target;
 /// a key of another target, nothing.
 #[test]
@@ -608,7 +608,7 @@ fn a_renewal_keeps_the_limit_chosen_and_what_was_spent() {
     assert_eq!(new[1].spent_before, Some(0), "another target");
 }
 
-/// BUG-302 r1: an earlier key whose budget was not read hands over «not known», never 0 — the
+/// An earlier key whose budget was not read hands over «not known», never 0 — the
 /// 0 would be kept for good, the earlier keys disabled in the same update.
 #[test]
 fn a_renewal_without_a_read_does_not_know_what_was_spent() {
@@ -650,7 +650,7 @@ fn a_renewal_without_a_read_does_not_know_what_was_spent() {
     assert_eq!(shown[0].spent_before, None);
 }
 
-/// BUG-323: each failed read of `open_connect2` is its own refusal — the stage, the id in base58,
+/// Each failed read of `open_connect2` is its own refusal — the stage, the id in base58,
 /// the error's text for «Details», the link to open again — not «the network refused».
 /// Mutant: `connect_facts(..).map_err(CoreError::Failed)` back.
 #[test]
@@ -691,7 +691,7 @@ fn a_failed_read_says_which_and_keeps_the_link() {
         facts_failed(FactsError::Sdk("no SDK".into()), link, None),
         CoreError::Failed("no SDK".into())
     );
-    // r1 (Should 1): a timeout or an unreachable node is not an answer evolite could not take.
+    // A timeout or an unreachable node is not an answer evolite could not take.
     for (debug, taken) in [
         ("Protocol(DecodingError(..))", true),
         ("Proof(InvalidProof(..))", true),
@@ -701,7 +701,7 @@ fn a_failed_read_says_which_and_keeps_the_link() {
     ] {
         assert_eq!(undecoded(debug), taken, "{debug}");
     }
-    // r1 (Should 2): after the password too the keys' read says its stage. Mutant:
+    // After the password too the keys' read says its stage. Mutant:
     // `CoreError::Failed(e.text)` back in `approve_connect2`.
     let file = include_str!("../app_connect2.rs");
     let approve = &file[file.find("fn approve_connect2").expect("approve_connect2")..];

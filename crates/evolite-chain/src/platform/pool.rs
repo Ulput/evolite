@@ -23,28 +23,28 @@ pub struct PoolView {
     pub checked_at: Option<i64>,
     /// Newest first.
     pub operations: Vec<Activity>,
-    /// BUG-240 r2 (3): the pool's scan failed [`FAILED_PASSES`] times in a row with no success
+    /// The pool's scan failed [`FAILED_PASSES`] times in a row with no success
     /// in this run — the kind of the last failure; the screens say so instead of «not known».
     pub failing: Option<&'static str>,
-    /// BUG-275: the nullifiers of every spent note of the pool — what proves a withdrawal
+    /// The nullifiers of every spent note of the pool — what proves a withdrawal
     /// document came out of it (`pool_payout::classify`).
     pub spent: Vec<[u8; 32]>,
-    /// BUG-275: each operation's spent nullifiers as its entry keeps them (a restored spend's
+    /// Each operation's spent nullifiers as its entry keeps them (a restored spend's
     /// are the links of our change), by the operation's id: the row a proved withdrawal is.
     pub spent_by_operation: std::collections::HashMap<u64, Vec<[u8; 32]>>,
-    /// BUG-320 p. 2: each operation's note tags (`evolite_local::pool_history::tag`), by its id
+    /// Each operation's note tags (`evolite_local::pool_history::tag`), by its id
     /// — never the notes' commitments themselves. Empty before the pool was connected this run.
     pub tags: std::collections::HashMap<u64, Vec<evolite_local::pool_history::Tag>>,
-    /// BUG-320 p. 2: the tags are there — the key was (the wallet unlocked since the pool
+    /// The tags are there — the key was (the wallet unlocked since the pool
     /// connected); without it the pool's history ties lines by id only.
     pub keyed: bool,
-    /// BUG-320 p. 2: the operations are every one of the pool's, from a pass of the scan that
+    /// The operations are every one of the pool's, from a pass of the scan that
     /// ended in this run (not the last lines of a busy store, not cut at the shown limit), with
     /// the tags: what the pool's history may drop the old empty lines by.
     pub complete: bool,
 }
 
-/// How many failed passes in a row say the pool cannot be read, not «not yet» (BUG-240 r2).
+/// How many failed passes in a row say the pool cannot be read, not «not yet».
 pub const FAILED_PASSES: u32 = 3;
 
 /// Why a pool move did not end in a clear yes.
@@ -57,7 +57,7 @@ pub enum PoolError {
     Failed(String),
 }
 
-/// FEAT-0048 r1: what an identity creation from the pool whose result was not proved left
+/// What an identity creation from the pool whose result was not proved left
 /// armed in platform-wallet: the notes it spends (their nullifiers), the anchor its proof was
 /// built on, its activity row and the identity id that row derived. While they stay armed,
 /// platform-wallet's pass after each scan judges them: a landing spends them; an anchor Platform
@@ -189,7 +189,7 @@ fn view_of<K: PartialEq, V>(read: Option<(K, V)>, id: &K) -> Option<V> {
 }
 
 /// The notes and operations of a read that found the store busy: this wallet's last ones, not
-/// none, which would stay on screen for the whole scan (review r1 should 1). No last read: none.
+/// none, which would stay on screen for the whole scan. No last read: none.
 #[cfg(feature = "pool")]
 fn last_lines<K: PartialEq>(
     last: &std::sync::Mutex<Option<(K, PoolView)>>,
@@ -202,9 +202,9 @@ fn last_lines<K: PartialEq>(
 }
 
 /// The spent nullifiers of a read that could not read them (the store busy or failing): this
-/// wallet's last ones, not none. With none, the pool's withdrawals (BUG-275) would read «from
-/// Platform» in that snapshot and «from the pool» in the next (review r2 of TECH-bug-prevention
-/// (а), Should). No last read: none, as the first snapshot of a run.
+/// wallet's last ones, not none. With none, the pool's withdrawals would read «from Platform» in
+/// that snapshot and «from the pool» in the next. No last read: none, as the first snapshot of a
+/// run.
 #[cfg(feature = "pool")]
 #[allow(clippy::type_complexity)]
 fn last_spent<K: PartialEq>(
@@ -234,7 +234,7 @@ mod imp {
     };
     use std::sync::Arc;
 
-    /// BUG-240: the pool read as the journal says it — the ledger's state and its account's
+    /// The pool read as the journal says it — the ledger's state and its account's
     /// numbers, and the unspent notes of the same read (`None`: the store was busy).
     pub fn pool_record(
         state: Result<&ShieldedLocalBalanceState, ()>,
@@ -302,12 +302,12 @@ mod imp {
 
     /// How long a snapshot waits for the pool's reads. A scan holds the pool's store for seconds
     /// (the first one for minutes): the snapshot, and with it every line of the history, does not
-    /// wait behind it (BUG-105).
+    /// wait behind it.
     const POOL_READ_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
 
     /// The account's spendable credits by the store's ledger, and when the pool was read: the
-    /// time of this run's last SUCCESSFUL pass of the wallet (`passed`, BUG-240 r2), and only
-    /// while the ledger is ready with the wallet's account (BUG-84, BUG-240 (c)). Anything else
+    /// time of this run's last SUCCESSFUL pass of the wallet (`passed`), and only
+    /// while the ledger is ready with the wallet's account. Anything else
     /// is not known — no time, and the screens say «not known yet»: platform-wallet stamps a
     /// failed pass too, and a pool bound without notes on disk is «ready» with 0 before any
     /// scan.
@@ -326,7 +326,7 @@ mod imp {
         }
     }
 
-    /// BUG-240 r4 (R3): after a pass that failed on something passing (the reporter tells
+    /// After a pass that failed on something passing (the reporter tells
     /// `retry`), one pass [`EARLY_PASS`] later instead of the regular minute; one per telling
     /// (a `Notify` keeps one), none while a pass runs (`sync_now` skips). Ends with the scan.
     fn early_passes(
@@ -346,14 +346,14 @@ mod imp {
         });
     }
 
-    /// BUG-240 r4 (R3): how long after a pass that failed on something passing the early one is.
+    /// How long after a pass that failed on something passing the early one is.
     const EARLY_PASS: std::time::Duration = std::time::Duration::from_secs(30);
 
-    /// BUG-240 r2 (3): the kind the screens give when the pool's scan failed
-    /// [`FAILED_PASSES`] times in a row since its last success; `None` before that. BUG-240 r3
-    /// (B): whether a balance is known or not — a known one is then from an earlier pass, and
+    /// The kind the screens give when the pool's scan failed
+    /// [`FAILED_PASSES`] times in a row since its last success; `None` before that. Whether a
+    /// balance is known or not — a known one is then from an earlier pass, and
     /// the screens say so under it.
-    /// BUG-240 r4 (R2): or [`WAITED_PASSES`] in a row that failed on something passing (the
+    /// Or [`WAITED_PASSES`] in a row that failed on something passing (the
     /// connection, a node behind, SPV's quorums not ready), counted apart in `waited`.
     pub fn failing(
         failed: Option<&(u32, &'static str)>,
@@ -365,14 +365,14 @@ mod imp {
             .map(|(_, kind)| *kind)
     }
 
-    /// BUG-240 r4 (R2): passes in a row failed on something passing before the pool says it
+    /// Passes in a row failed on something passing before the pool says it
     /// could not be read (the architect: 6; a pass runs every minute or so).
     pub const WAITED_PASSES: u32 = 6;
 
     /// The Core fee rate of a withdrawal from the pool, duffs a byte (the network minimum).
     const CORE_FEE_PER_BYTE: u32 = 1;
 
-    /// FEAT-0048 r1: where the notes of `pending` stand in `store`.
+    /// Where the notes of `pending` stand in `store`.
     pub fn create_notes<S: ShieldedStore>(
         store: &S,
         id: SubwalletId,
@@ -404,7 +404,7 @@ mod imp {
     }
 
     impl Chain {
-        /// FEAT-0048 r1: right after an unproved creation from the pool, what it left armed
+        /// Right after an unproved creation from the pool, what it left armed
         /// (see [`PendingCreate`]): the newest pending `IdentityCreate` row and the reservations
         /// linked to it. `None` when there is none to read.
         pub async fn pending_identity_create(
@@ -442,7 +442,7 @@ mod imp {
             })
         }
 
-        /// FEAT-0048 r1: [`create_notes`] in the wallet's own pool store; `None` while the pool
+        /// [`create_notes`] in the wallet's own pool store; `None` while the pool
         /// is not connected.
         pub async fn pending_create_notes(
             &self,
@@ -484,7 +484,7 @@ mod imp {
                     .await
                     .map_err(|e| e.to_string())?;
             }
-            // BUG-320 p. 2: the key of the note tags, while the seed is here.
+            // The key of the note tags, while the seed is here.
             self.pool_tag_keys
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -503,7 +503,7 @@ mod imp {
 
         /// What the snapshot shows; `None` while the pool is not connected. Local reads only. One
         /// that waits behind a scan holding the store gives up after [`POOL_READ_WAIT`]: the last
-        /// read is shown instead (BUG-105).
+        /// read is shown instead.
         pub async fn pool_view(&self, wallet: &PlatformWallet) -> Option<PoolView> {
             let id = wallet.wallet_id();
             let read = async { self.read_pool_view(wallet).await.map(|view| (id, view)) };
@@ -521,7 +521,7 @@ mod imp {
                 .ok()?
                 .to_bech32m_string(crate::network::dash());
             let state = coordinator.local_balance_snapshot(wallet.wallet_id()).await;
-            // BUG-240 r2: this run's last successful pass of this wallet, not the last pass.
+            // This run's last successful pass of this wallet, not the last pass.
             let status = self.status();
             let (credits, checked_at) = read_ledger(
                 state.as_ref().ok(),
@@ -551,14 +551,14 @@ mod imp {
                 .store()
                 .try_read()
             {
-                // TECH-bug-prevention (TEAM.md §8d-4): a store that could not be read is not «no
+                // A store that could not be read is not «no
                 // notes, no operations»: the last lines stay, as with a busy store.
                 Ok(store) => match (
                     store.get_unspent_notes(id),
                     store.get_activity(id, 0, SHOWN_OPERATIONS),
                 ) {
                     (Ok(found), Ok(entries)) => {
-                        // BUG-275: every spent note's nullifier, and each operation's own. Not
+                        // Every spent note's nullifier, and each operation's own. Not
                         // read: the last ones (review r2, Should).
                         let spent = match store.get_all_notes(id) {
                             Ok(all) => all
@@ -577,7 +577,7 @@ mod imp {
                                     .insert(u64::from_le_bytes(key), e.spent_nullifiers.clone());
                             }
                         }
-                        // BUG-320 p. 2: the notes' tags by operation; all of them only from a
+                        // The notes' tags by operation; all of them only from a
                         // pass that ended and a list not cut at the shown limit.
                         if let Some(key) = tag_key.as_deref() {
                             for e in &entries {
@@ -593,7 +593,7 @@ mod imp {
                             }
                             complete = checked_at.is_some() && entries.len() < SHOWN_OPERATIONS;
                         }
-                        // BUG-240: the same read's count and sum, for the journal.
+                        // The same read's count and sum, for the journal.
                         unspent = Some((
                             found.len() as u32,
                             found.iter().fold(0u64, |s, n| s.saturating_add(n.value)),
@@ -625,7 +625,7 @@ mod imp {
             })
         }
 
-        /// BUG-320 p. 2: the note tags' keys go with the lock (and so with a wallet's removal,
+        /// The note tags' keys go with the lock (and so with a wallet's removal,
         /// which locks first): wiped as they drop.
         pub fn forget_pool_tags(&self) {
             self.pool_tag_keys
@@ -694,7 +694,7 @@ mod imp {
             Ok(())
         }
 
-        /// FEAT-0048 UC-4 «Shield again»: what Platform returned to the refusal account
+        /// «Shield again»: what Platform returned to the refusal account
         /// (DIP-17 account 1) for a refused identity from the pool goes back into the pool —
         /// all platform-wallet's planner can take, less the fee reserve it keeps on the first
         /// input. The credits shielded; `Failed` when there is nothing to shield.
@@ -845,7 +845,7 @@ mod imp {
                     consume_invitation_voucher: false,
                 },
                 None => {
-                    // BUG-273 r1: no new asset lock while the funding keys are unchecked.
+                    // No new asset lock while the funding keys are unchecked.
                     self.require_funding_keys(wallet).await?;
                     platform_wallet::AssetLockFunding::FromWalletBalance {
                         amount_duffs: duffs,
@@ -881,7 +881,7 @@ mod imp {
             Ok(())
         }
 
-        /// FEAT-0048 step 2 (UC-8): shields the mixed-coin lock `out_point` ([`Self::mixed_lock`]
+        /// Shields the mixed-coin lock `out_point` ([`Self::mixed_lock`]
         /// made it for the pool) into the wallet's pool: everything it credits, less Platform's
         /// fee. A shield cut short is finished from the same lock (`unfinished_pool_shield`).
         pub async fn shield_from_lock(
@@ -954,12 +954,12 @@ mod imp {
             Ok(())
         }
 
-        /// FEAT-0048: an identity created privately from the pool, in DIP-9 slot `index` with
+        /// An identity created privately from the pool, in DIP-9 slot `index` with
         /// that slot's keys: the notes pay `exit` (credits, one of the network's exits), the
         /// identity gets it minus the fee, the change stays in the pool. `refusal`: the fresh
         /// Platform address the money goes to if Platform refuses the creation. Returns the
         /// new identity's id (base58) and its credits, proved (`None`: that read failed). [`PoolError::Unconfirmed`]: it went out and its result
-        /// is not proved — never sent again (BUG-243); the identity is looked for by its slot.
+        /// is not proved — never sent again; the identity is looked for by its slot.
         #[allow(clippy::too_many_arguments)]
         pub async fn create_identity_from_pool(
             &self,
@@ -1001,7 +1001,7 @@ mod imp {
             })
             .await?;
             let _ = wallet.identity().refresh_identity(&id).await;
-            // r1 Should 1: its credits, proved: the exit less them is the fee taken.
+            // Its credits, proved: the exit less them is the fee taken.
             let credits = wallet.identity().refresh_identity_balance(&id).await.ok();
             self.read_pool_now().await;
             Ok((id.to_string(Encoding::Base58), credits))
@@ -1061,7 +1061,7 @@ mod imp {
 
     /// The rows newest first, as platform-wallet orders them for display: notes found by the
     /// scan have no time (`created_at_ms` 0, "time unknown") and come after the dated rows, in
-    /// chain order by `min_note_position` — the same on every device (BUG-58, R-33 p. 8). The
+    /// chain order by `min_note_position` — the same on every device. The
     /// history's sort by time keeps that order among them.
     pub fn operations(mut entries: Vec<ShieldedActivityEntry>) -> Vec<Activity> {
         sort_activity_for_display(&mut entries);
@@ -1083,7 +1083,7 @@ mod imp {
                 (ActivityKind::Shielded { from: None }, duffs)
             }
             (_, ShieldedDirection::In) => (ActivityKind::PoolReceived, duffs),
-            // BUG-320: into an identity of ours — its creation or a top-up, by its id.
+            // Into an identity of ours — its creation or a top-up, by its id.
             (
                 ShieldedActivityKind::IdentityCreate { identity_id }
                 | ShieldedActivityKind::IdentityTopUp { identity_id },
@@ -1108,7 +1108,7 @@ mod imp {
         };
         let mut id = [0u8; 8];
         id.copy_from_slice(&entry.id[..8]);
-        // The source of a shield, which only the scan knows (FEAT-0009 R-1).
+        // The source of a shield, which only the scan knows.
         let (mut layers, flow) = crate::layers::of(&kind, Layer::Platform);
         layers |= match entry.kind {
             ShieldedActivityKind::ShieldFromAssetLock => evolite_api::layer::CORE,
@@ -1126,7 +1126,7 @@ mod imp {
             txid: None,
             fee,
             block: entry.block_height.map(|h| h as u32),
-            // FEAT-0049 r1: a withdrawal to Core names its address (the live entry keeps the
+            // A withdrawal to Core names its address (the live entry keeps the
             // output's script), so the core can tell one to the wallet's own Core balance.
             address: match entry.kind {
                 ShieldedActivityKind::Withdrawal => {
@@ -1153,7 +1153,7 @@ mod pool_record_tests {
         ShieldedLocalBalanceState,
     };
 
-    /// BUG-240: the journal's pool line — the ledger as it is, the same read's notes; a busy
+    /// The journal's pool line — the ledger as it is, the same read's notes; a busy
     /// store says so, an unready ledger has no numbers. Numbers only.
     #[test]
     fn a_pool_read_is_written_by_its_numbers() {
@@ -1214,7 +1214,7 @@ mod pool_record_tests {
         ));
     }
 
-    /// BUG-240 (c), the architect: a ledger Ready without the wallet's account is not a known
+    /// The architect: a ledger Ready without the wallet's account is not a known
     /// 0 — no time, so the screens say «not known yet»; with it, its credits and the time.
     /// Mutant: `map_or(0, …)` with the time — the 0 shown as known.
     #[test]
@@ -1234,7 +1234,7 @@ mod pool_record_tests {
             .into(),
         });
         assert_eq!(read_ledger(Some(&ready), Some(1_800)), (5, Some(1_800)));
-        // BUG-240 r2: no successful pass in this run — not known, whatever the ledger says;
+        // No successful pass in this run — not known, whatever the ledger says;
         // a successful one makes it known, with its time. Mutant: the time of any pass.
         assert_eq!(
             read_ledger(Some(&ready), None),
@@ -1253,7 +1253,7 @@ mod pool_record_tests {
             "after a success too"
         );
         assert_eq!(failing(None, None), None);
-        // r4 (R2): what passes by itself, to 6.
+        // What passes by itself, to 6.
         assert_eq!(failing(None, Some(&(5, "network"))), None, "not yet");
         assert_eq!(failing(None, Some(&(6, "stale_node"))), Some("stale_node"));
         assert_eq!(
@@ -1289,7 +1289,7 @@ mod display_order_tests {
         }
     }
 
-    /// BUG-58: notes the scan found have no time: "time unknown" (0, not 1970), after the
+    /// Notes the scan found have no time: "time unknown" (0, not 1970), after the
     /// dated rows, later in the chain first, the history's sort by time keeping that order.
     #[test]
     fn undated_notes_come_last_in_chain_order() {
@@ -1473,7 +1473,7 @@ pub fn set_fees(fees: &mut evolite_api::Fees, version: &dpp::version::PlatformVe
     if let Some(fee) = duffs(compute_shielded_identity_top_up_fee(ACTIONS, version)) {
         fees.pool_top_up = fee;
     }
-    // FEAT-0048: creating an identity from the pool — its six keys, two actions — and the exits
+    // Creating an identity from the pool — its six keys, two actions — and the exits
     // the network takes now (a fixed set, so every exit of a size looks alike). Platform's
     // formula is the floor; Drive charges the new identity's processing and storage on top when
     // it runs it.
@@ -1482,7 +1482,7 @@ pub fn set_fees(fees: &mut evolite_api::Fees, version: &dpp::version::PlatformVe
         crate::identity::NEW_IDENTITY_KEY_COUNT,
         version,
     )) {
-        // BUG-319: the floor, and the upper estimate with nothing measured; the core puts the
+        // The floor, and the upper estimate with nothing measured; the core puts the
         // network's measurements in (`evolite_local::pool_fees`).
         fees.pool_identity_create_floor = fee;
         fees.pool_identity_create = evolite_local::pool_fees::upper(fee, &[]);
@@ -1529,12 +1529,12 @@ mod tests {
     #![allow(clippy::expect_used, reason = "tests")]
     use super::*;
 
-    /// FEAT-0048 T-1, BUG-319: the floor is the formula's, and the fee shown with nothing
+    /// The floor is the formula's, and the fee shown with nothing
     /// measured is 2.5 times it — above what testnet took (257,687 on T-1, 336,000 on
     /// 2026-11-25).
     #[test]
     fn the_identity_from_the_pool_fee_covers_what_testnet_took() {
-        // PV15: testnet's own protocol, as measured there.
+        // Testnet's own protocol, as measured there.
         let version = crate::network::version_known(evolite_api::Network::Testnet);
         let mut fees = crate::convert::fees(0);
         set_fees(&mut fees, version);
@@ -1609,7 +1609,7 @@ mod tests {
         assert_eq!(last_lines(&last, &1), (3, vec![a_line(9)]));
     }
 
-    /// Review r2 of TECH-bug-prevention (а), Should: the store busy, a read keeps the wallet's
+    /// The store busy, a read keeps the wallet's
     /// last spent nullifiers, so a pool withdrawal does not read «from Platform» for one
     /// snapshot; another wallet's, or none read yet, give none.
     #[test]
@@ -1643,7 +1643,7 @@ mod tests {
         assert_eq!(view_of(None::<(u8, u32)>, &1), None);
     }
 
-    /// BUG-105: a scan held the store and the snapshot stood 4 s, or more, behind it.
+    /// A scan held the store and the snapshot stood 4 s, or more, behind it.
     #[tokio::test]
     async fn the_snapshot_does_not_wait_behind_a_read_of_the_pool() {
         let last = std::sync::Mutex::new(Some(7));
@@ -1671,7 +1671,7 @@ mod tests {
         assert_eq!(*last.lock().unwrap(), None);
     }
 
-    /// BUG-84: a pass stamped after it failed does not make a ledger that is not ready a read
+    /// A pass stamped after it failed does not make a ledger that is not ready a read
     /// 0; a ready one — an empty pool too — is read at the pass's time.
     #[test]
     fn the_pool_is_read_only_when_its_ledger_is_ready() {
@@ -1710,7 +1710,7 @@ mod tests {
             imp::read_ledger(Some(&ready(250_000)), stamp),
             (250_000, Some(1_793_000_000))
         );
-        // Ready before the first successful pass of this run: not known (BUG-240 r2) — no
+        // Ready before the first successful pass of this run: not known — no
         // notes are kept on disk, so a «ready» amount before a scan is no amount.
         assert_eq!(imp::read_ledger(Some(&ready(7)), None), (0, None));
     }
@@ -1731,7 +1731,7 @@ mod tests {
     }
 }
 
-/// BUG-211 (the coordinator's check): on each network a private (Orchard) address and a Platform
+/// On each network a private (Orchard) address and a Platform
 /// address share the prefix (`tdash1` / `dash1`). [`evolite_api::address::kind`] says only «this
 /// network's»; which of the two it is, the core asks dpp ([`is_private_address`]) and the screens
 /// tell by length (`evolite-ui` `shielded::is_private_address`: longer than 64). Real addresses of
@@ -1791,7 +1791,7 @@ mod address_kind_tests {
     }
 }
 
-/// FEAT-0048 r1: where an unproved creation's notes stand, on platform-wallet's own store.
+/// Where an unproved creation's notes stand, on platform-wallet's own store.
 #[cfg(all(test, feature = "pool"))]
 mod pending_create_tests {
     #![allow(clippy::unwrap_used, reason = "tests")]
@@ -1869,7 +1869,7 @@ mod pending_create_tests {
         );
     }
 
-    /// PV15 decision 3: a creation from the pool cut short by a restart. platform-wallet 5.1's
+    /// A creation from the pool cut short by a restart. platform-wallet 5.1's
     /// own record (`PendingRedrive`, in its file store) keeps the notes reserved across it —
     /// evolite arms nothing again: the plate reads «waiting» (Armed) after the restart as before
     /// it, and once the transition is proved (its notes spent), Spent. The store keeps the
@@ -1941,7 +1941,7 @@ mod pending_create_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// PV15 (outcome under 5.1): platform-wallet freed the reservation while evolite was not
+    /// Platform-wallet freed the reservation while evolite was not
     /// running (its record cleared: the anchor pruned) — the first read after the restart says
     /// Released, with no reservation ever seen held in this run; the core then proves the slot
     /// empty before «not delivered». The notes come back with the pool's rescan (the store
@@ -2019,7 +2019,7 @@ mod to_identity_tests {
         }
     }
 
-    /// BUG-320: an identity's creation and top-up from the pool name the identity (by its id,
+    /// An identity's creation and top-up from the pool name the identity (by its id,
     /// base58), not «Sent privately»; what left the pool is the exit, the fee in it.
     #[test]
     fn into_an_identity_names_it() {

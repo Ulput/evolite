@@ -1,12 +1,12 @@
 //! The last checked Core balance and when it was checked, kept in `core-balance.json` beside the
-//! store (BUG-77, R-34; the designer's improvement 1 «Ещё не знаем», approved 2026-11-06).
+//! store (the designer's improvement 1 «Ещё не знаем», approved 2026-11-06).
 //!
 //! While the filters are not at the tip, the wallet does not know its coins: after a start the
-//! store's coins are there, and a pass over the filters from lower down (DashPay's backfill
-//! rewinds at each start, BUG-64's rescans) brings old payments back before the blocks that
+//! store's coins are there, and a pass over the filters from lower down (DashPay's backfill rewinds
+//! at each start, the rescans for stale payments) brings old payments back before the blocks that
 //! spent them — werner555 showed 6,80 DASH for a while instead of 3,87. Such an amount is never
-//! shown: the snapshot gives the last checked one with its time, or none at all before the
-//! first check (a new or restored wallet).
+//! shown: the snapshot gives the last checked one with its time, or none at all before the first
+//! check (a new or restored wallet).
 
 use evolite_api::{CoreAsOf, Duffs, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -127,10 +127,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// A pass over the filters from lower down (the DashPay backfill rewind at each start,
-    /// BUG-64's rescans) brings back coins spent long ago until it reaches the blocks spending
-    /// them: werner555 showed 6,80 DASH in the middle of it. The checked balance stays on screen
-    /// through the whole pass, and the counted one comes back once the filters are at the tip.
+    /// A pass over the filters from lower down (the DashPay backfill rewind at each start, the
+    /// rescans for stale payments) brings back coins spent long ago until it reaches the blocks
+    /// spending them: werner555 showed 6,80 DASH in the middle of it. The checked balance stays on
+    /// screen through the whole pass, and the counted one comes back once the filters are at the
+    /// tip.
     #[test]
     fn a_rewound_pass_that_brings_spent_coins_back_shows_the_checked_balance() {
         let dir = folder("rewind");

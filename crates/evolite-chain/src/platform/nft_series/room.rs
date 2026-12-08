@@ -146,7 +146,7 @@ mod tests {
     use super::*;
     use crate::nft_series::image::FIELD;
 
-    /// PV15: mainnet's protocol (14) and testnet's (15) — a model's write is measured at the
+    /// Mainnet's protocol (14) and testnet's (15) — a model's write is measured at the
     /// network's, and the room holds at both.
     fn pvs() -> [&'static PlatformVersion; 2] {
         [14, 15].map(|p| PlatformVersion::get(p).expect("a known protocol"))

@@ -1,4 +1,4 @@
-//! The tokens' history in History (FEAT-0019 T-1): what was received, own sends brought back
+//! The tokens' history in History: what was received, own sends brought back
 //! after a restore, and a token's balance moving with no operation of the wallet. Documents are
 //! read from TokenHistory only when asked or when a balance moved (АРХ-8), turned into journal
 //! entries keyed by their id, and merged; how far each was read and each token's last proved
@@ -109,9 +109,9 @@ pub(in crate::real) fn entry_of_doc(doc: &TransferDoc, identity: &str, meta: &To
     entry
 }
 
-/// A `claim` document of TokenHistory as a journal entry (FEAT-0019 T-2.7): what `identity`
+/// A `claim` document of TokenHistory as a journal entry: what `identity`
 /// claimed, keyed by the document, so a claim made here and its document are one line, and one
-/// made elsewhere or before a restore comes back (R-19). Claims are always kept by Platform.
+/// made elsewhere or before a restore comes back. Claims are always kept by Platform.
 pub(in crate::real) fn entry_of_claim(
     doc: &evolite_chain::chain::ClaimDoc,
     identity: &str,
@@ -443,7 +443,7 @@ async fn read_page(
     Ok(docs.len())
 }
 
-/// After a proved read of `identity`'s token balances (FEAT-0019 T-1.4, T-1.5): a token without
+/// After a proved read of `identity`'s token balances (T-1.5): a token without
 /// history that moved gets its line; one with history that moved, a page of its transfers that
 /// way (and nothing is asked of a balance that did not move).
 pub(in crate::real) async fn after_facts(

@@ -1,6 +1,6 @@
-//! The token search's pace (FEAT-0019 R-11): at most one request a second to a node, the nodes
+//! The token search's pace: at most one request a second to a node, the nodes
 //! in turn, and a node that answers «too many requests» (429) left alone until its
-//! `ratelimit-reset` — never marked bad, as `rs-dapi-client` would ban it (BUG-78). Pure: time
+//! `ratelimit-reset` — never marked bad, as `rs-dapi-client` would ban it. Pure: time
 //! is milliseconds the caller gives.
 
 /// The least time between two requests to one node: a node allows 150 a minute

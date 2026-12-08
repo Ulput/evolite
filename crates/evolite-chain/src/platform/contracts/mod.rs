@@ -1,6 +1,4 @@
-//! The network's contracts, kept on this computer (FEAT-0031 AC-T-C5, design
-//! `docs/tasks/features/FEAT-0031/C5-contracts-cache-design.md`, review
-//! `docs/tasks/reviews/FEAT-0031-C5-design.md`): one SQLite file per network,
+//! The network's contracts, kept on this computer: one SQLite file per network,
 //! `<data folder>/contracts/<network>/contracts.db`, shared by its wallets — contracts are public.
 //!
 //! - **One row per contract**, its latest version proved: Platform's own serialization of it, the
@@ -11,11 +9,11 @@
 //!   run. A write, and anything that counts money or amounts, takes a proved one
 //!   (`Chain::fresh_proved`).
 //! - **Derived at the write:** the contract's tokens (`token`: id → contract, position) and, from
-//!   FEAT-0031 stage 1, the document types that fit the NFT profile (`nft_match`).
+//!   the document types that fit the NFT profile (`nft_match`).
 //! - **The provider** finds a contract here after the system ones and those registered in this
 //!   run (`spv/provider.rs`); it never waits for a write ([`ContractCache::try_get`]).
 //! - **A file that does not open** is set aside as `contracts.db.unreadable-<unix>` with a journal
-//!   line, as BUG-235's caches: the network fills a new one.
+//!   line, as the caches: the network fills a new one.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -182,7 +180,7 @@ pub struct ContractCache {
     proved: Mutex<HashSet<Identifier>>,
     /// One flight per contract while the network is asked about it ([`fresh`], condition 7).
     flights: Mutex<HashMap<Identifier, Arc<tokio::sync::Mutex<()>>>>,
-    /// PV15 (the architect, 2026-11-27): the network's protocol as its SDK sees it now
+    /// The network's protocol as its SDK sees it now
     /// ([`Self::set_protocol`]) — the row's `protocol`; none set, the newest this build knows.
     protocol: Mutex<Option<ProtocolNow>>,
 }
@@ -204,7 +202,7 @@ impl ContractCache {
         }
     }
 
-    /// PV15: where the protocol of the rows written from now on comes from — the SDK of the
+    /// Where the protocol of the rows written from now on comes from — the SDK of the
     /// wallet manager in use (`sdk.protocol_version_number()`); set again with each manager.
     pub fn set_protocol(&self, now: ProtocolNow) {
         *self.protocol.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
@@ -313,7 +311,7 @@ impl ContractCache {
 
     /// Keeps `contracts` and, in the same transaction, the pass row `pass` (key, value): a crawl
     /// cut between a page's contracts and where it stands keeps neither, and goes on from the
-    /// last page kept whole (review condition 10, BUG-238).
+    /// last page kept whole (review condition 10).
     pub fn put_with_pass(
         &self,
         contracts: Vec<Arc<DataContract>>,
@@ -467,7 +465,7 @@ impl ContractCache {
         self.try_get(&contract)?.token_configuration(token_id)
     }
 
-    /// FEAT-0031 stage 1: the contracts kept that fit the NFT profile, with their instance
+    /// The contracts kept that fit the NFT profile, with their instance
     /// type. Each contract is checked once per [`PROFILE_VERSION`] and its verdict kept in
     /// `nft_match` (an empty type: it does not fit), so only those not checked yet are decoded.
     pub fn nft_contracts(&self) -> Vec<(Identifier, String)> {

@@ -5,7 +5,7 @@
 //! documents of the wallet's identities — DPNS names, contact requests, the profile,
 //! withdrawals — is also read back from the network (`Source::Network`, `platform_history`)
 //! and merged in by the document's key ([`merge`]), so a wallet restored elsewhere shows them
-//! too (BUG-58, R-33). An entry written here is never removed.
+//! too. An entry written here is never removed.
 //! Public data only (names, addresses, amounts, times). A missing or unreadable file is no
 //! entries; it is never a reason to refuse anything. New fields are all `serde(default)`: an
 //! older build reads a newer file and the other way round.
@@ -29,7 +29,7 @@ pub enum Source {
     Network,
 }
 
-/// FEAT-0045 (the architect, 2026-11-21): whether a line is done — not a withdrawal still on
+/// Whether a line is done — not a withdrawal still on
 /// its way, not a contact request still waiting for its answer. A backup takes only these: the
 /// network gives the truth of the others, and an old «on its way» would hang without its
 /// operation.
@@ -79,7 +79,7 @@ impl WithdrawalStatus {
     }
 }
 
-/// Where a contact request stands between us and them, as DashPay says it now (BUG-58): on a
+/// Where a contact request stands between us and them, as DashPay says it now: on a
 /// request to us, how it was answered; on ours, [`Reply::Accepted`] when ours answered theirs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Reply {
@@ -124,16 +124,16 @@ pub enum What {
     Name {
         label: String,
     },
-    /// A contested name claimed into its masternode vote: the write and the fund (FEAT-0021).
+    /// A contested name claimed into its masternode vote: the write and the fund.
     NameClaim {
         label: String,
     },
-    /// The link of a claimed name written on its own, or removed (FEAT-0021 r2 Should 2).
+    /// The link of a claimed name written on its own, or removed.
     NameLink {
         label: String,
         removed: bool,
     },
-    /// How a claim's vote ended: "won", "lost" or "locked"; nothing paid (FEAT-0021 N6).
+    /// How a claim's vote ended: "won", "lost" or "locked"; nothing paid.
     NameResult {
         label: String,
         outcome: String,
@@ -142,8 +142,8 @@ pub enum What {
     Shield {
         from: String,
     },
-    /// From the wallet's Platform addresses to a Platform address (FEAT-0015). Platform keeps
-    /// no history of an address: only this line says it happened (R-9).
+    /// From the wallet's Platform addresses to a Platform address. Platform keeps
+    /// no history of an address: only this line says it happened.
     AddressSent {
         to: String,
     },
@@ -197,16 +197,16 @@ pub struct Entry {
     #[serde(default)]
     pub reply: Option<Reply>,
     /// A withdrawal's `transactionIndex`: the index of its asset unlock on Core, written by
-    /// Platform when the withdrawal is pooled (FEAT-0005 АРХ-2).
+    /// Platform when the withdrawal is pooled.
     #[serde(default)]
     pub transaction_index: Option<u64>,
-    /// What the entry really is when it is one of the kinds an older build does not know (BUG-145):
+    /// What the entry really is when it is one of the kinds an older build does not know:
     /// `what` then says `Credits` to the app or the recipient, which such a build shows as a
     /// credit transfer of the fee, instead of failing to read the whole file and writing over it.
     /// A kind of a newer build this one does not know reads as none, the same way.
     #[serde(default, deserialize_with = "lenient")]
     pub kind: Option<Kind>,
-    /// Whether `spent` is what it cost (BUG-176). `false` for a Platform write read from the
+    /// Whether `spent` is what it cost. `false` for a Platform write read from the
     /// network with no entry of this computer's own: its document carries no fee. An entry of an
     /// older build has none and reads as known; a known cost is not written.
     #[serde(default = "known", skip_serializing_if = "is_known")]
@@ -244,7 +244,7 @@ impl Default for Entry {
     }
 }
 
-/// The kinds of entry written under [`Entry::kind`] (BUG-145): spends of the identity's credits
+/// The kinds of entry written under [`Entry::kind`]: spends of the identity's credits
 /// that are no transfer, kept apart so an older build can still read the file.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
@@ -257,20 +257,20 @@ pub enum Kind {
     },
     /// App Connect v2: an app's keys disabled.
     AppDisconnect { app: String },
-    /// FEAT-0020: the identity's keys changed from the keys screen — the numbers added and
-    /// disabled; `spent` is what the update cost (BUG-145).
+    /// The identity's keys changed from the keys screen — the numbers added and
+    /// disabled; `spent` is what the update cost.
     KeysChanged {
         #[serde(default)]
         added: Vec<u32>,
         #[serde(default)]
         disabled: Vec<u32>,
         /// Of `added`, how many are bound to a contract (DashPay's pair): what the fee of the
-        /// next one is learnt from, a key of each kind (BUG-183). 0 before it was kept.
+        /// next one is learnt from, a key of each kind. 0 before it was kept.
         #[serde(default)]
         bound: u32,
     },
     /// A token sent: which, to whom and how much, in words. `spent` is the fee only. `units`:
-    /// the amount in the token's smallest units, kept from FEAT-0019 T-1 on (its document is
+    /// the amount in the token's smallest units, kept since tokens came (its document is
     /// matched by it, and the balance's change since a read leaves it out); none before.
     TokenSent {
         token: String,
@@ -283,7 +283,7 @@ pub enum Kind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         to_id: Option<String>,
     },
-    /// FEAT-0038 R-15, AC-T-W4: an NFT of the identity's own collection sold, from
+    /// An NFT of the identity's own collection sold, from
     /// DocumentHistory's `purchase` (`key` `nftsold:<purchase id>`). `spent` is minus the price:
     /// it came in. `model` and `serial` are `None` when the instance was deleted after the sale;
     /// `buyer`: `@name` when known, else the id.
@@ -294,7 +294,7 @@ pub enum Kind {
         serial: Option<u32>,
         buyer: String,
     },
-    /// BUG-321: an NFT given to the identity, from DocumentHistory's `transfer` to it (`key`
+    /// An NFT given to the identity, from DocumentHistory's `transfer` to it (`key`
     /// `nftrecv:<transfer id>`): one line however often it is read, on every copy (read from the
     /// network). Nothing spent. `from`: `@name` when known, else the giver's id.
     NftReceived {
@@ -304,7 +304,7 @@ pub enum Kind {
         serial: Option<u32>,
         from: String,
     },
-    /// A token received (FEAT-0019 T-1, UC-5б): its `transfer` document, read with a proof
+    /// A token received (UC-5б): its `transfer` document, read with a proof
     /// (`key` `tokx:<id>`). `from`: the sender. Nothing was spent.
     TokenReceived {
         token: String,
@@ -322,7 +322,7 @@ pub enum Kind {
     },
     /// What an app spent from its keys' budgets, as Platform says: one entry an app a day.
     AppSpent { app: String },
-    /// A token's distribution claimed (FEAT-0019 T-2.3): the amount its proved `claim` document
+    /// A token's distribution claimed: the amount its proved `claim` document
     /// says (`key` `tokx:<id>`). `spent` is the fee.
     TokenClaimed {
         token: String,
@@ -336,7 +336,7 @@ pub enum Kind {
         amount: String,
         units: u64,
     },
-    /// An issuer action (FEAT-0019 T-3.10): what, how much (mint, burn) and on whom (freeze,
+    /// An issuer action: what, how much (mint, burn) and on whom (freeze,
     /// unfreeze, destroy). `spent` is the fee; keyed `tokx:<id>` when Platform wrote a document.
     TokenIssuer {
         token: String,
@@ -348,13 +348,13 @@ pub enum Kind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         who: Option<String>,
     },
-    /// A write of `token` Platform refused that still took credits (BUG-205, review r1 S1): not
+    /// A write of `token` Platform refused that still took credits: not
     /// done, its fee charged. `spent` is the fee.
     NotDone { token: String },
-    /// FEAT-0020-resend: contact requests sent again after the DashPay pair was replaced,
+    /// Contact requests sent again after the DashPay pair was replaced,
     /// `sent` of `of`, `left` still owed; `spent` is what they cost this identity.
     ContactsResent { sent: u32, of: u32, left: u32 },
-    /// FEAT-0038 R-15, BUG-307: a «Workshop» series — one line for all of it, keyed
+    /// A «Workshop» series — one line for all of it, keyed
     /// `nftseries:<id>:<created>` ([`series_key`]), written again as it goes (the same line:
     /// never a copy). `spent` is what the writes done took ([`Entry::cost_known`] `false` when a
     /// run's cost was not read).
@@ -367,9 +367,9 @@ pub enum Kind {
         refused: u32,
         total: u32,
     },
-    /// FEAT-0038 W2, R-15: an NFT collection registered — «Collection “{name}” created». `spent`
+    /// An NFT collection registered — «Collection “{name}” created». `spent`
     /// is what the registration took (read after it), else its estimate. `sending`: sent without
-    /// an answer and not seen yet (BUG-243) — «in transit» until it is found or known not to have
+    /// an answer and not seen yet — «in transit» until it is found or known not to have
     /// landed; `contract` once known.
     CollectionCreated {
         name: String,
@@ -378,7 +378,7 @@ pub enum Kind {
         #[serde(default)]
         sending: bool,
     },
-    /// BUG-259: a model written — «Model “{name}” created», keyed `model:{id}`.
+    /// A model written — «Model “{name}” created», keyed `model:{id}`.
     ModelCreated { name: String },
 }
 
@@ -431,7 +431,7 @@ fn same_line(a: &Entry, b: &Entry) -> bool {
     }
 }
 
-/// BUG-307: the key of series `id` started at `created` (unix seconds): its History line's,
+/// The key of series `id` started at `created` (unix seconds): its History line's,
 /// unchanged however often the line is written again, after a restart too. The time keeps a
 /// series apart from another of the same id if `nft-series.json` was set aside and its ids
 /// started over.
@@ -439,7 +439,7 @@ pub fn series_key(id: u64, created: u64) -> String {
     format!("nftseries:{id}:{created}")
 }
 
-/// BUG-307: the series' History line as it stands — `None` while nothing was written.
+/// The series' History line as it stands — `None` while nothing was written.
 pub fn series_entry(s: &super::nft_series::Series) -> Option<Entry> {
     use super::nft_series::State;
     let done = s.count(State::Done) as u32;
@@ -526,7 +526,7 @@ pub fn entry_of(kind: Kind, at: Timestamp, spent: Duffs, identity: Option<String
 }
 
 /// Adds `delta` an app spent to the day's entry of that app for `identity`, or starts the day's
-/// entry (BUG-145 AC-T3): one line an app a day, timed at the last read. Days are UTC days.
+/// entry: one line an app a day, timed at the last read. Days are UTC days.
 /// Returns whether anything changed.
 pub fn fold_app_spent(
     entries: &mut Vec<Entry>,
@@ -571,7 +571,7 @@ pub fn fold_app_spent(
 }
 
 /// Gives each own token send in `local` that has no document yet the key of its `transfer`
-/// document in `network` (FEAT-0019 T-1.3): the same identity, token, recipient and units, within
+/// document in `network`: the same identity, token, recipient and units, within
 /// [`SAME_TIME`]. [`merge`] then joins them by the key, and the send is one line; a document
 /// with no send here (a restore, R-19) stays to be added. Each document keys one send at most.
 pub fn key_token_sends(local: &mut [Entry], network: &[Entry]) {
@@ -617,12 +617,12 @@ pub fn merge(local: &mut Vec<Entry>, network: Vec<Entry>) -> bool {
             continue;
         };
         let by_key = local.iter().position(|e| e.key.as_deref() == Some(&key));
-        // BUG-291: a change of keys read from the network is this computer's own line of it when
-        // there is one (FEAT-0020, BUG-145): that line takes the key and keeps its time and cost,
+        // A change of keys read from the network is this computer's own line of it when
+        // there is one: that line takes the key and keeps its time and cost,
         // and there is no second. Else it was made elsewhere: a line of its own — never paired
         // by time with another change of this computer's.
         if by_key.is_none() && is_keys_read(&found) {
-            // r1 (Should 2): between two passes this computer may have changed the keys more
+            // Between two passes this computer may have changed the keys more
             // than once — the read is their sum. Its own lines inside it take the key (the first
             // the read's own, the others numbered); what is left of it was made elsewhere.
             let (own, rest) = own_keys_lines(local, &found);
@@ -680,7 +680,7 @@ pub fn merge(local: &mut Vec<Entry>, network: Vec<Entry>) -> bool {
                 entry.transaction_index = found.transaction_index.or(entry.transaction_index);
                 entry.block = found.block.or(entry.block);
                 // An entry read before keeps up with what the document says now; one of this
-                // computer keeps its cost (BUG-176).
+                // computer keeps its cost.
                 if entry.source == Source::Network {
                     entry.spent = found.spent;
                     entry.moved = found.moved;
@@ -698,12 +698,12 @@ pub fn merge(local: &mut Vec<Entry>, network: Vec<Entry>) -> bool {
     changed
 }
 
-/// BUG-291: a change of keys read from Platform (not written here).
+/// A change of keys read from Platform (not written here).
 fn is_keys_read(entry: &Entry) -> bool {
     entry.source == Source::Network && matches!(entry.kind, Some(Kind::KeysChanged { .. }))
 }
 
-/// BUG-291 r1: this computer's own lines inside the change `read` — the same identity, their
+/// This computer's own lines inside the change `read` — the same identity, their
 /// keys added and disabled all in it, not paired with a read yet — and what is left of `read`
 /// beyond them (made elsewhere), `None` when they are all of it.
 /// The keys added and disabled of a change, as numbers.
@@ -795,12 +795,12 @@ fn give_lines(entries: &mut [Entry]) -> bool {
 
 pub struct Journal {
     /// The entries, read once and kept up to date with what is written; a file that does not
-    /// read is set aside, never written over (BUG-204), and entries of a kind this build does
+    /// read is set aside, never written over, and entries of a kind this build does
     /// not know are written back as they were.
     store: Store<Entries<Entry>>,
     /// What each top-up from this computer added ([`Journal::top_ups`]).
     top_ups: Store<HashMap<String, Duffs>>,
-    /// Lines added while the file was set aside (review r1, Should 1): shown, and written first
+    /// Lines added while the file was set aside: shown, and written first
     /// thing once the file is back or started over ([`Journal::keep_pending`]). Lost if evolite
     /// closes before (the banner says so).
     pending: std::sync::Mutex<Vec<Entry>>,
@@ -820,7 +820,7 @@ impl Journal {
         }
     }
 
-    /// Whether the folder this journal is kept in is still there (BUG-205 r1 C2): a line from a
+    /// Whether the folder this journal is kept in is still there: a line from a
     /// task that outlived its wallet's deletion is not written, lest the folder be made again.
     pub fn folder_there(&self) -> bool {
         self.store.path().parent().is_some_and(|dir| dir.is_dir())
@@ -837,7 +837,7 @@ impl Journal {
     }
 
     /// The lines kept in memory while the file was set aside, into the file now that it reads
-    /// again or was started over (review r1, Should 1). Kept in memory if this write fails too.
+    /// again or was started over. Kept in memory if this write fails too.
     pub fn keep_pending(&self) {
         let pending = std::mem::take(&mut *self.pending());
         if pending.is_empty() {
@@ -853,8 +853,8 @@ impl Journal {
         }
     }
 
-    /// Whether the journal's file, and the top-ups' beside it, read or were set aside
-    /// (BUG-204): the core says so to the screens.
+    /// Whether the journal's file, and the top-ups' beside it, read or were set aside: the core
+    /// says so to the screens.
     pub fn state(&self) -> State {
         self.store.state()
     }
@@ -868,13 +868,13 @@ impl Journal {
         (&self.store, &self.top_ups)
     }
 
-    /// FEAT-0045: the lines a backup takes — finished ones only ([`finished`]).
+    /// The lines a backup takes — finished ones only ([`finished`]).
     pub fn finished_entries(&self) -> Vec<Entry> {
         self.store
             .read(|e| e.known.iter().filter(|l| finished(l)).cloned().collect())
     }
 
-    /// FEAT-0045 R-9: a backup's finished lines added — one this file has (by its line id, or
+    /// A backup's finished lines added — one this file has (by its line id, or
     /// by its document key) stays as it is here. Written once, only when one was added. How
     /// many were added.
     pub fn merge_backup(&self, from: &[Entry]) -> Result<usize, String> {
@@ -896,7 +896,7 @@ impl Journal {
             .map_err(|e| e.to_string())
     }
 
-    /// FEAT-0045 R-9: a backup's top-ups added, one known here kept. How many were added.
+    /// A backup's top-ups added, one known here kept. How many were added.
     pub fn merge_top_ups(&self, from: &HashMap<String, Duffs>) -> Result<usize, String> {
         self.top_ups
             .update(|all| {
@@ -912,8 +912,8 @@ impl Journal {
 
     /// Keeps `entry`; written beside and renamed over, so a crash leaves the old file or the
     /// new one. A file that cannot be written loses only the history line. One set aside is not
-    /// written over (BUG-204): the line waits in memory, shown, until the file is back or started
-    /// over (review r1, Should 1).
+    /// written over: the line waits in memory, shown, until the file is back or started
+    /// over.
     /// Returns the line's id ([`give_lines`]): fixed for good, so a note can go to it.
     #[allow(
         clippy::expect_used,
@@ -937,7 +937,7 @@ impl Journal {
         }
     }
 
-    /// BUG-307: `entry` in place of the one of its key, or added when there is none — a series'
+    /// `entry` in place of the one of its key, or added when there is none — a series'
     /// line written again as it goes stays one line, its number in History (notes) kept.
     /// Whether the file changed.
     #[allow(
@@ -976,7 +976,7 @@ impl Journal {
         }
     }
 
-    /// The entry keyed `key` changed by `change` (FEAT-0038: a registration «in transit» found,
+    /// The entry keyed `key` changed by `change` (a registration «in transit» found,
     /// or known not to have landed — `change` returns `false` to take the entry out). Whether
     /// one was there.
     #[allow(
@@ -1001,12 +1001,12 @@ impl Journal {
     }
 
     /// How many entries there are: a new one since an earlier count says a change of the credits
-    /// has its line (BUG-147).
+    /// has its line.
     pub fn count(&self) -> usize {
         self.store.read(|e| e.known.len()) + self.pending().len()
     }
 
-    /// [`fold_app_spent`] into the file (BUG-145): what app `app` spent since the last read, as
+    /// [`fold_app_spent`] into the file: what app `app` spent since the last read, as
     /// `identity`, at `at`.
     pub fn add_app_spent(&self, app: &str, identity: &str, delta: Duffs, at: Timestamp) {
         let _ = self.store.update_kept(|e| {
@@ -1015,7 +1015,7 @@ impl Journal {
         });
     }
 
-    /// [`merge_network`](Self::merge_network) of tokens' `transfer` documents (FEAT-0019 T-1):
+    /// [`merge_network`](Self::merge_network) of tokens' `transfer` documents:
     /// each own send written here first takes its document's key ([`key_token_sends`]).
     pub fn merge_token_network(&self, network: Vec<Entry>) -> Result<bool, String> {
         let _ = self.store.update_kept(|e| {
@@ -1113,7 +1113,7 @@ pub fn activity(entry: &Entry) -> Activity {
         ) => ActivityKind::KeysChanged {
             added: added.clone(),
             disabled: disabled.clone(),
-            // BUG-291: read from Platform with no line of this copy's to pair with.
+            // Read from Platform with no line of this copy's to pair with.
             elsewhere: entry.source == Source::Network,
         },
         (
@@ -1240,7 +1240,7 @@ pub fn activity(entry: &Entry) -> Activity {
                 ours: None,
             },
             What::Profile => ActivityKind::ProfileSaved,
-            // BUG-226: a contested name read back from Platform (a fresh copy, its claim not in
+            // A contested name read back from Platform (a fresh copy, its claim not in
             // this journal) was won in the vote, not «registered»: its domain is written when
             // the vote is won. With the claim or result here it is hidden (`won_by_contest`).
             What::Name { label }
@@ -1291,7 +1291,7 @@ pub fn activity(entry: &Entry) -> Activity {
         chain: Chain::Platform,
         at: entry.at,
         amount: -entry.spent,
-        // FEAT-0038: a registration sent without an answer, not seen yet, is «in transit».
+        // A registration sent without an answer, not seen yet, is «in transit».
         proof: if matches!(
             entry.kind,
             Some(Kind::CollectionCreated { sending: true, .. })
@@ -1314,7 +1314,7 @@ pub fn activity(entry: &Entry) -> Activity {
     }
 }
 
-/// The card's part of an entry (FEAT-0005b): the identity it was done as and the document it
+/// The card's part of an entry: the identity it was done as and the document it
 /// wrote. A kind done as an identity that names none was written before that was kept (FR-6): a
 /// shield can come from a Platform address, which is no identity.
 fn detail_of(entry: &Entry) -> Detail {
@@ -1332,7 +1332,7 @@ fn detail_of(entry: &Entry) -> Detail {
 }
 
 /// The id of the document in a line's key (АРХ-1): `dpns:<id>`, `wd:<id>`, `profile:<id>:<rev>`.
-/// A contact request's key is the pair of identities, not a document's id (AC-T6): none.
+/// A contact request's key is the pair of identities, not a document's id: none.
 fn document_id(key: &str) -> Option<&str> {
     let (kind, rest) = key.split_once(':')?;
     match kind {
@@ -1360,7 +1360,7 @@ fn fee_of(entry: &Entry) -> Option<Duffs> {
     }
 }
 
-/// A transfer from the wallet's Platform addresses to another address of its own (QA pass 21):
+/// A transfer from the wallet's Platform addresses to another address of its own:
 /// what it moved stayed in the wallet, so the line is its fee alone, between own addresses.
 pub fn between_own_addresses(line: &mut Activity) {
     if matches!(line.kind, ActivityKind::AddressSent { .. }) {
@@ -1370,7 +1370,7 @@ pub fn between_own_addresses(line: &mut Activity) {
 }
 
 /// Whether a kind of entry sends money somewhere (so `spent` is more than the fee).
-/// BUG-191: a name read from Platform (a `domain` document) that this wallet claimed in a
+/// A name read from Platform (a `domain` document) that this wallet claimed in a
 /// contest: its claim and its result are its lines, and «registered», at the claim's time, would
 /// say it was got while the vote went on.
 pub fn won_by_contest(entry: &Entry, entries: &[Entry]) -> bool {
@@ -1388,7 +1388,7 @@ pub fn won_by_contest(entry: &Entry, entries: &[Entry]) -> bool {
 fn moves_money(what: &What) -> bool {
     matches!(
         what,
-        // BUG-190/191: a claim moves its fund into the vote; its fee is the writes.
+        // A claim moves its fund into the vote; its fee is the writes.
         What::NameClaim { .. }
             | What::Credits { .. }
             | What::Withdrawal { .. }
@@ -1403,7 +1403,7 @@ fn moves_money(what: &What) -> bool {
 mod tests {
     use super::*;
 
-    /// W9 S5: a take-off — a transfer to oneself on the network — is its own line «Taken off
+    /// A take-off — a transfer to oneself on the network — is its own line «Taken off
     /// sale», never a gift's.
     #[test]
     fn a_take_off_line_is_never_a_gift() {
@@ -1441,7 +1441,7 @@ mod tests {
         ));
     }
 
-    /// BUG-307 (FEAT-0038 R-15, AC-A15): a series of three, one refused — one History line
+    /// A series of three, one refused — one History line
     /// «2 of 3», its cost what the two done took; written again as it goes and after a restart,
     /// still that one line, its number kept; a run whose cost was not read says «not known».
     #[test]
@@ -1530,7 +1530,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-205 r1 C2: a journal whose wallet folder was deleted says so, so a late line is not
+    /// A journal whose wallet folder was deleted says so, so a late line is not
     /// written and the folder not made again.
     #[test]
     fn a_journal_knows_its_folder_is_gone() {
@@ -1544,7 +1544,7 @@ mod tests {
         assert!(!dir.exists(), "asking makes nothing");
     }
 
-    /// BUG-205 (review r1 S1): a token write Platform refused that still took credits is a line
+    /// A token write Platform refused that still took credits is a line
     /// of its own, «not done», with the fee; it is kept in the file and read back as it was.
     #[test]
     fn a_refused_write_that_took_a_fee_is_a_line_of_its_own() {
@@ -1567,7 +1567,7 @@ mod tests {
         assert_eq!(line.spent, 120);
     }
 
-    /// QA pass 21 (3): 0,001 from one of the wallet's Platform addresses to another of its own: the
+    /// 0,001 from one of the wallet's Platform addresses to another of its own: the
     /// line is the fee alone, between own addresses — not «Sent −0,00109478».
     #[test]
     fn a_transfer_to_an_own_platform_address_is_its_fee_alone() {
@@ -1668,7 +1668,7 @@ mod tests {
                 Some(12_345)
             )
         );
-        // BUG-190/191: a claim's line takes its fund and writes; its fee is the writes alone.
+        // A claim's line takes its fund and writes; its fee is the writes alone.
         journal.add(entry(
             What::NameClaim {
                 label: "sam".into(),
@@ -1679,7 +1679,7 @@ mod tests {
         let entries = journal.entries();
         let line = activity(&entries[entries.len() - 1]);
         assert_eq!((line.amount, line.fee), (-10_192_905, Some(192_905)));
-        // FEAT-0021 r2 Should 2: a name's link written on its own, or removed, has its line
+        // A name's link written on its own, or removed, has its line
         // with what it cost, on the identity.
         for removed in [false, true] {
             journal.add(entry(
@@ -1705,7 +1705,7 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
-    /// BUG-191: a name read from Platform that this wallet claimed in a contest is said by its
+    /// A name read from Platform that this wallet claimed in a contest is said by its
     /// claim and result lines, not again as «registered»; a regular name read so is a line.
     #[test]
     fn a_name_won_by_contest_is_not_said_registered() {
@@ -1745,7 +1745,7 @@ mod tests {
         );
     }
 
-    /// BUG-226: History rebuilt from Platform on a fresh copy, no claim in the journal: a
+    /// History rebuilt from Platform on a fresh copy, no claim in the journal: a
     /// contested name it owns is the vote won, not «registered»; a regular name, and a contested
     /// one registered here, are registrations.
     #[test]
@@ -1812,9 +1812,9 @@ mod tests {
         }
     }
 
-    /// FEAT-0005b: the card's part of an entry. A file from before the identity was kept reads
+    /// The card's part of an entry. A file from before the identity was kept reads
     /// as it did and its line says so once (AC-T1, FR-6); a read entry names its identity and
-    /// its document, a contact request's pair of ids is no document's (AC-T6).
+    /// its document, a contact request's pair of ids is no document's.
     #[test]
     fn an_entry_gives_its_identity_and_document() {
         let old = r#"[{"at":5,"what":{"Name":{"label":"a"}},"spent":9}]"#;
@@ -1861,7 +1861,7 @@ mod tests {
         assert!(!line.detail.expect("detail").incomplete);
     }
 
-    /// BUG-291: a change of keys read from Platform pairs with this computer's own line of the
+    /// A change of keys read from Platform pairs with this computer's own line of the
     /// same change (its key, its time and cost kept, no second line); one made elsewhere is a
     /// line of its own, never paired by time with another own change; read again, no repeat.
     #[test]
@@ -1907,7 +1907,7 @@ mod tests {
         assert_eq!(local.len(), 2);
     }
 
-    /// BUG-291 r1 (Should 2): two own changes between passes are read as one — {+8} and {−5},
+    /// Two own changes between passes are read as one — {+8} and {−5},
     /// read {+8, −5}: both paired, no line «in another app»; {+8} own, read {+8, +11}: only
     /// «added 11» is from elsewhere.
     #[test]
@@ -1985,7 +1985,7 @@ mod tests {
         assert_eq!(local[0].transaction_index, Some(10));
     }
 
-    /// BUG-58: reading the same documents again changes nothing and adds nothing.
+    /// Reading the same documents again changes nothing and adds nothing.
     #[test]
     fn reading_the_network_twice_adds_nothing_the_second_time() {
         let mut local = Vec::new();
@@ -2001,7 +2001,7 @@ mod tests {
         assert_eq!(local.len(), 2);
     }
 
-    /// BUG-58: an entry written here before keys were kept is the document within 10 min: it
+    /// An entry written here before keys were kept is the document within 10 min: it
     /// takes the key and the document's time, and keeps what it cost.
     #[test]
     fn an_old_entry_within_ten_minutes_is_the_document() {
@@ -2023,7 +2023,7 @@ mod tests {
         assert_eq!(local[0].key, None);
     }
 
-    /// BUG-58: Platform keeps only the profile's last revision: earlier "Profile saved" lines
+    /// Platform keeps only the profile's last revision: earlier "Profile saved" lines
     /// stay, the last one written here becomes the document.
     #[test]
     fn two_profile_saves_keep_both_lines() {
@@ -2043,7 +2043,7 @@ mod tests {
         assert_eq!(local.len(), 3);
     }
 
-    /// BUG-58: a withdrawal read again follows its status; its line is not doubled.
+    /// A withdrawal read again follows its status; its line is not doubled.
     #[test]
     fn a_withdrawal_follows_its_status() {
         let to = || What::Withdrawal { to: "yAddr".into() };
@@ -2064,7 +2064,7 @@ mod tests {
         assert_eq!(local.len(), 1);
     }
 
-    /// BUG-58: the file written by this build, read by the next run (and an older file without
+    /// The file written by this build, read by the next run (and an older file without
     /// the new fields, read by this one); line ids follow the key, not the place in the file.
     #[test]
     fn merged_entries_survive_a_restart_with_the_same_line_ids() {
@@ -2095,7 +2095,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-58 r1 should 1: an entry written before keys were kept keeps its line's id when it is
+    /// An entry written before keys were kept keeps its line's id when it is
     /// first matched to its document (its key and time change), and after a restart.
     #[test]
     fn an_old_entry_keeps_its_line_id_when_it_is_matched() {
@@ -2131,7 +2131,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-58 r1 should 2: two entries alike to the second (two transfers to @bob at once) are
+    /// Two entries alike to the second (two transfers to @bob at once) are
     /// two lines, each with its own id, the same after a restart.
     #[test]
     fn two_alike_entries_have_their_own_ids() {
@@ -2160,7 +2160,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-58 r1 should 3: a journal that cannot be written says so, so the marks stay.
+    /// A journal that cannot be written says so, so the marks stay.
     #[test]
     fn a_journal_that_cannot_be_written_is_an_error() {
         let dir = std::env::temp_dir().join(format!("evolite-journal-ro-{}", std::process::id()));
@@ -2180,7 +2180,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Architect probe (BUG-58 r2): a failed write, then a pass that reads the same again once the
+    /// Architect probe: a failed write, then a pass that reads the same again once the
     /// folder is writable, must write the file before the marks may move.
     #[test]
     fn arch_probe_failed_write_is_written_by_the_next_pass() {
@@ -2210,7 +2210,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-58 r1 must 1: a contact request's key is the pair; a later request to the same
+    /// A contact request's key is the pair; a later request to the same
     /// recipient (its key rotated) is the same line, at the first one's time.
     #[test]
     fn a_rotated_contact_request_is_the_same_line() {
@@ -2223,7 +2223,7 @@ mod tests {
         assert_eq!((local[0].at, local[0].line), (1_000, id));
     }
 
-    /// BUG-58 part 2: a request to us never takes over a request of ours written here (the
+    /// A request to us never takes over a request of ours written here (the
     /// same person, within 10 min), and reading it again changes how it stands, not its line.
     #[test]
     fn a_request_to_us_is_a_line_of_its_own_that_follows_its_answer() {
@@ -2259,7 +2259,7 @@ mod tests {
         );
     }
 
-    /// FEAT-0015 AC-T7: the operations from the Platform addresses keep what the history needs
+    /// The operations from the Platform addresses keep what the history needs
     /// (recipient, what left, what moved, the withdrawal's document), read back as they were
     /// written; a file from before them still reads.
     #[test]
@@ -2321,7 +2321,7 @@ mod tests {
         assert_eq!(read.len(), 1);
     }
 
-    /// BUG-145 AC-T3: what an app spent, read twice in a day, is one line of the two; the next day
+    /// What an app spent, read twice in a day, is one line of the two; the next day
     /// a new one; another app or identity its own.
     #[test]
     fn an_apps_spending_is_one_line_a_day() {
@@ -2386,7 +2386,7 @@ mod tests {
         assert_eq!(line.amount, -1_600);
     }
 
-    /// BUG-145 AC-A1: a sign-in again on the same connection is «keys replaced»; an entry written
+    /// A sign-in again on the same connection is «keys replaced»; an entry written
     /// before renewals were kept reads as a first sign-in.
     #[test]
     fn a_renewal_reads_as_keys_replaced() {
@@ -2414,7 +2414,7 @@ mod tests {
         );
     }
 
-    /// BUG-145 AC-T4: an older file reads; a file with the new kinds reads, in an older build too,
+    /// An older file reads; a file with the new kinds reads, in an older build too,
     /// as credit lines of the fee (it does not lose the file); a newer kind this build does not
     /// know reads as none.
     #[test]
@@ -2463,7 +2463,7 @@ mod tests {
         );
     }
 
-    /// BUG-176 AC-T1: a profile read from the network with no entry here has no known cost; one
+    /// A profile read from the network with no entry here has no known cost; one
     /// saved here keeps its cost when its document is read.
     #[test]
     fn a_write_found_only_on_the_network_has_no_known_cost() {
@@ -2496,7 +2496,7 @@ mod tests {
         assert!(activity(&other[0]).detail.expect("detail").cost_unknown);
     }
 
-    /// BUG-176 AC-T3: an entry of an older build has no field and reads as known; a known cost is
+    /// An entry of an older build has no field and reads as known; a known cost is
     /// not written, an unknown one is.
     #[test]
     fn an_older_entry_reads_as_known() {
@@ -2538,7 +2538,7 @@ mod tests {
             .collect()
     }
 
-    /// BUG-204: an older build reads a file with a kind of `What` it does not know — it keeps
+    /// An older build reads a file with a kind of `What` it does not know — it keeps
     /// the lines it knows, and its next line does not drop the newer ones.
     #[test]
     fn an_older_build_keeps_the_lines_of_a_newer_kind() {
@@ -2565,7 +2565,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-204: a journal that does not read is set aside, not written over by the next line
+    /// A journal that does not read is set aside, not written over by the next line
     /// nor by what is read from Platform; «Start over» begins a new one, the old one stays.
     #[test]
     fn a_damaged_journal_is_set_aside_not_written_over() {
@@ -2592,7 +2592,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-204 (AC-A2): a journal another program held is set aside; once it can be read,
+    /// A journal another program held is set aside; once it can be read,
     /// «Try again» puts it back and every line is there.
     #[test]
     fn a_held_journal_comes_back_with_try_again() {
@@ -2654,7 +2654,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-212: a top-ups file that does not read is set aside, not written over.
+    /// A top-ups file that does not read is set aside, not written over.
     #[test]
     fn a_damaged_top_ups_file_is_set_aside() {
         let dir = journal_dir("top-ups");
@@ -2825,7 +2825,7 @@ mod token_history_tests {
 mod key_change_tests {
     use super::*;
 
-    /// FEAT-0020, BUG-145: a change of the identity's keys is a line of its History with what it
+    /// A change of the identity's keys is a line of its History with what it
     /// cost — the numbers added and disabled, the credits it took, flowing out.
     #[test]
     fn a_key_change_is_a_line_with_its_cost() {
@@ -2855,8 +2855,8 @@ mod key_change_tests {
         assert_eq!(activity(&back).kind, line.kind);
     }
 
-    /// FEAT-0038 R-15 (W0–W4 r1 Must 2): a collection's registration is a line of its own; one
-    /// sent without an answer reads «Sending» (BUG-243), and once settled «Proved»; an older
+    /// A collection's registration is a line of its own; one
+    /// sent without an answer reads «Sending», and once settled «Proved»; an older
     /// build reads it as a credit spend to the collection's name.
     #[test]
     fn a_collection_registration_in_transit_then_settled() {

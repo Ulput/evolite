@@ -1,4 +1,4 @@
-//! What the wallet catches up on Platform now (BUG-137): the core's background reads hold a
+//! What the wallet catches up on Platform now: the core's background reads hold a
 //! [`Working`] guard while they run, and the snapshot names them in `SyncInfo::platform`. The
 //! guard takes its kind away on any way out (an answer, a `?`, a panic), so no flag is left
 //! raised; its start and its end each make the snapshot again (`refresh`).
@@ -98,7 +98,7 @@ mod tests {
         assert_eq!(refreshed.load(Ordering::Relaxed), 2, "the end too");
     }
 
-    /// AC-T1: a `?` and a panic take the work away as well.
+    /// A `?` and a panic take the work away as well.
     #[test]
     fn an_error_or_a_panic_takes_the_work_away() {
         let (works, _) = counting();

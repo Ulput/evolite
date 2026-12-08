@@ -1,4 +1,4 @@
-//! What the wallet grants for an App Connect v2 request (FEAT-0023, round 3), as the DIP sets it:
+//! What the wallet grants for an App Connect v2 request (round 3), as the DIP sets it:
 //! "What an App May Request", "Limits", "Session Keys", "Encryption Keys" and the response.
 //!
 //! Everything here is pure: what Platform says (owners, contract settings, the identity's keys)
@@ -177,7 +177,7 @@ pub fn check(request: &Request, facts: &Facts) -> Result<(), Refusal> {
         }
     }
     for binding in &request.enc {
-        // BUG-295: never an encryption key of a system contract — DashPay's rule is Latest, so
+        // Never an encryption key of a system contract — DashPay's rule is Latest, so
         // the rule alone let an app take the identity's DashPay key (every contact request, the
         // contacts' xpubs and so every payment) or put its own key in as the latest. Refused
         // outright, with no tick and no consent; the others are never an app's own contract.
@@ -279,7 +279,7 @@ pub fn encryption_key(
     binding: &EncBinding,
     secret: &[u8; SLOT],
 ) -> Result<IdentityPublicKey, String> {
-    // BUG-295: [`check`] refuses it first; never made here either.
+    // [`check`] refuses it first; never made here either.
     if is_system(&binding.contract) {
         return Err("no encryption key of a system contract (BUG-295)".into());
     }
@@ -297,7 +297,7 @@ pub fn encryption_key(
     }))
 }
 
-/// BUG-290: the contract of `key` when App Connect v2 registered it from this phrase — an
+/// The contract of `key` when App Connect v2 registered it from this phrase — an
 /// encryption key (either half), `ECDSA_SECP256K1`, bound to one contract that is not a system
 /// one, whose data is ours (`ours(binding, rotation)`) at a rotation. The rotations go as
 /// [`enc_step`]'s: up to the first of ours not on the identity (`on_identity`).
@@ -356,7 +356,7 @@ pub fn enc_step(
     current: Option<&IdentityPublicKey>,
     mut ours: impl FnMut(u32) -> Option<[u8; 33]>,
 ) -> EncStep {
-    // BUG-295: [`check`] refuses it first; a system contract's key is never sent nor registered.
+    // [`check`] refuses it first; a system contract's key is never sent nor registered.
     if is_system(&binding.contract) {
         return EncStep::Omit;
     }

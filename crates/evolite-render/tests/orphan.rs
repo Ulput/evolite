@@ -1,4 +1,4 @@
-//! BUG-168: a worker must not outlive the wallet that started it. Three times on 2026-11-14 a
+//! A worker must not outlive the wallet that started it. Three times on 2026-11-14 a
 //! `--render-worker` stayed after its parent was gone, holding `evolite.exe` (the next build
 //! could not replace it). Here a parent — this test binary run again — starts a worker as the
 //! wallet does and is then killed outright; the worker must be gone within seconds.

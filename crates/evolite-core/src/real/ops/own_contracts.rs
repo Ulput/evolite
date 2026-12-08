@@ -1,11 +1,11 @@
-//! BUG-271 (the architect, 2026-11-22): the identity's own collections found on the network —
+//! The identity's own collections found on the network —
 //! the contracts its identity nonces made ([`evolite_chain::Chain::find_own_contracts`]) — once
 //! after the unlock for the identity shown, in the background, not on every Workshop frame.
 //! «Checked up to nonce N» is kept by identity in `own-contracts.json` (public data: a number),
 //! so the next opening reads only the new nonces and the last few again: a nonce may belong to
-//! a transition not seen yet (BUG-243).
+//! a transition not seen yet.
 //!
-//! r1 (TEAM.md §8d-2, -4, -5): the pass is said in the snapshot — searching, done or failed —
+//! The pass is said in the snapshot — searching, done or failed —
 //! and a failed one is tried again by the shared rule (`evolite_api::retry`): after 30 s, then
 //! 60, 120… up to 10 minutes, or at once on «Retry»; never on every turn of the core.
 
@@ -19,7 +19,7 @@ use crate::real::*;
 /// The last nonces read again each time: a registration not visible yet when they were read.
 pub(in crate::real) const RECHECK: u64 = 3;
 
-/// BUG-271 r2 (the architect's Should, §8d В3): a pass that neither answers nor fails is given
+/// A pass that neither answers nor fails is given
 /// up after this, as the NFTs' read — failed, said with «Retry» — not «Looking…» to the end of
 /// the run.
 pub(in crate::real) const OWN_SCAN_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
@@ -87,7 +87,7 @@ pub(in crate::real) fn scan_from(checked: Option<u64>) -> u64 {
     checked.map_or(1, |n| n.saturating_sub(RECHECK).max(1))
 }
 
-/// One identity's pass (BUG-271), its outcome kept: «checked up to nonce N» in `path`, done or
+/// One identity's pass, its outcome kept: «checked up to nonce N» in `path`, done or
 /// failed in `scan`, and a new snapshot asked for.
 async fn own_pass(
     path: std::path::PathBuf,
@@ -99,7 +99,7 @@ async fn own_pass(
 ) {
     let mut checked: BTreeMap<String, u64> =
         evolite_local::json_file::read_cache(&path, |b| serde_json::from_slice(b).ok())
-            // default-ok: a cache (BUG-271): unread, the scan starts over, set aside
+            // default-ok: a cache: unread, the scan starts over, set aside
             .unwrap_or_default();
     let from = scan_from(checked.get(&identity).copied());
     let pass = {
@@ -114,7 +114,7 @@ async fn own_pass(
         // Read again: another identity's pass may have written its own since.
         let mut now: BTreeMap<String, u64> =
             evolite_local::json_file::read_cache(&path, |b| serde_json::from_slice(b).ok())
-                // default-ok: a cache (BUG-271): unread, the scan starts over, set aside
+                // default-ok: a cache: unread, the scan starts over, set aside
                 .unwrap_or_default();
         now.insert(identity.clone(), *to);
         checked = now;
@@ -125,7 +125,7 @@ async fn own_pass(
     dirty.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// BUG-306: a pass of any identity, shown or not, that found collections has the Collection's
+/// A pass of any identity, shown or not, that found collections has the Collection's
 /// lists read again from them (read before, from fewer, a fresh copy's from none); one that
 /// found none leaves them be (review r1, Should 1: not every pass resets every list).
 fn after_pass(found: &Result<(usize, u64), String>, nfts: &nfts::Nfts) {
@@ -148,7 +148,7 @@ impl Real {
             return;
         }
         let shown = self.tokens.shown_identity();
-        // FEAT-0054 part 2: every identity of the wallet — the Collection shows them all — the
+        // Every identity of the wallet — the Collection shows them all — the
         // one shown first; the others' passes answer no Workshop list.
         let mut identities: Vec<String> = shown.iter().cloned().collect();
         for id in self
@@ -198,7 +198,7 @@ impl Real {
         }
     }
 
-    /// FEAT-0054 part 2: the Collection's «Try again» — every identity's failed pass goes now.
+    /// The Collection's «Try again» — every identity's failed pass goes now.
     pub(in crate::real) fn own_contracts_again_all(&self) {
         let ids = self
             .wallet_identities
@@ -211,7 +211,7 @@ impl Real {
         }
     }
 
-    /// FEAT-0054 part 2: what the Collection says of `identity`'s own collections' search.
+    /// What the Collection says of `identity`'s own collections' search.
     pub(in crate::real) fn own_search_of(&self, identity: &str) -> OwnSearch {
         self.own_scan
             .lock()
@@ -244,7 +244,7 @@ impl Real {
 mod tests {
     use super::*;
 
-    /// BUG-271: the first pass reads from nonce 1; the next ones only the new nonces and the
+    /// The first pass reads from nonce 1; the next ones only the new nonces and the
     /// last [`RECHECK`] again.
     #[test]
     fn a_later_pass_reads_only_the_new_nonces() {
@@ -253,7 +253,7 @@ mod tests {
         assert_eq!(scan_from(Some(40)), 37);
     }
 
-    /// BUG-271 r1 (TEAM.md §8d-4, the class test): a pass that keeps failing is tried once a
+    /// A pass that keeps failing is tried once a
     /// pause — a thousand turns of the core within it start nothing — and the snapshot says
     /// «failed»; «Retry» starts it at once; a pass that read is done for the run.
     #[test]
@@ -278,7 +278,7 @@ mod tests {
         assert!(!scan.start("me", 10_000.0), "done for the run");
     }
 
-    /// BUG-271 r2: a pass whose answer never comes fails at its deadline — the snapshot says
+    /// A pass whose answer never comes fails at its deadline — the snapshot says
     /// «failed», and «Retry» starts it again.
     #[tokio::test]
     async fn a_pass_that_never_answers_fails_at_its_deadline() {
@@ -293,7 +293,7 @@ mod tests {
         assert!(scan.start("me", 2.0), "«Retry» starts it again");
     }
 
-    /// BUG-306 (review r1): a pass of an identity that is not shown, which found collections,
+    /// A pass of an identity that is not shown, which found collections,
     /// has its list read again — and «Looking» till then; a pass that found none, or failed,
     /// leaves the lists be.
     #[test]

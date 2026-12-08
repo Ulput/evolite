@@ -95,7 +95,7 @@ mod tests {
             .collect()
     }
 
-    /// AC-T1: enough large coins, few inputs; 150 coins of 0.0001 for 0.01 need more than 90,
+    /// Enough large coins, few inputs; 150 coins of 0.0001 for 0.01 need more than 90,
     /// refused; exactly 90 passes; the limit is the one given (the platform's).
     #[test]
     fn the_fewest_inputs_decide() {

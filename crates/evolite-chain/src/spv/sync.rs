@@ -64,19 +64,19 @@ pub struct SyncStatus {
     pub headers_buffered: u32,
     /// Where this run began, for the progress of each stage: the headers' tip at the first
     /// report, the lowest height the filters were done to (lower again on a rescan). Without
-    /// them a warm folder, all of it near the tip, said «100 %» from the start (BUG-60).
+    /// them a warm folder, all of it near the tip, said «100 %» from the start.
     pub headers_from: Option<u32>,
     pub filters_from: Option<u32>,
     /// The height the filters were done to when, this run, they were at the headers' tip;
     /// gone again when they go below it (a rewind). dash-spv says the filters are done against
     /// the filter headers it has: right after a start that is the height of the last run, with
-    /// the headers already at the network's tip — the coins then are the last run's (BUG-77 r1
-    /// must). A new block keeps it — the headers one ahead for a few seconds, then the filters
+    /// the headers already at the network's tip — the coins then are the last run's. A
+    /// new block keeps it — the headers one ahead for a few seconds, then the filters
     /// syncing again for a moment (dash-spv's `handle_new_filter_headers`): no flicker. It goes
     /// when the headers are not done (all peers lost: dash-spv waits for connections again) and
     /// on a rewind; after either, the filters have to reach the headers' tip again.
     pub filters_at_tip: Option<u32>,
-    /// BUG-162: how far the open wallet itself is synced (key-wallet's `synced_height`), noted
+    /// How far the open wallet itself is synced (key-wallet's `synced_height`), noted
     /// by the core at each snapshot; none before the first one. dash-spv's filters run with no
     /// wallet at all (a first start, while the phrase is being written down) and reach the tip
     /// for nobody; then the new wallet's own pass begins at 0. Only this height says the
@@ -88,21 +88,21 @@ pub struct SyncStatus {
     pub wallet_at_tip: Option<u32>,
     /// A node answered this run's request for the masternode lists (QRInfo): dash-spv checks
     /// their quorums now. Its list height moves only at the very end, so this is all there is
-    /// to tell the two apart (BUG-61).
+    /// to tell the two apart.
     pub lists_answered: bool,
-    /// Platform has answered for the address balances this run (BUG-91): before that a 0 there is
+    /// Platform has answered for the address balances this run: before that a 0 there is
     /// not an amount.
     pub platform_address_read: bool,
-    /// BUG-240 r2: when a pass of the pool's scan last succeeded for each wallet in this run
+    /// When a pass of the pool's scan last succeeded for each wallet in this run
     /// (unix seconds). Before that its balance is not known: platform-wallet stamps a failed
     /// pass too, and a pool bound without notes on disk reads as a confident 0.
     #[serde(skip)]
     pub pool_passed: std::collections::BTreeMap<[u8; 32], u64>,
-    /// BUG-240 r2 (3): the failed passes in a row of each wallet's pool since its last success,
+    /// The failed passes in a row of each wallet's pool since its last success,
     /// and the kind of the last failure.
     #[serde(skip)]
     pub pool_failed: std::collections::BTreeMap<[u8; 32], (u32, &'static str)>,
-    /// BUG-240 r4 (R2): the passes in a row since its last success that failed on something
+    /// The passes in a row since its last success that failed on something
     /// that passes by itself — the connection, a node behind, SPV's quorums not ready — and
     /// the kind of the last. Counted apart, to a higher threshold.
     #[serde(skip)]
@@ -163,7 +163,7 @@ impl SyncStatus {
             self.filters_stored = f.stored_height().max(f.committed_height());
             // A new or restored wallet's first report says 0 (dash-spv begins at the wallet's
             // synced height, 0 for it, and only then at the birth − 1): no start yet, or the
-            // filters counted from the genesis said ~90 % at once (BUG-60 r1, should 1).
+            // filters counted from the genesis said ~90 % at once (should 1).
             if f.committed_height() > 0 {
                 let from = self.filters_from.get_or_insert(f.committed_height());
                 *from = (*from).min(f.committed_height());
@@ -180,7 +180,7 @@ impl SyncStatus {
         self.latch_wallet_at_tip();
     }
 
-    /// BUG-162: the open wallet's own synced height, from the core (none: no wallet open).
+    /// The open wallet's own synced height, from the core (none: no wallet open).
     pub fn note_wallet_synced(&mut self, height: Option<u32>) {
         self.wallet_synced = height;
         self.latch_wallet_at_tip();
@@ -199,7 +199,7 @@ impl SyncStatus {
         }
     }
 
-    /// BUG-162: a wallet joined the running client — what the client did before was not for
+    /// A wallet joined the running client — what the client did before was not for
     /// it: the latches and the filters' start go, its own pass decides.
     pub fn wallet_attached(&mut self) {
         self.filters_at_tip = None;
@@ -238,7 +238,7 @@ impl SyncStatus {
 
 /// Transactions whose InstantLock dash-spv verified (its BLS signature against the cycle's
 /// quorum), by txid. dash-spv marks a transaction InstantSend on any lock a peer sends, verified
-/// or not (R-1); evolite trusts only these. The newest [`VerifiedLocks::CAP`] are kept: locks of
+/// or not; evolite trusts only these. The newest [`VerifiedLocks::CAP`] are kept: locks of
 /// the whole network's mempool pass through here, and a transaction in a block no longer needs
 /// its lock. Until the app closes.
 #[derive(Clone, Default)]
@@ -249,7 +249,7 @@ struct VerifiedSet {
     set: HashSet<Txid>,
     order: VecDeque<Txid>,
     /// The newest locks' own bytes, for the wallet to keep those of its transactions across a
-    /// restart (BUG-173): at most [`VerifiedLocks::BYTES_CAP`].
+    /// restart: at most [`VerifiedLocks::BYTES_CAP`].
     bytes: HashMap<Txid, Vec<u8>>,
     bytes_order: VecDeque<Txid>,
 }
@@ -313,7 +313,7 @@ pub struct Reporter {
     status: Arc<Mutex<SyncStatus>>,
     publish: Arc<dyn Fn(&SyncStatus) + Send + Sync>,
     instant_locks: VerifiedLocks,
-    /// BUG-240 r4 (R3): told after a pass that failed on something passing: one early pass.
+    /// Told after a pass that failed on something passing: one early pass.
     pool_retry: Option<Arc<tokio::sync::Notify>>,
 }
 
@@ -330,7 +330,7 @@ impl Reporter {
         }
     }
 
-    /// BUG-240 r4 (R3): `retry` is told after each pool pass that failed on something passing.
+    /// `retry` is told after each pool pass that failed on something passing.
     pub fn with_pool_retry(mut self, retry: Arc<tokio::sync::Notify>) -> Self {
         self.pool_retry = Some(retry);
         self
@@ -355,14 +355,14 @@ impl Reporter {
 impl EventHandler for Reporter {
     fn on_sync_event(&self, event: &SyncEvent) {
         // Sent on the first check and again when a pending lock is verified later
-        // (`validate_pending`); an unverified one is not trusted (R-1, BUG-26).
+        // (`validate_pending`); an unverified one is not trusted.
         if let SyncEvent::InstantLockReceived {
             instant_lock,
             validated: true,
         } = event
             && self.instant_locks.insert(instant_lock.txid)
         {
-            // Its bytes, for the wallet to keep with its own transaction (BUG-173).
+            // Its bytes, for the wallet to keep with its own transaction.
             self.instant_locks.keep_bytes(
                 instant_lock.txid,
                 key_wallet::dashcore::consensus::encode::serialize(instant_lock),
@@ -408,7 +408,7 @@ impl PlatformEventHandler for Reporter {
         self.update(|s| s.platform_address_read |= answered);
     }
 
-    /// BUG-240 r2: a pass of the pool's scan — its outcome in the journal; for each wallet it
+    /// A pass of the pool's scan — its outcome in the journal; for each wallet it
     /// scanned, the time (only then is its balance known); for each it failed, one more failure
     /// in a row. Before, every outcome was dropped.
     #[cfg(feature = "pool")]
@@ -431,7 +431,7 @@ impl PlatformEventHandler for Reporter {
                         s.pool_failed.remove(&wallet);
                         s.pool_waited.remove(&wallet);
                     }
-                    // BUG-240 r4 (R2): the connection, a node behind, SPV's quorums not ready
+                    // The connection, a node behind, SPV's quorums not ready
                     // pass by themselves: counted apart, to a higher threshold.
                     Some(kind) if passes_by_itself(kind) => {
                         passing = true;
@@ -445,7 +445,7 @@ impl PlatformEventHandler for Reporter {
                 }
             }
         });
-        // R3: one early pass after it, not the regular minute.
+        // One early pass after it, not the regular minute.
         if passing && let Some(retry) = &self.pool_retry {
             retry.notify_one();
         }
@@ -456,7 +456,7 @@ impl PlatformEventHandler for Reporter {
 #[cfg(feature = "pool")]
 type PassOutcomes = Vec<([u8; 32], Option<&'static str>)>;
 
-/// BUG-240 r2: one pass of the pool's scan as the journal says it, and each wallet it scanned
+/// One pass of the pool's scan as the journal says it, and each wallet it scanned
 /// (`None`) or failed (`Some(kind)`); a skipped one is neither.
 #[cfg(feature = "pool")]
 fn pool_pass(
@@ -499,19 +499,19 @@ fn pool_pass(
     (record, outcomes)
 }
 
-/// BUG-240 r4: a pass that waited on SPV's quorums — the one that signed Platform's answer not
+/// A pass that waited on SPV's quorums — the one that signed Platform's answer not
 /// held yet («Quorum not found», «quorum key unavailable») or not verified yet («quorum source
 /// unavailable … not verified by SPV yet»), the masternode list not synced, or the SPV client
 /// not started yet (QA batch 45, at the start). Before, its words («verif») made it `proof`.
 #[cfg(feature = "pool")]
 pub(crate) const QUORUM_WAIT: &str = "quorum_wait";
 
-/// BUG-240 r4 (R2): a node's answer older than the SDK takes («received height is outdated …
+/// A node's answer older than the SDK takes («received height is outdated …
 /// try another server»), after its retries elsewhere (QA batch 45).
 #[cfg(feature = "pool")]
 pub(crate) const STALE_NODE: &str = "stale_node";
 
-/// BUG-240 r4 (R2): the kinds of a failed pass that pass by themselves — the connection, a node
+/// The kinds of a failed pass that pass by themselves — the connection, a node
 /// behind, SPV's quorums not ready — counted apart from the others, to a higher threshold.
 #[cfg(feature = "pool")]
 pub(crate) fn passes_by_itself(kind: &str) -> bool {
@@ -552,7 +552,7 @@ pub(crate) fn pass_error(text: &str) -> &'static str {
     }
 }
 
-/// The passes written: one line a change, not one a minute — and, BUG-240 r3, no pass lost:
+/// The passes written: one line a change, not one a minute — and no pass lost:
 /// the same outcome again is counted, and written with its count when the outcome changes.
 #[cfg(feature = "pool")]
 #[derive(Default)]
@@ -617,7 +617,7 @@ mod pool_pass_tests {
     use super::*;
     use platform_wallet::manager::shielded_sync::{ShieldedSyncPassSummary, WalletShieldedOutcome};
 
-    /// BUG-240 r2: a failed pass is a line with its kind (never its words) and a failure of its
+    /// A failed pass is a line with its kind (never its words) and a failure of its
     /// wallet; a skip is neither; the reporter counts the failures in a row and a success
     /// clears them and stamps its time.
     #[test]
@@ -671,7 +671,7 @@ mod pool_pass_tests {
         }
     }
 
-    /// BUG-240 r4: SPV's quorums not ready are a wait, not a proof failure (the SDK's own
+    /// SPV's quorums not ready are a wait, not a proof failure (the SDK's own
     /// words, 575d961), and they are not counted towards «Could not read the pool»; a real
     /// proof failure still is.
     #[test]
@@ -724,7 +724,7 @@ mod pool_pass_tests {
         assert_eq!(s.pool_failed.get(&[1; 32]), Some(&(2, "proof")));
     }
 
-    /// BUG-240 r4 (R2, R3), QA batch 45: a broken connection and a node behind pass by
+    /// QA batch 45: a broken connection and a node behind pass by
     /// themselves — counted apart — and each such pass asks for one early pass; a success
     /// clears both counts.
     #[tokio::test]
@@ -772,7 +772,7 @@ mod pool_pass_tests {
         assert_eq!(s.pool_passed.get(&[1; 32]), Some(&1_900));
     }
 
-    /// BUG-240 r3 (QA batch 43): the same outcome again is not a new line, but it is not lost
+    /// The same outcome again is not a new line, but it is not lost
     /// either — when the outcome changes, the previous one is written with how often it
     /// repeated; once is written once.
     #[test]
@@ -795,7 +795,7 @@ mod pool_pass_tests {
     }
 }
 
-/// Whether Platform answered for the addresses in this pass (BUG-91): a pass that failed, or
+/// Whether Platform answered for the addresses in this pass: a pass that failed, or
 /// was skipped and so has no results, says nothing about the balance there.
 fn address_pass_answered(summary: &platform_wallet::PlatformAddressSyncSummary) -> bool {
     summary
@@ -879,7 +879,7 @@ mod tests {
         assert!(status.percent > 0.0 && status.percent < 100.0);
     }
 
-    /// BUG-60/61: where this run began each stage, and whether a node answered for the lists.
+    /// Where this run began each stage, and whether a node answered for the lists.
     #[test]
     fn remembers_where_the_run_began() {
         use dash_spv::FiltersProgress;
@@ -924,7 +924,7 @@ mod tests {
         assert!(!status.lists_answered);
     }
 
-    /// BUG-60 r1 (should 1): a new or restored wallet's filters begin at its synced height, 0,
+    /// A new or restored wallet's filters begin at its synced height, 0,
     /// and only then at the birth − 1 — the start is the birth, not the genesis.
     #[test]
     fn a_restored_wallet_counts_its_filters_from_the_birth() {
@@ -976,7 +976,7 @@ mod tests {
         assert!(json.get("chainlockHeight").is_some());
     }
 
-    /// R-1 / BUG-26: only an InstantLock whose signature dash-spv verified counts.
+    /// Only an InstantLock whose signature dash-spv verified counts.
     #[test]
     fn only_a_verified_instant_lock_counts() {
         use key_wallet::dashcore::InstantLock;

@@ -1,41 +1,41 @@
-//! Funding the wallet's own Platform address from Core (FEAT-0015 stage 2): an asset lock from
+//! Funding the wallet's own Platform address from Core: an asset lock from
 //! the `AssetLockAddressTopUp` account, then an `AddressFundingFromAssetLock` transition with one
 //! output, the address, and no amount (`None`): the address gets the lock less Platform's fee.
 //!
 //! platform-wallet keeps the lock in its own store from the moment it is built until Platform
 //! takes it (`consume_asset_lock`), so a funding cut short after the lock (a crash, a lock of
 //! the wallet, the network) is found again — here and after a restart — and finished from the
-//! same lock, without new money (R-8, as BUG-7 does for an identity's top-up).
+//! same lock, without new money (as an identity's top-up does).
 
 use super::*;
 
 /// The Platform payment account the address belongs to (DIP-17 account 0).
 const ACCOUNT: u32 = 0;
 
-/// The one output of the transition: the address gets all the lock leaves after the fee
-/// (AC-T3). No explicit amounts, so nothing burns and nothing is left for a second output.
+/// The one output of the transition: the address gets all the lock leaves after the fee. No
+/// explicit amounts, so nothing burns and nothing is left for a second output.
 pub fn fund_outputs(to: PlatformAddress) -> BTreeMap<PlatformAddress, Option<u64>> {
     BTreeMap::from([(to, None)])
 }
 
 /// A lock that funds an address and that the wallet has not seen taken (not consumed): made
-/// here and cut short (`made_here`), or found on chain after a restore from the phrase (AC-T6).
+/// here and cut short (`made_here`), or found on chain after a restore from the phrase.
 /// Whether Platform took it is not known from the wallet: QA closed the window after Platform
-/// accepted a funding and before platform-wallet marked its lock consumed (BUG-160).
-/// [`waiting_lock`] goes by Platform's proved answer (FEAT-0016).
+/// accepted a funding and before platform-wallet marked its lock consumed.
+/// [`waiting_lock`] goes by Platform's proved answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FundLock {
     pub txid: String,
     pub out_point: key_wallet::dashcore::OutPoint,
     pub amount: u64,
     pub made_here: bool,
-    /// Its proof is an InstantLock (BUG-171). Without one — found on chain after a restore, or
+    /// Its proof is an InstantLock. Without one — found on chain after a restore, or
     /// its InstantLock never came — Platform gets a ChainLock proof and keeps more of it.
     pub instant: bool,
 }
 
 /// The credits a funding brought the address: its balance after less the one before, both
-/// proved (BUG-171 AC-T4); `None` when either is not known.
+/// proved; `None` when either is not known.
 pub fn credited(before: Option<u64>, after: Option<u64>) -> Option<u64> {
     Some(after?.saturating_sub(before?))
 }
@@ -48,7 +48,7 @@ fn open(
     funding == platform_wallet::AssetLockFundingType::AssetLockAddressTopUp && !status.is_consumed()
 }
 
-/// Of the open locks, the one to offer «Continue» for (AC-T5, AC-T6, BUG-160), the first such
+/// Of the open locks, the one to offer «Continue» for, the first such
 /// in the order given:
 /// - one Platform proved it has not seen (`NotSeen`);
 /// - one made here that Platform has not answered about yet (its steps show while it runs).
@@ -63,7 +63,7 @@ pub fn waiting_lock(
 }
 
 /// [`waiting_lock`], with `known` false when the kept answers are not known in this run —
-/// `lock-status.json` was set aside (BUG-235 S1): then a lock made here waits for Platform's
+/// `lock-status.json` was set aside: then a lock made here waits for Platform's
 /// answer too before «Continue» is offered, as a recovered one does; Platform may have taken it.
 pub fn waiting_lock_knowing(
     locks: &[FundLock],
@@ -100,7 +100,7 @@ impl Chain {
 
     /// The asset locks made to fund the address, finished or not, by their Core transaction
     /// (txid) with the duffs each locked: the history names them «Transfer from Core to the
-    /// Platform address», with what left Core (AC-T7).
+    /// Platform address», with what left Core.
     pub async fn address_fund_locks(
         &self,
         wallet: &PlatformWallet,
@@ -117,7 +117,7 @@ impl Chain {
             .collect()
     }
 
-    /// The first half of a funding (BUG-171): a lock of `lock` duffs for the address is built,
+    /// The first half of a funding: a lock of `lock` duffs for the address is built,
     /// broadcast, proved (InstantSend, else — after platform-wallet's wait for it — on its way
     /// to the ChainLock) and stored, and its out point returned, for the caller to record where
     /// it goes before Platform is asked ([`Self::fund_address`] from it), and whether it got an
@@ -129,7 +129,7 @@ impl Chain {
         keys: &key_wallet::Wallet,
         lock: u64,
     ) -> Result<(key_wallet::dashcore::OutPoint, bool), String> {
-        // BUG-273 r1: no new asset lock while this wallet's funding keys are unchecked.
+        // No new asset lock while this wallet's funding keys are unchecked.
         self.require_funding_keys(wallet).await?;
         let lock_signer = crate::identity::AssetLockSigner(keys.clone());
         // Only final coins (SPV item 3).
@@ -169,7 +169,7 @@ impl Chain {
     /// InstantSend or the ChainLock, however long that takes (platform-wallet's own rule: a
     /// lock on chain is final), so it runs in the background. The answer: the credits the
     /// address gained, by its proved balance before and the one the transition proved after
-    /// (BUG-171: «Credited» says what came, not what was planned); `None` when either is not
+    /// («Credited» says what came, not what was planned); `None` when either is not
     /// known.
     pub async fn fund_address(
         &self,
@@ -233,7 +233,7 @@ mod tests {
     use crate::lock_status::Answer;
     use platform_wallet::{AssetLockFundingType as Funding, AssetLockStatus as Status};
 
-    /// AC-T3: one output, the address, with no amount — the rest after the fee goes to it.
+    /// One output, the address, with no amount — the rest after the fee goes to it.
     #[test]
     fn the_address_gets_all_the_lock_leaves() {
         let to = PlatformAddress::P2pkh([7; 20]);
@@ -285,7 +285,7 @@ mod tests {
         move |txid: &str| answers[txids.iter().position(|t| t == txid)?]
     }
 
-    /// AC-T6: after a restore, a lock found on chain is offered to continue only when Platform
+    /// After a restore, a lock found on chain is offered to continue only when Platform
     /// proved it has not seen it; one it used, whole or in part, is not, and one not answered
     /// yet is not offered until it is.
     #[test]
@@ -300,7 +300,7 @@ mod tests {
         assert_eq!(waiting_lock(&[], |_| Some(Answer::NotSeen)), None);
     }
 
-    /// BUG-160: the window was closed after Platform accepted the funding and before the
+    /// The window was closed after Platform accepted the funding and before the
     /// wallet marked its lock consumed. Once Platform proves it used the lock, it waits for no
     /// «Continue»; until Platform answers, or when it proves it has not seen it, it does.
     #[test]
@@ -319,7 +319,7 @@ mod tests {
             waiting_lock(&locks, told(&locks, [Some(Answer::NotSeen)])),
             Some(&locks[0])
         );
-        // BUG-235 S1: with the kept answers set aside, not before Platform answers in this run.
+        // With the kept answers set aside, not before Platform answers in this run.
         assert_eq!(
             waiting_lock_knowing(&locks, told(&locks, [None]), false),
             None
@@ -339,7 +339,7 @@ mod tests {
 mod credited_tests {
     use super::*;
 
-    /// BUG-171 AC-T4: «Credited» is the proved balance after less the one before — 97 064 000
+    /// «Credited» is the proved balance after less the one before — 97 064 000
     /// credits on QA's C2, not the planned 100 000 000; unknown when either read is.
     #[test]
     fn credited_is_after_less_before() {
