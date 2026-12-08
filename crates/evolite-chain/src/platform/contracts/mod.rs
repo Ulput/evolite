@@ -1,5 +1,6 @@
 //! The network's contracts, kept on this computer: one SQLite file per network,
 //! `<data folder>/contracts/<network>/contracts.db`, shared by its wallets — contracts are public.
+//! The rules below are those the contracts-cache design and its review settled.
 //!
 //! - **One row per contract**, its latest version proved: Platform's own serialization of it, the
 //!   protocol it was decoded at, when its version was last checked. Only proved answers are put in

@@ -967,7 +967,7 @@ mod tests {
         assert!(too_precise("0.000000018"));
         assert!(
             too_precise("0,000000018"),
-            "a comma is a decimal mark too (BUG-161)"
+            "a comma is a decimal mark too"
         );
         assert!(
             !too_precise("1,234.123456789"),
@@ -1087,7 +1087,7 @@ mod tests {
             (
                 "evolite-ui/src/screens/workshop/model_page.rs",
                 3,
-                "how many copies a series takes (W8, its button's number BUG-259) and a sale puts up (W9), digits only, not an amount",
+                "how many copies a series takes (W8, its button's number) and a sale puts up (W9), digits only, not an amount",
             ),
             (
                 "evolite-ui/src/screens/workshop/new_model.rs",
@@ -1097,7 +1097,7 @@ mod tests {
             (
                 "evolite-ui/src/diagnostics.rs",
                 1,
-                "EVOLITE_SPV_LOG's tracing filter (dev-tools, BUG-221 trace), not a number",
+                "EVOLITE_SPV_LOG's tracing filter (dev-tools trace), not a number",
             ),
             (
                 "evolite-api/src/tokens.rs",
@@ -1113,12 +1113,12 @@ mod tests {
             (
                 "evolite-ui-kit/src/clipboard.rs",
                 1,
-                "the hex SHA-256 of the clipboard-secret mark (SEC-2 B5)",
+                "the hex SHA-256 of the clipboard-secret mark",
             ),
             (
                 "evolite-ui-kit/src/components/para.rs",
                 1,
-                "an e-mail's domain, to set it in mono (BUG-159)",
+                "an e-mail's domain, to set it in mono",
             ),
             (
                 "evolite-ui-kit/src/i18n/catalog.rs",
@@ -1130,7 +1130,7 @@ mod tests {
             (
                 "evolite-ui/src/screens/send/fee.rs",
                 1,
-                "a «Custom» fee rate: whole duffs per kB, digits and spaces only — a comma or a dot refused (FEAT-0040 R-9, r1), not an amount",
+                "a «Custom» fee rate: whole duffs per kB, digits and spaces only — a comma or a dot refused, not an amount",
             ),
             (
                 "evolite-ui/src/screens/tokens/state.rs",

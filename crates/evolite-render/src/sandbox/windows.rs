@@ -370,7 +370,7 @@ impl Sandboxed {
 /// takes away the window and graphics system calls.
 #[allow(
     clippy::print_stdout,
-    reason = "debug builds only: BUG-168's test reads the worker id"
+    reason = "debug builds only: the test reads the worker id"
 )]
 pub fn spawn(
     program: &Path,

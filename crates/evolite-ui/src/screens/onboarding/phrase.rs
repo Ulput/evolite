@@ -202,7 +202,7 @@ pub(super) fn phrase(
             o.phrase_hidden = !o.phrase_hidden;
             if o.phrase_hidden {
                 // The words drawn this pass: redone without them in the same frame (review, M2).
-                ui.ctx().request_discard("BUG-228: phrase hidden");
+                ui.ctx().request_discard("phrase hidden");
             }
         }
         // No «Copy»: the phrase belongs on paper (the customer).

@@ -281,7 +281,7 @@ pub fn encryption_key(
 ) -> Result<IdentityPublicKey, String> {
     // [`check`] refuses it first; never made here either.
     if is_system(&binding.contract) {
-        return Err("no encryption key of a system contract (BUG-295)".into());
+        return Err("no encryption key of a system contract".into());
     }
     Ok(IdentityPublicKey::V0(IdentityPublicKeyV0 {
         id,

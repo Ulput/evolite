@@ -639,14 +639,14 @@ mod tests {
     /// contract's first) and one of ≈ 5 000 stored bytes with 1 copy; 3 more copies; a price;
     /// off sale (a transfer to oneself); a gift to the wallet's second identity; a delete. Each
     /// History line's amount is what Platform took. Spends ≈ 0.21 tDASH.
-    /// `cargo test -p evolite-core live_workshop_prices_pv15 -- --ignored --nocapture`
+    /// `cargo test -p evolite-core live_workshop_prices -- --ignored --nocapture`
     #[test]
     #[ignore = "testnet; with EVOLITE_PV15_MEASURE=1 spends ≈ 0.21 tDASH of the wallet given"]
     #[allow(
         clippy::too_many_lines,
         reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
-    fn live_workshop_prices_pv15() {
+    fn live_workshop_prices() {
         use evolite_api::contracts::ContractDraft;
         use evolite_api::series::{NewModel, SeriesKind, SeriesTarget};
         use evolite_api::{Activity, Wallet};

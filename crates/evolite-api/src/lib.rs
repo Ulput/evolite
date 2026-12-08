@@ -367,7 +367,7 @@ pub enum ActivityKind {
     },
 }
 
-/// Whether the DASH of an asset lock became credits on Platform, as far as the wallet knows
+/// Whether the DASH of an asset lock became credits on Platform, as far as the wallet knows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Credits {
     /// Not known: a lock found by a restore, one being sent now, the Platform address's.
@@ -1930,7 +1930,7 @@ const NAME_PREORDER: Duffs = 40_000;
 /// What Platform wants on the identity for the domain, out of what is left after the preorder
 /// (`validate_fees_of_event` compares the balance with the estimated fee before the
 /// transition, no refund counted). Measured on testnet: refused with 78 546 left;
-/// went through with about 117 786 left (: 298 979 locked − 145 715 created − 35 478).
+/// went through with about 117 786 left (298 979 locked − 145 715 created − 35 478).
 /// The estimate is not computed here (it needs Drive's dry run), so this is the measured upper
 /// side, with what a longer name can add (about 7 500 for 63 characters), rounded up. 's
 /// 92 700 compared with the credits before the preorder and was too low: disproved live.

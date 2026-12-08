@@ -70,7 +70,7 @@ fn a_worker_ends_when_its_parent_is_killed() {
         if Instant::now() >= deadline {
             // The test's own orphan goes, or it would hold the executable for the next build.
             end(id);
-            panic!("the worker {id} outlived its killed parent by 10 s (BUG-168)");
+            panic!("the worker {id} outlived its killed parent by 10 s");
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -138,7 +138,7 @@ fn a_worker_ends_when_its_parent_ends_while_starting_it() {
             // The test's own orphan goes, or it would hold the executable for the next build.
             end(id);
             panic!(
-                "the worker {id}, created as its parent ended, is still there 10 s later (BUG-168)"
+                "the worker {id}, created as its parent ended, is still there 10 s later"
             );
         }
         std::thread::sleep(Duration::from_millis(100));

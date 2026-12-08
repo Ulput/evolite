@@ -61,7 +61,7 @@ pub fn toggle(ui: &mut Ui, a: &mut Assets, reading: &mut Reading) {
     if reading.on != was {
         // This pass drew the words as they were: redone in the same frame, so the tree that goes
         // out says what the switch says now (review, M2).
-        ui.ctx().request_discard("BUG-228: reading changed");
+        ui.ctx().request_discard("reading changed");
     }
     if reading.on {
         crate::components::notice(

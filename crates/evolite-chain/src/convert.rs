@@ -2727,7 +2727,7 @@ mod tests {
         assert_eq!(
             fees(0).address_fund_least(),
             35_000,
-            "«At least 0,00035 DASH to the address» (56 000 less 21 000 on top, BUG-171 AC-T5)"
+            "«At least 0,00035 DASH to the address» (56 000 less 21 000 on top)"
         );
     }
 

@@ -1,7 +1,8 @@
 //! After an identity's DashPay pair was replaced, its contacts' requests to it
 //! point to a disabled key of ours, and they cannot pay us until we send a new one. A batch sends
 //! them, one at a time, by the one rule (`sent::run`); what it could not is owed
-//! ([`ResendDebt`]), sent with «Send requests again» and a password.
+//! ([`ResendDebt`]), sent with «Send requests again» and a password. The scheme follows the
+//! resend review's answers 1–3 and conditions 1–5.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
@@ -1194,7 +1195,7 @@ mod tests {
         let code = &resend[..resend.find("#[cfg(test)]").unwrap()];
         assert!(
             !code.contains("repeat_request("),
-            "the resend asks BUG-13's check"
+            "the resend asks the earlier check"
         );
         let mut callers = 0;
         for file in [

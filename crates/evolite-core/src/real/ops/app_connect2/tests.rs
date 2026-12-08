@@ -384,10 +384,10 @@ fn alternating_reads_count_a_keys_spending_once() {
 #[test]
 fn a_key_not_read_is_journaled_once() {
     let mut app = app(vec![stored(8, NOW_MS + 1), stored(9, NOW_MS + 1)]);
-    app.contract = "BUG-350".into();
+    app.contract = "contract-A".into();
     let mut reads = Reads::new();
     reads.insert(
-        ("BUG-350".into(), "I".into(), 8),
+        ("contract-A".into(), "I".into(), 8),
         KeyRead {
             remaining: Some(1),
             disabled: false,

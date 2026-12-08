@@ -2784,14 +2784,14 @@ async fn reads() {
     let sdk = chain.sdk().await.expect("the SDK");
     let id = |s: &str| Identifier::from_string(s, Encoding::Base58).expect("an id");
     println!(
-        "BUG-323 protocol_version_number: {}",
+        "protocol_version_number: {}",
         sdk.protocol_version_number()
     );
     let group = "DrNB3VwKSv2zz1E7beNKFVMzyavhD2Nn1L6Lhz3K9ivR";
     match ContractGroupInfo::fetch(&sdk, id(group)).await {
-        Ok(Some(info)) => println!("BUG-323 group {group}: owner {}", info.owner().owner_id()),
-        Ok(None) => println!("BUG-323 group {group}: none (proved)"),
-        Err(e) => println!("BUG-323 group {group}: ERROR {e}\n  {e:?}"),
+        Ok(Some(info)) => println!("group {group}: owner {}", info.owner().owner_id()),
+        Ok(None) => println!("group {group}: none (proved)"),
+        Err(e) => println!("group {group}: ERROR {e}\n  {e:?}"),
     }
     for contract in [
         "8mjmcXmfLyFAX6BkawQbiuWUaNXyN3T7cSKTdTXhpDVU",
@@ -2799,16 +2799,16 @@ async fn reads() {
     ] {
         match dpp::data_contract::DataContract::fetch(&sdk, id(contract)).await {
             Ok(Some(c)) => println!(
-                "BUG-323 contract {contract}: owner {} version {}",
+                "contract {contract}: owner {} version {}",
                 c.owner_id(),
                 c.version()
             ),
-            Ok(None) => println!("BUG-323 contract {contract}: none (proved)"),
-            Err(e) => println!("BUG-323 contract {contract}: ERROR {e}\n  {e:?}"),
+            Ok(None) => println!("contract {contract}: none (proved)"),
+            Err(e) => println!("contract {contract}: ERROR {e}\n  {e:?}"),
         }
     }
     println!(
-        "BUG-323 protocol_version_number after: {}",
+        "protocol_version_number after: {}",
         sdk.protocol_version_number()
     );
 }

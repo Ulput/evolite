@@ -162,14 +162,14 @@ pub const FOLDER_FILES: &[(&str, bool, &str)] = &[
     (
         "held-since.json",
         false,
-        "when this computer first saw each unconfirmed spend held (BUG-279): its own mempool expiry",
+        "when this computer first saw each unconfirmed spend held: its own mempool expiry",
     ),
     ("address-book.json", true, "address_book"),
     ("collections.json", true, "nft, the collections added by id"),
     (
         "own-contracts.json",
         false,
-        "the identity nonce its own contracts were looked for up to (BUG-271): the network gives it again",
+        "the identity nonce its own contracts were looked for up to: the network gives it again",
     ),
     (
         "nft-search.json",
@@ -225,7 +225,7 @@ pub const FOLDER_FILES: &[(&str, bool, &str)] = &[
     (
         "pool-payouts.json",
         false,
-        "BUG-275: what the network proved of each payout, read again on another copy",
+        "what the network proved of each payout, read again on another copy",
     ),
     ("instant-locks.json", false, "a cache of the network"),
     ("platform-sync.json", false, "a cache of the network"),

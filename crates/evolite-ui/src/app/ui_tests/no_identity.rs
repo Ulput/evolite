@@ -79,7 +79,7 @@ fn each_screen_without_an_identity_shows_its_empty_state() {
         assert_eq!(
             kit.state().screen,
             Screen::CreateIdentity,
-            "{preset}: to the creation (FEAT-0048)"
+            "{preset}: to the creation"
         );
     }
 }

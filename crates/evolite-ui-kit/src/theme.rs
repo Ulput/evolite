@@ -1058,7 +1058,7 @@ mod size_literals {
         found.sort();
         let total: usize = found.iter().map(|(_, n)| n).sum();
         eprintln!(
-            "FEAT-0033: {total} sizes as numbers in {} files (step 3 makes this fail):",
+            "{total} sizes as numbers in {} files (step 3 makes this fail):",
             found.len()
         );
         for (name, n) in &found {

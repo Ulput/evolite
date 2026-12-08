@@ -167,7 +167,7 @@ impl Worker {
     /// Only the system's error is printed, nothing of the picture.
     #[allow(
         clippy::print_stderr,
-        reason = "the worker's failure said on stderr: RenderError has no room for it (BUG-95); no picture data"
+        reason = "the worker's failure said on stderr: RenderError has no room for it; no picture data"
     )]
     fn launch(settings: &Settings) -> Result<Self, RenderError> {
         Self::start(settings).map_err(|e| {
@@ -180,7 +180,7 @@ impl Worker {
     /// (`lockdown.rs`) is told apart from a crash by the exit code.
     #[allow(
         clippy::print_stderr,
-        reason = "the worker's failure said on stderr: RenderError has no room for it (BUG-95); no picture data"
+        reason = "the worker's failure said on stderr: RenderError has no room for it; no picture data"
     )]
     fn stop_broken(self) -> RenderError {
         self.process.kill();

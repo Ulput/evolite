@@ -160,7 +160,7 @@ fn ticked_coins_are_applied_and_dust_is_hidden() {
     coins_in(&mut kit);
     assert!(
         has_words(&kit, "Chosen 2 of 12"),
-        "9 and 3 not fully mixed (FEAT-0030)"
+        "9 and 3 not fully mixed"
     );
     assert!(has_words(&kit, "1 hidden"), "the 0.0005 coin");
     button(&kit, "Apply").click();

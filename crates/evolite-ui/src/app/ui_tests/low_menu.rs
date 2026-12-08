@@ -144,7 +144,7 @@ fn the_mainnet_band_takes_its_height_from_the_menu() {
     );
     assert!(
         has_words(&kit, "Mainnet: real DASH"),
-        "the band (FEAT-0037: its words)"
+        "the band (its words)"
     );
     assert_eq!(rhythm(&kit).0, 36.0, "the menu under the band is low");
 }

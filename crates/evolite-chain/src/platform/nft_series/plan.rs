@@ -169,7 +169,7 @@ pub mod per_write {
     pub const DELETE: u64 = TRANSFER;
 
     // Measured again at protocol 15 on testnet
-    // (`live_workshop_prices_pv15`, collection 6h8xMqBu…): a contract's first instance
+    // (`live_workshop_prices`, collection 6h8xMqBu…): a contract's first instance
     // 0.00064812, an instance 0.00038271 (three, on average), a model's first in a contract
     // already used 0.00057626 (its first too: `MINT_FIRST`), a price 0.00003472, a gift
     // 0.00092154, a transfer to oneself 0.00090816, a delete −0.00027691 (a refund), pictures

@@ -149,8 +149,8 @@ lints ask for.
 ### Comments and task ids
 
 The task cards are outside git and the public repository, so a comment says why in its own words:
-no `BUG-…`, `FEAT-…`, `SEC-…`, `SYNC-…`, `TECH-…` or `PV…` in a comment of `crates/`, nor the
-labels of a card's rules and tests. The id goes into the commit message and the handoff.
+no `BUG-…`, `FEAT-…`, `SEC-…`, `SYNC-…`, `TECH-…` or `PV…` in a comment of `crates/`. The id
+goes into the commit message and the handoff.
 
 - A test's name says the behaviour; it keeps no task id.
 - Guard: `crates/evolite-common/src/task_ids_guard.rs` — `cargo t no_task_id_in_the_comments`
