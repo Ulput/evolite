@@ -54,6 +54,13 @@ Screenshots are not kept in git: the app takes them itself (`--screen … --scre
 
 ## Tests
 
+For an isolated UI test edit after a full green check, run
+`bash /c/reps/tools/check-branch.sh --affected-from <full-green-sha> --target-dir <role-target> -j 2`
+from the committed task worktree with current dev merged. The checker compares both trees, requires
+the original full report, and writes a separate affected report after verifying the selected test
+names. Use the usual merge command. It rechecks the baseline and revision at admission. Shared
+helpers, unknown files, changes to product code and dependencies still need a full check.
+
 ```
 cargo t                                         # all tests: cargo test --workspace (an alias)
 cargo t --features evolite-ui/dev-tools         # the same with the screenshot tools and the demo core
@@ -159,7 +166,7 @@ goes into the commit message and the handoff.
 
 ## Architecture
 
-Twelve crates in one workspace; the boundary between the interface and the wallet is the types in
+The interface and the wallet exchange the types defined in
 `evolite-api`.
 
 | Crate | What is inside | What is not there |
@@ -174,13 +181,14 @@ Twelve crates in one workspace; the boundary between the interface and the walle
 | `crates/evolite-chain` | dash-spv, platform-wallet and dash-sdk behind our wrappers: the chain and its sync, the store, identities, DashPay, the pool, NFTs, apps, and turning what they report into what the screens show. | The operations and the core's state. |
 | `crates/evolite-core` | The wallet on its own thread. `Core::real` (`real/`): the wallet's state and its operations (payments, identities, DashPay, the pool, apps), over `evolite-chain` and `evolite-local`. `Core::mock`, from `evolite-demo`, — the demo with the example from the mockups. | egui. |
 | `crates/evolite-render` | The renderer for untrusted pictures (SVG with SMIL and CSS animation, PNG, JPEG, GIF, WebP, GLB) in a separate sandboxed process — `docs/renderer.md`. | Keys, the network, the user's files. |
+| [`crates/evolite-ui-kit`](../crates/evolite-ui-kit/src/lib.rs) | Shared egui components, theme, fonts, icons, accessibility, localization and right-to-left layout. Start here to reuse or customize a widget across screens. | Screen-specific state and wallet operations. |
 | `crates/evolite-ui` | Screens in egui (the `evolite` binary) and the renderer without window code (`evolite-renderer`, placed alongside). | Keys, the network, the wallet's files on disk. |
-| `crates/evolite-setup` | The installer and uninstaller (`evolite-setup`, `docs/installer.md`), its own crate since 2026-12-02. It takes the app's theme, fonts, i18n and right-to-left modules from `evolite-ui` by `#[path]`; its catalogs are in `crates/evolite-setup/locales`. | The wallet: it only copies and removes the program. |
+| `crates/evolite-setup` | The installer and uninstaller (`evolite-setup`, `docs/installer.md`), its own crate since 2026-12-02. It takes the app's theme, fonts, i18n and right-to-left modules from `evolite-ui-kit` by `#[path]`; its catalogs are in `crates/evolite-setup/locales`. | The wallet: it only copies and removes the program. |
 
 Dependencies point one way: `evolite-ui` → `evolite-core` → `evolite-chain` → `evolite-local`;
 `evolite-chain` also takes `evolite-art`, `evolite-render` and `evolite-coinjoin`; `evolite-core`
 takes `evolite-memlock` (with `real`); `evolite-art` and `evolite-demo` take `evolite-render`;
-`evolite-common` and `evolite-api` are at the bottom. `evolite-ui` sees only `evolite-api`, `evolite-core` and `evolite-render`.
+`evolite-common` and `evolite-api` are at the bottom. `evolite-ui` uses `evolite-ui-kit` for shared presentation code.
 
 A screen receives `Ctx` — the latest snapshot, the time and a place for commands. Commands go to
 the core after the frame, answers arrive as events and wake the interface; a frame never waits for
