@@ -1,4 +1,4 @@
-//! SEC-4 (phrase review Ф7): a crash of the wallet leaves no memory dump behind. With a wallet
+//! (Phrase review Ф7): a crash of the wallet leaves no memory dump behind. With a wallet
 //! open, the process holds the phrase and keys; Windows Error Reporting would write a dump of
 //! it (and, with the person's consent, send it to Microsoft). The panic itself is written to
 //! our journal through `scrub` already.

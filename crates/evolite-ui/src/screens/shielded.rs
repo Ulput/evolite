@@ -46,7 +46,7 @@ const ACTIONS: [(&str, &str, &str); 4] = [
     ("unshield", tr!("Unshield"), tr!("back to Platform")),
 ];
 
-/// FEAT-0049: where «Unshield» takes the money. Core first and by default, on both levels.
+/// Where «Unshield» takes the money. Core first and by default, on both levels.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum UnshieldTo {
     /// The wallet's own Core balance: a withdrawal Platform pays out in a few minutes
@@ -59,7 +59,7 @@ pub enum UnshieldTo {
     PlatformAddress,
 }
 
-/// FEAT-0049 (the customer's Q15): the lines that name the Platform address are the advanced
+/// (The customer's Q15): the lines that name the Platform address are the advanced
 /// level's; at the simple one the pool shields from Core or credits and unshields to Core.
 fn action_line(icon: &str, sub: &'static str, advanced: bool) -> &'static str {
     match (icon, advanced) {
@@ -126,10 +126,10 @@ pub struct PoolState {
     /// The core is building the proof: how far it has got.
     pub progress: Option<f32>,
     /// The move running is «Continue» of a stopped shield, not a shield started now: what it
-    /// moves is the lock, not the amount typed (BUG-101).
+    /// moves is the lock, not the amount typed.
     pub continuing: bool,
     /// The core's last answer, and the move it answers: the dialogs share this, and one
-    /// dialog's answer is not the other's (BUG-101).
+    /// dialog's answer is not the other's.
     pub result: Option<(PoolMove, Result<(), CoreError>)>,
     /// "Unshield" is open.
     pub unshielding: bool,
@@ -138,17 +138,17 @@ pub struct PoolState {
     pub unshield_suggested: Option<i64>,
     /// "Private address" is open.
     pub address_open: bool,
-    /// Where «Unshield» takes the money (FEAT-0049).
+    /// Where «Unshield» takes the money.
     pub unshield_to: UnshieldTo,
-    /// "Shield" and "Unshield" (one move at a time; BUG-42): the password for every payment, sent
-    /// once, its own answer only (TECH-spend-flow).
+    /// "Shield" and "Unshield" (one move at a time;): the password for every payment, sent
+    /// once, its own answer only.
     pub flow: crate::components::spend_flow::SpendFlow<PoolMove>,
-    /// BUG-318 (BUG-186's rule): what the summary said when the move was signed — what is left
+    /// ('S rule): what the summary said when the move was signed — what is left
     /// at the source and what arrives — shown while it runs: the source's balance has dropped
     /// by the move already (Core's coins are in the asset lock), and reckoning again from it
     /// takes the amount off twice.
     pub signed: Option<(Option<Duffs>, Option<Duffs>)>,
-    /// FEAT-0048 step 2 (UC-8): «From mixed coins» chosen in «Shield», and the core's plan.
+    /// Step 2 (UC-8): «From mixed coins» chosen in «Shield», and the core's plan.
     pub from_mixed: bool,
     pub mixed: crate::screens::mixed_lock::MixedLock,
 }
@@ -166,14 +166,14 @@ impl PoolState {
 impl PoolState {
     /// The core's answer to a move, taken only by the flow that asked it (`ask`).
     /// The core's progress of a pool move: the pool's own only while its flow awaits it
-    /// (BUG-317) — never a bar over a window that sent nothing.
+    /// never a bar over a window that sent nothing.
     pub fn on_progress(&mut self, fraction: f32) {
         if self.flow.waiting() {
             self.progress = Some(fraction);
         }
     }
 
-    /// No move of the pool's awaited: no progress (BUG-317).
+    /// No move of the pool's awaited: no progress.
     pub fn settle_progress(&mut self) {
         if !self.flow.waiting() {
             self.progress = None;
@@ -203,7 +203,7 @@ impl crate::screen_state::ScreenState for PoolState {
             crate::screen_state::Why::WalletSwitch => *self = Self::default(),
             _ => {
                 self.flow.forget();
-                // BUG-317's class: nothing awaited, no progress shown.
+                // 'S class: nothing awaited, no progress shown.
                 self.settle_progress();
             }
         }
@@ -241,7 +241,7 @@ fn shield_sources(w: &Wallet, advanced: bool) -> Vec<(ShieldSource, &'static str
             w.balances.core,
         ),
     ];
-    // FEAT-0049: the Platform address is the advanced level's.
+    // The Platform address is the advanced level's.
     if !advanced {
         sources.retain(|s| s.0 != ShieldSource::PlatformAddress);
     }
@@ -250,7 +250,7 @@ fn shield_sources(w: &Wallet, advanced: bool) -> Vec<(ShieldSource, &'static str
 
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 pub fn shielded(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolState) {
     let wallet = cx.wallet();
@@ -307,7 +307,7 @@ pub fn shielded(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolState
             });
 
             // Four actions in a row while each is at least a tile wide, else two by two, else
-            // one under another (responsive spec R4). The gap is the halves' 20: four split
+            // one under another (responsive spec). The gap is the halves' 20: four split
             // the halves in two, two stand in them.
             let spec = GridSpec {
                 min_w: TILE_MIN_W,
@@ -351,7 +351,7 @@ pub fn shielded(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolState
                 tr!("visible only to you"),
                 |ui, a| {
                     ui.add_space(-2.0);
-                    // An empty card says so (BUG-39 №12).
+                    // An empty card says so (№12).
                     if wallet.pool.operations.is_empty() {
                         ui.add_space(14.0);
                         ui.horizontal(|ui| {
@@ -437,13 +437,13 @@ fn balance(
             ui.spacing_mut().item_spacing.x = 8.0;
             ui.add(a.icons.icon("shielded", p.muted, &p, 18.0));
             ui.label(txt(tr!("In the pool"), 13.0, Weight::Medium, p.muted));
-            // The app's one «Hide amounts», not a switch of this card's own (FEAT-0007).
+            // The app's one «Hide amounts», not a switch of this card's own.
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 crate::components::amount_toggle(ui, a, false);
             });
         });
         // Not read in this run: the store's last amount dim, or «—» — a 0 before the first read
-        // is not known (CS-4, as the Overview's pool tile, BUG-66).
+        // is not known (CS-4, as the Overview's pool tile).
         let amount = super::overview::pool_amount(duffs, pool.checked_at);
         let font = mono(36.0, Weight::Medium);
         match amount.known() {
@@ -461,13 +461,13 @@ fn balance(
                 );
             }
         }
-        // Mono sets Arabic letters apart («3 سجلات · آخر تحقق…», BUG-118): sans in Arabic.
+        // Mono sets Arabic letters apart («3 سجلات · آخر تحقق…»): sans in Arabic.
         ui.label(
             egui::RichText::new(crate::i18n::t(&pool_line(pool, now, advanced)))
                 .font(crate::theme::figures(12.0, Weight::Regular))
                 .color(p.muted),
         );
-        // BUG-240 r3 (B): a balance from an earlier pass, while the passes since keep failing,
+        // (B): a balance from an earlier pass, while the passes since keep failing,
         // says so under its «last checked» — not read as fresh.
         if let Some(stale) = stale_line(pool) {
             ui.label(
@@ -486,7 +486,7 @@ fn how(ui: &mut Ui, a: &mut Assets, width: f32, cell: &mut RowCell, advanced: bo
         ui.spacing_mut().item_spacing.y = 12.0;
         ui.label(semibold_txt(&p, tr!("How it works"), 15.0));
         for (icon, text) in HOW {
-            // FEAT-0049: at the simple level the pool unshields to Core; no Platform address.
+            // At the simple level the pool unshields to Core; no Platform address.
             let text = match (icon, advanced) {
                 ("unshield", false) => tr!("Unshield — return the money to your Core balance."),
                 ("unshield", true) => tr!(
@@ -521,7 +521,7 @@ impl ActionText {
         color: (Color32, Color32),
     ) -> Self {
         let left = 16.0 + crate::components::Tile::Row.side() + 12.0;
-        // 16 to the right edge, as on the left (FEAT-0034 item 5).
+        // 16 to the right edge, as on the left (item 5).
         let text_w = width - left - 16.0;
         // The lines are measured outside `fonts_mut`: `lines` takes the fonts itself.
         let laid = |text: &str, font: egui::FontId, color: Color32| {
@@ -542,7 +542,7 @@ impl ActionText {
 /// The quick actions of the pool with their titles and lines, for a test.
 #[cfg(all(test, demo_core, feature = "dev-tools"))]
 pub(crate) fn actions() -> impl Iterator<Item = (&'static str, &'static str)> {
-    // As the simple level draws them (FEAT-0049), the default.
+    // As the simple level draws them, the default.
     ACTIONS
         .iter()
         .map(|(icon, title, sub)| (*title, action_line(icon, sub, false)))
@@ -602,7 +602,7 @@ fn action(
     let painter = ui.painter();
     let title_h = words.title.size().y;
     // The title and its line stand on the tile's middle as one block, as the icon does: in a
-    // row as tall as its tallest tile a short one's words do not hug the top (designer's r1).
+    // row as tall as its tallest tile a short one's words do not hug the top (designer's).
     let top = rect.center().y - (title_h + 2.0 + words.sub.size().y) / 2.0;
     painter.galley(pos2(x, top), words.title, p.text);
     painter.galley(pos2(x, top + title_h + 2.0), words.sub, p.muted);
@@ -616,11 +616,10 @@ fn action(
 }
 
 /// 09 · Shield into the private pool: where from, how much, the fee, and the proof being built.
-/// «Shield» over the pool's screen, and over «Create an identity» for its first step
-/// (FEAT-0048 UC-2).
+/// «Shield» over the pool's screen, and over «Create an identity» for its first step.
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 pub(crate) fn shield_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolState) {
     crate::format::fill_suggested(&mut state.amount, &mut state.suggested);
@@ -634,13 +633,13 @@ pub(crate) fn shield_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &m
     let wallet = cx.wallet();
     let sources = shield_sources(wallet, cx.advanced());
     let fees = &wallet.fees;
-    // Core as sure as it is (BUG-80): «Not known yet» instead of a 0, and no «From … to …» to
+    // Core as sure as it is: «Not known yet» instead of a 0, and no «From … to …» to
     // measure an amount against a balance not known.
     let now = cx.now;
     let core = CardAmount::core(&wallet.balances);
     let core_unknown =
         |source: &ShieldSource| *source == ShieldSource::Core && core.known().is_none();
-    // Platform not read yet (BUG-91): «—», never a 0, and such a row cannot be chosen.
+    // Platform not read yet: «—», never a 0, and such a row cannot be chosen.
     let unread = |source: &ShieldSource| match source {
         ShieldSource::Credits => !wallet.balances.credits_read,
         ShieldSource::PlatformAddress => !wallet.balances.platform_address_read,
@@ -653,7 +652,7 @@ pub(crate) fn shield_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &m
     // What the middle planned, for the footer's button: whether it continues a stopped shield,
     // whether there is something to shield, how much and from where.
     let mut planned = None;
-    // BUG-249: the middle's reckoning for the summary: the costs, the source, a lock continued,
+    // The middle's reckoning for the summary: the costs, the source, a lock continued,
     // what is left and arrives, and whether the credits are checked.
     let mut costs = None;
     let shell = crate::components::Dialog::titled(
@@ -666,7 +665,7 @@ pub(crate) fn shield_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &m
     let closed = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
             let busy = state.progress.is_some();
-            // BUG-274: gone through — the answer and «Done», no form and no «Shield» for the
+            // Gone through — the answer and «Done», no form and no «Shield» for the
             // same move again (one rule for every dialog that pays).
             if matches!(result_of(&state.result, PoolMove::Shield), Some(Ok(()))) {
                 return match part {
@@ -684,25 +683,25 @@ pub(crate) fn shield_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &m
                     }
                 };
             }
-            // BUG-249: what is agreed to, pinned over the password: the fees, what is left and
+            // What is agreed to, pinned over the password: the fees, what is left and
             // what arrives.
             if part == Part::Summary {
                 if let Some((cost, source, resume, preview, checked)) = costs {
                     shield_cost_lines(ui, &p, &cost, &source, resume, preview, checked);
                 }
-                // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+                // FR-7: the large-spend tick with what it agrees to.
                 state.flow.password.summary_tick(ui, &p);
                 return false;
             }
             if part == Part::Footer {
-                // The footer (BUG-122): the password and the buttons, always in the window.
+                // The footer: the password and the buttons, always in the window.
                 let Some((resume, can, amount, source)) = planned else {
                     return false;
                 };
                 let mut close = false;
                 let ask = password_asked(cx.snap) && !busy;
                 let entered = state.flow.password.field(ui, &p, "shield-password", ask);
-                // BUG-177: a shield just done is not offered again on the same amount: a new
+                // A shield just done is not offered again on the same amount: a new
                 // amount typed starts the next one (`forget_success`).
                 let done = matches!(result_of(&state.result, PoolMove::Shield), Some(Ok(())));
                 let ready = !busy && !done && can && state.flow.password.ready(ask);
@@ -732,7 +731,7 @@ pub(crate) fn shield_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &m
                         state.continuing = resume;
                         state.progress = Some(0.0);
                         state.result = None;
-                        // BUG-318: what it was signed with, kept while it runs.
+                        // What it was signed with, kept while it runs.
                         let preview = costs.and_then(|c| c.3);
                         state.signed = Some((preview.map(|(l, _)| l), preview.map(|(_, a)| a)));
                     }
@@ -750,7 +749,7 @@ pub(crate) fn shield_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &m
             if *source == ShieldSource::Core {
                 crate::screens::stale_core_line(ui, &p, &sync);
             }
-            // A move running or just done has its coins gone already (BUG-101): its typed amount
+            // A move running or just done has its coins gone already: its typed amount
             // is not measured against what is left, and a lock the core remembers for it is
             // not a stopped shield.
             let judged = can_judge(busy, result_of(&state.result, PoolMove::Shield));
@@ -798,11 +797,11 @@ pub(crate) fn shield_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &m
                 && !busy
                 && crate::screens::lock_refused_line(ui, &p, fees, amount);
             let preview = preview.filter(|_| !lock_refused);
-            // BUG-318: while it runs, what was signed — not the source's balance, which has
+            // While it runs, what was signed — not the source's balance, which has
             // dropped by the move already.
             let preview =
                 signed_while_running(state, PoolMove::Shield).map_or(preview, |s| s.0.zip(s.1));
-            // From credits not checked in this run, what is left is not said (BUG-116).
+            // From credits not checked in this run, what is left is not said.
             let checked = wallet.balances.credits_checked;
             costs = Some((cost, *source, resume, preview, checked));
             if let Some(fraction) = state.progress {
@@ -850,7 +849,7 @@ fn shield_source_rows(
         ui.spacing_mut().item_spacing.y = 8.0;
         ui.horizontal(|ui| {
             field_label(ui, &p, tr!("From"));
-            // The app's one «Hide amounts», at the sources (BUG-73).
+            // The app's one «Hide amounts», at the sources.
             crate::components::amount_toggle(ui, a, true);
         });
         let value = shown(source, *balance);
@@ -896,10 +895,10 @@ fn mixed_spendable(w: &Wallet) -> Duffs {
 /// UC-8: «Shield» from fully mixed coins (R-M2, R-M3): the amount, «Exactly from denominations»
 /// with «Take», the plan (the coins, the Core fee, «exactly, no excess» or what more goes into
 /// the pool, with its yes above 0.01), what arrives; then `Spend::ShieldFromMixed`. Done, its
-/// answer and «Done» (BUG-274).
+/// answer and «Done».
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 fn shield_mixed_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolState) {
     use crate::screens::mixed_lock::{self, POOL};
@@ -1227,7 +1226,7 @@ fn unshield_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolSt
         i.name()
             .map_or_else(|| "identity".to_string(), |n| format!("@{n}"))
     });
-    // FEAT-0049: Core first and by default; the Platform address only at the advanced level;
+    // Core first and by default; the Platform address only at the advanced level;
     // the identity's credits when there is an identity.
     let advanced = cx.advanced();
     let to = match state.unshield_to {
@@ -1238,9 +1237,9 @@ fn unshield_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolSt
     let fee = unshield_fee(&wallet.fees, to);
     // What the middle reckoned, for the footer's button: whether the amount fits, and which.
     let mut planned = None;
-    // BUG-249: what is left in the pool after, as the middle reckoned it, for the summary.
+    // What is left in the pool after, as the middle reckoned it, for the summary.
     let mut left_text = "—".to_string();
-    // BUG-318: and as a figure, for what the move is signed with.
+    // And as a figure, for what the move is signed with.
     let mut left_now: Option<Duffs> = None;
     let closed = crate::components::Dialog::titled(
         "unshield-dialog",
@@ -1252,19 +1251,19 @@ fn unshield_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolSt
     .show(ui, a, |ui, a, part| {
         let p = a.p;
         let busy = state.progress.is_some();
-        // BUG-274: gone through — the answer and «Done», no form and no «Unshield» for the
+        // Gone through — the answer and «Done», no form and no «Unshield» for the
         // same move again (one rule for every dialog that pays).
         if matches!(result_of(&state.result, PoolMove::Unshield), Some(Ok(()))) {
             return unshield_done(ui, a, part, to);
         }
-        // BUG-249: what is agreed to, pinned over the password: the fee and what is left in
+        // What is agreed to, pinned over the password: the fee and what is left in
         // the pool.
         if part == Part::Summary {
             unshield_summary(ui, a, state, fee, &left_text);
             return false;
         }
         if part == Part::Footer {
-            // The footer (BUG-122): the password and the buttons, always in the window.
+            // The footer: the password and the buttons, always in the window.
             let Some((fits, amount)) = planned else {
                 return false;
             };
@@ -1289,7 +1288,7 @@ fn unshield_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolSt
         });
         let amount = crate::format::parse_amount(&state.unshield_amount).filter(|d| *d > 0);
         let left = amount.map(|d| crate::format::left_after(balance, d, fee));
-        // BUG-318: while it runs, what was signed — the pool's balance has dropped already.
+        // While it runs, what was signed — the pool's balance has dropped already.
         let left = signed_while_running(state, PoolMove::Unshield).map_or(left, |s| s.0);
         left_now = left;
         ui.vertical(|ui| {
@@ -1319,13 +1318,13 @@ fn unshielded(to: UnshieldTo) -> &'static str {
     }
 }
 
-/// Whether a typed amount is measured against the balance (BUG-101): not while the move runs nor
+/// Whether a typed amount is measured against the balance: not while the move runs nor
 /// after it succeeded, when the balance is what it left behind.
 fn can_judge(busy: bool, result: Option<&Result<(), CoreError>>) -> bool {
     !busy && !matches!(result, Some(Ok(())))
 }
 
-/// BUG-318 (BUG-186's rule for every summary): the figures `move_` was signed with, while it
+/// ('S rule for every summary): the figures `move_` was signed with, while it
 /// runs; none otherwise — and then they are forgotten, so the next move is reckoned afresh.
 fn signed_while_running(
     state: &mut PoolState,
@@ -1351,7 +1350,7 @@ fn forget_success(
 }
 
 /// What "Unshield" costs: into the identity's credits a top-up from the pool, to the Platform
-/// address an unshield, to Core a withdrawal (FEAT-0049).
+/// address an unshield, to Core a withdrawal.
 pub(crate) fn unshield_fee(fees: &Fees, to: UnshieldTo) -> Duffs {
     match to {
         UnshieldTo::Identity => fees.pool_top_up,
@@ -1373,7 +1372,7 @@ fn address_dialog(ui: &mut Ui, a: &mut Assets, state: &mut PoolState, address: &
             if part == Part::Footer {
                 let mut close = false;
                 // Copied like any address (wiped later), with "Copied" for a moment
-                // (BUG-39 №1).
+                // (№1).
                 let copy_id = egui::Id::new("pool-address-copy");
                 let label = if crate::clipboard::just_copied(ui.ctx(), copy_id) {
                     tr!("Copied")
@@ -1653,20 +1652,20 @@ pub(crate) mod tests {
     }
 }
 
-/// Why the pool could not be read, by the kind of its scan's failure (BUG-240 r2).
+/// Why the pool could not be read, by the kind of its scan's failure.
 fn failing_words(kind: &str) -> &'static str {
     match kind {
         "timeout" => tr!("Platform did not answer in time"),
         "network" => tr!("no connection to Platform"),
         "proof" => tr!("Platform's answer did not check out"),
         "not_ready" | "quorum_wait" => tr!("the network is still syncing"),
-        // BUG-240 r4: Platform's nodes answering from a few blocks behind, again and again.
+        // Platform's nodes answering from a few blocks behind, again and again.
         "stale_node" => tr!("Platform's servers are lagging behind"),
         _ => tr!("an error on Platform"),
     }
 }
 
-/// «Could not read the pool», by the kind of its scan's failure (BUG-240 r2).
+/// «Could not read the pool», by the kind of its scan's failure.
 fn could_not_read(kind: &str) -> String {
     format!(
         tr!("Could not read the pool: {}. We'll try again later"),
@@ -1674,7 +1673,7 @@ fn could_not_read(kind: &str) -> String {
     )
 }
 
-/// BUG-240 r3 (B): under a balance known from an earlier pass, whether the passes since keep
+/// (B): under a balance known from an earlier pass, whether the passes since keep
 /// failing (the core says so after three in a row).
 fn stale_line(pool: &evolite_api::Pool) -> Option<String> {
     pool.checked_at?;
@@ -1688,14 +1687,14 @@ fn pool_line(
     advanced: bool,
 ) -> String {
     match pool.checked_at {
-        // FEAT-0049: the notes count (an Orchard term) is the advanced level's.
+        // The notes count (an Orchard term) is the advanced level's.
         Some(at) if advanced => format!(
             tr!("{} · last checked {}"),
             notes(pool.notes),
             text::when(at, now)
         ),
         Some(at) => format!(tr!("Last checked {}"), text::when(at, now)),
-        // BUG-240 r2 (3): not «reading» for ever when the reads keep failing.
+        // (3): Not «reading» for ever when the reads keep failing.
         None if pool.failing.is_some() => {
             could_not_read(pool.failing.as_deref().unwrap_or_default())
         }
@@ -1716,7 +1715,7 @@ fn pool_line(
 mod pool_line_tests {
     use super::*;
 
-    /// BUG-240 r2 (3): a pool not known whose reads keep failing says so, by kind — not
+    /// (3): A pool not known whose reads keep failing says so, by kind — not
     /// «reading the pool» for ever.
     #[test]
     fn a_pool_that_cannot_be_read_says_why() {
@@ -1735,7 +1734,7 @@ mod pool_line_tests {
         assert_eq!(stale_line(&pool), None, "said once, in the line itself");
     }
 
-    /// BUG-240 r3 (B), QA batch 43: a balance from an earlier pass whose passes since keep
+    /// (B),: a balance from an earlier pass whose passes since keep
     /// failing keeps its «last checked» and says it could not be read under it; while they
     /// go through, nothing more.
     #[test]
@@ -1780,7 +1779,7 @@ mod pool_line_tests {
         assert!(pool_line(&pool, now, true).starts_with("Reading the pool"));
     }
 
-    /// TECH-price-check AC-T2: what the journal records as promised is what this screen shows.
+    /// AC-T2: what the journal records as promised is what this screen shows.
     #[test]
     fn the_price_on_record_is_the_one_the_pool_screen_shows() {
         use super::tests::fees;

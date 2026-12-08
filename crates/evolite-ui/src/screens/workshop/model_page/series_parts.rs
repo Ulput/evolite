@@ -20,7 +20,7 @@ pub(super) struct Window {
     pub(super) why: Option<String>,
     /// The planned copies' numbers.
     pub(super) serials: Vec<u32>,
-    /// BUG-349: something to plan typed and its plan not here yet.
+    /// Something to plan typed and its plan not here yet.
     pub(super) counting: bool,
     /// The copies for sale by price, cheapest first.
     pub(super) by_price: BTreeMap<Duffs, Vec<u32>>,
@@ -30,11 +30,11 @@ pub(super) struct Window {
     pub(super) which_count: u32,
     /// The identity's shown name.
     pub(super) who: String,
-    /// BUG-318: the credits the window was signed with.
+    /// The credits the window was signed with.
     pub(super) held_credits: crate::components::Credits,
 }
 
-/// BUG-266: «wait for the sync» is not the last word: asked again a moment later. Asks the core
+/// «Wait for the sync» is not the last word: asked again a moment later. Asks the core
 /// for the plan of what is typed once it has rested [`SETTLE_SECS`].
 pub(super) fn plan_again(ui: &mut Ui, cx: &mut Ctx, form: &mut SeriesForm, now: f64) {
     let answer = super::super::not_synced(form.planned());
@@ -96,7 +96,7 @@ pub(super) fn under(
         )),
         (Action::Sell, Some((serial, _))) => Some(format!(tr!("“{}” · No. {}"), name, serial)),
         _ => match form.action {
-            // W9 r1: the free ones not read yet — not «free 0».
+            // W9: the free ones not read yet — not «free 0».
             Action::Sell => Some(match have.free {
                 Some(free) => format!(tr!("“{}” · free {}"), name, crate::format::count(free)),
                 None => format!("“{name}”"),
@@ -154,9 +154,9 @@ pub(super) fn signed(
             )
         }
         (_, Some(Err(e)), _) => (0, None, None, Some(crate::text::error_text(e))),
-        // BUG-259: the plan of what is typed not here yet — the button says the number typed,
+        // The plan of what is typed not here yet — the button says the number typed,
         // not «0» until the field loses focus.
-        // BUG-352 r1: a change of price counts its row's copies — not «Sign and change 0».
+        // A change of price counts its row's copies — not «Sign and change 0».
         _ => {
             let count = match form.action {
                 Action::Reprice { from } => by_price.get(&from).map_or(0, |s| s.len() as u32),
@@ -222,11 +222,11 @@ pub(super) fn summary(ui: &mut Ui, a: &mut Assets, form: &mut SeriesForm, w: &Wi
             ui,
             &p,
             &format!("{records_words} × ≈ {}", crate::format::amount(per_write)),
-            // BUG-259: the margin's estimate — «at most».
+            // The margin's estimate — «at most».
             &super::super::at_most(Some(total), false),
             value.clone(),
         ),
-        // BUG-349: the typed count's records, their fee «Calculating…».
+        // The typed count's records, their fee «Calculating…».
         None if w.counting => kv_row_fit(
             ui,
             &p,
@@ -246,7 +246,7 @@ pub(super) fn summary(ui: &mut Ui, a: &mut Assets, form: &mut SeriesForm, w: &Wi
                 12.0,
             ));
         }
-        // FEAT-0057 П3 (R-3.1): the one line «Credits: now › after» for the series.
+        // П3 (R-3.1): the one line «Credits: now › after» for the series.
         crate::components::credits_after(
             ui,
             a,
@@ -444,7 +444,7 @@ fn give_or_issue_fields(
     } else if let Some(words) = serials_words(form.action == Action::Give, &w.serials) {
         ui.label(muted_txt(&p, &words, 12.0));
     } else if w.counting {
-        // BUG-349: the numbers' line has its place while they are counted.
+        // The numbers' line has its place while they are counted.
         ui.label(muted_txt(&p, "", 12.0));
     }
 }
@@ -470,7 +470,7 @@ fn sell_fields(ui: &mut Ui, a: &mut Assets, form: &mut SeriesForm, have: &Have, 
             ui,
             &p,
             tr!("You put up"),
-            // Batch 74: its own key — a bare «{} at {}» took «1 for sale at …» of
+            // its own key — a bare «{} at {}» took «1 for sale at …» of
             // the Collection's line when it was translated piece by piece.
             &crate::text::plural_in(count, tr!("{} copy at {}"), tr!("{} copies at {}")).replacen(
                 "{}",

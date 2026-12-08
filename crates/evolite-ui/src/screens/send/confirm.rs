@@ -6,7 +6,7 @@ use crate::components::{danger_txt, muted_txt, primary_if};
 use crate::format::{Precision, amount_as};
 
 /// How long the last look waits for the core's answer to its password before closing all the same
-/// (BUG-92). The check is quick; a right password is answered only once the network has the
+/// The check is quick; a right password is answered only once the network has the
 /// payment, and the form must be free meanwhile. A later refusal comes into view on the form.
 pub(super) const SIGNING_HOLD: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -41,16 +41,16 @@ pub(super) fn confirm(
     ),
     ask_password: bool,
 ) {
-    // Chosen coins (FEAT-0013): what the payment takes from them; one gone since — said, and
+    // Chosen coins: what the payment takes from them; one gone since — said, and
     // nothing signed (R-6, R-10).
     let coins_gone = form.coins.gone(&form.coins.chosen.clone());
     let coin_plan = coin_plan.and_then(Result::ok);
     let to = form.recipient.trim().to_string();
-    // From «Mixed» (FEAT-0030): the core's plan for this amount — its fee, its excess and whether
+    // From «Mixed»: the core's plan for this amount — its fee, its excess and whether
     // the person must agree to it — or its refusal (P4).
     let mixed_quote = form.mixed.quote_for(&to, amount).cloned();
     let mut all = sources(cx.wallet(), &to, amount);
-    // FEAT-0040 (R-7): the same rate as the form, shown and signed.
+    // (R-7): the same rate as the form, shown and signed.
     let fee_rate = super::fee::rate(cx, form, &to);
     super::fee::rate_core(&mut all, fee_rate, &cx.wallet().fees);
     apply_quote(&mut all, usable(mixed_quote.as_ref()));
@@ -58,7 +58,7 @@ pub(super) fn confirm(
     let from_mixed = source.source == Source::Mixed;
     let mixed = usable(mixed_quote.as_ref()).filter(|_| from_mixed).cloned();
     let mixed_refused = refused(mixed_quote.as_ref()).filter(|_| from_mixed);
-    // FEAT-0004 FR-7 (AC-T7): the payment as it would be signed, for the tick — by the very
+    // FR-7 (AC-T7): the payment as it would be signed, for the tick — by the very
     // function the core refuses by; another amount takes the tick off.
     let preview = spend_preview(source, &to, amount, mixed.as_ref());
     let large = crate::components::large_spend(cx.snap, &preview);
@@ -96,16 +96,16 @@ pub(super) fn confirm(
         address: &address,
     };
     let mut send_now = false;
-    // FEAT-0030 P2: the tick that agrees to the excess, drawn in the summary, read by the button.
+    // P2: the tick that agrees to the excess, drawn in the summary, read by the button.
     let mut agreed = true;
     let closed =
         crate::components::Dialog::titled("send-confirm", "send", tr!("Check the payment"), 420.0)
             .summary()
             .show(ui, a, |ui, a, part| {
                 ui.spacing_mut().item_spacing.y = 14.0;
-                // BUG-249: what is agreed to, pinned over the password: the amount, the fee and the
-                // total, that it cannot be undone, and the ticks the button waits for (FEAT-0004
-                // FR-7, FEAT-0030 P2) — read before the button.
+                // What is agreed to, pinned over the password: the amount, the fee and the
+                // total, that it cannot be undone, and the ticks the button waits for (
+                // FR-7, P2) — read before the button.
                 if part == Part::Summary {
                     summary(
                         ui,
@@ -194,7 +194,7 @@ fn spend_preview(
 /// repeat.
 fn repeat_of(cx: &Ctx, form: &SendForm, to: &str, amount: Duffs, fee: Duffs) -> Option<String> {
     similar_payment(&cx.wallet().activity, to, amount, fee, cx.now.timestamp())
-        // Once signed the payment is in the history itself: it is no repeat of itself (BUG-92 r1).
+        // Once signed the payment is in the history itself: it is no repeat of itself.
         .filter(|_| form.signing.is_none())
         .map(|act| crate::text::when(act.at, cx.now))
 }
@@ -211,8 +211,8 @@ fn lookalike_of(cx: &Ctx, to: &str) -> Option<String> {
     crate::text::lookalike(to, known).map(str::to_owned)
 }
 
-/// The ticks under the summary that the button waits for: the large spend (FEAT-0004 FR-7),
-/// and the excess from «Mixed» agreed to (FEAT-0030 P2). Returns whether the excess is agreed.
+/// The ticks under the summary that the button waits for: the large spend (FR-7),
+/// the excess from «Mixed» agreed to (P2). Returns whether the excess is agreed.
 fn summary_ticks(
     ui: &mut Ui,
     a: &mut Assets,
@@ -269,7 +269,7 @@ fn confirm_footer(
     let mut close = false;
     crate::components::button_row_spend(ui, |ui| {
         // It is with the core: nothing to cancel any more, only its answer to wait
-        // for. With an excess the way back is to the amount (FEAT-0030).
+        // for. With an excess the way back is to the amount.
         let back = if change_amount {
             tr!("Change the amount")
         } else {
@@ -278,13 +278,13 @@ fn confirm_footer(
         if !signing && button(ui, a, back, ButtonKind::Ghost, None).clicked() {
             close = true;
         }
-        // FEAT-0004 B: not while the wallet's password is paused.
+        // B: not while the wallet's password is paused.
         let paused = ask_password && crate::components::spend_pause(ui.ctx()).paused();
         let ready = !signing
             && !paused
             && (form.large.is_none() || form.large_ticked)
             && (!ask_password || !form.password.is_empty())
-            // BUG-261 r1: a contact from «Mixed» too — only to the address shown.
+            // A contact from «Mixed» too — only to the address shown.
             && (!(from_core || (from_mixed && to.starts_with('@'))) || address.is_some())
             && coins_kept
             && mixed_ready;
@@ -303,7 +303,7 @@ fn confirm_footer(
             *send_now = true;
             // With a password its answer decides, when it can only be this
             // payment's: `Event::Sent` says not whose it is, so with another still
-            // unanswered the dialog closes and the answers go to the form (BUG-92 r1).
+            // unanswered the dialog closes and the answers go to the form.
             close = !ask_password || form.waiting > 0;
         }
     });
@@ -340,7 +340,7 @@ fn confirm_body(ui: &mut Ui, a: &mut Assets, cx: &Ctx, form: &SendForm, body: Co
             form.coins.chosen.len()
         ),
         Some(plan) => format!(tr!("Core · {} coins"), plan.taken),
-        // «Mixed · 2 coins» (FEAT-0030 P1).
+        // «Mixed · 2 coins» (P1).
         None if from_mixed => super::mixed::summary_from(mixed),
         None => format!(
             "{} · {}",
@@ -374,7 +374,7 @@ fn confirm_body(ui: &mut Ui, a: &mut Assets, cx: &Ctx, form: &SendForm, body: Co
     if let Some(note) = form.note_shown() {
         confirm_note(ui, a, &note, form.note_from_link());
     }
-    // From the Platform addresses: public, unlike the pool (FEAT-0015 R-10, frame 7).
+    // From the Platform addresses: public, unlike the pool (R-10, frame 7).
     if source.source == Source::PlatformAddress {
         crate::components::notice(
             ui,
@@ -406,7 +406,7 @@ struct LastLook<'a> {
     resolved: &'a Option<ResolvedName>,
     lookalike: &'a Option<String>,
     from_core: bool,
-    /// BUG-261: from «Mixed» — a contact is paid to their Core address for you (DIP-15),
+    /// From «Mixed» — a contact is paid to their Core address for you (DIP-15),
     /// reserved only once it is signed for, so no address is shown before.
     from_mixed: bool,
     address: &'a Option<String>,
@@ -456,13 +456,13 @@ fn recipient_lines(ui: &mut Ui, p: &crate::theme::Palette, form: &SendForm, look
         ui.spacing_mut().item_spacing.y = 6.0;
         field_label(ui, p, tr!("Recipient"));
         // A name as it is; an address solid, as Dash writes it, in Mono Medium and
-        // one colour (FEAT-0035, the designer: no heavier ends).
+        // one colour (the designer: no heavier ends).
         if to.starts_with('@') {
             let who = match resolved.as_ref().and_then(|n| n.display.as_deref()) {
                 Some(display) => format!("{to} · {display}"),
                 None => to.clone(),
             };
-            // A name and a display name are words: Inter SemiBold (the designer, BUG-154); an
+            // A name and a display name are words: Inter SemiBold (the designer); an
             // id in them would still be in mono (`txt`).
             ui.add(crate::components::para(
                 &who,
@@ -489,7 +489,7 @@ fn recipient_lines(ui: &mut Ui, p: &crate::theme::Palette, form: &SendForm, look
         if let Some(similar) = &lookalike {
             lookalike_warning(ui, p, to, similar);
         }
-        // BUG-261 A1: a contact from «Mixed» — where the money goes, said without an address.
+        // A1: a contact from «Mixed» — where the money goes, said without an address.
         if from_mixed && let Some(label) = to.strip_prefix('@') {
             ui.add(crate::components::muted_para(
                 p,
@@ -497,10 +497,10 @@ fn recipient_lines(ui: &mut Ui, p: &crate::theme::Palette, form: &SendForm, look
                 12.0,
             ));
         }
-        // BUG-261 r1: a contact from «Mixed» is paid to the address shown, as from Core.
+        // A contact from «Mixed» is paid to the address shown, as from Core.
         if from_core || (from_mixed && to.starts_with('@')) {
             match (&address, &form.preview) {
-                // The recipient's own address is above already (FEAT-0035, the designer):
+                // The recipient's own address is above already (the designer):
                 // only a contact's, from its key, is said here.
                 (Some(address), _) if *address != *to => {
                     // A contact (by name or id) is paid to an address of its key.
@@ -508,7 +508,7 @@ fn recipient_lines(ui: &mut Ui, p: &crate::theme::Palette, form: &SendForm, look
                         tr!("to an address from the contact's key: {address}"),
                         address = address
                     );
-                    // Words in Inter, the address in them in mono (`with_ids`, BUG-154).
+                    // Words in Inter, the address in them in mono (`with_ids`).
                     ui.add(crate::components::muted_para(p, &line, 12.0));
                 }
                 (Some(_), _) => {}
@@ -535,7 +535,7 @@ fn recipient_lines(ui: &mut Ui, p: &crate::theme::Palette, form: &SendForm, look
 
 /// What the last look says of the fee: its label, the fee and the total. `about`: Platform meters
 /// credits with no cap and a transfer cannot set a maximum, so their fee is an estimate; a Core
-/// fee is known before signing and is "at most" (BUG-108 r1).
+/// fee is known before signing and is "at most".
 pub(super) fn fee_lines(amount: Duffs, fee: Duffs, about: bool) -> FeeLines {
     let dash = crate::format::amount;
     let total = amount.saturating_add(fee);
@@ -591,7 +591,7 @@ fn amount_lines(
     kv_row(ui, p, tr!("In total"), &total, value);
 }
 
-/// [`amount_lines`] of a payment from «Mixed» (FEAT-0030 P1): the amount, the network's fee
+/// [`amount_lines`] of a payment from «Mixed» (P1): the amount, the network's fee
 /// alone, and in total everything the coins give — the excess with it, said in its block.
 fn mixed_amount_lines(
     ui: &mut Ui,
@@ -656,7 +656,7 @@ fn coin_amount_lines(
     kv_row(ui, &p, tr!("In total"), &total, value);
 }
 
-/// An address solid (FEAT-0035), in one `weight` and one colour (the designer, 2026-11-11: no
+/// An address solid, in one `weight` and one colour (the designer, 2026-11-11: no
 /// heavier ends); the characters at `marked` underlined, and in `colors.1` when given. It stays
 /// whole on its line and breaks by characters only when longer than the line (egui wraps a
 /// word longer than the row inside it). Left to right in every language: never mirrored.
@@ -717,7 +717,7 @@ pub(super) fn lookalike_spoken(similar: &str) -> String {
     ))
 }
 
-/// «Careful: this address only looks like …» (FEAT-0035): the earlier address solid, the
+/// «Careful: this address only looks like …»: the earlier address solid, the
 /// characters where it differs from the recipient's underlined. A screen reader hears the
 /// sentence, the recipient's address and where they differ, not the colours.
 fn lookalike_warning(ui: &mut Ui, p: &crate::theme::Palette, to: &str, similar: &str) {
@@ -757,7 +757,7 @@ fn lookalike_warning(ui: &mut Ui, p: &crate::theme::Palette, to: &str, similar: 
         }
         job
     };
-    // In Arabic broken in reading order first (BUG-119), each line measured as it is drawn,
+    // In Arabic broken in reading order first, each line measured as it is drawn,
     // the address in mono; any other text is `t` of it, wrapped by egui as before.
     let sentence = crate::components::lines_measured(
         &logical,
@@ -767,7 +767,7 @@ fn lookalike_warning(ui: &mut Ui, p: &crate::theme::Palette, to: &str, similar: 
     );
     let resp = ui.add(egui::Label::new(job_of(&sentence)).wrap());
     // For a screen reader the sentence in reading order (`spoken`), not as drawn: `t` has
-    // Arabic in visual order, which would be read backwards (r1 Should 1).
+    // Arabic in visual order, which would be read backwards (r1).
     let said = format!(
         "{} · {to} · {}",
         lookalike_spoken(similar),
@@ -797,7 +797,7 @@ pub(super) fn password_field(ui: &mut Ui, a: &mut Assets, form: &mut SendForm) {
         if std::mem::take(&mut form.refocus_password) {
             field.request_focus();
         }
-        // FEAT-0004 B (AC-T3): the wallet's pause, as on the unlock screen.
+        // B (AC-T3): the wallet's pause, as on the unlock screen.
         let gate = crate::components::spend_pause(ui.ctx());
         if let Some(secs) = gate.left {
             crate::screens::pause::plate_plain(ui, *p, secs, gate.end.unwrap_or_default());
@@ -810,7 +810,7 @@ pub(super) fn password_field(ui: &mut Ui, a: &mut Assets, form: &mut SendForm) {
                     12.0,
                 ));
             }
-            // FEAT-0004: the warning before a pause and the line after one, as on the unlock
+            // The warning before a pause and the line after one, as on the unlock
             // screen.
             crate::components::secret_password::tries_lines(ui, a, gate.wrong_tries);
         }
@@ -823,7 +823,7 @@ impl SendForm {
     pub(super) fn let_go_of_payment(&mut self) {
         self.signed = std::mem::take(&mut self.amount);
         // «Max» goes with it: left on, it would fill the field again from the balance the
-        // payment is leaving, and «more than there is» once that balance drops (QA pass 21).
+        // payment is leaving, and «more than there is» once that balance drops.
         self.signed_max = std::mem::take(&mut self.max);
         // And its note, which is this payment's only.
         self.signed_note = std::mem::take(&mut self.note);
@@ -848,7 +848,7 @@ fn sign_and_send(
     (amount, rate): (Duffs, Option<&super::currency::Rate>),
     ask_password: bool,
 ) {
-    // FEAT-0040: the rate the last look showed (none: the normal one).
+    // The rate the last look showed (none: the normal one).
     let fee_rate = super::fee::rate(cx, form, &to);
     // R-7 (AC-T-F4): the fee «at most» the last look showed, at its rate — the coins' plan
     // when coins are chosen, else Core's (the architect: always, from Core).
@@ -871,7 +871,7 @@ fn sign_and_send(
     form.last_payment += 1;
     cx.send(Command::Spend {
         op: Spend::Send {
-            // The coins chosen, «Max» spending them all (FEAT-0013); none: the wallet chooses.
+            // The coins chosen, «Max» spending them all; none: the wallet chooses.
             coins: form.coins.choice(form.max),
             fee_rate,
             fee_shown,
@@ -890,12 +890,12 @@ fn sign_and_send(
     form.large_ticked = false;
     form.waiting += 1;
     form.let_go_of_payment();
-    // A wrong password is said here, at its field (BUG-92): the dialog waits for the answer.
+    // A wrong password is said here, at its field: the dialog waits for the answer.
     form.signing = (ask_password && form.waiting == 1).then(std::time::Instant::now);
     form.password_wrong = false;
 }
 
-/// BUG-249: the review's summary, pinned over the password: the amount, the fee and the total as
+/// The review's summary, pinned over the password: the amount, the fee and the total as
 /// the source counts them (coins, «Mixed» with its excess or its refusal, credits), and that it
 /// cannot be undone.
 #[allow(clippy::type_complexity)]
@@ -914,7 +914,7 @@ fn summary(
     let p = a.p;
     match coin_plan {
         Some(plan) => coin_amount_lines(ui, a, form, (amount, plan), rate),
-        // FEAT-0030: the network's fee alone, the excess in its own block, «In total»
+        // The network's fee alone, the excess in its own block, «In total»
         // everything the coins give (P1, P2); the core's refusal instead (P4).
         None if from_mixed => match (mixed, mixed_refused) {
             (_, Some(refused)) => {
@@ -941,7 +941,7 @@ fn summary(
             rate,
         ),
     }
-    // FEAT-0040 (R-7): the rate it is signed at, in words and digits; R-3a: a fee over the
+    // (R-7): the rate it is signed at, in words and digits; R-3a: a fee over the
     // payment is said (one zero too many), not refused.
     if let Some(fee_rate) = fee_rate.filter(|_| source.source == Source::Core) {
         ui.label(muted_txt(&p, &super::fee::shown(fee_rate), 12.0));

@@ -251,7 +251,7 @@ mod tests {
     use super::*;
 
     /// The deadline of the tests that check what the search finds: a loaded machine and a debug
-    /// build are slow, and running out of time is not what they check (batch 65 was red on it).
+    /// build are slow, and running out of time is not what they check (was red on it).
     /// The cap itself: [`noise_does_not_fit_and_says_so_in_time`], [`out_of_time_says_so`].
     const ROOMY: Duration = Duration::from_secs(120);
 
@@ -404,7 +404,7 @@ mod tests {
         );
     }
 
-    /// Batch 65: past the deadline with no copy yet, the answer is «out of time», not «does not
+    /// past the deadline with no copy yet, the answer is «out of time», not «does not
     /// fit» — the picture may well fit on a machine that is less busy.
     #[test]
     fn out_of_time_says_so() {

@@ -1,4 +1,4 @@
-//! A QR code from a picture (FEAT-0006): the clipboard, a file chosen or dropped. Everything
+//! A QR code from a picture: the clipboard, a file chosen or dropped. Everything
 //! happens off the frame, on a thread of its own, in memory: the pixels and the text read are
 //! never written to disk or to the journal, which gets only that a code was read and its kind
 //! (FR-6, AC-T6). What is read goes into a field as if pasted; the field's checks do the rest.

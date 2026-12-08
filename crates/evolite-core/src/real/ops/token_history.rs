@@ -165,11 +165,11 @@ pub(in crate::real) fn entry_of_issuer(
     entry
 }
 
-/// How often a token's issuer actions are read for one identity (T-3.10 review r1, should 1).
+/// How often a token's issuer actions are read for one identity (T-3.10 review).
 pub(in crate::real) const ISSUER_EVERY: Duration = Duration::from_secs(5 * 60);
 
 /// The kinds of issuer action `me` has some right to — alone or with a group — on a token by its
-/// rules (`config`, of the kept contract: this reads history, it signs nothing, review r1): only
+/// rules (`config`, of the kept contract: this reads history, it signs nothing, review): only
 /// those are asked of TokenHistory, and none at all without a right. Settings: when `me` may
 /// change a setting's value or who may.
 pub(in crate::real) fn issuer_kinds(
@@ -242,12 +242,12 @@ pub(in crate::real) fn entry_of_change(
     entry
 }
 
-/// The states of files that did not read, kept for this run (review r1, should 2).
+/// The states of files that did not read, kept for this run (review).
 static UNREADABLE: Mutex<BTreeMap<PathBuf, State>> = Mutex::new(BTreeMap::new());
 
 /// The state, and whether its file may be written. A file that does not read is left as it is
 /// and the history goes on from a state in memory for this run, as `lock-status.json` does
-/// (review r1, should 2): balances are noted from the first read, pages start from the newest.
+/// (review): balances are noted from the first read, pages start from the newest.
 pub(in crate::real) fn load(path: &Path) -> (State, bool) {
     let mut kept = UNREADABLE.lock().unwrap_or_else(|e| e.into_inner());
     match State::load(path) {
@@ -280,7 +280,7 @@ fn keep(path: &Path, state: State, writable: bool) {
 }
 
 /// A page to read after a balance moved, and the balance to note once it was read: noted before,
-/// a page that failed would never be asked again (review r1, should 1).
+/// a page that failed would never be asked again (review).
 pub(in crate::real) type Page = (TokenMeta, Side, Balance);
 
 /// After a proved read of `balances` (token id → units) of `identity`: notes each, and asks for
@@ -487,7 +487,7 @@ async fn after_facts_from(
         .await
         {
             // The balance is noted once its page is read; until then the next read of the
-            // balances sees it moved and asks again (review r1, should 1).
+            // balances sees it moved and asks again (review).
             Ok(_) => state.set_balance(identity, &meta.token_id, balance),
             Err(e) => crate::diag::platform_failed("token_history", &e),
         }
@@ -531,7 +531,7 @@ pub(in crate::real) async fn read_asked(
             }
             // T-3.10: what this identity did as the issuer, here or on another device — a kind
             // at a time, so one refused does not hide the others; only the kinds it has a right
-            // to, and not more often than every 5 minutes (review r1, should 1).
+            // to, and not more often than every 5 minutes (review).
             // default-ok: no issuer rights, or not due: no kinds to read
             let kinds = issuer.get(&meta.token_id).cloned().unwrap_or_default();
             if kinds.is_empty() {
@@ -779,7 +779,7 @@ mod tests {
         [("TOK".to_owned(), units)]
     }
 
-    /// Review r1, should 1: a page that failed leaves the last balance as it was, so the next
+    /// A page that failed leaves the last balance as it was, so the next
     /// read of the balances sees it moved again and asks again; the transfer is not lost.
     #[tokio::test]
     async fn a_page_that_failed_is_asked_again() {
@@ -805,7 +805,7 @@ mod tests {
         assert_eq!(units(&path), Some(150));
     }
 
-    /// Review r1, should 2: a state file that does not read turns nothing off. It is left byte
+    /// A state file that does not read turns nothing off. It is left byte
     /// for byte, and the history goes on from a state in memory.
     #[tokio::test]
     async fn a_broken_file_is_left_and_history_goes_on() {
@@ -823,7 +823,7 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"{ not json");
     }
 
-    /// T-3.10 review r1, should 1: a token where the identity only mints is one query; nothing
+    /// T-3.10 review,: a token where the identity only mints is one query; nothing
     /// to do with it, none; read again within 5 minutes, none.
     #[test]
     fn issuer_reads_follow_the_rights_and_wait_five_minutes() {

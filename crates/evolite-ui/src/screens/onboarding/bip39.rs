@@ -1,4 +1,4 @@
-//! FEAT-0041 · the BIP-39 passphrase on «Restore» (P1: «Have a BIP-39 passphrase? ⌄», always
+//! · The BIP-39 passphrase on «Restore» (P1: «Have a BIP-39 passphrase? ⌄», always
 //! there, the switch on or off — analyst-158) and on «Create» (P2: «Advanced ⌄», only with the
 //! advanced features on; with a repeat). Folded by default; open, the field with «Show», the
 //! warning R-5 and the line about DashPay Android (R-7), and what the field notes (R-8…R-10).

@@ -130,7 +130,7 @@ pub fn mono(size: f32, weight: Weight) -> FontId {
 
 /// [`mono`] for a line of figures with words around them («No. 12 of 500», «3 notes · last
 /// checked …»), but [`sans`] in the Arabic interface: the mono sets Arabic letters apart and
-/// stretched its words (BUG-118).
+/// stretched its words.
 pub fn figures(size: f32, weight: Weight) -> FontId {
     if crate::i18n::rtl() {
         sans(size, weight)
@@ -139,9 +139,9 @@ pub fn figures(size: f32, weight: Weight) -> FontId {
     }
 }
 
-/// The named type scale (FEAT-0033): every text of the app takes one of these steps, not a size
+/// The named type scale: every text of the app takes one of these steps, not a size
 /// of its own. A step is a size, the line height of a paragraph in it (the designer's table: about 1.5 times the size), the
-/// face and the weight it is set in. Screens move to it one by one (FEAT-0033 step 2); until
+/// face and the weight it is set in. Screens move to it one by one (step 2); until
 /// then the guard test lists the sizes still written as numbers.
 // Unused until the first screen moves to it (step 2).
 #[allow(dead_code)]
@@ -184,7 +184,7 @@ pub mod type_scale {
     pub const DISPLAY: Step = step(44.0, 55.0, true, Weight::Medium);
     /// A large amount: an operation's card, the pool, an app's request.
     pub const AMOUNT_L: Step = step(28.0, 35.0, true, Weight::Medium);
-    /// An amount in a tile (20 in a narrow window, R4).
+    /// An amount in a tile (20 in a narrow window).
     pub const AMOUNT_M: Step = step(24.0, 30.0, true, Weight::Medium);
     /// A screen's title.
     pub const TITLE: Step = step(28.0, 35.0, false, Weight::Bold);
@@ -207,7 +207,7 @@ pub mod type_scale {
     ];
 }
 
-/// The font of a step of the type scale (FEAT-0033): the one way a screen asks for a text's
+/// The font of a step of the type scale: the one way a screen asks for a text's
 /// size once it has moved to the scale.
 pub fn style(step: type_scale::Step) -> FontId {
     if step.mono {
@@ -357,7 +357,7 @@ fn cjk_system_font(faces: &[Face]) -> Option<FontData> {
 
 /// egui sets a fallback font's glyphs by that font's own ascent, centring the difference in line
 /// height, so a system CJK font stands off Inter's baseline: Japanese sat higher than the Latin
-/// letters beside it (FEAT-0033, AC-D5). The two baselines are measured once, in a layout of «H»
+/// letters beside it (AC-D5). The two baselines are measured once, in a layout of «H»
 /// and «中» at a large size, and the CJK font is shifted by the difference. Only where its
 /// glyphs are drawn: the line's height does not change.
 fn on_latin_baseline(mut cjk: FontData) -> FontData {
@@ -369,7 +369,7 @@ fn on_latin_baseline(mut cjk: FontData) -> FontData {
 
 /// The measured shift, trusted only within [`MAX_SHIFT`] of the size: a strange or damaged font
 /// file could measure far off and push its text out of the line, so beyond that it is not
-/// moved at all, as before the fix (FEAT-0033 r1 Should 1).
+/// moved at all, as before the fix.
 fn bounded_shift(gap: f32) -> f32 {
     if gap.abs() <= MAX_SHIFT { gap } else { 0.0 }
 }
@@ -495,7 +495,7 @@ pub fn apply_prepared_fonts(ctx: &egui::Context, (fonts, installed): (FontDefini
 
 /// What [`install_fonts`] installs, and the bits of the names it gave a family. Without
 /// `system`, only the fonts that ship with the app and egui's own: what a computer with none of
-/// [`LATIN`] and no CJK font has (BUG-151's test).
+/// [`LATIN`] and no CJK font has ('s test).
 pub fn definitions(lang: crate::i18n::Lang, names: bool, system: bool) -> (FontDefinitions, u8) {
     let mut fonts = FontDefinitions::default();
     let mut extra: Vec<&'static str> = Vec::new();
@@ -548,7 +548,7 @@ pub fn definitions(lang: crate::i18n::Lang, names: bool, system: bool) -> (FontD
 
     // Arabic and Devanagari ship with the app, so they render the same on every OS. Arabic in
     // Medium, SemiBold and Bold too, for the labels, headings and buttons that have that weight
-    // in every other language (BUG-124): Noto Sans Arabic 2.012, the Google Fonts statics, as
+    // in every other language: Noto Sans Arabic 2.012, the Google Fonts statics, as
     // the 400 is.
     add("Noto-arabic", font!("NotoSansArabic-arabic-400.ttf"));
     add("Noto-arabic-500", font!("NotoSansArabic-500.ttf"));
@@ -625,10 +625,10 @@ pub fn apply_visuals(ctx: &egui::Context, p: &Palette) {
     v.widgets.active.bg_stroke.color = p.ink;
     // The keyboard focus ring (`focus`) takes the accent from here.
     v.hyperlink_color = p.accent;
-    // Field hints: egui paints them in this colour whatever the hint's own (BUG-50); without it,
+    // Field hints: egui paints them in this colour whatever the hint's own; without it,
     // the text colour at 60 %, darker than the field labels.
     v.weak_text_color = Some(p.muted);
-    // The scroll bar's handle (BUG-49): a quiet line, lighter under the pointer and while dragged.
+    // The scroll bar's handle: a quiet line, lighter under the pointer and while dragged.
     // `bg_fill` is also the fill of every built-in egui widget (checkbox, radio, slider, combo
     // box; a framed `Button` takes `weak_bg_fill`). evolite draws its own and uses only
     // `Button::frame(false)`, which paints no fill; a built-in widget added later gets these.
@@ -637,7 +637,7 @@ pub fn apply_visuals(ctx: &egui::Context, p: &Palette) {
     v.widgets.active.bg_fill = p.text;
     // Both of egui's styles, and ours chosen: egui picks a style by the system's theme, and ours
     // may be the other one (dark evolite on a light Windows got egui's light defaults: a white
-    // scroll bar, dark text in History's search; BUG-31, BUG-49).
+    // scroll bar, dark text in History's search;).
     ctx.set_visuals_of(egui::Theme::Dark, v.clone());
     ctx.set_visuals_of(egui::Theme::Light, v);
     ctx.set_theme(if p.dark {
@@ -649,7 +649,7 @@ pub fn apply_visuals(ctx: &egui::Context, p: &Palette) {
 }
 
 /// A thin bar always shows: content below the window's edge is not a secret. No track until the
-/// pointer is on the bar, and 8 px between the content and the resting bar (BUG-49).
+/// pointer is on the bar, and 8 px between the content and the resting bar.
 pub fn scroll_style() -> egui::style::ScrollStyle {
     egui::style::ScrollStyle {
         floating_allocated_width: 10.0,
@@ -661,7 +661,7 @@ pub fn scroll_style() -> egui::style::ScrollStyle {
 
 /// Least width of the cells of `components::grid` (responsive spec 2026-11-06, «Минимальные
 /// ширины»): a balance tile (Overview, the pool). Collection's tiles have their own grid
-/// (BUG-188, `screens::collection::tile_grid`).
+/// (`screens::collection::tile_grid`).
 pub const TILE_MIN_W: f32 = 200.0;
 
 /// The smallest window (responsive spec §1; the customer, 2026-11-07, дизайнер-26): 1280 × 720
@@ -741,7 +741,7 @@ pub fn content_rect(area: egui::Rect) -> egui::Rect {
 mod tests {
     use super::*;
 
-    /// BUG-124: Arabic headings (Bold), buttons (SemiBold) and field labels (Medium) are drawn in
+    /// Arabic headings (Bold), buttons (SemiBold) and field labels (Medium) are drawn in
     /// Noto Sans Arabic 700, 600 and 500, as Latin ones in Inter 700, 600 and 500: the 400 was the
     /// only Arabic face, so they came out as thin as the body text. Body text keeps the 400.
     #[test]
@@ -801,7 +801,7 @@ mod tests {
         );
     }
 
-    /// R2: the window's width class at the edges of the spec's table, the rail below 1280,
+    /// The window's width class at the edges of the spec's table, the rail below 1280,
     /// margins 24 in C only, the content no wider than 1200 and in the middle.
     #[test]
     fn the_window_width_gives_its_class_menu_and_margins() {
@@ -833,7 +833,7 @@ mod tests {
         assert_eq!(content.y_range(), wide.y_range());
     }
 
-    /// BUG-31, 49, 50: dark evolite on a light system. egui's active style is ours whatever
+    /// 49, 50: Dark evolite on a light system. egui's active style is ours whatever
     /// the system says: text in our colour, hints `muted`, the scroll bar `field_line`.
     #[test]
     fn our_theme_wins_over_the_systems() {
@@ -874,7 +874,7 @@ mod tests {
 mod type_scale_tests {
     use super::*;
 
-    /// FEAT-0033: the scale is the designer's: ten steps, the paragraphs' lines from the table,
+    /// The scale is the designer's: ten steps, the paragraphs' lines from the table,
     /// mono only for amounts.
     #[test]
     fn the_scale_is_the_designers() {
@@ -906,7 +906,7 @@ mod type_scale_tests {
         );
     }
 
-    /// r1 Should 1: a shift beyond 0.3 of the size, or no number at all, moves nothing.
+    /// A shift beyond 0.3 of the size, or no number at all, moves nothing.
     #[test]
     fn a_shift_out_of_bounds_moves_nothing() {
         assert_eq!(bounded_shift(0.04), 0.04);
@@ -916,7 +916,7 @@ mod type_scale_tests {
         assert_eq!(bounded_shift(f32::NAN), 0.0);
     }
 
-    /// FEAT-0033 AC-D5: shifted, a system Japanese font's «中» sits on Inter's baseline at the
+    /// AC-D5: shifted, a system Japanese font's «中» sits on Inter's baseline at the
     /// sizes the app uses. Skipped where the system has no Japanese font (a CI machine).
     #[test]
     fn a_system_japanese_font_sits_on_the_latin_baseline() {
@@ -961,7 +961,7 @@ mod type_scale_tests {
     }
 }
 
-/// FEAT-0033 step 1: the files of `evolite-ui/src` that still give a text's size as a number
+/// Step 1: the files of `evolite-ui/src` that still give a text's size as a number
 /// (`sans(13.0, …)`, `mono(…)`, `txt(…, 12.0, …)`), with how many. Printed only: when every
 /// screen has moved to [`type_scale`] (step 3), this becomes an assert that the list is empty.
 #[cfg(test)]

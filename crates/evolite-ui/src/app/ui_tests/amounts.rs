@@ -1,4 +1,4 @@
-//! FEAT-0007: the «eye» beside a screen's main amount switches the app's one «Hide amounts».
+//! The «eye» beside a screen's main amount switches the app's one «Hide amounts».
 
 use super::*;
 use crate::screens::Screen;
@@ -33,7 +33,7 @@ fn total(kit: &Kit) -> String {
 /// amounts», the next shows them again.
 #[test]
 fn one_eye_per_screen_switches_the_whole_app() {
-    // How many eyes: a menu or a dialog over a screen has its own and the screen's (BUG-73:
+    // How many eyes: a menu or a dialog over a screen has its own and the screen's (:
     // History, the operation's card, a contact's payments, the dialogs that take from a
     // balance).
     for (preset, eyes) in [
@@ -54,7 +54,7 @@ fn one_eye_per_screen_switches_the_whole_app() {
         let (_turn, mut kit) = demo_app(preset, "en");
         assert!(!hidden(&kit), "{preset}: shown at first");
         assert_eq!(buttons(&kit, HIDE), eyes, "{preset}: one eye");
-        // The last one: the menu's, over the screen — in sight first (FEAT-0048: the Core form
+        // The last one: the menu's, over the screen — in sight first (: the Core form
         // of a new identity starts with its warning, its eye lower).
         last_button(&kit, HIDE).scroll_to_me();
         kit.run_steps(10);
@@ -176,7 +176,7 @@ fn nonzero_balances(kit: &Kit) -> Vec<String> {
         .collect()
 }
 
-/// Review r1 must 1 and the designer's decisions: with «Hide amounts» on, the balances in the
+/// And the designer's decisions: with «Hide amounts» on, the balances in the
 /// dialogs read «••••» — the pool's «From» and «Left», the identity top-up's «From the Core
 /// wallet» and «after · ≈ N operations», «From the Core wallet» of a new identity, «Credits
 /// after» of an app's request, «Balance» before deleting; the found wallet has its eye.
@@ -232,7 +232,7 @@ fn the_found_wallet_has_its_eye() {
 /// The amounts of the operation rows on the screen, as a screen reader hears them: a row is
 /// «title · amount · detail» (`components::tx_row`). A title may have « · » of its own («Sent ·
 /// Exchange · withdrawal»): the amount is the first part in DASH. A token transfer's DASH is its
-/// credits fee, «fee 0.0020 DASH» on the second line (BUG-145 AC-A3): the fee is that amount.
+/// credits fee, «fee 0.0020 DASH» on the second line (AC-A3): the fee is that amount.
 fn row_amounts(kit: &Kit) -> Vec<String> {
     kit.query_all_by(|n| n.label().is_some_and(|l| l.split(" · ").count() >= 3))
         .filter_map(|n| {
@@ -245,7 +245,7 @@ fn row_amounts(kit: &Kit) -> Vec<String> {
         .collect()
 }
 
-/// Review r2 should 1: with «Hide amounts» on, the operation rows read «••••» — on Overview,
+/// With «Hide amounts» on, the operation rows read «••••» — on Overview,
 /// in History and under «Receive» — and a screen reader does not say the amount either. (The
 /// demo pool has no operations to show; its rows are the same `tx_row`.)
 #[test]
@@ -284,7 +284,7 @@ fn said(kit: &Kit, start: &str) -> Vec<String> {
     .collect()
 }
 
-/// Review r2 should 1: with «Hide amounts» on, the balance of «From» on «Send» reads «••••» in
+/// With «Hide amounts» on, the balance of «From» on «Send» reads «••••» in
 /// «Check the payment», and so does «Left»; the amount to send and the fee stay seen.
 #[test]
 fn hidden_amounts_hide_the_balances_to_send_from() {
@@ -322,7 +322,7 @@ fn hidden_amounts_hide_the_balances_to_send_from() {
 fn after_max(hide: bool) -> (String, Vec<String>) {
     let (_turn, mut kit) = demo_app("send", "en");
     // The demo core's late answers first: «Max» counted from a snapshot that came later in one
-    // run than in the other, and the two amounts differed (flaky under load, the BUG-144 kind).
+    // run than in the other, and the two amounts differed (flaky under load, the kind).
     settled_preset(&mut kit, "send", egui::vec2(1024., 768.));
     if hide {
         kit.state_mut().settings.flip_hide_amounts();
@@ -345,7 +345,7 @@ fn after_max(hide: bool) -> (String, Vec<String>) {
     (amount, said(&kit, "Left: "))
 }
 
-/// Review r2 should 2, the designer's decision (FEAT-0007.md, «"Всё" на "Отправить" при
+/// The designer's decision («"Всё" на "Отправить" при
 /// скрытых суммах»): «Max» works with the amounts hidden and puts the real amount in the field
 /// — the person must see what is sent; «Left» stays «••••».
 #[test]
@@ -360,7 +360,7 @@ fn max_puts_the_real_amount_in_the_field_with_the_amounts_hidden() {
     assert_eq!(left, ["Left: •••• DASH"], "«Left» is hidden");
 }
 
-/// BUG-73: a contact's latest payments hide with the rest — before they were written straight
+/// A contact's latest payments hide with the rest — before they were written straight
 /// from the history, «Hide amounts» or not.
 #[test]
 fn a_contacts_payments_hide_too() {
@@ -402,7 +402,7 @@ fn a_contacts_payments_hide_too() {
     );
 }
 
-/// BUG-73: History's eye stands in the header before «Export CSV», and Tab comes to it first.
+/// History's eye stands in the header before «Export CSV», and Tab comes to it first.
 #[test]
 fn historys_eye_comes_before_the_export() {
     let (_turn, kit) = demo_app("activity", "en");
@@ -430,7 +430,7 @@ fn historys_eye_comes_before_the_export() {
     );
 }
 
-/// BUG-73, AC-D3: the eye on an operation's card hides the card's sum and the list under it.
+/// AC-D3: the eye on an operation's card hides the card's sum and the list under it.
 #[test]
 fn the_cards_eye_hides_the_list_too() {
     let (_turn, mut kit) = demo_app("activity-card", "en");
@@ -461,7 +461,7 @@ fn core_as_of_shows(
     );
 }
 
-/// BUG-77 (the designer's improvement 1): a Core balance not checked in this sync is the last
+/// (The designer's improvement 1): a Core balance not checked in this sync is the last
 /// checked one with its time — on the Core tile and under «Total» — and before any check «Ещё
 /// не знаем» with «—» for the amount, never 0 or a sum seen in the middle of a sync. Checked
 /// again, the amount is plain once more.

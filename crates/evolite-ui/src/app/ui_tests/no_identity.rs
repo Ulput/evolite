@@ -1,4 +1,4 @@
-//! BUG-262: the screens that need an identity, in a wallet with none — their empty state, never a
+//! The screens that need an identity, in a wallet with none — their empty state, never a
 //! button that does nothing (A1, A5), «Looking for…» while the phrase's identity is looked for
 //! (A2), «Continue creating» for a creation cut short (A3), and no empty state while any identity
 //! is there (A4).
@@ -109,7 +109,7 @@ fn while_the_identity_is_looked_for_nothing_is_offered() {
     );
 }
 
-/// r1 Should 1 (§8d, the third state): the search failed — on each screen but Identity (which
+/// (§8D, the third state): the search failed — on each screen but Identity (which
 /// says it above its own) why and «Search again», never «Create an identity»; no button off.
 #[test]
 fn a_failed_search_offers_to_search_again_not_to_create() {

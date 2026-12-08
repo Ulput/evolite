@@ -49,7 +49,7 @@ pub(in crate::real) struct TokenState {
     reading: Arc<AtomicBool>,
     /// A page of the tokens' history is being read.
     history_reading: Arc<AtomicBool>,
-    /// When each token's issuer actions were last read, for which identity (T-3.10 review r1).
+    /// When each token's issuer actions were last read, for which identity (T-3.10 review).
     issuer_reads: Arc<Mutex<HashMap<(String, String), std::time::Instant>>>,
     /// The identity the last snapshot showed: whose history History's «Tokens» asks for.
     shown: Arc<Mutex<Option<String>>>,
@@ -247,7 +247,7 @@ impl Real {
             self.find_my_tokens(false);
         }
         // C: an identity found after the last pass is asked over the tokens it found; one found
-        // while a pass runs is asked at its end, and counted asked only then (review r1, P3 1).
+        // while a pass runs is asked at its end, and counted asked only then (review, P3 1).
         if self.tokens.search.settled() {
             let new = self.tokens.search.new_identities(&identities);
             if !new.is_empty() {
@@ -346,7 +346,7 @@ impl Real {
         tokio::spawn(async move {
             let _working = working;
             if !kept_registered.swap(true, Ordering::AcqRel) {
-                // TokenReader R1: the list's contracts in the cache, proved (not its bytes).
+                // TokenReader: the list's contracts in the cache, proved (not its bytes).
                 let kept: Vec<String> = file.contracts().into_iter().map(|(id, _)| id).collect();
                 chain.keep_contracts(&kept).await;
             }
@@ -487,7 +487,7 @@ impl Real {
     }
 }
 
-/// Review TokenReader r1, S1: the screen turned «1,5» into units by the list's decimals (`kept`); a write
+/// TokenReader, S1: the screen turned «1,5» into units by the list's decimals (`kept`); a write
 /// goes only when the contract proved now gives the same (`proved`), or decimals changed on the
 /// disk would sign 10^k times the amount meant.
 pub(in crate::real) fn same_decimals(proved: Option<u8>, kept: u8) -> Result<(), CoreError> {
@@ -519,7 +519,7 @@ fn bare_info(t: &Tracked) -> TokenInfo {
 mod tests {
     use super::*;
 
-    /// Review TokenReader r1, S1: decimals changed on the disk (8 kept, 2 proved) stop a write
+    /// TokenReader, S1: decimals changed on the disk (8 kept, 2 proved) stop a write
     /// before it is signed; a contract without the token does too.
     #[test]
     fn a_write_needs_the_contracts_own_decimals() {
@@ -758,7 +758,7 @@ mod rows_tests {
 
     /// A token found by the search through another identity of the wallet is kept at a
     /// zero balance when this identity has something to claim of it, or when it is sold: B of
-    /// QA pass 26 saw neither «Claim» nor «Buy». Without either, a found token at zero stays out.
+    /// saw neither «Claim» nor «Buy». Without either, a found token at zero stays out.
     #[test]
     fn a_found_token_at_zero_stays_with_a_claim_or_a_price() {
         let list = [
@@ -860,7 +860,7 @@ impl Real {
     /// balance is taken from the proved answer.
     #[allow(
         clippy::too_many_lines,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     pub(in crate::real) fn send_token(&self, token_id: String, to: String, amount: u64) -> Event {
         let refused = |e| Event::Done {
@@ -926,7 +926,7 @@ impl Real {
                     },
                 };
                 let wallet = loaded(&chain, &id).await?;
-                // Review r1, Should 1: what is known of the token on the sender, before the fee.
+                // What is known of the token on the sender, before the fee.
                 let (me, me_id) =
                     pinned_acting(&wallet, pinned)
                         .await
@@ -940,14 +940,14 @@ impl Real {
                 let checked = check_before_signing(known, &me, &info, amount, read).await?;
                 // An earlier send of this token not known to have gone through first.
                 earlier_settled(&unclear, &journal, &chain, &wallet, &me, me_id, &info).await?;
-                // TokenReader R1: the token's contract proved in this run and its position the
+                // TokenReader: the token's contract proved in this run and its position the
                 // contract's own, not the list's on the disk.
                 let target = chain
                     .token_to_write(&token.token_id, &token.contract_id)
                     .await
                     .map_err(read_failure)?;
                 let contract_id = target.contract_id().to_string(Encoding::Base58);
-                // Review TokenReader r1, S1: the amount was made with the list's decimals.
+                // TokenReader, S1: the amount was made with the list's decimals.
                 same_decimals(target.decimals(), info.decimals)?;
                 // The identity's nonce with the token's contract, proved, before
                 // signing: only its own writes of this contract move it.
@@ -1252,7 +1252,7 @@ impl Real {
             .into_iter()
             .filter(|m| token.as_ref().is_none_or(|t| *t == m.token_id))
             .collect();
-        // T-3.10 review r1: the issuer actions this identity has a right to, by the kept
+        // T-3.10 review: the issuer actions this identity has a right to, by the kept
         // contracts' rules, each token at most every 5 minutes; none for «Show earlier».
         let issuer = if earlier {
             HashMap::new()
@@ -1277,7 +1277,7 @@ impl Real {
 
 impl Real {
     /// For each of `metas`, the kinds of issuer action `identity` has a right to by its kept
-    /// contract, when due (T-3.10 review r1, should 1). A token without a kept contract, an
+    /// contract, when due (T-3.10 review). A token without a kept contract, an
     /// identity that does not decode, no right, or read less than 5 minutes ago: left out.
     fn issuer_kinds(
         &self,
@@ -1361,7 +1361,7 @@ fn balance_after(proved: Option<u64>, before: Option<u64>, amount: u64) -> Optio
 /// answered the balance before the transfer, and the row went back to it for up to a
 /// [`FACTS_EVERY`]. A balance computed by [`balance_after`] (the one checked before
 /// signing less the amount) is not proved: the regular read within [`FACTS_EVERY`] checks it,
-/// e.g. against a transfer that came in meanwhile (review r1, P3 1–2). Facts of another identity
+/// e.g. against a transfer that came in meanwhile (review, P3 1–2). Facts of another identity
 /// are not touched.
 fn after_sent(facts: &mut KnownFacts, sender: &str, token_id: &str, balance: Option<u64>) {
     let Some((who, at, f)) = facts.as_mut() else {
@@ -1497,7 +1497,7 @@ pub(in crate::real) fn make_due(facts: &Mutex<KnownFacts>) {
     }
 }
 
-/// Review r1, Should 1: before signing, what the core already knows about `info` on
+/// Before signing, what the core already knows about `info` on
 /// `identity` — its balance, pause and freeze — must allow sending `amount`; Platform's refusal
 /// of these comes after the fee is taken. Facts of another identity, older than
 /// [`FACTS_EVERY`] or without this token are read first (`read`, proved), never skipped.

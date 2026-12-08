@@ -124,7 +124,7 @@ mod tests {
             .to_string()
     }
 
-    /// Review r2 Must: a Core payment made before the withdrawal arrives gets its change on
+    /// Must: a Core payment made before the withdrawal arrives gets its change on
     /// another address; two withdrawals in a row get two addresses.
     #[test]
     fn a_reserved_change_address_goes_to_nobody_else() {
@@ -144,7 +144,7 @@ mod tests {
         );
     }
 
-    /// Review r2 Must: after a restart the reservation is gone (a fresh wallet info) and comes
+    /// Must: after a restart the reservation is gone (a fresh wallet info) and comes
     /// back from the kept line; a refused withdrawal's address is free again.
     #[test]
     fn a_reservation_comes_back_after_a_restart_and_goes_on_a_refusal() {

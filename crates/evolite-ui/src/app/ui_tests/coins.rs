@@ -1,6 +1,6 @@
-//! FEAT-0013: «Coins» on Send and its dialog, on the demo core's coins
+//! «Coins» on Send and its dialog, on the demo core's coins
 //! (`evolite_demo::demo::demo_coins`: 9 coins, one dust, one not confirmed, one held by a
-//! payment on its way, one from @alice; and 3 of the mixing account not fully mixed, FEAT-0030).
+//! payment on its way, one from @alice; and 3 of the mixing account not fully mixed).
 
 use super::*;
 use evolite_api::{Coin, CoreError, Event};
@@ -129,7 +129,7 @@ fn a_cached_coin_list_waits_for_the_current_reply_and_its_frame() {
 #[test]
 fn the_coins_row_is_for_core_only_and_automatic_by_default() {
     let (_turn, mut kit) = demo_app("send-coins", "en");
-    // BUG-187: the row waits for the wallet's snapshot; a loaded run takes more than 3 frames.
+    // The row waits for the wallet's snapshot; a loaded run takes more than 3 frames.
     wait_for(&mut kit, "«Coins: automatic»", |k| {
         has_words(k, "Coins: automatic")
     });
@@ -143,7 +143,7 @@ fn the_coins_row_is_for_core_only_and_automatic_by_default() {
 fn a_payment_to_a_name_lets_the_wallet_choose() {
     let (_turn, mut kit) = demo_app("send-coins-name", "en");
     kit.state_mut().send.coins.chosen = ["x:0".to_owned()].into();
-    // BUG-187: the contact is the demo core's answer: waited for, not counted in frames — the
+    // The contact is the demo core's answer: waited for, not counted in frames — the
     // reason and the choice dropped, which comes a frame after it.
     wait_for(&mut kit, "the reason, the choice dropped", |k| {
         has_words(
@@ -188,7 +188,7 @@ fn a_ticked_coin_gone_is_said_and_apply_waits() {
     // Named by its address, as the rows are; the row is marked and shown first (the designer).
     assert!(has_words(
         &kit,
-        // FEAT-0051 R-4: the address whole in a sentence.
+        // R-4: the address whole in a sentence.
         "The coin yMrDQWqicXKL8xdJg23oYVVqKNtm5AwvXQ is already spent, perhaps by a payment from another device"
     ));
     assert!(has_words(&kit, "already spent"));
@@ -245,7 +245,7 @@ fn max_spends_the_chosen_coins_less_their_fee() {
         .unwrap();
     let max = 10_000_000 + 4_050_000 + 50_000 - fees.core_fee_for_inputs(3);
     button(&kit, "Max").click();
-    // BUG-187: «Max» fills the amount once the chosen coins are in the snapshot it reads: a
+    // «Max» fills the amount once the chosen coins are in the snapshot it reads: a
     // loaded run took more than the 3 frames this counted. Waited for, bounded by time; the
     // preset's own amount is there before, so the wait is for the sum itself.
     wait_for(&mut kit, "«Max»: the chosen coins less their fee", |k| {
@@ -267,7 +267,7 @@ fn hidden_amounts_hide_the_coins() {
     assert!(!has_words(&kit, "5.0000 DASH"));
 }
 
-/// BUG-148, the BUG-142 review's P3: a coin no account can sign for yet is listed as such and
+/// The review's P3: a coin no account can sign for yet is listed as such and
 /// cannot be ticked (the core would refuse it only when building).
 #[test]
 fn a_coin_not_to_sign_for_says_so_and_cannot_be_ticked() {

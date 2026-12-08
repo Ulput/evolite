@@ -14,7 +14,7 @@ use std::time::Duration;
 use serde::Deserialize;
 
 /// Where `latest.json` and `latest.json.minisig` are read, in turn: the first that answers with a
-/// signed file wins (review r1, answer 4: a list, GitHub only for the beta).
+/// signed file wins (review, answer 4: a list, GitHub only for the beta).
 pub const PLACES: &[&str] = &["https://github.com/Ulput/evolite/releases/latest/download/"];
 
 /// The whole request may take this long.
@@ -34,7 +34,7 @@ pub fn signed_by(bytes: &[u8], signature: &str, file: &str, keys: &[&str]) -> Re
     use minisign_verify::{PublicKey, Signature};
     let signature = Signature::decode(signature).map_err(|e| format!("signature: {e}"))?;
     // A whole token, not a substring: `file:SHA256SUMS` is not inside `file:SHA256SUMS.minisig`
-    // (review r1, WIP point 1).
+    // (review, WIP point 1).
     let named = signature
         .trusted_comment()
         .split(['\t', ' '])
@@ -235,7 +235,7 @@ mod tests {
         assert!(parse(&long).is_err(), "over 64 KB");
     }
 
-    /// Review r1: semver with prerelease tags.
+    /// Semver with prerelease tags.
     #[test]
     fn newer_is_semver_with_prereleases() {
         assert!(is_newer("1.0.1", "1.0.0"));
@@ -251,7 +251,7 @@ mod tests {
         assert!(!is_newer("garbage", "1.0.0"));
     }
 
-    /// Review r1: a signed but older file (a replay) is not believed after a newer one.
+    /// A signed but older file (a replay) is not believed after a newer one.
     #[test]
     fn an_older_file_is_a_replay() {
         assert!(not_older("2026-12-03", None));
@@ -306,7 +306,7 @@ mod tests {
         (b64(&public), text)
     }
 
-    /// Review r1: a file is believed only when signed by the main or the backup key, prehashed,
+    /// A file is believed only when signed by the main or the backup key, prehashed,
     /// with its own name in the trusted comment, and unchanged.
     #[test]
     fn only_a_release_key_signs_latest_json() {
@@ -401,8 +401,8 @@ mod tests {
         assert_eq!(Refused::BadSignature.kind(), "bad_signature");
     }
 
-    /// Review r1, WIP point 2: the keys built in are the keys README.md and docs/verify.md
-    /// (and its Russian, review r1 Should 1) publish, in that order — red the day either side
+    /// WIP point 2: the keys built in are the keys README.md and docs/verify.md
+    /// (and its Russian, review) publish, in that order — red the day either side
     /// gets keys the other has not.
     #[test]
     fn the_keys_built_in_are_the_published_ones() {
@@ -415,7 +415,7 @@ mod tests {
         assert_eq!(keys_in(readme), built_in, "README.md");
     }
 
-    /// Review r1: this module writes no files and starts no programs.
+    /// This module writes no files and starts no programs.
     #[test]
     fn it_writes_no_file_and_starts_nothing() {
         let source = include_str!("update.rs");

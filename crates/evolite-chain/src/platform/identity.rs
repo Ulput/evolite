@@ -540,7 +540,7 @@ pub fn finish_resumed(
 mod tests {
     use super::*;
 
-    /// Review r1 should 2: an identity finished by «Continue» leaves the pending names and
+    /// An identity finished by «Continue» leaves the pending names and
     /// becomes the chosen one, as one made at once.
     #[test]
     fn a_resumed_identity_is_chosen_and_keeps_no_pending_name() {

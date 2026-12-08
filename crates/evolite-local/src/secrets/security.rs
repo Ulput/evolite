@@ -2,7 +2,7 @@
 //! its vault (`wallets/<network>/<id>/security.json`), so that the interface cannot turn it off
 //! without the password. On by default, and on whenever the file is missing or damaged. The
 //! interface's old toggle (`toggles["password-each-send"]` in a `settings.json`) is not read:
-//! a file it can write must not turn the check off (review r1, must 1); a wallet that had it off
+//! a file it can write must not turn the check off (review); a wallet that had it off
 //! asks again until it is turned off here, with the password.
 
 use crate::json_file;
@@ -133,7 +133,7 @@ mod tests {
     }
 
     #[test]
-    /// Review r1, must 1: with no `security.json`, a stale «off» the interface left in the
+    /// With no `security.json`, a stale «off» the interface left in the
     /// wallet's or the app's `settings.json` does not turn the password off, now or later.
     fn a_missing_file_asks_for_the_password_whatever_the_settings_say() {
         let root = root("stale");

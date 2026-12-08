@@ -18,7 +18,7 @@ pub fn choose_identity(wallet: WalletId, slot: u32) {
 /// it, else the lowest.
 /// What a round of [`Chain::refresh_balances`] read: how many identities answered of how many
 /// were asked, and whether the shown one answered — in a round of all of them another
-/// one's answer says nothing of its credits (the architect's Must 1).
+/// one's answer says nothing of its credits (the architect's).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BalancesRead {
     pub read: usize,

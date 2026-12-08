@@ -27,7 +27,7 @@ pub fn option_card(
     )
 }
 
-/// An [`option_card`] `width` wide whatever its words, the detail wrapping inside (BUG-362: a
+/// An [`option_card`] `width` wide whatever its words, the detail wrapping inside (: a
 /// card as wide as its words went past the window in German, and two cards of a column were not
 /// one width). Drawn as [`option_card`]: icon 18, title 13 SemiBold, a mono line 11; selected —
 /// raised with an ink border.
@@ -135,9 +135,9 @@ pub struct CardColumn {
     pub icon: bool,
 }
 
-/// [`option_card`] in a column `width` wide (a row of cards in equal columns, BUG-67): the
-/// words keep the full padding on the right (BUG-81). `icon` is decided for the whole row
-/// by the caller (the designer, BUG-81: icons on every card of a row or on none), never card by
+/// [`option_card`] in a column `width` wide (a row of cards in equal columns): the
+/// words keep the full padding on the right. `icon` is decided for the whole row
+/// by the caller (the designer,: icons on every card of a row or on none), never card by
 /// card. Never narrower than its words: the caller picks columns that hold them
 /// (`option_card_width(.., false)`). 0: as wide as its icon and words.
 pub fn option_card_in(
@@ -153,7 +153,6 @@ pub fn option_card_in(
 }
 
 /// [`option_card_in`] with its line dimmed: an amount not read in this run, the last known one
-/// (BUG-113).
 pub fn option_card_dim_in(
     ui: &mut Ui,
     a: &mut Assets,
@@ -314,7 +313,7 @@ pub fn segmented_with_off(
         let resp = ui.interact(item, ui.id().with(("segmented", label)), sense);
         let on = *selected == i;
         resp.widget_info(|| {
-            // BUG-270: in the interface language, as drawn («Automatic» was read in English).
+            // In the interface language, as drawn («Automatic» was read in English).
             egui::WidgetInfo::selected(
                 egui::WidgetType::RadioButton,
                 hint.is_none(),
@@ -397,7 +396,7 @@ pub fn select_row(
     let p = a.p;
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::click());
     match value {
-        // BUG-270: each part in the interface language, then joined — the whole «@satoshi ·
+        // Each part in the interface language, then joined — the whole «@satoshi ·
         // credits: 1,2000 DASH» matched no text, and «credits» was read in English.
         Some(value) => {
             let name = format!(

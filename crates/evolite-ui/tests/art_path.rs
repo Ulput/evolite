@@ -18,9 +18,9 @@ fn core(cache: &Path) -> Core {
         env!("CARGO_BIN_EXE_evolite").into(),
         vec![worker::FLAG.into()],
     );
-    // BUG-187: the renderer gives one picture 5 s and then answers `Timeout`, which this test
+    // The renderer gives one picture 5 s and then answers `Timeout`, which this test
     // took for «not drawn». Under a full suite beside another build, the animation took
-    // longer (BUG-168's two red runs). Here the limit is the test's own: as long as `answers`
+    // longer ('s two red runs). Here the limit is the test's own: as long as `answers`
     // waits, so a slow machine is only slower, while a refusal is still a refusal.
     worker.timeout = ANSWER_WAIT;
     Core::mock(
@@ -54,7 +54,7 @@ fn demo_nfts(core: &Core) -> Vec<Nft> {
 /// for other pictures stay in `backlog` for their turn.
 fn answers(core: &Core, backlog: &mut Vec<Event>, art: &str) -> Vec<(bool, Arc<Picture>)> {
     // Generous: a loaded machine (a full check beside another build) only makes it slower,
-    // never red (it took over 30 s once, 5-14 s alone; as BUG-120). A passing run waits only as
+    // never red (it took over 30 s once, 5-14 s alone; as). A passing run waits only as
     // long as the picture takes.
     let deadline = Instant::now() + ANSWER_WAIT;
     let mut got = Vec::new();
@@ -73,7 +73,7 @@ fn answers(core: &Core, backlog: &mut Vec<Event>, art: &str) -> Vec<(bool, Arc<P
             } = event
                 && a == art
             {
-                // The renderer's own words when it refuses (BUG-168: it failed twice under load
+                // The renderer's own words when it refuses (: it failed twice under load
                 // with only «drawn» to go by).
                 let picture = result.unwrap_or_else(|e| {
                     panic!(

@@ -152,12 +152,10 @@ The task cards are outside git and the public repository, so a comment says why 
 no `BUG-…`, `FEAT-…`, `SEC-…`, `SYNC-…`, `TECH-…` or `PV…` in a comment of `crates/`, nor the
 labels of a card's rules and tests. The id goes into the commit message and the handoff.
 
-- A test's name may keep an id (`bug_93_…`) only when it guards a regression that is hard to find
-  again by its behaviour alone; otherwise the name says the behaviour. Names are code: the guard
-  below does not read them.
+- A test's name says the behaviour; it keeps no task id.
 - Guard: `crates/evolite-common/src/task_ids_guard.rs` — `cargo t no_task_id_in_the_comments`
-  fails on an id in a comment of `crates/` (Rust and TOML; strings and code are not read). Its
-  `NOT_YET` lists the crates not cleaned yet: `evolite-ui`, until its restructuring lands.
+  fails on an id in a comment of `crates/` (Rust and TOML; strings and code are not read). No
+  crate is exempt.
 
 ## Architecture
 

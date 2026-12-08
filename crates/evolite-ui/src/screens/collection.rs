@@ -1,5 +1,5 @@
-//! 18 · Collection: the NFTs the wallet's identities hold (FEAT-0055) in collections of the
-//! evolite standard (FEAT-0054: no partner contract), as the core found them on Platform, with
+//! 18 · Collection: the NFTs the wallet's identities hold in collections of the
+//! evolite standard (: no partner contract), as the core found them on Platform, with
 //! filters and the selected NFT on the right. Nothing is shown that is not there: an empty or
 //! still searched list says so. Only the demo core can "Give" (the dialog), beside an inactive
 //! "Sell"; the release, without the demo core, shows neither until the real core can do them.
@@ -26,11 +26,11 @@ use evolite_api::Spend;
 use evolite_api::{Command, CoreError, Duffs, Nft, NftOrigin, NftsStatus};
 use std::collections::HashSet;
 
-/// The filters of the Collection tab (BUG-188 §5): none chosen is all of it; 1 and 2 are
+/// The filters of the Collection tab (§5): none chosen is all of it; 1 and 2 are
 /// what `matches` takes.
 const FILTERS: [&str; 2] = [tr!("Received"), tr!("For sale")];
 
-/// BUG-188: a group's actions go through the Workshop's series windows, not built yet.
+/// A group's actions go through the Workshop's series windows, not built yet.
 const SERIES_LATER: &str = tr!("Actions on several copies come in the next version");
 
 /// Hints on the demo's buttons that are not there yet.
@@ -56,10 +56,10 @@ fn matches(filter: usize, nft: &Nft) -> bool {
 #[derive(Default)]
 pub struct CollectionState {
     pub filter: usize,
-    /// FEAT-0055: only this identity's NFTs (its id); `None`: every identity's.
+    /// Only this identity's NFTs (its id); `None`: every identity's.
     pub only: Option<String>,
     pub selected: usize,
-    /// BUG-188: the card is open as a window (content narrower than [`SIDE_FROM`]).
+    /// The card is open as a window (content narrower than [`SIDE_FROM`]).
     pub open: bool,
     /// The page of a group's copies in its card, 20 a page.
     pub page: usize,
@@ -67,13 +67,13 @@ pub struct CollectionState {
     pub gifting: bool,
     #[cfg(demo_core)]
     pub recipient: String,
-    /// "Give" (TECH-spend-flow): the password for every payment — the transfer costs credits
-    /// (BUG-42) — sent once, its own answer only.
+    /// "Give": the password for every payment — the transfer costs credits
+    /// sent once, its own answer only.
     #[cfg(demo_core)]
     pub flow: crate::components::spend_flow::SpendFlow<()>,
     /// The core's answer to the last "Give".
     pub result: Option<Result<(), CoreError>>,
-    /// FEAT-0038 W10 (UC-13): the series window on one copy — «Give…», «Sell…», «Change the
+    /// W10 (UC-13): the series window on one copy — «Give…», «Sell…», «Change the
     /// price…», «Take off sale…» — and the model's name for it.
     pub series: Option<super::workshop::SeriesForm>,
     pub series_model: String,
@@ -90,13 +90,13 @@ pub struct CollectionState {
     pub ask_unknown: bool,
     /// Issuers whose pictures are drawn without asking ("Always show from …"), kept in the
     /// settings; the wallet keeps them too ([`evolite_api::Wallet::trusted_issuers`]) — «Remove»
-    /// in Settings › Appearance takes them from both (BUG-359).
+    /// in Settings › Appearance takes them from both.
     pub trusted: HashSet<String>,
     /// NFTs whose picture the person asked to see.
     pub shown: HashSet<String>,
 }
 
-/// Issuers trusted out of the box: the demo's partner issuer only (FEAT-0054 r1). The real core
+/// Issuers trusted out of the box: the demo's partner issuer only. The real core
 /// has none: a picture is drawn at once from a source the person chose ([`Nft::chosen`]) or an
 /// issuer they trusted ([`evolite_api::Wallet::trusted_issuers`]).
 #[cfg(demo_core)]
@@ -106,7 +106,7 @@ const TRUSTED: [&str; 0] = [];
 
 impl CollectionState {
     /// Another wallet opens: the gift dialog, its answer and the pictures asked for go; the
-    /// drawn pictures and the settings stay (BUG-45).
+    /// drawn pictures and the settings stay.
     /// The core's answer to «Give», taken only by the dialog that asked it (`ask`). A wrong
     /// password is said under its field.
     pub fn on_gift_done(&mut self, ask: Option<u64>, result: &Result<(), CoreError>) {
@@ -138,7 +138,7 @@ impl CollectionState {
     }
 
     /// The picture of `nft` is not drawn until the person asks: an issuer nobody trusted may
-    /// send anything, and drawing it is the first thing that could go wrong. FEAT-0054 r1: drawn
+    /// send anything, and drawing it is the first thing that could go wrong: drawn
     /// at once from a source the person chose (their own collection, one added by id, a
     /// purchase) or an issuer the wallet keeps as trusted (`trusted`).
     pub fn waits_for_consent(&self, nft: &Nft, trusted: &[String]) -> bool {
@@ -152,7 +152,7 @@ impl CollectionState {
 }
 
 /// DPNS label: 3–63 letters, digits and inner hyphens, with an optional "@". Also the
-/// Contacts search's «Find @… in DPNS» (FEAT-0057 П4), so in every build.
+/// Contacts search's «Find @… in DPNS» (П4), so in every build.
 pub fn is_dash_name(input: &str) -> bool {
     let label = input.trim().trim_start_matches('@');
     (3..=63).contains(&label.len())
@@ -163,7 +163,7 @@ pub fn is_dash_name(input: &str) -> bool {
 }
 
 pub fn collection(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut CollectionState) {
-    // BUG-262: no identity — its empty state; NFTs are held by an identity.
+    // No identity — its empty state; NFTs are held by an identity.
     ui.spacing_mut().item_spacing.y = 20.0;
     if super::no_identity::page(
         ui,
@@ -184,13 +184,13 @@ pub fn collection(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Collect
     let now = cx.now;
     ui.spacing_mut().item_spacing.y = 20.0;
     // The count only for NFTs there are: none while the list loads, not «0» beside «Loading…»
-    // (BUG-74 №3, the designer's improvement 1 rule 9).
+    // (№3, the designer's improvement 1 rule 9).
     let count = (!nfts.is_empty()).then(|| nfts.len().to_string());
     page_header(ui, a, tr!("Collection"), count.as_deref(), |_, _| {});
-    // BUG-277 (the class): everything under the header scrolls — ten identities' chips and the
+    // (The class): everything under the header scrolls — ten identities' chips and the
     // filters over the grid leave it no room at 800 × 600 otherwise.
     // The page's width before its scroll bar: the columns and the side card are counted on it
-    // (BUG-188), as when only the grid scrolled.
+    // as when only the grid scrolled.
     let page_w = ui.available_width();
     egui::ScrollArea::vertical()
         .auto_shrink(false)
@@ -205,11 +205,11 @@ struct View<'n> {
     nfts: &'n [Nft],
     /// Per NFT: its picture waits for «Show».
     asks: Vec<bool>,
-    /// BUG-188: copies of one model are one tile «×N».
+    /// Copies of one model are one tile «×N».
     groups: Vec<Vec<usize>>,
     /// The selected tile's group.
     selected: Option<Vec<usize>>,
-    /// BUG-308 r1: a group of the shown identity's own model says where it can be given now.
+    /// A group of the shown identity's own model says where it can be given now.
     mine: bool,
     /// The card beside the grid, not a window.
     side: bool,
@@ -231,7 +231,7 @@ fn scrolled_page(
 ) {
     let p = a.p;
     let nfts = &wallet.nfts;
-    // Before the list: avatars ask too, and there may be no NFT here at all (BUG-95).
+    // Before the list: avatars ask too, and there may be no NFT here at all.
     if let Some(why) = state.art.off.or(a.avatars.off) {
         crate::components::notice(
             ui,
@@ -309,8 +309,8 @@ fn scrolled_page(
     }
 }
 
-/// FEAT-0055: every identity's NFTs together; with several identities, «All» and each one
-/// to show only its own (the one picker, BUG-265). An identity gone shows all again. No
+/// Every identity's NFTs together; with several identities, «All» and each one
+/// to show only its own (the one picker). An identity gone shows all again. No
 /// filter while the wallet has no NFT at all: nothing to tell apart.
 fn identity_chips(
     ui: &mut Ui,
@@ -339,7 +339,7 @@ fn identity_chips(
     }
 }
 
-/// r1: under one identity's chip its own list's state — another identity's failed read is
+/// Under one identity's chip its own list's state — another identity's failed read is
 /// not this one's; under «All» every list's together.
 fn list_status<'w>(state: &CollectionState, wallet: &'w evolite_api::Wallet) -> &'w NftsStatus {
     state
@@ -355,7 +355,7 @@ fn list_status<'w>(state: &CollectionState, wallet: &'w evolite_api::Wallet) -> 
         .unwrap_or(&wallet.nfts_status)
 }
 
-/// BUG-188 §5: the tab «Collection» (always chosen while «New» is not built), a divider,
+/// §5: The tab «Collection» (always chosen while «New» is not built), a divider,
 /// then the filters, each on and off again; none on is all of the Collection.
 fn filter_pills(ui: &mut Ui, p: &crate::theme::Palette, state: &mut CollectionState) {
     ui.horizontal(|ui| {
@@ -398,18 +398,18 @@ fn view_of<'n>(
         .iter()
         .map(|n| state.waits_for_consent(n, &wallet.trusted_issuers))
         .collect();
-    // BUG-188: copies of one model are one tile «×N».
+    // Copies of one model are one tile «×N».
     let groups = groups(nfts, &shown);
     let selected = groups
         .iter()
         .position(|g| g.contains(&state.selected))
         .map(|k| groups[k].clone());
-    // BUG-308 r1: a group of the shown identity's own model says where it can be given now.
+    // A group of the shown identity's own model says where it can be given now.
     let mine = selected
         .as_ref()
         .is_some_and(|g| is_shown_identitys(wallet, &nfts[g[0]].issuer));
     // The card beside the grid only while the grid keeps four columns: content of 952 and
-    // wider (a window of 1280); narrower, it opens as a window over the grid (BUG-188).
+    // wider (a window of 1280); narrower, it opens as a window over the grid.
     let total = page_w;
     let side = total >= SIDE_FROM;
     let grid_w = if side {
@@ -473,7 +473,7 @@ fn grid(
     let (nfts, groups, grid_w) = (view.nfts, &view.groups, view.grid_w);
     let mut clicked = false;
     // The scroll bar may take its 10 from the width: the columns are counted on the
-    // width the spec gives, the tiles share what is left (BUG-188).
+    // width the spec gives, the tiles share what is left.
     let inner_w = ui.available_width().min(grid_w);
     ui.set_width(inner_w);
     ui.spacing_mut().item_spacing.y = 16.0;
@@ -559,7 +559,7 @@ fn side_card(
             state.gifting |= picked.gift;
             opened = picked.series.map(|act| (act, group[0]));
             if let Some(issuer) = picked.trust {
-                // r1: kept by the wallet, not only this run.
+                // Kept by the wallet, not only this run.
                 asked.push(Command::TrustIssuer {
                     issuer: issuer.clone(),
                 });
@@ -621,13 +621,13 @@ fn card_window(
     let opened = picked.series.map(|act| (act, group[0]));
     state.gifting |= picked.gift;
     if let Some(issuer) = picked.trust {
-        // r1: kept by the wallet, not only this run.
+        // Kept by the wallet, not only this run.
         asked.push(Command::TrustIssuer {
             issuer: issuer.clone(),
         });
         state.trusted.insert(issuer);
     }
-    // One window at a time (BUG-188 §5): a series window takes the card's place.
+    // One window at a time (§5): a series window takes the card's place.
     if close || picked.gift || picked.series.is_some() {
         state.open = false;
     }
@@ -755,7 +755,7 @@ fn series_window(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Collecti
 
 fn edition(nft: &Nft) -> String {
     match nft.edition {
-        // FEAT-0054 r1: the document has no number — none shown.
+        // The document has no number — none shown.
         (None, _) => String::new(),
         // The issuer set no edition size.
         (Some(n), 0) => format!("№ {n}"),
@@ -773,7 +773,7 @@ fn empty(ui: &mut Ui, a: &mut Assets, status: &NftsStatus) -> bool {
             tr!("NFTs belong to an identity"),
             tr!("Make an identity — the NFTs it gets will show here.").into(),
         ),
-        // The core asks again by itself (BUG-10): the reason and that, not an endless wait.
+        // The core asks again by itself: the reason and that, not an endless wait.
         NftsStatus::Failed(why) => (tr!("Could not load the NFTs"), failed_detail(why)),
         NftsStatus::Ready => (
             tr!("You have no NFTs yet"),
@@ -793,7 +793,7 @@ fn empty(ui: &mut Ui, a: &mut Assets, status: &NftsStatus) -> bool {
     .show(ui, a, ui.available_width())
 }
 
-/// BUG-188: the narrowest and widest a tile may be, and the gap between tiles.
+/// The narrowest and widest a tile may be, and the gap between tiles.
 pub(crate) const TILE_MIN: f32 = 148.0;
 pub(crate) const TILE_MAX: f32 = 196.0;
 pub(crate) const TILE_GAP: f32 = 12.0;
@@ -809,7 +809,7 @@ const CARD_W: f32 = 520.0;
 /// The copies a group's card lists on one page.
 const PAGE: usize = 20;
 
-/// BUG-188 §2: the columns of a grid `width` wide and the width of each tile:
+/// §2: The columns of a grid `width` wide and the width of each tile:
 /// `floor((W + 12) / 160)` columns, at most 8, one more while a tile would be wider than 196.
 /// A few tiles are not stretched over the row: the width is the same whatever their number.
 pub(crate) fn tile_grid(width: f32) -> (usize, f32) {
@@ -826,7 +826,7 @@ fn tile_width(width: f32, cols: usize) -> f32 {
     ((width - TILE_GAP * (cols as f32 - 1.0)) / cols as f32).max(0.0)
 }
 
-/// BUG-188 §4: the shown NFTs (`shown`, indices into `nfts` in their order) by model — one
+/// §4: The shown NFTs (`shown`, indices into `nfts` in their order) by model — one
 /// contract and one picture — each group where its first copy stands.
 pub(crate) fn groups(nfts: &[Nft], shown: &[usize]) -> Vec<Vec<usize>> {
     let mut groups: Vec<Vec<usize>> = Vec::new();
@@ -900,7 +900,7 @@ struct Tile<'a> {
     width: f32,
 }
 
-/// A tile (BUG-188 §3): the picture, square, under it the name in two rows at most, the
+/// A tile (§3): the picture, square, under it the name in two rows at most, the
 /// numbers and a third line, each of one row ending in «…»; «×N» on the picture's corner for
 /// a group. All tiles are of one height. The second value says "Show" was clicked.
 fn nft_card(
@@ -960,7 +960,7 @@ fn nft_card(
     });
     let mut show = false;
     if ask {
-        // Nothing is drawn, not even in the sandbox, until the person asks. FEAT-0054 r1 Must 3:
+        // Nothing is drawn, not even in the sandbox, until the person asks:
         // the words and «Show» under the «×N» badge, never drawn over it.
         ui.painter()
             .rect_filled(art_rect, CornerRadius::same(10), p.raised);
@@ -998,7 +998,7 @@ fn nft_card(
     painter.galley(pos2(x, y), name, p.text);
     y += 2.0 * NAME_ROW + 4.0;
     let line = |text: &str, font: egui::FontId, color: egui::Color32, y: f32| {
-        // Arabic cut at a word in reading order, its start kept (BUG-118); egui cuts the rest.
+        // Arabic cut at a word in reading order, its start kept; egui cuts the rest.
         let mut job = egui::text::LayoutJob::single_section(
             crate::components::cut_to(painter.ctx(), text, &font, room, 1),
             egui::TextFormat::simple(font, color),
@@ -1031,7 +1031,7 @@ fn tile_name(
     color: egui::Color32,
 ) -> egui::text::LayoutJob {
     let font = sans(14.0, Weight::SemiBold);
-    // In Arabic: two lines in reading order, the second cut at a word (BUG-118, BUG-119).
+    // In Arabic: two lines in reading order, the second cut at a word.
     let mut job = egui::text::LayoutJob::single_section(
         crate::components::cut_to(ctx, name, &font, width, 2),
         egui::TextFormat::simple(font, color),
@@ -1056,7 +1056,7 @@ struct Picked {
     trust: Option<String>,
 }
 
-/// The card of the selected tile: one copy as before ([`detail`]), a group as BUG-188 §4.
+/// The card of the selected tile: one copy as before ([`detail`]), a group as §4.
 /// `panel`: beside the grid (300), else in the window (520).
 fn card_body(
     ui: &mut Ui,
@@ -1087,7 +1087,7 @@ fn card_body(
             trust: trust.then(|| nfts[first].issuer.clone()),
         };
     }
-    // BUG-282: the group's picture as its tile's — waiting for consent while its copy does
+    // The group's picture as its tile's — waiting for consent while its copy does
     // («Always show from …» here too).
     let trust = group_card(
         ui,
@@ -1104,10 +1104,10 @@ fn card_body(
     }
 }
 
-/// BUG-188 §4: the card of copies of one model — what each is, its price, the actions on N.
+/// §4: The card of copies of one model — what each is, its price, the actions on N.
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 fn group_card(
     ui: &mut Ui,
@@ -1119,11 +1119,11 @@ fn group_card(
 ) -> bool {
     let p = a.p;
     let mut trust = false;
-    // BUG-309: the copies by their number, those without one last.
+    // The copies by their number, those without one last.
     let mut group = group.to_vec();
     group.sort_by_key(|&i| (nfts[i].edition.0.is_none(), nfts[i].edition.0));
     let group = &group[..];
-    // BUG-282: the picture shown is the first copy's: it waits while that one does.
+    // The picture shown is the first copy's: it waits while that one does.
     let ask = asks[group[0]];
     let nft = &nfts[group[0]];
     let n = group.len();
@@ -1164,7 +1164,7 @@ fn group_card(
             );
         });
     });
-    // BUG-282: a picture that waits for consent — the issuer trusted from here, as on one copy's
+    // A picture that waits for consent — the issuer trusted from here, as on one copy's
     // card (the tile has its «Show»).
     if ask {
         trust = button(
@@ -1237,7 +1237,7 @@ fn group_card(
         (tr!("Take off sale…"), ButtonKind::Secondary),
     ];
     let later = crate::i18n::t(SERIES_LATER).into_owned();
-    // BUG-308: not there yet, and seen to be so at every width — the buttons dimmed (in the
+    // Not there yet, and seen to be so at every width — the buttons dimmed (in the
     // window they were as bright as working ones on its ground), and under them what is true
     // now, not what they will do.
     let action = |ui: &mut Ui, a: &mut Assets, (label, kind): (&str, ButtonKind), w| {
@@ -1269,7 +1269,7 @@ fn group_card(
         });
     }
     ui.add(crate::components::muted_para(&p, &later, 12.0));
-    // r1 (Should): where it can be done now — one copy of the identity's own model, on its
+    // (Should): where it can be done now — one copy of the identity's own model, on its
     // page in the Workshop (W9). Not for another's model.
     if mine {
         ui.add(crate::components::muted_para(
@@ -1281,7 +1281,7 @@ fn group_card(
     trust
 }
 
-/// BUG-308: how much of itself a button not there yet shows, on any ground.
+/// How much of itself a button not there yet shows, on any ground.
 const DIM: f32 = 0.45;
 
 /// One copy in a group's card: «№ 12 · from @alice · 13 Nov.» and its price or «not for sale»;
@@ -1295,8 +1295,8 @@ fn copy_row(
     panel: bool,
 ) {
     let number = nft.edition.0.map(|n| format!("№ {n}")).unwrap_or_default();
-    // BUG-309: an issuer without a name is its id — whole where it fits, else shortened in its
-    // middle to the row (FEAT-0051 R-5), in the panel too.
+    // An issuer without a name is its id — whole where it fits, else shortened in its
+    // middle to the row (R-5), in the panel too.
     let issuer_id = (matches!(nft.origin, NftOrigin::Release) && is_identity_id(&nft.issuer))
         .then_some(nft.issuer.as_str());
     let left_with = |issuer: &str| {
@@ -1336,7 +1336,7 @@ fn copy_row(
     };
     ui.add_space(9.0);
     ui.horizontal(|ui| {
-        // BUG-309: the state keeps its words and 12 from them; the row's start is cut with «…».
+        // The state keeps its words and 12 from them; the row's start is cut with «…».
         let right_w = crate::components::text_width(ui, &right, sans(12.0, Weight::Medium));
         let room = (ui.available_width() - right_w - 12.0).max(0.0);
         let font = crate::theme::figures(12.0, Weight::Regular);
@@ -1347,7 +1347,7 @@ fn copy_row(
             })),
             None => whole.clone(),
         };
-        // r1: the whole row under the pointer only when it is not all there — one hint, ours.
+        // The whole row under the pointer only when it is not all there — one hint, ours.
         let cut = left != whole || crate::components::text_width(ui, &left, font.clone()) > room;
         ui.allocate_ui_with_layout(
             vec2(room, 16.0),
@@ -1383,9 +1383,9 @@ fn copy_row(
     ui.add_space(9.0);
 }
 
-/// BUG-309: whether an issuer is an identity's id rather than a name. The core gives the
+/// Whether an issuer is an identity's id rather than a name. The core gives the
 /// collection owner's id (base58 of 32 bytes: 43 or 44 letters of its alphabet, no «@»); only the
-/// demo gives names. r1: an id by what it is — base58's alphabet has no 0, O, I or l, and a DPNS
+/// demo gives names: an id by what it is — base58's alphabet has no 0, O, I or l, and a DPNS
 /// label of 43 such letters with no hyphen is not likely, where «40 letters and digits» was.
 fn is_identity_id(issuer: &str) -> bool {
     (43..=44).contains(&issuer.len())
@@ -1394,7 +1394,7 @@ fn is_identity_id(issuer: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() && !matches!(c, '0' | 'O' | 'I' | 'l'))
 }
 
-/// BUG-308 r1: whether `issuer` is the identity the wallet works as — its id, or its name (the
+/// Whether `issuer` is the identity the wallet works as — its id, or its name (the
 /// demo's issuers are names).
 fn is_shown_identitys(wallet: &evolite_api::Wallet, issuer: &str) -> bool {
     wallet.identity.as_ref().is_some_and(|i| {
@@ -1442,7 +1442,7 @@ struct DetailPicked {
 /// The card of one copy, as `view` says.
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 fn detail(ui: &mut Ui, a: &mut Assets, view: CopyView) -> DetailPicked {
     let CopyView {
@@ -1460,7 +1460,7 @@ fn detail(ui: &mut Ui, a: &mut Assets, view: CopyView) -> DetailPicked {
     #[cfg(not(demo_core))]
     let _ = gift_fee;
     let mut trust = false;
-    // BUG-188: the body alone; the panel puts it in a card, the window under its title.
+    // The body alone; the panel puts it in a card, the window under its title.
     {
         {
             ui.spacing_mut().item_spacing.y = 14.0;
@@ -1477,7 +1477,7 @@ fn detail(ui: &mut Ui, a: &mut Assets, view: CopyView) -> DetailPicked {
                 };
                 ui.label(
                     egui::RichText::new(crate::i18n::t(&match edition(nft) {
-                        // r1: no number, no « · ».
+                        // No number, no « · ».
                         number if number.is_empty() => kind,
                         number => format!("{kind} · {number}"),
                     }))
@@ -1567,7 +1567,7 @@ fn detail(ui: &mut Ui, a: &mut Assets, view: CopyView) -> DetailPicked {
             }
             kv_row(ui, &p, tr!("Issued by"), &nft.issuer, value.clone());
             kv_mono(ui, &p, tr!("Contract"), &nft.contract);
-            // In the panel under the card; the window has them in its footer (BUG-122: never
+            // In the panel under the card; the window has them in its footer (: never
             // scrolled away).
             if let (Offer::Series(why), true) = (offer, title) {
                 act = copy_actions(ui, a, nft, why, title);
@@ -1608,7 +1608,7 @@ fn detail(ui: &mut Ui, a: &mut Assets, view: CopyView) -> DetailPicked {
     DetailPicked { gift, trust, act }
 }
 
-/// W10 (the frame W10 on BUG-188): «Give…», then «Change the price…» and «Take off sale…» for a
+/// W10 (the frame W10 on): «Give…», then «Change the price…» and «Take off sale…» for a
 /// copy for sale or «Sell…»; the rules of a direct purchase under them (AC-A11). `why`: they
 /// are shown, not active, with why. `panel`: one under another, the panel's width.
 fn copy_actions(
@@ -1679,7 +1679,7 @@ fn gift_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Collection
     };
     let fee = wallet.fees.nft_transfer;
     let title = format!(tr!("Give “{}”"), crate::i18n::own(&nft.name));
-    // TECH-paid-once-gaps (BUG-274's rule): given — its answer and «Done», no second «Give» of
+    // Gaps ('s rule): given — its answer and «Done», no second «Give» of
     // the same NFT.
     let given = matches!(state.result, Some(Ok(())));
     let closed = Dialog::titled("gift-dialog", "nft", &title, 464.0)
@@ -1717,7 +1717,7 @@ fn gift_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Collection
             } else {
                 None
             };
-            // BUG-249: what is agreed to, pinned over the password: that the NFT cannot be taken
+            // What is agreed to, pinned over the password: that the NFT cannot be taken
             // back, and the fee.
             if part == Part::Summary {
                 crate::components::info_notice(
@@ -1731,12 +1731,12 @@ fn gift_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Collection
                     tr!("Platform fee"),
                     &crate::format::amount_as(fee, crate::format::Precision::About),
                 );
-                // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+                // FR-7: the large-spend tick with what it agrees to.
                 state.flow.password.summary_tick(ui, &p);
                 return false;
             }
             if part == Part::Footer {
-                // The footer (BUG-122): always in the window.
+                // The footer: always in the window.
                 let ask = password_asked(cx.snap);
                 let entered = state.flow.password.field(ui, &p, "gift-password", ask);
                 let ready = !state.recipient.trim().is_empty()
@@ -1836,7 +1836,7 @@ impl crate::screen_state::ScreenState for CollectionState {
 }
 
 /// «You have 3 · 1 for sale at 0.5000 DASH · 2 not for sale» of `n` copies at `prices` (those
-/// for sale). Batch 74 (BUG-307's class): each piece in the interface language before they are
+/// for sale). ('s class): each piece in the interface language before they are
 /// joined — the line translated whole was split at « · », and «1 for sale at …» was taken by
 /// another key's template and stayed half English.
 pub(super) fn copies_summary(n: usize, prices: &[Duffs]) -> String {
@@ -1874,7 +1874,7 @@ mod tests {
     };
     use evolite_api::{Nft, NftOrigin};
 
-    /// BUG-188 §2: the designer's table — 800 (676): 4 × 160, 1024 (868): 5 × 164, 1280 with
+    /// §2: The designer's table — 800 (676): 4 × 160, 1024 (868): 5 × 164, 1280 with
     /// the panel (628): 4 × 148, 1440 (788): 5 × 148, 1600 and wider (876): 5 × 166. At most 8
     /// columns; a tile never wider than 196 while a column can be added.
     #[test]
@@ -1918,7 +1918,7 @@ mod tests {
         }
     }
 
-    /// FEAT-0038 W10: the series windows on a copy of a Workshop model with a number, held alone
+    /// W10: the series windows on a copy of a Workshop model with a number, held alone
     /// by its identity; inactive with why when the identity holds another copy of that model
     /// (the core would take the lowest free one, maybe not this) or runs a series; the card as
     /// before for a copy with no model or no number. Mutant: the other copies not counted → red.
@@ -1982,7 +1982,7 @@ mod tests {
         );
     }
 
-    /// BUG-188 §4: copies of one contract and one picture are one group, where its first copy
+    /// §4: Copies of one contract and one picture are one group, where its first copy
     /// stands; another contract with the same picture is another model.
     #[test]
     fn copies_of_one_model_are_one_group_at_its_first_copy() {
@@ -2001,7 +2001,7 @@ mod tests {
         assert_eq!(groups(&nfts, &[1, 2]), vec![vec![1], vec![2]]);
     }
 
-    /// BUG-188 §3: a group's numbers — a list, a run, one copy's edition.
+    /// §3: A group's numbers — a list, a run, one copy's edition.
     #[test]
     fn a_groups_numbers_are_a_list_or_a_run() {
         let nfts: Vec<Nft> = [12, 77, 40, 41, 42, 43, 3]
@@ -2014,7 +2014,7 @@ mod tests {
         assert_eq!(numbers(&nfts, &[6]), "No. 3 of 500");
     }
 
-    /// BUG-188 §3: a tile's third line — «1 for sale of 3» in the accent while a copy is for
+    /// §3: A tile's third line — «1 for sale of 3» in the accent while a copy is for
     /// sale (in Russian «продаётся 1 из 3», «продаются 2 из 4»), else where the first came from.
     #[test]
     fn a_tiles_third_line_says_how_many_are_for_sale() {
@@ -2040,7 +2040,7 @@ mod tests {
             ru("You have 3 · 1 for sale at 0.5000 DASH · 2 not for sale"),
             "У вас 3 · продаётся 1 по 0.5000 DASH · не продаются 2"
         );
-        // Batch 74: the screen's line, each piece in Russian before they are joined.
+        // the screen's line, each piece in Russian before they are joined.
         crate::i18n::set(crate::i18n::Lang::Ru);
         let line = copies_summary(3, &[50_000_000]);
         // The amount as Russian writes it, with its decimal comma.
@@ -2052,13 +2052,13 @@ mod tests {
         );
     }
 
-    /// BUG-10: a failed list says why and that it is asked again.
+    /// A failed list says why and that it is asked again.
     #[test]
     fn a_failed_list_says_why_and_that_it_comes_again() {
         let text = failed_detail("Dash Platform did not answer within a minute");
         assert!(text.contains("did not answer"), "{text}");
         assert!(text.contains("again every minute"), "{text}");
-        // Both halves in the language, the stop as its catalog writes it (BUG-15).
+        // Both halves in the language, the stop as its catalog writes it.
         let ru = crate::i18n::t_in(crate::i18n::Lang::Ru, &text);
         assert_eq!(
             ru,
@@ -2093,7 +2093,7 @@ mod tests {
         assert!(two.size().y <= 2.0 * super::NAME_ROW, "{}", two.size().y);
     }
 
-    /// BUG-118 (4): an Arabic name too long for a tile's two rows keeps its start: the second
+    /// (4): An Arabic name too long for a tile's two rows keeps its start: the second
     /// row ends with «…» after whole words, in reading order. egui's cut ended the second row at
     /// its left — the start of that row's words in Arabic.
     #[test]
@@ -2123,7 +2123,7 @@ mod tests {
         assert!(!laid.elided, "nothing left for egui to cut: {text:?}");
     }
 
-    /// BUG-282 (the class): every picture the Collection paints says whether it may be drawn,
+    /// (The class): every picture the Collection paints says whether it may be drawn,
     /// computed from the consent check — the tile's and the group card's alike; none passes
     /// «given» as a constant. Mutant: the group card's paint without it is red.
     #[test]
@@ -2142,7 +2142,7 @@ mod tests {
             !body.contains("Consent::Given") && !body.contains("Consent::Own"),
             "no constant consent"
         );
-        // r1 (Should): every other picture of the app says its consent too — the Workshop's
+        // (Should): every other picture of the app says its consent too — the Workshop's
         // are the person's own, `Own`; `paint_or_tell` as `paint`.
         for (file, text) in [
             (
@@ -2191,7 +2191,7 @@ mod tests {
             ask_unknown: true,
             ..Default::default()
         };
-        // The demo's partner issuer is trusted by the demo core only (FEAT-0054 r1); the real
+        // The demo's partner issuer is trusted by the demo core only; the real
         // core trusts no issuer out of the box.
         assert_eq!(
             state.waits_for_consent(&nft("jembe"), &[]),
@@ -2210,7 +2210,7 @@ mod tests {
         assert!(state.waits_for_consent(&other, &[]));
         state.trusted.insert("neon-forge".into());
         assert!(!state.waits_for_consent(&other, &[]));
-        // FEAT-0054 r1: a source the person chose (own collection, added by id, a purchase) is
+        // A source the person chose (own collection, added by id, a purchase) is
         // drawn at once; a transfer from an issuer not chosen waits; an issuer the wallet keeps
         // as trusted is drawn, after a restart too (it comes in the snapshot).
         let mine = Nft {

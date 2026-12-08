@@ -2,7 +2,7 @@
 //! on this computer, encrypted, in `wallets/<network>/<id>/notes.enc`.
 //!
 //! - The file: `{"format":"evolite/notes/v1","nonce":<hex, 12 bytes>,"ciphertext":<hex>}`;
-//!   inside, JSON `{"<key>": {"text": "...", "rate"?: {...}, "updated": <unix>}, ...}`.
+//!   inside, JSON `{"<key>": {"text": "...", "rate"?: {...}, "updated": <unix>}...}`.
 //!   `rate` is the rate at the time of the operation (АРХ-1), only while «Fiat
 //!   rate» is on; an entry may have a rate and an empty text. `text` is always written, so
 //!   an older evolite still reads the file. `transfer`: the operation is a move
@@ -963,7 +963,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// Review r1 must 1: a file that is there but was not read (a folder in its place here: on
+    /// A file that is there but was not read (a folder in its place here: on
     /// Windows its open is "access denied", elsewhere its read "is a directory"; or too big)
     /// is never written over, by a note, a send's note or a binding, until an open reads it.
     #[test]
@@ -1010,7 +1010,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// Review r1 should 1: the key and the file are the same from build to build. A changed
+    /// The key and the file are the same from build to build. A changed
     /// salt, info, associated data or envelope would make every wallet's `notes.enc` unreadable
     /// after an update. The key is checked against OpenSSL (`openssl kdf -keylen 32 -kdfopt
     /// digest:SHA256 -kdfopt hexkey:01…01 -kdfopt salt:ab12 -kdfopt info:evolite/notes/v1
@@ -1050,7 +1050,7 @@ mod tests {
         r#""0b904b6ff14463c71b8c54a9c0dc587be04a9722715e5345a2fd1be3d3e9823a44acfcf3fb4906d3d11f6fa111085ad3b4acaff2eeb3033e2b1f80f8f7ec6c8a"}"#
     );
 
-    /// Review r2 must 1: `wallet()` hands `bind` only the lines from the oldest waiting send on,
+    /// `Wallet` hands `bind` only the lines from the oldest waiting send on,
     /// a clock's slack before it included: none without a waiting note, and with them every
     /// line a waiting note may bind to, so the binding is the same as over the whole history.
     #[test]

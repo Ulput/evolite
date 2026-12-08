@@ -88,7 +88,7 @@ fn every_language_has_every_text() {
     }
 }
 
-/// SEC-8 (Пр3, review S2): `--pack` refuses a program built with `dev-tools` or without the
+/// (Пр3, review S2): `--pack` refuses a program built with `dev-tools` or without the
 /// real core (each carries its mark), and packs one without either.
 #[test]
 fn a_dev_tools_or_demo_only_program_is_not_packed() {
@@ -133,7 +133,7 @@ fn the_removal_names_both_network_folders() {
     );
 }
 
-/// Installer review r1: with the picture cache left, the last screen never calls it removed, and
+/// Installer review: with the picture cache left, the last screen never calls it removed, and
 /// with the data gone it does not say evolite keeps nothing more; without, as before.
 #[test]
 fn the_summary_never_calls_a_left_cache_removed() {

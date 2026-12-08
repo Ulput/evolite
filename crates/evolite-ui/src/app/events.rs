@@ -101,13 +101,13 @@ impl App {
             Event::Sent { id, result } => self.send.on_sent(*id, result),
             Event::PaymentPreview { to, result } => self.send.on_preview(to, result),
             Event::Coins { ask, result } => {
-                // Each takes only the answer to its own ask (BUG-201).
+                // Each takes only the answer to its own ask.
                 self.send.on_coins(*ask, result);
                 self.receive.on_coins(*ask, result);
             }
-            // FEAT-0030: the plan of a payment from «Mixed».
+            // The plan of a payment from «Mixed».
             Event::MixedPreview { ask, result } => self.send.on_mixed_preview(*ask, result),
-            // FEAT-0048 step 2: the plan of fully mixed coins to Platform — each screen takes
+            // Step 2: the plan of fully mixed coins to Platform — each screen takes
             // only its own ask's.
             Event::MixedLockPreview { ask, result } => {
                 self.create_identity.pool.mixed.on_preview(*ask, result);
@@ -153,7 +153,7 @@ impl App {
                 }
                 self.requests.on_request(request.clone(), *ask);
             }
-            // FEAT-0021 R-11: a vote's result, even with the window in the background.
+            // R-11: a vote's result, even with the window in the background.
             Event::NameContestEnded {
                 identity,
                 label,
@@ -170,15 +170,15 @@ impl App {
                 self.identity.on_name_checked(label, result);
             }
             Event::AddressFunded { credited } => self.fund_address.on_funded(*credited),
-            // FEAT-0038 W2: the new collection's check, its registration and its answer.
+            // W2: the new collection's check, its registration and its answer.
             Event::ContractChecked { draft, result, .. } => {
                 self.workshop.new.on_checked(draft, result)
             }
             Event::ContractRegistered { id, .. } => self.workshop.new.on_registered(id),
-            // FEAT-0038 W5, W6: the new model's check, its copy and its issue.
+            // W5, W6: the new model's check, its copy and its issue.
             Event::ModelPlanned { result } => self.workshop.model.on_planned(result),
             Event::PictureFitted { result } => self.workshop.model.on_fitted(result),
-            // FEAT-0038 W8: a series' plan, for its window.
+            // W8: a series' plan, for its window.
             Event::SeriesPlanned {
                 target,
                 kind,
@@ -206,9 +206,9 @@ impl App {
             }
             // The onboarding has these below; a new kind of answer has to be placed here.
             Event::NewPhrase(_) | Event::PhraseAccepted(_) => {}
-            // FEAT-0019: the tokens screen's dialogs.
+            // The tokens screen's dialogs.
             Event::TokenFound { query, result } => self.tokens.on_found(query, result),
-            // FEAT-0038 item 2: the Workshop's reading, for its pages.
+            // Item 2: the Workshop's reading, for its pages.
             Event::Workshop { ask, result } => self.workshop.on_read(ask, result),
         }
     }
@@ -234,7 +234,7 @@ impl App {
 
     fn on_progress(&mut self, what: &str, fraction: f32) {
         match what {
-            // "Hide" and "Unshield" share the pool's progress: one move at a time. BUG-317:
+            // "Hide" and "Unshield" share the pool's progress: one move at a time:
             // only the pool's own move, awaited by its flow — a top-up from the pool sent
             // from «Top up the identity» is that window's, and its answer is taken there.
             "shield" | "unshield" | "pool-top-up" | "shield-refund" | "shield-from-mixed" => {
@@ -242,7 +242,7 @@ impl App {
             }
             // Which of the four steps of "Create an identity" the core is on.
             "identity" => self.create_identity.on_progress(fraction),
-            // FEAT-0048: a creation from the pool: a timer, said as its steps.
+            // A creation from the pool: a timer, said as its steps.
             "identity-from-pool" => self.create_identity.on_pool_progress(fraction),
             // The onboarding has the rest below.
             _ => {}
@@ -260,7 +260,7 @@ impl App {
             DoneWhat::Note => screens::activity::on_note_done(ctx, result),
             DoneWhat::TaxCategory => screens::activity_tax::on_tax_done(ctx, result),
             DoneWhat::Rebroadcast => screens::activity_resend::on_resend_done(ctx, result),
-            // BUG-204: «Try again» / «Start over» on a file set aside.
+            // «Try again» / «Start over» on a file set aside.
             DoneWhat::LocalFile => self.on_local_file_done(ctx, result),
             DoneWhat::Gift => self.collection.on_gift_done(ask, result),
             DoneWhat::Unlock => self.unlock.on_answer(result),
@@ -297,9 +297,9 @@ impl App {
                     self.settings.delete = None;
                 }
             }
-            // FEAT-0045 step 2: an automatic copy's outcome is in the snapshot.
+            // Step 2: an automatic copy's outcome is in the snapshot.
             DoneWhat::AutoBackup => {}
-            // FEAT-0054: «Add a collection by id» / «Remove».
+            // «Add a collection by id» / «Remove».
             DoneWhat::Collection => self.settings.on_collection(result),
             DoneWhat::Password => self.settings.on_password_changed(result),
             DoneWhat::PasswordEachSend => self.settings.on_password_each_send(result),
@@ -311,10 +311,10 @@ impl App {
             DoneWhat::Keys => self.identity_keys.on_changed(ask, result.clone()),
             DoneWhat::KeysRead => {
                 self.identity_keys.on_read(result.clone());
-                // FEAT-0057 П2 r2: Contacts' «Check again» is answered too.
+                // П2: Contacts' «Check again» is answered too.
                 self.contacts.on_keys_read();
             }
-            // FEAT-0020-resend: the window whose request it answers (`ask`), only.
+            // The window whose request it answers (`ask`), only.
             DoneWhat::Resend => {
                 if !self.identity_keys.on_resent(ask, result) {
                     self.contacts.on_resent(ask, result);
@@ -326,7 +326,7 @@ impl App {
                     let done = screens::shielded::PoolMove::of(what);
                     self.pool.on_done(ask, done, result);
                 }
-                // BUG-317: a move ended, whoever took its answer — no progress left behind
+                // A move ended, whoever took its answer — no progress left behind
                 // that nothing will end.
                 self.pool.settle_progress();
             }
@@ -345,20 +345,20 @@ impl App {
             | DoneWhat::Lock
             | DoneWhat::Rescan
             | DoneWhat::Send
-            // The new snapshot shows what was read (FEAT-0023; its card is round 4's).
+            // The new snapshot shows what was read (its card is round 4's).
             | DoneWhat::AppBudgets
             | DoneWhat::ForgetApp => {}
             DoneWhat::Token => self.tokens.on_tracked(result),
             DoneWhat::SendToken => self.tokens.on_sent(ask, result),
-            // FEAT-0019 T-2: «Claim» and «Buy».
+            // T-2: «Claim» and «Buy».
             DoneWhat::ClaimToken => self.tokens.on_claimed(ask, result),
             DoneWhat::BuyToken => self.tokens.on_bought(ask, result),
-            // FEAT-0019 T-3: an issuer action.
+            // T-3: an issuer action.
             DoneWhat::IssuerAction => self.tokens.on_issuer(ask, result),
         }
     }
 
-    /// BUG-204: a file set aside read again or started over.
+    /// A file set aside read again or started over.
     fn on_local_file_done(&mut self, ctx: &egui::Context, result: &Answer) {
         let file = ctx.data_mut(|d| {
             let id = screens::set_aside::asked_id();
@@ -407,17 +407,17 @@ impl App {
             && let Some(form) = self.settings.rename.take()
             && let Some(snapshot) = self.snapshot.as_mut()
         {
-            // Saved: shown now, not with the core's next snapshot (BUG-23).
+            // Saved: shown now, not with the core's next snapshot.
             form.show_saved(&mut snapshot.wallets);
         }
     }
 
     fn on_identity_done(&mut self, ask: Option<u64>, result: &Answer) {
-        // Made (FEAT-0014, analyst-44): Identity shows it chosen, with its banner;
+        // Made (analyst-44): Identity shows it chosen, with its banner;
         // the form starts empty for the next one.
         if self.create_identity.on_done(ask, result) {
             let before = self.create_identity.before.take();
-            // FEAT-0021 UC-5: the contested name typed, to claim on Identity now.
+            // UC-5: the contested name typed, to claim on Identity now.
             let claim = self.create_identity.claim.take();
             self.create_identity = Default::default();
             self.identity.on_created(before);

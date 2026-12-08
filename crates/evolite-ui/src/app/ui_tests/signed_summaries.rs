@@ -1,6 +1,6 @@
-//! BUG-318, the class (BUG-186's rule for every summary): while a write runs, its window's
+//! The class ('s rule for every summary): while a write runs, its window's
 //! summary shows what it was signed with, not figures reckoned again from a balance the write
-//! has already moved. The pool's dialogs are in `pool_moves`; here FEAT-0057 П3's «Credits:
+//! has already moved. The pool's dialogs are in `pool_moves`; here П3's «Credits:
 //! now › after» and Send's «Left».
 
 use super::*;

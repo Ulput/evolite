@@ -1,4 +1,4 @@
-//! What every settings section is made of: a heading, groups of rows, the control on the right of a row.
+//! What every settings section is made of a heading, groups of rows, the control on the right of a row.
 
 use super::txt;
 use crate::components::{
@@ -26,7 +26,7 @@ pub(super) enum Control<'a> {
     Toggle(&'a mut bool),
     Segmented(&'a [&'a str], &'a mut usize),
     /// [`Control::Segmented`] whose items with `Some(why)` cannot be chosen: faded, why on
-    /// hover (TECH-mainnet-lock).
+    /// hover.
     SegmentedOff(&'a [&'a str], &'a mut usize, &'a [Option<&'a str>]),
     /// A value with a chevron, e.g. "8 nodes ›".
     Value(&'a str, bool),
@@ -92,9 +92,9 @@ fn row(ui: &mut Ui, a: &mut Assets, title: &str, sub: &str, control: Control) ->
             }
             ui.set_width(ui.available_width());
             // Several buttons, or a choice of several, in a narrow window go under the text, not
-            // squeeze it (FEAT-0034 item 10: a column a few words wide broke the number format's
+            // squeeze it (item 10: a column a few words wide broke the number format's
             // line before its colon).
-            // BUG-249 (A8): so does a text to read that is too long for the right («Release
+            // (A8): so does a text to read that is too long for the right («Release
             // keys» in German), wrapped there instead of going out of the window.
             if matches!(
                 control,
@@ -152,7 +152,7 @@ fn row(ui: &mut Ui, a: &mut Assets, title: &str, sub: &str, control: Control) ->
             });
         });
     if let Some(value) = value {
-        // The row is the one named button and Tab stop, "Core nodes · 8" (BUG-18): the focus
+        // The row is the one named button and Tab stop, "Core nodes · 8": the focus
         // ring goes round it all; the chevron inside only takes clicks.
         // Its own id: the frame's Ui is registered again with its hover-only sense under the
         // frame's id, and egui then takes the focus from that id — Tab never stopped here.
@@ -234,7 +234,7 @@ fn draw_control(ui: &mut Ui, a: &mut Assets, title: &str, control: Control) -> b
                     );
                 })
                 .response
-                // Clicks, but no Tab stop or name of its own: the row has them (BUG-18).
+                // Clicks, but no Tab stop or name of its own: the row has them.
                 .interact(Sense::CLICK)
                 .on_hover_cursor(CursorIcon::PointingHand);
             resp.clicked()
@@ -245,8 +245,8 @@ fn draw_control(ui: &mut Ui, a: &mut Assets, title: &str, control: Control) -> b
             } else {
                 sans(13.0, Weight::Medium)
             };
-            // A mono value keeps a hash or a version mono and its words in Inter (BUG-154,
-            // BUG-159): «rust-dashcore aca0202».
+            // A mono value keeps a hash or a version mono and its words in Inter (
+            // «Rust-dashcore aca0202».
             if mono_value {
                 ui.label(crate::components::fig_txt(value, font, p.text));
             } else {
@@ -372,7 +372,7 @@ mod tests {
         );
     }
 
-    /// BUG-18 should: a "Core nodes … 8 ›" row is one Tab stop, named "Core nodes · 8"; the
+    /// Should: a "Core nodes … 8 ›" row is one Tab stop, named "Core nodes · 8"; the
     /// chevron inside is not a second, nameless one.
     #[test]
     fn a_row_with_a_chevron_is_one_named_tab_stop() {

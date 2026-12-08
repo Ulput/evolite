@@ -1,4 +1,4 @@
-//! BUG-228 (option C, the customer 2026-11-16): the words of a recovery phrase, a private key
+//! (Option C, the customer 2026-11-16): the words of a recovery phrase, a private key
 //! and a password shown stay out of the accessibility tree. UI Automation is an ordinary channel
 //! of Windows: screen readers use it, and so do automation tools and AI agents that send what they
 //! read to the cloud — that is how a QA phrase leaked. Capture exclusion does not close it.
@@ -60,7 +60,7 @@ pub fn toggle(ui: &mut Ui, a: &mut Assets, reading: &mut Reading) {
     );
     if reading.on != was {
         // This pass drew the words as they were: redone in the same frame, so the tree that goes
-        // out says what the switch says now (review r1, M2).
+        // out says what the switch says now (review, M2).
         ui.ctx().request_discard("BUG-228: reading changed");
     }
     if reading.on {
@@ -154,7 +154,7 @@ pub fn word_by_word(ui: &mut Ui, text: &str, font: FontId, color: Color32) {
             .x;
         for word in text.split_whitespace() {
             // Not selectable: Ctrl+C would copy the word to the ordinary clipboard, past
-            // `copy_secret` (BUG-228 review r1, M1; SEC-2 B2).
+            // `copy_secret` (review, M1; B2).
             ui.add(
                 egui::Label::new(egui::RichText::new(word).font(font.clone()).color(color))
                     .selectable(false),
@@ -164,7 +164,7 @@ pub fn word_by_word(ui: &mut Ui, text: &str, font: FontId, color: Color32) {
     });
 }
 
-/// Э4 (SEC-7b): the window is in the background or minimized — its words are hidden then, on
+/// Э4: the window is in the background or minimized — its words are hidden then, on
 /// every screen of a phrase or a key, and come back only by «Show».
 pub fn window_left(ctx: &Context) -> bool {
     !ctx.input(|i| i.focused)

@@ -17,7 +17,7 @@ pub fn network_chip(ui: &mut Ui, a: &mut Assets, network: evolite_api::Network) 
 }
 
 /// What a screen reader hears of a network in the switch: «Network: Testnet, 3 wallets», or
-/// «Network: Mainnet, no wallets» (FEAT-0037 AC-A8).
+/// «Network: Mainnet, no wallets» (AC-A8).
 pub fn network_spoken(name: &str, wallets: usize) -> String {
     if wallets == 0 {
         format!(tr!("Network: {}, no wallets"), name)
@@ -30,7 +30,7 @@ pub fn network_spoken(name: &str, wallets: usize) -> String {
     }
 }
 
-/// FEAT-0037 L1: the network switch of the sign-in screens — Testnet and Mainnet, each with its
+/// L1: the network switch of the sign-in screens — Testnet and Mainnet, each with its
 /// icon and how many wallets it has here (none: no number, 12 `muted`), the one open raised and
 /// SemiBold, in a track with a 1 px `line` as Settings' switches. `Some(the other)` when it is
 /// clicked; the one open does nothing.
@@ -82,7 +82,7 @@ pub fn network_switch(
     for ((network, icon, label, count), w) in items.into_iter().zip(widths) {
         let item = Rect::from_min_size(pos2(x, rect.top() + 4.0), vec2(w, 28.0));
         let on = network == here;
-        // TECH-mainnet-lock: a network that may not be opened now is off, with why on hover.
+        // A network that may not be opened now is off, with why on hover.
         let open = on || crate::network_choice::can_open(network);
         let sense = if open { Sense::click() } else { Sense::hover() };
         let resp = ui.interact(item, ui.id().with(("network-switch", icon)), sense);
@@ -140,7 +140,7 @@ pub fn status_chip(ui: &mut Ui, a: &mut Assets, proof: Proof) -> Response {
     status_chip_of(ui, a, proof, false)
 }
 
-/// FEAT-0051 R-2: the seal beside a status evolite checked itself ([`crate::text::checked`]),
+/// R-2: the seal beside a status evolite checked itself ([`crate::text::checked`]),
 /// 16 px centred on `center`: the seal muted, its check accent (the designer, 2026-11-22). Its
 /// hint on hover; no Tab stop — the line's name says «cryptographically checked» (R-3). Where
 /// it stands, or `None` without a seal: nothing is drawn and no room taken.
@@ -172,7 +172,7 @@ pub fn proof_seal(ui: &mut Ui, a: &mut Assets, proof: Proof) {
     proof_seal_at(ui, a, proof, rect.center());
 }
 
-/// The words of a status chip; `core`: it speaks only of the Core transaction (FEAT-0016).
+/// The words of a status chip; `core`: it speaks only of the Core transaction.
 pub fn status_words(proof: Proof, core: bool) -> String {
     let (_, label) = crate::text::proof(proof);
     if core {

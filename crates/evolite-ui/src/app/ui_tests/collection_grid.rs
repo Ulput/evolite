@@ -1,4 +1,4 @@
-//! BUG-188: the Collection's grid of tiles 148–196, its panel only from content of 952 (a window
+//! The Collection's grid of tiles 148–196, its panel only from content of 952 (a window
 //! of 1280), and copies of one model as one tile «×N» with their card.
 
 use super::*;
@@ -105,7 +105,7 @@ fn copies_of_one_model_are_one_tile_and_open_their_card() {
     wait_for(&mut kit, "the group's card", |kit| has_text(kit, "COPIES"));
     assert!(has_words(&kit, "You have 3 · 1 for sale at"));
     assert!(has_words(&kit, "2 not for sale"));
-    // FEAT-0054: copies of an evolite collection are «received» (Platform keeps no sender).
+    // Copies of an evolite collection are «received» (Platform keeps no sender).
     assert!(has_words(&kit, "№ 40 · received"));
     assert!(has_words(&kit, "№ 77 · received"));
     for action in ["Give…", "Put up for sale…", "Take off sale…", "Delete…"] {
@@ -113,8 +113,8 @@ fn copies_of_one_model_are_one_tile_and_open_their_card() {
     }
 }
 
-/// BUG-188 §5: one row — the tab «Collection», then the filters «Received» and «For sale»,
-/// each on and off again; no «All» among them (FEAT-0055's «All» is the identities', in its own
+/// §5: One row — the tab «Collection», then the filters «Received» and «For sale»,
+/// each on and off again; no «All» among them ('s «All» is the identities', in its own
 /// row above). «For sale» groups only the copies for sale.
 #[test]
 fn the_filters_follow_the_collection_tab_and_turn_off_again() {
@@ -147,7 +147,7 @@ fn the_filters_follow_the_collection_tab_and_turn_off_again() {
     assert_eq!(tiles(&kit).len(), all, "off again: all of it");
 }
 
-/// BUG-282: a group of copies from an issuer nobody trusted — its card (the window at 1024, the
+/// A group of copies from an issuer nobody trusted — its card (the window at 1024, the
 /// panel at 1280) draws no picture and never asks the core for it, and offers «Always show from
 /// …» as one copy's card does.
 #[test]
@@ -262,14 +262,14 @@ fn copy_rows(kit: &Kit) -> Vec<(String, egui::Rect, egui::Rect)> {
         .collect()
 }
 
-/// BUG-309: in the window at 1024 and in the panel at 1280 the copies go by number, the issuer's
+/// In the window at 1024 and in the panel at 1280 the copies go by number, the issuer's
 /// id is shortened, and the row's words keep 8 or more from «not for sale».
 #[test]
 fn a_groups_copies_go_by_number_with_the_issuers_id_short() {
     let (_turn, mut kit) = demo_app("collection", "en");
     wait_for(&mut kit, "the tiles", |kit| tiles(kit).len() > 5);
     djembe_as_qa_saw_it(&mut kit);
-    // FEAT-0051 R-5: the id whole where it fits, else its ends around «…», at least 4 each.
+    // R-5: the id whole where it fits, else its ends around «…», at least 4 each.
     let the_id = |shown: &str| {
         shown == ISSUER
             || shown.contains('…')
@@ -307,7 +307,7 @@ fn a_groups_copies_go_by_number_with_the_issuers_id_short() {
     check(&kit, "1280");
 }
 
-/// BUG-308: the card's actions on N are off — said so under them, not what they will do once
+/// The card's actions on N are off — said so under them, not what they will do once
 /// they work; «Delete…» too, with no «Asks “How many of 3”».
 #[test]
 fn a_groups_actions_say_they_are_not_there_yet() {
@@ -357,7 +357,7 @@ fn open_djembe(kit: &mut Kit) {
     }
 }
 
-/// BUG-308 r1 (Should): a group of the shown identity's own model says where one copy can be
+/// (Should): a group of the shown identity's own model says where one copy can be
 /// given now — the model's page in the Workshop; another's model does not.
 #[test]
 fn an_own_models_card_says_where_one_copy_is_given_now() {
@@ -404,7 +404,7 @@ fn an_own_models_card_says_where_one_copy_is_given_now() {
     );
 }
 
-/// BUG-359: «Always show from …» can be taken back. Settings › Appearance lists the issuer under
+/// «Always show from …» can be taken back. Settings › Appearance lists the issuer under
 /// «Always shown from»; «Remove» takes it from the wallet and from the settings, the list goes,
 /// and its pictures wait for «Show» again. Mutants: only one of the two cleaned — red.
 #[test]

@@ -1,6 +1,6 @@
 //! 07 · Create an identity: a DPNS name (checked by the core; optional for one more identity,
-//! FEAT-0014), the amount put into credits from Core — it reaches the identity whole, every fee
-//! goes on top of it with a margin (BUG-93) — the costs, and what will happen step by step;
+//! The amount put into credits from Core — it reaches the identity whole, every fee
+//! goes on top of it with a margin — the costs, and what will happen step by step;
 //! «Check the new identity» with the password before anything is locked. The core does the
 //! asset lock and the rest.
 
@@ -29,20 +29,20 @@ pub struct CreateIdentityForm {
     pub name: String,
     pub amount: String,
     /// 0.3 DASH in `amount` until the person changes it (`format::fill_suggested`); for a
-    /// contested name, the least its claim right after takes (BUG-192).
+    /// contested name, the least its claim right after takes.
     pub suggested: Option<i64>,
     /// The label last sent to the core, and its answer.
     pub asked: String,
     pub check: Option<Result<NameCheck, CoreError>>,
-    /// When [`Self::asked`] went to the core: a long silence is said in words (Д11, BUG-87).
+    /// When [`Self::asked`] went to the core: a long silence is said in words (Д11).
     pub asked_at: Option<std::time::Instant>,
     pub result: Option<Result<(), CoreError>>,
     /// The step the core is on (1–4, "What happens"), from its progress.
     pub step: Option<usize>,
-    /// Creating or continuing (TECH-spend-flow): "password for every payment" in it — both lock
-    /// Core DASH (BUG-42) — sent once, so money is locked only once, its own answer only.
+    /// Creating or continuing: "password for every payment" in it — both lock
+    /// Core DASH — sent once, so money is locked only once, its own answer only.
     pub flow: crate::components::spend_flow::SpendFlow<()>,
-    /// «Check the new identity» is open over the form (FEAT-0014, frame 7); the password, when
+    /// «Check the new identity» is open over the form (frame 7); the password, when
     /// asked, is typed there.
     pub confirming: bool,
     /// The identity the wallet acted as when the creation was signed (`Some(None)`: none):
@@ -50,12 +50,12 @@ pub struct CreateIdentityForm {
     pub before: Option<Option<String>>,
     /// «Hide» was pressed in the steps over the form (frame 8): until the next creation.
     pub steps_hidden: bool,
-    /// A contested name typed (FEAT-0021 UC-5): the identity is made without it, and Identity
+    /// A contested name typed (UC-5): the identity is made without it, and Identity
     /// offers its claim once it is made.
     pub claim: Option<String>,
     /// The top-up is too small for that claim's write and fund (R-3): said before the password.
     pub claim_short: bool,
-    /// FEAT-0048: the private path, from the pool — the default (R-1).
+    /// The private path, from the pool — the default (R-1).
     pub pool: PoolPath,
 }
 
@@ -67,12 +67,12 @@ impl CreateIdentityForm {
             return false;
         }
         self.step = None;
-        // BUG-317's class: answered, the pool's timer ends too — a refusal is not left at 95 %.
+        // 'S class: answered, the pool's timer ends too — a refusal is not left at 95 %.
         self.pool.progress = None;
         // A wrong password is said under its field, in the review it was typed in: nothing
         // was locked.
         let Some(((), result)) = self.flow.take_result() else {
-            // The review it was signed in, again: the pool's or the Core one (FEAT-0048).
+            // The review it was signed in, again: the pool's or the Core one.
             if self.pool.sent {
                 self.pool.confirming = true;
             } else {
@@ -103,14 +103,14 @@ impl CreateIdentityForm {
 
     /// The core's progress: `fraction` is the step it is on out of four.
     pub fn on_progress(&mut self, fraction: f32) {
-        // BUG-317's class: only while this form's creation is awaited.
+        // 'S class: only while this form's creation is awaited.
         if !self.flow.waiting() {
             return;
         }
         self.step = Some(((fraction * 4.0).round() as usize).clamp(1, 4));
     }
 
-    /// FEAT-0048: the core's progress of a creation from the pool — a timer to 0.95 while the
+    /// The core's progress of a creation from the pool — a timer to 0.95 while the
     /// proof is built and sent, never real progress (the lead): what the steps say, not a bar.
     pub fn on_pool_progress(&mut self, fraction: f32) {
         if !self.flow.waiting() {
@@ -168,10 +168,10 @@ impl Default for CreateIdentityForm {
     }
 }
 
-/// The top-up put in for the person (FEAT-0014): 0.3 DASH.
+/// The top-up put in for the person: 0.3 DASH.
 const SUGGESTED: Duffs = 30_000_000;
 
-/// BUG-192: the top-up put in for a contested name — the least that pays its claim right after,
+/// The top-up put in for a contested name — the least that pays its claim right after,
 /// the write and the fund (R-3), and never below what Platform takes in an asset lock.
 fn claim_least(fees: &evolite_api::Fees) -> Duffs {
     fees.name_credits_needed()
@@ -179,16 +179,16 @@ fn claim_least(fees: &evolite_api::Fees) -> Duffs {
         .max(fees.identity_amount_least(false))
 }
 
-/// What «Create» would lock, as the review lists it (FEAT-0014, frame 7).
+/// What «Create» would lock, as the review lists it (frame 7).
 #[derive(Clone, Debug, PartialEq)]
 struct Plan {
     /// The DPNS label; `None`: an identity without a name (R-7).
     label: Option<String>,
-    /// The amount asked for: what ends up as credits, whole (BUG-93).
+    /// The amount asked for: what ends up as credits, whole.
     top_up: Duffs,
     name_fee: Duffs,
     create_fee: Duffs,
-    /// The asset lock: the amount and Platform's fees on top (BUG-93), as the core locks it
+    /// The asset lock: the amount and Platform's fees on top, as the core locks it
     /// (`Fees::identity_lock_for`).
     lock: Duffs,
     /// The Core fee of the lock's transaction.
@@ -196,13 +196,13 @@ struct Plan {
 }
 
 impl Plan {
-    /// What leaves Core: the lock and its transaction's fee (BUG-93).
+    /// What leaves Core: the lock and its transaction's fee.
     fn total(&self) -> Duffs {
         self.lock.saturating_add(self.core_fee)
     }
 }
 
-/// What the amount means (BUG-93), under it on the form and in the review: it becomes credits
+/// What the amount means, under it on the form and in the review: it becomes credits
 /// whole, the fees are on top with a margin, and what the margin leaves stays as credits.
 fn fees_note() -> &'static str {
     tr!(
@@ -211,7 +211,7 @@ fn fees_note() -> &'static str {
 }
 
 /// Whether Core can pay `total` and the lock's own fee: `None` while Core's balance is not
-/// checked now (BUG-77: then nothing is spent, frame 10), else the least it takes when Core
+/// checked now (: then nothing is spent, frame 10), else the least it takes when Core
 /// has less (frame 9).
 fn short_of(core: CardAmount, total: Duffs, core_fee: Duffs) -> Option<Option<Duffs>> {
     match core {
@@ -242,7 +242,7 @@ pub fn create_identity(
     crate::format::fill_suggested(&mut form.amount, &mut form.suggested);
     let wallet = cx.wallet();
     let fees = &wallet.fees;
-    // One more identity (FEAT-0014): «New identity», and the name may stay empty (R-7).
+    // One more identity: «New identity», and the name may stay empty (R-7).
     let more = wallet.identity.is_some();
     let chosen = wallet.identity.as_ref().map(|i| i.id.clone());
     page_top(ui, a, more);
@@ -256,11 +256,11 @@ pub fn create_identity(
     let (label, check) = name_checked(cx, form);
     // No name at all: allowed for one more identity, and then nothing is paid for one.
     let nameless = more && label.is_empty();
-    // A contested name (FEAT-0021 UC-5, AC-T23): the identity is made now without it, and the
+    // A contested name (UC-5, AC-T23): the identity is made now without it, and the
     // claim is a spend of its own on Identity right after — two spends, two passwords.
     let claim = matches!(&check, Some(Ok(c)) if c.contested()).then(|| label.clone());
     form.claim = claim.clone();
-    // FEAT-0048 (R-1): privately, from the pool, by default. The Core form below only when the
+    // (R-1): privately, from the pool, by default. The Core form below only when the
     // pool path hands over to it — the advanced level's choice (UC-5) or the pool unavailable
     // (UC-6) — with its warning above it.
     let name_now = pool::NameNow {
@@ -276,8 +276,8 @@ pub fn create_identity(
     let plan = sums.plan;
     let lock = plan.as_ref().map(|plan| plan.lock);
     let total = plan.as_ref().map(Plan::total);
-    // Core as sure as it is (BUG-80): not known yet, it is not «less than the amount» either;
-    // not checked now, nothing is locked from it (BUG-77, frame 10).
+    // Core as sure as it is: not known yet, it is not «less than the amount» either;
+    // not checked now, nothing is locked from it (frame 10).
     let core = CardAmount::core(&wallet.balances);
     let core_text = crate::text::core_amount(&wallet.balances, core, cx.now);
     let short = lock.map(|l| short_of(core, l, sums.core_fee));
@@ -383,7 +383,7 @@ fn page_top(ui: &mut Ui, a: &mut Assets, more: bool) {
         tr!("Create an identity on the network")
     };
     page_header(ui, a, title, None, |_, _| {});
-    // BUG-250 (PD-22): what an identity is, said once, on the first one's screen.
+    // (PD-22): what an identity is, said once, on the first one's screen.
     if !more {
         ui.add(
             crate::components::muted_para(&a.p, tr!("An identity is your record on the Dash network: a name, keys and credits. You can have several."), 13.0)
@@ -433,8 +433,8 @@ struct CoreSums {
     name_ok: bool,
 }
 
-/// The suggestion set by the name (BUG-192), and the sums of the lock: the amount whole, the
-/// fees on top (BUG-93), the least, and whether the claim right after is paid (UC-5).
+/// The suggestion set by the name, and the sums of the lock: the amount whole, the
+/// fees on top, the least, and whether the claim right after is paid (UC-5).
 fn core_sums(
     form: &mut CreateIdentityForm,
     fees: &evolite_api::Fees,
@@ -442,7 +442,7 @@ fn core_sums(
     nameless: bool,
     claim: bool,
 ) -> CoreSums {
-    // BUG-192: the suggestion follows the name while the person has not changed it: 0.3 DASH
+    // The suggestion follows the name while the person has not changed it: 0.3 DASH
     // was more than a claim's write and fund together, put in unasked.
     let suggestion = if claim { claim_least(fees) } else { SUGGESTED };
     if form.suggested.is_some_and(|s| s != suggestion) {
@@ -455,7 +455,7 @@ fn core_sums(
     let name_fee = if without_name { 0 } else { fees.name_on_top() };
     let top_up = crate::format::parse_amount(&form.amount).filter(|d| *d > 0);
     // What the asset lock takes — the amount asked for, whole, and on top of it the fees for
-    // the name and the creation, as the core locks them (BUG-93) — and the Core fee of the
+    // the name and the creation, as the core locks them — and the Core fee of the
     // lock's transaction on top of that, as for a top-up.
     let core_fee = top_up.map_or(fees.core_payment, |t| {
         fees.core_payment_for(fees.identity_lock_for(t, !without_name))
@@ -469,8 +469,8 @@ fn core_sums(
         core_fee,
     });
     // Platform takes no asset lock below its minimum, and the DASH in one it refuses stay
-    // locked (BUG-54 review r1 must); with a name, the credits after the creation also have
-    // to pay for it, or the DASH are locked and the name is refused (BUG-93).
+    // locked (review must); with a name, the credits after the creation also have
+    // to pay for it, or the DASH are locked and the name is refused.
     let least = fees.identity_amount_least(!without_name);
     let too_little = top_up.is_some_and(|t| t < least);
     // UC-5: the claim right after is paid from these credits — the write and the fund up front
@@ -553,7 +553,7 @@ fn page_body(
     egui::ScrollArea::vertical()
         .auto_shrink(false)
         .show(ui, |ui| {
-            // FEAT-0048 (UC-5, UC-6): never private from Core — said first, in the scroll.
+            // (UC-5, UC-6): never private from Core — said first, in the scroll.
             back_to_pool = pool::core_banner(ui, a, banner);
             if side {
                 ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
@@ -573,7 +573,7 @@ fn page_body(
 /// What one frame of the form knows, worked out before anything is drawn.
 struct FormFacts<'a> {
     wallet: &'a evolite_api::Wallet,
-    /// One more identity (FEAT-0014): the name may stay empty.
+    /// One more identity: the name may stay empty.
     more: bool,
     label: &'a str,
     check: &'a Option<Result<NameCheck, CoreError>>,
@@ -592,7 +592,7 @@ struct FormFacts<'a> {
     total: Option<Duffs>,
     ready: bool,
     /// The top-up holds the least for the contested name's claim, put in for the person
-    /// (BUG-192): said under the field.
+    /// said under the field.
     for_claim: bool,
 }
 
@@ -629,7 +629,7 @@ fn new_identity_card(
     });
 }
 
-/// What «1 · Name» knows, on the Core form and on the pool's (FEAT-0048).
+/// What «1 · Name» knows, on the Core form and on the pool's.
 struct NameFacts<'a> {
     wallet: &'a evolite_api::Wallet,
     more: bool,
@@ -675,7 +675,7 @@ fn name_section(ui: &mut Ui, a: &mut Assets, form: &mut CreateIdentityForm, v: &
                     p.muted,
                 ),
                 // Д11: the same words as Send and «Add a contact» — after a while, that it is
-                // the network (BUG-87), not a «Checking…» for ever.
+                // the network, not a «Checking…» for ever.
                 None if label.len() >= 3 => {
                     ui.ctx()
                         .request_repaint_after(std::time::Duration::from_secs(1));
@@ -690,7 +690,7 @@ fn name_section(ui: &mut Ui, a: &mut Assets, form: &mut CreateIdentityForm, v: &
                     p.danger,
                 ),
                 None => (None, p.muted),
-                // FEAT-0021 UC-5 (AC-T23): made without the name now, claimed right after on
+                // UC-5 (AC-T23): made without the name now, claimed right after on
                 // Identity — its own spend, its own password.
                 Some(Ok(NameCheck::NeedsVote | NameCheck::Joinable { .. })) if form.claim_short => (
                     Some(format!(
@@ -708,7 +708,7 @@ fn name_section(ui: &mut Ui, a: &mut Assets, form: &mut CreateIdentityForm, v: &
                     )),
                     p.text,
                 ),
-                // FEAT-0021 N1: the other answers, in their tone.
+                // N1: the other answers, in their tone.
                 Some(Ok(answer)) => {
                     let (line, tone) = crate::screens::identity::contest::check_line(
                         label,
@@ -737,7 +737,7 @@ fn name_section(ui: &mut Ui, a: &mut Assets, form: &mut CreateIdentityForm, v: &
             ui.add(crate::components::para(&line, 13.0, Weight::Regular, color));
         });
     }
-    // About short contested names: hidden while there is no name to be one (frame 4). BUG-192:
+    // About short contested names: hidden while there is no name to be one (frame 4):
     // the vote's span is the network's (90 minutes on testnet), not always 14 days.
     if !nameless {
         let secs = wallet.fees.name_vote_secs;
@@ -751,8 +751,8 @@ fn name_section(ui: &mut Ui, a: &mut Assets, form: &mut CreateIdentityForm, v: &
                 tr!(
                     "Names shorter than 20 characters made only of letters, 0, 1 and hyphens are contested: masternodes award them by a vote of {span}, and they cost more. A digit from 2 to 9 makes a name regular."
                 ),
-                // BUG-224: as it is, not marked as own words: «90 minutes» is English until the
-                // catalog translates it at display, through its own plural key (BUG-218).
+                // As it is, not marked as own words: «90 minutes» is English until the
+                // catalog translates it at display, through its own plural key.
                 span = super::identity::contest::span(secs)
             )
         };
@@ -939,7 +939,7 @@ pub(super) struct Steps {
     pub(super) locked: Duffs,
     pub(super) current: Option<usize>,
     pub(super) name: Option<String>,
-    /// A contested name (BUG-192): not written in this run, claimed right after with this fund.
+    /// A contested name: not written in this run, claimed right after with this fund.
     pub(super) claim_fund: Option<Duffs>,
 }
 
@@ -979,7 +979,7 @@ impl Steps {
                 tr!("Name, if given").to_string(),
                 tr!("without a name this step is skipped").to_string(),
             ),
-            // BUG-192: the name typed, in the person's words: no «preorder + domain».
+            // The name typed, in the person's words: no «preorder + domain».
             Some(shown_name) => (
                 format!(tr!("Name {shown_name}"), shown_name = shown_name),
                 match self.claim_fund {
@@ -1015,7 +1015,7 @@ fn creating_steps(ui: &mut Ui, a: &mut Assets, title: &str, steps: &Steps) -> bo
 }
 
 /// «Pay from» (the customer, 2026-11-07): the sources of the money in equal columns as Send's
-/// «From» (BUG-67, BUG-81), with only «From Core» in FEAT-0014. The grid is the one of two
+/// «From», with only «From Core» in. The grid is the one of two
 /// columns, so the next source stands beside it without the form changing.
 fn pay_from(ui: &mut Ui, a: &mut Assets, core_text: &str) {
     let p = a.p;
@@ -1047,12 +1047,12 @@ struct Review {
     chosen: Option<String>,
 }
 
-/// «Check the new identity» (FEAT-0014, frame 7; R-6): what is locked and for what, that it
+/// «Check the new identity» (frame 7; R-6): what is locked and for what, that it
 /// cannot be undone, who will see the name, and the password when asked. «Sign and create»
 /// sends the creation; the review closes, and opens again on a wrong password.
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 fn check_new_identity(
     ui: &mut Ui,
@@ -1078,7 +1078,7 @@ fn check_new_identity(
     )
     .summary();
     let closed = shell.show(ui, a, |ui, a, part| {
-            // BUG-249: what is agreed to, pinned over the password: what goes into credits, the
+            // What is agreed to, pinned over the password: what goes into credits, the
             // name's and the identity's fees, the Core fee, the total and that it cannot be undone.
             if part == Part::Summary {
                 ui.spacing_mut().item_spacing.y = 14.0;
@@ -1124,12 +1124,12 @@ fn check_new_identity(
                 crate::components::muted_para(&p, tr!("The DASH are locked in Core for Platform. Once signed, this cannot be undone; if the connection drops, evolite continues from the same place."), 12.0)
                     .line_height(18.0),
             );
-                // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+                // FR-7: the large-spend tick with what it agrees to.
                 form.flow.password.summary_tick(ui, &p);
                 return false;
             }
             if part == Part::Footer {
-                // The footer (BUG-122): always in the window.
+                // The footer: always in the window.
                 // In a dialog Enter in the field presses the row's primary (`button_row_spend`).
                 form.flow
                     .password
@@ -1190,9 +1190,9 @@ fn check_new_identity(
                 None => tr!("Without a name nobody finds it by @name or adds it to DashPay contacts. You can add a name later on the Identity screen.").into(),
             };
             notice(ui, a, "eye", p.muted, &public);
-            // FEAT-0048 R-8 (A5): from Core is never private — said before the password.
+            // R-8 (A5): from Core is never private — said before the password.
             error_notice(ui, a, pool::core_link_warning(), None);
-            // FEAT-0021 UC-5 (AC-T23): the contested name is not part of this spend; its claim
+            // UC-5 (AC-T23): the contested name is not part of this spend; its claim
             // and fund are, said here before the password.
             if let Some(label) = &form.claim {
                 let fees = &cx.wallet().fees;
@@ -1261,12 +1261,12 @@ fn resume_card(
         );
         if let Some(Err(e)) = &form.result {
             let text = match (e, unfinished.locked) {
-                // BUG-93: the identity exists, it is its credits that ran out.
+                // The identity exists, it is its credits that ran out.
                 (CoreError::NotEnough, None) => tr!("Not enough credits for the name. Top up this identity on the Identity screen, then press Continue.").to_string(),
                 _ => create_error(e),
             };
             crate::components::error_notice(ui, a, &text, crate::text::error_details(e).as_deref());
-            // BUG-93 review should 2: the top-up goes to the chosen identity, and after a failed
+            // The top-up goes to the chosen identity, and after a failed
             // creation that is still the old one: choosing this one first.
             if let (CoreError::NotEnough, Some(id)) = (e, unfinished.identity.as_ref())
                 && button(ui, a, tr!("Top up"), ButtonKind::Secondary, None).clicked()
@@ -1279,7 +1279,7 @@ fn resume_card(
             pending_notice(ui, a, tr!("Continuing: confirmation, identity and name — about a minute. Do not close evolite."));
         }
         let ask = password_asked(cx.snap) && !form.waiting();
-        // BUG-97: the made identity's credits have to carry the name again; only known for
+        // The made identity's credits have to carry the name again; only known for
         // the identity shown, the core refuses the others itself, before anything is sent.
         let wallet = cx.wallet();
         let needed = wallet.fees.name_credits_needed();
@@ -1337,7 +1337,7 @@ mod tests {
     use super::{CardAmount, CreateIdentityForm, short_of};
     use evolite_api::CoreError;
 
-    /// FEAT-0014 (frames 9, 10; BUG-77): Core checked now says how much is missing; a balance
+    /// (Frames 9, 10;): Core checked now says how much is missing; a balance
     /// of an earlier check, or none, says nothing of the kind and spends nothing.
     #[test]
     fn short_of_core_only_when_checked_now() {
@@ -1356,7 +1356,7 @@ mod tests {
         assert_eq!(short_of(CardAmount::Unknown, 30_002_000, 226), None);
     }
 
-    /// FEAT-0014: a wrong password opens the review again, with nothing made; only an `Ok`
+    /// A wrong password opens the review again, with nothing made; only an `Ok`
     /// counts as made.
     #[test]
     fn a_wrong_password_reopens_the_review() {
@@ -1385,7 +1385,7 @@ mod tests {
         assert!(form.on_done(ask, &Ok(())));
     }
 
-    /// TECH-price-check AC-T2: the fees on top of the amount, as this form's plan adds them
+    /// AC-T2: the fees on top of the amount, as this form's plan adds them
     /// up: its total without the amount itself.
     #[test]
     fn the_price_on_record_is_the_one_the_form_adds_up() {

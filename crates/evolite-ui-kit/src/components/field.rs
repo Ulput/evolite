@@ -9,7 +9,7 @@ pub fn field_label(ui: &mut Ui, p: &Palette, text: &str) {
             .font(sans(12.0, Weight::Medium))
             .color(p.muted),
     );
-    // It is also the field's name for a screen reader (BUG-41).
+    // It is also the field's name for a screen reader.
     crate::a11y::name_next_field(ui, text);
 }
 
@@ -46,7 +46,7 @@ pub fn text_field(
     end: impl FnOnce(&mut Ui),
 ) -> Response {
     let (font, margin) = match kind {
-        // An address typed or pasted: in the monospace font, as everywhere (BUG-154); a name or
+        // An address typed or pasted: in the monospace font, as everywhere; a name or
         // words stay in Inter.
         FieldKind::Text if !super::address_runs(value).is_empty() => {
             (mono(14.0, Weight::Regular), Margin::symmetric(14, 12))
@@ -115,12 +115,12 @@ pub fn text_field(
                     );
                     if matches!(kind, FieldKind::Password) {
                         forget_typing(ui.ctx(), id);
-                        // SEC-3: no IME, a password's input scope.
+                        // No IME, a password's input scope.
                         if response.has_focus() {
                             crate::secret_input::focused(ui.ctx());
                         }
                     }
-                    // SEC-1 (BUG-228): a password shown is not given to the tree as text.
+                    // A password shown is not given to the tree as text.
                     if password && shown {
                         crate::secret_words::mute(ui.ctx(), id);
                     }
@@ -184,7 +184,7 @@ pub struct AmountResponse {
     pub switched: bool,
 }
 
-/// The unit switch of an amount field (FEAT-0008, `field/unit-switch`): the amount's unit or
+/// The unit switch of an amount field (`field/unit-switch`): the amount's unit or
 /// the currency of «Fiat rate». `off`: why the currency cannot be chosen now.
 pub struct UnitChoice<'a> {
     pub currency: &'a str,
@@ -202,7 +202,7 @@ pub fn amount_field(
     with_all: bool,
 ) -> AmountResponse {
     let field = amount_field_in(ui, p, id, value, with_all, None);
-    // BUG-161: what cannot be read as one amount is said under the field, never guessed. «Send»
+    // What cannot be read as one amount is said under the field, never guessed. «Send»
     // and «Receive» (`amount_field_in`) say it in their own lines.
     if let Some(hint) = crate::format::amount_hint(value) {
         ui.label(super::danger_txt(p, &hint, 12.0));
@@ -315,7 +315,7 @@ fn unit_switch(ui: &mut Ui, p: &Palette, unit: UnitChoice<'_>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    /// BUG-341, the class: no amount field has a decimal number written out as its hint — it
+    /// The class: no amount field has a decimal number written out as its hint — it
     /// would show «0.00» in a language that writes «0,00», and in the wrong unit. A hint with
     /// a decimal mark comes from `format` (`input_text`, `short_number`), whole counts («0»)
     /// need none. Every source file of the crate is read.

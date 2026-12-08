@@ -1,5 +1,5 @@
-//! FEAT-0019 · Tokens (design `docs/design/tokens-2026-11-11.md`, T1–T7; design review
-//! `docs/tasks/reviews/FEAT-0019-4-design.md`): the identity's Dash Platform tokens as the core
+//! · Tokens (design `docs/design/tokens-2026-11-11.md`, T1–T7; design review
+//! `docs/tasks/reviews/-design.md`): the identity's Dash Platform tokens as the core
 //! found and proved them, the wallet's own search of the network (first search, node pause, no
 //! network, a failed «Find my tokens»), adding a token by hand and sending one. On a network
 //! the matrix leaves tokens off (`evolite_api::features`; none now — mainnet has them since
@@ -41,24 +41,24 @@ pub struct TokensState {
     pub sending: Option<SendState>,
     /// «Add a token».
     pub adding: Option<AddState>,
-    /// «Claim» of a row (FEAT-0019 T-2).
+    /// «Claim» of a row (T-2).
     pub claiming: Option<ClaimState>,
     /// «Buy» of a row (T-2), and the price per unit it agreed to, for P2.
     pub buying: Option<BuyState>,
-    /// The token page of a row (FEAT-0019 T-3), and its issuer window.
+    /// The token page of a row (T-3), and its issuer window.
     pub page: Option<manage::PageState>,
     pub issuer: Option<manage::IssuerForm>,
     agreed: Option<u64>,
     /// The first search was asked for when the screen first opened (design §3).
     asked_first: bool,
-    /// BUG-230 R-1: the token just hidden (its id and name), for «The token is hidden» with
+    /// R-1: the token just hidden (its id and name), for «The token is hidden» with
     /// «Undo»; gone on leaving the screen (R-3).
     pub(crate) just_hidden: Option<(String, String)>,
     /// The pass the screen was last drawn in: a gap means it was left.
     seen_pass: Option<u64>,
-    /// BUG-230 R-6, R-7: «Hidden tokens» open, for the run.
+    /// R-6, R-7: «Hidden tokens» open, for the run.
     hidden_open: bool,
-    /// BUG-230 R-8: «Return to the list» sent for this token, no answer yet; R-9: why the last
+    /// R-8: «Return to the list» sent for this token, no answer yet; R-9: why the last
     /// one failed.
     returning: Option<String>,
     return_failed: Option<CoreError>,
@@ -77,7 +77,7 @@ impl TokensState {
         if let Some(add) = &mut self.adding {
             add.on_tracked(result);
         }
-        // BUG-230 R-8, R-9: «Return to the list» answered.
+        // R-8, R-9: «Return to the list» answered.
         if self.returning.take().is_some() {
             self.return_failed = result.as_ref().err().cloned();
         }
@@ -119,7 +119,7 @@ impl TokensState {
         }
     }
 
-    /// Lock, delete or another wallet: the dialogs and the password typed go (BUG-42).
+    /// Lock, delete or another wallet: the dialogs and the password typed go.
     pub fn forget_wallet(&mut self) {
         if let Some(send) = &mut self.sending {
             send.flow.forget();
@@ -134,7 +134,7 @@ impl TokensState {
     }
 }
 
-/// BUG-205: the footer of a token window whose write is not known to have gone through: the
+/// The footer of a token window whose write is not known to have gone through: the
 /// words of `error` ([`CoreError::Unclear`] or [`CoreError::UnclearWhich`]), and «Close» only
 /// — no «Sign» to repeat it. Whether the window closes.
 pub(crate) fn unclear_footer(ui: &mut egui::Ui, a: &mut Assets, error: &CoreError) -> bool {
@@ -189,7 +189,7 @@ pub(crate) fn shown_name(wallet: &Wallet) -> String {
             Some(n) => format!("@{}", n.label),
             None => crate::text::whole(&i.id),
         },
-        // BUG-265: no identity shown yet (the core still choosing one): the first of the list,
+        // No identity shown yet (the core still choosing one): the first of the list,
         // never an empty name («No tokens found for »).
         None => wallet
             .identities
@@ -226,7 +226,7 @@ pub(crate) fn id_line(info: &TokenInfo, by_hand: bool) -> String {
         tr!("issued by {}"),
         crate::i18n::own(&issuer(info))
     ));
-    // «id 7Hq2…q8Rs» one isolated left-to-right run, as @names are (BUG-119, design r3 R3-3).
+    // «id 7Hq2…q8Rs» one isolated left-to-right run, as @names are (design-3).
     let id = crate::i18n::own(&format!("id {}", crate::text::whole(&info.token_id)));
     let mut line = format!("{id} · {issued}");
     if by_hand {
@@ -236,9 +236,9 @@ pub(crate) fn id_line(info: &TokenInfo, by_hand: bool) -> String {
     line
 }
 
-/// A paragraph at FEAT-0033's line height (1.5 of the size), at most `max` wide. Through
-/// [`crate::components::para`], so Arabic is broken in reading order (BUG-119; pass-22 design
-/// review, «Keep in mind»).
+/// A paragraph at 's line height (1.5 of the size), at most `max` wide. Through
+/// [`crate::components::para`], so Arabic is broken in reading order (pass-22 design
+/// «Keep in mind»).
 pub(crate) fn para(ui: &mut Ui, text: &str, size: f32, color: egui::Color32, max: Option<f32>) {
     let words = crate::components::para(text, size, Weight::Regular, color)
         .line_height((size * 1.5).round());
@@ -260,7 +260,7 @@ fn tile(ui: &mut Ui, a: &mut Assets, icon: &str, color: egui::Color32) {
 }
 
 /// The search's bar: 6 high, the track `raised`, the part done in `fill`. `None`: the share is
-/// unknown (BUG-132), and a third of the track runs along it. In Arabic it runs from the right,
+/// unknown, and a third of the track runs along it. In Arabic it runs from the right,
 /// as the fill grows from there: `rtl::Mirror` turns the whole frame over (design review of
 /// perf). With the system's animations off
 /// the track stays empty: a third standing still would read as a share (design review), and
@@ -319,18 +319,18 @@ fn flag(ui: &mut Ui, a: &mut Assets, icon: &str, label: &str) {
 
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 pub fn tokens(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut TokensState) {
     let p = a.p;
     ui.spacing_mut().item_spacing.y = 16.0;
-    // Where the network matrix leaves tokens off, the screen only explains (FEAT-0037).
+    // Where the network matrix leaves tokens off, the screen only explains.
     if !evolite_api::features::on(evolite_api::features::Feature::Tokens, cx.snap.network) {
         page_header(ui, a, tr!("Tokens"), None, |_, _| {});
         mainnet(ui, a);
         return;
     }
-    // BUG-262: no identity — its empty state, not «Send» on tokens no identity holds.
+    // No identity — its empty state, not «Send» on tokens no identity holds.
     if crate::screens::no_identity::page(
         ui,
         a,
@@ -388,7 +388,7 @@ pub fn tokens(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut TokensState
         find |= refresh_failed(ui, a, cx, &search);
     }
     identity_row(ui, a, cx);
-    // BUG-230 R-1–R-3: the token just hidden, said once, with «Undo»; gone when the screen is
+    // R-1–R-3: the token just hidden, said once, with «Undo»; gone when the screen is
     // left (a pass without it).
     let pass = ui.ctx().cumulative_pass_nr();
     if state.seen_pass.is_some_and(|seen| pass > seen + 1) {
@@ -416,7 +416,7 @@ pub fn tokens(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut TokensState
             state.just_hidden = None;
         }
     }
-    // BUG-238: before the first search is done, the tokens known already (added by hand, kept
+    // Before the first search is done, the tokens known already (added by hand, kept
     // from before) stay in sight under its state, not only once it ends.
     let first = matches!(
         search.state,
@@ -438,15 +438,15 @@ pub fn tokens(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut TokensState
         && let Some(token_id) = list(ui, a, &rows, state, who)
     {
         // Taken out: a found one is hidden, so the search does not bring it back (R-11); one added
-        // by hand leaves the list (BUG-131).
+        // by hand leaves the list.
         if let Some(row) = rows
             .iter()
             .find(|r| r.info.token_id == token_id && r.origin == TokenOrigin::Found)
         {
-            // BUG-230 R-1: said, with «Undo»; one notice, of the last hidden (R-3).
+            // R-1: said, with «Undo»; one notice, of the last hidden (R-3).
             state.just_hidden = Some((token_id.clone(), state::name_in_text(&row.info)));
         }
-        // Review r1, could 1: the next answer is this one's, not a «Return to the list»'s —
+        // Could 1: the next answer is this one's, not a «Return to the list»'s —
         // its refusal is not shown under «Hidden tokens».
         state.returning = None;
         state.return_failed = None;
@@ -455,7 +455,7 @@ pub fn tokens(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut TokensState
             on: false,
         });
     }
-    // BUG-230 R-5: under the list — and under «No tokens» when every one is hidden.
+    // R-5: under the list — and under «No tokens» when every one is hidden.
     if !hidden.is_empty() {
         hidden_tokens(ui, a, cx, state, &hidden);
     }
@@ -539,7 +539,7 @@ fn mainnet(ui: &mut Ui, a: &mut Assets) {
 }
 
 /// The identities of the wallet as chips (none with one), and when the last whole pass was;
-/// «Identity» and the chips on one middle line (FEAT-0034).
+/// «Identity» and the chips on one middle line.
 fn identity_row(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
     let p = a.p;
     let wallet = cx.wallet();
@@ -549,7 +549,7 @@ fn identity_row(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
         .done
         .map(|(at, _)| format!(tr!("Checked {}"), text::when(at, cx.now)));
     if wallet.identities.len() > 1 {
-        // BUG-265: the one picker, wrapped within the page.
+        // The one picker, wrapped within the page.
         let picked = crate::components::identity_picker(
             ui,
             a,
@@ -571,9 +571,9 @@ fn identity_row(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
 }
 
 /// «1 840 of 4 175 contracts · about a minute left», or «1 840 network contracts read» while the
-/// network's count is unknown (BUG-132): the time only once the pace is known.
+/// network's count is unknown: the time only once the pace is known.
 pub(crate) fn progress_text(search: &TokenSearch) -> String {
-    // F (BUG-135): after the contracts, the balances of what was found, identity by identity.
+    // F: after the contracts, the balances of what was found, identity by identity.
     if let SearchStage::Balances { identity, of } = search.stage {
         return reading(&format!(
             tr!("Checking balances: identity {} of {}"),
@@ -588,7 +588,7 @@ pub(crate) fn progress_text(search: &TokenSearch) -> String {
             checked,
             crate::format::count(total.max(search.checked) as u64)
         )),
-        // BUG-132: what is counted, while the network's count is unknown.
+        // What is counted, while the network's count is unknown.
         None => reading(&grouped_plural(
             search.checked,
             tr!("network contract read"),
@@ -633,7 +633,7 @@ fn checked_share(search: &TokenSearch) -> Option<f32> {
 }
 
 /// The words under «Looking for your tokens»: the time of a first search only (design review of
-/// pass 22: a repeated search was called the first).
+/// a repeated search was called the first).
 pub(crate) fn searching_words(search: &TokenSearch) -> &'static str {
     if search.done.is_some() {
         tr!(
@@ -648,7 +648,7 @@ pub(crate) fn searching_words(search: &TokenSearch) -> &'static str {
 
 /// T4's words: «Checked N of M» once M is known; before that, the line above says how many
 /// were read, and no total is made up.
-/// BUG-345: «Search stopped» and why — the connection only when the nodes did not answer.
+/// «Search stopped» and why — the connection only when the nodes did not answer.
 fn stopped_title(search: &TokenSearch) -> &'static str {
     match search.failure {
         SearchFailure::NoConnection => tr!("Search stopped: no connection to the network"),
@@ -657,7 +657,7 @@ fn stopped_title(search: &TokenSearch) -> &'static str {
     }
 }
 
-/// BUG-345: under the title, what to do: wait for the connection, retry later, or update.
+/// Under the title, what to do: wait for the connection, retry later, or update.
 fn stopped_why(search: &TokenSearch) -> String {
     match search.failure {
         SearchFailure::NoConnection => stopped_words(search),
@@ -772,7 +772,7 @@ fn refresh_failed(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, search: &TokenSearc
         .done
         .map(|(at, _)| text::when(at, cx.now))
         .unwrap_or_default();
-    // BUG-345: why, as the pass ended — not «nodes do not answer» when they did.
+    // Why, as the pass ended — not «nodes do not answer» when they did.
     let line = match search.failure {
         SearchFailure::NoConnection => format!(
             tr!(
@@ -838,7 +838,7 @@ fn empty(ui: &mut Ui, a: &mut Assets, name: &str, search: &TokenSearch) -> bool 
     .show(ui, a, ui.available_width())
 }
 
-/// BUG-230 R-5–R-9: «Hidden tokens (N)», a card of its own under the list (designer H2–H4):
+/// R-5–R-9: «Hidden tokens (N)», a card of its own under the list (designer H2–H4):
 /// one button that opens it; open, what hidden means and a row per token with «Return to the
 /// list». No balance, no other actions, and no read of the network.
 fn hidden_tokens(
@@ -1019,7 +1019,7 @@ pub(crate) fn can_send(row: &TokenRow, who: Sender) -> bool {
         }
 }
 
-/// One row: 16 above and below, the circle on the middle of the words (review 4a, FEAT-0034).
+/// One row: 16 above and below, the circle on the middle of the words (review 4a).
 fn token_row(ui: &mut Ui, a: &mut Assets, row: &TokenRow, who: Sender) -> RowAction {
     let p = a.p;
     let reason = state::row_reason(row);
@@ -1050,7 +1050,7 @@ fn token_row(ui: &mut Ui, a: &mut Assets, row: &TokenRow, who: Sender) -> RowAct
                     ui.spacing_mut().item_spacing.y = 4.0;
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        // FEAT-0019 T-3: the name opens the token page.
+                        // T-3: the name opens the token page.
                         let name = ui
                             .add(
                                 egui::Label::new(semibold_txt(
@@ -1071,7 +1071,7 @@ fn token_row(ui: &mut Ui, a: &mut Assets, row: &TokenRow, who: Sender) -> RowAct
                             action = RowAction::Page;
                         }
                         // A found token is hidden, so the search does not bring it back; one
-                        // added by hand is removed from the list (BUG-131). The core tells
+                        // added by hand is removed from the list. The core tells
                         // them apart by the origin it keeps.
                         let take_out = if row.origin == TokenOrigin::Found {
                             flag(ui, a, "search", tr!("found automatically"));
@@ -1133,7 +1133,7 @@ fn token_row(ui: &mut Ui, a: &mut Assets, row: &TokenRow, who: Sender) -> RowAct
                 {
                     action = RowAction::Send;
                 }
-                // FEAT-0019 T-2 (AC-D1): text buttons left of «Send», only when possible.
+                // T-2 (AC-D1): text buttons left of «Send», only when possible.
                 if actions::can_claim(row)
                     && button(ui, a, tr!("Claim"), ButtonKind::Ghost, None).clicked()
                 {
@@ -1231,7 +1231,7 @@ mod progress_tests {
         }
     }
 
-    /// BUG-132: while the network's count is unknown the line says what is counted; once it is
+    /// While the network's count is unknown the line says what is counted; once it is
     /// known, «N of M contracts».
     #[test]
     fn the_progress_says_what_it_counts() {
@@ -1274,7 +1274,7 @@ mod progress_tests {
         crate::i18n::set(crate::i18n::Lang::En);
     }
 
-    /// F (BUG-135): while the balances are asked, the line says so and which identity.
+    /// F: while the balances are asked, the line says so and which identity.
     #[test]
     fn the_balances_stage_says_which_identity() {
         let balances = TokenSearch {
@@ -1295,7 +1295,7 @@ mod progress_tests {
         crate::i18n::set(crate::i18n::Lang::En);
     }
 
-    /// Design review of pass 22 (QA's frame): never more checked than in all, «4 190 of 4 189».
+    /// Design review of (QA's frame): never more checked than in all, «4 190 of 4 189».
     #[test]
     fn never_more_checked_than_in_all() {
         crate::i18n::set(crate::i18n::Lang::En);
@@ -1326,7 +1326,7 @@ mod progress_tests {
         );
     }
 
-    /// Design review of pass 22 (QA's frame): a repeated search does not promise «the first
+    /// Design review of (QA's frame): a repeated search does not promise «the first
     /// search takes about 2 minutes».
     #[test]
     fn a_repeated_search_is_not_called_the_first() {

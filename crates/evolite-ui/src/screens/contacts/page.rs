@@ -12,7 +12,7 @@ pub(super) fn header_buttons(
     state: &mut ContactsState,
 ) {
     let has_identity = wallet.identity.is_some();
-    // FEAT-0020, FEAT-0057 П2 (R-2.2): without DashPay's keys of this wallet a request
+    // П2 (R-2.2): without DashPay's keys of this wallet a request
     // cannot go.
     let dashpay = wallet.identity.as_ref().is_some_and(|id| !keys_missing(id));
     let why = if has_identity {
@@ -39,7 +39,7 @@ pub(super) fn header_buttons(
 }
 
 /// Whether the search is offered for `count` requests and contacts, and what is typed in it.
-/// FEAT-0057 П4: from 9 requests and contacts together, a search over what the snapshot has
+/// П4: from 9 requests and contacts together, a search over what the snapshot has
 /// (R-4.1); kept only while this screen is drawn, for this identity (R-4.4, A4.4).
 pub(super) fn search_query(
     ui: &Ui,
@@ -81,7 +81,7 @@ pub(super) fn intro(
         crate::components::muted_para(&p, tr!("DashPay contacts: you exchanged requests. The requests themselves are public; the payment keys inside them are encrypted. Each payment goes to a new address from the contact's keys. A request is a write to Platform paid for by the identity's credits."), 14.0)
         .line_height(21.0),
     );
-    // FEAT-0057 П2: what contacts need, in place of K7's card and BUG-286's warning; the
+    // П2: what contacts need, in place of K7's card and 's warning; the
     // list stays under it, its buttons off without the keys (R-2.2).
     state.keys_missing = wallet.identity.as_ref().is_some_and(keys_missing);
     if let Some(id) = wallet.identity.as_ref() {
@@ -134,7 +134,7 @@ pub(super) fn no_contacts_card(ui: &mut Ui, a: &mut Assets, total: f32) {
 }
 
 /// Three explanations side by side from about 760 px, else one under another. The
-/// cards of a row are as tall as the tallest (FEAT-0034 item 6), as on Apps.
+/// cards of a row are as tall as the tallest (item 6), as on Apps.
 pub(super) fn how_it_works(ui: &mut Ui, a: &mut Assets) {
     let p = a.p;
     let spec = crate::components::GridSpec {

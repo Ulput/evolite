@@ -1,4 +1,4 @@
-//! FEAT-0005a: the full card of a Core operation — from where to where, the parts of the
+//! The full card of a Core operation — from where to where, the parts of the
 //! amount, the proof in words — on the demo's payment out, payment in and transfer between own
 //! addresses; the other cards as they were.
 
@@ -43,7 +43,7 @@ fn a_transfer_between_own_addresses_shows_both_addresses_and_the_fee() {
         &mut kit,
         &format!("Moved {moved} inside the wallet: only the fee left it."),
     );
-    // FEAT-0012 D-2: no «Moved» row, the sentence above says the sum.
+    // D-2: no «Moved» row, the sentence above says the sum.
     assert!(
         kit.query_all_by(|n| n.value().is_some_and(|v| v.starts_with("Moved: ")))
             .next()
@@ -51,7 +51,7 @@ fn a_transfer_between_own_addresses_shows_both_addresses_and_the_fee() {
         "a «Moved» row"
     );
     shown_rect(&mut kit, &format!("Fee: {}", format::amount(226)));
-    // FEAT-0051 R-2: what the seal says in plain words, the block for advanced users.
+    // R-2: what the seal says in plain words, the block for advanced users.
     shown_rect(
         &mut kit,
         "Cryptographically checked: evolite checked the signature itself.",
@@ -65,7 +65,7 @@ fn a_transfer_between_own_addresses_shows_both_addresses_and_the_fee() {
 }
 
 /// Mockup 02: a payment out comes from «Core · this wallet» and its inputs (the change not
-/// shown); the note sits under the proof's line and over the txid (FEAT-0005 item 9).
+/// shown); the note sits under the proof's line and over the txid (item 9).
 #[test]
 fn a_payment_out_comes_from_this_wallet_and_its_note_sits_over_the_txid() {
     let (_turn, mut kit) = demo_app("activity-card", "en");
@@ -275,7 +275,7 @@ fn open_in_identity_switches_to_that_identity() {
     });
 }
 
-/// Mockup 06, BUG-57: a lock not taken says so in red's words and its line continues it.
+/// Mockup 06,: a lock not taken says so in red's words and its line continues it.
 #[test]
 fn a_lock_not_added_leads_to_the_identity_screen() {
     let (_turn, mut kit) = demo_app("activity-card-lock-not-added", "en");
@@ -354,7 +354,7 @@ fn an_old_entry_has_no_empty_rows_and_one_line() {
     assert!(!any_starts(&kit, "Open in Identity"));
 }
 
-/// Review r1 should 1: a screen reader hears «From» of a Core payment in the interface's
+/// A screen reader hears «From» of a Core payment in the interface's
 /// language, as it is shown — not the English key.
 #[test]
 fn the_from_of_a_payment_out_is_heard_in_the_language_shown() {
@@ -365,7 +365,7 @@ fn the_from_of_a_payment_out_is_heard_in_the_language_shown() {
     assert!(!any_starts(&kit, "Откуда: Core · this wallet"));
 }
 
-/// FR-6, review r1 should 2 (D7): a card whose record lost part of the details says so in one
+/// FR-6, review (D7): a card whose record lost part of the details says so in one
 /// line; the same card whole does not.
 #[test]
 fn a_card_with_details_not_saved_says_so() {
@@ -386,7 +386,7 @@ fn a_card_with_details_not_saved_says_so() {
     );
 }
 
-/// Review r1 should 3: in Arabic the «From → To» panel is mirrored as a whole — each row's
+/// In Arabic the «From → To» panel is mirrored as a whole — each row's
 /// label stands to the right of its value, on the same line.
 #[test]
 fn in_arabic_the_label_of_a_side_stands_right_of_its_value() {
@@ -436,7 +436,7 @@ fn in_arabic_the_label_of_a_side_stands_right_of_its_value() {
     );
 }
 
-// BUG-90: however many inputs and outputs an operation has, the card stays inside the window.
+// However many inputs and outputs an operation has, the card stays inside the window.
 
 const WINDOW: egui::Rect =
     egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1024.0, 768.0));
@@ -485,7 +485,7 @@ fn cross_and_close(kit: &Kit) -> (egui::Rect, egui::Rect) {
 
 /// The whole card is in the window, its frame too: egui keeps the cross and «Close» on screen
 /// even when the dialog's edge is cut off, so the dialog's padding is counted around them. The
-/// cross stands at the top of the header (BUG-114).
+/// cross stands at the top of the header.
 fn assert_inside(kit: &Kit, window: egui::Rect) {
     const PADDING: f32 = 24.0;
     let (cross, close) = cross_and_close(kit);
@@ -541,7 +541,7 @@ fn wheel_until(kit: &mut Kit, inputs: usize, outputs: usize, seen: impl Fn(&Kit)
     assert!(seen(kit), "the wheel did not get there");
 }
 
-/// BUG-90: 25 inputs at 1024×768 are one line «Core · this wallet · 25 inputs» beside «Show all»;
+/// 25 Inputs at 1024×768 are one line «Core · this wallet · 25 inputs» beside «Show all»;
 /// the cross and «Close» are in the window and «Close» closes the card.
 #[test]
 fn twenty_five_inputs_are_one_line_and_the_buttons_stay_in_the_window() {
@@ -557,7 +557,7 @@ fn twenty_five_inputs_are_one_line_and_the_buttons_stay_in_the_window() {
     close_card(&mut kit);
 }
 
-/// BUG-90: «Show all» lists all 25 inside the card: the buttons stay put and the wheel reaches
+/// «Show all» lists all 25 inside the card: the buttons stay put and the wheel reaches
 /// the last address and the txid's buttons.
 #[test]
 fn show_all_lists_the_inputs_inside_the_card_and_the_wheel_reaches_them() {
@@ -594,7 +594,7 @@ fn show_all_lists_the_inputs_inside_the_card_and_the_wheel_reaches_them() {
     close_card(&mut kit);
 }
 
-/// BUG-90, outputs: a transfer to 25 own addresses is the same line under «To», and its «Show
+/// Outputs: a transfer to 25 own addresses is the same line under «To», and its «Show
 /// all» too. The inputs' side, three addresses, stays listed.
 #[test]
 fn twenty_five_outputs_are_one_line_too() {
@@ -613,7 +613,7 @@ fn twenty_five_outputs_are_one_line_too() {
     assert_inside(&kit, WINDOW);
 }
 
-/// BUG-90 in Arabic, both sides long: the same, mirrored; and in a window as small as a laptop's.
+/// In Arabic, both sides long: the same, mirrored; and in a window as small as a laptop's.
 #[test]
 fn in_arabic_and_in_a_small_window_the_long_card_still_fits() {
     let (_turn, mut kit) = demo_app("activity-card-self", "ar");
@@ -637,7 +637,7 @@ fn in_arabic_and_in_a_small_window_the_long_card_still_fits() {
     close_card(&mut kit);
 }
 
-/// BUG-90: «Show all» belongs to the card it was pressed in; opened again it is one line.
+/// «Show all» belongs to the card it was pressed in; opened again it is one line.
 #[test]
 fn show_all_is_forgotten_when_the_card_closes() {
     let (_turn, mut kit) = demo_app("activity-card-self", "en");
@@ -652,7 +652,7 @@ fn show_all_is_forgotten_when_the_card_closes() {
     assert!(has_text(&kit, "Show all"));
 }
 
-/// BUG-90: in a tall window the card stands in the middle; «Show all» makes it grow past the
+/// In a tall window the card stands in the middle; «Show all» makes it grow past the
 /// window's bottom, and the dialog moves up so that its buttons stay on screen.
 #[test]
 fn a_card_grown_by_show_all_moves_up_to_stay_in_the_window() {
@@ -689,13 +689,13 @@ fn turn_wheel(kit: &mut Kit, by: f32, draw: impl FnOnce(&mut Kit)) {
     draw(kit);
 }
 
-/// BUG-90 r2: the ordinary card at 1024×768 is what it was before the area: nothing to scroll,
+/// The ordinary card at 1024×768 is what it was before the area: nothing to scroll,
 /// its lines as wide as «Close» goes, the txid on one line. Also in the languages where the card
 /// only just fits (5 px from the window's edges).
 #[test]
 fn an_ordinary_card_at_1024_by_768_does_not_scroll() {
     // Not es and pt-BR: their title of a transfer between own addresses takes two lines now
-    // that it keeps 12 px from the cross (BUG-114), and the card scrolls by one line, as AC-D7
+    // that it keeps 12 px from the cross, and the card scrolls by one line, as AC-D7
     // allows.
     for lang in ["en", "ru", "uk", "fr"] {
         let (_turn, mut kit) = demo_app("activity-card-self", lang);
@@ -733,7 +733,7 @@ fn an_ordinary_card_at_1024_by_768_does_not_scroll() {
 const SMALLEST: egui::Rect =
     egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(800.0, 440.0));
 
-/// BUG-90 r2: «Add a note» at the fold of a small window: the field it opens is seen, not only
+/// «Add a note» at the fold of a small window: the field it opens is seen, not only
 /// focused below the fold.
 #[test]
 fn the_note_field_opened_at_the_fold_is_seen() {
@@ -771,7 +771,7 @@ fn the_note_field_opened_at_the_fold_is_seen() {
     assert!(r.bottom() + 10.0 <= fold(&kit), "below the fold: {r:?}");
 }
 
-/// BUG-90 r2: Tab through the card in a small window: what has the focus is in the visible part,
+/// Tab through the card in a small window: what has the focus is in the visible part,
 /// so Enter is never pressed blind (the explorer above all).
 #[test]
 fn tab_brings_what_it_lands_on_into_view() {
@@ -806,7 +806,7 @@ fn tab_brings_what_it_lands_on_into_view() {
     }
 }
 
-/// BUG-90 r2: following the focus happens when it moves: the wheel can leave a focused button
+/// Following the focus happens when it moves: the wheel can leave a focused button
 /// behind, and it is not pulled back.
 #[test]
 fn the_wheel_can_leave_the_focused_button_behind() {
@@ -830,7 +830,7 @@ fn the_wheel_can_leave_the_focused_button_behind() {
     assert_eq!(focused(&kit).as_deref(), Some("Copy txid"));
 }
 
-/// BUG-90 r2: a card scrolled down, closed and opened again starts at the top.
+/// A card scrolled down, closed and opened again starts at the top.
 #[test]
 fn a_reopened_card_starts_at_the_top() {
     let (_turn, mut kit) = demo_app("activity-card-self", "en");
@@ -848,7 +848,7 @@ fn a_reopened_card_starts_at_the_top() {
     assert_eq!(rect_named(&kit, "Copy txid"), first);
 }
 
-/// BUG-90 r2: the summary counts addresses, not lines: a change address met twice is one.
+/// The summary counts addresses, not lines: a change address met twice is one.
 #[test]
 fn the_summary_counts_an_address_used_twice_once() {
     let (_turn, mut kit) = demo_app("activity-card-self", "en");
@@ -868,7 +868,7 @@ fn the_summary_counts_an_address_used_twice_once() {
     assert!(has_text(&kit, "To: Core · this wallet · 24 addresses"));
 }
 
-/// BUG-90 r2: the bar of a long card stands beside the lines, in the dialog's padding, and works
+/// The bar of a long card stands beside the lines, in the dialog's padding, and works
 /// there: pressed near its bottom end, it takes the card down.
 #[test]
 fn the_bar_of_a_long_card_stands_beside_the_lines() {
@@ -891,7 +891,7 @@ fn the_bar_of_a_long_card_stands_beside_the_lines() {
     );
 }
 
-/// BUG-114: an operation whose @name is long — DPNS allows 63 characters.
+/// An operation whose @name is long — DPNS allows 63 characters.
 const LONG_NAME: &str = "@qa-kestrel-1108b-with-a-name-long-enough-to-reach-the-cross";
 
 /// The card's title and its close cross, once the card of a contact request from
@@ -950,7 +950,7 @@ fn title_and_cross(kit: &mut Kit) -> (egui::Rect, egui::Rect) {
     (title, cross)
 }
 
-/// BUG-114: at 1024 wide a long title keeps 12 px from the close cross and takes at most two
+/// At 1024 wide a long title keeps 12 px from the close cross and takes at most two
 /// lines, in ru, de (longer words) and ar (the cross on the left).
 #[test]
 fn a_long_title_stays_clear_of_the_cross() {
@@ -977,7 +977,7 @@ fn a_long_title_stays_clear_of_the_cross() {
     }
 }
 
-/// FEAT-0016, R-3: a lock Platform proved used says so, muted, with no red and no way to
+/// R-3: a lock Platform proved used says so, muted, with no red and no way to
 /// continue; the chip speaks only of the Core transaction.
 #[test]
 fn a_lock_platform_proved_used_says_so_and_offers_no_continue() {
@@ -987,7 +987,7 @@ fn a_lock_platform_proved_used_says_so_and_offers_no_continue() {
         &kit,
         "Platform has proved that these DASH were used."
     ));
-    // FEAT-0051 R-1: «Completed» in plain words.
+    // R-1: «Completed» in plain words.
     assert!(any_starts(&kit, "Core · Completed"));
     assert!(!any_starts(&kit, "Continue on the Identity screen"));
     assert!(
@@ -1000,7 +1000,7 @@ fn a_lock_platform_proved_used_says_so_and_offers_no_continue() {
     });
 }
 
-/// R-3а, BUG-57: a lock the wallet knows nothing of says so calmly, with the Core chip and no way
+/// R-3а,: a lock the wallet knows nothing of says so calmly, with the Core chip and no way
 /// to continue. Demo line 10 is such a lock.
 #[test]
 fn a_lock_without_a_record_says_so_and_offers_no_continue() {
@@ -1025,7 +1025,7 @@ fn only_a_lock_not_added_is_red_but_every_lock_not_added_names_core() {
     assert!(!any_starts(&kit, "Open Identity"));
 }
 
-/// FEAT-0016, R-3: what is left of a lock used in part, in the line and under it.
+/// R-3: what is left of a lock used in part, in the line and under it.
 #[test]
 fn a_lock_used_in_part_says_what_is_left() {
     let (_turn, mut kit) = demo_app("activity-card-lock-partly", "en");
@@ -1037,7 +1037,7 @@ fn a_lock_used_in_part_says_what_is_left() {
     ));
 }
 
-/// FEAT-0016, R-3: not seen by Platform is said without red, and nothing is left to continue.
+/// R-3: not seen by Platform is said without red, and nothing is left to continue.
 #[test]
 fn a_lock_platform_has_not_seen_offers_no_continue() {
     let (_turn, mut kit) = demo_app("activity-card-lock-not-received", "en");

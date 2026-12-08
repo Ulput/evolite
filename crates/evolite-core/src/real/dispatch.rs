@@ -30,7 +30,7 @@ impl Real {
     #[allow(
         clippy::cognitive_complexity,
         clippy::too_many_lines,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     async fn spend(&mut self, op: Spend) -> (Option<Event>, bool) {
         let event = match op {
@@ -62,7 +62,7 @@ impl Real {
                 {
                     // The answer comes from the broadcast task.
                     Ok(()) => {
-                        // FEAT-0067: credits sent — a withdrawal's document is read back in a
+                        // Credits sent — a withdrawal's document is read back in a
                         // minute, not at the next ten-minute pass. To a name or a Platform
                         // address that pass finds no withdrawal on its way and keeps ten.
                         if credits {
@@ -473,7 +473,7 @@ impl Real {
         if !large_confirmed && self.large_unconfirmed(&op).await {
             return (Some(op.refused(CoreError::LargeSpendNotConfirmed)), true);
         }
-        // One change of the identity at a time (the review's Should 1): every spend that takes it
+        // One change of the identity at a time (the review's): every spend that takes it
         // is refused before the password while another holds it, in the words its own start would
         // have said.
         if op.takes_identity() && self.identity_busy.is_busy() {
@@ -529,7 +529,7 @@ impl Real {
 
     #[allow(
         clippy::too_many_lines,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     pub(super) async fn handle(&mut self, command: Command) -> (Option<Event>, bool) {
         let event = match command {

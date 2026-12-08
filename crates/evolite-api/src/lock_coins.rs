@@ -44,7 +44,7 @@ pub fn fewest_inputs(coins: &[CoreCoin], amount: Duffs) -> Option<usize> {
     None
 }
 
-/// What an asset lock of `amount` duffs can be made of: `final_coins` are the coins it may take
+/// What an asset lock of `amount` duffs can be made of `final_coins` are the coins it may take
 /// (final and signable), `all_coins` every coin of the wallet, both as [`Fees::core_coins`];
 /// `max_inputs` the platform's limit, 0 when not known (nothing is refused then).
 pub fn lock_coins(

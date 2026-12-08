@@ -1094,7 +1094,7 @@ fn line_id(entry: &Entry) -> u64 {
 /// accepted it, or read from a proved document).
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 pub fn activity(entry: &Entry) -> Activity {
     let kind = match (&entry.kind, &entry.what) {
@@ -2617,7 +2617,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Review r1, Should 1: a line added while the journal is set aside is shown and kept in
+    /// A line added while the journal is set aside is shown and kept in
     /// memory, not written over the file; «Start over» writes it first, and so does «Try again»
     /// once the file reads, after what the file held.
     #[test]

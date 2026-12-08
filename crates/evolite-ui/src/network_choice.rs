@@ -1,4 +1,4 @@
-//! Which network a run opens (FEAT-0037, the customer's М3): `--network`, else the last one
+//! Which network a run opens (the customer's М3): `--network`, else the last one
 //! chosen (`last-network` in the app's common folder), else testnet. The network is fixed for the
 //! process (`evolite_core::network`, a `OnceLock`): a switch starts evolite again on the other one.
 
@@ -37,7 +37,7 @@ pub fn write_last(dir: &Path, network: Network) -> std::io::Result<()> {
     )
 }
 
-/// TECH-mainnet-lock (the customer, 2026-11-27): testnet moved to Platform 5.1 (protocol 15)
+/// The customer, 2026-11-27): testnet moved to Platform 5.1 (protocol 15
 /// and evolite moves to SDK 5.1; until then no way leads into mainnet — the switch on the
 /// sign-in screens, Settings › Network, «back» from a held folder, `--network mainnet`. A data
 /// folder already on mainnet (the last network chosen) is left as it is. `false` lifts it all.
@@ -48,7 +48,7 @@ pub const MAINNET_LOCKED_WHY: &str = tr!(
     "Mainnet is unavailable for now: evolite is being updated for the new Dash Platform version"
 );
 
-/// r1 (the architect's (б)): mainnet was used on this computer — this run is on it, was started
+/// (The architect's (б)): mainnet was used on this computer — this run is on it, was started
 /// by a switch from it, or its folder has wallets. Then going back to it is allowed; only a
 /// first entry is locked (a wallet on mainnet is never shut out of it by a switch to testnet).
 /// The app says it each frame ([`set_mainnet_known`]).
@@ -178,7 +178,7 @@ mod tests {
     /// AC-T6а: `--network` first, then the last choice, then testnet.
     #[test]
     fn the_network_is_the_flag_then_the_last_choice_then_testnet() {
-        // TECH-mainnet-lock: `--network mainnet` is refused while mainnet is locked.
+        // `--Network mainnet` is refused while mainnet is locked.
         assert_eq!(
             start_network(Some("mainnet"), Some(Testnet)),
             if MAINNET_LOCKED { Testnet } else { Mainnet }

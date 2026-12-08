@@ -177,7 +177,7 @@ mod tests {
     #[test]
     #[allow(
         clippy::too_many_lines,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     fn every_spend_says_what_it_takes_in_dash() {
         let f = fees();

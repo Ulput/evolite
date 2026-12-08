@@ -25,7 +25,7 @@ fn threads(limits: &Limits) -> usize {
 /// moment it is drawn and packed.
 #[allow(
     clippy::indexing_slicing,
-    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
 )]
 pub(crate) fn render(bytes: &[u8], limits: &Limits) -> Result<PackedArt, RenderError> {
     let model = parse::parse(bytes)?;

@@ -65,7 +65,7 @@ pub fn pool_withdrawal_id(nullifier: &[u8; 32], script: &[u8]) -> Identifier {
 }
 
 /// The withdrawal documents of `index` in `status`: the contract's `transaction` (`status`,
-/// `transactionIndex`) index, in the very form Drive asks it (r1 Must 2, Drive's
+/// `transactionIndex`) index, in the very form Drive asks it (r1, Drive's
 /// `find_withdrawal_documents_by_status_and_transaction_indices`): `status ==`,
 /// `transactionIndex in`, ordered by `transactionIndex`.
 pub fn by_index(
@@ -131,7 +131,7 @@ impl crate::chain::Chain {
     /// The withdrawal document of the asset unlock with payload `index` paying
     /// `address` (one of the wallet's), read with proof — a status at a time, as Drive asks.
     /// `None`: no document of that index pays that address (yet). Where it came from is the
-    /// caller's to say, by the notes it knows then ([`classify`], r1 Must 1).
+    /// caller's to say, by the notes it knows then ([`classify`]).
     pub async fn payout_document(
         &self,
         index: u64,

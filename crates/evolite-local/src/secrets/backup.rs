@@ -306,7 +306,7 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
 }
 
 /// The file's bytes for `contents` of the wallet `key` on `network`; an error only when the
-/// system gives no random bytes for the nonce (review r1, Could).
+/// system gives no random bytes for the nonce (review, Could).
 #[allow(
     clippy::expect_used,
     reason = "our own structs serialise; AES-256 takes the 32-byte key; the nonce is 12 bytes"

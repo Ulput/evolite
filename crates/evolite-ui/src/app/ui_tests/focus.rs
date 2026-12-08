@@ -1,4 +1,4 @@
-//! Tab stops and their names (BUG-40, BUG-41); the Tab round over every screen is `tab_sweep`.
+//! Tab stops and their names; the Tab round over every screen is `tab_sweep`.
 
 use super::*;
 use egui::accesskit::Toggled;
@@ -11,7 +11,7 @@ fn ticked(kit: &Kit, name: &str) -> bool {
         == Some(Toggled::True)
 }
 
-/// BUG-40 (found by developer 2): a click on the words of a checkbox ticks it, as a click on its
+/// (Found by developer 2): a click on the words of a checkbox ticks it, as a click on its
 /// box does — «The phrase is written down and checked» before deleting a wallet.
 #[test]
 fn the_words_of_a_checkbox_tick_it() {
@@ -26,7 +26,7 @@ fn the_words_of_a_checkbox_tick_it() {
     assert!(!ticked(&kit, name), "and a second one unticks it");
 }
 
-/// BUG-40: Tab stops on a checkbox and goes on from it; the focus is never lost there.
+/// Tab stops on a checkbox and goes on from it; the focus is never lost there.
 #[test]
 fn tab_goes_on_from_a_checkbox() {
     let (_turn, mut kit) = demo_app("delete", "en");
@@ -36,7 +36,7 @@ fn tab_goes_on_from_a_checkbox() {
     assert!(focused(&kit).is_some(), "the focus is lost after «{name}»");
 }
 
-/// BUG-41: a dialog's × is «Закрыть» to a screen reader, and a field is called by its label.
+/// A dialog's × is «Закрыть» to a screen reader, and a field is called by its label.
 #[test]
 fn the_cross_and_the_fields_have_names() {
     let (_turn, mut kit) = demo_app("change-password", "ru");
@@ -48,7 +48,7 @@ fn the_cross_and_the_fields_have_names() {
     tab_to(&mut kit, "Текущий пароль");
 }
 
-/// BUG-41: a field without a label above is called by what it is for: the words of the phrase,
+/// A field without a label above is called by what it is for: the words of the phrase,
 /// the search in History.
 #[test]
 fn fields_without_a_label_have_names_too() {

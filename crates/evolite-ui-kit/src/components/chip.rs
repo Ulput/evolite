@@ -80,7 +80,7 @@ pub fn word_chip(
 }
 
 /// The height of a pill and of the buttons that stand in a row with pills («Filters»): one
-/// height, so a row of them stands on one axis (FEAT-0034 item 2).
+/// height, so a row of them stands on one axis (item 2).
 pub const PILL_HEIGHT: f32 = 34.0;
 
 /// How wide [`pill`] is with `label`.
@@ -88,7 +88,7 @@ pub fn pill_width(ui: &Ui, label: &str) -> f32 {
     pill_galley(ui, label, Color32::WHITE).size().x + 28.0
 }
 
-/// A pill's words; an address in them in the monospace font (BUG-154).
+/// A pill's words; an address in them in the monospace font.
 fn pill_galley(ui: &Ui, label: &str, color: Color32) -> std::sync::Arc<egui::Galley> {
     super::ids_galley(
         ui.painter(),
@@ -104,7 +104,7 @@ pub fn pill(ui: &mut Ui, p: &Palette, label: &str, on: bool) -> Response {
     pill_named(ui, p, label, label, on)
 }
 
-/// [`pill`] named `name` for a screen reader, not by its words (BUG-228: a phrase's words).
+/// [`pill`] named `name` for a screen reader, not by its words (: a phrase's words).
 pub fn pill_named(ui: &mut Ui, p: &Palette, label: &str, name: &str, on: bool) -> Response {
     let w = pill_width(ui, label);
     let (rect, resp) = ui.allocate_exact_size(vec2(w, PILL_HEIGHT), Sense::click());
@@ -123,7 +123,7 @@ pub fn pill_named(ui: &mut Ui, p: &Palette, label: &str, name: &str, on: bool) -
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// The pill that adds one more to a row of [`pill`]s (FEAT-0014, «+ New identity»): a dashed
+/// The pill that adds one more to a row of [`pill`]s («+ New identity»): a dashed
 /// muted line, a plus and the words 12 SemiBold, as high as a pill. `name` is what a screen
 /// reader hears. Off (`enabled` false): at 45 %, no click and no Tab stop; the caller says why
 /// in words beside it.

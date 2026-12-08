@@ -1,7 +1,7 @@
 //! What the screens show of a contract's tokens ([`TokenInfo`]), read from the contract as it was
 //! proved. Every singular form goes with the token, capitalized when the contract says so; the
-//! screen picks the one of its language (`evolite_api::tokens::name_in`, part 3 review r1,
-//! Should 2). dpp's own `singular_form_by_language_code_or_default` indexes the English entry
+//! screen picks the one of its language (`evolite_api::tokens::name_in`, part 3 review,
+//! Dpp's own `singular_form_by_language_code_or_default` indexes the English entry
 //! and panics when a contract has none, so it is not used here.
 
 use dpp::data_contract::DataContract;
@@ -78,7 +78,7 @@ mod tests {
     }
 }
 
-/// A version 1 contract with one token per `(english name, decimals)`, at positions 0, 1, ...
+/// A version 1 contract with one token per `(english name, decimals)`, at positions 0, 1...
 #[cfg(test)]
 pub(crate) fn test_contract(id: [u8; 32], owner: [u8; 32], tokens: &[(&str, u8)]) -> DataContract {
     use dpp::data_contract::associated_token::token_configuration::TokenConfiguration;

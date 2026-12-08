@@ -4,7 +4,7 @@
 //!
 //! Amounts here are **credits** (1 duff = 1 000 credits): an address holds credits, not duffs.
 //! The fees are estimates of what Platform meters (processing and storage), not the protocol's
-//! minimums (`state_transition_min_fees`), which it charges above (QA pass 21, AC-T3: a top-up
+//! minimums (`state_transition_min_fees`), which it charges above (AC-T3: a top-up
 //! took 3 011 duffs against a minimum of 1 000, a transfer 9 478 against 6 500). Set from what
 //! testnet charged, with a margin, so the fee shown is not below the fee taken; the
 //! form still says «about». There is no change output: each address gives only what
@@ -427,7 +427,7 @@ mod tests {
         }
     }
 
-    /// Reopened in QA pass 23 (dev `ea0b9b4`): from the Platform address to the
+    /// Reopened in (dev `ea0b9b4`): from the Platform address to the
     /// wallet's own Platform address — the funded one, which Receive shows — Platform refused
     /// «Output address cannot also be an input address»: the plan took the recipient as an input.
     /// A transfer never pays from the address it pays to; that address keeps all it holds. The

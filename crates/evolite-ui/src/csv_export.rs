@@ -1,6 +1,6 @@
 //! "Export CSV" (History): the wallet's history in the CSV that DashPay for Android writes
 //! (Dash Wallet, `TaxBitExporter`): the TaxBit format, the same twelve columns and values, so
-//! one tool reads the files of both wallets (the customer's decision, BUG-37).
+//! one tool reads the files of both wallets (the customer's decision).
 //!
 //! Rules taken from DashPay: one line per operation, oldest first; the type by the sign —
 //! "Income" for what came in, "Expense" for what went out; what went out is all the wallet
@@ -8,7 +8,7 @@
 //! `2026-10-31T14:20:00Z`; amounts with a dot, two to eight decimals in pairs; the exchange id
 //! column empty; `\n` between lines, no quotes (no field can hold a comma).
 //!
-//! Where evolite goes further (BUG-37): the Platform operations are lines too (credits, the
+//! Where evolite goes further: the Platform operations are lines too (credits, the
 //! private pool, names), without a txid. For TaxBit the whole wallet is one account, so DASH
 //! moved between its own places — its own Core addresses, Core to its identity or Platform
 //! address, into the private pool, credits back to Core, credits to its own identity — is
@@ -16,10 +16,9 @@
 //! to itself). The other half of such a move — the payout of a withdrawal, the note the
 //! wallet made in the pool — is no line. Operations the network may still drop (being sent,
 //! unconfirmed) are left out, and so is one without a time of its own: no date can be given to
-//! it, and a line without one is refused by a tax import (BUG-128; before, an empty date, last,
-//! BUG-47).
+//! it, and a line without one is refused by a tax import (before, an empty date, last,
 //!
-//! The type of a line is the operation's tax category (FEAT-0012, as DashPay's `TaxCategory`):
+//! The type of a line is the operation's tax category (as DashPay's `TaxCategory`):
 //! by the sign as above, or «Transfer-in» / «Transfer-out» where the person marked it a move of
 //! their own money ([`Activity::tax_transfer`]). The card shows the same [`tax_category`].
 
@@ -84,7 +83,7 @@ enum Line {
     Expense(Duffs),
 }
 
-/// An operation's tax category (FEAT-0012, DashPay's `TaxCategory`): the «Transaction Type» of
+/// An operation's tax category (DashPay's `TaxCategory`): the «Transaction Type» of
 /// its line. A move of the person's own money is «Transfer» in place of «Income» or «Expense»;
 /// what went out can never be «Income» and what came in never «Expense» (R-3): the pair is
 /// fixed by which way the money went.
@@ -132,7 +131,7 @@ impl TaxCategory {
     }
 }
 
-/// The tax category of `a` (FEAT-0012): the direction of its line plus the person's mark. `None`
+/// The tax category of `a`: the direction of its line plus the person's mark. `None`
 /// for an operation that never makes a line — no amount, the other half of a move inside the
 /// wallet, a token received, no time of its own, a cost not known. One not final yet has its
 /// category already: it may be set before the network settles it.
@@ -156,7 +155,7 @@ fn line(a: &Activity, own: &Own) -> Option<Line> {
     }
     // No time of its own (a note the pool's scan found: neither its time nor its block can be
     // known): a tax import refuses a line without a date or files it in the wrong year
-    // (BUG-128). The note above History says such operations are left out.
+    // The note above History says such operations are left out.
     if !crate::text::known(a.at) {
         return None;
     }
@@ -165,7 +164,7 @@ fn line(a: &Activity, own: &Own) -> Option<Line> {
 
 /// Which way `a` moved the money and how much, final or not.
 fn direction(a: &Activity, own: &Own) -> Option<Line> {
-    // FEAT-0019 T-1 (R-18): tokens are not DASH — a token received or a balance's change is no
+    // T-1 (R-18): tokens are not DASH — a token received or a balance's change is no
     // line (a token sent is its fee in credits, below).
     if matches!(
         a.kind,
@@ -173,7 +172,7 @@ fn direction(a: &Activity, own: &Own) -> Option<Line> {
     ) {
         return None;
     }
-    // BUG-176: what it cost is not known — not a line of zero.
+    // What it cost is not known — not a line of zero.
     if crate::text::cost_unknown(a) {
         return None;
     }
@@ -185,7 +184,7 @@ fn direction(a: &Activity, own: &Own) -> Option<Line> {
         ActivityKind::SelfTransfer { .. }
         | ActivityKind::IdentityTransfer { .. }
         | ActivityKind::TopUp { .. }
-        // BUG-320: from the pool into an identity of ours: only its fee is spent.
+        // From the pool into an identity of ours: only its fee is spent.
         | ActivityKind::PoolToIdentity { .. }
         | ActivityKind::Shielded { .. }
         | ActivityKind::AddressFunded => true,
@@ -221,10 +220,10 @@ fn direction(a: &Activity, own: &Own) -> Option<Line> {
     }
 }
 
-/// How many lines of the file these operations make (BUG-100): not every operation is one.
+/// How many lines of the file these operations make: not every operation is one.
 /// [`line`] answers no line for one not final yet, the other half of a move inside the wallet,
 /// one with no amount (a contact request, a saved profile, an app's sign-in), a move inside
-/// the wallet whose fee is not known and one without a time of its own (BUG-128).
+/// the wallet whose fee is not known and one without a time of its own.
 pub fn lines<'a>(activity: impl IntoIterator<Item = &'a Activity>, own: &Own) -> usize {
     activity
         .into_iter()
@@ -232,7 +231,7 @@ pub fn lines<'a>(activity: impl IntoIterator<Item = &'a Activity>, own: &Own) ->
         .sum()
 }
 
-/// FEAT-0056 (Н3): the rows of one line — a payment out to several is a row a recipient, the
+/// (Н3): the rows of one line — a payment out to several is a row a recipient, the
 /// same txid on each, what each got; the fee (and anything else the line took) on the first, so
 /// the rows add up to the line. Any other line is one row.
 fn rows_of(a: &Activity, l: Line) -> Vec<Line> {
@@ -264,12 +263,12 @@ pub fn taxbit(activity: &[Activity], own: &Own) -> String {
         .filter_map(|a| Some((a, line(a, own)?, tax_category(a, own)?)))
         .flat_map(|(a, l, category)| rows_of(a, l).into_iter().map(move |l| (a, l, category)))
         .collect();
-    // Oldest first (an operation without a time is no line, BUG-128).
+    // Oldest first (an operation without a time is no line).
     rows.sort_by_key(|(a, ..)| (!crate::text::known(a.at), a.at));
     let mut out = String::from(HEADER);
     out.push('\n');
     for (a, l, category) in rows {
-        // FEAT-0012: the type is the category; the amounts are by the direction (BUG-37).
+        // The type is the category; the amounts are by the direction.
         let kind = category.csv();
         let (sent, received) = match l {
             Line::Income(n) => (String::new(), dash(n)),
@@ -383,8 +382,8 @@ mod tests {
     }
 
     /// The header and line of DashPay's own test (`TransactionExportTest`), with evolite's name
-    /// in the source columns (and a second past the epoch: 0 is "no time" here, BUG-47).
-    /// FEAT-0056 (Н3, A7): a payment to three is three rows with its one txid, what each got,
+    /// in the source columns (and a second past the epoch: 0 is "no time" here).
+    /// (Н3, A7): a payment to three is three rows with its one txid, what each got,
     /// the fee on the first — together the line; History counts three rows. Its title says the
     /// count. Mutants: one row, or the fee lost → red.
     #[test]
@@ -448,7 +447,7 @@ mod tests {
         assert_eq!(lines[2], "");
     }
 
-    /// FEAT-0003 (FR-10, AC-A12): the file is DashPay's 12 columns with or without notes; no
+    /// (FR-10, AC-A12): the file is DashPay's 12 columns with or without notes; no
     /// note's text is in it.
     #[test]
     fn notes_stay_out_of_the_file() {
@@ -468,7 +467,7 @@ mod tests {
         assert_eq!(with.lines().next().unwrap().split(',').count(), 12);
     }
 
-    /// FEAT-0008 AC-T7 (R-7): the rates kept change nothing in the file, with «Fiat rate» on
+    /// AC-T7 (R-7): the rates kept change nothing in the file, with «Fiat rate» on
     /// or off: byte for byte the same 12 columns.
     #[test]
     fn rates_stay_out_of_the_file() {
@@ -534,7 +533,7 @@ mod tests {
         }
     }
 
-    /// BUG-57: whether Platform added the credits, and whether the lock made the identity,
+    /// Whether Platform added the credits, and whether the lock made the identity,
     /// does not change the export — the DASH stay the wallet's either way, only the fee is
     /// spent.
     #[test]
@@ -569,14 +568,14 @@ mod tests {
         }
     }
 
-    /// BUG-37, the analyst's table in DashPay's format (customer's decision analyst-33): the
+    /// The analyst's table in DashPay's format (customer's decision analyst-33): the
     /// type by the sign, what went out with its fee in Sent Quantity, the Fee columns empty; a
     /// move inside the wallet is one Expense of its fee; the payout of a withdrawal, the
     /// wallet's own note in the pool and operations not final are no lines.
     #[test]
     #[allow(
         clippy::too_many_lines,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     fn every_operation_is_a_line_as_dashpay_writes_it() {
         use ActivityKind as K;
@@ -744,7 +743,7 @@ mod tests {
         assert!(!csv.contains("Transfer"));
     }
 
-    /// BUG-232 (QA batch 31, qa-f31's tx1): the payment between own identities whose stored
+    /// (Qa-f31's tx1): the payment between own identities whose stored
     /// slice listed only the contact output now reads as a transfer between own addresses
     /// (`convert::attribute_late_inputs`, the change ours): its CSV line is the fee alone, an
     /// expense of 0.00000226 — not the change and fee, 0.14525810, as before the fix.
@@ -760,7 +759,7 @@ mod tests {
             ),
             226,
         );
-        // QA batch 36: tx2, the next one between own identities, spending tx1's change.
+        // tx2, the next one between own identities, spending tx1's change.
         let tx2 = with_fee(
             act(
                 ActivityKind::SelfTransfer { moved: 10_000 },
@@ -790,7 +789,7 @@ mod tests {
         assert!(!csv.contains("Income"), "neither is income: {csv}");
     }
 
-    /// BUG-145 AC-T2: a token sent is a line of its fee in credits only, as DASH spent; the token
+    /// AC-T2: a token sent is a line of its fee in credits only, as DASH spent; the token
     /// and its amount are not DASH and stay out of the file. An app's spending from its limit is
     /// an expense too.
     #[test]
@@ -826,7 +825,7 @@ mod tests {
         assert!(!csv.contains("12.34") && !csv.contains("evoliteQA") && !csv.contains("werner"));
     }
 
-    /// FEAT-0019 T-1.7 (R-18): a token received and a token's balance change are no line of the
+    /// T-1.7 (R-18): a token received and a token's balance change are no line of the
     /// file — even with an amount set — and nothing of the token is in it.
     #[test]
     fn tokens_received_and_balance_changes_are_not_in_the_file() {
@@ -861,7 +860,7 @@ mod tests {
         assert!(!csv.contains("evoliteQA"));
     }
 
-    /// BUG-100: the count [`lines`] gives is exactly the file's, line for line; a non-final
+    /// The count [`lines`] gives is exactly the file's, line for line; a non-final
     /// operation, the second half of a move and an operation without an amount are not counted.
     #[test]
     fn lines_counts_what_the_file_holds() {
@@ -929,11 +928,11 @@ mod tests {
         );
     }
 
-    /// BUG-128 (was BUG-47's empty date): a note found in the pool has no time — the scan cannot
+    /// (Was 's empty date): a note found in the pool has no time — the scan cannot
     /// know when it came, nor its block — and a tax import refuses a line without a date or
     /// puts it in the wrong year. So it is no line of the file, counted out as the others left
-    /// out are (BUG-100), and the note above History says so. Never 1970 either.
-    /// BUG-176: a Platform write whose fee is not known is no line: unknown is not zero.
+    /// out are, and the note above History says so. Never 1970 either.
+    /// A Platform write whose fee is not known is no line: unknown is not zero.
     #[test]
     fn a_write_whose_fee_is_not_known_is_no_line() {
         let mut profile = act(
@@ -1046,7 +1045,7 @@ mod tests {
                 txid.is_empty()
                     || (txid.len() == 64 && txid.chars().all(|c| c.is_ascii_hexdigit()))
             );
-            // DashPay's format: the type by the sign, the fee columns empty (BUG-37).
+            // DashPay's format: the type by the sign, the fee columns empty.
             assert!(cols[1] == "Income" || cols[1] == "Expense", "{line}");
             assert!(cols[8].is_empty() && cols[9].is_empty(), "{line}");
         }
@@ -1074,8 +1073,8 @@ mod tests {
         a
     }
 
-    /// FEAT-0012 AC-T1: the category by the sign, the mark making it a transfer; a move inside
-    /// the wallet (BUG-37, the fee's line) is an Expense or, marked, a Transfer-out; an
+    /// AC-T1: the category by the sign, the mark making it a transfer; a move inside
+    /// the wallet (the fee's line) is an Expense or, marked, a Transfer-out; an
     /// operation that makes no line has none.
     #[test]
     fn the_tax_category_is_the_direction_and_the_mark() {
@@ -1157,8 +1156,8 @@ mod tests {
         );
     }
 
-    /// FEAT-0012 AC-T2: «Transaction Type» is the category, spelled as DashPay spells it; the
-    /// other columns stay as BUG-37 has them — the fee empty, in what was sent.
+    /// AC-T2: «Transaction Type» is the category, spelled as DashPay spells it; the
+    /// other columns stay as has them — the fee empty, in what was sent.
     #[test]
     fn the_four_categories_in_the_file() {
         let paid = with_fee(

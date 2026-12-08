@@ -1,4 +1,4 @@
-//! FEAT-0041 · the BIP-39 passphrase on the demo core: «Restore» offers it always, «Create» only
+//! · The BIP-39 passphrase on the demo core: «Restore» offers it always, «Create» only
 //! with the advanced features on (AC-A8, analyst-158); the field's notes (AC-A9, AC-A15); «Show
 //! the phrase» shows it with the words and keeps it out of the tree (AC-A5); «Check the phrase»
 //! asks it only of a wallet with one (AC-A12); the empty restored wallet's banner (AC-A6).
@@ -78,7 +78,7 @@ fn create_offers_the_passphrase_only_with_the_switch() {
         "hidden with the switch off"
     );
     kit.state_mut().settings.set("advanced", true);
-    // FEAT-0041 r1 (б): the switch on, but the core does not take it (adding from a locked
+    // (Б): the switch on, but the core does not take it (adding from a locked
     // wallet's choice): nothing is offered — the passphrase would be refused.
     let refused = |app: &mut App| {
         if let Some(s) = app.snapshot.as_mut() {

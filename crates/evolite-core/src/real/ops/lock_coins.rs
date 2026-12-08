@@ -16,7 +16,7 @@ pub(in crate::real) fn lock_coins_allow(
     max_inputs: usize,
     collateral: &convert::Collateral,
 ) -> Result<(), CoreError> {
-    // FEAT-0070 R-4: a masternode's collateral never funds a lock.
+    // R-4: a masternode's collateral never funds a lock.
     let finals = convert::payable_coins(info, &verified, collateral);
     let finals = convert::core_coins(finals.iter().map(|u| u.value()).collect());
     // «Not confirmed yet» is said of what a payment can take once final: neither of a

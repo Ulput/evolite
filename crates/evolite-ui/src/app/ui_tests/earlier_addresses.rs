@@ -1,4 +1,4 @@
-//! FEAT-0053 on the demo core: «Receive» › «Earlier addresses» — five in the tile and «Show
+//! On the demo core: «Receive» › «Earlier addresses» — five in the tile and «Show
 //! all (n)» (UC-1), the whole list 20 at a time (UC-2), the search (UC-3), a click that copies
 //! (UC-4), and never an address of the CoinJoin account (R-1). The presets add 37 earlier
 //! addresses, 4 of them CoinJoin ones (`--screen receive-earlier…`).

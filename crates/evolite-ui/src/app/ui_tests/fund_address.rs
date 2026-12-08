@@ -1,4 +1,4 @@
-//! FEAT-0015 stage 2, AC-T9: «Top up the Platform address» from Core on the demo core — the
+//! Stage 2, AC-T9: «Top up the Platform address» from Core on the demo core — the
 //! tile's action (21), the form without a password (22), the review with it (22b), the steps
 //! (23), the stopped one and its «Continue» (24, 24b), what it credited (25).
 
@@ -14,13 +14,13 @@ fn platform_address(kit: &Kit) -> evolite_api::Duffs {
 }
 
 /// 21 → 22: «Top up from Core ›» on the Platform address tile opens the form; the form counts
-/// and has no password (BUG-42: the password is on the review). BUG-172 (AC-D1, AC-D2, frame
+/// has no password (: the password is on the review). (AC-D1, AC-D2, frame
 /// F1): the amount opens empty — no sum is put into what gets signed — «Total from Core» says
 /// «—» and «Review» is off; an amount typed turns it on.
 #[test]
 fn the_tile_opens_the_form_without_a_password() {
     let (_turn, mut kit) = demo_app("overview", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     wait_for_frame(&mut kit, "advanced overview with its wallet", |k| {
         k.state().screen == Screen::Overview
             && k.state()
@@ -203,12 +203,12 @@ fn a_stopped_one_is_continued() {
     });
 }
 
-/// BUG-160: once a stopped one's «Continue» failed, it no longer holds a new top-up back: the
+/// Once a stopped one's «Continue» failed, it no longer holds a new top-up back: the
 /// tile's action is active again, and the stopped one is still offered.
 #[test]
 fn a_failed_continue_does_not_dim_the_tile() {
     let (_turn, mut kit) = demo_app("fund-address-unfinished", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     settled_preset(&mut kit, "fund-address-unfinished", egui::vec2(1024., 768.));
     assert!(!enabled(&kit, "Top up from Core ›"), "held back first");
     show_wallet_edited(
@@ -237,7 +237,7 @@ fn a_failed_continue_does_not_dim_the_tile() {
     assert!(enabled(&kit, "Top up from Core ›"), "a new one may start");
 }
 
-/// BUG-171 AC-T2, AC-T3: «Continue» of a lock found after a restore says where it goes — the
+/// AC-T2, AC-T3: «Continue» of a lock found after a restore says where it goes — the
 /// address shown now, there being no record of the one signed for — and promises the lock less
 /// what Platform keeps without an InstantLock.
 #[test]
@@ -269,7 +269,7 @@ fn continuing_a_recovered_lock_says_where_and_how_much() {
     assert!(has_words(&kit, &at_least), "at least {at_least}");
 }
 
-/// BUG-171 AC-T4: «Credited» says what came, as the core proved it, not what was planned.
+/// AC-T4: «Credited» says what came, as the core proved it, not what was planned.
 #[test]
 fn credited_says_what_came() {
     let (_turn, mut kit) = demo_app("overview", "en");
@@ -288,7 +288,7 @@ fn credited_says_what_came() {
     let asked = ask(state.flow.command(fund(), false, 100_000).unwrap());
     state.on_done(asked, &Ok(()));
     assert_eq!(state.result(), Some((100_000, &Ok(()))));
-    // BUG-214: an answer asked by another window (another wallet's) is not this one's.
+    // An answer asked by another window (another wallet's) is not this one's.
     state.close_result();
     let asked = ask(state.flow.command(fund(), false, 100_000).unwrap());
     state.on_done(asked.map(|a| a + 1), &Ok(()));
@@ -296,7 +296,7 @@ fn credited_says_what_came() {
     assert_eq!(state.running(), Some(100_000));
 }
 
-/// BUG-248: a stopped funding's plate on the Overview waits for the sync to read Core and
+/// A stopped funding's plate on the Overview waits for the sync to read Core and
 /// Platform: during it no plate (it may have landed meanwhile); after it, the plate while it is
 /// still stopped, and none once it is finished.
 #[test]
@@ -344,7 +344,7 @@ fn a_stopped_lock_is_said_only_after_the_sync() {
     );
 }
 
-/// BUG-248: while syncing, every kind of operation with locked DASH is held back from the
+/// While syncing, every kind of operation with locked DASH is held back from the
 /// screens — making an identity, a top-up, a funding of the Platform address, a shielding —
 /// and an identity made with only its name missing (nothing locked) is not; once synced, all
 /// of them are as the core says.

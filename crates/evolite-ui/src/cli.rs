@@ -61,7 +61,7 @@ pub fn logs_for(core: &CoreChoice) -> PathBuf {
     }
 }
 
-/// A network's own data folder beside the other's, in the OS's per-user data folder (FEAT-0037: the
+/// A network's own data folder beside the other's, in the OS's per-user data folder (: the
 /// switch's target).
 pub(crate) fn network_dir(network: evolite_api::Network) -> PathBuf {
     data_dir(None, network)
@@ -106,11 +106,11 @@ pub struct Launch {
     pub dark: bool,
     /// `--lang <code>`: the interface language for this run (screenshots in every language).
     pub lang: Option<crate::i18n::Lang>,
-    /// `--network`, else the last network chosen, else testnet (FEAT-0037, AC-T6а).
+    /// `--network`, else the last network chosen, else testnet (AC-T6а).
     pub network: evolite_api::Network,
-    /// The app's common folder: the last network and the app's settings (FEAT-0037).
+    /// The app's common folder: the last network and the app's settings.
     pub app_dir: PathBuf,
-    /// Started by a switch of network (FEAT-0037): a held folder is said as that network open
+    /// Started by a switch of network: a held folder is said as that network open
     /// in another window.
     pub switched: bool,
     /// The old window's place and size, `x, y, w, h` in points, after a switch (AC-T6ж).
@@ -143,7 +143,7 @@ pub struct DevLaunch {
     /// `--window 1280x800 --zoom 2` a screenshot of 2560 × 1600 pixels (marketing shots).
     pub zoom: Option<f32>,
     /// `--stop-after <step>`: the real core ends the process after that step of an operation,
-    /// for QA to continue it every time (BUG-160). `main` knows the steps.
+    /// for QA to continue it every time. `main` knows the steps.
     pub stop_after: Option<String>,
 }
 
@@ -186,10 +186,10 @@ impl Launch {
                 .and_then(|i| args.get(i + 1))
                 .map(String::as_str)
         };
-        // `--network`, else the last network chosen, else testnet (FEAT-0037, the customer's М3).
+        // `--network`, else the last network chosen, else testnet (the customer's М3).
         let app_dir = crate::network_choice::app_dir(arg("--data-dir"), &base_dir());
         let network = crate::network_choice::start_network(arg("--network"), last(&app_dir));
-        // TECH-mainnet-lock: `--network mainnet` is refused, with why.
+        // `--Network mainnet` is refused, with why.
         if arg("--network") == Some("mainnet")
             && !crate::network_choice::can_open(evolite_api::Network::Mainnet)
         {
@@ -433,7 +433,7 @@ mod tests {
             Network::Testnet,
             "only the exact word"
         );
-        // TECH-mainnet-lock: `--network mainnet` is refused while mainnet is locked.
+        // `--Network mainnet` is refused while mainnet is locked.
         assert_eq!(
             launch("--network mainnet").network,
             if crate::network_choice::MAINNET_LOCKED {
@@ -452,7 +452,7 @@ mod tests {
         ));
     }
 
-    /// BUG-160: `--stop-after asset-lock` reaches `main` with the real core; nothing without it.
+    /// `--Stop-after asset-lock` reaches `main` with the real core; nothing without it.
     #[cfg(feature = "dev-tools")]
     #[test]
     fn a_stop_after_a_step_is_read() {

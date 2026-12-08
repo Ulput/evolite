@@ -1,5 +1,5 @@
 //! `dash:` payment links (BIP21, as DashPay writes them): the address, `amount`, `label`,
-//! `message` and `user` — the DashPay name (FEAT-0006, FR-2, FR-7). Pure functions: the same
+//! `message` and `user` — the DashPay name (FR-2, FR-7). Pure functions: the same
 //! reading serves a QR code and a link pasted into «To». The address is not checked here: it
 //! goes into the field as if typed, and the field's usual checks say whether it is one of this
 //! network.
@@ -13,7 +13,7 @@ const MAX_DASH: Duffs = 21_000_000;
 /// A note longer than this is cut: it is a line in «Check the payment».
 const NOTE_CHARS: usize = 200;
 
-/// FEAT-0057 П6 (R-6.2): the most a request's own label may hold (the frame's «0 / 60»).
+/// П6 (R-6.2): the most a request's own label may hold (the frame's «0 / 60»).
 pub const LABEL_CHARS: usize = 60;
 
 /// What a `dash:` link asks.
@@ -101,7 +101,7 @@ fn read(address: &str, query: &str) -> Result<PaymentLink, Refused> {
     Ok(link)
 }
 
-/// `0.25` → 25 000 000 duffs, by the one rule of every amount (`format::parse_dash`, BUG-161):
+/// `0.25` → 25 000 000 duffs, by the one rule of every amount (`format::parse_dash`):
 /// one decimal mark at most, at most 8 decimals; more than zero and at most 21 million DASH.
 pub fn amount(text: &str) -> Option<Duffs> {
     let duffs = crate::format::parse_dash(text)?;
@@ -170,7 +170,7 @@ fn is_bidi_or_invisible(c: char) -> bool {
     )
 }
 
-/// FEAT-0057 П6 (R-6.2): a request's label as it is typed — no control or bidi characters
+/// П6 (R-6.2): a request's label as it is typed — no control or bidi characters
 /// (those [`clean_note`] drops when a link is read) and at most [`LABEL_CHARS`]. Spaces stay as
 /// typed, so a word can follow; the link takes [`clean_note`] of it.
 pub fn label_typed(text: &str) -> String {
@@ -249,7 +249,7 @@ mod tests {
         assert_eq!(at("1").unwrap().amount, Some(DUFFS_PER_DASH));
         assert_eq!(at(".5").unwrap().amount, Some(50_000_000));
         assert_eq!(at("0.00000001").unwrap().amount, Some(1));
-        // BUG-161: the one rule of every amount — one comma or point is the decimal mark.
+        // The one rule of every amount — one comma or point is the decimal mark.
         assert_eq!(at("0,002").unwrap().amount, Some(200_000));
         assert_eq!(at("0.002").unwrap().amount, Some(200_000));
         assert_eq!(at("0,25").unwrap().amount, Some(25_000_000));
@@ -356,7 +356,7 @@ mod tests {
         );
     }
 
-    /// FEAT-0057 A6.1: the request's label goes into the link and comes back whole — Russian,
+    /// A6.1: the request's label goes into the link and comes back whole — Russian,
     /// Arabic, emoji, the URL's own characters.
     #[test]
     fn a_requests_label_reads_back_whole() {
@@ -393,7 +393,7 @@ mod tests {
         );
     }
 
-    /// FEAT-0057 A6.2: control and bidi characters are not typed into a label; the 61st
+    /// A6.2: control and bidi characters are not typed into a label; the 61st
     /// character is not either. Spaces stay while typing.
     #[test]
     fn a_label_is_typed_without_controls_and_up_to_sixty() {

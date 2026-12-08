@@ -1,4 +1,4 @@
-//! The pause after too many wrong passwords (FEAT-0002), as the unlock screen and "Open "…""
+//! The pause after too many wrong passwords, as the unlock screen and "Open "…""
 //! show it: the warning before it, the plate with its countdown, the line after it. The core
 //! counts and refuses; this only shows the `wait_until` and `wrong_tries` it sends.
 
@@ -14,7 +14,7 @@ use evolite_core::attempts::{FREE_TRIES, pause_after};
 
 /// The end of wallet `w`'s pause: its snapshot's, or while that has none a refusal's for it
 /// (the core's answer may come a frame before its snapshot). The snapshot wins: the core may
-/// have cut the pause short since the refusal (a clock set back, review r1 should 3).
+/// have cut the pause short since the refusal (a clock set back, review).
 pub fn until(w: &WalletEntry, refused: Option<Timestamp>) -> Option<Timestamp> {
     w.wait_until.or(refused)
 }
@@ -23,7 +23,7 @@ pub fn until(w: &WalletEntry, refused: Option<Timestamp>) -> Option<Timestamp> {
 /// wall clock set back while the screen is open makes the pause no longer than its step from
 /// then, and the cut end stays put instead of moving on with the clock. A new end from the
 /// core (another snapshot, a refusal) starts afresh, and so does a new count of wrong
-/// passwords: a refusal may come a frame before the snapshot with its count (review r3 should 1).
+/// passwords: a refusal may come a frame before the snapshot with its count (review).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Cut {
     /// The core's end the cut was made from.
@@ -83,7 +83,6 @@ fn try_again(secs: u64) -> String {
 ///
 /// The two phrases are joined as translated and put in visual order once, as one line: each
 /// in visual order first, then joined left to right, read the second phrase first in Arabic
-/// (BUG-174).
 pub fn warning(wrong_tries: u32) -> Option<String> {
     if !(FREE_TRIES - 1..=FREE_TRIES).contains(&wrong_tries) {
         return None;
@@ -129,7 +128,7 @@ pub fn plate(ui: &mut Ui, a: &mut Assets, secs: u64, until: Timestamp) {
     );
 }
 
-/// [`plate`] for a field drawn without the app's assets (FEAT-0004 B: the spend's password,
+/// [`plate`] for a field drawn without the app's assets (B: the spend's password,
 /// [`crate::components::SpendPassword`]): the same words and countdown, without the icon.
 pub fn plate_plain(ui: &mut Ui, p: crate::theme::Palette, secs: u64, until: Timestamp) {
     plate_with(ui, p, None::<egui::Image<'static>>, secs, until);
@@ -245,7 +244,7 @@ pub fn after_line(ui: &mut Ui, a: &mut Assets, text: &str) {
 }
 
 /// The grey warning line under "Wrong password" (AC-D1): [`warning`]'s, translated and in
-/// reading order. `para` puts it in visual order once, wrapped in reading order (BUG-119, 174).
+/// reading order. `para` puts it in visual order once, wrapped in reading order (174).
 pub fn warning_line(ui: &mut Ui, a: &Assets, text: &str) {
     ui.add(crate::components::muted_para(&a.p, text, 12.0));
 }
@@ -376,7 +375,7 @@ mod tests {
         assert_eq!(cut.end(None, 0, back + 400), None, "no pause");
     }
 
-    /// Review r3 should 1: the 5th refusal comes a frame before its snapshot, whose count is
+    /// The 5th refusal comes a frame before its snapshot, whose count is
     /// still 4 (no step): the end is cut to now. The next frame brings the count, the same end:
     /// the pause is the core's again, not over.
     #[test]

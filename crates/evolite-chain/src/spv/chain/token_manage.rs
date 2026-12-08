@@ -181,7 +181,7 @@ pub(crate) fn issuer_doc_query(
         query = query.with_where(equal("action", Value::U8(action)));
     }
     if kind == IssuerDocKind::SettingsChanged {
-        // Both by the index, descending: the newest of each type (review r1, a note).
+        // Both by the index, descending: the newest of each type (review, a note).
         query = query
             .with_order_by(order("changeItemType", false))
             .with_order_by(order("$createdAt", false));
@@ -349,7 +349,7 @@ impl Chain {
     /// the rights again; the screen checked them on a fresh contract just before.
     #[allow(
         clippy::too_many_lines,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     pub async fn issuer_act(
         &self,

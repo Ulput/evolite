@@ -19,16 +19,16 @@ pub fn plural_in(n: u32, one: &str, other: &str) -> String {
 }
 
 /// The fewest characters kept at the end of a shortened @name: names often differ only there
-/// (`-1108b`, `-1108c`), the designer's rule for BUG-114.
+/// (`-1108b`, `-1108c`), the designer's rule for.
 pub const NAME_END: usize = 6;
 
 /// An @name's ends for [`middle_fit`]: no least start, the end never shorter than [`NAME_END`].
 pub const NAME_ENDS: (usize, usize) = (0, NAME_END);
 
 /// `name` with its middle replaced by «…» so that it fits: as much of both ends as fits, the
-/// two halves balanced, never shorter than `ends` (start, end): an @name's [`NAME_ENDS`] (BUG-114;
-/// the activity card, BUG-265's identity picker), an id's 4…4 (FEAT-0051 R-5). The one way to
-/// shorten in the middle (the architect's condition, BUG-265). Its own-words marks stay.
+/// two halves balanced, never shorter than `ends` (start, end): an @name's [`NAME_ENDS`] (
+/// the activity card, 's identity picker), an id's 4…4 (R-5). The one way to
+/// shorten in the middle (the architect's condition). Its own-words marks stay.
 pub fn middle_fit(name: &str, fits: &impl Fn(&str) -> bool, ends: (usize, usize)) -> String {
     let (least_head, least_tail) = ends;
     let (open, close) = (name.starts_with('\u{2068}'), name.ends_with('\u{2069}'));

@@ -1,4 +1,4 @@
-//! One rule for a read that may fail (TEAM.md §8d-4, §8d-5; W7 r1): it is
+//! One rule for a read that may fail (TEAM.md §8d-4, §8d-5; W7): it is
 //! «waiting» until its answer comes; a failure is said — with «Retry» — and asked again by itself
 //! only after a pause that grows with each failure in a row, never on every frame or turn of
 //! the core. Times are seconds on the caller's clock (the frame's `ui.input(|i| i.time)`, or
@@ -24,7 +24,7 @@ pub struct Retry {
     /// The first pause (seconds) after a failure: [`FIRST`] for a read that failed, shorter
     /// for an answer that only says «not yet» (the sync, 3 s).
     pub first: f64,
-    /// The longest pause; 0: [`MOST`]. «Not yet» is no failure: its pause stays short (W7 r2:
+    /// The longest pause; 0: [`MOST`]. «Not yet» is no failure: its pause stays short (W7:
     /// the «not synced» at most 30 s, else it outlived the sync by minutes).
     pub most: f64,
 }

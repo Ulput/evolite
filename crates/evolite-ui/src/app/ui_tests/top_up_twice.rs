@@ -1,4 +1,4 @@
-//! BUG-177: after «Top up» the window shows what was signed, not the form reckoned again on the
+//! After «Top up» the window shows what was signed, not the form reckoned again on the
 //! new balances — no second top-up of the same amount by one more click.
 
 use super::*;
@@ -76,7 +76,7 @@ fn a_top_up_done_offers_no_second_one_of_the_same_amount() {
         "as signed: {after}"
     );
     assert!(!button(&kit, "Top up again").accesskit_node().is_disabled());
-    // BUG-346 r1 nit: a source kept from a top-up sent before is not the next one's.
+    // A source kept from a top-up sent before is not the next one's.
     if let Some(form) = &mut kit.state_mut().identity.top_up {
         form.sent_from = Some(crate::screens::identity::TopUpFrom::Core);
     }
@@ -109,7 +109,7 @@ fn a_failed_top_up_gives_the_form_back() {
     assert!(!button(&kit, &top_up_label()).accesskit_node().is_disabled());
 }
 
-/// AC-T4: the pool's two windows keep no armed button after a success. BUG-274 (the class: one
+/// AC-T4: the pool's two windows keep no armed button after a success. (the class: one
 /// rule for every dialog that pays): once it is done the window shows its answer and «Done» —
 /// no «Shield» or «Unshield» in it at all, on or off; the next move is the window opened again.
 #[test]
@@ -161,7 +161,7 @@ fn pool_label() -> String {
     format!("Top up by {}", crate::format::amount(FROM_POOL))
 }
 
-/// BUG-346: a top-up from the pool sent, the pool's balance dropped by it below a top-up's fee —
+/// A top-up from the pool sent, the pool's balance dropped by it below a top-up's fee —
 /// the window stays the pool's (not «From the Core wallet» with its asset lock words), and once
 /// answered it is not Core's form with the amount, a click from a second top-up. Mutant: the
 /// source by the order again (`sent_from` not kept) → «From the Core wallet».
@@ -218,7 +218,7 @@ fn a_top_up_from_the_pool_stays_the_pools_while_it_runs_and_after() {
     assert!(has_text(&kit, "Done"));
 }
 
-/// BUG-319 r3: the pool's fee for a top-up is promised as at most — «up to ≈», never a bare «≈»
+/// The pool's fee for a top-up is promised as at most — «up to ≈», never a bare «≈»
 /// the network may beat (QA: 0.00111 taken of a declared 0.0011436).
 #[test]
 fn a_top_up_from_the_pool_promises_the_fee_at_most() {

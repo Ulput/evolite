@@ -4,7 +4,7 @@ use super::*;
 use crate::screens::Screen;
 use crate::screens::settings::NodesTab;
 
-/// BUG-18: Settings → Network and nodes → a click on the words «Core nodes» (not on the
+/// Settings → Network and nodes → a click on the words «Core nodes» (not on the
 /// chevron) opens the nodes window on its Core tab.
 #[test]
 fn settings_core_nodes_opens_from_a_click_on_its_words() {
@@ -15,7 +15,7 @@ fn settings_core_nodes_opens_from_a_click_on_its_words() {
     assert_eq!(kit.state().settings.nodes, Some(NodesTab::Core));
 }
 
-/// BUG-18 r3: the rows «Core nodes · N» and «Platform (DAPI) · N» are one Tab stop each — Tab
+/// The rows «Core nodes · N» and «Platform (DAPI) · N» are one Tab stop each — Tab
 /// from the first lands on the second, Shift+Tab comes back — and Enter on a row opens its tab
 /// of the nodes window.
 ///
@@ -47,7 +47,7 @@ fn settings_node_rows_are_tab_stops_and_open_with_enter() {
     assert_eq!(kit.state().settings.nodes, Some(NodesTab::Core));
 }
 
-/// BUG-17: while a wallet is being added, a click on the words of «‹ Back to “Main”» (not on
+/// While a wallet is being added, a click on the words of «‹ Back to “Main”» (not on
 /// the arrow) goes back to that wallet's unlock screen.
 #[test]
 fn back_to_the_wallet_answers_a_click_on_its_words() {
@@ -74,7 +74,7 @@ fn back_to_the_wallet_answers_a_click_on_its_words() {
     assert!(kit.query_by_label("Back to “Main”").is_none());
 }
 
-/// BUG-1: on «Which wallet to open?» in Russian the wallets are called as their owner named
+/// On «Which wallet to open?» in Russian the wallets are called as their owner named
 /// them — «Main», «Savings» — never translated as words of the interface. (Only the names a
 /// screen reader hears: the painted words are not in the tree.)
 #[test]
@@ -97,7 +97,7 @@ fn wallet_names_in_the_unlock_list_are_not_translated() {
     }
 }
 
-/// BUG-20: in an operation's card «Copy txid» and «Open in the explorer» stand apart, at least
+/// In an operation's card «Copy txid» and «Open in the explorer» stand apart, at least
 /// 12 points between them (the look of their frames is for the screenshots).
 #[test]
 fn the_txid_buttons_of_an_operation_card_stand_apart() {
@@ -112,7 +112,7 @@ fn the_txid_buttons_of_an_operation_card_stand_apart() {
     assert!(between >= 12.0 - 0.5, "{between} points between them");
 }
 
-/// BUG-16 (its UI half; the real core's wake is `real::tests`): a wrong password and Enter —
+/// (Its UI half; the real core's wake is `real::tests`): a wrong password and Enter —
 /// «Wrong password» comes on screen with no click or other input after the Enter.
 #[test]
 fn a_wrong_password_and_enter_show_the_error_at_once() {
@@ -154,7 +154,7 @@ fn any_enabled_spoken(kit: &Kit, english: &str) -> bool {
     })
 }
 
-/// BUG-5, BUG-6: in the «1,234.56» number format (English, Arabic) the suggested amounts are
+/// In the «1,234.56» number format (English, Arabic) the suggested amounts are
 /// written in that format and taken: the field holds them, the operation's button is on.
 #[test]
 fn suggested_amounts_are_taken_in_english_and_arabic() {
@@ -220,7 +220,7 @@ fn suggested_amounts_are_taken_in_english_and_arabic() {
     }
 }
 
-/// BUG-55: from Core the fee is of the coins the amount takes. The demo wallet holds 5, 3 and
+/// From Core the fee is of the coins the amount takes. The demo wallet holds 5, 3 and
 /// 0.412 DASH: 0.25 takes one coin (226 duffs), «Max» all three (522) — not one figure for both.
 #[test]
 fn a_core_payment_costs_the_coins_it_takes() {
@@ -261,14 +261,14 @@ fn with_credits(kit: &mut Kit, shown: i64, all: i64) {
         |w| {
             w.balances.credits = shown;
             w.balances.all_credits = all;
-            // The credits' sum alone: no mixed coins here (FEAT-0030).
+            // The credits' sum alone: no mixed coins here.
             w.balances.mixed = None;
         },
         |_| true,
     );
 }
 
-/// BUG-56 (the customer's decision): «Total» and the «Credits» card count every identity's
+/// (The customer's decision): «Total» and the «Credits» card count every identity's
 /// credits, «2 identities» under it; working as another identity does not change them.
 #[test]
 fn the_total_counts_every_identitys_credits() {
@@ -292,7 +292,7 @@ fn the_total_counts_every_identitys_credits() {
     assert!(has_text(&kit, &crate::format::number(150_000_000, false)));
 }
 
-/// BUG-107: «Accept the request» says what the identity needs for the network to take the write,
+/// «Accept the request» says what the identity needs for the network to take the write,
 /// only while it has less; the price alone led to refusals.
 #[test]
 fn accept_warns_below_the_balance_the_network_wants() {
@@ -317,7 +317,7 @@ fn accept_warns_below_the_balance_the_network_wants() {
     assert!(!has_text(&kit, &warning), "enough: not said");
 }
 
-/// BUG-110: «Not enough credits» on Contacts goes once the identity has more; on the screen,
+/// «Not enough credits» on Contacts goes once the identity has more; on the screen,
 /// not only in the method.
 #[test]
 fn not_enough_credits_on_contacts_goes_after_a_top_up() {
@@ -330,7 +330,7 @@ fn not_enough_credits_on_contacts_goes_after_a_top_up() {
     assert!(kit.state().contacts.result.is_none(), "the banner stays");
 }
 
-/// BUG-108 r1 must 1: on the screen, from credits the last look says "about"; from Core "at most".
+/// On the screen, from credits the last look says "about"; from Core "at most".
 #[test]
 fn the_last_look_says_about_for_credits_and_at_most_for_core() {
     // A row reads «label: value» to a screen reader.
@@ -355,7 +355,7 @@ fn the_last_look_says_about_for_credits_and_at_most_for_core() {
     assert!(!row(&kit, "Fee, at most: ", ""));
 }
 
-/// BUG-107 r1 should 1: the Send form's "Add to contacts" is the same write as the dialog's.
+/// The Send form's "Add to contacts" is the same write as the dialog's.
 #[test]
 fn add_to_contacts_on_the_send_form_warns_below_the_balance_the_network_wants() {
     let (_turn, mut kit) = demo_app("send-contact", "en");
@@ -364,7 +364,7 @@ fn add_to_contacts_on_the_send_form_warns_below_the_balance_the_network_wants() 
         crate::format::amount(230_000)
     );
     // The warning stands under the name once the demo core has found it (an answer of its own,
-    // not a snapshot): it is waited for, not counted in frames (BUG-120).
+    // not a snapshot): it is waited for, not counted in frames.
     show_wallet_edited(
         &mut kit,
         3,
@@ -379,7 +379,7 @@ fn add_to_contacts_on_the_send_form_warns_below_the_balance_the_network_wants() 
     assert!(!has_text(&kit, &warning), "enough: not said");
 }
 
-/// BUG-113: from the pool not read yet «Left» is «—», not 0, an amount over it is not called too
+/// From the pool not read yet «Left» is «—», not 0, an amount over it is not called too
 /// much, and the button waits for the sync with its reason. «Max»: `max_waits_for_a_balance_to_be_read`.
 #[test]
 fn the_pool_not_read_yet_leaves_nothing_and_waits() {
@@ -406,7 +406,7 @@ fn the_pool_not_read_yet_leaves_nothing_and_waits() {
     assert!(has_words(&kit, crate::text::WAIT_FOR_SYNC));
 }
 
-/// BUG-113, the coordinator's check: only the source chosen waits for its balance. From Core,
+/// The coordinator's check: only the source chosen waits for its balance. From Core,
 /// read, a payment goes while the pool is still unread.
 #[test]
 fn a_payment_from_core_does_not_wait_for_the_pool() {
@@ -441,7 +441,7 @@ fn a_payment_from_core_does_not_wait_for_the_pool() {
     assert!(!has_words(&kit, crate::text::WAIT_FOR_SYNC));
 }
 
-/// BUG-113 r1 should 1: the presets show the unread pool for the designer and QA: with an amount
+/// The presets show the unread pool for the designer and QA: with an amount
 /// kept, the line under the row; with none, no line; «Left» unknown in both.
 #[test]
 fn the_unread_pool_presets_show_what_they_say() {
@@ -457,7 +457,7 @@ fn the_unread_pool_presets_show_what_they_say() {
     }
 }
 
-/// BUG-115: on Overview, credits kept from an earlier run and not checked in this one say so,
+/// On Overview, credits kept from an earlier run and not checked in this one say so,
 /// without the count of identities; checked, the tile is as before.
 #[test]
 fn credits_not_checked_yet_say_so_without_the_count() {
@@ -475,7 +475,7 @@ fn credits_not_checked_yet_say_so_without_the_count() {
     assert!(!has_text(&kit, "DASH · not checked yet"));
 }
 
-/// BUG-116: the snapshot's credits, checked in this run or not.
+/// The snapshot's credits, checked in this run or not.
 fn credits_checked_as(kit: &mut Kit, checked: bool) {
     show_wallet_edited(
         kit,
@@ -486,7 +486,7 @@ fn credits_checked_as(kit: &mut Kit, checked: bool) {
     );
 }
 
-/// BUG-116: «On the identity after» of a top-up is reckoned from the credits: until they are
+/// «On the identity after» of a top-up is reckoned from the credits: until they are
 /// checked in this run it says «—», not a sum built on the kept balance.
 #[test]
 fn a_top_up_says_what_will_be_on_the_identity_only_once_credits_are_checked() {
@@ -499,7 +499,7 @@ fn a_top_up_says_what_will_be_on_the_identity_only_once_credits_are_checked() {
     assert!(has_words(&kit, "On the identity after: "));
 }
 
-/// BUG-116: «Left in credits» of a move into the pool, the same.
+/// «Left in credits» of a move into the pool, the same.
 #[test]
 fn a_move_into_the_pool_says_what_is_left_only_once_credits_are_checked() {
     let (_turn, mut kit) = demo_app("shielded", "en");
@@ -516,7 +516,7 @@ fn a_move_into_the_pool_says_what_is_left_only_once_credits_are_checked() {
     assert!(has_words(&kit, "Left in credits: "));
 }
 
-/// BUG-116: the snapshot's credits set to `credits`, checked or not.
+/// The snapshot's credits set to `credits`, checked or not.
 fn credits_as(kit: &mut Kit, credits: evolite_api::Duffs, checked: bool) {
     show_wallet_edited(
         kit,
@@ -530,7 +530,7 @@ fn credits_as(kit: &mut Kit, credits: evolite_api::Duffs, checked: bool) {
     );
 }
 
-/// BUG-116 (the designer): Add name, Add contact and Profile claim no lack of credits while the
+/// (The designer): Add name, Add contact and Profile claim no lack of credits while the
 /// credits are not checked in this run; once checked, a real lack is said as before.
 #[test]
 fn no_lack_of_credits_is_claimed_before_they_are_checked() {
@@ -559,7 +559,7 @@ fn no_lack_of_credits_is_claimed_before_they_are_checked() {
     assert!(!has_words(&kit, "The network checks a reserve"));
 }
 
-/// BUG-112: from the pool to an @name the form says once, under the recipient, that the pool
+/// From the pool to an @name the form says once, under the recipient, that the pool
 /// cannot pay a name, promises nothing about privacy, shows no fee, and the button says why.
 #[test]
 fn from_the_pool_an_at_name_says_so_once_and_promises_nothing() {
@@ -623,7 +623,7 @@ fn ink_left_to_right(ctx: &egui::Context, text: &str) -> String {
     glyphs.into_iter().map(|g| g.0).collect()
 }
 
-/// BUG-117 r2: a contact's line in Arabic that starts with a Latin @name and has a date and
+/// A contact's line in Arabic that starts with a Latin @name and has a date and
 /// numbers in it is drawn as written: in the Arabic interface it reads from the right, «@alice-7»
 /// rightmost and left to right, each Arabic word right to left, «24» and «4» whole — every letter
 /// once. Cut to a narrow room, it loses whole words at its end (the left) and ends with «…».
@@ -652,7 +652,7 @@ fn a_contact_line_starting_with_latin_is_drawn_as_written_in_arabic() {
     );
 }
 
-/// BUG-117 r2, on the screen: every contact's line in Arabic is drawn as its words put in visual
+/// On the screen: every contact's line in Arabic is drawn as its words put in visual
 /// order once — Bob's and Alice's lines begin with a Latin name, Kate (without a profile name
 /// here) has her @name at the end.
 #[test]
@@ -701,7 +701,7 @@ fn contact_lines_in_arabic_are_drawn_as_their_words() {
     }
 }
 
-/// BUG-119: Contacts' explanation in Arabic takes several rows and is read down from the first:
+/// Contacts' explanation in Arabic takes several rows and is read down from the first:
 /// its first words are in the top row and its last word in the bottom one. egui wrapped the
 /// line already in visual order, so the top row held the paragraph's end and the bottom its
 /// start, with «جهات» alone in a short row.
@@ -740,12 +740,12 @@ fn contacts_explanation_in_arabic_reads_down_from_its_first_row() {
     );
 }
 
-/// BUG-119 (design review): the sync card's line in Arabic, too long for one row in the wide
+/// (Design review): the sync card's line in Arabic, too long for one row in the wide
 /// menu, goes down with «· ChainLock» whole: no row ends with the «·» alone.
 #[test]
 fn the_synced_block_line_keeps_its_dot_with_chainlock() {
     let (_turn, mut kit) = demo_app("contacts", "ar");
-    // FEAT-0051 R-7: the block and «ChainLock» are on the card for advanced users.
+    // R-7: the block and «ChainLock» are on the card for advanced users.
     kit.state_mut().settings.set("advanced", true);
     kit.set_size(egui::vec2(1600.0, 1000.0));
     kit.run_steps(6);
@@ -764,7 +764,7 @@ fn the_synced_block_line_keeps_its_dot_with_chainlock() {
     }
 }
 
-/// BUG-119 (design review): «Add a contact» in Arabic says under the found profile «… verified
+/// (Design review): «Add a contact» in Arabic says under the found profile «… verified
 /// @carol …» with the @ on the left of the name, as written.
 #[test]
 fn the_found_name_on_add_contact_keeps_its_at_on_the_left_in_arabic() {
@@ -791,7 +791,7 @@ fn the_found_name_on_add_contact_keeps_its_at_on_the_left_in_arabic() {
     );
 }
 
-/// BUG-118 (3): Arabic is never drawn in the mono font or letter-spaced: section labels and the
+/// (3): Arabic is never drawn in the mono font or letter-spaced: section labels and the
 /// pool's line split Arabic words apart that way («اللغة  والتنسيق»), and so did a collection's
 /// «رقم 12 من 500» on its tiles and panel (design review). In English the section labels keep
 /// their mono with spacing 0.88.
@@ -847,7 +847,7 @@ fn in_arabic<T>(mut f: impl FnMut(&mut egui::Ui) -> T) -> T {
     out.expect("a frame")
 }
 
-/// BUG-118 (4): an Arabic note cut to the room in a history row keeps its start and ends with
+/// (4): An Arabic note cut to the room in a history row keeps its start and ends with
 /// «…»: words go from its end, in reading order. egui's own cut kept the left of the line —
 /// the phrase's end in Arabic — and dropped its start.
 #[test]
@@ -863,7 +863,7 @@ fn a_cut_arabic_note_keeps_its_first_words() {
     assert!(galley.size().x <= 140.5, "{}", galley.size().x);
 }
 
-/// BUG-118 (1): «Core · 8 نوفمبر» reads from the right: «Core», «·», then the date with its day
+/// (1): «Core · 8 نوفمبر» reads from the right: «Core», «·», then the date with its day
 /// first, right of its month. Without an isolate the day took the direction of the Latin word
 /// before it (bidi rule W7) and stood with «Core»: «نوفمبر … Core · 8».
 #[test]
@@ -901,7 +901,7 @@ fn a_date_after_a_latin_word_keeps_its_day_with_its_month() {
     );
 }
 
-/// BUG-118 (design review): an amount inside an Arabic sentence reads as the card writes it,
+/// (Design review): an amount inside an Arabic sentence reads as the card writes it,
 /// «0.0003 DASH» left to right; its number and unit had turned around: «DASH 0.0003». The line
 /// under a gift's buttons on Collection.
 #[test]
@@ -933,7 +933,7 @@ fn an_amount_inside_arabic_keeps_its_unit_after_the_number() {
 }
 
 /// The rect of the first widget named `name`, wholly inside the window: not only in the tree
-/// (BUG-133, BUG-127: the tree had them, the window did not).
+/// (: the tree had them, the window did not).
 fn in_the_window(kit: &Kit, name: &str) -> bool {
     let window = kit.ctx.content_rect();
     kit.query_all_by(|n| n.label().as_deref() == Some(name) || n.value().as_deref() == Some(name))
@@ -941,7 +941,7 @@ fn in_the_window(kit: &Kit, name: &str) -> bool {
         .is_some_and(|n| window.contains_rect(n.rect()))
 }
 
-/// BUG-133: «We found your DashPay wallet» shows what it found under its subtitle — the found
+/// «We found your DashPay wallet» shows what it found under its subtitle — the found
 /// wallet's rows and «Set the password» are in the window. The eye beside the amounts took the
 /// whole height left (a right-to-left layout of its own), and pushed them below the edge.
 #[test]
@@ -957,8 +957,8 @@ fn the_found_dashpay_wallet_is_in_the_window() {
     assert!(in_the_window(&kit, &set), "«Set the password»");
 }
 
-/// BUG-288: «We found your DashPay wallet» in Russian — the identity's row is «Личность …», as
-/// every row's title (BUG-270 put it through `tr!`; QA's build before it said «Identity 5TKG…»).
+/// «We found your DashPay wallet» in Russian — the identity's row is «Личность …», as
+/// every row's title (put it through `tr!`; QA's build before it said «Identity 5TKG…»).
 /// The rows are painted, not in the tree: read from what is painted.
 #[test]
 fn the_found_dashpay_wallets_identity_row_is_translated() {
@@ -977,7 +977,7 @@ fn the_found_dashpay_wallets_identity_row_is_translated() {
     );
 }
 
-/// BUG-348: «We found your DashPay wallet» — the identity's id ends before the amount on its
+/// «We found your DashPay wallet» — the identity's id ends before the amount on its
 /// row: shortened in its middle («8rd3…J38R») when the row has no room for it whole. It ran under
 /// «1,2000 DASH» at 1024 × 768. The rows are painted: read from the painted texts' rects.
 #[test]
@@ -1036,17 +1036,17 @@ fn the_found_identitys_id_ends_before_its_amount() {
     }
 }
 
-/// BUG-127: «Which wallet to open?» in the smallest window (800×440): the wheel brings «Open»,
+/// «Which wallet to open?» in the smallest window (800×440): the wheel brings «Open»,
 /// «Add wallet» and the foot into the window. The screen did not scroll, and they stayed below
 /// its edge — the password could only be sent with Enter, and no wallet added. On mainnet: under
-/// the band «Add wallet» is still below the edge (on testnet, with FEAT-0037's 48 px rows, it
+/// the band «Add wallet» is still below the edge (on testnet, with 's 48 px rows, it
 /// now fits and there is nothing to scroll to).
 #[test]
 fn the_unlock_screen_scrolls_to_its_buttons_in_the_smallest_window() {
     for lang in ["en", "ar"] {
         let (_turn, mut kit) = demo_app("wallet-unlock", lang);
         kit.set_size(egui::vec2(800.0, 440.0));
-        // TECH-flaky-kittests: the mainnet band takes the room that makes the screen scroll. A
+        // The mainnet band takes the room that makes the screen scroll. A
         // snapshot of the demo core coming after it was set put testnet back, and under load
         // «Add wallet» then fitted: wait for the core to go quiet, and keep the band in until
         // frames are drawn with it.
@@ -1090,9 +1090,9 @@ fn the_unlock_screen_scrolls_to_its_buttons_in_the_smallest_window() {
     }
 }
 
-/// BUG-138: Welcome in the smallest window (800×440): the wheel brings «Import from DashPay» and
+/// Welcome in the smallest window (800×440): the wheel brings «Import from DashPay» and
 /// the foot (network, language, theme) into the window. The screen did not scroll, and the third
-/// button stood cut at the edge with the foot below it. Since BUG-140 (the compact logo) all of
+/// button stood cut at the edge with the foot below it. Since (the compact logo) all of
 /// Welcome fits in 800×440: the wheel is checked in a window lower still.
 #[test]
 fn the_welcome_screen_scrolls_to_its_buttons_and_foot_in_the_smallest_window() {
@@ -1131,7 +1131,7 @@ fn the_welcome_screen_scrolls_to_its_buttons_and_foot_in_the_smallest_window() {
     }
 }
 
-/// BUG-139: in Arabic the unlock screen's links are named for a screen reader in reading
+/// In Arabic the unlock screen's links are named for a screen reader in reading
 /// order, as `spoken` gives them — not with their words as drawn (visual order), which it read
 /// backwards («محفظة إضافة»). With several wallets and with one.
 #[test]
@@ -1162,7 +1162,7 @@ fn the_unlock_links_are_named_in_reading_order() {
 }
 
 /// Pass-22 design review: «Keep in mind» on «Tokens» in Arabic is broken in reading order, as
-/// every paragraph since BUG-119: its first words in the top row, its last word in the bottom.
+/// every paragraph since: its first words in the top row, its last word in the bottom.
 #[test]
 fn tokens_keep_in_mind_in_arabic_reads_down_from_its_first_row() {
     const KEY: &str = "Tokens with a zero balance do not appear in the list, except ones you can claim or buy — add such a token by id. Payouts are not in the balance: if a perpetual distribution may have something to claim, the token is marked “something to claim”. Payouts of distributions to evonodes and of pre-programmed distributions are not shown here. Token balances and transfers are visible to everyone on the network.";
@@ -1190,7 +1190,7 @@ fn tokens_keep_in_mind_in_arabic_reads_down_from_its_first_row() {
     );
 }
 
-/// BUG-153: in Arabic the search's count, «800 من 4,193 عقدًا», is drawn as read right to left —
+/// In Arabic the search's count, «800 من 4,193 عقدًا», is drawn as read right to left —
 /// the number read first (checked) at the right end, the total left of it — and stands at the
 /// card's right. Checked on the shapes the window gets, after the mirror, for the running search
 /// QA looked at and for the stopped one. (QA's picture showed it right: the line's pixels put
@@ -1256,7 +1256,7 @@ fn the_search_count_in_arabic_is_drawn_right_to_left() {
     }
 }
 
-/// BUG-119, the step on «Send» (review r1 step 4): its paragraphs in Arabic are broken in
+/// The step on «Send» (review step 4): its paragraphs in Arabic are broken in
 /// reading order too — the first words in the top row, the last word in the bottom one: the
 /// side panel's note under the form (`para`), and the look-alike warning in «Check the
 /// payment», whose sentence holds an address in mono (`lines_measured` on its own job).
@@ -1330,7 +1330,7 @@ fn ink_of(galley: &egui::Galley) -> String {
     glyphs.into_iter().map(|g| g.0).collect()
 }
 
-/// BUG-152: in Arabic a line put together from pieces is drawn with each piece once in visual
+/// In Arabic a line put together from pieces is drawn with each piece once in visual
 /// order — the history row's last piece, a withdrawal's state, at the row's left end and read
 /// right to left as itself; and «Filters are on. What to export?» lists the filters each drawn
 /// once, the first at the right. Measured on the glyphs the frame drew, by their `x`. A piece
@@ -1392,7 +1392,7 @@ fn lines_of_pieces_in_arabic_turn_each_piece_once() {
     );
 }
 
-/// BUG-152: a screen reader hears a row put together from pieces in reading order — About's
+/// A screen reader hears a row put together from pieces in reading order — About's
 /// «Source code · GitHub» — not in the visual order it is drawn in. (A name is not drawn: no
 /// pixels to measure; the name is the reader's text itself. Identity's «Copy · <id>» is the
 /// same either way in Arabic, one word and an id, so it has no test.)
@@ -1411,7 +1411,7 @@ fn names_of_pieces_in_arabic_are_in_reading_order() {
     assert!(kit.query_by_role_and_label(Role::Button, &turned).is_none());
 }
 
-/// BUG-174: in Arabic the warning under «Wrong password» reads from its first phrase: the
+/// In Arabic the warning under «Wrong password» reads from its first phrase: the
 /// attempts left start the top row at its right (the row's text in visual order ends with the
 /// word read first), and «Check the keyboard layout and Caps Lock.» comes after them, its end
 /// in the bottom row. Each phrase turned first and then joined drew the second phrase first.
@@ -1439,7 +1439,7 @@ fn the_unlock_warning_in_arabic_reads_from_its_first_phrase() {
         .find(|g| g.text().contains("Caps"))
         .expect("the warning");
     let rows: Vec<&str> = galley.text().split('\n').collect();
-    // Rows broken before egui, as BUG-119's paragraphs: egui's own wrap puts no `\n` in the text.
+    // Rows broken before egui, as 's paragraphs: egui's own wrap puts no `\n` in the text.
     assert!(rows.len() > 1, "broken into lines before egui: {rows:?}");
     assert_eq!(galley.rows.len(), rows.len(), "egui broke no line again");
     assert!(
@@ -1452,7 +1452,7 @@ fn the_unlock_warning_in_arabic_reads_from_its_first_phrase() {
     );
 }
 
-/// BUG-221: while the contacts' accounts are rescanned the sync says «Done», but their coins may
+/// While the contacts' accounts are rescanned the sync says «Done», but their coins may
 /// still come: Overview says the balance may be incomplete, not a final-looking total.
 #[test]
 fn the_balance_says_it_may_be_incomplete_during_a_contacts_rescan() {
@@ -1478,7 +1478,7 @@ fn the_balance_says_it_may_be_incomplete_during_a_contacts_rescan() {
     );
     // QA (bug221-1): no «Final» beside the total, and the Core card says it too.
     assert!(!has_text(&kit, "Final"), "not final during the rescan");
-    // FEAT-0051: nor «Completed», its plain word.
+    // Nor «Completed», its plain word.
     assert!(
         !has_text(&kit, "Completed"),
         "not completed during the rescan"
@@ -1489,7 +1489,7 @@ fn the_balance_says_it_may_be_incomplete_during_a_contacts_rescan() {
     );
 }
 
-/// BUG-344 (the class): every system file dialog the interface opens is given evolite's window
+/// (The class): every system file dialog the interface opens is given evolite's window
 /// as its parent — «Picture» of «New model» had none and opened behind the window or off the
 /// screen. Each `rfd` dialog made in the sources has its `set_parent` before it is shown.
 #[test]
@@ -1516,7 +1516,7 @@ fn every_file_dialog_belongs_to_the_window() {
             .map(|(at, _)| at)
             .collect();
         for at in opened {
-            // Shown by `pick_*`/`save_file`/`.show()` (a message dialog, r1) within the next lines;
+            // Shown by `pick_*`/`save_file`/`.show` (a message dialog) within the next lines;
             // its parent set before that.
             let rest = &text[at..];
             let shown = [
@@ -1543,7 +1543,7 @@ fn every_file_dialog_belongs_to_the_window() {
 }
 
 /// Demo presets audit (2026-11-29): the presets show the product as it is now — `receive`
-/// FEAT-0053's earlier addresses with «Show all (n)»; `overview-advanced` the Overview with the
+/// 'S earlier addresses with «Show all (n)»; `overview-advanced` the Overview with the
 /// Platform address tile, which `overview` (Simple) has not.
 #[test]
 fn the_demo_presets_show_the_product_as_it_is() {

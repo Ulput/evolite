@@ -28,10 +28,10 @@ pub(super) struct FeeTerms {
 
 /// The fees the payment counts with, the «Fee» row, and why a custom fee holds «Check».
 pub(super) fn fee_terms(cx: &Ctx, form: &SendForm, source: &SourceView, typed: &str) -> FeeTerms {
-    // FEAT-0040 (R-7): the coins chosen and «Max» count at the wallet's rate.
+    // (R-7): the coins chosen and «Max» count at the wallet's rate.
     let fees =
         super::super::fee::rated(&cx.wallet().fees, super::super::fee::rate(cx, form, typed));
-    // FEAT-0040: the «Fee» row, from Core with the advanced features on; to a contact, shown
+    // The «Fee» row, from Core with the advanced features on; to a contact, shown
     // and not active (R-8).
     let fee_row = (cx.advanced() && source.source == Source::Core)
         .then(|| (cx.fee(), typed.trim().starts_with('@')));
@@ -62,15 +62,15 @@ pub(super) fn follow_form(
     }
     form.follow_source(source);
     form.follow_coins_max(fees);
-    // «Max» may have put a new amount there: the currency shows it too (FEAT-0008).
+    // «Max» may have put a new amount there: the currency shows it too.
     let rate = super::super::currency::Rate::now(cx.now.timestamp());
     form.sync_currency(rate.as_ref());
     rate
 }
 
 /// An address for Core is checked as it is typed, so a typo shows before the password.
-/// A Platform address is no Core payee (FEAT-0015, frame 15): not asked of the core.
-/// Mainnet's start with «dash1» (FEAT-0037).
+/// A Platform address is no Core payee (frame 15): not asked of the core.
+/// Mainnet's start with «dash1».
 pub(super) fn address_preview(
     cx: &mut Ctx,
     form: &mut SendForm,
@@ -95,14 +95,14 @@ pub(super) fn address_preview(
     }
     let address_problem = match &form.preview {
         // Nothing was being sent yet: the reason alone (the catalogs translate it with the full
-        // stop after it, BUG-35).
+        // stop after it).
         Some(Err(CoreError::NotAvailable(why))) if typed_address && form.previewed == typed => {
             Some(format!("{}.", why.trim_end_matches('.')))
         }
         Some(Err(e)) if typed_address && form.previewed == typed => Some(send_error(e)),
         _ => None,
     }
-    // BUG-231 R-1: a contact whose request points to a disabled key, said before the
+    // R-1: a contact whose request points to a disabled key, said before the
     // password, as the core refuses it.
     .or_else(|| {
         (source.source == Source::Core)
@@ -126,7 +126,7 @@ pub(super) struct AddressPreview {
     pub(super) address_problem: Option<String>,
 }
 
-/// From «Mixed» (FEAT-0030): the core plans each amount and recipient; a name or Platform
+/// From «Mixed»: the core plans each amount and recipient; a name or Platform
 /// is refused before it is asked.
 pub(super) fn mixed_terms(
     cx: &mut Ctx,
@@ -137,7 +137,7 @@ pub(super) fn mixed_terms(
     platform_typed: bool,
 ) -> MixedTerms {
     let to_core = !typed.is_empty() && !typed.starts_with('@') && !platform_typed;
-    // BUG-266: a plan answered «wait for the sync» is asked again a moment later.
+    // A plan answered «wait for the sync» is asked again a moment later.
     if source.source == Source::Mixed {
         let answer =
             crate::screens::workshop::not_synced(form.mixed.quote_for(typed, amount.unwrap_or(0)));
@@ -151,7 +151,7 @@ pub(super) fn mixed_terms(
             form.mixed.ask_again();
         }
     }
-    // BUG-261: `@name` too — the core judges whether it is an established contact (A1, A2).
+    // `@Name` too — the core judges whether it is an established contact (A1, A2).
     if source.source == Source::Mixed
         && (to_core || typed.starts_with('@'))
         && let Some(amount) = amount
@@ -245,10 +245,10 @@ pub(super) fn source_refusal(
             super::super::mixed::refusal(cx.network(), typed, mixed_quote, source.duffs, amount)
         })
         .flatten();
-    // FEAT-0015 stage 2 (frame 14): from Core to the wallet's own Platform address is a
-    // funding of the address — its plate and «Check and top up» — not «you can't» (BUG-143).
-    // Bech32m in capitals is the same address (QA21 r1 P3 1). Only where the network matrix
-    // has the top-up (FEAT-0037: not on mainnet), as the Overview's tile.
+    // Stage 2 (frame 14): from Core to the wallet's own Platform address is a
+    // funding of the address — its plate and «Check and top up» — not «you can't».
+    // Bech32m in capitals is the same address (QA21 P3 1). Only where the network matrix
+    // has the top-up (: not on mainnet), as the Overview's tile.
     let own_from_core = source.source == Source::Core
         && platform_typed
         && typed
@@ -272,8 +272,8 @@ pub(super) fn source_refusal(
             "The private pool connects after syncing with Platform — usually a minute."
         )),
         // A private address in a DashPay profile is an open question. The wallet's own
-        // Platform address is not «someone else's» (BUG-143): bech32m in capitals is the same
-        // address, as in the notice from the Platform address (QA21 r1 P3 1).
+        // Platform address is not «someone else's»: bech32m in capitals is the same
+        // address, as in the notice from the Platform address (QA21 P3 1).
         Source::Core
             if platform_typed
                 && typed
@@ -315,7 +315,7 @@ pub(super) fn coins_refusal(
     }
 }
 
-/// From the Platform addresses (FEAT-0015): what the recipient makes of it and what it
+/// From the Platform addresses: what the recipient makes of it and what it
 /// may not be (R-3, R-1а), and a withdrawal that would not reach Core.
 pub(super) fn platform_address_refusal(
     cx: &Ctx,
@@ -329,7 +329,7 @@ pub(super) fn platform_address_refusal(
         .flatten()
 }
 
-/// BUG-142 AC-142-2: within the balance, but not within what can be signed for now.
+/// AC-142-2: within the balance, but not within what can be signed for now.
 pub(super) fn unsignable_refusal(
     fees: &evolite_api::Fees,
     source: &SourceView,
@@ -417,7 +417,7 @@ pub(super) fn recipient_view(cx: &Ctx, form: &SendForm, terms: RecipientTerms) -
     let book = cx.wallet().address_book.clone();
     let address_ok =
         typed_address && form.previewed == typed && matches!(&form.preview, Some(Ok(_)));
-    // The summary names the recipient only once it is one (BUG-39 №5), short (BUG-32).
+    // The summary names the recipient only once it is one (№5), short.
     let known = match to {
         Recipient::Name(_) => true,
         Recipient::Address => {
@@ -428,7 +428,7 @@ pub(super) fn recipient_view(cx: &Ctx, form: &SendForm, terms: RecipientTerms) -
     let summary_to = summary_recipient(typed, known);
     // The note, last in the summary (AC-D1); as it was when the frame began.
     let summary_note = form.note_to_send();
-    // Nothing to keep in the address book: it is this wallet's own (BUG-39 №9).
+    // Nothing to keep in the address book: it is this wallet's own (№9).
     let own = own_address(cx.wallet(), typed);
     // The kind of the last payment signed, for its answer: "To" may be cleared or new by then.
     let sent_to = form.sent_to.trim().to_string();

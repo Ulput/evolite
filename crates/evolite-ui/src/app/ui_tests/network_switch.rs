@@ -1,4 +1,4 @@
-//! FEAT-0037: testnet and mainnet — what each network shows (the network matrix), the switch
+//! Testnet and mainnet — what each network shows (the network matrix), the switch
 //! on the login screens and in Settings.
 
 use super::*;
@@ -27,7 +27,7 @@ fn on_network(kit: &mut Kit, network: evolite_api::Network, seen: impl Fn(&Kit) 
 }
 
 /// AC-T8, AC-A5: each network's menu has what the network matrix lets in; on mainnet now
-/// «Tokens» and «Collection» yes (FEAT-0054: the beta on mainnet), «Apps» not yet.
+/// «Tokens» and «Collection» yes (: the beta on mainnet), «Apps» not yet.
 #[test]
 fn the_menu_follows_the_network_matrix() {
     use evolite_api::Network::{Mainnet, Testnet};
@@ -79,7 +79,7 @@ fn the_sign_in_screen_has_the_network_switch() {
 /// evolite starts again on it, at this window's place, marked as a switch.
 #[test]
 fn on_sign_in_the_other_network_opens_at_one_click() {
-    // TECH-mainnet-lock: the switch into mainnet is off while it is locked
+    // The switch into mainnet is off while it is locked
     // (`mainnet_is_locked_on_every_way_in`); this runs again once the lock is lifted.
     if crate::network_choice::MAINNET_LOCKED {
         eprintln!("skipped: MAINNET_LOCKED");
@@ -114,7 +114,7 @@ fn on_sign_in_the_other_network_opens_at_one_click() {
 /// and go to mainnet» locks the wallet, then starts evolite again on mainnet.
 #[test]
 fn in_settings_the_other_network_asks_first_and_locks() {
-    // TECH-mainnet-lock: the switch into mainnet is off while it is locked
+    // The switch into mainnet is off while it is locked
     // (`mainnet_is_locked_on_every_way_in`); this runs again once the lock is lifted.
     if crate::network_choice::MAINNET_LOCKED {
         eprintln!("skipped: MAINNET_LOCKED");
@@ -207,7 +207,7 @@ fn an_empty_network_says_where_the_wallets_are() {
 
 /// AC-A5, N4: on mainnet Settings → Network explains what is on testnet only, from the network
 /// matrix — App Connect, the Platform address's payments; not tokens nor the Collection (on
-/// mainnet now, FEAT-0054). Testnet has no such group.
+/// mainnet now). Testnet has no such group.
 #[test]
 fn settings_say_what_is_testnet_only() {
     let (_turn, mut kit) = demo_app("settings", "en");
@@ -240,7 +240,7 @@ fn settings_say_what_is_testnet_only() {
 fn the_platform_address_tile_says_paying_is_testnet_only() {
     const LINE: &str = "Paying — testnet only for now";
     let (_turn, mut kit) = demo_app("overview", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     kit.set_size(egui::vec2(1280.0, 800.0));
     let with_money = |network| {
         move |app: &mut crate::app::App| {
@@ -293,7 +293,7 @@ fn no_test_build_is_said() {
     }
 }
 
-/// BUG-263 (the customer): the rail on mainnet has no network mark — the band at the top says
+/// (The customer): the rail on mainnet has no network mark — the band at the top says
 /// it; a red globe said nothing more and looked like an alarm. The sync card sits right above
 /// Settings, as on testnet.
 #[test]
@@ -333,7 +333,7 @@ fn the_rail_on_mainnet_has_no_network_mark() {
     );
 }
 
-/// BUG-264 (the customer): the medium screen's menu (the rail, narrower than 1280) has no logo
+/// (The customer): the medium screen's menu (the rail, narrower than 1280) has no logo
 /// at the top — the sync card's mark is its only one, the switcher high up; the large screen's
 /// wide menu keeps its horizontal logo.
 #[test]
@@ -351,12 +351,12 @@ fn only_the_wide_menu_has_a_logo_at_the_top() {
     assert_eq!(top_logo(&kit), Some(true), "the wide menu keeps it");
 }
 
-/// Review r1, Should 1 and P3 2: the run a switch starts ends at its start (a driver, the other
+/// And P3 2: the run a switch starts ends at its start (a driver, the other
 /// network's data): this window stays and says so, and the last network goes back to this one —
 /// the next start opens what works. Started, the last network is the new one.
 #[test]
 fn a_switch_whose_new_run_falls_keeps_this_window() {
-    // TECH-mainnet-lock: the switch into mainnet is off while it is locked
+    // The switch into mainnet is off while it is locked
     // (`mainnet_is_locked_on_every_way_in`); this runs again once the lock is lifted.
     if crate::network_choice::MAINNET_LOCKED {
         eprintln!("skipped: MAINNET_LOCKED");
@@ -445,7 +445,7 @@ fn in_the_smallest_window_the_empty_network_shows_all_three_buttons() {
     }
 }
 
-/// TECH-mainnet-lock: while mainnet is locked no way leads into it — the sign-in switch's
+/// While mainnet is locked no way leads into it — the sign-in switch's
 /// «Mainnet» is off (why is its hover text, not words under it: at 800 × 600 they lay over the
 /// screen's heading), Settings › Network's «Mainnet» says why and asks nothing,
 /// and `switch_network` itself (every way's end: the switch, Settings, «back» from a held
@@ -525,7 +525,7 @@ fn mainnet_is_locked_on_every_way_in() {
     }
 }
 
-/// TECH-mainnet-lock r1 (the architect's (б)): where mainnet was used already — its folder has
+/// (The architect's (б)): where mainnet was used already — its folder has
 /// wallets, or this run was started by a switch from it — going back is allowed: the switch's
 /// «Mainnet» works and evolite starts again on it. A wallet on mainnet is never shut out of it
 /// by a switch to testnet.
@@ -563,7 +563,7 @@ fn mainnet_used_here_can_be_gone_back_to() {
     }
 }
 
-/// TECH-mainnet-lock r2 (the architect's Should): `--screen welcome-other` says the other network
+/// (The architect's Should): `--screen welcome-other` says the other network
 /// has three wallets, but its folder has none — the QA build (dev-tools on the real core) must not
 /// get a first entry into mainnet from a preset. Mainnet stays locked.
 #[test]

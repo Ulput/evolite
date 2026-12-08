@@ -1,4 +1,4 @@
-//! FEAT-0054: «Add a collection by id» (Advanced, the fallback): the Collection shows the NFTs
+//! «Add a collection by id» (Advanced, the fallback): the Collection shows the NFTs
 //! the wallet's identities hold in a collection the search did not find. The core keeps only a
 //! contract of the evolite standard; the list is the wallet's, with «Remove».
 

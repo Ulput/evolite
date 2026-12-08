@@ -25,7 +25,7 @@ struct Asked {
 
 impl App {
     pub(super) fn frame(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        // TECH-mainnet-lock r1: what is known of mainnet here, for every way into it.
+        // What is known of mainnet here, for every way into it.
         crate::network_choice::set_mainnet_known(self.mainnet_known());
         let frame_started = std::time::Instant::now();
         self.start_frame(ui);
@@ -64,7 +64,7 @@ impl App {
             self.fonts = fonts;
             ui.ctx().request_repaint();
         }
-        // The eye beside an amount (FEAT-0007) switches Settings' «Hide amounts»; what the last
+        // The eye beside an amount switches Settings' «Hide amounts»; what the last
         // frame changed in Settings goes to disk now.
         if crate::components::take_amounts_flip(ui.ctx()) {
             self.settings.flip_hide_amounts();
@@ -72,7 +72,7 @@ impl App {
         self.save_prefs();
         self.backup_step();
         self.take_events(ui.ctx());
-        // FEAT-0057 П8 R-8.2: Ctrl+L (⌘L) locks from anywhere, a text field too — taken before
+        // П8 R-8.2: Ctrl+L (⌘L) locks from anywhere, a text field too — taken before
         // any widget of the frame sees it; with no open wallet it does nothing.
         // A8.4: not on the welcome, the unlock or the onboarding — only beside the menu.
         let wallet_screen = !matches!(
@@ -95,7 +95,7 @@ impl App {
 
     /// What a banner, a line or a notification asked for through egui's memory.
     fn asked_through_memory(&mut self, ui: &egui::Ui) {
-        // BUG-204: «Report a problem» from a banner of a file set aside, its subject filled in.
+        // «Report a problem» from a banner of a file set aside, its subject filled in.
         if let Some(subject) = ui
             .ctx()
             .data_mut(|d| d.remove_temp::<String>(screens::set_aside::report_id()))
@@ -107,7 +107,7 @@ impl App {
             });
             self.screen = Screen::Settings;
         }
-        // FEAT-0050 R-5: «Change the mode» from a line of money in what Simple hides.
+        // R-5: «Change the mode» from a line of money in what Simple hides.
         if ui
             .ctx()
             .data_mut(|d| d.remove_temp::<bool>(screens::settings::open_mode_id()))
@@ -116,7 +116,7 @@ impl App {
             self.settings.section = screens::settings::Section::Advanced;
             self.screen = Screen::Settings;
         }
-        // FEAT-0021 AC-T22, entry 4: a click on a vote's result brings the window forward (from
+        // AC-T22, entry 4: a click on a vote's result brings the window forward (from
         // this process) and opens the claim's contest card.
         if let Some((identity, label)) = self.notifier.take_click() {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
@@ -135,7 +135,7 @@ impl App {
             self.system_motion = Some((now, crate::motion::system_animations()));
         }
         let system_on = self.system_motion.is_none_or(|(_, on)| on);
-        // The rail's sync mark moves only when the system lets it (BUG-75).
+        // The rail's sync mark moves only when the system lets it.
         crate::motion::set_system_on(ui.ctx(), system_on);
         self.collection.art.still = !self.settings.nft_animations(system_on);
         self.a.avatars.still = self.collection.art.still;
@@ -147,7 +147,7 @@ impl App {
         self.a.avatars.forget_unseen(time, 60.0);
     }
 
-    /// FEAT-0037: a switch of network under way, the switch on the sign-in screens, the
+    /// A switch of network under way, the switch on the sign-in screens, the
     /// Settings question and the «open in another window» answer.
     fn network_switch(&mut self, ui: &mut egui::Ui) {
         let Some((vault, network, wallets, open, elsewhere, adding_wallet)) =
@@ -199,11 +199,11 @@ impl App {
         let mut go = None;
         let mut commands: Vec<Command> = Vec::new();
         self.restore_identity(snapshot, &mut commands);
-        // BUG-169: where a returning screen goes back to, as its «‹ {place}» names it.
+        // Where a returning screen goes back to, as its «‹ {place}» names it.
         let here = back::here(snapshot);
-        // BUG-248: no plate of an operation with locked DASH before the sync has read Core and
+        // No plate of an operation with locked DASH before the sync has read Core and
         // Platform; every screen draws from this one snapshot.
-        // All four kinds of DASH locked on Core for an operation (review r1 Should).
+        // All four kinds of DASH locked on Core for an operation (review Should).
         let unfinished_lock = snapshot.wallet.as_ref().is_some_and(|w| {
             w.unfinished_identity.is_some()
                 || w.unfinished_top_up.is_some()
@@ -230,7 +230,7 @@ impl App {
         self.on_wallet_request(asked.wallet_request, snapshot, &mut go);
         self.take_payments(asked.pay, &mut go);
         self.go_on(ui.ctx(), go, asked.going_back, asked.back_to, here);
-        // BUG-147: each visit of «Apps» asks for the budgets again, whichever way it was left.
+        // Each visit of «Apps» asks for the budgets again, whichever way it was left.
         if self.screen != Screen::Apps {
             self.requests.budgets_asked.clear();
         }
@@ -240,9 +240,9 @@ impl App {
     /// The spend rules of the frame and the bands over every screen. False when the data folder
     /// is another window's: its page is drawn instead of everything.
     fn before_screens(&mut self, ui: &mut egui::Ui, snapshot: &Snapshot, p: Palette) -> bool {
-        // FEAT-0004 FR-7: the threshold and the fees every spend's flow judges by this frame.
+        // FR-7: the threshold and the fees every spend's flow judges by this frame.
         crate::components::set_large_rule(snapshot);
-        // FEAT-0004 B: the open wallet's pause for every spend's password field this frame.
+        // B: the open wallet's pause for every spend's password field this frame.
         #[cfg(feature = "dev-tools")]
         let now = self.dev.frozen_now.unwrap_or_else(chrono::Local::now);
         #[cfg(not(feature = "dev-tools"))]
@@ -255,7 +255,7 @@ impl App {
         if snapshot.network == evolite_api::Network::Mainnet {
             network::mainnet_band(ui, &mut self.a);
         }
-        // The wallet's database refused a folder (BUG-94): sync cannot start until the person
+        // The wallet's database refused a folder: sync cannot start until the person
         // changes it, and only the whole sentence says how.
         if let Some(what_to_do) = &snapshot.sync.folder_refused {
             Panel::top("folder-refused")
@@ -281,7 +281,7 @@ impl App {
         #[cfg(not(feature = "dev-tools"))]
         let elsewhere = snapshot.elsewhere;
         if elsewhere {
-            // Started by a switch: that network is open in another window (FEAT-0037 AC-A6).
+            // Started by a switch: that network is open in another window (AC-A6).
             let here = snapshot.network;
             let switched = self.networks.switched.then(|| (here, network::other(here)));
             let back = egui::CentralPanel::default()
@@ -345,26 +345,26 @@ impl App {
 
     /// The keys went (a lock or a deletion): what was typed or shown with them goes too.
     fn on_keys_gone(&mut self, ctx: &egui::Context) {
-        // A QR picture still being read is dropped when it ends (FEAT-0006).
+        // A QR picture still being read is dropped when it ends.
         crate::qr_scan::on_lock();
-        // BUG-169 R-3: after a lock there is no place to go back to; what was left open for
-        // it closes (r1 Should 1).
+        // R-3: after a lock there is no place to go back to; what was left open for
+        // it closes (r1).
         if let Some(given_up) = self.back.take() {
             give_up_return(&mut self.contacts, ctx, given_up.screen);
         }
-        // BUG-366: «Open "…"» closes and its password goes with it (`Secret`, wiped on drop): it stayed
+        // «Open "…"» closes and its password goes with it (`Secret`, wiped on drop): it stayed
         // typed over the unlock screen, ready to open another wallet.
         self.switching = None;
-        // SEC-2 B5: a secret copied leaves the clipboard with the keys.
+        // B5: a secret copied leaves the clipboard with the keys.
         crate::clipboard::wipe_secret_now(ctx);
-        // And a private key shown or asked for (FEAT-0020 AC-T13).
-        // FEAT-0009 R-5: the filters and the search go with the lock.
+        // a private key shown or asked for (AC-T13).
+        // R-5: the filters and the search go with the lock.
         self.history = Default::default();
-        // And a note half edited in an operation's card (FEAT-0003).
+        // a note half edited in an operation's card.
         screens::activity::forget_note(ctx);
-        // And what was typed for a spend (BUG-42).
+        // what was typed for a spend.
         forget_screens!(self, crate::screen_state::Why::Lock);
-        // The lock ends the visit: the screen after it opens at the top (BUG-102).
+        // The lock ends the visit: the screen after it opens at the top.
         self.visits.forget();
     }
 
@@ -400,8 +400,8 @@ impl App {
                 updates,
             });
         }
-        // FEAT-0040…0046: the core has the app's switch while the wallet is open; the lock turns
-        // it off there and it stays off until the unlock (BUG-252), then it is said again — so
+        // …0046: The core has the app's switch while the wallet is open; the lock turns
+        // it off there and it stays off until the unlock, then it is said again — so
         // after a new core too.
         if let Some(on) = advanced_to_tell(
             snapshot.advanced_allowed,
@@ -412,7 +412,7 @@ impl App {
             self.core.send(Command::AdvancedFeatures { on });
         }
         crate::format::set_display(self.settings.display(snapshot.fiat.as_ref()));
-        // FEAT-0051 R-1: the statuses' words follow the mode, every frame.
+        // R-1: the statuses' words follow the mode, every frame.
         crate::text::set_advanced(self.settings.is_on("advanced"));
         if let Some((now, ask)) = self.rate_to_ask(snapshot) {
             self.rate_asked = Some(now);
@@ -428,7 +428,7 @@ impl App {
     fn keep_forms(&mut self, snapshot: &Snapshot) {
         self.identity_keys
             .hide_unless_on(self.screen == Screen::IdentityKeys);
-        // BUG-326 r1: the forms of the identity they were opened for only.
+        // The forms of the identity they were opened for only.
         self.identity.keep_forms_of(
             snapshot
                 .wallet
@@ -483,26 +483,26 @@ impl App {
         go: &'a mut Option<Screen>,
     ) -> Ctx<'a> {
         let mut cx = Ctx::new(snapshot, commands, go);
-        // The deletion's warning stays during the sync (the coordinator, BUG-248).
+        // The deletion's warning stays during the sync (the coordinator).
         cx.unfinished_lock = unfinished_lock;
         cx.back = back::back_to(self.back.as_ref(), here, snapshot.network, self.screen);
         cx.show_advanced(self.settings.is_on("advanced"));
-        // FEAT-0050 A10: with a wallet the mode is known — after deleting the last one, or
+        // A10: with a wallet the mode is known — after deleting the last one, or
         // adding another, the first run's question is never asked.
         if !snapshot.wallets.is_empty() && !self.first_run_preset() {
             self.settings.mode_known();
         }
-        // FEAT-0038 W0, AC-A1: off, the Workshop is nowhere — its open page goes to the Overview
+        // W0, AC-A1: off, the Workshop is nowhere — its open page goes to the Overview
         // (what it made and a series going on are not touched).
-        // FEAT-0050: only in Advanced — in Simple it counts as off, its own switch kept.
+        // Only in Advanced — in Simple it counts as off, its own switch kept.
         let workshop = self.settings.is_on("workshop") && self.settings.is_on("advanced");
         cx.show_workshop(workshop);
         if !workshop && self.screen == Screen::Workshop {
             cx.go(Screen::Overview);
         }
-        // FEAT-0050 A2: an identity's keys are Advanced only — Simple goes back to the identity;
+        // A2: an identity's keys are Advanced only — Simple goes back to the identity;
         // but «Enable DashPay» and «Add the missing keys» from Contacts and Identity (in both
-        // modes) add their keys there (`KeyChange::in_simple`; review r1, question 3).
+        // modes) add their keys there (`KeyChange::in_simple`; review, question 3).
         let in_simple = self
             .identity_keys
             .change
@@ -513,9 +513,9 @@ impl App {
         }
         cx.set_fee(self.settings.fee);
         cx.set_keys_not_now(self.settings.keys_not_now.clone());
-        // By the window's width, once a frame (responsive spec R2).
+        // By the window's width, once a frame (responsive spec).
         cx.bp = crate::theme::Breakpoint::of(ui.ctx().content_rect().width());
-        // A countdown preset (FEAT-0002) shows the time it names.
+        // A countdown preset shows the time it names.
         #[cfg(feature = "dev-tools")]
         if let Some(now) = self.dev.frozen_now {
             cx.now = now;
@@ -617,7 +617,7 @@ impl App {
         let rail = bp.rail();
         let side = if rail { 12 } else { 16 };
         let (across, down) = bp.margins();
-        // The first Tab goes to the screen, the menu after it (BUG-74 №4).
+        // The first Tab goes to the screen, the menu after it (№4).
         let first_tab = crate::focus::hold_first_tab(ui.ctx());
         // Right to left (Arabic) `rtl` mirrors the frame: the menu stands on the right.
         Panel::left("sidebar")
@@ -669,7 +669,7 @@ impl App {
 
     /// The screen beside the menu.
     fn draw_page(&mut self, ui: &mut egui::Ui, cx: &mut Ctx<'_>) {
-        // Left a screen: what it forgets on leaving (BUG-39 №10).
+        // Left a screen: what it forgets on leaving (№10).
         if self.drawn != self.screen {
             if self.drawn == Screen::Receive {
                 self.receive.leave();
@@ -678,7 +678,7 @@ impl App {
         }
         // Each visit of a screen gets ids of its own: it opens at the top, not
         // where the last screen was scrolled to (all share one scroll area id
-        // otherwise), and keeps its place while it stays (BUG-48).
+        // otherwise), and keeps its place while it stays.
         let visit = self.visits.of(self.screen);
         ui.push_id(("screen", visit), |ui| {
             let a = &mut self.a;
@@ -699,7 +699,7 @@ impl App {
                 Screen::Collection => {
                     screens::collection::collection(ui, a, cx, &mut self.collection)
                 }
-                // BUG-277 (the class): a page taller than the window scrolls.
+                // (The class): a page taller than the window scrolls.
                 Screen::Tokens => scrolled(ui, |ui| {
                     screens::tokens::tokens(ui, a, cx, &mut self.tokens)
                 }),
@@ -752,11 +752,11 @@ impl App {
             .auto_shrink(false)
             .show(ui, |ui| {
                 screens::settings::check_reminder(ui, a, cx, &mut self.settings, remind);
-                // FEAT-0045 UC-5: the automatic copy not written;
-                // TECH-bug-prevention (а2): its setting not read.
+                // UC-5: the automatic copy not written;
+                // (А2): its setting not read.
                 if let Some((line, to_setting)) = screens::settings::auto_backup_notice(cx.wallet())
                 {
-                    // BUG-316: the link inside the notice, one
+                    // The link inside the notice, one
                     // warning with its action, not two.
                     let open = if to_setting {
                         crate::components::notice_with_action(
@@ -791,7 +791,7 @@ impl App {
     /// Over the screen, and what the screens asked for this frame.
     fn after_screens(&mut self, ui: &mut egui::Ui, cx: &mut Ctx<'_>, snapshot: &Snapshot) -> Asked {
         self.dialogs_over(ui, cx);
-        // BUG-169: «Cancel» and the link ask for it; Esc without a dialog and the mouse's
+        // «Cancel» and the link ask for it; Esc without a dialog and the mouse's
         // «back» do the same on a returning screen (R-6).
         let going_back = cx.take_go_back()
             || (back::returning(self.screen) && back::esc_or_mouse_back(ui.ctx()));
@@ -809,19 +809,19 @@ impl App {
     /// "Open "…"" and the address funding over whatever is on screen; a fee and «not now»
     /// chosen on a screen.
     fn dialogs_over(&mut self, ui: &mut egui::Ui, cx: &mut Ctx<'_>) {
-        // "Open "…"" over whatever is on screen (Figma 29) — never over the unlock screen (BUG-366).
+        // "Open "…"" over whatever is on screen (Figma 29) — never over the unlock screen.
         if self.vault != Some(VaultState::Locked)
             && let Some(form) = &mut self.switching
             && screens::switch_wallet::switch_dialog(ui, &mut self.a, cx, form)
         {
             self.switching = None;
         }
-        // FEAT-0015 stage 2 (frame 14): «Check and top up» on Send opens the funding's review
+        // Stage 2 (frame 14): «Check and top up» on Send opens the funding's review
         // (22b) over the screen; signed, the Overview shows its steps (23). On the Overview the
         // dialog is the Overview's own.
         // Drawn from the next frame: in this one the click that asked for it would close it as a
         // click outside.
-        // FEAT-0040: a fee chosen on Send is the wallet's from now on (R-12; saved with it).
+        // A fee chosen on Send is the wallet's from now on (R-12; saved with it).
         if let Some(fee) = cx.take_fee_chosen() {
             self.settings.fee = fee;
         }
@@ -876,7 +876,7 @@ impl App {
             }
             self.identity.open_contest(&identity, &label);
         }
-        // FEAT-0057 П1 (А-1): the identity list is open — every identity's credits (the core
+        // П1 (А-1): the identity list is open — every identity's credits (the core
         // reads them at most once a minute).
         if ui
             .ctx()
@@ -885,7 +885,7 @@ impl App {
         {
             cx.send(evolite_api::Command::ReadAllCredits);
         }
-        // FEAT-0057 П3: «Top up» from the line «Credits: now › after» in any window that writes.
+        // П3: «Top up» from the line «Credits: now › after» in any window that writes.
         if ui
             .ctx()
             .data_mut(|d| d.remove_temp::<bool>(crate::components::top_up_asked_id()))
@@ -895,7 +895,7 @@ impl App {
         }
         if cx.take_top_up() {
             self.identity.open_top_up();
-            // BUG-326 r1: «Top up» of the identity chosen with it (the creation's card).
+            // «Top up» of the identity chosen with it (the creation's card).
             if let Some(id) = cx.choosing() {
                 self.identity.open_for(id);
             }
@@ -916,7 +916,7 @@ impl App {
     /// "‹ Back to "…"" while a wallet is being added (Figma 31): back to the one it
     /// started from. Only over Welcome: the onboarding has its own top bar, whose "‹ Back"
     /// goes a step back (to Welcome from the first step), and the two were drawn on each
-    /// other (BUG-43).
+    /// other.
     fn adding_bar(
         &mut self,
         ui: &egui::Ui,
@@ -1061,10 +1061,10 @@ impl App {
         let Some(screen) = go else {
             return;
         };
-        // BUG-169: entering a returning screen remembers where from (one step, R-4).
+        // Entering a returning screen remembers where from (one step, R-4).
         let before = self.back.take();
         self.back = back::back_after(self.screen, screen, before.clone(), here);
-        // r1 Should 1: Send left another way than back — what was left open for the return
+        // Send left another way than back — what was left open for the return
         // (a contact's profile, an operation's card) closes; coming back anew finds the list.
         if let Some(given_up) = before
             && self.back.is_none()
@@ -1099,20 +1099,20 @@ impl App {
         }
         self.watch
             .screen(crate::diagnostics::screen_name(self.screen));
-        // BUG-71: what can scroll a screen just opened, to the journal.
+        // What can scroll a screen just opened, to the journal.
         self.watch
             .scroll_input(crate::diagnostics::ScrollInput::of_frame(ui.ctx()));
         self.watch.scroll_offset();
         self.watch.frame(frame_started.elapsed());
         // A screen with the phrase on it keeps the window out of screenshots and recordings
         // from this very frame; the window comes back once no such screen is drawn.
-        // SEC-7: which protocol the window speaks, for the Linux warning (once it is known).
+        // Which protocol the window speaks, for the Linux warning (once it is known).
         crate::capture::note_window(frame);
         let hide = crate::capture::take();
         if hide != self.capture_hidden && (crate::capture::apply(frame, hide) || !hide) {
             self.capture_hidden = hide;
         }
-        // SEC-3: a password's input scope while a phrase-word or password field has the
+        // A password's input scope while a phrase-word or password field has the
         // focus, the default again after (the IME itself follows egui's own request).
         let secret = crate::secret_input::take();
         if secret != self.secret_scope && (crate::secret_input::apply(frame, secret) || !secret) {

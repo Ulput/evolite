@@ -95,11 +95,11 @@ pub fn image_type(bytes: &[u8]) -> Option<ImageType> {
 }
 
 /// What in an SVG could run something or reach out (architect, 2026-11-20; read as XML,
-/// series r1): an element `script` or `foreignObject` under any prefix, an attribute `on…`
+/// series): an element `script` or `foreignObject` under any prefix, an attribute `on…`
 /// (with a prefix too: `ev:onload`), an `href` (or `xlink:href`) not inside the picture, and
 /// `url(…)` out of it or `@import` in a style. Not XML at all, or with a DTD (entities), is
 /// refused as well, and so is any processing instruction (`<?xml-stylesheet href=…?>` would
-/// load a style; the `<?xml …?>` declaration is not a node, so it passes; series r2).
+/// load a style; the `<?xml …?>` declaration is not a node, so it passes; series).
 pub fn unsafe_svg(svg: &str) -> Option<&'static str> {
     let Ok(doc) = roxmltree::Document::parse(svg) else {
         return Some("not XML");
@@ -254,7 +254,7 @@ mod tests {
         );
     }
 
-    /// Series r1: the checks are by XML names, so a prefix, a bare `@import` or a prefixed
+    /// Series: the checks are by XML names, so a prefix, a bare `@import` or a prefixed
     /// handler do not get through; nor does a DTD.
     #[test]
     fn an_svg_trick_does_not_get_through() {

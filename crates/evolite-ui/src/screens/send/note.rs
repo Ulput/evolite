@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// N3 under the note field (FEAT-0003, FR-8).
+/// N3 under the note field (FR-8).
 pub const NOTE_PRIVACY: &str = tr!(
     "Kept only on this computer, encrypted with the history. It never goes to the network and the recipient does not see it. Restoring from the recovery phrase does not bring it back."
 );
@@ -117,9 +117,9 @@ pub(super) fn summary_note_row(ui: &mut Ui, p: &crate::theme::Palette, note: &st
     ui.painter().galley(at, galley, p.text);
 }
 
-/// The note in «Check the payment» (AC-D2): `raised`, r12, after the total and before «A
+/// The note in «Check the payment» (AC-D2): `raised`,, after the total and before «A
 /// payment cannot be undone.»; its heading with the `document` icon, the note in the person's
-/// own direction, and N15. A note a `dash:` link brought (FEAT-0006 FR-7) is headed «Note from
+/// own direction, and N15. A note a `dash:` link brought (FR-7) is headed «Note from
 /// the link» and says it is the QR's text, not a checked name of the recipient.
 pub(super) fn confirm_note(ui: &mut Ui, a: &mut Assets, note: &str, from_link: bool) {
     let p = a.p;

@@ -455,7 +455,7 @@ async fn a_switch_still_stops_the_chain_before() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Seen in QA batch 43: a wallet switch does not start the pool's failure count over —
+/// Seen in: a wallet switch does not start the pool's failure count over —
 /// each wallet's last success and failures in a row go on with the chain that follows (three
 /// failures, each after a switch, had each counted as the first).
 #[tokio::test(flavor = "multi_thread")]

@@ -127,7 +127,7 @@ async fn own_pass(
 
 /// A pass of any identity, shown or not, that found collections has the Collection's
 /// lists read again from them (read before, from fewer, a fresh copy's from none); one that
-/// found none leaves them be (review r1, Should 1: not every pass resets every list).
+/// found none leaves them be (review,: not every pass resets every list).
 fn after_pass(found: &Result<(usize, u64), String>, nfts: &nfts::Nfts) {
     if matches!(found, Ok((n, _)) if *n > 0) {
         nfts.collections_changed();

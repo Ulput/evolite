@@ -66,7 +66,7 @@ pub fn date_long(at: Timestamp) -> String {
     date(local(at), &MONTHS, true)
 }
 
-/// A day as a date field takes it: "dd.mm.yyyy", local time (FEAT-0023's «Your date»).
+/// A day as a date field takes it: "dd.mm.yyyy", local time ('s «Your date»).
 pub fn date_input(at: Timestamp) -> String {
     local(at).format("%d.%m.%Y").to_string()
 }
@@ -81,12 +81,12 @@ pub fn date_from_input(text: &str) -> Option<Timestamp> {
 }
 
 /// Whether an operation has a time of its own. A note found by reading the shielded pool has
-/// none (`at = 0`): that is said in words, never shown as 1 January 1970 (BUG-47).
+/// none (`at = 0`): that is said in words, never shown as 1 January 1970.
 pub fn known(at: Timestamp) -> bool {
     at > 0
 }
 
-/// BUG-77, the designer's improvement 1: how sure the Core balance is, in words under it —
+/// The designer's improvement 1: how sure the Core balance is, in words under it —
 /// nothing when it was checked in this sync; «as of 23:41», «as of 23:41 yesterday», «as of 27
 /// Oct, 23:41» for the last checked one; «Not known yet» when none was checked (a new or restored
 /// wallet), shown instead of an amount.
@@ -112,7 +112,7 @@ pub fn core_as_of(as_of: Option<evolite_api::CoreAsOf>, now: DateTime<Local>) ->
     Some(crate::i18n::t_in(crate::i18n::current(), &line).into_owned())
 }
 
-/// A Core amount in a row of words (BUG-80), as sure as Core's balance is: «1,2000 DASH»;
+/// A Core amount in a row of words, as sure as Core's balance is: «1,2000 DASH»;
 /// «1,2000 DASH · as of 23:41» for the last checked one; «Not known yet» when none was checked
 /// — never a 0. `amount` comes from [`crate::components::CardAmount::as_core`].
 pub fn core_amount(
@@ -133,7 +133,7 @@ pub fn when(at: Timestamp, now: DateTime<Local>) -> String {
         return tr!("time unknown").into();
     }
     let t = local(at);
-    // BUG-189: a time still to come is never «just now».
+    // A time still to come is never «just now».
     if (now - t).num_seconds().abs() < 60 {
         return tr!("just now").into();
     }
@@ -144,7 +144,7 @@ pub fn when(at: Timestamp, now: DateTime<Local>) -> String {
     }
 }
 
-/// FEAT-0052 R-11 on the Overview: `times` after the day of `at` as [`when`] names it —
+/// R-11 on the Overview: `times` after the day of `at` as [`when`] names it —
 /// «today, 10:00–12:05», «yesterday, 10:00», «27 Oct, 10:00» — in the interface language,
 /// one piece to put into a line.
 pub fn with_day(at: Timestamp, times: &str, now: DateTime<Local>) -> String {
@@ -169,7 +169,7 @@ pub fn time_of_day(at: Timestamp, now: DateTime<Local>) -> String {
         return tr!("time unknown").into();
     }
     let t = local(at);
-    // BUG-189: the end of a vote, still to come, is its time, not «just now».
+    // The end of a vote, still to come, is its time, not «just now».
     if (now - t).num_seconds().abs() < 60 {
         tr!("just now").into()
     } else {
@@ -177,14 +177,14 @@ pub fn time_of_day(at: Timestamp, now: DateTime<Local>) -> String {
     }
 }
 
-/// BUG-189: [`date_time`] for a place in a sentence. The date is in the interface language
+/// [`Date_time`] for a place in a sentence. The date is in the interface language
 /// already; marked as [`own`](crate::i18n::own) words, the sentence around it still finds its
 /// translation — unmarked, its words matched no key and the whole sentence stayed English.
 pub fn date_time_in_line(at: Timestamp, now: DateTime<Local>) -> String {
     crate::i18n::own(&date_time(at, now))
 }
 
-/// BUG-189: [`date_day`] for a place in a sentence (see [`date_time_in_line`]).
+/// [`Date_day`] for a place in a sentence (see [`date_time_in_line`]).
 pub fn date_day_in_line(at: Timestamp, now: DateTime<Local>) -> String {
     crate::i18n::own(&date_day(at, now))
 }
@@ -192,7 +192,7 @@ pub fn date_day_in_line(at: Timestamp, now: DateTime<Local>) -> String {
 /// «before · date»: what a line says, then when (a date from [`when`] or [`date_short`]). In
 /// the Arabic interface the date goes in translated and isolated (`own`'s marks, which `t`
 /// takes off after reordering): a day number after a Latin word («Core · 8 نوفمبر») otherwise
-/// took that word's direction (bidi rule W7) and stood apart from its month (BUG-118).
+/// took that word's direction (bidi rule W7) and stood apart from its month.
 pub fn with_date(before: &str, date: &str) -> String {
     if !crate::i18n::rtl() {
         return format!("{before} · {date}");
@@ -235,7 +235,7 @@ pub fn day(at: Timestamp, now: DateTime<Local>) -> String {
 }
 
 /// Where `address` differs from `other`, by character (0-based), for the look-alike warning
-/// (FEAT-0035): another length is another address altogether — every character differs.
+/// another length is another address altogether — every character differs.
 pub fn differing(address: &str, other: &str) -> Vec<usize> {
     let (a, b): (Vec<char>, Vec<char>) = (address.chars().collect(), other.chars().collect());
     if a.len() != b.len() {
@@ -283,11 +283,11 @@ pub fn lookalike<'a>(address: &str, known: impl IntoIterator<Item = &'a str>) ->
         .find(|k| *k != address && ends(k).as_ref() == Some(&mine))
 }
 
-/// BUG-154: what is an address, a hash, an id or a key in a text (in `components::para`, which
+/// What is an address, a hash, an id or a key in a text (in `components::para`, which
 /// the installer shares).
 pub use evolite_ui_kit::words::{NAME_ENDS, error_details, middle_fit, plural, plural_in};
 
-/// FEAT-0051 R-4/R-5: an address, an id, a txid whole — never shortened in words. Where it
+/// R-4/R-5: an address, an id, a txid whole — never shortened in words. Where it
 /// stands in a line that may be too narrow, the line fits it to its room
 /// (`components::fit_id`); a card shows it with `components::full_id`.
 pub fn whole(s: &str) -> String {
@@ -306,13 +306,13 @@ pub fn date_day(at: Timestamp, now: DateTime<Local>) -> String {
 }
 
 /// An identity in a line of History: its @name as the core gives it, a nameless one by its
-/// whole ID (FEAT-0051 R-5: the line fits it to its room).
+/// whole ID (R-5: the line fits it to its room).
 pub(crate) fn identity_named(identity: &str) -> String {
     identity_in_line(identity)
 }
 
 fn identity_in_line(identity: &str) -> String {
-    // FEAT-0051 R-5: whole; the line shortens it in its middle to its room.
+    // R-5: whole; the line shortens it in its middle to its room.
     identity.to_owned()
 }
 
@@ -333,7 +333,7 @@ pub fn group_thousands(n: i64) -> String {
     out
 }
 
-/// Where a line's money was, for its row and card (FEAT-0030 A3): «Mixed» for a payment from
+/// Where a line's money was, for its row and card (A3): «Mixed» for a payment from
 /// mixed coins and for mixing itself, else its chain.
 pub fn source(act: &Activity) -> &'static str {
     use evolite_api::layer::{CORE, MIXED};
@@ -346,13 +346,13 @@ pub fn source(act: &Activity) -> &'static str {
 
 /// The words before the time in a line's row: what a mixing line did (designer, H1), else its
 /// [`source`].
-/// What it cost is not known (BUG-176): a Platform write found only on the network.
+/// What it cost is not known: a Platform write found only on the network.
 pub fn cost_unknown(act: &Activity) -> bool {
     act.detail.as_ref().is_some_and(|d| d.cost_unknown)
 }
 
 pub fn row_place(act: &Activity) -> String {
-    // BUG-307 (R-15, AC-A15): «Platform · series · done 2 of 3», with refusals «done 2 ·
+    // (R-15, AC-A15): «Platform · series · done 2 of 3», with refusals «done 2 ·
     // refused 1»; its cost not known said after it.
     if let ActivityKind::NftSeries {
         done,
@@ -368,7 +368,7 @@ pub fn row_place(act: &Activity) -> String {
         };
         // Translated whole before it is joined: the line is translated later piece by piece
         // over « · », and «series · done 1 of 1» in pieces stayed English but for «{} of {}»
-        // (batch 73, spoken_words ru/uk).
+        // (spoken_words ru/uk).
         let series = crate::i18n::t_in(crate::i18n::current(), &series);
         let place = format!("{} · {series}", source(act));
         return if cost_unknown(act) {
@@ -377,7 +377,7 @@ pub fn row_place(act: &Activity) -> String {
             place
         };
     }
-    // BUG-176: not «0.0000», which would say it cost nothing.
+    // Not «0.0000», which would say it cost nothing.
     if cost_unknown(act) {
         return tr!("fee: no record").into();
     }
@@ -388,7 +388,7 @@ pub fn row_place(act: &Activity) -> String {
         ),
         ActivityKind::Mixing { .. } => tr!("A mixing round: the balance did not change").into(),
         ActivityKind::IntoMixing => tr!("Between your own: coins split into denominations").into(),
-        // BUG-145 AC-A3 (FEAT-0019 R-17): a token sent has its amount on the right ([`row_amount`])
+        // AC-A3 (R-17): a token sent has its amount on the right ([`row_amount`])
         // and the credits fee here, hidden with the amounts (AC-A7).
         ActivityKind::TokenSent { .. } => {
             let fee = crate::format::amount(-act.amount);
@@ -399,7 +399,7 @@ pub fn row_place(act: &Activity) -> String {
             };
             format!(tr!("fee {}"), fee)
         }
-        // FEAT-0019 T-1 (R-17): a token received costs nothing — no second line but where.
+        // T-1 (R-17): a token received costs nothing — no second line but where.
         ActivityKind::TokenReceived { .. } => tr!("Tokens").into(),
         // UC-5в (the designer's H1): when it grew, why the sender is not known. The time is
         // [`row_time`]'s, before it ([`row_detail`]). A piece of its own: a line is translated
@@ -408,7 +408,7 @@ pub fn row_place(act: &Activity) -> String {
             tr!("the token keeps no transfer history").into()
         }
         ActivityKind::TokenBalance { .. } => String::new(),
-        // FEAT-0019 T-2 (R-17): a claim's fee, as a send's; a purchase's cost with its fee, in
+        // T-2 (R-17): a claim's fee, as a send's; a purchase's cost with its fee, in
         // credits.
         ActivityKind::TokenClaimed { .. } | ActivityKind::TokenIssuer { .. } => {
             format!(tr!("fee {}"), hidden_or(crate::format::amount(-act.amount)))
@@ -423,7 +423,7 @@ pub fn row_place(act: &Activity) -> String {
     }
 }
 
-/// A «Workshop» series' line in History (FEAT-0038 R-15, the analyst's strings): `done` is how
+/// A «Workshop» series' line in History (R-15, the analyst's strings): `done` is how
 /// many were written; a series kept before its model's name was names none.
 fn series_title(act: &evolite_api::series::SeriesAct, model: Option<&str>, done: u32) -> String {
     use evolite_api::series::SeriesAct;
@@ -505,10 +505,10 @@ fn hidden_or(text: String) -> String {
 }
 
 /// The amount on the right of a line's row: a token sent shows the token's amount, never as DASH
-/// (BUG-145 AC-A3, FEAT-0019 R-17); every other line its DASH amount. The token's name is one
+/// (AC-A3, R-17); every other line its DASH amount. The token's name is one
 /// word to «Hide amounts», so a hidden row reads «••••», not half a name.
 pub fn row_amount(act: &Activity) -> String {
-    // BUG-176: unknown is no amount; a dash, not mirrored, as a token line without one.
+    // Unknown is no amount; a dash, not mirrored, as a token line without one.
     if cost_unknown(act) {
         return "—".into();
     }
@@ -518,7 +518,7 @@ pub fn row_amount(act: &Activity) -> String {
             crate::screens::tokens::state::plain_written(amount),
             token.replace(' ', "\u{a0}")
         ),
-        // FEAT-0019 T-1: what came, and a balance's change, in the token, signed.
+        // T-1: what came, and a balance's change, in the token, signed.
         ActivityKind::TokenReceived { token, amount, .. }
         | ActivityKind::TokenBalance {
             token,
@@ -534,8 +534,8 @@ pub fn row_amount(act: &Activity) -> String {
             crate::screens::tokens::state::plain_written(amount),
             token.replace(' ', "\u{a0}")
         ),
-        // FEAT-0019 T-2: what a claim or a purchase brought, in the token.
-        // FEAT-0019 T-3: what was minted or burned, in the token.
+        // T-2: what a claim or a purchase brought, in the token.
+        // T-3: what was minted or burned, in the token.
         ActivityKind::TokenIssuer {
             token,
             act: evolite_api::tokens::TokenAct::Minted { amount },
@@ -564,12 +564,12 @@ pub fn row_amount(act: &Activity) -> String {
     }
 }
 
-/// The time in a line's row; what an app spent is as read, not as the app wrote (BUG-145 AC-A4).
+/// The time in a line's row; what an app spent is as read, not as the app wrote (AC-A4).
 pub fn row_time(act: &Activity, now: DateTime<Local>) -> String {
     let time = time_of_day(act.at, now);
     match act.kind {
         ActivityKind::AppSpent { .. } => format!(tr!("as read at {}"), time),
-        // FEAT-0019 T-1: a balance change is as of its read.
+        // T-1: a balance change is as of its read.
         ActivityKind::TokenBalance { .. } => format!(tr!("as of {}"), time),
         _ => time,
     }
@@ -618,12 +618,12 @@ pub fn chain(c: Chain) -> &'static str {
     }
 }
 
-/// FEAT-0056: the recipients of a payment out to several, two or more. For a payment to one
-/// it gives none: `Detail.sent_to` holds that one recipient too (BUG-322), but a payment to one
+/// The recipients of a payment out to several, two or more. For a payment to one
+/// it gives none: `Detail.sent_to` holds that one recipient too, but a payment to one
 /// is not shown as a list.
 pub fn sent_to(a: &Activity) -> &[evolite_api::SentTo] {
     match (&a.kind, a.detail.as_deref()) {
-        // BUG-322: the core names a payment to one's recipient too; it stays a payment to one.
+        // The core names a payment to one's recipient too; it stays a payment to one.
         (ActivityKind::Sent { .. }, Some(d)) if d.sent_to.len() > 1 => &d.sent_to,
         _ => &[],
     }
@@ -634,7 +634,7 @@ pub fn book_label<'a>(a: &Activity, book: &'a [SavedAddress]) -> Option<&'a str>
     let ActivityKind::Sent { to } = &a.kind else {
         return None;
     };
-    // FEAT-0056: a payment to several is named by its count, each one in its card.
+    // A payment to several is named by its count, each one in its card.
     if !sent_to(a).is_empty() {
         return None;
     }
@@ -654,7 +654,7 @@ pub fn activity_title_in(a: &Activity, book: &[SavedAddress]) -> String {
 
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 pub fn activity_title(a: &Activity) -> String {
     match &a.kind {
@@ -667,7 +667,7 @@ pub fn activity_title(a: &Activity) -> String {
         // A source the core names in its own words (only those: a person's name or an address
         // comes as `@name` or with «…», above) («withdrawal from Platform»): translated on its own and
         // kept whole, or the title's translation takes «Received {} {} from {}» for it and leaves
-        // «withdrawal» in English (BUG-250, B4).
+        // «withdrawal» in English (B4).
         ActivityKind::Received { from: Some(from) } => format!(
             tr!("Received · {from}"),
             from = crate::i18n::own(&crate::i18n::t(from))
@@ -677,14 +677,14 @@ pub fn activity_title(a: &Activity) -> String {
             pro_tx: Some(id), ..
         } => format!(tr!("Masternode reward {}"), short_pro_tx(id)),
         ActivityKind::MasternodeReward { pro_tx: None, .. } => tr!("Masternode reward").into(),
-        // FEAT-0056 (Н3): one line a payment to several, by their count.
+        // (Н3): one line a payment to several, by their count.
         ActivityKind::Sent { .. } if !sent_to(a).is_empty() => plural_in(
             sent_to(a).len() as u32,
             tr!("Sent to {} recipient"),
             tr!("Sent to {} recipients"),
         ),
         ActivityKind::Sent { to } if to.is_empty() => tr!("Sent").into(),
-        // BUG-261 A4: a contact paid from «Mixed» — its address is one of the contact's paid
+        // A4: a contact paid from «Mixed» — its address is one of the contact's paid
         // ones (`contact-addresses.json`), so the core names it after a restart too.
         ActivityKind::Sent { to }
             if a.layers & evolite_api::layer::MIXED != 0 && to.starts_with('@') =>
@@ -693,20 +693,20 @@ pub fn activity_title(a: &Activity) -> String {
         }
         ActivityKind::Sent { to } => format!(tr!("Sent {}"), to.to_string()),
         ActivityKind::SelfTransfer { .. } => tr!("Transfer between own addresses").into(),
-        // BUG-194: one identity of this wallet paid another as a contact.
+        // One identity of this wallet paid another as a contact.
         ActivityKind::IdentityTransfer { .. } => tr!("Transfer between your identities").into(),
-        // FEAT-0030 AC-A7: made in DashPay or Dash Core; evolite does not mix yet.
+        // AC-A7: made in DashPay or Dash Core; evolite does not mix yet.
         ActivityKind::Mixing { .. } => tr!("Mixing (CoinJoin)").into(),
         ActivityKind::IntoMixing => tr!("Into mixing").into(),
         ActivityKind::PlatformReceived => tr!("Received at the Platform address").into(),
-        // An asset lock: an identity's creation or top-up (BUG-57); one the wallet cannot place
+        // An asset lock: an identity's creation or top-up; one the wallet cannot place
         // goes to Platform, nothing more is known.
-        // From the wallet's Platform addresses (FEAT-0015 R-11).
+        // From the wallet's Platform addresses (R-11).
         ActivityKind::TopUp { identity, .. } if a.chain == Chain::Platform => format!(
             tr!("Top-up of {} from the Platform address"),
             identity_in_line(identity)
         ),
-        // To another address of the wallet's own: only its fee left (QA pass 21).
+        // To another address of the wallet's own: only its fee left.
         ActivityKind::AddressSent { .. } if a.flow == evolite_api::Flow::Between => {
             tr!("Transfer between own addresses").into()
         }
@@ -714,7 +714,7 @@ pub fn activity_title(a: &Activity) -> String {
         ActivityKind::AddressWithdrawal { .. } => {
             tr!("Withdrawn to Core from the Platform address").into()
         }
-        // FEAT-0015 stage 2 (frame 26).
+        // Stage 2 (frame 26).
         ActivityKind::AddressFunded => tr!("Transfer from Core to the Platform address").into(),
         ActivityKind::TopUp {
             identity,
@@ -741,7 +741,7 @@ pub fn activity_title(a: &Activity) -> String {
         ActivityKind::AppSignIn { app } => {
             format!(tr!("Signed in to {app} · keys added"), app = app)
         }
-        // BUG-145 (the analyst, AC-A1–A3): in pairs with the sign-in; a token's amount is the
+        // (The analyst, AC-A1–A3): in pairs with the sign-in; a token's amount is the
         // second line ([`row_place`]), as a credit transfer names only whom.
         ActivityKind::AppRenewed { app } => {
             format!(tr!("Signed in to {app} · keys replaced"), app = app)
@@ -749,8 +749,8 @@ pub fn activity_title(a: &Activity) -> String {
         ActivityKind::AppDisconnected { app } => {
             format!(tr!("Signed out of {app} · keys disabled"), app = app)
         }
-        // FEAT-0020: «Identity keys changed: added 7 · disabled 0».
-        // BUG-291: made from another app, read from Platform: said so.
+        // «Identity keys changed: added 7 · disabled 0».
+        // Made from another app, read from Platform: said so.
         ActivityKind::KeysChanged {
             added,
             disabled,
@@ -801,19 +801,19 @@ pub fn activity_title(a: &Activity) -> String {
         ActivityKind::TokenSent { to, .. } => {
             format!(tr!("Token transfer to {}"), to.to_string())
         }
-        // FEAT-0038 R-15: «Создана коллекция «{}»».
-        // BUG-259: the model written, its copies the series' line.
+        // R-15: «Создана коллекция «{}»».
+        // The model written, its copies the series' line.
         ActivityKind::ModelCreated { name } => {
             format!(tr!("Model “{}” created"), crate::i18n::own(name))
         }
         ActivityKind::CollectionCreated { name } => {
             format!(tr!("Collection “{}” created"), crate::i18n::own(name))
         }
-        // BUG-307, R-15: one line a series — what it did, to how many done.
+        // R-15: one line a series — what it did, to how many done.
         ActivityKind::NftSeries {
             act, model, done, ..
         } => series_title(act, model.as_deref(), *done),
-        // FEAT-0038 R-15: «Продан «{model}» № {n} · @{name}»; without the number, or the model,
+        // R-15: «Продан «{model}» № {n} · @{name}»; without the number, or the model,
         // when the instance was deleted after the sale (the architect's point 4).
         ActivityKind::NftSold {
             model,
@@ -840,7 +840,7 @@ pub fn activity_title(a: &Activity) -> String {
                 (None, _) => format!(tr!("Sold an NFT · {buyer}"), buyer = buyer),
             }
         }
-        // BUG-321: a gift got, from its `transfer`.
+        // A gift got, from its `transfer`.
         ActivityKind::NftReceived {
             model,
             serial,
@@ -866,7 +866,7 @@ pub fn activity_title(a: &Activity) -> String {
                 (None, _) => format!(tr!("Received an NFT · from {from}"), from = from),
             }
         }
-        // FEAT-0019 T-1 (the analyst's strings).
+        // T-1 (the analyst's strings).
         ActivityKind::TokenReceived {
             token,
             amount,
@@ -892,16 +892,16 @@ pub fn activity_title(a: &Activity) -> String {
             amount = crate::screens::tokens::state::plain_written(amount)
         ),
         ActivityKind::AppSpent { app } => format!(tr!("{app} spent from its limit"), app = app),
-        // FEAT-0019 T-2 (the analyst's strings).
+        // T-2 (the analyst's strings).
         ActivityKind::TokenClaimed { token, amount } => format!(
             tr!("Received {amount} {token}: distribution"),
             amount = crate::screens::tokens::state::plain_written(amount),
             token = token
         ),
         ActivityKind::TokenIssuer { token, act } => issuer_title(token, act),
-        // BUG-205: refused by Platform, its fee taken.
+        // Refused by Platform, its fee taken.
         ActivityKind::NotDone { token } => format!(tr!("Not done: {}"), token),
-        // FEAT-0020-resend R-10: the batch, no names.
+        // R-10: the batch, no names.
         ActivityKind::ContactsResent { sent, of, left: 0 } => {
             format!(tr!("Contact requests sent again: {} of {}"), sent, of)
         }
@@ -923,9 +923,9 @@ pub fn activity_title(a: &Activity) -> String {
         ActivityKind::Shielded { from: None } => tr!("Shielded into the private pool").into(),
         ActivityKind::PoolReceived => tr!("Received privately").into(),
         ActivityKind::PoolSent => tr!("Sent privately").into(),
-        // FEAT-0049 r1 Must: out of the pool to one of the wallet's own Core addresses.
+        // Must: out of the pool to one of the wallet's own Core addresses.
         ActivityKind::PoolToCore { .. } => tr!("From the pool to your Core balance").into(),
-        // BUG-320: into an identity of ours, named as a creation or a top-up from Core is.
+        // Into an identity of ours, named as a creation or a top-up from Core is.
         ActivityKind::PoolToIdentity {
             identity,
             creates: true,
@@ -948,7 +948,7 @@ pub fn activity_title(a: &Activity) -> String {
         ActivityKind::ContactRequest { to, .. } => {
             format!(tr!("Contact request to {to}"), to = to)
         }
-        // Theirs, answering ours: the request it answered is the line before (BUG-58).
+        // Theirs, answering ours: the request it answered is the line before.
         ActivityKind::ContactRequestIn {
             from,
             state: RequestState::TheyAccepted,
@@ -961,7 +961,7 @@ pub fn activity_title(a: &Activity) -> String {
         ActivityKind::NameRegistered { label } => {
             format!(tr!("The name @{label} is registered"), label = label)
         }
-        // FEAT-0021 N6: the claim, and how its vote ended.
+        // N6: the claim, and how its vote ended.
         ActivityKind::NameClaimed { label } => {
             format!(tr!("Request for the name @{label}"), label = label)
         }
@@ -996,7 +996,7 @@ pub fn activity_title(a: &Activity) -> String {
     }
 }
 
-/// How a withdrawal or a contact request to us stands, for its row and card (BUG-58); `None`
+/// How a withdrawal or a contact request to us stands, for its row and card; `None`
 /// for other operations and before Platform was read.
 pub fn activity_status(a: &Activity) -> Option<&'static str> {
     Some(match &a.kind {
@@ -1014,7 +1014,7 @@ pub fn activity_status(a: &Activity) -> Option<&'static str> {
             WithdrawalState::Expired => tr!("Retrying the payout"),
             WithdrawalState::Failed => tr!("Not paid out"),
         },
-        // FEAT-0049 r1: Platform pays a withdrawal out later; until its Core payment is here.
+        // Platform pays a withdrawal out later; until its Core payment is here.
         ActivityKind::PoolToCore { arrived: false } => tr!("Arrives on Core in a few minutes"),
         ActivityKind::ContactRequestIn { state, .. } => match state {
             RequestState::Waiting => tr!("Waiting for an answer"),
@@ -1026,7 +1026,7 @@ pub fn activity_status(a: &Activity) -> Option<&'static str> {
     })
 }
 
-/// What went wrong with an operation, said in red after its row's line (BUG-57): an asset
+/// What went wrong with an operation, said in red after its row's line: an asset
 /// lock whose credits Platform has not added — its chip is only the Core transaction's.
 pub fn activity_alert(a: &Activity) -> Option<&'static str> {
     match &a.kind {
@@ -1054,13 +1054,13 @@ pub fn activity_alert(a: &Activity) -> Option<&'static str> {
     }
 }
 
-/// An asset lock whose credits are not known to have arrived (BUG-57, R-3а): its chip speaks only
+/// An asset lock whose credits are not known to have arrived (R-3а): its chip speaks only
 /// of the Core transaction.
 pub fn core_chip(a: &Activity) -> bool {
     matches!(a.kind, ActivityKind::TopUp { credits, .. } if credits != Credits::Added)
 }
 
-/// A lock's credits told calmly (FEAT-0016, BUG-57): muted words, nothing to continue, «Open
+/// A lock's credits told calmly: muted words, nothing to continue, «Open
 /// Identity» to see the credits.
 pub fn credits_quiet(a: &Activity) -> bool {
     matches!(
@@ -1083,7 +1083,7 @@ pub enum Tone {
     Bad,
 }
 
-/// What Platform's proof means for this lock, under the card's «Credits» line (FEAT-0016).
+/// What Platform's proof means for this lock, under the card's «Credits» line.
 pub fn credits_explained(a: &Activity) -> Option<String> {
     let ActivityKind::TopUp {
         credits, creates, ..
@@ -1118,7 +1118,7 @@ pub fn credits_explained(a: &Activity) -> Option<String> {
     })
 }
 
-/// Whether an asset lock's credits came, for its card (BUG-57): the words and whether they
+/// Whether an asset lock's credits came, for its card: the words and whether they
 /// are bad news (red). `None` when the wallet does not know, and for other operations.
 pub fn activity_credits(a: &Activity) -> Option<(String, Tone)> {
     match &a.kind {
@@ -1141,11 +1141,11 @@ pub fn activity_credits(a: &Activity) -> Option<(String, Tone)> {
 }
 
 /// The identity of ours a request to us came to, when the wallet has several: "for @name";
-/// the one ours went from: "from @name" (BUG-69).
+/// the one ours went from: "from @name".
 pub fn activity_for(a: &Activity) -> Option<String> {
     match &a.kind {
-        // BUG-303: what the top-up added to the identity, measured (its amount and what Platform
-        // did not take of the fee on top, BUG-93): the History's lines add up to the credits.
+        // What the top-up added to the identity, measured (its amount and what Platform
+        // did not take of the fee on top): the History's lines add up to the credits.
         ActivityKind::TopUp {
             credits: Credits::Added,
             ..
@@ -1154,7 +1154,7 @@ pub fn activity_for(a: &Activity) -> Option<String> {
             .as_ref()
             .and_then(|d| d.credits_added)
             .map(|added| format!(tr!("credits +{}"), crate::format::amount(added))),
-        // BUG-194: who paid whom, and what moved (the analyst; words, not an arrow, BUG-151).
+        // Who paid whom, and what moved (the analyst; words, not an arrow).
         ActivityKind::IdentityTransfer { from, to, moved } => Some(format!(
             tr!("from {} to {} · {}"),
             crate::i18n::own(&identity_in_line(from)),
@@ -1217,11 +1217,11 @@ pub fn activity_icon(a: &Activity) -> &'static str {
 }
 
 thread_local! {
-    /// FEAT-0051: the «Advanced» mode as the app says it each frame (`set_advanced`).
+    /// The «Advanced» mode as the app says it each frame (`set_advanced`).
     static ADVANCED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// From the app, every frame: the mode the words follow (FEAT-0051 R-1; FEAT-0050's switch).
+/// From the app, every frame: the mode the words follow (R-1; 's switch).
 pub fn set_advanced(on: bool) {
     ADVANCED.with(|a| a.set(on));
 }
@@ -1231,7 +1231,7 @@ pub fn advanced() -> bool {
     ADVANCED.with(std::cell::Cell::get)
 }
 
-/// The status chip: icon and label (FEAT-0051 R-1). Plain: «Completed» for every operation that
+/// The status chip: icon and label (R-1). Plain: «Completed» for every operation that
 /// went through — InstantLock, ChainLock, in a block, proved by Platform. Advanced: the Dash term
 /// in Latin letters (InstantLock, ChainLock). That evolite checked it is the seal beside it
 /// ([`checked`]), not a status; [`proof_hint`] says what the status means.
@@ -1255,7 +1255,7 @@ pub fn proof(p: Proof) -> (&'static str, &'static str) {
     }
 }
 
-/// FEAT-0051 R-2: evolite checked it itself — a Platform proof, or a Core InstantLock or ChainLock
+/// R-2: evolite checked it itself — a Platform proof, or a Core InstantLock or ChainLock
 /// whose BLS signature it checked. Not an InstantLock still to be checked again, a payment only
 /// in a block, pending, being sent or not confirmed: the seal is not beside those.
 pub fn checked(p: Proof) -> bool {
@@ -1333,7 +1333,7 @@ pub fn proof_hint(p: Proof) -> &'static str {
             tr!("In the mempool: the network has the payment, but it is not confirmed yet.")
         }
         Proof::Sending => tr!("The payment was handed to the network; its answer is awaited."),
-        // FEAT-0046 R-3: not «do not send it again» — the card offers to broadcast it again.
+        // R-3: not «do not send it again» — the card offers to broadcast it again.
         Proof::Unconfirmed => crate::screens::activity_resend::LONG_UNCONFIRMED,
     }
 }
@@ -1351,7 +1351,7 @@ pub fn key_level(level: KeyLevel) -> &'static str {
 pub const NAME_SLOW_AFTER: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// What stands under a name while the core has not answered: «Checking», then, when the answer
-/// is long in coming, that it is the network and the name will still appear (BUG-87).
+/// is long in coming, that it is the network and the name will still appear.
 pub fn name_waiting(asked_at: Option<std::time::Instant>) -> &'static str {
     if asked_at.is_some_and(|at| at.elapsed() >= NAME_SLOW_AFTER) {
         tr!(
@@ -1380,7 +1380,7 @@ pub fn name_problem(e: &CoreError) -> (String, bool) {
 
 /// What went wrong, in words a person reads: never the core's debug form. The words of the
 /// network or a library behind a failure are for [`error_details`], not this line.
-/// A payment from «Mixed» refused for its excess (FEAT-0030 AC-A12, АРХ-9а), in the analyst's
+/// A payment from «Mixed» refused for its excess (AC-A12, АРХ-9а), in the analyst's
 /// words: too large, with an amount that has none; or changed since the review, to confirm again.
 pub fn mixed_excess_words(
     excess: evolite_api::Duffs,
@@ -1421,7 +1421,7 @@ pub fn error_text(e: &CoreError) -> String {
         },
         CoreError::NotEnough => tr!("not enough funds for the amount and the fee").into(),
         CoreError::TokenPriceGrew => tr!("the price changed: nothing was taken").into(),
-        // BUG-175, the analyst's words: no promise that evolite read them again.
+        // The analyst's words: no promise that evolite read them again.
         CoreError::KeysChanged => {
             tr!("this identity's keys were changed in another app or on another device — try again")
                 .into()
@@ -1438,11 +1438,11 @@ pub fn error_text(e: &CoreError) -> String {
             .trim_end_matches('.')
             .to_owned(),
         CoreError::MixedExcess { excess, suggested } => mixed_excess_words(*excess, *suggested),
-        // FEAT-0070 R-4: a masternode's collateral chosen without the warning.
+        // R-4: a masternode's collateral chosen without the warning.
         CoreError::CollateralChosen => {
             tr!("This coin is a masternode's collateral: spending it stops the node").into()
         }
-        // FEAT-0021: a claim on a contested name refused before anything was sent.
+        // A claim on a contested name refused before anything was sent.
         CoreError::ContestFundChanged { fund } => {
             crate::screens::identity::contest::fund_changed(*fund)
         }
@@ -1450,12 +1450,12 @@ pub fn error_text(e: &CoreError) -> String {
             crate::screens::identity::contest::unavailable(*check).into()
         }
         CoreError::Failed(why) => failure(why).into(),
-        // BUG-205: not «failed» — it may have gone through.
+        // Not «failed» — it may have gone through.
         CoreError::Unclear => tr!(
             "Could not find out whether the operation went through — look again before repeating it"
         )
         .into(),
-        // BUG-205 r2 S1: something went through, not proved which.
+        // S1: something went through, not proved which.
         CoreError::UnclearWhich => tr!(
             "An operation with this token went through, but it is not clear which — check History and the balance before repeating"
         )
@@ -1467,7 +1467,7 @@ pub fn error_text(e: &CoreError) -> String {
 fn failure(why: &str) -> &'static str {
     let why = why.to_lowercase();
     let any = |words: &[&str]| words.iter().any(|w| why.contains(w));
-    // The notes file on this computer (FEAT-0003): a disk's failure, not the network's.
+    // The notes file on this computer: a disk's failure, not the network's.
     if any(&["notes.enc"]) {
         return if any(&["storage_full"]) {
             tr!("there is no space left on the disk")
@@ -1475,7 +1475,7 @@ fn failure(why: &str) -> &'static str {
             tr!("the notes file could not be written on this computer")
         };
     }
-    // The same transition is still in the network's cache of seen ones (BUG-7): no verdict.
+    // The same transition is still in the network's cache of seen ones: no verdict.
     if any(&["already exists in cache", "already in mempool"]) {
         return tr!("the network still holds the earlier attempt — try again in a few minutes");
     }
@@ -1544,7 +1544,7 @@ pub fn coins_known(stage: SyncStage) -> bool {
     matches!(stage, SyncStage::ChainLock | SyncStage::Done)
 }
 
-/// BUG-248: the snapshot as the screens see it while the sync has not read Core and Platform
+/// The snapshot as the screens see it while the sync has not read Core and Platform
 /// yet ([`coins_known`]: past the Platform stage). An operation with DASH locked on Core for it
 /// — making an identity, a top-up, a funding of the Platform address, a shielding — may well
 /// have landed meanwhile; its plate would scare and could be untrue, so the screens get it only
@@ -1587,7 +1587,7 @@ pub const WAIT_FOR_SYNC: &str =
 
 /// The running stage and, when the core can count it, how far it is: «Block headers · 47 %»,
 /// or just «Masternode lists» — a stage with nothing to count says no number, neither 0 nor
-/// 100 % (BUG-60, BUG-61).
+/// 100 %.
 pub fn sync_title(sync: &evolite_api::SyncInfo) -> String {
     let stage = sync_stage(sync.stage);
     match sync.progress {
@@ -1611,7 +1611,7 @@ pub fn sync_stage(stage: SyncStage) -> &'static str {
     }
 }
 
-/// A sync stage's short name, for the sidebar's card only (BUG-155, the analyst): it fits the
+/// A sync stage's short name, for the sidebar's card only (the analyst): it fits the
 /// card's 156 px column in every language, never cut. The tooltip, the reader and the sign-in's
 /// sync screen keep [`sync_stage`].
 pub fn sync_short(stage: SyncStage) -> &'static str {
@@ -1622,7 +1622,7 @@ pub fn sync_short(stage: SyncStage) -> &'static str {
         SyncStage::Quorums => tr!("Masternode quorums"),
         SyncStage::Filters => tr!("Block filters"),
         SyncStage::Transactions => tr!("Your transactions"),
-        // What is checked now, as the other stages (the designer, BUG-155 r1): not translated,
+        // What is checked now, as the other stages (the designer): not translated,
         // the works in the card's second line.
         SyncStage::Platform => "Platform",
         // Not translated (the analyst).
@@ -1641,9 +1641,9 @@ mod tests {
     use super::*;
     use chrono::Duration;
 
-    /// BUG-189: a time still to come — the end of a vote, of the window to join — is its time,
+    /// A time still to come — the end of a vote, of the window to join — is its time,
     /// never «just now»; within a minute either way it is.
-    /// BUG-261 A4: a contact paid from «Mixed» reads «Sent to @alice · from mixed coins»; the same
+    /// A4: a contact paid from «Mixed» reads «Sent to @alice · from mixed coins»; the same
     /// contact paid from Core keeps «Sent @alice». The name comes from the paid address
     /// (`contact-addresses.json`), so a line read from the store after a restart reads the same.
     #[test]
@@ -1690,7 +1690,7 @@ mod tests {
         );
     }
 
-    /// BUG-189: a sentence with a date in it is in the interface language whole: the date,
+    /// A sentence with a date in it is in the interface language whole: the date,
     /// in that language already, no longer keeps the sentence from its key («Result about …»
     /// stayed English in N3, N5 and the Overview notice).
     #[test]
@@ -1714,7 +1714,7 @@ mod tests {
     }
 
     /// A name's read cut off at its limit, in the core's words: what the person reads is that
-    /// the network did not answer, and it is not a mistake in the name (BUG-87).
+    /// the network did not answer, and it is not a mistake in the name.
     #[test]
     fn a_name_read_cut_off_says_the_network_did_not_answer_in_time() {
         let (line, can_fix) = name_problem(&CoreError::Failed("timed out".into()));
@@ -1766,7 +1766,7 @@ mod tests {
         );
     }
 
-    /// BUG-47: an operation without a time (a note found in the pool, `at = 0`) is said to have
+    /// An operation without a time (a note found in the pool, `at = 0`) is said to have
     /// none — in the row, the card and the day header — never 1 January 1970.
     #[test]
     fn no_time_is_said_in_words_not_as_1970() {
@@ -1784,7 +1784,7 @@ mod tests {
         assert!(!when(now.timestamp() - 3600 * 24 * 40, now).contains("unknown"));
     }
 
-    /// FEAT-0035: where two addresses differ — in the middle, at the ends, in several places;
+    /// Where two addresses differ — in the middle, at the ends, in several places;
     /// another length marks the whole address.
     #[test]
     fn where_two_addresses_differ() {
@@ -1904,7 +1904,7 @@ mod tests {
         assert_eq!(error_details(&CoreError::Failed("  ".into())), None);
     }
 
-    /// BUG-7: the texts of platform-wallet's asset-lock errors (`error.rs` at 575d961) get
+    /// The texts of platform-wallet's asset-lock errors (`error.rs` at 575d961) get
     /// their own words, not "the network or Platform returned an error".
     #[test]
     fn tells_asset_lock_failures_apart() {
@@ -1928,7 +1928,7 @@ mod tests {
         );
     }
 
-    /// BUG-77: a Core balance checked earlier says when — today by the time, yesterday so,
+    /// A Core balance checked earlier says when — today by the time, yesterday so,
     /// earlier by the date and the time; one never checked says so; one checked now says
     /// nothing.
     #[test]
@@ -2004,7 +2004,7 @@ mod lock_tests {
         }
     }
 
-    /// QA pass 21 (3): a transfer from the Platform addresses to another of the wallet's own is
+    /// (3): a transfer from the Platform addresses to another of the wallet's own is
     /// named as one between own addresses; to someone else it stays «Sent».
     #[test]
     fn a_transfer_between_own_platform_addresses_is_named_so() {
@@ -2020,7 +2020,7 @@ mod lock_tests {
         assert_eq!(activity_title(&line), "Sent from the Platform address");
     }
 
-    /// BUG-320: out of the pool into an identity of ours is named as from Core — a creation or a
+    /// Out of the pool into an identity of ours is named as from Core — a creation or a
     /// top-up, with the identity — not «Sent privately»; one without a name by its id, whole.
     #[test]
     fn into_an_identity_from_the_pool_is_named() {
@@ -2039,13 +2039,13 @@ mod lock_tests {
         let id = "G1cA8rd3Ux7pQfAbCdEfkV2mkezP";
         assert_eq!(
             activity_title(&line(id, true)),
-            // FEAT-0051 R-5: the id whole; the row shortens it to its room.
+            // R-5: the id whole; the row shortens it to its room.
             format!("Creation of the identity {id} from the pool")
         );
         assert_eq!(activity_icon(&line("@kestrel7", true)), "top-up");
     }
 
-    /// FEAT-0038 R-15: «Sold “{model}” no. {n} · @{name}»; without the number, or the model,
+    /// R-15: «Sold “{model}” no. {n} · @{name}»; without the number, or the model,
     /// when the instance was deleted after the sale; a buyer without a name by its whole id.
     #[test]
     fn a_sale_is_named_with_what_is_known() {
@@ -2071,11 +2071,11 @@ mod lock_tests {
         );
         assert_eq!(sold(None, None, "@alice"), "Sold an NFT · @alice");
         let id = "7Yowk46VwwHqmD5yZyyygggh937aP6h2UW7aQWBdWpM5";
-        // FEAT-0051 R-5: whole in the title; the line shortens it to its room.
+        // R-5: whole in the title; the line shortens it to its room.
         assert!(sold(None, None, id).contains(id), "a long id is whole");
     }
 
-    /// R-3а, BUG-57: the chip names Core for every lock not known to be added; only a lock not
+    /// R-3а,: the chip names Core for every lock not known to be added; only a lock not
     /// added is red and can be continued; the others are said calmly.
     #[test]
     fn every_lock_not_added_names_core_and_only_one_is_red() {
@@ -2103,7 +2103,7 @@ mod lock_tests {
         }
     }
 
-    /// BUG-118 (2): a date and its time, and a list of word numbers, are joined by the
+    /// (2): A date and its time, and a list of word numbers, are joined by the
     /// language's own comma — «،» in Arabic. Every other language keeps exactly what it had:
     /// «, » (the kickoff's condition, all 15 languages checked).
     #[test]
@@ -2130,7 +2130,7 @@ mod lock_tests {
         }
     }
 
-    /// FEAT-0051 R-1 (AC-A1, the pure half): plain — «Completed» for every operation that went
+    /// R-1 (AC-A1, the pure half): plain — «Completed» for every operation that went
     /// through; advanced — the Dash terms in Latin letters; the rest the same in both.
     #[test]
     fn a_status_says_completed_in_plain_words_and_its_term_for_advanced_users() {
@@ -2165,7 +2165,7 @@ mod lock_tests {
         super::set_advanced(false);
     }
 
-    /// FEAT-0051 R-2 (AC-A2, the pure half): the seal beside Proved, InstantLock and ChainLock
+    /// R-2 (AC-A2, the pure half): the seal beside Proved, InstantLock and ChainLock
     /// only — not an InstantLock still to be checked again, not a block without ChainLock — and
     /// its hint by mode: Platform's answer, Core's signature, or what exactly was checked.
     #[test]

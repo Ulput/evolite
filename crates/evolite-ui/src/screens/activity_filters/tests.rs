@@ -235,7 +235,7 @@ fn the_filters_go_together() {
     assert_eq!(none.chips().len(), 2);
 }
 
-/// Review r1 should 1: each layer pill keeps a line that moves any of its balances, and
+/// Each layer pill keeps a line that moves any of its balances, and
 /// «Platform» is identities and Platform addresses both (the coordinator's decision): a
 /// contact request only touches the identity, a payment to the Platform address only the
 /// address. «Identity» leaves the transfer to the Platform address (AC-A2); «Core» keeps a
@@ -307,7 +307,7 @@ fn each_layer_pill_keeps_what_moves_any_of_its_balances() {
             POOL,
             Flow::In,
         ),
-        // FEAT-0030: a mixing round stays in «Mixed»; the preparation moves Core into it.
+        // A mixing round stays in «Mixed»; the preparation moves Core into it.
         line(
             ActivityKind::Mixing { fee: 0 },
             t,
@@ -333,7 +333,7 @@ fn each_layer_pill_keeps_what_moves_any_of_its_balances() {
         (3, vec![1, 2, 3, 4, 5]),
         (4, vec![5, 6]),
         (5, vec![1, 3, 5]),
-        // FEAT-0019 T-1: «Tokens» keeps only the lines of tokens; none here.
+        // T-1: «Tokens» keeps only the lines of tokens; none here.
         (6, vec![]),
     ] {
         let f = Filters {
@@ -429,7 +429,7 @@ fn the_export_of_the_shown_lines_has_as_many_rows() {
     assert_eq!(some.lines().next(), all.lines().next(), "the same columns");
 }
 
-/// FEAT-0056 (the architect's class test, UI half): a payment to three whose second recipient
+/// (The architect's class test, UI half): a payment to three whose second recipient
 /// is a contact, as History has it named — found by the contact's name and by any recipient's
 /// address, counted among the contact's payments, three rows in CSV, titled by the count.
 /// Mutant «only `to`» (the search, the contact's payments) → red.
@@ -479,9 +479,9 @@ fn a_payment_to_several_is_found_and_counted_by_any_recipient() {
     assert_eq!(crate::csv_export::lines([&act], &own), 3);
 }
 
-/// FEAT-0057 П7, A7.5 (А-3): an IntoMixing, a CoinJoin round and a payment — at «All» the totals
+/// П7, A7.5 (А-3): an IntoMixing, a CoinJoin round and a payment — at «All» the totals
 /// are the wallet's change (only the fees of the moves between its own places go), at «Core»
-/// Core's (the whole IntoMixing goes: the mixed coins are not Core's, BUG-121).
+/// Core's (the whole IntoMixing goes: the mixed coins are not Core's).
 #[test]
 fn the_totals_are_the_balance_s_change() {
     let mut into = line(
@@ -523,7 +523,7 @@ fn the_totals_are_the_balance_s_change() {
     assert_eq!(t.came - t.went, 2_000 - 1_010, "Core's change");
 }
 
-/// FEAT-0057 П7, A7.2–A7.3 (R-7.2): a pending line is not added — only counted; a send's fee is
+/// П7, A7.2–A7.3 (R-7.2): a pending line is not added — only counted; a send's fee is
 /// in its amount; «Tokens» has no DASH totals.
 #[test]
 fn pending_lines_are_counted_apart() {
@@ -610,8 +610,8 @@ fn a_move_counts_by_the_side_of_the_place_chosen() {
     assert_eq!(t.went, 100_226 - 99_000, "All: Core's fee and Platform's");
 }
 
-/// FEAT-0057 П7 r1 Must: what is not known is never added silently — a write whose cost is not
-/// known (BUG-176) and, at «All», a move whose Core fee is not known count in `went_estimated`.
+/// П7 Must: what is not known is never added silently — a write whose cost is not
+/// known and, at «All», a move whose Core fee is not known count in `went_estimated`.
 #[test]
 fn what_is_not_known_is_counted_as_an_estimate() {
     let mut write = line(

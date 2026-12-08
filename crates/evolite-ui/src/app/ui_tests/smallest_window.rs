@@ -1,4 +1,4 @@
-//! BUG-249: at the smallest window the app allows (800×440), in English, Russian, Japanese,
+//! At the smallest window the app allows (800×440), in English, Russian, Japanese,
 //! German and Arabic (whose lines wrap differently), every preset fits the window's width, and
 //! an open dialog either keeps a scrollable part of at least [`MIN_MIDDLE`] or has its summary
 //! and footer in the window.
@@ -15,7 +15,7 @@ const SMALLEST: [f32; 2] = [800.0, 440.0];
 /// Every dialog built with `Dialog::summary`, by the id written in its code, and whether it
 /// spends (a spend's row of buttons or password field). Each must be seen by the presets with its
 /// summary, spending where it spends; and the code holds no other
-/// (`the_summary_dialogs_are_all_listed`). BUG-249 r3, the architect.
+/// (`the_summary_dialogs_are_all_listed`)., the architect.
 const SUMMARY_DIALOGS: [(&str, bool); 32] = [
     ("accept-contact", true),
     ("add-contact", true),
@@ -24,7 +24,7 @@ const SUMMARY_DIALOGS: [(&str, bool); 32] = [
     ("app-disconnect", true),
     ("contest", true),
     ("create-identity-confirm", true),
-    // FEAT-0048: «Create privately», from the pool.
+    // «Create privately», from the pool.
     ("create-identity-pool", true),
     // Its password is the wallet's own, not a spend's: it deletes, it pays nothing.
     ("delete-wallet", false),
@@ -35,10 +35,10 @@ const SUMMARY_DIALOGS: [(&str, bool); 32] = [
     ("key-change", true),
     ("resend", true),
     ("send-confirm", true),
-    // FEAT-0056: a payment to several.
+    // A payment to several.
     ("send-many-confirm", true),
     ("shield-dialog", true),
-    // FEAT-0048 UC-4 «Shield again»: a refused identity's money back into the pool.
+    // UC-4 «Shield again»: a refused identity's money back into the pool.
     ("shield-refund", true),
     ("token-buy", true),
     ("token-claim", true),
@@ -46,14 +46,14 @@ const SUMMARY_DIALOGS: [(&str, bool); 32] = [
     ("token-send", true),
     ("top-up", true),
     ("unshield-dialog", true),
-    // FEAT-0038 W3 «Check the collection».
+    // W3 «Check the collection».
     ("workshop-check-collection", true),
-    // FEAT-0038 W5 «Check the model».
+    // W5 «Check the model».
     ("workshop-check-model", true),
-    // FEAT-0038 W8 «Give» (and «Continue» of a gift) and «Issue more» (and of an issue).
+    // W8 «Give» (and «Continue» of a gift) and «Issue more» (and of an issue).
     ("workshop-give", true),
     ("workshop-issue", true),
-    // FEAT-0038 W9 «Put up for sale», «Change the price», «Take off sale».
+    // W9 «Put up for sale», «Change the price», «Take off sale».
     ("workshop-sell", true),
     ("workshop-reprice", true),
     ("workshop-unprice", true),
@@ -69,7 +69,7 @@ pub(super) fn shown(kit: &Kit) -> Shown {
 /// Frames, with `edit` before each, until the dialog shown (its id, whether it spends, its
 /// summary) and the demo core's snapshot have not changed for a while: what comes after the
 /// first frames — a dialog opened, or a spend's row drawn, on the core's answer (≈0.6 s in the
-/// demo) — is in by then (the architect, BUG-249 r3: the top-up got past 6 frames).
+/// demo) — is in by then (the architect,: the top-up got past 6 frames).
 fn quiet(kit: &mut Kit, edit: impl Fn(&mut App)) {
     const QUIET: std::time::Duration = std::time::Duration::from_millis(300);
     const MOST: std::time::Duration = std::time::Duration::from_secs(5);
@@ -276,7 +276,7 @@ fn every_preset_fits_the_smallest_window_ar() {
     sweep_smallest(LANGUAGES[4]);
 }
 
-/// BUG-249 r3 (QA: the identity top-up signed on a first press with its total out of sight):
+/// (QA: the identity top-up signed on a first press with its total out of sight):
 /// every dialog that spends — a spend's row of buttons or its password field drawn in it — has
 /// its summary, so its primary never acts on a total not seen. «Password for every send» is on,
 /// so that every spend's password field is drawn.
@@ -341,7 +341,7 @@ fn every_dialog_that_spends_has_its_summary() {
 }
 
 /// The list above is the code's: every dialog built with its summary in the screens has its id
-/// there, and the list holds no id the code has not (BUG-249 r3).
+/// there, and the list holds no id the code has not.
 #[test]
 fn the_summary_dialogs_are_all_listed() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -396,7 +396,7 @@ fn the_summary_dialogs_are_all_listed() {
     );
 }
 
-/// BUG-255 (1): «Send» at 1024 pt with the «Fee» row (FEAT-0040, a custom rate): the form and
+/// (1): «Send» at 1024 pt with the «Fee» row (a custom rate): the form and
 /// «Summary» beside it stay inside the window in every language swept — the rate's field
 /// leaves room for its unit.
 #[test]
@@ -423,7 +423,7 @@ fn send_with_a_custom_fee_fits_at_1024() {
     }
 }
 
-/// BUG-258: the Workshop's presets, at the medium window (the rail, under 1280 wide).
+/// The Workshop's presets, at the medium window (the rail, under 1280 wide).
 const WORKSHOP: [&str; 15] = [
     "workshop",
     "workshop-new",
@@ -443,7 +443,7 @@ const WORKSHOP: [&str; 15] = [
 ];
 
 /// Painted words cut by their clip (a single line wider than its card or column) or drawn over
-/// other words (BUG-258: the identity chips over «Credits @…», a summary's label over its sum).
+/// other words (: the identity chips over «Credits @…», a summary's label over its sum).
 /// Horizontal clipping only: a scrolled page clips its words at the top and bottom by design.
 /// Words in a text field are left out: a long entry scrolls inside its field.
 /// A text, its row's ink, its clip, its layer (how many fills over the whole window were
@@ -535,7 +535,7 @@ pub(super) fn text_trouble(kit: &Kit) -> Vec<String> {
             wrong.push(format!("cut: «{text}» at {r:?} in {clip:?}"));
         }
     }
-    // BUG-277: words of the page over a picture of the same layer — a picture's own words (its
+    // Words of the page over a picture of the same layer — a picture's own words (its
     // stand-in, «loading», «could not show») are clipped to it, and words on a ground of their
     // own painted over the picture (the «×N» badge, a tooltip) are read on that ground.
     for (picture, picture_clip, layer, p_at) in &pictures {
@@ -590,7 +590,7 @@ fn nodes_below(kit: &Kit, window: egui::Rect) -> Vec<(String, egui::Rect)> {
         .collect()
 }
 
-/// BUG-277 (TEAM.md §8d-2): widgets of the page below the window that the wheel does not bring
+/// (TEAM.md §8d-2): widgets of the page below the window that the wheel does not bring
 /// into it — a page that does not scroll. Turns the wheel down over the page's middle, so it
 /// leaves the page scrolled to its end. Not with a dialog open: its page is dimmed under it.
 fn below_the_edge(kit: &mut Kit) -> Vec<String> {
@@ -730,7 +730,7 @@ fn uncovered_beside(kit: &Kit, window: egui::Rect, at: egui::Pos2) -> Option<egu
 /// The medium window: the rail layout, under 1280 wide — its ends and a middle.
 const WORKSHOP_WIDTHS: [f32; 3] = [1024.0, 1150.0, 1279.0];
 
-/// [`WORKSHOP_WIDTHS`] and (BUG-277)
+/// [`WORKSHOP_WIDTHS`] and
 /// the narrow window and the wide one beside them, 800 × 440 as QA saw it.
 const WORKSHOP_SIZES: [(f32, f32); 5] = [
     (800.0, 440.0),
@@ -792,7 +792,7 @@ fn workshop_at_1024(lang: &str) {
     assert!(wrong.is_empty(), "{lang}:\n{}", wrong.join("\n"));
 }
 
-/// BUG-258 and the customer's «on the medium screen the text is cut, not wrapped»: no Workshop
+/// The customer's «on the medium screen the text is cut, not wrapped»: no Workshop
 /// screen at 1024 × 768 cuts its words or draws them over each other.
 #[test]
 fn the_workshop_wraps_at_1024_en() {
@@ -819,7 +819,7 @@ fn the_workshop_wraps_at_1024_ar() {
     workshop_at_1024("ar");
 }
 
-/// BUG-277: the model's page scrolls to its end — «Recent» under an 800 × 440 window comes into
+/// The model's page scrolls to its end — «Recent» under an 800 × 440 window comes into
 /// it with the wheel, the picture and the words beside it apart.
 #[test]
 fn the_model_page_scrolls_to_recent() {
@@ -1319,7 +1319,7 @@ fn wheel_page(preset: &str) -> bool {
             )
 }
 
-/// TEAM.md §8d-2 (the class of BUG-258): every preset at every sweep size, words cut by their
+/// TEAM.md §8d-2 (the class of): every preset at every sweep size, words cut by their
 /// region or drawn over others — one line each.
 fn every_preset_text(lang: &str) -> Vec<String> {
     let mut wrong = Vec::new();
@@ -1385,7 +1385,7 @@ fn no_text_trouble(lang: &str) {
     assert!(wrong.is_empty(), "{lang}:\n{}", wrong.join("\n"));
 }
 
-/// BUG-270 (uk at 1024: «Налаштуванн / я»): painted words broken across two lines — a row that
+/// (Uk at 1024: «Налаштуванн / я»): painted words broken across two lines — a row that
 /// ends with a letter and the next that starts with one, where the text has no space or hyphen
 /// between them. Monospace text (addresses, ids) breaks anywhere by design and is left out, as
 /// are words in a text field.
@@ -1464,7 +1464,7 @@ pub(super) fn fresh_wrap_1024(preset: &str, lang: &str, wrong: &mut Vec<String>)
     check_wrap_1024(&kit, preset, wrong);
 }
 
-/// BUG-270, the whole class (TEAM.md §8d, 2): no screen a preset opens, at 1024 × 768, breaks a
+/// The whole class (TEAM.md §8d, 2): no screen a preset opens, at 1024 × 768, breaks a
 /// word across two lines — a title too wide for its column is drawn smaller, a sentence wraps
 /// between its words.
 fn no_word_broken_at_1024(lang: &str) {
@@ -1495,7 +1495,7 @@ fn no_word_is_broken_across_lines_at_1024_de() {
     no_word_broken_at_1024("de");
 }
 
-/// BUG-265 (TEAM.md §8d, a hard preset): the 10 long-named identities on every screen that shows
+/// (TEAM.md §8d, a hard preset): the 10 long-named identities on every screen that shows
 /// them — Identity, Tokens, Collection, the Workshop — at every width: no words cut or drawn over
 /// others (the chips over «Credits @…», QA 14), no page wider than the window.
 const LONG_IDENTITIES: [&str; 4] = crate::app::dev::LONG_IDENTITIES;
@@ -1569,7 +1569,7 @@ fn long_identities_at_every_width(lang: &str) {
             for w in text_trouble(&kit).into_iter().chain(too_wide(&kit)) {
                 wrong.push(format!("{preset} @{size:?}: {w}"));
             }
-            // FEAT-0057 П1 (A1.6): the list open too.
+            // П1 (A1.6): the list open too.
             super::identity_picker::open_list(&mut kit);
             wait_for_identity_layout(&mut kit, preset, size, true);
             for w in text_trouble(&kit).into_iter().chain(too_wide(&kit)) {
@@ -1581,7 +1581,7 @@ fn long_identities_at_every_width(lang: &str) {
 }
 
 /// TEAM.md §8d-2: no preset, at 800, 1024, 1280 or 1920 wide, cuts its words or draws them
-/// over each other — the whole class of BUG-255/258, one test a language. ≈ 6.5 min each:
+/// over each other — the whole class of /258, one test a language. ≈ 6.5 min each:
 /// ignored, so the fast step and LIGHT skip them openly, and run in the full check's step t
 /// (`-- --ignored no_preset_cuts_or_overlaps_words`; architect, 2026-11-22).
 #[test]
@@ -1639,7 +1639,7 @@ fn long_identities_fit_at_every_width_ar() {
     long_identities_at_every_width("ar");
 }
 
-/// TECH-bug-prevention (г), TEAM.md §8d-3 (a hard preset): 300 coins, part of them in the CoinJoin
+/// (Г), TEAM.md §8d-3 (a hard preset): 300 coins, part of them in the CoinJoin
 /// account at different rounds, on «Coins» (the dialog, 40 ticked over many addresses), on Send
 /// (40 chosen) and on the Overview — at every sweep size: the coins all come, and no words are cut,
 /// drawn over others or past the window.
@@ -1676,7 +1676,7 @@ fn many_coins_fit_at_every_width_ru() {
     many_coins_at_every_width("ru");
 }
 
-/// TECH-bug-prevention (г): the many-coins presets are what they say — 300 coins, the CoinJoin
+/// (Г): the many-coins presets are what they say — 300 coins, the CoinJoin
 /// account's part among them at 0 to 3 of 4 rounds, 40 chosen on Send; the Overview's balances
 /// made of them.
 #[test]
@@ -1718,7 +1718,7 @@ fn the_many_coins_presets_hold_many_coins() {
     assert!(w.balances.mixed.is_some_and(|m| m.unfinished > 0));
 }
 
-/// FEAT-0054 r1 Must 3: a group tile whose picture waits for «Show» (an issuer not trusted, a
+/// A group tile whose picture waits for «Show» (an issuer not trusted, a
 /// source not chosen) keeps «Picture from …» and «Show» under its «×N», never drawn over it — at
 /// the medium widths, in every language of the check.
 fn untrusted_groups_at_medium_widths(lang: &str) {

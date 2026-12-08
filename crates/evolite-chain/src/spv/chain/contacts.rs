@@ -828,7 +828,7 @@ fn profile_exists(error: &str) -> bool {
 mod sent_request_tests {
     use super::*;
 
-    /// Review condition 1: our requests to a contact come in any order (no
+    /// Condition 1: our requests to a contact come in any order (no
     /// index orders them by date); a request with our key now is found wherever it is, and the
     /// versions are used up when any of them is at the last one.
     #[test]

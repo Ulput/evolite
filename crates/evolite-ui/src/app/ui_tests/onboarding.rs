@@ -13,7 +13,7 @@ fn under_the_word(kit: &Kit) -> f32 {
     gap(field, button(kit, "Delete from the computer").rect())
 }
 
-/// BUG-39 №13: the deletion dialog gets shorter — «Forgot the password?» has no password field
+/// №13: The deletion dialog gets shorter — «Forgot the password?» has no password field
 /// (the dialog remembers its last size) — and its buttons still follow the «delete» field, with
 /// no empty space between them.
 #[test]
@@ -35,7 +35,7 @@ fn a_shorter_deletion_dialog_has_no_gap_under_the_word() {
     );
 }
 
-/// BUG-43: adding a wallet, the onboarding's steps have one way back at the top left — its own
+/// Adding a wallet, the onboarding's steps have one way back at the top left — its own
 /// «‹ Back» — not «Back to “…”» drawn over it.
 #[test]
 fn adding_a_wallet_the_password_step_has_one_way_back() {
@@ -78,7 +78,7 @@ fn the_first_run_mode_preset_shows_the_question() {
     );
 }
 
-/// BUG-362: «Simple mode» and «Advanced mode» are one width — the column's, not their words' —
+/// «Simple mode» and «Advanced mode» are one width — the column's, not their words' —
 /// at 1280, 1024 and 800, and in German at 800 the longer card stays in the window (its words
 /// wrap). Mutant: each card as wide as its words → red.
 #[test]
@@ -116,7 +116,7 @@ fn the_mode_cards_are_one_width_and_fit_the_window() {
     }
 }
 
-/// FEAT-0050 A1 (UC-1): the very first run — no wallet here or on the other network — asks
+/// A1 (UC-1): the very first run — no wallet here or on the other network — asks
 /// «What suits you better?» before «Create / Restore»; «Continue» keeps the choice (Simple unless
 /// Advanced is picked) and the Welcome's ways in follow; it is not asked again.
 #[test]
@@ -156,7 +156,7 @@ fn the_first_run_asks_the_mode_once() {
     }
 }
 
-/// BUG-255 (3), as BUG-270 made `segmented`: the phrase-length radio buttons on «Create» and
+/// (3), As made `segmented`: the phrase-length radio buttons on «Create» and
 /// «Restore» are named in the interface language for a screen reader — in Russian «12 слов» and
 /// «24 слова», never «12 words». Mutant: the raw key as the name → red.
 #[test]

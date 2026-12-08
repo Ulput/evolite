@@ -15,7 +15,7 @@ path = "src/main.rs"
 name = "evolite-renderer"
 path = "src/renderer.rs"
 
-# SEC-10: AppKit wants its windows made on the main thread, which libtest does not give.
+# AppKit wants its windows made on the main thread, which libtest does not give.
 [[test]]
 name = "macos_capture"
 harness = false
@@ -52,14 +52,14 @@ egui = "0.36"
 egui_extras = { version = "0.36", features = ["svg"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# PNG for the app icon and NFT art; JPEG and BMP for a QR picture from a file or a drop (FEAT-0006).
+# PNG for the app icon and NFT art; JPEG and BMP for a QR picture from a file or a drop.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
-# QR codes from a picture (FEAT-0006): pure Rust, fed our own grey picture, so without `image`.
+# QR codes from a picture: pure Rust, fed our own grey picture, so without `image`.
 rqrr = { version = "0.11", default-features = false }
 # The "Choose a picture…" dialog: IFileOpenDialog on Windows, NSOpenPanel on macOS; the portal on Linux.
 rfd = { version = "0.17", default-features = false }
 qrcode = { version = "0.14", default-features = false }
-# `image-data`: a QR picture from the clipboard (FEAT-0006); `wayland-data-control`: the same on Wayland.
+# `image-data`: a QR picture from the clipboard; `wayland-data-control`: the same on Wayland.
 arboard = { version = "3", default-features = false, features = ["image-data", "wayland-data-control"] }
 sha2 = { version = "0.10", default-features = false }
 chrono = "0.4.45"
@@ -80,7 +80,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globali
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# SEC-10: the window's sharing type while the phrase or a key is shown (the same objc2-app-kit
+# The window's sharing type while the phrase or a key is shown (the same objc2-app-kit
 # as rfd's, already in the tree).
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow"] }
 
@@ -94,11 +94,11 @@ resvg = { version = "0.45", default-features = false }
 # widgets found through AccessKit (docs/architecture/kittest.md). No image snapshots: neither the
 # `snapshot` nor the `wgpu` feature.
 egui_kittest = { version = "0.36.2", default-features = false, features = ["eframe"] }
-# SEC-8: egui's memory as eframe writes it to `app.ron` (the same ron as eframe's, already locked).
+# egui's memory as eframe writes it to `app.ron` (the same ron as eframe's, already locked).
 ron = "0.12"
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-# SEC-10: `tests/macos_capture.rs` makes a window of its own (all already in the tree).
+# `tests/macos_capture.rs` makes a window of its own (all already in the tree).
 objc2 = "0.6.5"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSGeometry", "objc2-core-foundation"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSGraphics", "NSResponder", "NSView", "NSWindow"] }

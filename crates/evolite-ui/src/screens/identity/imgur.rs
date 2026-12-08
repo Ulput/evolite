@@ -1,4 +1,4 @@
-//! FEAT-0018: Imgur as an example of where to put a profile picture. evolite uploads nothing
+//! Imgur as an example of where to put a profile picture. evolite uploads nothing
 //! (R-1): the hint opens Imgur's upload page in the browser on a click, and a link typed into
 //! «Picture link» that points at an Imgur page rather than at the picture gets a warning (R-4)
 //! and, where the picture's own address follows from it, «Use the direct link» (АРХ-6).

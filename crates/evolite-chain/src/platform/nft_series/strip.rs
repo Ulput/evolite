@@ -48,7 +48,7 @@ pub fn strip_metadata(bytes: &[u8]) -> Result<Stripped, Unreadable> {
 /// A big-endian u16 at `at`, inside `b`.
 #[allow(
     clippy::indexing_slicing,
-    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
 )]
 fn be16(b: &[u8], at: usize) -> Result<usize, Unreadable> {
     b.get(at..at + 2)
@@ -58,7 +58,7 @@ fn be16(b: &[u8], at: usize) -> Result<usize, Unreadable> {
 
 #[allow(
     clippy::indexing_slicing,
-    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
 )]
 fn be32(b: &[u8], at: usize) -> Result<usize, Unreadable> {
     b.get(at..at + 4)
@@ -68,7 +68,7 @@ fn be32(b: &[u8], at: usize) -> Result<usize, Unreadable> {
 
 #[allow(
     clippy::indexing_slicing,
-    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
 )]
 fn le32(b: &[u8], at: usize) -> Result<usize, Unreadable> {
     b.get(at..at + 4)
@@ -90,7 +90,7 @@ fn span(b: &[u8], from: usize, len: usize) -> Result<&[u8], Unreadable> {
 /// by looking for FF D9: in scan data FF 00 is a stuffed byte and FF D0…D7 are restarts.
 #[allow(
     clippy::indexing_slicing,
-    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
 )]
 fn jpeg(b: &[u8]) -> Result<Vec<u8>, Unreadable> {
     let mut out = Vec::with_capacity(b.len());
@@ -206,7 +206,7 @@ fn crc32(parts: &[&[u8]]) -> u32 {
 /// critical chunk cannot be dropped: refused.
 #[allow(
     clippy::indexing_slicing,
-    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
 )]
 fn png(b: &[u8]) -> Result<Vec<u8>, Unreadable> {
     const KEEP: [&[u8; 4]; 15] = [
@@ -249,7 +249,7 @@ fn png(b: &[u8]) -> Result<Vec<u8>, Unreadable> {
 /// padded to an even length.
 #[allow(
     clippy::indexing_slicing,
-    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
 )]
 fn webp(b: &[u8]) -> Result<Vec<u8>, Unreadable> {
     const KEEP: [&[u8; 4]; 7] = [
@@ -297,7 +297,7 @@ fn webp(b: &[u8]) -> Result<Vec<u8>, Unreadable> {
 /// animation's loop), and anything after the trailer.
 #[allow(
     clippy::indexing_slicing,
-    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
 )]
 fn gif(b: &[u8]) -> Result<Vec<u8>, Unreadable> {
     // Header 6, logical screen 7, then the global colour table if its flag is set.

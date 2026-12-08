@@ -28,7 +28,7 @@ impl Real {
     pub(in crate::real) fn add_contact(&self, name: &str) -> Result<(), CoreError> {
         let label = dpns::label(name)?;
         let (id, keys) = self.dashpay_ready()?;
-        // Review condition 5: a request sent again by this identity may
+        // Condition 5: a request sent again by this identity may
         // still land; another one now would race it for the identity's nonce.
         if let Some(shown) = self.shown_now(id)
             && self

@@ -21,12 +21,12 @@ fn lock_names(c: &IdentityChoice, shown: &str) -> bool {
     }
 }
 
-/// A day of blocks before the contacts' own heights (BUG-221 r1 Should): `coreHeightCreatedAt`
+/// A day of blocks before the contacts' own heights (Should): `coreHeightCreatedAt`
 /// is written by the sender's client, and our outgoing request may come from another wallet on
 /// the same phrase that wrote one too high. It costs seconds.
 const RESCAN_MARGIN: u32 = 576;
 
-/// SYNC-7: where the contacts' rescan starts: [`RESCAN_MARGIN`] before the lowest height an
+/// Where the contacts' rescan starts: [`RESCAN_MARGIN`] before the lowest height an
 /// `owed` account's contact begins at, never below the wallet's `birth`; the birth when one of
 /// them has no such height.
 fn rescan_start(accounts: &[(String, Option<u32>)], owed: &[String], birth: u32) -> u32 {
@@ -45,7 +45,7 @@ fn rescan_start(accounts: &[(String, Option<u32>)], owed: &[String], birth: u32)
 mod rescan_start_tests {
     use super::rescan_start;
 
-    /// SYNC-7: the rescan for owed contacts starts a day of blocks before the earliest of them
+    /// The rescan for owed contacts starts a day of blocks before the earliest of them
     /// begins (r1 Should: a height written too high by the sender's client), never below the
     /// birth; one without a height (not established) falls back to the birth; an
     /// account not owed does not lower it.
@@ -66,7 +66,7 @@ mod rescan_start_tests {
             rescan_start(&accounts, &owed(&["b"]), 975_000),
             1_591_500 - 576
         );
-        // BUG-221 r1 Should: a day before, but still never below the birth.
+        // Should: a day before, but still never below the birth.
         assert_eq!(rescan_start(&accounts, &owed(&["a"]), 1_589_800), 1_589_800);
         assert_eq!(
             rescan_start(&accounts, &owed(&["old"]), 975_000),
@@ -96,9 +96,9 @@ pub(in crate::real) async fn acting_identity(wallet: &PlatformWallet) -> Option<
         .map(|m| m.identity.id().to_string(Encoding::Base58))
 }
 
-/// The identity a task acts as (TECH-signing-identity), in base58 for its History line and as the
+/// The identity a task acts as, in base58 for its History line and as the
 /// id every check, credits read and signature of the task takes: the one the screen showed when
-/// its command came (`pinned`, [`Real::shown_now`] read before the task, BUG-206), not the
+/// its command came (`pinned`, [`Real::shown_now`] read before the task), not the
 /// one it names by the time the task runs.
 pub(in crate::real) async fn pinned_acting(
     wallet: &PlatformWallet,
@@ -109,7 +109,7 @@ pub(in crate::real) async fn pinned_acting(
 }
 
 /// The pinned identity if the wallet (`mine`, base58 with slots) still has it. Never another one
-/// in its place (BUG-206 r1): an identity shown and confirmed that is gone is a refusal, not the
+/// in its place: an identity shown and confirmed that is gone is a refusal, not the
 /// lowest one paying instead.
 fn pinned_in(
     pinned: Option<Identifier>,
@@ -121,14 +121,14 @@ fn pinned_in(
 }
 
 impl Real {
-    /// What a command acts as, pinned when it comes (BUG-206): the identity the screen showed
+    /// What a command acts as, pinned when it comes: the identity the screen showed
     /// for wallet `id` in the last snapshot; `None` before one showed any.
     pub(in crate::real) fn shown_now(&self, id: WalletId) -> Option<Identifier> {
         self.shown_now.filter(|(w, _)| *w == id).map(|(_, i)| i)
     }
 }
 
-/// Every identity of this wallet, in base58, with its slot (FEAT-0021 R-7: two of them never
+/// Every identity of this wallet, in base58, with its slot (R-7: two of them never
 /// contest one name).
 pub(in crate::real) async fn wallet_identity_ids(wallet: &PlatformWallet) -> Vec<(String, u32)> {
     let state = wallet.state().await;
@@ -143,7 +143,7 @@ pub(in crate::real) async fn wallet_identity_ids(wallet: &PlatformWallet) -> Vec
         .collect()
 }
 
-/// FEAT-0049 r1 Must: a payment out of the pool to one of this wallet's own Core addresses
+/// Must: a payment out of the pool to one of this wallet's own Core addresses
 /// (`own_core`) is «to your Core balance», not «sent privately»: the pool names a withdrawal's
 /// address, the wallet knows its own.
 pub(super) fn own_pool_withdrawals(operations: &mut [Activity], own_core: &[String]) {
@@ -160,10 +160,10 @@ pub(super) fn own_pool_withdrawals(operations: &mut [Activity], own_core: &[Stri
     }
 }
 
-/// FEAT-0049 r2: how often a withdrawal still on its way has its address reserved again.
+/// How often a withdrawal still on its way has its address reserved again.
 const HOLD_AGAIN: Timestamp = 10 * 60;
 
-/// FEAT-0049 r2: the addresses of withdrawals to the wallet's own Core not paid out yet.
+/// The addresses of withdrawals to the wallet's own Core not paid out yet.
 pub(super) fn withdrawals_on_their_way(history: &[Activity]) -> Vec<String> {
     history
         .iter()
@@ -172,7 +172,7 @@ pub(super) fn withdrawals_on_their_way(history: &[Activity]) -> Vec<String> {
         .collect()
 }
 
-/// FEAT-0049 r1 Must: the Core payment a withdrawal from the pool became — an asset unlock
+/// Must: the Core payment a withdrawal from the pool became — an asset unlock
 /// to the address the pool's line names — says it came from the pool, and that line says it
 /// arrived. Only when matched: any other payout stays «withdrawal from Platform».
 pub(super) fn match_pool_arrivals(history: &mut [Activity]) {
@@ -215,7 +215,7 @@ fn describe_pool_lines(history: &mut [Activity]) {
             | ActivityKind::PoolToIdentity { .. } => false,
             _ => continue,
         };
-        // BUG-319 p. 3: a creation whose credits were not read — its cost is not known.
+        // P. 3: a creation whose credits were not read — its cost is not known.
         let cost_unknown = matches!(act.kind, ActivityKind::PoolToIdentity { creates: true, .. })
             && act.fee.is_none();
         if act.chain == evolite_api::Chain::Platform {
@@ -228,7 +228,7 @@ fn describe_pool_lines(history: &mut [Activity]) {
     }
 }
 
-/// BUG-320: a line from the pool into an identity of ours names it by its `@name`, as a top-up
+/// A line from the pool into an identity of ours names it by its `@name`, as a top-up
 /// from Core does (one with no name keeps its id), and its card opens it. After
 /// [`describe_pool_lines`]: the identity goes on the detail it gave.
 fn name_pool_identities(history: &mut [Activity], identities: &[IdentityChoice]) {
@@ -248,7 +248,7 @@ fn name_pool_identities(history: &mut [Activity], identities: &[IdentityChoice])
     }
 }
 
-/// BUG-347: the pool's lines as every list shows them — described ([`describe_pool_lines`]) and
+/// The pool's lines as every list shows them — described ([`describe_pool_lines`]) and
 /// an identity of ours by its `@name` ([`name_pool_identities`]). One step for both lists the
 /// lines go to: History, and the pool's own «Pool operations», which showed the id where
 /// History showed the name.
@@ -345,16 +345,16 @@ struct WalletRead {
     balance: Option<Duffs>,
     /// The addresses holding the coins (the overview counts those).
     addresses: usize,
-    /// The coins' values for the fee of a payment (BUG-55).
+    /// The coins' values for the fee of a payment.
     coin_values: Vec<u64>,
     /// The values of the coins an asset lock may take: final and signable (SPV item 3).
     lock_values: Vec<u64>,
-    /// What of the balance no payment can sign for yet (BUG-142).
+    /// What of the balance no payment can sign for yet.
     unsignable: Duffs,
     /// What no payment takes though it could sign for it: the collaterals, the maturing rewards.
     set_aside: (Duffs, Duffs),
-    /// The contacts' receiving accounts, by [`contact_scans::ContactScans::key`] (BUG-150).
-    /// Each DashPay receiving account, with the height its contact begins at (SYNC-7).
+    /// The contacts' receiving accounts, by [`contact_scans::ContactScans::key`].
+    /// Each DashPay receiving account, with the height its contact begins at.
     contact_accounts: Vec<(String, Option<u32>)>,
     history: Vec<Activity>,
     shown: Option<ShownIdentity>,
@@ -362,29 +362,29 @@ struct WalletRead {
     unfinished: Option<UnfinishedIdentity>,
     unfinished_pool: Option<UnfinishedPoolIdentity>,
     unfinished_top_up: Option<UnfinishedTopUp>,
-    /// Duffs locked for a funding of the Platform address not taken yet (FEAT-0015 stage 2),
-    /// and whether it holds a new one back (BUG-160).
-    /// With it: the address «Continue» credits and whether its lock has an InstantLock (BUG-171).
+    /// Duffs locked for a funding of the Platform address not taken yet (stage 2),
+    /// whether it holds a new one back.
+    /// With it: the address «Continue» credits and whether its lock has an InstantLock.
     unfinished_address_fund: Option<(u64, bool, String, bool)>,
     lost_block: Option<mined::Lost>,
     /// How far the wallet's filters are: back where a rescan was asked, it has finished.
     synced: u32,
     identities: Vec<IdentityChoice>,
-    /// What each asset lock in the history is for, by the account it pays (BUG-57).
+    /// What each asset lock in the history is for, by the account it pays.
     lock_fors: HashMap<String, identity::LockFor>,
-    /// Every identity's credits, the one worked as among them (BUG-56).
+    /// Every identity's credits, the one worked as among them.
     all_credits: Duffs,
-    /// The wallet's own Core addresses (FEAT-0009: a withdrawal to one is a move between own).
+    /// The wallet's own Core addresses (: a withdrawal to one is a move between own).
     own_core: Vec<String>,
-    /// The CoinJoin account's coins, apart from Core (FEAT-0030 AC-T3).
+    /// The CoinJoin account's coins, apart from Core (AC-T3).
     mixed: Option<Mixed>,
-    /// BUG-275: each asset unlock's payload index, by txid.
+    /// Each asset unlock's payload index, by txid.
     unlocks: HashMap<String, u64>,
 }
 
 impl Real {
     pub(super) async fn snapshot(&mut self) -> Snapshot {
-        // SYNC-0: when Platform's proved reads may go, once per unlock.
+        // When Platform's proved reads may go, once per unlock.
         if self.unlocked.is_some() && self.chain.platform_ready() {
             crate::diag::platform_ready("network");
         }
@@ -458,7 +458,7 @@ impl Real {
         }
     }
 
-    /// The sync as the screens show it. A rescan for the contacts' receiving accounts (BUG-150) takes
+    /// The sync as the screens show it. A rescan for the contacts' receiving accounts takes
     /// the filters back to the birth in the background: the screens go on saying «Done», not
     /// «syncing» from the start again (the architect). A payment waits for it all the same.
     fn shown_sync(&self, status: &sync::SyncStatus, tip_time: Option<u32>) -> SyncInfo {
@@ -470,7 +470,7 @@ impl Real {
         if rescanning && status.phase != sync::Phase::Error {
             shown.stage = SyncStage::Done;
             shown.progress = None;
-            // BUG-221: «Done», and the balance said to be possibly incomplete until it ends.
+            // «Done», and the balance said to be possibly incomplete until it ends.
             shown.contacts_rescan = true;
         }
         let now = std::time::SystemTime::now()
@@ -528,7 +528,7 @@ impl Real {
         }
     }
 
-    /// When the tip last grew (BUG-155 AC-A9): a higher `tip` than seen before is new at `now`.
+    /// When the tip last grew (AC-A9): a higher `tip` than seen before is new at `now`.
     fn tip_seen_at(&self, tip: u32, now: evolite_api::Timestamp) -> Option<evolite_api::Timestamp> {
         let mut seen = self.tip_seen.lock().unwrap_or_else(|e| e.into_inner());
         tip_seen(&mut seen, tip, now)
@@ -561,7 +561,7 @@ impl Real {
     }
 
     /// The other wallet of this computer the phrase already is (same `WalletId`), if any: a
-    /// phrase is one wallet here, not two folders syncing the same keys. FEAT-0041 R-12: by the
+    /// phrase is one wallet here, not two folders syncing the same keys. R-12: by the
     /// seed — the same phrase with another BIP-39 passphrase is another wallet, and is made.
     pub(super) fn same_wallet(&self, secret: &vault::Secret) -> Option<String> {
         let seed = evolite_chain::seed_from(&secret.phrase, &secret.passphrase).ok()?;
@@ -580,11 +580,11 @@ impl Real {
             .map(|r| r.name.clone())
     }
 
-    /// FEAT-0070: the wallet's masternodes, read again only when the masternode list's height
+    /// The wallet's masternodes, read again only when the masternode list's height
     /// or the stored history moved (one copy of the list each time); R-7: their number in the
     /// journal, nothing else.
     async fn shown_masternodes(&mut self, id: &WalletId) -> Vec<evolite_api::Masternode> {
-        // FEAT-0071: v24 by the newest checked coinbase, on every snapshot (it costs nothing).
+        // V24 by the newest checked coinbase, on every snapshot (it costs nothing).
         if !self.core_v24 && chain::fork_v24(self.chain.status().masternodes_coinbase, false) {
             self.core_v24 = true;
             crate::diag::record(crate::diag::Record::CoreV24 { by: "coinbase" });
@@ -602,7 +602,7 @@ impl Real {
             return Vec::new();
         };
         let read = turn::timed("masternodes", self.chain.masternodes(&wallet)).await;
-        // FEAT-0071: v24 seen once by checked data stays seen this run (a network does not
+        // V24 seen once by checked data stays seen this run (a network does not
         // go back).
         if !self.core_v24 && chain::fork_v24(None, read.list_v3) {
             self.core_v24 = true;
@@ -636,10 +636,10 @@ impl Real {
 
     #[allow(
         clippy::too_many_lines,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     pub(super) async fn wallet(&mut self, id: WalletId, meta: VaultMeta) -> Wallet {
-        // BUG-162: how far this wallet itself is synced — its coins are known by that, not by
+        // How far this wallet itself is synced — its coins are known by that, not by
         // the client's filters, which may have reached the tip before the wallet joined.
         if let Some(wallet) = turn::timed("wallet_synced", self.chain.wallet(&id)).await {
             let height = wallet.state().await.core_wallet.synced_height();
@@ -673,7 +673,7 @@ impl Real {
         } = self.read_wallet(id).await;
         // The height its coins were read at: the «after» of [`count_checked`] sees it.
         self.chain.note_wallet_synced(Some(synced));
-        // default-ok: not read: `platform_address_read` says «—», not 0 (BUG-91)
+        // default-ok: not read: `platform_address_read` says «—», not 0
         let (platform_address, platform_credits) = platform.unwrap_or_default();
         let (mut pool, unfinished_shield, connecting_pool) = self.read_pool(id, &own_core).await;
         // The fees of the coins a payment can take, as the signing counts them: «Max» and the
@@ -685,7 +685,7 @@ impl Real {
         (fees.core_collateral, fees.core_immature) = set_aside;
         // A funding of the address cut short: finished to the address it was signed for (or,
         // after a restore, the one shown), with what Platform keeps: one estimate, whatever the
-        // proof (BUG-171 AC-T5).
+        // proof (AC-T5).
         let unfinished_address_top_up =
             unfinished_address_fund.map(|(locked, holds_back, address, _instant)| {
                 evolite_api::UnfinishedAddressTopUp {
@@ -695,7 +695,7 @@ impl Real {
                     holds_back,
                 }
             });
-        // BUG-347: the pool's own list as History shows it, named and described in place.
+        // The pool's own list as History shows it, named and described in place.
         if let Some(pool) = pool.as_mut() {
             pool_lines_shown(&mut pool.operations, &identities);
         }
@@ -704,12 +704,12 @@ impl Real {
         if let Some(pool) = &pool {
             history.extend(pool.operations.iter().cloned());
         } else {
-            // Not connected yet (a start): what the file keeps, not nothing (BUG-103).
+            // Not connected yet (a start): what the file keeps, not nothing.
             history.extend(self.pool_history.kept());
         }
         // What the file keeps (no pool yet) the same way; the pool's lines are already.
         pool_lines_shown(&mut history, &identities);
-        // BUG-275: the payouts' origins as the network proved them, on any copy.
+        // The payouts' origins as the network proved them, on any copy.
         {
             let (spent, by_operation) = pool
                 .as_ref()
@@ -730,7 +730,7 @@ impl Real {
         }
         match_pool_arrivals(&mut history);
         self.hold_change(id, &history).await;
-        // Sends on Platform shown from "Sign" until their own lines are here (BUG-12).
+        // Sends on Platform shown from "Sign" until their own lines are here.
         let mut history = self
             .platform_sending
             .lock()
@@ -751,7 +751,7 @@ impl Real {
             .map(|(_, _, contacts)| contacts.clone())
             // default-ok: no identity shown: no contacts on screen
             .unwrap_or_default();
-        // Unnamed, and named only from this computer's file: read from the network (SYNC-4).
+        // Unnamed, and named only from this computer's file: read from the network.
         let unnamed = {
             let cached = self.names_cached.lock().unwrap_or_else(|e| e.into_inner());
             contacts
@@ -776,7 +776,7 @@ impl Real {
         };
         self.ask_names(unnamed);
         self.contacts = contacts.clone();
-        // FEAT-0055: every identity's NFTs, together.
+        // Every identity's NFTs, together.
         let (nfts, nfts_status, nfts_statuses) = self.shown_nfts(&identities);
         let apps = app_jobs::shown_apps(
             &self.apps.all(),
@@ -784,16 +784,16 @@ impl Real {
             &self.app_reads.lock().unwrap_or_else(|e| e.into_inner()),
         );
         let me = shown.as_ref().map(|(identity, _, _)| identity.id.clone());
-        // FEAT-0020-resend: what the shown identity owes, and its batches (R-5, R-6, R-8, R-9).
+        // What the shown identity owes, and its batches (R-5, R-6, R-8, R-9).
         let resend = me.as_deref().and_then(|me| {
             super::ops::resend::shown(&self.resend_debt.load(), me, self.resend_run.of(me))
         });
         self.name_contact_lines(id, me.as_deref(), &mut history, &mut contacts)
             .await;
         convert::settle(&mut history, self.chain.status().chainlock_height);
-        // BUG-173: own InstantLocks kept across a restart; «Confirmed · checking» from them.
+        // Own InstantLocks kept across a restart; «Confirmed · checking» from them.
         self.keep_instant_locks(&mut history);
-        // FEAT-0046 R-10: when each payment was broadcast again from here, for its card.
+        // R-10: when each payment was broadcast again from here, for its card.
         for a in history.iter_mut() {
             if let (Some(txid), Some(detail)) = (a.txid.as_deref(), a.detail.as_mut()) {
                 detail.resent_at = self.mempool.resent_at(txid);
@@ -814,15 +814,15 @@ impl Real {
         )
         .await;
         let notes_error = self.put_notes_on(&mut history).await;
-        // SYNC-0: History's Platform lines shown from this computer's journal.
+        // History's Platform lines shown from this computer's journal.
         if self.journal.count() > 0 {
             crate::diag::fresh("history", "store");
         }
         history.sort_by_key(|a| std::cmp::Reverse(a.at));
         // Only a checked balance is shown: while the filters are not at the tip (a start, a
-        // rewound pass, a rescan) the last checked one with its time, or none (BUG-77).
+        // rewound pass, a rescan) the last checked one with its time, or none.
         let (core, core_as_of) = self.core_balance.shown(
-            // default-ok: not checked: `shown` keeps the last checked or none (BUG-77)
+            // default-ok: not checked: `shown` keeps the last checked or none
             balance.unwrap_or(0),
             count_checked(balance.is_some(), &status_before, &self.chain.status()),
             now(),
@@ -910,8 +910,7 @@ impl Real {
             phrase_words: meta.word_count as usize,
             created_at: meta.created_at as Timestamp,
         };
-        // Which balances each line changes and which way, with what is the wallet's own
-        // (FEAT-0009 R-1, R-2).
+        // Which balances each line changes and which way, with what is the wallet's own.
         crate::layers::settle_wallet(&mut shown_wallet, &own_core);
         shown_wallet
     }
@@ -919,7 +918,7 @@ impl Real {
     /// Everything a snapshot takes from the wallet's own state, under one read of it.
     #[allow(
         clippy::too_many_lines,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     async fn read_wallet(&mut self, id: WalletId) -> WalletRead {
         let found = turn::timed("wallet_lookup", self.chain.wallet(&id)).await;
@@ -941,7 +940,7 @@ impl Real {
         let platform = turn::timed("platform_address", self.chain.platform_address(&wallet))
             .await
             .ok();
-        // What a payment from the addresses plans with on the form (FEAT-0015).
+        // What a payment from the addresses plans with on the form.
         self.shown_address_inputs =
             turn::timed("address_inputs", self.chain.address_inputs(&wallet)).await;
         let unfinished =
@@ -952,7 +951,7 @@ impl Real {
         )
         .await;
         // Made here and cut short, or found on chain after a restore, and not proved taken by
-        // Platform (FEAT-0015 AC-T6, BUG-160).
+        // Platform (AC-T6).
         let unfinished_address_fund =
             turn::timed("unfinished_address_fund", self.waiting_fund(&wallet))
                 .await
@@ -982,9 +981,9 @@ impl Real {
             )
         };
         unconfirmed.sort();
-        // BUG-279 r1/r2: the first sight of each unconfirmed spend kept for the mempool's
+        // /R2: the first sight of each unconfirmed spend kept for the mempool's
         // expiry, on a new record or a change of the unconfirmed ones (not only their number).
-        // BUG-279 on 5.1: and every HELD_CHECK_EVERY while any is unconfirmed, as the 24 h of
+        // On 5.1: and every HELD_CHECK_EVERY while any is unconfirmed, as the 24 h of
         // one that just sits run out with nothing changing.
         let due = !unconfirmed.is_empty()
             && self
@@ -996,7 +995,7 @@ impl Real {
             self.held_since_kept = Some(kept);
             self.held_since_at = Some(std::time::Instant::now());
         }
-        // BUG-194: the pools as they are now, written to the store (platform-wallet does not):
+        // The pools as they are now, written to the store (platform-wallet does not):
         // first after the load, then on each new record.
         if self.pools_saved != Some((id, live_count)) {
             turn::timed("save_pools", self.chain.save_pools(&wallet)).await;
@@ -1007,12 +1006,12 @@ impl Real {
             self.refresh_stored_history(id, live_count),
         )
         .await;
-        // PV15: an owed coin key-wallet holds now goes to the store in this pass, not only when
+        // An owed coin key-wallet holds now goes to the store in this pass, not only when
         // its rescan ends: a close between the two would leave the store without it.
         if self.gap_pending.iter().any(|(w, _)| *w == id) {
             turn::timed("save_owed_coins", self.save_owed_coins(id, &wallet)).await;
         }
-        // BUG-232: a payment to an address of ours past the pools' gap, before History is read.
+        // A payment to an address of ours past the pools' gap, before History is read.
         turn::timed(
             "adopt_past_the_gap",
             self.adopt_past_the_gap(id, &wallet, live_count),
@@ -1043,14 +1042,14 @@ impl Real {
             &locks,
         );
         // One the wallet took back out of its block is shown in it, and the filters are
-        // scanned again from there so the wallet and the store get it back (BUG-64).
+        // scanned again from there so the wallet and the store get it back.
         let lost_block = self
             .mined
             .recall(&mut all, self.chain.status().chainlock_height);
         let unlocks = convert::asset_unlocks(&all);
         let coinjoin = convert::coinjoin_addresses(&state.core_wallet);
         let mut records = self.activity_lines(&all, &coinjoin);
-        // BUG-194: a payment from one of this wallet's identities to another, one line.
+        // A payment from one of this wallet's identities to another, one line.
         let own_identities: HashMap<String, String> = state
             .identity_manager
             .managed_identities()
@@ -1079,7 +1078,7 @@ impl Real {
         let mut identities: Vec<_> = mine
             .iter()
             .map(|m| {
-                // FEAT-0057 П1 (А-1): each identity's credits and what its keys let this wallet
+                // П1 (А-1): each identity's credits and what its keys let this wallet
                 // do, from what platform-wallet keeps — no new reads (whose keys: derived once a
                 // revision, АРХ-1).
                 let mut api = self.identity_of(m);
@@ -1102,7 +1101,7 @@ impl Real {
         let slot = chain::shown_slot(id, mine.iter().filter_map(|m| m.identity_index));
         // The identity the person works as (the first one until they choose).
         let first = mine.iter().copied().find(|m| m.identity_index == slot);
-        // BUG-206 r1: what the next command acts as is what this snapshot shows.
+        // What the next command acts as is what this snapshot shows.
         self.shown_now = first.map(|m| (id, m.identity.id()));
         let shown = first.map(|m| self.shown_identity(m, &names, &paid_at));
         // Payments to and from contacts say who; this run's payments too, and they
@@ -1127,7 +1126,7 @@ impl Real {
         platform_history::link_payouts(&mut history, &self.journal.entries(), &unlocks, |id| {
             identity_ref(&identities, id)
         });
-        // BUG-150: the coins by kind once the first filter pass is done (numbers only).
+        // The coins by kind once the first filter pass is done (numbers only).
         if self.coins_after_pass != Some(id) && self.chain.status().phase == sync::Phase::Synced {
             crate::diag::record(convert::coins_record("after_filters", &state.core_wallet));
             self.coins_after_pass = Some(id);
@@ -1137,7 +1136,7 @@ impl Real {
         let holding: std::collections::HashSet<_> =
             utxos.iter().map(|u| u.address.clone()).collect();
         WalletRead {
-            // Each coin once, not platform-wallet's sum of the accounts (BUG-77).
+            // Each coin once, not platform-wallet's sum of the accounts.
             balance: Some(convert::core_balance(&state.core_wallet)),
             addresses: holding.len(),
             coin_values: can_pay_values(&state.core_wallet, &self.chain.collateral()),
@@ -1162,7 +1161,7 @@ impl Real {
                         &k.friend_identity_id,
                         k.index,
                     );
-                    // SYNC-7: the contact begins at the earlier of its two requests'
+                    // The contact begins at the earlier of its two requests'
                     // `coreHeightCreatedAt` (platform-wallet's own checkpoint): nothing of it
                     // is in a block before that.
                     let begins = state
@@ -1195,7 +1194,7 @@ impl Real {
             all_credits,
             own_core,
             unlocks: unlocks.clone(),
-            // Rounds counted in one pass over the history (FEAT-0030 AC-T8).
+            // Rounds counted in one pass over the history (AC-T8).
             mixed: {
                 let coins =
                     convert::mixed_coins(&state.core_wallet, &self.stored_history, |txid| {
@@ -1232,22 +1231,22 @@ impl Real {
 
     /// One record per transaction: the store's row and this run's records of every account it
     /// touches, merged by [`convert::one_per_transaction`] (the stored row first) — each input and
-    /// output once over the accounts (BUG-85, BUG-237), so an asset lock, which touches two
+    /// output once over the accounts, so an asset lock, which touches two
     /// accounts, is one line, and a short stored row does not hide the live accounts' views.
     fn merged_records(
         &self,
         info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
     ) -> Vec<TransactionRecord> {
-        // BUG-237: the stored row and this run's slices of a transaction as one — the stored row
+        // The stored row and this run's slices of a transaction as one — the stored row
         // first, then the live accounts' views — so a short stored row does not hide the full
         // live one.
         let slices = info.transaction_history();
         let mut all = convert::one_per_transaction(self.stored_history.iter().chain(slices));
         // A spend recorded before the coin it spends (a restore's rescan) gets its
         // input back from our own outputs.
-        // BUG-194: ours is the store's pools and the live wallet's — the store's end at the
+        // Ours is the store's pools and the live wallet's — the store's end at the
         // first gap window, the live ones after a restart may end before an address the store
-        // has. One rule for both steps (BUG-232, QA batch 31): the outputs a stored slice
+        // has. One rule for both steps: the outputs a stored slice
         // lists, then those it did not list once its inputs are ours.
         let live = convert::live_own(info);
         let ours = |address: &key_wallet::dashcore::Address| {
@@ -1285,7 +1284,7 @@ impl Real {
                 };
                 let verified = self.chain.instant_lock_verified(&r.txid);
                 let mut line = activity(r, seen, verified);
-                // FEAT-0030 A3: mixing rounds, the preparation, payments from «Mixed».
+                // A3: mixing rounds, the preparation, payments from «Mixed».
                 convert::mark_mixing(&mut line, r, coinjoin);
                 convert::mark_reward(&mut line, r, &payouts, tip);
                 (txid, line)
@@ -1294,10 +1293,10 @@ impl Real {
     }
 
     /// What the interface shows of `m`, its names with the wallet's requests laid over them
-    /// (FEAT-0021, AC-T3): a contested name platform-wallet lists once sent is still in its vote.
+    /// (AC-T3): a contested name platform-wallet lists once sent is still in its vote.
     fn identity_of(&self, m: &ManagedIdentity) -> Identity {
         let mut api = identity::to_api(m);
-        // BUG-338: read from Platform in this run, or what the wallet kept.
+        // Read from Platform in this run, or what the wallet kept.
         {
             let state = self
                 .identities_read
@@ -1329,7 +1328,7 @@ impl Real {
             )
         };
         let mut api = self.identity_of(m);
-        // Whose each key is, while the wallet is open (FEAT-0020).
+        // Whose each key is, while the wallet is open.
         self.fill_key_owners(&mut api, m);
         api.profile = m
             .dashpay()
@@ -1350,8 +1349,8 @@ impl Real {
     }
 
     /// What the wallet did on Platform, which Core does not see. A request names both sides as
-    /// the wallet knows them now: our identities by their names, contacts by theirs (BUG-69),
-    /// and which identity of ours it went from or came to when there are several (BUG-58); one
+    /// the wallet knows them now: our identities by their names, contacts by theirs,
+    /// which identity of ours it went from or came to when there are several; one
     /// hidden here before a resync stays hidden.
     fn add_platform_lines(
         &self,
@@ -1374,13 +1373,13 @@ impl Real {
             })
         };
         let entries = self.journal.entries();
-        // BUG-191: a contested name won says so by its result line alone.
+        // A contested name won says so by its result line alone.
         let shown = entries
             .iter()
             .filter(|e| !journal::won_by_contest(e, &entries));
         history.extend(shown.map(|entry| {
             let mut line = journal::activity(entry);
-            // To one of the wallet's own Platform addresses: only the fee left (QA pass 21).
+            // To one of the wallet's own Platform addresses: only the fee left.
             if let ActivityKind::AddressSent { to } = &line.kind
                 && convert::is_own_platform_address(own_addresses, to)
             {
@@ -1443,7 +1442,7 @@ impl Real {
         // What the scan lost after a restart (a top-up from the pool as 0), put back.
         let pool = pool.map(|mut p| {
             own_pool_withdrawals(&mut p.operations, own_core);
-            // BUG-320 p. 2: by id, then by the notes' tags; the old empty lines go once the scan
+            // P. 2: by id, then by the notes' tags; the old empty lines go once the scan
             // gave all.
             p.operations = self.pool_history.merge_scan(
                 std::mem::take(&mut p.operations),
@@ -1456,7 +1455,7 @@ impl Real {
         (pool, unfinished_shield, connecting_pool)
     }
 
-    /// FEAT-0049 r2: the change addresses of withdrawals from the pool still on their way stay
+    /// The change addresses of withdrawals from the pool still on their way stay
     /// reserved — again after a restart (the reservation lives in memory; the pool's store keeps
     /// the address), and once more every [`HOLD_AGAIN`] while one is waiting.
     async fn hold_change(&mut self, id: WalletId, history: &[Activity]) {
@@ -1507,7 +1506,7 @@ impl Real {
                 act.amount = -(*locked as Duffs + act.fee.unwrap_or(0));
             }
         }
-        // FEAT-0015 stage 2 (AC-T7): a lock that funds the wallet's Platform address is «Transfer
+        // Stage 2 (AC-T7): a lock that funds the wallet's Platform address is «Transfer
         // from Core to the Platform address», with what left Core, the lock and its fee.
         let fund_locks =
             turn::timed("address_fund_locks", self.chain.address_fund_locks(&wallet)).await;
@@ -1523,14 +1522,14 @@ impl Real {
                 // default-ok: a fee not known: the lock alone, the fee shown as not known
                 act.amount = -(*locked as Duffs + act.fee.unwrap_or(0));
             } else if self.fund_intents.is_funding(txid) {
-                // BUG-173: before platform-wallet's store is read (a start) our own record names
+                // Before platform-wallet's store is read (a start) our own record names
                 // it, so the line does not change its name when the store comes; what left Core
                 // is the transaction's own.
                 act.kind = ActivityKind::AddressFunded;
             }
         }
         // "Transfer to Platform" says whom — the identity it registered or tops up — and
-        // whether Platform took it (BUG-57).
+        // whether Platform took it.
         let tracked = tracked_locks(&wallet).await;
         let top_ups = self.journal.top_ups();
         let chainlocked = self.chain.status().chainlock_height;
@@ -1554,9 +1553,8 @@ impl Real {
                 waiting.contains(&txid),
                 identities,
             );
-            // What the wallet does not know, Platform may have proved (FEAT-0016).
+            // What the wallet does not know, Platform may have proved.
             // A lock not added is asked too: it may have been used from another device since
-            // (FEAT-0016 r1 Should 1).
             if lock_status::worth_asking(taken)
                 && lock_status::core_proved(act.proof, act.block, chainlocked)
             {
@@ -1571,11 +1569,11 @@ impl Real {
             say_the_lock(act, (who, made, taken), &top_ups, identities);
         }
         self.lock_status.want(no_answer);
-        // FEAT-0015 AC-T6, BUG-160: every funding of the address not seen taken is asked about
+        // AC-T6,: every funding of the address not seen taken is asked about
         // too — made here or found on chain after a restore. A proved «spent» closes it (the
         // window may have closed after Platform took it); a recovered one waits for «not seen».
         let open = turn::timed("open_fund_locks", self.chain.open_fund_locks(&wallet)).await;
-        // BUG-171, BUG-173: a record whose lock is no longer open is marked taken (it still names
+        // A record whose lock is no longer open is marked taken (it still names
         // the line); old and surplus ones go.
         self.fund_intents.settle(
             &open.iter().map(|l| l.txid.clone()).collect::<Vec<_>>(),
@@ -1616,7 +1614,7 @@ impl Real {
         waiting
     }
 
-    /// Payments to contacts say whom, and each of `me`'s contacts counts `me`'s (BUG-196).
+    /// Payments to contacts say whom, and each of `me`'s contacts counts `me`'s.
     async fn name_contact_lines(
         &self,
         id: WalletId,
@@ -1632,9 +1630,9 @@ impl Real {
             self.chain.contact_key_addresses(&wallet),
         )
         .await;
-        // BUG-212: the wallet's own payments to addresses of contacts' keys are paid ones — kept
+        // The wallet's own payments to addresses of contacts' keys are paid ones — kept
         // in memory and written where the file lacks them (a file set aside or started over).
-        // FEAT-0056: every recipient of a payment to several.
+        // Every recipient of a payment to several.
         let seen: Vec<(String, String)> = history
             .iter()
             .filter(|a| a.amount < 0)
@@ -1646,7 +1644,7 @@ impl Real {
         }
         // And the ones paid in earlier runs, kept beside the store by the contact only: they
         // name the line; they count for no one unless platform-wallet's account has them, with
-        // its pair (BUG-196).
+        // its pair.
         for c in contacts.iter() {
             for address in self.contact_paid.paid(&c.identity_id) {
                 keys.entry(address)
@@ -1654,13 +1652,13 @@ impl Real {
             }
         }
         convert::name_contact_payments(history, &keys, contacts);
-        // FEAT-0057 П5, BUG-322: the payments both ways — their count, last and sums — in one
+        // П5,: the payments both ways — their count, last and sums — in one
         // pass over the same lines.
         let receipts = convert::own_contact_receipts(&wallet.state().await.core_wallet);
         convert::total_contact_payments(history, &keys, &receipts, me, contacts);
     }
 
-    /// How many coins the wallet's DashPay receiving accounts hold (BUG-221: what a contacts'
+    /// How many coins the wallet's DashPay receiving accounts hold (: what a contacts'
     /// rescan found).
     async fn dashpay_coins(&self, id: &WalletId) -> usize {
         match self.chain.wallet(id).await {
@@ -1669,17 +1667,17 @@ impl Real {
         }
     }
 
-    /// BUG-232 (qa-f29, tx1): on a fresh copy of an older data folder, key-wallet read a payment
+    /// (Qa-f29, tx1): on a fresh copy of an older data folder, key-wallet read a payment
     /// to our own change before its pool had made that address (a pool grows only from what it
     /// has seen used), so History showed the change as sent, until a restart loaded the longer
     /// pool. Once the filters are synced, and again when the wallet has new records, the outputs
     /// not known as ours are looked for in the BIP44 and BIP32 pools a little past their end;
     /// those found are taken in (History reads them as ours from this snapshot on), and the pools
     /// go to the store; so are addresses the pools have made already but not marked used (review
-    /// r1 S1: a wallet restarted since, with the store's longer pool). A rescan from the first of
+    /// A wallet restarted since, with the store's longer pool). A rescan from the first of
     /// their blocks is owed (`settle_rescans`): its blocks give the wallet their coins — key-wallet
     /// credits an output that became ours in a chain-locked record it reads again (vendor patch
-    /// `evolite-finalized-outputs.patch`, review r1 M1) — and the payments onward that are new to
+    /// `evolite-finalized-outputs.patch`, review M1) — and the payments onward that are new to
     /// it. The search runs on copies under the read lock; the write lock only puts a changed pool
     /// in place.
     async fn adopt_past_the_gap(
@@ -1717,9 +1715,9 @@ impl Real {
                 convert::uncredited_outputs(&state.core_wallet, &all),
             )
         };
-        // Review r1: outputs of ours already in the pools with no coin yet (taken in before a
+        // Outputs of ours already in the pools with no coin yet (taken in before a
         // close that came ahead of their rescan, or by a restart's longer pool): their rescan
-        // is owed again — not while one is owed, and (review r2) not for ever: once, or twice
+        // is owed again — not while one is owed, and (review) not for ever: once, or twice
         // when the first gives no coin (`gap-rescans.json`).
         let uncredited: Vec<_> = uncredited
             .into_iter()
@@ -1753,7 +1751,7 @@ impl Real {
             change_used,
             change_made,
         });
-        // The pools as they are now, in the store (its own read of our addresses, BUG-194).
+        // The pools as they are now, in the store (its own read of our addresses).
         self.chain.save_pools(wallet).await;
         let from = paid
             .iter()
@@ -1766,7 +1764,7 @@ impl Real {
         }
     }
 
-    /// BUG-232 review r1 M1: once the rescan for addresses taken in past the gap is done, the
+    /// M1: once the rescan for addresses taken in past the gap is done, the
     /// coins it gave (outputs once read as paid out) to the store: platform-wallet writes coins
     /// only from new records, and these came from records the wallet had.
     async fn save_past_the_gap_coins(&mut self, id: WalletId) {
@@ -1782,7 +1780,7 @@ impl Real {
             let all = self.merged_records(&state.core_wallet);
             convert::uncredited_outputs(&state.core_wallet, &all)
         };
-        // Review r2: those still with no coin are asked once more after the next start, then
+        // Those still with no coin are asked once more after the next start, then
         // left. One with its coin whose write failed stays owed: the next pass writes it.
         let uncredited: Vec<_> = uncredited.into_iter().map(|(o, _)| o).collect();
         let none = super::settle_gap_none(&mut self.gap_pending, &id, &uncredited);
@@ -1790,7 +1788,7 @@ impl Real {
         self.gap_scans.finished(&keys, false);
     }
 
-    /// PV15: `id`'s owed outputs whose coin key-wallet holds now ([`convert::coins_of_owed`]),
+    /// `Id`'s owed outputs whose coin key-wallet holds now ([`convert::coins_of_owed`]),
     /// written to the store; only once the store took them are they let go (`gap_pending`) and
     /// noted done (`gap-rescans.json`). A failed write keeps them owed for the next pass — the
     /// same coin written twice is harmless. How many were written.
@@ -1829,9 +1827,9 @@ impl Real {
         history: &mut Vec<Activity>,
     ) {
         // A payment long out of a block may have lost its block before this file knew it
-        // (BUG-64): the filters are scanned again from the wallet's birth to find it — once for
-        // each such payment, also across restarts (review r1 should 1). Noted as done only when
-        // the rescan has run to its end (review r2 should 1), and a lost block is noted too
+        // the filters are scanned again from the wallet's birth to find it — once for
+        // each such payment, also across restarts (review). Noted as done only when
+        // the rescan has run to its end (review), and a lost block is noted too
         // (should 2): one cut short is asked again at the next start, one finished never again.
         if let Some(done) = OwedRescan::finished(&mut self.rescan_owed, &id, synced) {
             self.mempool.rescanned(&done.stale);
@@ -1840,7 +1838,7 @@ impl Real {
                 self.save_past_the_gap_coins(id).await;
             }
             if let Some((asked, coins)) = done.contacts_asked {
-                // BUG-221: found = DashPay coins it added; none, and it is asked once more after
+                // Found = DashPay coins it added; none, and it is asked once more after
                 // the next start (`ContactScans::finished`).
                 let now = self.dashpay_coins(&id).await;
                 let found = now.saturating_sub(coins);
@@ -1850,7 +1848,7 @@ impl Real {
                     found: found as u32,
                     secs: asked.elapsed().as_secs(),
                 });
-                // BUG-221: the coins by kind once it is done, counts only (QA reads dashpay).
+                // The coins by kind once it is done, counts only (QA reads dashpay).
                 if let Some(wallet) = self.chain.wallet(&id).await {
                     let state = wallet.state().await;
                     crate::diag::record(convert::coins_record("after_rescan", &state.core_wallet));
@@ -1860,7 +1858,7 @@ impl Real {
         // Read once, before a rescan is asked: a rescan asked below is owed in this snapshot.
         let status = self.chain.status();
         let sync_done = status.phase == sync::Phase::Synced;
-        // BUG-221: owed until the wallet's filters are at the tip, not at its height now.
+        // Owed until the wallet's filters are at the tip, not at its height now.
         let up_to = super::rescan_end(synced, &status);
         if let Some(lost) = lost_block {
             let from = lost.from.saturating_sub(1);
@@ -1880,7 +1878,7 @@ impl Real {
                 .await;
             }
         }
-        // BUG-150: a contact's receiving account built after the filters went past its coins: once
+        // A contact's receiving account built after the filters went past its coins: once
         // each, from the birth, not again while one for it is under way.
         let under_way = OwedRescan::contacts_under_way(&self.rescan_owed, &id).to_vec();
         let keys: Vec<String> = contact_accounts.iter().map(|(k, _)| k.clone()).collect();
@@ -1890,12 +1888,12 @@ impl Real {
             .into_iter()
             .filter(|a| !under_way.contains(a))
             .collect();
-        // BUG-232 (review M1): the rescan owed to addresses taken in past the gap, once synced.
+        // (Review M1): the rescan owed to addresses taken in past the gap, once synced.
         let past_the_gap = super::take_past_the_gap(&mut self.past_the_gap_from, &id, sync_done);
         if !owed.is_empty() {
-            // SYNC-7: from where the owed contacts begin, not the birth (35 s on testnet's
+            // From where the owed contacts begin, not the birth (35 s on testnet's
             // qa wallet, and cut short by a close): the birth only for one not established.
-            // BUG-232 (review C2): one rescan for both, from the lower height.
+            // (Review C2): one rescan for both, from the lower height.
             let from = rescan_start(contact_accounts, &owed, birth_height);
             let from = past_the_gap.map_or(from, |gap| gap.min(from));
             let coins = self.dashpay_coins(&id).await;
@@ -1904,7 +1902,7 @@ impl Real {
                 self.rescan_for_contacts(id, from, up_to, owed, coins),
             )
             .await;
-            // Review r1 S2: not asked, it stays owed.
+            // S2: not asked, it stays owed.
             match (asked, past_the_gap) {
                 (false, Some(gap)) => {
                     super::note_past_the_gap(&mut self.past_the_gap_from, id, gap)
@@ -1920,8 +1918,8 @@ impl Real {
             .await;
         }
         // Stale since an earlier run and not rescanned yet: most likely in a block the store
-        // lost, not a payment still coming or going (BUG-82). Left out only while its rescan
-        // is ahead (not synced yet) or owed (review r1 must 1); shown once it has said.
+        // lost, not a payment still coming or going. Left out only while its rescan
+        // is ahead (not synced yet) or owed (review); shown once it has said.
         let owed = self
             .rescan_owed
             .as_ref()
@@ -1930,9 +1928,9 @@ impl Real {
         self.mempool.leave_out_checking(history, owed, sync_done);
     }
 
-    /// The person's notes on their lines (FEAT-0003); what went wrong with the notes' file, if
+    /// The person's notes on their lines; what went wrong with the notes' file, if
     /// anything. A send's note waiting for its line goes there first, off the loop's thread:
-    /// binding it writes the file (AC-T9, review r1 should 2). Rare: once per send out of the
+    /// binding it writes the file (AC-T9, review). Rare: once per send out of the
     /// pool.
     pub(in crate::real) async fn put_notes_on(
         &self,
@@ -1977,7 +1975,7 @@ impl Real {
     /// The fees the snapshot shows for a wallet of `coins` coins (without
     /// [`Fees::core_coins`]): the pool's and Platform's at the protocol version the SDK speaks,
     /// and what this data folder last really paid for each kind of write. One place, so what a
-    /// form promises is what the core charges (BUG-54).
+    /// form promises is what the core charges.
     pub(super) async fn fees_now(&self, coins: usize) -> Fees {
         fees_from(&self.chain, &self.journal, &self.pool_fees, coins).await
     }
@@ -2004,7 +2002,7 @@ impl Real {
         .await;
         if let Ok((records, consumed, own)) = read {
             if let Ok(records) = records {
-                // BUG-260: the chain counts rounds over them too.
+                // The chain counts rounds over them too.
                 if !chain::same_masternode_history(&self.stored_history, &records) {
                     self.masternodes = None;
                 }
@@ -2020,9 +2018,9 @@ impl Real {
         }
     }
 
-    /// Reads Platform back into the journal off the loop (BUG-58, R-33): first once the
+    /// Reads Platform back into the journal off the loop (R-33): first once the
     /// wallet's identities are known and proofs can be checked, then every [`HISTORY_EVERY`]
-    /// (every [`WITHDRAWAL_EVERY`] while a withdrawal is on its way, FEAT-0067);
+    /// (every [`WITHDRAWAL_EVERY`] while a withdrawal is on its way);
     /// at once again after a new identity lookup. One pass at a time. Its result is kept only
     /// for the wallet and the unlock it was started for. A failed pass (the network, or a
     /// journal that cannot be written) leaves the marks where they were and is tried again
@@ -2045,7 +2043,7 @@ impl Real {
         {
             return;
         }
-        // FEAT-0067: sooner while a withdrawal is on its way (the diag: their number only).
+        // Sooner while a withdrawal is on its way (the diag: their number only).
         let lines = self.journal.entries();
         let on_its_way = lines.iter().filter(|l| withdrawal_on_its_way(l)).count();
         if on_its_way != self.withdrawals_said {
@@ -2064,7 +2062,7 @@ impl Real {
         let marks_path = self.paths.platform_sync.clone();
         let names = self.names.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let refresh = self.refresher();
-        // The Platform journal is the credits' history (BUG-137).
+        // The Platform journal is the credits' history.
         let working = self.work(PlatformWork::Credits);
         tokio::spawn(async move {
             // Lowered on every way out, a panic in the read too.
@@ -2080,7 +2078,7 @@ impl Real {
                 return;
             };
             let marks = platform_history::Marks::load(&marks_path);
-            // SYNC-5: the names the journal has, so the identity search's are not asked again.
+            // The names the journal has, so the identity search's are not asked again.
             let named: std::collections::HashSet<(String, String)> = journal
                 .entries()
                 .into_iter()
@@ -2126,7 +2124,7 @@ impl Real {
 
 impl Real {
     /// Asks Platform, with a proof, about the locks the last snapshot could not say anything
-    /// of (FEAT-0016): in the background, one request at a time, once a run. Only reads.
+    /// of in the background, one request at a time, once a run. Only reads.
     pub(super) fn read_lock_status(&mut self) {
         if self.unlocked.is_none()
             || !self.chain.platform_ready()
@@ -2180,8 +2178,8 @@ impl Real {
 /// Keeps the identities' credit balances as Platform has them, while `live` holds:
 /// at once, then after each write (`stale`) or every [`BALANCES_EVERY`]. The shown identity is
 /// read each time, all of them at first and every [`BALANCES_ALL_EVERY`] times. `checked` is
-/// raised once a round has read them all (BUG-115).
-#[allow(clippy::too_many_arguments)] // the round's handles, each its own Arc (BUG-147 budgets, works)
+/// raised once a round has read them all.
+#[allow(clippy::too_many_arguments)] // the round's handles, each its own Arc (budgets, works)
 pub(super) async fn keep_balances_fresh(
     chain: Arc<Chain>,
     id: WalletId,
@@ -2193,12 +2191,12 @@ pub(super) async fn keep_balances_fresh(
     works: Arc<super::works::Works>,
 ) {
     let mut round = 0u32;
-    // BUG-147: the credits and the journal's length at the last round, and when the connected
+    // The credits and the journal's length at the last round, and when the connected
     // apps' budgets were read last.
     let mut seen = (None, budgets.journal.count());
     let mut budgets_at: Option<std::time::Instant> = None;
     while live() {
-        // FEAT-0057 П1 r1: a round woken by the list's ask is not one of the rounds counted to
+        // П1: a round woken by the list's ask is not one of the rounds counted to
         // [`BALANCES_ALL_EVERY`] — else asking would read all of them every few wakes.
         let due = round.is_multiple_of(BALANCES_ALL_EVERY);
         let (all, asked) = all_credits.round(due);
@@ -2206,7 +2204,7 @@ pub(super) async fn keep_balances_fresh(
             round = round.wrapping_add(1);
         }
         if let Some(wallet) = chain.wallet(&id).await {
-            // The read, not the wait for the next one (BUG-137).
+            // The read, not the wait for the next one.
             let working = works.start(PlatformWork::Credits);
             let result =
                 turn::timed("refresh_balances", chain.refresh_balances(&wallet, all)).await;
@@ -2239,9 +2237,9 @@ pub(super) async fn keep_balances_fresh(
     }
 }
 
-/// FEAT-0057 П3: what a round of [`keep_balances_fresh`] says of the shown identity's credits —
+/// П3: what a round of [`keep_balances_fresh`] says of the shown identity's credits —
 /// its read failed (its last known amount stays, «could not update»), or it answered. By the
-/// shown one's own answer: in a round of all of them another's answer is not its (r2, Must 1).
+/// shown one's own answer: in a round of all of them another's answer is not its (r2).
 pub(super) fn note_credits_read(failed: &AtomicBool, result: &Result<chain::BalancesRead, String>) {
     let shown_failed = match result {
         Err(_) => true,
@@ -2250,19 +2248,19 @@ pub(super) fn note_credits_read(failed: &AtomicBool, result: &Result<chain::Bala
     failed.store(shown_failed, Ordering::Relaxed);
 }
 
-/// FEAT-0057 П3: another identity shown, a new search or the lock — its credits' failure is not
+/// П3: another identity shown, a new search or the lock — its credits' failure is not
 /// this one's.
 pub(super) fn forget_credits_failure(failed: &AtomicBool) {
     failed.store(false, Ordering::Relaxed);
 }
 
-/// FEAT-0057 П1 (А-1): whether the identity list's ask reads every identity in this round —
+/// П1 (А-1): whether the identity list's ask reads every identity in this round —
 /// asked, and the last round of all of them is a minute old or there was none.
 fn reads_all_now(asked: bool, since_all: Option<Duration>) -> bool {
     asked && since_all.is_none_or(|d| d >= BALANCES_EVERY)
 }
 
-/// FEAT-0057 П1 (А-1, r1 Must): the identity list's ask for every identity's credits, and when
+/// П1 (А-1, Must): the identity list's ask for every identity's credits, and when
 /// they were all read last. An ask is kept; it wakes the balance round only when that round
 /// would read them all — once a minute at most, however often the list asks.
 #[derive(Default)]
@@ -2297,16 +2295,16 @@ impl AllCredits {
     }
 }
 
-/// How often the connected apps' budgets are read while the wallet is open (BUG-147).
+/// How often the connected apps' budgets are read while the wallet is open.
 const BUDGETS_EVERY: Duration = Duration::from_secs(600);
 
 /// Whether the shown identity's credits went down between two rounds with no new journal line to
-/// say why (BUG-147): an app spent from its keys' budget, most likely. `(credits, journal length)`.
+/// say why: an app spent from its keys' budget, most likely. `(credits, journal length)`.
 fn dropped_unexplained(before: (Option<u64>, usize), now: (Option<u64>, usize)) -> bool {
     matches!((before.0, now.0), (Some(was), Some(is)) if is < was) && now.1 == before.1
 }
 
-/// Whether a round reads the connected apps' budgets (BUG-147): the credits went down unexplained,
+/// Whether a round reads the connected apps' budgets: the credits went down unexplained,
 /// or the last read is [`BUDGETS_EVERY`] old, or there was none in this unlock.
 fn budgets_due(dropped: bool, since: Option<Duration>) -> bool {
     dropped || since.is_none_or(|d| d >= BUDGETS_EVERY)
@@ -2316,7 +2314,7 @@ fn budgets_due(dropped: bool, since: Option<Duration>) -> bool {
 mod budgets_due_tests {
     use super::*;
 
-    /// BUG-347: a top-up from the pool into an identity of ours reads by its `@name` and opens
+    /// A top-up from the pool into an identity of ours reads by its `@name` and opens
     /// it — on the pool's own list as in History (the same step, twice is the same); one with no
     /// name keeps its id; another's id stays as it is.
     #[test]
@@ -2373,7 +2371,7 @@ mod budgets_due_tests {
         assert_eq!(opens.as_deref(), Some("4ZdNFMMidA"), "its card opens it");
     }
 
-    /// FEAT-0057 П3 (the architect): a failed read raises the flag, a read that answers clears
+    /// П3 (the architect): a failed read raises the flag, a read that answers clears
     /// it, and another identity shown clears it.
     #[test]
     fn a_failed_credits_read_is_said_until_one_answers_or_another_identity_is_shown() {
@@ -2402,7 +2400,7 @@ mod budgets_due_tests {
         })
     }
 
-    /// FEAT-0057 П3 r2 (the architect's Must 1): in a round of all of them — werner555's eight —
+    /// П3 (the architect's): in a round of all of them — werner555's eight —
     /// the shown identity did not answer and the others did. The round is no failure as a whole,
     /// yet the shown one's credits are its last known ones: the flag is up, not cleared by
     /// another's answer. Its own answer in the next round clears it.
@@ -2426,7 +2424,7 @@ mod budgets_due_tests {
         );
     }
 
-    /// FEAT-0057 П1 r1 (Must): two asks within a minute — one read of all, and the second does
+    /// П1 (Must): two asks within a minute — one read of all, and the second does
     /// not wake the round. Mutant «wake on every ask» is red.
     #[test]
     fn two_asks_within_a_minute_read_all_once() {
@@ -2442,7 +2440,7 @@ mod budgets_due_tests {
         );
     }
 
-    /// FEAT-0057 П1 (А-1): the open list reads every identity's credits, not more often than
+    /// П1 (А-1): the open list reads every identity's credits, not more often than
     /// once a minute; not asked, nothing more than the usual rounds.
     #[test]
     fn the_open_list_reads_all_credits_at_most_once_a_minute() {
@@ -2455,7 +2453,7 @@ mod budgets_due_tests {
         assert!(!reads_all_now(false, None), "not asked");
     }
 
-    /// BUG-147 AC-T2: credits down with no journal line read the budgets at once; down with a
+    /// AC-T2: credits down with no journal line read the budgets at once; down with a
     /// line (evolite's own write) or up do not; otherwise once at the start and every 10 minutes.
     #[test]
     fn the_budgets_are_read_when_credits_fall_unexplained() {
@@ -2473,13 +2471,13 @@ mod budgets_due_tests {
     }
 }
 
-/// Whether the credits are known (BUG-91): an identity is known here, or the search for them
+/// Whether the credits are known: an identity is known here, or the search for them
 /// ended and found none. While it runs or after it failed, a 0 is not an amount.
 fn credits_known(has_identities: bool, search: &IdentitySearch) -> bool {
     has_identities || *search == IdentitySearch::Done
 }
 
-/// Whether the credits shown were checked in this run (BUG-115): every identity's read from
+/// Whether the credits shown were checked in this run: every identity's read from
 /// Platform (`read_all`) or there is none (`has_identities` false), and the search for them over,
 /// so no other one is coming.
 fn credits_checked(read_all: bool, has_identities: bool, search: &IdentitySearch) -> bool {
@@ -2492,7 +2490,7 @@ fn round_reads_all(all: bool, result: &Result<chain::BalancesRead, String>) -> b
     all && matches!(result, Ok(round) if round.read == round.asked)
 }
 
-/// Whether the Platform address's balance is known (BUG-91): Platform answered this run, or the
+/// Whether the Platform address's balance is known: Platform answered this run, or the
 /// store holds credits from an earlier read. A stored 0 is what an unread address has as well.
 fn platform_address_known(answered_this_run: bool, stored_credits: u64) -> bool {
     answered_this_run || stored_credits > 0
@@ -2503,7 +2501,7 @@ mod platform_known_tests {
     use super::{chain, credits_checked, credits_known, platform_address_known, round_reads_all};
     use evolite_api::IdentitySearch::{Done, Failed, Searching};
 
-    /// BUG-115: the credits kept in the store are not checked until Platform was asked for every
+    /// The credits kept in the store are not checked until Platform was asked for every
     /// identity this run and the search ended; a failed search leaves them unchecked.
     #[test]
     fn credits_are_checked_once_every_identity_was_read_and_the_search_ended() {
@@ -2518,7 +2516,7 @@ mod platform_known_tests {
         assert!(!credits_checked(false, false, &Searching));
     }
 
-    /// BUG-115: only a round of all of them with none failed reads them all.
+    /// Only a round of all of them with none failed reads them all.
     #[test]
     fn a_round_reads_all_only_when_it_asked_all_and_none_failed() {
         let round = |read, asked| {
@@ -2585,8 +2583,8 @@ fn answered_by<'a, C: 'a>(
 
 /// What the line of an incoming request says now: hidden on this computer, accepted once the
 /// sender is a contact of the identity it came to, else as the journal has it. The running
-/// wallet knows the contact at once, before the next read of Platform (BUG-88). `answered` says
-/// whether a sender is a contact of the identity of ours the request came to (BUG-110: any of the
+/// wallet knows the contact at once, before the next read of Platform. `answered` says
+/// whether a sender is a contact of the identity of ours the request came to (: any of the
 /// wallet's, not only the one shown).
 fn settle_incoming<'a>(
     state: evolite_api::RequestState,
@@ -2638,13 +2636,13 @@ mod incoming_tests {
         assert_eq!(settled(Waiting, "cri:x:s", &["x"]), Accepted);
     }
 
-    /// X is a contact of S; its request to T has not been answered by T (r1, must 1).
+    /// X is a contact of S; its request to T has not been answered by T (r1).
     #[test]
     fn a_request_to_another_identity_is_not_accepted_by_a_contact_of_the_one_shown() {
         assert_eq!(settled(Waiting, "cri:x:t", &["x"]), Waiting);
     }
 
-    /// BUG-110: X became a contact of T while S was shown: T's request says accepted at once.
+    /// X became a contact of T while S was shown: T's request says accepted at once.
     #[test]
     fn a_request_to_another_identity_says_accepted_once_that_identity_has_the_contact() {
         let answered: std::collections::HashSet<&str> = ["x"].into_iter().collect();
@@ -2663,7 +2661,7 @@ mod incoming_tests {
         assert_eq!(settled(Waiting, "cri:x:s", &[]), Waiting);
     }
 
-    /// BUG-110 r1 should 2: the map a line is settled by holds each identity's own contacts.
+    /// The map a line is settled by holds each identity's own contacts.
     #[test]
     fn each_identity_answers_for_its_own_contacts() {
         let (s, t, x, y) = (
@@ -2714,7 +2712,7 @@ mod incoming_tests {
 const STALE_AFTER: u64 = 30;
 
 /// How long the wallet must be synced, with the tip not grown once since the start, before the
-/// header's age alone says (SPV 2a, review r1 Should 1): an honest network brings a block well
+/// header's age alone says (SPV 2a, review): an honest network brings a block well
 /// within it.
 const NO_GROWTH_SINCE_START: u64 = 10 * 60;
 
@@ -2765,7 +2763,7 @@ pub(in crate::real) struct TipGrowth {
 /// A computer clock a day ahead with a fresh tip says nothing: the tip grew a minute ago
 /// (AC-T2а.1).
 ///
-/// After a restart the steady clock knows nothing of the time before it (review r1 Should 1): once
+/// After a restart the steady clock knows nothing of the time before it (review): once
 /// the wallet has been synced for 10 minutes and the tip has not grown once on this run, the
 /// header's age alone says. The cost, accepted: a clock far ahead and a 10-minute pause in the
 /// blocks right after the start warn falsely.
@@ -2847,7 +2845,7 @@ mod stale_tests {
         );
     }
 
-    /// Review r1 Should 1: after a restart the steady clock starts anew; once synced for 10
+    /// After a restart the steady clock starts anew; once synced for 10
     /// minutes with the tip never grown, the header's age says alone. Once the tip has grown,
     /// both clocks again.
     #[test]
@@ -2871,10 +2869,10 @@ mod stale_tests {
     }
 }
 
-/// When the tip last grew (BUG-155 AC-A9), kept in `seen` (the highest tip and when it came):
+/// When the tip last grew (AC-A9), kept in `seen` (the highest tip and when it came):
 /// a higher `tip` is new at `now`; the same or a lower one (a reorg, a node behind) keeps the
 /// time. The first tip seen (from the store, at the start) is no new block:
-/// it has no time until the tip grows past it (review r1, P3 1).
+/// it has no time until the tip grows past it (review, P3 1).
 fn tip_seen(
     seen: &mut (u32, Option<evolite_api::Timestamp>),
     tip: u32,
@@ -2892,7 +2890,7 @@ fn tip_seen(
 mod tip_seen_tests {
     use super::tip_seen;
 
-    /// BUG-155 AC-A9: the time is the new tip's; it stays while the tip does, and a node behind
+    /// AC-A9: the time is the new tip's; it stays while the tip does, and a node behind
     /// does not move it back.
     #[test]
     fn the_time_is_when_the_tip_grew() {
@@ -2910,7 +2908,7 @@ mod tip_seen_tests {
     }
 }
 
-/// TECH-signing-identity AC-T1, AC-T2: the core's paying tasks read the credits before and after
+/// AC-T1, AC-T2: the core's paying tasks read the credits before and after
 /// of the identity they act as ([`acting`], once), never of whoever is shown by then.
 #[cfg(test)]
 mod signing_tests {
@@ -2937,7 +2935,7 @@ mod signing_tests {
     }
 }
 
-/// BUG-206: every paid write that acts «as the identity» takes it when its command came
+/// Every paid write that acts «as the identity» takes it when its command came
 /// ([`Real::shown_now`] before the task) and never reads «Act as» again in its task.
 /// Mutant: a task reading [`acting_identity`] (or the old per-task read) again fails here.
 #[cfg(test)]
@@ -3010,7 +3008,7 @@ pub(in crate::real) mod pinned_tests {
     }
 }
 
-/// An output's name in `gap-rescans.json` (BUG-232 review r2): `<txid>:<vout>`.
+/// An output's name in `gap-rescans.json` (review): `<txid>:<vout>`.
 fn gap_key(outpoint: &key_wallet::dashcore::OutPoint) -> String {
     format!("{}:{}", outpoint.txid, outpoint.vout)
 }
@@ -3023,11 +3021,11 @@ mod shown_pin_tests {
         Identifier::new([n; 32]).to_string(Encoding::Base58)
     }
 
-    /// BUG-206 r1 Must 1: the command acts as the identity the screen showed, not the raw choice.
+    /// The command acts as the identity the screen showed, not the raw choice.
     /// Right after an unlock the chosen identity (slot 2) has not loaded: the screen shows and
     /// the person confirms the lowest (slot 0); once slot 2 loads the task still pays as slot 0.
     /// And an identity shown that is gone by the task is a refusal, not the lowest in its place.
-    /// Mutant: resolving the choice (as r1 did) pays as slot 2 in the first case and as slot 0 in
+    /// Mutant: resolving the choice (as did) pays as slot 2 in the first case and as slot 0 in
     /// the second.
     #[test]
     fn a_command_acts_as_the_identity_shown_and_refuses_one_gone() {
@@ -3044,7 +3042,7 @@ mod shown_pin_tests {
     }
 }
 
-/// BUG-319: the fee of an identity from the pool, «up to ≈»: the floor × the highest ratio this
+/// The fee of an identity from the pool, «up to ≈»: the floor × the highest ratio this
 /// network was measured to take × 1.15 (× 2.5 with none). Without a floor, as it was set.
 pub(super) fn measured_pool_fee(fees: &mut Fees, ratios: &[u32]) {
     if fees.pool_identity_create_floor > 0 {
@@ -3054,7 +3052,7 @@ pub(super) fn measured_pool_fee(fees: &mut Fees, ratios: &[u32]) {
 }
 
 /// [`Real::fees_now`] from the chain and the journal alone, for a task that outlives the call
-/// (BUG-236: App Connect's price is the same as every other form's, not the defaults).
+/// (: App Connect's price is the same as every other form's, not the defaults).
 pub(super) async fn fees_from(
     chain: &Chain,
     journal: &journal::Journal,
@@ -3070,7 +3068,7 @@ pub(super) async fn fees_from(
         evolite_chain::convert::contest_times(&mut fees, sdk.version(), mainnet);
         fees.lock_inputs_max = evolite_chain::convert::lock_inputs_max(sdk.version());
     } else {
-        // A name contest's durations before the SDK is up (FEAT-0021): PV15, the network's
+        // A name contest's durations before the SDK is up:, the network's
         // known protocol's, not this build's newest.
         let known = evolite_chain::network::version_before_sdk();
         evolite_chain::convert::contest_times(&mut fees, known, mainnet);
@@ -3082,7 +3080,7 @@ pub(super) async fn fees_from(
 mod pool_fee_tests {
     use super::*;
 
-    /// BUG-319: the fee shown for an identity from the pool is above every ratio this network
+    /// The fee shown for an identity from the pool is above every ratio this network
     /// was measured to take (1.66 and 2.17: × 2.17 × 1.15), × 2.5 before any — the old constant
     /// × 1.8 is red here (the mutant); without a floor it stays as set.
     #[test]

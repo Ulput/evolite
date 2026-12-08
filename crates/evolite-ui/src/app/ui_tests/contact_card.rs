@@ -1,4 +1,4 @@
-//! FEAT-0057 П5 (BUG-292): a contact's card — the two dates, what was paid each way with how
+//! П5: a contact's card — the two dates, what was paid each way with how
 //! many payments, one date for a request one way, the amounts hidden with «Hide amounts», and
 //! «still looking for payments…» while the contacts' accounts are rescanned.
 
@@ -89,7 +89,7 @@ fn hidden_amounts_and_the_rescan_are_said_on_the_card() {
     );
 }
 
-/// BUG-292 in the list (r2, Must 2): «contact with» is the date both had a request, the later
+/// In the list (r2): «contact with» is the date both had a request, the later
 /// one (the demo: four days after ours), not the earlier (the mutant: `since`, the earlier).
 #[test]
 fn the_list_says_the_later_date_both_had_a_request() {
@@ -120,7 +120,7 @@ fn the_list_says_the_later_date_both_had_a_request() {
     assert!(!line.contains("contact with"), "{line}");
 }
 
-/// Must 3: a fee not known — «≈» before the sent sum, the count as it is.
+/// A fee not known — «≈» before the sent sum, the count as it is.
 #[test]
 fn a_sent_sum_with_a_fee_not_known_is_approximate() {
     let (_turn, mut kit) = contact_card_open(ALICE);

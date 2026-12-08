@@ -1,15 +1,15 @@
-//! FEAT-0048: an identity created privately, from the pool — the default on both levels (R-1).
+//! An identity created privately, from the pool — the default on both levels (R-1).
 //!
 //! - The pool holds enough (UC-1): the name, the exit (0.03, 0.25 for a contested name, R-2),
 //!   what is private and what is seen (R-5), «Create privately» → the review with the password →
 //!   `Spend::CreateIdentityFromPool`; its steps said as they are, never a bar stuck at 95 %.
 //! - Too little in it (UC-2): «First put DASH into the pool» with 0.1 (R-6), the pool's own
 //!   «Shield» window over this screen; once it is in, the advice on waiting (R-7) and «Create now».
-//! - Its first check, minutes long (BUG-245): said, with what to expect.
-//! - Sent and not known yet (UC-3) or refused (UC-4): the plates, nothing sent again (BUG-243).
+//! Its first check, minutes long: said, with what to expect.
+//! Sent and not known yet (UC-3) or refused (UC-4): the plates, nothing sent again.
 //! - From Core (UC-5): the advanced level's choice, under the warning; and for everyone when the
 //!   pool is unavailable (UC-6), with a line on when private creation comes back.
-//! - An invitation: an explicit choice that is not private (FEAT-0047, only said for now).
+//! An invitation: an explicit choice that is not private (only said for now).
 
 use super::{CreateIdentityForm, NameFacts, dash, name_section};
 use crate::components::{
@@ -29,7 +29,7 @@ use evolite_api::{CoreError, Duffs, MixedTo, NameCheck, Spend, UnfinishedPoolIde
 pub const EXIT: Duffs = 3_000_000;
 /// The exit for a contested name (И5): 0.25 DASH.
 pub const EXIT_CONTESTED: Duffs = 25_000_000;
-/// BUG-319 r1: what the pool must hold to create an identity with `exit` — the exit itself (the
+/// What the pool must hold to create an identity with `exit` — the exit itself (the
 /// fee is taken out of it, not from other notes).
 pub(crate) fn pool_needs(exit: Duffs) -> Duffs {
     exit
@@ -48,7 +48,7 @@ pub struct PoolPath {
     /// «Create from Core (not private)» chosen on the advanced level (UC-5): the Core form under
     /// its warning.
     pub core: bool,
-    /// «I have an invitation» opened: what it is, not private (FEAT-0047).
+    /// «I have an invitation» opened: what it is, not private.
     pub invitation: bool,
     /// The review «Create privately» is open over the form.
     pub confirming: bool,
@@ -78,7 +78,7 @@ pub struct NameNow<'a> {
     pub check: &'a Option<Result<NameCheck, CoreError>>,
     pub nameless: bool,
     /// A contested name: the identity is made without it, its claim offered right after (as from
-    /// Core, FEAT-0021 UC-5); the exit is 0.25 (И5).
+    /// Core, UC-5); the exit is 0.25 (И5).
     pub claim: Option<&'a str>,
 }
 
@@ -87,12 +87,12 @@ pub struct NameNow<'a> {
 pub(crate) enum PoolNow {
     /// Not in this build or network, its keys not open, or its scan failing (UC-6).
     Unavailable,
-    /// Being connected: the first check, minutes long (BUG-245).
+    /// Being connected: the first check, minutes long.
     Connecting,
     Ready,
 }
 
-/// The lead's signs (FEAT-0048 answer 3): no exits offered, a failing scan, no address while not
+/// The lead's signs (answer 3): no exits offered, a failing scan, no address while not
 /// connecting → unavailable; connecting or not read yet → connecting.
 pub(crate) fn pool_now(w: &Wallet) -> PoolNow {
     let pool = &w.pool;
@@ -185,23 +185,23 @@ pub fn draw(
 
 /// What the private path is drawn from, worked out once a frame.
 struct PoolFacts {
-    /// r1: the last one proved never to reach the network.
+    /// The last one proved never to reach the network.
     not_delivered: bool,
     /// The advanced level: «Create from Core (not private)» is offered (R-1, A5).
     advanced: bool,
     now: PoolNow,
     /// What leaves the pool (R-2).
     exit: Duffs,
-    /// Platform's fee, at most (BUG-319).
+    /// Platform's fee, at most.
     fee: Duffs,
     in_pool: Duffs,
-    /// What the pool must hold for the exit (BUG-319 r1).
+    /// What the pool must hold for the exit.
     needed: Duffs,
     enough: bool,
     /// Step 2 (path M): fully mixed coins can pay the exit.
     mixed_ok: bool,
     use_mixed: bool,
-    /// One more identity (FEAT-0014).
+    /// One more identity.
     more: bool,
     name_ok: bool,
     waiting: bool,
@@ -221,7 +221,7 @@ fn draw_path(
 ) -> Option<CoreBanner> {
     let wallet = cx.wallet();
     // UC-3, UC-4: one sent from the pool comes first — nothing new until its outcome is known.
-    // r1: one proved never to reach the network is said, and a new creation may start.
+    // One proved never to reach the network is said, and a new creation may start.
     let not_delivered = wallet
         .unfinished_pool_identity
         .as_ref()
@@ -312,7 +312,7 @@ fn sent_plate(
     shield: &mut PoolState,
     sent: &UnfinishedPoolIdentity,
 ) {
-    // r1 Should 1: no second «Shield again» while one runs, or once it went through and the
+    // No second «Shield again» while one runs, or once it went through and the
     // plate is not gone yet.
     let refunding = shield.flow.waiting()
         || form.pool.refund.is_some()
@@ -342,7 +342,7 @@ fn pool_facts(
     let exit = exit_for(fees, name.claim.is_some());
     let fee = fees.pool_identity_create;
     let in_pool = wallet.balances.shielded;
-    // BUG-319 r1 Must: the pool needs the exit itself, nothing on top. platform-wallet reserves
+    // Must: the pool needs the exit itself, nothing on top. platform-wallet reserves
     // notes covering the denomination only («NOT denomination + fee — the fee is metered FROM
     // the denomination at execution»: `wallet/shielded/operations.rs`,
     // `identity_create_from_shielded_pool` → `reserve_unspent_notes_for_denomination`), and the
@@ -497,7 +497,7 @@ fn pool_lines(
             let value = mono(13.0, Weight::Medium);
             kv_row(ui, &p, tr!("In the pool"), &dash(f.in_pool), value.clone());
             kv_row(ui, &p, tr!("From the pool"), &dash(f.exit), value.clone());
-            // BUG-319: an upper estimate — the network may take less, never shown less.
+            // An upper estimate — the network may take less, never shown less.
             kv_row(
                 ui,
                 &p,
@@ -574,7 +574,7 @@ fn other_ways(ui: &mut Ui, a: &mut Assets, form: &mut CreateIdentityForm, advanc
     });
 }
 
-/// What Core can put into the pool, as far as it is known (BUG-315).
+/// What Core can put into the pool, as far as it is known.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Core {
     /// Checked in this sync: what it holds; the Core payment on top of an amount sent from it;
@@ -602,14 +602,14 @@ impl Core {
     }
 }
 
-/// Core is short too (BUG-315): what it has, and how much more must come to it.
+/// Core is short too: what it has, and how much more must come to it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct CoreShort {
     pub has: Duffs,
     pub more: Duffs,
 }
 
-/// What «First put DASH into the pool» offers (R-6, BUG-315): 0.1 when Core can send it and it
+/// What «First put DASH into the pool» offers (R-6): 0.1 when Core can send it and it
 /// covers the shortfall; less, all Core can send, when that still covers it; `Err`: Core is
 /// short too.
 ///
@@ -640,7 +640,7 @@ pub(crate) fn into_pool(short: Duffs, core: Core) -> Result<Duffs, CoreShort> {
     }
 }
 
-/// UC-2: too little in the pool — the first step, with the pool's own «Shield» window. BUG-315:
+/// UC-2: too little in the pool — the first step, with the pool's own «Shield» window:
 /// never an amount Core does not have; Core short too — how much more and «Receive» (`true`:
 /// pressed).
 fn first_into_pool(
@@ -813,7 +813,7 @@ pub(crate) fn pool_step(waiting: bool, progress: Option<f32>) -> Option<usize> {
     })
 }
 
-/// «What happens», honest (the lead's T-1, BUG-245): the proof is built here (about half a
+/// «What happens», honest (the lead's T-1): the proof is built here (about half a
 /// minute), then Platform is awaited (a minute or two) — no bar stuck at 95 %; then the name.
 fn steps_card(ui: &mut Ui, a: &mut Assets, form: &CreateIdentityForm, width: f32, name: &NameNow) {
     let p = a.p;
@@ -864,7 +864,7 @@ fn steps_card(ui: &mut Ui, a: &mut Assets, form: &CreateIdentityForm, width: f32
     });
 }
 
-/// UC-3, UC-4: sent from the pool — not known yet («never failed», BUG-243), or refused with the
+/// UC-3, UC-4: sent from the pool — not known yet («never failed»), or refused with the
 /// money on the refusal address. `Some`: «Shield again» or «Back» pressed.
 fn unfinished_plate(
     ui: &mut Ui,
@@ -934,9 +934,9 @@ enum Plate {
 
 /// UC-4 «Shield again»: what Platform returned to the refusal address goes back into the pool,
 /// less the fee — with the password, as every spend; once done, its answer and «Done», no second
-/// «Shield again» (BUG-274).
+/// «Shield again».
 ///
-/// r1 Should 2, a known limit: it shares the pool's [`PoolState`] (its flow, progress and
+/// A known limit: it shares the pool's [`PoolState`] (its flow, progress and
 /// answer) with «Shield», and its answer is `DoneWhat::Shield` as theirs — the core has no
 /// answer of its own for it. One pool move runs at a time, so the two never wait at once; but
 /// «Shield» opened right after a refund shows the refund's answer until a new amount is typed.
@@ -1052,7 +1052,7 @@ fn refund_dialog(
     }
 }
 
-/// FEAT-0047: an invitation is a way of its own, and not a private one — said before anything.
+/// An invitation is a way of its own, and not a private one — said before anything.
 fn invitation(ui: &mut Ui, a: &mut Assets, form: &mut CreateIdentityForm) {
     let p = a.p;
     let width = ui.available_width();
@@ -1122,7 +1122,7 @@ fn review(
     )
     .summary();
     let closed = shell.show(ui, a, |ui, a, part| {
-            // BUG-249: what is agreed to, pinned over the password.
+            // What is agreed to, pinned over the password.
             if part == Part::Summary && plan.mixed {
                 ui.spacing_mut().item_spacing.y = 14.0;
                 mixed_lock::plan_lines(ui, a, &mut form.pool.mixed, MixedTo::Identity, plan.exit);
@@ -1139,7 +1139,7 @@ fn review(
                     &dash(plan.exit),
                     value.clone(),
                 );
-                // BUG-319: promised the safe way — the fee at most, the credits at least.
+                // Promised the safe way — the fee at most, the credits at least.
                 kv_row(
                     ui,
                     &p,

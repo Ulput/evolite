@@ -1,4 +1,4 @@
-//! FEAT-0020: changing the identity's keys from K1 — disable a key (the designer's K3), DashPay's
+//! Changing the identity's keys from K1 — disable a key (the designer's K3), DashPay's
 //! pair replaced (K3b), the main key replaced (K4), a key added for a ready purpose (K5). What
 //! it does is said before the password; what cannot be done is refused before it, by the same
 //! plan the core makes ([`key_plan::plan`]).
@@ -12,18 +12,18 @@ use evolite_api::{IdentityKey, KeyLevel, KeyOwner, KeyPurpose};
 /// Which change the dialog makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChangeKind {
-    /// K3: disable key N.
+        /// Disable the key at this index.
     Disable(u32),
-    /// K4.
+        /// Replace the identity's main key.
     ReplaceMaster,
-    /// K3b: DashPay's encryption keys replaced as a pair.
+        /// Replace DashPay's encryption keys as a pair.
     ReplaceDashPay,
     /// K5: a key for a ready purpose, chosen in the dialog.
     Add,
-    /// BUG-286, BUG-298: «Add the missing keys»: what other wallets need (the list taken when
+    /// «Add the missing keys»: what other wallets need (the list taken when
     /// the dialog opens, [`KeyChange::missing`]), in one update.
     AddMissing,
-    /// BUG-298: the last sign-in key N disabled and a new one added in the same update.
+    /// The last sign-in key N disabled and a new one added in the same update.
     ReplaceSignIn(u32),
 }
 
@@ -35,14 +35,14 @@ pub struct KeyChange {
     /// [`ChangeKind::AddMissing`]'s keys, as they were missing when it opened: the snapshot that
     /// has them after the answer does not make it «nothing to add».
     pub(crate) missing: Vec<KeyRequest>,
-    /// BUG-298: «Disable anyway» chosen over the last sign-in key's warning.
+    /// «Disable anyway» chosen over the last sign-in key's warning.
     pub(crate) anyway: bool,
-    /// The change's spend (TECH-spend-flow): its password, sent once, its own answer only.
+    /// The change's spend: its password, sent once, its own answer only.
     pub(crate) flow: crate::components::spend_flow::SpendFlow<()>,
     /// AC-T19: «I understand: a disabled key cannot be brought back» — asked when DashPay's pair
     /// would also disable another's encryption keys.
     pub(crate) understood: bool,
-    /// This dialog has sent its change once (BUG-184): the plan's refusal is no answer since.
+    /// This dialog has sent its change once: the plan's refusal is no answer since.
     pub(crate) sent_once: bool,
     pub(crate) result: Option<Result<(), CoreError>>,
 }
@@ -68,19 +68,19 @@ impl KeyChange {
         change
     }
 
-    /// FEAT-0050 A2: whether this change is one Simple mode opens the keys screen for — the
+    /// A2: whether this change is one Simple mode opens the keys screen for — the
     /// keys that other apps and wallets need, asked from Contacts or Identity: «Enable DashPay»
-    /// (K1) and «Add the missing keys» (BUG-286, BUG-298: without them signing in to apps and
+    /// (K1) and «Add the missing keys» (: without them signing in to apps and
     /// NFTs break). Every other key change is Advanced only.
     pub(crate) fn in_simple(&self) -> bool {
         matches!(self.kind, ChangeKind::AddMissing)
             || (matches!(self.kind, ChangeKind::Add) && self.chosen == Some(KeyRequest::DashPay))
     }
 
-    /// BUG-286, BUG-298: «Add the missing keys» for an identity with `keys`.
+    /// «Add the missing keys» for an identity with `keys`.
     pub fn add_missing(keys: &[IdentityKey]) -> Self {
         let mut change = Self::new(ChangeKind::AddMissing);
-        // FEAT-0057 П2: with DashPay's pair when DashPay does not work here, in the same update.
+        // П2: with DashPay's pair when DashPay does not work here, in the same update.
         change.missing = key_plan::keys_to_add(keys);
         change
     }
@@ -117,7 +117,7 @@ impl KeyChange {
         true
     }
 
-    /// BUG-200: this dialog sent its change and the core answered — whatever it said, the
+    /// This dialog sent its change and the core answered — whatever it said, the
     /// dialog offers no second change: only «Close» and «View the keys». A plan worked out again
     /// on a snapshot that already has the change (the main key now the new one) would be a
     /// second paid change nobody asked for.
@@ -127,7 +127,7 @@ impl KeyChange {
 }
 
 /// The answer to a change of keys, in words: a failure says the keys did not change; a change
-/// not known to have gone through (TECH-platform-errors, audit Д4) says only that — never
+/// not known to have gone through (audit Д4) says only that — never
 /// «did not change», which it may have.
 fn said(e: &CoreError) -> String {
     match e {
@@ -190,7 +190,7 @@ fn purpose_words(request: KeyRequest) -> (&'static str, &'static str) {
     }
 }
 
-/// BUG-298: whether this dialog stops at the last sign-in key's warning: disabling it, with
+/// Whether this dialog stops at the last sign-in key's warning: disabling it, with
 /// neither «Replace with a new one» nor «Disable anyway» chosen yet.
 fn warns_last_sign_in(
     change: &KeyChange,
@@ -214,10 +214,10 @@ struct Planned {
     plan: Result<key_plan::KeyPlan, key_plan::KeyRefusal>,
     /// A refusal said before the password.
     refusal: Option<key_plan::KeyRefusal>,
-    /// BUG-298: the last sign-in key's warning.
+    /// The last sign-in key's warning.
     last_sign_in: bool,
     fee: evolite_api::Duffs,
-    /// BUG-183 AC-T4: what the payer has, when it is short of the fee.
+    /// AC-T4: what the payer has, when it is short of the fee.
     credits_short: Option<evolite_api::Duffs>,
     /// The action button's words, and whether it is a dangerous one.
     act: &'static str,
@@ -249,7 +249,7 @@ pub(super) fn change_dialog(
         Vec::new()
     };
     let plan = key_plan::plan(&id.keys, &add, &disable);
-    // BUG-184 p. 3: the plan is refused on the snapshot only before this dialog's first send.
+    // P. 3: the plan is refused on the snapshot only before this dialog's first send.
     // After it, a refusal means the snapshot shows the change (the key disabled, the keys there):
     // done, whatever the answer could tell.
     if change.sent_once
@@ -264,10 +264,10 @@ pub(super) fn change_dialog(
         Err(key_plan::KeyRefusal::Nothing) | Ok(_) => None,
         Err(r) => Some(r.clone()),
     };
-    // BUG-298: the last sign-in key: said, and chosen, before the password.
+    // The last sign-in key: said, and chosen, before the password.
     let last_sign_in = warns_last_sign_in(change, &id.keys, &plan);
     let fee = key_plan::fee(&add, &cx.wallet().fees);
-    // BUG-183 AC-T4: credits short of the fee are said before the password (BUG-108's estimate,
+    // AC-T4: credits short of the fee are said before the password ('s estimate,
     // never below what testnet charged).
     let credits = &cx.wallet().balances;
     let payer_credits = change
@@ -367,7 +367,7 @@ struct DialogWords {
     danger: bool,
 }
 
-/// BUG-249: what is agreed to, pinned over the password: the keys added and disabled, the tick
+/// What is agreed to, pinned over the password: the keys added and disabled, the tick
 /// the button waits for (AC-T19) and the fee. Nothing after the answer or a refusal: nothing is
 /// signed then.
 fn pinned_summary(
@@ -389,7 +389,7 @@ fn pinned_summary(
             (&f.foreign, f.fee, f.credits_short),
             (me, payer_credits),
         );
-        // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+        // FR-7: the large-spend tick with what it agrees to.
         if !change.flow.waiting() {
             change.flow.password.summary_tick(ui, &p);
         }
@@ -413,7 +413,7 @@ fn footer(
     if f.refusal.is_some() {
         return refusal_buttons(ui, a, &f.refusal, switch_to);
     }
-    // BUG-298: the replacement first (the architect: the default), then «anyway».
+    // The replacement first (the architect: the default), then «anyway».
     if f.last_sign_in {
         return last_sign_in_buttons(ui, a, change, switch_to);
     }
@@ -467,7 +467,7 @@ fn refusal_buttons(
     close
 }
 
-/// BUG-298: at the last sign-in key's warning: «Cancel», «Disable anyway» and «Replace with a
+/// At the last sign-in key's warning: «Cancel», «Disable anyway» and «Replace with a
 /// new one». Whether the dialog closes.
 fn last_sign_in_buttons(
     ui: &mut Ui,
@@ -582,7 +582,7 @@ fn body(
     f: &Planned,
 ) -> bool {
     ui.spacing_mut().item_spacing.y = 10.0;
-    // BUG-200: after the answer, the answer alone — no plan, no fee, nothing to sign.
+    // After the answer, the answer alone — no plan, no fee, nothing to sign.
     if change.answered() {
         if let Some(Err(e)) = &change.result {
             error_notice(ui, a, &said(e), text::error_details(e).as_deref());
@@ -698,7 +698,7 @@ fn replace_dashpay_words(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, f: &Planned)
         )
         .line_height(18.0),
     );
-    // What changes, as K4 says it (the designer's Must 5), is in the summary.
+    // What changes, as K4 says it (the designer's), is in the summary.
     warning_notice(
         ui,
         a,
@@ -706,13 +706,13 @@ fn replace_dashpay_words(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, f: &Planned)
             "You will not be able to pay contacts whose requests point to the old key until they send you a new request."
         ),
     );
-    // FEAT-0020-resend R-1–R-3: the requests sent again after it, and their fee.
+    // R-1–R-3: the requests sent again after it, and their fee.
     if f.plan.is_ok() {
         super::resend::before_password(ui, a, cx.wallet(), f.fee);
     }
 }
 
-/// BUG-286, BUG-298: what «Add the missing keys» does, and each missing purpose.
+/// What «Add the missing keys» does, and each missing purpose.
 fn add_missing_words(ui: &mut Ui, a: &mut Assets, missing: &[KeyRequest]) {
     let p = a.p;
     ui.add(
@@ -732,7 +732,7 @@ fn add_missing_words(ui: &mut Ui, a: &mut Assets, missing: &[KeyRequest]) {
     }
 }
 
-/// BUG-298: how the sign-in key `n` is replaced, and what stops working with the old one.
+/// How the sign-in key `n` is replaced, and what stops working with the old one.
 fn replace_sign_in_words(ui: &mut Ui, a: &mut Assets, id: &Identity, n: u32) {
     let p = a.p;
     ui.add(
@@ -797,12 +797,12 @@ fn foreign_warning(ui: &mut Ui, a: &mut Assets, foreign: &[u32]) {
     );
 }
 
-/// BUG-249: the change's summary, pinned over the password: what is disabled and what is added,
-/// as K4 says it (the designer's Must 5), the tick that agrees to disabling another's keys
-/// (AC-T19, R-4), and the fee with who pays it — or that the credits are short (BUG-183).
+/// The change's summary, pinned over the password: what is disabled and what is added,
+/// as K4 says it (the designer's), the tick that agrees to disabling another's keys
+/// (AC-T19, R-4), and the fee with who pays it — or that the credits are short.
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 fn summary(
     ui: &mut Ui,
@@ -857,7 +857,7 @@ fn summary(
                 );
             }
             // Each missing purpose with its keys' numbers and level, in order: DashPay's pair is
-            // two keys (FEAT-0057 П2), the others one.
+            // two keys (П2), the others one.
             ChangeKind::AddMissing => {
                 let mut added = plan.add.iter();
                 let keys = change
@@ -948,7 +948,7 @@ fn summary(
             &format!(tr!("{} · credits"), me),
             style(UI),
         );
-        // FEAT-0057 П3: the credits now and after the change, by the fee above.
+        // П3: the credits now and after the change, by the fee above.
         crate::components::credits_after(
             ui,
             a,
@@ -1053,7 +1053,7 @@ mod tests {
     use super::*;
     use evolite_api::KeyKind;
 
-    /// TECH-platform-errors (audit Д4): a change not known to have gone through is not said as
+    /// (Audit Д4): a change not known to have gone through is not said as
     /// «The keys did not change»; a refusal is. Mutant: `text::failed` for every answer.
     #[test]
     fn a_change_not_known_is_not_said_as_not_done() {

@@ -1,6 +1,6 @@
-//! FEAT-0057 П2: «What DashPay contacts need · @x» on Contacts — none when all is there
+//! П2: «What DashPay contacts need · @x» on Contacts — none when all is there
 //! (UC-2.3), «2 of 3» with «Add a name» or «Add keys · ≈ fee» (UC-2.1, A2.1), «Add keys» by
-//! BUG-286/298's one update (A2.2), «Add a contact» and «Accept» off without the keys (A2.3),
+//! /298'S one update (A2.2), «Add a contact» and «Accept» off without the keys (A2.3),
 //! none while whose the keys are is not known (A2.4), within 1024 and 800 × 440 (A2.5).
 
 use super::*;
@@ -84,7 +84,7 @@ fn without_a_name_two_of_three_and_add_a_name() {
 }
 
 /// A2.1, A2.2: without DECRYPTION, «Add keys · ≈ fee» — the fee from the plan (R-2.6: one bound
-/// key) — opening BUG-286/298's one update.
+/// key) — opening /298's one update.
 #[test]
 fn without_decryption_add_keys_with_the_plans_fee() {
     let (_turn, mut kit) = contacts_tall();
@@ -186,7 +186,7 @@ fn the_block_fits_the_small_windows() {
     }
 }
 
-/// П2 r2: keys kept from before (not read in this run, BUG-338) without DashPay's pair — the row
+/// П2: keys kept from before (not read in this run) without DashPay's pair — the row
 /// says «checking…», never «no», no «Add keys», and the list's buttons stay on. Mutant: the row
 /// and `keys_missing` from the kept keys (`id.read` not asked) → «no» and «Accept» off.
 #[test]
@@ -210,8 +210,8 @@ fn keys_kept_from_before_are_checking_not_missing() {
     assert!(!disabled(&kit, "Add a contact"), "«Add a contact» stays on");
 }
 
-/// П2 r2: the reads of this run failed — «could not check» and «Check again», which asks the
-/// core to read the identity again (BUG-338's way).
+/// П2: the reads of this run failed — «could not check» and «Check again», which asks the
+/// core to read the identity again ('s way).
 #[test]
 fn a_failed_read_offers_check_again() {
     let (_turn, mut kit) = contacts_tall();
@@ -236,7 +236,7 @@ fn a_failed_read_offers_check_again() {
     });
 }
 
-/// П2 r2: read in this run — as before: «no» and «Add keys», the list's buttons off.
+/// П2: read in this run — as before: «no» and «Add keys», the list's buttons off.
 #[test]
 fn keys_read_now_say_no_and_add_keys() {
     let (_turn, mut kit) = contacts_tall();
@@ -250,7 +250,7 @@ fn keys_read_now_say_no_and_add_keys() {
     assert!(disabled(&kit, "Accept"));
 }
 
-/// П2 r2 nit: «Check again» — the row says «checking…» at once, not the failure it retries,
+/// П2: «Check again» — the row says «checking…» at once, not the failure it retries,
 /// until the core answers; then what the read found. Mutant: `keys_row_shown` ignoring `asked`.
 #[test]
 fn check_again_says_checking_until_the_answer() {

@@ -158,7 +158,7 @@ fn span(timings: &[Timing], cap_ms: u64) -> (u64, bool) {
 /// still). Every frame is drawn through [`svg::parse`] and [`svg::tree`], like a still.
 #[allow(
     clippy::indexing_slicing,
-    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
 )]
 pub(crate) fn frames(
     text: &str,

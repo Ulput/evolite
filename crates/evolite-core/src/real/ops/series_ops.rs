@@ -606,7 +606,7 @@ impl Real {
     /// the background, one change of the identity at a time.
     #[allow(
         clippy::too_many_lines,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     #[allow(
         clippy::expect_used,
@@ -845,7 +845,7 @@ impl Real {
         self.series_run.stop(id);
     }
 
-    /// The plate's «×»: not while the series runs (series r1, Could) — its plate is how it is
+    /// The plate's «×»: not while the series runs (series, Could) — its plate is how it is
     /// stopped.
     pub(in crate::real) fn close_series(&self, id: u64) -> Result<(), CoreError> {
         if self.series_run.is_running(id) {

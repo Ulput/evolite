@@ -1,4 +1,4 @@
-//! FEAT-0057 П3: «Credits @name: now › after» — the one line every window that writes to
+//! П3: «Credits @name: now › after» — the one line every window that writes to
 //! Platform on an identity's credits shows under «Pays» (R-3.1): the same numbers the window
 //! charges (R-3.2), «after» an estimate when the charge is one and a lower bound when the charge
 //! is an upper bound (R-3.3); amber with «Few credits will be left» and «Top up» when what is
@@ -12,7 +12,7 @@ use evolite_api::Duffs;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Credits(State);
 
-/// The four states (r2, Must 2): private, so a window cannot make «Known» of a failed read — it
+/// The four states (r2): private, so a window cannot make «Known» of a failed read — it
 /// has [`Credits::of`], and the token purchase its signed amount ([`Credits::signed`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum State {
@@ -39,7 +39,7 @@ impl Credits {
         })
     }
 
-    /// The one exception (BUG-179): a token purchase shows the credits it signed with while it
+    /// The one exception: a token purchase shows the credits it signed with while it
     /// runs and once done — what the core read for that signature, none yet: «checking…».
     pub fn signed(credits: Option<u64>) -> Self {
         Self(match credits.map(i64::try_from) {
@@ -74,7 +74,7 @@ pub enum Charge {
 
 impl Charge {
     /// An estimate of `duffs` as the window sums it: one too large for the line is
-    /// «calculating…», never a negative charge (r2, Should 2: no `as i64` in money).
+    /// «calculating…», never a negative charge (r2,: no `as i64` in money).
     pub fn about(duffs: u64) -> Self {
         i64::try_from(duffs).map_or(Self::Calculating, Self::About)
     }
@@ -134,7 +134,7 @@ pub fn credits_after(
     let color = if low { p.accent } else { p.text };
     let label = format!(tr!("{} credits"), who);
     // §8d-2: a long @name and two sums that do not share the row — the sums go under the label
-    // (BUG-180, BUG-193), never over it.
+    // never over it.
     super::kv_row_fit_in(ui, &p, &label, &words, mono(13.0, Weight::Medium), color);
     if !low {
         return false;

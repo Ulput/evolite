@@ -409,9 +409,9 @@ fn random<const N: usize>() -> Zeroizing<[u8; N]> {
 }
 
 /// The response to `app_ephemeral` for `owner`: the session keys of the granted auth bindings in
-/// request order, then the sent encryption keys in request order (review r2 note 2). The wallet's
+/// request order, then the sent encryption keys in request order (review note 2). The wallet's
 /// ephemeral key and the nonce are new for every response and the ephemeral key is forgotten
-/// once sealed (review r2 note 1).
+/// once sealed (review note 1).
 pub fn response(
     auth: &[Zeroizing<[u8; SLOT]>],
     enc: &[Zeroizing<[u8; SLOT]>],

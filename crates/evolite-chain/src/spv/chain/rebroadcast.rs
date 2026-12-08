@@ -21,7 +21,7 @@ pub enum RebroadcastError {
     NotOurs,
     /// Another transaction of the wallet spends one of its coins: it was replaced.
     Replaced,
-    /// It is in a block already (review r1, Could 1): a frame with an older snapshot asked.
+    /// It is in a block already (review, Could 1): a frame with an older snapshot asked.
     Confirmed,
     /// The nodes refused it; the error's text, for the journal's kind only.
     Failed(String),

@@ -873,7 +873,7 @@ fn a_rescan_without_a_record_keeps_the_record() {
     let _ = std::fs::remove_dir_all(db.parent().unwrap());
 }
 
-/// As the store of pass 13 held it: a contact's backfill brought the funding of a coin
+/// As the store of held it: a contact's backfill brought the funding of a coin
 /// again, and the store wrote it back unspent. Its spender is in a block under the last ChainLock
 /// (`InBlock` for good: a catch-up never tells the record of the lock), so the coin is gone: the
 /// load neither counts it nor lets a later pass credit it.

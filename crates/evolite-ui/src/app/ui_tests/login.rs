@@ -1,4 +1,4 @@
-//! BUG-53: the language and the theme can be changed on the login screens, before the
+//! The language and the theme can be changed on the login screens, before the
 //! password — Welcome, «Which wallet to open?» and «Welcome back».
 
 use super::*;
@@ -54,7 +54,7 @@ fn the_language_in_the_login_foot_opens_the_language_dialog() {
             "{screen}: open too early"
         );
         // The screen as the demo core's late answers leave it: a click on a link that moved
-        // meanwhile missed it (flaky under load, BUG-144).
+        // meanwhile missed it (flaky under load).
         let preset = if screen == "welcome" {
             screen
         } else {

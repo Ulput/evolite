@@ -101,7 +101,7 @@ impl Ledger {
     /// since the last wrong password here has its say too:
     /// - both see a pause: the earlier end. Normally that is the wall clock's own (the
     ///   monotonic end is never earlier then), so the end does not wobble by a second with how
-    ///   the seconds of the two clocks fall (review r1, must 2);
+    /// the seconds of the two clocks fall (review);
     /// - only the monotonic clock: the wall clock was set forward, the pause lasts its step;
     /// - only the wall clock: it was set back and the step has passed; the pause is over for
     ///   good.
@@ -298,7 +298,7 @@ mod tests {
         );
     }
 
-    /// Review r1, must 1 (the architect's test): the clock goes back a day in a 5-minute pause;
+    /// (The architect's test): the clock goes back a day in a 5-minute pause;
     /// once those 5 minutes (and a second) have passed by the new clock, the pause is over.
     #[test]
     fn arch_clock_back_pause_ends_after_one_step_of_waiting() {

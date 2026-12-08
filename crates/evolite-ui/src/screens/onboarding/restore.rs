@@ -41,17 +41,17 @@ pub(super) fn restore(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, o: &mut Onboard
     }
 
     take_pasted(o);
-    // The fields emptied: no line left from an earlier paste (SEC-2 review r1, could).
+    // The fields emptied: no line left from an earlier paste (review, could).
     if o.restore_words.iter().all(|w| w.is_empty()) {
         o.paste_wiped = false;
     } else if crate::secret_words::window_left(ui.ctx()) {
-        // Э4 (SEC-7b): the window left, the typed words hide; «Show the words» brings them back.
+        // Э4: the window left, the typed words hide; «Show the words» brings them back.
         o.restore_hidden = true;
     }
 
     let width = ui.available_width();
     let w = (width - 16.0) / 3.0;
-    // BUG-228: what is typed reaches the tree only with reading on, for this showing.
+    // What is typed reaches the tree only with reading on, for this showing.
     let read = o.restore_reading.showing(ui.ctx());
     let reader = crate::secret_words::screen_reader_running();
     if reader {
@@ -73,7 +73,7 @@ pub(super) fn restore(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, o: &mut Onboard
             12.0,
         ));
     }
-    // SEC-2 B4: the phrase pasted is not left on the clipboard.
+    // B4: the phrase pasted is not left on the clipboard.
     if o.paste_wiped {
         ui.label(muted_txt(
             &p,
@@ -103,7 +103,7 @@ pub(super) fn restore(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, o: &mut Onboard
     if let Some(error) = &o.error {
         ui.label(danger_txt(&p, error, 12.0));
     }
-    // FEAT-0041 R-1: always there, the switch on or off (analyst-158); not in the import from
+    // R-1: always there, the switch on or off (analyst-158); not in the import from
     // DashPay, whose Android app has none.
     if o.flow != Flow::DashPay {
         super::bip39::block(ui, a, o, false);
@@ -230,7 +230,7 @@ fn word_cell(
                         .color(p.muted),
                 );
                 crate::a11y::name_next_field(ui, &format!(tr!("Word no. {}"), i + 1));
-                // SEC-2 B3: the words are not copied or cut out of the fields.
+                // B3: the words are not copied or cut out of the fields.
                 if has_focus {
                     let pasted = ui.input_mut(|input| {
                         input
@@ -238,9 +238,9 @@ fn word_cell(
                             .retain(|e| !matches!(e, egui::Event::Copy | egui::Event::Cut));
                         pasted_phrase(&input.events)
                     });
-                    // SEC-2 B4: a whole phrase pasted by Ctrl+V leaves the clipboard: the text
+                    // B4: a whole phrase pasted by Ctrl+V leaves the clipboard: the text
                     // the paste brought, as the clipboard holds it, not the field after it
-                    // (review r1, S1).
+                    // (review, S1).
                     if let Some(text) = pasted {
                         o.paste_wiped = crate::clipboard::wipe_pasted(&text);
                     }
@@ -259,7 +259,7 @@ fn word_cell(
                 if !o.restore_reading.is_on() {
                     crate::secret_words::mute(ui.ctx(), id);
                 }
-                // SEC-3: the words reach no IME and no text suggestions.
+                // The words reach no IME and no text suggestions.
                 if ui.memory(|m| m.has_focus(id)) {
                     crate::secret_input::focused(ui.ctx());
                 }
@@ -356,13 +356,13 @@ fn paste_row(ui: &mut Ui, a: &mut Assets, o: &mut Onboarding) {
             );
             let parts: Vec<String> = pasted.split_whitespace().map(str::to_lowercase).collect();
             o.paste_error = !(parts.len() == 12 || parts.len() == 24);
-            // Said only of this paste (review r1, could).
+            // Said only of this paste (review, could).
             o.paste_wiped = false;
             if !o.paste_error {
                 spread(o, 0, &parts);
                 // A whole phrase on screen at once is easy to see over a shoulder.
                 o.restore_hidden = true;
-                // SEC-2 B4: taken, it leaves the clipboard.
+                // B4: taken, it leaves the clipboard.
                 o.paste_wiped = crate::clipboard::wipe_pasted(&pasted);
             }
         }
@@ -437,7 +437,7 @@ fn take_pasted(o: &mut Onboarding) {
     }
 }
 
-/// SEC-2 B4 (review r1, S1): what a paste brings into the focused field, exactly as the
+/// B4 (review, S1): what a paste brings into the focused field, exactly as the
 /// clipboard holds it, when it is a whole phrase (12 parts or more): that is what is wiped from
 /// the clipboard, whatever the field held before or makes of line breaks.
 fn pasted_phrase(events: &[egui::Event]) -> Option<zeroize::Zeroizing<String>> {
@@ -475,7 +475,7 @@ fn spread(o: &mut Onboarding, start: usize, parts: &[String]) {
 /// O5 · We found your DashPay wallet.
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 pub(super) fn found(ui: &mut Ui, a: &mut Assets, o: &mut Onboarding) {
     let p = a.p;
@@ -513,7 +513,7 @@ pub(super) fn found(ui: &mut Ui, a: &mut Assets, o: &mut Onboarding) {
         core_value,
         false,
     )];
-    // FEAT-0030 R1: coins after CoinJoin, apart from Core and spendable from «Mixed».
+    // Coins after CoinJoin, apart from Core and spendable from «Mixed».
     if let Some((addresses, duffs)) = scan.coinjoin {
         rows.push((
             "mixed",
@@ -530,7 +530,7 @@ pub(super) fn found(ui: &mut Ui, a: &mut Assets, o: &mut Onboarding) {
     if let Some(id) = &scan.identity_id {
         rows.push((
             "identity",
-            // BUG-270: translated, as every row's title («Identity 8rd3…» stayed in Latin).
+            // Translated, as every row's title («Identity 8rd3…» stayed in Latin).
             format!(tr!("Identity {}"), crate::text::whole(id)),
             format!(tr!("DIP-13 keys · {} keys"), scan.identity_keys),
             Some(dash(scan.identity_credits)),
@@ -556,9 +556,9 @@ pub(super) fn found(ui: &mut Ui, a: &mut Assets, o: &mut Onboarding) {
         ));
     }
     // A person knows the wallet by its balances: hidden by the setting, the eye shows them
-    // (FEAT-0007, the designer's decision for the found wallet).
+    // (the designer's decision for the found wallet).
     // In a row of its own: a right-to-left layout straight in the page takes all the height
-    // left, and the found wallet went below the window's edge (BUG-133).
+    // left, and the found wallet went below the window's edge.
     ui.horizontal(|ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             crate::components::amount_toggle(ui, a, false);
@@ -585,11 +585,11 @@ pub(super) fn found(ui: &mut Ui, a: &mut Assets, o: &mut Onboarding) {
                 p.text,
             );
             let x = boxr.right() + 14.0;
-            // BUG-348: the identity's id ends before the amount — shortened in its middle to
+            // The identity's id ends before the amount — shortened in its middle to
             // what is left of the row («8rd3…J38R» at the least), as in the identity lists.
             let title = match (*icon, &scan.identity_id) {
                 ("identity", Some(id)) => {
-                    // r1 nit: the width of the very text painted at the right — `t(v)`, laid out
+                    // The width of the very text painted at the right — `t(v)`, laid out
                     // as it is drawn below.
                     let value_w = value.as_ref().map_or(0.0, |v| {
                         ui.painter()
@@ -646,7 +646,7 @@ pub(super) fn found(ui: &mut Ui, a: &mut Assets, o: &mut Onboarding) {
             }
         }
     });
-    // Nothing to agree to any more: the coins are not lost, only apart (FEAT-0030 R1).
+    // Nothing to agree to any more: the coins are not lost, only apart.
     if scan.coinjoin.is_some() {
         info_notice(
             ui,
@@ -741,7 +741,7 @@ mod tests {
         assert_eq!(o.restore_words[23], "word23");
     }
 
-    /// SEC-2 review r1, S1: Ctrl+V of a phrase ending in a line break into a field that held
+    /// S1: Ctrl+V of a phrase ending in a line break into a field that held
     /// «a»: the text wiped is the paste's own, not the field's; fewer than 12 parts and other
     /// events are not a phrase.
     #[test]

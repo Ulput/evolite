@@ -1,4 +1,4 @@
-//! FEAT-0050 on the demo core: what Simple hides and Advanced shows, by the card's table (A3), at
+//! On the demo core: what Simple hides and Advanced shows, by the card's table (A3), at
 //! once on a switch (A2); money in what is hidden said in Simple (R-5, A6); the mode in the
 //! problem report.
 

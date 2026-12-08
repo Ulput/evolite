@@ -103,7 +103,7 @@ async fn the_notes_open_with_the_wallet_and_go_with_its_lock() {
     assert!(!notes.unreadable());
 }
 
-/// Review r1 must 1 (§4a, lock → unlock): a notes file the unlock could not read (a folder
+/// (§4A, lock → unlock): a notes file the unlock could not read (a folder
 /// in its place: no access) is not written over, "Details" says why, and the next unlock
 /// that reads it saves notes again.
 #[tokio::test(flavor = "multi_thread")]

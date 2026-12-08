@@ -274,7 +274,7 @@ impl Known {
     pub fn mainnet_data(&self) -> PathBuf {
         self.roaming.join("evolite-mainnet")
     }
-    /// The app's common folder (FEAT-0037): the last network chosen and the app's settings, the
+    /// The app's common folder: the last network chosen and the app's settings, the
     /// same for both networks. No wallet.
     pub fn app_data(&self) -> PathBuf {
         self.roaming.join("evolite-app")
@@ -624,7 +624,7 @@ mod tests {
         };
         assert!(k.is_own_folder(&k.testnet_data()));
         assert!(k.is_own_folder(&k.mainnet_data()));
-        // FEAT-0037: the app's common folder (the last network, the app's settings) goes with the
+        // The app's common folder (the last network, the app's settings) goes with the
         // data; it holds no wallet.
         assert!(k.is_own_folder(&k.app_data()));
         assert!(k.data_folders().contains(&k.app_data()));

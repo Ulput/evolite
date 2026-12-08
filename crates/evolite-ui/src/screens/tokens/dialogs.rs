@@ -1,5 +1,5 @@
 //! The tokens screen's dialogs: «Send a token» (T6, T6b), a dialog of its own and not in
-//! `send/*` (architect: FEAT-0013 and FEAT-0035 hold it), with the refusals before the password
+//! `send/*` (architect: and hold it), with the refusals before the password
 //! (R-3, AC-T3); and «Add a token» (UC-1: by a token's or a contract's id, or a word), in the
 //! spirit of the other dialogs (design review, «Добавить токен»).
 
@@ -23,7 +23,7 @@ pub struct SendState {
     pub amount: String,
     /// The second step, «Check the transfer», with the password.
     pub review: bool,
-    /// Its spend (TECH-spend-flow): the password, sent once, its own answer only.
+    /// Its spend: the password, sent once, its own answer only.
     pub flow: crate::components::spend_flow::SpendFlow<()>,
     pub result: Option<Result<(), CoreError>>,
     /// The `@name` asked of the network on «Check», until its answer.
@@ -34,8 +34,8 @@ pub struct SendState {
     pub to_problem: Option<String>,
     /// «To» as it was when `to_problem` was said: typing again takes it away.
     to_checked: String,
-    /// The balance «Left after» was reckoned on when «Sign and send» was pressed (BUG-186, the
-    /// pattern of BUG-177 and BUG-179): while it runs and once sent, the window shows what was
+    /// The balance «Left after» was reckoned on when «Sign and send» was pressed (the
+    /// pattern of and): while it runs and once sent, the window shows what was
     /// signed, not the balance after it reckoned as another transfer still to come.
     pub signed_balance: Option<u64>,
 }
@@ -97,7 +97,7 @@ fn with_name(amount: u64, info: &TokenInfo) -> String {
     )
 }
 
-/// «•••• · Evo Coffee» while amounts are hidden: what a person holds, outside its row (BUG-129).
+/// «•••• · Evo Coffee» while amounts are hidden: what a person holds, outside its row.
 fn held_with_name(amount: u64, info: &TokenInfo) -> String {
     format!(
         "{} · {}",
@@ -143,7 +143,7 @@ fn problem_text(problem: &state::FormProblem, info: &TokenInfo, who: &str) -> St
     }
 }
 
-/// One line under a field, always taken (FEAT-0034): the refusal in `danger`, else `hint` in
+/// One line under a field, always taken: the refusal in `danger`, else `hint` in
 /// `muted`, else empty.
 fn under_field(ui: &mut Ui, p: &crate::theme::Palette, problem: Option<&str>, hint: Option<&str>) {
     let (words, color) = match (problem, hint) {
@@ -170,7 +170,7 @@ struct SendView<'v> {
     from: &'v str,
     fee: evolite_api::Duffs,
     payer_credits: crate::components::Credits,
-    /// The balance «Left after» is reckoned on: as signed while it runs and once sent (BUG-186).
+    /// The balance «Left after» is reckoned on: as signed while it runs and once sent.
     balance: u64,
     problem: Option<state::FormProblem>,
     amount: Option<TokenAmount>,
@@ -196,9 +196,9 @@ pub(super) fn send_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mu
     };
     let who = sender(wallet);
     let from = shown_name(wallet);
-    // As the core declares it until AC-T9 measures it: twice a document write (part 3 review r1).
+    // As the core declares it until AC-T9 measures it: twice a document write (part 3 review).
     let fee = wallet.fees.document_write.saturating_mul(2);
-    // BUG-186: what was signed stays shown while it runs and once sent; an error drops it.
+    // What was signed stays shown while it runs and once sent; an error drops it.
     let sent = matches!(form.result, Some(Ok(())));
     if !form.flow.waiting() && !sent {
         form.signed_balance = None;
@@ -233,7 +233,7 @@ pub(super) fn send_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mu
     let closed = crate::components::Dialog::titled("token-send", "token", title, dialog_width(ui))
         .summary()
         .show(ui, a, |ui, a, part| {
-            // BUG-249: the review's summary, pinned over the password: the amount, the fee, what
+            // The review's summary, pinned over the password: the amount, the fee, what
             // is left after, and that it cannot be undone. The form (before «Check») has none.
             if part == Part::Summary {
                 if form.review {
@@ -242,7 +242,7 @@ pub(super) fn send_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mu
                 return false;
             }
             if part == Part::Footer {
-                // The footer (BUG-122): each step's buttons, and the password of the review,
+                // The footer: each step's buttons, and the password of the review,
                 // always in the window.
                 if !form.review {
                     return form_footer(ui, a, form, &view, &mut resolve);
@@ -278,7 +278,7 @@ pub(super) fn send_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mu
     }
 }
 
-/// BUG-249: the review's summary: the amount, the fee, the credits now and after, what is left
+/// The review's summary: the amount, the fee, the credits now and after, what is left
 /// after, that it cannot be undone, and the large-spend tick.
 fn review_summary(ui: &mut Ui, a: &mut Assets, form: &mut SendState, view: &SendView) {
     let p = a.p;
@@ -299,7 +299,7 @@ fn review_summary(ui: &mut Ui, a: &mut Assets, form: &mut SendState, view: &Send
         &format!(tr!("Fee, in credits of {}"), crate::i18n::own(from)),
         &amount_as(fee, Precision::About),
     );
-    // FEAT-0057 П3: the credits now and after this write.
+    // П3: the credits now and after this write.
     crate::components::credits_after(
         ui,
         a,
@@ -324,13 +324,12 @@ fn review_summary(ui: &mut Ui, a: &mut Assets, form: &mut SendState, view: &Send
             "The transfer cannot be undone. It and token balances are visible to everyone on the network."
         ),
     );
-    // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+    // FR-7: the large-spend tick with what it agrees to.
     form.flow.password.summary_tick(ui, &p);
 }
 
 /// The form's footer: «Cancel» and «Check», and «Checking the recipient…» while a name is asked;
-/// whether the window closes. «Check» on an `@name` puts it in `resolve`, else goes on to the
-/// review.
+/// whether the window closes. «Check» on an `@name` puts it in `resolve`, else goes on to the review.
 fn form_footer(
     ui: &mut Ui,
     a: &mut Assets,
@@ -382,7 +381,7 @@ fn review_footer(
     let mut close = false;
     let amount = view.amount.unwrap_or(0);
     let (_, to_id) = form.recipient.clone().unwrap_or_default();
-    // The wallet's password, as for every spend (R-6, BUG-42).
+    // The wallet's password, as for every spend (R-6).
     form.flow.password.field(ui, &p, "token-password", ask);
     match form
         .result
@@ -398,7 +397,7 @@ fn review_footer(
             });
             return close;
         }
-        // BUG-205: it may have gone through: said so, and no repeat.
+        // It may have gone through: said so, and no repeat.
         Some(Err(e @ (CoreError::Unclear | CoreError::UnclearWhich))) => {
             return super::unclear_footer(ui, a, e);
         }
@@ -496,8 +495,8 @@ fn to_field(ui: &mut Ui, p: &crate::theme::Palette, form: &mut SendState, view: 
             p,
             "token-to",
             &mut form.to,
-            // An example, not the hint again: the hint is under the field (design r3,
-            // R3-1).
+            // An example, not the hint again: the hint is under the field (design,
+            // 1).
             "@alice",
             FieldKind::Text,
             |_| {},
@@ -574,7 +573,7 @@ fn fee_line(ui: &mut Ui, a: &mut Assets, view: &SendView, top_up: &mut bool) {
             &amount_as(fee, Precision::About),
             number,
         );
-        // FEAT-0057 П3: the credits now and after this write.
+        // П3: the credits now and after this write.
         crate::components::credits_after(
             ui,
             a,
@@ -724,7 +723,7 @@ enum Listed {
 enum FoundAsk {
     Nothing,
     Add,
-    /// BUG-238: one in the list already opens.
+    /// One in the list already opens.
     Open,
 }
 
@@ -765,7 +764,7 @@ fn found_row(
                 ui.label(txt(tr!("Added"), 13.0, Weight::Medium, p.accent));
             } else {
                 match listed {
-                    // BUG-238: in the list already — and one click away, not a dead end.
+                    // In the list already — and one click away, not a dead end.
                     Listed::Shown => {
                         open = button(ui, a, tr!("Open"), ButtonKind::Secondary, None).clicked();
                         ui.label(muted_txt(&p, tr!("Already in the list"), 13.0));
@@ -836,7 +835,7 @@ pub(super) fn add_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut
         a,
         |ui, a, part| {
             if part == Part::Footer {
-                // The footer (BUG-122): always in the window.
+                // The footer: always in the window.
                 let mut close = false;
                 if let Some(e) = &add.failed {
                     crate::components::error_notice(
@@ -931,7 +930,7 @@ pub(super) fn add_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut
         add.failed = None;
         cx.send(Command::TrackToken { token_id, on: true });
     }
-    // BUG-238: the token's page, as a click on its name in the list opens it.
+    // The token's page, as a click on its name in the list opens it.
     if let Some(token_id) = open {
         tokens.adding = None;
         tokens.page = Some(super::manage::PageState::new(&token_id));

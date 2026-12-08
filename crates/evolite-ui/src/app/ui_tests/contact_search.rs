@@ -1,4 +1,4 @@
-//! FEAT-0057 П4: the search in Contacts — only from 9 requests and contacts (З-2); by @name, a
+//! П4: the search in Contacts — only from 9 requests and contacts (З-2); by @name, a
 //! word of the display name or the id, with «N of M» in each section's heading (UC-4.2); nothing
 //! found, said, with «Find @… in DPNS» (UC-4.3); «×» clears it (UC-4.4); another identity
 //! clears it (A4.4).

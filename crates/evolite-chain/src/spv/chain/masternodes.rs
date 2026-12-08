@@ -1,4 +1,4 @@
-//! FEAT-0070: the wallet's masternodes, view only. platform-wallet aggregates provider special
+//! The wallet's masternodes, view only. platform-wallet aggregates provider special
 //! transactions into masternodes (`aggregate_masternodes`), but its own query reads only the
 //! records in memory, which are empty after a restart: here the store's records join this run's.
 //! The status is the checked masternode list's (SPV), never a server's: a light client sees no
@@ -268,7 +268,7 @@ pub fn masternodes_of(
             }
         })
         .map(|mut m| {
-            // FEAT-0071: a shared node dissolved by a ProDisTx of it.
+            // A shared node dissolved by a ProDisTx of it.
             if dissolved(txs, &m.pro_tx) {
                 m.status = MasternodeStatus::Dissolved;
             }
@@ -303,7 +303,7 @@ pub fn masternodes_of(
 }
 
 impl Chain {
-    /// FEAT-0070: the wallet's masternodes now — its provider transactions of this run and of
+    /// The wallet's masternodes now — its provider transactions of this run and of
     /// the store, against the checked masternode list. One copy of the list per call: call it
     /// when the list's height moved, not on every frame.
     pub async fn masternodes(&self, wallet: &PlatformWallet) -> MasternodesRead {
@@ -334,7 +334,7 @@ impl Chain {
                 .filter_map(|address| key_hash(address.script_pubkey().as_bytes()));
             let account = held.accounts.provider_voting_keys.as_ref();
             let voting = our_voting_keys(account.map(|a| &a.account_xpub), pool);
-            // FEAT-0071: the wallet's own scripts, for a share's refund or reward address.
+            // The wallet's own scripts, for a share's refund or reward address.
             let scripts: HashSet<Vec<u8>> = accounts
                 .iter()
                 .flat_map(|a| a.managed_account_type().all_addresses())
@@ -384,7 +384,7 @@ fn read_and_hold(
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MasternodesRead {
     pub nodes: Vec<Masternode>,
-    /// FEAT-0071: the checked list has a version-3 entry (only after v24 activates).
+    /// The checked list has a version-3 entry (only after v24 activates).
     pub list_v3: bool,
 }
 
@@ -394,13 +394,13 @@ pub struct Mine<'a> {
     pub scripts: &'a HashSet<Vec<u8>>,
 }
 
-/// FEAT-0071: a version-3 entry (an extended address map) in the checked masternode list: such
+/// A version-3 entry (an extended address map) in the checked masternode list: such
 /// entries exist only once v24 is active. Their absence proves nothing.
 pub fn list_has_v3(list: &[MasternodeListSummary]) -> bool {
     list.iter().any(|s| s.has_extended_net_info)
 }
 
-/// FEAT-0071: Dash Core v24 active, by checked data only: a proved coinbase of payload version 4
+/// Dash Core v24 active, by checked data only: a proved coinbase of payload version 4
 /// or later (Core accepts it only while v24 is active), or a version-3 entry in the checked list.
 /// No data: not active.
 pub fn fork_v24(coinbase_version: Option<u16>, list_v3: bool) -> bool {
@@ -439,7 +439,7 @@ fn reward_or_refund(
     }
 }
 
-/// FEAT-0071 stage S: our share of the shared node `pro_tx`: the first share whose refund or
+/// Stage S: our share of the shared node `pro_tx`: the first share whose refund or
 /// reward script is one of the wallet's (`scripts`). Its reward address is the latest
 /// ProUpShareTx's of it (by height, then place in the block), else the registration's.
 fn share_of(
@@ -496,7 +496,7 @@ fn share_of(
     })
 }
 
-/// FEAT-0071: whether a ProDisTx of `pro_tx` (shown hex) is among `txs`.
+/// Whether a ProDisTx of `pro_tx` (shown hex) is among `txs`.
 fn dissolved(txs: &ProviderTxs, pro_tx: &str) -> bool {
     use dashcore::transaction::TransactionPayload;
     txs.values().any(|(_, _, tx)| {
@@ -590,7 +590,7 @@ mod tests {
         )
     }
 
-    /// FEAT-0070 AC-T1: a registration from the store (after a restart nothing of it is in
+    /// AC-T1: a registration from the store (after a restart nothing of it is in
     /// memory) against a list where it is not valid: the node, «PoSe banned», with its
     /// collateral. Mutant: only this run's records (as platform-wallet's own query) → red.
     #[test]
@@ -616,7 +616,7 @@ mod tests {
         );
     }
 
-    /// FEAT-0070 AC-T2: no list yet → «Unknown», never «Active»; not in the list → «Retired».
+    /// AC-T2: no list yet → «Unknown», never «Active»; not in the list → «Retired».
     /// Mutant: an unloaded list read as valid → red.
     #[test]
     fn no_list_yet_is_unknown_and_not_active() {
@@ -641,7 +641,7 @@ mod tests {
         assert_eq!(gone[0].status, MasternodeStatus::Retired);
     }
 
-    /// r1 Must: a registration (at height 100) absent from a list below it is «Pending», not
+    /// A registration (at height 100) absent from a list below it is «Pending», not
     /// «Retired» — its collateral stays protected; the list's height unknown is «Pending» too.
     /// Mutant: no height compare → red.
     #[test]
@@ -1037,7 +1037,7 @@ mod tests {
         scripts.iter().map(|s| s.to_bytes()).collect()
     }
 
-    /// FEAT-0071 AC-T1, AC-T4: our share found by its reward address alone (the refund is not
+    /// AC-T1, AC-T4: our share found by its reward address alone (the refund is not
     /// ours): 250 of 1000 DASH, the 2nd of 3, the early period to the registration's height +
     /// 1000, the others' reward addresses (an empty reward is the refund). Mutant: only the
     /// refund script compared → red.
@@ -1063,7 +1063,7 @@ mod tests {
         assert!(nobodys[0].share.is_none());
     }
 
-    /// FEAT-0071 AC-T2: the latest ProUpShareTx of our share (by height, then place in the
+    /// AC-T2: the latest ProUpShareTx of our share (by height, then place in the
     /// block) is where our rewards go; another share's update does not count. Mutant: the first
     /// one wins → red.
     #[test]
@@ -1106,7 +1106,7 @@ mod tests {
         assert_eq!(found[0].share.as_ref().unwrap().reward_address, Some(want));
     }
 
-    /// FEAT-0071 AC-T3: a ProDisTx of the node: «Dissolved». Mutant: the ProDisTx ignored → red.
+    /// AC-T3: a ProDisTx of the node: «Dissolved». Mutant: the ProDisTx ignored → red.
     #[test]
     fn a_dissolved_shared_node_says_so() {
         use dashcore::blockdata::transaction::special_transaction::provider_dissolve::ProviderDissolvePayload;
@@ -1134,7 +1134,7 @@ mod tests {
         assert_eq!(found[0].status, MasternodeStatus::Dissolved);
     }
 
-    /// FEAT-0071 AC-T5: v24 by checked data only — a coinbase of version 4 or later, or a v3
+    /// AC-T5: v24 by checked data only — a coinbase of version 4 or later, or a v3
     /// entry in the list; no data: not active. Mutants: `>= 3`; no data taken as active; the
     /// list's signal ignored → red.
     #[test]

@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn a_move_cut_short_is_finished_at_the_next_start() {
-        // Cut after step 1: only the .moving folder.
+        // Cut after step 1: only the.moving folder.
         let data = folder("cut1");
         old_layout(&data);
         let dir = network_dir(&data);
@@ -280,7 +280,7 @@ mod tests {
         only_wallet(&data);
         let _ = std::fs::remove_dir_all(&data);
 
-        // Cut after step 2: .moving and an empty wallets/<network>/.
+        // Cut after step 2:.moving and an empty wallets/<network>/.
         let data = folder("cut2");
         old_layout(&data);
         let dir = network_dir(&data);

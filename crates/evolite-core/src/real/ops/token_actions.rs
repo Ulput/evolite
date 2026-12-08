@@ -82,7 +82,7 @@ impl Real {
                 let held = super::tokens::held_now(&chain, &me, &token.token_id).await;
                 // The identity's nonce with the token's contract, proved, before
                 // signing: only its own writes of this contract move it.
-                // TokenReader R1: the token's contract proved in this run and its position the
+                // TokenReader: the token's contract proved in this run and its position the
                 // contract's own, not the list's on the disk.
                 let target = chain
                     .token_to_write(&token.token_id, &token.contract_id)
@@ -228,13 +228,13 @@ impl Real {
                 let held = super::tokens::held_now(&chain, &me, &token.token_id).await;
                 // The identity's nonce with the token's contract, proved, before
                 // signing: only its own writes of this contract move it.
-                // TokenReader R1: the token's contract proved in this run and its position the
+                // TokenReader: the token's contract proved in this run and its position the
                 // contract's own, not the list's on the disk.
                 let target = chain
                     .token_to_write(&token.token_id, &token.contract_id)
                     .await
                     .map_err(read_failure)?;
-                // Review TokenReader r1, S1: the count was made with the list's decimals.
+                // TokenReader, S1: the count was made with the list's decimals.
                 super::tokens::same_decimals(target.decimals(), info.decimals)?;
                 let contract_id = target.contract_id().to_string(Encoding::Base58);
                 let n0 = chain.contract_nonce(&me_id, &contract_id).await.ok();

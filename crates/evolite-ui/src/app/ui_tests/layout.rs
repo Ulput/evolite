@@ -1,4 +1,4 @@
-//! Responsive spec R2: the window's width class (C/S/W/X) gives the menu or the rail, the
+//! Responsive spec: the window's width class (C/S/W/X) gives the menu or the rail, the
 //! screen's margins and the content's width.
 
 use super::*;
@@ -29,7 +29,7 @@ fn menu_item_edge(kit: &Kit, name: &str, rtl: bool, width: f32) -> f32 {
     }
 }
 
-/// R2 (the customer, 2026-11-07: дизайнер-27, 28): below 1280 the menu is the rail of 76, wider
+/// (The customer, 2026-11-07: дизайнер-27, 28): below 1280 the menu is the rail of 76, wider
 /// it is 248 with its words; the margins are 24 in C (800–1023) and 40 wider; from 1600 the
 /// content is 1200 wide in the middle of what is left. Mirrored in `ar`. At 1100 the rail too:
 /// it was the menu there before.

@@ -268,7 +268,7 @@ pub fn t(text: &str) -> Cow<'_, str> {
 /// go from its end in reading order, before Arabic is put in visual order. Never cut text read
 /// back from a laid-out row: its glyphs are in visual order, and epaint adds zero-width copies
 /// of each right-to-left run, so such text turned again came out with letters doubled and
-/// mixed (BUG-117).
+/// mixed.
 pub fn t_fitted(text: &str, fits: impl Fn(&str) -> bool) -> String {
     let whole = t(text).into_owned();
     if fits(&whole) {
@@ -290,7 +290,7 @@ pub fn t_fitted(text: &str, fits: impl Fn(&str) -> bool) -> String {
 /// `text` as [`t`] gives it, broken into lines that each satisfy `fits` (given a line as it is
 /// drawn): words go into a line in reading order while it fits, and only then is each line put
 /// in visual order. egui wraps a line after it is reordered, so a right-to-left paragraph
-/// wrapped by egui put its end in the first line and its start in the last (BUG-119). A
+/// wrapped by egui put its end in the first line and its start in the last. A
 /// person's words marked by [`own`] are kept on one line; a word wider than a line alone gets
 /// a line of its own, for egui to break. Text that fits as it is comes back as [`t`] gives it.
 pub fn t_wrapped(text: &str, fits: impl Fn(&str) -> bool) -> String {
@@ -299,7 +299,7 @@ pub fn t_wrapped(text: &str, fits: impl Fn(&str) -> bool) -> String {
 
 /// [`t_wrapped`] in at most `rows` lines: when words are left over, the last line takes them and
 /// is cut at a word with «…», as [`t_fitted`] cuts — so the cut drops the end of the text, never
-/// its start (BUG-118: egui's own cut ended the row at its left, the start of an Arabic row).
+/// its start (: egui's own cut ended the row at its left, the start of an Arabic row).
 pub fn t_wrapped_rows(text: &str, fits: impl Fn(&str) -> bool, rows: usize) -> String {
     if rows <= 1 {
         // One row is [`t_fitted`]'s cut, which also cuts inside a person's words (a note).
@@ -392,7 +392,7 @@ pub fn own(text: &str) -> String {
 
 /// A word of a recovery phrase, or a whole phrase, as drawn and read out: marked as [`own`]
 /// words, never translated. Twelve of the 2048 words are words of the interface too
-/// («address», «open», «pool»…): a phrase written down translated restores nothing (BUG-202).
+/// («address», «open», «pool»…): a phrase written down translated restores nothing.
 pub fn phrase_word(word: &str) -> String {
     own(word)
 }
@@ -442,7 +442,7 @@ pub fn is_rtl_char(c: char) -> bool {
 
 /// Each amount with its unit in `line` («0.0003 DASH», «1,250 mDASH», «30 000 duffs») as one
 /// left-to-right isolate, as [`isolate_names`] does with @names: in right-to-left text the
-/// number and the Latin unit stood as two runs, drawn «DASH 0.0003» (BUG-118, design review).
+/// number and the Latin unit stood as two runs, drawn «DASH 0.0003» (design review).
 /// Amounts already inside an isolate are left as they are.
 fn isolate_amounts(line: &str) -> Cow<'_, str> {
     const UNITS: [&str; 3] = ["DASH", "mDASH", "duffs"];
@@ -505,7 +505,7 @@ fn isolate_amounts(line: &str) -> Cow<'_, str> {
 /// algorithm would otherwise give the neutral `@` the paragraph's direction and draw
 /// "alice@". Names already inside an isolate are left as they are. An `@` just before an
 /// isolate — a template's «@{}» filled with [`own`] words — goes inside it, with the name it
-/// belongs to: outside, it was as neutral as before (design review of BUG-119: «carol@»).
+/// belongs to: outside, it was as neutral as before (design review of «carol@»).
 fn isolate_names(line: &str) -> Cow<'_, str> {
     if !line.contains('@') {
         return Cow::Borrowed(line);
@@ -552,7 +552,7 @@ fn isolate_names(line: &str) -> Cow<'_, str> {
 /// reordered from logical to visual order by the Unicode bidi algorithm — an Arabic sentence
 /// reads right to left with numbers, addresses and `@names` inside it still left to right —
 /// and then every run of Arabic characters (the ones Noto Sans Arabic draws: Inter has none)
-/// is put back in logical order, for HarfBuzz to turn once (BUG-117: turned twice, each word's
+/// is put back in logical order, for HarfBuzz to turn once (: turned twice, each word's
 /// letters were drawn backwards). When egui does bidi itself, `the glyph order` tests in
 /// `tests.rs` fail and this has to go. In the Arabic interface a line with Arabic is a
 /// right-to-left paragraph even when it starts with a Latin word ("Platform في أرصدة DASH":
@@ -672,7 +672,7 @@ pub fn separators_in(lang: Lang) -> (char, char) {
 }
 
 /// What joins the items of a list in `lang` — a date and its time, word numbers «4–5, 11»:
-/// Arabic writes its own comma «،» (BUG-118); every other language «, ».
+/// Arabic writes its own comma «،»; every other language «, ».
 pub fn list_comma(lang: Lang) -> &'static str {
     match lang {
         Lang::Ar => "، ",

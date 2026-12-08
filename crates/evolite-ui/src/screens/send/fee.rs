@@ -1,4 +1,4 @@
-//! FEAT-0040: the fee of a Core payment to an address, for advanced users — «Fee» under
+//! The fee of a Core payment to an address, for advanced users — «Fee» under
 //! «Coins»: «Normal», «Higher» or «Custom» in duffs per kB, kept for the wallet. The form counts
 //! at that rate everywhere a Core fee shows — «Total», «Max», the coins chosen — and the payment
 //! carries it ([`evolite_api::Spend::Send::fee_rate`]).
@@ -45,7 +45,7 @@ pub(super) fn rated(fees: &evolite_api::Fees, rate: Option<u64>) -> evolite_api:
 
 /// What a typed «Custom» rate is: digits, with spaces between them taken out (R-9). A comma or
 /// a dot is no rate in any language — in de, ru, fr and others the comma is the decimal mark,
-/// and «2000,5» read as 20005 would be ten times the rate (review r1, Must 1).
+/// «2000,5» read as 20005 would be ten times the rate (review).
 pub(super) fn parse_custom(text: &str) -> Option<u64> {
     let digits: String = text.chars().filter(|c| !c.is_whitespace()).collect();
     if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
@@ -144,7 +144,7 @@ pub(super) fn fee_row(
                     form.fee_custom = kept.to_string();
                 }
                 ui.horizontal(|ui| {
-                    // BUG-255 (1): the field leaves room for its unit; taking the whole row, it
+                    // (1): The field leaves room for its unit; taking the whole row, it
                     // pushed the unit — and the form's column, «Total» with it — past the
                     // window at 1024.
                     let unit = crate::i18n::t(tr!("duffs per kB")).into_owned();
@@ -210,7 +210,7 @@ mod tests {
         assert_eq!(parse_custom("12 000"), Some(12_000));
         assert_eq!(parse_custom("12\u{a0}000"), Some(12_000));
         assert_eq!(parse_custom("12\u{202f}000"), Some(12_000));
-        // Review r1, Must 1: a decimal mark is no group separator — refused in every language.
+        // A decimal mark is no group separator — refused in every language.
         for lang in [
             crate::i18n::Lang::Ru,
             crate::i18n::Lang::De,

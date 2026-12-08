@@ -47,7 +47,7 @@ impl Real {
                 RebroadcastError::Confirmed => {
                     CoreError::NotAvailable(tr!("The payment is already confirmed").into())
                 }
-                // Review r1, Could 2: words of its own; the error's text stays out (the journal
+                // Could 2: words of its own; the error's text stays out (the journal
                 // has the command's outcome by its kind).
                 RebroadcastError::Failed(_) => {
                     CoreError::NotAvailable(tr!("The nodes did not take the payment").into())

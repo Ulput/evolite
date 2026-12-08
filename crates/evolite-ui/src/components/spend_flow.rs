@@ -1,13 +1,13 @@
-//! TECH-spend-flow: the one course of a paid window — its password, the wait for the core's
+//! The one course of a paid window — its password, the wait for the core's
 //! answer and the answer itself — written once instead of by hand in each window.
 //!
 //! - **Idle** → the action can be pressed: [`SpendFlow::command`] gives the `Command::Spend`,
 //!   with a fresh request number (`ask`) the core hands back in its `Event::Done`.
-//! - **Waiting** → nothing more is sent (a second press pays nothing, the BUG-177/179/186/207
+//! **Waiting** → nothing more is sent (a second press pays nothing, the /179/186/207
 //!   class); only the answer carrying this `ask` is taken, any other — another window's,
-//!   another wallet's (BUG-214) — is left.
+//! another wallet's — is left.
 //! - **Answered** → the figures shown when it was signed and the answer; no action button
-//!   (BUG-200): «Close», «View …», or «Again» with an empty form ([`SpendFlow::again`]), not
+//! «Close», «View …», or «Again» with an empty form ([`SpendFlow::again`]), not
 //!   after an answer that leaves unclear whether it happened.
 //!
 //! A wrong password goes back to Idle with the form kept, the password field empty and the
@@ -28,7 +28,7 @@ thread_local! {
     static MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// BUG-351 r1 Should: how many times the sync has ended in this run ([`note_sync_ended`]). A flow
+/// Should: how many times the sync has ended in this run ([`note_sync_ended`]). A flow
 /// answered «wait for the sync to finish» before the latest end has that answer let go of.
 #[cfg(not(test))]
 static SYNC_ENDS: AtomicU64 = AtomicU64::new(0);
@@ -45,7 +45,7 @@ fn sync_ends() -> u64 {
     return SYNC_ENDS.with(|s| s.get());
 }
 
-/// BUG-351 r1 Should: the sync has just ended (the app, on the stage turning Done). Every flow's
+/// Should: the sync has just ended (the app, on the stage turning Done). Every flow's
 /// «wait for the sync to finish» answer from before is no longer said as if it held: the flow is
 /// as before the press (nothing is sent again), whatever window keeps it.
 pub fn note_sync_ended() {
@@ -61,7 +61,7 @@ pub fn made() -> usize {
     MADE.with(|m| m.get())
 }
 
-/// A paid window's flow, whatever it signed (the guard tests of TECH-spend-flow AC-T2).
+/// A paid window's flow, whatever it signed (the guard tests of AC-T2).
 #[cfg(all(test, demo_core, feature = "dev-tools"))]
 pub trait AnyFlow {
     /// Nothing sent, nothing waited for.
@@ -104,12 +104,12 @@ pub enum Stage<S> {
 }
 
 /// One paid window's course. `S`: what was shown when it was signed (the figures of
-/// BUG-177/179/186), shown again with the answer.
+/// /179/186), Shown again with the answer.
 pub struct SpendFlow<S> {
     stage: Stage<S>,
-    /// BUG-318: the payer's credits as the window last showed them while nothing was sent.
+    /// The payer's credits as the window last showed them while nothing was sent.
     credits: std::cell::Cell<Option<super::Credits>>,
-    /// BUG-351 r1: [`sync_ends`] when the answer came.
+    /// [`Sync_ends`] when the answer came.
     answered_at: u64,
     /// The wallet password typed for it ([`SpendPassword`]).
     pub password: SpendPassword,
@@ -137,12 +137,12 @@ impl<S> Drop for SpendFlow<S> {
 
 impl<S> SpendFlow<S> {
     /// The action may be pressed: nothing sent, or the last one answered «wrong password», or
-    /// «wait for the sync» before the sync ended (BUG-351).
+    /// «wait for the sync» before the sync ended.
     pub fn can_act(&self) -> bool {
         matches!(self.stage, Stage::Idle) || self.not_synced_before_the_end()
     }
 
-    /// BUG-351 r1 Should: answered «wait for the sync to finish», and the sync has ended since.
+    /// Should: answered «wait for the sync to finish», and the sync has ended since.
     fn not_synced_before_the_end(&self) -> bool {
         matches!(
             self.stage,
@@ -158,12 +158,12 @@ impl<S> SpendFlow<S> {
         matches!(self.stage, Stage::Waiting { .. })
     }
 
-    /// BUG-318 (BUG-186's rule for FEAT-0057 П3's «now › after»): the payer's credits as the
+    /// ('S rule for П3's «now › after»): the payer's credits as the
     /// window showed them when it was signed — held while it runs and once answered; `now`
     /// while nothing is sent. They drop while a write runs (a name's preorder is charged before
     /// its domain; a balance pass reads them meanwhile): «now» taken again would take the fee
     /// off twice. Every window asks it each frame, so the last idle frame's is what was signed.
-    /// BUG-355: a «wait for the sync to finish» answer let go of (BUG-351) is as idle — the
+    /// A «wait for the sync to finish» answer let go of is as idle — the
     /// figure taken before the sync would be signed again, though the sync may have changed it.
     pub fn credits(&self, now: super::Credits) -> super::Credits {
         if self.can_act() {
@@ -198,7 +198,7 @@ impl<S> SpendFlow<S> {
     /// The command for `op`, with the password when `asked`; `signed` is kept to be shown with
     /// the answer. `None` unless Idle: a second press sends nothing.
     ///
-    /// FEAT-0004 FR-7: every spend comes through here, so the tick cannot be forgotten by a
+    /// FR-7: every spend comes through here, so the tick cannot be forgotten by a
     /// window: one of more than the threshold on mainnet ([`super::large_rule`], set by the app
     /// each frame) that is not ticked — or ticked for another amount — is not sent; the tick
     /// shows above the password, and the button waits for it.
@@ -245,7 +245,7 @@ impl<S> SpendFlow<S> {
         if matches!(result, Err(CoreError::WrongPassword)) {
             self.password.on_wrong();
         } else if matches!(result, Err(CoreError::LargeSpendNotConfirmed)) {
-            // FEAT-0004 review r1 Should 2: nothing was checked or done; the form stays as it
+            // Nothing was checked or done; the form stays as it
             // is, Idle, with the tick asked for this spend.
             self.password.on_answer(result);
         } else {
@@ -261,7 +261,7 @@ impl<S> SpendFlow<S> {
 
     /// The answer, taken out for a window that shows it in a place of its own: the figures
     /// signed and the answer, the flow back to Idle — unless the answer leaves it unclear
-    /// whether it happened (BUG-205): then it stays answered, and nothing is sent again until
+    /// whether it happened: then it stays answered, and nothing is sent again until
     /// the window is closed ([`Self::forget`], review U2). `None` unless answered.
     pub fn take_result(&mut self) -> Option<(S, Result<(), CoreError>)>
     where
@@ -289,7 +289,7 @@ impl<S> SpendFlow<S> {
     }
 
     /// After `result`, the window may send again: the answer says what happened. One that
-    /// leaves it unclear (BUG-205) closes only (review U2).
+    /// leaves it unclear closes only (review U2).
     fn can_again_after(&self, result: &Result<(), CoreError>) -> bool {
         !matches!(result, Err(CoreError::Unclear | CoreError::UnclearWhich))
     }
@@ -306,7 +306,7 @@ impl<S> SpendFlow<S> {
     /// A stage set directly: the `--screen` frames and tests.
     #[cfg(any(test, feature = "dev-tools"))]
     pub fn set_stage(&mut self, stage: Stage<S>) {
-        // As an answer that came now (BUG-351 r1).
+        // As an answer that came now.
         self.answered_at = sync_ends();
         self.stage = stage;
     }
@@ -323,7 +323,7 @@ impl<S> SpendFlow<S> {
 mod tests {
     use super::*;
 
-    /// BUG-351 r1 Should, the class at the flow every paid window keeps: an answer «wait for the
+    /// Should, the class at the flow every paid window keeps: an answer «wait for the
     /// sync to finish» from before the sync ended is let go of — the flow may act again, no
     /// answer or figures are said, and a window that takes it out gets none; nothing is sent
     /// again. One that comes after the end stays, and so does any other answer. Mutant: the end
@@ -364,7 +364,7 @@ mod tests {
         assert!(after.result().is_some(), "one after the end stays");
     }
 
-    /// BUG-355 (BUG-318 × BUG-351): once a «wait for the sync to finish» answer is let go of at
+    /// (×): Once a «wait for the sync to finish» answer is let go of at
     /// the sync's end, the flow shows the payer's credits of now, and the next press holds those
     /// — not the ones taken before the sync. Before the end, and while a send runs, the signed
     /// ones are held. Mutant: only Idle takes them — red.
@@ -395,7 +395,7 @@ mod tests {
         );
     }
 
-    /// FEAT-0004 AC-T7 (the flow every spend goes through): a spend of more than the threshold
+    /// AC-T7 (the flow every spend goes through): a spend of more than the threshold
     /// is not sent until ticked, and then goes with `large_confirmed`; another amount takes the
     /// tick off; one under it asks none. Mutant: the flow not watching the spend — sent at once.
     #[test]
@@ -424,7 +424,7 @@ mod tests {
             panic!("sent once ticked")
         };
         assert!(large_confirmed);
-        // Should 1: the same amount to another recipient takes the tick off.
+        // The same amount to another recipient takes the tick off.
         let pay = |to: &str| Spend::Send {
             id: 1,
             from: evolite_api::Source::Core,
@@ -456,7 +456,7 @@ mod tests {
         super::super::set_rule_for_test(None);
     }
 
-    /// FEAT-0004 review r1 Should 2: the core, counting with its own fees, refuses a spend the
+    /// The core, counting with its own fees, refuses a spend the
     /// form put under the threshold; the tick then shows for that very spend, and ticked it goes
     /// with `large_confirmed`. Another spend does not keep it.
     #[test]
@@ -505,7 +505,7 @@ mod tests {
     }
 
     /// AC-T1: the second press while waiting sends nothing; the answer is taken only with its
-    /// own number; after it, no action (BUG-200) until «again».
+    /// own number; after it, no action until «again».
     #[test]
     fn a_second_press_while_waiting_sends_nothing() {
         let mut flow = SpendFlow::<&str>::default();
@@ -570,7 +570,7 @@ mod tests {
         assert!(flow.result().is_none());
     }
 
-    /// Review U2: after an answer that leaves it unclear whether it happened, the window sends
+    /// U2: after an answer that leaves it unclear whether it happened, the window sends
     /// nothing again until it is closed.
     #[test]
     fn an_unclear_answer_allows_no_second_send() {
@@ -592,7 +592,7 @@ mod tests {
         "components/spend_flow.rs",
         "components/spend_password.rs",
         "screens/send/confirm.rs",
-        // FEAT-0056: the last look of a payment to several, the same form's one send.
+        // The last look of a payment to several, the same form's one send.
         "screens/send/many.rs",
         "screens/send/mixed.rs",
     ];
@@ -604,7 +604,7 @@ mod tests {
         "dev-tools presets only (W9 workshop-sell/reprice/unprice): signs the demo sale as a person would, to show its plate; not in a release build",
     )];
 
-    /// TECH-spend-flow review r1, Should: a window that builds its `Command::Spend` itself
+    /// Should: a window that builds its `Command::Spend` itself
     /// goes around [`SpendFlow`] (a second press sends twice, another's answer is taken). Read
     /// from the sources: outside the tests, only the files above build one; a new one fails
     /// here with its file, and a listed exception gone fails too.

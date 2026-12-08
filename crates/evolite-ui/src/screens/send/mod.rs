@@ -41,7 +41,7 @@ use zeroize::Zeroize;
 pub struct SendForm {
     /// The source chosen, as its place in the list on screen ([`sources`]).
     pub source: usize,
-    /// A source asked for by its kind: the list depends on the wallet (FEAT-0030: «Mixed» after
+    /// A source asked for by its kind: the list depends on the wallet (: «Mixed» after
     /// Core only with mixed coins), so it is found there on the next frame.
     pub want: Option<Source>,
     pub recipient: String,
@@ -49,12 +49,12 @@ pub struct SendForm {
     /// The example amount in `amount` until the person changes it (`format::fill_suggested`).
     pub suggested: Option<i64>,
     /// "Max" put the amount there and the person has not changed it since: it follows the
-    /// source (and its fee) chosen after it, instead of staying the last source's (BUG-39 №6).
+    /// source (and its fee) chosen after it, instead of staying the last source's (№6).
     pub max: bool,
     /// The name last sent to the core for resolving, and its answer.
     pub asked: String,
     pub resolution: Option<Result<ResolvedName, CoreError>>,
-    /// When [`Self::asked`] went to the core: a long silence is said in words (BUG-87).
+    /// When [`Self::asked`] went to the core: a long silence is said in words.
     pub asked_at: Option<std::time::Instant>,
     /// The payment shown for a last look before signing.
     pub confirming: bool,
@@ -70,7 +70,7 @@ pub struct SendForm {
     /// if the core refuses it.
     pub signed: String,
     /// The recipient of the last payment signed: its answer clears "To" while it still holds
-    /// it (BUG-39 №7), and says which kind of payment the answer is about.
+    /// it (№7), and says which kind of payment the answer is about.
     pub sent_to: String,
     /// The name being typed for the recipient's address, to keep it in the address book.
     pub naming: Option<String>,
@@ -78,20 +78,20 @@ pub struct SendForm {
     pub book_error: Option<CoreError>,
     pub result: Option<Result<SentPayment, CoreError>>,
     /// "Password for every payment": typed in the confirmation, wiped once answered or closed
-    /// (BUG-92: kept for a correction when the core says it is wrong).
+    /// (: kept for a correction when the core says it is wrong).
     pub password: crate::secret::Secret<String>,
-    /// FEAT-0004 FR-7: what the payment in the last look sends, when that asks the tick (more
+    /// FR-7: what the payment in the last look sends, when that asks the tick (more
     /// than the threshold, on mainnet); the tick, for that amount as it is.
     pub large: Option<Duffs>,
     pub large_ticked: bool,
-    /// The recipient `large` was for: another one takes the tick off (review r1 Should 1).
+    /// The recipient `large` was for: another one takes the tick off (review).
     pub large_to: String,
-    /// FEAT-0040: «Custom» as typed (R-9).
+    /// «Custom» as typed (R-9).
     pub fee_custom: String,
-    /// The last look stays open on the core's answer for this password (BUG-92): when it was
+    /// The last look stays open on the core's answer for this password: when it was
     /// sent, so a slow answer stops holding the dialog after [`SIGNING_HOLD`].
     pub signing: Option<std::time::Instant>,
-    /// The core said this password is wrong: said at the field, until it changes (BUG-92).
+    /// The core said this password is wrong: said at the field, until it changes.
     pub password_wrong: bool,
     /// That answer has come: the password field takes the focus again, once.
     pub refocus_password: bool,
@@ -99,8 +99,8 @@ pub struct SendForm {
     pub reveal_result: bool,
     /// "Add to contacts" from here went to the core, no answer yet; then its answer.
     pub contact_result: Option<Result<(), CoreError>>,
-    /// "Password for every payment" for that request: it spends credits too (BUG-42).
-    /// «Add to contacts» (TECH-spend-flow): its password, sent once, its own answer only.
+    /// "Password for every payment" for that request: it spends credits too.
+    /// «Add to contacts»: its password, sent once, its own answer only.
     pub contact_flow: crate::components::spend_flow::SpendFlow<()>,
     /// The recipient whose Core address the core was asked for (the last look before
     /// signing), and its answer: the address the payment will go to.
@@ -109,11 +109,11 @@ pub struct SendForm {
     /// What the current rendered route actually asks for before showing its recipient.
     #[cfg(all(test, demo_core, feature = "dev-tools"))]
     pub(crate) word_route: Option<(Source, bool)>,
-    /// «Coins» (FEAT-0013): the coins chosen for a payment from Core, and the dialog.
+    /// «Coins»: the coins chosen for a payment from Core, and the dialog.
     pub coins: coins::CoinPick,
-    /// «Mixed» (FEAT-0030): the core's plan for the amount typed, and the excess agreed to.
+    /// «Mixed»: the core's plan for the amount typed, and the excess agreed to.
     pub mixed: mixed::MixedPay,
-    /// "Note · only for you" (FEAT-0003): kept with the payment on this computer, never sent.
+    /// "Note · only for you": kept with the payment on this computer, never sent.
     pub note: String,
     /// The last change was cut to what a note holds: N4 shows until the next change.
     pub note_cut: bool,
@@ -121,9 +121,9 @@ pub struct SendForm {
     /// if the core refuses the payment (AC-A3).
     pub signed_note: String,
     /// «Max» was on for the last payment signed: off while its answer comes (nothing fills the
-    /// amount from a balance it is leaving), back on if the core refuses (QA pass 21).
+    /// amount from a balance it is leaving), back on if the core refuses.
     pub signed_max: bool,
-    /// The QR button's menu and its scan (FEAT-0006).
+    /// The QR button's menu and its scan.
     pub scanner: crate::qr_scan::Scanner,
     /// The line under «To» after a QR or a pasted `dash:` link, and the «To» it is about:
     /// gone once «To» holds anything else.
@@ -135,7 +135,7 @@ pub struct SendForm {
     /// The amount a `dash:` link brought, the same way: the next code takes it away unless
     /// the person changed it.
     pub link_amount: Option<Duffs>,
-    /// The amount is typed in the currency of «Fiat rate» (FEAT-0008): kept for the session,
+    /// The amount is typed in the currency of «Fiat rate»: kept for the session,
     /// through a lock too (behaviour 2–3).
     pub in_currency: bool,
     /// What the field holds in the currency, and the amount in DASH it was last in step with.
@@ -144,13 +144,13 @@ pub struct SendForm {
     /// The amount was typed in the currency: the amount in DASH follows the rate until the
     /// last look (R-3).
     pub fiat_typed: bool,
-    /// The names suggested under «To» once it starts with «@» (FEAT-0039), and their rows for
+    /// The names suggested under «To» once it starts with «@», and their rows for
     /// this frame.
     pub names: crate::components::name_suggest::NameSuggest,
     pub name_rows: Vec<crate::components::name_suggest::Row>,
     /// «To»'s widget id as last drawn: whether it has the focus.
     pub to_field: Option<egui::Id>,
-    /// FEAT-0056: a payment to several — its rows in place of «To» and «Amount».
+    /// A payment to several — its rows in place of «To» and «Amount».
     pub many: Option<many::Many>,
 }
 
@@ -199,7 +199,7 @@ impl SendForm {
         };
     }
 
-    /// The wallet locked: what was typed and shown goes with it (BUG-39 №7) — the recipient,
+    /// The wallet locked: what was typed and shown goes with it (№7) — the recipient,
     /// the amount, the last answer; a payment waiting for its last look is not signed after the
     /// next unlock with what was on screen before. One already with the network keeps waiting
     /// for its answer.
@@ -243,9 +243,9 @@ impl SendForm {
         if last {
             self.last_answered = id;
         }
-        // The last look was held open for this answer (BUG-92).
+        // The last look was held open for this answer.
         let held = last && self.signing.take().is_some();
-        // FEAT-0056: the rows of a payment to several go once it went, stay if refused.
+        // The rows of a payment to several go once it went, stay if refused.
         if last && self.many.as_ref().is_some_and(|m| m.signed) {
             if result.is_ok() {
                 self.many = None;
@@ -285,16 +285,16 @@ impl SendForm {
             // The chosen coins were this payment's (R-9).
             if result.is_ok() {
                 self.coins.reset();
-                // And the excess agreed to (FEAT-0030).
+                // the excess agreed to.
                 self.mixed.reset();
             }
         } else if result.is_err() && self.max {
-            // An earlier payment's refusal gives nothing back to send a second time (BUG-92 r2).
+            // An earlier payment's refusal gives nothing back to send a second time.
             // «Max» would fill the amount again; an amount typed since is the person's.
             self.max = false;
             self.amount.clear();
         }
-        // FEAT-0030: the core built another excess than the one agreed (P2b), or one too large
+        // The core built another excess than the one agreed (P2b), or one too large
         // (P4). Nothing was sent: the last look again, with the core's new plan.
         if last && let Err(CoreError::MixedExcess { excess, suggested }) = result {
             self.mixed.changed = suggested.is_none().then_some(*excess);
@@ -322,7 +322,7 @@ impl SendForm {
         if !last && result.is_ok() && matches!(self.result, Some(Err(_))) {
             return;
         }
-        // Under the buttons, which may be below the window's edge at 1024×768 (BUG-92).
+        // Under the buttons, which may be below the window's edge at 1024×768.
         self.reveal_result = result.is_err();
         self.result = Some(result.clone());
     }
@@ -338,7 +338,7 @@ impl SendForm {
     }
 
     /// [`Self::follow_max`] of `source`, if its balance is read: «Max» of a balance not read yet
-    /// would fill in a guess (BUG-113).
+    /// would fill in a guess.
     fn follow_source(&mut self, source: &SourceView) {
         if source.read {
             self.follow_max(source.duffs, source.max_fee, source.withdrawal);
@@ -483,7 +483,7 @@ impl SendForm {
         Some(self.note.trim().to_owned()).filter(|n| !n.is_empty())
     }
 
-    /// The note the last look shows: the one sent, while its answer is awaited (BUG-92).
+    /// The note the last look shows: the one sent, while its answer is awaited.
     fn note_shown(&self) -> Option<String> {
         if self.signing.is_some() {
             Some(self.signed_note.trim().to_owned()).filter(|n| !n.is_empty())
@@ -492,7 +492,7 @@ impl SendForm {
         }
     }
 
-    /// The core's plan for a payment from «Mixed» (FEAT-0030).
+    /// The core's plan for a payment from «Mixed».
     pub fn on_mixed_preview(
         &mut self,
         ask: u64,
@@ -506,7 +506,7 @@ impl SendForm {
         if to == self.previewed {
             self.preview = Some(result.clone());
         }
-        // FEAT-0056: each recipient of a payment to several, by the text asked.
+        // Each recipient of a payment to several, by the text asked.
         if let Some(many) = self.many.as_mut()
             && many.rows.iter().any(|r| r.to.trim() == to)
         {
@@ -598,14 +598,14 @@ impl Default for SendForm {
 }
 
 pub fn send(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut SendForm) {
-    // "A password for every payment": the core keeps it for the wallet (BUG-42).
+    // "A password for every payment": the core keeps it for the wallet.
     let ask_password = crate::components::password_asked(cx.snap);
     // A refusal has just come: its line under the buttons is brought into view, once.
     let reveal = std::mem::take(&mut form.reveal_result);
     crate::format::fill_suggested(&mut form.amount, &mut form.suggested);
     form.sync_currency(currency::Rate::now(cx.now.timestamp()).as_ref());
     ui.spacing_mut().item_spacing.y = 24.0;
-    // BUG-169 R-7: «‹ {place}» 4 above the title — where «Cancel», Esc and the mouse's «back»
+    // R-7: «‹ {place}» 4 above the title — where «Cancel», Esc and the mouse's «back»
     // lead too.
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -614,10 +614,10 @@ pub fn send(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut SendForm) {
         }
         page_header(ui, a, tr!("Send"), None, |_, _| {});
     });
-    // BUG-212: the address book did not read and was set aside.
+    // The address book did not read and was set aside.
     crate::screens::set_aside::banners(ui, a, cx, &[evolite_api::LocalFile::AddressBook]);
 
-    // A picture dropped on the window, then what a scan brought (FEAT-0006): «To» gets it.
+    // A picture dropped on the window, then what a scan brought: «To» gets it.
     if !form.confirming
         && let Some(picture) = crate::qr_scan::dropped(ui.ctx())
     {
@@ -630,7 +630,7 @@ pub fn send(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut SendForm) {
         crate::components::drop_overlay(ui.ctx(), a, ui.max_rect());
     }
 
-    // The names suggested for «@…» (FEAT-0039): the network asked after a pause, while «To»
+    // The names suggested for «@…»: the network asked after a pause, while «To»
     // has the focus; without «@» it is an address or the address book's.
     let typing_name = form.recipient.trim_start().starts_with('@')
         && form
@@ -673,21 +673,21 @@ pub fn send(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut SendForm) {
         form.asked_at = Some(std::time::Instant::now());
     }
 
-    // The fee from Core is of the coins the amount takes: "Max" spends them all (BUG-55).
+    // The fee from Core is of the coins the amount takes: "Max" spends them all.
     let for_fee = if form.max {
         Duffs::MAX
     } else {
         crate::format::parse_amount(&form.amount).unwrap_or(0)
     };
     let mut all = sources(cx.wallet(), &typed, for_fee);
-    // FEAT-0050: the Platform address is Advanced only (R-5 says its money on the Overview).
+    // The Platform address is Advanced only (R-5 says its money on the Overview).
     if !cx.advanced() {
         all.retain(|s| s.source != Source::PlatformAddress);
         form.source = form.source.min(all.len().saturating_sub(1));
     }
-    // FEAT-0040 (R-7): the Core fee at the wallet's rate, everywhere it shows.
+    // (R-7): the Core fee at the wallet's rate, everywhere it shows.
     fee::rate_core(&mut all, fee::rate(cx, form, &typed), &cx.wallet().fees);
-    // «Mixed»: the fee of the core's plan for this very amount (FEAT-0030).
+    // «Mixed»: the fee of the core's plan for this very amount.
     let typed_amount = crate::format::parse_amount(&form.amount).unwrap_or(0);
     apply_quote(
         &mut all,
@@ -696,7 +696,7 @@ pub fn send(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut SendForm) {
             .and_then(|q| q.as_ref().ok()),
     );
     let mut view = FormView::of(cx, form, &all, typed, ask_password, reveal);
-    // FEAT-0056: «+ Recipient» from Core with the advanced features on; the rows' totals.
+    // «+ Recipient» from Core with the advanced features on; the rows' totals.
     view.many_allowed = many::allowed(cx, view.source.source) && !view.fund_own;
     if !view.many_allowed && form.many.is_some() && form.waiting == 0 {
         // Another source, or the features off: one recipient again, the first row's.
@@ -748,12 +748,12 @@ pub fn send(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut SendForm) {
     if asked.open_contacts {
         cx.go(super::Screen::Contacts);
     }
-    // BUG-169: «Cancel» goes back to where Send was entered from (`App` clears the form).
+    // «Cancel» goes back to where Send was entered from (`App` clears the form).
     if asked.back {
         cx.go_back();
     }
 
-    // While its answer is awaited the amount has left the form for the payment (BUG-92).
+    // While its answer is awaited the amount has left the form for the payment.
     let signed = form
         .signing
         .and_then(|_| crate::format::parse_amount(&form.signed).filter(|d| *d > 0));

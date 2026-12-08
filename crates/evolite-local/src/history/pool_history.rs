@@ -591,7 +591,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Review r1 should 2: a move seen pending and then gone failed: it is no line of the history
+    /// A move seen pending and then gone failed: it is no line of the history
     /// (it came back from the file as proved, with its amount, for good).
     #[test]
     fn a_pending_move_that_went_is_not_kept() {

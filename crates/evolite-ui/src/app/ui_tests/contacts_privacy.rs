@@ -144,7 +144,7 @@ fn the_privacy_dialog_opens_from_the_link_and_closes_back_to_it() {
     }
 }
 
-/// PRIV-1 r1 must 1 (BUG-42 beside it): with «password for every payment» on, «Accept the
+/// PRIV-1 (beside it): with «password for every payment» on, «Accept the
 /// request» has the password field under the line about what is public; its «Accept» stays off
 /// while the field is empty, and the answer goes with the typed password — the demo core lets it
 /// past its password gate (not «password needed», not «wrong password»).
@@ -221,7 +221,7 @@ fn accept_with_the_password_setting_asks_for_it_and_sends_it() {
     );
 }
 
-/// PRIV-1.5 (r1 should 1): in Arabic the line of «Add a contact» starts at the right — its
+/// PRIV-1.5 (r1): in Arabic the line of «Add a contact» starts at the right — its
 /// icon on the right of the words, the line the mirror of the English one — and «Contact
 /// privacy» opens from its link with all five points.
 #[test]
@@ -229,7 +229,7 @@ fn arabic_mirrors_the_public_line_and_shows_the_privacy_dialog() {
     let start = |lang: &str| {
         let (_turn, mut kit) = demo_app("add-contact", lang);
         kit.run_steps(3);
-        // Two lines in Arabic: a screen reader hears them in reading order (BUG-119).
+        // Two lines in Arabic: a screen reader hears them in reading order.
         let line = crate::i18n::spoken(ADD_LINE);
         let rect = kit
             .query_all(By::new().role(Role::Label).value(&line))
@@ -256,7 +256,7 @@ fn arabic_mirrors_the_public_line_and_shows_the_privacy_dialog() {
     kit.run_steps(3);
     assert!(kit.state().contacts.privacy, "not opened");
     for point in POINTS {
-        // As drawn when it is one line; in reading order when it takes more (BUG-119).
+        // As drawn when it is one line; in reading order when it takes more.
         let shown = crate::i18n::t(point).into_owned();
         let heard = crate::i18n::spoken(point);
         assert!(
@@ -266,7 +266,7 @@ fn arabic_mirrors_the_public_line_and_shows_the_privacy_dialog() {
     }
 }
 
-/// «Add a contact»: an answer long in coming is said in words (BUG-87).
+/// «Add a contact»: an answer long in coming is said in words.
 #[test]
 fn a_name_with_no_answer_for_long_is_said_in_words_on_add_contact() {
     let (_turn, mut kit) = demo_app("add-contact", "en");

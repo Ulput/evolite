@@ -79,7 +79,7 @@ pub fn build(draft: &Draft, owner: Identifier, pv: &PlatformVersion) -> Result<B
 /// The contract of `draft` as DPP decodes it, past [`rules`].
 #[allow(
     clippy::indexing_slicing,
-    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
 )]
 fn assemble(
     draft: &Draft,

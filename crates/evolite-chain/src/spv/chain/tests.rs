@@ -51,7 +51,7 @@ fn a_payment_spends_only_final_coins() {
     assert!(!build(false, false, false), "someone's, unconfirmed");
     assert!(!build(false, false, true), "own change, not locked yet");
 }
-/// FEAT-0040 AC-T-F1: the rate a payment carries is the rate it is built at — at 2 000 duffs per
+/// AC-T-F1: the rate a payment carries is the rate it is built at — at 2 000 duffs per
 /// kB the fee is twice the normal one, the same coins and outputs; none, the normal rate.
 #[test]
 fn a_payment_is_built_at_its_fee_rate() {
@@ -86,7 +86,7 @@ fn a_payment_is_built_at_its_fee_rate() {
     let higher = fee(Some(evolite_api::fee_choice::HIGHER));
     assert!(higher.abs_diff(2 * normal) <= 1, "{higher} vs 2 × {normal}");
 }
-/// FEAT-0040 AC-T-F4: a payment signed with a fee over the one shown is abandoned before it is
+/// AC-T-F4: a payment signed with a fee over the one shown is abandoned before it is
 /// sent; at or under it, or with none shown, it goes. Mutant: the check gone, or after the
 /// broadcast.
 #[test]
@@ -111,7 +111,7 @@ fn a_payment_whose_fee_grew_is_not_sent() {
 
 use std::time::{Duration, Instant};
 
-/// BUG-57 r1: a lock is «added» after a restart only by a consumed row of this wallet in
+/// A lock is «added» after a restart only by a consumed row of this wallet in
 /// this folder's store; an unconsumed row, another wallet's row, or no row says nothing.
 #[test]
 fn consumed_locks_are_this_wallets_consumed_rows() {
@@ -157,7 +157,7 @@ fn consumed_locks_are_this_wallets_consumed_rows() {
     insert(ours, stored(&lock(4, 300)), "consumed");
     insert(ours, stored(&lock(2, 0)), "chain_locked");
     insert(theirs, stored(&lock(3, 0)), "consumed");
-    // Another encoding (36-byte consensus, what r1 read): not the store's, left out.
+    // Another encoding (36-byte consensus, what read): not the store's, left out.
     insert(ours, consensus::serialize(&lock(5, 0)), "consumed");
     drop(conn);
     let found = consumed_locks(&store, &ours).unwrap();
@@ -172,7 +172,7 @@ fn consumed_locks_are_this_wallets_consumed_rows() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-57 r2 on a real store (a COPY: it is only read): every wallet's consumed locks.
+/// On a real store (a COPY: it is only read): every wallet's consumed locks.
 /// `EVOLITE_STORE=<copy>\platform-wallet.db EVOLITE_CONSUMED=<txid prefix>
 /// cargo t consumed_locks_of_a_real_store -- --ignored --nocapture`
 #[test]
@@ -208,7 +208,7 @@ fn consumed_locks_of_a_real_store() {
     }
 }
 
-/// BUG-60, the chain started again (a failed start, a switch, a lock): the stages count
+/// The chain started again (a failed start, a switch, a lock): the stages count
 /// from where the new client begins, not from where the last one left them.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_again_counts_from_where_it_begins() {
@@ -243,7 +243,7 @@ async fn a_start_again_counts_from_where_it_begins() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-64, reads only: what a copy of a store holds for each Core transaction (its
+/// Reads only: what a copy of a store holds for each Core transaction (its
 /// context and amount). `EVOLITE_B64_STORE=<platform-wallet.db>`, `EVOLITE_B64_WALLET=<hex id>`.
 #[test]
 #[ignore = "reads a store copy named by EVOLITE_B64_STORE"]
@@ -271,7 +271,7 @@ fn store_contexts() {
             r.input_details.len(),
             r.output_details.len()
         );
-        // BUG-86: one transaction's details, `EVOLITE_B64_TX=<txid prefix>`.
+        // One transaction's details, `EVOLITE_B64_TX=<txid prefix>`.
         if std::env::var("EVOLITE_B64_TX").is_ok_and(|t| r.txid.to_string().starts_with(&t)) {
             println!(
                 "  {:?} fee {:?} tx ins {} outs {}",
@@ -297,7 +297,7 @@ fn store_contexts() {
             }
         }
     }
-    // BUG-86 (§4a item 4): the History lines from the rows as written and as read now —
+    // (§4A item 4): the History lines from the rows as written and as read now —
     // the same lines, but for the ones the fix is for.
     let conn = open_read_only(std::path::Path::new(&store)).unwrap();
     let lines = |mut records: Vec<_>| {
@@ -326,7 +326,7 @@ fn store_contexts() {
     println!("lines {} changed {changed}", after.len());
 }
 
-/// BUG-86: a row kept as one account's slice — the output to an address of account 0
+/// A row kept as one account's slice — the output to an address of account 0
 /// `Sent` — is read back with that output ours, by the store's own address pools; an
 /// output to a contact's address (`dashpay_external`, where we pay them) stays paid out. A
 /// store without the pools table gives the rows as written.
@@ -455,7 +455,7 @@ fn a_stored_slice_gets_the_wallets_own_outputs_back() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-13 r1 should 1: "Act as" moves on between the check of a request and its signing —
+/// "Act as" moves on between the check of a request and its signing —
 /// the shown identity changes, the one checked does not.
 #[test]
 fn the_identity_checked_is_the_one_that_signs() {
@@ -480,7 +480,7 @@ fn the_identity_checked_is_the_one_that_signs() {
     assert_eq!(with_id(mine(), &other), None, "gone from the wallet");
 }
 
-/// BUG-7: which tracked locks hold "The top-up stopped", and which only await a ChainLock.
+/// Which tracked locks hold "The top-up stopped", and which only await a ChainLock.
 #[test]
 fn an_unfinished_top_up_is_a_lock_platform_has_not_taken() {
     use AssetLockFundingType::{IdentityRegistration, IdentityTopUp};
@@ -520,12 +520,12 @@ fn an_unfinished_top_up_is_a_lock_platform_has_not_taken() {
     );
 }
 
-/// BUG-7 (seen on testnet): "already taken" for a ChainLocked lock arrives as platform-wallet's
+/// (Seen on testnet): "already taken" for a ChainLocked lock arrives as platform-wallet's
 /// failure to record it; only that failure counts as such.
 #[test]
 fn a_taken_lock_with_a_chain_lock_is_recognised() {
     use platform_wallet::PlatformWalletError as E;
-    // As platform-wallet 575d961 words it with evolite's SQLite store (testnet, BUG-7).
+    // As platform-wallet 575d961 words it with evolite's SQLite store (testnet).
     let refused = E::Persistence(
         "asset-lock reconciliation requires persistence capabilities [\"wallet_restore\"] \
          (missing mask 0x80)"
@@ -538,7 +538,7 @@ fn a_taken_lock_with_a_chain_lock_is_recognised() {
     )));
 }
 
-/// BUG-106: "already in the cache" names no lock, so the one to send again is the one this
+/// "Already in the cache" names no lock, so the one to send again is the one this
 /// attempt made. A stopped top-up of the same identity (or another's) that sorts first in the
 /// wallet's list is not touched, and when the attempt's own lock cannot be named, nothing is sent.
 #[test]
@@ -607,7 +607,7 @@ fn a_repeat_sends_only_the_lock_this_attempt_made() {
     );
 }
 
-/// BUG-7 (seen on testnet): the same lock sent again is "already in the cache" — that alone
+/// (Seen on testnet): the same lock sent again is "already in the cache" — that alone
 /// is sent again as a new transition; Platform's own verdicts are not.
 #[test]
 fn only_a_cached_duplicate_is_sent_again() {
@@ -624,7 +624,7 @@ fn only_a_cached_duplicate_is_sent_again() {
     )));
 }
 
-/// BUG-7: "the lock is already taken" answers by the identity's credits and the lock.
+/// "The lock is already taken" answers by the identity's credits and the lock.
 #[test]
 fn an_already_taken_lock_is_judged_by_the_credits() {
     use AssetLockStatus::*;
@@ -665,7 +665,7 @@ fn an_already_taken_lock_is_judged_by_the_credits() {
     );
 }
 
-/// BUG-9: the names of identities the store already had, and of new ones whose read
+/// The names of identities the store already had, and of new ones whose read
 /// failed, are read again; a new identity platform-wallet just named is not.
 #[test]
 fn a_discovery_reads_the_names_platform_wallet_skipped() {
@@ -686,7 +686,7 @@ fn a_discovery_reads_the_names_platform_wallet_skipped() {
     assert_eq!(names_to_read(&known, &[], &read), vec![fresh, nameless]);
 }
 
-/// BUG-9 r1: a scan with unanswered slots, or a name that did not load, still brings what it
+/// A scan with unanswered slots, or a name that did not load, still brings what it
 /// found, but is not complete: the search goes on. Unanswered slots are named first.
 #[test]
 fn a_discovery_is_complete_only_with_every_slot_and_name() {
@@ -697,7 +697,7 @@ fn a_discovery_is_complete_only_with_every_slot_and_name() {
     let names = discovery_answer(0, false, true);
     assert!(!names.complete && names.missing.is_some());
     assert_ne!(slots.missing, names.missing);
-    // BUG-9 r2 should-1: a name that did not load leaves the slots complete (a slot can be
+    // Should-1: a name that did not load leaves the slots complete (a slot can be
     // chosen, a lock used); an unanswered slot does not.
     assert!(done.slots_complete && names.slots_complete);
     assert!(!slots.slots_complete && !discovery_answer(1, true, true).slots_complete);
@@ -731,7 +731,7 @@ fn the_chosen_identity_wins_while_it_exists() {
     assert_eq!(shown_slot(wallet, std::iter::empty()), None);
 }
 
-/// TECH-signing-identity AC-T1: a write signs only through [`Chain::signing`], with the identity
+/// AC-T1: a write signs only through [`Chain::signing`], with the identity
 /// its caller checked. No function of the chain that signs reads who is shown now
 /// ([`Chain::shown_identity`]), and the old reader with a signer is gone.
 #[test]
@@ -776,7 +776,7 @@ fn writes_sign_as_the_identity_they_are_given() {
                     "{name} signs as whoever is shown"
                 );
             }
-            // BUG-206 r1: paid functions that do not sign as an identity (a Core payment to a
+            // Paid functions that do not sign as an identity (a Core payment to a
             // contact, the pool's top-up) take their identity too, never who is shown.
             if PAID.contains(&name) {
                 assert!(
@@ -788,7 +788,7 @@ fn writes_sign_as_the_identity_they_are_given() {
     }
 }
 
-/// FEAT-0014 AC-T1: the new identity goes one past the highest slot; a lock still waiting
+/// AC-T1: the new identity goes one past the highest slot; a lock still waiting
 /// for its identity holds its slot, and once it is finished the next one is past it.
 #[test]
 fn a_new_identity_takes_the_slot_past_the_highest() {
@@ -837,7 +837,7 @@ fn live_spv_proved_read() {
         .unwrap();
 }
 
-/// FEAT-0016 AC-T2: Platform's proved answer about a lock spent long ago (kestrel7's, seen
+/// AC-T2: Platform's proved answer about a lock spent long ago (kestrel7's, seen
 /// spent by the architect's probe) and about an outpoint nobody made, with quorum keys from
 /// our own SPV masternode list. Read-only, no phrase. Not run in the usual suites.
 /// `cargo test -p evolite-chain live_lock_status_reads_spent_and_unseen -- --ignored --nocapture`
@@ -896,7 +896,7 @@ async fn lock_status_read() {
     assert_eq!(answer(nobody), Some(Answer::NotSeen));
 }
 
-/// FEAT-0039 S1: the name suggestions' two reads on testnet, read-only, proved. A known name
+/// S1: the name suggestions' two reads on testnet, read-only, proved. A known name
 /// (`EVOLITE_TEST_NAME` in `.env.test.local`) is found by its beginning with the identity
 /// `resolve_name` gives; an answer holds at most 10 names, in DPNS's form order; the profiles of
 /// several identities come in one read, only of the ones asked.
@@ -1236,7 +1236,7 @@ async fn balances_against_platform() {
     chain.stop().await;
 }
 
-/// R-1 / BUG-26 on testnet: the wallet pays itself and receives the payment's InstantLock
+/// R-1 / on testnet: the wallet pays itself and receives the payment's InstantLock
 /// from the network. dash-spv marks the transaction InstantSend; evolite counts it so only
 /// once the lock's signature was verified. Prints when each happened. Only the fee is spent.
 /// `cargo test -p evolite-chain live_instant_lock_verified -- --ignored --nocapture`
@@ -1317,7 +1317,7 @@ async fn instant_lock_verified() {
     chain.stop().await;
 }
 
-/// BUG-9 on testnet, read-only: one discovery brings every identity of the test phrase and
+/// On testnet, read-only: one discovery brings every identity of the test phrase and
 /// every name, on a fresh store and again on one that already has them (the second run of
 /// the app). Proved by a direct read of each identity's names, which adds nothing.
 /// `cargo test -p evolite-chain live_discovery_brings -- --ignored --nocapture`
@@ -1446,7 +1446,7 @@ async fn resume_top_up_after_restart() {
     chain.stop().await;
 }
 
-/// BUG-7 on testnet: Platform takes a top-up's lock but the wallet never hears of it (the
+/// On testnet: Platform takes a top-up's lock but the wallet never hears of it (the
 /// answer lost), as on the customer's wallet. "Continue" must not be a generic error: it
 /// says the ChainLock is awaited, a new top-up is not held back, and once the ChainLock
 /// comes "Check again" settles the lock. Spends 0.001 tDASH; up to ~15 min.
@@ -1497,7 +1497,7 @@ async fn top_up_taken_behind() {
         }
     }
     // Never resume a lock this test did not make: the test phrase is also a person's
-    // wallet, whose stopped top-ups are theirs to finish (BUG-7, werner555). The test's
+    // wallet, whose stopped top-ups are theirs to finish (werner555). The test's
     // own lock is noted in its folder, so a run cut short can be picked up again.
     let mine = dir.join("test-lock.txt");
     let noted = std::fs::read_to_string(&mine).ok();
@@ -1622,7 +1622,7 @@ fn a_stopped_chain_lets_go_of_the_store() {
     });
 }
 
-/// FEAT-0042 review r1, Should 2 (AC-T-X2, AC-A7): the key a loaded wallet gives is its keys'
+/// (AC-T-X2, AC-A7): the key a loaded wallet gives is its keys'
 /// own BIP44 account 0 public key — with a BIP-39 passphrase and without, two different keys.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_loaded_wallets_account_key_is_its_keys_own() {
@@ -1663,7 +1663,7 @@ async fn a_loaded_wallets_account_key_is_its_keys_own() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// FEAT-0041 AC-T-P3: platform-wallet's wallet opened from the seed with its BIP-39 passphrase
+/// AC-T-P3: platform-wallet's wallet opened from the seed with its BIP-39 passphrase
 /// (`create_wallet_from_seed_bytes`) is the keys' own — its first receiving address is theirs,
 /// so a restore with the passphrase finds what was paid to it; with none, another wallet.
 #[tokio::test(flavor = "multi_thread")]
@@ -1704,7 +1704,7 @@ async fn the_wallet_opened_with_a_passphrase_has_its_keys_addresses() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-111: a coin whose InstantLock was not verified in this run is not taken by a payment, even
+/// A coin whose InstantLock was not verified in this run is not taken by a payment, even
 /// though the library has marked it InstantSend-locked; once the lock is verified it is. Offline:
 /// the store only, no SPV client, a public test phrase.
 #[tokio::test(flavor = "multi_thread")]
@@ -1851,7 +1851,7 @@ fn probe_phrase() -> zeroize::Zeroizing<String> {
     panic!("no recovery phrase in the file EVOLITE_PROBE_PHRASE_FILE names");
 }
 
-/// FEAT-0015 stage 2, AC-T1: what Platform keeps of an asset lock that funds a Platform
+/// Stage 2, AC-T1: what Platform keeps of an asset lock that funds a Platform
 /// address (`AddressFundingFromAssetLock`, one output `None`: the address gets the lock less
 /// the fee). Measured twice, as the fee may differ: a new, empty address of the wallet (a new
 /// element in Platform's tree) and the wallet's address that already holds credits.
@@ -1981,7 +1981,7 @@ async fn address_funding_fee() {
     chain.stop().await;
 }
 
-/// FEAT-0021 AC-T16 «stage 0»: the identity-verify contract on testnet, read with proof, has the
+/// AC-T16 «stage 0»: the identity-verify contract on testnet, read with proof, has the
 /// `identityVerify` type with the schema the architect found on mainnet — `normalizedLabel` and
 /// `normalizedParentDomainName` (≤ 63) and `url` (`^https?://`, ≤ 128), all three required.
 /// Read-only: nothing is signed or spent.
@@ -2057,7 +2057,7 @@ async fn identity_verify_contract_read() {
     );
 }
 
-/// SPV item 3, review r1 Should 1: a coin frozen for a build is thawed however the build ends —
+/// SPV item 3, review: a coin frozen for a build is thawed however the build ends —
 /// a panic in it, or its future dropped by a timeout — not only when it returns. Offline: the
 /// store only, a public test phrase.
 #[tokio::test(flavor = "multi_thread")]
@@ -2174,7 +2174,7 @@ fn the_client_keeps_eight_peers_on_both_networks() {
     }
 }
 
-/// BUG-240 r4 (R1b): the SDK this app builds takes an answer up to
+/// (R1b): the SDK this app builds takes an answer up to
 /// [`PLATFORM_HEIGHT_TOLERANCE`] blocks behind the highest height seen and calls one further
 /// behind stale (it asks another node); the signed-time check stays on. Mutant: the builder
 /// without `with_height_tolerance` (the SDK's own) or with another value fails one side.
@@ -2215,7 +2215,7 @@ async fn the_sdk_takes_answers_within_the_height_tolerance() {
 }
 
 /// The SDK's protocol version is a seed (14 since 5.1) until a proved answer names the
-/// network's: the V1 module builds at the version read after one (FEAT-0038, 2026-11-20).
+/// network's: the V1 module builds at the version read after one (2026-11-20).
 /// Reads only. `cargo test -p evolite-chain live_protocol_after_a_proved_read -- --ignored --nocapture`
 #[test]
 #[ignore = "needs testnet access"]
@@ -2264,7 +2264,7 @@ async fn protocol_after_a_proved_read() {
     chain.stop().await;
 }
 
-/// FEAT-0038 module V1, live (architect, 2026-11-20): a collection registered through
+/// Module V1, live (architect, 2026-11-20): a collection registered through
 /// `Chain::register_contract` by an identity of a wallet whose folder and vault password file
 /// are given (`EVOLITE_V1_LIVE_DIR`, `EVOLITE_V1_LIVE_PASSWORD_FILE`; the slot of the owner in
 /// `EVOLITE_V1_LIVE_SLOT`, 0 by default). Checks: the estimate is not below the charge, the id
@@ -2314,7 +2314,7 @@ async fn register_collection() {
         .unwrap()
         .expect("vault");
     let secret = evolite_local::vault::open(&file, password.trim()).expect("the vault opens");
-    // FEAT-0041: the wallet's seed, with its BIP-39 passphrase if it has one.
+    // The wallet's seed, with its BIP-39 passphrase if it has one.
     let seed = crate::seed_from(&secret.phrase, &secret.passphrase).unwrap();
     let paths = ChainPaths {
         spv: dir.join("spv").join("testnet"),
@@ -2406,7 +2406,7 @@ async fn register_collection() {
     chain.stop().await;
 }
 
-/// BUG-275 r1 Must 2: the payout's document read on testnet in the form Drive itself asks
+/// The payout's document read on testnet in the form Drive itself asks
 /// (`status ==`, `transactionIndex in`, ordered) — read-only, no phrase. The newest complete
 /// withdrawal is found first by the same index; then `payout_document` with its index and the
 /// address its script pays must give it back.
@@ -2554,7 +2554,7 @@ fn row(to: &Address, amount: u64, all: bool) -> Recipient {
     }
 }
 
-/// FEAT-0056 А-1: a signed payment is matched to its recipients by script (BIP-69 orders the
+/// А-1: a signed payment is matched to its recipients by script (BIP-69 orders the
 /// outputs): each gets exactly its amount (a script twice, R-4: summed), an «All» row at least;
 /// one other output at most, ours (the change). Mutants: by place, ≥ for every row, or any
 /// number of others → red.
@@ -2617,7 +2617,7 @@ fn a_signed_payment_pays_each_recipient_as_asked() {
     assert!(!pays_as_asked(&[], &[], ours), "nobody asked");
 }
 
-/// FEAT-0056 AC-A1: three recipients, one transaction: an output each with exactly its amount
+/// AC-A1: three recipients, one transaction: an output each with exactly its amount
 /// and the change to this wallet, really signed (offline: the store only, a public test
 /// phrase), nothing sent. The total over the coins is refused before anything is signed.
 #[tokio::test(flavor = "multi_thread")]
@@ -2718,7 +2718,7 @@ async fn three_recipients_are_one_transaction_with_change() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// BUG-287: the DashPay import counts contacts as «Contacts» does: each once, though one sent
+/// The DashPay import counts contacts as «Contacts» does: each once, though one sent
 /// two requests; only both ways; never the identity itself.
 #[test]
 fn a_contact_with_two_requests_is_one_contact() {
@@ -2733,13 +2733,13 @@ fn a_contact_with_two_requests_is_one_contact() {
     );
 }
 
-/// BUG-323 (the architect's probe): Yappr staging's App Connect request reads one contract
+/// (The architect's probe): Yappr staging's App Connect request reads one contract
 /// group and two contracts, proved; each read alone, its error's whole text printed, and the
 /// protocol version the SDK sees. Testnet, read-only, no phrase, no spend.
-/// `cargo test -p evolite-chain live_bug_323_connect_reads -- --ignored --nocapture`
+/// `cargo test -p evolite-chain live_connect_reads -- --ignored --nocapture`
 #[test]
 #[ignore = "live: reads testnet"]
-fn live_bug_323_connect_reads() {
+fn live_connect_reads() {
     std::thread::Builder::new()
         .stack_size(16 << 20)
         .spawn(|| {
@@ -2748,14 +2748,14 @@ fn live_bug_323_connect_reads() {
                 .thread_stack_size(8 << 20)
                 .build()
                 .unwrap()
-                .block_on(bug_323_reads())
+                .block_on(reads())
         })
         .unwrap()
         .join()
         .unwrap();
 }
 
-async fn bug_323_reads() {
+async fn reads() {
     use dash_sdk::platform::Fetch;
     use dash_sdk::platform::contract_groups::ContractGroupInfo;
     use dpp::data_contract::accessors::v0::DataContractV0Getters;

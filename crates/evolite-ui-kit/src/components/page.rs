@@ -3,7 +3,7 @@
 
 use super::prelude::*;
 
-/// «‹ {place}» above a screen's title (BUG-169; FEAT-0020 K1, frame Y1): where the screen goes
+/// «‹ {place}» above a screen's title (K1, frame Y1): where the screen goes
 /// back to, `place` a menu item's name (English, the key). The chevron and the words, 13 Medium
 /// `muted`, `text` under the pointer and when focused; 4 above the title. A link for a screen
 /// reader, «Back: {place}», and the screen's first Tab stop (it is drawn first). In Arabic the
@@ -39,7 +39,7 @@ pub fn back_link(ui: &mut Ui, a: &mut Assets, place: &str) -> Response {
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// BUG-270: the size `text` (translated) is drawn Bold at, up to `size`, so that it fits in `width`
+/// The size `text` (translated) is drawn Bold at, up to `size`, so that it fits in `width`
 /// on one line — never below `least`. A title is never broken inside a word for want of room.
 pub fn fitted_size(ui: &Ui, text: &str, size: f32, least: f32, width: f32) -> f32 {
     let wide = super::text_width(ui, text, sans(size, Weight::Bold));
@@ -52,7 +52,7 @@ pub fn fitted_size(ui: &Ui, text: &str, size: f32, least: f32, width: f32) -> f3
 
 /// Header: 28 Bold title, an optional mono count next to it, actions on the right (drawn right
 /// to left, so the primary one goes first). 41 px, as tall as a button. Where the title and the
-/// actions do not fit in one row (a long title in German at 800, BUG-277's scroll bar taking its
+/// actions do not fit in one row (a long title in German at 800, 's scroll bar taking its
 /// 10), the actions go to a row of their own under it, at the right as well.
 pub fn page_header(
     ui: &mut Ui,
@@ -88,7 +88,7 @@ pub fn page_header(
     let one_row = actions_w == 0.0 || title_w + count_w + 20.0 + actions_w <= ui.available_width();
     let title_row = |ui: &mut Ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
-        // BUG-299: a title wider than its row (a long @name) is drawn smaller, to 20, and past
+        // A title wider than its row (a long @name) is drawn smaller, to 20, and past
         // that cut with «…»; the whole of it under the pointer and for a screen reader.
         let room = ui.available_width() - count_w;
         let size = fitted_size(ui, title, 28.0, 20.0, room);
@@ -162,7 +162,7 @@ pub fn wheel_over_margins(ui: &Ui, panel: Rect, content: Rect) {
 
 /// "NETWORK", "TODAY": 11 mono Medium, uppercase, letter spacing 0.88. In the Arabic interface
 /// 11 sans Medium as it is: the mono and its spacing set Arabic letters apart and broke words
-/// («اللغة  والتنسيق», BUG-118), and Arabic has no capitals.
+/// («اللغة والتنسيق»), and Arabic has no capitals.
 pub fn section_label(ui: &mut Ui, p: &Palette, text: &str) {
     if crate::i18n::rtl() {
         ui.label(

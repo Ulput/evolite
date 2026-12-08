@@ -321,7 +321,7 @@ pub(in crate::real) fn may_take(
 }
 
 /// Where a mint goes, and whether it fits, on the contract and the supply as they are now (the
-/// architect's Must 1 and Must 2). Platform mints to the identity named in the mint, else to the
+/// architect's and). Platform mints to the identity named in the mint, else to the
 /// rule's `NewTokensDestinationIdentity`, never to the signer by itself; a mint over the supply
 /// limit it refuses with a fee. Both are refused here before anything is signed.
 pub(in crate::real) fn mint_to(
@@ -424,7 +424,7 @@ impl Real {
             // Which read failed goes to the journal: the page reads up to six things.
             let at = |step: &'static str| move |e: String| (step, e);
             let read = async {
-                // TokenReader R1: the cache's contract, its version checked within a minute
+                // TokenReader: the cache's contract, its version checked within a minute
                 // (token-reads §4.1), the token at the contract's own position.
                 let (cached, position) = chain
                     .token_to_read(&token.token_id, &token.contract_id, PAGE_FRESH)
@@ -527,7 +527,7 @@ impl Real {
     /// line takes its key from the action's document when Platform wrote one.
     #[allow(
         clippy::too_many_lines,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     pub(in crate::real) fn issuer_action(&self, token_id: String, op: IssuerOp) -> Event {
         let refused = |e| Event::Done {
@@ -579,13 +579,13 @@ impl Real {
                             tr!("The wallet has no identity").into(),
                         ))?;
                 // T-3.1, R-24: the rights again, on the contract as it is now — proved in this
-                // run, the token at its own position (TokenReader R1, review C5 r1 Must).
+                // run, the token at its own position (TokenReader, review C5 Must).
                 let target = chain
                     .token_to_write(&token.token_id, &token.contract_id)
                     .await
                     .map_err(read_failure)?;
                 let contract = target.contract().clone();
-                // Review TokenReader r1, S1: the amounts were made with the list's decimals.
+                // TokenReader, S1: the amounts were made with the list's decimals.
                 super::tokens::same_decimals(target.decimals(), info.decimals)?;
                 let contract_id = target.contract_id().to_string(Encoding::Base58);
                 let config = target
@@ -1003,7 +1003,7 @@ mod tests {
         );
     }
 
-    /// Must 1, Must 2: a mint goes to the one named, else to the rule's destination; with no
+    /// A mint goes to the one named, else to the rule's destination; with no
     /// choice and no destination, or over the limit as read now, it is refused before signing.
     #[test]
     fn a_mint_goes_somewhere_and_fits_or_is_refused() {

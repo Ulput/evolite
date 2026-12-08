@@ -51,14 +51,14 @@ pub(super) fn profile_footer(ui: &mut Ui, a: &mut Assets, c: &Contact, pay: &mut
             && button(ui, a, tr!("Send"), ButtonKind::Primary, None).clicked()
         {
             *pay = true;
-            // Left open: «Cancel» on Send comes back to it (BUG-169 R-1).
+            // Left open: «Cancel» on Send comes back to it (R-1).
         }
     });
     close
 }
 
 /// The profile's dates: who added whom and when, and for a contact what was paid each way.
-/// FEAT-0057 П5 (BUG-292): each side's date, the day of the write in Platform (R-5.3),
+/// П5: each side's date, the day of the write in Platform (R-5.3),
 /// and what was paid each way with how many payments (R-5.5) — no third date.
 pub(super) fn profile_dates(
     ui: &mut Ui,
@@ -118,7 +118,7 @@ pub(super) fn profile_dates(
                 &way(c.record.received, c.record.received_count, true),
                 sums,
             );
-            // §8d: the contacts' receiving accounts still being rescanned (BUG-221).
+            // §8d: the contacts' receiving accounts still being rescanned.
             if rescan {
                 ui.label(muted_txt(&p, tr!("still looking for payments…"), 12.0));
             }
@@ -163,8 +163,8 @@ pub(super) fn profile_payments(
         ),
         None => count,
     };
-    // The latest of them, as the history names them — and hides them (BUG-73).
-    // The card's one «Hide amounts» is beside «Sent» (FEAT-0057 П5), above: one
+    // The latest of them, as the history names them — and hides them.
+    // The card's one «Hide amounts» is beside «Sent» (П5), above: one
     // eye a screen.
     let handle = c.handle();
     let latest: Vec<_> = paid(activity, &handle).take(5).collect();
@@ -202,7 +202,7 @@ pub(super) fn profile_notices(
             c.handle()
         ),
     );
-    // FEAT-0020-resend R-9, R-11: it cannot pay us until we send a new request.
+    // R-9, R-11: it cannot pay us until we send a new request.
     if crate::screens::identity::resend::blocked(state.owed.as_ref(), &c.identity_id) {
         error_notice(
             ui,
@@ -228,7 +228,7 @@ pub(super) fn profile_notices(
             resend = true;
         }
     }
-    // BUG-231 R-3: over «Send», which stays: the payment is refused before the password.
+    // R-3: over «Send», which stays: the payment is refused before the password.
     if needs_request(c).is_some() {
         error_notice(
             ui,

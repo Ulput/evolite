@@ -1,4 +1,4 @@
-//! FEAT-0052: CoinJoin's own lines — mixing rounds, collateral payments and the coins prepared
+//! CoinJoin's own lines — mixing rounds, collateral payments and the coins prepared
 //! for mixing (`Mixing`, `IntoMixing`) — one line a local day in History and in Overview's latest
 //! operations. The line opens the day's card: what the day did and the list of its operations,
 //! each opening its own card, whose «Back» comes back here. Only on screen: the CSV keeps a line
@@ -26,7 +26,7 @@ pub fn is_mixing(act: &Activity) -> bool {
     )
 }
 
-/// R-2: the local calendar day of `at` by `tz`; `None` for a line with no time (BUG-47).
+/// R-2: the local calendar day of `at` by `tz`; `None` for a line with no time.
 pub fn day_of<Tz: TimeZone>(at: Timestamp, tz: &Tz) -> Option<NaiveDate> {
     if !text::known(at) {
         return None;
@@ -101,8 +101,8 @@ pub struct Summary {
 }
 
 /// How sure a status is, for [`Summary::proof`]: not confirmed by the network, pending, done,
-/// checked by evolite. FEAT-0052 r1 Should: «Not confirmed» below «Pending», so a day with both
-/// warns as FEAT-0051 does, whichever of them came first.
+/// checked by evolite. Should: «Not confirmed» below «Pending», so a day with both
+/// warns as does, whichever of them came first.
 fn sureness(p: Proof) -> u8 {
     match p {
         Proof::Unconfirmed => 0,
@@ -160,7 +160,7 @@ fn date(s: &Summary, now: DateTime<Local>) -> String {
 
 /// R-11 (AC-A10): the line's words under its title — «6 operations · 10:00–12:05», the local
 /// times of its first and latest operation as the rows beside it write them; «1 operation ·
-/// 10:00» for one, or all in one minute; «6 operations» for those with no time (BUG-47). The
+/// 10:00» for one, or all in one minute; «6 operations» for those with no time. The
 /// date is the day's heading over it already; the card and the reader keep it ([`dated`]). On
 /// the Overview (`day`: its now), with no headings, the day before the times as the rows beside
 /// it say it: «6 operations · yesterday, 10:00–12:05».
@@ -199,7 +199,7 @@ pub fn detail(s: &Summary, day: Option<DateTime<Local>>) -> String {
 
 /// UC-2: «6 operations · 25 November» — the day's card's words under its title, with its date.
 pub fn dated(s: &Summary, now: DateTime<Local>) -> String {
-    // In Arabic the date isolated, as `text::with_date` puts it (BUG-118).
+    // In Arabic the date isolated, as `text::with_date` puts it.
     let date = if crate::i18n::rtl() {
         crate::i18n::own(&date(s, now))
     } else {
@@ -223,7 +223,7 @@ pub fn amount(s: &Summary) -> String {
 }
 
 /// R-9: the line's one name — «Mixing, 6 operations, 25 November, fees −0.0001, Completed»,
-/// with «cryptographically checked» when all are (FEAT-0051 R-3). Amounts hidden, the fees too.
+/// with «cryptographically checked» when all are (R-3). Amounts hidden, the fees too.
 pub fn spoken_name(s: &Summary, now: DateTime<Local>) -> String {
     let sp = crate::i18n::spoken;
     let hidden = crate::format::display().hide;

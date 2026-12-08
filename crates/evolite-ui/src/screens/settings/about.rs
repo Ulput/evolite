@@ -36,7 +36,7 @@ pub(super) fn notifications(ui: &mut Ui, a: &mut Assets, state: &mut SettingsSta
             ),
             (
                 tr!("Confirmations"),
-                // FEAT-0051 R-7: the Dash terms only for advanced users.
+                // R-7: the Dash terms only for advanced users.
                 if crate::text::advanced() {
                     tr!("InstantLock and ChainLock for your payments")
                 } else {
@@ -59,7 +59,7 @@ pub(super) fn notifications(ui: &mut Ui, a: &mut Assets, state: &mut SettingsSta
 /// Where «Source code · GitHub» leads (customer, 2026-11-05).
 pub(super) const SOURCE_CODE: &str = "https://github.com/Ulput/evolite";
 
-/// Р1 (design REL-verify, review r1): a newer release with its links, when the last check was
+/// Р1 (design REL-verify, review): a newer release with its links, when the last check was
 /// believed, and the release keys with their ids, so the person can compare them with
 /// docs/verify.md and README.md.
 fn updates(ui: &mut Ui, a: &mut Assets, update: Option<&evolite_api::UpdateInfo>) {
@@ -148,7 +148,7 @@ pub(super) fn about(
             (
                 tr!("Version"),
                 match evolite_core::network::current() {
-                    // No «test build» any more (FEAT-0037 AC-A7): mainnet is a beta (М9).
+                    // No «test build» any more (AC-A7): mainnet is a beta (М9).
                     evolite_api::Network::Testnet => tr!("Testnet: the coins are worth nothing"),
                     evolite_api::Network::Mainnet => {
                         tr!("Mainnet beta: real DASH, keep only small amounts")
@@ -161,7 +161,7 @@ pub(super) fn about(
                 tr!(
                     "dash-spv: headers, block filters (BIP158), ChainLock and InstantSend are verified here"
                 ),
-                // No revision: it moves with the dependencies (FEAT-0037 AC-T9).
+                // No revision: it moves with the dependencies (AC-T9).
                 Control::Text("rust-dashcore", true),
             ),
             (
@@ -225,7 +225,7 @@ pub(super) fn about(
         ],
     );
     match clicked {
-        // The browser, as the explorer link opens it (BUG-28).
+        // The browser, as the explorer link opens it.
         Some(0) => {
             crate::links::open(SOURCE_CODE);
         }

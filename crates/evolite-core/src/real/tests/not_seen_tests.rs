@@ -332,7 +332,7 @@ fn credits_are_down_only_by_the_amount_at_least() {
     assert!(!sent::credits_down(None, 0, 2), "not known before: never");
 }
 
-/// BUG-363: both payments of credits by the one rule in their text — the guard before the send,
+/// Both payments of credits by the one rule in their text — the guard before the send,
 /// the send through `sent::run`, an after-send error kept as not known (by the helper the site
 /// calls, which keeps it with `unclear.not_known`); «being sent» kept for it. Mutant: the old
 /// `.map_err(dashpay_failure)?` on the send — red.
@@ -410,7 +410,7 @@ fn payments_of_credits_guard_before_and_keep_what_they_do_not_know() {
     }
 }
 
-/// BUG-363 (review 2026-12-02 M7): «Disconnect» whose MASTER-signed change of keys is not known
+/// (Review 2026-12-02 M7): «Disconnect» whose MASTER-signed change of keys is not known
 /// to have gone through holds the next change of the identity's keys — another «Disconnect»,
 /// App Connect, the keys screen. Mutant: `keys_on_their_way` blind to a disconnect — red.
 #[test]
@@ -422,7 +422,7 @@ fn a_disconnect_not_known_holds_the_next_change_of_keys() {
     assert_eq!(writes, 1, "the keys disabled once");
 }
 
-/// BUG-363 (review M4): a registration of a name sent and not known — «Unclear», not «failed»
+/// (Review M4): a registration of a name sent and not known — «Unclear», not «failed»
 /// (the person repeating it would read «@x is taken» of their own name); its guard before the
 /// «free?» read and before the write. Mutants: the bare `return Err(e)`; the guard after
 /// `.name_available(` — red.
@@ -449,7 +449,7 @@ fn a_name_registration_not_known_is_unclear_and_guarded_before_free() {
     );
 }
 
-/// BUG-363 (M7): «Disconnect» in its text — the guard before the signature, the change by the
+/// (M7): «Disconnect» in its text — the guard before the signature, the change by the
 /// one rule, kept when not known. Mutant: the old `.map_err(dashpay_failure)?` — red.
 #[test]
 fn a_disconnect_guards_before_and_keeps_what_it_does_not_know() {

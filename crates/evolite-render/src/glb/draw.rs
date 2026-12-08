@@ -54,7 +54,7 @@ pub(crate) struct Frame {
 impl Frame {
     #[allow(
         clippy::indexing_slicing,
-        reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+        reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
     )]
     pub(crate) fn of(model: &Model) -> Self {
         let mut lo = [f32::MAX; 3];
@@ -178,7 +178,7 @@ impl Canvas {
 
     #[allow(
         clippy::indexing_slicing,
-        reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+        reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
     )]
     fn clear(&mut self) {
         let n = self.side * SUPERSAMPLE;
@@ -203,7 +203,7 @@ impl Canvas {
 /// light is spread between them. Tone-mapped and premultiplied, as the samples are kept.
 #[allow(
     clippy::indexing_slicing,
-    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
 )]
 fn corner_light(material: &Material, t: &Triangle, normal: V3, view: V3) -> [[f32; 4]; 3] {
     let mut out = [[0.0; 4]; 3];
@@ -223,7 +223,7 @@ fn corner_light(material: &Material, t: &Triangle, normal: V3, view: V3) -> [[f3
 /// pixel (one addition each), not worked out again for every sample.
 #[allow(
     clippy::indexing_slicing,
-    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
 )]
 fn fill(canvas: &mut Canvas, material: &Material, t: &Triangle, p: &Projected, blend: bool) {
     let n_px = canvas.side * SUPERSAMPLE;
@@ -311,7 +311,7 @@ fn fill(canvas: &mut Canvas, material: &Material, t: &Triangle, p: &Projected, b
 /// scaled down to its side: premultiplied RGBA, transparent around it.
 #[allow(
     clippy::indexing_slicing,
-    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
 )]
 pub(crate) fn draw(model: &Model, frame: &Frame, angle: f32, canvas: &mut Canvas) -> Vec<u8> {
     canvas.clear();

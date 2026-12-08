@@ -1,4 +1,4 @@
-//! History's filters (FEAT-0009): the layer pills, direction, status, type, period and the
+//! History's filters: the layer pills, direction, status, type, period and the
 //! search, as pure functions and the screen's state. The core says which balances a line
 //! changes and which way ([`Activity::layers`], [`Activity::flow`]); here they are only read.
 
@@ -8,7 +8,7 @@ use evolite_api::layer;
 use evolite_api::{Activity, ActivityKind, Credits, Duffs, Flow, Proof, SavedAddress};
 
 /// The layer pills, in their order: «All», «Core», «Platform» (everything on Platform: the
-/// identity and the Platform address), «Private pool», «Identity», «Tokens» (FEAT-0019 T-1,
+/// identity and the Platform address), «Private pool», «Identity», «Tokens» (T-1,
 /// the designer's H1: the sixth chip after «Identity»).
 pub const LAYERS: [u8; 7] = [
     0,
@@ -58,7 +58,7 @@ pub mod kind {
     pub const CONTACTS: u8 = 16;
     pub const POOL: u8 = 32;
     pub const APPS: u8 = 64;
-    /// FEAT-0052 R-5: CoinJoin's own operations — the days of mixing.
+    /// R-5: CoinJoin's own operations — the days of mixing.
     pub const MIXING: u8 = 128;
     /// In the panel's order, with their words.
     pub const ALL: [(u8, &str); 8] = [
@@ -83,12 +83,12 @@ pub fn kind_of(a: &Activity) -> u8 {
         | PlatformReceived
         | AddressSent { .. }
         | AddressWithdrawal { .. } => kind::PAYMENTS,
-        // FEAT-0015 stage 2: from Core to the wallet's own Platform address, a move between its own.
+        // Stage 2: from Core to the wallet's own Platform address, a move between its own.
         SelfTransfer { .. } | IdentityTransfer { .. } | AddressFunded => kind::SELF_TRANSFER,
-        // FEAT-0052 R-5: a mixing round and the preparation are «Mixing» (FEAT-0030 had them
+        // R-5: a mixing round and the preparation are «Mixing» (had them
         // with the transfers to yourself): only that filter shows the days of mixing.
         Mixing { .. } | IntoMixing => kind::MIXING,
-        // FEAT-0038 R-15: an NFT sold, its price in the identity's credits.
+        // R-15: an NFT sold, its price in the identity's credits.
         TopUp { .. }
         | Withdrawal { .. }
         | CreditTransfer { .. }
@@ -108,7 +108,7 @@ pub fn kind_of(a: &Activity) -> u8 {
         Shielded { .. } | PoolReceived | PoolSent | PoolToCore { .. } | PoolToIdentity { .. } => {
             kind::POOL
         }
-        // BUG-145: what apps did with their keys and budgets; a token sent is the identity's.
+        // What apps did with their keys and budgets; a token sent is the identity's.
         AppSignIn { .. } | AppRenewed { .. } | AppDisconnected { .. } | AppSpent { .. } => {
             kind::APPS
         }
@@ -157,7 +157,7 @@ impl Period {
 }
 
 /// Whether the operation at `at` is in `period`, with days as `now`'s time zone counts them
-/// (midnight to midnight). An operation with no time (BUG-47) only in «All dates».
+/// (midnight to midnight). An operation with no time only in «All dates».
 pub fn in_period<Tz: TimeZone>(
     period: Period,
     at: evolite_api::Timestamp,
@@ -318,10 +318,10 @@ pub fn matches_query(act: &Activity, q: &str, book: &[SavedAddress]) -> bool {
     };
     // The payment's Core address too: a payment in names no one, only our own address it came
     // to, and a payment to a contact shows the @name with the address beside it. And the whole
-    // txid, as the card shows it. And the person's note (FEAT-0003, FR-9), any case. And the
-    // identity it was done as and its document's id, as the card names them (FEAT-0005, FR-9).
+    // txid, as the card shows it. And the person's note (FR-9), any case. And the
+    // identity it was done as and its document's id, as the card names them (FR-9).
     let detail = act.detail.as_deref();
-    // FEAT-0056: a payment to several is found by any of its recipients.
+    // A payment to several is found by any of its recipients.
     let recipients: String = text::sent_to(act)
         .iter()
         .map(|r| format!("{} {} ", r.address, r.name.as_deref().unwrap_or_default()))
@@ -375,7 +375,7 @@ pub fn keep<Tz: TimeZone>(
 #[derive(Default)]
 pub struct History {
     pub filters: Filters,
-    /// «Token: …» under the «Tokens» layer (FEAT-0019 T-1, the designer's H1): the token chosen,
+    /// «Token: …» under the «Tokens» layer (T-1, the designer's H1): the token chosen,
     /// its id and its name as History writes it; `None` — all.
     pub token: Option<(String, String)>,
     /// The «Tokens» layer was open in the last frame: opening it asks for its history once.
@@ -442,7 +442,7 @@ impl History {
     }
 }
 
-/// FEAT-0057 П7: what came in and went out over the lines shown, in duffs, how many of the
+/// П7: what came in and went out over the lines shown, in duffs, how many of the
 /// lines in «came» are an estimate (what came to the place a move went is not on the line), and
 /// how many were left out as pending (R-7.2). `None` on «Tokens» (R-7.3: tokens are not DASH).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -450,7 +450,7 @@ pub struct Totals {
     pub came: Duffs,
     pub went: Duffs,
     pub estimated: u32,
-    /// FEAT-0057 П7 r1 Must: the lines whose part in «went» is not exact — a write whose cost is
+    /// П7 Must: the lines whose part in «went» is not exact — a write whose cost is
     /// not known (its amount an estimate or 0), a move whose Core fee is not known.
     pub went_estimated: u32,
     pub pending: u32,
@@ -488,13 +488,13 @@ fn arrived_of(act: &Activity) -> Option<Duffs> {
     act.detail.as_ref()?.credits_added
 }
 
-/// FEAT-0057 П7, R-7.1–R-7.3 (А-3, the architect on R-7.1): the totals of `shown` in the layer
+/// П7, R-7.1–R-7.3 (А-3, the architect on R-7.1): the totals of `shown` in the layer
 /// pill `layer_pill` (an index into [`LAYERS`]). With fees: an incoming line adds its amount to
 /// «came», an outgoing one its amount to «went». A move between the wallet's own places:
 /// - at «All» only its fees go — Core's, and Platform's when what arrived is known (the money
 ///   stays the wallet's);
 /// - in the place it left, its whole amount goes (IntoMixing at «Core»: the mixed coins are not
-///   Core's, BUG-121);
+/// Core's);
 /// - in the place it came to: what arrived when the line knows it, else its amount less its Core
 ///   fee — the most that can have come, counted in `estimated`;
 /// - within one place, only its fee.
@@ -517,7 +517,7 @@ pub fn totals(shown: &[&Activity], layer_pill: usize) -> Option<Totals> {
             Flow::In => t.came += size,
             Flow::Out => {
                 t.went += size;
-                // r1 Must: what it cost is not known (BUG-176) — never added as exact.
+                // What it cost is not known — never added as exact.
                 if act.detail.as_ref().is_some_and(|d| d.cost_unknown) {
                     t.went_estimated += 1;
                 }
@@ -541,7 +541,7 @@ pub fn totals(shown: &[&Activity], layer_pill: usize) -> Option<Totals> {
                 Some(_) if arrived_of(act).is_some() => {
                     t.went += arrived_of(act).map_or(0, |arrived| (size - arrived).max(0));
                 }
-                // r1 Must: a fee not known adds nothing — and says so.
+                // A fee not known adds nothing — and says so.
                 _ => match fee_of(act) {
                     Some(fee) => t.went += fee,
                     None => t.went_estimated += 1,

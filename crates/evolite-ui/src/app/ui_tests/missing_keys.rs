@@ -1,4 +1,4 @@
-//! BUG-286, BUG-298: the keys other wallets need, on the demo core — the last sign-in key
+//! The keys other wallets need, on the demo core — the last sign-in key
 //! said before the password (and replaced by default), App Connect refused before its dialog
 //! without one, and the warning on Contacts, Identity and the keys screen with «Add the missing
 //! keys» (one update) and «Not now».
@@ -63,7 +63,7 @@ fn open_disable_1(kit: &mut Kit) {
     kit.run_steps(3);
 }
 
-/// BUG-298 п. 2: disabling the last sign-in key is said before any password, and «Replace with a
+/// П. 2: disabling the last sign-in key is said before any password, and «Replace with a
 /// new one» (the default) disables it and adds a new one in the same update. Mutant: no warning
 /// (`warns_last_sign_in` false) → the password is asked at once.
 #[test]
@@ -86,7 +86,7 @@ fn the_last_sign_in_key_is_said_and_replaced_by_default() {
     });
 }
 
-/// BUG-298 п. 1 and п. 3: «Disable anyway» goes; then App Connect is refused before its dialog
+/// П. 1 and п. 3: «Disable anyway» goes; then App Connect is refused before its dialog
 /// (not after the password and the key's fee), and the keys screen's warning adds the sign-in
 /// key back in one update. Mutant: the demo's (the core's) check of `NoSignInKey` gone → the
 /// request's dialog opens.
@@ -159,10 +159,10 @@ fn without_decryption(app: &mut crate::app::App) {
 
 const NO_DECRYPTION: &str = "the identity has no DashPay decryption key";
 
-/// BUG-286 п. 2(а), §8d: on Identity, at 1024 and at 800 × 440, the warning and its button are
+/// П. 2(а), §8d: on Identity, at 1024 and at 800 × 440, the warning and its button are
 /// on screen, within the window; with the decryption key, none. «Not now» hides it and is the
 /// wallet's setting, by identity. Mutant: `missing_keys` empty → no warning. (Contacts has
-/// FEAT-0057 П2's block in its place: `contacts_needs`.)
+/// П2's block in its place: `contacts_needs`.)
 #[test]
 fn a_missing_decryption_key_is_said_on_identity() {
     for preset in ["identity"] {
@@ -199,7 +199,7 @@ fn a_missing_decryption_key_is_said_on_identity() {
     }
 }
 
-/// BUG-286, BUG-298, FEAT-0057 П2: «Add keys» on Contacts opens the keys screen with one dialog
+/// П2: «Add keys» on Contacts opens the keys screen with one dialog
 /// of what is missing, not K5's choice.
 #[test]
 fn the_missing_keys_open_one_dialog_from_contacts() {
@@ -229,9 +229,9 @@ fn the_missing_keys_open_one_dialog_from_contacts() {
     assert!(has_words(&kit, "For DashPay decryption"));
 }
 
-/// FEAT-0050 r1, question 3: in Simple mode «Add the missing keys» opens the keys screen with
+/// Question 3: in Simple mode «Add the missing keys» opens the keys screen with
 /// its dialog too — the keys screen is otherwise Advanced only, and without the keys signing in
-/// to apps and NFTs break. Contacts asks it from FEAT-0057 П2's block («Add keys · ≈ fee»),
+/// to apps and NFTs break. Contacts asks it from П2's block («Add keys · ≈ fee»),
 /// Identity from the warning («Add the missing keys»). Mutant: Simple sends every key change
 /// back → red.
 #[test]
@@ -274,7 +274,7 @@ fn in_simple_mode_the_missing_keys_still_open_their_dialog() {
     }
 }
 
-/// BUG-298 п. 1: without a sign-in key the Workshop says so in place of «Create NFT», not as an
+/// П. 1: without a sign-in key the Workshop says so in place of «Create NFT», not as an
 /// error after the password. Mutant: `no_sign_in_key` none → the button on.
 #[test]
 fn without_a_sign_in_key_the_workshop_says_it_before_creating() {
@@ -298,9 +298,9 @@ fn without_a_sign_in_key_the_workshop_says_it_before_creating() {
     assert!(button(&kit, "Create NFT").accesskit_node().is_disabled());
 }
 
-/// BUG-286 r1 Should 1: «Not now» covers what was missing then. The decryption key's warning
+/// «Not now» covers what was missing then. The decryption key's warning
 /// put off, then the sign-in key goes too: the warning is back on Identity, saying it.
-/// (Contacts has FEAT-0057 П2's block, with no «Not now»: R-2.5.)
+/// (Contacts has П2's block, with no «Not now»: R-2.5.)
 /// Mutant: «Not now» by identity alone (`not_now_covers` true for any entry) → it stays hidden.
 #[test]
 fn not_now_for_one_key_does_not_hide_another_missing_later() {
@@ -334,7 +334,7 @@ fn not_now_for_one_key_does_not_hide_another_missing_later() {
     );
 }
 
-/// BUG-286 r1 Should 2: the demo core's identity without a sign-in key (key 1 disabled by its
+/// The demo core's identity without a sign-in key (key 1 disabled by its
 /// own update) and a `dash-key:` v2 link: refused with `NoSignInKey` before any dialog, and
 /// nothing is spent — the credits and the keys as they were. Mutant: the demo's check gone →
 /// the request's dialog opens.
@@ -407,13 +407,13 @@ fn read_now(app: &mut crate::app::App) {
     }
 }
 
-/// BUG-338: until the identity is read from Platform in this run, Identity says its revision
+/// Until the identity is read from Platform in this run, Identity says its revision
 /// and keys are «not checked yet», and no key change starts on them — «Add the missing keys»
 /// and the keys screen's «+ Add a key» are off, with why. Read, all is as before.
 #[test]
 fn keys_kept_from_before_are_not_checked_and_wait_for_the_read() {
     let (_turn, mut kit) = demo_app("identity", "en");
-    // The keys' card on Identity is Advanced only (FEAT-0050).
+    // The keys' card on Identity is Advanced only.
     kit.state_mut().settings.set("advanced", true);
     settled_preset(&mut kit, "identity", egui::vec2(1024., 768.));
     show_edited(&mut kit, 2, "kept from before", kept_from_before, |k| {
@@ -452,7 +452,7 @@ fn keys_kept_from_before_are_not_checked_and_wait_for_the_read() {
     assert!(add.accesskit_node().is_disabled(), "K1 waits for the read");
 }
 
-/// BUG-338 r1: when the reads of this run failed, the card says so and offers «Try again» —
+/// When the reads of this run failed, the card says so and offers «Try again» —
 /// not «waiting» beside K1's error; while only waiting, no «Try again».
 #[test]
 fn a_failed_read_offers_to_read_again() {

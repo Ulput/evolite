@@ -1,4 +1,4 @@
-//! Branch D: dialogs and fields (BUG-39 items 2, 3, 4, 14).
+//! Branch D: dialogs and fields (items 2, 3, 4, 14).
 
 use super::*;
 
@@ -27,7 +27,7 @@ fn renamed(kit: &Kit) -> String {
         .clone()
 }
 
-/// BUG-39 №14 (not reproduced here: a guard): Ctrl+A in the wallet's name field takes the whole
+/// №14 (Not reproduced here: a guard): Ctrl+A in the wallet's name field takes the whole
 /// name, so typing replaces it.
 #[test]
 fn ctrl_a_takes_the_whole_wallet_name() {
@@ -39,7 +39,7 @@ fn ctrl_a_takes_the_whole_wallet_name() {
     assert_eq!(renamed(&kit), "X");
 }
 
-/// BUG-39 №14 (not reproduced here: a guard): a triple click in the wallet's name field takes
+/// №14 (Not reproduced here: a guard): a triple click in the wallet's name field takes
 /// the whole name, not one word.
 #[test]
 fn a_triple_click_takes_the_whole_wallet_name() {
@@ -67,7 +67,7 @@ fn a_triple_click_takes_the_whole_wallet_name() {
     assert_eq!(renamed(&kit), "X");
 }
 
-/// BUG-39 №2: a click on the identity's short ID itself copies it, as a click on the copy icon
+/// №2: A click on the identity's short ID itself copies it, as a click on the copy icon
 /// does, and says «copied».
 #[test]
 fn a_click_on_the_identity_id_copies_it() {
@@ -81,7 +81,7 @@ fn a_click_on_the_identity_id_copies_it() {
         .expect("the demo identity")
         .id
         .clone();
-    // FEAT-0051 R-5: whole when the header has room, else shortened in its middle — found by
+    // R-5: whole when the header has room, else shortened in its middle — found by
     // its ends either way.
     let (head, tail) = (&id[..4], &id[id.len() - 4..]);
     // The pointer on the words, not an AccessKit action on the label.
@@ -107,7 +107,7 @@ fn a_click_on_the_identity_id_copies_it() {
     );
 }
 
-/// BUG-39 №3: a line of error that comes and goes under a field does not move the dialog's top,
+/// №3: A line of error that comes and goes under a field does not move the dialog's top,
 /// so the field stays under the pointer; the dialog grows downwards.
 #[test]
 fn an_error_line_does_not_move_the_dialog() {
@@ -130,7 +130,7 @@ fn an_error_line_does_not_move_the_dialog() {
     }
 }
 
-/// BUG-39 №4: «ab» in «Add a contact» says why «Send the request» stays off, as «Send» does.
+/// №4: «Ab» in «Add a contact» says why «Send the request» stays off, as «Send» does.
 #[test]
 fn a_two_letter_contact_name_says_why() {
     let (_turn, mut kit) = demo_app("add-contact", "en");
@@ -204,7 +204,7 @@ fn every_dialog_puts_the_secondary_button_on_the_left() {
         }
         assert_eq!(same, 4, "{preset}: the row of buttons does not settle");
         assert_eq!(left.height(), 41.0, "{preset}: «{secondary}» is a button");
-        // The dialog's own buttons: the menu's foot (FEAT-0057 П8's lock in the rail) may stand
+        // The dialog's own buttons: the menu's foot (П8's lock in the rail) may stand
         // at the row's height beside it.
         let dialog = crate::components::dialog_seen(&kit.ctx).map(|s| s.rect);
         let row: Vec<_> = kit

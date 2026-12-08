@@ -268,7 +268,7 @@ mod imp {
     }
 
     /// The last pool read written to the journal: one line a change, not one a snapshot. Kept
-    /// as the journal writes it — sums rough (review r1 Could): no exact amount in memory.
+    /// as the journal writes it — sums rough (review Could): no exact amount in memory.
     static LAST_POOL_RECORD: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
     fn note_pool_read(record: crate::diag::Record) {
@@ -559,7 +559,7 @@ mod imp {
                 ) {
                     (Ok(found), Ok(entries)) => {
                         // Every spent note's nullifier, and each operation's own. Not
-                        // read: the last ones (review r2, Should).
+                        // read: the last ones (review, Should).
                         let spent = match store.get_all_notes(id) {
                             Ok(all) => all
                                 .iter()
@@ -1241,7 +1241,7 @@ mod pool_record_tests {
             (0, None),
             "failed passes only"
         );
-        // (3): 3 failures in a row since the last success say why; before them, not. r3 (B):
+        // (3): 3 failures in a row since the last success say why; before them, not. (B):
         // known or not — the four cases (unknown/known × under/at 3) are the screen's, in
         // shielded.rs `pool_line` / `stale_line`.
         use super::imp::failing;
@@ -1602,7 +1602,7 @@ mod tests {
         }
     }
 
-    /// Review r1 should 1: the store busy, a read keeps the wallet's last notes and lines.
+    /// The store busy, a read keeps the wallet's last notes and lines.
     #[test]
     fn a_busy_store_keeps_the_wallets_last_notes_and_lines() {
         let last = std::sync::Mutex::new(Some((1u8, a_view(3, vec![a_line(9)]))));
@@ -1634,7 +1634,7 @@ mod tests {
         assert_eq!(last_lines(&other, &1), (0, Vec::new()), "another wallet's");
     }
 
-    /// Review r1 P3: what `pool_view` does with the read. `pool_view` itself needs a connected
+    /// P3: what `pool_view` does with the read. `pool_view` itself needs a connected
     /// pool (a [`PlatformWallet`]), so the filter is apart.
     #[test]
     fn another_wallets_last_read_is_not_shown() {

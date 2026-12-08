@@ -1,5 +1,5 @@
 //! Д11 (audit 2026-11-19): every place that waits for the core about a name says the same —
-//! «Checking», then after a while that the network is slow (BUG-87) — and Send does not ask the
+//! «Checking», then after a while that the network is slow — and Send does not ask the
 //! core about a name shorter than DPNS allows.
 
 use super::*;

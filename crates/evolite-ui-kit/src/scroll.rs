@@ -6,7 +6,7 @@ fn asked_id() -> egui::Id {
     egui::Id::new("diag-scroll-asked")
 }
 
-/// BUG-71: our code is about to ask egui to scroll to something; the journal hears of it while a
+/// Our code is about to ask egui to scroll to something; the journal hears of it while a
 /// screen is new.
 pub fn ask_scroll(ctx: &egui::Context) {
     ctx.data_mut(|d| d.insert_temp(asked_id(), true));

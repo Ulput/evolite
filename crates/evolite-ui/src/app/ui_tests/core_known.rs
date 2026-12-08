@@ -1,4 +1,4 @@
-//! BUG-80: every place that shows the Core balance goes through `CardAmount::as_core` — before
+//! Every place that shows the Core balance goes through `CardAmount::as_core` — before
 //! the first check (`CoreAsOf::NotYet`) it says «Ещё не знаем» or «—», never a 0, and no form
 //! says «Больше, чем есть на Core» against a balance not known.
 
@@ -15,7 +15,7 @@ fn zeroed_core_as_of(as_of: Option<CoreAsOf>) -> impl Fn(&mut Snapshot) {
 }
 
 const MORE: &str = "Больше, чем есть на Core";
-/// FEAT-0014 (frame 9): the creation says it in place of the InstantSend hint, with both sums.
+/// (Frame 9): the creation says it in place of the InstantSend hint, with both sums.
 const NEEDED: &str = "Нужно не меньше ≈";
 const NOT_KNOWN: &str = "Ещё не знаем";
 
@@ -56,8 +56,8 @@ fn top_up_does_not_measure_against_core_not_known() {
     );
 }
 
-/// Identity without an identity (BUG-262): the empty state, «У вас пока нет личности», and no
-/// Core amount at all — creation is from the pool by default (FEAT-0048), whatever Core is.
+/// Identity without an identity: the empty state, «У вас пока нет личности», and no
+/// Core amount at all — creation is from the pool by default, whatever Core is.
 #[test]
 fn identity_without_one_says_no_core_amount() {
     let (_turn, mut kit) = demo_app("identity", "ru");
@@ -175,7 +175,7 @@ fn a_core_amount_is_as_sure_as_core() {
     assert_eq!(CardAmount::Unknown.balance(), "—");
 }
 
-/// Platform not read yet: «—» and «Not known yet», not a 0 (BUG-91).
+/// Platform not read yet: «—» and «Not known yet», not a 0.
 #[test]
 fn overview_says_platform_is_not_known_until_read() {
     let (_turn, mut kit) = demo_app("overview", "en");
@@ -219,14 +219,14 @@ fn the_total_is_unknown_until_platform_is_read() {
     b.credits_read = true;
     assert_eq!(CardAmount::total(&b), CardAmount::Unknown);
     b.platform_address_read = true;
-    // BUG-115: credits kept from an earlier run, not checked in this one: no total yet.
+    // Credits kept from an earlier run, not checked in this one: no total yet.
     assert_eq!(CardAmount::total(&b), CardAmount::Unknown);
     b.credits_checked = true;
     assert_eq!(CardAmount::total(&b), CardAmount::Now(17));
 }
 
 /// «Total» with Platform unread and Core empty: a dash, not a sum of what happens to be known.
-/// The sum here is one no tile shows, so it can only be the total (BUG-91 r1, must 1).
+/// The sum here is one no tile shows, so it can only be the total.
 #[test]
 fn overview_total_is_a_dash_until_platform_is_read() {
     let (_turn, mut kit) = demo_app("overview", "en");
@@ -241,7 +241,7 @@ fn overview_total_is_a_dash_until_platform_is_read() {
             b.shielded = 40_000;
             b.credits_read = read;
             b.platform_address_read = read;
-            // No mixed coins here (FEAT-0030): the sum is of these.
+            // No mixed coins here: the sum is of these.
             b.mixed = None;
         }
     };
@@ -279,7 +279,7 @@ fn overview_has_no_fiat_line_while_the_total_is_not_known() {
 }
 
 /// Empty lists while Platform's search runs say «still reading», on the Overview and in History;
-/// «none yet» only once it ended (BUG-91 r1, should 3).
+/// «none yet» only once it ended.
 #[test]
 fn no_operations_waits_for_the_search_of_platform() {
     const READING: &str =
@@ -303,7 +303,7 @@ fn no_operations_waits_for_the_search_of_platform() {
     }
 }
 
-/// The pool's list says «still reading» until the pool was read once (BUG-91 r1, should 1).
+/// The pool's list says «still reading» until the pool was read once.
 #[test]
 fn the_pool_list_is_still_reading_until_checked() {
     let (_turn, mut kit) = demo_app("shielded", "en");
@@ -325,11 +325,10 @@ fn the_pool_list_is_still_reading_until_checked() {
 }
 
 /// Shielding: unread credits and address say «—», no 0, and such a row cannot be chosen
-/// (BUG-91 r1, should 2).
 #[test]
 fn shield_sources_are_dashes_until_read_and_cannot_be_chosen() {
     let (_turn, mut kit) = demo_app("shield", "en");
-    // FEAT-0049: the Platform address is a source at the advanced level.
+    // The Platform address is a source at the advanced level.
     kit.state_mut().settings.set("advanced", true);
     let unread = |s: &mut Snapshot| {
         let b = &mut wallet(s).balances;

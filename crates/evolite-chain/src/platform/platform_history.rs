@@ -568,7 +568,7 @@ impl Requests {
 /// address per script). Never by amount or time. Both lines then point at each other; the
 /// withdrawal says it was paid and the payout names the identity. `unlocks`: the index of each
 /// asset unlock of the wallet, by txid. `identity`: an identity of the wallet as the card names
-/// it. FEAT-0067: a withdrawal Platform has signed but not yet called complete (`Broadcasted`,
+/// it: a withdrawal Platform has signed but not yet called complete (`Broadcasted`,
 /// or `Expired` and signed again — the same payout, Core mines one per index) pairs only with a
 /// payout that is final here — a checked InstantLock or a block with a checked ChainLock — and
 /// its line then reads «Paid out» before Platform says so. Any other withdrawal not finished, as
@@ -1029,7 +1029,7 @@ mod tests {
                 Proof::ChainLock,
                 "not signed",
             ),
-            // FEAT-0067: signed, but its payout here is not final.
+            // Signed, but its payout here is not final.
             (
                 withdrawal(1, Some(10), Broadcasted, "yA"),
                 Proof::Mempool,
@@ -1073,7 +1073,7 @@ mod tests {
         }
     }
 
-    /// FEAT-0067: a withdrawal Platform signed (`Broadcasted`, or `Expired` and signed again)
+    /// A withdrawal Platform signed (`Broadcasted`, or `Expired` and signed again)
     /// pairs with its payout once that is final here — a checked InstantLock or a ChainLock —
     /// and reads «Paid out» before Platform says `Complete`; one line, one payout.
     #[test]
@@ -1105,7 +1105,7 @@ mod tests {
         }
     }
 
-    /// FEAT-0067 AC-T2: re-signed after `Expired` (a new txid before asset unlock v2, the same
+    /// AC-T2: re-signed after `Expired` (a new txid before asset unlock v2, the same
     /// with it), then `Complete`: still one line and one payout, the one with the index.
     #[test]
     fn an_expired_withdrawal_complete_later_keeps_one_payout() {

@@ -1,4 +1,4 @@
-//! FEAT-0049 (the customer's Q15, Q16): one pool screen for both levels; «Unshield» to the
+//! (The customer's Q15, Q16): one pool screen for both levels; «Unshield» to the
 //! wallet's own Core balance for everyone, chosen by default; the Platform address and the
 //! notes count only at the advanced level.
 

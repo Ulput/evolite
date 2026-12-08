@@ -92,7 +92,7 @@ fn random_checks(words: &[String], dice: &mut Dice) -> Checks {
 }
 
 /// O1 · Recovery phrase. `Some` when the step is left from here: «Cancel» in the warning.
-/// `advanced`: the advanced features are on — «Advanced» offers a BIP-39 passphrase (FEAT-0041
+/// `advanced`: the advanced features are on — «Advanced» offers a BIP-39 passphrase (
 /// R-2); off, none is kept.
 pub(super) fn phrase(
     ui: &mut Ui,
@@ -111,7 +111,7 @@ pub(super) fn phrase(
             "These words are your wallet. With them it can be restored on any device; without them, never. evolite keeps them nowhere but on this computer, encrypted."
         ),
     );
-    // SEC-7: on Linux, the warning first; until «Show the phrase» neither the length nor the
+    // On Linux, the warning first; until «Show the phrase» neither the length nor the
     // words are drawn, so none of them reaches the screen or the tree.
     if !o.phrase_warned
         && let Some(session) = crate::capture::phrase_warning()
@@ -171,8 +171,8 @@ pub(super) fn phrase(
             p.muted,
         ));
     }
-    // BUG-228: the words reach the tree only with reading on, for this showing.
-    // Э4 (SEC-7b): the window left, the words hide; «Show» brings them back.
+    // The words reach the tree only with reading on, for this showing.
+    // Э4: the window left, the words hide; «Show» brings them back.
     if !words.is_empty() && crate::secret_words::window_left(ui.ctx()) {
         o.phrase_hidden = true;
     }
@@ -201,11 +201,11 @@ pub(super) fn phrase(
         if text_action(ui, a, icon, label).clicked() {
             o.phrase_hidden = !o.phrase_hidden;
             if o.phrase_hidden {
-                // The words drawn this pass: redone without them in the same frame (review r1, M2).
+                // The words drawn this pass: redone without them in the same frame (review, M2).
                 ui.ctx().request_discard("BUG-228: phrase hidden");
             }
         }
-        // No «Copy»: the phrase belongs on paper (the customer, SEC-2).
+        // No «Copy»: the phrase belongs on paper (the customer).
     });
     // P2: above the warning and «I wrote it down», so both are seen.
     if advanced {
@@ -244,7 +244,7 @@ fn word_grid(ui: &mut Ui, p: &Palette, words: &[&str], hidden: bool, read: bool)
                 ui.spacing_mut().item_spacing.x = 8.0;
                 for (c, word) in row.iter().enumerate() {
                     let (rect, cell) = ui.allocate_exact_size(vec2(w, 40.0), Sense::hover());
-                    // BUG-228: one word per node, and only with reading on.
+                    // One word per node, and only with reading on.
                     if read && !hidden {
                         crate::components::named(
                             &cell,
@@ -325,7 +325,7 @@ pub(super) fn verify(ui: &mut Ui, a: &mut Assets, o: &mut Onboarding) {
             }
         })
         .clone();
-    // BUG-228: the choices are named by their place unless reading is on, for this showing.
+    // The choices are named by their place unless reading is on, for this showing.
     let read = o.verify_reading.showing(ui.ctx());
     if crate::secret_words::screen_reader_running() {
         crate::secret_words::toggle(ui, a, &mut o.verify_reading);

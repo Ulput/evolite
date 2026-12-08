@@ -46,7 +46,7 @@ windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_Shell", 
 libc = "0.2"
 
 [dev-dependencies]
-# The shared i18n module's tests: no BIP-39 word is translated (BUG-202). The demo-only core,
+# The shared i18n module's tests: no BIP-39 word is translated. The demo-only core,
 # no Platform stack.
 evolite-core = { path = "../evolite-core", default-features = false }
 

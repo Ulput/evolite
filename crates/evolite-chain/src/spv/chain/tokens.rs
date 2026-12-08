@@ -212,7 +212,7 @@ impl Chain {
         let sdk = self.sdk().await?;
         for batch in ids.chunks(PER_REQUEST) {
             self.ready()?;
-            // TokenReader R1: a batch's three reads at once, not one after another —
+            // TokenReader: a batch's three reads at once, not one after another —
             // a slow Platform costs the slowest of them, not their sum.
             let balances = TokenAmount::fetch_many(
                 &sdk,
@@ -269,7 +269,7 @@ pub enum CrawlFailure {
     /// held against: the search's requests turn the SDK's ban off.
     Slow(std::time::Duration),
     /// No complete answer within [`CRAWL_TIMEOUT`]: the search asks the same place again with
-    /// a smaller page (architect's decision on batch 39).
+    /// a smaller page (architect's decision on).
     TimedOut(String),
     /// The network did not answer, or the proof did not check.
     Failed(String),
@@ -277,7 +277,7 @@ pub enum CrawlFailure {
 
 /// How long one request of the search may take. A proved page of contracts with their bodies
 /// is slow by nature (about 4 s for one contract on a slow Platform), more than dapi-client's
-/// 10 s default for a full page (qa-f41, batch 39).
+/// 10 s default for a full page (qa-f41).
 pub const CRAWL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// How long to wait after a rate limit that did not say.

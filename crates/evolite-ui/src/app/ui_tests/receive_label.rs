@@ -1,4 +1,4 @@
-//! FEAT-0057 П6: «A label for the request» on Receive — typed, it goes into the `dash:` link
+//! П6: «A label for the request» on Receive — typed, it goes into the `dash:` link
 //! (UC-6.2); the example inside, who sees it under it (R-6.3); controls and the 61st character
 //! not typed (A6.2); leaving the screen clears it (A6.3); Core only (R-6.4).
 
@@ -145,7 +145,7 @@ fn the_label_fits_at_1024_and_in_the_smallest_window() {
     }
 }
 
-/// r1 (the architect): a bidi mark dropped from the middle of what is typed does not move the
+/// (The architect): a bidi mark dropped from the middle of what is typed does not move the
 /// cursor on — the next character goes right after the last one kept.
 #[test]
 fn a_dropped_mark_keeps_the_cursor_after_the_text() {

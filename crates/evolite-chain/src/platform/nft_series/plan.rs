@@ -295,7 +295,7 @@ mod tests {
     }
 
     /// A picture's estimate is the measures' line and a third — at both sizes the
-    /// network was measured at, never below its fact and never half over it. r2: at 15's
+    /// network was measured at, never below its fact and never half over it: at 15's
     /// sizes too, never below — the bound of a half is 14's (15's base is lower).
     #[test]
     fn a_picture_s_estimate_follows_both_measures() {

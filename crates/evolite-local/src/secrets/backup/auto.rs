@@ -54,7 +54,7 @@ pub struct Written {
 
 /// Writes this week's copy of `contents` into `dir` under a name not taken, then lets go of the
 /// oldest of this wallet's copies beyond [`KEEP`]. Once the copy is written it is the answer,
-/// whatever the old ones do (review r1, step 2 Must: else a copy every hour without end).
+/// whatever the old ones do (review, step 2 Must: else a copy every hour without end).
 #[allow(
     clippy::expect_used,
     reason = "each expect's message is the invariant that holds there"
@@ -83,7 +83,7 @@ pub fn write(
 }
 
 /// The order of a copy by its name: its day, then its number (`-2`…; none is 1). `None` for a
-/// name that is not an automatic copy's (review r1, step 2 Should: not by the file's time).
+/// name that is not an automatic copy's (review, step 2 Should: not by the file's time).
 pub fn order_of(name: &str) -> Option<(String, u32)> {
     let stem = name.strip_suffix(&format!("{SUFFIX}.{EXTENSION}"))?;
     let parts: Vec<&str> = stem.rsplit('-').collect();

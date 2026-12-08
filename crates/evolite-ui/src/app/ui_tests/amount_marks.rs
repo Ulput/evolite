@@ -1,4 +1,4 @@
-//! BUG-161: in English «0,002» in «Top up the identity» was read as 2 DASH — the comma passed as a
+//! In English «0,002» in «Top up the identity» was read as 2 DASH — the comma passed as a
 //! thousands mark — and only «More than there is on Core» stopped it. One comma or point is the
 //! decimal mark in every field; two marks are refused with a line under the field.
 
@@ -85,9 +85,9 @@ fn two_marks_are_refused_under_every_amount_field() {
     }
 }
 
-/// BUG-161, every field (the customer: «ни в одном поле, касающемся денег, токенов и чего угодно
+/// Every field (the customer: «ни в одном поле, касающемся денег, токенов и чего угодно
 /// ценного»): for each, «0,002» and «0.002» are the same amount, and «1,000,000» — no amount —
-/// shows the field's own line, never read as another number. The table in `BUG-161-1.md`.
+/// shows the field's own line, never read as another number. The table in `.md`.
 #[test]
 fn every_amount_field_reads_one_mark_and_refuses_two() {
     // (preset, where the text goes, how the screen reads it, its line for no amount)
@@ -173,7 +173,7 @@ fn every_amount_field_reads_one_mark_and_refuses_two() {
     let _ = dash;
     for &(preset, set, read, line) in fields {
         let (turn, mut kit) = demo_app(preset, "en");
-        kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+        kit.state_mut().settings.set("advanced", true); // Advanced only
         kit.run_steps(10);
         // DASH: 0.002 is 200 000 duffs. A token of 2 decimals has no 0.002: 0.02 is 2 of its
         // units, and «0,002» there is too many decimals (the token's line).
@@ -201,7 +201,7 @@ fn every_amount_field_reads_one_mark_and_refuses_two() {
     }
 }
 
-/// BUG-161 r1 Should 1, the customer's decision, as the person sees it in English: «1,000» and
+/// The customer's decision, as the person sees it in English: «1,000» and
 /// «2,500» in «Top up the identity» take no amount and ask which number is meant, under the field.
 #[test]
 fn an_english_thousand_asks_rather_than_being_read_as_one() {

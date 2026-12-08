@@ -1,5 +1,5 @@
 //! 24 · Operation details: the card History and Overview open on a row (moved out of
-//! `activity.rs` for FEAT-0005, so the card and the list change apart).
+//! `activity.rs` for, so the card and the list change apart).
 
 use super::txt;
 use crate::components::{
@@ -28,7 +28,7 @@ pub fn card_window(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
             .as_deref()
             .and_then(|d| d.link.as_deref())
             .and_then(|key| wallet.activity.iter().find(|a| a.key == key));
-        // FEAT-0012: the category only where a line of the CSV is or will be (R-6: not in
+        // The category only where a line of the CSV is or will be (R-6: not in
         // History's rows). What is the wallet's own is read only while a card is open.
         let tax = if act.key.is_empty() {
             None
@@ -52,11 +52,11 @@ pub fn card_window(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
         if let Some(command) = answer.tax {
             cx.send(command);
         }
-        // FEAT-0046: «Broadcast again».
+        // «Broadcast again».
         if let Some(command) = answer.resend {
             cx.send(command);
         }
-        // FEAT-0052 UC-3: «Back» to the day of mixing it was opened from; its cross closes both.
+        // UC-3: «Back» to the day of mixing it was opened from; its cross closes both.
         if answer.back {
             close_card(ui.ctx());
         }
@@ -64,9 +64,9 @@ pub fn card_window(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
             close_card(ui.ctx());
             super::activity_mixing::close_day(ui.ctx());
         }
-        // "Open in Contacts": accepting is there, with the password (BUG-42, BUG-58).
+        // "Open in Contacts": accepting is there, with the password.
         // "Continue on the Identity screen": the cut-short top-up or creation is finished
-        // there, with the password (BUG-57).
+        // there, with the password.
         if let Some(screen) = answer.go {
             cx.go(screen);
         }
@@ -81,7 +81,7 @@ pub fn card_window(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
             forget_note(ui.ctx());
             open_card(ui.ctx(), id);
         }
-        // FEAT-0021 entry 3: the claim's contest card on Identity.
+        // Entry 3: the claim's contest card on Identity.
         if let Some((identity, label)) = answer.contest {
             cx.open_contest(&identity, &label);
         }
@@ -103,7 +103,7 @@ fn card_id() -> egui::Id {
     egui::Id::new("activity-card")
 }
 
-/// The operation whose card was asked to list all its addresses («Show all», BUG-90); only
+/// The operation whose card was asked to list all its addresses («Show all»); only
 /// that card, and only while it stays open.
 fn all_sides_id() -> egui::Id {
     card_id().with("all-sides")
@@ -115,7 +115,7 @@ pub fn open_card(ctx: &egui::Context, id: u64) {
 }
 
 /// Closes the open card, with what it kept: «Show all», the body it was opened on, a note half
-/// edited. Its own «×» and, BUG-169 r1 Should 1, a return to it given up.
+/// edited. Its own «×» and,, a return to it given up.
 pub fn close_card(ctx: &egui::Context) {
     ctx.data_mut(|d| {
         d.remove::<u64>(card_id());
@@ -126,20 +126,20 @@ pub fn close_card(ctx: &egui::Context) {
     forget_note(ctx);
 }
 
-/// Whether a card is open (BUG-169's tests).
+/// Whether a card is open ('s tests).
 #[cfg(all(test, demo_core, feature = "dev-tools"))]
 pub fn card_open(ctx: &egui::Context) -> bool {
     ctx.data(|d| d.get_temp::<u64>(card_id()).is_some())
 }
 
 /// Whether an operation's card is shown in `wallet`'s history: a day of mixing's card stays
-/// under it (FEAT-0052 UC-3).
+/// under it (UC-3).
 pub fn card_shown(ctx: &egui::Context, wallet: &evolite_api::Wallet) -> bool {
     ctx.data(|d| d.get_temp::<u64>(card_id()))
         .is_some_and(|id| wallet.activity.iter().any(|a| a.id == id))
 }
 
-/// The note being edited in the open card (FEAT-0003, AC-D4): its operation's key, the text as
+/// The note being edited in the open card (AC-D4): its operation's key, the text as
 /// typed, whether the core is writing it and why the last write failed.
 #[derive(Clone, Default)]
 pub struct NoteEdit {
@@ -235,7 +235,7 @@ pub fn note_failed_example(ctx: &egui::Context, key: &str, text: &str) {
     );
 }
 /// Forgets a note being edited or just written: the card closed, the wallet locked or another
-/// one opened (AC-T6). The tax category asked for and its window go with it (FEAT-0012).
+/// one opened (AC-T6). The tax category asked for and its window go with it.
 pub fn forget_note(ctx: &egui::Context) {
     super::activity_tax::forget_tax(ctx);
     ctx.data_mut(|d| {
@@ -259,12 +259,12 @@ fn shown_note(ctx: &egui::Context, act: &Activity) -> Option<String> {
     }
 }
 
-/// The note's block in the card (FEAT-0003, AC-D4, AC-D5): the note with «Edit», a dashed «+ Add
+/// The note's block in the card (AC-D4, AC-D5): the note with «Edit», a dashed «+ Add
 /// a note» when there is none, or the note edited in place — Enter saves, Escape cancels, an
 /// emptied note is deleted. The command to send when saved.
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 fn note_block(ui: &mut Ui, a: &mut Assets, act: &Activity) -> Option<Command> {
     let p = a.p;
@@ -432,7 +432,7 @@ fn note_block(ui: &mut Ui, a: &mut Assets, act: &Activity) -> Option<Command> {
     command
 }
 
-/// The note's block: `raised`, r12 (Figma 24).
+/// The note's block: `raised`, (Figma 24).
 fn note_frame(p: &crate::theme::Palette) -> egui::Frame {
     egui::Frame::new()
         .fill(p.raised.gamma_multiply(0.7))
@@ -526,7 +526,7 @@ fn counterparty(act: &Activity) -> Option<(&'static str, String, Option<String>)
         | ActivityKind::Withdrawal { to, .. }
         | ActivityKind::AddressSent { to }
         | ActivityKind::AddressWithdrawal { to, .. } => Some((tr!("To"), to.clone(), None)),
-        // Which identity of ours sent it, when the wallet has several (BUG-69).
+        // Which identity of ours sent it, when the wallet has several.
         ActivityKind::ContactRequest { to, ours, .. } => Some((
             tr!("To"),
             to.clone(),
@@ -538,7 +538,7 @@ fn counterparty(act: &Activity) -> Option<(&'static str, String, Option<String>)
             ours.as_ref().map(|o| format!(tr!("for {name}"), name = o)),
         )),
         // An asset lock: the identity it registered or tops up, when the core knows it — one of
-        // this wallet's (BUG-57).
+        // this wallet's.
         ActivityKind::TopUp { identity, .. } if !identity.is_empty() => Some((
             tr!("To"),
             identity.clone(),
@@ -561,7 +561,7 @@ fn counterparty(act: &Activity) -> Option<(&'static str, String, Option<String>)
     }
 }
 
-/// The card's detail (FEAT-0005) for the lines it is drawn for: on Core a payment in, out and a
+/// The card's detail for the lines it is drawn for: on Core a payment in, out and a
 /// transfer between own addresses; a Platform operation and an asset lock when the core knows
 /// more than the row. Other lines keep the plain card.
 fn card_detail(act: &Activity) -> Option<&Detail> {
@@ -586,7 +586,7 @@ struct Side {
     value: String,
     mono: bool,
     sub: Option<String>,
-    /// FEAT-0051 R-4: the id or address this side copies (the designer's §6: on its line).
+    /// R-4: the id or address this side copies (the designer's §6: on its line).
     copy: Option<String>,
 }
 
@@ -638,7 +638,7 @@ impl Side {
     }
 }
 
-/// «From» and «To» of a Core line (FEAT-0005a, mockups 01, 02): a payment out comes from this
+/// «From» and «To» of a Core line (mockups 01, 02): a payment out comes from this
 /// wallet's Core coins («3 inputs»), the change not shown (designer-16); a transfer between own
 /// addresses names each address of ours once; a payment in names its sender when known and our
 /// address it came to.
@@ -659,9 +659,9 @@ fn sides(act: &Activity, detail: &Detail, book: &[SavedAddress]) -> (Vec<Side>, 
                 sub: (inputs > 0).then(|| text::plural(inputs, tr!("input"), tr!("inputs"))),
                 copy: None,
             };
-            // FEAT-0056: each recipient of a payment to several, its address whole with the
-            // card's «Copy» (FEAT-0051, as a payment to one), what it got and a contact's name.
-            // BUG-322: a payment to one names its recipient too; that one is the card's own.
+            // Each recipient of a payment to several, its address whole with the
+            // card's «Copy» (as a payment to one), what it got and a contact's name.
+            // A payment to one names its recipient too; that one is the card's own.
             if detail.sent_to.len() > 1 {
                 let to = detail
                     .sent_to
@@ -694,7 +694,7 @@ fn sides(act: &Activity, detail: &Detail, book: &[SavedAddress]) -> (Vec<Side>, 
             });
             (vec![from], to.into_iter().collect())
         }
-        // BUG-194 (the analyst): «From» the paying identity, «To» the paid one at the address of
+        // (The analyst): «From» the paying identity, «To» the paid one at the address of
         // its receiving key.
         ActivityKind::IdentityTransfer { from, to, .. } => {
             let named = |who: &str| crate::i18n::own(&text::identity_named(who));
@@ -767,13 +767,13 @@ fn platform_sides(act: &Activity, detail: &Detail) -> (Vec<Side>, Vec<Side>) {
             (mine(), one(Side::payee(to, None)))
         }
         ActivityKind::ContactRequestIn { from, .. } => (one(Side::payee(from, None)), mine()),
-        // The Core address, ours when the core says it is (FEAT-0009).
+        // The Core address, ours when the core says it is.
         ActivityKind::Withdrawal { to, .. } if act.flow == evolite_api::Flow::Between => {
             (mine(), one(Side::own(to)))
         }
         ActivityKind::Withdrawal { to, .. } => (mine(), one(Side::payee(to, None))),
         ActivityKind::PoolSent => (one(pool()), Vec::new()),
-        // FEAT-0049 r1: to the wallet's own Core address the pool's line names.
+        // To the wallet's own Core address the pool's line names.
         ActivityKind::PoolToCore { .. } => (
             one(pool()),
             act.address
@@ -781,7 +781,7 @@ fn platform_sides(act: &Activity, detail: &Detail) -> (Vec<Side>, Vec<Side>) {
                 .map_or_else(Vec::new, |a| one(Side::own(a))),
         ),
         ActivityKind::PoolReceived => (Vec::new(), one(pool())),
-        // BUG-320: into an identity of this wallet.
+        // Into an identity of this wallet.
         ActivityKind::PoolToIdentity { .. } => (one(pool()), mine()),
         ActivityKind::Shielded { from } => {
             let source = if detail.identity.is_some() {
@@ -826,7 +826,7 @@ fn shield_source(layers: u8) -> Option<&'static str> {
     }
 }
 
-/// The line under the proof (FEAT-0005 item 7): what became of the operation elsewhere.
+/// The line under the proof (item 7): what became of the operation elsewhere.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Related<'a> {
     /// Finished by Platform and its payout seen on Core: the payout's card.
@@ -1082,7 +1082,7 @@ fn amount_part(act: &Activity) -> Option<(&'static str, Duffs)> {
     let label = match act.kind {
         ActivityKind::Withdrawal { .. } => tr!("Withdrawn"),
         ActivityKind::Shielded { .. } => tr!("Into the pool"),
-        // BUG-191: the fund is no fee.
+        // The fund is no fee.
         ActivityKind::NameClaimed { .. } => tr!("Fund for the vote · not refunded"),
         _ => return None,
     };
@@ -1100,15 +1100,15 @@ const SIDE_LABEL: f32 = 64.0;
 const SIDE_GAP: f32 = 12.0;
 
 /// A side of more addresses than this is one line of how many, its addresses behind «Show
-/// all» (BUG-90: 25 inputs took the card past the window).
+/// all» (: 25 inputs took the card past the window).
 const SIDE_ROWS: usize = 3;
 
 /// One line of the «From → To» panel, painted and named «label: value · line» for a screen
-/// reader (BUG-41); `label` only on a side's first line. The value wraps beside the label.
+/// reader; `label` only on a side's first line. The value wraps beside the label.
 fn side_row(ui: &mut Ui, a: &mut Assets, label: &str, side: &Side) {
     let p = &a.p.clone();
     let width = ui.available_width();
-    // FEAT-0051, the designer's §6: «Copy» on the companion line, else the icon at the end of
+    // The designer's §6: «Copy» on the companion line, else the icon at the end of
     // the value — the value's lines 28 narrower then, the companion's by the action's width.
     let copy_room = if side.copy.is_some() && side.sub.is_none() {
         28.0
@@ -1142,12 +1142,12 @@ fn side_row(ui: &mut Ui, a: &mut Assets, label: &str, side: &Side) {
     };
     let painter = ui.painter().clone();
     let ctx = ui.ctx().clone();
-    // An id in the words («8rd3…J38R · credits») in the monospace font (BUG-154).
+    // An id in the words («8rd3…J38R · credits») in the monospace font.
     let laid = |text: &str, font: egui::FontId, color| {
         let shown = crate::components::lines(&ctx, text, &font, wrap);
         crate::components::ids_galley(&painter, &shown, font, color, wrap)
     };
-    // A mono side keeps its figures and ids in mono, a name or words on it in Inter (BUG-154).
+    // A mono side keeps its figures and ids in mono, a name or words on it in Inter.
     let value = if side.mono {
         let shown = crate::components::lines(&ctx, &side.value, &font, wrap);
         let mut job = crate::components::with_figures(&shown, font, p.text, None);
@@ -1164,7 +1164,7 @@ fn side_row(ui: &mut Ui, a: &mut Assets, label: &str, side: &Side) {
     let height = value.size().y + sub.as_ref().map_or(0.0, |g| 2.0 + g.size().y);
     let (rect, resp) =
         ui.allocate_exact_size(egui::vec2(width, height.max(18.0)), egui::Sense::hover());
-    // Addresses and @names as they are; the words in the language heard (review r1 should 1).
+    // Addresses and @names as they are; the words in the language heard (review).
     let mut spoken = if side.mono {
         side.value.clone()
     } else {
@@ -1237,7 +1237,7 @@ fn side_row(ui: &mut Ui, a: &mut Assets, label: &str, side: &Side) {
     }
 }
 
-/// The one line that stands for a side too long to list (BUG-90): the wallet's inputs and
+/// The one line that stands for a side too long to list: the wallet's inputs and
 /// its addresses, in the words of a payment's «Core · this wallet · N inputs».
 fn side_summaries(detail: &Detail, to: &[Side]) -> [Side; 2] {
     let line = |sub: String| Side {
@@ -1261,13 +1261,13 @@ fn side_summaries(detail: &Detail, to: &[Side]) -> [Side; 2] {
     ]
 }
 
-/// The card's body under the amount (FEAT-0005, mockups 01-08): what a transfer between own
+/// The card's body under the amount (mockups 01-08): what a transfer between own
 /// addresses did, «From → To» in a raised panel, the parts of the amount, when, the proof in
 /// words, what became of it elsewhere and, when part of it was not kept, one line that says so
 /// (FR-6).
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 fn detail_body(
     ui: &mut Ui,
@@ -1279,7 +1279,7 @@ fn detail_body(
 ) {
     let (now, book) = (around.now, around.book);
     let p = a.p;
-    // FEAT-0046: a payment not confirmed — in words, and «Broadcast again» (T1).
+    // A payment not confirmed — in words, and «Broadcast again» (T1).
     answer.resend =
         super::activity_resend::plate(ui, a, act, detail, around.advanced, now.timestamp());
     let words = sans(13.0, Weight::Medium);
@@ -1336,16 +1336,16 @@ fn detail_body(
                 }
             });
     }
-    // No «Moved» row: the sentence above already says the sum (FEAT-0012 D-2).
+    // No «Moved» row: the sentence above already says the sum (D-2).
     if crate::text::cost_unknown(act) {
-        // BUG-176: the fee of a write found on the network is not known here.
+        // The fee of a write found on the network is not known here.
         kv_row(ui, &p, tr!("Fee"), tr!("no record"), value.clone());
     } else if let Some((label, part)) = amount_part(act) {
         kv_row(ui, &p, label, &crate::format::amount(part), value.clone());
     }
     if let Some(fee) = act.fee {
         // Already inside the amount above: shown as a size, not a second debit. A claim's fee
-        // is its writes to Platform (BUG-191).
+        // is its writes to Platform.
         let label = match act.kind {
             ActivityKind::NameClaimed { .. } => tr!("Writes to Platform"),
             _ => tr!("Fee"),
@@ -1354,16 +1354,16 @@ fn detail_body(
     }
     fiat_block(ui, &p, act, now);
     // An asset lock: the Core transaction's proof is the chip; the credits are apart, red when
-    // Platform did not add them (BUG-57).
+    // Platform did not add them.
     credits_lines(ui, a, act, detail.credits_added);
     // Where a contact request stands; a withdrawal Platform gave up on says so here.
     if let Some(status) = shown_status(act) {
         kv_row(ui, &p, tr!("Status"), status, words.clone());
     }
-    // What an app spent: the time of the read, and why no more is known (BUG-145 AC-A4).
+    // What an app spent: the time of the read, and why no more is known (AC-A4).
     let spent_by_app = matches!(act.kind, ActivityKind::AppSpent { .. });
     let when = text::date_time(act.at, now);
-    // BUG-291 r1 (Should 1): a change of keys made elsewhere has no time of its own on Platform:
+    // (Should 1): a change of keys made elsewhere has no time of its own on Platform:
     // its time is the pass's that noticed it (§8d).
     let noticed = matches!(
         act.kind,
@@ -1389,7 +1389,7 @@ fn detail_body(
             ),
         );
     }
-    // FEAT-0019 T-1 (the designer's H1): a change of a token's balance is no operation.
+    // T-1 (the designer's H1): a change of a token's balance is no operation.
     if matches!(act.kind, ActivityKind::TokenBalance { .. }) {
         info_notice(
             ui,
@@ -1399,10 +1399,10 @@ fn detail_body(
             ),
         );
     }
-    // FEAT-0051 R-2 (UC-2): what the seal says, in its place — and for advanced users what was
+    // R-2 (UC-2): what the seal says, in its place — and for advanced users what was
     // checked under it, and the block.
     let checked_proof = match detail.confirm {
-        // Not before its signature is checked again (BUG-173): no seal, no «checked».
+        // Not before its signature is checked again: no seal, no «checked».
         Some(Confirm::InstantLock) if act.proof == Proof::InstantLockChecking => None,
         Some(Confirm::InstantLock) => Some(Proof::InstantLock),
         Some(Confirm::ChainLock { .. }) => Some(Proof::ChainLock),
@@ -1453,7 +1453,7 @@ fn detail_body(
     }
 }
 
-/// What evolite checked itself (FEAT-0051 R-2, the designer 2026-11-22): the seal 16, then
+/// What evolite checked itself (R-2, the designer 2026-11-22): the seal 16, then
 /// «Cryptographically checked:» SemiBold and the rest Regular, 13 / 20, wrapped; for advanced
 /// users the technical line under it, muted.
 fn proof_line(ui: &mut Ui, a: &mut Assets, proof: Proof) {
@@ -1492,8 +1492,8 @@ fn proof_line(ui: &mut Ui, a: &mut Assets, proof: Proof) {
     });
 }
 
-/// «Credits» of an asset lock, red only when not added (BUG-57); `added`: how many, when this
-/// computer made the top-up (FR-3). What Platform proved is explained under it (FEAT-0016).
+/// «Credits» of an asset lock, red only when not added; `added`: how many, when this
+/// computer made the top-up (FR-3). What Platform proved is explained under it.
 fn credits_lines(ui: &mut Ui, a: &mut Assets, act: &Activity, added: Option<Duffs>) {
     let p = a.p;
     let Some((credits, tone)) = text::activity_credits(act) else {
@@ -1526,12 +1526,12 @@ fn shown_status(act: &Activity) -> Option<&'static str> {
     }
 }
 
-/// A label over a value (an address, an id) shown whole (FEAT-0051 R-4, `components::full_id`)
+/// A label over a value (an address, an id) shown whole (R-4, `components::full_id`)
 /// with an optional muted line under it; «Copy» on the label's line, right-aligned (the
 /// designer's §6: no line of its own on a card).
 fn mono_block(ui: &mut Ui, a: &mut Assets, label: &str, value: &str, note: Option<&str>) {
     let p = a.p;
-    // An @name is words, not an id: in Inter, nothing to copy (BUG-154's sweep).
+    // An @name is words, not an id: in Inter, nothing to copy ('s sweep).
     let id = !value.starts_with('@') && !value.contains(' ');
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
@@ -1565,22 +1565,22 @@ fn body_of_id() -> egui::Id {
 #[derive(Default)]
 struct CardAnswer {
     closed: bool,
-    /// The payment to make again: its recipients and amounts (FEAT-0056: one or several).
+    /// The payment to make again: its recipients and amounts (: one or several).
     again: Option<Vec<(String, Duffs)>>,
     go: Option<crate::screens::Screen>,
-    /// The note to write (FEAT-0003).
+    /// The note to write.
     note: Option<Command>,
-    /// The tax category to write (FEAT-0012).
+    /// The tax category to write.
     tax: Option<Command>,
-    /// FEAT-0046: the payment to broadcast again.
+    /// The payment to broadcast again.
     resend: Option<Command>,
-    /// The related operation whose card to open instead (FEAT-0005).
+    /// The related operation whose card to open instead.
     open: Option<u64>,
-    /// «Back» to the day of mixing it was opened from (FEAT-0052 UC-3).
+    /// «Back» to the day of mixing it was opened from (UC-3).
     back: bool,
-    /// The identity to work as (FEAT-0005 FR-7).
+    /// The identity to work as (FR-7).
     act_as: Option<String>,
-    /// A claim's contest card to open: the identity that claimed and the label (FEAT-0021,
+    /// A claim's contest card to open: the identity that claimed and the label (
     /// entry 3).
     contest: Option<(String, String)>,
 }
@@ -1593,11 +1593,11 @@ struct Around<'a> {
     /// The operation [`Detail::link`] points at, when it is in the history.
     linked: Option<&'a Activity>,
     identities: &'a [IdentityChoice],
-    /// The operation's tax category by its direction and mark (FEAT-0012); `None`: no row.
+    /// The operation's tax category by its direction and mark; `None`: no row.
     tax: Option<crate::csv_export::TaxCategory>,
-    /// The «Advanced» mode: «Broadcast again» (FEAT-0046).
+    /// The «Advanced» mode: «Broadcast again».
     advanced: bool,
-    /// Opened from a day of mixing's card: «Back» to it in place of «Close» (FEAT-0052 UC-3).
+    /// Opened from a day of mixing's card: «Back» to it in place of «Close» (UC-3).
     from_day: bool,
 }
 
@@ -1618,7 +1618,7 @@ fn identity_to_open<'a>(act: &'a Activity, identities: &[IdentityChoice]) -> Opt
 /// 24 · Operation details: what and where, how much and its status, when, the fee and the block,
 /// with whom, and the txid to copy or look up; "Send again" for a payment out, "Open in
 /// Contacts" for a request to us not answered, "Continue on the Identity screen" for an asset
-/// lock whose credits did not come (BUG-57). Whether it closed, the payment to make again when
+/// lock whose credits did not come. Whether it closed, the payment to make again when
 /// asked, and the screen asked for.
 fn card(ui: &mut Ui, a: &mut Assets, act: &Activity, around: &Around) -> CardAnswer {
     let (now, book) = (around.now, around.book);
@@ -1626,7 +1626,7 @@ fn card(ui: &mut Ui, a: &mut Assets, act: &Activity, around: &Around) -> CardAns
     let mut answer = CardAnswer::default();
     // A note edited in place: Escape and a click outside are its own, the card stays (AC-D4).
     let editing = note_edit(ui.ctx()).is_some_and(|e| !act.key.is_empty() && e.key == act.key);
-    // The tax category's window over the card has them too (FEAT-0012).
+    // The tax category's window over the card has them too.
     let held = editing || super::activity_tax::explainer_open(ui.ctx());
     let answer_there = matches!(
         act.kind,
@@ -1642,7 +1642,7 @@ fn card(ui: &mut Ui, a: &mut Assets, act: &Activity, around: &Around) -> CardAns
             ..
         }
     );
-    // FEAT-0021 N6: a name's claim or result opens its contest card, not just Identity.
+    // N6: a name's claim or result opens its contest card, not just Identity.
     let contest = match (
         &act.kind,
         card_detail(act).and_then(|d| d.identity.as_ref()),
@@ -1677,7 +1677,7 @@ fn card(ui: &mut Ui, a: &mut Assets, act: &Activity, around: &Around) -> CardAns
     .show(ui, a, |ui, a, part| {
         let p = a.p;
         // Everything but the header and the buttons scrolls, so neither is ever out of the
-        // window, however long the operation is (AC-D7, BUG-90; every dialog's, BUG-122).
+        // window, however long the operation is (AC-D7,; every dialog's).
         let mut content = |ui: &mut Ui, a: &mut Assets| {
             ui.horizontal(|ui| {
                 crate::components::amount_label(
@@ -1690,18 +1690,18 @@ fn card(ui: &mut Ui, a: &mut Assets, act: &Activity, around: &Around) -> CardAns
                     mono(28.0, Weight::Medium),
                     p.text,
                 );
-                // The app's one «Hide amounts», as an icon right after the sum (BUG-73): a
+                // The app's one «Hide amounts», as an icon right after the sum: a
                 // click hides the list under the card too.
                 ui.add_space(8.0 - ui.spacing().item_spacing.x);
                 crate::components::amount_toggle(ui, a, true);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     crate::components::status_chip_of(ui, a, act.proof, text::core_chip(act));
-                    // FEAT-0051 R-2: the seal left of the chip, as in the line.
+                    // R-2: the seal left of the chip, as in the line.
                     crate::components::proof_seal(ui, a, act.proof);
                 });
             });
             if let Some(detail) = card_detail(act) {
-                // FEAT-0005 (mockups 01-08): from where to where, the parts of the amount,
+                // (Mockups 01-08): from where to where, the parts of the amount,
                 // when, and what proved it in words. The chain is in the header and the block
                 // in the proof's line.
                 detail_body(ui, a, act, detail, around, &mut answer);
@@ -1740,12 +1740,12 @@ fn card(ui: &mut Ui, a: &mut Assets, act: &Activity, around: &Around) -> CardAns
                     }
                 }
             }
-            // The person's note, between the related operation and the txid (FEAT-0005 item 9,
-            // FEAT-0003); none where no note can be kept.
+            // The person's note, between the related operation and the txid (item 9,
+            // None where no note can be kept.
             if !act.key.is_empty() {
                 answer.note = note_block(ui, a, act);
             }
-            // FEAT-0012: the tax category, after the note and above the txid (frames 01-03).
+            // The tax category, after the note and above the txid (frames 01-03).
             if let Some(category) = around.tax.filter(|_| !act.key.is_empty()) {
                 answer.tax = super::activity_tax::tax_row(ui, a, act, category);
             }
@@ -1758,7 +1758,7 @@ fn card(ui: &mut Ui, a: &mut Assets, act: &Activity, around: &Around) -> CardAns
             }
         };
         match part {
-            // Not a dialog with a summary (BUG-249): never asked.
+            // Not a dialog with a summary: never asked.
             Part::Summary => {}
             Part::Middle => content(ui, a),
             Part::Footer => return card_footer(ui, a, &footer, &mut answer),
@@ -1766,7 +1766,7 @@ fn card(ui: &mut Ui, a: &mut Assets, act: &Activity, around: &Around) -> CardAns
         false
     });
     answer.closed |= closed;
-    // FEAT-0012 frame 04: over the card while open.
+    // Frame 04: over the card while open.
     super::activity_tax::explainer(ui, a);
     answer
 }
@@ -1782,7 +1782,7 @@ fn card_header(
     let p = a.p;
     let (boxr, _) = ui.allocate_exact_size(egui::vec2(48.0, 48.0), egui::Sense::hover());
     paint_icon_box(ui, a, boxr, 12, text::activity_icon(act), 22.0, p.ink);
-    // Up to the cross, which the dialog puts after the header, less 12 (BUG-114).
+    // Up to the cross, which the dialog puts after the header, less 12.
     let cross = crate::components::CROSS + ui.spacing().item_spacing.x;
     let width = (ui.available_width() - cross - TITLE_GAP).max(80.0);
     ui.vertical(|ui| {
@@ -1803,16 +1803,16 @@ fn card_header(
     });
 }
 
-/// Between the card's title and its close cross (BUG-114).
+/// Between the card's title and its close cross.
 const TITLE_GAP: f32 = 12.0;
 
-/// The card's title in at most two lines of `width`, read in full by a screen reader (BUG-114).
+/// The card's title in at most two lines of `width`, read in full by a screen reader.
 /// Lines are cut in reading order and each is shaped for display apart, so Arabic stays right.
 fn card_title(ui: &mut Ui, p: &crate::theme::Palette, title: &str, width: f32) {
     let font = sans(20.0, Weight::Bold);
     let painter = ui.painter().clone();
     let shown = |s: &str| crate::i18n::visual(s).replace(['\u{2068}', '\u{2069}'], "");
-    // An address in the title in the monospace font (BUG-154).
+    // An address in the title in the monospace font.
     let galley = |s: &str| {
         crate::components::ids_galley(&painter, &shown(s), font.clone(), p.text, f32::INFINITY)
     };
@@ -1833,7 +1833,7 @@ fn card_title(ui: &mut Ui, p: &crate::theme::Palette, title: &str, width: f32) {
     }
 }
 
-/// Splits `title` into at most two lines no wider than `width` by `measure` (BUG-114): words
+/// Splits `title` into at most two lines no wider than `width` by `measure`: words
 /// fill a line in order; an @name is never broken — it moves whole to the next line, and one
 /// that does not fit a line alone keeps its start and end around «…» (the end at least
 /// [`evolite_ui_kit::words::NAME_END`] characters). What is left after the second line ends it with «…».
@@ -1870,7 +1870,7 @@ fn fit_title(title: &str, width: f32, measure: impl Fn(&str) -> f32) -> Vec<Stri
         } else if is_name(word) {
             crate::text::middle_fit(word, &fits, crate::text::NAME_ENDS)
         } else if crate::components::address_like(word.trim_matches(['\u{2068}', '\u{2069}'])) {
-            // FEAT-0051 R-5 (the designer, 2026-11-25): an address shortened in its middle, not
+            // R-5 (the designer, 2026-11-25): an address shortened in its middle, not
             // at its end; the card's field below has it whole.
             crate::text::middle_fit(word, &fits, crate::components::ID_ENDS)
         } else {
@@ -1944,15 +1944,14 @@ fn plain_body(
         kv_row(ui, &p, tr!("Status"), status, words.clone());
     }
     // An asset lock: the chip above is the Core transaction's; whether Platform added
-    // the credits is said apart, in red when it did not (BUG-57, customer: red).
+    // the credits is said apart, in red when it did not (customer: red).
     credits_lines(ui, a, act, None);
     if let Some(fee) = act.fee {
         kv_row(
             ui,
             &p,
             tr!("Fee"),
-            // Already inside the amount above: shown as a size, not a second debit
-            //.
+            // Already inside the amount above: shown as a size, not a second debit.
             &crate::format::amount(fee),
             value.clone(),
         );
@@ -2000,7 +1999,7 @@ fn txid_block(ui: &mut Ui, a: &mut Assets, act: &Activity, txid: &str) {
     let p = a.p;
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
-        // The caption «txid» with its two actions on the right, 16 apart (FEAT-0012 D-1): the
+        // The caption «txid» with its two actions on the right, 16 apart (D-1): the
         // card keeps to 1024×768 with the tax row. In Arabic the frame mirror puts them left.
         ui.horizontal(|ui| {
             field_label(ui, &p, "txid");
@@ -2013,7 +2012,7 @@ fn txid_block(ui: &mut Ui, a: &mut Assets, act: &Activity, txid: &str) {
                     // egui's open_url does nothing without eframe's `links`.
                     crate::links::open(&explorer(txid));
                 }
-                // "Copied" in its place for a moment, as on "Receive" (BUG-39 №1).
+                // "Copied" in its place for a moment, as on "Receive" (№1).
                 let copy_id = egui::Id::new("copy-txid").with(act.id);
                 let label = if crate::clipboard::just_copied(ui.ctx(), copy_id) {
                     tr!("Copied")
@@ -2125,12 +2124,12 @@ struct Footer<'a> {
     not_added: bool,
     repeat: &'a Option<Vec<(String, Duffs)>>,
     identity: Option<&'a str>,
-    /// «Open Identity»: to see the credits, with no promise to continue (FEAT-0016).
+    /// «Open Identity»: to see the credits, with no promise to continue.
     open_identity: bool,
-    /// «Open the vote ›» on a name's claim or result (FEAT-0021 N6, entry 3): the identity and
+    /// «Open the vote ›» on a name's claim or result (N6, entry 3): the identity and
     /// the label.
     contest: Option<(&'a str, &'a str)>,
-    /// FEAT-0052 UC-3: «Back» to the day of mixing in place of «Close».
+    /// UC-3: «Back» to the day of mixing in place of «Close».
     back: bool,
 }
 
@@ -2199,13 +2198,13 @@ fn card_footer(ui: &mut Ui, a: &mut Assets, footer: &Footer, answer: &mut CardAn
                         .clicked()
                 {
                     answer.again = Some(repeat.clone());
-                    // Left open: «Cancel» on Send comes back to it (BUG-169 R-1).
+                    // Left open: «Cancel» on Send comes back to it (R-1).
                 }
     });
     close
 }
 
-/// FEAT-0056 UC-5: what «Send again» pays — a payment to several, every recipient (a contact by
+/// UC-5: what «Send again» pays — a payment to several, every recipient (a contact by
 /// its @name, else its address) and what each got, no coins chosen; else [`again`]'s one.
 /// Not when a recipient is a contact without a name (its short id cannot be paid).
 fn again_rows(act: &Activity) -> Option<Vec<(String, Duffs)>> {
@@ -2390,7 +2389,7 @@ mod card_tests {
         assert_eq!(identity_to_open(&act, &[choice]), None);
     }
 
-    /// FEAT-0005a: «From → To» per kind.
+    /// «From → To» per kind.
     #[test]
     fn from_and_to_follow_the_kind() {
         let out = with(sent("@bob", Some("yLcBz")), &["yA", "yB", "yA"], &[]);
@@ -2507,7 +2506,7 @@ mod title_tests {
         assert!(lines[1].ends_with('…'), "{lines:?}");
     }
 
-    /// FEAT-0051 R-5: an address too long for its line is shortened in its middle, balanced,
+    /// R-5: an address too long for its line is shortened in its middle, balanced,
     /// not cut at its end; the title stays at two lines.
     #[test]
     fn an_address_too_long_is_shortened_in_its_middle() {
@@ -2539,7 +2538,7 @@ mod title_tests {
 mod again_tests {
     use super::*;
 
-    /// FEAT-0056 UC-5 (A7): «Send again» of a payment to three gives all three with what each
+    /// UC-5 (A7): «Send again» of a payment to three gives all three with what each
     /// got (a contact by its @name), not the total to one; a contact without a name stops it.
     #[test]
     fn a_payment_to_several_is_sent_again_to_all_of_them() {
@@ -2637,7 +2636,7 @@ mod again_tests {
     }
 }
 
-/// «In currency» under the fee (FEAT-0008, frames 7–8): at the rate kept when the operation
+/// «In currency» under the fee (frames 7–8): at the rate kept when the operation
 /// was seen, and now; at today's alone, said so, where none was kept. Not with «Fiat rate» off.
 fn fiat_block(
     ui: &mut Ui,

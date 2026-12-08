@@ -1,8 +1,8 @@
-//! BUG-328: whether a line of «Paste a list» names a Core address of this network, before it
+//! Whether a line of «Paste a list» names a Core address of this network, before it
 //! becomes a row — base58check (two SHA-256), 25 bytes, the version of a pay-to-key or
 //! pay-to-script address of `network`. The core still parses every recipient at «Check the
 //! payment» ([`evolite_api::Command::PreviewPayment`]); this only keeps a line that is no address
-//! out of the rows, said by its number (FEAT-0056 UC-3).
+//! out of the rows, said by its number (UC-3).
 
 use evolite_api::Network;
 use sha2::{Digest, Sha256};
@@ -106,12 +106,12 @@ mod tests {
             .collect()
     }
 
-    /// BUG-328 (b): testnet's and mainnet's pay-to-key and pay-to-script addresses, each on its
+    /// (B): testnet's and mainnet's pay-to-key and pay-to-script addresses, each on its
     /// network and the other; a typo in the checksum; words, a Platform address, a bare id.
     /// Mutant: the checksum not compared → the typo is «here», red.
     #[test]
     fn a_core_address_is_known_by_its_network_and_its_checksum() {
-        // The QA wallet's own (BUG-328's screenshots).
+        // The QA wallet's own ('s screenshots).
         let qa = "yMEwQ1PLRtUprLAKxJgYnWsGRmcSAtBdr7";
         assert_eq!(check(qa, Network::Testnet), CoreAddress::Here);
         assert_eq!(

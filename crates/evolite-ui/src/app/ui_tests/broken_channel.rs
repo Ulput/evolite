@@ -1,4 +1,4 @@
-//! BUG-231 item 3: a contact whose request points to a disabled key (platform-wallet's
+//! Item 3: a contact whose request points to a disabled key (platform-wallet's
 //! `payment_channel_broken`) is said in words — on its row, in its card and when it is paid —
 //! instead of «try again in a minute».
 

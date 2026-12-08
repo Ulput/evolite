@@ -66,7 +66,7 @@ impl Attempts {
     ///
     /// If that write fails, the try is counted in memory only and the check goes on: a fail-open
     /// on purpose. A process killed during Argon2 then loses that one try, but whoever can make
-    /// the folder unwritable can take the vault in it anyway (Q-T2; review r1, should 1).
+    /// the folder unwritable can take the vault in it anyway (Q-T2; review).
     pub fn begin(&mut self, id: &str, now: u64) -> Result<Tries, u64> {
         let kept = self.ledger.get(id);
         match self.ledger.begin(id, now, Instant::now()) {
@@ -203,7 +203,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// Review r1, must 1: the clock set back a day in a 5-minute pause. The end cut to one step
+    /// The clock set back a day in a 5-minute pause. The end cut to one step
     /// is written to the file, so a restart one step (and a second) later finds no pause.
     #[test]
     fn a_pause_cut_by_a_clock_set_back_stays_cut_after_a_restart() {

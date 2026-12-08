@@ -922,7 +922,7 @@ mod tests {
         assert_eq!(r, after, "a finished request no longer changes");
     }
 
-    /// Review r1, Should 1: «×» on the vote's notice is kept in the file, so the notice stays
+    /// «×» On the vote's notice is kept in the file, so the notice stays
     /// closed after a restart until the result; the result's notice is another one, shown anew,
     /// and its «×» is its own.
     #[test]

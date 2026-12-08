@@ -182,7 +182,7 @@ static TURN_HOLDER: Mutex<Option<std::thread::ThreadId>> = Mutex::new(None);
 static TURN_CHANGED: std::sync::Condvar = std::sync::Condvar::new();
 
 /// This test's turn at the app. A test that still holds its turn and asks for another would
-/// wait for itself forever (BUG-307's test hung three hours): that panics at once, saying so.
+/// wait for itself forever ('s test hung three hours): that panics at once, saying so.
 /// Another test's turn is waited for as long as it takes — a turn ends with its test, which
 /// gives up after [`PATIENCE`] at each wait.
 pub(super) fn take_turn() -> MutexGuard<'static, ()> {
@@ -237,7 +237,7 @@ pub(super) fn demo_app(preset: &str, lang: &str) -> (MutexGuard<'static, ()>, Ki
         .iter()
         .map(|s| s.to_string())
         .collect();
-    // This machine's last network chosen is not the test's (FEAT-0037).
+    // This machine's last network chosen is not the test's.
     let launch = Launch::from_args_with(&args, |_| None);
     assert!(
         matches!(launch.core, crate::cli::CoreChoice::Mock),
@@ -256,13 +256,13 @@ pub(super) fn demo_app(preset: &str, lang: &str) -> (MutexGuard<'static, ()>, Ki
 }
 
 /// How long a test waits for the demo core, which answers on its own thread. Generous: a check
-/// with several builds on the machine can keep that thread off the CPU for seconds (BUG-120).
+/// with several builds on the machine can keep that thread off the CPU for seconds.
 /// Waits are bounded by time, never by a count of frames: under load a frame takes longer, and
 /// a frame without load passes before the core has had a turn.
 pub(super) const PATIENCE: Duration = Duration::from_secs(20);
 
 /// A series window's plan is here: its «N records» and its fee («× ≈ …»), which comes after
-/// them (BUG-349: the credits say «calculating…» until then).
+/// them (: the credits say «calculating…» until then).
 pub(super) fn wait_for_plan(kit: &mut Kit, records: &str) {
     wait_for(kit, "the plan", |kit| {
         has_words(kit, records) && has_words(kit, "× ≈")
@@ -294,7 +294,7 @@ fn wait_for_frame(kit: &mut Kit, what: &str, current: impl Fn(&Kit) -> bool) {
 
 /// Frames until the demo core has sent nothing new for half a second (at most [`PATIENCE`]):
 /// what a screen asked for when it opened has come and is drawn. For a test that reads the
-/// screen first and compares it later (BUG-120). Not for the staged first sync, which never
+/// screen first and compares it later. Not for the staged first sync, which never
 /// stops before it is done.
 pub(super) fn settle(kit: &mut Kit) {
     const QUIET: Duration = Duration::from_millis(500);
@@ -330,7 +330,7 @@ pub(super) fn settled_preset(kit: &mut Kit, preset: &str, size: egui::Vec2) {
 /// A snapshot from the demo core waiting when a frame starts puts the core's own values back over
 /// the test's. So the answers that came meanwhile are taken first, as a frame takes them, and
 /// only then `edit` is put in: a snapshot can beat it only in the instant between the two, and
-/// then the frame does not count (BUG-120). Checks made after the call see a frame drawn from
+/// then the frame does not count. Checks made after the call see a frame drawn from
 /// the edit.
 pub(super) fn show_edited(
     kit: &mut Kit,
@@ -362,7 +362,6 @@ pub(super) fn show_edited(
 
 /// `frames` frames, each drawn with `edit` put in after the core's answers that came — the
 /// way [`show_edited`] puts it in, for a test that counts its frames or acts between them
-/// (TECH-kittest-snapshot-guard).
 pub(super) fn draw_edited(kit: &mut Kit, frames: usize, edit: impl Fn(&mut App)) {
     for _ in 0..frames {
         let ctx = kit.ctx.clone();
@@ -376,9 +375,9 @@ pub(super) fn draw_edited(kit: &mut Kit, frames: usize, edit: impl Fn(&mut App))
 /// [`show_wallet_edited`] or [`draw_edited`] — `(file, function, why)`. Empty: every edit does.
 const DIRECT_SNAPSHOT_EDITS: &[(&str, &str, &str)] = &[];
 
-/// TECH-kittest-snapshot-guard: a test edits the snapshot only through the helpers above. An
+/// Guard: a test edits the snapshot only through the helpers above. An
 /// edit made once and drawn later is undone by a snapshot the demo core sends meanwhile, and
-/// under a loaded check that failed tests at random (TECH-flaky-kittests, r1 and r2). A new
+/// under a loaded check that failed tests at random (and). A new
 /// direct edit (`kit.state_mut().snapshot…`) fails here with its file and function; one that
 /// must stay goes into [`DIRECT_SNAPSHOT_EDITS`] with its reason, and a listed one gone fails too.
 #[test]
@@ -412,7 +411,7 @@ fn snapshot_edits_go_through_the_helpers() {
         for (k, _) in compact.match_indices(&needle) {
             found.push((name.clone(), place(k)));
         }
-        // Through a binding (review r1 M1): `let app = kit.state_mut();`, then `app.snapshot` in
+        // Through a binding (review M1): `let app = kit.state_mut;`, then `app.snapshot` in
         // the same function.
         for (k, _) in compact.match_indices(&binding) {
             let Some(var) = compact[..k]
@@ -482,7 +481,7 @@ pub(super) fn show_wallet_edited(
     );
 }
 
-/// BUG-307: a test asking for a second turn while it holds the first is told so, not left
+/// A test asking for a second turn while it holds the first is told so, not left
 /// waiting for itself.
 #[test]
 fn a_second_turn_in_one_test_panics_saying_why() {

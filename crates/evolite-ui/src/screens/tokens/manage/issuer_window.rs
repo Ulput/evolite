@@ -17,7 +17,7 @@ struct IssuerView<'v> {
     op: Option<IssuerOp>,
     /// What was typed is set this way already.
     same: bool,
-    /// Should 2: a typed price that the smallest unit cannot carry exactly.
+    /// A typed price that the smallest unit cannot carry exactly.
     inexact: bool,
     /// The price as it will be kept.
     kept: Vec<(u64, u64)>,
@@ -124,7 +124,7 @@ pub(in crate::screens::tokens) fn issuer_dialog(
     let closed = crate::components::Dialog::titled("token-issuer", "token", &title, 460.0)
         .summary()
         .show(ui, a, |ui, a, part| {
-            // BUG-249: what is agreed to, pinned over the password: the change as it was and as
+            // What is agreed to, pinned over the password: the change as it was and as
             // it becomes, the fee, and the tick the button waits for.
             if part == Part::Summary {
                 issuer_summary(ui, a, form, &view);
@@ -157,7 +157,7 @@ pub(in crate::screens::tokens) fn issuer_dialog(
     }
 }
 
-/// Should 2: a typed price that the smallest unit cannot carry exactly, and the price kept.
+/// A typed price that the smallest unit cannot carry exactly, and the price kept.
 fn price_inexact(form: &IssuerForm, decimals: u8) -> bool {
     form.window == IssuerWindow::Price
         && form.price_kind > 0
@@ -167,7 +167,7 @@ fn price_inexact(form: &IssuerForm, decimals: u8) -> bool {
         })
 }
 
-/// BUG-249: the summary: «was …, becomes …» of a setting (M7), the fee, the credits now and
+/// The summary: «was …, becomes …» of a setting (M7), the fee, the credits now and
 /// after, «I understand» where it is asked for, and the large-spend tick.
 fn issuer_summary(ui: &mut Ui, a: &mut Assets, form: &mut IssuerForm, view: &IssuerView) {
     let p = a.p;
@@ -197,7 +197,7 @@ fn issuer_summary(ui: &mut Ui, a: &mut Assets, form: &mut IssuerForm, view: &Iss
         &format!(tr!("Fee, in credits of {}"), crate::i18n::own(view.from)),
         &amount_as(view.fee as i64, Precision::About),
     );
-    // FEAT-0057 П3: the credits now and after this write.
+    // П3: the credits now and after this write.
     crate::components::credits_after(
         ui,
         a,
@@ -209,7 +209,7 @@ fn issuer_summary(ui: &mut Ui, a: &mut Assets, form: &mut IssuerForm, view: &Iss
         let words = tick_words(&form.window);
         checkbox(ui, a, &mut form.understood, &words);
     }
-    // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+    // FR-7: the large-spend tick with what it agrees to.
     form.flow.password.summary_tick(ui, &p);
 }
 
@@ -257,7 +257,7 @@ fn issuer_footer(
             });
             return close;
         }
-        // BUG-205: it may have gone through: said so, and no repeat.
+        // It may have gone through: said so, and no repeat.
         Some(Err(e @ (CoreError::Unclear | CoreError::UnclearWhich))) => {
             return super::super::unclear_footer(ui, a, e);
         }

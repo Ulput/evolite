@@ -1,4 +1,4 @@
-//! History, Receive and the private pool (branch H: BUG-47, BUG-39 №1, 10, 12): what a person
+//! History, Receive and the private pool (branch H:, №1, 10, 12): what a person
 //! sees there.
 
 use super::*;
@@ -39,7 +39,7 @@ fn undated(wallet: &mut evolite_api::Wallet) {
     }
 }
 
-/// FEAT-0049 r1 Must: a withdrawal from the pool to the wallet's own Core is its own line —
+/// Must: a withdrawal from the pool to the wallet's own Core is its own line —
 /// «From the pool to your Core balance», with «Arrives on Core in a few minutes» until the
 /// Core payment it became is here — and never «Sent privately».
 #[test]
@@ -72,7 +72,7 @@ fn a_withdrawal_to_own_core_is_not_sent_privately() {
     );
 }
 
-/// BUG-47: a note found in the pool has no time. History puts it under «No date» with
+/// A note found in the pool has no time. History puts it under «No date» with
 /// «Platform · time unknown», its card says «time unknown» — 1970 is nowhere.
 #[test]
 fn an_operation_without_a_time_is_not_dated_1970() {
@@ -95,7 +95,7 @@ fn an_operation_without_a_time_is_not_dated_1970() {
     assert!(!shows(&kit, "1970") && !shows(&kit, "Jan"));
 }
 
-/// BUG-39 №1: «Copy txid» in an operation's card says «Copied» for a moment, then is itself
+/// №1: «Copy txid» in an operation's card says «Copied» for a moment, then is itself
 /// again.
 #[test]
 fn copy_txid_says_copied_for_a_moment() {
@@ -126,7 +126,7 @@ fn copy_txid_says_copied_for_a_moment() {
     );
 }
 
-/// BUG-39 №1: «Copy» of the private address says «Copied» too.
+/// №1: «Copy» of the private address says «Copied» too.
 #[test]
 fn copy_of_the_private_address_says_copied() {
     let (_turn, mut kit) = demo_app("pool-address", "en");
@@ -138,7 +138,7 @@ fn copy_of_the_private_address_says_copied() {
     assert!(kit.query_by_label("Copied").is_some());
 }
 
-/// BUG-39 №10: an amount typed in «Request an amount» (a wrong one too) is gone after the
+/// №10: An amount typed in «Request an amount» (a wrong one too) is gone after the
 /// person leaves «Receive» and comes back; while there, it stays.
 #[test]
 fn receive_forgets_the_requested_amount_on_leaving() {
@@ -162,7 +162,7 @@ fn receive_forgets_the_requested_amount_on_leaving() {
     assert!(!has_text(&kit, "Enter an amount, e.g. 0.25"));
 }
 
-/// BUG-39 №12: with no operations in the pool its card says so instead of standing empty.
+/// №12: With no operations in the pool its card says so instead of standing empty.
 #[test]
 fn an_empty_pool_says_it_has_no_operations() {
     let (_turn, mut kit) = demo_app("shielded", "en");
@@ -216,7 +216,7 @@ fn platform_op(id: u64, kind: ActivityKind, amount: i64) -> Activity {
     }
 }
 
-/// BUG-58 part 2: a contact request to us is a line of the History with how it stands and the
+/// Part 2: a contact request to us is a line of the History with how it stands and the
 /// identity of ours it came to; its card opens Contacts, where it is answered. Ours that
 /// answered theirs says so, and a withdrawal says how far it got.
 #[test]
@@ -283,7 +283,7 @@ fn requests_to_us_and_withdrawals_say_how_they_stand() {
     assert!(shows(&kit, "Your request was accepted: @dave"));
     assert!(shows(&kit, " · You are contacts now"));
     assert!(shows(&kit, "You accepted the request from @erin"));
-    // BUG-69: ours says which identity of ours it went from.
+    // Ours says which identity of ours it went from.
     assert!(shows(&kit, "Contact request to @frank"));
     assert!(shows(&kit, " · from @satoshi"), "who sent it");
     assert!(shows(&kit, " · Paid out"), "the withdrawal's status");
@@ -298,13 +298,13 @@ fn requests_to_us_and_withdrawals_say_how_they_stand() {
     assert_eq!(kit.state().screen, Screen::Contacts);
 }
 
-/// BUG-58: «Backup» says what the phrase brings back and what stays on this computer only.
+/// «Backup» says what the phrase brings back and what stays on this computer only.
 #[test]
 fn backup_says_what_the_phrase_brings_back() {
     let (_turn, kit) = demo_app("backup", "en");
     assert!(has_text(&kit, "What the phrase brings back"));
     assert!(has_text(&kit, crate::screens::settings::KEPT_HERE));
-    // The designer's corrected text (BUG-58.md «1a»): no longer «the history of operations».
+    // The designer's corrected text («1a»): no longer «the history of operations».
     assert!(has_text(
         &kit,
         "Core money, credits and the private pool; identities and names; DashPay contacts and profile. evolite reads again from the network the history of Core payments, names, contact requests, the profile, withdrawals and the pool."
@@ -312,7 +312,7 @@ fn backup_says_what_the_phrase_brings_back() {
     assert!(has_text(&kit, crate::screens::settings::KEPT_HERE_TEXT));
 }
 
-/// BUG-58 «1a»: «Delete the wallet from the computer» says, before deleting, what stays on the
+/// «1A»: «Delete the wallet from the computer» says, before deleting, what stays on the
 /// network and what is lost with this computer's copy. The designer (2026-11-06): the line on
 /// what stays is the first one, instead of the old intro that said nearly the same; in «Forgot
 /// the password?» it comes after the line about the password.
@@ -353,7 +353,7 @@ fn deleting_says_what_comes_back_and_what_does_not() {
     }
 }
 
-/// BUG-72: «Receive» scrolls, as the other screens do (BUG-48). In a low window «Earlier
+/// «Receive» scrolls, as the other screens do. In a low window «Earlier
 /// addresses» goes on under the bottom edge; the wheel brings the card's end into the window.
 #[test]
 fn receive_scrolls_to_the_end_of_earlier_addresses() {
@@ -484,7 +484,7 @@ fn add_new_payment(wallet: &mut evolite_api::Wallet) {
     }
 }
 
-/// BUG-57: a top-up Platform has not credited is not «final» and nothing more: its row says in
+/// A top-up Platform has not credited is not «final» and nothing more: its row says in
 /// red that the credits did not come, its card says «Credits: not added», why, and leads to
 /// Identity, where «Continue the top-up» is.
 #[test]
@@ -518,7 +518,7 @@ fn a_top_up_without_credits_says_so_and_leads_to_identity() {
     );
 }
 
-/// These tests look for one line by its words: without the demo's lock not added (FEAT-0005,
+/// These tests look for one line by its words: without the demo's lock not added (
 /// mockup 06), which says the same, and with the list short enough to show it.
 fn with_the_demos_first_lines(kit: &mut Kit) {
     wait_for(kit, "the demo's history", |kit| {
@@ -536,7 +536,7 @@ fn with_the_demos_first_lines(kit: &mut Kit) {
     );
 }
 
-/// BUG-57: once «Continue» went through, the same line says so at once — no red, «added» in
+/// Once «Continue» went through, the same line says so at once — no red, «added» in
 /// the card, no way to continue — on History and on Overview's latest operations.
 #[test]
 fn a_top_up_that_finishes_stops_saying_not_added() {
@@ -557,7 +557,7 @@ fn a_top_up_that_finishes_stops_saying_not_added() {
             .is_none()
     );
     assert!(!shows(&kit, "The top-up was interrupted"));
-    // Not known (a restore found the lock): said calmly, as BUG-57 decided (FEAT-0016 R-3а).
+    // Not known (a restore found the lock): said calmly, as decided (R-3а).
     with_op(&mut kit, &lock(false, Credits::Unknown));
     assert!(shows(&kit, "Credits: no record"), "said when not known");
     assert!(!shows(&kit, "Credits: added"));
@@ -571,7 +571,7 @@ fn a_top_up_that_finishes_stops_saying_not_added() {
     assert!(!shows(&kit, "credits not added"));
 }
 
-/// BUG-57: an asset lock that made the identity is its creation, not a top-up — in Russian
+/// An asset lock that made the identity is its creation, not a top-up — in Russian
 /// «Создание identity @…» — and one cut short says the creation is to be continued.
 #[test]
 fn an_identity_creation_is_not_called_a_top_up() {
@@ -601,7 +601,7 @@ fn an_identity_creation_is_not_called_a_top_up() {
 fn history_opens_on_the_new_payment(kit: &mut Kit) {
     kit.get_by_role_and_label(Role::Button, "History").click();
     // The payment kept in while History opens: a snapshot of the demo core in between took it
-    // out again, and the top row was an older one (flaky under load, BUG-144).
+    // out again, and the top row was an older one (flaky under load).
     show_wallet_edited(
         kit,
         4,
@@ -624,7 +624,7 @@ fn history_opens_on_the_new_payment(kit: &mut Kit) {
     );
 }
 
-/// BUG-71: after a payment, the rail → History opens at the top: the new operation is the
+/// After a payment, the rail → History opens at the top: the new operation is the
 /// first row and it is in sight under the header, not scrolled off. Not reproduced on the demo
 /// (2026-11-07); kept as a guard, with [`history_seen_and_scrolled_opens_at_the_new_payment`].
 #[test]
@@ -634,7 +634,7 @@ fn history_after_a_payment_opens_with_the_new_row_in_sight() {
     history_opens_on_the_new_payment(&mut kit);
 }
 
-/// BUG-71, the other way: History seen and scrolled down, then «Send» and a payment — the rail →
+/// The other way: History seen and scrolled down, then «Send» and a payment — the rail →
 /// History opens at the top again, on the new payment.
 #[test]
 fn history_seen_and_scrolled_opens_at_the_new_payment() {
@@ -719,7 +719,7 @@ fn list_from_its_top(kit: &Kit, first: &str, at: &str) {
     );
 }
 
-/// BUG-83: «Export CSV» → the answer's banner above the list, and the list starts from its
+/// «Export CSV» → the answer's banner above the list, and the list starts from its
 /// top under it: the first day and its first row, below the filters — whether the list was at
 /// its start or scrolled down (1024 × 480: the list goes on under the bottom edge), in Russian
 /// as found and in English. Before the fix a scrolled list stayed scrolled, its first rows
@@ -757,7 +757,7 @@ fn after_the_csv_export_the_list_starts_from_its_top() {
     }
 }
 
-/// BUG-83, the neighbour: the list goes to its top once, when the banner comes — with the
+/// The neighbour: the list goes to its top once, when the banner comes — with the
 /// banner on, the wheel still scrolls it and it stays where it was scrolled to.
 #[test]
 fn with_the_csv_banner_on_the_list_still_scrolls() {
@@ -789,7 +789,7 @@ fn with_the_csv_banner_on_the_list_still_scrolls() {
     );
 }
 
-/// BUG-100: the export question counts the lines the file will hold, the same number
+/// The export question counts the lines the file will hold, the same number
 /// `csv_export::lines` gives — a row not final yet is no line — and says why in plain words.
 /// The demo cannot export: the dialog is opened as «Export CSV» opens it with filters on.
 #[test]
@@ -847,7 +847,7 @@ fn the_export_question_counts_what_the_file_will_hold() {
     );
 }
 
-/// BUG-100: under the export's answer the sentence appears only when the file holds fewer lines
+/// Under the export's answer the sentence appears only when the file holds fewer lines
 /// than the operations asked for.
 #[test]
 fn the_csv_banner_says_why_lines_are_missing_only_when_some_are() {
@@ -866,7 +866,7 @@ fn the_csv_banner_says_why_lines_are_missing_only_when_some_are() {
     );
 }
 
-/// BUG-71: the Send form scrolled down first, as at 1024 × 768 the form must be to reach its
+/// The Send form scrolled down first, as at 1024 × 768 the form must be to reach its
 /// buttons, then the payment and the rail → History: History still opens at its top. Not
 /// reproduced on the demo; a guard, with the two above.
 #[test]
@@ -894,7 +894,7 @@ fn history_after_a_scrolled_send_form_opens_at_the_new_payment() {
     history_opens_on_the_new_payment(&mut kit);
 }
 
-/// BUG-71, a guard: an accessibility client (Windows UI Automation) asks to scroll the rail's
+/// A guard: an accessibility client (Windows UI Automation) asks to scroll the rail's
 /// «History» into view as it clicks it. egui hands such a target to the next scroll area that
 /// ends in the pass, here History's list; it must still open at the top.
 #[test]
@@ -935,7 +935,7 @@ fn history_opens_at_the_top_when_the_rail_button_is_scrolled_into_view() {
     );
 }
 
-/// BUG-71: the wheel turned over «Send», then «History» chosen at once while the pointer stays
+/// The wheel turned over «Send», then «History» chosen at once while the pointer stays
 /// where it was (as UI Automation clicks, or a quick hand): egui's smoothing goes on delivering
 /// that scroll for a moment, and it must not land on History, which opens at the top.
 #[test]
@@ -964,12 +964,12 @@ fn a_wheel_still_running_does_not_scroll_the_screen_just_opened() {
     );
 }
 
-/// BUG-71, the other side: a scroll the person starts on the screen just opened is theirs.
+/// The other side: a scroll the person starts on the screen just opened is theirs.
 #[test]
 fn a_wheel_turned_on_the_screen_just_opened_scrolls_it() {
     let (_turn, mut kit) = demo_app("send", "en");
     kit.set_size(egui::vec2(1024.0, 480.0));
-    // A frame at the new size first: below 640 px high the menu's items move (FEAT-0036), and
+    // A frame at the new size first: below 640 px high the menu's items move, and
     // a click at where «History» stood before would land on another item.
     kit.run_steps(2);
     kit.get_by_role_and_label(Role::Button, "History").click();
@@ -993,7 +993,7 @@ fn a_wheel_turned_on_the_screen_just_opened_scrolls_it() {
     );
 }
 
-/// BUG-145 AC-T6 and the analyst's AC-A1–A4: the demo's History has a line of each spend on apps
+/// AC-T6 and the analyst's AC-A1–A4: the demo's History has a line of each spend on apps
 /// and tokens, and `--screen activity-apps` shows them on «Apps» and «Identity»: a token's amount on
 /// the second line in the language's number format, what an app spent as read.
 #[test]
@@ -1012,7 +1012,7 @@ fn the_apps_spends_are_lines_of_history() {
     assert!(has_words(&kit, "as read at"));
 }
 
-/// BUG-145 AC-A7: «Hide amounts» hides a token's amount in its History line too.
+/// AC-A7: «Hide amounts» hides a token's amount in its History line too.
 #[test]
 fn hidden_amounts_hide_a_token_sent() {
     let (_turn, mut kit) = demo_app("activity-apps", "en");
@@ -1041,7 +1041,7 @@ fn tokens_layer(kit: &mut Kit) {
     });
 }
 
-/// FEAT-0019 T-1.7 (R-17, the designer's H1): «Tokens» shows the tokens' lines only — a token
+/// T-1.7 (R-17, the designer's H1): «Tokens» shows the tokens' lines only — a token
 /// received with its amount on the right and no fee line, a token's balance changes with the
 /// «from network data» chip and when it was read, the own send — then «Show earlier» and why
 /// some tokens show no sender.
@@ -1087,7 +1087,7 @@ fn a_token_chosen_shows_only_its_lines() {
     );
 }
 
-/// FEAT-0019 T-1, AC-A13: «Token: all» and «Show earlier» are Tab stops with their names; Enter on
+/// T-1, AC-A13: «Token: all» and «Show earlier» are Tab stops with their names; Enter on
 /// «Token: all» opens its list, and Escape closes it.
 #[test]
 fn the_tokens_layer_works_from_the_keyboard() {
@@ -1109,7 +1109,7 @@ fn the_tokens_layer_works_from_the_keyboard() {
     assert_eq!(focused(&kit).as_deref(), Some("Show earlier"));
 }
 
-/// BUG-176 AC-T2: a profile saved on another device — its line found on the network, what it cost
+/// AC-T2: a profile saved on another device — its line found on the network, what it cost
 /// not known — reads «—» and «fee: no record», and its card «Fee: no record»; it is left out of
 /// the CSV.
 #[test]
@@ -1141,7 +1141,7 @@ fn a_write_whose_fee_is_not_known_says_so() {
     assert!(has_words(&kit, "Fee: no record"));
 }
 
-/// BUG-248 (the coordinator): the deletion still warns of DASH locked for an unfinished
+/// (The coordinator): the deletion still warns of DASH locked for an unfinished
 /// identity or top-up while the sync has not read it — deleting cannot be undone, and its text
 /// says to finish it first — though the other screens hold such plates back.
 #[test]
@@ -1170,8 +1170,8 @@ fn deleting_warns_of_locked_dash_during_the_sync() {
     );
 }
 
-/// BUG-303: a top-up's line says what it added to the identity, measured — its amount and what
-/// Platform did not take of the fee on top (BUG-93) — so History's lines add up to the credits;
+/// A top-up's line says what it added to the identity, measured — its amount and what
+/// Platform did not take of the fee on top — so History's lines add up to the credits;
 /// not said while not known. Mutant: the line without it → red.
 #[test]
 fn a_top_ups_line_says_the_credits_it_added() {
@@ -1195,7 +1195,7 @@ fn a_top_ups_line_says_the_credits_it_added() {
     );
 }
 
-/// BUG-291: a change of keys made in another app, read from Platform, is a line of History —
+/// A change of keys made in another app, read from Platform, is a line of History —
 /// «Keys changed in another app: added 8» — with no sum («—», never 0), in en and ru.
 #[test]
 fn a_change_of_keys_made_elsewhere_is_a_line_without_a_sum() {
@@ -1245,7 +1245,7 @@ fn a_change_of_keys_made_elsewhere_is_a_line_without_a_sum() {
             !row.contains("0.0000") && !row.contains("0,0000"),
             "{lang}: not 0: {row}"
         );
-        // r1 (Should 1): its time in the card is the pass's — «noticed …».
+        // (Should 1): its time in the card is the pass's — «noticed …».
         kit.query_all_by_role(Role::Button)
             .find(|n| {
                 n.accesskit_node()
@@ -1258,7 +1258,7 @@ fn a_change_of_keys_made_elsewhere_is_a_line_without_a_sum() {
     }
 }
 
-/// FEAT-0057 П7, A7.1, A7.3: no filter, no totals; «Core» — both; «Incoming» — only «in»;
+/// П7, A7.1, A7.3: no filter, no totals; «Core» — both; «Incoming» — only «in»;
 /// «Tokens» — none; «Hide amounts» — dots, the count stays. In Russian the words are the
 /// catalog's, whole («пришло», not «in»).
 #[test]
@@ -1277,7 +1277,7 @@ fn the_totals_of_the_lines_shown() {
     kit.state_mut().history.filters.layer = 1;
     kit.run_steps(3);
     assert!(has_words(&kit, "in +"), "Core: in");
-    // r1 Must: a fee not known among them — «out ≈ −».
+    // A fee not known among them — «out ≈ −».
     let out = |kit: &Kit| has_words(kit, "out −") || has_words(kit, "out ≈ −");
     assert!(out(&kit), "and out");
     kit.state_mut().history.filters.flow = Some(evolite_api::Flow::In);
@@ -1290,7 +1290,7 @@ fn the_totals_of_the_lines_shown() {
     assert!(!has_words(&kit, "in +"), "tokens are not DASH");
 }
 
-/// FEAT-0057 П7 (R-7.2, R-7.4): the words — «in», «out», «without 1 pending» — in the language
+/// П7 (R-7.2, R-7.4): the words — «in», «out», «without 1 pending» — in the language
 /// on screen, dots under «Hide amounts».
 #[test]
 fn the_totals_words() {
@@ -1323,7 +1323,7 @@ fn the_totals_words() {
         !w.sums.contains('≈') && !w.tail.contains("оценк"),
         "no «in»: no estimate said"
     );
-    // r1 Must: «went» holds what is not known — «ушло ≈» and counted with the estimates.
+    // «Went» holds what is not known — «ушло ≈» and counted with the estimates.
     let unknown = Totals {
         went_estimated: 2,
         ..t
@@ -1355,7 +1355,7 @@ fn the_totals_words() {
     crate::i18n::set(crate::i18n::Lang::En);
 }
 
-/// FEAT-0057 П7, A7.4: at 1024 and at 800 × 440 the totals are never cut — on the row when they
+/// П7, A7.4: at 1024 and at 800 × 440 the totals are never cut — on the row when they
 /// fit, else on their own row under it, every part inside the window.
 #[test]
 fn the_totals_stay_in_the_window_when_narrow() {

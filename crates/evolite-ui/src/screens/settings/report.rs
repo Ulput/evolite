@@ -109,7 +109,7 @@ pub fn system(cx: &Ctx, dark: bool, scale: f32) -> System {
                 (scale * 100.0).round()
             ),
         ),
-        // FEAT-0050 (risks: support): where a button is depends on the mode.
+        // (Risks: support): where a button is depends on the mode.
         (
             tr!("Mode"),
             crate::i18n::t(if cx.advanced() {
@@ -149,7 +149,7 @@ pub fn subject(form: &ReportForm) -> String {
 }
 
 /// The letter's section titles as [`body`] writes them, in capitals: the preview sets them in
-/// SemiBold (FEAT-0033, the designer).
+/// SemiBold (the designer).
 fn section_titles() -> [String; 8] {
     [
         tr!("What happened"),
@@ -223,7 +223,7 @@ fn encode(text: &str) -> String {
     out
 }
 
-/// The whole letter as the preview shows it (BUG-158): «To» and «Subject» in the interface
+/// The whole letter as the preview shows it: «To» and «Subject» in the interface
 /// language; the address, the subject and every line of the body exactly as they are sent,
 /// each marked as written words ([`crate::i18n::own`]). So none of them is translated (a typed
 /// line that happened to be a phrase of the interface came out in Arabic), and in the Arabic
@@ -450,7 +450,7 @@ fn letter_step(
         crate::components::para(
             tr!("The whole email, as the recipient will see it. If everything is right, open it in your mail app or save it together with the journal."), UI.size, UI.weight, p.muted).line_height(UI.line),
     );
-    // BUG-250 (B8): the letter is English on purpose — the developers read it.
+    // (B8): the letter is English on purpose — the developers read it.
     ui.add(
         crate::components::para(
             tr!("The email is in English: it goes to evolite's developers."),
@@ -472,7 +472,7 @@ fn letter_step(
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     ui.set_max_width(ui.available_width() - 10.0);
-                    // Words in Inter 12·18, as the designer asked (FEAT-0033 review): the
+                    // Words in Inter 12·18, as the designer asked (review): the
                     // email is read, not a log. Line by line, each a paragraph so Arabic wraps
                     // in reading order; a section's title in SemiBold (the designer, round 2).
                     ui.spacing_mut().item_spacing.y = 0.0;
@@ -549,7 +549,7 @@ fn letter_step(
 mod tests {
     use super::*;
 
-    /// BUG-158: in the Arabic interface the preview's «To» and «Subject» are Arabic, while the
+    /// In the Arabic interface the preview's «To» and «Subject» are Arabic, while the
     /// address, the subject and the body are as sent: not translated (a typed line that is also
     /// a phrase of the interface stayed English), each drawn left to right whole — the address
     /// unbroken, the subject's brackets and a full stop where they were written. The sentence

@@ -19,7 +19,7 @@ pub struct TokenInfo {
     pub position: u16,
     /// Its names as the issuer gave them: `(language code, singular form)` in the contract's
     /// order, capitalized already when the contract says so. The screen picks one ([`name_in`],
-    /// review r1 of part 3, Should 2): the core does not know the interface's language. Platform has no ticker (architect, 2026-11-11), and anyone can call a token anything:
+    /// Of part 3): the core does not know the interface's language. Platform has no ticker (architect, 2026-11-11), and anyone can call a token anything:
     /// the screens show it with the short `token_id` and the issuer; the id is the only
     /// unique key. Amounts are shown with the name beside them («100,00 · Evo Coffee»): the
     /// contract's plural form is not used, as Russian and Arabic need more forms than it gives
@@ -962,7 +962,7 @@ mod tests {
 
 /// The name of `info` to show in the interface's language `lang` (a code: "ru", "ar", "zh-Hans"):
 /// that language's singular form if the issuer gave one, else English, else the first; empty
-/// when the contract names none. The UI and the demo both call this (part 3 review r1, Should 2).
+/// when the contract names none. The UI and the demo both call this (part 3 review).
 pub fn name_in<'a>(info: &'a TokenInfo, lang: &str) -> &'a str {
     let form = |code: &str| info.names.iter().find(|(c, _)| c == code);
     form(lang)

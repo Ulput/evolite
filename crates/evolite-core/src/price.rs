@@ -84,7 +84,7 @@ pub fn declared(op: &Spend, seen: &Seen, app_cost: Duffs) -> Declared {
 /// [`declared`] on `network`: a Platform address is told by that network's prefix.
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -> Declared {
     let fees = &seen.fees;
@@ -344,7 +344,7 @@ pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -
         ),
         // The token itself is not credits: only the fee comes from them. A token transfer is a
         // batch transition as a document write is. Until AC-T9 measures its own fee, twice a
-        // document write: the estimate must not be below what is taken (part 3 review r1, answer 3).
+        // document write: the estimate must not be below what is taken (part 3 review, answer 3).
         Spend::SendToken { .. } => of(
             "send_token",
             fees.document_write.saturating_mul(2),

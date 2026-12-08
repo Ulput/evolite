@@ -493,7 +493,7 @@ fn an_encryption_key_is_registered_sent_or_left_out() {
     );
 }
 
-/// Review r2: the slots are the session keys in request order, then the encryption keys; each
+/// The slots are the session keys in request order, then the encryption keys; each
 /// response has its own nonce and wallet key, and the app opens both to the same keys.
 #[test]
 fn each_response_is_sealed_anew_with_the_slots_in_order() {

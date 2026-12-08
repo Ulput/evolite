@@ -1,5 +1,5 @@
-//! FEAT-0036: the menu in a low window. Below 640 px high the top logo goes and the items are
-//! 36 px, 40 apart, so all ten (with «Tokens», FEAT-0019) fit in 800×600; when they still do
+//! The menu in a low window. Below 640 px high the top logo goes and the items are
+//! 36 px, 40 apart, so all ten (with «Tokens») fit in 800×600; when they still do
 //! not fit, a fade at the bottom of the list says so, and the wheel and Tab reach the last one.
 
 use super::*;
@@ -129,7 +129,7 @@ fn the_menu_turns_low_below_640_and_back() {
 fn the_mainnet_band_takes_its_height_from_the_menu() {
     let (_turn, mut kit) = menu_at("en", egui::vec2(1024.0, 640.0), 0);
     assert_eq!(rhythm(&kit).0, 40.0);
-    // TECH-flaky-kittests r2: the core quiet first, then the band kept in.
+    // The core quiet first, then the band kept in.
     settled_preset(&mut kit, "overview", egui::vec2(1024., 640.));
     show_edited(
         &mut kit,

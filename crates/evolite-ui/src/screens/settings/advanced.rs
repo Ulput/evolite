@@ -1,10 +1,10 @@
-//! Settings › Advanced (FEAT-0038 W0, FEAT-0040 «the shared setting», FEAT-0050 «Mode»): Simple
+//! Settings › Advanced (W0, «the shared setting», «Mode»): Simple
 //! or Advanced, the app's «advanced» switch (Advanced: on), Simple by default. Advanced, the
-//! screens show what FEAT-0040…0046 and FEAT-0050's table add ([`crate::context::Ctx::advanced`]);
+//! screens show what …0046 and 's table add ([`crate::context::Ctx::advanced`]);
 //! Simple, those are hidden again at once, and the core refuses what only they would ask.
 //! Switching asks no password and no restart: it is a view, not a spend.
 //!
-//! «For creators» (FEAT-0038 W0, AC-A1): «Show the Workshop», its own switch, also off by
+//! «For creators» (W0, AC-A1): «Show the Workshop», its own switch, also off by
 //! default. Off, it only hides the menu item and the Workshop's screens: what was made stays on
 //! the network and in the Collection, and a series going on goes on.
 
@@ -24,7 +24,7 @@ pub(super) fn advanced(ui: &mut Ui, a: &mut Assets, state: &mut SettingsState) {
             "Features not for every day. Turn them on if you know why."
         )),
     );
-    // FEAT-0050 R-1, UC-2: the mode is the app's «advanced» switch as it was — Advanced is on.
+    // R-1, UC-2: the mode is the app's «advanced» switch as it was — Advanced is on.
     // At once, no password, no restart: a view, not a spend.
     let mut on = state.is_on("advanced");
     let modes = [tr!("Simple mode"), tr!("Advanced mode")];
@@ -41,7 +41,7 @@ pub(super) fn advanced(ui: &mut Ui, a: &mut Assets, state: &mut SettingsState) {
     );
     on = chosen == 1;
     *state.toggle("advanced") = on;
-    // FEAT-0044 (UC-4): «TOOLS», only with the switch on.
+    // (UC-4): «TOOLS», only with the switch on.
     if on {
         ui.add_space(16.0);
         let pressed = group(
@@ -54,7 +54,7 @@ pub(super) fn advanced(ui: &mut Ui, a: &mut Assets, state: &mut SettingsState) {
                     tr!("Prove that a Core address is yours, or check someone's signature"),
                     Control::Button(tr!("Open"), crate::components::ButtonKind::Secondary),
                 ),
-                // FEAT-0054: the fallback for a collection the search did not find.
+                // The fallback for a collection the search did not find.
                 (
                     tr!("Add a collection by id"),
                     tr!("Show your NFTs of an evolite collection the Collection did not find"),
@@ -68,7 +68,7 @@ pub(super) fn advanced(ui: &mut Ui, a: &mut Assets, state: &mut SettingsState) {
             _ => {}
         }
     }
-    // FEAT-0050: the Workshop and its switch only in Advanced; in Simple it counts as off, its
+    // The Workshop and its switch only in Advanced; in Simple it counts as off, its
     // own switch kept for when the mode is Advanced again.
     if !on {
         return;

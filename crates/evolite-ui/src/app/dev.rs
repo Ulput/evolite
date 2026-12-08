@@ -22,7 +22,7 @@ pub(crate) const LONG_IDENTITIES: [&str; 4] = [
     "workshop-identities-long",
 ];
 
-/// A preset's Platform address on the network the app runs on: `rest` after its prefix (BUG-211).
+/// A preset's Platform address on the network the app runs on: `rest` after its prefix.
 fn on_this_network(rest: &str) -> String {
     format!(
         "{}{rest}",
@@ -51,10 +51,10 @@ pub(super) struct DevState {
     real_preset: Option<&'static str>,
     /// `--screen elsewhere`: the "open in another window" screen, for screenshots.
     pub(super) show_elsewhere: bool,
-    /// `--screen first-run-mode` (FEAT-0050 UC-1): the very first run — no mode, and the demo's
+    /// `--screen first-run-mode` (UC-1): the very first run — no mode, and the demo's
     /// wallets not counted — so the Welcome asks «What suits you better?».
     pub(super) first_run_preset: bool,
-    /// `--screen names-offline` (FEAT-0039 AC-A4): the network never answers the name
+    /// `--screen names-offline` (AC-A4): the network never answers the name
     /// suggestions — their asks do not reach the core.
     pub(super) names_offline: bool,
     /// `--screen forgot`: the unlock screen with "Forgot the password?", though the demo is open.
@@ -63,11 +63,11 @@ pub(super) struct DevState {
     pub(super) remind_preset: bool,
     /// The contest card to open once the snapshot has the identity (`contest-card`, `contest-lost`).
     contest_preset: Option<&'static str>,
-    /// `--screen contact-accept` / `contact-resend` (BUG-249 r3): «Accept the request» over the
+    /// `--screen contact-accept` / `contact-resend`: «Accept the request» over the
     /// demo's incoming request, «Send the requests again» over its first contact, once the
     /// snapshot has them.
     contact_preset: Option<&'static str>,
-    /// The unlock presets of FEAT-0002: the wallets' wrong passwords as the core would send them.
+    /// The unlock presets of the wallets' wrong passwords as the core would send them.
     unlock_preset: bool,
     /// The clock the screens read, stopped at the start: a countdown in a screenshot shows
     /// the time its preset names (designer, Q-D5).
@@ -85,7 +85,7 @@ impl DevState {
 
     #[allow(
         clippy::too_many_lines,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     pub(super) fn new(
         dev: &DevLaunch,
@@ -198,7 +198,7 @@ impl App {
 
     /// A new snapshot: `--screen identity-unfinished` gives it a stopped creation, and `--open`
     /// opens what it asked for once the real wallet has it.
-    /// FEAT-0004 B (tests): the pause of a `*-wait` preset over — no wrong passwords, no end —
+    /// B (tests): the pause of a `*-wait` preset over — no wrong passwords, no end —
     /// in the snapshot shown and in the ones to come; the rest of the preset stays.
     #[cfg(test)]
     pub(super) fn end_pause_preset(&mut self) {
@@ -209,7 +209,7 @@ impl App {
 
     #[allow(
         clippy::cognitive_complexity,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     pub(super) fn dev_snapshot(&mut self, ctx: &egui::Context) {
         self.snapshot_identity_and_contacts();
@@ -280,7 +280,7 @@ impl App {
     /// settings saved in the data folder are read (`--open` reads them too).
     #[allow(
         clippy::cognitive_complexity,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     pub(super) fn apply_presets(&mut self, ctx: &egui::Context, dev: &DevLaunch, demo: bool) {
         self.preset_mode_and_requests(dev);
@@ -325,7 +325,7 @@ impl App {
     /// Connect's requests.
     fn preset_mode_and_requests(&mut self, dev: &DevLaunch) {
         let preset = |name: &str| dev.preset(name);
-        // FEAT-0050 UC-1: a screen of the mockups is drawn as after the first run's question;
+        // UC-1: a screen of the mockups is drawn as after the first run's question;
         // `--screen first-run-mode` shows the question (and `--demo` alone asks, as a first run).
         if dev.preset.is_some() && !dev.opens(Open::FirstRunMode) {
             self.settings.set("mode-asked", true);
@@ -335,7 +335,7 @@ impl App {
             self.settings.as_first_run();
             self.networks.other_wallets = 0;
         }
-        // FEAT-0050: the screens of what only Advanced shows open in Advanced.
+        // The screens of what only Advanced shows open in Advanced.
         let advanced_only = [
             "identity-keys",
             "identity-key-shown",
@@ -364,7 +364,7 @@ impl App {
                 ask: None,
             });
         }
-        // FEAT-0023 round 4: the request at its end (A1b), and the list's dialogs (R1, D1, D2)
+        // Round 4: the request at its end (A1b), and the list's dialogs (R1, D1, D2)
         // or its disconnected part (L2).
         self.requests.body_to_end = dev.opens(Open::ConnectLimits) || dev.opens(Open::ConnectRenew);
         self.requests.preset = [
@@ -386,28 +386,28 @@ impl App {
             screens::open_card(ctx, 3);
         }
         // `--screen activity-filters`: History with «Filters» open on «In» and «30 days»;
-        // `activity-filters-empty`: «Pending» and «Names», which leave nothing (FEAT-0009).
+        // `activity-filters-empty`: «Pending» and «Names», which leave nothing.
         if dev.opens(Open::ActivityFilters) {
             let f = &mut self.history.filters;
             f.flow = Some(evolite_api::Flow::In);
             f.period = screens::activity_filters::Period::Days(30);
             self.history.open = true;
         }
-        // BUG-145: History on «Apps» and «Identity»: sign-ins, disconnects, what apps spent and
+        // History on «Apps» and «Identity»: sign-ins, disconnects, what apps spent and
         // tokens sent.
         if dev.opens(Open::ActivityApps) {
             self.history.filters.kinds =
                 screens::activity_filters::kind::APPS | screens::activity_filters::kind::IDENTITY;
         }
-        // FEAT-0030 H1: History on «Mixed».
-        // FEAT-0019 T-1: History on «Tokens» (the designer's H1).
+        // H1: History on «Mixed».
+        // T-1: History on «Tokens» (the designer's H1).
         if dev.opens(Open::ActivityTokens) {
             self.history.filters.layer = screens::activity_filters::TOKENS_LAYER;
         }
         if dev.opens(Open::ActivityMixed) {
             self.history.filters.layer = 2;
         }
-        // FEAT-0052: yesterday's day of mixing open (A2), and its collateral's card opened from
+        // Yesterday's day of mixing open (A2), and its collateral's card opened from
         // it, «Back» in it (UC-3).
         if dev.opens(Open::ActivityMixingDay) || dev.opens(Open::ActivityMixingCard) {
             let today = chrono::Local::now().date_naive();
@@ -430,21 +430,21 @@ impl App {
     fn preset_history_cards(&mut self, ctx: &egui::Context, dev: &DevLaunch) {
         let real_shot = dev.real_shot;
         let preset = |name: &str| dev.preset(name);
-        // FEAT-0005a: a transfer between own addresses (mockup 01) and a payment in.
+        // A transfer between own addresses (mockup 01) and a payment in.
         if dev.opens(Open::ActivityCardSelf) && !real_shot {
             screens::open_card(ctx, 17);
         }
         if dev.opens(Open::ActivityCardReceived) && !real_shot {
             screens::open_card(ctx, 8);
         }
-        // FEAT-0008: a card with the rate kept (frame 7) and one without (frame 8).
+        // A card with the rate kept (frame 7) and one without (frame 8).
         if dev.opens(Open::ActivityCardFiat) && !real_shot {
             screens::open_card(ctx, 2);
         }
         if dev.opens(Open::ActivityCardFiatOld) && !real_shot {
             screens::open_card(ctx, 3);
         }
-        // FEAT-0005b: the demo's Platform lines (mockups 03-08).
+        // The demo's Platform lines (mockups 03-08).
         for (name, line) in [
             ("activity-card-name", 13),
             ("activity-card-withdrawal-waiting", 18),
@@ -473,7 +473,7 @@ impl App {
     fn preset_history_notes(&mut self, ctx: &egui::Context, dev: &DevLaunch) {
         let real_shot = dev.real_shot;
         let preset = |name: &str| dev.preset(name);
-        // FEAT-0003: the notes in History and in an operation's card (Figma 05, 24; the designer's
+        // The notes in History and in an operation's card (Figma 05, 24; the designer's
         // frames 2, 4-7). The demo's note is the core's example, in the interface's language.
         if !real_shot {
             let note = crate::i18n::t_in(
@@ -494,7 +494,7 @@ impl App {
             if failed {
                 screens::activity::note_failed_example(ctx, "demo:3", &note);
             }
-            // FEAT-0012: the tax category switched to a transfer on a payment out (frames 02,
+            // The tax category switched to a transfer on a payment out (frames 02,
             // 04) and in (frame 03), its window open, and a change the core refused.
             for (name, line) in [
                 ("activity-card-tax-transfer", 3),
@@ -536,7 +536,7 @@ impl App {
                 to: "@alice".into(),
             });
         }
-        // FEAT-0056: `--screen send-many-confirm` — the last look of a payment to three (two
+        // `--Screen send-many-confirm` — the last look of a payment to three (two
         // addresses and a contact), with the advanced features on.
         if dev.opens(Open::SendManyConfirm) {
             self.settings.set("advanced", true);
@@ -575,7 +575,7 @@ impl App {
             || dev.opens(Open::SendConfirmNote)
             || dev.opens(Open::SendConfirmLink)
             || dev.opens(Open::SendConfirmWait);
-        // `--screen send-done` (BUG-169 S4): just after a payment — the form cleared, the
+        // `--screen send-done` (S4): just after a payment — the form cleared, the
         // network's answer on it, «Done» in place of «Check and send».
         if dev.opens(Open::SendDone) {
             self.send.recipient.clear();
@@ -587,7 +587,7 @@ impl App {
                 relayed: true,
             }));
         }
-        // FEAT-0006: what a QR leaves in the form (Figma 02, 04, 09).
+        // What a QR leaves in the form (Figma 02, 04, 09).
         const LINK: &str = "dash:yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f?amount=0.25&label=Invoice%2014";
         if dev.opens(Open::SendQrFilled) {
             self.send.take_link(LINK);
@@ -628,7 +628,7 @@ impl App {
     /// `apply_presets`, demo: paying from the Platform addresses and Core to a Platform address.
     fn preset_send_from_address(&mut self, dev: &DevLaunch) {
         let preset = |name: &str| dev.preset(name);
-        // FEAT-0015: paying from the Platform addresses: a transfer, a withdrawal costing much of
+        // Paying from the Platform addresses: a transfer, a withdrawal costing much of
         // its amount, one to a foreign Core address, a top-up of the identity, the last look.
         let theirs = on_this_network("qqmz8fh2wl5c9u4hyrq3m4n0t7k2vx6s4u6aznp");
         let from_address = [
@@ -660,7 +660,7 @@ impl App {
         if dev.opens(Open::CoreToPlatformAddress) {
             self.send.recipient = on_this_network("qqmz8fh2wl5c9u4hyrq3m4n0t7k2vx6s4u6aznp");
         }
-        // FEAT-0015 stage 2 (frame 14): Core to the wallet's own Platform address — a top-up of it.
+        // Stage 2 (frame 14): Core to the wallet's own Platform address — a top-up of it.
         if dev.opens(Open::SendFundOwn) {
             self.send.recipient = on_this_network("qq7x4m9n2r8v5k3j6h0w4p2s8d5f7g9l3c0zq");
             self.send.amount = crate::format::input_text(10_000_000);
@@ -670,7 +670,7 @@ impl App {
     /// `apply_presets`, demo: «Coins» on Send and its dialog over the demo's coins.
     fn preset_send_coins(&mut self, dev: &DevLaunch) {
         let preset = |name: &str| dev.preset(name);
-        // FEAT-0013: «Coins» on Send (F1–F3, P1) and its dialog (CC1–CC4), over the demo's
+        // «Coins» on Send (F1–F3, P1) and its dialog (CC1–CC4), over the demo's
         // coins (`evolite_core::demo_coins::demo_coins`: n-th coin `<n repeated>:<n % 3>`).
         let coin = |n: u8| format!("{}:{}", format!("{n:02x}").repeat(32), n % 3);
         let coins_preset = [
@@ -678,16 +678,16 @@ impl App {
             ("send-coins-chosen", &[5u8, 6, 7][..], 12_000_000, false),
             ("send-coins-name", &[][..], 5_000_000, false),
             ("send-coins-confirm", &[5u8, 6, 7][..], 12_000_000, false),
-            // BUG-122: the tallest last look — coins, the password, a look-alike address.
+            // The tallest last look — coins, the password, a look-alike address.
             ("send-confirm-tall", &[5u8, 6, 7][..], 12_000_000, false),
             ("coins-manual", &[4u8, 5][..], 5_000_000, true),
             ("coins-auto", &[][..], 5_000_000, true),
             ("coins-not-enough", &[6u8, 7][..], 20_000_000, true),
             ("coins-spent", &[6u8, 9][..], 5_000_000, true),
-            // FEAT-0030 CC-M1, CC-M2: a coin not fully mixed alone, and with an ordinary one.
+            // CC-M1, CC-M2: a coin not fully mixed alone, and with an ordinary one.
             ("coins-mixed", &[10u8][..], 500_000, true),
             ("coins-mixed-refused", &[4u8, 10][..], 500_000, true),
-            // TECH-bug-prevention (г): over 300 coins (`many_coins`), the chosen ones below.
+            // (Г): over 300 coins (`many_coins`), the chosen ones below.
             ("coins-many", &[][..], 50_000_000, true),
             ("send-coins-many", &[][..], 50_000_000, false),
             ("coins-collateral", &[][..], 0, true),
@@ -737,7 +737,7 @@ impl App {
 
     /// `apply_presets`, demo: a look-alike address's last look and an amount typed in the currency.
     fn preset_send_lookalike_and_fiat(&mut self, dev: &DevLaunch) {
-        // FEAT-0035 (ADR2): the last look of a payment to an address only like the
+        // (ADR2): the last look of a payment to an address only like the
         // address book's «Workshop rent» — characters 9–11 differ.
         if dev.opens(Open::SendLookalike) {
             self.send.recipient = LOOKALIKE.into();
@@ -749,7 +749,7 @@ impl App {
                 to: LOOKALIKE.into(),
             });
         }
-        // FEAT-0008: 25 USD typed (frame 1), its last look (frame 4), an old rate (frame 3).
+        // 25 USD typed (frame 1), its last look (frame 4), an old rate (frame 3).
         if dev.opens(Open::SendFiat)
             || dev.opens(Open::SendFiatConfirm)
             || dev.opens(Open::SendFiatStale)
@@ -771,7 +771,7 @@ impl App {
     /// currency.
     fn preset_receive(&mut self, dev: &DevLaunch) {
         let preset = |name: &str| dev.preset(name);
-        // FEAT-0053 step 0: the whole list, a search that finds (A3: an address's end) and
+        // Step 0: the whole list, a search that finds (A3: an address's end) and
         // one that does not.
         let search = [
             ("receive-earlier-all", ""),
@@ -797,9 +797,9 @@ impl App {
     /// the pool.
     fn preset_send_sources(&mut self, dev: &DevLaunch) {
         let preset = |name: &str| dev.preset(name);
-        // FEAT-0030 S1: from «Mixed» to an address; the demo's two 0.100001 coins pay it with an
+        // S1: from «Mixed» to an address; the demo's two 0.100001 coins pay it with an
         // excess under 0.001 DASH and 1 %, shown in the summary.
-        // BUG-142: from Core with a part not to sign for; `-short` asks for the whole balance less
+        // From Core with a part not to sign for; `-short` asks for the whole balance less
         // the fee, more than can be spent.
         if dev.opens(Open::SendUnsignable) || dev.opens(Open::SendUnsignableShort) {
             self.send.pick(evolite_api::Source::Core);
@@ -818,11 +818,11 @@ impl App {
             self.send.suggested = Some(19_990_000);
             self.send.amount = crate::format::input_text(19_990_000);
         }
-        // The rest of FEAT-0030's frames: S2 to a name, S3 an excess over 0.01 DASH, and the
+        // The rest of 's frames: S2 to a name, S3 an excess over 0.01 DASH, and the
         // last look — P1 a small excess, P2 one to agree to (the password asked), P2b the core
         // found another, P4 the core refused.
         let mixed_presets = [
-            // BUG-261: a name not a contact yet (bob's request came in, not answered).
+            // A name not a contact yet (bob's request came in, not answered).
             ("send-mixed-name", "@bob", 19_990_000, false),
             ("send-mixed-refused", "", 15_000_000, false),
             ("send-mixed-confirm", "", 19_990_000, true),
@@ -848,7 +848,7 @@ impl App {
             }
         }
         // `--screen send-pool-unread` / `send-pool-unknown`: from the pool, to an address: the card,
-        // the line under the row, «Left» and the button (BUG-113).
+        // the line under the row, «Left» and the button.
         if dev.opens(Open::SendPoolUnread) || dev.opens(Open::SendPoolUnknown) {
             self.send.pick(evolite_api::Source::Pool);
             self.send.recipient = "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f".into();
@@ -870,7 +870,7 @@ impl App {
     fn preset_edit_profile(&mut self, dev: &DevLaunch) {
         let real_shot = dev.real_shot;
         // `--screen edit-profile` opens 23 over Identity; `edit-profile-imgur-page` with a link
-        // to an Imgur album in it (FEAT-0018, frame AV2).
+        // to an Imgur album in it (frame AV2).
         let imgur_page = dev.opens(Open::EditProfileImgurPage);
         if (dev.opens(Open::EditProfile) || dev.opens(Open::EditProfilePassword) || imgur_page)
             && !real_shot
@@ -893,11 +893,11 @@ impl App {
     fn preset_top_up(&mut self, dev: &DevLaunch) {
         let real_shot = dev.real_shot;
         // `--screen top-up` opens "Top up the identity" over Identity.
-        // `--screen top-up-bad-amount`: with «1,234.56» typed, the line under the field (BUG-161).
+        // `--screen top-up-bad-amount`: with «1,234.56» typed, the line under the field.
         // `--screen top-up-many-coins` / `top-up-not-final` (SPV Б2, item 3): 0.011 and 0.1 DASH
         // the coins cannot lock.
         let lock_coins = dev.opens(Open::TopUpManyCoins) || dev.opens(Open::TopUpNotFinal);
-        // FEAT-0048 UC-7: `top-up-pool` opens by the order (the pool first), `top-up-mixed` from
+        // UC-7: `top-up-pool` opens by the order (the pool first), `top-up-mixed` from
         // fully mixed coins with 0.05 typed and the coins' plan put in (the demo answers «not
         // enough»); the frames before them are Core's.
         let private = dev.opens(Open::TopUpPool) || dev.opens(Open::TopUpMixed);
@@ -947,10 +947,10 @@ impl App {
 
     /// `apply_presets`: the funding of the Platform address, frame by frame.
     fn preset_fund_address(&mut self, dev: &DevLaunch) {
-        // FEAT-0015 stage 2: the funding of the Platform address frame by frame (22–25).
+        // Stage 2: the funding of the Platform address frame by frame (22–25).
         if dev.opens(Open::FundAddress) || dev.opens(Open::FundAddressReview) {
             // The frames with an amount (22, 22b): 0.1 DASH, put in as the person would type it.
-            // The form itself opens empty (BUG-172, frame F1).
+            // The form itself opens empty (frame F1).
             self.fund_address.form = Some(screens::fund_address::FundForm {
                 amount: crate::format::input_text(10_000_000),
                 suggested: Some(10_000_000),
@@ -987,7 +987,7 @@ impl App {
                 name: "satoshi-nakamoto-2026".into(),
                 ..Default::default()
             });
-        // FEAT-0021: «Add a name» on a contested name (N1), its review (N2), the fund risen
+        // «Add a name» on a contested name (N1), its review (N2), the fund risen
         // since (R-2), and the request sent (N3).
         if dev.opens(Open::AddNameContested) {
             self.identity.adding_name = Some(screens::identity::NameForm {
@@ -1024,10 +1024,10 @@ impl App {
     /// `apply_presets`: creating an identity from Core or privately, its review and «Shield again».
     fn preset_create_identity_pool(&mut self, dev: &DevLaunch) {
         let preset = |name: &str| dev.preset(name);
-        // FEAT-0048 UC-5: the advanced level's «Create from Core (not private)» chosen — and so
-        // for the frames of the Core form (FEAT-0014), which keep showing it.
+        // UC-5: the advanced level's «Create from Core (not private)» chosen — and so
+        // for the frames of the Core form, which keep showing it.
         self.create_identity.pool.core = CORE_FRAMES.into_iter().any(&preset);
-        // FEAT-0048: «Create privately», its review open over the form.
+        // «Create privately», its review open over the form.
         self.create_identity.pool.confirming = dev.opens(Open::CreateIdentityPoolReview);
         // UC-4 «Shield again» open over the refusal plate.
         self.create_identity.pool.refund = dev
@@ -1064,13 +1064,13 @@ impl App {
             }
         } else {
             // `--screen unshield` and `--screen pool-address`: the other two dialogs.
-            // `--screen unshield-bad-amount`: «1,234.56» typed, the line under the field (BUG-161).
+            // `--screen unshield-bad-amount`: «1,234.56» typed, the line under the field.
             let bad = dev.opens(Open::UnshieldBadAmount);
             let unshield = dev.opens(Open::Unshield) || dev.opens(Open::UnshieldIdentity) || bad;
             screens::shielded::PoolState {
                 // `--screen shield-core` and `--screen unshield-identity`: the Core source and
                 // the identity destination; `--open shield` is the empty dialog over the real core.
-                // `--screen shield-mixed` (FEAT-0048 UC-8): from fully mixed coins, 0.05 typed.
+                // `--screen shield-mixed` (UC-8): from fully mixed coins, 0.05 typed.
                 shielding: dev.opens(Open::ShieldCore)
                     || dev.opens(Open::Shield)
                     || dev.opens(Open::ShieldMixed),
@@ -1164,7 +1164,7 @@ impl App {
             }
             self.tokens.sending = Some(send);
         }
-        // `--screen tokens-claim*` / `tokens-buy*` (FEAT-0019 T-2): K1, K1u, P1 and P2 over Evo
+        // `--screen tokens-claim*` / `tokens-buy*` (T-2): K1, K1u, P1 and P2 over Evo
         // Coffee. P2: the purchase was refused for a price that grew from 0.0006 DASH.
         if dev.opens(Open::TokensClaim) || dev.opens(Open::TokensClaimUnknown) {
             self.tokens.claiming = Some(screens::tokens::ClaimState::new(DEMO_TOKEN));
@@ -1185,7 +1185,7 @@ impl App {
     fn preset_tokens_issuer(&mut self, dev: &DevLaunch) {
         let real_shot = dev.real_shot;
         let preset = |name: &str| dev.preset(name);
-        // `--screen tokens-page` and the issuer windows over it (FEAT-0019 T-3: M1, M2, M3, M4,
+        // `--screen tokens-page` and the issuer windows over it (T-3: M1, M2, M3, M4,
         // M5, M6, M7) on the demo's Evo Coffee, whose page the demo core reads.
         let issuer_preset = [
             ("tokens-page", None),
@@ -1279,11 +1279,11 @@ impl App {
 
     /// `apply_presets`: the other network's wallets and the switch's question.
     fn preset_network(&mut self, dev: &DevLaunch) {
-        // `--screen welcome-other` (FEAT-0037 L2m): the other network has three wallets.
+        // `--screen welcome-other` (L2m): the other network has three wallets.
         if dev.opens(Open::WelcomeOther) {
             self.networks.other_wallets = 3;
         }
-        // `--screen network-switch` (FEAT-0037 N2d, N2t): Settings → Network with the switch's
+        // `--screen network-switch` (N2d, N2t): Settings → Network with the switch's
         // question, to the other network.
         if dev.opens(Open::NetworkSwitch) {
             self.settings.switch_to = Some(super::network::other(evolite_core::network::current()));
@@ -1294,11 +1294,11 @@ impl App {
     /// screen.
     fn preset_identity_keys(&mut self, dev: &DevLaunch) {
         let preset = |name: &str| dev.preset(name);
-        // `--screen identity-key-shown` (FEAT-0020 K6b): K1 with key 2 shown — the demo's test key.
+        // `--screen identity-key-shown` (K6b): K1 with key 2 shown — the demo's test key.
         if dev.opens(Open::IdentityKeyShown) {
             self.identity_keys.reveal_for_preset();
         }
-        // `--screen key-disable` and its kin (FEAT-0020): K3, K4, K3b, K5 over K1.
+        // `--screen key-disable` and its kin: K3, K4, K3b, K5 over K1.
         for name in [
             "key-disable",
             "key-replace-main",
@@ -1310,7 +1310,7 @@ impl App {
                 self.identity_keys.change_for_preset(name);
             }
         }
-        // FEAT-0050 (batch 78): a keys screen the «Simple» mode does not keep (the redirect in
+        // A keys screen the «Simple» mode does not keep (the redirect in
         // `App`, `KeyChange::in_simple`) opens in «Advanced», whichever preset opened it — one
         // rule with the redirect, so no preset of it falls back to Overview.
         if self.screen == Screen::IdentityKeys
@@ -1329,7 +1329,7 @@ impl App {
         let preset = |name: &str| dev.preset(name);
         // `--screen gift` opens the collection with the gift dialog.
         self.collection.gifting = dev.opens(Open::Gift);
-        // FEAT-0038 W10: the card of the demo's one copy, «Orange pin», and its series windows
+        // W10: the card of the demo's one copy, «Orange pin», and its series windows
         // filled as in the frames (`--screen collection-pin…`).
         self.collection.preset_pin = [
             ("collection-pin", None),
@@ -1390,7 +1390,7 @@ impl App {
     /// collection.
     fn preset_workshop_on(&mut self, dev: &DevLaunch) {
         let preset = |name: &str| dev.preset(name);
-        // FEAT-0038: `--screen advanced-workshop` W0 with «Show the Workshop» on; `workshop*` the
+        // `--Screen advanced-workshop` W0 with «Show the Workshop» on; `workshop*` the
         // Workshop's pages (W1, W2, W3, the steps, W4) with it on.
         let workshop = [
             "advanced-workshop",
@@ -1416,10 +1416,10 @@ impl App {
         ];
         if workshop.into_iter().any(preset) {
             self.settings.set("workshop", true);
-            // FEAT-0050: the Workshop is in Advanced mode only.
+            // The Workshop is in Advanced mode only.
             self.settings.set("advanced", true);
         }
-        // FEAT-0052 A7: the day of mixing in the advanced mode (the app tells the core).
+        // A7: the day of mixing in the advanced mode (the app tells the core).
         if dev.opens(Open::ActivityMixingAdvanced) {
             self.settings.set("advanced", true);
         }
@@ -1541,7 +1541,7 @@ impl App {
 
     /// `apply_presets`: a model's «Check the model» and the example collection.
     fn preset_workshop_review_and_collection(&mut self, dev: &DevLaunch) {
-        // W5's «Check the model» open (BUG-249: its summary in the sweeps).
+        // W5's «Check the model» open (: its summary in the sweeps).
         if dev.opens(Open::WorkshopModelReview) {
             let contract = "FzKL9288ZzoQcXKWvXc6kRwbNciboLpJnX4egZo9iz9P";
             self.workshop.model = screens::workshop::ModelForm::new(contract);
@@ -1572,7 +1572,7 @@ impl App {
         if dev.opens(Open::CreateIdentityManyCoins) {
             self.create_identity.amount = crate::format::input_text(1_100_000);
         }
-        // `--screen create-identity-confirm`: «Check the new identity» over it (FEAT-0014,
+        // `--screen create-identity-confirm`: «Check the new identity» over it (
         // frame 7); `create-identity-nameless`, `-short`, `-unchecked` keep the name empty.
         self.create_identity.confirming = dev.opens(Open::CreateIdentityConfirm);
         // `--screen identity-created`: the banner after a creation (frame 5).
@@ -1636,7 +1636,7 @@ impl App {
         // choice (the same forced screen as `forgot`, without its dialog), "Open "…"", the
         // name and colour, the onboarding of another wallet, a wallet's "…".
         let demo_other = DEMO_OTHER;
-        // FEAT-0002: the unlock screen of one wallet or three; the typing kept in a pause.
+        // The unlock screen of one wallet or three; the typing kept in a pause.
         if self.dev.unlock_preset
             && !dev.opens(Open::WalletSwitchWait)
             && !dev.opens(Open::SendConfirmWait)
@@ -1692,7 +1692,7 @@ impl App {
         }
         // `--screen language`: Appearance with the language picker open.
         self.settings.lang_picker = dev.opens(Open::Language);
-        // FEAT-0008: «Fiat rate» on, USD, for the amounts in the currency.
+        // «Fiat rate» on, USD, for the amounts in the currency.
         let fiat = [
             "send-fiat",
             "send-fiat-confirm",
@@ -1742,13 +1742,13 @@ impl App {
 }
 
 /// `--screen send-lookalike`: the demo address book's «Workshop rent»
-/// (`yNk2Hc8pWq4mR7vT3sLb9XeJ6uZa5Df1Gh`) with characters 9–11 changed (FEAT-0035).
+/// (`yNk2Hc8pWq4mR7vT3sLb9XeJ6uZa5Df1Gh`) with characters 9–11 changed.
 pub(crate) const LOOKALIKE: &str = "yNk2Hc8pQQQmR7vT3sLb9XeJ6uZa5Df1Gh";
 
 /// The demo's Evo Coffee: the token the send presets open (`evolite-demo`, `tokens.rs`).
 const DEMO_TOKEN: &str = "7Hq2Wd9kLm4Np8Rs3Tv6Xy1Zb5Cf2Gh7Jk9Mn4Pq8Rs";
 
-/// FEAT-0048: the frames of the Core form (FEAT-0014, the designer's 4–10): on the advanced
+/// The frames of the Core form (the designer's 4–10): on the advanced
 /// level, «Create from Core (not private)» chosen, as the person gets there now (UC-5).
 /// `create-identity-pool` is the default, from the pool.
 const CORE_FRAMES: [&str; 8] = [

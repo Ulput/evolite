@@ -74,7 +74,7 @@ fn a_contract_kept_reads_back_and_is_not_proved_after_a_restart() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap().parent().unwrap());
 }
 
-/// Review condition 1: bytes rewritten on the disk under the same version (the decimals) are
+/// Condition 1: bytes rewritten on the disk under the same version (the decimals) are
 /// read — and say they are not proved, so a write takes the network's.
 #[test]
 fn bytes_changed_on_the_disk_are_not_proved() {
@@ -100,7 +100,7 @@ fn bytes_changed_on_the_disk_are_not_proved() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap().parent().unwrap());
 }
 
-/// Review condition 1: a token row moved on the disk to another contract or position gives no
+/// Condition 1: a token row moved on the disk to another contract or position gives no
 /// configuration: the contract's own token id at that position decides.
 #[test]
 fn a_token_row_changed_on_the_disk_gives_no_settings() {
@@ -152,9 +152,9 @@ fn a_file_that_does_not_open_is_set_aside() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap().parent().unwrap());
 }
 
-/// Review condition 2: a write under way (its transaction open) does not hold the provider's
+/// Condition 2: a write under way (its transaction open) does not hold the provider's
 /// read: the read answers while the transaction is still open, with the last committed row.
-/// Not timed by the wall clock (batch 50: 500 ms ran out under two full checks at once): a
+/// Not timed by the wall clock (: 500 ms ran out under two full checks at once): a
 /// read that waited for the writer's lock would give up after [`BUSY`] with nothing, and one
 /// on the writer's connection would see the uncommitted row.
 #[test]
@@ -186,7 +186,7 @@ fn a_write_under_way_does_not_hold_the_provider() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap().parent().unwrap());
 }
 
-/// Review condition 4: at most [`DECODED`] contracts are kept decoded.
+/// Condition 4: at most [`DECODED`] contracts are kept decoded.
 #[test]
 fn the_decoded_contracts_are_bounded() {
     let mut d = Decoded::default();
@@ -254,7 +254,7 @@ fn the_rule_before_use() {
     );
 }
 
-/// Review condition 10: the pass row and its page's contracts are one transaction — a page that
+/// Condition 10: the pass row and its page's contracts are one transaction — a page that
 /// fails to be kept leaves the pass where it was, so a cut never moves it past a page not kept.
 #[test]
 fn a_page_and_its_pass_are_kept_together_or_not_at_all() {

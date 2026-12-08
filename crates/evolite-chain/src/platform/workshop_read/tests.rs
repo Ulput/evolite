@@ -187,7 +187,7 @@ fn a_sale_is_read_once() {
     assert_eq!(new, vec![sale(4, "c", 20)]);
 }
 
-/// Review r1 Should, case 1: a resale of an instance of someone else's collection is a sale
+/// Should, case 1: a resale of an instance of someone else's collection is a sale
 /// too: kept by the profile, not by «my collections».
 #[test]
 fn a_resale_of_another_collection_is_a_line() {
@@ -198,7 +198,7 @@ fn a_resale_of_another_collection_is_a_line() {
     assert_eq!(sales, vec![sale(1, "theirs", 10)]);
 }
 
-/// Review r1 Should, case 2: a sale of a contract not read yet (not in the cache, the read
+/// Should, case 2: a sale of a contract not read yet (not in the cache, the read
 /// failed) stops the cursor before it: it is neither kept nor passed, and comes once the
 /// contract is read.
 #[test]

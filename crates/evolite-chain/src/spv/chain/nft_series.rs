@@ -268,7 +268,7 @@ impl Chain {
     /// Writes the collection's «About the collection» document (`collectionInfo`, W2): the
     /// contract `main` it belongs to. Right after the collection's own registration, which kept
     /// the contract in the cache and the provider: it is not read again (a node a block behind
-    /// would say «no such contract» — r1 Should 1). Never repeated by the core.
+    /// would say «no such contract» —). Never repeated by the core.
     pub async fn nft_collection_info(
         &self,
         wallet: &PlatformWallet,

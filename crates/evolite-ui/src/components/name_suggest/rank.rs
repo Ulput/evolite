@@ -1,4 +1,4 @@
-//! Which names a suggestion list shows, and in what order (FEAT-0039, AC-A2, AC-T5): a pure
+//! Which names a suggestion list shows, and in what order (AC-A2, AC-T5): a pure
 //! function of what was typed, the snapshot's contacts and identities, and the network's answer.
 
 use evolite_api::{Contact, ContactState, IdentityChoice, NameSuggestion, Timestamp};
@@ -39,7 +39,7 @@ pub struct Row {
     /// How many leading characters of `label` matched what was typed (drawn SemiBold); 0 when
     /// only the profile's name matched.
     pub matched: usize,
-    /// BUG-268: where the profile's name matched, when it did and the @name did not: the first
+    /// Where the profile's name matched, when it did and the @name did not: the first
     /// character of the word and how many characters, drawn SemiBold.
     pub display_matched: Option<(usize, usize)>,
     /// The contact's picture, from the avatars' cache.
@@ -53,7 +53,7 @@ enum Group {
     Exact,
     /// A contact whose @name starts with it.
     ContactByName,
-    /// A contact whose profile's name has a word that starts with it (BUG-268).
+    /// A contact whose profile's name has a word that starts with it.
     ContactByProfile,
     /// One's own identity (Send only).
     Own,
@@ -61,7 +61,7 @@ enum Group {
     Network,
 }
 
-/// BUG-268 (the customer): where a word of `text` starts with `typed`, case aside — the first
+/// (The customer): where a word of `text` starts with `typed`, case aside — the first
 /// character of that word and the length of `typed`, in characters. Never a letter in the middle
 /// of a word: «l» is not found in «evolite probe», «pro» is.
 pub fn word_start(text: &str, typed: &str) -> Option<(usize, usize)> {
@@ -150,7 +150,7 @@ pub fn rank(
     for c in established() {
         let label = c.name.as_deref().unwrap_or_default();
         let by_name = search_key(label).is_some_and(|f| f.starts_with(&key));
-        // BUG-268: the profile's name from the start of one of its words, never a letter inside.
+        // The profile's name from the start of one of its words, never a letter inside.
         let by_profile = c
             .profile
             .display
@@ -370,7 +370,7 @@ mod tests {
         );
     }
 
-    /// BUG-268 (the customer): matching from the start, never a letter inside a word. The
+    /// (The customer): matching from the start, never a letter inside a word. The
     /// contact @werner555 «evolite probe»: «@l» offers nothing (neither the name nor a word of the
     /// profile's name starts with it); «@w» offers it by its name; «@pro» by a word of its
     /// profile's name, that word's start marked; «l» and «obe» not at all.

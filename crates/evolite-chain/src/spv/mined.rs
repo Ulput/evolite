@@ -7,7 +7,7 @@
 //! history showed a payment of weeks ago as "Pending · today" from then on, at every start.
 //! With this file such a record is shown in the block it was seen in, and the wallet is asked to
 //! scan its filters again from there, so the store gets the block back too. Only a final block
-//! is kept (chain-locked, or at or below the verified ChainLock, review r1 must): a block a fork
+//! is kept (chain-locked, or at or below the verified ChainLock, review must): a block a fork
 //! may still take away is not, so a transaction really reorged out is never shown final.
 
 use key_wallet::managed_account::transaction_record::TransactionRecord;
@@ -215,7 +215,7 @@ mod tests {
         ))
     }
 
-    /// Review r1 (must): a block above the verified ChainLock is not kept — a fork may still take
+    /// (Must): a block above the verified ChainLock is not kept — a fork may still take
     /// it away, and a transaction reorged out must not be shown final; one at or below the
     /// ChainLock is final and kept.
     #[test]
@@ -259,7 +259,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// Review r2 should 2: a record whose rescan ran to its end is still shown in its block but
+    /// A record whose rescan ran to its end is still shown in its block but
     /// asks for no rescan again — across restarts too — until it is in a block again; one lost
     /// after that asks once more. Two lost: one rescan from the lower, both noted.
     #[test]

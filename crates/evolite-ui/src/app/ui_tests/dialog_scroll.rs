@@ -1,6 +1,6 @@
-//! BUG-122: however low the window, a dialog stays in it. The header stays at the top, the
+//! However low the window, a dialog stays in it. The header stays at the top, the
 //! footer (the password, its line of error, the buttons) at the bottom, and the middle between
-//! them scrolls, with a fade at its bottom while there is more below. BUG-249: the middle keeps
+//! them scrolls, with a fade at its bottom while there is more below: the middle keeps
 //! at least [`crate::components::MIN_MIDDLE`]; in a window too low for that and the footer, the
 //! footer scrolls with the middle under the header.
 
@@ -9,7 +9,7 @@ use crate::components::{DialogSeen, dialog_seen};
 use crate::presets::NAMES;
 
 /// The windows of AC-T1: 800×600, the smallest the app allows (800×440) and 1280×720 at 150 %
-/// (FEAT-0030's block of change).
+/// ('s block of change).
 const LOW: [[f32; 2]; 3] = [[800.0, 600.0], [800.0, 440.0], [853.0, 533.0]];
 const SMALLEST: [f32; 2] = [800.0, 440.0];
 
@@ -60,7 +60,7 @@ fn kept(kit: &Kit) -> Vec<String> {
     let window = window(kit);
     let dialog = seen(kit);
     let mut wrong = Vec::new();
-    // A middle that scrolls keeps a few lines of the window, never a strip (BUG-249); in the
+    // A middle that scrolls keeps a few lines of the window, never a strip; in the
     // one scroll down to two when the footer under it has grown (r4: the buttons come first).
     let least = if dialog.one_scroll {
         crate::components::MIN_SCROLL
@@ -72,7 +72,7 @@ fn kept(kit: &Kit) -> Vec<String> {
     {
         wrong.push(format!("its scrolled part is {:.0} px high", view.height()));
     }
-    // BUG-249: too low a window for the summary to stay put: it scrolls with the middle under
+    // Too low a window for the summary to stay put: it scrolls with the middle under
     // the header. The dialog stays in the window, and its footer stays pinned in it like any
     // other (r4: scrolled with the middle, the real app's buttons were out of reach).
     if dialog.one_scroll && !window.contains_rect(dialog.rect.shrink(1.0)) {
@@ -423,7 +423,7 @@ fn margins(kit: &Kit) -> (f32, f32) {
     (frame.top() - window.top(), window.bottom() - frame.bottom())
 }
 
-/// The designer (BUG-122 review): a dialog that scrolls stands 16 from the window's top and
+/// The designer (review): a dialog that scrolls stands 16 from the window's top and
 /// bottom, so the screen behind shows around it.
 #[test]
 fn a_dialog_that_scrolls_stands_16_from_the_window() {
@@ -441,8 +441,8 @@ fn a_dialog_that_scrolls_stands_16_from_the_window() {
     );
 }
 
-/// The designer (BUG-122 review): a dialog that fits whole may come as close as 4 to the
-/// window and does not scroll: the ordinary card at 1024×768 in ru is as before (BUG-90).
+/// The designer (review): a dialog that fits whole may come as close as 4 to the
+/// window and does not scroll: the ordinary card at 1024×768 in ru is as before.
 #[test]
 fn a_dialog_that_fits_may_come_4_from_the_window() {
     let (_turn, mut kit) = demo_app("activity-card-self", "ru");
@@ -465,7 +465,7 @@ fn a_dialog_that_fits_may_come_4_from_the_window() {
     );
 }
 
-/// The designer (BUG-122): a new opening shows the middle from its top, even when the focus
+/// The designer: a new opening shows the middle from its top, even when the focus
 /// starts in a field further down (rule b′). App Connect's request shows whose request it is
 /// first, its limit field focused below.
 #[test]
@@ -482,7 +482,7 @@ fn a_new_opening_shows_the_middle_from_its_top() {
     assert_eq!(dialog.offset, 0.0, "the middle moved to the focus");
 }
 
-/// FEAT-0030 screens review r1, P3 1 (a guard for BUG-126): in Arabic a field in the scrolling
+/// Screens review, P3 1 (a guard for): in Arabic a field in the scrolling
 /// middle of a dialog keeps its Latin text left to right in its place, the cursor after the
 /// last letter. The RTL mirror keeps a field only when the clip egui painted it with is the one
 /// `rtl::text_edit` reckons, to the last bit: an egui that rounds it otherwise would mirror the
@@ -547,7 +547,7 @@ fn a_field_in_a_scrolling_middle_keeps_its_text_left_to_right_in_arabic() {
     );
 }
 
-/// BUG-249 r4 (QA in the real app at 800×440, dev b2365055): the identity top-up with «0,01»
+/// (QA in the real app at 800×440, dev b2365055): the identity top-up with «0,01»
 /// typed and the payment's last look, the password asked, in Russian and in English. In the one
 /// scroll their buttons were drawn in it, under its end (606–647 here, 663–704 in the real app),
 /// and the real app's wheel never brought them up. Now the footer is pinned: every button is in
@@ -605,7 +605,7 @@ fn the_wheel_brings_every_button_of_a_low_dialog_into_sight() {
     }
 }
 
-/// BUG-249 r4, the architect: a footer that has grown — a wrong password and the lines before a
+/// The architect: a footer that has grown — a wrong password and the lines before a
 /// pause («attempts left», «the next pause is …», 2–3 lines in de and ru), or the pause's plate —
 /// never pushes the buttons out of the window: the one scroll gives way down to
 /// [`crate::components::MIN_SCROLL`]. The top-up with «0,01» and the payment, at 800×440.
@@ -1013,7 +1013,7 @@ fn close_frame(kit: &mut Kit, preset: &str, size: egui::Vec2) -> bool {
     super::smallest_window::opening_layout(kit, preset, size, None, settle)
 }
 
-/// BUG-267 (the customer, dev 284687bf): in a large window the coin picker's «×» did not answer
+/// (The customer, dev 284687bf): in a large window the coin picker's «×» did not answer
 /// clicks. Every dialog a preset opens, at 1440 × 900 and 1920 × 1080: a click on its own
 /// «Close» closes it, and so does Escape.
 #[test]

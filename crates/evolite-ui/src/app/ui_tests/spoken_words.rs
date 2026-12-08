@@ -1,4 +1,4 @@
-//! BUG-270 (QA: the pool's row read out as «Пришло privately…»), the whole class (TEAM.md §8d,
+//! (QA: the pool's row read out as «Пришло privately…»), the whole class (TEAM.md §8d,
 //! QA 6): no name a screen reader is given in ru or uk carries a word of the English interface —
 //! on every screen a preset opens. A word of the English interface is one of the words of the
 //! catalog's keys (`_keys.json`); the names that stay in Latin everywhere (Dash, Core, Platform,
@@ -121,7 +121,7 @@ const DEMO_PHRASES: &[&str] = &[
     "Workshop Hours",
     "Garden Points",
     "Seasons of the city",
-    // FEAT-0038 W10's demo pin and the demo token: names (the pin's description, a catalog key,
+    // W10's demo pin and the demo token: names (the pin's description, a catalog key,
     // makes «pin» and «meetup» words of the interface).
     "Orange pin",
     "Meetup Ticket",
@@ -820,8 +820,8 @@ fn spoken_labels_and_painted_identity_are_localized_in_uk() {
     check_localized_frame_texts("uk");
 }
 
-/// A Latin «identity» or «identities» standing as a word (BUG-250's glossary: never in ru or uk).
-/// A DPNS name is the person's own («@werner555-identity-number-1…», BUG-265's long names): its
+/// A Latin «identity» or «identities» standing as a word ('s glossary: never in ru or uk).
+/// A DPNS name is the person's own («@werner555-identity-number-1…», 's long names): its
 /// words are not the interface's.
 fn latin_identity(text: &str) -> bool {
     text.split_whitespace()
@@ -845,7 +845,7 @@ fn latin_identity_in(text: &str) -> bool {
     })
 }
 
-/// BUG-270, QA's case itself: «Add a name» for an identity without a name, in ru — its sentences
+/// QA's case itself: «Add a name» for an identity without a name, in ru — its sentences
 /// say «личность», never «identity».
 #[test]
 fn add_a_name_for_a_nameless_identity_says_it_in_ru() {

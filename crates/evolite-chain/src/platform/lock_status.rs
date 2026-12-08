@@ -300,7 +300,7 @@ impl LockStatuses {
     }
 }
 
-/// Whether Platform is asked about a lock with these credits (R-1 and the review's Should 1):
+/// Whether Platform is asked about a lock with these credits (R-1 and the review's):
 /// one nothing is known of, and one not added, which may have been used from another device
 /// since. Its «Continue» then goes; a proved «not seen» keeps it.
 pub fn worth_asking(credits: Credits) -> bool {

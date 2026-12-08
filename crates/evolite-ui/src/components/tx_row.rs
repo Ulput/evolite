@@ -11,25 +11,25 @@ pub struct TxRow<'a> {
     pub detail: &'a str,
     pub proof: Option<Proof>,
     pub amount: &'a str,
-    /// What went wrong, in red after `detail` (BUG-57: credits not added); `None` mostly.
+    /// What went wrong, in red after `detail` (: credits not added); `None` mostly.
     pub alert: Option<&'a str>,
-    /// `alert` is only said, not something to act on: muted (FEAT-0016, BUG-57).
+    /// `alert` is only said, not something to act on: muted.
     pub quiet: bool,
     /// The chip names the Core transaction: the credits are not known to have arrived.
     pub core_chip: bool,
-    /// A neutral chip with these words instead of the proof's (FEAT-0019 T-1: a token's balance
+    /// A neutral chip with these words instead of the proof's (T-1: a token's balance
     /// changed between two reads — read with a proof, but no operation: «from network data»).
     pub neutral: Option<&'a str>,
-    /// The person's note to the operation (FEAT-0003), quoted after the line and cut with «…»
+    /// The person's note to the operation, quoted after the line and cut with «…»
     /// before the status; its own direction kept.
     pub note: Option<&'a str>,
-    /// The amount in the currency of «Fiat rate», grey under it (FEAT-0008, frame 6).
+    /// The amount in the currency of «Fiat rate», grey under it (frame 6).
     pub fiat: Option<&'a str>,
     /// The amount is not checked in this run (or not known yet): dimmed, as a balance kept from
-    /// an earlier run is (BUG-115, BUG-201).
+    /// an earlier run is.
     pub dim_amount: bool,
     /// The row's whole name for a screen reader instead of the one put together from its parts
-    /// (FEAT-0052 R-9: a day of mixing is said as one sentence). In the interface language.
+    /// (R-9: a day of mixing is said as one sentence). In the interface language.
     pub name: Option<&'a str>,
 }
 
@@ -45,12 +45,12 @@ pub fn tx_row_clickable(ui: &mut Ui, a: &mut Assets, row: &TxRow) -> egui::Respo
 
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 fn tx_row_sensed(ui: &mut Ui, a: &mut Assets, row: &TxRow, sense: Sense) -> egui::Response {
     let p = a.p;
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), sense);
-    // "Hide amounts": "••••" under the pointer too (FEAT-0007: no reveal on hover), and for a
+    // "Hide amounts": "••••" under the pointer too (: no reveal on hover), and for a
     // screen reader, which reads the row's name.
     let hidden = crate::format::display().hide;
     let masked = hidden.then(|| crate::format::mask(row.amount));
@@ -60,7 +60,7 @@ fn tx_row_sensed(ui: &mut Ui, a: &mut Assets, row: &TxRow, sense: Sense) -> egui
     } else {
         egui::WidgetType::Label
     };
-    // BUG-270: each part in the interface language on its own, then joined. The whole line
+    // Each part in the interface language on its own, then joined. The whole line
     // translated at once let a template take a piece of it — «Received{}» heard as «Пришло
     // privately…», «Signed out из Yappr · keys disabled» — and words stayed in English.
     let spoken = crate::i18n::spoken;
@@ -72,16 +72,16 @@ fn tx_row_sensed(ui: &mut Ui, a: &mut Assets, row: &TxRow, sense: Sense) -> egui
     if let Some(alert) = row.alert {
         parts.push(spoken(alert));
     }
-    // The neutral chip's words are what the line is (FEAT-0019 T-1): the reader hears them too.
+    // The neutral chip's words are what the line is (T-1): the reader hears them too.
     if let Some(neutral) = row.neutral {
         parts.push(spoken(neutral));
     }
-    // FEAT-0051 R-3: the seal is no Tab stop of its own; the line says it was checked.
+    // R-3: the seal is no Tab stop of its own; the line says it was checked.
     if row.neutral.is_none() && row.proof.is_some_and(crate::text::checked) {
         parts.push(spoken(crate::text::CHECKED));
     }
     // The note in its quotes is read apart: a « · » of the person's own would split it from its
-    // quotes in the line's pieces (FEAT-0003).
+    // quotes in the line's pieces.
     if let Some(note) = row.note {
         parts.push(spoken(&quoted_note(note)));
     }
@@ -164,7 +164,7 @@ fn tx_row_sensed(ui: &mut Ui, a: &mut Assets, row: &TxRow, sense: Sense) -> egui
         let mut chip_ui = ui.new_child(egui::UiBuilder::new().max_rect(chip_rect));
         status_chip_of(&mut chip_ui, a, proof, row.core_chip);
         text_right = chip_rect.left();
-        // FEAT-0051 R-2: the seal left of the chip, 8 apart; the chip keeps its place.
+        // R-2: the seal left of the chip, 8 apart; the chip keeps its place.
         if let Some(seal) = proof_seal_at(ui, a, proof, pos2(chip_rect.left() - 8.0 - 8.0, cy)) {
             text_right = seal.left();
         }
@@ -172,18 +172,18 @@ fn tx_row_sensed(ui: &mut Ui, a: &mut Assets, row: &TxRow, sense: Sense) -> egui
 
     let tx = boxr.right() + 14.0;
     let title_w = text_right - 14.0 - tx;
-    // FEAT-0051 R-5 (BUG-254's order): an id in the title whole when the line has room, else
+    // R-5 ('s order): an id in the title whole when the line has room, else
     // shortened in its middle to what the rest of the title leaves; the line's «…» below is
     // only the last resort. The row's name keeps it whole.
     let fitted = fit_title_id(ui, row.title, title_w);
-    // In Arabic broken in reading order first (BUG-119), measured with its mono codes.
+    // In Arabic broken in reading order first, measured with its mono codes.
     let title_text = lines_measured(&fitted, &sans(14.0, Weight::SemiBold), title_w, |line| {
         ui.painter()
             .layout_job(title_job(line, p.text, f32::INFINITY))
             .size()
             .x
     });
-    // One line: the row is 54 high, and a second one went over the line under it (BUG-254: an
+    // One line: the row is 54 high, and a second one went over the line under it (: an
     // identity's id in Russian at 800 wide). Cut with «…»; the row's name keeps it whole.
     let title = ui
         .painter()

@@ -47,7 +47,7 @@ pub struct SyncStatus {
     pub peers: usize,
     pub headers: Option<Stage>,
     pub masternodes: Option<Stage>,
-    /// FEAT-0071: the payload version of the newest coinbase whose proof dash-spv checked
+    /// The payload version of the newest coinbase whose proof dash-spv checked
     /// (vendor patch No. 22); `None` before any.
     pub masternodes_coinbase: Option<u16>,
     /// Compact block filters, only with a wallet. Its height is where every batch is fully
@@ -502,12 +502,12 @@ fn pool_pass(
 /// A pass that waited on SPV's quorums — the one that signed Platform's answer not
 /// held yet («Quorum not found», «quorum key unavailable») or not verified yet («quorum source
 /// unavailable … not verified by SPV yet»), the masternode list not synced, or the SPV client
-/// not started yet (QA batch 45, at the start). Before, its words («verif») made it `proof`.
+/// not started yet (at the start). Before, its words («verif») made it `proof`.
 #[cfg(feature = "pool")]
 pub(crate) const QUORUM_WAIT: &str = "quorum_wait";
 
 /// A node's answer older than the SDK takes («received height is outdated …
-/// try another server»), after its retries elsewhere (QA batch 45).
+/// try another server»), after its retries elsewhere.
 #[cfg(feature = "pool")]
 pub(crate) const STALE_NODE: &str = "stale_node";
 
@@ -724,7 +724,7 @@ mod pool_pass_tests {
         assert_eq!(s.pool_failed.get(&[1; 32]), Some(&(2, "proof")));
     }
 
-    /// QA batch 45: a broken connection and a node behind pass by
+    /// a broken connection and a node behind pass by
     /// themselves — counted apart — and each such pass asks for one early pass; a success
     /// clears both counts.
     #[tokio::test]

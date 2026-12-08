@@ -1,4 +1,4 @@
-//! FEAT-0037: testnet and mainnet. The network is fixed for the process
+//! Testnet and mainnet. The network is fixed for the process
 //! (`evolite_core::network`, a `OnceLock`, read by the SDK, the provider, the seeds and the
 //! address checks), so a switch starts evolite again on the other one (the architect,
 //! 2026-11-14): on the sign-in screens at one click, nothing being open; in Settings after a
@@ -30,7 +30,7 @@ pub(crate) struct Networks {
     pub other_dir: Option<PathBuf>,
     /// The other network's wallets in its folder, for the switch.
     pub other_wallets: usize,
-    /// TECH-mainnet-lock r2: [`Networks::other_wallets`] as read from the folder at start, for
+    /// [`Networks::other_wallets`] as read from the folder at start, for
     /// [`App::mainnet_known`]. Dev presets (`--screen welcome-other`) change `other_wallets`, never
     /// this, so a preset opens no first entry into mainnet.
     pub other_wallets_read: usize,
@@ -46,7 +46,7 @@ pub(crate) struct Switching {
     /// The window's place and size, for the new one.
     window: Option<[f32; 4]>,
     phase: Phase,
-    /// Whether the new run has ended already (review r1, Should 1): set once it is started.
+    /// Whether the new run has ended already (review): set once it is started.
     ended: Option<Ended>,
 }
 
@@ -80,7 +80,7 @@ pub(crate) fn name(network: Network) -> &'static str {
 }
 
 impl App {
-    /// TECH-mainnet-lock r1: whether mainnet was used on this computer — this run is on it, was
+    /// Whether mainnet was used on this computer — this run is on it, was
     /// started by a switch (from the other one: mainnet), or its folder has wallets.
     pub(crate) fn mainnet_known(&self) -> bool {
         evolite_core::network::current() == Network::Mainnet
@@ -94,7 +94,7 @@ impl App {
         if self.net_switch.is_some() {
             return;
         }
-        // TECH-mainnet-lock: no way into mainnet while it is locked — each way says why.
+        // No way into mainnet while it is locked — each way says why.
         if !network_choice::can_open(to) {
             return;
         }
@@ -146,7 +146,7 @@ impl App {
                 let again = network_choice::restart_args(&args, to, window);
                 match self.start_again_with(again) {
                     Ok(ended) => {
-                        // Kept once the new run is under way (review r1, P3 2): a run that did
+                        // Kept once the new run is under way (review, P3 2): a run that did
                         // not start leaves the last network as it was.
                         self.keep_last(to);
                         if let Some(s) = &mut self.net_switch {
@@ -164,7 +164,7 @@ impl App {
             }
             Phase::Started(at) => {
                 // The new run ended before it took its folder (it fell at its start): this
-                // window stays, on its network, and says so (review r1, Should 1).
+                // window stays, on its network, and says so (review).
                 let ended = self
                     .net_switch
                     .as_mut()
@@ -201,7 +201,7 @@ impl App {
     }
 
     /// Starts this program again with `args`, and a way to ask whether that run has ended; a
-    /// test keeps the command instead, its run ending when the test says (AC-T6б, review r1).
+    /// test keeps the command instead, its run ending when the test says (AC-T6б, review).
     fn start_again_with(&mut self, args: Vec<OsString>) -> std::io::Result<Ended> {
         #[cfg(test)]
         {
@@ -325,7 +325,7 @@ impl App {
             return;
         };
         let p = self.a.p;
-        // Lowercase inside a sentence and on a button (the analyst, FEAT-0037).
+        // Lowercase inside a sentence and on a button (the analyst).
         let words = format!(
             tr!(
                 "{} is already open in another evolite window. Switch to that window or go back to {}."
@@ -351,8 +351,8 @@ impl App {
         }
     }
 
-    /// The switch to `to` did not start evolite there, or that run ended at its start (review r1,
-    /// Should 1): this window stays on `here`, and says so.
+    /// The switch to `to` did not start evolite there, or that run ended at its start (review,
+    /// This window stays on `here`, and says so.
     pub(crate) fn failed_dialog(&mut self, ui: &mut egui::Ui, here: Network) {
         let Some(to) = self.switch_failed else {
             return;

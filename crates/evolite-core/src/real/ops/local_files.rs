@@ -57,7 +57,7 @@ impl Real {
             store.start_anew();
             ("started over", Ok(()))
         };
-        // Review r1, Should 1: the journal's lines kept in memory meanwhile go to the file now.
+        // The journal's lines kept in memory meanwhile go to the file now.
         if file == LocalFile::Journal && result.is_ok() {
             self.journal.keep_pending();
         }

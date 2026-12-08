@@ -13,7 +13,7 @@ const PHRASE_RUN: usize = 3;
 const WHOLE_AMOUNT: usize = 4;
 
 /// Words after which the one whole number right after is not an amount, up to so many digits:
-/// what a report needs to stay readable. A longer number is masked all the same (review r1,
+/// what a report needs to stay readable. A longer number is masked all the same (review,
 /// `code 150000`).
 const KEPT_AFTER: [(&str, usize); 14] = [
     // Codes of the system, Platform and HTTP, and ports.
@@ -361,7 +361,7 @@ mod tests {
     /// stays.
     #[test]
     fn masks_whole_amounts_after_any_word_but_one_that_keeps_short_ones() {
-        // Review r1, Must 1: each of these held an amount that went through.
+        // Each of these held an amount that went through.
         for (text, amount) in [
             ("code 150000", "150000"),
             ("error 125000000", "125000000"),

@@ -1,4 +1,4 @@
-//! FEAT-0008: amounts in the currency of «Fiat rate» on Send, in History and its card — on the
+//! Amounts in the currency of «Fiat rate» on Send, in History and its card — on the
 //! demo core, whose rate is 47.9615 USD for a DASH, fetched «now».
 
 use super::*;

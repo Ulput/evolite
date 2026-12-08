@@ -1,10 +1,10 @@
-//! FEAT-0020-resend on the screens (the analyst's AC-A1–A5, the architect's AC-T1): replacing
+//! On the screens (the analyst's AC-A1–A5, the architect's AC-T1): replacing
 //! the DashPay pair says before the password what the requests sent again will cost; the demo
 //! core sends them and writes one line; what is still owed shows on K1 and in Contacts, with
 //! «Send requests again»; a contact no request can go to is said so, with no button.
 //!
 //! Every edit of the snapshot goes through `show_wallet_edited` / `draw_edited`
-//! (TECH-kittest-snapshot-guard): the demo core's own snapshot would undo it otherwise.
+//! the demo core's own snapshot would undo it otherwise.
 
 use super::*;
 use crate::screens::Screen;

@@ -7,7 +7,7 @@
 //! A pass: every contract id page by page after the last one (`start_after`); ids not seen
 //! before are to be read. Then the latest versions of every contract read: a grown version is
 //! read again, with tokens or without, as an update may bring a token into a contract that had
-//! none (dpp `validate_update` v1; review r1, Should 1). Then the contracts to read, in batches.
+//! none (dpp `validate_update` v1; review). Then the contracts to read, in batches.
 //!
 //! A first pass (nothing known yet) reads the pages with their contracts instead (dev2-3,
 //! `ids_only: false`): the ids and the contracts in one proved answer, about half the requests.
@@ -223,7 +223,7 @@ impl<P> Cache<P> {
                 }
                 // One the proof says is not there is not asked again either: dash-sdk's proved `FetchMany`
                 // answers every id asked, `None` being a proved absence, and `crawl_step` gives only those
-                // present (part 3 review r1, answer 4).
+                // present (part 3 review, answer 4).
                 for id in ids {
                     self.to_read.remove(id);
                 }
@@ -582,7 +582,7 @@ mod tests {
         assert_eq!(versions, (1..=7).map(id).collect::<BTreeSet<Id>>());
     }
 
-    /// Review r1, Should 1: an update may bring a token into a contract that had none (dpp
+    /// An update may bring a token into a contract that had none (dpp
     /// `validate_update` v1), so a grown version is read again whether it had tokens or not.
     #[test]
     fn a_token_added_by_an_update_to_a_contract_without_tokens_is_found() {

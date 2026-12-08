@@ -1,4 +1,4 @@
-//! The contest card (FEAT-0021 N5, N5b): one claim's masternode vote — where it stands, when it
+//! The contest card (N5, N5b): one claim's masternode vote — where it stands, when it
 //! ends, the fund, every claim with its votes (this identity's marked), the votes to block and to
 //! abstain, the rule of the result and when the votes were proved. With a lost or blocked result
 //! still listed: «Claim another name» and «Hide from the list» (R-12). Every entry opens it
@@ -20,7 +20,7 @@ struct CardClicks {
 struct CardButtons {
     /// АРХ-6, AC-T12: a link to write again.
     retry: bool,
-    /// One write at a time, and none again once answered (BUG-207).
+    /// One write at a time, and none again once answered.
     can_write: bool,
     /// R-12: a lost or blocked result still listed.
     can_hide: bool,
@@ -68,7 +68,7 @@ pub(super) fn contest_card(
         .link
         .clone()
         .filter(|_| !contest.link_written && name.state.open());
-    // One write at a time, and none again once answered, until the card is closed (BUG-207).
+    // One write at a time, and none again once answered, until the card is closed.
     let can_write = state.link_flow.can_act();
     let buttons = CardButtons {
         retry: retry.is_some(),
@@ -82,12 +82,12 @@ pub(super) fn contest_card(
         .summary()
         .show(ui, a, |ui, a, part| {
             let p = a.p;
-            // BUG-249: what is agreed to when the link is written again, pinned over the password:
+            // What is agreed to when the link is written again, pinned over the password:
             // the link, and that only it is paid.
             if part == Part::Summary {
                 if retry.is_some() {
                     link_lines(ui, &p, &contest);
-                    // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+                    // FR-7: the large-spend tick with what it agrees to.
                     flow.password.summary_tick(ui, &p);
                 }
                 return false;

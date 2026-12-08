@@ -10,7 +10,7 @@ use std::sync::Arc;
 const ICONS_JSON: &str = include_str!("../../evolite-ui/assets/icons/icons.json");
 const MARK_SVG: &str = include_str!("../../evolite-ui/assets/icons/evolite-mark.svg");
 const WORDMARK_SVG: &str = include_str!("../../evolite-ui/assets/icons/evolite-wordmark.svg");
-/// The rail's sync mark (BUG-75): «e», bar and the block's home at 22 %, the moving block drawn
+/// The rail's sync mark: «e», bar and the block's home at 22 %, the moving block drawn
 /// over it; the dim one has «e» and bar at 55 %, for the system's animations off.
 const SYNC_BASE_SVG: &str =
     include_str!("../../evolite-ui/assets/icons/sync/evolite-sync-base.svg");
@@ -146,7 +146,7 @@ impl Icons {
             .fit_to_exact_size(egui::vec2(height * DASH_EVOLUTION_ASPECT, height))
     }
 
-    /// The rail's sync mark under its moving block (BUG-75): «e» and bar, at 55 % with `dim`
+    /// The rail's sync mark under its moving block: «e» and bar, at 55 % with `dim`
     /// (the system's animations off), and the block's home at 22 %. The full logo is
     /// [`Self::sync_mark`] at stage 3.
     pub fn sync_base(&mut self, dim: bool, p: &Palette, size: f32) -> Image<'static> {

@@ -609,7 +609,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// Review r1, Should 1: with several spends waiting, an answer ends its own and no other.
+    /// With several spends waiting, an answer ends its own and no other.
     #[test]
     fn an_answer_ends_its_own_spend_and_no_other() {
         let (watch, dir) = watch();

@@ -1,4 +1,4 @@
-//! FEAT-0020: an identity's keys. On Identity a small card sums them up with «Manage keys ›»
+//! An identity's keys. On Identity a small card sums them up with «Manage keys ›»
 //! (X1); K1 is their own screen — «‹ {place}» back to where it was opened from, «Keys · @x»,
 //! the table «All keys»: number, purpose in words, level, whose, state (the designer's frames
 //! K1, Y1, round 2 and 3).
@@ -79,7 +79,7 @@ pub(super) fn keys_summary(
     width: f32,
     cell: &mut RowCell,
 ) -> bool {
-    // BUG-338: the keys the wallet kept, until Platform is read in this run.
+    // The keys the wallet kept, until Platform is read in this run.
     let count = if id.read {
         id.keys.len().to_string()
     } else {
@@ -156,7 +156,7 @@ pub struct KeysState {
     /// it is being read («checking…»), else when it was read (`Ok`) or why not.
     read_for: Option<String>,
     read: Option<Result<evolite_api::Timestamp, CoreError>>,
-    /// FEAT-0020-resend R-8: «Send requests again», from the keys screen.
+    /// R-8: «Send requests again», from the keys screen.
     pub(crate) resend: Option<super::resend::ResendWindow>,
 }
 
@@ -207,7 +207,7 @@ impl KeysState {
         ));
     }
 
-    /// BUG-286, BUG-298: «Add the missing keys» for an identity with `keys`.
+    /// «Add the missing keys» for an identity with `keys`.
     pub fn open_add_missing(&mut self, keys: &[IdentityKey]) {
         self.open_change(super::key_change::KeyChange::add_missing(keys));
     }
@@ -314,7 +314,7 @@ pub fn identity_keys(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Keys
             use super::key_change::{ChangeKind, KeyChange};
             // The designer's header: «+ Add a key» and «Replace the main key», off where the
             // main key is not this wallet's (nothing could sign the change).
-            // BUG-338: and not on keys kept from before, until Platform is read (a change on
+            // And not on keys kept from before, until Platform is read (a change on
             // an old revision is refused, and pays for nothing).
             let ours = id.read
                 && id
@@ -350,10 +350,10 @@ pub fn identity_keys(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Keys
     if needs_dashpay(id) && enable_dashpay_card(ui, a, id, &me, &cx.wallet().fees) {
         state.open_enable_dashpay();
     }
-    // BUG-286, BUG-298: here always, «Not now» or not: this is where keys are added.
+    // Here always, «Not now» or not: this is where keys are added.
     match missing_keys_card(ui, a, id, cx.wallet(), false) {
         Some(MissingKeys::Add) => state.open_add_missing(&id.keys),
-        // BUG-338 r1: read again, «checking…» meanwhile.
+        // Read again, «checking…» meanwhile.
         Some(MissingKeys::ReadAgain) => state.read_for = None,
         _ => {}
     }
@@ -366,7 +366,7 @@ pub fn identity_keys(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Keys
             tr!("The keys changed: Platform has the new set."),
         );
     }
-    // FEAT-0020-resend R-5, R-6, R-8.
+    // R-5, R-6, R-8.
     if super::resend::on_keys(ui, a, &wallet) {
         state.resend = Some(super::resend::ResendWindow::new(None));
     }
@@ -410,7 +410,7 @@ pub fn identity_keys(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Keys
         }
     }
     super::key_reveal::reveal_dialog(ui, a, cx, &mut state.reveal, id, &me);
-    // BUG-184: a change the snapshot shows done after its send is said as done.
+    // A change the snapshot shows done after its send is said as done.
     if super::key_change::change_dialog(ui, a, cx, &mut state.change, id, &me) {
         state.changed = true;
     }
@@ -433,7 +433,7 @@ pub fn identity_keys(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Keys
 
 /// The identity in a sentence (K1, K7, Settings): its @name or short ID, as one person's words
 /// ([`crate::i18n::own`]) — kept whole and left to right inside Arabic, «@» before the name
-/// (the designer, AC-D9; as BUG-118, BUG-119).
+/// (the designer, AC-D9; as).
 pub fn identity_named(id: &Identity) -> String {
     let named = id
         .name()
@@ -478,7 +478,7 @@ pub fn enable_dashpay_card(
         };
         ui.add(crate::components::muted_para(&p, &why, 13.0).line_height(18.0));
         ui.horizontal(|ui| {
-            // BUG-338: a key change waits for the identity's read.
+            // A key change waits for the identity's read.
             let enable = crate::components::button_enabled(
                 ui,
                 a,
@@ -506,11 +506,11 @@ pub fn enable_dashpay_card(
 pub enum MissingKeys {
     Add,
     NotNow,
-    /// BUG-338 r1: the identity's reads failed: read it again.
+    /// The identity's reads failed: read it again.
     ReadAgain,
 }
 
-/// BUG-286, BUG-298: what `id` lacks for other wallets, when there is something and DashPay
+/// What `id` lacks for other wallets, when there is something and DashPay
 /// itself works (else K7 says it, [`needs_dashpay`]).
 pub fn missing_keys(id: &Identity) -> Vec<evolite_api::key_plan::KeyRequest> {
     if needs_dashpay(id) {
@@ -519,7 +519,7 @@ pub fn missing_keys(id: &Identity) -> Vec<evolite_api::key_plan::KeyRequest> {
     evolite_api::key_plan::missing_for_other_wallets(&id.keys)
 }
 
-/// BUG-286 r1: what is missing, by stable names (kept in the wallet's settings with «Not now»).
+/// What is missing, by stable names (kept in the wallet's settings with «Not now»).
 pub fn missing_names(
     missing: &[evolite_api::key_plan::KeyRequest],
 ) -> std::collections::BTreeSet<String> {
@@ -538,8 +538,8 @@ pub fn missing_names(
         .collect()
 }
 
-/// BUG-286, BUG-298: the warning on Contacts, Identity and the keys screen: what does not work
-/// without the keys, and «Add the missing keys · ≈ X DASH» (one update, FEAT-0020's dialog).
+/// The warning on Contacts, Identity and the keys screen: what does not work
+/// without the keys, and «Add the missing keys · ≈ X DASH» (one update, 's dialog).
 /// Credits short: the button off, with what is needed. A change the plan refuses (the main key
 /// another wallet's): why, instead of the button. `not_now`: with «Not now» (not on the keys
 /// screen). Nothing drawn when nothing is missing.
@@ -596,7 +596,7 @@ pub fn missing_keys_card(
                     tr!("Add the missing keys · ≈ {}"),
                     crate::format::amount(fee)
                 );
-                // BUG-338: not on keys kept from before — the identity is read first.
+                // Not on keys kept from before — the identity is read first.
                 let add = crate::components::button_enabled(
                     ui,
                     a,
@@ -612,7 +612,7 @@ pub fn missing_keys_card(
                     clicked = Some(MissingKeys::Add);
                 }
             }
-            // BUG-338 r1: the reads failed — the way to read again is here.
+            // The reads failed — the way to read again is here.
             if id.read_failed
                 && crate::components::button(ui, a, tr!("Try again"), ButtonKind::Ghost, None)
                     .clicked()
@@ -640,10 +640,10 @@ pub fn missing_keys_card(
     clicked
 }
 
-/// BUG-338: why a key change waits — the identity is not read from Platform in this run yet.
+/// Why a key change waits — the identity is not read from Platform in this run yet.
 fn waiting_for_the_read(id: &Identity) -> String {
     crate::i18n::t(if id.read_failed {
-        // r1: the reads failed — said, not «waiting» beside K1's error.
+        // The reads failed — said, not «waiting» beside K1's error.
         tr!("Could not read the identity from Platform: the keys shown are from before")
     } else {
         tr!("Waiting for the identity to be read from Platform: the keys shown are from before")
@@ -675,7 +675,7 @@ const COLUMNS: [f32; 5] = [0.0, 0.06, 0.5, 0.63, 0.82];
 /// The table; the key whose «⋯» was clicked, with where its «⋯» is.
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 fn key_table(
     ui: &mut Ui,
@@ -688,7 +688,7 @@ fn key_table(
     let picks = evolite_api::key_plan::dashpay_picks(keys);
     let width = ui.available_width();
     let x = |i: usize, left: f32| left + COLUMNS[i] * width;
-    // BUG-293: a cell's room, up to the next column (the last one up to «⋯»), 12 apart.
+    // A cell's room, up to the next column (the last one up to «⋯»), 12 apart.
     let room = |i: usize| match COLUMNS.get(i + 1) {
         Some(next) => (next - COLUMNS[i]) * width - 12.0,
         None => (1.0 - COLUMNS[i]) * width - 40.0,
@@ -731,7 +731,7 @@ fn key_table(
             p.text
         };
         let cy = row.center().y;
-        // BUG-293 r2: whether a cell was cut — then the row says all its words on hover.
+        // Whether a cell was cut — then the row says all its words on hover.
         let cut = std::cell::Cell::new(false);
         let text_at = |ui: &Ui, i: usize, y: f32, s: &str, font, color| {
             let (_, shortened) = crate::components::paint_text_in(
@@ -779,7 +779,7 @@ fn key_table(
                 let words = format!(tr!("disabled {}"), text::date_short(at, now));
                 let shown = crate::i18n::t(&words).into_owned();
                 let font = style(CAPTION.weight(Weight::Medium));
-                // BUG-293: the badge in its column too, cut with «…» if it must be.
+                // The badge in its column too, cut with «…» if it must be.
                 let mut job = egui::text::LayoutJob::simple_singleline(shown, font, p.muted);
                 job.wrap = egui::text::TextWrapping {
                     max_width: room(4) - 16.0,
@@ -819,7 +819,7 @@ fn key_table(
             state
         );
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &spoken));
-        // BUG-293 r2 (§8d-2): a cell cut with «…» — the row's words whole under the pointer,
+        // (§8D-2): a cell cut with «…» — the row's words whole under the pointer,
         // each under its column's head; «Whose» above all (the review).
         if cut.get() {
             let t = |s: &str| crate::i18n::t(s).into_owned();
@@ -1003,7 +1003,7 @@ fn row_menu(
 impl crate::screen_state::ScreenState for KeysState {
     #[cfg(all(test, demo_core, feature = "dev-tools"))]
     fn flows(&mut self) -> Vec<&mut dyn crate::components::spend_flow::AnyFlow> {
-        // FEAT-0020-resend: «Send requests again»'s flow too.
+        // «Send requests again»'s flow too.
         let mut flows: Vec<&mut dyn crate::components::spend_flow::AnyFlow> = Vec::new();
         if let Some(change) = &mut self.change {
             flows.push(&mut change.flow);
@@ -1039,7 +1039,7 @@ mod tests {
         }
     }
 
-    /// FEAT-0020 K1 (the designer's table): each key in words, an app's and another wallet's
+    /// K1 (the designer's table): each key in words, an app's and another wallet's
     /// with the line that matters; DashPay's bound keys named so.
     #[test]
     fn keys_are_named_by_what_they_are_for() {

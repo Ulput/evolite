@@ -1,4 +1,4 @@
-//! FEAT-0042: «Account public key (xpub)» — the warning first (R-3), then the wallet's password
+//! «Account public key (xpub)» — the warning first (R-3), then the wallet's password
 //! every time (R-6), then the key as a QR and as text with its path (R-1, R-12) and «Copy» past the
 //! clipboard's history, not wiped (R-9). The key stays until «Done», leaving the screen or the
 //! lock (R-7, R-8). Behind the advanced switch.

@@ -1,4 +1,4 @@
-//! FEAT-0039: the names suggested under «To» and «Name in DPNS» — what they offer and in what
+//! The names suggested under «To» and «Name in DPNS» — what they offer and in what
 //! order, the keys, that a choice only fills the field, and a network that does not answer.
 
 use super::*;
@@ -211,7 +211,7 @@ fn add_contact_offers_no_own_identity_and_opens_a_contact() {
 #[test]
 fn the_strangers_pictures_switch_is_under_hide_amounts_and_reaches_the_core() {
     let (_turn, mut kit) = demo_app("security", "en");
-    // FEAT-0004 FR-7 added a row above: the page is taller than the default window, and a click
+    // FR-7 added a row above: the page is taller than the default window, and a click
     // lands only on a switch in it.
     kit.set_size(egui::vec2(1024.0, 1400.0));
     kit.run_steps(3);
@@ -252,7 +252,7 @@ fn the_strangers_pictures_switch_is_under_hide_amounts_and_reaches_the_core() {
     );
 }
 
-/// BUG-268 (the customer): «To» matches a contact from the start — of its @name, or of a word of
+/// (The customer): «To» matches a contact from the start — of its @name, or of a word of
 /// its profile's name — never a letter inside a word. The demo's @alice «Alice Chen»: «@li» does
 /// not offer her (inside «alice» and «Alice»), «@che» does (the start of «Chen»), «@al» does.
 #[test]

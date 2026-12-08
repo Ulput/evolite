@@ -57,7 +57,7 @@ impl<N: Clone + PartialEq> Pacer<N> {
     /// The node to ask at `now`, the next one in turn that may be asked; it counts as asked.
     #[allow(
         clippy::indexing_slicing,
-        reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+        reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
     )]
     pub fn turn(&mut self, now: u64) -> Turn<N> {
         let n = self.nodes.len();

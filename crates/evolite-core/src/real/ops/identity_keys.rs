@@ -343,7 +343,7 @@ impl Real {
     /// read again too, and nothing is sent twice by itself.
     #[allow(
         clippy::too_many_lines,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     #[allow(
         clippy::expect_used,
@@ -364,12 +364,12 @@ impl Real {
                 tr!("The earlier change of keys may still go through: wait two minutes, then look at the keys again").into(),
             ));
         }
-        // Review condition 5: a contact request of this identity that may
+        // Condition 5: a contact request of this identity that may
         // still land would be signed with the key this change may disable.
         if self.unclear.requests_on_their_way(&identity) {
             return Err(super::resend::request_on_its_way());
         }
-        // One change of the identity at a time (the review's Should 1): two would number their
+        // One change of the identity at a time (the review's): two would number their
         // keys alike and the second be refused by Platform, with a fee.
         let Some(busy) = self.identity_busy.take() else {
             return Err(identity_busy());
@@ -581,7 +581,7 @@ pub(in crate::real) fn take_if_done(
     })
 }
 
-/// Said while another change of the identity is under way (the review's Should 1).
+/// Said while another change of the identity is under way (the review's).
 pub(in crate::real) fn identity_busy() -> CoreError {
     CoreError::NotAvailable(
         tr!("The identity is busy: wait for the current operation to end").into(),

@@ -25,7 +25,7 @@ pub(super) fn appearance(
         (ThemeChoice::System, tr!("Match the system")),
     ];
     // One height for the three: the longest name in a narrow window takes two lines
-    // (FEAT-0034 item 10), and every card grows with it.
+    // (item 10), and every card grows with it.
     let h = themes
         .iter()
         .flat_map(|(_, label)| [true, false].map(|on| theme_name(ui, label, on, w, p.text)))
@@ -151,7 +151,7 @@ pub(super) fn appearance(
     *state.toggle("nft-ask-unknown") = ask;
 }
 
-/// BUG-359: under «Ask before showing», the issuers whose pictures are drawn without asking —
+/// Under «Ask before showing», the issuers whose pictures are drawn without asking —
 /// the wallet's and the settings' («Always show from …») — each with «Remove», which takes it
 /// from both: kept in one only, it would come back from the other. None: no list.
 pub(super) fn trusted_issuers(
@@ -377,7 +377,7 @@ fn theme_card(
 }
 
 /// The foot of the welcome and unlock screens (Figma 28, 01): the network, then the language
-/// and the theme, each a link — before the password is typed (BUG-53). The language opens the
+/// the theme, each a link — before the password is typed. The language opens the
 /// same "Interface language" as Settings; the theme switches between dark and light. Both are
 /// the app's, not a wallet's: they are written to `settings.json` with no wallet open.
 pub(crate) fn language_and_theme(
@@ -393,7 +393,7 @@ pub(crate) fn language_and_theme(
     } else {
         tr!("light theme")
     };
-    // The network is at the top now, in its switch (FEAT-0037): the foot is the language and the
+    // The network is at the top now, in its switch: the foot is the language and the
     // theme.
     let _ = network;
     let font = sans(13.0, Weight::Regular);

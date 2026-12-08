@@ -1,4 +1,4 @@
-//! FEAT-0020 K1: «Keys · @x» lists every key of the identity — the acting ones by number, the
+//! K1: «Keys · @x» lists every key of the identity — the acting ones by number, the
 //! disabled ones last — with whose each is; Identity's summary and Settings → Security open it,
 //! and it goes back to where it was opened from (AC-T17).
 
@@ -81,7 +81,7 @@ fn every_key_has_a_row_and_the_disabled_one_comes_last() {
 #[test]
 fn identitys_manage_keys_opens_k1_and_goes_back() {
     let (_turn, mut kit) = demo_app("identity", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     kit.set_size(egui::vec2(1280.0, 1000.0));
     selected_identity_frame(&mut kit, Screen::Identity);
     kit.get_by_role_and_label(Role::Button, "Manage keys ›")
@@ -108,7 +108,7 @@ fn identitys_manage_keys_opens_k1_and_goes_back() {
 #[test]
 fn securitys_keys_row_opens_k1_and_goes_back_to_security() {
     let (_turn, mut kit) = demo_app("security", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     kit.set_size(egui::vec2(1280.0, 1000.0));
     selected_identity_frame(&mut kit, Screen::Settings);
     assert!(has_text(&kit, "Identity keys") || has_words(&kit, "IDENTITY KEYS"));
@@ -138,7 +138,7 @@ const WIF: &str = evolite_core::DEMO_KEY_WIF;
 const HEX: &str = evolite_core::DEMO_KEY_HEX;
 
 /// The key's value is somewhere in the tree.
-/// On screen: painted (SEC-1, BUG-228: not in the tree unless reading is on).
+/// On screen: painted (: not in the tree unless reading is on).
 fn key_on_screen(kit: &Kit) -> bool {
     painted_has(kit, WIF) || painted_has(kit, HEX)
 }
@@ -228,7 +228,7 @@ fn the_key_shows_after_i_understand_and_the_password() {
     kit.run_steps(2);
     button(&kit, "Show the key").click();
     wait_for(&mut kit, "the key", key_on_screen);
-    // On screen; not in the tree (SEC-1, BUG-228).
+    // On screen; not in the tree.
     assert!(painted_has(&kit, WIF) && painted_has(&kit, HEX));
     assert!(!has_words(&kit, WIF) && !has_words(&kit, HEX));
     for copy in ["Copy WIF", "Copy hex"] {
@@ -347,7 +347,7 @@ fn open_disable(kit: &mut Kit, id: u32) {
     kit.run_steps(3);
     button(kit, "Disable key…").click();
     kit.run_steps(3);
-    // BUG-298: key 1 is the demo's last sign-in key: its warning first (missing_keys.rs).
+    // Key 1 is the demo's last sign-in key: its warning first (missing_keys.rs).
     if kit
         .query_by_role_and_label(Role::Button, "Disable anyway")
         .is_some()
@@ -438,7 +438,7 @@ fn k1_reads_the_identity_again_on_each_visit() {
     });
 }
 
-/// K7, AC-D8, FEAT-0057 П2: an identity without keys DashPay can use gets «Add keys» on
+/// K7, AC-D8, П2: an identity without keys DashPay can use gets «Add keys» on
 /// Contacts, above the list; it opens K1 with one update that adds DashPay's pair.
 #[test]
 fn contacts_add_keys_opens_k1_with_the_pair() {
@@ -549,7 +549,7 @@ fn another_wallets_encryption_key_is_not_dashpays() {
     });
 }
 
-/// The designer's Must 1: K3's «What stops working» is said in the interface's language, here
+/// The designer's: K3's «What stops working» is said in the interface's language, here
 /// Russian for the HIGH key 1 (it stayed English behind a bullet).
 #[test]
 fn what_stops_is_translated() {
@@ -561,7 +561,7 @@ fn what_stops_is_translated() {
 }
 
 /// The designer's ar must (AC-D9): the identity's @name inside an Arabic sentence stays one
-/// left-to-right run, «@» before the name — K7's card title and K1's title (as BUG-118, BUG-119).
+/// left-to-right run, «@» before the name — K7's card title and K1's title (as).
 #[test]
 fn in_arabic_the_name_keeps_its_at_before_it() {
     let (_turn, mut kit) = demo_app("identity-keys-no-encryption", "ar");
@@ -616,7 +616,7 @@ fn set_credits(kit: &mut Kit, credits: evolite_api::Duffs) {
     );
 }
 
-/// BUG-183 AC-T4: K5 for transfers says ≈ 0.00024, K3b's pair ≈ 0.0008; with 0.0005 of
+/// AC-T4: K5 for transfers says ≈ 0.00024, K3b's pair ≈ 0.0008; with 0.0005 of
 /// credits the pair is refused before the password.
 #[test]
 fn a_key_change_says_its_fee_by_the_keys_it_adds() {
@@ -652,7 +652,7 @@ fn a_key_change_says_its_fee_by_the_keys_it_adds() {
     );
 }
 
-/// BUG-184 AC-T3: after its send the answer was «could not find out», and the snapshot shows
+/// AC-T3: after its send the answer was «could not find out», and the snapshot shows
 /// key 1 disabled: the dialog says done, not «no key 1 among the acting ones».
 #[test]
 fn a_disable_the_snapshot_shows_after_an_unclear_answer_is_done() {
@@ -675,7 +675,7 @@ fn a_disable_the_snapshot_shows_after_an_unclear_answer_is_done() {
     assert!(has_words(&kit, "The keys changed"));
 }
 
-/// BUG-184 AC-T3 (FEAT-0020 AC-T2 kept): before any send the plan's refusal is still said.
+/// AC-T3 (AC-T2 kept): before any send the plan's refusal is still said.
 #[test]
 fn before_a_send_the_plans_refusal_is_said() {
     let (_turn, mut kit) = k1("identity-keys");
@@ -691,7 +691,7 @@ fn before_a_send_the_plans_refusal_is_said() {
     );
 }
 
-/// BUG-184 AC-T4: an added key the snapshot shows after an unclear answer is done, not «it has
+/// AC-T4: an added key the snapshot shows after an unclear answer is done, not «it has
 /// one already».
 #[test]
 fn an_added_key_the_snapshot_shows_after_an_unclear_answer_is_done() {
@@ -740,7 +740,7 @@ fn answered(kit: &mut Kit, result: Result<(), evolite_api::CoreError>) {
     kit.run_steps(3);
 }
 
-/// BUG-200: once the change was sent and answered, K3, K3b, K4 and K5 offer no second change
+/// Once the change was sent and answered, K3, K3b, K4 and K5 offer no second change
 /// whatever the answer said — only «View the keys» and «Close». A plan worked out again on the
 /// new keys («−9, +10») with its button on was a second paid change one click away.
 #[test]
@@ -787,7 +787,7 @@ fn an_answered_change_offers_no_second_one() {
     assert!(none_of(&kit), "K5 offers no change after the answer");
 }
 
-/// BUG-200: a wrong password sent nothing — the form stays for the right one (R-6 kept).
+/// A wrong password sent nothing — the form stays for the right one (R-6 kept).
 #[test]
 fn a_wrong_password_is_no_send() {
     let (_turn, mut kit) = k1("identity-keys");
@@ -802,7 +802,7 @@ fn a_wrong_password_is_no_send() {
     );
 }
 
-/// SEC-11: the key window's password is counted with the unlock's. After the free tries the
+/// The key window's password is counted with the unlock's. After the free tries the
 /// warning comes, then the pause: its plate with the countdown, and «Show the key» held, saying
 /// why, as on the unlock.
 #[test]
@@ -854,7 +854,7 @@ fn wrong_passwords_in_the_key_window_pause_it_as_the_unlock_does() {
     );
 }
 
-/// Э4 (SEC-7b): a key shown hides when the window leaves; «Show» brings it back.
+/// Э4: a key shown hides when the window leaves; «Show» brings it back.
 #[test]
 fn a_shown_key_hides_when_the_window_leaves() {
     let (_turn, mut kit) = k1("identity-keys");
@@ -882,7 +882,7 @@ fn a_shown_key_hides_when_the_window_leaves() {
     assert!(key_on_screen(&kit), "back by «Show»");
 }
 
-/// SEC-11 QA: the warning before the pause comes below «Show the key», so the button stays
+/// QA: the warning before the pause comes below «Show the key», so the button stays
 /// under the pointer from the first wrong password to the warning.
 #[test]
 fn show_the_key_stays_put_as_the_warning_comes() {
@@ -923,7 +923,7 @@ fn show_the_key_stays_put_as_the_warning_comes() {
     );
 }
 
-/// BUG-293: at 1024 in Russian, an app's disabled key — «приложение @ypstage26-084» and the badge
+/// At 1024 in Russian, an app's disabled key — «приложение @ypstage26-084» and the badge
 /// «отключён …» — keeps each cell in its column: no words over others, none cut by their clip.
 #[test]
 fn a_disabled_apps_key_keeps_its_cells_apart_at_1024() {
@@ -941,7 +941,7 @@ fn a_disabled_apps_key_keeps_its_cells_apart_at_1024() {
     kit.run_steps(2);
     let wrong = super::smallest_window::text_trouble(&kit);
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    // r2 (§8d-2): «Whose» is cut in its column — the pointer over the row reads it whole, in a
+    // (§8D-2): «Whose» is cut in its column — the pointer over the row reads it whole, in a
     // hint under the column heads («Чей: …»), not there before the pointer.
     let whole = "приложение @ypstage26-084";
     let hint = |kit: &Kit| {
@@ -963,7 +963,7 @@ fn a_disabled_apps_key_keeps_its_cells_apart_at_1024() {
     assert!(seen, "the hint says «{whole}» whole");
 }
 
-/// BUG-299: «Keys · @a-very-long-name» at 1024 × 768 is not cut by the buttons: they go under it,
+/// «Keys · @a-very-long-name» at 1024 × 768 is not cut by the buttons: they go under it,
 /// and the title, smaller, ends with «…» where it must — never past the page or over a button.
 #[test]
 fn a_long_name_in_the_keys_title_is_not_cut_by_the_buttons() {
@@ -1001,7 +1001,7 @@ fn a_long_name_in_the_keys_title_is_not_cut_by_the_buttons() {
     }
 }
 
-/// BUG-289: Identity reads the identity from Platform again on each visit, as K1 does, so its
+/// Identity reads the identity from Platform again on each visit, as K1 does, so its
 /// keys card sums up the keys K1 lists — a key another wallet added included.
 #[test]
 fn identity_reads_the_identity_again_on_each_visit() {

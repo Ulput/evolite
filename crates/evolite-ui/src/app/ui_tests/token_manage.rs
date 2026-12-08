@@ -1,4 +1,4 @@
-//! FEAT-0019 T-3: the token page and its «Management» on the demo core — what is drawn and what
+//! T-3: the token page and its «Management» on the demo core — what is drawn and what
 //! is not (R-15), the group line with no button (T-3.9), the ticks of what cannot be undone
 //! (R-23), the locked settings, and the demo never pretending to act.
 
@@ -103,7 +103,7 @@ fn handing_a_rule_to_nobody_asks_for_the_tick() {
 }
 
 /// The designer's M1: the page is a screen of its own, not a window over the list — «‹ Tokens»
-/// above its name, Tokens lit; the link and Esc lead back to Tokens (BUG-169's one rule).
+/// above its name, Tokens lit; the link and Esc lead back to Tokens ('s one rule).
 #[test]
 fn the_page_is_a_screen_that_goes_back_to_tokens() {
     use crate::screens::Screen;
@@ -149,7 +149,7 @@ fn the_page_opened_directly_goes_back_to_tokens() {
     });
 }
 
-/// Must 1: the demo's limit 1 000 000.00 and 125 500.00 out — 874 500.00 more may be minted,
+/// The demo's limit 1 000 000.00 and 125 500.00 out — 874 500.00 more may be minted,
 /// a cent over and «Sign» is off, the line in red says how much is left.
 #[test]
 fn a_mint_over_the_limit_cannot_be_signed() {
@@ -176,7 +176,7 @@ fn a_mint_over_the_limit_cannot_be_signed() {
     );
 }
 
-/// Must 2: no choice of where new tokens go and no destination in the rule — no «Mint», and the
+/// No choice of where new tokens go and no destination in the rule — no «Mint», and the
 /// page says why.
 #[test]
 fn no_mint_without_a_destination() {
@@ -248,7 +248,7 @@ fn the_frozen_row_offers_destroy_beside_unfreeze() {
     }
 }
 
-/// The designer's M7 and the architect's r2: a who-window is titled «Who may mint», says «was …,
+/// The designer's M7 and the architect's: a who-window is titled «Who may mint», says «was …,
 /// becomes …» once something else is chosen, and «It is set this way already» while not.
 #[test]
 fn a_setting_says_what_it_was_and_becomes() {
@@ -324,7 +324,7 @@ fn the_names_window_edits_the_names_platform_would_take() {
     assert!(has_words(&kit, "becomes en Coffee / Coffees, ru"));
 }
 
-/// BUG-222 QA: «Check» under the frozen balances answers on the page — frozen, not frozen, not
+/// QA: «Check» under the frozen balances answers on the page — frozen, not frozen, not
 /// an identity — and an empty field gets a hint.
 #[test]
 fn the_check_answers_under_the_field() {

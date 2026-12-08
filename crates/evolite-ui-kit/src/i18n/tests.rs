@@ -173,7 +173,7 @@ fn english_and_text_without_words_stay_as_they_are() {
 
 #[test]
 fn an_arabic_word_goes_to_egui_as_it_is_written() {
-    // BUG-117: egui shapes and joins a word itself (HarfBuzz) and turns it right to left; one
+    // Egui shapes and joins a word itself (HarfBuzz) and turns it right to left; one
     // Arabic word goes to it in logical order, with its own letters, not joined forms.
     assert_eq!(visual("سلام"), "سلام");
     assert!(
@@ -244,7 +244,7 @@ fn every_catalog_covers_every_key() {
     assert!(gaps.is_empty(), "{}", gaps.join("\n"));
 }
 
-/// A value left in English is a gap the key count does not see (FEAT-0019 T-3 r2, the
+/// A value left in English is a gap the key count does not see (T-3, the
 /// designer): in every catalog a value that is its own English key, of three words or more,
 /// fails; in ru and uk so does a value without a single Cyrillic letter, of two English words or
 /// more. What is kept in English on purpose is named here.
@@ -379,7 +379,7 @@ fn a_key_followed_by_a_full_stop_is_still_translated() {
 
 #[test]
 fn a_reason_with_a_colon_and_a_full_stop_is_translated_whole() {
-    // BUG-35: "{}: {}." fitted the reason by its colon, kept both halves English and won over
+    // "{}: {}." Fitted the reason by its colon, kept both halves English and won over
     // the key itself with the full stop after it.
     let reason =
         "This is not a Dash address: a typo or an extra character — the checksum does not match";
@@ -433,7 +433,7 @@ fn a_name_inside_arabic_keeps_its_at_sign_in_front() {
     );
 }
 
-/// BUG-52: the English text (the keys) quotes with “…”, as English does; «…» is for the
+/// The English text (the keys) quotes with “…”, as English does; «…» is for the
 /// languages that use it, in their catalogs.
 #[test]
 fn english_quotes_with_curly_quotes() {
@@ -444,7 +444,7 @@ fn english_quotes_with_curly_quotes() {
     assert!(guillemets.is_empty(), "«…» in English: {guillemets:#?}");
 }
 
-/// BUG-70: an abbreviation's point ends the sentence too — «1 Min.», not «1 Min..»; a point
+/// An abbreviation's point ends the sentence too — «1 Min.», not «1 Min..»; a point
 /// after a word, or a number stays.
 #[test]
 fn an_abbreviation_at_the_end_takes_no_second_point() {
@@ -472,7 +472,7 @@ fn an_abbreviation_at_the_end_takes_no_second_point() {
     );
 }
 
-/// BUG-117: what the screen shows of `text` in the Arabic interface, left to right: the text as
+/// What the screen shows of `text` in the Arabic interface, left to right: the text as
 /// [`visual`] gives it to egui, laid out by epaint (which shapes each run of one font with
 /// HarfBuzz) in Inter with the app's Noto Sans Arabic, as `(char, x)` of each glyph by `x`.
 /// Joined forms (U+FE80…) are read as their letters.
@@ -522,7 +522,7 @@ fn app_fonts() -> egui::epaint::text::Fonts {
     Fonts::new(TextOptions::default(), defs)
 }
 
-/// BUG-119: a paragraph is broken in reading order, and only then is each line turned into
+/// A paragraph is broken in reading order, and only then is each line turned into
 /// visual order: the first line holds the first words.
 #[test]
 fn a_paragraph_is_broken_in_reading_order() {
@@ -538,7 +538,7 @@ fn a_paragraph_is_broken_in_reading_order() {
     assert_eq!(t_wrapped("Two lines", |_| true), "Two lines");
 }
 
-/// BUG-119, as epaint draws it: an Arabic paragraph wrapped into three rows reads from the top
+/// As epaint draws it: an Arabic paragraph wrapped into three rows reads from the top
 /// row's right edge — its first word rightmost there — to the last row's left edge, and the
 /// short row is the last one. egui wrapped the line already in visual order, so the paragraph's
 /// end came first, in a row of one or two words.
@@ -671,7 +671,7 @@ fn reads_right_to_left(glyphs: &[(char, f32)], word: &str) -> bool {
     xs.windows(2).all(|w| w[0] > w[1])
 }
 
-/// BUG-117: an Arabic word is drawn right to left, its first letter rightmost. egui shapes it
+/// An Arabic word is drawn right to left, its first letter rightmost. egui shapes it
 /// (HarfBuzz turns a right-to-left run around), so [`visual`] must not turn it too.
 #[test]
 fn an_arabic_word_is_drawn_from_the_right() {
@@ -685,7 +685,7 @@ fn an_arabic_word_is_drawn_from_the_right() {
     }
 }
 
-/// BUG-117: in an Arabic sentence the words follow one another from the right, each read from
+/// In an Arabic sentence the words follow one another from the right, each read from
 /// its right; a Latin word, an amount or an address inside stays left to right.
 #[test]
 fn mixed_arabic_and_latin_keep_both_directions() {
@@ -723,7 +723,7 @@ fn mixed_arabic_and_latin_keep_both_directions() {
     assert!(reads_right_to_left(&glyphs, "أرس"), "{chars:?}");
 }
 
-/// BUG-119 (design review): an @name inside Arabic is drawn as it is written, «@carol» left to
+/// (Design review): an @name inside Arabic is drawn as it is written, «@carol» left to
 /// right with its @ on the left — the neutral @ between Arabic and Latin does not take the
 /// paragraph's direction. So in the middle of a line, at its end, and as the template's own
 /// place «@{}» filled with a name a person typed (`own`).
@@ -750,7 +750,7 @@ fn an_at_name_inside_arabic_keeps_its_at_on_the_left() {
     }
 }
 
-/// BUG-125: «Core · 2 of 3 coins» in the Arabic interface reads right to left as «Core · 2 من 3
+/// «Core · 2 of 3 coins» in the Arabic interface reads right to left as «Core · 2 من 3
 /// عملات»: «Core» rightmost, as one left-to-right word, then 2, then 3. Without «Core» isolated,
 /// the bidi algorithm took «Core · 2» as one left-to-right run, and the 2 stood left of «Core».
 #[test]
@@ -793,7 +793,7 @@ fn core_in_the_coins_line_is_its_own_left_to_right_run() {
     assert!(at('3') < at('C'), "3 after «Core», to its left: {whole:?}");
 }
 
-/// BUG-125 r1, P3 1: the isolate around «Core» in ar's three coins lines is invisible in an
+/// P3 1: the isolate around «Core» in ar's three coins lines is invisible in an
 /// editor and a diff, so the catalog writes it as escapes (U+2068, U+2069); and whatever
 /// writes the catalog next, each of the three keeps it.
 #[test]
@@ -825,7 +825,7 @@ fn drawn_by_the_system(c: char) -> bool {
         | 0xFE30..=0xFE4F | 0xFF00..=0xFFEF)
 }
 
-/// BUG-151: every character of every catalog — the app's and the installer's, the English keys
+/// Every character of every catalog — the app's and the installer's, the English keys
 /// too — is in the fonts that ship with evolite or egui's own, the chain a computer without the
 /// system's Latin font has; «→» was not, and was drawn as a box there. CJK scripts aside: those
 /// come from the system's own fonts by design.
@@ -905,7 +905,7 @@ fn every_string_has_its_glyphs_in_the_fonts_that_ship() {
     );
 }
 
-/// BUG-202: no word of a recovery phrase is translated, in any language. Twelve of the 2048
+/// No word of a recovery phrase is translated, in any language. Twelve of the 2048
 /// words are words of the interface too («address», «open»…), and a phrase written down
 /// translated restores nothing. Every phrase screen draws and names its words through
 /// [`phrase_word`].
@@ -941,7 +941,7 @@ fn no_phrase_word_is_translated_in_any_language() {
     }
 }
 
-/// BUG-250 (the designer's text review, B and C): what was left English or read wrong, now in
+/// (The designer's text review, B and C): what was left English or read wrong, now in
 /// the language whole.
 mod text_review {
     use super::*;
@@ -1009,7 +1009,7 @@ mod text_review {
         );
     }
 
-    /// B5, B7 (review r1 Must), the customer's glossary of 2026-11-21: «identity» is translated
+    /// B5, B7 (review Must), the customer's glossary of 2026-11-21: «identity» is translated
     /// in every catalog (ru «личность», PD-22; uk «ідентичність», PD-23; ko «아이덴티티», never
     /// «신원»). «Asset lock» is a plain description with «(asset lock)» in Latin after it, in all
     /// 14: no transliteration, and each of its 9 texts carries the bracket. A new text that breaks
@@ -1069,7 +1069,7 @@ mod text_review {
             if matches!(lang, Lang::En) {
                 continue;
             }
-            // BUG-270: the full form in every one of the nine — «перевод в Platform (asset
+            // The full form in every one of the nine — «перевод в Platform (asset
             // lock)», never the short «перевод (asset lock)» (the customer's table, TEAM.md
             // 2026-11-22). Compared case aside: a sentence may start with it.
             let full = match lang {
@@ -1108,7 +1108,7 @@ mod text_review {
                         for v in vs.iter().filter(|v| !v.to_lowercase().contains(full)) {
                             wrong.push(format!("{}: no «{full}» in «{v}»", lang.code()));
                         }
-                        // Never a bracket inside a bracket (BUG-270: «(нужен перевод в
+                        // Never a bracket inside a bracket (: «(нужен перевод в
                         // Platform (asset lock))»).
                         for v in vs.iter().filter(|v| nested_brackets(v)) {
                             wrong.push(format!("{}: brackets in brackets in «{v}»", lang.code()));

@@ -1,4 +1,4 @@
-//! TECH-spend-flow AC-T2: every paid window's flow is in App's one list of what forgets, and
+//! AC-T2: every paid window's flow is in App's one list of what forgets, and
 //! the lock, a wallet switch and an identity switch leave each of them waiting for nothing,
 //! with no password typed.
 

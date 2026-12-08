@@ -36,7 +36,7 @@ pub(super) fn clock(text: &str) -> Option<f64> {
 /// `["M", ",", " L", ",", ""]` and `[10, 20, 30, 40]`.
 #[allow(
     clippy::indexing_slicing,
-    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
 )]
 pub(super) fn split_numbers(value: &str) -> (Vec<String>, Vec<f64>) {
     let bytes = value.as_bytes();
@@ -108,7 +108,7 @@ pub(super) fn number(n: f64) -> String {
 
 #[allow(
     clippy::indexing_slicing,
-    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
 )]
 fn join(texts: &[String], numbers: &[f64]) -> String {
     let mut out = texts[0].clone();

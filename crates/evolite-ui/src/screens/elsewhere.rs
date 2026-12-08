@@ -8,7 +8,7 @@ use crate::icons::Logo;
 use crate::theme::Weight;
 use egui::Ui;
 
-/// `switched`: this run was started by a switch to `here` from `back` (FEAT-0037): the folder is
+/// `switched`: this run was started by a switch to `here` from `back`: the folder is
 /// that network open in another window, said so (AC-A6), with a way back. True when «Back to …»
 /// was clicked.
 pub fn elsewhere(

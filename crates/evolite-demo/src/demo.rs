@@ -366,7 +366,7 @@ fn linked(mut detail: Option<Box<Detail>>, to: u64, payout: Option<u32>) -> Opti
 /// The example wallet from the Figma screens, with times relative to `t`.
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 pub fn demo_wallet(t: Timestamp) -> Wallet {
     let min = 60;
@@ -398,7 +398,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
     use ActivityKind::*;
     let mut wallet = Wallet {
         auto_backup: None,
-        // FEAT-0070: the demo's masternodes come with the UI step (preset `masternodes`).
+        // The demo's masternodes come with the UI step (preset `masternodes`).
         masternodes: Vec::new(),
         balances: Balances {
             core: 841_200_000,
@@ -1053,7 +1053,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
         // The 0,734 DASH on two addresses (credits, in the addresses' own order): «Max» and a
         // payment from both show how the fee grows with the inputs.
         platform_inputs: vec![13_400_000_000, 60_000_000_000],
-        // The first is the address Receive shows (as in QA pass 23).
+        // The first is the address Receive shows (as in).
         platform_input_addresses: vec![
             platform("qq7x4m9n2r8v5k3j6h0w4p2s8d5f7g9l3c0zq"),
             platform("qz8fexample"),

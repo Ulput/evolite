@@ -1,4 +1,4 @@
-//! FEAT-0052: the days of mixing as History and Overview put them together.
+//! The days of mixing as History and Overview put them together.
 
 use super::*;
 use chrono::{FixedOffset, Utc};
@@ -128,7 +128,7 @@ fn the_day_ends_at_local_midnight() {
         lines(&activity, &all(&activity), &Utc),
         vec![Line::Day(vec![0, 1])]
     );
-    // One with no time is none of them (BUG-47).
+    // One with no time is none of them.
     let undated = vec![line(3, ROUND, 0, 0, Proof::ChainLock), activity[0].clone()];
     assert_eq!(
         lines(&undated, &all(&undated), &Utc),
@@ -168,7 +168,7 @@ fn a_day_is_pending_while_one_is_and_sealed_only_when_all_are_checked() {
     use Proof::*;
     assert_eq!(of(&[ChainLock, Mempool, InstantLock]), Mempool);
     assert_eq!(of(&[ChainLock, Unconfirmed]), Unconfirmed);
-    // r1 Should: «Not confirmed» is the day's whichever of the two pending ones comes first.
+    // «Not confirmed» is the day's whichever of the two pending ones comes first.
     assert_eq!(of(&[Mempool, Unconfirmed]), Unconfirmed);
     assert_eq!(of(&[Unconfirmed, Sending]), Unconfirmed);
     assert_eq!(of(&[ChainLock, InstantLock, ChainLock]), ChainLock);
@@ -383,7 +383,7 @@ fn the_line_says_its_times_and_the_card_its_date() {
         "2 operations",
         "no time (BUG-47)"
     );
-    // On the Overview the day as the rows beside it say it (R-11 r2).
+    // On the Overview the day as the rows beside it say it (R-11).
     let day = of(&[at(12, 5, 0), at(10, 0, 0)]);
     let on = |d: u32, h: u32| {
         Local

@@ -154,7 +154,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Review r1 S2: a file that does not read is set aside — said, not «nothing owed» in
+    /// S2: a file that does not read is set aside — said, not «nothing owed» in
     /// silence — and nothing is written over it.
     #[test]
     fn an_unreadable_file_is_set_aside() {

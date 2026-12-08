@@ -1,4 +1,4 @@
-//! The amounts of History in the currency of «Fiat rate» (FEAT-0008, UC-3…5): under a row's
+//! The amounts of History in the currency of «Fiat rate» (UC-3…5): under a row's
 //! amount and in the card's «In currency» block. At the rate kept when the operation was seen,
 //! else at today's, said so. With «Fiat rate» off, nothing (R-1).
 
@@ -74,7 +74,7 @@ pub fn card(act: &Activity, now: DateTime<Local>) -> Option<CardLines> {
             );
             lines.push(format!("{at} · {}", per_dash(then)));
             // The word translated where the line is put together: «Now ≈ 11.99 USD» as a whole
-            // is no text of the catalogs, and stayed English (BUG-250, B2).
+            // is no text of the catalogs, and stayed English (B2).
             lines.push(format!(
                 "{} {} · {}",
                 crate::i18n::t(tr!("Now")),

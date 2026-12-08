@@ -1,14 +1,14 @@
 //! A comment explains itself: no task id in the comments of `crates/` (BUG-…, FEAT-…, SEC-…,
 //! SYNC-…, TECH-…, PV…). The cards are outside git and the public repository, so an id tells an
 //! outside reader nothing, and a comment resting on one does not say why. The id belongs in the
-//! commit and the handoff; a test's name may keep one where finding the regression needs it
+//! commit and the handoff; a test's name says the behaviour
 //! (`docs/development.md`, «Comments and task ids»). Code and strings are not looked at: only
 //! comments — Rust's `//`, `///`, `//!`, `/* */` and TOML's `#`.
 
 use std::path::{Path, PathBuf};
 
-/// Crates not cleaned yet: the interface waits for its restructuring to land.
-const NOT_YET: &[&str] = &["evolite-ui"];
+/// No crate is exempt: the interface was cleaned with the rest.
+const NOT_YET: &[&str] = &[];
 
 /// The id prefixes followed by a number, and `TECH-` followed by a name.
 const NUMBERED: [&str; 4] = ["BUG-", "FEAT-", "SEC-", "SYNC-"];
@@ -264,9 +264,8 @@ mod tests {
         assert_eq!(ids, vec!["FEAT-2", "TECH-x"]);
     }
 
-    /// The guard: no comment in `crates/` — but the crates of [`NOT_YET`] — carries a task id.
-    /// Each one found is named with its file and line. Mutant: [`NOT_YET`] empty — red (the
-    /// interface still has them).
+    /// The guard: no comment in `crates/` carries a task id. Each one found is named with its
+    /// file and line. Mutant: put an id back into a comment — red.
     #[test]
     fn no_task_id_in_the_comments_of_crates() {
         let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

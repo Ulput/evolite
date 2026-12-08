@@ -68,7 +68,7 @@ pub struct Setup {
     not_ended: bool,
     // Removal.
     delete_data: bool,
-    /// The picture cache the removal left (installer review r1, Should).
+    /// The picture cache the removal left (installer review, Should).
     cache_left: Option<std::path::PathBuf>,
     sure: bool,
     wallets: Vec<(PathBuf, Vec<FoundWallet>)>,
@@ -1350,7 +1350,7 @@ impl Setup {
                 "Without this, wallets, their history and settings stay in {} and open again if you install evolite later."
             ),
             // Both networks' folders always, each named by its network — mainnet's holds real money
-            // — and the app's common one when it is there (FEAT-0037 r1 P3 3; beta list §5а
+            // and the app's common one when it is there (P3 3; beta list §5а
             // item 10).
             &[&removal_folders(&known)],
         );
@@ -1597,7 +1597,7 @@ impl Setup {
                 let data = self.known.as_ref().map(|k| k.testnet_data().display().to_string()).unwrap_or_default();
                 let text = removed_summary(self.delete_data && self.sure, self.cache_left.is_some(), &data);
                 ui.add(crate::para::para(&text, 13.0, Weight::Regular, p.muted));
-                // Installer review r1, Should: the person chose to delete everything, and the
+                // Installer review, Should: the person chose to delete everything, and the
                 // cache holds contacts' avatars and NFT pictures — said, with where it is. Without
                 // the tick, nothing more is said.
                 if self.delete_data
@@ -1857,7 +1857,7 @@ pub(super) fn removal_folders(known: &plan::Known) -> String {
     folders.join(", ")
 }
 
-/// What the last screen says was removed (installer review r1): the wallet data only when it went
+/// What the last screen says was removed (installer review): the wallet data only when it went
 /// (`data_gone`); the picture cache only when it went too — a cache left (`cache_left`, named on
 /// the line under this one) is never called removed, and then nothing is «all» either.
 pub(super) fn removed_summary(data_gone: bool, cache_left: bool, data: &str) -> String {

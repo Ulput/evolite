@@ -1,13 +1,13 @@
-//! W4 «Collection» (FEAT-0038 UC-4): the collection's name, its kind and id, «About the
+//! W4 «Collection» (UC-4): the collection's name, its kind and id, «About the
 //! collection» and «New model», and its models as tiles on the grid of the Collection
-//! (BUG-188: 164 wide, 12 apart, the picture 148): name, «issued {m} of {n}», «you have {k}».
+//! (: 164 wide, 12 apart, the picture 148): name, «issued {m} of {n}», «you have {k}».
 //! The numbers are the core's proved counts ([`WorkshopAsk::Counts`]), «—» until they come.
 
 use super::*;
 use crate::components::{Dialog, Part, kv_row_fit, muted_txt};
 use evolite_api::workshop::{Count, Model};
 
-/// The tile's width and gap, and the picture's side (BUG-188).
+/// The tile's width and gap, and the picture's side.
 const TILE: f32 = 164.0;
 const GAP: f32 = 12.0;
 const PICTURE: f32 = 148.0;
@@ -72,7 +72,7 @@ pub(super) fn page(
         return;
     }
     let who = super::super::tokens::shown_name(cx.wallet());
-    // BUG-258: the tags and «id · by» go on to the next line at the medium window.
+    // The tags and «id · by» go on to the next line at the medium window.
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         for tag in kind_tags(&c) {
@@ -190,7 +190,7 @@ fn model_tile(
         );
     } else {
         let mut send = |c: Command| cx.send(c);
-        // BUG-282: the identity's own collection's model.
+        // The identity's own collection's model.
         art.paint(ui, &p, &m.art, picture, crate::art::Consent::Own, &mut send);
     }
     let issued = counts
@@ -231,7 +231,7 @@ fn model_tile(
         );
         y += size + 6.0;
     }
-    // BUG-270: the person's own words, never translated.
+    // The person's own words, never translated.
     crate::components::named(
         &resp,
         egui::WidgetType::Button,

@@ -12,14 +12,14 @@ pool = ["platform-wallet/shielded", "platform-wallet-storage/shielded"]
 # What this crate's own tests have, for the core's tests: counters of what the chain did, the
 # `Chain::open_store_only` start, the live tests' `.env.test.local`. Never in the app.
 test-support = []
-# QA's deterministic interruptions (`--stop-after asset-lock`, BUG-160): the address funding's
+# QA's deterministic interruptions (`--stop-after asset-lock`): the address funding's
 # lock alone. Only through evolite-ui's `dev-tools`; never in the app QA does not build.
 dev-stops = []
 
 [dependencies]
 evolite-api = { path = "../evolite-api" }
 evolite-coinjoin = { path = "../evolite-coinjoin" }
-# FEAT-0044: signed messages in base64, our own word rather than platform-wallet's.
+# Signed messages in base64, our own word rather than platform-wallet's.
 dashcore = { workspace = true, features = ["base64"] }
 evolite-common = { path = "../evolite-common" }
 evolite-local = { path = "../evolite-local" }
@@ -54,7 +54,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["sync", "macros", "rt-multi-thread", "time", "net"] }
 sha2 = { version = "0.10", default-features = false }
 miniz_oxide = "0.8"
-# A model's SVG read as XML before it is written (FEAT-0038 series r1): already in the tree
+# A model's SVG read as XML before it is written: already in the tree
 # through usvg (evolite-render, the app's), nothing new.
 roxmltree = "0.20"
 
@@ -72,6 +72,6 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 workspace = true
 
 [package.metadata.cargo-machete]
-# Named only to turn on its `base64` feature for key-wallet's and dpp's dashcore (FEAT-0044);
+# Named only to turn on its `base64` feature for key-wallet's and dpp's dashcore;
 # our code reaches it through `key_wallet::dashcore` / `dpp::dashcore`.
 ignored = ["dashcore"]

@@ -1,4 +1,4 @@
-//! Suggestions under a field where another person's @name is typed (FEAT-0039, frames N1–N5):
+//! Suggestions under a field where another person's @name is typed (frames N1–N5):
 //! up to five names — the exact one, contacts, one's own identities, the network's — in a list
 //! laid over what is below the field. Choosing a row only fills the field: the name is then
 //! checked as if typed (`ResolveName`), nothing is paid or sent from here.
@@ -458,7 +458,7 @@ impl NameSuggest {
         };
         ui.painter().galley(pos2(left, name_y), name, p.text);
         if let Some(display) = display {
-            // BUG-268: the word that matched SemiBold, so it is seen why the row is here.
+            // The word that matched SemiBold, so it is seen why the row is here.
             let job = display_job(display, row.display_matched, p.muted, right - left);
             let galley = ui.painter().layout_job(job);
             ui.painter()
@@ -489,7 +489,7 @@ fn row_id(field: egui::Id, i: usize) -> egui::Id {
 }
 
 /// The profile's name under the @name, its `matched` characters (from, how many) SemiBold: the
-/// start of the word that matched (BUG-268). One line, cut with «…» at `width`.
+/// start of the word that matched. One line, cut with «…» at `width`.
 fn display_job(
     display: &str,
     matched: Option<(usize, usize)>,

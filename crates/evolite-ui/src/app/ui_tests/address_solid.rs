@@ -1,4 +1,4 @@
-//! FEAT-0035: the address in «Check the payment» without spaces; a look-alike's differences said
+//! The address in «Check the payment» without spaces; a look-alike's differences said
 //! in words; the address whole at 800×600 and in Arabic.
 
 use super::*;
@@ -66,7 +66,7 @@ fn a_lookalike_is_said_in_words() {
     assert!(said.ends_with("9–11"), "{said}");
 }
 
-/// r1 Should 1: in Arabic a screen reader gets the warning in reading order — the catalog's
+/// In Arabic a screen reader gets the warning in reading order — the catalog's
 /// translation with the earlier address in it, not the text as drawn right to left.
 #[test]
 fn a_lookalike_is_said_in_reading_order_in_arabic() {

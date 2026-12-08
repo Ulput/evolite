@@ -466,7 +466,7 @@ struct Parked {
     fund_resume_failed: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
 }
 
-/// FEAT-0070: what the masternodes were read at: the masternode list's height and the stored
+/// What the masternodes were read at: the masternode list's height and the stored
 /// history's length.
 type MasternodesKey = (Option<u32>, usize);
 
@@ -482,7 +482,7 @@ struct Real {
     /// Read from the files with each new `Real`, so a switch of wallets starts it afresh: the
     /// monotonic clock of the last wrong passwords (R-31, a recommendation, not an AC) is lost
     /// then, and a clock set forward after a switch ends a pause early, as after a restart
-    /// (review r1, should 2). The counts and ends on the disk stay.
+    /// (review). The counts and ends on the disk stay.
     attempts: attempts::Attempts,
     /// How the pending phrase came (new, typed, from DashPay): kept in the index on create.
     pending_origin: wallets::Origin,
@@ -563,7 +563,7 @@ struct Real {
     fiat: Arc<std::sync::Mutex<Option<FiatRate>>>,
     fiat_task: Option<tokio::task::JoinHandle<()>>,
     /// Р1: what the last good update check learnt, the task checking, and whether a wallet was
-    /// open in this run (the first request waits for it, review r1).
+    /// open in this run (the first request waits for it, review).
     update: Arc<std::sync::Mutex<Option<evolite_api::UpdateInfo>>>,
     update_task: Option<tokio::task::JoinHandle<()>>,
     wallet_opened: Arc<std::sync::atomic::AtomicBool>,
@@ -573,10 +573,10 @@ struct Real {
     disk: Option<(tokio::time::Instant, u64)>,
     /// The Core and DAPI nodes, and when they were asked.
     nodes: Option<(tokio::time::Instant, Vec<NodeInfo>, Vec<NodeInfo>)>,
-    /// FEAT-0070: the wallet's masternodes, read again when the masternode list's height or the
+    /// The wallet's masternodes, read again when the masternode list's height or the
     /// stored history moves (`(list height, stored records)`).
     masternodes: Option<(MasternodesKey, Vec<evolite_api::Masternode>)>,
-    /// FEAT-0071: Dash Core v24 seen active by checked data this run.
+    /// Dash Core v24 seen active by checked data this run.
     core_v24: bool,
     /// When payments still out of a block were first seen, kept between runs.
     mempool: mempool::MempoolSeen,
@@ -751,7 +751,7 @@ struct Real {
     fund_resume_failed: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
     /// When the next pass is due; `None`: as soon as the identities are known.
     history_next: Option<std::time::Instant>,
-    /// FEAT-0067: the withdrawals on their way the journal of diag last heard of.
+    /// The withdrawals on their way the journal of diag last heard of.
     withdrawals_said: usize,
     /// Addresses of contacts' keys already paid: never paid again, after a restart too.
     contact_paid: Arc<contact_addresses::ContactAddresses>,
@@ -860,11 +860,11 @@ const POOL_PROOF_SECS: f32 = 30.0;
 
 /// How often Platform is read back into the journal while a wallet is open.
 const HISTORY_EVERY: Duration = Duration::from_secs(10 * 60);
-/// FEAT-0067 R-3: how often while a withdrawal of an identity is on its way to Core. A read
+/// R-3: how often while a withdrawal of an identity is on its way to Core. A read
 /// from the marks brings only the documents that changed: cheap.
 const WITHDRAWAL_EVERY: Duration = Duration::from_secs(60);
 
-/// FEAT-0067: whether a withdrawal line is still on its way — not read from Platform yet (just
+/// Whether a withdrawal line is still on its way — not read from Platform yet (just
 /// sent), queued, pooled, signed, or expired and being signed again. Only `Complete` and
 /// `Failed` are final (`identity_withdrawals.rs`: «An expired withdrawal is not final»).
 fn withdrawal_on_its_way(line: &journal::Entry) -> bool {
@@ -875,7 +875,7 @@ fn withdrawal_on_its_way(line: &journal::Entry) -> bool {
         )
 }
 
-/// FEAT-0067 R-3: the pause before the next pass of the Platform history — a minute while a
+/// R-3: the pause before the next pass of the Platform history — a minute while a
 /// withdrawal is on its way, else [`HISTORY_EVERY`].
 fn history_every(lines: &[journal::Entry]) -> Duration {
     if lines.iter().any(withdrawal_on_its_way) {

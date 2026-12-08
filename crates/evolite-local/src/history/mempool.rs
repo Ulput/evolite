@@ -15,8 +15,7 @@ pub const STALE_AFTER: u32 = 12;
 
 /// The same by the clock (a block is 2,5 minutes), only before the chain has a height and for
 /// a sighting kept with none. Once both heights are known the chain decides, not this
-/// machine's clock: half an hour between two blocks is not a dropped payment (review r1
-/// should 2).
+/// machine's clock: half an hour between two blocks is not a dropped payment (review).
 const STALE_SECS: Timestamp = STALE_AFTER as Timestamp * 150;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -115,7 +114,7 @@ impl MempoolSeen {
     /// in a block by now. An InstantSend payment is out of a block too until a block takes it:
     /// its time stays when it was seen (forgotten at its lock, it was "now" again at
     /// every snapshot and stood above newer payments). One that left the history is forgotten
-    /// too (review r1 should 2: the file does not grow for ever) — but not while the history
+    /// too (review: the file does not grow for ever) — but not while the history
     /// has no Core transaction at all: the chain is starting again and has not read them yet
     /// (forgotten then, it was "just now" again after every restart).
     ///
@@ -408,7 +407,7 @@ mod tests {
     /// A stale line of an earlier run is left out while its rescan can still say —
     /// before the sync is done, or while the rescan asked is owed for it — and until that
     /// rescan has run to its end; one that went stale in this run is not, nor one of an earlier
-    /// run still pending (review r1 P3 3).
+    /// run still pending (review P3 3).
     #[test]
     fn a_stale_line_of_an_earlier_run_waits_for_its_rescan() {
         let dir = std::env::temp_dir().join(format!("evolite-mempool-82c-{}", std::process::id()));
@@ -461,7 +460,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// Review r1 should 2: with both heights known only the heights count — a payment of this
+    /// With both heights known only the heights count — a payment of this
     /// run waiting more than half an hour for a slow block is still pending.
     #[test]
     fn with_a_height_the_clock_does_not_count() {

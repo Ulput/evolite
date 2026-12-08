@@ -1,4 +1,4 @@
-//! W5 «New model» (FEAT-0038 UC-5, UC-5a, R-21, R-22), its review and the issue's steps (W6).
+//! W5 «New model» (UC-5, UC-5a, R-21, R-22), its review and the issue's steps (W6).
 //!
 //! The picture is chosen from a file and never decoded here: the core takes its metadata out,
 //! weighs it against the room of this very write (it depends on the name and description) and
@@ -65,9 +65,9 @@ pub struct ModelForm {
     asked: Option<(NewModel, u32)>,
     changed_at: f64,
     plan: Option<((NewModel, u32), Result<SeriesPlan, CoreError>)>,
-    /// BUG-266: when a «not synced» plan was first seen; it is asked again.
+    /// When a «not synced» plan was first seen; it is asked again.
     not_synced: evolite_api::retry::Retry,
-    /// W7 r2: the sync's stage when the form last looked.
+    /// W7: the sync's stage when the form last looked.
     sync_seen: Option<evolite_api::SyncStage>,
     review: bool,
     pub(crate) flow: SpendFlow<Signed>,
@@ -250,7 +250,7 @@ fn sniffed(bytes: &[u8]) -> Option<&'static str> {
 }
 
 /// A name whose extension says another type than the bytes (W5: «This is not PNG, though the
-/// file is named .png»): what the name claims, and the extension.
+/// file is named.png»): what the name claims, and the extension.
 fn mismatch(name: &str, bytes: &[u8]) -> Option<(&'static str, String)> {
     let ext = name.rsplit_once('.')?.1.to_lowercase();
     let claimed = match ext.as_str() {
@@ -269,7 +269,7 @@ fn mismatch(name: &str, bytes: &[u8]) -> Option<(&'static str, String)> {
 fn pick(ctx: &egui::Context) -> Receiver<Option<Chosen>> {
     let (tx, rx) = channel();
     let ctx = ctx.clone();
-    // BUG-344: the window the dialog belongs to, taken on the frame (it is in front now): without
+    // The window the dialog belongs to, taken on the frame (it is in front now): without
     // it Windows opened the dialog behind evolite or off the screen.
     let parent = crate::qr_scan::Parent::now();
     let _ = std::thread::Builder::new()
@@ -400,7 +400,7 @@ pub(super) fn page(
     let held_credits = form.flow.credits(crate::components::Credits::of(&wallet));
     take_picked(form);
     let now = ui.input(|i| i.time);
-    // BUG-266: «wait for the sync» is not the last word: asked again a moment later.
+    // «Wait for the sync» is not the last word: asked again a moment later.
     let answer = super::not_synced(form.planned());
     let moved = super::sync_moved(&mut form.sync_seen, cx.snap.sync.stage);
     if super::retry_not_synced(ui, now, answer, moved, &mut form.not_synced) {
@@ -466,7 +466,7 @@ pub(super) fn page(
         );
         fields(ui, a, form, now);
     };
-    // BUG-272: a model to plan, not planned yet.
+    // A model to plan, not planned yet.
     let counting = form.draft().is_some() && form.mismatch.is_none() && planned.is_none();
     let mut right = |ui: &mut Ui, a: &mut Assets, form: &ModelForm| {
         summary(
@@ -682,7 +682,7 @@ fn picture_card(
 /// does not fit at all, its line.
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 fn fit_offer(
     ui: &mut Ui,
@@ -789,7 +789,7 @@ fn fit_offer(
             );
             return;
         }
-        // Batch 65: the time ran out, not the room — the picture may fit on another try, so
+        // the time ran out, not the room — the picture may fit on another try, so
         // «Make a smaller copy» stays below.
         Some(Err(CoreError::Failed(why))) if why == OUT_OF_TIME => {
             super::super::tokens::para(
@@ -985,7 +985,7 @@ fn summary(
     let p = a.p;
     let width = ui.available_width();
     let value = crate::theme::mono(13.0, Weight::Medium);
-    // BUG-259: the estimates carry their margin — «at most».
+    // The estimates carry their margin — «at most».
     let about = |d: Option<Duffs>| super::at_most(d, counting);
     let model_fee = plan.and_then(|p| p.model.as_ref()).map(|m| m.fee);
     // The copies: what the total holds besides the model (the first copy costs more).
@@ -1003,7 +1003,7 @@ fn summary(
             value.clone(),
         );
         kv_row_fit(ui, &p, tr!("Model"), &about(model_fee), value.clone());
-        // BUG-343: no copies issued now — no row of «0 copies · 0.0000».
+        // No copies issued now — no row of «0 copies · 0.0000».
         if mint > 0 {
             kv_row_fit(
                 ui,
@@ -1015,7 +1015,7 @@ fn summary(
         }
         crate::components::divider(ui, &p);
         kv_row_fit(ui, &p, tr!("Total"), &about(total), value.clone());
-        // FEAT-0057 П3 (R-3.1): the one line «Credits: now › after» for the whole series.
+        // П3 (R-3.1): the one line «Credits: now › after» for the whole series.
         crate::components::credits_after(
             ui,
             a,
@@ -1035,7 +1035,7 @@ fn summary(
                 crate::text::plural(mint + 1, tr!("record"), tr!("records"))
             )
         } else {
-            // BUG-343: the model alone — not «the model and 0 copies».
+            // The model alone — not «the model and 0 copies».
             tr!("You sign once: evolite writes the model — 1 record on the network.").to_owned()
         };
         super::super::tokens::para(ui, &once, 12.0, p.muted, None);
@@ -1082,9 +1082,9 @@ fn review(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ModelForm, view:
         mint,
         fee_max: plan.total,
     };
-    // FEAT-0004 FR-7: the large spend's tick from the start, in the summary.
+    // FR-7: the large spend's tick from the start, in the summary.
     form.flow.password.watch(Some(&op));
-    // BUG-249: what is signed — the model, its copies, the total, that the picture stays — is
+    // What is signed — the model, its copies, the total, that the picture stays — is
     // pinned over the password.
     let closed = Dialog::titled("workshop-check-model", "nft", tr!("Check the model"), 480.0)
         .summary()
@@ -1097,7 +1097,7 @@ fn review(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ModelForm, view:
                     ui,
                     &p,
                     tr!("Total"),
-                    // BUG-343: the margin's estimate, as in the form — «at most».
+                    // The margin's estimate, as in the form — «at most».
                     &super::at_most(Some(plan.total), false),
                     value.clone(),
                 );
@@ -1218,7 +1218,7 @@ fn issuing(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut WorkshopState,
                     None => ("pending", p.muted),
                 };
                 ui.add(a.icons.icon(icon, color, &p, 16.0));
-                // BUG-258: wraps beside its icon at the medium window.
+                // Wraps beside its icon at the medium window.
                 ui.add(crate::components::text_para(&p, words, 14.0));
             });
         };

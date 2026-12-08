@@ -387,7 +387,7 @@ impl Chain {
             .iter()
             .filter_map(|d| gift_of(d, contract_id, &profile.instance, owner_id))
             .collect();
-        // Which model each given copy is of: read once, kept — a copy's model never changes.
+        // Which model each given copy is of read once, kept — a copy's model never changes.
         let unread: Vec<Identifier> = {
             let kept = self
                 .instance_models

@@ -1,4 +1,4 @@
-//! FEAT-0045: «Backup file» on Settings › Backup, on the demo core (which «saves» in memory).
+//! «Backup file» on Settings › Backup, on the demo core (which «saves» in memory).
 
 use super::*;
 use evolite_api::{Command, NoteText};
@@ -39,7 +39,7 @@ fn note(kit: &mut Kit, key: &str, text: &str) {
     });
 }
 
-/// FEAT-0045 step 2 (the customer, plain-language Q7): the backup file is for every user —
+/// Step 2 (the customer, plain-language Q7): the backup file is for every user —
 /// in the «Simple» mode too.
 #[test]
 fn the_backup_file_is_for_every_user() {

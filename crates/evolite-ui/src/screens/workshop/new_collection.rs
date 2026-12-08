@@ -1,4 +1,4 @@
-//! W2 «New NFT collection», its review W3 and the steps after signing (FEAT-0038 UC-4,
+//! W2 «New NFT collection», its review W3 and the steps after signing (UC-4,
 //! AC-A4, AC-A16): the name (the contract's description, 3–100 characters, no link), «Belongs
 //! to a contract» (optional), the rules the standard guarantees (nothing to choose), and the
 //! summary with the fee checked by the core before the password ([`Command::CheckContract`]).
@@ -33,9 +33,9 @@ pub struct NewCollection {
     changed_at: f64,
     /// The core's check of the draft it names.
     check: Option<(ContractDraft, Result<ContractCheck, CoreError>)>,
-    /// BUG-266: when a «not synced» check was first seen; it is asked again.
+    /// When a «not synced» check was first seen; it is asked again.
     not_synced: evolite_api::retry::Retry,
-    /// W7 r2: the sync's stage when the form last looked.
+    /// W7: the sync's stage when the form last looked.
     sync_seen: Option<evolite_api::SyncStage>,
     /// W3 open.
     review: bool,
@@ -194,7 +194,7 @@ fn refusal_words(r: &ContractRefusal, who: &str) -> String {
         ContractRefusal::MainContractMissing => {
             tr!("There is no contract with this id on Dash Platform.").into()
         }
-        // BUG-342 (BUG-323's words): which contract, and «newer» only when Platform's answer came
+        // ('S words): which contract, and «newer» only when Platform's answer came
         // and was not taken; «Details» has the answer.
         ContractRefusal::MainContractUnread { id, undecoded, .. } => {
             let id = crate::i18n::own(id);
@@ -250,7 +250,7 @@ pub(super) fn page(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Worksh
     // Ask the core again once the form rests on a draft it has not checked.
     let draft = form.draft();
     let fits = name_problem(&form.name).is_none();
-    // BUG-266: «wait for the sync» is not the last word: asked again a moment later.
+    // «Wait for the sync» is not the last word: asked again a moment later.
     let answer = super::not_synced(form.checked());
     let moved = super::sync_moved(&mut form.sync_seen, cx.snap.sync.stage);
     if super::retry_not_synced(ui, now, answer, moved, &mut form.not_synced) {
@@ -297,7 +297,7 @@ pub(super) fn page(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Worksh
             },
         },
     };
-    // BUG-342: what Platform answered when «Belongs to a contract» did not read.
+    // What Platform answered when «Belongs to a contract» did not read.
     let details: Option<String> = checked
         .as_ref()
         .and_then(|c| c.as_ref().ok())
@@ -311,7 +311,7 @@ pub(super) fn page(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Worksh
     let left = |ui: &mut Ui, a: &mut Assets, form: &mut NewCollection| {
         form_card(ui, a, form, now, checked.as_ref());
     };
-    // BUG-272: asked (or about to be) and not answered yet.
+    // Asked (or about to be) and not answered yet.
     let counting = fits && checked.is_none();
     let mut right = |ui: &mut Ui, a: &mut Assets| {
         summary(
@@ -504,7 +504,7 @@ fn rules(ui: &mut Ui, a: &mut Assets) {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     ui.add(a.icons.icon("check", p.muted, &p, 14.0));
-                    // BUG-258: a long rule wraps, not widens the column.
+                    // A long rule wraps, not widens the column.
                     ui.add(crate::components::text_para(&p, rule, 13.0));
                 });
             }
@@ -545,7 +545,7 @@ fn summary(
     let p = a.p;
     let width = ui.available_width();
     let value = crate::theme::mono(13.0, Weight::Medium);
-    // BUG-259 r1: the «About» document's estimate carries its margin (MINT_FIRST) — then the
+    // The «About» document's estimate carries its margin (MINT_FIRST) — then the
     // total is «at most»; the registration alone is the network's own count, «≈».
     let padded = fee.is_some_and(|f| f.about > 0);
     let about = |d: Option<Duffs>| {
@@ -563,7 +563,7 @@ fn summary(
         crate::components::divider(ui, &p);
         let total = fee.map(|f| f.total());
         kv_row_fit(ui, &p, tr!("Collection registration"), &about(total), value.clone());
-        // FEAT-0057 П3 (R-3.1): the one line «Credits: now › after» for the registration.
+        // П3 (R-3.1): the one line «Credits: now › after» for the registration.
         crate::components::credits_after(
             ui,
             a,
@@ -634,9 +634,9 @@ fn review(
         draft: draft.clone(),
         fee_max: fee.total(),
     };
-    // FEAT-0004 FR-7: the large spend's tick is shown from the start, in the summary.
+    // FR-7: the large spend's tick is shown from the start, in the summary.
     form.flow.password.watch(Some(&op));
-    // BUG-249 (W0–W4 r2 Must 2): a spend of 10+ DASH: its summary — the fee, the credits after,
+    // (W0–W4): a spend of 10+ DASH: its summary — the fee, the credits after,
     // that it cannot be undone, the tick — pinned over the password, read before the button.
     let shell = Dialog::titled(
         "workshop-check-collection",
@@ -771,7 +771,7 @@ fn steps(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut WorkshopState) {
     };
     let result = form.flow.result().cloned();
     let registered = form.registered.clone();
-    // «About the collection» not written, or not known (its answer lost, r1 Should 3): the
+    // «About the collection» not written, or not known (its answer lost): the
     // collection is made either way; `true` — not known.
     let about_failed = match &result {
         Some(Err(CoreError::Failed(why))) if registered.is_some() => {

@@ -1,4 +1,4 @@
-//! FEAT-0020 R-10: one private key of the identity, by the password (the designer's K6, K6b).
+//! R-10: one private key of the identity, by the password (the designer's K6, K6b).
 //! Step 1: what the key gives, «I understand», the password. Step 2: WIF and hex, each with
 //! «Copy» (`copy_secret` only), hidden 2 minutes after the last action, at once on a lock, on
 //! leaving K1 and when the dialog closes. The window is kept out of captures while it shows.
@@ -26,11 +26,11 @@ pub struct Reveal {
     pub(crate) shown: Option<RevealedKey>,
     /// The last action while it is shown.
     pub(crate) touched: Option<Instant>,
-    /// SEC-1 (BUG-228): «read the words to a screen reader», for one showing.
+    /// «Read the words to a screen reader», for one showing.
     pub(crate) reading: crate::secret_words::Reading,
-    /// Э4 (SEC-7b): the key shown was hidden when the window left; «Show» brings it back.
+    /// Э4: the key shown was hidden when the window left; «Show» brings it back.
     pub(crate) hidden: bool,
-    /// SEC-11: the wallet's pause after wrong passwords, counted down as the unlock does.
+    /// The wallet's pause after wrong passwords, counted down as the unlock does.
     pub(crate) cut: crate::screens::pause::Cut,
 }
 
@@ -160,7 +160,7 @@ fn shown_body(
         Network::Testnet => tr!("testnet · compressed key"),
         Network::Mainnet => tr!("mainnet · compressed key"),
     };
-    // Э4 (SEC-7b): the window left, the key hides; «Show» brings it back.
+    // Э4: the window left, the key hides; «Show» brings it back.
     if crate::secret_words::window_left(ui.ctx()) {
         r.hidden = true;
     }
@@ -168,7 +168,7 @@ fn shown_body(
     if hidden {
         r.reading.off();
     }
-    // SEC-1 (BUG-228): the key reaches the tree only with reading on.
+    // The key reaches the tree only with reading on.
     let read = !hidden && r.reading.showing(ui.ctx());
     let reader = crate::secret_words::screen_reader_running();
     if reader {
@@ -200,7 +200,7 @@ fn shown_body(
 }
 
 /// One form of the key: its name, the note, «Copy», and the value — dots when hidden, in the
-/// tree only with reading on (SEC-1).
+/// tree only with reading on.
 fn key_form(
     ui: &mut Ui,
     a: &mut Assets,
@@ -229,7 +229,7 @@ fn key_form(
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             // Read whole, left to right in every language; in the tree only
-            // with reading on (SEC-1).
+            // with reading on.
             if hidden {
                 ui.label(text("••••••••", SMALL, p.muted));
             } else if read {
@@ -240,7 +240,7 @@ fn key_form(
                             .color(p.text),
                     )
                     .wrap_mode(egui::TextWrapMode::Wrap)
-                    // No Ctrl+C past `copy_secret` (BUG-228 r1 M1, SEC-2 B2).
+                    // No Ctrl+C past `copy_secret` (M1, B2).
                     .selectable(false),
                 );
             } else {
@@ -266,7 +266,7 @@ fn ask_dialog(
 ) -> bool {
     let title = format!(tr!("Show the private key {}"), key.id);
     let (purpose, _) = super::keys::key_words(key);
-    // SEC-11: the open wallet's password is counted with the unlock's; its pause is
+    // The open wallet's password is counted with the unlock's; its pause is
     // shown and holds the button here too.
     let now = cx.now;
     let gate = secret_password::Gate::of(
@@ -312,7 +312,7 @@ fn password_footer(
             r.refused = None;
         }
         // Not available is no fault of the password: said in grey above the
-        // lines every password before a secret has (SEC-11).
+        // lines every password before a secret has.
         if let Some(CoreError::NotAvailable(why)) = &r.refused {
             ui.label(text(why, SMALL, p.muted));
         }
@@ -323,7 +323,7 @@ fn password_footer(
             Some(e) => Some(crate::text::failed(tr!("It did not work"), e)),
         };
         // The error above the button, the warning and the pause below it:
-        // «Show the key» stays where it is as they come (SEC-11 QA).
+        // «Show the key» stays where it is as they come (QA).
         secret_password::error_line(ui, a, error.as_deref());
     });
     button_row(ui, |ui| {

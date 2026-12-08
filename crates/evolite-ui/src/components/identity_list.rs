@@ -1,9 +1,9 @@
-//! FEAT-0057 П1: «Work as» as a button and a list with search, from five identities on — on
-//! Identity, Tokens, the Workshop and the Collection's filter (one picker, BUG-265; BUG-310 is
+//! П1: «Work as» as a button and a list with search, from five identities on — on
+//! Identity, Tokens, the Workshop and the Collection's filter (one picker,; is
 //! closed by it). Up to four, the chips of [`super::identity_picker`] as before (R-1.1).
 //!
 //! The button: a 34 px pill as the chips — the shown identity's avatar 24, its name shortened in
-//! the middle (FEAT-0051 R-5), «▾»; «{n} identities» muted on its right (R-1.7). The list: the
+//! the middle (R-5), «▾»; «{n} identities» muted on its right (R-1.7). The list: the
 //! wallet menu's style, 440 wide and never wider than the window: «Name or id» focused, «WALLET
 //! IDENTITIES · {n}», rows of 48 — the name, then the credits in mono and the state in a word
 //! (R-1.2, R-1.3) — the chosen one raised with an amber ✓, «{n} more · scroll or search» while
@@ -70,7 +70,7 @@ pub fn read_all_asked_id() -> egui::Id {
     egui::Id::new("identity-list-read-all-credits")
 }
 
-/// R-1.2: the state of an identity in a word, by its keys — the same rule as BUG-286/298's.
+/// R-1.2: the state of an identity in a word, by its keys — the same rule as /298's.
 /// The word and whether it is said in amber (a key the person can add).
 pub fn state_words(choice: &IdentityChoice) -> (&'static str, bool) {
     match choice.ready {
@@ -144,7 +144,7 @@ pub(super) fn identity_list(
     );
     let mut button_rect = Rect::NOTHING;
     let mut button_id = None;
-    // BUG-340: the words on the right on the row only when they fit beside the smallest button;
+    // The words on the right on the row only when they fit beside the smallest button;
     // else on a line of their own under it, wrapping — never over the count (800 × 440, a long
     // name in «Credits @…»).
     let mut aside_below = None;
@@ -206,7 +206,7 @@ pub(super) fn identity_list(
     if let Some(aside) = aside_below {
         ui.add(crate::components::muted_para(&p, aside, 13.0));
     }
-    // А-1, r1 (Must): every identity's credits when the list opens, and once a minute while it
+    // А-1, (Must): every identity's credits when the list opens, and once a minute while it
     // stays open — not every frame (the core reads them all at most once a minute anyway).
     let now = ui.input(|i| i.time);
     if !state.open {
@@ -321,7 +321,7 @@ fn list_button(
 /// The list under the button. True when it closes (a choice, Esc, a click elsewhere).
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 fn list(
     ui: &mut Ui,
@@ -633,7 +633,7 @@ mod tests {
         master_ours: true,
     };
 
-    /// R-1.2: one state a row, by seniority; «checking…» while not known (§8d, BUG-243).
+    /// R-1.2: one state a row, by seniority; «checking…» while not known (§8d).
     #[test]
     fn the_state_is_the_most_senior_one() {
         let named = Some("kestrel7");

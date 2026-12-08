@@ -6,7 +6,7 @@ impl Real {
     /// Inside a tokio runtime: the idle timer is a tokio instant.
     #[allow(
         clippy::too_many_lines,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     pub(super) fn new(
         data_dir: PathBuf,

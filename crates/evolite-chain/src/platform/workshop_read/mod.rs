@@ -418,7 +418,7 @@ pub fn sales_query(
 }
 
 /// The sales in `docs` not read before `cursor`, oldest first, kept where `fits(contract)` says
-/// the contract fits the NFT profile (review r1 Should: a resale of another's collection is a
+/// the contract fits the NFT profile (review Should: a resale of another's collection is a
 /// sale too; the index has no contract field), and the cursor after them. `fits` is `None` for
 /// a contract not read: the cursor stops before that sale, so it is read again next time
 /// instead of being passed over.

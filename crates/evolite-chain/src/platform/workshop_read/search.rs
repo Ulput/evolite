@@ -30,7 +30,7 @@ pub struct Found {
     /// Contracts an NFT was transferred to the identity from.
     #[serde(default)]
     pub received: BTreeSet<String>,
-    /// Contracts the identity bought an NFT of: a source it chose (its pictures drawn at once).
+    /// Contracts the identity bought an NFT of a source it chose (its pictures drawn at once).
     #[serde(default)]
     pub bought: BTreeSet<String>,
     /// The gifts to the identity were read from the start with the History
@@ -123,7 +123,7 @@ pub type Kept = (Vec<Received>, Vec<String>);
 /// Of `gifts`, those of collections of the standard, by `fits` (a contract's
 /// verdict, `None` when it was not read now). One not read fails the whole pass: the cursor
 /// stays and the gift is read again — skipped, the cursor would move past it and its line
-/// would never come (the key keeps it one line when it does). r2: `not_read` counts the passes
+/// would never come (the key keeps it one line when it does): `not_read` counts the passes
 /// in a row each contract was not read (in memory); at [`NOT_READ_PASSES`] it is taken as no
 /// NFT's — its gifts left, the pass goes on — and named once in what is returned.
 pub fn of_the_standard(

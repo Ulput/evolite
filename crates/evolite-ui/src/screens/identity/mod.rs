@@ -47,7 +47,7 @@ pub struct IdentityState {
     pub editing: Option<ProfileForm>,
     /// "Top up the identity" is open; the top-up itself outlives the window.
     pub top_up: Option<TopUpForm>,
-    /// «Top up the identity» (TECH-spend-flow): the duffs signed, while it waits.
+    /// «Top up the identity»: the duffs signed, while it waits.
     pub top_up_flow: SpendFlow<i64>,
     /// «Continue the top-up» on the screen itself: the duffs locked.
     pub resume_flow: SpendFlow<i64>,
@@ -55,29 +55,29 @@ pub struct IdentityState {
     pub top_up_result: Option<(i64, Result<(), CoreError>)>,
     /// "Add a name" is open.
     pub adding_name: Option<NameForm>,
-    /// The banner after «Create» (FEAT-0014, analyst-44), until closed or another identity is
+    /// The banner after «Create» (analyst-44), until closed or another identity is
     /// chosen.
     pub created: Option<Created>,
     /// «Create» was sent for another identity and the core has not answered yet: App sets it
     /// from the form before each frame (R-4: the creation under way is not in the snapshot).
     pub creating: bool,
-    /// The contest card (FEAT-0021 N5) is open on this identity's request for this label.
+    /// The contest card (N5) is open on this identity's request for this label.
     pub contest: Option<(String, String)>,
-    /// A contested name typed when the identity was made (FEAT-0021 UC-5, AC-T23): Identity
+    /// A contested name typed when the identity was made (UC-5, AC-T23): Identity
     /// offers its claim, a spend of its own, until it is claimed or closed.
     pub claim_after: Option<String>,
-    /// «Write the link again» on the contest card (FEAT-0021 АРХ-6, AC-T12): its password, and
-    /// its answer kept until the card closes (TECH-spend-flow, BUG-207).
+    /// «Write the link again» on the contest card (АРХ-6, AC-T12): its password, and
+    /// its answer kept until the card closes.
     pub link_flow: SpendFlow<()>,
-    /// BUG-326 r1: the identity the open forms (profile, name, top-up) were opened for — the one
+    /// The identity the open forms (profile, name, top-up) were opened for — the one
     /// shown then, or the one chosen with them ([`Self::open_for`]); with `forms_wait`, until
     /// that one is shown.
     pub forms_for: Option<String>,
     pub forms_wait: bool,
-    /// BUG-326 r2: forms opened while a made identity waits to be chosen (`Awaiting(before)`):
+    /// Forms opened while a made identity waits to be chosen (`Awaiting(before)`):
     /// the new one's (its claim) — theirs once an identity other than `before` is shown.
     pub forms_after: Option<Option<String>>,
-    /// BUG-289: the identity this visit asked Platform for again, so the keys card sums up the
+    /// The identity this visit asked Platform for again, so the keys card sums up the
     /// same keys K1 lists (a key another wallet added included).
     pub(crate) keys_read_for: Option<String>,
 }
@@ -122,9 +122,9 @@ impl IdentityState {
     }
 
     /// The core's answer to `AddName` or `SetNameLink`, taken only by the window that asked it
-    /// (`ask`; BUG-207: the link written again from the contest card is not «Add a name»'s).
+    /// (`ask`;: the link written again from the contest card is not «Add a name»'s).
     pub fn on_name_done(&mut self, ask: Option<u64>, result: &Result<(), CoreError>) {
-        // The contest card keeps its answer: no second write until it is closed (BUG-207).
+        // The contest card keeps its answer: no second write until it is closed.
         if self.link_flow.on_done(ask, result) {
             return;
         }
@@ -138,7 +138,7 @@ impl IdentityState {
         let Some(((), result)) = form.flow.take_result() else {
             return;
         };
-        // FEAT-0021 R-2: the fund rose between the review and the signature. Nothing was sent;
+        // R-2: the fund rose between the review and the signature. Nothing was sent;
         // the review shows the new fund and asks for the password again.
         if let (Err(CoreError::ContestFundChanged { fund }), Some(review)) =
             (&result, &mut form.review)
@@ -151,7 +151,7 @@ impl IdentityState {
         form.result = Some(result);
     }
 
-    /// Opens the contest card (FEAT-0021 N5) on `identity`'s request for `label`: the one way in
+    /// Opens the contest card (N5) on `identity`'s request for `label`: the one way in
     /// of every entry (AC-T21).
     pub fn open_contest(&mut self, identity: &str, label: &str) {
         self.contest = Some((identity.to_owned(), label.to_owned()));
@@ -166,8 +166,8 @@ impl IdentityState {
     }
 
     /// The core's answer to `TopUpIdentity` or `ResumeTopUp`, taken only by the flow that
-    /// asked it (`ask`): the answer of a wallet left meanwhile is not this one's (BUG-45,
-    /// BUG-214). A wrong password is said under its field, not as a failed top-up.
+    /// asked it (`ask`): the answer of a wallet left meanwhile is not this one's (
+    /// A wrong password is said under its field, not as a failed top-up.
     /// True: the answer was a top-up's of this screen (from Core, mixed coins or the pool).
     pub fn on_top_up_done(&mut self, ask: Option<u64>, result: &Result<(), CoreError>) -> bool {
         for flow in [&mut self.top_up_flow, &mut self.resume_flow] {
@@ -181,7 +181,7 @@ impl IdentityState {
         false
     }
 
-    /// An identity was made (FEAT-0014): its banner, once the snapshot has it chosen. `before`:
+    /// An identity was made: its banner, once the snapshot has it chosen. `before`:
     /// the identity chosen when the creation was signed; none — not sent from this app run.
     pub fn on_created(&mut self, before: Option<Option<String>>) {
         if let Some(before) = before {
@@ -202,7 +202,7 @@ impl IdentityState {
         }
     }
 
-    /// Off Identity, the next visit reads the identity again (BUG-289).
+    /// Off Identity, the next visit reads the identity again.
     pub fn read_again_unless_on(&mut self, on: bool) {
         if !on {
             self.keys_read_for = None;
@@ -250,11 +250,11 @@ impl crate::screen_state::ScreenState for IdentityState {
         use crate::screen_state::Why;
         match why {
             Why::Lock => self.on_lock(),
-            // Nothing of another wallet is shown (BUG-45, BUG-214).
+            // Nothing of another wallet is shown.
             Why::WalletSwitch => *self = Self::default(),
             // A spend asked for the last identity waits for nothing now (History shows what it
             // did); a form opened for the new one (a claim's top-up after «Create») stays.
-            // BUG-326: the last top-up's answer was the last identity's — «Credits added» over
+            // The last top-up's answer was the last identity's — «Credits added» over
             // another's card said it was topped up.
             Why::IdentitySwitch => {
                 self.on_lock();
@@ -266,14 +266,14 @@ impl crate::screen_state::ScreenState for IdentityState {
 
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 pub fn identity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut IdentityState) {
     let wallet = cx.wallet();
     let mut asked: Vec<Command> = Vec::new();
     ui.spacing_mut().item_spacing.y = 22.0;
     let has_identity = wallet.identity.is_some();
-    // BUG-289: each visit reads the identity from Platform again, as K1 does (АРХ-4): what
+    // Each visit reads the identity from Platform again, as K1 does (АРХ-4): what
     // another wallet changed shows in the keys card, not only in the list.
     if let Some(id) = &wallet.identity
         && state.keys_read_for.as_deref() != Some(id.id.as_str())
@@ -296,7 +296,7 @@ pub fn identity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut IdentityS
             if button(ui, a, tr!("Add a name"), ButtonKind::Secondary, None).clicked() {
                 state.adding_name = Some(NameForm::default());
             }
-            // An identity or a name made elsewhere since the search (BUG-9). While one runs
+            // An identity or a name made elsewhere since the search. While one runs
             // the notice below says so, a failed pass too: the core tries again by itself.
             if wallet.identity_search == IdentitySearch::Done
                 && button(ui, a, tr!("Search again"), ButtonKind::Secondary, None).clicked()
@@ -305,12 +305,12 @@ pub fn identity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut IdentityS
             }
         }
     });
-    // BUG-277 (the class): everything under the header scrolls — ten identities, a notice and
+    // (The class): everything under the header scrolls — ten identities, a notice and
     // a set-aside file over the cards leave them no room at 800 × 600 otherwise.
     let out = egui::ScrollArea::vertical()
         .auto_shrink(false)
         .show(ui, |ui| {
-            // BUG-204, BUG-212: the files of this screen that did not read and were set aside.
+            // The files of this screen that did not read and were set aside.
             crate::screens::set_aside::banners(
                 ui,
                 a,
@@ -343,7 +343,7 @@ pub fn identity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut IdentityS
             let search_again = search_status(ui, a, &wallet.identity_search, has_identity);
             let Some(identity) = &wallet.identity else {
                 // While the search runs an identity may yet be found: waiting, said neutrally, with
-                // nothing to do and no amounts (CS-4, BUG-74 №2).
+                // nothing to do and no amounts (CS-4, №2).
                 if wallet.identity_search == IdentitySearch::Searching {
                     searching_for_identity(ui, a);
                 } else {
@@ -355,7 +355,7 @@ pub fn identity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut IdentityS
                 asked.push(Command::FindIdentities);
             }
             ui.spacing_mut().item_spacing.y = 20.0;
-            // BUG-286, BUG-298: what other wallets need, before the cards.
+            // What other wallets need, before the cards.
             keys::missing_keys_notice(ui, a, cx, identity);
             let total = ui.available_width();
             // Two rows of two cards on one grid, halves with a gap of 20 (design review
@@ -393,7 +393,7 @@ pub fn identity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut IdentityS
                         None => {}
                     }
                 } else if cx.advanced() {
-                    // X1 (FEAT-0020): the keys summed up; K1 has them all. FEAT-0050: Advanced
+                    // X1: the keys summed up; K1 has them all: Advanced
                     // only.
                     if keys::keys_summary(ui, a, identity, half, cell) {
                         cx.go(Screen::IdentityKeys);
@@ -484,7 +484,7 @@ fn profile(
                 |ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
                     // A long name wraps inside the card instead of widening it past the
-                    // window (BUG-46); «Name verified» goes on the next row when it is short
+                    // window; «Name verified» goes on the next row when it is short
                     // of room.
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = vec2(10.0, 4.0);
@@ -528,7 +528,7 @@ fn profile(
             );
             kv_row(ui, &p, tr!("Made"), &created, value.clone());
         }
-        // BUG-338: what the wallet kept, until Platform is read in this run.
+        // What the wallet kept, until Platform is read in this run.
         let revision = if id.read {
             id.revision.to_string()
         } else {
@@ -548,7 +548,7 @@ fn profile(
     });
 }
 
-/// R-9 (FEAT-0014, AC-D5): DashPay on Android sees only the phrase's first identity, slot 0;
+/// R-9 (AC-D5): DashPay on Android sees only the phrase's first identity, slot 0;
 /// on any other this is said under the profile.
 fn dashpay_android_line(slot: u32) -> Option<&'static str> {
     (slot != 0).then_some(tr!(
@@ -556,7 +556,7 @@ fn dashpay_android_line(slot: u32) -> Option<&'static str> {
     ))
 }
 
-/// Which identity the wallet acts as, and «+ New identity» last in the same row (FEAT-0014,
+/// Which identity the wallet acts as, and «+ New identity» last in the same row (
 /// R-1: shown with one identity too); above it the banner after a creation, below it why a new
 /// one cannot start now (R-4). Credits, contacts, profile, top-ups and names follow the choice.
 fn identity_choice(
@@ -574,7 +574,7 @@ fn identity_choice(
     if let Some(made) = created_banner(&mut state.created, Some(chosen.id.as_str())) {
         created_notice(ui, a, chosen, &made, state);
     }
-    // FEAT-0021 UC-5 (AC-T23): the contested name typed at the creation, claimed now.
+    // UC-5 (AC-T23): the contested name typed at the creation, claimed now.
     if let Some(label) = state.claim_after.clone() {
         let answer = crate::components::notice_closable(
             ui,
@@ -602,13 +602,13 @@ fn identity_choice(
         }
     }
     let blocked = new_identity_blocked(wallet, state);
-    // FEAT-0050 R-6: in Simple an identity already made is shown and chosen; a new one is
+    // R-6: in Simple an identity already made is shown and chosen; a new one is
     // Advanced only (accepting an invitation is not here).
     let advanced = cx.advanced();
     let mut picked = crate::components::Picked::default();
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
-        // «Work as» and the identities, wrapped within the page (BUG-265: the one picker, also
+        // «Work as» and the identities, wrapped within the page (: the one picker, also
         // on Tokens and the Workshop); «+ New identity» only here.
         picked = crate::components::identity_picker(
             ui,
@@ -653,8 +653,8 @@ fn new_identity_blocked(wallet: &Wallet, state: &IdentityState) -> Option<String
         });
     }
     // A running top-up only (R-4): a stopped one does not hold a creation back (the core makes
-    // a new lock for it), and the pill never sends anyone to continue a top-up (review r1
-    // must 2: werner555's stopped 0.5 DASH top-up must not be continued).
+    // a new lock for it), and the pill never sends anyone to continue a top-up (review
+    // Werner555's stopped 0.5 DASH top-up must not be continued).
     top_up_blocked_by(true, None, state.topping_up().is_some()).map(String::from)
 }
 
@@ -703,7 +703,7 @@ fn created_notice(
     }
 }
 
-/// While identities are shown, a search still going on (BUG-9): more of them, or their
+/// While identities are shown, a search still going on: more of them, or their
 /// names, may come. A failed pass reads the same beside them: the core tries again by itself,
 /// and an error next to the identities it found reads as if they were wrong. Without one the
 /// empty state says it itself.
@@ -755,9 +755,9 @@ fn searching_for_identity(ui: &mut Ui, a: &mut Assets) {
 /// finished search, «Search again». `search_again`: «Search again» of a failed search clicked.
 fn no_identity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, wallet: &Wallet, search_again: bool) {
     let done = wallet.identity_search == IdentitySearch::Done;
-    // BUG-262: the empty state of every screen that needs an identity; a creation cut short has
+    // The empty state of every screen that needs an identity; a creation cut short has
     // its own «Continue creating» above. «Search again» after a finished search stays: an
-    // identity may have been made elsewhere (BUG-9).
+    // identity may have been made elsewhere.
     crate::screens::no_identity::draw(
         ui,
         a,
@@ -777,7 +777,7 @@ fn no_identity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, wallet: &Wallet, searc
 impl IdentityState {
     /// "Top up the identity" opens (from Identity or from Overview). The last top-up's answer
     /// stays only while that top-up is running.
-    /// FEAT-0057 П2: «Add a name», asked from another screen.
+    /// П2: «Add a name», asked from another screen.
     pub fn open_add_name(&mut self) {
         self.adding_name = Some(NameForm::default());
     }
@@ -789,14 +789,14 @@ impl IdentityState {
         self.top_up = Some(TopUpForm::default());
     }
 
-    /// BUG-326 r1: the forms opened with `id` chosen at once (the creation's «Top up»): theirs,
+    /// The forms opened with `id` chosen at once (the creation's «Top up»): theirs,
     /// kept until it is shown.
     pub fn open_for(&mut self, id: String) {
         self.forms_for = Some(id);
         self.forms_wait = true;
     }
 
-    /// BUG-326 r1 (Should), r2 (Must): each frame, with the identity `shown`. An open form is the
+    /// (Should), (Must): each frame, with the identity `shown`. An open form is the
     /// identity's it was opened for; once another is shown it goes — over another's card «Save»,
     /// «Add» or «Top up» would write from that one. The shown identity changes with a form open
     /// exactly when one made in the background is chosen: the forms opened before that are the
@@ -854,7 +854,7 @@ impl IdentityState {
 }
 
 /// How many document writes `duffs` of credits pay for, «••••» while amounts are hidden: the
-/// number gives the balance away (FEAT-0007, AC-D3).
+/// number gives the balance away (AC-D3).
 fn operations(duffs: i64, fees: &Fees) -> String {
     if crate::format::display().hide {
         "••••".to_string()
@@ -882,7 +882,7 @@ enum CreditsAction {
 }
 
 /// The line under the credits' amount: how many credits and what they pay for; kept from an
-/// earlier run and not checked in this one, that instead (BUG-115).
+/// earlier run and not checked in this one, that instead.
 fn credits_note(credits: &str, operations: &str, checked: bool) -> String {
     if checked {
         format!(tr!("{} credits\n≈ {} operations"), credits, operations)
@@ -914,12 +914,12 @@ fn credits(
                 UI.weight(Weight::Medium),
                 p.muted,
             ));
-            // The app's one «Hide amounts» (FEAT-0007).
+            // The app's one «Hide amounts».
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 crate::components::amount_toggle(ui, a, false);
             });
         });
-        // Kept from an earlier run, not checked in this one: dimmed (BUG-115).
+        // Kept from an earlier run, not checked in this one: dimmed.
         let color = if balances.credits_checked {
             p.text
         } else {
@@ -986,7 +986,7 @@ fn tile(ui: &mut Ui, a: &mut Assets, icon: &str, label: &str, width: f32) -> egu
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// What was pressed in «DPNS names» (FEAT-0021 N4).
+/// What was pressed in «DPNS names» (N4).
 enum NameAction {
     /// A claimed name's row: its contest card.
     Open(String),
@@ -1022,12 +1022,12 @@ fn names(
                 ui.add_space(12.0);
                 let row = ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 12.0;
-                    // FEAT-0021 N4: registered, in the vote, or how it ended.
+                    // N4: registered, in the vote, or how it ended.
                     let icon = if n.state.owned() { "username" } else { "vote" };
                     let sub = contest::state_line(n, fees, chrono::Local::now().timestamp());
                     ui.add(a.icons.icon(icon, p.text, &p, 20.0));
                     // The words stop short of the proof's icon on the right: a long state line
-                    // (FEAT-0021) must not widen the card past its column, the grid's (BUG-46).
+                    // must not widen the card past its column, the grid's.
                     let words = (ui.available_width() - 20.0 - 12.0).max(0.0);
                     ui.vertical(|ui| {
                         ui.set_max_width(words);
@@ -1056,7 +1056,7 @@ fn names(
                             (
                                 "confirmed",
                                 p.accent,
-                                // FEAT-0051 R-7.
+                                // The line follows the «Advanced» text setting.
                                 if crate::text::advanced() {
                                     tr!("The name is confirmed by a Platform proof")
                                 } else {
@@ -1074,10 +1074,10 @@ fn names(
                             .on_hover_text(crate::i18n::t(hint).into_owned());
                     });
                 });
-                // FEAT-0021 N4: a claimed name's row opens its contest card, the whole row
+                // N4: a claimed name's row opens its contest card, the whole row
                 // (AC-D9, entry 1).
                 if n.contest.is_some() {
-                    // Not `row.response.interact(..)`: Tab lost the focus there (BUG-40).
+                    // Not `row.response.interact(..)`: Tab lost the focus there.
                     let open = crate::a11y::row_click(ui, &row.response, "contest")
                         .on_hover_cursor(CursorIcon::PointingHand);
                     // A Tab stop with a name (the Tab sweep): the name and its line, a button
@@ -1126,7 +1126,7 @@ fn names(
                 }
                 ui.add_space(12.0);
             }
-            // A nameless identity (FEAT-0014, frame 6): what a name would give.
+            // A nameless identity (frame 6): what a name would give.
             if !id.names.iter().any(|n| n.listed()) {
                 divider(ui, &p);
                 ui.add(
@@ -1147,7 +1147,7 @@ mod tests {
     use evolite_api::CoreError;
     use evolite_api::IdentitySearch;
 
-    /// BUG-182 (the rule of BUG-172): «Top up» opens empty, no amount put into what gets signed,
+    /// (The rule of): «Top up» opens empty, no amount put into what gets signed,
     /// no quick amount chosen.
     #[test]
     fn the_top_up_opens_empty() {
@@ -1158,7 +1158,7 @@ mod tests {
         assert_eq!(form.suggested, None);
     }
 
-    /// BUG-115: credits kept from an earlier run say they are not checked, not what they pay for.
+    /// Credits kept from an earlier run say they are not checked, not what they pay for.
     #[test]
     fn credits_not_checked_yet_say_so_on_the_identity_card() {
         assert_eq!(
@@ -1172,7 +1172,7 @@ mod tests {
     }
     use evolite_api::UnfinishedTopUp;
 
-    /// FEAT-0014 (analyst-44), review r1 should 7 (mutation B4): the banner waits for the
+    /// (Analyst-44), review (mutation B4): the banner waits for the
     /// snapshot to have the new identity chosen; then it is shown for it; once another one is
     /// chosen it closes by itself.
     #[test]
@@ -1223,8 +1223,8 @@ mod tests {
         }
     }
 
-    /// BUG-7 review: the core's reason gets one full stop, the language's own, from the
-    /// catalog (BUG-15) — not a Latin one after a translation that already ends with its own.
+    /// The core's reason gets one full stop, the language's own, from the
+    /// catalog — not a Latin one after a translation that already ends with its own.
     #[test]
     fn a_core_reason_gets_one_full_stop() {
         use crate::i18n::{Lang, t_in};
@@ -1236,7 +1236,7 @@ mod tests {
         assert_eq!(t_in(Lang::Ru, &text), format!("{ru}."));
     }
 
-    /// BUG-7 review: a lock Platform took on an earlier attempt is done, but does not read
+    /// A lock Platform took on an earlier attempt is done, but does not read
     /// "Credits added"; any other answer is not done.
     #[test]
     fn a_settled_top_up_does_not_say_credits_added() {
@@ -1263,7 +1263,7 @@ mod tests {
         assert_eq!(after, full);
     }
 
-    /// BUG-9: with identities shown, a search still going on is visible — more of them or their
+    /// With identities shown, a search still going on is visible — more of them or their
     /// names may come; a failed pass reads the same there, not as an error (r1). Once done, or
     /// with no identity yet, this line is not shown: the empty state tells it, failure included.
     #[test]
@@ -1290,7 +1290,7 @@ mod tests {
             panic!("sent");
         };
         assert_eq!(state.topping_up(), Some(100_000));
-        // Another window's answer (another wallet's, BUG-214) is not this one's.
+        // Another window's answer (another wallet's) is not this one's.
         state.on_top_up_done(Some(ask + 1), &Ok(()));
         assert_eq!(state.topping_up(), Some(100_000));
         state.on_top_up_done(Some(ask), &Ok(()));
@@ -1305,7 +1305,7 @@ mod tests {
         })
     }
 
-    /// BUG-7: a lock Platform already took does not block a new top-up; one to continue does.
+    /// A lock Platform already took does not block a new top-up; one to continue does.
     #[test]
     fn only_a_top_up_to_continue_holds_back_a_new_one() {
         assert_eq!(top_up_blocked_by(true, None, false), None);
@@ -1318,7 +1318,7 @@ mod tests {
         assert!(top_up_blocked_by(false, None, false).is_some());
     }
 
-    /// BUG-7 (report item 31): "Top up" on the credits card says why it cannot open.
+    /// (Report item 31): "Top up" on the credits card says why it cannot open.
     #[test]
     fn a_blocked_top_up_says_why() {
         let mut state = IdentityState::default();
@@ -1337,7 +1337,7 @@ mod tests {
         assert!(state.top_up.is_some());
     }
 
-    /// BUG-7: the two kinds of a stopped top-up read and act differently.
+    /// The two kinds of a stopped top-up read and act differently.
     #[test]
     fn a_stopped_top_up_offers_continue_or_check_again() {
         let (text, action) = unfinished_top_up_text(&stopped(false).unwrap(), None);

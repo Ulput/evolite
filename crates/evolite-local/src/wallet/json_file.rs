@@ -120,7 +120,7 @@ fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let _ = std::fs::remove_file(legacy);
     remove_orphans(path);
     // The file is new already: a folder that would not flush is said in the journal, and the
-    // write is not called failed (review r1, Should 1: a store would keep the old value and the
+    // write is not called failed (review,: a store would keep the old value and the
     // next change would drop this one).
     #[cfg(unix)]
     if let Some(dir) = path.parent()
@@ -867,7 +867,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// Review r1, Should 2: a write deletes the temporary files a process gone left, and not this
+    /// A write deletes the temporary files a process gone left, and not this
     /// process's own (another thread may be writing one).
     #[test]
     fn a_write_removes_what_a_crashed_process_left() {

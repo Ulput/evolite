@@ -43,7 +43,7 @@ impl Real {
 
     /// The filters scanned again from `from` after the pools took in addresses past
     /// their gap ([`Self::adopt_past_the_gap`]): the wallet gets their coins (a chain-locked
-    /// record's output that became ours, vendor `evolite-finalized-outputs.patch`, review r1 M1)
+    /// record's output that became ours, vendor `evolite-finalized-outputs.patch`, review M1)
     /// and reads the payments onward that are new to it. Asked even below
     /// an earlier rescan of this run (that one did not know these addresses), and leaving
     /// `rescanned_from` as it is (a later lost block or stale payment still gets its own).
@@ -64,7 +64,7 @@ impl Real {
             OwedRescan::for_past_the_gap(&mut self.rescan_owed, &id);
             return;
         }
-        // Review r1 S2: not asked, it stays owed (asked again in a later snapshot).
+        // S2: not asked, it stays owed (asked again in a later snapshot).
         let Ok(manager) = self.chain.manager().await else {
             note_past_the_gap(&mut self.past_the_gap_from, id, from);
             return;

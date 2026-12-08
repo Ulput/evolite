@@ -7,7 +7,7 @@ use crate::format::{Precision, amount_as};
 /// 23 · Edit profile: the picture's link, the name and "Bio", what writing it costs.
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 pub(super) fn edit_profile(
     ui: &mut Ui,
@@ -28,9 +28,9 @@ pub(super) fn edit_profile(
     let shell = Dialog::titled("edit-profile", "identity", tr!("DashPay profile"), 464.0).summary();
     let close = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
-            // BUG-249: what is agreed to, pinned over the password: the write's fee.
+            // What is agreed to, pinned over the password: the write's fee.
             if part == Part::Summary {
-                // One line, as the token transfer's (FEAT-0018 AV1: the dialog fits in 768).
+                // One line, as the token transfer's (AV1: the dialog fits in 768).
                 kv_row(
                     ui,
                     &p,
@@ -38,7 +38,7 @@ pub(super) fn edit_profile(
                     &amount_as(fee, Precision::About),
                     style(UI.weight(Weight::Medium).mono()),
                 );
-                // FEAT-0057 П3: the credits now and after this write.
+                // П3: the credits now and after this write.
                 crate::components::credits_after(
                     ui,
                     a,
@@ -46,12 +46,12 @@ pub(super) fn edit_profile(
                     credits,
                     crate::components::Charge::About(fee),
                 );
-                // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+                // FR-7: the large-spend tick with what it agrees to.
                 form.flow.password.summary_tick(ui, &p);
                 return false;
             }
             if part == Part::Footer {
-                // The footer (BUG-122): what went wrong, the password and the buttons, always
+                // The footer: what went wrong, the password and the buttons, always
                 // in the window.
                 let url = form.avatar_url.trim();
                 let url_ok = url.is_empty() || url.starts_with("https://");
@@ -196,7 +196,7 @@ pub(super) fn edit_profile(
     }
 }
 
-/// Under «Picture link» (FEAT-0018, frames AV1 and AV2): the formats, where to put a picture
+/// Under «Picture link» (frames AV1 and AV2): the formats, where to put a picture
 /// with no host of one's own («imgur.com», R-2) and what Imgur sees (R-5). For a link to an
 /// Imgur page rather than the picture (R-4), a warning instead of those three lines and, when
 /// the picture's own address follows from it, «Use the direct link», which puts it in the field
@@ -275,7 +275,7 @@ pub struct ProfileForm {
     pub about: String,
     pub avatar_url: String,
     pub result: Option<Result<(), CoreError>>,
-    /// The profile's write (TECH-spend-flow): sent once, its own answer only, "password for
+    /// The profile's write: sent once, its own answer only, "password for
     /// every payment" in it — writing the profile costs credits.
     pub flow: crate::components::spend_flow::SpendFlow<()>,
 }

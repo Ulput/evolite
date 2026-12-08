@@ -36,7 +36,7 @@ pub(super) fn resync_dialog(
     let p = a.p;
     Dialog::titled("resync", "sync", tr!("Sync again"), 470.0).show(ui, a, |ui, a, part| {
             if part == Part::Footer {
-                // The footer (BUG-122): always in the window.
+                // The footer: always in the window.
                 let mut close = false;
                 if let Some(error) = &form.error {
                     ui.add(
@@ -69,7 +69,7 @@ pub(super) fn resync_dialog(
                 tr!("evolite downloads the headers and block filters again and finds the coins and history from the wallet's creation date. Keys, identities, names and contacts are not touched."), UI.size, UI.weight, p.text).line_height(UI.line),
         );
             let value = style(UI.weight(Weight::Medium));
-            // What is read again and what stays (BUG-58, decision B: Platform too).
+            // What is read again and what stays (decision B: Platform too).
             kv_row(
                 ui,
                 &p,

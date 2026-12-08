@@ -1,4 +1,4 @@
-//! BUG-154: every address, hash, id and key is drawn in the monospace font. In Inter a
+//! Every address, hash, id and key is drawn in the monospace font. In Inter a
 //! lowercase «x» between digits reads as «×» (`tdash1qq7x4m…` looked like `…7×4…`), and the
 //! person checks an address before signing. The sweep looks at what each preset really draws:
 //! every run of text that is an address, a txid, an id or a key — whole or shortened — must be
@@ -157,7 +157,7 @@ fn in_arabic_too_an_address_is_in_the_monospace_font() {
 
 /// Words drawn in a monospace font in a line that also holds an address or an @name: «word» in
 /// «its text». Amounts, the recovery phrase and section headings are mono on their own lines by
-/// design; the words around an id or a name are not (the designer, BUG-154: «@alice · Alice
+/// design; the words around an id or a name are not (the designer,: «@alice · Alice
 /// Chen» and «to an address from the contact's key: …» were all in mono).
 fn mono_words(lines: &[PaintedLine<'_>]) -> Vec<String> {
     let mut wrong = Vec::new();
@@ -206,7 +206,7 @@ fn mono_words(lines: &[PaintedLine<'_>]) -> Vec<String> {
     wrong
 }
 
-/// BUG-159: an e-mail, a version (0.1.0) and a short commit hash (7–12 hex) are code too, in the
+/// An e-mail, a version (0.1.0) and a short commit hash (7–12 hex) are code too, in the
 /// monospace font — and a date, an amount with its thousands, an ordinary word or number are not.
 #[test]
 fn an_email_a_version_and_a_short_hash_are_code() {
@@ -236,7 +236,7 @@ fn an_email_a_version_and_a_short_hash_are_code() {
     }
 }
 
-/// BUG-159 r1 Should 1: an @name is a name, not code, even when its letters are hex with digits
+/// An @name is a name, not code, even when its letters are hex with digits
 /// («@cafe2024» looked like a short hash) or it is long enough for an id: the run right after
 /// «@» (or a full-width «＠») is skipped. The same letters without «@» are still a hash.
 #[test]

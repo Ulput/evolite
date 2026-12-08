@@ -1,4 +1,4 @@
-//! FEAT-0015 stage 1: paying from the Platform addresses, on the demo core — the fourth source,
+//! Stage 1: paying from the Platform addresses, on the demo core — the fourth source,
 //! what the recipient makes of it, what it refuses before the last look, and a payment through.
 
 use super::smallest_window::startup_frame;
@@ -6,11 +6,11 @@ use super::*;
 use evolite_api::ActivityKind;
 
 /// AC-D1, AC-T8 (R-10): «Platform address» is a source of its own, says it is public, and a
-/// transfer to a Platform address says what it is; its fee is an estimate («≈», BUG-108).
+/// transfer to a Platform address says what it is; its fee is an estimate («≈»).
 #[test]
 fn the_platform_address_is_a_source_that_says_it_is_public() {
     let (_turn, mut kit) = demo_app("send-from-address", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     wait_for(&mut kit, "the form", |kit| {
         has_words(kit, "visible to everyone")
     });
@@ -24,7 +24,7 @@ fn the_platform_address_is_a_source_that_says_it_is_public() {
 #[test]
 fn a_foreign_core_address_is_refused_before_the_last_look() {
     let (_turn, mut kit) = demo_app("address-withdraw-foreign", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     wait_for(&mut kit, "the refusal", |kit| {
         has_words(kit, "only to this wallet's addresses")
     });
@@ -37,7 +37,7 @@ fn a_foreign_core_address_is_refused_before_the_last_look() {
 #[test]
 fn a_withdrawal_that_costs_much_of_its_amount_warns() {
     let (_turn, mut kit) = demo_app("address-withdraw-warning", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     wait_for(&mut kit, "the warning", |kit| {
         has_words(kit, "A withdrawal to Core costs")
     });
@@ -51,7 +51,7 @@ fn a_withdrawal_that_costs_much_of_its_amount_warns() {
 #[test]
 fn a_payment_from_the_addresses_goes_through() {
     let (_turn, mut kit) = demo_app("address-confirm", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     let sign = crate::i18n::spoken("Sign and send");
     wait_for(&mut kit, "the last look", |kit| {
         kit.query_by_label(&sign).is_some()
@@ -89,12 +89,12 @@ fn a_payment_from_the_addresses_goes_through() {
 #[test]
 fn an_empty_platform_address_card_fills_the_address() {
     let (_turn, mut kit) = demo_app("send", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     let empty = |w: &mut evolite_api::Wallet| {
         w.platform_inputs = vec![1_000];
         w.balances.platform_address = 1;
     };
-    // TECH-flaky-kittests r2: a late snapshot of the demo core put the address's credits back
+    // A late snapshot of the demo core put the address's credits back
     // and the card was a source again («To» kept «@alice»): the core quiet first, then the
     // empty address kept in until frames are drawn with it.
     startup_frame(&mut kit, "send", egui::vec2(1024., 768.), settle);
@@ -110,7 +110,7 @@ fn an_empty_platform_address_card_fills_the_address() {
     show_wallet_edited(&mut kit, 1, "the empty Platform address", empty, |_| true);
     enter(&mut kit);
     assert_eq!(kit.state().send.recipient, own, "its own address in «To»");
-    // Core, «Mixed» (the demo has mixed coins, FEAT-0030), the credits.
+    // Core, «Mixed» (the demo has mixed coins), the credits.
     assert_eq!(kit.state().send.source, 2, "from the credits");
 }
 
@@ -120,7 +120,7 @@ fn an_empty_platform_address_card_fills_the_address() {
 #[test]
 fn core_to_a_platform_address_offers_the_ways_there() {
     let (_turn, mut kit) = demo_app("core-to-platform-address", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     kit.run_steps(3);
     wait_for(&mut kit, "the plate", |kit| {
         has_words(kit, "you can't send to it from Core directly")
@@ -129,7 +129,7 @@ fn core_to_a_platform_address_offers_the_ways_there() {
     let to = kit.state().send.recipient.clone();
     button(&kit, "Send from the Platform address ›").click();
     kit.run_steps(3);
-    // Core, «Mixed», credits, the pool, the Platform address (FEAT-0030).
+    // Core, «Mixed», credits, the pool, the Platform address.
     assert_eq!(kit.state().send.source, 4);
     assert_eq!(kit.state().send.recipient, to);
 }
@@ -140,7 +140,7 @@ fn core_to_a_platform_address_offers_the_ways_there() {
 #[test]
 fn a_foreign_name_from_the_platform_address_says_what_to_enter() {
     let (_turn, mut kit) = demo_app("address-top-up-foreign", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     wait_for(&mut kit, "the notice", |kit| {
         has_words(kit, "you can only top up your own identity")
     });
@@ -153,12 +153,12 @@ fn a_foreign_name_from_the_platform_address_says_what_to_enter() {
     assert!(!ready(&kit));
 }
 
-/// QA pass 21 (2): to the wallet's own Platform address the line says so — not «Someone else's
-/// address». Typed in capitals too, as bech32m allows (QA21 r1 P3 1).
+/// (2): to the wallet's own Platform address the line says so — not «Someone else's
+/// address». Typed in capitals too, as bech32m allows (QA21 P3 1).
 #[test]
 fn a_transfer_to_the_wallets_own_platform_address_says_it_is_ours() {
     let (_turn, mut kit) = demo_app("send-from-address", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     let own = kit
         .state()
         .snapshot
@@ -177,9 +177,9 @@ fn a_transfer_to_the_wallets_own_platform_address_says_it_is_ours() {
     }
 }
 
-/// BUG-143, then FEAT-0015 stage 2 (frame 14): from Core, the wallet's own Platform address is
+/// Then stage 2 (frame 14): from Core, the wallet's own Platform address is
 /// not «Someone else's» — it is a top-up of that address: «Check and top up», which opens the
-/// funding's review (22b) with the amount. Typed in capitals too (QA21 r1 P3 1).
+/// funding's review (22b) with the amount. Typed in capitals too (QA21 P3 1).
 #[test]
 fn from_core_the_wallets_own_platform_address_is_not_someone_elses() {
     let (_turn, mut kit) = demo_app("core-to-platform-address", "en");
@@ -232,7 +232,7 @@ fn from_core_the_wallets_own_platform_address_is_not_someone_elses() {
     );
 }
 
-/// FEAT-0015 follow-up, FEAT-0037: on mainnet the network matrix has no top-up of the Platform
+/// Follow-up,: on mainnet the network matrix has no top-up of the Platform
 /// address yet, so Send from Core to the wallet's own address (a mainnet «dash1…») offers none —
 /// no «Check and top up» — and says it is not available on mainnet yet.
 #[test]
@@ -280,7 +280,7 @@ fn on_mainnet_core_to_the_own_platform_address_is_not_available_yet() {
     ));
 }
 
-/// BUG-141, QA pass 23, review r1 should 1: to the demo's own Receive address — itself funded,
+/// To the demo's own Receive address — itself funded,
 /// as in QA's wallet — from the Platform address. More than the other address holds is «More
 /// than there is in this balance» before the password, and the fee row says one input's fee,
 /// not the recipient's balance; «Max» gives all the other address holds less the plan's fee.
@@ -288,7 +288,7 @@ fn on_mainnet_core_to_the_own_platform_address_is_not_available_yet() {
 fn to_its_own_funded_address_the_fee_is_the_plans_and_max_is_the_others() {
     use evolite_api::address_plan::{AddressMove, duffs_up};
     let (_turn, mut kit) = demo_app("send-from-address", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     startup_frame(
         &mut kit,
         "send-from-address",

@@ -107,7 +107,7 @@ fn a_name_is_judged_by_the_credits_and_said_as_the_interface_expects() {
     let short = chain::name_credits_gate(Some(164_999_999), NEED).unwrap_err();
     assert_eq!(identity_failure(short.clone()), CoreError::NotEnough);
     assert_eq!(core_failure(short), CoreError::NotEnough);
-    // The attempts of pass 12 that were charged and refused.
+    // The attempts of that were charged and refused.
     assert!(chain::name_credits_gate(credits(95_285), NEED).is_err());
     assert!(chain::name_credits_gate(credits(102_105), NEED).is_err());
     // Not read: the same as not enough, nothing is sent, and it says so as it is.

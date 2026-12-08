@@ -1053,7 +1053,7 @@ async fn every_spend_that_takes_the_identity_waits_before_the_password() {
     }
 }
 
-/// The review's Should 1: while one change of the identity is under way (a key
+/// The review's: while one change of the identity is under way (a key
 /// change, an App Connect sign-in, a top-up), a second key change and an app's disconnect are
 /// refused before the password — nothing is checked, signed or sent; the first's end frees it.
 #[tokio::test]

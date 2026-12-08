@@ -1,4 +1,4 @@
-//! SEC-3 and SEC-8 (the phrase review, В1 and П8): the words of the phrase and a password typed
+//! (The phrase review, В1 and П8): the words of the phrase and a password typed
 //! reach no IME, and egui's memory — which eframe writes to `app.ron` every 30 s — keeps none of
 //! them.
 
@@ -24,7 +24,7 @@ fn type_into(kit: &mut Kit, role: Role, label: &str, text: &str) {
     kit.run_steps(2);
 }
 
-/// SEC-3: a focused phrase-word field takes egui's IME request back, so egui-winit switches the
+/// A focused phrase-word field takes egui's IME request back, so egui-winit switches the
 /// window's IME off; an ordinary field keeps it.
 #[test]
 fn a_focused_phrase_word_asks_for_no_ime() {
@@ -51,7 +51,7 @@ fn a_focused_phrase_word_asks_for_no_ime() {
     );
 }
 
-/// SEC-3, the password half (review M1, S3): the unlock's password field, focused and typed
+/// The password half (review M1, S3): the unlock's password field, focused and typed
 /// into, asks for no IME, and the window takes a password's input scope; once the focus leaves
 /// it, the scope goes back to the default. Every password field is a `text_field(Password)`.
 #[test]
@@ -88,7 +88,7 @@ fn a_focused_password_asks_for_no_ime_and_its_scope_goes_with_the_focus() {
     );
 }
 
-/// SEC-8 (П8): words of the phrase and a password typed leave nothing of themselves in what
+/// (П8): words of the phrase and a password typed leave nothing of themselves in what
 /// eframe persists: egui keeps only a field's cursor, never its text.
 #[test]
 fn app_ron_keeps_no_phrase_word_or_password() {

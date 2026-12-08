@@ -1,4 +1,4 @@
-//! FEAT-0048: an identity created privately, from the pool — the default on both levels (R-1):
+//! An identity created privately, from the pool — the default on both levels (R-1):
 //! nothing moves on Core (A1), the lines on what is private before the password (A8), the first
 //! step into the pool when it holds too little (A2), Core only on the advanced level and under
 //! its warning (A5), and for everyone when the pool is unavailable (A6), the plates of a creation
@@ -66,7 +66,7 @@ fn an_identity_is_made_from_the_pool_and_nothing_moves_on_core() {
     assert_eq!(pool - pool_after, 3_000_000, "the 0.03 exit left the pool");
 }
 
-/// BUG-319: the fee promised the safe way — «up to ≈» on the form and in the review, the
+/// The fee promised the safe way — «up to ≈» on the form and in the review, the
 /// credits «at least ≈», and where the exact sum is said; never a bare «≈» the network may beat.
 #[test]
 fn the_pool_creation_promises_the_fee_at_most_and_the_credits_at_least() {
@@ -94,7 +94,7 @@ fn the_pool_creation_promises_the_fee_at_most_and_the_credits_at_least() {
     ));
 }
 
-/// BUG-319 r1 Must: the pool holding the exit itself is enough — the fee is taken out of the
+/// Must: the pool holding the exit itself is enough — the fee is taken out of the
 /// exit, not from other notes (the mutant: exit + fee needed, red here).
 #[test]
 fn the_exit_itself_in_the_pool_is_enough() {
@@ -168,7 +168,7 @@ fn too_little_in_the_pool_puts_0_1_in_first() {
     assert_eq!(kit.state().screen, Screen::CreateIdentity, "still here");
 }
 
-/// BUG-315 (R-6, r1 Must): what «First put DASH into the pool» offers — 0.1 when Core can send it
+/// (R-6, Must): what «First put DASH into the pool» offers — 0.1 when Core can send it
 /// and it covers the shortfall, all Core can send when that still covers it, and Core short too
 /// said with how much more; a Core not checked yet is not taken for short. The model of the
 /// «Shield» window: Core spends the amount + its payment, the pool gets the amount − the fee.
@@ -209,7 +209,7 @@ fn into_the_pool_never_offers_what_core_does_not_have() {
         short(2_100_999, 1),
         "one duff less: short by one"
     );
-    // r1 Must: the edge the fee on top did not see — what would go in covers the shortfall,
+    // The edge the fee on top did not see — what would go in covers the shortfall,
     // what arrives (less the fee) does not.
     assert_eq!(into_pool(2_000_500, core(2_101_000)), short(2_101_000, 500));
     assert_eq!(
@@ -237,7 +237,7 @@ fn core_of(core: evolite_api::Duffs) -> impl Fn(&mut evolite_api::Wallet) {
     }
 }
 
-/// BUG-315 (QA: 0.02 in Core, «Put 0.1000 DASH into the pool» offered): Core short too — said,
+/// (QA: 0.02 in Core, «Put 0.1000 DASH into the pool» offered): Core short too — said,
 /// with how much more, no «Put … into the pool», and «Receive» opens Receive.
 #[test]
 fn core_short_too_says_how_much_more_and_offers_receive() {
@@ -250,7 +250,7 @@ fn core_short_too_says_how_much_more_and_offers_receive() {
     show_wallet_edited(&mut kit, 2, "0.01 in Core", core_of(1_000_000), |_| true);
     assert!(has_words(&kit, "Core has only "), "Core's shortfall said");
     assert!(has_words(&kit, "more is needed. Receive DASH to Core"));
-    // r1 Must: «… more» is what Core must still receive — the pool's shortfall (BUG-319:
+    // «… More» is what Core must still receive — the pool's shortfall (:
     // by `pool_needs`, the exit itself), the fee taken out of the amount on its way and Core's
     // own payment, less what Core has.
     let w = kit
@@ -298,7 +298,7 @@ fn core_short_too_says_how_much_more_and_offers_receive() {
     assert_eq!(kit.state().screen, Screen::Receive);
 }
 
-/// BUG-315: Core has less than 0.1 but enough — all it has goes in, never more.
+/// Core has less than 0.1 but enough — all it has goes in, never more.
 #[test]
 fn core_with_less_than_0_1_puts_in_what_it_has() {
     let (_turn, mut kit) = demo_app("create-identity-pool-short", "en");
@@ -308,7 +308,7 @@ fn core_with_less_than_0_1_puts_in_what_it_has() {
         egui::vec2(1024., 768.),
     );
     show_wallet_edited(&mut kit, 2, "0.06 in Core", core_of(6_000_000), |_| true);
-    // r1 Must: all Core can send — what it has less its own payment; the fee comes out on the way.
+    // All Core can send — what it has less its own payment; the fee comes out on the way.
     let payment = kit
         .state()
         .snapshot
@@ -378,7 +378,7 @@ fn the_pool_unavailable_falls_back_to_core_with_the_warning() {
     assert!(has_text(&kit, "2 · Top-up"));
 }
 
-/// BUG-245 (option B): the first pool check said, minutes long; nothing to create meanwhile.
+/// (Option B): the first pool check said, minutes long; nothing to create meanwhile.
 #[test]
 fn the_first_pool_check_is_said_with_its_minutes() {
     let (_turn, mut kit) = demo_app("create-identity-pool-connecting", "en");
@@ -396,7 +396,7 @@ fn the_first_pool_check_is_said_with_its_minutes() {
     assert!(create.accesskit_node().is_disabled());
 }
 
-/// UC-3 (BUG-243): sent and not known yet — never «failed», nothing to send again; UC-4: refused,
+/// UC-3: sent and not known yet — never «failed», nothing to send again; UC-4: refused,
 /// the money and the address it went to.
 #[test]
 fn a_creation_sent_from_the_pool_is_waited_for_or_said_refused() {
@@ -430,7 +430,7 @@ fn a_creation_sent_from_the_pool_is_waited_for_or_said_refused() {
 
 /// UC-4, A4: «Shield again» on the refusal plate opens its window — what goes back into the
 /// pool, the password, `Spend::ShieldRefund` — and once it went through, its answer and «Done»,
-/// no second «Shield again» in it (BUG-274).
+/// no second «Shield again» in it.
 #[test]
 fn a_refused_identitys_money_goes_back_into_the_pool_in_one_action() {
     use crate::screens::shielded::PoolMove;
@@ -493,7 +493,7 @@ fn a_refused_identitys_money_goes_back_into_the_pool_in_one_action() {
     assert!(kit.state().pool.result.is_none(), "its answer forgotten");
 }
 
-/// r1: a creation from the pool proved never to reach the network: said so, and a new one may
+/// A creation from the pool proved never to reach the network: said so, and a new one may
 /// start (the money is in the pool).
 #[test]
 fn one_that_never_reached_the_network_lets_a_new_creation_start() {
@@ -515,7 +515,7 @@ fn one_that_never_reached_the_network_lets_a_new_creation_start() {
     assert!(has_text(&kit, "Create privately"));
 }
 
-/// FEAT-0047: «I have an invitation» is a choice of its own, said as not private.
+/// «I have an invitation» is a choice of its own, said as not private.
 #[test]
 fn an_invitation_is_said_as_not_private() {
     let (_turn, mut kit) = demo_app("create-identity-pool", "en");

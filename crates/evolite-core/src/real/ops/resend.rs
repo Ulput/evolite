@@ -539,7 +539,7 @@ impl Real {
     ) -> Result<(), CoreError> {
         let (wallet_id, keys) = self.dashpay_ready()?;
         let rows = rows_to_send(&self.resend_debt.load(), &identity, contact.as_deref());
-        // Review r1 S3: the shown identity, and every other one of the rows (an own identity's
+        // S3: the shown identity, and every other one of the rows (an own identity's
         // request to it, decision 5): a repeat of one still on its way is refused at a fee.
         if senders_on_their_way(&self.unclear, &identity, &rows) {
             return Err(request_on_its_way());
@@ -606,7 +606,7 @@ mod tests {
         }
     }
 
-    /// Review condition 2: a unique-index refusal is R-11 only at the last version; with our
+    /// Condition 2: a unique-index refusal is R-11 only at the last version; with our
     /// key now among our requests it was already sent (an unclear send that landed); else it
     /// is owed. In any order of the requests (condition 1).
     #[test]
@@ -959,7 +959,7 @@ mod tests {
         assert_eq!(b.lines(), vec![(2, 3, 0, 140_000)]);
     }
 
-    /// Review answer 1 and condition 3: the 2nd has no answer in time — the batch stops there
+    /// Answer 1 and condition 3: the 2nd has no answer in time — the batch stops there
     /// (the 3rd owed, not sent), its line has the 1st's fee only; the 2nd's late success
     /// writes its own line with its fee and is no longer owed. While it may land, no other
     /// request of the identity goes (condition 5).
@@ -981,7 +981,7 @@ mod tests {
         assert_eq!(b.owed(), vec![(base58(&id(4)), Owed::Due)]);
     }
 
-    /// Review condition 4, R-7: the wallet locked while the 1st is sent — the 1st went, the
+    /// Condition 4, R-7: the wallet locked while the 1st is sent — the 1st went, the
     /// batch stops before the next; the rest are owed, and the line is written for the one
     /// paid.
     #[tokio::test]
@@ -991,7 +991,7 @@ mod tests {
         assert_eq!(b.sends(), 1);
         assert_eq!(b.owed().len(), 2);
         assert_eq!(b.lines(), vec![(1, 3, 2, 70_000)]);
-        // Review r1 S1: after the lock nothing more is asked of the network — one state, for
+        // S1: after the lock nothing more is asked of the network — one state, for
         // the 1st, no read. Mutant: state() before the stop check — 3 states.
         let w = b.fake.world();
         assert_eq!((w.states, w.reads), (1, 0), "nothing asked after the lock");
@@ -1001,7 +1001,7 @@ mod tests {
         );
     }
 
-    /// Review r1 S3: the button on A waits while B's request to A (an own identity, decision
+    /// S3: the button on A waits while B's request to A (an own identity, decision
     /// 5) may still land — not only A's own. Mutant: A alone checked.
     #[test]
     fn the_button_waits_for_every_sender_of_its_rows() {
@@ -1141,7 +1141,7 @@ mod tests {
         );
     }
 
-    /// Review condition 5 and AC-T2, in the code's order: «Send requests again», a key change
+    /// Condition 5 and AC-T2, in the code's order: «Send requests again», a key change
     /// and «Add a contact» ask `requests_on_their_way` before the identity is taken and
     /// anything is signed; the resend never goes through `repeat_request`, which
     /// «Add a contact» still asks. AC-T8: the button needs the keys open first, and nothing

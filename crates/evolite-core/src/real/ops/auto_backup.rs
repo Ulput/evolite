@@ -206,7 +206,7 @@ impl Real {
             let result = match &written {
                 Ok(done) => {
                     // An old copy that could not be deleted stays: said to the journal by its
-                    // code only, no plate (review r1, step 2 Must).
+                    // code only, no plate (review, step 2 Must).
                     if done.rotate_failed {
                         evolite_common::diag::record(evolite_common::diag::Record::Storage {
                             file: "auto-backup".into(),

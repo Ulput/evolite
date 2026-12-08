@@ -81,7 +81,7 @@ impl ReadFailure {
 
 /// The SDK's newer-protocol error in either form: its `Display` ([`crate::chain::newer_protocol`])
 /// or its `{:?}` (`NewerProtocolVersion { supported_protocol_version: M, network_protocol_version:
-/// N, .. }`).
+/// N.. }`).
 fn newer(text: &str) -> Option<(u32, u32)> {
     if let Some(found) = crate::chain::newer_protocol(text) {
         return Some(found);

@@ -1,4 +1,4 @@
-//! "Password for every send" (BUG-42): the wallet password field in the last step of every
+//! "Password for every send": the wallet password field in the last step of every
 //! spend — a payment, a top-up, the pool, a name, a contact, a profile, an app's request. The
 //! core keeps the setting ([`evolite_api::Wallet::password_each_send`]) and checks the password
 //! before anything else ([`Command::Spend`]); a screen only asks for it and hands it over.
@@ -9,7 +9,7 @@ use crate::screens::pause;
 use evolite_api::{Command, CoreError, DoneWhat, Password, Snapshot, Spend, Timestamp};
 use zeroize::Zeroize;
 
-/// FEAT-0004 B: the open wallet's pause, set by the app once a frame for every spend's field.
+/// B: the open wallet's pause, set by the app once a frame for every spend's field.
 pub fn set_pause(ctx: &egui::Context, gate: Gate) {
     ctx.data_mut(|d| d.insert_temp(pause_id(), gate));
 }
@@ -24,7 +24,7 @@ fn pause_id() -> egui::Id {
     egui::Id::new("spend-password-pause")
 }
 
-/// FEAT-0004 B: the open wallet's pause for the spends' fields — its snapshot's end, cut as the
+/// B: the open wallet's pause for the spends' fields — its snapshot's end, cut as the
 /// core cuts it when the clock is set back (`cut`, kept by the app).
 pub fn open_wallet_pause(snap: &Snapshot, cut: &mut pause::Cut, now: Timestamp) -> Gate {
     let open = snap.wallets.iter().find(|w| w.open);
@@ -46,35 +46,34 @@ pub struct SpendPassword {
     /// The operation of the last [`Self::command`] ([`Spend::what`]), named in the "wrong
     /// password" line; none for the setting itself.
     what: Option<DoneWhat>,
-    /// FEAT-0004 B: the end of the pause the core's last answer gave (its snapshot may come a
+    /// B: the end of the pause the core's last answer gave (its snapshot may come a
     /// frame later).
     refused: Option<Timestamp>,
     /// The wallet's password is paused (set by [`Self::field`] each frame it is asked).
     paused: bool,
-    /// FEAT-0004 FR-7: what the watched spend sends, when it is more than the wallet's
+    /// FR-7: what the watched spend sends, when it is more than the wallet's
     /// threshold on mainnet ([`Self::watch`]); the tick is asked then.
     large: Option<evolite_api::Duffs>,
     /// «I checked the amount and where it goes», for the spend watched as it is.
     ticked: bool,
-    /// BUG-249: the pass the tick was drawn in a dialog's summary ([`Self::summary_tick`]): the
+    /// The pass the tick was drawn in a dialog's summary ([`Self::summary_tick`]): the
     /// field under it then leaves it out.
     tick_pass: Option<u64>,
-    /// The spend watched last (its whole form: another amount or recipient takes the tick off,
-    /// review r1 Should 1).
+    /// The spend watched last (its whole form: another amount or recipient takes the tick off).
     watched: Option<String>,
     /// The last command's spend and what it sends, for a refusal by the core's own fees.
     last: Option<(String, evolite_api::Duffs)>,
-    /// Review r1 Should 2: that spend, refused by the core for want of the tick though the
+    /// That spend, refused by the core for want of the tick though the
     /// form's fees put it under the threshold — the tick shown for it all the same.
     forced: Option<(String, evolite_api::Duffs)>,
 }
 
-/// FEAT-0004 FR-7: the words of the tick before a large spend.
+/// FR-7: the words of the tick before a large spend.
 pub fn tick_text() -> &'static str {
     tr!("I checked the amount and where it goes")
 }
 
-/// FEAT-0004 FR-7: what `op` sends when it asks the tick in `snap` — more than the wallet's
+/// FR-7: what `op` sends when it asks the tick in `snap` — more than the wallet's
 /// threshold, on mainnet — by the very function the core refuses by
 /// ([`evolite_api::confirm::asks_tick`]).
 pub fn large_spend(snap: &Snapshot, op: &Spend) -> Option<evolite_api::Duffs> {
@@ -95,7 +94,7 @@ fn large_by(
         .flatten()
 }
 
-/// FEAT-0004 FR-7: the threshold that applies now (`None` off testnet or turned off) and the
+/// FR-7: the threshold that applies now (`None` off testnet or turned off) and the
 /// wallet's fees, set by the app once a frame for every spend's flow; one per thread, as the
 /// interface's language (a test's app is its own).
 #[derive(Clone)]
@@ -135,7 +134,7 @@ impl SpendPassword {
     /// main button, as in "Check the payment"). In a dialog it is never `true`: the dialog's
     /// row of buttons presses its primary itself ([`super::button_row`]). `id`: unique on the
     /// screen.
-    /// BUG-249 (the architect's condition 2): the FEAT-0004 tick in a dialog's summary, with
+    /// (The architect's condition 2): the tick in a dialog's summary, with
     /// what it agrees to, instead of over the password in the footer. [`Self::field`] then
     /// draws none.
     pub fn summary_tick(&mut self, ui: &mut Ui, p: &Palette) {
@@ -151,9 +150,9 @@ impl SpendPassword {
     }
 
     pub fn field(&mut self, ui: &mut Ui, p: &Palette, id: &str, asked: bool) -> bool {
-        // A spend in a dialog: the dialog has seen it (BUG-249's test of every spend dialog).
+        // A spend in a dialog: the dialog has seen it ('s test of every spend dialog).
         super::note_spend(ui.ctx());
-        // FEAT-0004 FR-7 (AC-T7): above the password, whether one is asked or not — unless the
+        // FR-7 (AC-T7): above the password, whether one is asked or not — unless the
         // summary over it has drawn the tick this pass.
         let in_summary = self.tick_pass == Some(ui.ctx().cumulative_pass_nr());
         if self.large.is_some() && !in_summary {
@@ -169,7 +168,7 @@ impl SpendPassword {
             self.paused = false;
             return false;
         }
-        // FEAT-0004 B (AC-T3): the wallet's pause, as on the unlock screen: the plate with its
+        // B (AC-T3): the wallet's pause, as on the unlock screen: the plate with its
         // countdown under the field, the step's button not ready until it is over.
         let now = chrono::Local::now();
         let gate = spend_pause(ui.ctx());
@@ -201,7 +200,7 @@ impl SpendPassword {
                             .color(p.danger),
                     );
                 }
-                // FEAT-0004: the warning before a pause and the line after one, as on the
+                // The warning before a pause and the line after one, as on the
                 // unlock screen — the count is the wallet's, whichever form it was made in.
                 super::secret_password::tries_lines_plain(ui, p, gate.wrong_tries);
             }
@@ -216,13 +215,13 @@ impl SpendPassword {
     }
 
     /// The step's main button may go: nothing is asked, or something is typed and the wallet's
-    /// password is not paused (FEAT-0004 B); a large spend ticked (FR-7).
+    /// password is not paused (B); a large spend ticked (FR-7).
     pub fn ready(&self, asked: bool) -> bool {
         (!asked || (!self.typed.is_empty() && !self.paused))
             && (self.large.is_none() || self.ticked)
     }
 
-    /// FEAT-0004 FR-7 (AC-T7): the spend the step would send now, each frame before
+    /// FR-7 (AC-T7): the spend the step would send now, each frame before
     /// [`Self::field`] — the tick shows for one of more than the threshold. Another amount takes
     /// the tick off; one under the threshold hides it.
     pub fn watch(&mut self, op: Option<&Spend>) {
@@ -230,14 +229,14 @@ impl SpendPassword {
         let mut large = op
             .zip(large_rule())
             .and_then(|(op, rule)| large_by(op, &rule.fees, rule.threshold));
-        // Should 2: the spend the core refused for want of the tick asks it, whatever the
+        // The spend the core refused for want of the tick asks it, whatever the
         // form's fees say.
         if let Some((forced, out)) = &self.forced
             && key.as_ref() == Some(forced)
         {
             large = large.or(Some(*out));
         }
-        // Should 1: another spend — amount or recipient — takes the tick off.
+        // Another spend — amount or recipient — takes the tick off.
         if large != self.large || key != self.watched {
             self.ticked = false;
         }
@@ -245,7 +244,7 @@ impl SpendPassword {
         self.large = large;
     }
 
-    /// FEAT-0004 FR-7: a large spend watched and not ticked: it is not sent.
+    /// FR-7: a large spend watched and not ticked: it is not sent.
     pub fn waits_for_tick(&self) -> bool {
         self.large.is_some() && !self.ticked
     }
@@ -285,17 +284,17 @@ impl SpendPassword {
     }
 
     /// The core's answer to the spend: a wrong password empties the field and says so under it
-    /// (TECH-spend-flow review U3: typed again, never sent twice as it was); anything else
+    /// (review U3: typed again, never sent twice as it was); anything else
     /// forgets it.
     pub fn on_answer<T>(&mut self, result: &Result<T, CoreError>) {
         match result {
             Err(CoreError::WrongPassword) => self.on_wrong(),
-            // FEAT-0004 B: the pause, at once — its snapshot may come a frame later.
+            // B: the pause, at once — its snapshot may come a frame later.
             Err(CoreError::TooManyTries { until }) => {
                 self.forget();
                 self.refused = Some(*until);
             }
-            // Review r1 Should 2: the core counts with its own fees; refused for want of the
+            // The core counts with its own fees; refused for want of the
             // tick, the last spend asks it now (the password kept, nothing was checked).
             Err(CoreError::LargeSpendNotConfirmed) => {
                 self.forced = self.last.clone();
@@ -328,7 +327,7 @@ impl SpendPassword {
 }
 
 /// Under the field after a wrong password: nothing was spent — said of the operation itself
-/// (BUG-42, the analyst: «Неверный пароль — <операция> не выполнена.»), a whole sentence each,
+/// (the analyst: «Неверный пароль — <операция> не выполнена.»), a whole sentence each,
 /// so that every language can agree its words. `what`: [`Spend::what`]; none — the setting.
 pub fn wrong_text(what: Option<DoneWhat>) -> &'static str {
     match what {
@@ -390,7 +389,7 @@ mod tests {
         assert_eq!(op, send());
     }
 
-    /// TECH-spend-flow review U3: a wrong password empties the field (typed again, never sent
+    /// U3: a wrong password empties the field (typed again, never sent
     /// twice as it was) and says so; anything else forgets it.
     #[test]
     fn a_wrong_password_is_typed_again_and_anything_else_forgets_it() {
@@ -406,7 +405,7 @@ mod tests {
         assert!(!form.ready(true));
     }
 
-    /// FEAT-0004 B: «too many wrong passwords» keeps its end for the plate (its snapshot may
+    /// B: «too many wrong passwords» keeps its end for the plate (its snapshot may
     /// come a frame later) and empties the field; in a pause the step's button is not ready even
     /// with a password typed (AC-T3); a spend that asks none is never held (AC-T2).
     #[test]

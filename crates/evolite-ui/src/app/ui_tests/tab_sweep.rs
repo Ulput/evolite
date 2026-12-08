@@ -5,13 +5,13 @@ use super::*;
 use crate::presets::NAMES;
 
 /// Known problems not fixed yet, `preset: problem`. A fixed one must leave this list (the test
-/// says so), a new one must not join it. Empty since BUG-40 and BUG-41: the 15 screens that lost
+/// says so), a new one must not join it. Empty since then: the 15 screens that lost
 /// the focus (rows that took their clicks through `ui.horizontal(..).response.interact(..)`,
 /// now `a11y::row_click`) and the nameless fields and dialog crosses.
 const KNOWN: &[&str] = &[];
 
 /// Problems found on many screens at once, one cause each (one bug each): «a nameless Tab
-/// stop (TextInput)». Empty since BUG-41.
+/// stop (TextInput)». Empty since.
 const KNOWN_EVERYWHERE: &[&str] = &[];
 
 /// A problem without its place: «sync: focus lost» (the place moves on screens that change).
@@ -45,7 +45,7 @@ fn place(kit: &Kit) -> String {
 /// where the screen goes on by itself (see [`place`]).
 fn sweep(preset: &str, advanced: bool) -> Vec<String> {
     let (_turn, mut kit) = demo_app(preset, "en");
-    // FEAT-0050: every screen in both modes — Advanced shows more Tab stops (a preset of what
+    // Every screen in both modes — Advanced shows more Tab stops (a preset of what
     // only Advanced shows opens in it either way).
     if advanced {
         kit.state_mut().settings.set("advanced", true);
@@ -60,7 +60,7 @@ fn sweep(preset: &str, advanced: bool) -> Vec<String> {
             kit.state().vault == Some(evolite_api::VaultState::Unlocked)
         });
     }
-    // The token presets that ask the demo core first (FEAT-0019): its answer before the round,
+    // The token presets that ask the demo core first: its answer before the round,
     // or the dialog changes under it (a flaky round under load, 2026-11-13).
     if preset == "tokens-review" {
         wait_for(&mut kit, "the review", |kit| {
@@ -95,7 +95,7 @@ fn sweep(preset: &str, advanced: bool) -> Vec<String> {
         });
     }
     // «Check the phrase» opens asking the core for the words: the password field goes when
-    // they come, and a round standing on it then loses the focus (review r2, should 3).
+    // they come, and a round standing on it then loses the focus (review).
     if preset == "check-phrase" {
         wait_for(&mut kit, "the words asked", |kit| {
             kit.state()
@@ -106,8 +106,8 @@ fn sweep(preset: &str, advanced: bool) -> Vec<String> {
         });
     }
     // A late answer of the demo core (what the screen asked for when it opened) redraws the
-    // screen under the round and may take the focus with it: seen under a loaded check (BUG-120,
-    // BUG-48 r2). Then the screen is let settle and its round starts again, once. The staged
+    // screen under the round and may take the focus with it: seen under a loaded check (
+    // Then the screen is let settle and its round starts again, once. The staged
     // sync answers all the time; [`place`] stops its round where it moves on.
     let snapshot = kit.state().snapshot.clone();
     let answered = |k: &Kit| !staged && k.state().snapshot != snapshot;
@@ -118,7 +118,7 @@ fn sweep(preset: &str, advanced: bool) -> Vec<String> {
     if found.is_empty() {
         return found;
     }
-    // A problem counts when a second round, the screen let settle, finds it too (BUG-164): a
+    // A problem counts when a second round, the screen let settle, finds it too: a
     // Tab problem of the screen's own shows every time, while a late answer of the demo core
     // under a loaded check redraws the screen once («send-mixed-changed: focus lost after
     // «Wallet password»», 1 of 8 sweeps run at once, after the wait for the focus).
@@ -127,7 +127,7 @@ fn sweep(preset: &str, advanced: bool) -> Vec<String> {
     let (confirmed, once): (Vec<_>, Vec<_>) = found
         .into_iter()
         .partition(|f| again.iter().any(|a| kind(a) == kind(f)));
-    // Not lost silently (BUG-164 r1, should 1): a problem only the first round found is printed,
+    // Not lost silently: a problem only the first round found is printed,
     // and the check script counts these lines in its report, so one that keeps coming back on a
     // screen shows across checks. Written to stderr itself: libtest keeps an `eprintln!` of a
     // test that passed to itself.
@@ -141,14 +141,14 @@ fn sweep(preset: &str, advanced: bool) -> Vec<String> {
     confirmed
 }
 
-/// How long a Tab's focus may take to land before it counts as lost (BUG-164).
+/// How long a Tab's focus may take to land before it counts as lost.
 const FOCUS_SETTLES: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// After a press of Tab, frames until a widget has the focus, for at most [`FOCUS_SETTLES`] —
-/// by time, not by a count of frames (BUG-120). Under a loaded check the widget Tab moved to
+/// by time, not by a count of frames. Under a loaded check the widget Tab moved to
 /// may be drawn a frame late (a menu or a hint area measured unseen on its first frame), and
 /// two frames were not always enough: «create: focus lost after «Hide»», «send-qr-menu: after
-/// «To»» failed 2 checks of 3 and passed alone (BUG-164). A focus really lost stays lost: egui
+/// «To»» failed 2 checks of 3 and passed alone. A focus really lost stays lost: egui
 /// gives it back to no one by itself.
 fn settle_focus(kit: &mut Kit) {
     let until = std::time::Instant::now() + FOCUS_SETTLES;

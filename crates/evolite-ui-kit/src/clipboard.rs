@@ -45,10 +45,10 @@ fn hash(text: &str) -> [u8; 32] {
     Sha256::digest(text.as_bytes()).into()
 }
 
-/// FEAT-0042 R-9: public text that should not stay in the clipboard's history or the cloud (an
+/// R-9: public text that should not stay in the clipboard's history or the cloud (an
 /// account public key) — on Windows past them as a secret is (elsewhere an ordinary copy,
 /// `put_secret`), but not forced away after [`KEEP`]: it spends nothing and is meant to be
-/// pasted. Wiped as an ordinary copy is when «Clipboard» is on (review r1, Should 1). `false`: it
+/// pasted. Wiped as an ordinary copy is when «Clipboard» is on (review). `false`: it
 /// could not go past the history, so it was not copied.
 pub fn copy_public_excluded(ctx: &egui::Context, text: &str) -> bool {
     if !put_secret(ctx, text) {
@@ -119,7 +119,7 @@ fn put_marked(ctx: &egui::Context, text: &str) -> bool {
 static KEPT: Mutex<Option<System>> = Mutex::new(None);
 
 /// Notes what to wipe, only if it was copied; and, on disk, that a secret is on the clipboard
-/// (its hash only), for a start after a crash to wipe it (SEC-2 B5).
+/// (its hash only), for a start after a crash to wipe it (B5).
 fn remember(ctx: &egui::Context, text: &str, put: bool) -> bool {
     if put {
         let copied = Copied {
@@ -133,7 +133,7 @@ fn remember(ctx: &egui::Context, text: &str, put: bool) -> bool {
 }
 
 /// The file that says a secret is on the clipboard: its SHA-256 in hex, never the text
-/// (SEC-2 B5). Set once at the start; none in demo runs without a data folder.
+/// (B5). Set once at the start; none in demo runs without a data folder.
 static MARKER: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// At the start: where the mark is kept, and a secret a run that ended without wiping it (a
@@ -184,14 +184,14 @@ fn hash_from_hex(hex: &str) -> Option<[u8; 32]> {
     bytes.try_into().ok()
 }
 
-/// A phrase pasted into the restore (SEC-2 B4): the clipboard is cleared if it still holds
+/// A phrase pasted into the restore (B4): the clipboard is cleared if it still holds
 /// exactly that text. Whether it was.
 pub fn wipe_pasted(text: &str) -> bool {
     system_board().is_some_and(|mut board| wipe_if_pasted(text, &mut board))
 }
 
 /// Clears the clipboard if it holds `pasted`, line breaks aside: egui hands a Ctrl+V over with
-/// Windows' `\r\n` made `\n`, so a phrase copied from Notepad never matched (QA, batch 32).
+/// Windows' `\r\n` made `\n`, so a phrase copied from Notepad never matched (QA).
 fn wipe_if_pasted(pasted: &str, board: &mut impl Board) -> bool {
     let lf = |s: &str| Zeroizing::new(s.replace("\r\n", "\n"));
     let still = board
@@ -203,7 +203,7 @@ fn wipe_if_pasted(pasted: &str, board: &mut impl Board) -> bool {
     still
 }
 
-/// The lock (SEC-2 B5): a secret copied is wiped now, not 60 s later.
+/// The lock (B5): a secret copied is wiped now, not 60 s later.
 pub fn wipe_secret_now(ctx: &egui::Context) {
     wipe_secret(ctx);
 }
@@ -361,7 +361,7 @@ impl System {
 }
 
 /// What a secret is kept out of on Windows: clipboard managers, the history (Win+V) and the
-/// cloud clipboard (SEC-2 B1: Microsoft names the last two formats for those).
+/// cloud clipboard (B1: Microsoft names the last two formats for those).
 trait Exclusions: Sized {
     fn monitoring(self) -> Self;
     fn history(self) -> Self;
@@ -429,7 +429,7 @@ mod tests {
         }
     }
 
-    /// FEAT-0042 review r1, Should 1 (AC-T-X3): the account public key is copied past the
+    /// (AC-T-X3): the account public key is copied past the
     /// history, recorded as an ordinary copy — wiped with «Clipboard» on, kept with it off — and
     /// never as a secret (no forced wipe, no mark).
     #[test]
@@ -511,7 +511,7 @@ mod tests {
         assert!(copied_at(&ctx).is_some());
     }
 
-    /// SEC-2 B1: a secret is kept out of clipboard managers, the history and the cloud.
+    /// B1: a secret is kept out of clipboard managers, the history and the cloud.
     #[test]
     fn a_secret_is_kept_out_of_the_history_and_the_cloud() {
         #[derive(Default)]
@@ -534,7 +534,7 @@ mod tests {
         assert_eq!(set.0, ["monitoring", "history", "cloud"]);
     }
 
-    /// SEC-2 B5: a secret a crashed run left is wiped at the next start if still there, and
+    /// B5: a secret a crashed run left is wiped at the next start if still there, and
     /// the mark goes; a clipboard changed since keeps what is on it.
     #[test]
     fn a_secret_left_by_a_crash_is_wiped_at_the_start() {
@@ -559,7 +559,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// SEC-2 B4, QA batch 32: a phrase copied with a Windows line break and pasted by Ctrl+V
+    /// B4,: a phrase copied with a Windows line break and pasted by Ctrl+V
     /// (egui makes `\r\n` `\n`) leaves the clipboard; one copied since stays.
     #[test]
     fn a_phrase_pasted_with_a_windows_line_break_is_wiped() {
@@ -577,7 +577,7 @@ mod tests {
         assert_eq!(other.0.as_deref(), Some("an address"));
     }
 
-    /// SEC-12: every copy in the app goes through this module — wiped with the others when
+    /// Every copy in the app goes through this module — wiped with the others when
     /// «Clipboard» is on, a secret kept out of the history — so no other file copies by itself.
     #[test]
     fn nothing_copies_past_the_clipboard_module() {

@@ -20,7 +20,7 @@ use zeroize::Zeroize;
 
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 pub(super) fn security(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut SettingsState) {
     let p = a.p;
@@ -32,11 +32,11 @@ pub(super) fn security(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Se
             "The keys are kept on this computer, encrypted with your password."
         )),
     );
-    // The core keeps "password for every payment" for the wallet (BUG-42): the switch shows
+    // The core keeps "password for every payment" for the wallet: the switch shows
     // its answer, and turning it off asks for the password first.
     let was_each = crate::components::password_asked(cx.snap);
     let mut each = was_each;
-    // FEAT-0004 FR-7: the wallet's threshold as the core keeps it.
+    // FR-7: the wallet's threshold as the core keeps it.
     let current_large = cx.snap.wallet.as_ref().and_then(|w| w.large_spend);
     let was_large = large_choice(current_large);
     let mut large = was_large;
@@ -70,7 +70,7 @@ pub(super) fn security(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Se
                 tr!("Even when the wallet is unlocked"),
                 Control::Toggle(&mut each),
             ),
-            // FEAT-0004 FR-7: on mainnet, a tick before a spend of more than this.
+            // FR-7: on mainnet, a tick before a spend of more than this.
             (
                 tr!("Confirm spends over"),
                 tr!("On mainnet, a spend over this amount asks you to tick that you checked it"),
@@ -106,7 +106,7 @@ pub(super) fn security(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Se
         }
     }
     each_off_dialog(ui, a, cx, state);
-    // FEAT-0004 FR-7 (AC-T6): lower or on at once; higher or off with the password.
+    // FR-7 (AC-T6): lower or on at once; higher or off with the password.
     if large != was_large {
         let now = LARGE_CHOICES[large];
         if evolite_api::confirm::weakens(current_large, now) {
@@ -119,13 +119,13 @@ pub(super) fn security(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Se
         }
     }
     large_weaker_dialog(ui, a, cx, state);
-    // FEAT-0020 (AC-D10): where people look when something happened — the shown identity's keys.
+    // (AC-D10): where people look when something happened — the shown identity's keys.
     let me = cx
         .wallet()
         .identity
         .as_ref()
         .map(crate::screens::identity::identity_named);
-    // FEAT-0050: an identity's keys are Advanced only.
+    // An identity's keys are Advanced only.
     if let Some(me) = me.filter(|_| cx.advanced()) {
         let title = format!(tr!("Keys {}"), me);
         let opened = group(
@@ -161,7 +161,7 @@ pub(super) fn security(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Se
                 ),
                 Control::Toggle(&mut hide),
             ),
-            // FEAT-0039 AC-A10, frame N7: right under «Hide amounts», off by default, the
+            // AC-A10, frame N7: right under «Hide amounts», off by default, the
             // wallet's own.
             (
                 tr!("Strangers' pictures in name suggestions"),
@@ -170,7 +170,7 @@ pub(super) fn security(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Se
                 ),
                 Control::Toggle(&mut strangers),
             ),
-            // Р1 (design REL-verify, review r1): what it asks and who sees it, said where it is
+            // Р1 (design REL-verify, review): what it asks and who sees it, said where it is
             // turned off.
             (
                 tr!("Check for a new version"),
@@ -227,7 +227,7 @@ pub(super) fn password_dialog(
     let Some(change) = &mut state.change else {
         return;
     };
-    // FEAT-0004 B (batch 52): the fields, the pause's plate and the buttons in the footer, which
+    // B: the fields, the pause's plate and the buttons in the footer, which
     // stays in the window however low it is — the plate made the dialog too tall for 800×440,
     // and without a footer its passwords and buttons scrolled away with it.
     let shell = Dialog::titled("password-dialog", "lock", tr!("Change password"), 442.0);
@@ -254,10 +254,10 @@ pub(super) fn password_dialog(
             });
             return close;
         }
-        // FEAT-0004 B (AC-T3): the wallet's pause, as on the unlock screen — its plate and
+        // B (AC-T3): the wallet's pause, as on the unlock screen — its plate and
         // countdown, the button disabled until it is over. Nothing can be changed meanwhile,
         // so the fields give way to the plate (what is typed stays): the footer fits the
-        // smallest window (batch 52).
+        // smallest window.
         let refused =
             secret_password::refused(change.result.as_ref().and_then(|r| r.as_ref().err()));
         let open = cx.snap.wallets.iter().find(|w| w.open);
@@ -313,7 +313,7 @@ pub(super) fn password_dialog(
             if let Some(line) = answer {
                 ui.label(text(&line, SMALL, p.danger));
             }
-            // FEAT-0004 B QA (b): the warning after the 3rd and 4th wrong password, and after
+            // B QA (b): the warning after the 3rd and 4th wrong password, and after
             // a pause what the next one costs — as on the unlock screen.
             secret_password::tries_lines(ui, a, gate.wrong_tries);
         }
@@ -354,7 +354,7 @@ pub(super) fn password_dialog(
     }
 }
 
-/// FEAT-0004 FR-7: the thresholds Settings offers, in the order of its segments (the last: off).
+/// FR-7: the thresholds Settings offers, in the order of its segments (the last: off).
 const LARGE_CHOICES: [Option<evolite_api::Duffs>; 4] = [
     Some(10_000_000),
     Some(100_000_000),
@@ -373,7 +373,7 @@ fn large_choice(threshold: Option<evolite_api::Duffs>) -> usize {
     }
 }
 
-/// FEAT-0004 FR-7 (AC-T6): raising the threshold or turning it off takes the wallet's password,
+/// FR-7 (AC-T6): raising the threshold or turning it off takes the wallet's password,
 /// counted as every password; anyone at the unlocked computer could weaken it otherwise.
 fn large_weaker_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut SettingsState) {
     let Some((duffs, form)) = &mut state.large_weaker else {
@@ -442,7 +442,7 @@ fn each_off_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Settin
     );
     let closed = shell.show(ui, a, |ui, a, part| {
             if part == Part::Footer {
-                // The footer (BUG-122): always in the window.
+                // The footer: always in the window.
                 let entered = form.field(ui, &p, "password-each-send-off", true);
                 let ready = form.ready(true);
                 let mut close = false;

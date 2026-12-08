@@ -291,7 +291,7 @@ where
     Fut:
         std::future::Future<Output = Result<Option<Arc<dpp::data_contract::DataContract>>, String>>,
 {
-    // W0–W4 r2 Must 1: what was not known lives in memory; after a restart the History line
+    // W0–W4: what was not known lives in memory; after a restart the History line
     // «in transit» brings it back, with its time — a repeat waits as it did before.
     if unclear.contract_of(identity).is_none()
         && let Some((nonce, at)) = in_transit(journal, identity)
@@ -433,7 +433,7 @@ impl Real {
     /// `Event::ContractRegistered`, then `Done { what: Contract }`.
     #[allow(
         clippy::too_many_lines,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     pub(in crate::real) fn register_contract(
         &self,
@@ -486,7 +486,7 @@ impl Real {
                 let main = match main_of(&draft) {
                     Some(main) => match main_contract(&chain, main).await? {
                         Ok((id, _)) => Some(id),
-                        // r1 Could 3: said in words, not as the enum's name.
+                        // Said in words, not as the enum's name.
                         Err(ContractRefusal::MainContractId) => {
                             return Err(CoreError::NotAvailable(
                                 tr!("This is not a contract id.").into(),
@@ -886,7 +886,7 @@ mod tests {
         assert!(journal.entries().is_empty(), "not landed: no line");
     }
 
-    /// W0–W4 r2 Must 1: after a restart nothing of a registration in transit is in memory; its
+    /// W0–W4: after a restart nothing of a registration in transit is in memory; its
     /// History line brings it back — within its quiet a repeat waits (the check says «on its
     /// way»), past it «found» settles the line.
     #[tokio::test]

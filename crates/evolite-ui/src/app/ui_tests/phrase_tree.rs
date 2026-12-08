@@ -1,4 +1,4 @@
-//! BUG-228 (option C) and SEC-1: no word of a recovery phrase, a private key or a password
+//! (Option C): no word of a recovery phrase, a private key or a password
 //! shown reaches the accessibility tree — any program reads it there (UI Automation) — unless
 //! the person turns «Read the words to a screen reader» on, for one showing of that screen. Then
 //! each word is a node of its own. Any frame without the screen turns it off again.
@@ -59,7 +59,7 @@ fn none_in_tree(kit: &Kit, words: &[String], screen: &str) {
 
 fn reading_on(kit: &mut Kit) {
     // Clicked until it is on, and said on screen: a loaded run may take more than a few frames,
-    // and a dialog still settling may miss a click (the BUG-228 check).
+    // a dialog still settling may miss a click (the check).
     let started = Instant::now();
     while !has_words(kit, ONE_SHOWING) {
         assert!(started.elapsed() < PATIENCE, "reading not on");
@@ -68,7 +68,7 @@ fn reading_on(kit: &mut Kit) {
             .click();
         kit.run_steps(2);
     }
-    // Settled: the switch redoes its frame (review r1, M2); two more do no harm.
+    // Settled: the switch redoes its frame (review, M2); two more do no harm.
     kit.run_steps(2);
 }
 
@@ -210,7 +210,7 @@ fn the_settings_check_reaches_the_tree_only_when_read() {
     one_word_per_node(&kit, &words);
 }
 
-/// SEC-1: a private key shown: painted, named without it; with reading on, in the tree.
+/// A private key shown: painted, named without it; with reading on, in the tree.
 #[test]
 fn a_shown_key_reaches_the_tree_only_when_read() {
     let (_turn, mut kit) = demo_app("identity-key-shown", "en");
@@ -270,7 +270,7 @@ fn copied_by_selecting(kit: &mut Kit, label: &str) -> Vec<String> {
     copied(kit)
 }
 
-/// Review r1, M1: with reading on, the words and the key are in the tree but not selectable:
+/// M1: with reading on, the words and the key are in the tree but not selectable:
 /// Ctrl+C would put them on the ordinary clipboard, past `copy_secret` (its history and cloud
 /// exclusion, its 60 s wipe).
 #[test]
@@ -295,7 +295,7 @@ fn the_words_read_cannot_be_copied_by_selecting_them() {
     }
 }
 
-/// Review r1, M2: turning reading off takes the words out of the tree in the same frame — the
+/// M2: turning reading off takes the words out of the tree in the same frame — the
 /// next one may not come before the mouse moves. So does «Hide» on the new phrase.
 #[test]
 fn reading_off_and_hide_take_the_words_out_in_the_same_frame() {
@@ -340,7 +340,7 @@ fn reading_off_and_hide_take_the_words_out_in_the_same_frame() {
     none_in_tree(&kit, &words, "O1, the frame it was hidden");
 }
 
-/// SEC-1: a password shown with «Show» stays out of the tree.
+/// A password shown with «Show» stays out of the tree.
 #[test]
 fn a_password_shown_stays_out_of_the_tree() {
     let (_turn, mut kit) = demo_app("phrase", "en");
@@ -357,7 +357,7 @@ fn a_password_shown_stays_out_of_the_tree() {
     none_in_tree(&kit, &["zebra".to_string()], "the password shown");
     drop((kit, _turn));
 
-    // The sign-in screen's own field (review r1, S1): its «Show» masks the same way.
+    // The sign-in screen's own field (review, S1): its «Show» masks the same way.
     let (_turn, mut kit) = demo_app("unlock", "en");
     kit.run_steps(3);
     kit.state_mut().unlock.password = crate::secret::Secret::new("zebra-walnut-7".into());
@@ -438,7 +438,7 @@ fn reading_ends_with_the_showing() {
     again(&mut kit, "another wallet");
 }
 
-/// SEC-2 B3: a word typed in the restore is not copied or cut out of its field: selected and
+/// B3: a word typed in the restore is not copied or cut out of its field: selected and
 /// copied, nothing reaches the clipboard (`copy_secret`'s protection would not be there).
 #[test]
 fn the_restore_words_are_not_copied_out_of_their_fields() {
@@ -468,7 +468,7 @@ fn the_restore_words_are_not_copied_out_of_their_fields() {
     assert!(painted_has(&kit, "ability"), "not cut either");
 }
 
-/// SEC-2, the customer: the new phrase has no «Copy»: it belongs on paper.
+/// The customer: the new phrase has no «Copy»: it belongs on paper.
 #[test]
 fn the_new_phrase_has_no_copy() {
     let (_turn, mut kit) = demo_app("create", "en");
@@ -478,7 +478,7 @@ fn the_new_phrase_has_no_copy() {
 
 const CAPTURED: &str = "The phrase can be captured from the screen";
 
-/// SEC-7, AC-A1: on Linux (X11) O1 warns before the new phrase. Until «Show the phrase» no word
+/// AC-A1: on Linux (X11) O1 warns before the new phrase. Until «Show the phrase» no word
 /// is painted or in the tree, nor the 12 / 24 switch; then the words are as before. On Windows
 /// (every other test here) there is no warning (AC-A4).
 #[test]
@@ -500,7 +500,7 @@ fn o1_on_linux_warns_before_the_phrase() {
     crate::capture::set_test_session(None);
 }
 
-/// SEC-7, AC-A2: «Cancel» in O1's warning goes back to the step before: no phrase shown.
+/// AC-A2: «Cancel» in O1's warning goes back to the step before: no phrase shown.
 #[test]
 fn o1_cancel_in_the_warning_goes_back() {
     crate::capture::set_test_session(Some(crate::capture::Session::Wayland));
@@ -516,7 +516,7 @@ fn o1_cancel_in_the_warning_goes_back() {
     crate::capture::set_test_session(None);
 }
 
-/// SEC-10: on macOS O1 warns too, with its own text (screenshots miss the window, a recording
+/// On macOS O1 warns too, with its own text (screenshots miss the window, a recording
 /// may not); «Show the phrase» shows it.
 #[test]
 fn o1_on_macos_warns_before_the_phrase() {
@@ -539,7 +539,7 @@ fn o1_on_macos_warns_before_the_phrase() {
     crate::capture::set_test_session(None);
 }
 
-/// SEC-7, AC-A1, AC-A2: Settings › Show the phrase on Linux (Wayland): after the password, the
+/// AC-A1, AC-A2: Settings › Show the phrase on Linux (Wayland): after the password, the
 /// warning in place of the dialog; «Show the phrase» shows it, «Cancel» closes it all.
 #[test]
 fn show_the_phrase_on_linux_warns_after_the_password() {
@@ -566,7 +566,7 @@ fn show_the_phrase_on_linux_warns_after_the_password() {
     crate::capture::set_test_session(None);
 }
 
-/// Э4 (SEC-7b): the window in the background or minimized, the words leave the screen; back
+/// Э4: the window in the background or minimized, the words leave the screen; back
 /// in front they stay hidden until «Show».
 fn window_leaves_and_comes_back(kit: &mut Kit) {
     kit.input_mut().focused = false;
@@ -575,7 +575,7 @@ fn window_leaves_and_comes_back(kit: &mut Kit) {
     kit.run_steps(2);
 }
 
-/// Э4 (SEC-7b), O1: the new phrase hides when the window leaves; «Show» brings it back.
+/// Э4, O1: the new phrase hides when the window leaves; «Show» brings it back.
 #[test]
 fn o1_hides_the_phrase_when_the_window_leaves() {
     let (_turn, mut kit) = demo_app("create", "en");
@@ -589,7 +589,7 @@ fn o1_hides_the_phrase_when_the_window_leaves() {
     assert!(painted_has(&kit, "zebra"), "back by «Show»");
 }
 
-/// Э4 (SEC-7b), O3: the words typed hide when the window leaves.
+/// Э4, O3: the words typed hide when the window leaves.
 #[test]
 fn the_restore_hides_its_words_when_the_window_leaves() {
     let (_turn, mut kit) = demo_app("restore", "en");
@@ -606,7 +606,7 @@ fn the_restore_hides_its_words_when_the_window_leaves() {
     assert!(painted_has(&kit, "ability"), "back by «Show the words»");
 }
 
-/// Э4 (SEC-7b), Settings › Show the phrase: hidden when the window leaves, back by «Show».
+/// Э4, Settings › Show the phrase: hidden when the window leaves, back by «Show».
 #[test]
 fn show_the_phrase_hides_it_when_the_window_leaves() {
     let (_turn, mut kit) = demo_app("phrase", "en");

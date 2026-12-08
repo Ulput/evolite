@@ -33,7 +33,7 @@ pub struct UnlockForm {
     /// the wallet chosen in the list; none: the one the core has open.
     pub chosen: Option<String>,
     /// The core refused the chosen wallet's password unchecked: its pause ends then, whatever
-    /// the snapshot says so far (FEAT-0002).
+    /// the snapshot says so far.
     pub refused: Option<Timestamp>,
     /// The end counted down to, cut down if the clock is set back meanwhile (AC-T3).
     pub cut: pause::Cut,
@@ -84,7 +84,7 @@ pub fn unlock(
         .and_then(|id| snap.wallets.iter().find(|w| &w.id == id))
         .or_else(|| snap.wallets.iter().find(|w| w.open));
     let chosen_id = chosen.map(|w| w.id.clone());
-    // Its pause after too many wrong passwords (FEAT-0002): the core's, counted down here.
+    // Its pause after too many wrong passwords: the core's, counted down here.
     // A chosen wallet alone counts: with none, no refusal stands for one either.
     let gate = match chosen {
         Some(w) => {
@@ -98,9 +98,9 @@ pub fn unlock(
     if paused.is_some() {
         form.error = None;
     }
-    // A window too low for the screen scrolls it (BUG-127): «Open», the links under it and the
+    // A window too low for the screen scrolls it: «Open», the links under it and the
     // foot stay within reach of the wheel. Centred in the window's height when it fits.
-    // Below 640 px high (BUG-140): the compact logo, 24 at the top, a fade while more is below.
+    // Below 640 px high: the compact logo, 24 at the top, a fade while more is below.
     let low = super::welcome::low_window(ui);
     let height = if low {
         height - (96.0 - super::welcome::COMPACT_LOGO)
@@ -119,7 +119,7 @@ pub fn unlock(
             };
             ui.add_space(top);
             let content = ui.vertical_centered(|ui| {
-                // Below 640 px the gaps close up too: 12, not 24 (BUG-140: «Open» under three
+                // Below 640 px the gaps close up too: 12, not 24 (: «Open» under three
                 // wallets in 800×440 is in sight; the designer's sum counts ≈ 60 px of gaps).
                 let gap = if low { 12.0 } else { 24.0 };
                 ui.spacing_mut().item_spacing.y = gap;
@@ -154,7 +154,7 @@ pub fn unlock(
                 }
                 forgot_links(ui, a, cx, form, chosen, several);
                 // Figma 28's foot, as on the welcome screen: the network, the language and the theme,
-                // which can be changed before the password (BUG-53) — with one wallet too.
+                // which can be changed before the password — with one wallet too.
                 ui.add_space(24.0);
                 super::settings::language_and_theme(ui, a, cx.snap.network, settings);
             });
@@ -190,7 +190,7 @@ fn wallet_list(
         Weight::Medium,
         p.text,
     ));
-    // 8 under the title in a low window (the designer, BUG-140 review): the 4 more
+    // 8 under the title in a low window (the designer, review): the 4 more
     // are taken from the room above «Open», not from the error's line.
     ui.add_space(if low { -4.0 } else { -8.0 });
     ui.allocate_ui(vec2(column, 0.0), |ui| {
@@ -268,7 +268,7 @@ fn password_column(
     }
     let entered = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
     secret_password::lines(ui, a, gate, form.error.as_deref(), cx.now);
-    // Below 640 px, 20 from the password to «Open» (FEAT-0037: «Open» under
+    // Below 640 px, 20 from the password to «Open» (: «Open» under
     // three wallets in 800×440 is in sight with the mainnet band too).
     ui.add_space(if low { -6.0 } else { 6.0 });
     // In a pause the typing stays, but nothing goes (FR-3).
@@ -308,7 +308,7 @@ fn password_column(
 
 /// A text action under «Open».
 /// Named in reading order for a screen reader: a plain button takes the words as
-/// drawn, in visual order in Arabic, read backwards (BUG-139).
+/// drawn, in visual order in Arabic, read backwards.
 fn link(ui: &mut Ui, text: &str, color: egui::Color32) -> egui::Response {
     let resp = ui
         .add(egui::Button::new(txt(text, 13.0, Weight::Medium, color)).frame(false))
@@ -366,7 +366,7 @@ fn wallet_choice(
     low: bool,
 ) -> egui::Response {
     let p = a.p;
-    // Below 640 px a row is 48: the dot 28, the name 13, the line under it 11 (FEAT-0037, the
+    // Below 640 px a row is 48: the dot 28, the name 13, the line under it 11 (the
     // designer: three wallets and «Open» fit in 800×440 under the mainnet band).
     let (height, dot_size, name_size, small_size, name_top, line_top) = if low {
         (48.0, 28.0, 13.0, 11.0, 8.0, 26.0)
@@ -413,7 +413,7 @@ fn wallet_choice(
         small.clone(),
         p.muted,
     );
-    // "… · pause 4:12" (FEAT-0002), the pause in the text colour.
+    // "… · pause 4:12", the pause in the text colour.
     let paused = pause::left(w.wait_until, now.timestamp());
     if let Some(secs) = paused {
         let dot = if line.is_empty() { "" } else { " · " };
@@ -520,7 +520,7 @@ mod opening_tests {
         assert!(!form.waiting && form.waiting_since.is_none());
     }
 
-    /// FEAT-0002: a refusal in a pause is no "Wrong password": its end is kept for the plate
+    /// A refusal in a pause is no "Wrong password": its end is kept for the plate
     /// until the snapshot has it.
     #[test]
     fn a_refusal_in_a_pause_keeps_its_end_and_no_error() {

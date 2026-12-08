@@ -46,7 +46,7 @@ fn on_id() -> Id {
 
 /// Keeps `rect` left to right inside: it moves to its mirrored place as a whole. Only what `ui`
 /// paints there (with its clip): a dialog over the place, another layer, is mirrored as always
-/// (BUG-126: a label of «Check the payment» over the address in «To» behind it went with the
+/// (: a label of «Check the payment» over the address in «To» behind it went with the
 /// address, past the dialog's edge).
 pub fn keep(ui: &Ui, rect: Rect) {
     keep_clipped(ui.ctx(), rect, ui.clip_rect());
@@ -71,7 +71,7 @@ pub fn text_edit(ui: &mut Ui, edit: egui::TextEdit<'_>) -> egui::Response {
     // egui paints a field's text and cursor clipped to its inside (`TextEdit::show`).
     let clip = ui.clip_rect().intersect(out.text_clip_rect.expand(1.0));
     keep_clipped(ui.ctx(), text.expand2(vec2(3.0, 4.0)), clip);
-    // Its label above is its name for a screen reader (BUG-41).
+    // Its label above is its name for a screen reader.
     crate::a11y::take_field_name(ui, &out.response.response);
     // In a dialog: the first field takes the focus when it opens, Enter goes on from it.
     crate::a11y::field_drawn(ui, &out.response.response);
@@ -216,7 +216,7 @@ impl Mirroring {
         let r = text.galley.rect;
         // One line goes where its ink's mirror image is. An Arabic word's glyphs can stand
         // outside the galley's rect (its rect narrower than its ink): placed by the rect, the ink
-        // lost its inset on the far side — «عرض» 4 px from a field's frame (BUG-123).
+        // lost its inset on the far side — «عرض» 4 px from a field's frame.
         let (left, right) = match ink_x(&text.galley) {
             Some(ink) if text.galley.rows.len() < 2 => ink,
             _ => (r.min.x, r.max.x),
@@ -341,7 +341,7 @@ mod tests {
         assert_eq!(r.rect.min, pos2(710.0, 10.0));
     }
 
-    /// BUG-126: what another layer paints over a kept place (a dialog over a text field) is mirrored,
+    /// What another layer paints over a kept place (a dialog over a text field) is mirrored,
     /// not moved with the place.
     #[test]
     fn a_kept_place_keeps_only_its_own() {

@@ -1,4 +1,4 @@
-//! FEAT-0052 on the demo core: yesterday's day of mixing (`activity_mixing::example_day`, put in
+//! On the demo core: yesterday's day of mixing (`activity_mixing::example_day`, put in
 //! by the `activity-mixing*` and `overview-mixing` presets) as one line in History and on the
 //! Overview, its card with the list, and an operation's card opened from it with «Back».
 
@@ -257,7 +257,7 @@ fn the_overview_has_the_day_as_one_line() {
         !buttons_starting(&kit, "Sent").is_empty(),
         "the payment its own"
     );
-    // R-11 r2 (AC-A10): no day headings here — the day as the rows beside it say it.
+    // R-11 (AC-A10): no day headings here — the day as the rows beside it say it.
     wait_for(&mut kit, "yesterday's day", |kit| {
         painted_has(kit, "6 operations · yesterday, 10:00–12:05")
     });

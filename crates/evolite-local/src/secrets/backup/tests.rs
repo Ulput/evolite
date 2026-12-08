@@ -428,7 +428,7 @@ fn automatic_copies_keep_five_of_their_own_and_touch_nothing_else() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Review r1, step 2 Should: copies are ordered by the day and number in their name, not by the
+/// Step 2 Should: copies are ordered by the day and number in their name, not by the
 /// file's time (a copy moved or synced by a cloud has a new one).
 #[test]
 fn copies_are_ordered_by_their_name() {

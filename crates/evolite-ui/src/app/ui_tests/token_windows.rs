@@ -1,4 +1,4 @@
-//! BUG-179, BUG-180, BUG-181 (QA pass 26): the claim and purchase windows keep what was signed,
+//! The claim and purchase windows keep what was signed,
 //! the credits row does not overlap its label, and «Sign and buy» on an old price buys on one
 //! click when the price did not change.
 
@@ -19,7 +19,7 @@ fn with_row(kit: &mut Kit, what: &str, edit: impl Fn(&mut evolite_api::tokens::T
     );
 }
 
-/// The «… credits» row (FEAT-0057 П3): where it is drawn and what it says.
+/// The «… credits» row (П3): where it is drawn and what it says.
 fn credits_row(kit: &Kit) -> (egui::Rect, String) {
     let row = kit
         .query_all_by(|n| {
@@ -51,7 +51,7 @@ fn credits_read(kit: &mut Kit) {
     );
 }
 
-/// BUG-179: claimed, the next distribution in the snapshot: the window still says what was
+/// Claimed, the next distribution in the snapshot: the window still says what was
 /// claimed, not the next one.
 #[test]
 fn a_claim_done_keeps_what_was_signed() {
@@ -86,7 +86,7 @@ fn a_claim_done_keeps_what_was_signed() {
     assert!(!has_words(&kit, "at least 210.00"), "not the next one");
 }
 
-/// BUG-179: bought, the credits after it in the snapshot: «… credits» stays as signed, not
+/// Bought, the credits after it in the snapshot: «… credits» stays as signed, not
 /// reckoned as another purchase.
 #[test]
 fn a_purchase_done_keeps_its_credits_as_signed() {
@@ -125,12 +125,12 @@ fn a_purchase_done_keeps_its_credits_as_signed() {
     assert_eq!(before(&kit), signed, "as signed");
 }
 
-/// BUG-180: a long `@name` and both sums: the value goes under the label, the row two lines high.
+/// A long `@name` and both sums: the value goes under the label, the row two lines high.
 #[test]
 fn the_credits_row_does_not_overlap_its_label() {
     let (_turn, mut kit) = demo_app("tokens-buy", "en");
     wait_for(&mut kit, "P1", |kit| has_text(kit, "Buy Evo Coffee"));
-    // BUG-187: the credits read and the long name are put into the snapshot by hand, and a
+    // The credits read and the long name are put into the snapshot by hand, and a
     // snapshot the demo core sent later took them away under a loaded run. First the core goes
     // quiet; then they are put in, again whenever a snapshot replaced them, until the row says
     // the long name — bounded by `PATIENCE`, not a count of frames.
@@ -160,7 +160,7 @@ fn the_credits_row_does_not_overlap_its_label() {
     assert!(rect.height() > 30.0, "{rect:?}");
 }
 
-/// BUG-181: «Sign and buy» on a price over a minute old reads it again and, the price the same,
+/// «Sign and buy» on a price over a minute old reads it again and, the price the same,
 /// buys on that one click (the demo then refuses, as it refuses every spend).
 #[test]
 fn an_old_price_unchanged_buys_on_one_click() {
@@ -182,7 +182,7 @@ fn an_old_price_unchanged_buys_on_one_click() {
     });
 }
 
-/// BUG-181 AC-T1: the price read again decides by the total: the same or less buys, more is
+/// AC-T1: the price read again decides by the total: the same or less buys, more is
 /// said, what cannot be bought is refused.
 #[test]
 fn a_price_read_again_decides_by_the_total() {
@@ -266,7 +266,7 @@ fn press_pending(kit: &mut Kit, shown: u64, ago_ms: u64) {
 }
 
 /// The purchase window of 15 Evo Coffee, its price read again just now, «Sign and buy» pressed
-/// on the old one showing `shown` (BUG-181 AC-T2).
+/// on the old one showing `shown` (AC-T2).
 fn read_again(shown: u64) -> (MutexGuard<'static, ()>, Kit) {
     let (turn, mut kit) = demo_app("tokens-buy", "en");
     wait_for(&mut kit, "P1", |kit| has_text(kit, "Buy Evo Coffee"));
@@ -276,7 +276,7 @@ fn read_again(shown: u64) -> (MutexGuard<'static, ()>, Kit) {
     (turn, kit)
 }
 
-/// BUG-181 r2, Should 1: no fresh price 30 s after the click (no answer, or the read refused)
+/// No fresh price 30 s after the click (no answer, or the read refused)
 /// — «Could not check the price», nothing sent, «Sign and buy» on again.
 #[test]
 fn a_price_not_read_again_in_time_is_given_up() {
@@ -304,7 +304,7 @@ fn a_price_not_read_again_in_time_is_given_up() {
     );
 }
 
-/// BUG-181 r2, Should 2: pressed on 15, another count typed before the price came back — that
+/// Pressed on 15, another count typed before the price came back — that
 /// count was never shown a total, so nothing is sent.
 #[test]
 fn another_count_typed_while_checking_sends_nothing() {
@@ -323,7 +323,7 @@ fn another_count_typed_while_checking_sends_nothing() {
     assert!(!has_words(&kit, "Not bought"));
 }
 
-/// BUG-181 AC-T2: cheaper than shown — bought on that click (the demo refuses, as every spend).
+/// AC-T2: cheaper than shown — bought on that click (the demo refuses, as every spend).
 #[test]
 fn an_old_price_now_cheaper_buys_on_that_click() {
     let (_turn, mut kit) = read_again(u64::MAX / 4);
@@ -332,7 +332,7 @@ fn an_old_price_now_cheaper_buys_on_that_click() {
     });
 }
 
-/// BUG-181 AC-T2: dearer than shown — nothing sent, «now … (was …)», the password kept.
+/// AC-T2: dearer than shown — nothing sent, «now … (was …)», the password kept.
 #[test]
 fn an_old_price_now_dearer_stops_and_says_so() {
     let (_turn, kit) = read_again(1);

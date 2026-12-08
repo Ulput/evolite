@@ -1,4 +1,4 @@
-//! FEAT-0006: a QR from a picture — the button and its menu by the keyboard, the clipboard item
+//! A QR from a picture — the button and its menu by the keyboard, the clipboard item
 //! with its reason, an app's QR on «Apps», a name from a QR in «Add a contact», «My QR»
 //! (AC-T9, AC-T11, AC-T12). The file dialog is `qr_scan::TEST_PICK` in tests; the machine's
 //! clipboard is never read.
@@ -30,7 +30,7 @@ fn menu_ready(kit: &mut Kit) {
     kit.run_steps(4);
 }
 
-/// How long a picture may take to be read (TECH-flaky-kittests): its own thread decodes it, and
+/// How long a picture may take to be read: its own thread decodes it, and
 /// with full checks running beside the suite that thread was kept waiting past the usual
 /// [`PATIENCE`] — the test then failed for the machine, not for the app.
 const PICTURE_PATIENCE: Duration = Duration::from_secs(60);

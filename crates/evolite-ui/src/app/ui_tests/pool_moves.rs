@@ -1,4 +1,4 @@
-//! The pool's dialogs while a move runs (BUG-101): what the core has already done for the move
+//! The pool's dialogs while a move runs: what the core has already done for the move
 //! is not a reason to reproach it. Progress and the answer are set on the app's own state: the
 //! demo core has no asset lock to remember and answers at once.
 
@@ -22,7 +22,7 @@ fn in_state(
     kit.run_steps(2);
 }
 
-/// BUG-101 (a): the shield the person has just started has its lock remembered by the core
+/// (A): the shield the person has just started has its lock remembered by the core
 /// as soon as the coins are locked. Only when it has really stopped is it called stopped.
 #[test]
 fn a_shield_at_work_is_not_called_stopped() {
@@ -46,7 +46,7 @@ fn a_shield_at_work_is_not_called_stopped() {
     );
 }
 
-/// BUG-101 (a): «Continue» of a stopped shield: the lock is still what moves, the amount field
+/// (A): «Continue» of a stopped shield: the lock is still what moves, the amount field
 /// does not come back, and there is no «stopped» over its progress.
 #[test]
 fn a_continued_shield_keeps_its_amount_and_says_no_stopped() {
@@ -67,7 +67,7 @@ fn a_continued_shield_keeps_its_amount_and_says_no_stopped() {
     assert!(has_text(&kit, &arrives), "the locked amount still counted");
 }
 
-/// BUG-101 (b), the shield from Core: the locked coins have left Core, what was typed is more
+/// (B), the shield from Core: the locked coins have left Core, what was typed is more
 /// than Core has now. Said while typing, not while the proof is built and not after it.
 #[test]
 fn a_shield_at_work_is_not_told_it_is_too_much() {
@@ -87,7 +87,7 @@ fn a_shield_at_work_is_not_told_it_is_too_much() {
     assert!(!has_words(&kit, CORE_RANGE), "said after it succeeded");
 }
 
-/// BUG-101 (b): the note being spent has left the pool's balance while the proof is built.
+/// (B): the note being spent has left the pool's balance while the proof is built.
 #[test]
 fn an_unshield_at_work_is_not_told_it_is_too_much() {
     let (_turn, mut kit) = demo_app("unshield", "en");
@@ -102,7 +102,7 @@ fn an_unshield_at_work_is_not_told_it_is_too_much() {
     });
     assert!(!has_words(&kit, POOL_TOO_LITTLE), "said after it succeeded");
 
-    // BUG-274: after it, the answer and «Done» — no amount to type over the success; «Done»
+    // After it, the answer and «Done» — no amount to type over the success; «Done»
     // closes the window and the old answer goes with it.
     assert!(
         kit.query_all_by_role(Role::TextInput).next().is_none(),
@@ -116,7 +116,7 @@ fn an_unshield_at_work_is_not_told_it_is_too_much() {
     assert!(kit.state().pool.result.is_none(), "the old answer is gone");
 }
 
-/// BUG-101: the core's answer ends «Continue» too: the next shield is one started by the person.
+/// The core's answer ends «Continue» too: the next shield is one started by the person.
 #[test]
 fn the_answer_ends_a_continued_shield() {
     use evolite_api::{ShieldSource, Spend};
@@ -141,7 +141,7 @@ fn the_answer_ends_a_continued_shield() {
     assert!(kit.state().pool.progress.is_none());
 }
 
-/// BUG-101, review: an unshield or a pool top-up closed mid-proof then succeeds: its answer is not
+/// An unshield or a pool top-up closed mid-proof then succeeds: its answer is not
 /// this shield's. The stopped shield is still offered with «Continue», and closing its dialog
 /// leaves the other move's answer alone.
 #[test]
@@ -149,7 +149,7 @@ fn another_moves_success_leaves_a_stopped_shield_offered() {
     use evolite_api::Spend;
     for op in [
         Spend::Unshield { amount: 1_000 },
-        // FEAT-0049 r1: «Unshield» to Core is answered as an unshield, not as a payment.
+        // «Unshield» to Core is answered as an unshield, not as a payment.
         Spend::UnshieldToCore { amount: 1_000 },
         Spend::TopUpFromPool { amount: 1_000 },
     ] {
@@ -198,7 +198,7 @@ fn another_moves_success_leaves_a_stopped_shield_offered() {
     }
 }
 
-/// BUG-101, review, the other way: a shield's success does not stop the unshield's amount being
+/// The other way: a shield's success does not stop the unshield's amount being
 /// judged.
 #[test]
 fn a_shields_success_is_not_an_unshields() {
@@ -223,7 +223,7 @@ fn still_running(p: &mut crate::screens::shielded::PoolState, move_: PoolMove, s
 
 type Signed = Option<(Option<evolite_api::Duffs>, Option<evolite_api::Duffs>)>;
 
-/// BUG-318: while a shield from Core runs, «Left on Core» is what it was signed with — the coins
+/// While a shield from Core runs, «Left on Core» is what it was signed with — the coins
 /// have left the balance for the asset lock, and the amount is not taken off a second time.
 /// «Shield» keeps the figures it was signed with. Mutant: the signed figures not used → the
 /// amount twice.
@@ -270,7 +270,7 @@ fn a_running_shield_shows_what_it_was_signed_with() {
     assert!(!has_words(&kit, &twice), "not «{twice}»");
 }
 
-/// BUG-318, the same rule: while an unshield runs, «Left in the pool» is what it was signed
+/// The same rule: while an unshield runs, «Left in the pool» is what it was signed
 /// with, not the pool's balance that has dropped already.
 #[test]
 fn a_running_unshield_shows_what_it_was_signed_with() {
@@ -298,7 +298,7 @@ fn a_running_unshield_shows_what_it_was_signed_with() {
     assert!(!has_words(&kit, &twice), "not «{twice}»");
 }
 
-/// BUG-319 r4 (QA on 5.1): the unshield into the identity's credits said «Platform fee ≈
+/// (QA on 5.1): the unshield into the identity's credits said «Platform fee ≈
 /// 0.0011436» — a bare «≈» the network may beat (it took 0.00114359). Whichever way out of the
 /// pool, its fee is promised at most and what is left at least, as the top-up from the pool says
 /// it. Mutant: the summary's fee a bare «≈ {}» again → red.

@@ -1,4 +1,4 @@
-//! FEAT-0042: «Account public key (xpub)» on Settings › Backup (the demo core gives BIP32's
+//! «Account public key (xpub)» on Settings › Backup (the demo core gives BIP32's
 //! published test vector, never a wallet's key).
 
 use super::*;

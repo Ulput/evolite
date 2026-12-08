@@ -1,4 +1,4 @@
-//! «Mixed» on Send (FEAT-0030 phase A): the fifth source — the CoinJoin account's fully mixed
+//! «Mixed» on Send (phase A): the fifth source — the CoinJoin account's fully mixed
 //! coins, to a Core address only, with no change. What the coins hold over the amount and the
 //! fee goes to the miners with the fee (the customer, арх-30-1); the core decides how much may
 //! go and when the person must agree (АРХ-9а), the form asks it for each amount and recipient.
@@ -24,9 +24,9 @@ pub struct MixedPay {
     /// whether refused; and the frames still to bring it.
     pub revealed: Option<(Duffs, bool)>,
     pub reveal: u8,
-    /// BUG-266: when a «not synced» plan was first seen; it is asked again.
+    /// When a «not synced» plan was first seen; it is asked again.
     pub not_synced: evolite_api::retry::Retry,
-    /// W7 r2: the sync's stage when the plan was last looked at.
+    /// W7: the sync's stage when the plan was last looked at.
     pub sync_seen: Option<evolite_api::SyncStage>,
     /// The refusal under «Amount» last brought into view (S3): its excess and suggested amount.
     pub refusal_revealed: Option<(Duffs, Duffs)>,
@@ -150,7 +150,7 @@ pub(super) fn refusal(
     amount: Option<Duffs>,
 ) -> Option<String> {
     let typed = typed.trim();
-    // FEAT-0048 step 2 (A15), BUG-261 A3: mixed coins reach Platform from the identity's top-up,
+    // Step 2 (A15), A3: mixed coins reach Platform from the identity's top-up,
     // its creation and «Shield», not as a payment to a Platform or private address. A payment
     // from «Mixed» goes to a Core address or to a DashPay contact — `@name` is the core's to
     // judge (A2: only an established contact), said from its plan below.
@@ -319,7 +319,7 @@ pub(super) fn excess_block(ui: &mut Ui, a: &mut Assets, q: &MixedQuote) -> Optio
                     ui.spacing_mut().item_spacing.y = 4.0;
                     let first = if confirm { p.accent } else { p.text };
                     let line = |ui: &mut Ui, text: &str, size: f32, weight, color| {
-                        // Through `para`: an Arabic paragraph wraps in reading order (BUG-119).
+                        // Through `para`: an Arabic paragraph wraps in reading order.
                         ui.add(crate::components::para(text, size, weight, color));
                     };
                     line(
@@ -456,7 +456,7 @@ pub(super) fn sign_and_send_mixed(
         },
         password: ask_password.then(|| form.password.to_password()),
         ask: 0,
-        // FEAT-0004 FR-7: the tick of the last look ([`super::confirm`]).
+        // FR-7: the tick of the last look ([`super::confirm`]).
         large_confirmed: form.large.is_some() && form.large_ticked,
     });
     form.large_ticked = false;
@@ -467,7 +467,7 @@ pub(super) fn sign_and_send_mixed(
 }
 
 /// P2, P2b, P4: the middle of the last look is brought to the block once it is there, and to a
-/// new one — the designer's exception to BUG-122's «a new opening shows the middle from its top»:
+/// new one — the designer's exception to 's «a new opening shows the middle from its top»:
 /// at 800 × 440 the tick was in view and the reason for it below the edge. For a few frames: the
 /// dialog's first frame puts its middle at the top. Its top to the middle's: at 800 × 440 the middle
 /// is lower than the block, and its first line says why. P1's block, nothing to agree to, is not.

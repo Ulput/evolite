@@ -143,7 +143,7 @@ pub fn report_start_failure(error: &eframe::Error, lang: crate::i18n::Lang) {
     show_message(&message);
 }
 
-/// The data folder is the other network's own (FEAT-0037 AC-T7): said, and nothing opened —
+/// The data folder is the other network's own (AC-T7): said, and nothing opened —
 /// opened as this network it would mix the two networks' wallets.
 pub fn refuse_wrong_folder(
     dir: &std::path::Path,
@@ -151,7 +151,7 @@ pub fn refuse_wrong_folder(
     lang: crate::i18n::Lang,
 ) {
     crate::i18n::set(lang);
-    // Network names are never translated; lowercase inside a sentence (the analyst, FEAT-0037).
+    // Network names are never translated; lowercase inside a sentence (the analyst).
     let (here, theirs) = match network {
         evolite_api::Network::Testnet => ("testnet", "mainnet"),
         evolite_api::Network::Mainnet => ("mainnet", "testnet"),

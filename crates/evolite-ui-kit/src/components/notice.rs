@@ -19,7 +19,7 @@ pub fn notice(ui: &mut Ui, a: &mut Assets, icon: &str, icon_color: Color32, text
         });
 }
 
-/// BUG-316: a [`notice()`] with its action inside — a link under the text (13 SemiBold in
+/// A [`notice`] with its action inside — a link under the text (13 SemiBold in
 /// `accent`, a button for the screen reader), not a line of its own with an icon of its own
 /// that reads as a second warning. Whether the link was clicked.
 pub fn notice_with_action(
@@ -70,7 +70,7 @@ pub struct NoticeAnswer {
 
 /// A notice with a heading (13 SemiBold), a muted 12 px text, an optional action under it
 /// (`(icon, label)`, a [`text_action`]) and «×» on the right, as a dialog's: «Identity …
-/// created» (FEAT-0014, frames 5 and 6).
+/// created» (frames 5 and 6).
 pub fn notice_closable(
     ui: &mut Ui,
     a: &mut Assets,
@@ -115,7 +115,7 @@ pub fn notice_closable(
 }
 
 /// [`notice()`] in parts, each under a small heading (13 SemiBold): what the phrase brings back
-/// and what it does not, say (BUG-58).
+/// what it does not, say.
 pub fn notice_parts(
     ui: &mut Ui,
     a: &mut Assets,
@@ -196,10 +196,10 @@ pub fn details_line(ui: &mut Ui, p: &Palette, details: &str) {
             ))
             .into_owned(),
         );
-    // A Tab stop says what it is (FEAT-0003: the Tab sweep met it in a note's card).
+    // A Tab stop says what it is (: the Tab sweep met it in a note's card).
     named(&link, egui::WidgetType::Button, true, tr!("Details"));
     if link.clicked() {
-        // SEC-12: wiped with the other copies when «Clipboard» is on.
+        // Wiped with the other copies when «Clipboard» is on.
         crate::clipboard::copy(ui.ctx(), details.to_owned());
     }
 }

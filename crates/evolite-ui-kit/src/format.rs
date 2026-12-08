@@ -1,7 +1,7 @@
 //! Amounts: integers in duffs, formatted without going through floating point.
 //!
 //! What the screens show follows Settings → Appearance and "Hide amounts"
-//!: the app puts the choice here once a frame ([`set_display`]) and every amount on
+//! the app puts the choice here once a frame ([`set_display`]) and every amount on
 //! screen goes through [`amount`], [`signed_amount`] or [`number`], and amount fields are read
 //! with [`parse_amount`]. Payment links and exports keep DASH on their own.
 
@@ -94,7 +94,7 @@ pub struct Rate {
     pub price: i64,
     /// "USD", "EUR", "RUB".
     pub currency: [u8; 3],
-    /// When the core got it: older than 5 minutes, no typing in the currency (FEAT-0008).
+    /// When the core got it: older than 5 minutes, no typing in the currency.
     pub at: evolite_api::Timestamp,
 }
 
@@ -195,7 +195,7 @@ fn write_digits(
     }
 }
 
-/// The thousands mark and the decimal mark of the chosen number format (FEAT-0019: token amounts
+/// The thousands mark and the decimal mark of the chosen number format (: token amounts
 /// are written and typed with them too).
 pub fn number_marks() -> (char, char) {
     display().style.marks()
@@ -253,7 +253,7 @@ pub fn amount_as(duffs: i64, precision: Precision) -> String {
     }
 }
 
-/// A balance as [`amount`], or "•••• DASH" with "Hide amounts" (FEAT-0007): what a person has,
+/// A balance as [`amount`], or "•••• DASH" with "Hide amounts": what a person has,
 /// not what they typed or pay as a fee.
 pub fn balance(duffs: i64) -> String {
     let shown = amount(duffs);
@@ -282,7 +282,7 @@ pub fn input_text(duffs: i64) -> String {
 
 /// A pill's label: the amount in the chosen unit and format, without trailing zeros — "0.1",
 /// "0,5", "1", "100" (mDASH). Thousands are set apart by a no-break space, never by a comma or a
-/// point (BUG-161): «1 000» mDASH typed back reads as 1000, where «1,000» would read as 1. (The
+/// point: «1 000» mDASH typed back reads as 1000, where «1,000» would read as 1. (The
 /// designer asked for U+202F; our Inter and JetBrains Mono have no glyph for it, U+00A0 they
 /// have, and the Russian format groups with it.)
 pub fn short_number(duffs: i64) -> String {
@@ -350,7 +350,7 @@ pub fn fill_suggested(text: &mut String, suggested: &mut Option<i64>) {
     }
 }
 
-/// A sum of a payment as shown, or [`mask`]ed while "Hide amounts" is on (BUG-73: the payments
+/// A sum of a payment as shown, or [`mask`]ed while "Hide amounts" is on (: the payments
 /// of a contact).
 pub fn signed_balance(duffs: i64) -> String {
     let shown = signed_amount(duffs);
@@ -394,7 +394,7 @@ pub fn fiat_text(cents: i128, currency: &str) -> String {
     format!("{sign}{whole}{decimal}{:02} {currency}", abs % 100)
 }
 
-/// `duffs` in the currency at `price` (FEAT-0008, R-6): «≈ 25,00 USD», «< 0,01 USD» below half
+/// `duffs` in the currency at `price` (R-6): «≈ 25,00 USD», «< 0,01 USD» below half
 /// a cent (AC-T2), «≈ •••• USD» with «Hide amounts» (AC-T9).
 pub fn about(duffs: i64, price: i64, currency: &str) -> String {
     if display().hide {
@@ -455,14 +455,14 @@ pub fn count(n: u64) -> String {
 }
 
 /// An amount typed into History's search, in the chosen unit, by the one rule of every amount
-/// ([`typed_parts`], BUG-161): a comma or a dot before the decimals whatever the number format
-/// (FEAT-0009 R-4), spaces allowed; none for anything else.
+/// ([`typed_parts`]): a comma or a dot before the decimals whatever the number format
+/// (R-4), spaces allowed; none for anything else.
 pub fn parse_search_amount(input: &str) -> Option<i64> {
     parse_typed(input, display().unit.decimals())
 }
 
 /// An amount in DASH whatever the unit chosen, in duffs: a `dash:` link's `amount=` (from a QR
-/// code, the clipboard or a click), by the one rule of every amount ([`typed_parts`], BUG-161).
+/// code, the clipboard or a click), by the one rule of every amount ([`typed_parts`]).
 pub fn parse_dash(input: &str) -> Option<i64> {
     // A machine's format, not the person's: no [`unclear`] here — «1.000» in a German
     // interface is 1 DASH in a link, as BIP21 writes it.
@@ -509,12 +509,12 @@ fn parse_units(input: &str, decimals: u32, decimal_marks: &[char]) -> Option<i64
 /// What the user typed in an amount field, in the chosen unit, in duffs: [`typed_parts`] read
 /// with the unit's decimals. "0,002" and "0.002" are 0.002 DASH in every language; "1,234.56"
 /// and "0,0,2" are refused, never read as another number — a misread amount is money sent
-/// (BUG-161: "0,002" in English was read as 2).
+/// (: "0,002" in English was read as 2).
 pub fn parse_amount(input: &str) -> Option<i64> {
     parse_typed(input, display().unit.decimals())
 }
 
-/// BUG-161: a typed number split at its decimal mark, by one rule in every language and number
+/// A typed number split at its decimal mark, by one rule in every language and number
 /// format: digits, spaces between them, and at most one comma or point, which is the decimal
 /// mark. A second mark (thousands marks, "1,234.56", "1.234,56", "0,0,2") makes it ambiguous: it
 /// is refused, the line under the field says so, and nothing is guessed. The fields are filled
@@ -535,7 +535,7 @@ pub fn typed_parts(input: &str) -> Option<(String, String)> {
     Some((whole, fraction))
 }
 
-/// BUG-161 r1 Should 1, the customer's decision: a number a person in this format reads as
+/// The customer's decision: a number a person in this format reads as
 /// thousands — «1,000» or «2,500» where the comma groups thousands («1,234.56», English; the
 /// point in German) — is neither 1 nor 2.5 nor guessed: it is refused, and [`amount_hint`] asks
 /// which. Exactly: one mark, the format's thousands mark, a whole part of 1–3 digits not starting
@@ -568,7 +568,7 @@ fn parse_typed(input: &str, decimals: u32) -> Option<i64> {
     parse_units(&format!("{whole}.{fraction}"), decimals, &['.'])
 }
 
-/// The line under an amount field for text it cannot read as an amount (BUG-161): which number
+/// The line under an amount field for text it cannot read as an amount: which number
 /// an [`unclear`] one is meant to be, too many decimals, or not one number — a second mark, a
 /// letter. None when it reads, or is empty.
 pub fn amount_hint(input: &str) -> Option<String> {
@@ -658,7 +658,7 @@ mod tests {
         );
     }
 
-    /// R4a: a tile's amount with fewer decimals is rounded half up, carries into the whole
+    /// A tile's amount with fewer decimals is rounded half up, carries into the whole
     /// part, keeps the decimals asked for and says whether it is still exact.
     #[test]
     fn fewer_decimals_round_half_up_and_say_whether_exact() {
@@ -783,7 +783,7 @@ mod tests {
         with(Unit::Dash, NumberStyle::Language);
     }
 
-    /// BUG-161: in English «0,002» was read as 2 DASH («0,002» passed as a thousands group). In
+    /// In English «0,002» was read as 2 DASH («0,002» passed as a thousands group). In
     /// every interface language and number format, and in every unit: one comma or point is the
     /// decimal mark; two marks are refused with a line under the field, never read as another
     /// number; what the app writes into a field reads back the same; a fiat amount reads alike.
@@ -815,7 +815,7 @@ mod tests {
                     assert_eq!(parse_amount(typed), Some(duffs), "{at}: {typed}");
                     assert_eq!(amount_hint(typed), None, "{at}: {typed}");
                 }
-                // r1 Should 1: refused exactly where the mark is this format's thousands mark,
+                // Refused exactly where the mark is this format's thousands mark,
                 // a decimal everywhere else.
                 let (group, _) = style.marks();
                 for (typed, mark, duffs) in [
@@ -954,7 +954,7 @@ mod tests {
         assert_eq!(short_number(50_000_000), "0,5");
         with(Unit::MilliDash, NumberStyle::CommaDot);
         assert_eq!(short_number(10_000_000), "100");
-        // BUG-161, the designer: thousands apart by a no-break space, never a comma.
+        // The designer: thousands apart by a no-break space, never a comma.
         assert_eq!(short_number(100_000_000), "1\u{a0}000");
         with(Unit::Duffs, NumberStyle::CommaDot);
         assert_eq!(short_number(100_000_000), "100\u{a0}000\u{a0}000");
@@ -989,7 +989,7 @@ mod tests {
         set_display(Display::default());
     }
 
-    /// BUG-161 r1 Should 1, the customer's decision: in English «1,000» and «2,500» are a
+    /// The customer's decision: in English «1,000» and «2,500» are a
     /// thousand and two and a half thousand to the person, so they are neither 1 nor 2.5: refused
     /// with a line that asks which. In Russian the comma is only decimal: «1,000» is 1. In German
     /// the point groups thousands: «1.000» asks, «1,000» is 1. «0,002» and «0.002» read alike
@@ -1066,7 +1066,7 @@ mod tests {
         set_display(Display::default());
     }
 
-    /// BUG-161, the customer: no field that takes money, tokens or anything of value may read
+    /// The customer: no field that takes money, tokens or anything of value may read
     /// typed text by a rule of its own. Every place in `evolite-ui` and `evolite-api` that turns
     /// text into a number is listed here with why it is not an amount; a new one fails this test
     /// until it goes through [`typed_parts`] in this file, or is listed with its reason.

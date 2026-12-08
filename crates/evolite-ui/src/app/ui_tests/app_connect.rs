@@ -1,4 +1,4 @@
-//! FEAT-0023 round 4: App Connect v2 on screen, on the demo core (docs/design/
+//! Round 4: App Connect v2 on screen, on the demo core (docs/design/
 //! app-connect-v2-2026-11-11.md): the request, the list's states, renewing, removing and the
 //! refusals.
 
@@ -207,7 +207,7 @@ fn a_disconnected_app_leaves_the_list_without_a_password() {
     });
 }
 
-/// R1: «Renew» says a new sign-in renews it, with the limit as it stands, and offers the link.
+/// «Renew» says a new sign-in renews it, with the limit as it stands, and offers the link.
 #[test]
 fn renewing_explains_the_new_sign_in() {
     let (_turn, mut kit) = demo_app("apps", "en");
@@ -273,13 +273,13 @@ fn gap_above(kit: &Kit, under: &str, title: &str) -> f32 {
     .unwrap_or_else(|| panic!("«{title}» above «{under}»"))
 }
 
-/// A1, the designer's r4 note 3: the line under an optional key (with its checkbox) stands as
+/// A1, the designer's note 3: the line under an optional key (with its checkbox) stands as
 /// close to its title as the line under the primary key does.
 #[test]
 fn the_line_under_each_key_is_as_close_to_its_title() {
     let (_turn, mut kit) = demo_app("apps", "en");
     open_request(&mut kit);
-    // FEAT-0051 UC-4: the contract and its owner whole make the body taller; both keys
+    // UC-4: the contract and its owner whole make the body taller; both keys
     // measured in sight, not clipped by the fold.
     kit.query_by_role_and_label(Role::CheckBox, "Change your DashPay profile")
         .expect("the optional key's checkbox")
@@ -293,7 +293,7 @@ fn the_line_under_each_key_is_as_close_to_its_title() {
     );
 }
 
-/// L1, the designer's r4 note 2: a state chip has its icon before its words, as every status
+/// L1, the designer's note 2: a state chip has its icon before its words, as every status
 /// in the app (the card's right-to-left row must not turn it round).
 #[test]
 fn a_state_chip_has_its_icon_before_its_words() {
@@ -315,7 +315,7 @@ fn a_state_chip_has_its_icon_before_its_words() {
     );
 }
 
-/// BUG-147 AC-T1: «Apps» asks for the connected apps' budgets on each visit, not once a run:
+/// AC-T1: «Apps» asks for the connected apps' budgets on each visit, not once a run:
 /// opened, left and opened again, it asks again. While it stays open it asks again only after
 /// 30 s (the screen's own test of `budgets_due`).
 #[test]
@@ -373,7 +373,7 @@ fn with_keys(kit: &mut Kit, keys: usize, v1: bool) {
     }
 }
 
-/// FEAT-0051 r2 (the architect): V1's «Irreversible» in one amber line in the pinned summary,
+/// (The architect): V1's «Irreversible» in one amber line in the pinned summary,
 /// once, over the key lines; the whole warning stays in the request.
 #[test]
 fn the_irreversible_line_is_pinned_once_over_the_keys() {
@@ -404,7 +404,7 @@ fn the_irreversible_line_is_pinned_once_over_the_keys() {
     assert!(pinned[0].bottom() <= key.top() + 0.5, "over the key lines");
 }
 
-/// FEAT-0051 r3 (the designer, the architect: F1), BUG-249's one scroll in App Connect at
+/// (The designer, the architect: F1), 's one scroll in App Connect at
 /// 800 × 440: the amounts scroll, one amber line stays with the password — the key the app gets
 /// always in it (with V1, «irreversible» beside it); keys counted when there are several. A name
 /// too long is shortened, never what is given or «irreversible» (ru, de). The password and the
@@ -503,7 +503,7 @@ fn a_low_window_keeps_one_line_of_consent_with_the_password() {
     }
 }
 
-/// BUG-323: a failed read is its own dialog — which read, «Details» with what Platform answered,
+/// A failed read is its own dialog — which read, «Details» with what Platform answered,
 /// and «Try again», which opens the same link again (here the demo's request opens).
 #[test]
 fn a_failed_read_says_which_and_opens_the_link_again() {
@@ -537,7 +537,7 @@ fn a_failed_read_says_which_and_opens_the_link_again() {
     assert!(kit.state().requests.refused.is_none());
 }
 
-/// BUG-301 r2: the demo's renewal (`connect-renew`) is Yappr's — the limit chosen before, 0.015,
+/// The demo's renewal (`connect-renew`) is Yappr's — the limit chosen before, 0.015,
 /// less than the app asks (0.51): that is selected and said, and the renewal note tells what was
 /// spent of the connection's limit, not of its first key's budget.
 #[test]
@@ -573,7 +573,7 @@ fn the_demos_renewal_selects_the_limit_before_and_tells_it() {
     );
 }
 
-/// BUG-301 r3: the preset itself guarded — QA saw 0.51 twice while the demo's renewal had its old
+/// The preset itself guarded — QA saw 0.51 twice while the demo's renewal had its old
 /// limit equal to what the app asks, and «the limit chosen before» could not be told from «what
 /// the app asks». The old limit is less than the request and holds what was spent, and the grant
 /// is that limit. Mutant: the renewal's limit not taken (`budget.min(old.limit)` → `budget`) →
@@ -613,8 +613,8 @@ fn the_renewal_preset_keeps_its_old_limit_apart_from_the_request() {
     );
 }
 
-/// BUG-334: a link being read says so at once — «Reading the app's request…», with «Cancel» —
-/// for the 10–30 s Platform takes. r1: a read left (A) whose answer comes after the next read
+/// A link being read says so at once — «Reading the app's request…», with «Cancel» —
+/// for the 10–30 s Platform takes: a read left (A) whose answer comes after the next read
 /// (B) started is dropped and B's request opens; «Open» in the paste window reads, then the
 /// request opens.
 #[test]
@@ -677,7 +677,7 @@ fn a_link_being_read_says_so_and_can_be_left() {
     assert_eq!(kit.state().requests.reading, None);
 }
 
-/// BUG-336: «Paste a link» opens empty after a link that failed — a paste is not added to it.
+/// «Paste a link» opens empty after a link that failed — a paste is not added to it.
 #[test]
 fn the_paste_window_opens_empty() {
     let (_turn, mut kit) = demo_app("apps", "en");
@@ -691,7 +691,7 @@ fn the_paste_window_opens_empty() {
     assert_eq!(kit.state().requests.link, "");
 }
 
-/// BUG-335: at 1024 × 768 in Russian the failed read's title («Не удалось прочитать запрос
+/// At 1024 × 768 in Russian the failed read's title («Не удалось прочитать запрос
 /// приложения») keeps clear of the close cross — a second line, not under it.
 #[test]
 fn a_refusals_title_keeps_clear_of_the_cross() {

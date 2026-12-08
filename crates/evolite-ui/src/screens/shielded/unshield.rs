@@ -41,7 +41,7 @@ pub(super) fn unshield_summary(
         tr!("Platform fee"),
         &format!(tr!("up to ≈ {}"), crate::format::amount(fee)),
     );
-    // The app's one «Hide amounts», at the one balance shown (BUG-73).
+    // The app's one «Hide amounts», at the one balance shown.
     crate::components::kv_row_eye(
         ui,
         a,
@@ -49,7 +49,7 @@ pub(super) fn unshield_summary(
         left_text,
         mono(13.0, Weight::Medium),
     );
-    // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+    // FR-7: the large-spend tick with what it agrees to.
     state.flow.password.summary_tick(ui, &p);
 }
 
@@ -73,7 +73,7 @@ pub(super) fn unshield_footer(
     let mut close = false;
     let ask = password_asked(cx.snap) && !busy;
     let entered = state.flow.password.field(ui, &p, "unshield-password", ask);
-    // BUG-177: the same for an unshield just done.
+    // The same for an unshield just done.
     let done = matches!(result_of(&state.result, PoolMove::Unshield), Some(Ok(())));
     let ready = !busy && !done && fits && state.flow.password.ready(ask);
     let pressed = DialogFooter::new(tr!("Cancel"), tr!("Unshield"))
@@ -91,7 +91,7 @@ pub(super) fn unshield_footer(
         let op = match to {
             UnshieldTo::Identity => Spend::TopUpFromPool { amount },
             UnshieldTo::PlatformAddress => Spend::Unshield { amount },
-            // FEAT-0049 r1: the core takes an unused address of the wallet's
+            // The core takes an unused address of the wallet's
             // change chain, not the one «Receive» shows.
             UnshieldTo::Core => Spend::UnshieldToCore { amount },
         };
@@ -99,7 +99,7 @@ pub(super) fn unshield_footer(
             cx.send(command);
             state.progress = Some(0.0);
             state.result = None;
-            // BUG-318: what it was signed with, kept while it runs.
+            // What it was signed with, kept while it runs.
             state.signed = Some((left_now, Some(amount)));
         }
     }

@@ -103,7 +103,7 @@ fn try_again_asks_for_the_nfts_now() {
     );
 }
 
-/// CS-1a r2 should 1: an empty list after a failed load has «Try again» in its card; it asks
+/// CS-1a: an empty list after a failed load has «Try again» in its card; it asks
 /// the core now, and the demo core's answer is the list. The failure is put on the snapshot the
 /// app shows until seen (the demo core sends a new one only when something changed).
 #[test]

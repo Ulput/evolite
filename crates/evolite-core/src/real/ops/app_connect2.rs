@@ -648,7 +648,7 @@ impl Real {
     /// `Done { what: DoneWhat::App }`.
     #[allow(
         clippy::too_many_lines,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     #[allow(
         clippy::expect_used,
@@ -665,7 +665,7 @@ impl Real {
         let request = job.link.request.clone();
         let text = job.text.clone();
         let at_ms = now_ms();
-        // r3 review, Should 2: the app stops waiting after 10 minutes; a request kept open longer
+        // The app stops waiting after 10 minutes; a request kept open longer
         // is not answered.
         v2::fresh(request.created_at, at_ms).map_err(|r| refusal(r, "", false))?;
         let selected: Vec<bool> = grant.keys.iter().map(Option::is_some).collect();
@@ -691,7 +691,7 @@ impl Real {
                 tr!("The earlier sign-in may still go through: wait two minutes, then open the app's link again").into(),
             ));
         }
-        // One change of the identity's keys at a time (the review's Should 1).
+        // One change of the identity's keys at a time (the review's).
         let Some(busy) = self.identity_busy.take() else {
             return Err(super::identity_keys::identity_busy());
         };
@@ -1162,7 +1162,7 @@ pub(in crate::real) fn session_keys(
     live_session_keys(&session, &who.keys)
 }
 
-/// BUG-363: whether every key of `ids` is off on the identity read again (`keys`).
+/// Whether every key of `ids` is off on the identity read again (`keys`).
 pub(in crate::real) fn all_off(ids: &[u32], keys: &[IdentityPublicKey]) -> bool {
     ids.iter().all(|id| {
         keys.iter()

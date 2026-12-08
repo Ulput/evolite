@@ -54,7 +54,7 @@ use crate::theme::{Palette, Weight, sans};
 use egui::{Align2, Color32, FontId, Rect, RichText, Ui};
 
 /// Text in Inter at a size and weight, in a colour; an address, a hash, an id or a key in it in
-/// the monospace font (BUG-154, [`with_ids`]).
+/// the monospace font ([`with_ids`]).
 pub fn txt(s: &str, size: f32, w: Weight, color: Color32) -> Txt {
     Txt {
         text: crate::i18n::t(s).into_owned(),
@@ -65,8 +65,8 @@ pub fn txt(s: &str, size: f32, w: Weight, color: Color32) -> Txt {
     }
 }
 
-/// [`txt`] in a step of the type scale (FEAT-0033 step 2): its size, weight and font (a mono step
-/// stays mono), an address in it in mono as [`txt`] draws it (BUG-154). Here and not in `theme`:
+/// [`txt`] in a step of the type scale (step 2): its size, weight and font (a mono step
+/// stays mono), an address in it in mono as [`txt`] draws it. Here and not in `theme`:
 /// the installer builds `theme.rs` without the components.
 pub fn text(s: &str, step: crate::theme::type_scale::Step, color: Color32) -> Txt {
     txt(s, step.size, step.weight, color).font(crate::theme::style(step))
@@ -121,7 +121,7 @@ impl From<Txt> for egui::WidgetText {
     }
 }
 
-/// A label's text by [`with_figures`]: mono, its words in Inter (BUG-154).
+/// A label's text by [`with_figures`]: mono, its words in Inter.
 pub fn fig_txt(text: &str, font: FontId, color: Color32) -> egui::WidgetText {
     with_figures(&crate::i18n::t(text), font, color, None).into()
 }
@@ -168,7 +168,7 @@ pub fn text_width(ui: &Ui, text: &str, font: FontId) -> f32 {
 }
 
 /// [`paint_text`] in at most `width`, on one line, cut with «…» (Arabic by words from its end):
-/// a table's cell never runs into the next column (BUG-293). With whether it was cut: the caller
+/// a table's cell never runs into the next column. With whether it was cut: the caller
 /// then says the whole words on hover (§8d-2: the mouse reads them too, not only a screen reader).
 pub fn paint_text_in(
     ui: &Ui,
@@ -207,7 +207,7 @@ pub fn paint_text(
     if address_runs(&shown).is_empty() {
         return ui.painter().text(pos, anchor, shown, font, color);
     }
-    // An address in the words: in the monospace font (BUG-154).
+    // An address in the words: in the monospace font.
     let galley = ui.painter().layout_job(with_ids(&shown, font, color, None));
     let rect = anchor.anchor_size(pos, galley.size());
     ui.painter().galley(rect.min, galley, color);

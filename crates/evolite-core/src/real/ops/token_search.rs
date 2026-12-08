@@ -292,7 +292,7 @@ impl Balances {
 
     /// `tokens` asked of `identities`, [`AT_ONCE`] at a time, what each was not asked yet;
     /// `each` after every group, with how many identities are done.
-    /// Stops when `live` says so (a lock, another wallet; review r1, Should 1): before each group
+    /// Stops when `live` says so (a lock, another wallet; review): before each group
     /// and after each answer, so the requests of the group under way are dropped with it.
     async fn ask(
         &mut self,
@@ -424,7 +424,7 @@ impl Real {
     /// under way. Only the snapshots answer.
     #[allow(
         clippy::too_many_lines,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     pub(in crate::real) fn find_my_tokens(&self, asked: bool) -> (Option<Event>, bool) {
         let Some(file) = self.tokens.file.clone() else {
@@ -441,7 +441,7 @@ impl Real {
             }
             state.state = SearchState::Running;
             state.stage = SearchStage::Contracts;
-            // What the pass read before stays on the screen until the pass row says (batch 39: «0
+            // What the pass read before stays on the screen until the pass row says (: «0
             // of 800» after «Retry»).
             state.left_secs = None;
             state.failed = false;
@@ -498,7 +498,7 @@ impl Real {
                 .and_then(|b| store::from_bytes(&b))
                 .unwrap_or_else(|| store::load(&path));
             // The count goes on from where the pass stands, not from this run's 0 (architect's
-            // decision on batch 39, (c)).
+            // decision on, (c)).
             if let Some((_, done, of)) = run::so_far(&cache) {
                 set(&state, |s| {
                     s.checked = done;
@@ -816,7 +816,7 @@ fn ended_as(
 
 /// What the screen says of a failed pass — the network's answer could not be read, or
 /// its protocol is newer than this build's, is not «no connection». The one reading of a
-/// failure ([`ReadFailure`], r1).
+/// failure ([`ReadFailure`]).
 pub(in crate::real) fn search_failure(e: &str) -> SearchFailure {
     match ReadFailure::of(e) {
         ReadFailure::NewerProtocol { network, known } => {
@@ -1060,7 +1060,7 @@ mod tests {
         assert_eq!(s.stage, SearchStage::Contracts);
     }
 
-    /// Review r1, Should 1: a lock (or another wallet) stops the balances under way: the group
+    /// A lock (or another wallet) stops the balances under way: the group
     /// asked when it came finishes no further, and no other group is asked.
     #[tokio::test]
     async fn a_lock_stops_the_balances_under_way() {

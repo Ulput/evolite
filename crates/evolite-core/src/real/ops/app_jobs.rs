@@ -122,7 +122,7 @@ impl Real {
     /// response is deleted, and the app leaves the list. `Done { what: DoneWhat::Disconnect }`.
     pub(in crate::real) fn disconnect_app(&self, contract: &str) -> Result<(), CoreError> {
         let (wallet_id, keys) = self.dashpay_ready()?;
-        // One change of the identity's keys at a time (the review's Should 1).
+        // One change of the identity's keys at a time (the review's).
         let Some(busy) = self.identity_busy.take() else {
             return Err(super::identity_keys::identity_busy());
         };
@@ -137,7 +137,7 @@ impl Real {
                     .await
                     .map_err(CoreError::NotAvailable)?;
                 let me = app_connect2::base58(&who.id_bytes());
-                // BUG-363 (review 2026-12-02 M7): a change of this identity's keys not known to
+                // (Review 2026-12-02 M7): a change of this identity's keys not known to
                 // have gone through may still land — signed again now, paid twice.
                 if unclear.keys_on_their_way(&me) {
                     return Err(CoreError::NotAvailable(
@@ -160,8 +160,8 @@ impl Real {
                 let who = if ids.is_empty() {
                     who
                 } else {
-                    // BUG-363 (M7): the MASTER-signed change by the one rule
-                    // (TECH-after-send-outcome): an error after the send has the identity read
+                    // (M7): the MASTER-signed change by the one rule
+                    // an error after the send has the identity read
                     // again — its keys off, done; else not known, kept, a repeat waits.
                     // Moved into the send's own task: it holds the private halves of the keys.
                     let send = {

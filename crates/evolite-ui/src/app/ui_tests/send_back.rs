@@ -1,4 +1,4 @@
-//! BUG-169: «Cancel» on Send goes back to where Send was entered from, with that screen as it
+//! «Cancel» on Send goes back to where Send was entered from, with that screen as it
 //! was; the «‹ {place}» link above the title names it; Esc without a dialog and the mouse's
 //! «back» go there too (АРХ-1, AC-T3…T7, T9).
 
@@ -19,7 +19,7 @@ fn click_last(kit: &mut Kit, name: &str) {
 }
 
 /// Send's «Cancel» (the form's, the last one drawn), once Send is ready for it: the core has
-/// gone quiet (the identity's refresh, BUG-175), the link is drawn and «Cancel» is on. Then the
+/// gone quiet (the identity's refresh), the link is drawn and «Cancel» is on. Then the
 /// frames until the screen is `to` (bounded by time, not by frames: under the full suite's load
 /// three frames were not always enough).
 fn cancel_to(kit: &mut Kit, to: Screen, what: &str) {
@@ -309,7 +309,7 @@ fn done_after_a_payment_goes_back() {
     selected_identity_frame(&mut kit, Screen::Identity);
     click_last(&mut kit, "Send");
     wait_for_frame(&mut kit, "Send", |k| on_screen(k, Screen::Send));
-    // Sent: the form is cleared (BUG-39 №7), the answer on it.
+    // Sent: the form is cleared (№7), the answer on it.
     kit.state_mut().send.recipient.clear();
     kit.state_mut().send.amount.clear();
     kit.state_mut().send.result = Some(Ok(evolite_api::SentPayment {
@@ -358,7 +358,7 @@ fn menu(kit: &mut Kit, name: &str) {
     kit.run_steps(3);
 }
 
-/// r1 Should 1: a contact's profile → «Send» → the menu's «History» → the menu's «Contacts»:
+/// A contact's profile → «Send» → the menu's «History» → the menu's «Contacts»:
 /// the return was given up, so the list, not the profile left open for it.
 #[test]
 fn a_profile_left_for_a_return_closes_when_send_is_left_otherwise() {
@@ -379,7 +379,7 @@ fn a_profile_left_for_a_return_closes_when_send_is_left_otherwise() {
     assert!(on_screen(&kit, Screen::Contacts) && kit.state().contacts.profile.is_none());
 }
 
-/// r1 Should 1: an operation's card → «Send again» → the menu's «Contacts» → the menu's
+/// An operation's card → «Send again» → the menu's «Contacts» → the menu's
 /// «History»: the card left open for the return is closed.
 #[test]
 fn a_card_left_for_a_return_closes_when_send_is_left_otherwise() {
@@ -402,7 +402,7 @@ fn a_card_left_for_a_return_closes_when_send_is_left_otherwise() {
     );
 }
 
-/// `--screen send-done` (BUG-169 S4, for the design check): Send just after a payment — «Done»,
+/// `--screen send-done` (S4, for the design check): Send just after a payment — «Done»,
 /// no «Cancel».
 #[test]
 fn the_after_send_preset_shows_done() {

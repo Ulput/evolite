@@ -320,7 +320,7 @@ async fn a_weekly_copy_is_written_at_once_and_not_again_soon() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert_eq!(copies(&folder), 1, "written at once");
-    // The file is there before the core notes when it wrote it (batch 73: a fixed 100 ms was
+    // The file is there before the core notes when it wrote it (: a fixed 100 ms was
     // too little under a loaded check).
     let deadline = std::time::Instant::now() + PATIENCE;
     while !core.auto_backup_view().is_some_and(|a| a.last_at.is_some())
@@ -345,7 +345,7 @@ async fn a_weekly_copy_is_written_at_once_and_not_again_soon() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// Review r1, step 2 Must: an old copy that cannot be deleted (held open by another program, as
+/// Step 2 Must: an old copy that cannot be deleted (held open by another program, as
 /// a cloud client holds it) does not make the new one a failure — it is written, its time kept,
 /// and a check an hour later writes nothing more. Windows: there a read-only file is still
 /// deleted, and a file held without sharing is not.

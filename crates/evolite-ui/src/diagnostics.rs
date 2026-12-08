@@ -40,11 +40,11 @@ pub fn start(dir: &Path) {
 pub const SPV_NETWORK_LOG: &str = "spv-network.log";
 
 /// dev-tools only: the variable whose filter replaces the peer lines of [`SPV_NETWORK_LOG`]
-/// (BUG-221 trace; the architect's recipe, `docs/tasks/reviews/BUG-221-r1.md`).
+/// (trace; the architect's recipe, `docs/tasks/reviews/.md`).
 #[cfg(feature = "dev-tools")]
 pub const SPV_LOG: &str = "EVOLITE_SPV_LOG";
 
-/// dev-tools only (QA builds; SPV P0 r1 Should 1): dash-spv's own lines about its peers —
+/// dev-tools only (QA builds; SPV P0): dash-spv's own lines about its peers —
 /// `dash_spv::network` at info and above, a ban and its reason among them («Manually banning
 /// peer … invalid block headers: …») — appended to [`SPV_NETWORK_LOG`] in the journal's folder
 /// `dir`, one plain line each. The release installs no `tracing` subscriber, so there they go
@@ -67,12 +67,12 @@ fn spv_network_subscriber(dir: &Path) -> Option<impl tracing::Subscriber + Send 
         .append(true)
         .open(dir.join(SPV_NETWORK_LOG))
         .ok()?;
-    // BUG-221: `EVOLITE_SPV_LOG`'s filter when it is set (one QA run's trace), else the
+    // `EVOLITE_SPV_LOG`'s filter when it is set (one QA run's trace), else the
     // peer lines.
     let only_network = custom_spv_filter().unwrap_or_else(|| {
         tracing_subscriber::filter::Targets::new()
             .with_target("dash_spv::network", tracing::Level::INFO)
-            // BUG-257: the header sync's own warnings and errors (a lost drain, a restart of
+            // The header sync's own warnings and errors (a lost drain, a restart of
             // its pipeline), which the peer lines alone did not show.
             .with_target("dash_spv::sync::block_headers", tracing::Level::WARN)
     });
@@ -80,7 +80,7 @@ fn spv_network_subscriber(dir: &Path) -> Option<impl tracing::Subscriber + Send 
         .with_ansi(false)
         .with_writer(std::sync::Mutex::new(file));
     use tracing_subscriber::Layer;
-    // BUG-240 r4: the SDK's retries for a node behind, counted for the journal's pool_pass.
+    // The SDK's retries for a node behind, counted for the journal's pool_pass.
     let stale = tracing_subscriber::filter::Targets::new()
         .with_target("dash_sdk::sync", tracing::Level::WARN);
     diag::count_stale_retries();
@@ -91,7 +91,7 @@ fn spv_network_subscriber(dir: &Path) -> Option<impl tracing::Subscriber + Send 
     )
 }
 
-/// BUG-240 r4 (dev-tools): counts the SDK's «retrying request» lines whose error is a node
+/// (Dev-tools): counts the SDK's «retrying request» lines whose error is a node
 /// behind (`StaleNode`) into [`diag::stale_retry`]; writes nothing.
 #[cfg(feature = "dev-tools")]
 struct StaleRetries;
@@ -228,7 +228,7 @@ fn spv_log_kind() -> &'static str {
     "none"
 }
 
-/// dev-tools only (BUG-221 trace): the `tracing` filter `EVOLITE_SPV_LOG` gives, in the
+/// dev-tools only (trace): the `tracing` filter `EVOLITE_SPV_LOG` gives, in the
 /// `target=level,…` form (e.g. `dash_spv=debug,key_wallet_manager=debug`); `None` when it is
 /// not set or does not parse.
 #[cfg(feature = "dev-tools")]
@@ -279,7 +279,7 @@ pub struct FrameWatch {
     shift_told: bool,
 }
 
-/// How long after a screen opens its scroll input goes to the journal (BUG-71).
+/// How long after a screen opens its scroll input goes to the journal.
 const SCROLL_WATCH: std::time::Duration = std::time::Duration::from_secs(1);
 
 thread_local! {
@@ -287,13 +287,13 @@ thread_local! {
     static SCREEN_OFFSET: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
 }
 
-/// BUG-71: the screen's main scroll area is `y` points below its top. Called once a frame by the
+/// The screen's main scroll area is `y` points below its top. Called once a frame by the
 /// screens that have one; a number in a cell, nothing allocated.
 pub fn screen_offset(y: f32) {
     SCREEN_OFFSET.with(|o| o.set(y));
 }
 
-/// The kinds of input in a frame that can scroll a screen (BUG-71).
+/// The kinds of input in a frame that can scroll a screen.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ScrollInput {
     /// A wheel event in this frame.
@@ -387,7 +387,7 @@ impl FrameWatch {
         }
     }
 
-    /// BUG-71: the input of this frame that can scroll the screen, to the journal while it is
+    /// The input of this frame that can scroll the screen, to the journal while it is
     /// new, each cause once.
     pub fn scroll_input(&mut self, seen: ScrollInput) {
         let Some(screen) = self.screen else {
@@ -433,7 +433,7 @@ impl FrameWatch {
         new
     }
 
-    /// BUG-71: the screen's main area left its top by itself while new: to the journal, once.
+    /// The screen's main area left its top by itself while new: to the journal, once.
     pub fn scroll_offset(&mut self) {
         let Some(screen) = self.screen else {
             return;
@@ -475,7 +475,7 @@ impl FrameWatch {
 /// The contacts whose «cannot pay by DashPay yet» was told to the journal in this run.
 static CHANNEL_BROKEN_TOLD: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
-/// BUG-231 R-6: Send refuses a contact whose request points to a disabled key before anything
+/// R-6: Send refuses a contact whose request points to a disabled key before anything
 /// reaches the core, so the journal hears it from here — `contact_channel_broken`, no name, no
 /// id — once per contact in a run, not every frame it is shown. Whether it was written now.
 pub fn channel_broken_shown(identity_id: &str) -> bool {
@@ -495,7 +495,7 @@ pub fn channel_broken_shown(identity_id: &str) -> bool {
 mod tests {
     use super::*;
 
-    /// BUG-231 R-6: the refusal on Send is written once per contact in a run.
+    /// R-6: the refusal on Send is written once per contact in a run.
     #[test]
     fn a_broken_channel_is_told_once_per_contact() {
         assert!(channel_broken_shown("bug231-test-a"));
@@ -509,7 +509,7 @@ mod tests {
         );
     }
 
-    /// BUG-71: a screen that leaves its top by itself in its first second is told once, with how
+    /// A screen that leaves its top by itself in its first second is told once, with how
     /// far; not when the person scrolled it, not after that second, not a stray fraction.
     #[test]
     fn a_screen_that_moves_by_itself_while_new_is_told_once() {
@@ -535,7 +535,7 @@ mod tests {
         );
     }
 
-    /// BUG-71: in a screen's first second each kind of scroll input is told once; a turn of the
+    /// In a screen's first second each kind of scroll input is told once; a turn of the
     /// wheel from before it opened is told apart from one on it; after that second, nothing.
     #[test]
     fn scroll_input_is_told_once_each_in_a_screens_first_second() {
@@ -556,7 +556,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(watch.new_causes(turned, at(100)), ["wheel", "key"]);
-        // Review r1 P3: our scroll requests and typing are told apart.
+        // P3: our scroll requests and typing are told apart.
         let asked = ScrollInput {
             scroll_asked: true,
             typing: true,
@@ -595,7 +595,7 @@ mod tests {
         assert!(!COMMIT.is_empty());
     }
 
-    /// SPV P0 r1 Should 1: in a dev-tools build the file appears beside the journal and gets
+    /// SPV P0: in a dev-tools build the file appears beside the journal and gets
     /// dash-spv's network lines, a ban among them, and nothing from other targets.
     #[cfg(feature = "dev-tools")]
     #[test]
@@ -630,7 +630,7 @@ mod tests {
         assert!(written.contains("invalid block headers"), "{written}");
         assert!(!written.contains("below info"), "{written}");
         assert!(!written.contains("another target"), "{written}");
-        // BUG-257: the header sync's warnings, not its info.
+        // The header sync's warnings, not its info.
         assert!(
             written.contains("restarting the header pipeline"),
             "{written}"
@@ -645,7 +645,7 @@ mod tests {
 mod stale_retry_tests {
     use super::*;
 
-    /// BUG-240 r4: the SDK's «retrying request» for a node behind counts once; one for another
+    /// The SDK's «retrying request» for a node behind counts once; one for another
     /// error, or another line, does not.
     #[test]
     fn the_sdks_retries_for_a_node_behind_are_counted() {

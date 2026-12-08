@@ -570,7 +570,7 @@ pub(super) mod tests {
     use evolite_api::address_plan as plan;
 
     /// The plan's fees are never below the protocol's minimums at every version evolite may
-    /// meet (dpp's own estimates); since QA pass 21 they are above them, as Platform meters
+    /// meet (dpp's own estimates); since they are above them, as Platform meters
     /// more. The limits are the version tables'.
     #[test]
     fn the_plans_fees_and_limits_are_the_protocols() {

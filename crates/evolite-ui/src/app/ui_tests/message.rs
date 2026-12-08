@@ -1,4 +1,4 @@
-//! FEAT-0044: «Message» — sign with this wallet's address, check a signature (the demo signs with
+//! «Message» — sign with this wallet's address, check a signature (the demo signs with
 //! dashcore's published vector, never a wallet's key).
 
 use super::*;

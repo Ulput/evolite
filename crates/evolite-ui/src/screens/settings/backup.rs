@@ -20,20 +20,20 @@ use zeroize::Zeroize;
 /// How long a revealed phrase stays on screen.
 const SHOWN_FOR: Duration = Duration::from_secs(60);
 
-/// The note under "Recovery phrase" (BUG-58): what the phrase brings back, and what stays on
+/// The note under "Recovery phrase": what the phrase brings back, and what stays on
 /// this computer only (also in "Delete the wallet from the computer"). The designer's text of
-/// 2026-11-06 (BUG-58.md, «1a»), as it stands until FEAT-0012 (tax categories) and FEAT-0015
+/// 2026-11-06 («1a»), as it stands until (tax categories) and
 /// (Platform address operations) are in: without them, each its own key when they come.
 const WHAT_COMES_BACK: &str = tr!("What the phrase brings back");
 const COMES_BACK: &str = tr!(
     "Core money, credits and the private pool; identities and names; DashPay contacts and profile. evolite reads again from the network the history of Core payments, names, contact requests, the profile, withdrawals and the pool."
 );
-/// FEAT-0015 R-9 (frame 9): Platform keeps only the balance of an address, so a restore brings back
+/// R-9 (frame 9): Platform keeps only the balance of an address, so a restore brings back
 /// the money on the Platform addresses but not their earlier operations.
 const ADDRESS_BACK: &str = tr!(
     "Its balance comes back, but not its earlier operations: the network keeps only the balance of an address."
 );
-/// BUG-130 (FEAT-0019 R-1, AC-A6): the token list is this computer's; a restore finds again only
+/// (R-1, AC-A6): the token list is this computer's; a restore finds again only
 /// the tokens with a balance.
 const TOKENS_HERE: &str = tr!(
     "The token list is kept on this computer. After a restore from the phrase, the search finds the tokens with a balance again, hidden ones included: hide them again if needed. Tokens added by hand with a zero balance do not come back — add them again by id."
@@ -46,7 +46,7 @@ pub const KEPT_HERE_TEXT: &str = tr!(
 pub const STAYS_ON_NETWORK: &str =
     tr!("Money, identities, names and contacts stay on the network: the phrase brings them back.");
 
-/// The line under "Show the phrase" (BUG-59): its words and the one date the vault has — when
+/// The line under "Show the phrase": its words and the one date the vault has — when
 /// the wallet came to this computer. A phrase keeps no date of its own, so for a wallet restored
 /// (or imported from DashPay) from a phrase made elsewhere that date is when it was restored,
 /// never a "made" one. `origin`: from the wallet list; not found there, as before.
@@ -112,8 +112,8 @@ pub(super) fn backup(
         ],
     );
     *state.toggle("remind-check") = remind;
-    // What a restore brings back and what it does not (BUG-58, the designer's text; the one
-    // without tax categories until FEAT-0012).
+    // What a restore brings back and what it does not (the designer's text; the one
+    // without tax categories until).
     ui.add_space(12.0);
     crate::components::notice_parts(
         ui,
@@ -132,7 +132,7 @@ pub(super) fn backup(
         Some(1) => state.check = Some(PhraseCheckForm::default()),
         _ => {}
     }
-    // FEAT-0042 (B1): «PUBLIC KEY» under the phrase, behind the advanced switch.
+    // (B1): «PUBLIC KEY» under the phrase, behind the advanced switch.
     if state.is_on("advanced") {
         ui.add_space(8.0);
         let shown = group(
@@ -150,16 +150,16 @@ pub(super) fn backup(
             state.xpub = None;
         }
     }
-    // FEAT-0045: for every user, Simple too (the customer, plain-language Q7).
+    // For every user, Simple too (the customer, plain-language Q7).
     ui.add_space(8.0);
     backup_file(ui, a, state, wallet);
 }
 
-/// FEAT-0045 (B1): «BACKUP FILE» — save, restore, and the last answer under the group.
+/// (B1): «BACKUP FILE» — save, restore, and the last answer under the group.
 fn backup_file(ui: &mut Ui, a: &mut Assets, state: &mut SettingsState, wallet: &Wallet) {
     use crate::backup_file::Pick;
     let busy = state.backup_file.waiting.is_some() || state.backup_file.asked.is_some();
-    // FEAT-0045 step 2 (UC-4, B1): the weekly copy — its folder whole, «the last 5 are kept»,
+    // Step 2 (UC-4, B1): the weekly copy — its folder whole, «the last 5 are kept»,
     // the last one's date.
     let auto = wallet.auto_backup.as_ref();
     let was_on = auto.is_some();
@@ -253,8 +253,8 @@ pub fn auto_failed_text(failed: evolite_api::backup::AutoFailed) -> String {
     .replacen("{}", &crate::i18n::t(why), 1)
 }
 
-/// What Overview says of the weekly copy: its last try was not saved (FEAT-0045 UC-5), or its
-/// setting did not read and no copy is written (TECH-bug-prevention (а2), review r1: the banner
+/// What Overview says of the weekly copy: its last try was not saved (UC-5), or its
+/// setting did not read and no copy is written ((а2), review: the banner
 /// in Settings alone could go unseen for months). The second leads to the setting (`true`).
 pub fn auto_backup_notice(wallet: &evolite_api::Wallet) -> Option<(String, bool)> {
     if wallet
@@ -269,7 +269,7 @@ pub fn auto_backup_notice(wallet: &evolite_api::Wallet) -> Option<(String, bool)
     Some((auto_failed_text(failed), false))
 }
 
-/// FEAT-0045 R-1: what the file holds, under «Backup file».
+/// R-1: what the file holds, under «Backup file».
 pub const FILE_TEXT: &str = tr!(
     "The file keeps what the phrase does not bring back: notes, the address book, settings, app sign-ins and more. It has no phrase or keys, and only this wallet can open it."
 );
@@ -328,7 +328,7 @@ pub(super) fn check_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mu
     let mut check = None;
     let closed = Dialog::titled("check-phrase", "seed", tr!("Check the phrase"), 462.0)
         .show_middle(ui, a, |ui, a| match (&form.verdict, &form.questions) {
-            // FEAT-0041 R-6, UC-5: the words right, the passphrase not.
+            // R-6, UC-5: the words right, the passphrase not.
             (Some(None), _) if form.passphrase_wrong => passphrase_wrong_step(ui, a, form),
             (Some(None), _) => all_correct_step(ui, a),
             (Some(Some(number)), _) => {
@@ -474,7 +474,7 @@ fn questions_step(
         )
         .line_height(UI.line),
     );
-    // BUG-228: the choices are named by their place unless reading is on.
+    // The choices are named by their place unless reading is on.
     let read = reading.showing(ui.ctx());
     let reader = crate::secret_words::screen_reader_running();
     if reader {
@@ -486,7 +486,7 @@ fn questions_step(
     if !reader {
         crate::secret_words::toggle(ui, a, reading);
     }
-    // FEAT-0041 R-6: only a wallet with a passphrase asks it.
+    // R-6: only a wallet with a passphrase asks it.
     if passphrase_asked {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
@@ -579,7 +579,7 @@ fn password_step(
             "evolite asks for four words of your phrase by number — pick each from three choices. The phrase itself is never shown."
         ),
     );
-    // SEC-11: the open wallet's password, counted with the unlock's.
+    // The open wallet's password, counted with the unlock's.
     let gate = secret_password::Gate::of(
         cx.snap.wallets.iter().find(|w| w.open),
         secret_password::refused(form.error.as_ref()),
@@ -602,8 +602,8 @@ fn password_step(
         {
             form.error = None;
         }
-        // BUG-203 r3: the pause as the unlock says it, not «the vault did not
-        // open»; over, nothing is said and the password can go again. SEC-11:
+        // The pause as the unlock says it, not «the vault did not
+        // open»; over, nothing is said and the password can go again:
         // with the warning before it and the button held while it lasts.
         let line = match &form.error {
             Some(CoreError::WrongPassword) => Some(tr!("Wrong password").to_string()),
@@ -638,7 +638,7 @@ fn password_step(
 /// 17 · Show the phrase: a warning, the wallet password, "Show for 60 seconds".
 pub(super) fn phrase_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut SettingsState) {
     let p = a.p;
-    // SEC-7: on Linux the phrase the password opened waits behind the warning, which takes
+    // On Linux the phrase the password opened waits behind the warning, which takes
     // this dialog's place; its 60 seconds start at «Show the phrase».
     if matches!(state.revealed, Some(Ok(_)))
         && !state.phrase_warned
@@ -673,7 +673,7 @@ pub(super) fn phrase_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &m
     let shell = Dialog::titled("phrase-dialog", "seed", tr!("Show the phrase"), 442.0);
     let closed = shell.show(ui, a, |ui, a, part| {
             if part == Part::Footer {
-                // The footer (BUG-122): always in the window.
+                // The footer: always in the window.
                 return phrase_footer(ui, a, cx, state, left);
             }
             notice(
@@ -708,7 +708,7 @@ fn phrase_footer(
         .phrase_wallet
         .as_ref()
         .and_then(|id| cx.snap.wallets.iter().find(|w| &w.id == id && !w.open));
-    // SEC-11: that wallet's pause, or the open one's, as its unlock counts it.
+    // That wallet's pause, or the open one's, as its unlock counts it.
     let refused = match &state.revealed {
         Some(Err(e)) => secret_password::refused(Some(e)),
         _ => None,
@@ -793,10 +793,10 @@ fn phrase_lines(
         Some(Ok(_)) => None,
         None => None,
     };
-    // BUG-228: the phrase is painted; its words reach the tree only with
+    // The phrase is painted; its words reach the tree only with
     // reading on, one per node, for this showing.
     match &state.revealed {
-        // Э4 (SEC-7b): the window left, the words hide; «Show» brings them back
+        // Э4: the window left, the words hide; «Show» brings them back
         // within the 60 seconds.
         Some(Ok(phrase)) if state.phrase_hidden || crate::secret_words::window_left(ui.ctx()) => {
             state.phrase_hidden = true;
@@ -808,7 +808,7 @@ fn phrase_lines(
             }
         }
         Some(Ok(phrase)) => revealed_words(ui, a, phrase, &mut state.phrase_reading),
-        // BUG-203 r3, SEC-11: the pause as the unlock says it, with the warning
+        // The pause as the unlock says it, with the warning
         // before it; a grey answer (no phrase here) is no fault of the password.
         _ => {
             let error = match answer {
@@ -865,7 +865,7 @@ fn revealed_words(
     if !reader {
         crate::secret_words::toggle(ui, a, reading);
     }
-    // FEAT-0041 R-3, P5: its BIP-39 passphrase under the words, kept as
+    // R-3, P5: its BIP-39 passphrase under the words, kept as
     // they are (60 s, out of captures, read only with reading on); none,
     // no line (R-11).
     let passphrase = phrase.passphrase().expose();
@@ -906,7 +906,7 @@ fn close_phrase(state: &mut SettingsState) {
 
 /// The words of the phrase are on screen: only then is the window kept out of captures. A
 /// wrong password leaves an answer, not the phrase — the window stays in a screen share, so the
-/// other side sees the error too (BUG-38).
+/// other side sees the error too.
 fn words_shown(state: &SettingsState) -> bool {
     matches!(state.revealed, Some(Ok(_)))
 }
@@ -926,7 +926,7 @@ mod tests {
         assert!(words_shown(&state));
     }
 
-    /// BUG-59: a restored wallet's date is when it was restored here; only a wallet made here
+    /// A restored wallet's date is when it was restored here; only a wallet made here
     /// says "made".
     #[test]
     fn a_restored_phrase_is_not_said_to_be_made_on_its_restore_day() {

@@ -16,7 +16,7 @@ use view::{
 
 /// What one frame of the form knows, worked out once before anything is drawn.
 pub(super) struct FormView<'a> {
-    /// FEAT-0056: «+ Recipient» is offered; the rows' totals when there are rows.
+    /// «+ Recipient» is offered; the rows' totals when there are rows.
     pub(super) many_allowed: bool,
     pub(super) many: Option<super::many::ManyView>,
     pub(super) all: &'a [SourceView],
@@ -32,9 +32,9 @@ pub(super) struct FormView<'a> {
     pub(super) synced: bool,
     pub(super) problem: Option<AmountProblem>,
     pub(super) unavailable: Option<String>,
-    /// From the pool to an @name, which it cannot pay (BUG-112): said once, under the recipient.
+    /// From the pool to an @name, which it cannot pay: said once, under the recipient.
     pub(super) pool_to_name: bool,
-    /// From Core to the wallet's own Platform address (FEAT-0015 stage 2, frame 14): a funding of
+    /// From Core to the wallet's own Platform address (stage 2, frame 14): a funding of
     /// the address, its plate and «Check and top up», not a payment.
     pub(super) fund_own: bool,
     pub(super) resolved_name: Option<ResolvedName>,
@@ -43,19 +43,19 @@ pub(super) struct FormView<'a> {
     pub(super) name_problem: Option<(String, bool)>,
     pub(super) checking: bool,
     pub(super) contact_fee: Duffs,
-    /// The warning before "Add to contacts": what the network wants on the identity (BUG-107).
+    /// The warning before "Add to contacts": what the network wants on the identity.
     pub(super) contact_reserve: Option<String>,
     pub(super) not_contact: bool,
     pub(super) recipient_label: String,
     pub(super) book: Vec<SavedAddress>,
     pub(super) address_ok: bool,
-    /// FEAT-0040: the «Fee» row — the wallet's choice and whether the payee is a contact.
+    /// The «Fee» row — the wallet's choice and whether the payee is a contact.
     pub(super) fee_row: Option<(evolite_api::fee_choice::FeeChoice, bool)>,
     pub(super) own: bool,
     pub(super) summary_to: String,
     pub(super) summary_note: Option<String>,
     pub(super) sent_to: String,
-    /// The «Platform address» card (FEAT-0015 AC-D15): a source, or, empty, a button that
+    /// The «Platform address» card (AC-D15): a source, or, empty, a button that
     /// fills the address from elsewhere; not known yet, neither.
     pub(super) address_card: AddressCard,
     /// The wallet's own Platform address, and the source that fills it while it is empty: the
@@ -65,14 +65,14 @@ pub(super) struct FormView<'a> {
     /// From the Platform address to an @name that is not one of the wallet's identities (R-1а):
     /// said once under the recipient, nothing to pay, the reason under the buttons.
     pub(super) address_foreign_name: bool,
-    /// The wallet's fees, for the plan of a payment from chosen coins (FEAT-0013).
+    /// The wallet's fees, for the plan of a payment from chosen coins.
     pub(super) fees: evolite_api::Fees,
-    /// A payment from chosen coins (FEAT-0013): what it takes, or how much is short.
+    /// A payment from chosen coins: what it takes, or how much is short.
     pub(super) coin_plan: Option<Result<evolite_api::coin_plan::CoinPlan, Duffs>>,
     pub(super) coins_chosen: usize,
-    /// «Fiat rate» on and a price from the core (FEAT-0008); fresh or not.
+    /// «Fiat rate» on and a price from the core; fresh or not.
     pub(super) rate: Option<super::currency::Rate>,
-    /// From «Mixed» (FEAT-0030): the core's plan for this amount and recipient, once it gave it.
+    /// From «Mixed»: the core's plan for this amount and recipient, once it gave it.
     pub(super) mixed_quote: Option<Result<evolite_api::MixedQuote, CoreError>>,
     /// The core refuses its excess (AC-A12): the excess and the amount that burns nothing.
     pub(super) mixed_refused: Option<(Duffs, Duffs)>,
@@ -80,12 +80,12 @@ pub(super) struct FormView<'a> {
     pub(super) mixed_hint: Option<String>,
     /// «Mixed» to a name or to Platform: its refusal is about the recipient, said under «To» (S2).
     pub(super) mixed_to_recipient: bool,
-    /// BUG-142 AC-142-2: `unavailable` is the amount past what can be spent: the button's reason,
+    /// AC-142-2: `unavailable` is the amount past what can be spent: the button's reason,
     /// in `danger` like «Not enough for the amount and the fee» (the designer).
     pub(super) unsignable_short: bool,
 }
 
-/// What the «Platform address» card of «From» is (FEAT-0015, the customer's change of
+/// What the «Platform address» card of «From» is (the customer's change of
 /// 2026-11-07).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AddressCard {
@@ -132,11 +132,11 @@ impl AddressCard {
 pub(super) struct Asked {
     pub(super) commands: Vec<Command>,
     pub(super) open_contacts: bool,
-    /// «Check and top up» (FEAT-0015 stage 2, frame 14): the funding's review for this amount.
+    /// «Check and top up» (stage 2, frame 14): the funding's review for this amount.
     pub(super) fund: Option<Duffs>,
-    /// «Cancel» (BUG-169): back to where Send was entered from; the form is cleared.
+    /// «Cancel»: back to where Send was entered from; the form is cleared.
     pub(super) back: bool,
-    /// FEAT-0040: another fee chosen in its row.
+    /// Another fee chosen in its row.
     pub(super) fee: Option<evolite_api::fee_choice::FeeChoice>,
 }
 
@@ -150,7 +150,7 @@ impl<'a> FormView<'a> {
         reveal: bool,
     ) -> Self {
         // Core not checked in this sync: its last checked balance and when, or «not known yet»
-        // (BUG-77); a payment waits for the sync all the same.
+        // a payment waits for the sync all the same.
         let core_as_of = cx.wallet().balances.core_as_of;
         let core_as_of_line = crate::text::core_as_of(core_as_of, cx.now);
         pick_source(form, all);
@@ -213,7 +213,7 @@ impl<'a> FormView<'a> {
         let unavailable = unavailable.or_else(|| {
             platform_address_refusal(cx, source, &typed, resolved_name.as_ref(), amount)
         });
-        // BUG-142 AC-142-2: within the balance, but not within what can be signed for now.
+        // AC-142-2: within the balance, but not within what can be signed for now.
         let mut unsignable_short = false;
         let unavailable = unavailable.or_else(|| {
             let refusal = unsignable_refusal(&fees, source, amount);
@@ -296,7 +296,7 @@ pub(super) fn form_card(
     card(&p, Margin::same(24)).show(ui, |ui| {
         ui.set_width(form_w - 50.0);
         ui.spacing_mut().item_spacing.y = 18.0;
-        // «From» and, on its right, the app's one «Hide amounts» (FEAT-0007): the balances
+        // «From» and, on its right, the app's one «Hide amounts»: the balances
         // of the sources and «Left» hide, the amount typed and the fee do not.
         ui.horizontal(|ui| {
             field_label(ui, &p, tr!("From"));
@@ -307,7 +307,7 @@ pub(super) fn form_card(
         source_cards(ui, a, form, v);
         super::coins::coins_row(ui, a, form, v, asked);
         if let Some((choice, to_contact)) = v.fee_row {
-            // FEAT-0056 (А-1): with several recipients the rate holds for contacts too.
+            // (А-1): with several recipients the rate holds for contacts too.
             let to_contact = to_contact && v.many.is_none();
             super::fee::fee_row(ui, a, form, choice, to_contact, asked);
         }
@@ -323,7 +323,7 @@ pub(super) fn form_card(
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             field_label(ui, &p, tr!("To"));
-            // FEAT-0039: the list's keys go before the field's.
+            // The list's keys go before the field's.
             let to_field = ui.make_persistent_id("send-recipient");
             form.to_field = Some(to_field);
             let rows = std::mem::take(&mut form.name_rows);
@@ -347,7 +347,7 @@ pub(super) fn form_card(
                 let typed = form.recipient.clone();
                 form.take_link(&typed);
             }
-            // The line is about the «To» it was said of: typing, a contact chosen or the
+            // The line is about the «To» it was said of typing, a contact chosen or the
             // payment gone take it away.
             if form.recipient != form.qr_about {
                 form.qr = None;
@@ -378,7 +378,7 @@ pub(super) fn form_card(
             return;
         }
         amount_row(ui, a, form, v);
-        // FEAT-0056 UC-1: another recipient in the same payment.
+        // UC-1: another recipient in the same payment.
         if v.many_allowed && button(ui, a, tr!("+ Recipient"), ButtonKind::Ghost, None).clicked() {
             form.add_recipient();
         }
@@ -416,8 +416,8 @@ fn source_cards(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView) 
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             // Equal columns in one row (the designer's summary №25), a long Core balance
-            // too (BUG-67); every card whole inside the panel, its words with the padding
-            // (BUG-81): as many columns as hold the widest words, without icons if need be.
+            // too; every card whole inside the panel, its words with the padding
+            // as many columns as hold the widest words, without icons if need be.
             let details: Vec<String> = all
                 .iter()
                 .map(|s| source_line(s, core_as_of, core_as_of_line.as_deref()))
@@ -433,9 +433,9 @@ fn source_cards(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView) 
             let columns = from_layout(ui.available_width(), &widths);
             for (i, ((s, detail), column)) in all.iter().zip(&details).zip(columns).enumerate() {
                 let selected = i == form.source;
-                // FEAT-0015: an address with nothing to spend is no source; dimmed, it fills
+                // An address with nothing to spend is no source; dimmed, it fills
                 // the address from the credits (or the pool) instead (frames 06, 14a, 10).
-                // FEAT-0030: «Mixed» with no fully mixed coin yet, the same way (S2).
+                // «Mixed» with no fully mixed coin yet, the same way (S2).
                 let hint = match s.source {
                     Source::PlatformAddress => v.address_card.hint().map(str::to_owned),
                     Source::Mixed => v.mixed_hint.clone(),
@@ -462,7 +462,7 @@ fn source_cards(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView) 
                     }
                     continue;
                 }
-                // The last known amount, not read in this run, is dimmed (BUG-113).
+                // The last known amount, not read in this run, is dimmed.
                 let card = if source_dim(s) {
                     option_card_dim_in
                 } else {
@@ -506,7 +506,7 @@ fn recipient_state(
         let p = a.p;
         ui.add(crate::components::danger_para(&p, why, 12.0));
     }
-    // Said once, right under the recipient, not under the amount (BUG-112).
+    // Said once, right under the recipient, not under the amount.
     if v.pool_to_name
         && let Some(why) = v.unavailable.as_deref()
     {
@@ -514,7 +514,7 @@ fn recipient_state(
     }
 }
 
-/// The line under the recipient for the other network's Platform address (BUG-211, the
+/// The line under the recipient for the other network's Platform address (the
 /// architect's Should): it would not reach anyone here. The networks' names are the same in every
 /// language.
 pub(super) fn wrong_network_line(typed: &str, here: evolite_api::Network) -> Option<String> {
@@ -569,14 +569,14 @@ fn recipient_lines(
                 tr!("This is your identity: the credits would stay yours, only the fee would go."),
             );
         }
-        // BUG-231 R-1: a contact that cannot be paid by DashPay now, under its name.
+        // R-1: a contact that cannot be paid by DashPay now, under its name.
         if let Some(why) = &address_problem {
             ui.add(crate::components::danger_para(&p, why, 12.0));
         }
     } else if checking {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_secs(1));
-        // BUG-296: in the card's place, so the card does not push the amount down.
+        // In the card's place, so the card does not push the amount down.
         super::recipient::checking(ui, a, crate::text::name_waiting(form.asked_at));
     } else if let Some((why, typo)) = &name_problem {
         let color = if *typo { p.danger } else { p.muted };
@@ -700,7 +700,7 @@ fn amount_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView) {
     let p = a.p;
     let source = v.source;
     let (unavailable, problem) = (v.unavailable.as_deref(), v.problem);
-    // FEAT-0015 stage 2 (frame 14): what a payment to the wallet's own Platform address is.
+    // Stage 2 (frame 14): what a payment to the wallet's own Platform address is.
     if v.fund_own {
         crate::components::notice_parts(
             ui,
@@ -752,7 +752,7 @@ fn amount_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView) {
         if resp.changed() || all {
             form.result = None;
         }
-        // R-1а and BUG-112 are said under the recipient, once. From «Mixed», an excess too large
+        // R-1а and are said under the recipient, once. From «Mixed», an excess too large
         // to burn has its own block with the amount that burns nothing (AC-A12, S3).
         if let Some(refused) = v.mixed_refused {
             super::mixed::refusal_block(ui, a, form, refused);
@@ -760,7 +760,7 @@ fn amount_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView) {
             .filter(|_| !v.address_foreign_name && !v.pool_to_name && !v.mixed_to_recipient)
         {
             if v.unsignable_short {
-                // It wraps at 800 and in Arabic: in reading order (BUG-119).
+                // It wraps at 800 and in Arabic: in reading order.
                 ui.add(crate::components::danger_para(&p, why, 12.0));
             } else {
                 ui.add(crate::components::muted_para(&p, why, 12.0));
@@ -772,7 +772,7 @@ fn amount_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView) {
                 12.0,
             ));
         }
-        // BUG-142 AC-142-1: why «Max» is less than the balance, from Core only, while nothing else
+        // AC-142-1: why «Max» is less than the balance, from Core only, while nothing else
         // is said here.
         if source.source == Source::Core
             && v.fees.core_unsignable > 0
@@ -789,7 +789,7 @@ fn amount_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView) {
         if let Some(line) = super::currency::field_line(form, rate, v.amount) {
             ui.add(crate::components::muted_para(&p, &line, 12.0));
         }
-        // FEAT-0015 stage 2 (frame 14): the funding's fees in one line, as its review counts them.
+        // Stage 2 (frame 14): the funding's fees in one line, as its review counts them.
         if v.fund_own
             && let Some(amount) = v.amount
         {
@@ -810,7 +810,7 @@ fn amount_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView) {
     });
 }
 
-/// BUG-142 AC-142-1: a part of the Core balance no payment can sign for yet, in words. Two pieces,
+/// AC-142-1: a part of the Core balance no payment can sign for yet, in words. Two pieces,
 /// each translated: the second, when it clears, is easy to drop (the analyst).
 fn unsignable_hint(unsignable: Duffs) -> String {
     let lang = crate::i18n::current();
@@ -821,7 +821,7 @@ fn unsignable_hint(unsignable: Duffs) -> String {
         amount = crate::format::balance(unsignable)
     );
     let when = tr!("This normally clears after the next sync.");
-    // In reading order, each in the language: `para` lays the sentence out (BUG-119).
+    // In reading order, each in the language: `para` lays the sentence out.
     format!(
         "{} {}",
         crate::i18n::t_in(lang, &first),
@@ -832,7 +832,7 @@ fn unsignable_hint(unsignable: Duffs) -> String {
 /// How the money travels: a withdrawal arrives later than a payment.
 fn route_notice(ui: &mut Ui, a: &mut Assets, v: &FormView) {
     let p = a.p;
-    // «Mixed» says it under «From» (FEAT-0030 S1).
+    // «Mixed» says it under «From» (S1).
     if v.source.source == Source::Mixed {
         return;
     }
@@ -840,14 +840,14 @@ fn route_notice(ui: &mut Ui, a: &mut Assets, v: &FormView) {
         return address_notice(ui, a, v);
     }
     // Credits or the pool to a Core address are a withdrawal: they arrive later, not in seconds;
-    // from the pool, the line says what the network sees, which depends on the recipient (BUG-112).
+    // from the pool, the line says what the network sees, which depends on the recipient.
     if let Some((icon, text)) = route_line(v.source, &v.recipient_label, crate::context::network())
     {
         notice(ui, a, icon, p.accent, text);
     }
 }
 
-/// The fee's label: from the Platform addresses, Platform's or a withdrawal's (FEAT-0015).
+/// The fee's label: from the Platform addresses, Platform's or a withdrawal's.
 fn fee_label(v: &FormView) -> &'static str {
     use evolite_api::address_plan::{AddressMove, move_for};
     match (
@@ -861,9 +861,9 @@ fn fee_label(v: &FormView) -> &'static str {
 }
 
 /// The fee: from the credits and the Platform addresses an estimate, «≈», as Platform meters
-/// them (BUG-108).
+/// them.
 fn fee_value(v: &FormView) -> String {
-    // Nothing to pay for a payment that cannot be made (R-1а, BUG-112).
+    // Nothing to pay for a payment that cannot be made (R-1а).
     if v.address_foreign_name || v.pool_to_name {
         return "—".into();
     }
@@ -875,7 +875,7 @@ fn fee_value(v: &FormView) -> String {
     }
 }
 
-/// Why a payment from the Platform addresses cannot be made as typed (FEAT-0015), before the
+/// Why a payment from the Platform addresses cannot be made as typed, before the
 /// core is asked: too little on the addresses, a Core address not this wallet's (R-3), a name
 /// not one of its identities (R-1а), a withdrawal that would not reach Core (UC-4).
 pub(super) fn address_refusal(
@@ -898,9 +898,9 @@ pub(super) fn address_refusal(
     if typed.trim().is_empty() {
         return None;
     }
-    // To one of the wallet's own funded addresses: what that address holds does not pay (BUG-141,
-    // QA pass 23). More than the others carry is «more than there is» — said here, not shown as
-    // a fee (r1, should 1). Only when leaving the recipient out is what makes it too much.
+    // To one of the wallet's own funded addresses: what that address holds does not pay (
+    // More than the others carry is «more than there is» — said here, not shown as
+    // a fee (r1). Only when leaving the recipient out is what makes it too much.
     if kind == AddressMove::Transfer
         && let Some(amount) = amount.filter(|a| *a > 0)
     {
@@ -951,8 +951,8 @@ fn address_notice(ui: &mut Ui, a: &mut Assets, v: &FormView) {
     }
     match move_for(to, crate::context::network()) {
         AddressMove::Transfer => {
-            // The wallet's own address is not someone else's (QA pass 21). bech32m may be typed
-            // in capitals too, and is never valid in mixed case (QA21 r1 P3 1).
+            // The wallet's own address is not someone else's. bech32m may be typed
+            // in capitals too, and is never valid in mixed case (QA21 P3 1).
             let whose = if to.eq_ignore_ascii_case(v.own_platform_address.trim()) {
                 crate::i18n::t(tr!("this wallet's address"))
             } else {
@@ -1014,7 +1014,7 @@ fn address_notice(ui: &mut Ui, a: &mut Assets, v: &FormView) {
     }
 }
 
-/// Core to a Platform address (FEAT-0015 frame 15, AC-D14): not possible directly; the way
+/// Core to a Platform address (frame 15, AC-D14): not possible directly; the way
 /// there from the credits or from the wallet's own Platform address, the recipient kept.
 fn platform_from_core(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView) {
     let p = a.p;
@@ -1052,9 +1052,9 @@ fn send_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView, aske
     let source = v.source;
     let (amount, problem, unavailable) = (v.amount, v.problem, v.unavailable.as_deref());
     let (target_known, synced, checking) = (v.target_known, v.synced, v.checking);
-    // A balance not read yet waits like the sync (BUG-113): the pool is read after it.
+    // A balance not read yet waits like the sync: the pool is read after it.
     let synced = synced && source.read;
-    // From «Mixed» the core's plan for this amount comes first (FEAT-0030): its excess is shown
+    // From «Mixed» the core's plan for this amount comes first: its excess is shown
     // before the password, and one too large is refused.
     let mixed_waiting = source.source == Source::Mixed
         && unavailable.is_none()
@@ -1068,7 +1068,7 @@ fn send_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView, aske
         && target_known
         && synced
         && mixed_ok;
-    // From the pool to a name the button is outlined and says what to change (BUG-112).
+    // From the pool to a name the button is outlined and says what to change.
     let kind = if v.pool_to_name {
         ButtonKind::Secondary
     } else {
@@ -1084,7 +1084,7 @@ fn send_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView, aske
                 );
     }
     // A grey button says nothing by itself: what is still missing — under the buttons,
-    // wrapped, so a long reason does not widen the form past the window (BUG-36).
+    // wrapped, so a long reason does not widen the form past the window.
     let missing = if ready {
         None
     } else if v.pool_to_name {
@@ -1104,7 +1104,7 @@ fn send_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView, aske
     } else {
         None
     };
-    // FEAT-0015 stage 2 (frame 14): to the wallet's own Platform address, the funding's review
+    // Stage 2 (frame 14): to the wallet's own Platform address, the funding's review
     // (22b) with this amount, over this screen; the core checks it all again before the lock.
     if v.fund_own {
         let ready = amount.is_some() && problem.is_none() && synced;
@@ -1123,7 +1123,7 @@ fn send_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView, aske
         }
         return;
     }
-    // BUG-169 S4 (the customer: «Да, как на S4»): a payment just sent and nothing typed since —
+    // S4 (the customer: «Да, как на S4»): a payment just sent and nothing typed since —
     // «Done» in the place of «Check and send», no «Cancel» (nothing is left to give up); it goes
     // back to where Send was entered from, as «Cancel» would. Typing brings the usual buttons.
     let just_sent = matches!(form.result, Some(Ok(_)))
@@ -1151,7 +1151,7 @@ fn send_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView, aske
             // contact's next address from its key, as the core will pay it.
             form.preview = None;
             form.previewed = form.recipient.trim().to_string();
-            // BUG-261 r1: from «Mixed» to a contact too — its next address, not reserved.
+            // From «Mixed» to a contact too — its next address, not reserved.
             if source.source == Source::Core
                 || (source.source == Source::Mixed && form.previewed.starts_with('@'))
             {
@@ -1198,7 +1198,7 @@ fn payment_answer(ui: &mut Ui, a: &mut Assets, form: &SendForm, v: &FormView) {
                         if withdrawal {
                             tr!("Platform accepted the withdrawal from the pool. The money arrives at the Core address in a few blocks, when the masternodes pay it out.")
                         } else {
-                            // FEAT-0051 R-7.
+                            // The line follows the «Advanced» text setting.
                             if crate::text::advanced() {
                                 tr!("Platform accepted the transfer from the pool.")
                             } else {
@@ -1216,7 +1216,7 @@ fn payment_answer(ui: &mut Ui, a: &mut Assets, form: &SendForm, v: &FormView) {
                         if withdrawal {
                             tr!("Platform accepted the credit withdrawal. The money arrives at the Core address in a few blocks, when the masternodes pay it out.")
                         } else {
-                            // FEAT-0051 R-7.
+                            // The line follows the «Advanced» text setting.
                             if crate::text::advanced() {
                                 tr!("Credits sent: Platform confirmed the transfer with a proof.")
                             } else {
@@ -1251,7 +1251,7 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
     let source = v.source;
     let (amount, left, not_contact) = (v.amount, v.left, v.not_contact);
     let (summary_to, summary_note) = (&v.summary_to, &v.summary_note);
-    // FEAT-0015 stage 2 (frame 14): to the wallet's own Platform address, the funding's plan.
+    // Stage 2 (frame 14): to the wallet's own Platform address, the funding's plan.
     let fund = v
         .fund_own
         .then(|| {
@@ -1281,7 +1281,7 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
                     tr!("Core · of {} coins"),
                     v.coins_chosen
                 ),
-                // «Mixed · 2 coins» once the core planned it (FEAT-0030 S1).
+                // «Mixed · 2 coins» once the core planned it (S1).
                 None if source.source == Source::Mixed => super::mixed::summary_from(mixed),
                 None => source.title.to_owned(),
             };
@@ -1293,7 +1293,7 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
                 summary_to,
                 sans(13.0, Weight::Medium),
             );
-            // Nothing is paid until the name is a contact, nor from the pool to a name (BUG-112),
+            // Nothing is paid until the name is a contact, nor from the pool to a name,
             // nor from the Platform address to a foreign name (R-1а).
             let (amount, fee, left) = if v.pool_to_name {
                 (amount, None, None)
@@ -1319,7 +1319,7 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
                 small_right(ui, p, &line);
             }
             // Platform meters credits and address payments: an estimate there, as in the last look
-            // (BUG-108, the QA pass of 2026-11-10).
+            // (the QA pass of 2026-11-10).
             let about = matches!(source.source, Source::Credits | Source::PlatformAddress);
             let (fee, about, left) = match fund {
                 Some(plan) => (
@@ -1356,7 +1356,7 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
                 }
                 _ => kv_row(ui, p, tr!("Fee"), &fee_text, value.clone()),
             }
-            // The excess the coins give to the miners, over dust (FEAT-0030 S1), and as it is when
+            // The excess the coins give to the miners, over dust (S1), and as it is when
             // too large (S3).
             let excess = match v.mixed_refused {
                 Some((excess, _)) => Some(excess),
@@ -1399,7 +1399,7 @@ pub(super) fn small_right(ui: &mut Ui, p: &crate::theme::Palette, line: &str) {
     });
 }
 
-/// BUG-231 R-1: why @name cannot be paid by DashPay now — its channel is broken, so no address
+/// R-1: why @name cannot be paid by DashPay now — its channel is broken, so no address
 /// of it can be derived until it sends a new request. `None` for anyone else.
 fn broken_channel(cx: &Ctx, typed: &str) -> Option<String> {
     let label = typed.strip_prefix('@')?.trim().to_lowercase();
