@@ -43,6 +43,9 @@ pub enum RegistrationError {
     InvalidService,
     InvalidCollateralSignature,
     WrongNetwork,
+    WrongWallet,
+    NoFreshAddress,
+    AddressNotSaved,
     WrongCollateralAmount,
 }
 

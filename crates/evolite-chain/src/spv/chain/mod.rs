@@ -23,6 +23,7 @@ mod masternodes;
 pub mod mixed_lock;
 mod nft_series;
 pub mod rebroadcast;
+mod registration;
 pub mod sign_message;
 mod store_read;
 mod token_actions;
@@ -709,17 +710,7 @@ impl Chain {
         if pools.is_empty() {
             return;
         }
-        let id = wallet.wallet_id();
-        let changeset = platform_wallet::changeset::PlatformWalletChangeSet {
-            account_address_pools: pools,
-            ..Default::default()
-        };
-        let saved = tokio::task::spawn_blocking(move || {
-            use platform_wallet::changeset::PlatformWalletPersistence;
-            store.store(id, changeset).map_err(|e| format!("{e:?}"))
-        })
-        .await;
-        if let Ok(Err(e)) = saved {
+        if let Err(e) = registration::write_pool_snapshot(store, wallet.wallet_id(), pools).await {
             crate::diag::platform_failed("save_pools", &e);
         }
     }

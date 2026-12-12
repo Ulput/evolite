@@ -7,6 +7,7 @@ fn outpoint(byte: u8, vout: u32) -> OutPoint {
 
 fn example() -> (PreparedCollateral, RegistrationFields, Transaction) {
     let prepared = PreparedCollateral {
+        wallet_id: [7; 32],
         outpoint: outpoint(0x33, 2),
         script: ScriptBuf::new_p2pkh(&PubkeyHash::from_byte_array([4; 20])),
         amount: collateral_amount(MasternodeKind::Regular),
@@ -148,7 +149,9 @@ fn registration_rechecks_the_current_wallet_outputs_when_building_the_payload() 
         lock_time: 0,
         special_transaction_payload: None,
     };
-    let prepared = PreparedCollateral::from_payment(kind, &destination, &funding).unwrap();
+    let prepared =
+        PreparedCollateral::from_payment(keys.compute_wallet_id(), kind, &destination, &funding)
+            .unwrap();
     let outpoint = OutPoint::new(funding.txid(), 0);
     let mut coin = key_wallet::Utxo::new(outpoint, output, destination, 11, false);
     coin.is_confirmed = true;

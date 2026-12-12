@@ -2,6 +2,10 @@
 
 mod payload;
 pub use payload::{EvoService, RegistrationError, RegistrationFields};
+mod keys;
+pub use keys::RegistrationKeys;
+mod draft;
+pub use draft::{RegistrationDraft, RegistrationSession};
 
 use evolite_api::MasternodeKind;
 use key_wallet::dashcore::{Address, OutPoint, ScriptBuf, Transaction};
@@ -21,6 +25,7 @@ pub fn collateral_amount(kind: MasternodeKind) -> u64 {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreparedCollateral {
+    wallet_id: [u8; 32],
     outpoint: OutPoint,
     script: ScriptBuf,
     amount: u64,
@@ -32,13 +37,15 @@ pub enum CollateralError {
     MissingOutput,
     AmbiguousOutput,
     AlreadyClaimed,
+    WrongWallet,
     Unavailable,
     Unconfirmed,
 }
 
 impl PreparedCollateral {
     /// Locate the exact payment to the fresh wallet address in the signed funding transaction.
-    pub fn from_payment(
+    fn from_payment(
+        wallet_id: [u8; 32],
         kind: MasternodeKind,
         destination: &Address,
         payment: &Transaction,
@@ -63,6 +70,7 @@ impl PreparedCollateral {
         }
         let vout = u32::try_from(index).map_err(|_| CollateralError::MissingOutput)?;
         Ok(Self {
+            wallet_id,
             outpoint: OutPoint::new(payment.txid(), vout),
             script,
             amount,
@@ -77,6 +85,9 @@ impl PreparedCollateral {
         checked_height: u32,
         claimed: &BTreeSet<OutPoint>,
     ) -> Result<OutPoint, CollateralError> {
+        if wallet.wallet_id != self.wallet_id || wallet.network() != key_wallet::Network::Testnet {
+            return Err(CollateralError::WrongWallet);
+        }
         if claimed.contains(&self.outpoint) {
             return Err(CollateralError::AlreadyClaimed);
         }
@@ -149,7 +160,8 @@ mod tests {
             (MasternodeKind::Evonode, 400_000_000_000),
         ] {
             let tx = payment(&destination, amount);
-            let collateral = PreparedCollateral::from_payment(kind, &destination, &tx).unwrap();
+            let collateral =
+                PreparedCollateral::from_payment([7; 32], kind, &destination, &tx).unwrap();
             let outpoint = OutPoint::new(tx.txid(), 1);
             let mut coin = key_wallet::Utxo::new(
                 outpoint,
@@ -197,18 +209,18 @@ mod tests {
             Address::from_script(&destination.script_pubkey(), key_wallet::Network::Mainnet)
                 .unwrap();
         assert_eq!(
-            PreparedCollateral::from_payment(kind, &mainnet, &tx),
+            PreparedCollateral::from_payment([7; 32], kind, &mainnet, &tx),
             Err(CollateralError::InvalidDestination)
         );
         tx.output[1].value -= 1;
         assert_eq!(
-            PreparedCollateral::from_payment(kind, &destination, &tx),
+            PreparedCollateral::from_payment([7; 32], kind, &destination, &tx),
             Err(CollateralError::MissingOutput)
         );
         tx.output[1].value += 1;
         tx.output.push(tx.output[1].clone());
         assert_eq!(
-            PreparedCollateral::from_payment(kind, &destination, &tx),
+            PreparedCollateral::from_payment([7; 32], kind, &destination, &tx),
             Err(CollateralError::AmbiguousOutput)
         );
     }
@@ -218,7 +230,7 @@ mod tests {
         let destination = address(1);
         let kind = MasternodeKind::Regular;
         let tx = payment(&destination, collateral_amount(kind));
-        let prepared = PreparedCollateral::from_payment(kind, &destination, &tx).unwrap();
+        let prepared = PreparedCollateral::from_payment([7; 32], kind, &destination, &tx).unwrap();
         let wallet = ManagedWalletInfo::new(key_wallet::Network::Testnet, [7; 32]);
         let claimed = BTreeSet::from([OutPoint::new(tx.txid(), 1)]);
         assert_eq!(
