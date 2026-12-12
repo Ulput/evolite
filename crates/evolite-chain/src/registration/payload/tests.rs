@@ -80,10 +80,119 @@ fn registration_builds_the_v2_collateral_messages_for_regular_and_evo() {
 #[test]
 fn registration_keeps_its_collateral_out_of_fee_inputs() {
     let (prepared, fields, mut plan) = example();
+    plan.input[0].previous_output = plan.input[1].previous_output;
+    assert_eq!(
+        fields.payload(&prepared, &plan),
+        Err(RegistrationError::InvalidFeeInputs)
+    );
+    plan.input[0].previous_output = OutPoint::null();
+    assert_eq!(
+        fields.payload(&prepared, &plan),
+        Err(RegistrationError::InvalidFeeInputs)
+    );
     plan.input[0].previous_output = prepared.outpoint;
     assert_eq!(
         fields.payload(&prepared, &plan),
         Err(RegistrationError::InvalidFeeInputs)
+    );
+}
+
+#[test]
+fn registration_accepts_distinct_platform_ports_on_testnet() {
+    let (mut prepared, mut fields, plan) = example();
+    fields.platform = Some(EvoService {
+        node_id: PlatformNodeId::from_byte_array([5; 20]),
+        p2p_port: 26656,
+        http_port: 443,
+    });
+    prepared.amount = collateral_amount(MasternodeKind::Evonode);
+    let payload = fields.payload(&prepared, &plan).unwrap();
+    assert_eq!(payload.platform_p2p_port, Some(26656));
+    assert_eq!(payload.platform_http_port, Some(443));
+}
+
+#[test]
+fn registration_rechecks_the_current_wallet_outputs_when_building_the_payload() {
+    use key_wallet::dashcore::{PublicKey, TxOut};
+    use key_wallet::wallet::initialization::WalletAccountCreationOptions;
+    use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
+    use std::str::FromStr;
+    let (_, fields, plan) = example();
+    let mut seed = zeroize::Zeroizing::new([0; 64]);
+    getrandom::fill(seed.as_mut_slice()).unwrap();
+    let keys = key_wallet::Wallet::from_seed_bytes(
+        *seed,
+        Network::Testnet,
+        WalletAccountCreationOptions::Default,
+    )
+    .unwrap();
+    let key = keys
+        .derive_private_key(&key_wallet::DerivationPath::from_str("m/44'/1'/0'/0/0").unwrap())
+        .unwrap();
+    let destination = Address::p2pkh(
+        &PublicKey {
+            inner: key.public_key(),
+            compressed: true,
+        },
+        Network::Testnet,
+    );
+    let kind = MasternodeKind::Regular;
+    let output = TxOut {
+        value: collateral_amount(kind),
+        script_pubkey: destination.script_pubkey(),
+    };
+    let funding = Transaction {
+        version: 2,
+        input: vec![],
+        output: vec![output.clone()],
+        lock_time: 0,
+        special_transaction_payload: None,
+    };
+    let prepared = PreparedCollateral::from_payment(kind, &destination, &funding).unwrap();
+    let outpoint = OutPoint::new(funding.txid(), 0);
+    let mut coin = key_wallet::Utxo::new(outpoint, output, destination, 11, false);
+    coin.is_confirmed = true;
+    let mut wallet = ManagedWalletInfo::from_wallet(&keys, 0);
+    wallet
+        .accounts_mut()
+        .standard_bip44_accounts
+        .get_mut(&0)
+        .unwrap()
+        .utxos
+        .insert(outpoint, coin);
+    let build = |wallet: &ManagedWalletInfo, height, claimed: &BTreeSet<OutPoint>| {
+        fields.unsigned_testnet_payload(&prepared, wallet, height, claimed, &plan)
+    };
+    let none = BTreeSet::new();
+    assert_eq!(
+        build(&wallet, 11, &none).unwrap().collateral_outpoint,
+        outpoint
+    );
+    assert_eq!(
+        build(&wallet, 10, &none),
+        Err(RegistrationError::Collateral(CollateralError::Unconfirmed))
+    );
+    assert_eq!(
+        build(&wallet, 11, &BTreeSet::from([outpoint])),
+        Err(RegistrationError::Collateral(
+            CollateralError::AlreadyClaimed
+        ))
+    );
+    wallet
+        .accounts_mut()
+        .standard_bip44_accounts
+        .get_mut(&0)
+        .unwrap()
+        .utxos
+        .remove(&outpoint);
+    assert_eq!(
+        build(&wallet, 11, &none),
+        Err(RegistrationError::Collateral(CollateralError::Unavailable))
+    );
+    let mainnet = ManagedWalletInfo::new(Network::Mainnet, [8; 32]);
+    assert_eq!(
+        build(&mainnet, 11, &none),
+        Err(RegistrationError::WrongNetwork)
     );
 }
 

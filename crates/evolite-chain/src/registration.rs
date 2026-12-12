@@ -44,7 +44,11 @@ impl PreparedCollateral {
         payment: &Transaction,
     ) -> Result<Self, CollateralError> {
         let script = destination.script_pubkey();
-        if !script.is_p2pkh() {
+        if !destination
+            .as_unchecked()
+            .is_valid_for_network(key_wallet::Network::Testnet)
+            || !script.is_p2pkh()
+        {
             return Err(CollateralError::InvalidDestination);
         }
         let amount = collateral_amount(kind);
@@ -75,6 +79,12 @@ impl PreparedCollateral {
     ) -> Result<OutPoint, CollateralError> {
         if claimed.contains(&self.outpoint) {
             return Err(CollateralError::AlreadyClaimed);
+        }
+        if wallet
+            .observed_spent_outpoints()
+            .contains_key(&self.outpoint)
+        {
+            return Err(CollateralError::Unavailable);
         }
         let coin = coins_once(wallet)
             .into_iter()
@@ -183,6 +193,13 @@ mod tests {
         let destination = address(1);
         let kind = MasternodeKind::Regular;
         let mut tx = payment(&destination, collateral_amount(kind));
+        let mainnet =
+            Address::from_script(&destination.script_pubkey(), key_wallet::Network::Mainnet)
+                .unwrap();
+        assert_eq!(
+            PreparedCollateral::from_payment(kind, &mainnet, &tx),
+            Err(CollateralError::InvalidDestination)
+        );
         tx.output[1].value -= 1;
         assert_eq!(
             PreparedCollateral::from_payment(kind, &destination, &tx),

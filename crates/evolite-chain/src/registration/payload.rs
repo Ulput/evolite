@@ -101,12 +101,14 @@ impl RegistrationFields {
         prepared: &PreparedCollateral,
         fee_plan: &Transaction,
     ) -> Result<ProviderRegistrationPayload, RegistrationError> {
+        let mut fee_inputs = BTreeSet::new();
         if fee_plan.version != 3
             || fee_plan.input.is_empty()
-            || fee_plan
-                .input
-                .iter()
-                .any(|i| i.previous_output == prepared.outpoint)
+            || fee_plan.input.iter().any(|i| {
+                i.previous_output.is_null()
+                    || i.previous_output == prepared.outpoint
+                    || !fee_inputs.insert(i.previous_output)
+            })
         {
             return Err(RegistrationError::InvalidFeeInputs);
         }
@@ -159,8 +161,8 @@ impl RegistrationFields {
         }
         if let Some(platform) = &self.platform {
             if platform.node_id.to_byte_array() == [0; 20]
-                || matches!(platform.p2p_port, 0 | 9999 | 26656)
-                || matches!(platform.http_port, 0 | 9999 | 443)
+                || matches!(platform.p2p_port, 0 | 9999)
+                || matches!(platform.http_port, 0 | 9999)
                 || platform.p2p_port == platform.http_port
                 || port == platform.p2p_port
                 || port == platform.http_port
