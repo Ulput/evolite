@@ -23,6 +23,7 @@ pub use evolite_coinjoin as coinjoin;
 pub mod network;
 mod platform;
 pub mod read_failure;
+pub mod registration;
 mod spv;
 pub mod store;
 

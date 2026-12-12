@@ -1484,14 +1484,14 @@ pub fn thaw(
     info.update_balance();
 }
 
-/// R-4: one duff of DASH.
-const DUFFS_PER_DASH: u64 = 100_000_000;
-
 /// R-4 (the architect, «soft» protection): a coin of exactly a masternode's collateral
 /// (1000 DASH) or an evonode's (4000 DASH) looks like one, though no registration of ours names it
 /// (a node whose keys are not from this phrase: key-wallet keeps no ProRegTx of a collateral alone).
 pub fn looks_like_collateral(duffs: u64) -> bool {
-    duffs == 1_000 * DUFFS_PER_DASH || duffs == 4_000 * DUFFS_PER_DASH
+    use evolite_api::MasternodeKind::{Evonode, Regular};
+    [Regular, Evonode]
+        .into_iter()
+        .any(|kind| duffs == crate::registration::collateral_amount(kind))
 }
 
 /// R-4: the coins that hold a masternode up — the collateral outpoints of the wallet's

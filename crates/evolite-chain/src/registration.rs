@@ -1,0 +1,213 @@
+//! The collateral prepared by the registration wizard is a separate payment to our wallet.
+
+use evolite_api::MasternodeKind;
+use key_wallet::dashcore::{Address, OutPoint, ScriptBuf, Transaction};
+use key_wallet::wallet::managed_wallet_info::ManagedWalletInfo;
+use std::collections::BTreeSet;
+
+use crate::convert::coins_once;
+
+const DUFFS_PER_DASH: u64 = 100_000_000;
+
+pub fn collateral_amount(kind: MasternodeKind) -> u64 {
+    match kind {
+        MasternodeKind::Regular => 1_000 * DUFFS_PER_DASH,
+        MasternodeKind::Evonode => 4_000 * DUFFS_PER_DASH,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreparedCollateral {
+    outpoint: OutPoint,
+    script: ScriptBuf,
+    amount: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CollateralError {
+    InvalidDestination,
+    MissingOutput,
+    AmbiguousOutput,
+    AlreadyClaimed,
+    Unavailable,
+    Unconfirmed,
+}
+
+impl PreparedCollateral {
+    /// Locate the exact payment to the fresh wallet address in the signed funding transaction.
+    pub fn from_payment(
+        kind: MasternodeKind,
+        destination: &Address,
+        payment: &Transaction,
+    ) -> Result<Self, CollateralError> {
+        let script = destination.script_pubkey();
+        if !script.is_p2pkh() {
+            return Err(CollateralError::InvalidDestination);
+        }
+        let amount = collateral_amount(kind);
+        let mut matches = payment
+            .output
+            .iter()
+            .enumerate()
+            .filter(|(_, output)| output.value == amount && output.script_pubkey == script);
+        let (index, _) = matches.next().ok_or(CollateralError::MissingOutput)?;
+        if matches.next().is_some() {
+            return Err(CollateralError::AmbiguousOutput);
+        }
+        let vout = u32::try_from(index).map_err(|_| CollateralError::MissingOutput)?;
+        Ok(Self {
+            outpoint: OutPoint::new(payment.txid(), vout),
+            script,
+            amount,
+        })
+    }
+
+    /// Read the wallet's current unspent outputs at preview and again before signing.
+    /// `claimed` contains outpoints used by registrations and reservations of other operations.
+    pub fn confirmed_outpoint(
+        &self,
+        wallet: &ManagedWalletInfo,
+        checked_height: u32,
+        claimed: &BTreeSet<OutPoint>,
+    ) -> Result<OutPoint, CollateralError> {
+        if claimed.contains(&self.outpoint) {
+            return Err(CollateralError::AlreadyClaimed);
+        }
+        let coin = coins_once(wallet)
+            .into_iter()
+            .find(|coin| coin.outpoint == self.outpoint);
+        self.check_coin(coin, checked_height)
+    }
+
+    fn check_coin(
+        &self,
+        coin: Option<&key_wallet::Utxo>,
+        checked_height: u32,
+    ) -> Result<OutPoint, CollateralError> {
+        let coin = coin.ok_or(CollateralError::Unavailable)?;
+        if coin.is_locked || coin.txout.script_pubkey != self.script || coin.value() != self.amount
+        {
+            return Err(CollateralError::Unavailable);
+        }
+        if !coin.is_confirmed || coin.height == 0 || coin.height > checked_height {
+            return Err(CollateralError::Unconfirmed);
+        }
+        Ok(self.outpoint)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::convert::Collateral;
+    use key_wallet::dashcore::{PubkeyHash, TxOut, address::Payload, hashes::Hash};
+
+    fn address(byte: u8) -> Address {
+        Address::new(
+            key_wallet::Network::Testnet,
+            Payload::PubkeyHash(PubkeyHash::from_byte_array([byte; 20])),
+        )
+    }
+
+    fn payment(destination: &Address, amount: u64) -> Transaction {
+        Transaction {
+            version: 2,
+            lock_time: 0,
+            input: vec![],
+            output: vec![
+                TxOut {
+                    value: amount,
+                    script_pubkey: address(2).script_pubkey(),
+                },
+                TxOut {
+                    value: amount,
+                    script_pubkey: destination.script_pubkey(),
+                },
+            ],
+            special_transaction_payload: None,
+        }
+    }
+
+    #[test]
+    fn registration_uses_the_prepared_output_after_block_confirmation() {
+        let destination = address(1);
+        for (kind, amount) in [
+            (MasternodeKind::Regular, 100_000_000_000),
+            (MasternodeKind::Evonode, 400_000_000_000),
+        ] {
+            let tx = payment(&destination, amount);
+            let collateral = PreparedCollateral::from_payment(kind, &destination, &tx).unwrap();
+            let outpoint = OutPoint::new(tx.txid(), 1);
+            let mut coin = key_wallet::Utxo::new(
+                outpoint,
+                tx.output[1].clone(),
+                destination.clone(),
+                0,
+                false,
+            );
+            assert!(Collateral::default().guards(&coin));
+            coin.is_trusted = true;
+            coin.is_instantlocked = true;
+            assert_eq!(
+                collateral.check_coin(Some(&coin), 10),
+                Err(CollateralError::Unconfirmed)
+            );
+            coin.is_confirmed = true;
+            assert_eq!(
+                collateral.check_coin(Some(&coin), 10),
+                Err(CollateralError::Unconfirmed)
+            );
+            coin.height = 10;
+            assert_eq!(
+                collateral.check_coin(Some(&coin), 9),
+                Err(CollateralError::Unconfirmed)
+            );
+            assert_eq!(collateral.check_coin(Some(&coin), 10), Ok(outpoint));
+            assert_eq!(
+                collateral.check_coin(None, 10),
+                Err(CollateralError::Unavailable)
+            );
+            coin.is_locked = true;
+            assert_eq!(
+                collateral.check_coin(Some(&coin), 10),
+                Err(CollateralError::Unavailable)
+            );
+        }
+    }
+
+    #[test]
+    fn registration_refuses_an_ambiguous_or_inexact_funding_output() {
+        let destination = address(1);
+        let kind = MasternodeKind::Regular;
+        let mut tx = payment(&destination, collateral_amount(kind));
+        tx.output[1].value -= 1;
+        assert_eq!(
+            PreparedCollateral::from_payment(kind, &destination, &tx),
+            Err(CollateralError::MissingOutput)
+        );
+        tx.output[1].value += 1;
+        tx.output.push(tx.output[1].clone());
+        assert_eq!(
+            PreparedCollateral::from_payment(kind, &destination, &tx),
+            Err(CollateralError::AmbiguousOutput)
+        );
+    }
+
+    #[test]
+    fn registration_requires_an_unspent_wallet_coin_unclaimed_by_another_operation() {
+        let destination = address(1);
+        let kind = MasternodeKind::Regular;
+        let tx = payment(&destination, collateral_amount(kind));
+        let prepared = PreparedCollateral::from_payment(kind, &destination, &tx).unwrap();
+        let wallet = ManagedWalletInfo::new(key_wallet::Network::Testnet, [7; 32]);
+        let claimed = BTreeSet::from([OutPoint::new(tx.txid(), 1)]);
+        assert_eq!(
+            prepared.confirmed_outpoint(&wallet, 10, &claimed),
+            Err(CollateralError::AlreadyClaimed)
+        );
+        assert_eq!(
+            prepared.confirmed_outpoint(&wallet, 10, &BTreeSet::new()),
+            Err(CollateralError::Unavailable)
+        );
+    }
+}
