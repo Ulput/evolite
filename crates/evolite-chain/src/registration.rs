@@ -1,5 +1,8 @@
 //! The collateral prepared by the registration wizard is a separate payment to our wallet.
 
+mod payload;
+pub use payload::{EvoService, RegistrationError, RegistrationFields};
+
 use evolite_api::MasternodeKind;
 use key_wallet::dashcore::{Address, OutPoint, ScriptBuf, Transaction};
 use key_wallet::wallet::managed_wallet_info::ManagedWalletInfo;
