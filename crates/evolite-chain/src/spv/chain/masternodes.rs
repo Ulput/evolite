@@ -34,6 +34,7 @@ fn provider_txs<'a>(records: impl Iterator<Item = &'a TransactionRecord>) -> Pro
                 && let Some(block) = block
             {
                 *height = block.height();
+                // default-ok: a position the record does not carry is the first place in its block
                 *position = block.position().unwrap_or_default();
             }
             continue;
@@ -42,6 +43,7 @@ fn provider_txs<'a>(records: impl Iterator<Item = &'a TransactionRecord>) -> Pro
             r.txid,
             (
                 block.map_or(0, |b| b.height()),
+                // default-ok: a position the record does not carry is the first place in its block
                 block.and_then(|b| b.position()).unwrap_or_default(),
                 r.transaction.clone(),
             ),
@@ -261,7 +263,7 @@ pub fn masternodes_of(
                 collateral: collateral_of(r)
                     .map(|(txid, vout)| format!("{}:{vout}", display_hex(&txid))),
                 last_reward: payout
-                    .filter(|script| !shared_payout(*script))
+                    .filter(|script| !shared_payout(script))
                     .and_then(|script| last_reward(history.iter().copied(), script)),
                 voting_only: only_votes(r, mine),
                 share: share_of(txs, &r.pro_tx_hash, mine.scripts, network),

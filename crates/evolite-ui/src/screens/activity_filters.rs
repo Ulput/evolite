@@ -494,7 +494,7 @@ fn arrived_of(act: &Activity) -> Option<Duffs> {
 /// - at «All» only its fees go — Core's, and Platform's when what arrived is known (the money
 ///   stays the wallet's);
 /// - in the place it left, its whole amount goes (IntoMixing at «Core»: the mixed coins are not
-/// Core's);
+///   Core's);
 /// - in the place it came to: what arrived when the line knows it, else its amount less its Core
 ///   fee — the most that can have come, counted in `estimated`;
 /// - within one place, only its fee.

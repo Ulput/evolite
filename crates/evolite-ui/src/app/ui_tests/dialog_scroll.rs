@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::components::{DialogSeen, dialog_seen};
-use crate::presets::NAMES;
+use crate::presets::STATIC_NAMES as NAMES;
 
 /// The windows of AC-T1: 800×600, the smallest the app allows (800×440) and 1280×720 at 150 %
 /// ('s block of change).

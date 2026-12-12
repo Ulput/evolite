@@ -80,6 +80,14 @@ pub enum Flow {
     Between,
 }
 
+/// Response supplied by the isolated testnet training services.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TrainingReply {
+    Delivered,
+    Lost,
+    InvalidProof,
+}
+
 /// How far a payment is proved: the UI shows it as a status chip.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Proof {

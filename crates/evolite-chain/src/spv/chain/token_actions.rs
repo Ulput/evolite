@@ -249,6 +249,12 @@ impl Chain {
         facts.read_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as u64);
+        // The training network sells and pays out nothing in this stage: no offer or claim is
+        // asked, so no button is shown on what was not proved.
+        #[cfg(feature = "credit-demo")]
+        if self.demo.is_some() {
+            return;
+        }
         for (token, bytes, position) in tokens {
             let Some(contract) = crate::platform::tokens::info::contract_from_bytes(bytes) else {
                 continue;

@@ -30,7 +30,7 @@ pool = ["real", "evolite-chain/pool"]
 # The demo core ([`Core::mock`]: the example wallet from Figma) beside the real one, for
 # screenshots and the demo; `evolite-ui`'s `dev-tools` turns it on. Built without `real` it is
 # the only core and needs no flag.
-demo = []
+demo = ["evolite-chain?/credit-demo"]
 # `--stop-after asset-lock` (evolite-ui's `dev-tools`): the process exits right after an
 # address funding's lock is broadcast, proved and stored, before Platform is asked.
 dev-stops = ["evolite-chain?/dev-stops"]

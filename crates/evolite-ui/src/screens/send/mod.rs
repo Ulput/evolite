@@ -515,9 +515,16 @@ impl SendForm {
     }
 }
 
-/// Why the core did not send, in words.
+/// The first payment can still settle, including when the core has refused a repeat.
+fn payment_may_settle(e: &CoreError) -> bool {
+    matches!(e, CoreError::Unclear | CoreError::UnclearWhich)
+        || matches!(e, CoreError::NotAvailable(why) if why == evolite_core::EARLIER_PAYMENT_PENDING)
+}
+
+/// What the core knows about this payment.
 fn send_error(e: &CoreError) -> String {
     match e {
+        e if payment_may_settle(e) => crate::text::error_text(e),
         CoreError::NotAvailable(why) => format!(tr!("{why}. The payment went nowhere."), why = why),
         CoreError::BadAddress => match evolite_core::network::current() {
             evolite_api::Network::Testnet => {

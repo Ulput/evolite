@@ -18,6 +18,8 @@
 //! …). Tests are in `tests/`, by area.
 
 mod busy;
+#[cfg(feature = "demo")]
+pub(crate) mod credit_demo;
 mod dispatch;
 mod lifecycle;
 mod ops;

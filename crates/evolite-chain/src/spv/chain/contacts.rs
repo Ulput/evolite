@@ -35,6 +35,10 @@ impl Chain {
         id: Identifier,
     ) -> Result<Option<platform_wallet::DashPayProfile>, String> {
         self.ready()?;
+        #[cfg(feature = "credit-demo")]
+        if let Some(demo) = &self.demo {
+            return Ok(demo.profile(&id));
+        }
         let sdk = self.sdk().await?;
         let contract = Arc::new(
             dpp::system_data_contracts::load_system_data_contract(
@@ -60,6 +64,13 @@ impl Chain {
             return Ok(HashMap::new());
         }
         self.ready()?;
+        #[cfg(feature = "credit-demo")]
+        if let Some(demo) = &self.demo {
+            return Ok(ids
+                .iter()
+                .filter_map(|id| Some((*id, demo.profile(id)?)))
+                .collect());
+        }
         let sdk = self.sdk().await?;
         let contract = Arc::new(
             dpp::system_data_contracts::load_system_data_contract(
@@ -84,6 +95,10 @@ impl Chain {
     /// Contested and blocked names have no domain and are not found.
     pub async fn search_names(&self, prefix: &str) -> Result<Vec<FoundName>, String> {
         self.ready()?;
+        #[cfg(feature = "credit-demo")]
+        if let Some(demo) = &self.demo {
+            return Ok(demo.names_starting_with(prefix));
+        }
         let found = self
             .sdk()
             .await?
@@ -184,6 +199,10 @@ impl Chain {
     /// The DPNS name of an identity, if it has one (proved).
     pub async fn name_of(&self, id: Identifier) -> Result<Option<String>, String> {
         self.ready()?;
+        #[cfg(feature = "credit-demo")]
+        if let Some(demo) = &self.demo {
+            return Ok(demo.name_of(&id));
+        }
         let names = self
             .sdk()
             .await?
@@ -229,6 +248,10 @@ impl Chain {
         to: Identifier,
     ) -> Result<(), String> {
         let (from, signer) = Self::signing(wallet, keys, from).await?;
+        #[cfg(feature = "credit-demo")]
+        if let Some(demo) = &self.demo {
+            return demo.add_contact(wallet, &from.id(), to).await;
+        }
         let crypto = dashpay::SeedCrypto(keys.clone());
         wallet
             .identity()
@@ -255,6 +278,10 @@ impl Chain {
         from: Identifier,
     ) -> Result<(), String> {
         let (me, signer) = Self::signing(wallet, keys, me).await?;
+        #[cfg(feature = "credit-demo")]
+        if let Some(demo) = &self.demo {
+            return demo.accept_contact(wallet, &me.id(), from).await;
+        }
         let request = {
             let state = wallet.state().await;
             state
@@ -301,6 +328,12 @@ impl Chain {
         avatar: Option<(String, Vec<u8>)>,
     ) -> Result<(), String> {
         let (me, signer) = Self::signing(wallet, keys, me).await?;
+        #[cfg(feature = "credit-demo")]
+        if let Some(demo) = &self.demo {
+            return demo
+                .save_profile(wallet, &me.id(), display, about, avatar)
+                .await;
+        }
         let has = || async {
             let state = wallet.state().await;
             state

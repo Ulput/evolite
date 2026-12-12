@@ -13,6 +13,8 @@ mod contacts;
 mod contests;
 mod contract_write;
 mod contracts;
+#[cfg(feature = "credit-demo")]
+mod credit_demo;
 mod funding_keys;
 mod held_spends;
 pub use held_spends::unconfirmed_txids;
@@ -90,6 +92,8 @@ pub struct ChainPaths {
 }
 
 pub struct Chain {
+    #[cfg(feature = "credit-demo")]
+    demo: Option<credit_demo::Demo>,
     manager: tokio::sync::Mutex<Option<Arc<Manager>>>,
     /// Held while [`Chain::start`] builds the manager, and by [`Chain::stop`]: one start at a
     /// time, and a stop waits for a start under way. [`Chain::manager`] waits for neither
@@ -212,6 +216,8 @@ pub const NFT_READS: usize = 3;
 impl Default for Chain {
     fn default() -> Self {
         Self {
+            #[cfg(feature = "credit-demo")]
+            demo: None,
             manager: tokio::sync::Mutex::new(None),
             starting: tokio::sync::Mutex::new(()),
             running: AtomicBool::new(false),
@@ -274,6 +280,15 @@ impl CreditSendError {
         Self {
             reason,
             refused: true,
+        }
+    }
+
+    /// The transition was written, so a repeat could pay a second time.
+    #[cfg(feature = "credit-demo")]
+    fn after_submission(reason: String) -> Self {
+        Self {
+            reason,
+            refused: false,
         }
     }
 
@@ -830,10 +845,28 @@ impl Chain {
     }
 
     pub fn status(&self) -> SyncStatus {
-        self.status
+        let status = self
+            .status
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clone()
+            .clone();
+        // The training peers serve Core headers and filters only: there are no masternode
+        // lists to ask them for, and the demo's Platform reads go to its own in-process
+        // peer, which needs none. So the stage is done by construction. Without this the
+        // live reporter's masternode manager keeps the wallet «syncing» until its QRInfo
+        // timeout, and «Check and send» stays disabled for a minute or more.
+        #[cfg(feature = "credit-demo")]
+        if self.demo.is_some() {
+            return SyncStatus {
+                masternodes: Some(crate::sync::Stage {
+                    height: 1,
+                    target: 1,
+                    done: true,
+                }),
+                ..status
+            };
+        }
+        status
     }
 
     /// (A): what this run knows of each wallet's pool passes — the last success and
@@ -879,7 +912,14 @@ impl Chain {
         debug_assert!(!self.store_open(), "the store is open already");
         // The context provider needs the manager's SPV client, the manager needs the SDK:
         // the SDK is built with a placeholder and gets ours once the manager exists.
-        let sdk = sdk_builder(crate::network::current())
+        let builder = sdk_builder(crate::network::current());
+        #[cfg(feature = "credit-demo")]
+        let builder = if self.demo.is_some() {
+            SdkBuilder::new(Default::default()).with_network(crate::network::dash())
+        } else {
+            builder
+        };
+        let sdk = builder
             .with_context_provider(NotYet)
             .build()
             .map_err(|e| e.to_string())?;
@@ -921,7 +961,18 @@ impl Chain {
             .clone();
         // Its rows say the network's protocol, as this manager's SDK sees it.
         let sdk = manager.sdk_arc();
-        contracts.set_protocol(Box::new(move || sdk.protocol_version_number()));
+        let protocol: crate::platform::contracts::ProtocolNow =
+            Box::new(move || sdk.protocol_version_number());
+        #[cfg(feature = "credit-demo")]
+        let protocol = if self.demo.is_some() {
+            // The offline peer has one fixed protocol. The cache must not retain
+            // the SDK (whose provider owns this same cache) after the demo closes.
+            let fixed = protocol();
+            Box::new(move || fixed) as crate::platform::contracts::ProtocolNow
+        } else {
+            protocol
+        };
+        contracts.set_protocol(protocol);
         // Platform 5.1: refused (another network, or proofs off), the SDK would keep its earlier
         // provider and check proofs against it — the store does not open then.
         manager
@@ -1290,6 +1341,10 @@ impl Chain {
     pub async fn name_available(&self, label: &str) -> Result<bool, String> {
         // (Audit Д9): as every proved read, not before the lists.
         self.ready()?;
+        #[cfg(feature = "credit-demo")]
+        if self.demo.is_some() {
+            return self.resolve_name(label).await.map(|owner| owner.is_none());
+        }
         self.sdk()
             .await?
             .is_dpns_name_available(label)
@@ -1300,6 +1355,10 @@ impl Chain {
     /// The identity that owns this DPNS label (proved), in base58.
     pub async fn resolve_name(&self, label: &str) -> Result<Option<String>, String> {
         self.ready()?;
+        #[cfg(feature = "credit-demo")]
+        if let Some(demo) = &self.demo {
+            return Ok(demo.resolve(label));
+        }
         Ok(self
             .sdk()
             .await?
@@ -1424,6 +1483,10 @@ impl Chain {
         let (from, signer) = Self::signing(wallet, keys, me)
             .await
             .map_err(CreditSendError::before_submission)?;
+        #[cfg(feature = "credit-demo")]
+        if let Some(demo) = &self.demo {
+            return demo.submit(wallet, &from, &signer, to, credits).await;
+        }
         let id = from.id();
         let identities = wallet.identity();
         match to {

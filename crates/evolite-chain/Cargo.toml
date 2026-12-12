@@ -15,12 +15,15 @@ test-support = []
 # QA's deterministic interruptions (`--stop-after asset-lock`): the address funding's
 # lock alone. Only through evolite-ui's `dev-tools`; never in the app QA does not build.
 dev-stops = []
+credit-demo = ["dep:futures-util", "dep:tokio-util", "dashcore/tokio", "drive-proof-verifier/mocks"]
 
 [dependencies]
 evolite-api = { path = "../evolite-api" }
 evolite-coinjoin = { path = "../evolite-coinjoin" }
 # Signed messages in base64, our own word rather than platform-wallet's.
 dashcore = { workspace = true, features = ["base64"] }
+futures-util = { version = "0.3", features = ["sink"], optional = true }
+tokio-util = { version = "0.7", features = ["codec"], optional = true }
 evolite-common = { path = "../evolite-common" }
 evolite-local = { path = "../evolite-local" }
 # rust-dashcore and Platform at Dash Evo Tool's revisions: see the workspace manifest.

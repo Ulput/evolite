@@ -1234,6 +1234,7 @@ fn payment_answer(ui: &mut Ui, a: &mut Assets, form: &SendForm, v: &FormView) {
                         crate::text::whole(&sent.txid)
                     ),
                 ),
+                Some(Err(e)) if payment_may_settle(e) => pending_notice(ui, a, &send_error(e)),
                 Some(Err(e @ CoreError::NotAvailable(_))) => {
                     info_notice(ui, a, &send_error(e))
                 }

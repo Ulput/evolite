@@ -31,10 +31,7 @@ impl Chain {
         self.ready()?;
         let sdk = self.sdk().await?;
         let normalized = evolite_common::dpns::normalized(&label.to_lowercase());
-        let state = sdk
-            .get_contested_dpns_vote_state(&normalized, None)
-            .await
-            .map_err(|e| e.to_string())?;
+        let state = self.contest_contenders(&sdk, &normalized).await?;
         let contract = Arc::new(
             load_system_data_contract(SystemDataContract::DPNS, sdk.version())
                 .map_err(|e| e.to_string())?,
@@ -48,6 +45,20 @@ impl Chain {
             sdk.version(),
         );
         Ok((snapshot, fund.div_ceil(1000) as evolite_api::Duffs))
+    }
+
+    async fn contest_contenders(
+        &self,
+        sdk: &dash_sdk::Sdk,
+        label: &str,
+    ) -> Result<Contenders, String> {
+        #[cfg(feature = "credit-demo")]
+        if self.demo.is_some() {
+            return Ok(Contenders::default());
+        }
+        sdk.get_contested_dpns_vote_state(label, None)
+            .await
+            .map_err(|e| e.to_string())
     }
 }
 

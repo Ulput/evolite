@@ -25,9 +25,11 @@ fn lock_after(preset: &str, fill: impl FnOnce(&mut App), check: impl FnOnce(&App
 }
 
 /// The payment's password on Send, on «Several recipients» and on «From mixed» — one field.
+/// `send-many` itself is a training preset now: the mock opens the review of several
+/// recipients as `send-many-confirm`.
 #[test]
 fn a_lock_wipes_the_payments_password() {
-    for preset in ["send", "send-many", "send-mixed"] {
+    for preset in ["send", "send-many-confirm", "send-mixed"] {
         lock_after(
             preset,
             |app| app.send.password = a_password(),

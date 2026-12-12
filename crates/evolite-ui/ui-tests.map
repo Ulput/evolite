@@ -130,6 +130,7 @@ test contact_search     Contacts
 test contacts_needs     Contacts Identity IdentityKeys
 test contacts_privacy   Contacts
 test contested_names    Activity CreateIdentity Identity Overview
+test credit_demo       Activity Onboarding Overview Send Unlock
 test core_known         Activity CreateIdentity Identity Overview Settings Shielded
 test credits_after      Apps Contacts Identity IdentityKeys TokenPage Tokens Workshop
 test dialog_keys        Apps Onboarding Send Settings Shielded

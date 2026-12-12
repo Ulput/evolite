@@ -328,7 +328,7 @@ pub(super) fn new_pass(last: &mut Option<u64>, at: Option<u64>) -> bool {
     true
 }
 
-fn snapshot_event(snapshot: Snapshot) -> Event {
+pub(super) fn snapshot_event(snapshot: Snapshot) -> Event {
     evolite_common::diag::check_snapshot(&snapshot);
     Event::Snapshot(Box::new(snapshot))
 }

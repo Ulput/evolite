@@ -194,6 +194,7 @@ fn backup_outcome<T>(result: &Result<T, evolite_api::backup::BackupError>) -> &'
     match result {
         Ok(_) => "ok",
         Err(E::Locked) => "locked",
+        Err(E::TrainingUnavailable) => "training_unavailable",
         Err(E::OtherWallet) => "other_wallet",
         Err(E::OtherNetwork(_)) => "other_network",
         Err(E::Newer) => "newer",

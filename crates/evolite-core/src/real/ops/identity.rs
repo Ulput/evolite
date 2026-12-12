@@ -903,6 +903,35 @@ impl Real {
         Ok(())
     }
 
+    /// The training chain loaded the whole ledger with the wallet: mark the search done and
+    /// say so, without walking the phrase's identities.
+    #[cfg(feature = "demo")]
+    fn finish_training_identities(&self) -> bool {
+        if !self.chain.has_training_peer() {
+            return false;
+        }
+        set_search(&self.identity_search, IdentitySearch::Done);
+        for flag in [
+            &self.identities_found,
+            &self.identities_complete,
+            &self.credits_checked,
+        ] {
+            flag.store(true, Ordering::Relaxed);
+        }
+        self.dirty.store(true, Ordering::Relaxed);
+        true
+    }
+
+    /// Starts a new discovery run and wakes the previous run's balances loop, if it is
+    /// asleep on the same `Notify`.
+    fn start_discovery_run(&self) -> u64 {
+        let run = self.discovery_run.fetch_add(1, Ordering::Relaxed) + 1;
+        // Should: the old run's balances loop, asleep on the same Notify, wakes now and
+        // ends; a later notify_one then wakes this run's loop, not the old one.
+        self.balances_stale.notify_waiters();
+        run
+    }
+
     /// Looks for the phrase's identities in the background once proofs can be checked; what is
     /// found goes to the store and so into the next snapshot. A failed try is made again after
     /// 10 s, then less and less often (up to 5 min), while this unlock lasts; so is a pass with
@@ -910,13 +939,14 @@ impl Real {
     /// fresh at once. A newer search (`FindIdentities`) or locking stops this one, and its keys
     /// go with it; a complete pass lets them go too.
     pub(in crate::real) fn discover_identities(&self) {
+        #[cfg(feature = "demo")]
+        if self.finish_training_identities() {
+            return;
+        }
         let Some((id, Some(keys))) = self.unlocked.as_ref().map(|o| (o.id, o.keys.clone())) else {
             return;
         };
-        let run = self.discovery_run.fetch_add(1, Ordering::Relaxed) + 1;
-        // Should: the old run's balances loop, asleep on the same Notify, wakes now and
-        // ends; a later notify_one then wakes this run's loop, not the old one.
-        self.balances_stale.notify_waiters();
+        let run = self.start_discovery_run();
         let current = self.discovery_run.clone();
         let chain = self.chain.clone();
         let search = self.identity_search.clone();

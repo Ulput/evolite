@@ -3,11 +3,11 @@
 //!
 //! - **Idle** → the action can be pressed: [`SpendFlow::command`] gives the `Command::Spend`,
 //!   with a fresh request number (`ask`) the core hands back in its `Event::Done`.
-//! **Waiting** → nothing more is sent (a second press pays nothing, the /179/186/207
+//!   **Waiting** → nothing more is sent (a second press pays nothing, the /179/186/207
 //!   class); only the answer carrying this `ask` is taken, any other — another window's,
-//! another wallet's — is left.
+//!   another wallet's — is left.
 //! - **Answered** → the figures shown when it was signed and the answer; no action button
-//! «Close», «View …», or «Again» with an empty form ([`SpendFlow::again`]), not
+//!   «Close», «View …», or «Again» with an empty form ([`SpendFlow::again`]), not
 //!   after an answer that leaves unclear whether it happened.
 //!
 //! A wrong password goes back to Idle with the form kept, the password field empty and the

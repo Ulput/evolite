@@ -280,12 +280,10 @@ impl Real {
         self.answer_later("task:read_identity_keys", async move {
             let result = async {
                 let wallet = loaded(&chain, &wallet_id).await?;
-                wallet
-                    .identity()
-                    .refresh_identity(&id)
+                chain
+                    .refresh_identity(&wallet, &id)
                     .await
-                    .map(|_| ())
-                    .map_err(|e| CoreError::Failed(e.to_string()))?;
+                    .map_err(CoreError::Failed)?;
                 // Read now — «checked».
                 crate::real::note_identities_read(&read, [identity.clone()]);
                 // A change whose outcome was not known, now shown: its line.

@@ -91,6 +91,10 @@ impl App {
     /// Starts a switch to `to`. Refused, and said, when another window holds that network's
     /// folder (AC-T6е): nothing here is locked or touched then.
     pub(crate) fn switch_network(&mut self, ctx: &egui::Context, to: Network, unlocked: bool) {
+        #[cfg(feature = "dev-tools")]
+        if self.dev.training_screen.is_some() {
+            return;
+        }
         if self.net_switch.is_some() {
             return;
         }

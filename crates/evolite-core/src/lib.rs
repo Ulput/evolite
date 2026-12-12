@@ -24,6 +24,10 @@ pub use evolite_chain::network;
 pub(crate) use evolite_chain::{test_env, test_name};
 #[cfg(feature = "real")]
 pub(crate) use evolite_common::PASSWORD_NEEDED;
+/// A retry is blocked while the original payment can still settle.
+pub const EARLIER_PAYMENT_PENDING: &str = evolite_common::tr!(
+    "The earlier payment may still go through: wait two minutes, then look at the History"
+);
 /// A key change refused, in words: the same from both cores and the screen.
 pub use evolite_common::key_refusal;
 #[cfg(not(feature = "real"))]
@@ -249,6 +253,43 @@ impl Core {
             .spawn(move || real::run(inbox, outbox, wake, data_dir, art))
             .expect("start the core thread");
         Self::new(commands, events)
+    }
+
+    /// Settings, vault and databases for one offline training scenario.
+    #[cfg(all(feature = "real", feature = "demo"))]
+    pub fn training_profile_dir(
+        root: &std::path::Path,
+        reply: evolite_api::TrainingReply,
+    ) -> PathBuf {
+        root.join(match reply {
+            evolite_api::TrainingReply::Delivered => "training-confirmed",
+            evolite_api::TrainingReply::Lost => "training-unknown",
+            evolite_api::TrainingReply::InvalidProof => "training-invalid",
+        })
+    }
+
+    /// Opens an isolated training vault with the regular password flow and an in-process peer.
+    #[cfg(all(feature = "real", feature = "demo"))]
+    pub fn credit_demo(
+        data_dir: PathBuf,
+        reply: evolite_api::TrainingReply,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self, String> {
+        if !network::choose(evolite_api::Network::Testnet) {
+            return Err("The credit demo requires testnet".into());
+        }
+        let (commands, inbox) = channel();
+        let (out, events) = channel();
+        let (ready, opened) = std::sync::mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("evolite-credit-demo".into())
+            .stack_size(16 << 20)
+            .spawn(move || {
+                real::credit_demo::run(data_dir, reply, inbox, out, Arc::new(wake), ready)
+            })
+            .map_err(|e| e.to_string())?;
+        opened.recv().map_err(|e| e.to_string())??;
+        Ok(Self::new(commands, events))
     }
 
     pub fn send(&self, command: Command) {

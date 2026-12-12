@@ -109,7 +109,10 @@ fn main() {
         print!("{}", presets::markdown());
         return;
     }
-    let launch = cli::Launch::from_args(&args);
+    let launch = cli::Launch::checked(&args).unwrap_or_else(|why| {
+        eprintln!("{why}");
+        std::process::exit(2);
+    });
     let lang = launch.lang.unwrap_or_else(i18n::system);
     // A data folder made now is its owner's alone, wherever --data-dir puts it — before the
     // journal below or the core create anything in it. (Without the demo core, the real one is
@@ -163,7 +166,16 @@ fn main() {
     // The last run ended with its window open (a crash, a driver reset): the saved size and the
     // maximized state are dropped, so the window that may have brought it down does not open
     // again at once.
-    let (mark, crashed) = window::OpenMark::take(&window::mark_path()).unwrap_or((None, false));
+    #[cfg(all(feature = "real", feature = "dev-tools"))]
+    let demo_window_dir = matches!(launch.core, cli::CoreChoice::CreditDemo { .. })
+        .then(|| cli::cache_for(&launch.core));
+    #[cfg(not(all(feature = "real", feature = "dev-tools")))]
+    let demo_window_dir: Option<std::path::PathBuf> = None;
+    let (mark, crashed) = if demo_window_dir.is_some() {
+        (None, false)
+    } else {
+        window::OpenMark::take(&window::mark_path()).unwrap_or((None, false))
+    };
     if crashed {
         window::forget_saved_window(APP_ID);
         evolite_core::diag::record(evolite_core::diag::Record::WindowReset);
@@ -178,6 +190,7 @@ fn main() {
     }
     let options = eframe::NativeOptions {
         viewport,
+        persistence_path: demo_window_dir,
         // A size asked for is not overridden by the one remembered from the last run, and a
         // zoomed run's window is not remembered.
         persist_window: window.is_none() && at.is_none() && zoom.is_none(),
@@ -188,7 +201,7 @@ fn main() {
     let result = eframe::run_native(
         APP_ID,
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, launch)))),
+        Box::new(move |cc| Ok(Box::new(app::App::new(cc, launch)?))),
     );
     match result {
         Ok(()) => {

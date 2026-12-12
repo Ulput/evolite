@@ -12,6 +12,21 @@ use key_wallet::wallet::managed_wallet_info::fee::{FeeRate, estimate_tx_size};
 
 use super::sync::SyncStatus;
 
+/// BIP44 account zero's first external address.
+pub fn first_receive_address(
+    wallet: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
+) -> Option<Address> {
+    use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
+    use key_wallet::managed_account::managed_account_type::ManagedAccountType;
+    let account = wallet.accounts.standard_bip44_accounts.get(&0)?;
+    match account.managed_account_type() {
+        ManagedAccountType::Standard {
+            external_addresses, ..
+        } => external_addresses.address_at_index(0),
+        _ => None,
+    }
+}
+
 /// The wallet's coins are known: headers at the tip and, for an open wallet, its filters too —
 /// once done up to the headers' tip in this run ([`SyncStatus::filters_at_tip`]), not only
 /// "done", which dash-spv says right after a start against the last run's height (
@@ -7417,7 +7432,7 @@ pub(crate) mod merge_slices_tests {
 #[cfg(test)]
 mod reward_tests {
     use super::*;
-    use key_wallet::dashcore::{self, hashes::Hash};
+    use key_wallet::dashcore;
     use key_wallet::managed_account::transaction_record::OutputDetail;
     use key_wallet::transaction_checking::BlockInfo;
 

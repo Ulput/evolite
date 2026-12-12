@@ -6,7 +6,7 @@ use super::dialog_scroll::{
 };
 use super::*;
 use crate::components::DialogSeen;
-use crate::presets::NAMES;
+use crate::presets::STATIC_NAMES as NAMES;
 
 /// The presets whose act is off by design — each said why. Their dialogs
 /// pay in other presets; any other paying dialog whose act stays off fails the test (a dialog

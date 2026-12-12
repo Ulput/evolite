@@ -33,6 +33,8 @@ mod contacts_needs;
 mod contacts_privacy;
 mod contested_names;
 mod core_known;
+#[cfg(feature = "real")]
+mod credit_demo;
 mod credits_after;
 mod dialog_keys;
 mod dialog_scroll;

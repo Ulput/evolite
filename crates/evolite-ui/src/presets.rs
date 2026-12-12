@@ -31,6 +31,7 @@ impl Startup {
 use evolite_core::scenario::{Pause, PoolState, Scenario, Stall, State, TokenState};
 
 pub struct Preset {
+    pub training_reply: Option<evolite_api::TrainingReply>,
     pub data: Option<Scenario>,
     pub name: &'static str,
     pub screen: Screen,
@@ -41,14 +42,16 @@ pub struct Preset {
 }
 
 macro_rules! presets {
-    ($($frame:ident $name:literal, $about:literal => $screen:expr $(; $open:expr)? $(=> $data:tt)?,)*) => {
+    ($($frame:ident $name:literal, $about:literal => $screen:expr $(; $open:expr)? $(=> $data:tt)?,)*
+     @training $($training:ident $entry:literal, $description:literal => $reply:ident,)*) => {
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-        pub enum Open { $($frame,)* }
+        pub enum Open { $($frame,)* $($training,)* }
 
-        pub const PRESETS: &[Preset] = &[$(Preset { name: $name, screen: $screen, open: Open::$frame, lang: None, about: $about, startup: presets!(@open $($open)?), data: presets!(@data $($data)?) },)*];
+        pub const PRESETS: &[Preset] = &[$(Preset { training_reply: None, name: $name, screen: $screen, open: Open::$frame, lang: None, about: $about, startup: presets!(@open $($open)?), data: presets!(@data $($data)?) },)*
+            $(Preset { training_reply: Some(evolite_api::TrainingReply::$reply), name: $entry, screen: Screen::Send, open: Open::$training, lang: None, about: $description, startup: Startup::Screen, data: None },)*];
 
         #[cfg(test)]
-        pub const NAMES: &[&str] = &[$($name,)*];
+        pub const STATIC_NAMES: &[&str] = &[$($name,)*];
     };
     (@data) => { None };
     (@data [$($state:expr),+]) => { Some(Scenario { state: &[$($state),+], stall: None, frozen_now: None }) };
@@ -394,6 +397,14 @@ presets! {
     SendCollateral "send-collateral", "Payment with registered collateral in wallet" => Screen::Send => [State::CollateralCoins],
     Masternodes "masternodes", "Working, PoSe-banned and voting-only nodes" => Screen::Masternodes => [State::Masternodes { statuses: false }],
     MasternodesStatuses "masternodes-statuses", "Pending, revoked, retired and unknown nodes" => Screen::Masternodes => [State::Masternodes { statuses: true }],
+
+    @training
+    SendCredits "send-credits", "Pay from identity credits" => Delivered,
+    SendCreditsInvalid "send-credits-invalid", "Credit transfer with an invalid block signature" => InvalidProof,
+    SendCoreUnknown "send-core-unknown", "Core transfer without peer relay confirmation" => Lost,
+    SendCreditsUnknown "send-credits-unknown", "Credit transfer without a network answer" => Lost,
+    SendMany "send-many", "Core transfer to two recipients" => Delivered,
+    SendManyUnknown "send-many-unknown", "Core transfer to two recipients without peer relay confirmation" => Lost,
 }
 
 pub fn named(name: &str) -> Option<&'static Preset> {

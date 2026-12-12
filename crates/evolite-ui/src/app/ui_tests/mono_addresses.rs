@@ -109,7 +109,7 @@ fn font_frame(kit: &mut Kit, preset: &str) {
 fn every_preset_uses_monospace_for_addresses_and_not_the_words_beside_them() {
     let mut addresses = Vec::new();
     let mut words = Vec::new();
-    for preset in crate::presets::NAMES {
+    for preset in crate::presets::STATIC_NAMES {
         let (_turn, mut kit) = demo_app(preset, "en");
         font_frame(&mut kit, preset);
         let lines = painted_lines(&kit.output().shapes);

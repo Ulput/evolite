@@ -552,23 +552,6 @@ impl Real {
     }
 }
 
-/// The first address of the wallet's receive chain (BIP44 account 0, external, index 0).
-pub(in crate::real) fn first_receive_address(
-    wallet: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
-) -> Option<String> {
-    use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
-    use key_wallet::managed_account::managed_account_type::ManagedAccountType;
-    let account = wallet.accounts.standard_bip44_accounts.get(&0)?;
-    match account.managed_account_type() {
-        ManagedAccountType::Standard {
-            external_addresses, ..
-        } => external_addresses
-            .address_at_index(0)
-            .map(|a| a.to_string()),
-        _ => None,
-    }
-}
-
 /// What a payment from Core may spend: the coins it can take (`convert::spendable_coins`: each
 /// once, signable, neither a collateral `collateral` guards nor a reward still
 /// maturing) — not platform-wallet's `balance()`, which counts a coin two accounts hold twice.

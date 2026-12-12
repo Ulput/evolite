@@ -299,6 +299,28 @@ impl App {
 
     /// Where the vault sends us, and the wallet being added or opened to be deleted.
     fn follow_vault(&mut self, snapshot: &Snapshot) {
+        #[cfg(feature = "dev-tools")]
+        if let Some(target) = self.dev.training_screen {
+            use crate::screens::onboarding::{Flow, Onboarding, Step};
+            match snapshot.vault {
+                VaultState::NoWallet if self.onboarding.is_none() => {
+                    let mut form = Onboarding::new(Flow::Create);
+                    form.step = Step::Password;
+                    self.onboarding = Some(form);
+                    self.screen = Screen::Onboarding(Flow::Create);
+                }
+                VaultState::Unlocked
+                    if matches!(
+                        self.screen,
+                        Screen::Welcome | Screen::Unlock | Screen::Onboarding(_)
+                    ) =>
+                {
+                    self.onboarding = None;
+                    self.screen = target;
+                }
+                _ => {}
+            }
+        }
         // `--open`: back to the screen asked for, however late the vault opened.
         #[cfg(feature = "dev-tools")]
         let after_unlock = self.dev.shot_screen.unwrap_or(Screen::Overview);

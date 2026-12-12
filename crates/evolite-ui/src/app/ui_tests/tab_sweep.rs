@@ -2,7 +2,7 @@
 //! and never land on a widget without a name (a screen reader says nothing there).
 
 use super::*;
-use crate::presets::NAMES;
+use crate::presets::STATIC_NAMES as NAMES;
 
 /// Known problems not fixed yet, `preset: problem`. A fixed one must leave this list (the test
 /// says so), a new one must not join it. Empty since then: the 15 screens that lost

@@ -101,7 +101,7 @@ impl Ledger {
     /// since the last wrong password here has its say too:
     /// - both see a pause: the earlier end. Normally that is the wall clock's own (the
     ///   monotonic end is never earlier then), so the end does not wobble by a second with how
-    /// the seconds of the two clocks fall (review);
+    ///   the seconds of the two clocks fall (review);
     /// - only the monotonic clock: the wall clock was set forward, the pause lasts its step;
     /// - only the wall clock: it was set back and the step has passed; the pause is over for
     ///   good.

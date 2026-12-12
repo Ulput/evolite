@@ -1,5 +1,24 @@
 use super::*;
 
+#[test]
+fn only_unsettled_payments_use_the_pending_message() {
+    let pending = CoreError::NotAvailable(evolite_core::EARLIER_PAYMENT_PENDING.to_owned());
+    for error in [CoreError::Unclear, CoreError::UnclearWhich, pending] {
+        assert!(payment_may_settle(&error));
+        assert_eq!(send_error(&error), crate::text::error_text(&error));
+    }
+    let refused = CoreError::NotAvailable("The keys are not open".to_owned());
+    assert!(!payment_may_settle(&refused));
+    assert_eq!(
+        send_error(&refused),
+        "The keys are not open. The payment went nowhere."
+    );
+    assert_eq!(
+        send_error(&CoreError::NotEnough),
+        "Not enough for the amount and the fee."
+    );
+}
+
 /// (The designer): a row shows icons on all its cards or on none. At a 152 px
 /// column the Credits card holds its icon (150.4) and Core does not (157): none get one;
 /// a wider panel gives them to all; two plus one is decided once too.

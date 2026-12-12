@@ -1213,7 +1213,8 @@ impl Real {
             // One address for every payment: the first of the wallet's receive chain
             // (m/44'/1'/0'/0/0), the same after a restart or a restore.
             let state = turn::timed("state_receive", wallet.state()).await;
-            self.receive_address = first_receive_address(&state.core_wallet).map(|a| (a, records));
+            self.receive_address = convert::first_receive_address(&state.core_wallet)
+                .map(|address| (address.to_string(), records));
         } else if self
             .receive_address
             .as_ref()

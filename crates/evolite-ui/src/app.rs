@@ -234,12 +234,25 @@ struct CoreSettings {
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, launch: Launch) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, launch: Launch) -> Result<Self, String> {
+        #[cfg(all(feature = "real", feature = "dev-tools"))]
+        if matches!(launch.core, CoreChoice::CreditDemo { .. }) {
+            return Self::try_with_art(cc, launch, evolite_core::ArtOptions::off());
+        }
         let art = evolite_core::ArtOptions {
             cache: Some(crate::cli::cache_for(&launch.core)),
             ..Default::default()
         };
-        Self::with_art(cc, launch, art)
+        Self::try_with_art(cc, launch, art)
+    }
+
+    #[cfg(all(test, feature = "dev-tools"))]
+    fn with_art(
+        cc: &eframe::CreationContext<'_>,
+        launch: Launch,
+        art: evolite_core::ArtOptions,
+    ) -> Self {
+        Self::try_with_art(cc, launch, art).expect("start the test wallet")
     }
 
     /// [`Self::new`] with NFT pictures drawn and kept as `art` says; the UI tests pass
@@ -248,11 +261,11 @@ impl App {
         clippy::too_many_lines,
         reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
-    pub(crate) fn with_art(
+    fn try_with_art(
         cc: &eframe::CreationContext<'_>,
         launch: Launch,
         art: evolite_core::ArtOptions,
-    ) -> Self {
+    ) -> Result<Self, String> {
         // eframe restores egui's memory from the last run, scroll offsets too, and the visits
         // of the screens count from 1 again: a screen would open at the offset of whatever
         // held its number then.
@@ -281,6 +294,8 @@ impl App {
             CoreChoice::Real(dir) => dir.join("core-node.txt").exists(),
             #[cfg(demo_core)]
             CoreChoice::Mock => false,
+            #[cfg(all(feature = "real", feature = "dev-tools"))]
+            CoreChoice::CreditDemo { .. } => false,
         };
         // `--zoom` first: `--window`'s size is in points, so the window grows with it.
         #[cfg(feature = "dev-tools")]
@@ -295,11 +310,15 @@ impl App {
             cc.egui_ctx
                 .send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(w, h)));
         }
-        let data_dir = match &launch.core {
-            CoreChoice::Real(dir) if !demo => Some(dir.clone()),
-            _ => None,
+        let (data_dir, app_dir) = match &launch.core {
+            CoreChoice::Real(dir) if !demo => (Some(dir.clone()), Some(launch.app_dir.clone())),
+            #[cfg(all(feature = "real", feature = "dev-tools"))]
+            CoreChoice::CreditDemo { dir, reply } => {
+                let profile = Core::training_profile_dir(dir, *reply);
+                (Some(profile.clone()), Some(profile))
+            }
+            _ => (None, None),
         };
-        let app_dir = data_dir.as_ref().map(|_| launch.app_dir.clone());
         // The other network's folder: the same one with `--data-dir` (the common folder is the
         // data folder then), else its own beside this one.
         let other = network::other(launch.network);
@@ -330,6 +349,14 @@ impl App {
         ) {
             scenario.frozen_now = Some(chrono::Local::now().timestamp());
         }
+        let send = if demo {
+            screens::send::SendForm {
+                previewed: "@alice".into(),
+                ..Default::default()
+            }
+        } else {
+            screens::send::SendForm::empty()
+        };
         #[cfg(all(test, demo_core, feature = "dev-tools"))]
         let (notify, core_woke) = std::sync::mpsc::sync_channel(1);
         let wake = move || {
@@ -338,6 +365,10 @@ impl App {
             let _ = notify.try_send(());
         };
         let core = match launch.core {
+            #[cfg(all(feature = "real", feature = "dev-tools"))]
+            CoreChoice::CreditDemo { ref dir, reply } => {
+                Core::credit_demo(dir.clone(), reply, wake)?
+            }
             // The demo on mainnet only for screenshots of how mainnet looks; it has no wallet.
             #[cfg(demo_core)]
             CoreChoice::Mock => {
@@ -355,14 +386,26 @@ impl App {
         };
         #[cfg(all(test, demo_core, feature = "dev-tools"))]
         let core = ui_tests::TestCore::new(core, core_woke);
-        // The Figma example only with the example wallet.
-        let send = if demo {
-            screens::send::SendForm {
-                previewed: "@alice".into(),
-                ..Default::default()
-            }
+        #[cfg(all(feature = "real", feature = "dev-tools"))]
+        let training_many = matches!(launch.core, CoreChoice::CreditDemo { .. })
+            && (launch.dev.preset("send-many") || launch.dev.preset("send-many-unknown"));
+        #[cfg(all(feature = "real", feature = "dev-tools"))]
+        let send = if training_many {
+            // The preset is a payment to two from Core: the form opens with the rows the
+            // screen's name promises, not as an empty ordinary form that a test would fill
+            // behind the interface.
+            screens::send::SendForm::paying_many(vec![
+                ("yMrDQWqicXKL8xdJg23oYVVqKNtm5AwvXQ".into(), 1_000_000),
+                ("yRd4FhXfVGHXpsuZXPNkMrfD9GVj46pnjt".into(), 2_000_000),
+            ])
+        } else if matches!(launch.core, CoreChoice::CreditDemo { .. })
+            && (launch.dev.preset("send-credits")
+                || launch.dev.preset("send-credits-unknown")
+                || launch.dev.preset("send-credits-invalid"))
+        {
+            screens::send::SendForm::paying(evolite_api::Source::Credits, String::new())
         } else {
-            screens::send::SendForm::empty()
+            send
         };
         let mut app = Self {
             a: Assets {
@@ -446,6 +489,14 @@ impl App {
             secret_scope: false,
             watch: Default::default(),
         };
+        #[cfg(all(feature = "real", feature = "dev-tools"))]
+        if matches!(launch.core, CoreChoice::CreditDemo { .. }) {
+            app.dev.training_screen = Some(if launch.screen == Screen::Welcome {
+                Screen::Overview
+            } else {
+                launch.screen
+            });
+        }
         #[cfg(feature = "dev-tools")]
         app.apply_presets(&cc.egui_ctx, &launch.dev, demo);
         // B5: a secret a crashed run left on the clipboard goes now.
@@ -468,6 +519,12 @@ impl App {
         }
         #[cfg(feature = "dev-tools")]
         app.apply_settings_presets(&launch.dev);
+        // The payment-to-two presets are Advanced-only: the mode must be on before the first
+        // frame reads the form, or the rows would be cleared as not offered.
+        #[cfg(all(feature = "real", feature = "dev-tools"))]
+        if training_many {
+            app.settings.set("advanced", true);
+        }
         app.saved_prefs = app.settings.prefs(&app.collection.trusted);
         app.saved_prefs.identity = app.chosen_identity.clone();
         // The language: `--lang`, else the one chosen, else the system's; the example wallet
@@ -495,7 +552,7 @@ impl App {
         ));
         #[cfg(feature = "dev-tools")]
         app.unlock_for_shot();
-        app
+        Ok(app)
     }
 
     /// The script check (`--screen probe`, dev-tools) is open.

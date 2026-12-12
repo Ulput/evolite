@@ -334,3 +334,9 @@ coins-collateral	Send
 send-collateral	Send
 masternodes	Masternodes
 masternodes-statuses	Masternodes
+send-credits	Send
+send-credits-invalid	Send
+send-core-unknown	Send
+send-credits-unknown	Send
+send-many	Send
+send-many-unknown	Send

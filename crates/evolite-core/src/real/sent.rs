@@ -179,10 +179,7 @@ pub(in crate::real) fn credits_down(before: Option<u64>, now: u64, amount: u64) 
 
 /// A payment of credits that may still land, refused: wait for it first.
 pub(in crate::real) fn payment_on_its_way() -> CoreError {
-    CoreError::NotAvailable(
-        tr!("The earlier payment may still go through: wait two minutes, then look at the History")
-            .into(),
-    )
+    CoreError::NotAvailable(crate::EARLIER_PAYMENT_PENDING.into())
 }
 
 /// What a read that shows an unclear write done looks for.

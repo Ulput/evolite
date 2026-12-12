@@ -47,6 +47,8 @@ pub(super) struct DevState {
     shot_unlock: bool,
     /// `--open`: the screen to show once the vault is open.
     pub(super) shot_screen: Option<Screen>,
+    /// Where to continue after creating or unlocking the isolated training vault.
+    pub(super) training_screen: Option<Screen>,
     /// `--open activity-card` / `edit-profile`: opened from the real wallet once it is in.
     real_preset: Option<&'static str>,
     /// `--screen elsewhere`: the "open in another window" screen, for screenshots.
@@ -104,6 +106,7 @@ impl DevState {
             real_shot: dev.real_shot,
             shot_unlock: false,
             shot_screen: dev.real_shot.then_some(screen),
+            training_screen: None,
             real_preset,
             show_elsewhere: dev.opens(Open::Elsewhere),
             first_run_preset: dev.opens(Open::FirstRunMode),

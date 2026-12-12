@@ -521,7 +521,15 @@ impl Real {
             .open_wallet(seed_bytes(seed), open.meta.birth_height)
             .await
         {
-            Ok(_) => {
+            Ok((_id, _wallet)) => {
+                #[cfg(feature = "demo")]
+                if self.chain.has_training_peer() {
+                    let keys = open
+                        .keys
+                        .as_ref()
+                        .ok_or("training wallet keys are locked")?;
+                    self.chain.load_training_wallet(&_wallet, keys).await?;
+                }
                 if running {
                     self.attach = None;
                 }

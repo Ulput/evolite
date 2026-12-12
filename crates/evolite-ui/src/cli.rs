@@ -5,6 +5,8 @@
 use crate::screens::Screen;
 #[cfg(feature = "dev-tools")]
 use crate::screens::onboarding::Onboarding;
+#[cfg(all(feature = "real", feature = "dev-tools"))]
+use evolite_api::TrainingReply;
 use std::path::PathBuf;
 
 #[derive(Clone)]
@@ -12,6 +14,8 @@ pub enum CoreChoice {
     /// The Figma example wallet with a staged sync: screenshots and the demo.
     #[cfg(demo_core)]
     Mock,
+    #[cfg(all(feature = "real", feature = "dev-tools"))]
+    CreditDemo { dir: PathBuf, reply: TrainingReply },
     /// dash-spv on testnet, files under this directory.
     Real(PathBuf),
 }
@@ -43,6 +47,8 @@ pub fn cache_for(core: &CoreChoice) -> PathBuf {
     match core {
         #[cfg(demo_core)]
         CoreChoice::Mock => cache_dir().join("demo"),
+        #[cfg(all(feature = "real", feature = "dev-tools"))]
+        CoreChoice::CreditDemo { dir, .. } => dir.join("credit-demo-cache"),
         CoreChoice::Real(dir) => {
             let dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.clone());
             let hash = Sha256::digest(dir.to_string_lossy().as_bytes());
@@ -57,6 +63,8 @@ pub fn logs_for(core: &CoreChoice) -> PathBuf {
     match core {
         #[cfg(demo_core)]
         CoreChoice::Mock => cache_dir().join("demo").join("logs"),
+        #[cfg(all(feature = "real", feature = "dev-tools"))]
+        CoreChoice::CreditDemo { dir, .. } => dir.join("credit-demo-logs"),
         CoreChoice::Real(dir) => dir.join("logs"),
     }
 }
@@ -170,7 +178,100 @@ impl DevLaunch {
     }
 }
 
+/// The `--screen` presets that need the in-process training core. Kept here, not in
+/// `presets`, because a build without `dev-tools` has no preset table and must refuse them
+/// too; a dev-tools test keeps the list equal to the presets that carry a training reply.
+const TRAINING_SCREENS: [&str; 6] = [
+    "send-core-unknown",
+    "send-credits",
+    "send-credits-invalid",
+    "send-credits-unknown",
+    "send-many",
+    "send-many-unknown",
+];
+
+/// The `--screen` value when it names a screen of the training core. The builds that have the
+/// training core read the screen from the preset table instead.
+#[cfg(not(all(feature = "real", feature = "dev-tools")))]
+fn training_screen(args: &[String]) -> Option<&str> {
+    args.windows(2)
+        .find(|pair| pair[0] == "--screen")
+        .map(|pair| pair[1].as_str())
+        .filter(|name| TRAINING_SCREENS.contains(name))
+}
+
 impl Launch {
+    /// Validate the offline demo before opening any wallet or starting diagnostics.
+    pub fn checked(args: &[String]) -> Result<Self, &'static str> {
+        if !args.iter().any(|arg| arg == "--credit-demo") {
+            // The six training screens are answered by the in-process peer of a
+            // real + dev-tools build. Every other build would ignore `--screen` and open
+            // an ordinary wallet under a training flag, so it is refused here, before any
+            // profile folder is chosen.
+            #[cfg(not(all(feature = "real", feature = "dev-tools")))]
+            if training_screen(args).is_some() {
+                return Err("The offline training wallet requires a real + dev-tools build.");
+            }
+            // In a real build without dev-tools `--demo` is not read at all: without this
+            // refusal it opens the ordinary wallet.
+            #[cfg(all(feature = "real", not(feature = "dev-tools")))]
+            if args.iter().any(|arg| arg == "--demo") {
+                return Err("The demo wallet requires a dev-tools build.");
+            }
+            let launch = Self::from_args(args);
+            #[cfg(all(feature = "real", feature = "dev-tools"))]
+            if matches!(launch.core, CoreChoice::CreditDemo { .. })
+                && args
+                    .windows(2)
+                    .any(|pair| pair[0] == "--network" && pair[1] != "testnet")
+            {
+                return Err("The offline demo wallet requires testnet.");
+            }
+            return Ok(launch);
+        }
+        #[cfg(not(all(feature = "real", feature = "dev-tools")))]
+        return Err("The credit demo requires a real + dev-tools build.");
+        #[cfg(all(feature = "real", feature = "dev-tools"))]
+        {
+            let value = |name| {
+                let mut matches = args.iter().enumerate().filter(|(_, s)| *s == name);
+                let (index, _) = matches.next()?;
+                let val = args.get(index + 1)?;
+                (matches.next().is_none() && !val.is_empty() && !val.starts_with("--"))
+                    .then_some(val.as_str())
+            };
+            let reply = match value("--credit-demo") {
+                Some("confirmed") => TrainingReply::Delivered,
+                Some("unknown") => TrainingReply::Lost,
+                _ => return Err("Use --credit-demo confirmed or --credit-demo unknown."),
+            };
+            let dir = value("--data-dir").ok_or("The credit demo requires --data-dir.")?;
+            if value("--network") != Some("testnet")
+                || args.iter().any(|s| {
+                    matches!(
+                        s.as_str(),
+                        "--demo" | "--open" | "--screen" | "--stop-after"
+                    )
+                })
+            {
+                return Err("Use --network testnet and no other wallet mode with the credit demo.");
+            }
+            let mut launch = Self::from_args_with(args, |_| None);
+            launch.core = CoreChoice::CreditDemo {
+                dir: dir.into(),
+                reply,
+            };
+            launch.screen = Screen::Send;
+            let preset = if reply == TrainingReply::Delivered {
+                "send-credits"
+            } else {
+                "send-credits-unknown"
+            };
+            launch.dev.preset = Some(preset.into());
+            Ok(launch)
+        }
+    }
+
     pub fn from_args(args: &[String]) -> Self {
         Self::from_args_with(args, crate::network_choice::read_last)
     }
@@ -188,7 +289,15 @@ impl Launch {
         };
         // `--network`, else the last network chosen, else testnet (the customer's М3).
         let app_dir = crate::network_choice::app_dir(arg("--data-dir"), &base_dir());
-        let network = crate::network_choice::start_network(arg("--network"), last(&app_dir));
+        #[cfg(all(feature = "dev-tools", feature = "real"))]
+        let training = training_peer(args, arg("--screen")).is_some();
+        #[cfg(not(all(feature = "dev-tools", feature = "real")))]
+        let training = false;
+        let network = if training {
+            evolite_api::Network::Testnet
+        } else {
+            crate::network_choice::start_network(arg("--network"), last(&app_dir))
+        };
         // `--Network mainnet` is refused, with why.
         if arg("--network") == Some("mainnet")
             && !crate::network_choice::can_open(evolite_api::Network::Mainnet)
@@ -231,6 +340,20 @@ impl Launch {
     }
 }
 
+/// Whether the in-process peer will confirm the submitted payment or lose its reply.
+#[cfg(all(feature = "dev-tools", feature = "real"))]
+fn training_peer(args: &[String], preset: Option<&str>) -> Option<TrainingReply> {
+    if args.iter().any(|arg| arg == "--open") {
+        return None;
+    }
+    match preset {
+        None | Some("send" | "overview" | "activity") if args.iter().any(|arg| arg == "--demo") => {
+            Some(TrainingReply::Delivered)
+        }
+        _ => preset.and_then(crate::presets::named)?.training_reply,
+    }
+}
+
 /// `--screen`, `--open`, `--demo`, `--screenshot` and `--window`: the core (the demo for a
 /// screen, unless `--open` asks for the real wallet), the screen and its preset.
 #[cfg(feature = "dev-tools")]
@@ -246,10 +369,21 @@ fn dev_args<'a>(
     let screen = entry.map_or(Screen::Welcome, |entry| entry.screen);
     let view = entry.map(|entry| entry.startup).unwrap_or_default();
     // Screenshots of screens show the Figma example, so they take the mock.
-    let core = if open.is_none() && (preset.is_some() || args.iter().any(|a| a == "--demo")) {
+    let interactive = args.iter().any(|a| a == "--demo");
+    let core = if open.is_none() && (preset.is_some() || interactive) {
         CoreChoice::Mock
     } else {
         real
+    };
+    #[cfg(feature = "real")]
+    let core = if let Some(reply) = training_peer(args, preset) {
+        let root = arg("--data-dir").map_or_else(|| base_dir().join("evolite-demo"), PathBuf::from);
+        CoreChoice::CreditDemo {
+            dir: root.join("interactive-demo"),
+            reply,
+        }
+    } else {
+        core
     };
     let dev = DevLaunch {
         open: entry.map(|entry| entry.open),
@@ -294,13 +428,10 @@ mod tests {
     }
 
     #[cfg(feature = "dev-tools")]
-    use crate::presets::NAMES;
-
-    #[cfg(feature = "dev-tools")]
     #[test]
     fn preset_names_are_unique() {
         let mut names = std::collections::HashSet::new();
-        for name in NAMES {
+        for name in crate::presets::PRESETS.iter().map(|preset| preset.name) {
             assert!(names.insert(name), "duplicate preset: {name}");
         }
     }
@@ -311,8 +442,9 @@ mod tests {
     #[cfg(feature = "dev-tools")]
     #[test]
     fn every_preset_opens_the_screen_it_did() {
-        let now: String = NAMES
+        let now: String = crate::presets::PRESETS
             .iter()
+            .map(|preset| preset.name)
             .map(|name| {
                 let screen = launch(&format!("--demo --screen {name}")).screen;
                 format!("{name}\t{screen:?}\n")
@@ -385,6 +517,24 @@ mod tests {
         Launch::from_args_with(&args, |_| None)
     }
 
+    #[test]
+    fn credit_demo_refuses_ambiguous_or_incomplete_arguments() {
+        for args in [
+            "--credit-demo",
+            "--credit-demo unknown --network testnet",
+            "--credit-demo confirmed --data-dir copy --network mainnet",
+            "--credit-demo typo --data-dir copy --network testnet",
+            "--credit-demo confirmed --data-dir copy --network testnet --open send",
+            "--credit-demo confirmed --data-dir copy --network testnet --network mainnet",
+        ] {
+            let args = args
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            assert!(Launch::checked(&args).is_err(), "{args:?}");
+        }
+    }
+
     #[cfg(any(feature = "real", feature = "dev-tools"))]
     #[test]
     fn the_real_core_from_its_folder() {
@@ -395,12 +545,23 @@ mod tests {
         ));
     }
 
-    /// The release reads no screenshot flags: `--screen` and `--demo` open the real wallet's
-    /// usual start, as if they were not there.
+    /// A release refuses the training mode: without `dev-tools` `--screen` is not read and
+    /// `--demo` would open the ordinary wallet under a training flag. `--open` keeps the
+    /// real wallet as it was.
     #[cfg(all(not(feature = "dev-tools"), feature = "real"))]
     #[test]
-    fn the_release_ignores_the_tool_flags() {
-        let l = launch("--screen send --demo --screenshot x.png");
+    fn the_release_refuses_the_training_flags() {
+        for screen in TRAINING_SCREENS {
+            let args = format!("--screen {screen} --data-dir copy --network testnet")
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            assert!(Launch::checked(&args).is_err(), "{screen}");
+        }
+        let demo = ["--demo", "--data-dir", "copy", "--network", "testnet"].map(str::to_owned);
+        assert!(Launch::checked(&demo).is_err());
+        // Not a training screen: the real wallet's usual start, as `from_args` reads it.
+        let l = launch("--screen send --open send --screenshot x.png");
         assert!(matches!(l.core, CoreChoice::Real(_)));
         assert_eq!(l.screen, Screen::Welcome);
     }
@@ -417,9 +578,122 @@ mod tests {
     #[cfg(feature = "dev-tools")]
     #[test]
     fn the_demo_for_a_screen_or_when_asked() {
+        #[cfg(not(feature = "real"))]
         assert!(matches!(launch("--demo").core, CoreChoice::Mock));
+        #[cfg(feature = "real")]
+        for args in ["--demo", "--demo --screen send", "--demo --screen activity"] {
+            assert!(matches!(
+                launch(args).core,
+                CoreChoice::CreditDemo {
+                    reply: TrainingReply::Delivered,
+                    ..
+                }
+            ));
+        }
         assert!(matches!(launch("--screen send").core, CoreChoice::Mock));
         assert!(matches!(launch("--open send").core, CoreChoice::Real(_)));
+    }
+
+    #[cfg(feature = "dev-tools")]
+    #[test]
+    fn static_sweeps_and_training_entries_cover_every_preset() {
+        let training = [
+            ("send-credits", evolite_api::TrainingReply::Delivered),
+            (
+                "send-credits-invalid",
+                evolite_api::TrainingReply::InvalidProof,
+            ),
+            ("send-core-unknown", evolite_api::TrainingReply::Lost),
+            ("send-credits-unknown", evolite_api::TrainingReply::Lost),
+            ("send-many", evolite_api::TrainingReply::Delivered),
+            ("send-many-unknown", evolite_api::TrainingReply::Lost),
+        ];
+        for name in crate::presets::STATIC_NAMES {
+            assert!(
+                matches!(launch(&format!("--screen {name}")).core, CoreChoice::Mock),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            crate::presets::STATIC_NAMES.len() + training.len(),
+            crate::presets::PRESETS.len()
+        );
+        for (name, expected) in training {
+            assert_eq!(
+                crate::presets::named(name).unwrap().training_reply,
+                Some(expected)
+            );
+            let args = [
+                "--screen",
+                name,
+                "--data-dir",
+                "test-copy",
+                "--network",
+                "testnet",
+            ]
+            .map(str::to_owned);
+            let result = Launch::checked(&args);
+            #[cfg(feature = "real")]
+            assert!(
+                matches!(result.unwrap().core, CoreChoice::CreditDemo { reply, .. } if reply == expected)
+            );
+            #[cfg(not(feature = "real"))]
+            assert!(result.is_err());
+        }
+    }
+
+    /// The six names the command line refuses in a build without the training core are the
+    /// presets that carry a training reply: a new one cannot drift from this list.
+    #[cfg(feature = "dev-tools")]
+    #[test]
+    fn the_training_screens_are_the_presets_of_the_training_core() {
+        let from_table: Vec<_> = crate::presets::PRESETS
+            .iter()
+            .filter(|preset| preset.training_reply.is_some())
+            .map(|preset| preset.name)
+            .collect();
+        assert_eq!(from_table.len(), TRAINING_SCREENS.len());
+        for name in from_table {
+            assert!(TRAINING_SCREENS.contains(&name), "{name}");
+        }
+    }
+
+    /// `--demo` is the mock in a build with the tools but without the real core.
+    #[cfg(all(feature = "dev-tools", not(feature = "real")))]
+    #[test]
+    fn the_demo_without_the_real_core_stays_the_mock() {
+        let args = ["--demo", "--data-dir", "copy", "--network", "testnet"].map(str::to_owned);
+        let launch = Launch::checked(&args).unwrap();
+        assert!(matches!(launch.core, CoreChoice::Mock));
+    }
+
+    /// `--demo` is the interactive training core in a real + dev-tools build.
+    #[cfg(all(feature = "real", feature = "dev-tools"))]
+    #[test]
+    fn the_training_demo_is_accepted_with_the_training_core() {
+        let args = ["--demo", "--data-dir", "copy", "--network", "testnet"].map(str::to_owned);
+        let launch = Launch::checked(&args).unwrap();
+        assert!(matches!(launch.core, CoreChoice::CreditDemo { .. }));
+    }
+
+    #[cfg(all(feature = "real", feature = "dev-tools"))]
+    #[test]
+    fn credit_demo_normal_entry_is_isolated_from_the_selected_wallet() {
+        let args = ["--demo", "--data-dir", "test-copy"].map(str::to_owned);
+        let launch = Launch::from_args_with(&args, |_| panic!("read the wallet's network"));
+        assert_eq!(launch.network, evolite_api::Network::Testnet);
+        assert!(
+            matches!(launch.core, CoreChoice::CreditDemo { dir, reply: TrainingReply::Delivered }
+            if dir == PathBuf::from("test-copy").join("interactive-demo"))
+        );
+        let wrong_network = ["--demo", "--network", "mainnet"].map(str::to_owned);
+        assert!(Launch::checked(&wrong_network).is_err());
+        let open = ["--open", "send-credits", "--data-dir", "test-copy"].map(str::to_owned);
+        let launch = Launch::checked(&open).unwrap();
+        assert!(launch.dev.real_shot);
+        assert!(
+            matches!(launch.core, CoreChoice::Real(dir) if dir.as_path() == std::path::Path::new("test-copy"))
+        );
     }
 
     #[cfg(any(feature = "real", feature = "dev-tools"))]

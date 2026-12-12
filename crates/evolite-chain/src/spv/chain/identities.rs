@@ -320,6 +320,12 @@ impl Chain {
         keys: &key_wallet::Wallet,
         names_read: &mut HashSet<Identifier>,
     ) -> Result<Discovery, String> {
+        // The training store is the whole ledger: every identity, revision and name is in it
+        // already, and there is no network to walk.
+        #[cfg(feature = "credit-demo")]
+        if self.demo.is_some() {
+            return Ok(discovery_answer(0, false, false));
+        }
         // The master key lives for the whole walk, inside this call only.
         // platform-wallet derives each probe's key hash from it as the network walk goes
         // (`discover_from_master`, discovery.rs:226/231), so it cannot go before the `.await`
@@ -507,6 +513,10 @@ impl Chain {
     /// Which of the four steps of an identity's creation slot `index` is on, from the lock
     /// platform-wallet tracks for it: see [`creation_step_of`].
     pub async fn creation_step(&self, wallet: &PlatformWallet, index: u32) -> usize {
+        #[cfg(feature = "credit-demo")]
+        if let Some(demo) = &self.demo {
+            return demo.creation_step(wallet, index).await;
+        }
         let status = wallet
             .asset_locks()
             .list_tracked_locks()
@@ -523,6 +533,10 @@ impl Chain {
     /// An identity registration that did not finish: Core funds locked for slot
     /// `identity_index`, and no identity there yet that the wallet knows of.
     pub async fn unfinished(&self, wallet: &PlatformWallet) -> Option<Unfinished> {
+        #[cfg(feature = "credit-demo")]
+        if let Some(demo) = &self.demo {
+            return demo.unfinished(wallet).await;
+        }
         let have: Vec<u32> = {
             let state = wallet.state().await;
             of_wallet(&state.identity_manager, wallet.wallet_id())
@@ -757,6 +771,10 @@ impl Chain {
         trust_store: bool,
         contest_fund: Option<evolite_api::Duffs>,
     ) -> Result<(), String> {
+        #[cfg(feature = "credit-demo")]
+        if let Some(demo) = &self.demo {
+            return demo.add_name(wallet, id, label, needed).await;
+        }
         let contest_fund = contest_fund.map(|duffs| (duffs.max(0) as u64).saturating_mul(1000));
         let fresh = wallet.identity().refresh_identity_balance(id).await.ok();
         let credits = match fresh {
@@ -821,6 +839,10 @@ impl Chain {
     /// Every top-up [`Self::unfinished_top_up`] could name, in no order: the History marks
     /// each one's line.
     pub async fn unfinished_top_ups(&self, wallet: &PlatformWallet) -> Vec<Unfinished> {
+        #[cfg(feature = "credit-demo")]
+        if let Some(demo) = &self.demo {
+            return demo.unfinished_top_ups();
+        }
         let notes = self
             .top_up_notes
             .lock()
@@ -936,6 +958,12 @@ impl Chain {
         id: &Identifier,
         funding: AssetLockFunding,
     ) -> Result<u64, String> {
+        // The training Platform has no asset-lock proof machinery: the lock is real on Core and
+        // the credits are added to the store once the answer says it was delivered.
+        #[cfg(feature = "credit-demo")]
+        if let Some(demo) = &self.demo {
+            return demo.top_up(self, wallet, keys, id, funding).await;
+        }
         let before = Self::stored_credits(wallet, id).await;
         let known: HashSet<_> = wallet
             .asset_locks()
@@ -1033,6 +1061,14 @@ impl Chain {
         index: u32,
         funding: AssetLockFunding,
     ) -> Result<Identifier, String> {
+        // The training Platform cannot check asset-lock proofs: the lock is real on Core and
+        // the identity is applied to the store once the answer says it was delivered.
+        #[cfg(feature = "credit-demo")]
+        if let Some(demo) = &self.demo {
+            return demo
+                .register_identity(self, wallet, keys, index, funding)
+                .await;
+        }
         let new_keys = identity::new_identity_keys(keys, index)?;
         let mut signer = crate::key_signer::KeySigner::default();
         signer.add_identity_public_keys(new_keys.iter().cloned());
@@ -1124,6 +1160,25 @@ impl Chain {
         Ok((identity, signer))
     }
 
+    /// Reads `id` from Platform again, into the wallet's store. The training peer keeps
+    /// everything in that store: a read would have no network to answer it.
+    pub async fn refresh_identity(
+        &self,
+        wallet: &PlatformWallet,
+        id: &Identifier,
+    ) -> Result<(), String> {
+        #[cfg(feature = "credit-demo")]
+        if self.demo.is_some() {
+            return Ok(());
+        }
+        wallet
+            .identity()
+            .refresh_identity(id)
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
     /// The credits of the wallet's identity `id`, as [`Self::first_identity_credits`] reads the
     /// shown one's.
     pub async fn identity_credits(
@@ -1133,7 +1188,7 @@ impl Chain {
         fresh: bool,
     ) -> Option<u64> {
         if fresh {
-            let _ = wallet.identity().refresh_identity(id).await;
+            let _ = self.refresh_identity(wallet, id).await;
         }
         let state = wallet.state().await;
         let mine = of_wallet(&state.identity_manager, wallet.wallet_id())
@@ -1159,7 +1214,7 @@ impl Chain {
         if !fresh {
             return Some(balance);
         }
-        let _ = wallet.identity().refresh_identity(&id).await;
+        let _ = self.refresh_identity(wallet, &id).await;
         read().await.map(|(_, balance)| balance)
     }
 }

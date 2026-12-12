@@ -46,6 +46,10 @@ impl Chain {
     /// both, UC-1). Nothing found is an empty list: the proof said there is no such token or
     /// contract.
     pub async fn find_token(&self, id: &str) -> Result<Found, String> {
+        #[cfg(feature = "credit-demo")]
+        if let Some(demo) = &self.demo {
+            return demo.find_token(id);
+        }
         let id = Identifier::from_string(id.trim(), Encoding::Base58)
             .map_err(|_| "not a token or contract id".to_owned())?;
         self.ready()?;
@@ -76,6 +80,10 @@ impl Chain {
         use dpp::document::DocumentV0Getters;
         use dpp::platform_value::Value;
 
+        #[cfg(feature = "credit-demo")]
+        if let Some(demo) = &self.demo {
+            return demo.search_tokens(keyword);
+        }
         if !keyword_ok(keyword) {
             return Ok(Found::default());
         }
@@ -198,6 +206,10 @@ impl Chain {
         use dpp::tokens::status::TokenStatus;
         use dpp::tokens::status::v0::TokenStatusV0Accessors;
 
+        #[cfg(feature = "credit-demo")]
+        if let Some(demo) = &self.demo {
+            return demo.token_facts(identity, tokens);
+        }
         let id = |s: &str| Identifier::from_string(s, Encoding::Base58).map_err(|e| e.to_string());
         let identity_id = id(identity)?;
         let ids = tokens
@@ -341,6 +353,10 @@ impl Chain {
         };
         use dpp::data_contract::accessors::v0::DataContractV0Getters;
 
+        #[cfg(feature = "credit-demo")]
+        if let Some(demo) = &self.demo {
+            return Ok(demo.crawl(ask));
+        }
         self.ready().map_err(CrawlFailure::Failed)?;
         let sdk = self.sdk().await.map_err(CrawlFailure::Failed)?;
         let mut settings = RequestSettings::default();
@@ -478,6 +494,10 @@ impl Chain {
         };
         use dpp::balances::credits::TokenAmount;
 
+        #[cfg(feature = "credit-demo")]
+        if let Some(demo) = &self.demo {
+            return demo.token_balances(identity, tokens);
+        }
         let id = |s: &str| Identifier::from_string(s, Encoding::Base58).map_err(|e| e.to_string());
         let identity_id = id(identity)?;
         let ids = tokens

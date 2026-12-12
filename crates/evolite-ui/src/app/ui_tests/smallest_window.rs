@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::components::{MIN_MIDDLE, dialog_seen};
-use crate::presets::NAMES;
+use crate::presets::STATIC_NAMES as NAMES;
 
 mod word_sources;
 pub(in crate::app) use word_sources::WordReplies;

@@ -5,7 +5,7 @@
 //! InstantSend …) and the demo's own data (names, labels) are not counted.
 
 use super::*;
-use crate::presets::NAMES;
+use crate::presets::STATIC_NAMES as NAMES;
 use std::collections::{BTreeSet, HashMap};
 
 /// Words that stay in Latin in every language — names, not words of the interface. Each group
@@ -120,6 +120,7 @@ const DEMO_PHRASES: &[&str] = &[
     "Tests with Bob",
     "Workshop Hours",
     "Garden Points",
+    "Evo Shares",
     "Seasons of the city",
     // W10's demo pin and the demo token: names (the pin's description, a catalog key,
     // makes «pin» and «meetup» words of the interface).

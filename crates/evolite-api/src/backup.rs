@@ -72,6 +72,8 @@ pub enum AutoFailed {
 /// Why a backup was not saved or not restored.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BackupError {
+    /// Backup files cannot cross the training profile boundary.
+    TrainingUnavailable,
     /// The wallet is locked: the file's key comes from its seed.
     Locked,
     /// «This file is from another wallet» (or the same phrase with another BIP-39 password).

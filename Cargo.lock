@@ -2223,6 +2223,8 @@ dependencies = [
  "hex",
  "indexmap 2.14.2",
  "platform-serialization",
+ "platform-serialization-derive",
+ "serde",
  "sha2 0.10.9",
  "tenderdash-abci",
  "thiserror 2.0.21",
@@ -2696,6 +2698,7 @@ dependencies = [
  "evolite-coinjoin",
  "evolite-common",
  "evolite-local",
+ "futures-util",
  "getrandom 0.3.4",
  "grovedb-bincode",
  "hkdf",
@@ -2713,6 +2716,7 @@ dependencies = [
  "sha2 0.10.9",
  "simple-signer",
  "tokio",
+ "tokio-util",
  "zeroize",
 ]
 

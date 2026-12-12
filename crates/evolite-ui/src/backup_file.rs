@@ -97,6 +97,9 @@ fn put(template: &str, what: &str) -> String {
 fn refusal(e: &evolite_api::backup::BackupError) -> String {
     use evolite_api::backup::BackupError as E;
     match e {
+        E::TrainingUnavailable => {
+            crate::i18n::t(tr!("This action is unavailable in the training wallet")).into_owned()
+        }
         E::Locked => crate::i18n::t(tr!("The wallet is locked")).into_owned(),
         E::OtherWallet => crate::i18n::t(tr!("This file is from another wallet")).into_owned(),
         E::OtherNetwork(network) => put(tr!("This file is for {}"), network),

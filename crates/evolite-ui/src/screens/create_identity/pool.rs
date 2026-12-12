@@ -5,11 +5,11 @@
 //!   `Spend::CreateIdentityFromPool`; its steps said as they are, never a bar stuck at 95 %.
 //! - Too little in it (UC-2): «First put DASH into the pool» with 0.1 (R-6), the pool's own
 //!   «Shield» window over this screen; once it is in, the advice on waiting (R-7) and «Create now».
-//! Its first check, minutes long: said, with what to expect.
-//! Sent and not known yet (UC-3) or refused (UC-4): the plates, nothing sent again.
+//!   Its first check, minutes long: said, with what to expect.
+//!   Sent and not known yet (UC-3) or refused (UC-4): the plates, nothing sent again.
 //! - From Core (UC-5): the advanced level's choice, under the warning; and for everyone when the
 //!   pool is unavailable (UC-6), with a line on when private creation comes back.
-//! An invitation: an explicit choice that is not private (only said for now).
+//!   An invitation: an explicit choice that is not private (only said for now).
 
 use super::{CreateIdentityForm, NameFacts, dash, name_section};
 use crate::components::{
