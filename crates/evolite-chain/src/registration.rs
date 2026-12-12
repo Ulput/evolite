@@ -1,7 +1,7 @@
 //! The collateral prepared by the registration wizard is a separate payment to our wallet.
 
 mod payload;
-pub use payload::{EvoService, RegistrationError, RegistrationFields};
+pub use payload::{RegistrationError, RegistrationFields};
 mod keys;
 pub use keys::RegistrationKeys;
 mod draft;

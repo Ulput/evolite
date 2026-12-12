@@ -34,35 +34,51 @@ impl Chain {
     pub(crate) async fn issue_registration_address(
         &self,
         wallet: &PlatformWallet,
-    ) -> Result<(Address, u32), RegistrationError> {
+    ) -> Result<(Address, u32, PendingAddressWrite), RegistrationError> {
         let store = self
             .persister
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
             .ok_or(RegistrationError::AddressNotSaved)?;
-        let (issued, pools) = {
+        let (address, index, row) = {
             let mut manager = wallet.wallet_manager().write().await;
             let (held, info) = manager
                 .get_wallet_and_info_mut(&wallet.wallet_id())
                 .ok_or(RegistrationError::WrongWallet)?;
-            let issued = issue(held, &mut info.core_wallet)?;
-            (issued, crate::convert::pool_entries(&info.core_wallet))
+            issue(held, &mut info.core_wallet)?
         };
-        if pools.is_empty() {
-            return Err(RegistrationError::AddressNotSaved);
-        }
-        write_pool_snapshot(store, wallet.wallet_id(), pools)
+        Ok((
+            address,
+            index,
+            PendingAddressWrite {
+                store,
+                wallet_id: wallet.wallet_id(),
+                row,
+            },
+        ))
+    }
+}
+
+/// Keep the same marked row across a failed or interrupted SQLite upsert.
+pub(crate) struct PendingAddressWrite {
+    store: Arc<crate::store::Store<SqlitePersister>>,
+    wallet_id: [u8; 32],
+    row: AccountAddressPoolEntry,
+}
+
+impl PendingAddressWrite {
+    pub(crate) async fn save(&self) -> Result<(), RegistrationError> {
+        write_pool_snapshot(self.store.clone(), self.wallet_id, vec![self.row.clone()])
             .await
-            .map_err(|_| RegistrationError::AddressNotSaved)?;
-        Ok(issued)
+            .map_err(|_| RegistrationError::AddressNotSaved)
     }
 }
 
 fn issue(
     wallet: &Wallet,
     info: &mut ManagedWalletInfo,
-) -> Result<(Address, u32), RegistrationError> {
+) -> Result<(Address, u32, AccountAddressPoolEntry), RegistrationError> {
     if wallet.network != Network::Testnet || info.network() != Network::Testnet {
         return Err(RegistrationError::WrongNetwork);
     }
@@ -111,6 +127,7 @@ fn issue(
         limit = index.saturating_add(1).saturating_add(gap);
     }
     let keys = account.keys_mut();
+    let account_type = keys.managed_account_type().to_account_type();
     let ManagedAccountType::Standard {
         external_addresses: pool,
         ..
@@ -127,8 +144,17 @@ fn issue(
     if entry.index >= limit || !pool.mark_index_used(entry.index) {
         return Err(RegistrationError::NoFreshAddress);
     }
+    let used = pool
+        .info_at_index(entry.index)
+        .ok_or(RegistrationError::NoFreshAddress)?
+        .clone();
+    let row = AccountAddressPoolEntry {
+        account_type,
+        pool_type: pool.pool_type,
+        addresses: vec![used],
+    };
     keys.bump_monitor_revision();
-    Ok((entry.address, entry.index))
+    Ok((entry.address, entry.index, row))
 }
 
 #[cfg(test)]
@@ -155,13 +181,13 @@ mod tests {
             panic!("expected BIP44 external pool")
         };
         external_addresses.gap_limit = 3;
-        let (first, index) = issue(&wallet, &mut info).unwrap();
+        let (first, index, _) = issue(&wallet, &mut info).unwrap();
         assert_eq!(index, 1);
         assert_eq!(issue(&wallet, &mut info).unwrap().1, 2);
-        assert_eq!(
+        assert!(matches!(
             issue(&wallet, &mut info),
             Err(RegistrationError::NoFreshAddress)
-        );
+        ));
 
         let outpoint = OutPoint::new(Txid::from_byte_array([1; 32]), 0);
         let txout = TxOut {
@@ -176,10 +202,10 @@ mod tests {
             .unwrap()
             .utxos
             .insert(outpoint, coin);
-        assert_eq!(
+        assert!(matches!(
             issue(&wallet, &mut info),
             Err(RegistrationError::NoFreshAddress)
-        );
+        ));
         let coin = info
             .accounts_mut()
             .standard_bip44_accounts

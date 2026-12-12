@@ -17,7 +17,7 @@ use std::{collections::BTreeSet, net::SocketAddrV4};
 #[cfg(test)]
 mod tests;
 
-pub struct EvoService {
+pub(super) struct EvoService {
     pub node_id: PlatformNodeId,
     pub p2p_port: u16,
     pub http_port: u16,
@@ -25,13 +25,15 @@ pub struct EvoService {
 
 /// Public fields of a single-payout IPv4 registration. The wallet derives the keys separately.
 pub struct RegistrationFields {
-    pub owner: PubkeyHash,
-    pub voting: PubkeyHash,
-    pub operator: BLSPublicKey,
-    pub operator_reward: u16,
-    pub payout: Address,
-    pub service: SocketAddrV4,
-    pub platform: Option<EvoService>,
+    pub(super) wallet_id: [u8; 32],
+    pub(super) collateral_script: ScriptBuf,
+    pub(super) owner: PubkeyHash,
+    pub(super) voting: PubkeyHash,
+    pub(super) operator: BLSPublicKey,
+    pub(super) operator_reward: u16,
+    pub(super) payout: Address,
+    pub(super) service: SocketAddrV4,
+    pub(super) platform: Option<EvoService>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -104,6 +106,9 @@ impl RegistrationFields {
         prepared: &PreparedCollateral,
         fee_plan: &Transaction,
     ) -> Result<ProviderRegistrationPayload, RegistrationError> {
+        if self.wallet_id != prepared.wallet_id || self.collateral_script != prepared.script {
+            return Err(RegistrationError::Collateral(CollateralError::Unavailable));
+        }
         let mut fee_inputs = BTreeSet::new();
         if fee_plan.version != 3
             || fee_plan.input.is_empty()

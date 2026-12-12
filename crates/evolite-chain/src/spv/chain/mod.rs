@@ -24,6 +24,7 @@ pub mod mixed_lock;
 mod nft_series;
 pub mod rebroadcast;
 mod registration;
+pub(crate) use registration::PendingAddressWrite;
 pub mod sign_message;
 mod store_read;
 mod token_actions;

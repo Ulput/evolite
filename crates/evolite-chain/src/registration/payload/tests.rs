@@ -17,6 +17,8 @@ fn example() -> (PreparedCollateral, RegistrationFields, Transaction) {
         "97f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905a14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb",
     ).unwrap();
     let fields = RegistrationFields {
+        wallet_id: prepared.wallet_id,
+        collateral_script: prepared.script.clone(),
         owner: PubkeyHash::from_byte_array([1; 20]),
         voting: PubkeyHash::from_byte_array([2; 20]),
         operator,
@@ -99,6 +101,22 @@ fn registration_keeps_its_collateral_out_of_fee_inputs() {
 }
 
 #[test]
+fn registration_refuses_collateral_prepared_for_a_different_draft_or_wallet() {
+    let (mut prepared, fields, plan) = example();
+    prepared.wallet_id[0] ^= 1;
+    assert_eq!(
+        fields.payload(&prepared, &plan),
+        Err(RegistrationError::Collateral(CollateralError::Unavailable))
+    );
+    prepared.wallet_id = fields.wallet_id;
+    prepared.script = ScriptBuf::new_p2pkh(&PubkeyHash::from_byte_array([8; 20]));
+    assert_eq!(
+        fields.payload(&prepared, &plan),
+        Err(RegistrationError::Collateral(CollateralError::Unavailable))
+    );
+}
+
+#[test]
 fn registration_accepts_distinct_platform_ports_on_testnet() {
     let (mut prepared, mut fields, plan) = example();
     fields.platform = Some(EvoService {
@@ -118,7 +136,7 @@ fn registration_rechecks_the_current_wallet_outputs_when_building_the_payload() 
     use key_wallet::wallet::initialization::WalletAccountCreationOptions;
     use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
     use std::str::FromStr;
-    let (_, fields, plan) = example();
+    let (_, mut fields, plan) = example();
     let mut seed = zeroize::Zeroizing::new([0; 64]);
     getrandom::fill(seed.as_mut_slice()).unwrap();
     let keys = key_wallet::Wallet::from_seed_bytes(
@@ -153,6 +171,8 @@ fn registration_rechecks_the_current_wallet_outputs_when_building_the_payload() 
         PreparedCollateral::from_payment(keys.compute_wallet_id(), kind, &destination, &funding)
             .unwrap();
     let outpoint = OutPoint::new(funding.txid(), 0);
+    fields.wallet_id = prepared.wallet_id;
+    fields.collateral_script = prepared.script.clone();
     let mut coin = key_wallet::Utxo::new(outpoint, output, destination, 11, false);
     coin.is_confirmed = true;
     let mut wallet = ManagedWalletInfo::from_wallet(&keys, 0);
@@ -218,7 +238,7 @@ fn registration_refuses_an_invalid_operator_key_or_reused_payout_key() {
 fn registration_checks_the_compact_signature_against_the_funded_key_and_payload() {
     use key_wallet::dashcore::{PublicKey, sign_message::to_base64};
     use std::str::FromStr;
-    let (mut prepared, fields, plan) = example();
+    let (mut prepared, mut fields, plan) = example();
     let mut seed = zeroize::Zeroizing::new([0; 64]);
     getrandom::fill(seed.as_mut_slice()).unwrap();
     let key = crate::keys_from(&seed)
@@ -230,6 +250,7 @@ fn registration_checks_the_compact_signature_against_the_funded_key_and_payload(
         compressed: true,
     };
     prepared.script = Address::p2pkh(&public, Network::Testnet).script_pubkey();
+    fields.collateral_script = prepared.script.clone();
     let payload = fields.payload(&prepared, &plan).unwrap();
     let message = payload.payload_collateral_string(Network::Testnet).unwrap();
     let signature = to_base64(key.sign_recoverable(signed_msg_hash(&message).as_byte_array()));
