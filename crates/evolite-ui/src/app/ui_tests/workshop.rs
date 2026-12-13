@@ -1323,6 +1323,37 @@ fn a_main_contract_not_read_keeps_the_fee_and_says_why() {
     );
 }
 
+#[test]
+fn a_single_copy_supply_needs_no_manual_issue_quantity() {
+    let (_turn, mut kit) = demo_app("workshop-collection", "en");
+    new_model_with(&mut kit, "pin.png", noisy_png(8));
+    retype(
+        &mut kit,
+        "Supply · How many copies there can be in all. Cannot be changed.",
+        "1",
+    );
+    wait_for(&mut kit, "the plan", |kit| {
+        !button(kit, "Check").accesskit_node().is_disabled()
+    });
+    retype(&mut kit, "Issue now · The rest — later.", "2");
+    wait_for(&mut kit, "over supply", |kit| {
+        has_words(kit, "Issue now takes from 0 to the supply")
+    });
+    assert!(button(&kit, "Check").accesskit_node().is_disabled());
+}
+
+#[test]
+fn issue_now_left_empty_is_its_hint_zero() {
+    let (_turn, mut kit) = demo_app("workshop-collection", "en");
+    new_model_with(&mut kit, "pin.png", noisy_png(8));
+    retype(&mut kit, "Issue now · The rest — later.", "");
+    wait_for(&mut kit, "the plan", |kit| {
+        !button(kit, "Check").accesskit_node().is_disabled()
+    });
+    assert!(!has_words(&kit, "Issue now takes from 0 to the supply"));
+    assert!(has_words(&kit, "the model — 1 record on the network"));
+}
+
 /// A model with no copies issued now — no «0 copies · 0.0000» row and «the model — 1
 /// record»; the review says «at most ≈» as the form does.
 #[test]
