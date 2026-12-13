@@ -395,10 +395,17 @@ fn reading_ends_with_the_showing() {
     again(&mut kit, "closed");
     // Hidden by the timer.
     reading_on(&mut kit);
+    kit.state_mut().settings.password = crate::secret::Secret::new("test input".into());
     kit.state_mut().settings.revealed_at =
         Some(std::time::Instant::now() - std::time::Duration::from_secs(61));
     kit.run_steps(3);
     assert!(!painted_has(&kit, "zebra"), "hidden");
+    assert!(kit.state().settings.password.is_empty());
+    assert!(
+        button(&kit, "Show for 60 seconds")
+            .accesskit_node()
+            .is_disabled()
+    );
     again(&mut kit, "hidden by the timer");
     // Left for another screen.
     reading_on(&mut kit);
