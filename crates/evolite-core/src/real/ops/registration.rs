@@ -10,6 +10,16 @@ impl Real {
         self.chain
             .registration_outpoints(&wallet, kind)
             .await
-            .ok_or(CoreError::NotSynced)
+            .map_err(|error| match error {
+                evolite_chain::registration::CollateralLookupError::NotSynced => {
+                    CoreError::NotSynced
+                }
+                evolite_chain::registration::CollateralLookupError::IncompleteHistory => {
+                    CoreError::NotAvailable(
+                        tr!("The wallet has insufficient data to verify collateral availability.")
+                            .into(),
+                    )
+                }
+            })
     }
 }

@@ -42,6 +42,12 @@ pub enum CollateralError {
     Unconfirmed,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CollateralLookupError {
+    NotSynced,
+    IncompleteHistory,
+}
+
 pub(crate) fn available_outpoints(
     wallet: &ManagedWalletInfo,
     kind: MasternodeKind,
@@ -53,10 +59,19 @@ pub(crate) fn available_outpoints(
     if wallet.network() != key_wallet::Network::Testnet {
         return Vec::new();
     }
-    let funding = wallet.accounts().all_funding_accounts();
+    let accounts = wallet.accounts();
+    let funding = accounts
+        .standard_bip44_accounts
+        .values()
+        .chain(accounts.standard_bip32_accounts.values())
+        .chain(accounts.dashpay_receival_accounts.values());
     let spends = wallet.observed_spent_outpoints();
     let mut matches = std::collections::BTreeMap::new();
-    let mut rejected = BTreeSet::new();
+    let mut rejected: BTreeSet<_> = accounts
+        .coinjoin_accounts
+        .values()
+        .flat_map(|account| account.utxos.keys().copied())
+        .collect();
     for account in funding {
         for coin in account.utxos.values() {
             if coin.value() != collateral_amount(kind)

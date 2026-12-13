@@ -69,26 +69,30 @@ impl Chain {
         &self,
         wallet: &PlatformWallet,
         kind: evolite_api::MasternodeKind,
-    ) -> Option<Vec<String>> {
+    ) -> Result<Vec<String>, crate::registration::CollateralLookupError> {
+        use crate::registration::CollateralLookupError::{IncompleteHistory, NotSynced};
         let sync = self.status();
-        let tip = sync.headers?.height;
+        let tip = sync.headers.ok_or(NotSynced)?.height;
         if wallet.network() != Network::Testnet
             || !crate::convert::coins_known(&sync, true)
             || !sync.masternodes.is_some_and(|s| s.done && s.height == tip)
         {
-            return None;
+            return Err(NotSynced);
         }
         let list = self
             .manager()
             .await
-            .ok()?
+            .map_err(|_| NotSynced)?
             .spv()
             .masternode_list_summaries()
-            .await?;
+            .await
+            .ok_or(NotSynced)?;
         let mut missing: BTreeSet<_> = list.iter().map(|node| node.pro_tx_hash).collect();
         let stored = self.stored_history();
         let manager = wallet.wallet_manager().read().await;
-        let (_, info) = manager.get_wallet_and_info(&wallet.wallet_id())?;
+        let (_, info) = manager
+            .get_wallet_and_info(&wallet.wallet_id())
+            .ok_or(NotSynced)?;
         let held = self
             .collateral_outpoints
             .read()
@@ -97,7 +101,7 @@ impl Chain {
         let mut candidates =
             crate::registration::available_outpoints(&info.core_wallet, kind, tip, &held);
         if candidates.is_empty() {
-            return Some(candidates);
+            return Ok(candidates);
         }
 
         let accounts = info.core_wallet.accounts.all_accounts();
@@ -109,15 +113,15 @@ impl Chain {
             let (hash, outpoint) = registration_claim(&record.transaction)?;
             Some((hash, outpoint, record.context.block_info().is_none()))
         });
-        discard_claimed(&mut candidates, &mut missing, registrations)?;
+        discard_claimed(&mut candidates, &mut missing, registrations).ok_or(IncompleteHistory)?;
         let after = self.status();
         if !crate::convert::coins_known(&after, true)
-            || after.headers?.height != tip
+            || after.headers.ok_or(NotSynced)?.height != tip
             || !after.masternodes.is_some_and(|s| s.done && s.height == tip)
         {
-            return None;
+            return Err(NotSynced);
         }
-        Some(candidates)
+        Ok(candidates)
     }
 
     pub(crate) async fn issue_registration_address(

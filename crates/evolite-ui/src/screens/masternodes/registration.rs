@@ -18,6 +18,12 @@ enum Page {
     Selected,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LookupFailure {
+    Sync,
+    Unverified,
+}
+
 #[derive(Default)]
 pub(crate) struct Registration {
     page: Option<Page>,
@@ -27,7 +33,7 @@ pub(crate) struct Registration {
     coins: Option<Vec<String>>,
     selected: Option<String>,
     requested_selection: Option<String>,
-    failed: bool,
+    failure: Option<LookupFailure>,
     selection_lost: bool,
 }
 
@@ -49,7 +55,7 @@ impl Registration {
         self.serial = self.serial.wrapping_add(1);
         self.request = Some(self.serial);
         self.requested_selection = if recheck { self.selected.clone() } else { None };
-        self.failed = false;
+        self.failure = None;
         self.selection_lost = false;
         if !recheck {
             self.coins = None;
@@ -67,7 +73,10 @@ impl Registration {
         }
         self.request = None;
         let requested = self.requested_selection.take();
-        self.failed = result.is_err();
+        self.failure = result.as_ref().err().map(|error| match error {
+            CoreError::NotSynced => LookupFailure::Sync,
+            _ => LookupFailure::Unverified,
+        });
         let Ok(coins) = result.as_ref().cloned() else {
             self.coins = None;
             self.selected = None;
@@ -226,7 +235,7 @@ impl Registration {
                         amount
                     ),
                 );
-                let (name, detail) = if self.failed {
+                let (name, detail) = if self.failure.is_some() {
                     (
                         tr!("Why collateral is unavailable"),
                         tr!("Availability could not be verified.").to_owned(),
@@ -280,11 +289,13 @@ impl Registration {
                     );
                 }
                 match self.coins.as_deref() {
-                    None if self.failed => line(
+                    None if self.failure == Some(LookupFailure::Sync) => line(
                         ui,
-                        tr!(
-                            "The wallet cannot verify collateral availability from the local data."
-                        ),
+                        tr!("Wait for the wallet and masternode list to sync, then check again."),
+                    ),
+                    None if self.failure == Some(LookupFailure::Unverified) => line(
+                        ui,
+                        tr!("The wallet has insufficient data to verify collateral availability."),
                     ),
                     None => line(ui, tr!("Checking collateral…")),
                     Some([]) => {
@@ -440,13 +451,20 @@ mod tests {
         state.selected = Some(second.clone());
         state.query(kind, true);
         state.on_collateral(state.serial, &Err(CoreError::NotSynced));
-        assert!(state.failed);
+        assert_eq!(state.failure, Some(LookupFailure::Sync));
+        assert!(!state.selection_lost);
+        state.query(kind, false);
+        state.on_collateral(
+            state.serial,
+            &Err(CoreError::NotAvailable("local proof".into())),
+        );
+        assert_eq!(state.failure, Some(LookupFailure::Unverified));
         assert!(!state.selection_lost);
         assert!(state.selected.is_none());
         assert!(state.coins.is_none());
         state.query(kind, false);
         state.on_collateral(state.serial, &Ok(Vec::new()));
-        assert!(!state.failed);
+        assert_eq!(state.failure, None);
         assert_eq!(state.coins, Some(Vec::new()));
     }
     #[test]
