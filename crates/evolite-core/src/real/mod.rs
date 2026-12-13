@@ -342,6 +342,9 @@ pub struct Paths {
     /// The person's payment notes, encrypted ([`notes::Notes`]): only here; a
     /// resync keeps them, deleting the wallet deletes them with its folder.
     pub notes: PathBuf,
+    /// The masternode voting keys the person typed, encrypted
+    /// ([`evolite_local::voting::VotingKeys`]); deleting the wallet deletes them with its folder.
+    pub voting: PathBuf,
 }
 
 impl Paths {
@@ -394,6 +397,7 @@ impl Paths {
             nft_search: wallets.join("nft-search.json"),
             pool_payouts: wallets.join("pool-payouts.json"),
             notes: wallets.join("notes.enc"),
+            voting: wallets.join(evolite_local::voting::FILE),
         }
     }
 }
@@ -578,6 +582,7 @@ struct Real {
     /// The wallet's masternodes, read again when the masternode list's height or the
     /// stored history moves (`(list height, stored records)`).
     masternodes: Option<(MasternodesKey, Vec<evolite_api::Masternode>)>,
+    voting_list_loaded: bool,
     /// Dash Core v24 seen active by checked data this run.
     core_v24: bool,
     /// When payments still out of a block were first seen, kept between runs.
@@ -778,6 +783,10 @@ struct Real {
     /// wallet, `None` once it locks (a lock, a switch, "Add a wallet"). Shared with the sends
     /// in flight, which keep their note once the network takes them.
     notes: Arc<std::sync::Mutex<Option<notes::Notes>>>,
+    /// The open wallet's typed voting keys, decrypted; `None` once it locks.
+    voting: Arc<std::sync::Mutex<Option<evolite_local::voting::VotingKeys>>>,
+    vote_lock: watch::Sender<()>,
+    vote_batch: Arc<tokio::sync::Mutex<()>>,
     /// The open wallet's backup key and fingerprint, from its seed with the notes;
     /// `None` once it locks.
     backup_key: std::sync::Mutex<Option<Arc<evolite_local::backup::BackupKey>>>,

@@ -3213,5 +3213,9 @@
   "The operator revoked the node.": "Оператор отозвал ноду.",
   "It is no longer in the checked list: the collateral was spent or the node removed.": "В проверенном списке её больше нет: залог потрачен или нода удалена.",
   "The masternode list is still loading — the status appears after the check.": "Список мастернод ещё загружается — статус появится после проверки.",
-  "the service address is not known": "адрес сервиса не виден"
+  "the service address is not known": "адрес сервиса не виден",
+  "This is a Dash address, not a key: a voting key is its private key (WIF)": "Это адрес Dash, а не ключ: ключ голосования — его закрытый ключ (WIF)",
+  "This looks like a raw key in hex: give the voting key as WIF": "Похоже на ключ в hex: введите ключ голосования в формате WIF",
+  "This key is for the other Dash network": "Этот ключ — для другой сети Dash",
+  "This is not a private key": "Это не закрытый ключ"
 }

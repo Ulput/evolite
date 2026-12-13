@@ -599,9 +599,12 @@ impl Real {
             return found.clone();
         }
         let Some(wallet) = self.chain.wallet(id).await else {
+            self.voting_list_loaded = false;
             return Vec::new();
         };
-        let read = turn::timed("masternodes", self.chain.masternodes(&wallet)).await;
+        let typed = self.typed_voting_hashes();
+        let read = turn::timed("masternodes", self.chain.masternodes(&wallet, &typed)).await;
+        self.voting_list_loaded = read.list_loaded;
         // V24 seen once by checked data stays seen this run (a network does not
         // go back).
         if !self.core_v24 && chain::fork_v24(None, read.list_v3) {
@@ -631,6 +634,9 @@ impl Real {
             });
         }
         self.masternodes = Some((key, found.clone()));
+        if self.voting_list_loaded {
+            self.recheck_pending_votes();
+        }
         found
     }
 
@@ -829,6 +835,7 @@ impl Real {
         );
         let masternodes = self.shown_masternodes(&id).await;
         let mut shown_wallet = Wallet {
+            voting_keys: self.voting_rows(&masternodes),
             masternodes,
             auto_backup: self.auto_backup_view(),
             bip39_passphrase: self.unlocked.as_ref().is_some_and(|u| u.passphrase),

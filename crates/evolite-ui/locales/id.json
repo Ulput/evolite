@@ -3105,5 +3105,9 @@
   "View only: a node cannot be registered or its keys changed here.": "Hanya lihat: di sini node tidak dapat didaftarkan dan kuncinya tidak dapat diubah.",
   "Waiting for the list": "Menunggu daftar",
   "Working": "Bekerja",
-  "the service address is not known": "alamat layanan tidak diketahui"
+  "the service address is not known": "alamat layanan tidak diketahui",
+  "This is a Dash address, not a key: a voting key is its private key (WIF)": "Ini alamat Dash, bukan kunci: kunci voting adalah kunci privatnya (WIF)",
+  "This looks like a raw key in hex: give the voting key as WIF": "Ini tampak seperti kunci mentah dalam hex: masukkan kunci voting dalam format WIF",
+  "This key is for the other Dash network": "Kunci ini untuk jaringan Dash yang lain",
+  "This is not a private key": "Ini bukan kunci privat"
 }

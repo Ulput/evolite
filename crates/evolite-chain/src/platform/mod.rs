@@ -19,3 +19,4 @@ pub mod workshop_read;
 // The real core is to ask the network with these once tokens are read from it; this goes then.
 #[allow(dead_code)]
 pub mod tokens;
+pub mod voting;

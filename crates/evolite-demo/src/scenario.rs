@@ -1064,6 +1064,13 @@ fn demo_masternode(t: evolite_api::Timestamp) -> evolite_api::Masternode {
         payout: Some("yMnK4rT8vQ2wX6pB9cJ3hL7sD5fG1aZ8eM".into()),
         collateral: Some(DEMO_COLLATERAL.into()),
         last_reward: Some((t - 6 * 24 * 60 * 60, 1_270_000_000)),
+        voting_key: evolite_common::voting_key::typed_address(
+            crate::DEMO_KEY_WIF,
+            evolite_api::Network::Testnet,
+        )
+        .ok()
+        .map(|(_, hash)| hash),
+        can_vote: evolite_api::VotingKeySource::No,
         voting_only: false,
         share: None,
     }
@@ -1082,6 +1089,8 @@ fn demo_masternodes(statuses: bool, t: evolite_api::Timestamp) -> Vec<evolite_ap
         payout: Some("yPq8RkT2vW6nX4mB9cJ3hL7sD5fG1aZ8e4k".into()),
         collateral: Some(format!("{}:1", format!("{:02x}", n + 0x40).repeat(32))),
         last_reward: None,
+        voting_key: None,
+        can_vote: evolite_api::VotingKeySource::No,
         voting_only: false,
         share: None,
     };

@@ -3105,5 +3105,9 @@
   "View only: a node cannot be registered or its keys changed here.": "보기 전용: 여기서는 노드를 등록하거나 키를 바꿀 수 없습니다.",
   "Waiting for the list": "목록 대기 중",
   "Working": "작동 중",
-  "the service address is not known": "서비스 주소를 알 수 없습니다"
+  "the service address is not known": "서비스 주소를 알 수 없습니다",
+  "This is a Dash address, not a key: a voting key is its private key (WIF)": "이것은 Dash 주소이며 키가 아닙니다: 투표 키는 그 개인 키(WIF)입니다",
+  "This looks like a raw key in hex: give the voting key as WIF": "16진수 원시 키처럼 보입니다: 투표 키를 WIF 형식으로 입력하세요",
+  "This key is for the other Dash network": "이 키는 다른 Dash 네트워크용입니다",
+  "This is not a private key": "이것은 개인 키가 아닙니다"
 }

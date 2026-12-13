@@ -7497,6 +7497,8 @@ mod reward_tests {
             payout: Some(payout.to_string()),
             collateral: None,
             last_reward: None,
+            voting_key: None,
+            can_vote: evolite_api::VotingKeySource::No,
             voting_only: false,
             share: None,
         }
@@ -7556,6 +7558,8 @@ mod reward_tests {
         let two = [node("aa", &payout), node("bb", &payout)];
         assert_eq!(reward_addresses(&two)[&payout.to_string()], None);
         let voter = evolite_api::Masternode {
+            voting_key: None,
+            can_vote: evolite_api::VotingKeySource::No,
             voting_only: true,
             ..node("cc", &other)
         };

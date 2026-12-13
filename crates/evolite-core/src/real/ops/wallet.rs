@@ -290,6 +290,9 @@ impl Real {
     /// Forgets the keys. platform-wallet keeps following the wallet watch-only, so opening it
     /// again shows the history at once.
     pub(in crate::real) async fn lock(&mut self) -> Result<(), CoreError> {
+        self.vote_lock.send_replace(());
+        self.masternodes = None;
+        self.voting_list_loaded = false;
         // Off until the app says it again after the unlock.
         self.advanced_features = false;
         // An identity lookup still retrying stops and lets go of the keys; the balance
@@ -361,6 +364,8 @@ impl Real {
         self.receive_address = None;
         // The notes' key and every decrypted note go with the keys.
         *self.notes.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        // The typed voting keys go with the keys too (R-1).
+        *self.voting.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *self.backup_key.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.auto_backup_locked();
         Ok(())

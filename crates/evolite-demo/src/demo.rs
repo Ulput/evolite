@@ -400,6 +400,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
         auto_backup: None,
         // The demo's masternodes come with the UI step (preset `masternodes`).
         masternodes: Vec::new(),
+        voting_keys: Vec::new(),
         balances: Balances {
             core: 841_200_000,
             core_as_of: None,

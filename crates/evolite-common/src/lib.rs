@@ -23,6 +23,8 @@ pub mod lock_words;
 pub mod network;
 pub mod note_text;
 pub mod phrase_check;
+#[cfg(feature = "voting-key")]
+pub mod voting_key;
 #[cfg(test)]
 mod task_ids_guard;
 

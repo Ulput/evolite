@@ -3154,5 +3154,9 @@
   "View only: a node cannot be registered or its keys changed here.": "केवल देखने के लिए: यहाँ नोड पंजीकृत नहीं किया जा सकता और न उसकी कुंजियाँ बदली जा सकती हैं।",
   "Waiting for the list": "सूची की प्रतीक्षा",
   "Working": "काम कर रहा है",
-  "the service address is not known": "सेवा का पता ज्ञात नहीं है"
+  "the service address is not known": "सेवा का पता ज्ञात नहीं है",
+  "This is a Dash address, not a key: a voting key is its private key (WIF)": "यह Dash पता है, कुंजी नहीं: वोटिंग कुंजी इसकी निजी कुंजी (WIF) होती है",
+  "This looks like a raw key in hex: give the voting key as WIF": "यह hex में कच्ची कुंजी लगती है: वोटिंग कुंजी WIF रूप में दें",
+  "This key is for the other Dash network": "यह कुंजी दूसरे Dash नेटवर्क की है",
+  "This is not a private key": "यह निजी कुंजी नहीं है"
 }

@@ -3105,5 +3105,9 @@
   "View only: a node cannot be registered or its keys changed here.": "表示のみ：ここではノードの登録もキーの変更もできません。",
   "Waiting for the list": "リスト待ち",
   "Working": "稼働中",
-  "the service address is not known": "サービスのアドレスは不明です"
+  "the service address is not known": "サービスのアドレスは不明です",
+  "This is a Dash address, not a key: a voting key is its private key (WIF)": "これは Dash アドレスで、鍵ではありません：投票鍵はその秘密鍵（WIF）です",
+  "This looks like a raw key in hex: give the voting key as WIF": "16 進の生の鍵のようです：投票鍵を WIF 形式で入力してください",
+  "This key is for the other Dash network": "この鍵はもう一方の Dash ネットワーク用です",
+  "This is not a private key": "これは秘密鍵ではありません"
 }

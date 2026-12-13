@@ -3105,5 +3105,9 @@
   "View only: a node cannot be registered or its keys changed here.": "Chỉ xem: ở đây không thể đăng ký node hay đổi khóa của node.",
   "Waiting for the list": "Đang chờ danh sách",
   "Working": "Đang hoạt động",
-  "the service address is not known": "không rõ địa chỉ dịch vụ"
+  "the service address is not known": "không rõ địa chỉ dịch vụ",
+  "This is a Dash address, not a key: a voting key is its private key (WIF)": "Đây là địa chỉ Dash, không phải khóa: khóa bỏ phiếu là khóa riêng của nó (WIF)",
+  "This looks like a raw key in hex: give the voting key as WIF": "Có vẻ là khóa thô dạng hex: hãy nhập khóa bỏ phiếu ở dạng WIF",
+  "This key is for the other Dash network": "Khóa này thuộc mạng Dash còn lại",
+  "This is not a private key": "Đây không phải là khóa riêng"
 }

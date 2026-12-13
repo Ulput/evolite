@@ -33,6 +33,7 @@ pub mod series;
 pub mod snapshot;
 /// Platform tokens.
 pub mod tokens;
+pub mod voting;
 /// What the Workshop reads (item 2, stage 1).
 pub mod workshop;
 
@@ -2003,6 +2004,8 @@ pub struct Masternode {
     pub last_reward: Option<(Timestamp, Duffs)>,
     /// Found only by a voting key of this wallet (no registration of ours): 's vote.
     pub voting_only: bool,
+    pub voting_key: Option<[u8; 20]>,
+    pub can_vote: VotingKeySource,
     /// Stage S: this wallet's share of a shared masternode (DIP-0035), from the
     /// registration itself (the masternode list has no shares).
     pub share: Option<MasternodeShare>,
@@ -2069,6 +2072,35 @@ pub enum MasternodeStatus {
     Unknown,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum VotingKeySource {
+    FromPhrase { index: u32 },
+    Typed,
+    No,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct VotingKeyRow {
+    pub address: String,
+    /// None while the verified list is unavailable.
+    pub nodes: Option<u16>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VotingKeyError {
+    Address,
+    Hex,
+    OtherNetwork,
+    NotAKey,
+    Uncompressed,
+    ListLoading,
+    NoNode,
+    AlreadyAdded,
+    TooMany,
+    Locked,
+    Storage,
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct Wallet {
     /// Step 2: its automatic copies, while they are on.
@@ -2076,6 +2108,7 @@ pub struct Wallet {
     /// The wallet's masternodes (by its provider transactions, or its voting keys in
     /// the checked masternode list). Empty: no «Masternodes» section (R-2).
     pub masternodes: Vec<Masternode>,
+    pub voting_keys: Vec<VotingKeyRow>,
     pub balances: Balances,
     /// Newest first.
     pub activity: Vec<Activity>,
@@ -2709,8 +2742,59 @@ impl fmt::Debug for NoteText {
     }
 }
 
+/// Result of reading the owner-authored identityVerify document for a contender.
+#[derive(Clone, PartialEq, Eq)]
+pub enum ContenderLink {
+    NoContract,
+    Reading,
+    None,
+    Unread,
+    Some(String),
+}
+
+impl fmt::Debug for ContenderLink {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NoContract => "NoContract",
+            Self::Reading => "Reading",
+            Self::None => "None",
+            Self::Unread => "Unread",
+            Self::Some(_) => "Some(hidden)",
+        })
+    }
+}
+
 #[derive(Debug)]
 pub enum Command {
+    Vote {
+        ask: u64,
+        contest: String,
+        choice: voting::Choice,
+        nodes: Vec<String>,
+        last_ok: bool,
+        password: Password,
+    },
+    ReadVotingContests {
+        ask: u64,
+    },
+    /// None selects every node whose voting key this wallet holds.
+    ReadNodeVotes {
+        ask: u64,
+        nodes: Option<Vec<String>>,
+    },
+    /// A WIF stays masked in diagnostics and is wiped on drop.
+    AddVotingKey {
+        wif: Password,
+    },
+    RemoveVotingKey {
+        address: String,
+    },
+    /// Read the link when opening a vote, correlating replies with that opening.
+    ReadContenderLink {
+        ask: u64,
+        owner: String,
+        label: String,
+    },
     /// A fresh phrase for a new wallet (12 or 24 words). Answered with [`Event::NewPhrase`].
     NewPhrase {
         words: usize,
@@ -3752,6 +3836,29 @@ impl fmt::Display for DoneWhat {
 
 #[derive(Debug)]
 pub enum Event {
+    VoteOutcome {
+        ask: u64,
+        node: String,
+        outcome: voting::Outcome,
+    },
+    VotingContestsRead {
+        ask: u64,
+        contests: Vec<voting::Contest>,
+        partial: bool,
+    },
+    NodeVotesRead {
+        ask: u64,
+        node: Option<String>,
+        votes: voting::VotesByNode,
+        read: usize,
+        total: usize,
+    },
+    VotingKeyChanged(Result<(), VotingKeyError>),
+    ContenderLinkRead {
+        ask: u64,
+        owner: String,
+        link: ContenderLink,
+    },
     Snapshot(Box<Snapshot>),
     /// The answer to `Command::CheckContract`, for that draft.
     ContractChecked {

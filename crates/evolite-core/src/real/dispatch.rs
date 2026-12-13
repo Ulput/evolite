@@ -642,6 +642,59 @@ impl Real {
                 self.stranger_pictures(on);
                 return (None, false);
             }
+            Command::Vote {
+                ask,
+                contest,
+                choice,
+                nodes,
+                last_ok,
+                password,
+            } => {
+                self.start_vote(ask, contest, choice, nodes, last_ok, password)
+                    .await;
+                return (None, false);
+            }
+            Command::ReadVotingContests { ask } => {
+                let chain = self.chain.clone();
+                let out = self.out.clone();
+                tokio::spawn(async move {
+                    let (contests, partial) = chain
+                        .voting_contests()
+                        .await
+                        .unwrap_or_else(|_| (Vec::new(), true));
+                    let _ = out.send(Event::VotingContestsRead {
+                        ask,
+                        contests,
+                        partial,
+                    });
+                });
+                return (None, false);
+            }
+            Command::ReadNodeVotes { ask, nodes } => {
+                self.read_node_votes(ask, nodes);
+                return (None, false);
+            }
+            Command::AddVotingKey { wif } => {
+                Event::VotingKeyChanged(self.add_voting_key(&wif).await)
+            }
+            Command::RemoveVotingKey { address } => {
+                Event::VotingKeyChanged(self.remove_voting_key(&address))
+            }
+            Command::ReadContenderLink { ask, owner, label } => {
+                let chain = self.chain.clone();
+                let out = self.out.clone();
+                tokio::spawn(async move {
+                    let link = match Identifier::from_string(&owner, Encoding::Base58) {
+                        Ok(id) => chain
+                            .contender_link(&id, &label)
+                            .await
+                            .unwrap_or(ContenderLink::Unread),
+                        Err(_) => ContenderLink::Unread,
+                    };
+                    let _ = out.send(Event::ContenderLinkRead { ask, owner, link });
+                });
+                return (None, false);
+            }
             Command::CheckName { label: asked } => return self.check_name(asked).await,
             // «×» on Overview's notice, kept until the result; no answer.
             Command::CloseNameNotice { identity, label } => {

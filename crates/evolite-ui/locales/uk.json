@@ -3252,5 +3252,9 @@
   "View only: a node cannot be registered or its keys changed here.": "Лише перегляд: зареєструвати ноду чи змінити її ключі тут не можна.",
   "Waiting for the list": "Чекає на список",
   "Working": "Працює",
-  "the service address is not known": "адреса сервісу невідома"
+  "the service address is not known": "адреса сервісу невідома",
+  "This is a Dash address, not a key: a voting key is its private key (WIF)": "Це адреса Dash, а не ключ: ключ голосування — її закритий ключ (WIF)",
+  "This looks like a raw key in hex: give the voting key as WIF": "Схоже на ключ у hex: введіть ключ голосування у форматі WIF",
+  "This key is for the other Dash network": "Цей ключ — для іншої мережі Dash",
+  "This is not a private key": "Це не закритий ключ"
 }

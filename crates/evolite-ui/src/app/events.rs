@@ -84,6 +84,12 @@ impl App {
 
     fn hand_over(&mut self, ctx: &egui::Context, event: &Event) {
         match event {
+            // The voting forms subscribe to these requests in the UI stage.
+            Event::VoteOutcome { .. }
+            | Event::VotingContestsRead { .. }
+            | Event::NodeVotesRead { .. }
+            | Event::VotingKeyChanged(_)
+            | Event::ContenderLinkRead { .. } => {}
             Event::Snapshot(snapshot) => self.on_snapshot(ctx, snapshot),
             Event::Done { what, result, ask } => self.on_done(ctx, *what, result, *ask),
             Event::Progress { what, fraction } => self.on_progress(what, *fraction),

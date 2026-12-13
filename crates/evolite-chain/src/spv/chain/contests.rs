@@ -15,6 +15,65 @@ use evolite_local::name_requests::{Contender, ContestSnapshot, Winner};
 use super::Chain;
 
 impl Chain {
+    /// Read all listed contests with proved documents. A failed contest leaves its peers visible.
+    pub async fn voting_contests(
+        &self,
+    ) -> Result<(Vec<evolite_api::voting::Contest>, bool), String> {
+        self.ready()?;
+        let sdk = self.sdk().await?;
+        let labels = sdk
+            .get_contested_dpns_normalized_usernames(None, None)
+            .await
+            .map_err(|e| e.to_string())?;
+        let contract = load_system_data_contract(SystemDataContract::DPNS, sdk.version())
+            .map_err(|e| e.to_string())?;
+        let domain = contract
+            .document_type_cloned_for_name("domain")
+            .map_err(|e| e.to_string())?;
+        let mut contests = Vec::new();
+        let mut partial = false;
+        for normalized in labels {
+            let state = match sdk.get_contested_dpns_vote_state(&normalized, None).await {
+                Ok(state) => state,
+                Err(_) => {
+                    partial = true;
+                    continue;
+                }
+            };
+            if state.winner.is_some() {
+                continue;
+            }
+            let Ok(documents) = state.to_contenders(&domain, sdk.version()) else {
+                partial = true;
+                continue;
+            };
+            let contenders: Option<Vec<_>> = state
+                .contenders
+                .iter()
+                .map(|(id, summary)| {
+                    let doc = documents.get(id)?.document().as_ref()?;
+                    let label = doc.properties().get("label")?.as_text()?.to_owned();
+                    Some(evolite_api::voting::Contender {
+                        identity: id.to_string(Encoding::Base58),
+                        label,
+                        votes: summary.vote_tally().unwrap_or(0),
+                    })
+                })
+                .collect();
+            let Some(contenders) = contenders else {
+                partial = true;
+                continue;
+            };
+            contests.push(evolite_api::voting::Contest {
+                normalized,
+                contenders,
+                locked: state.lock_vote_tally.unwrap_or(0),
+                abstained: state.abstain_vote_tally.unwrap_or(0),
+            });
+        }
+        Ok((contests, partial))
+    }
+
     /// Whether a domain with this label exists (proved). For a contested label «no domain» is not
     /// «free»: the name may be in a vote or blocked, which [`Self::contest`] tells.
     pub async fn name_awarded(&self, label: &str) -> Result<bool, String> {
@@ -165,6 +224,15 @@ pub fn identity_verify_json(label: &str, url: &str) -> String {
     .to_string()
 }
 
+/// Prefer the newest document and the smallest document id when timestamps are equal.
+fn link_order(
+    updated_at: Option<u64>,
+    created_at: Option<u64>,
+    id: dpp::prelude::Identifier,
+) -> (Option<u64>, std::cmp::Reverse<dpp::prelude::Identifier>) {
+    (updated_at.or(created_at), std::cmp::Reverse(id))
+}
+
 impl Chain {
     /// The link «where my identity is confirmed» `owner` has on `label`, as Platform
     /// keeps it — its URL, or `None` when there is no such document. Reads only: a link restored
@@ -174,13 +242,25 @@ impl Chain {
         owner: &dpp::prelude::Identifier,
         label: &str,
     ) -> Result<Option<String>, String> {
+        Ok(match self.contender_link(owner, label).await? {
+            evolite_api::ContenderLink::Some(url) => Some(url),
+            _ => None,
+        })
+    }
+
+    pub async fn contender_link(
+        &self,
+        owner: &dpp::prelude::Identifier,
+        label: &str,
+    ) -> Result<evolite_api::ContenderLink, String> {
         use dash_sdk::drive::query::{WhereClause, WhereOperator};
         use dash_sdk::platform::{DocumentQuery, FetchMany};
         use dpp::document::{Document, DocumentV0Getters};
         use dpp::platform_value::Value;
+        use evolite_api::ContenderLink;
 
         let Some(contract) = self.identity_verify_contract().await? else {
-            return Ok(None);
+            return Ok(ContenderLink::NoContract);
         };
         let sdk = self.sdk().await?;
         let normalized = evolite_common::dpns::normalized(&label.to_lowercase());
@@ -201,20 +281,22 @@ impl Chain {
                 operator: WhereOperator::Equal,
                 value: Value::Text(normalized),
             })
-            .with_limit(1);
+            .with_limit(10);
         Ok(Document::fetch_many(&sdk, query)
             .await
             .map_err(|e| e.to_string())?
             .into_values()
             .flatten()
-            .next()
+            .max_by_key(|d| link_order(d.updated_at(), d.created_at(), d.id()))
             .map(|d| {
                 d.properties()
                     .get("url")
                     .and_then(|v| v.as_text())
                     .unwrap_or_default() // default-ok: an optional url field: none is empty
                     .to_owned()
-            }))
+            })
+            .filter(|url| !url.is_empty())
+            .map_or(ContenderLink::None, ContenderLink::Some))
     }
 
     /// Writes, replaces or (`url: None`) deletes the link «where my identity is confirmed» of the
@@ -327,6 +409,21 @@ impl Chain {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contender_link_uses_latest_time_then_smallest_id() {
+        let id = |byte| dpp::prelude::Identifier::new([byte; 32]);
+        let documents = [
+            (None, Some(4), id(1)),
+            (Some(5), Some(1), id(3)),
+            (None, Some(5), id(2)),
+        ];
+        let newest = documents
+            .into_iter()
+            .max_by_key(|(u, c, id)| link_order(*u, *c, *id));
+        assert_eq!(newest.unwrap().2, id(2));
+        assert!(link_order(None, None, id(1)) > link_order(None, None, id(2)));
+    }
 
     /// The document's fields as the schema has them; «Alice», «al1ce» and «AL1CE» are one
     /// label to DPNS, and so one link document.

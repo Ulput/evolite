@@ -3196,5 +3196,9 @@
   "View only: a node cannot be registered or its keys changed here.": "Somente consulta: aqui não é possível registrar um nó nem trocar as chaves dele.",
   "Waiting for the list": "Aguardando a lista",
   "Working": "Funcionando",
-  "the service address is not known": "o endereço do serviço não é conhecido"
+  "the service address is not known": "o endereço do serviço não é conhecido",
+  "This is a Dash address, not a key: a voting key is its private key (WIF)": "Isto é um endereço Dash, não uma chave: a chave de voto é a sua chave privada (WIF)",
+  "This looks like a raw key in hex: give the voting key as WIF": "Parece uma chave em hex: informe a chave de voto no formato WIF",
+  "This key is for the other Dash network": "Esta chave é da outra rede Dash",
+  "This is not a private key": "Isto não é uma chave privada"
 }

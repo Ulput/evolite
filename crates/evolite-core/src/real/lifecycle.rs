@@ -81,6 +81,9 @@ impl Real {
             wallet,
             index,
             notes: Arc::default(),
+            voting: Arc::default(),
+            vote_lock: watch::channel(()).0,
+            vote_batch: Arc::default(),
             backup_key: Default::default(),
             auto: Default::default(),
             own_scan: Default::default(),
@@ -169,6 +172,7 @@ impl Real {
             disk: None,
             nodes: None,
             masternodes: None,
+            voting_list_loaded: false,
             core_v24: false,
             // The settings' default until the interface sends its own.
             auto_lock: Some(Duration::from_secs(15 * 60)),

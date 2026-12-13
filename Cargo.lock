@@ -2731,10 +2731,12 @@ dependencies = [
 name = "evolite-common"
 version = "1.0.0-demo.2"
 dependencies = [
+ "dashcore",
  "evolite-api",
  "serde_json",
  "sha2 0.10.9",
  "unicode-segmentation",
+ "url",
  "zeroize",
 ]
 

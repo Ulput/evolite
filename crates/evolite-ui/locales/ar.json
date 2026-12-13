@@ -3350,5 +3350,9 @@
   "View only: a node cannot be registered or its keys changed here.": "للعرض فقط: لا يمكن هنا تسجيل عقدة ولا تغيير مفاتيحها.",
   "Waiting for the list": "بانتظار القائمة",
   "Working": "تعمل",
-  "the service address is not known": "عنوان الخدمة غير معروف"
+  "the service address is not known": "عنوان الخدمة غير معروف",
+  "This is a Dash address, not a key: a voting key is its private key (WIF)": "هذا عنوان Dash وليس مفتاحًا: مفتاح التصويت هو مفتاحه الخاص (WIF)",
+  "This looks like a raw key in hex: give the voting key as WIF": "يبدو هذا مفتاحًا خامًا بصيغة hex: أدخل مفتاح التصويت بصيغة WIF",
+  "This key is for the other Dash network": "هذا المفتاح لشبكة Dash الأخرى",
+  "This is not a private key": "هذا ليس مفتاحًا خاصًا"
 }
