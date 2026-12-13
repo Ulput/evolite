@@ -257,6 +257,7 @@ fn a_copy_that_fits_comes_from_the_worker() {
         .write_to(&mut Cursor::new(&mut file), ImageFormat::Png)
         .unwrap();
     let mut r = renderer(None);
+    assert!(file.len() > 18_000);
     let copy = r.fit(&file, 18_000).unwrap();
     assert!(copy.bytes.len() <= 18_000);
     assert_eq!(copy.format, evolite_render::FitFormat::Jpeg);

@@ -345,6 +345,11 @@ mod tests {
         let file = encoded(noise(2000, 2000), ImageFormat::Png);
         let started = Instant::now();
         let answer = fit(&file, 2_000, &Limits::default(), DEADLINE);
+        let elapsed = started.elapsed();
+        eprintln!(
+            "Noise search returned {:?} after {elapsed:?}",
+            answer.as_ref().err()
+        );
         assert!(
             matches!(
                 answer,
@@ -352,11 +357,7 @@ mod tests {
             ),
             "{answer:?}"
         );
-        assert!(
-            started.elapsed() < DEADLINE + Duration::from_secs(2),
-            "{:?}",
-            started.elapsed()
-        );
+        assert!(elapsed < DEADLINE + Duration::from_secs(2), "{elapsed:?}");
     }
 
     /// A JPEG with an EXIF geotag gives a copy with neither «Exif» nor «GPS» in it.
