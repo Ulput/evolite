@@ -337,25 +337,46 @@ mod tests {
         assert!(back.pixels().any(|p| p[3] == 255));
     }
 
-    /// The architect's test: noise of 2000 × 2000 does not fit; the answer comes within the
-    /// deadline (with a little room for the last encode) — «does not fit», or «out of time» on a
-    /// machine too slow to try every size; never a copy.
+    /// Downsampling averages out single-pixel noise enough for a small JPEG to fit.
+    #[test]
+    fn fine_noise_fits_after_downsampling() {
+        let file = encoded(noise(2000, 2000), ImageFormat::Png);
+        let copy = fit(&file, 2_000, &Limits::default(), ROOMY).unwrap();
+        assert_eq!(copy.format, FitFormat::Jpeg);
+        assert!(copy.bytes.len() <= 2_000);
+        assert_eq!((copy.source_width, copy.source_height), (2000, 2000));
+        assert!((MIN_SIDE..START_SIDE).contains(&copy.width));
+        assert_eq!(copy.width, copy.height);
+        let decoded = image::load_from_memory_with_format(&copy.bytes, ImageFormat::Jpeg).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (copy.width, copy.height));
+    }
+
+    /// 16 × 16 blocks retain detail even at the smallest size the search tries.
+    fn coarse_noise_png() -> Vec<u8> {
+        let blocks = noise(125, 125);
+        let image = resize(&blocks, 2000, 2000, FilterType::Nearest);
+        encoded(image, ImageFormat::Png)
+    }
+
+    #[test]
+    fn coarse_noise_exhausts_the_search_without_fitting() {
+        let file = coarse_noise_png();
+        let answer = fit(&file, 2_000, &Limits::default(), ROOMY);
+        assert_eq!(answer.err(), Some(RenderError::Limit("does not fit")));
+    }
+
+    /// Check the real deadline independently of the exhaustive search above.
     #[test]
     fn noise_does_not_fit_and_says_so_in_time() {
-        let file = encoded(noise(2000, 2000), ImageFormat::Png);
+        let file = coarse_noise_png();
         let started = Instant::now();
         let answer = fit(&file, 2_000, &Limits::default(), DEADLINE);
         let elapsed = started.elapsed();
-        eprintln!(
-            "Noise search returned {:?} after {elapsed:?}",
-            answer.as_ref().err()
-        );
+        let error = answer.err();
+        eprintln!("Noise search returned {error:?} after {elapsed:?}");
         assert!(
-            matches!(
-                answer,
-                Err(RenderError::Limit("does not fit")) | Err(RenderError::Limit(OUT_OF_TIME))
-            ),
-            "{answer:?}"
+            matches!(error, Some(RenderError::Limit("does not fit" | OUT_OF_TIME))),
+            "{error:?}"
         );
         assert!(elapsed < DEADLINE + Duration::from_secs(2), "{elapsed:?}");
     }
