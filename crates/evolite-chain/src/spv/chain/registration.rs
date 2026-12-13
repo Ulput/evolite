@@ -256,6 +256,48 @@ mod tests {
     use key_wallet::dashcore::{OutPoint, TxOut, Txid};
 
     #[test]
+    fn registration_extracts_both_kinds_of_claim_from_provider_transactions() {
+        use key_wallet::dashcore::{consensus::deserialize, transaction::TransactionPayload};
+        let hex = include_str!("vectors/pro_reg_tx_v3_one_payout.hex").trim();
+        let bytes: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        let mut tx: key_wallet::dashcore::Transaction = deserialize(&bytes).unwrap();
+        // Internal collateral in a Core-mined devnet registration, index 0.
+        let original: Txid = "20814c480e94dce7f3fe3f3370ec6bacd1fdc4f446f17aa7de7886be0b5d07c2"
+            .parse()
+            .unwrap();
+        assert_eq!(
+            registration_claim(&tx),
+            Some((
+                original.to_byte_array(),
+                OutPoint {
+                    txid: original,
+                    vout: 0
+                }
+            ))
+        );
+        let external = OutPoint {
+            txid: Txid::from_byte_array([23; 32]),
+            vout: 1,
+        };
+        let Some(TransactionPayload::ProviderRegistrationPayloadType(ref mut payload)) =
+            tx.special_transaction_payload
+        else {
+            panic!("expected a registration")
+        };
+        payload.collateral_outpoint = external;
+        assert_ne!(tx.txid(), original);
+        assert_eq!(
+            registration_claim(&tx),
+            Some((tx.txid().to_byte_array(), external))
+        );
+        tx.special_transaction_payload = None;
+        assert_eq!(registration_claim(&tx), None);
+    }
+
+    #[test]
     fn registration_requires_all_active_proreg_payloads_and_excludes_pending_claims() {
         let known = OutPoint {
             txid: Txid::from_byte_array([10; 32]),
