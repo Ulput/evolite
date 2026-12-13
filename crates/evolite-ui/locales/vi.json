@@ -2827,6 +2827,7 @@
   "Accepting invitations comes in a later version.": "Nhận lời mời sẽ có ở phiên bản sau.",
   "An identity from an invitation is not private: the person who invited you paid for it from their Core coins and knows which identity it is.": "Danh tính từ lời mời không riêng tư: người mời bạn đã trả bằng coin Core của họ và biết đó là danh tính nào.",
   "Building the private proof": "Đang tạo bằng chứng riêng tư",
+  "In Advanced mode you can create an identity directly from Core. This is not private.": "Ở chế độ nâng cao, bạn có thể tạo danh tính trực tiếp từ Core. Thao tác này không riêng tư.",
   "Create from Core (not private)": "Tạo từ Core (không riêng tư)",
   "Create now": "Tạo ngay",
   "Create privately": "Tạo riêng tư",

@@ -2870,6 +2870,7 @@
   "Accepting invitations comes in a later version.": "Davetleri kabul etmek sonraki bir sürümde gelecek.",
   "An identity from an invitation is not private: the person who invited you paid for it from their Core coins and knows which identity it is.": "Davetle gelen kimlik gizli değildir: sizi davet eden kişi onu kendi Core coinleriyle ödedi ve hangi kimlik olduğunu bilir.",
   "Building the private proof": "Gizli kanıt oluşturuluyor",
+  "In Advanced mode you can create an identity directly from Core. This is not private.": "Gelişmiş modda doğrudan Core üzerinden kimlik oluşturabilirsiniz. Bu işlem gizli değildir.",
   "Create from Core (not private)": "Core'dan oluştur (gizli değil)",
   "Create now": "Şimdi oluştur",
   "Create privately": "Gizli oluştur",

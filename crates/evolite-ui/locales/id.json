@@ -2827,6 +2827,7 @@
   "Accepting invitations comes in a later version.": "Menerima undangan hadir di versi berikutnya.",
   "An identity from an invitation is not private: the person who invited you paid for it from their Core coins and knows which identity it is.": "Identitas dari undangan tidak privat: orang yang mengundang Anda membayarnya dari koin Core miliknya dan tahu identitas yang mana.",
   "Building the private proof": "Membangun bukti privat",
+  "In Advanced mode you can create an identity directly from Core. This is not private.": "Dalam mode lanjutan, Anda bisa membuat identitas langsung dari Core. Proses ini tidak privat.",
   "Create from Core (not private)": "Buat dari Core (tidak privat)",
   "Create now": "Buat sekarang",
   "Create privately": "Buat secara privat",

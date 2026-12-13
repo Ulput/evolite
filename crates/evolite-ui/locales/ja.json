@@ -2827,6 +2827,7 @@
   "Accepting invitations comes in a later version.": "招待の受け取りは今後のバージョンで対応します。",
   "An identity from an invitation is not private: the person who invited you paid for it from their Core coins and knows which identity it is.": "招待によるアイデンティティはプライベートではありません：招待した人が自分の Core のコインで支払い、どのアイデンティティかを知っています。",
   "Building the private proof": "プライベート証明を作成中",
+  "In Advanced mode you can create an identity directly from Core. This is not private.": "詳細モードでは Core から直接 ID を作成できます。この操作は非公開ではありません。",
   "Create from Core (not private)": "Core から作成（プライベートではない）",
   "Create now": "今すぐ作成",
   "Create privately": "プライベートに作成",

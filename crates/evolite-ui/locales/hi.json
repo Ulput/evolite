@@ -2870,6 +2870,7 @@
   "Accepting invitations comes in a later version.": "आमंत्रण स्वीकार करना बाद के संस्करण में आएगा।",
   "An identity from an invitation is not private: the person who invited you paid for it from their Core coins and knows which identity it is.": "आमंत्रण से मिली पहचान निजी नहीं है: आपको आमंत्रित करने वाले ने इसे अपने Core सिक्कों से चुकाया है और जानता है कि यह कौन-सी पहचान है।",
   "Building the private proof": "निजी प्रमाण बनाया जा रहा है",
+  "In Advanced mode you can create an identity directly from Core. This is not private.": "उन्नत मोड में आप सीधे Core से पहचान बना सकते हैं। यह प्रक्रिया निजी नहीं है।",
   "Create from Core (not private)": "Core से बनाएँ (निजी नहीं)",
   "Create now": "अभी बनाएँ",
   "Create privately": "निजी रूप से बनाएँ",

@@ -509,7 +509,7 @@ fn pool_lines(
     }
     if f.now == PoolNow::Ready && !f.enough {
         let core = Core::of(cx.wallet());
-        if first_into_pool(ui, a, form, shield, f.needed, f.in_pool, core) {
+        if first_into_pool(ui, a, form, shield, f, core) {
             cx.go(crate::screens::Screen::Receive);
         }
     } else if f.now == PoolNow::Ready && form.pool.shielded_for_it {
@@ -648,12 +648,11 @@ fn first_into_pool(
     a: &mut Assets,
     form: &mut CreateIdentityForm,
     shield: &mut PoolState,
-    needed: Duffs,
-    in_pool: Duffs,
+    f: &PoolFacts,
     core: Core,
 ) -> bool {
     let p = a.p;
-    let short = needed.saturating_sub(in_pool);
+    let short = f.needed.saturating_sub(f.in_pool);
     notice(
         ui,
         a,
@@ -661,8 +660,8 @@ fn first_into_pool(
         p.text,
         &format!(
             tr!("Not enough in the pool: {} are needed, there are {}."),
-            dash(needed),
-            dash(in_pool)
+            dash(f.needed),
+            dash(f.in_pool)
         ),
     );
     ui.label(super::semibold_txt(
@@ -686,7 +685,22 @@ fn first_into_pool(
                     dash(more)
                 ),
             );
-            return button(ui, a, tr!("Receive"), ButtonKind::Secondary, None).clicked();
+            let receive = button(ui, a, tr!("Receive"), ButtonKind::Secondary, None).clicked();
+            if !f.advanced && !f.mixed_ok && !f.waiting && has > 0 {
+                info_notice(
+                    ui,
+                    a,
+                    tr!(
+                        "In Advanced mode you can create an identity directly from Core. This is not private."
+                    ),
+                );
+                let action =
+                    crate::components::text_action(ui, a, "settings", tr!("Change the mode"));
+                if action.clicked() {
+                    crate::screens::settings::open_mode(ui.ctx());
+                }
+            }
+            return receive;
         }
     };
     ui.add(crate::components::muted_para(

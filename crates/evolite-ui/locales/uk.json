@@ -2956,6 +2956,7 @@
   "Accepting invitations comes in a later version.": "Приймати запрошення можна буде в наступній версії.",
   "An identity from an invitation is not private: the person who invited you paid for it from their Core coins and knows which identity it is.": "Ідентичність за запрошенням не приватна: той, хто запросив, оплатив її зі своїх монет Core і знає, яка це ідентичність.",
   "Building the private proof": "Будуємо приватний доказ",
+  "In Advanced mode you can create an identity directly from Core. This is not private.": "У розширеному режимі можна створити особу прямо з Core. Це не приватно.",
   "Create from Core (not private)": "Створити з Core (не приватно)",
   "Create now": "Створити зараз",
   "Create privately": "Створити приватно",

@@ -298,6 +298,29 @@ fn core_short_too_says_how_much_more_and_offers_receive() {
     assert_eq!(kit.state().screen, Screen::Receive);
 }
 
+#[test]
+fn short_pool_shows_the_way_to_advanced_settings_without_switching_modes() {
+    let (_turn, mut kit) = demo_app("create-identity-pool-short", "en");
+    settled_preset(
+        &mut kit,
+        "create-identity-pool-short",
+        egui::vec2(1024., 768.),
+    );
+    let short = |w: &mut evolite_api::Wallet| {
+        core_of(3_000_000)(w);
+        w.balances.shielded = 0;
+    };
+    show_wallet_edited(&mut kit, 3, "the Core alternative", short, |k| {
+        has_words(k, "directly from Core. This is not private.")
+    });
+    assert!(!has_text(&kit, "Create from Core (not private)"));
+    kit.get_by_label("Change the mode").click();
+    show_wallet_edited(&mut kit, 6, "mode settings", short, |k| {
+        k.state().screen == Screen::Settings && has_text(k, "Advanced mode")
+    });
+    assert!(!kit.state().snapshot.as_ref().unwrap().advanced_features);
+}
+
 /// Core has less than 0.1 but enough — all it has goes in, never more.
 #[test]
 fn core_with_less_than_0_1_puts_in_what_it_has() {
@@ -318,6 +341,7 @@ fn core_with_less_than_0_1_puts_in_what_it_has() {
         .expect("a wallet");
     let put = crate::format::balance(6_000_000 - payment);
     assert!(!has_words(&kit, "Core has only "), "Core is enough");
+    assert!(!has_text(&kit, "Change the mode"));
     button(&kit, &format!("Put {put} into the pool")).click();
     show_wallet_edited(&mut kit, 4, "the click", core_of(6_000_000), |_| true);
     assert_eq!(

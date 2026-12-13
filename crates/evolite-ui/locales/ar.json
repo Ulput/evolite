@@ -3042,6 +3042,7 @@
   "Accepting invitations comes in a later version.": "قبول الدعوات سيأتي في إصدار لاحق.",
   "An identity from an invitation is not private: the person who invited you paid for it from their Core coins and knows which identity it is.": "الهوية التي تأتي بدعوة ليست خاصة: من دعاك دفع ثمنها من عملات Core الخاصة به ويعرف أي هوية هي.",
   "Building the private proof": "جارٍ إنشاء الإثبات الخاص",
+  "In Advanced mode you can create an identity directly from Core. This is not private.": "في الوضع المتقدم، يمكنك إنشاء هوية مباشرة من Core. هذه العملية ليست خاصة.",
   "Create from Core (not private)": "الإنشاء من Core (غير خاص)",
   "Create now": "أنشئ الآن",
   "Create privately": "إنشاء خاص",

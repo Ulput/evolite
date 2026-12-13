@@ -2870,6 +2870,7 @@
   "Accepting invitations comes in a later version.": "Einladungen annehmen kommt in einer späteren Version.",
   "An identity from an invitation is not private: the person who invited you paid for it from their Core coins and knows which identity it is.": "Eine Identität aus einer Einladung ist nicht privat: Wer Sie eingeladen hat, hat sie mit seinen Core-Coins bezahlt und weiß, welche Identität es ist.",
   "Building the private proof": "Privater Nachweis wird erstellt",
+  "In Advanced mode you can create an identity directly from Core. This is not private.": "Im erweiterten Modus können Sie eine Identität direkt aus Core erstellen. Das ist nicht privat.",
   "Create from Core (not private)": "Aus Core erstellen (nicht privat)",
   "Create now": "Jetzt erstellen",
   "Create privately": "Privat erstellen",
