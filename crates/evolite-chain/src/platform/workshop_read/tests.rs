@@ -666,3 +666,50 @@ fn gifts_are_read_from_the_start_once_on_an_older_cursor() {
         "after a restart"
     );
 }
+
+/// Bound each NFT request while leaving retries and bans to the SDK.
+#[test]
+fn the_nft_reads_leave_a_silent_node_after_five_seconds() {
+    use std::time::Duration;
+    assert_eq!(NFT_READ_SETTINGS.timeout, Some(Duration::from_secs(5)));
+    assert_eq!(
+        NFT_READ_SETTINGS.connect_timeout,
+        Some(Duration::from_secs(3))
+    );
+    assert_eq!(NFT_READ_SETTINGS.retries, None, "the SDK's retries");
+    assert_eq!(NFT_READ_SETTINGS.ban_failed_address, None, "the SDK's ban");
+    assert_eq!(NFT_READ_SETTINGS.ban_busy_address, None);
+    let code = |text: &'static str| text.split("#[cfg(test)]").next().unwrap_or_default();
+    let series = code(include_str!("../../spv/chain/nft_series.rs"));
+    assert!(
+        !series.contains("Document::fetch_many("),
+        "an instance read at the SDK's settings"
+    );
+    assert!(series.contains("fetch_many_with_metadata(sdk, query, Some(NFT_READ_SETTINGS))"));
+    assert!(
+        series.contains("self.fresh_for_nfts(contract,"),
+        "the collection's contract"
+    );
+    let contracts = code(include_str!("../../spv/chain/contracts.rs"));
+    assert!(contracts.contains("workshop_read::NFT_READ_SETTINGS"));
+    assert_eq!(
+        contracts.matches("ids.to_vec(), self.settings").count(),
+        2,
+        "both version and body requests must use the selected settings"
+    );
+    let pages = code(include_str!("mod.rs"));
+    assert!(pages.contains("fetch_many_with_metadata(sdk, q, Some(NFT_READ_SETTINGS))"));
+    let lists = code(include_str!("chain.rs"));
+    let lists = &lists[lists
+        .find("pub async fn standard_nfts")
+        .expect("the Collection's read")..];
+    let lists = &lists[..lists[1..]
+        .find("pub async fn ")
+        .map_or(lists.len(), |i| i + 1)];
+    assert!(lists.contains(".fresh_for_nfts("));
+    assert!(
+        !lists.contains("fresh_cached("),
+        "the Collection's contract at the SDK's settings"
+    );
+    assert!(lists.contains("pages(&sdk"), "its lists by the pager");
+}

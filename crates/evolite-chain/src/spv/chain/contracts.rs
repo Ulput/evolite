@@ -12,6 +12,8 @@ use dpp::data_contract::DataContract;
 /// Platform, read with proofs, for the cache.
 struct Platform<'c> {
     chain: &'c Chain,
+    /// The requests' settings; `None`: the SDK's.
+    settings: Option<dash_sdk::RequestSettings>,
 }
 
 impl Source for Platform<'_> {
@@ -26,8 +28,9 @@ impl Source for Platform<'_> {
         self.chain.ready()?;
         let sdk = self.chain.sdk().await?;
         let versions: DataContractsLatestVersions =
-            DataContractLatestVersion::fetch_many(&sdk, ids.to_vec())
+            DataContractLatestVersion::fetch_many_with_metadata(&sdk, ids.to_vec(), self.settings)
                 .await
+                .map(|(versions, _)| versions)
                 .map_err(|e| format!("{e:?}"))?;
         Ok(versions
             .0
@@ -41,8 +44,9 @@ impl Source for Platform<'_> {
         self.chain.ready()?;
         let sdk = self.chain.sdk().await?;
         let contracts: dash_sdk::query_types::DataContracts =
-            DataContract::fetch_many(&sdk, ids.to_vec())
+            DataContract::fetch_many_with_metadata(&sdk, ids.to_vec(), self.settings)
                 .await
+                .map(|(contracts, _)| contracts)
                 .map_err(|e| format!("{e:?}"))?;
         Ok(contracts
             .into_iter()
@@ -102,6 +106,30 @@ impl Chain {
         within: Duration,
         proved: bool,
     ) -> Vec<Result<Cached, String>> {
+        self.fresh_many_with_settings(ids, within, proved, None).await
+    }
+
+    /// Keep cache and proof rules identical while bounding NFT contract requests.
+    pub(crate) async fn fresh_for_nfts(
+        &self,
+        id: Identifier,
+        within: Duration,
+        proved: bool,
+    ) -> Result<Cached, String> {
+        let settings = crate::platform::workshop_read::NFT_READ_SETTINGS;
+        self.fresh_many_with_settings(&[id], within, proved, Some(settings))
+            .await
+            .pop()
+            .unwrap_or_else(|| Err("not answered".into()))
+    }
+
+    async fn fresh_many_with_settings(
+        &self,
+        ids: &[Identifier],
+        within: Duration,
+        proved: bool,
+        settings: Option<dash_sdk::RequestSettings>,
+    ) -> Vec<Result<Cached, String>> {
         let Some(cache) = self.contracts() else {
             return ids
                 .iter()
@@ -111,7 +139,10 @@ impl Chain {
         let now = evolite_common::wall_secs() as i64;
         fresh::fresh_many(
             &cache,
-            &Platform { chain: self },
+            &Platform {
+                chain: self,
+                settings,
+            },
             ids,
             within.as_secs() as i64,
             proved,
@@ -126,7 +157,10 @@ impl Chain {
         let cache = self.contracts().ok_or("the contracts cache is not open")?;
         fresh::token_for_write(
             &cache,
-            &Platform { chain: self },
+            &Platform {
+                chain: self,
+                settings: None,
+            },
             token_id,
             evolite_common::wall_secs() as i64,
         )

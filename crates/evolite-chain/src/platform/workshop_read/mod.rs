@@ -40,6 +40,14 @@ pub const MAX_PAGES: usize = 5;
 /// schema comes from the network through the contracts cache.
 pub const DOCUMENT_HISTORY: &str = "6voHRaoiPcfmMhbqCA9dixH98xcgPQ9UEcuaXjpVu3LD";
 
+/// Bound each attempt on a slow node while retaining the SDK's retry and ban policy.
+/// The request timeout leaves room for a page and its proof.
+pub(crate) const NFT_READ_SETTINGS: dash_sdk::RequestSettings = dash_sdk::RequestSettings {
+    connect_timeout: Some(std::time::Duration::from_secs(3)),
+    timeout: Some(std::time::Duration::from_secs(5)),
+    ..dash_sdk::RequestSettings::default()
+};
+
 /// What [`pages`] read: the documents kept, where to go on from (`None`: the end), and how
 /// many documents it read to find them.
 #[derive(Debug, Default)]
@@ -51,7 +59,8 @@ pub struct Page {
 
 /// Reads `query` page by page in its own order (each after the last document read), keeping the
 /// documents `keep` says, until it has `want` of them or has read `max_pages` pages. Proved,
-/// as `Document::fetch_many`; a page shorter than [`PAGE`] is the last. Shared with the series
+/// as `Document::fetch_many`, with the NFT timeout. A page shorter than [`PAGE`] is the last.
+/// Shared with the series
 /// core («свободные экземпляры»).
 pub async fn pages(
     sdk: &Sdk,
@@ -67,9 +76,9 @@ pub async fn pages(
             q.start = Some(Start::StartAfter(after.to_buffer().to_vec()));
         }
         async move {
-            Document::fetch_many(sdk, q)
+            Document::fetch_many_with_metadata(sdk, q, Some(NFT_READ_SETTINGS))
                 .await
-                .map(|m| m.into_values().flatten().collect())
+                .map(|(m, _)| m.into_values().flatten().collect())
                 .map_err(|e| format!("{e:?}"))
         }
     })
