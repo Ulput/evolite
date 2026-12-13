@@ -452,7 +452,7 @@ fn an_issuer_always_shown_is_removed_from_both_in_settings() {
     );
 }
 
-/// BUG-359 r1 nit: an issuer the wallet knows by name (here a contact) is listed by its @name,
+/// An issuer the wallet knows by name (here a contact) is listed by its @name,
 /// not its id. Mutant: the name not looked up — red.
 #[test]
 fn an_issuer_always_shown_is_listed_by_its_name_when_known() {
@@ -500,15 +500,30 @@ fn equally_named_trusted_issuers_are_removed_by_identity_id() {
                 wallet.contacts[0].name = Some("@shared".into());
                 wallet.contacts[1].identity_id = OWN.into();
                 wallet.contacts[1].name = Some(blank_name.into());
-                wallet.identities[0].id = OWN.into();
-                wallet.identities[0].name = Some("shared".into());
+                // Keep the active identity and its header unchanged across frames.
+                if !wallet.identities.iter().any(|identity| identity.id == OWN) {
+                    wallet.identities.push(evolite_api::IdentityChoice {
+                        id: OWN.into(),
+                        name: Some("shared".into()),
+                        slot: wallet.identities.len() as u32,
+                        ..Default::default()
+                    });
+                }
             },
             |kit| {
-                kit.query_all_by(|node| {
-                    node.label().as_deref() == Some("@shared")
-                        || node.value().as_deref() == Some("@shared")
-                })
-                .count()
+                // The same identity can also be named outside this group. Count only
+                // titles paired with the trusted issuer subtitle, once per row.
+                let labels: Vec<_> = kit
+                    .query_all_by_role(Role::Label)
+                    .filter_map(|node| node.value().map(|value| value.to_string()))
+                    .collect();
+                labels
+                    .windows(2)
+                    .filter(|pair| {
+                        pair[0] == "@shared"
+                            && says(&pair[1], "Its pictures are drawn without asking")
+                    })
+                    .count()
                     == 2
             },
         );
