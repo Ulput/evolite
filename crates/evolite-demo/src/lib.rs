@@ -935,7 +935,14 @@ impl Mock {
                     glb: model.image.starts_with(b"glTF"),
                     can_fit: raster && stored > room,
                 };
-                let refusal = (stored > room).then_some(SeriesRefusal::ImageTooBig(stored));
+                let invalid_supply = model.supply == 0 || mint > model.supply;
+                let refusal = if invalid_supply {
+                    Some(SeriesRefusal::Supply)
+                } else {
+                    (stored > room).then_some(SeriesRefusal::ImageTooBig(stored))
+                };
+                // A refused quantity must not allocate serials or add copy fees.
+                let mint = if invalid_supply { 0 } else { mint };
                 Event::ModelPlanned {
                     result: Ok(SeriesPlan {
                         serials: (1..=mint).collect(),

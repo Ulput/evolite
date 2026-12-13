@@ -1335,7 +1335,14 @@ fn a_single_copy_supply_needs_no_manual_issue_quantity() {
     wait_for(&mut kit, "the plan", |kit| {
         !button(kit, "Check").accesskit_node().is_disabled()
     });
-    retype(&mut kit, "Issue now · The rest — later.", "2");
+    let issue_now = "Issue now · The rest — later.";
+    assert_eq!(
+        kit.get_by_role_and_label(Role::TextInput, issue_now)
+            .accesskit_node()
+            .value(),
+        Some("1")
+    );
+    retype(&mut kit, issue_now, "2");
     wait_for(&mut kit, "over supply", |kit| {
         has_words(kit, "Issue now takes from 0 to the supply")
     });
