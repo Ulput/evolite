@@ -1,5 +1,5 @@
 use super::{Chain, SqlitePersister};
-use crate::registration::RegistrationError;
+use crate::registration::{CollateralLookupError, RegistrationError};
 use key_wallet::{
     Address, KeySource, ManagedAccountType, Network, Wallet,
     gap_limit::DEFAULT_EXTERNAL_GAP_LIMIT,
@@ -48,19 +48,24 @@ fn discard_claimed(
 
 fn registration_claim(
     tx: &key_wallet::dashcore::Transaction,
-) -> Option<([u8; 32], key_wallet::dashcore::OutPoint)> {
+) -> Result<Option<([u8; 32], key_wallet::dashcore::OutPoint)>, CollateralLookupError> {
+    use key_wallet::dashcore::consensus::Encodable;
     use key_wallet::dashcore::transaction::TransactionPayload;
     let Some(TransactionPayload::ProviderRegistrationPayloadType(payload)) =
         &tx.special_transaction_payload
     else {
-        return None;
+        return Ok(None);
     };
+    // Stored wallet records are decoded by serde, which does not check the wire format.
+    payload
+        .consensus_encode(&mut std::io::sink())
+        .map_err(|_| CollateralLookupError::IncompleteHistory)?;
     let txid = tx.txid();
     let mut outpoint = payload.collateral_outpoint;
     if outpoint.txid.to_byte_array() == [0; 32] {
         outpoint.txid = txid;
     }
-    Some((txid.to_byte_array(), outpoint))
+    Ok(Some((txid.to_byte_array(), outpoint)))
 }
 
 impl Chain {
@@ -109,10 +114,12 @@ impl Chain {
             .iter()
             .flat_map(|account| account.transactions().values())
             .chain(stored.iter());
-        let registrations = records.filter_map(|record| {
-            let (hash, outpoint) = registration_claim(&record.transaction)?;
-            Some((hash, outpoint, record.context.block_info().is_none()))
-        });
+        let mut registrations = Vec::new();
+        for record in records {
+            if let Some((hash, outpoint)) = registration_claim(&record.transaction)? {
+                registrations.push((hash, outpoint, record.context.block_info().is_none()));
+            }
+        }
         discard_claimed(&mut candidates, &mut missing, registrations).ok_or(IncompleteHistory)?;
         let after = self.status();
         if !crate::convert::coins_known(&after, true)
@@ -255,28 +262,32 @@ mod tests {
     use super::*;
     use key_wallet::dashcore::{OutPoint, TxOut, Txid};
 
-    #[test]
-    fn registration_extracts_both_kinds_of_claim_from_provider_transactions() {
-        use key_wallet::dashcore::{consensus::deserialize, transaction::TransactionPayload};
+    fn registration_vector() -> key_wallet::dashcore::Transaction {
         let hex = include_str!("vectors/pro_reg_tx_v3_one_payout.hex").trim();
         let bytes: Vec<u8> = (0..hex.len())
             .step_by(2)
             .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
             .collect();
-        let mut tx: key_wallet::dashcore::Transaction = deserialize(&bytes).unwrap();
+        key_wallet::dashcore::consensus::deserialize(&bytes).unwrap()
+    }
+
+    #[test]
+    fn registration_extracts_both_kinds_of_claim_from_provider_transactions() {
+        use key_wallet::dashcore::transaction::TransactionPayload;
+        let mut tx = registration_vector();
         // Internal collateral in a Core-mined devnet registration, index 0.
         let original: Txid = "20814c480e94dce7f3fe3f3370ec6bacd1fdc4f446f17aa7de7886be0b5d07c2"
             .parse()
             .unwrap();
         assert_eq!(
             registration_claim(&tx),
-            Some((
+            Ok(Some((
                 original.to_byte_array(),
                 OutPoint {
                     txid: original,
                     vout: 0
                 }
-            ))
+            )))
         );
         let external = OutPoint {
             txid: Txid::from_byte_array([23; 32]),
@@ -291,10 +302,33 @@ mod tests {
         assert_ne!(tx.txid(), original);
         assert_eq!(
             registration_claim(&tx),
-            Some((tx.txid().to_byte_array(), external))
+            Ok(Some((tx.txid().to_byte_array(), external)))
         );
         tx.special_transaction_payload = None;
-        assert_eq!(registration_claim(&tx), None);
+        assert_eq!(registration_claim(&tx), Ok(None));
+    }
+
+    #[test]
+    fn registration_incomplete_v3_history_returns_typed_error() {
+        use key_wallet::dashcore::transaction::TransactionPayload;
+
+        for missing_payouts in [true, false] {
+            let mut tx = registration_vector();
+            let Some(TransactionPayload::ProviderRegistrationPayloadType(payload)) =
+                &mut tx.special_transaction_payload
+            else {
+                panic!("expected a registration");
+            };
+            if missing_payouts {
+                payload.payouts = None;
+            } else {
+                payload.shared_collateral = None;
+            }
+            assert_eq!(
+                registration_claim(&tx),
+                Err(CollateralLookupError::IncompleteHistory)
+            );
+        }
     }
 
     #[test]
