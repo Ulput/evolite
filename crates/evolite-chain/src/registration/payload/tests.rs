@@ -213,6 +213,15 @@ fn registration_rechecks_the_current_wallet_outputs_when_building_the_payload() 
             CollateralError::AlreadyClaimed
         ))
     );
+    // A duplicated wallet record may disagree on the lock after a restore.
+    let mut second_view = wallet.accounts().standard_bip44_accounts[&0].clone();
+    second_view.utxos.get_mut(&outpoint).unwrap().is_locked = true;
+    wallet
+        .accounts_mut()
+        .standard_bip32_accounts
+        .insert(0, second_view);
+    assert!(super::super::available_outpoints(&wallet, kind, 11, &none).is_empty());
+    wallet.accounts_mut().standard_bip32_accounts.remove(&0);
     wallet
         .accounts_mut()
         .standard_bip44_accounts

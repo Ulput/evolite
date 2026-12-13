@@ -30,30 +30,94 @@ pub(super) async fn write_pool_snapshot(
     .map_err(|e| e.to_string())?
 }
 
+fn discard_claimed(
+    candidates: &mut Vec<String>,
+    missing: &mut BTreeSet<[u8; 32]>,
+    registrations: impl IntoIterator<Item = ([u8; 32], key_wallet::dashcore::OutPoint, bool)>,
+) -> Option<()> {
+    let mut claimed = BTreeSet::new();
+    for (hash, outpoint, pending) in registrations {
+        if missing.remove(&hash) || pending {
+            claimed.insert(outpoint.to_string());
+        }
+    }
+    candidates.retain(|id| !claimed.contains(id));
+    // A verified SML entry commits to its ProRegTx, but omits the collateral outpoint.
+    (candidates.is_empty() || missing.is_empty()).then_some(())
+}
+
+fn registration_claim(
+    tx: &key_wallet::dashcore::Transaction,
+) -> Option<([u8; 32], key_wallet::dashcore::OutPoint)> {
+    use key_wallet::dashcore::transaction::TransactionPayload;
+    let Some(TransactionPayload::ProviderRegistrationPayloadType(payload)) =
+        &tx.special_transaction_payload
+    else {
+        return None;
+    };
+    let txid = tx.txid();
+    let mut outpoint = payload.collateral_outpoint;
+    if outpoint.txid.to_byte_array() == [0; 32] {
+        outpoint.txid = txid;
+    }
+    Some((txid.to_byte_array(), outpoint))
+}
+
 impl Chain {
     /// Read the wallet and checked Core height again on selection. This is a preview only.
     pub async fn registration_outpoints(
         &self,
         wallet: &PlatformWallet,
         kind: evolite_api::MasternodeKind,
-        claimed: &BTreeSet<key_wallet::dashcore::OutPoint>,
     ) -> Option<Vec<String>> {
         let sync = self.status();
+        let tip = sync.headers?.height;
         if wallet.network() != Network::Testnet
             || !crate::convert::coins_known(&sync, true)
-            || !sync.masternodes.is_some_and(|stage| stage.done)
+            || !sync.masternodes.is_some_and(|s| s.done && s.height == tip)
         {
             return None;
         }
-        let tip = sync.headers?.height;
+        let list = self
+            .manager()
+            .await
+            .ok()?
+            .spv()
+            .masternode_list_summaries()
+            .await?;
+        let mut missing: BTreeSet<_> = list.iter().map(|node| node.pro_tx_hash).collect();
+        let stored = self.stored_history();
         let manager = wallet.wallet_manager().read().await;
         let (_, info) = manager.get_wallet_and_info(&wallet.wallet_id())?;
-        Some(crate::registration::available_outpoints(
-            &info.core_wallet,
-            kind,
-            tip,
-            claimed,
-        ))
+        let held = self
+            .collateral_outpoints
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let mut candidates =
+            crate::registration::available_outpoints(&info.core_wallet, kind, tip, &held);
+        if candidates.is_empty() {
+            return Some(candidates);
+        }
+
+        let accounts = info.core_wallet.accounts.all_accounts();
+        let records = accounts
+            .iter()
+            .flat_map(|account| account.transactions().values())
+            .chain(stored.iter());
+        let registrations = records.filter_map(|record| {
+            let (hash, outpoint) = registration_claim(&record.transaction)?;
+            Some((hash, outpoint, record.context.block_info().is_none()))
+        });
+        discard_claimed(&mut candidates, &mut missing, registrations)?;
+        let after = self.status();
+        if !crate::convert::coins_known(&after, true)
+            || after.headers?.height != tip
+            || !after.masternodes.is_some_and(|s| s.done && s.height == tip)
+        {
+            return None;
+        }
+        Some(candidates)
     }
 
     pub(crate) async fn issue_registration_address(
@@ -186,6 +250,37 @@ fn issue(
 mod tests {
     use super::*;
     use key_wallet::dashcore::{OutPoint, TxOut, Txid};
+
+    #[test]
+    fn registration_requires_all_active_proreg_payloads_and_excludes_pending_claims() {
+        let known = OutPoint {
+            txid: Txid::from_byte_array([10; 32]),
+            vout: 0,
+        };
+        let pending = OutPoint {
+            txid: Txid::from_byte_array([11; 32]),
+            vout: 0,
+        };
+        let free = OutPoint {
+            txid: Txid::from_byte_array([12; 32]),
+            vout: 0,
+        };
+        let mut ids = vec![known.to_string(), pending.to_string(), free.to_string()];
+        let reg = ([1; 32], known, false);
+        let unconfirmed = ([3; 32], pending, true);
+        let mut listed = BTreeSet::from([[1; 32], [2; 32]]);
+        assert_eq!(
+            discard_claimed(&mut ids, &mut listed, [reg, unconfirmed]),
+            None
+        );
+        assert_eq!(ids, vec![free.to_string()]);
+        assert_eq!(listed, BTreeSet::from([[2; 32]]));
+        assert_eq!(
+            discard_claimed(&mut ids, &mut listed, [([2; 32], known, false)]),
+            Some(())
+        );
+        assert_eq!(ids, vec![free.to_string()]);
+    }
 
     #[test]
     fn registration_cancellations_cannot_issue_beyond_the_seed_restore_gap() {

@@ -7,16 +7,8 @@ impl Real {
     ) -> Result<Vec<String>, CoreError> {
         let active = self.unlocked.as_ref().ok_or(CoreError::NotSynced)?;
         let wallet = loaded(&self.chain, &active.id).await?;
-        let read = self
-            .chain
-            .masternodes(&wallet, &self.typed_voting_hashes())
-            .await;
-        if !read.list_loaded {
-            return Err(CoreError::NotSynced);
-        }
-        let claimed = evolite_chain::chain::held_collateral(&read.nodes);
         self.chain
-            .registration_outpoints(&wallet, kind, &claimed)
+            .registration_outpoints(&wallet, kind)
             .await
             .ok_or(CoreError::NotSynced)
     }

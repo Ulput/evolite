@@ -48,40 +48,53 @@ pub(crate) fn available_outpoints(
     tip: u32,
     claimed: &BTreeSet<OutPoint>,
 ) -> Vec<String> {
+    use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
     use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
     if wallet.network() != key_wallet::Network::Testnet {
         return Vec::new();
     }
     let funding = wallet.accounts().all_funding_accounts();
-    let mut available = Vec::new();
-    for coin in coins_once(wallet) {
-        if coin.value() != collateral_amount(kind)
-            || !coin.txout.script_pubkey.is_p2pkh()
-            || !funding.iter().any(|a| {
-                a.keys()
-                    .managed_account_type()
-                    .all_addresses()
-                    .iter()
-                    .any(|address| address.script_pubkey() == coin.txout.script_pubkey)
-            })
-            || !coin.is_mature(tip)
-            || coin.is_locked
-            || !coin.is_confirmed
-            || coin.height == 0
-            || coin.height > tip
-            || wallet
-                .observed_spent_outpoints()
-                .contains_key(&coin.outpoint)
-            || claimed.contains(&coin.outpoint)
-        {
-            continue;
+    let spends = wallet.observed_spent_outpoints();
+    let mut matches = std::collections::BTreeMap::new();
+    let mut rejected = BTreeSet::new();
+    for account in funding {
+        for coin in account.utxos.values() {
+            if coin.value() != collateral_amount(kind)
+                || !coin.txout.script_pubkey.is_p2pkh()
+                || !coin.is_mature(tip)
+                || coin.is_locked
+                || !coin.is_confirmed
+                || coin.height == 0
+                || coin.height > tip
+                || spends.contains_key(&coin.outpoint)
+                || claimed.contains(&coin.outpoint)
+            {
+                rejected.insert(coin.outpoint);
+                continue;
+            }
+            if !account
+                .keys()
+                .managed_account_type()
+                .all_addresses()
+                .iter()
+                .any(|address| address.script_pubkey() == coin.txout.script_pubkey)
+            {
+                rejected.insert(coin.outpoint);
+                continue;
+            }
+            let facts = (&coin.txout, coin.height);
+            if matches
+                .insert(coin.outpoint, facts)
+                .is_some_and(|prior| prior != facts)
+            {
+                rejected.insert(coin.outpoint);
+            }
         }
-        available.push(coin.outpoint);
     }
-    available.sort_unstable();
-    available
-        .into_iter()
-        .map(|outpoint| outpoint.to_string())
+    matches
+        .keys()
+        .filter(|id| !rejected.contains(*id))
+        .map(ToString::to_string)
         .collect()
 }
 
