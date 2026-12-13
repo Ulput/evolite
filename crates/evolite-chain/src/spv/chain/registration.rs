@@ -160,7 +160,7 @@ fn issue(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use key_wallet::dashcore::{OutPoint, TxOut, Txid, hashes::Hash};
+    use key_wallet::dashcore::{OutPoint, TxOut, Txid};
 
     #[test]
     fn registration_cancellations_cannot_issue_beyond_the_seed_restore_gap() {

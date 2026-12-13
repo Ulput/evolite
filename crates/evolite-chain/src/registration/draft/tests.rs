@@ -204,7 +204,7 @@ async fn registration_reuses_its_draft_but_never_reissues_a_cancelled_address_af
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn registration_stops_at_the_restore_gap_after_reopen_without_the_spent_payment_record() {
-    use key_wallet::dashcore::{OutPoint, Txid, hashes::Hash};
+    use key_wallet::dashcore::{OutPoint, Txid};
     use key_wallet::gap_limit::DEFAULT_EXTERNAL_GAP_LIMIT;
     use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
     let (dir, paths) = isolated_paths();

@@ -124,7 +124,7 @@ impl PreparedCollateral {
 mod tests {
     use super::*;
     use crate::convert::Collateral;
-    use key_wallet::dashcore::{PubkeyHash, TxOut, address::Payload, hashes::Hash};
+    use key_wallet::dashcore::{PubkeyHash, TxOut, address::Payload};
 
     fn address(byte: u8) -> Address {
         Address::new(

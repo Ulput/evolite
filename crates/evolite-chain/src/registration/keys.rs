@@ -2,7 +2,7 @@ use super::RegistrationError;
 use evolite_api::MasternodeKind;
 use key_wallet::account::{AccountType, EdDSAAccount, derivation::AccountDerivation};
 use key_wallet::dashcore::{
-    Network, PubkeyHash, bls_sig_utils::BLSPublicKey, eddsa::EddsaSecretKey, hashes::Hash,
+    Network, PubkeyHash, bls_sig_utils::BLSPublicKey, eddsa::EddsaSecretKey,
     platform_node_id::PlatformNodeId,
 };
 use key_wallet::managed_account::address_pool::AddressPoolType;
@@ -43,7 +43,7 @@ impl RegistrationKeys {
             let public = account
                 .derive_public_key_at(AddressPoolType::Absent, index, None)
                 .map_err(|_| RegistrationError::InvalidKeys)?;
-            Ok(PubkeyHash::hash(&public.to_bytes()))
+            Ok(public.pubkey_hash())
         };
         let owner = role_hash(AccountType::ProviderOwnerKeys)?;
         let voting = role_hash(AccountType::ProviderVotingKeys)?;

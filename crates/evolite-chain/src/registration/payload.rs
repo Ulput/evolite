@@ -8,7 +8,6 @@ use key_wallet::dashcore::sml::masternode_list_entry::MasternodeNetInfo;
 use key_wallet::dashcore::{
     Address, Network, OutPoint, PubkeyHash, ScriptBuf, Transaction,
     bls_sig_utils::{BLSPublicKey, BlsScheme},
-    hashes::Hash,
     platform_node_id::PlatformNodeId,
 };
 use key_wallet::wallet::managed_wallet_info::ManagedWalletInfo;
