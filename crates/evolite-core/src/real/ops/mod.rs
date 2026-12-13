@@ -40,6 +40,7 @@ pub(super) mod token_history;
 pub(super) mod token_manage;
 pub(super) mod token_search;
 pub(super) mod tokens;
+pub(super) mod voting;
 pub(super) mod wallet;
 pub(super) mod workshop;
 mod xpub;

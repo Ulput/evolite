@@ -2907,6 +2907,7 @@
   "Accepting invitations comes in a later version.": "Accepter des invitations viendra dans une version ultérieure.",
   "An identity from an invitation is not private: the person who invited you paid for it from their Core coins and knows which identity it is.": "Une identité reçue par invitation n'est pas privée : la personne qui vous a invité l'a payée avec ses pièces Core et sait de quelle identité il s'agit.",
   "Building the private proof": "Construction de la preuve privée",
+  "In Advanced mode you can create an identity directly from Core. This is not private.": "En mode avancé, vous pouvez créer une identité directement depuis Core. Cette opération n’est pas privée.",
   "Create from Core (not private)": "Créer depuis Core (non privé)",
   "Create now": "Créer maintenant",
   "Create privately": "Créer en privé",
@@ -3194,5 +3195,9 @@
   "View only: a node cannot be registered or its keys changed here.": "Consultation seule : ici, on ne peut ni enregistrer un nœud ni changer ses clés.",
   "Waiting for the list": "En attente de la liste",
   "Working": "Fonctionne",
-  "the service address is not known": "l’adresse du service n’est pas connue"
+  "the service address is not known": "l’adresse du service n’est pas connue",
+  "This is a Dash address, not a key: a voting key is its private key (WIF)": "Ceci est une adresse Dash, pas une clé : une clé de vote est sa clé privée (WIF)",
+  "This looks like a raw key in hex: give the voting key as WIF": "Cela ressemble à une clé brute en hex : saisissez la clé de vote au format WIF",
+  "This key is for the other Dash network": "Cette clé est pour l'autre réseau Dash",
+  "This is not a private key": "Ceci n'est pas une clé privée"
 }

@@ -665,6 +665,7 @@ pub(super) fn phrase_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &m
         .revealed_at
         .map(|at| SHOWN_FOR.saturating_sub(at.elapsed()));
     if left.is_some_and(|l| l.is_zero()) {
+        state.password.forget();
         state.revealed = None;
         state.revealed_at = None;
     } else if left.is_some() {

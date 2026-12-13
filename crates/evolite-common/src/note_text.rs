@@ -10,7 +10,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 /// Embeddings, overrides and isolates (U+202A–U+202E, U+2066–U+2069): they could turn the rest
 /// of a line around. The text is isolated by whoever draws it instead.
-fn turns_direction(c: char) -> bool {
+pub(crate) fn turns_direction(c: char) -> bool {
     matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 

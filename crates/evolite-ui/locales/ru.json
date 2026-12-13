@@ -2920,6 +2920,7 @@
   "Accepting invitations comes in a later version.": "Принимать приглашения можно будет в следующей версии.",
   "An identity from an invitation is not private: the person who invited you paid for it from their Core coins and knows which identity it is.": "Личность по приглашению не приватна: пригласивший оплатил её со своих монет Core и знает, какая это личность.",
   "Building the private proof": "Строим приватное доказательство",
+  "In Advanced mode you can create an identity directly from Core. This is not private.": "В расширенном режиме можно создать личность прямо из Core. Это не приватно.",
   "Create from Core (not private)": "Создать из Core (не приватно)",
   "Create now": "Создать сейчас",
   "Create privately": "Создать приватно",
@@ -3213,5 +3214,9 @@
   "The operator revoked the node.": "Оператор отозвал ноду.",
   "It is no longer in the checked list: the collateral was spent or the node removed.": "В проверенном списке её больше нет: залог потрачен или нода удалена.",
   "The masternode list is still loading — the status appears after the check.": "Список мастернод ещё загружается — статус появится после проверки.",
-  "the service address is not known": "адрес сервиса не виден"
+  "the service address is not known": "адрес сервиса не виден",
+  "This is a Dash address, not a key: a voting key is its private key (WIF)": "Это адрес Dash, а не ключ: ключ голосования — его закрытый ключ (WIF)",
+  "This looks like a raw key in hex: give the voting key as WIF": "Похоже на ключ в hex: введите ключ голосования в формате WIF",
+  "This key is for the other Dash network": "Этот ключ — для другой сети Dash",
+  "This is not a private key": "Это не закрытый ключ"
 }

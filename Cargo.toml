@@ -98,6 +98,10 @@ debug = "line-tables-only"
 [profile.test]
 debug = false
 
+# The worker and its in-process tests both exercise the real five-second image budget.
+[profile.test.package.evolite-render]
+opt-level = 3
+
 [profile.dev.package."*"]
 debug = false
 # Dependencies optimised in debug builds too: unoptimised Argon2 took 6.5 s per vault open

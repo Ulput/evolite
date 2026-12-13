@@ -170,11 +170,12 @@ pub(super) fn trusted_issuers(
     if all.is_empty() {
         return;
     }
+    let w = cx.wallet();
     let names: Vec<String> = all
         .iter()
         .map(|id| {
-            crate::i18n::own(&crate::components::fit_id(id, &|s: &str| {
-                s.chars().count() <= 24
+            crate::i18n::own(&issuer_name(w, id).unwrap_or_else(|| {
+                crate::components::fit_id(id, &|s: &str| s.chars().count() <= 24)
             }))
         })
         .collect();
@@ -194,6 +195,21 @@ pub(super) fn trusted_issuers(
         trusted.remove(&issuer);
         cx.send(evolite_api::Command::ForgetIssuer { issuer });
     }
+}
+
+/// Look up the issuer by its exact identity ID, preferring a contact's name.
+fn issuer_name(wallet: &evolite_api::Wallet, id: &str) -> Option<String> {
+    let contact = wallet.contacts.iter().find(|c| c.identity_id == id);
+    let own = wallet.identities.iter().find(|identity| identity.id == id);
+    [
+        contact.and_then(|c| c.name.as_deref()),
+        own.and_then(|i| i.name.as_deref()),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|name| name.trim().trim_start_matches('@'))
+    .find(|name| !name.is_empty())
+    .map(|name| format!("@{name}"))
 }
 
 /// "Interface language": the fifteen languages by their own names, the current one marked; a

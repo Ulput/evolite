@@ -14,6 +14,8 @@ use dpp::identity::signer::Signer;
 use dpp::identity::{KeyType, Purpose, SecurityLevel};
 use dpp::platform_value::Value;
 
+use crate::platform::workshop_read::NFT_READ_SETTINGS;
+
 /// The instances' document type in a collection by the profile.
 const NFT: &str = "nft";
 
@@ -34,6 +36,16 @@ fn instance(doc: &Document) -> Option<Instance> {
     })
 }
 
+/// The documents of `query`, proved, at [`NFT_READ_SETTINGS`].
+async fn nft_documents(
+    sdk: &dash_sdk::Sdk,
+    query: DocumentQuery,
+) -> Result<dash_sdk::query_types::Documents, dash_sdk::Error> {
+    Document::fetch_many_with_metadata(sdk, query, Some(NFT_READ_SETTINGS))
+        .await
+        .map(|(documents, _)| documents)
+}
+
 fn by_model(model: &Identifier) -> WhereClause {
     WhereClause {
         field: "imageId".into(),
@@ -46,7 +58,8 @@ impl Chain {
     /// The collection's contract, proved in this run: a write is checked against it.
     /// Timed apart from the documents' query — its version may be asked of the network.
     async fn nft_contract(&self, contract: Identifier) -> Result<Arc<DataContract>, String> {
-        crate::spv::turn::timed("nft_contract", self.fresh_proved(contract))
+        let fresh = self.fresh_for_nfts(contract, std::time::Duration::ZERO, true);
+        crate::spv::turn::timed("nft_contract", fresh)
             .await
             .map(|c| c.contract)
     }
@@ -99,7 +112,7 @@ impl Chain {
             })
             .with_limit(limit.min(PAGE));
         // The query alone, its contract read before.
-        let found = crate::spv::turn::timed("nft_page_query", Document::fetch_many(&sdk, query))
+        let found = crate::spv::turn::timed("nft_page_query", nft_documents(&sdk, query))
             .await
             .map_err(|e| e.to_string())?;
         let mut page: Vec<Instance> = found.values().flatten().filter_map(instance).collect();
@@ -133,7 +146,7 @@ impl Chain {
             }),
         }
         .with_limit(1);
-        let found = Document::fetch_many(&sdk, query)
+        let found = nft_documents(&sdk, query)
             .await
             .map_err(|e| e.to_string())?;
         Ok(found.values().flatten().find_map(instance))
@@ -152,7 +165,7 @@ impl Chain {
             .map_err(|e| e.to_string())?
             .with_document_id(&model)
             .with_limit(1);
-        let found = crate::spv::turn::timed("nft_supply_query", Document::fetch_many(&sdk, query))
+        let found = crate::spv::turn::timed("nft_supply_query", nft_documents(&sdk, query))
             .await
             .map_err(|e| e.to_string())?;
         Ok(found.values().flatten().find_map(|d| {

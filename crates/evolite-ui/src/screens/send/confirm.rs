@@ -533,13 +533,20 @@ fn recipient_lines(ui: &mut Ui, p: &crate::theme::Palette, form: &SendForm, look
     });
 }
 
-/// What the last look says of the fee: its label, the fee and the total. `about`: Platform meters
-/// credits with no cap and a transfer cannot set a maximum, so their fee is an estimate; a Core
-/// fee is known before signing and is "at most".
-pub(super) fn fee_lines(amount: Duffs, fee: Duffs, about: bool) -> FeeLines {
+/// Platform meters credits and address payments. Pool fees assume two Orchard actions
+/// until note selection determines how many actions the transaction actually needs.
+pub(super) fn estimated_fee(source: Source) -> bool {
+    matches!(
+        source,
+        Source::Credits | Source::PlatformAddress | Source::Pool
+    )
+}
+
+/// Show the same precision on the fee and the total.
+pub(super) fn fee_lines(amount: Duffs, fee: Duffs, source: Source) -> FeeLines {
     let dash = crate::format::amount;
     let total = amount.saturating_add(fee);
-    if about {
+    if estimated_fee(source) {
         FeeLines {
             label: tr!("Fee, about"),
             fee: amount_as(fee, Precision::About),
@@ -562,17 +569,17 @@ pub(super) struct FeeLines {
     pub(super) total: String,
 }
 
-/// The amount, the fee and the two together. `about`: see [`fee_lines`].
+/// The amount, the fee and the two together. See [`fee_lines`].
 /// With «Fiat rate» on, each in the currency under it, smaller (R-2, frame 4).
 fn amount_lines(
     ui: &mut Ui,
     p: &crate::theme::Palette,
     (amount, fee_duffs): (Duffs, Duffs),
-    about: bool,
+    source: Source,
     rate: Option<&super::currency::Rate>,
 ) {
     let value = mono(13.0, Weight::Medium);
-    let FeeLines { label, fee, total } = fee_lines(amount, fee_duffs, about);
+    let FeeLines { label, fee, total } = fee_lines(amount, fee_duffs, source);
     kv_row(
         ui,
         p,
@@ -630,7 +637,7 @@ fn coin_amount_lines(
 ) {
     let p = a.p;
     let value = mono(13.0, Weight::Medium);
-    let FeeLines { label, fee, total } = fee_lines(amount, plan.fee, false);
+    let FeeLines { label, fee, total } = fee_lines(amount, plan.fee, Source::Core);
     kv_row(
         ui,
         &p,
@@ -937,7 +944,7 @@ fn summary(
             ui,
             &p,
             (amount, source.fee),
-            matches!(source.source, Source::Credits | Source::PlatformAddress),
+            source.source,
             rate,
         ),
     }

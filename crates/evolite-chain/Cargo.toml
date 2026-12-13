@@ -24,7 +24,7 @@ evolite-coinjoin = { path = "../evolite-coinjoin" }
 dashcore = { workspace = true, features = ["base64"] }
 futures-util = { version = "0.3", features = ["sink"], optional = true }
 tokio-util = { version = "0.7", features = ["codec"], optional = true }
-evolite-common = { path = "../evolite-common" }
+evolite-common = { path = "../evolite-common", features = ["voting-key"] }
 evolite-local = { path = "../evolite-local" }
 # rust-dashcore and Platform at Dash Evo Tool's revisions: see the workspace manifest.
 dash-spv = { workspace = true }

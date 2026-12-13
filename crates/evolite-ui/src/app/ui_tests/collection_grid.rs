@@ -451,3 +451,96 @@ fn an_issuer_always_shown_is_removed_from_both_in_settings() {
         "its pictures wait for «Show» again"
     );
 }
+
+/// An issuer the wallet knows by name (here a contact) is listed by its @name,
+/// not its id. Mutant: the name not looked up — red.
+#[test]
+fn an_issuer_always_shown_is_listed_by_its_name_when_known() {
+    let (_turn, mut kit) = demo_app("appearance", "en");
+    kit.set_size(egui::vec2(1024.0, 1200.0));
+    let (id, name) = kit
+        .state()
+        .snapshot
+        .as_ref()
+        .and_then(|s| s.wallet.as_ref())
+        .and_then(|w| {
+            w.contacts
+                .iter()
+                .find_map(|c| Some((c.identity_id.clone(), c.name.clone()?)))
+        })
+        .expect("a demo contact with a name");
+    kit.state()
+        .core
+        .send(evolite_api::Command::TrustIssuer { issuer: id });
+    let at = format!("@{name}");
+    wait_for(&mut kit, "the issuer by its name", |kit| {
+        has_words(kit, "Its pictures are drawn without asking") && has_text(kit, &at)
+    });
+}
+
+#[test]
+fn equally_named_trusted_issuers_are_removed_by_identity_id() {
+    const CONTACT: &str = "issuer-a";
+    const OWN: &str = "issuer-b";
+    let (_turn, mut kit) = demo_app("appearance", "en");
+    kit.set_size(egui::vec2(1024.0, 1440.0));
+    for id in [CONTACT, OWN] {
+        kit.state()
+            .core
+            .send(evolite_api::Command::TrustIssuer { issuer: id.into() });
+    }
+
+    for blank_name in ["", "@"] {
+        show_wallet_edited(
+            &mut kit,
+            3,
+            "both issuer rows show the same name",
+            |wallet| {
+                wallet.contacts[0].identity_id = CONTACT.into();
+                wallet.contacts[0].name = Some("@shared".into());
+                wallet.contacts[1].identity_id = OWN.into();
+                wallet.contacts[1].name = Some(blank_name.into());
+                // Keep the active identity and its header unchanged across frames.
+                if !wallet.identities.iter().any(|identity| identity.id == OWN) {
+                    wallet.identities.push(evolite_api::IdentityChoice {
+                        id: OWN.into(),
+                        name: Some("shared".into()),
+                        slot: wallet.identities.len() as u32,
+                        ..Default::default()
+                    });
+                }
+            },
+            |kit| {
+                // The same identity can also be named outside this group. Count only
+                // titles paired with the trusted issuer subtitle, once per row.
+                let labels: Vec<_> = kit
+                    .query_all_by_role(Role::Label)
+                    .filter_map(|node| node.value().map(|value| value.to_string()))
+                    .collect();
+                labels
+                    .windows(2)
+                    .filter(|pair| {
+                        pair[0] == "@shared"
+                            && says(&pair[1], "Its pictures are drawn without asking")
+                    })
+                    .count()
+                    == 2
+            },
+        );
+    }
+
+    kit.query_all_by_role_and_label(Role::Button, "Remove")
+        .nth(1)
+        .unwrap()
+        .click();
+    wait_for(&mut kit, "only the first issuer stays trusted", |kit| {
+        kit.state()
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.wallet.as_ref())
+            .is_some_and(|wallet| {
+                wallet.trusted_issuers.iter().any(|id| id == CONTACT)
+                    && !wallet.trusted_issuers.iter().any(|id| id == OWN)
+            })
+    });
+}

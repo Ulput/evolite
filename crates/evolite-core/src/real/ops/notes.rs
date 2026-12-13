@@ -8,6 +8,8 @@ impl Real {
     /// read once here, off the loop's thread (up to 6 MB to decrypt, AC-T9), and kept in memory
     /// until the lock.
     pub(in crate::real) async fn open_notes(&self, seed: &[u8], wallet_id: &str) {
+        // The typed voting keys open with the notes, by the same seed.
+        let (voting_seed, voting_id) = (Zeroizing::new(seed.to_vec()), wallet_id.to_owned());
         // The backup's key comes from the seed with the notes' and goes with them.
         self.open_backup_key(seed);
         let path = self.paths.notes.clone();
@@ -18,6 +20,13 @@ impl Real {
                 .await
                 .ok();
         *self.notes.lock().unwrap_or_else(|e| e.into_inner()) = notes;
+        let path = self.paths.voting.clone();
+        let voting = tokio::task::spawn_blocking(move || {
+            evolite_local::voting::VotingKeys::open(path, &voting_seed, &voting_id)
+        })
+        .await
+        .ok();
+        *self.voting.lock().unwrap_or_else(|e| e.into_inner()) = voting;
         *self.first_seen.lock().unwrap_or_else(|e| e.into_inner()) = FirstSeen::default();
     }
 

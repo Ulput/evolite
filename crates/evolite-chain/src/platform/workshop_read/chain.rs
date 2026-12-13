@@ -712,7 +712,7 @@ impl Chain {
         let mut out = Vec::new();
         for collection in collections {
             let Ok(id) = id_of(collection) else { continue };
-            let kept = self.fresh_cached(id, CONTRACT_WITHIN).await?;
+            let kept = self.fresh_for_nfts(id, CONTRACT_WITHIN, false).await?;
             let Ok(profile) = profile::profile(&kept.contract) else {
                 continue;
             };

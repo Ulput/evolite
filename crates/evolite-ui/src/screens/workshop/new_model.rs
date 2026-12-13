@@ -50,6 +50,7 @@ pub struct ModelForm {
     description: String,
     supply: String,
     mint: String,
+    mint_edited: bool,
     file: Option<Chosen>,
     /// A file being chosen (the dialog runs off the frame).
     picking: Option<Receiver<Option<Chosen>>>,
@@ -73,12 +74,22 @@ pub struct ModelForm {
     pub(crate) flow: SpendFlow<Signed>,
 }
 
+/// Empty fields use the quantities shown as hints.
+const DEFAULT_MINT: u32 = 10;
+const SUPPLY_HINT: &str = "100";
+const MINT_HINT: &str = "0";
+
+fn or_hint(typed: &str, hint: &str) -> Option<u32> {
+    let typed = typed.trim();
+    if typed.is_empty() { hint } else { typed }.parse().ok()
+}
+
 impl ModelForm {
     pub fn new(contract: &str) -> Self {
         Self {
             contract: contract.to_owned(),
-            supply: "100".into(),
-            mint: "10".into(),
+            supply: SUPPLY_HINT.into(),
+            mint: DEFAULT_MINT.to_string(),
             ..Self::default()
         }
     }
@@ -93,12 +104,21 @@ impl ModelForm {
         *self = Self::default();
     }
 
+    /// Keep the initial quantity within the supply until the user chooses their own.
+    fn update_default_mint(&mut self) {
+        if !self.mint_edited
+            && let Some(supply) = self.supply()
+        {
+            self.mint = supply.min(DEFAULT_MINT).to_string();
+        }
+    }
+
     fn supply(&self) -> Option<u32> {
-        self.supply.trim().parse().ok().filter(|n| *n > 0)
+        or_hint(&self.supply, SUPPLY_HINT).filter(|n| *n > 0)
     }
 
     fn mint(&self) -> Option<u32> {
-        self.mint.trim().parse().ok()
+        or_hint(&self.mint, MINT_HINT)
     }
 
     /// The bytes the model carries now: the copy once «Use» was pressed, else the file.
@@ -923,23 +943,27 @@ fn fields(ui: &mut Ui, a: &mut Assets, form: &mut ModelForm, now: f64) {
             &p,
             "workshop-model-supply",
             &mut form.supply,
-            "100",
+            SUPPLY_HINT,
             FieldKind::Text,
             |_| {},
         );
+        form.supply.retain(|c| c.is_ascii_digit());
+        if form.supply != before.2 {
+            form.update_default_mint();
+        }
         field_label(ui, &p, tr!("Issue now · The rest — later."));
-        text_field(
+        let issue_now = text_field(
             ui,
             &p,
             "workshop-model-mint",
             &mut form.mint,
-            "0",
+            MINT_HINT,
             FieldKind::Text,
             |_| {},
         );
+        form.mint.retain(|c| c.is_ascii_digit());
+        form.mint_edited |= issue_now.changed();
     });
-    form.supply.retain(|c| c.is_ascii_digit());
-    form.mint.retain(|c| c.is_ascii_digit());
     if (
         form.name.clone(),
         form.description.clone(),
@@ -1280,6 +1304,28 @@ fn issuing(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut WorkshopState,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_default_issue_quantity_tracks_supply() {
+        let mut form = ModelForm::new("collection");
+        assert_eq!(form.mint(), Some(10));
+        form.supply = "1".into();
+        form.update_default_mint();
+        assert_eq!(form.mint, "1");
+        form.supply.clear();
+        form.update_default_mint();
+        assert_eq!(form.supply(), Some(100));
+        assert_eq!(form.mint(), Some(10));
+        form.mint_edited = true;
+        form.supply = "1".into();
+        form.update_default_mint();
+        assert_eq!(form.mint(), Some(10));
+        form.mint.clear();
+        form.update_default_mint();
+        assert_eq!(form.mint(), Some(0));
+        form.supply = "0".into();
+        assert_eq!(form.supply(), None);
+    }
 
     /// The analyst (W5 strings): every refusal a new model can get says its own reason — none
     /// falls to «This model cannot be written».

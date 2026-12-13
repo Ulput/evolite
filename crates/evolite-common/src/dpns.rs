@@ -105,9 +105,91 @@ pub fn identity_link(text: &str) -> Result<String, LinkProblem> {
     Ok(link.to_owned())
 }
 
+/// Keep unsafe controls visible when presenting a link received from another identity.
+pub fn visible_identity_link(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_control() || crate::note_text::turns_direction(c) {
+                '�'
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+/// Why a link published by a contender can only be copied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpenLinkError {
+    NotHttps,
+    NotALink,
+    UserInfo,
+}
+
+/// Returns the visible host of an HTTPS link after validating the complete authority.
+pub fn openable_link(text: &str) -> Result<String, OpenLinkError> {
+    if text.trim() != text {
+        return Err(OpenLinkError::NotALink);
+    }
+    identity_link(text).map_err(|error| match error {
+        LinkProblem::NotHttps => OpenLinkError::NotHttps,
+        LinkProblem::TooLong | LinkProblem::NotALink => OpenLinkError::NotALink,
+    })?;
+    let authority = text[8..].split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.contains('@') {
+        return Err(OpenLinkError::UserInfo);
+    }
+    let url = url::Url::parse(text).map_err(|_| OpenLinkError::NotALink)?;
+    url.host_str()
+        .map(str::to_owned)
+        .ok_or(OpenLinkError::NotALink)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unsafe_link_controls_are_visible_and_diagnostics_hide_the_host() {
+        let link = "https://example.com/\u{202e}a\n";
+        assert_eq!(
+            visible_identity_link(link),
+            "https://example.com/\u{fffd}a\u{fffd}"
+        );
+        assert_eq!(openable_link(link), Err(OpenLinkError::NotALink));
+        let event = evolite_api::Event::ContenderLinkRead {
+            ask: 1,
+            owner: "owner".into(),
+            link: evolite_api::ContenderLink::Some(link.into()),
+        };
+        assert!(!format!("{event:?}").contains("example.com"));
+    }
+
+    #[test]
+    fn only_a_valid_https_authority_can_open() {
+        assert_eq!(
+            openable_link("https://example.com:443/a@b"),
+            Ok("example.com".into())
+        );
+        assert_eq!(
+            openable_link("https://user@good.com@evil.com"),
+            Err(OpenLinkError::UserInfo)
+        );
+        for text in ["http://example.com", "javascript:void(0)"] {
+            assert_eq!(openable_link(text), Err(OpenLinkError::NotHttps));
+        }
+        for text in [
+            " https://example.com",
+            "https://example.com:a",
+            "https://example.com/a b",
+        ] {
+            assert_eq!(openable_link(text), Err(OpenLinkError::NotALink));
+        }
+        assert_eq!(
+            openable_link(&format!("https://example.com/{}", "a".repeat(109))),
+            Err(OpenLinkError::NotALink)
+        );
+    }
 
     #[test]
     fn takes_labels_as_dpns_does() {

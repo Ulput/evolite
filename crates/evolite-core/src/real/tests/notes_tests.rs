@@ -368,3 +368,144 @@ async fn a_deleted_wallets_tax_categories_go_with_its_folder() {
     assert!(!restored.transfer("core:aa") && !restored.any());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A typed voting key opens with the wallet, is kept encrypted (no key in any
+/// file), and goes with the lock; it is back after the unlock. Mutant: the keys not dropped at
+/// the lock → red.
+#[tokio::test]
+async fn a_typed_voting_key_goes_with_the_lock() {
+    let mut core = core_with_vault("voting-lock", "pw");
+    assert_eq!(core.unlock(&pw("pw")).await, Ok(()));
+    // A testnet WIF of the test phrase's voting key 0 (not a real node's).
+    let keys = evolite_chain::keys_of(
+        "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+    )
+    .unwrap();
+    let key = evolite_chain::voting::phrase_voting_key(&keys, crate::network::dash(), 0).unwrap();
+    let wif = evolite_chain::voting::wif_of(&key, crate::network::dash());
+    let supplied = Password::new(wif.to_string());
+    assert_eq!(
+        core.store_matched_voting_key(&supplied, key.hash, None),
+        Err(VotingKeyError::ListLoading)
+    );
+    assert_eq!(
+        core.store_matched_voting_key(&supplied, key.hash, Some(false)),
+        Err(VotingKeyError::NoNode)
+    );
+    assert!(core.typed_voting_hashes().is_empty());
+    assert_eq!(
+        core.store_matched_voting_key(&supplied, key.hash, Some(true)),
+        Ok(())
+    );
+    assert_eq!(
+        core.store_matched_voting_key(&supplied, key.hash, Some(true)),
+        Err(VotingKeyError::AlreadyAdded)
+    );
+    let folder = core.paths.vault.parent().unwrap().to_owned();
+    assert!(!every_file_text(&folder).contains(wif.as_str()));
+    let list_key = (
+        core.chain.status().masternodes.map(|s| s.height),
+        core.chain.stored_history().len(),
+    );
+    let reservation = evolite_local::voting::PendingVote {
+        pro_tx: "pending-node".into(),
+        label: "alice".into(),
+        voter_hash: key.hash,
+        choice: "lock".into(),
+        used: 0,
+        nonce: 1,
+        signed_transition: vec![1],
+    };
+    assert_eq!(
+        core.voting
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .reserve(reservation),
+        Ok(true)
+    );
+    core.masternodes = Some((list_key, Vec::new()));
+    core.voting_list_loaded = true;
+    core.lock().await.unwrap();
+    assert!(core.masternodes.is_none());
+    assert!(!core.voting_list_loaded);
+    assert!(core.typed_voting_hashes().is_empty());
+    assert_eq!(
+        core.add_voting_key(&supplied).await,
+        Err(VotingKeyError::Locked)
+    );
+    assert_eq!(core.unlock(&pw("pw")).await, Ok(()));
+    assert_eq!(
+        list_key,
+        (
+            core.chain.status().masternodes.map(|s| s.height),
+            core.chain.stored_history().len()
+        )
+    );
+    assert!(
+        core.voting
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .pending("pending-node", "alice")
+            .is_some()
+    );
+    assert!(core.typed_voting_hashes().contains(&key.hash));
+    let address = evolite_chain::voting::address_of(key.hash, crate::network::dash());
+    core.remove_voting_key(&address).unwrap();
+    assert!(core.typed_voting_hashes().is_empty());
+}
+
+#[tokio::test]
+async fn voting_key_limit_and_failed_writes_preserve_the_previous_keys() {
+    use evolite_local::voting::{MAX_KEYS, VotingKeys};
+    let mut core = core_with_vault("voting-store-errors", "pw");
+    assert_eq!(
+        core.remove_voting_key("missing"),
+        Err(VotingKeyError::Locked)
+    );
+    assert_eq!(core.unlock(&pw("pw")).await, Ok(()));
+    let path = fresh_dir("voting-store-path").join("store");
+    std::fs::create_dir_all(&path).unwrap();
+    let file = path.join("voting.enc");
+    let open = || VotingKeys::open(file.clone(), &[7; 64], "w1");
+    *core.voting.lock().unwrap() = Some(open());
+    let fixture = pw("synthetic-voting-key");
+    assert_eq!(
+        core.store_matched_voting_key(&fixture, [0; 20], Some(true)),
+        Ok(())
+    );
+    let before = std::fs::read(&file).unwrap();
+    let backup = path.with_file_name("original-store");
+    std::fs::rename(&path, &backup).unwrap();
+    std::fs::write(&path, b"cannot create child").unwrap();
+    assert_eq!(
+        core.store_matched_voting_key(&fixture, [1; 20], Some(true)),
+        Err(VotingKeyError::Storage)
+    );
+    let address = evolite_chain::voting::address_of([0; 20], crate::network::dash());
+    assert_eq!(
+        core.remove_voting_key(&address),
+        Err(VotingKeyError::Storage)
+    );
+    assert_eq!(core.typed_voting_hashes(), [[0; 20]].into_iter().collect());
+    std::fs::remove_file(&path).unwrap();
+    std::fs::rename(backup, &path).unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    for value in 1..MAX_KEYS {
+        assert_eq!(
+            core.store_matched_voting_key(&fixture, [u8::try_from(value).unwrap(); 20], Some(true)),
+            Ok(())
+        );
+    }
+    let full = std::fs::read(&file).unwrap();
+    assert_eq!(
+        core.store_matched_voting_key(&fixture, [255; 20], Some(true)),
+        Err(VotingKeyError::TooMany)
+    );
+    assert_eq!(core.typed_voting_hashes().len(), MAX_KEYS);
+    assert_eq!(open().list().len(), MAX_KEYS);
+    assert_eq!(std::fs::read(file).unwrap(), full);
+}

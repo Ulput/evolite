@@ -146,7 +146,16 @@ pub fn our_voting_keys(
     account: Option<&key_wallet::bip32::ExtendedPubKey>,
     pool: impl IntoIterator<Item = [u8; 20]>,
 ) -> HashSet<[u8; 20]> {
-    let derived = account.into_iter().flat_map(|xpub| {
+    phrase_voting_hashes(account)
+        .map(|(hash, _)| hash)
+        .chain(pool)
+        .collect()
+}
+
+fn phrase_voting_hashes(
+    account: Option<&key_wallet::bip32::ExtendedPubKey>,
+) -> impl Iterator<Item = ([u8; 20], u32)> + '_ {
+    account.into_iter().flat_map(|xpub| {
         (0..PHRASE_VOTING_KEYS).filter_map(move |index| {
             let child = key_wallet::bip32::ChildNumber::from_normal_idx(index).ok()?;
             let key = xpub.derive_pub(&[child]).ok()?;
@@ -156,9 +165,9 @@ pub fn our_voting_keys(
                     .script_pubkey()
                     .as_bytes(),
             )
+            .map(|hash| (hash, index))
         })
-    });
-    derived.chain(pool).collect()
+    })
 }
 
 /// The P2PKH script of a key hash.
@@ -244,7 +253,7 @@ pub fn masternodes_of(
         .map(|r| {
             let payout = r.payout_script.as_deref();
             Masternode {
-                pro_tx: display_hex(&r.pro_tx_hash),
+                pro_tx: crate::voting::pro_tx_of(r.pro_tx_hash).to_string(),
                 kind: if r.is_evonode {
                     MasternodeKind::Evonode
                 } else {
@@ -266,6 +275,10 @@ pub fn masternodes_of(
                     .filter(|script| !shared_payout(script))
                     .and_then(|script| last_reward(history.iter().copied(), script)),
                 voting_only: only_votes(r, mine),
+                voting_key: list
+                    .and_then(|rows| rows.iter().find(|row| row.pro_tx_hash == r.pro_tx_hash))
+                    .map(|row| row.voting_key_id),
+                can_vote: evolite_api::VotingKeySource::No,
                 share: share_of(txs, &r.pro_tx_hash, mine.scripts, network),
             }
         })
@@ -281,7 +294,7 @@ pub fn masternodes_of(
     for s in list.into_iter().flatten() {
         if voting.contains(&s.voting_key_id) && !ours.contains(&s.pro_tx_hash) {
             shown.push(Masternode {
-                pro_tx: display_hex(&s.pro_tx_hash),
+                pro_tx: crate::voting::pro_tx_of(s.pro_tx_hash).to_string(),
                 kind: if s.is_evonode {
                     MasternodeKind::Evonode
                 } else {
@@ -297,6 +310,8 @@ pub fn masternodes_of(
                 collateral: None,
                 last_reward: None,
                 voting_only: true,
+                voting_key: Some(s.voting_key_id),
+                can_vote: evolite_api::VotingKeySource::No,
                 share: None,
             });
         }
@@ -308,10 +323,14 @@ impl Chain {
     /// The wallet's masternodes now — its provider transactions of this run and of
     /// the store, against the checked masternode list. One copy of the list per call: call it
     /// when the list's height moved, not on every frame.
-    pub async fn masternodes(&self, wallet: &PlatformWallet) -> MasternodesRead {
+    pub async fn masternodes(
+        &self,
+        wallet: &PlatformWallet,
+        typed: &HashSet<[u8; 20]>,
+    ) -> MasternodesRead {
         use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
         let stored = self.stored_history();
-        let (live, voting, scripts) = {
+        let (live, voting, scripts, phrase_indices) = {
             let manager = wallet.wallet_manager().read().await;
             let Some((held, info)) = manager.get_wallet_and_info(&wallet.wallet_id()) else {
                 return MasternodesRead::default();
@@ -335,14 +354,17 @@ impl Chain {
                 .flat_map(|a| a.managed_account_type().all_addresses())
                 .filter_map(|address| key_hash(address.script_pubkey().as_bytes()));
             let account = held.accounts.provider_voting_keys.as_ref();
-            let voting = our_voting_keys(account.map(|a| &a.account_xpub), pool);
+            let account = account.map(|a| &a.account_xpub);
+            let phrase_indices = phrase_voting_hashes(account).collect::<HashMap<_, _>>();
+            let mut voting: HashSet<_> = phrase_indices.keys().copied().chain(pool).collect();
+            voting.extend(typed.iter().copied());
             // The wallet's own scripts, for a share's refund or reward address.
             let scripts: HashSet<Vec<u8>> = accounts
                 .iter()
                 .flat_map(|a| a.managed_account_type().all_addresses())
                 .map(|address| address.script_pubkey().to_bytes())
                 .collect();
-            (live, voting, scripts)
+            (live, voting, scripts, phrase_indices)
         };
         // The list's height first: a list read after it is at least as high.
         let list_height = self.status().masternodes.map(|m| m.height);
@@ -354,14 +376,27 @@ impl Chain {
             voting: &voting,
             scripts: &scripts,
         };
+        let mut nodes = read_and_hold(
+            (&live, &stored),
+            list.as_deref().map(|l| (l, list_height)),
+            &mine,
+            crate::network::dash(),
+            |collateral| self.set_collateral_outpoints(collateral),
+        );
+        for node in &mut nodes {
+            if let Some(hash) = node.voting_key {
+                node.can_vote = if let Some(index) = phrase_indices.get(&hash) {
+                    evolite_api::VotingKeySource::FromPhrase { index: *index }
+                } else if typed.contains(&hash) {
+                    evolite_api::VotingKeySource::Typed
+                } else {
+                    evolite_api::VotingKeySource::No
+                };
+            }
+        }
         MasternodesRead {
-            nodes: read_and_hold(
-                (&live, &stored),
-                list.as_deref().map(|l| (l, list_height)),
-                &mine,
-                crate::network::dash(),
-                |collateral| self.set_collateral_outpoints(collateral),
-            ),
+            nodes,
+            list_loaded: list.is_some(),
             list_v3: list.as_deref().is_some_and(list_has_v3),
         }
     }
@@ -388,6 +423,7 @@ pub struct MasternodesRead {
     pub nodes: Vec<Masternode>,
     /// The checked list has a version-3 entry (only after v24 activates).
     pub list_v3: bool,
+    pub list_loaded: bool,
 }
 
 /// What of a node is the wallet's: its voting keys (hash160) and its own scripts.

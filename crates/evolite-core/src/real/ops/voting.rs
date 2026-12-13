@@ -1,0 +1,540 @@
+//! Import, remove and enumerate voting keys belonging to the open wallet.
+
+use crate::real::*;
+use evolite_api::voting::{Choice, NotSent, Outcome, Readiness};
+use evolite_chain::voting::{VotingKey, phrase_voting_key};
+use evolite_chain::voting::{address_of, parse_voting_key};
+use evolite_local::voting::{PendingVote, VotingKeys};
+use std::collections::HashSet;
+
+type Store = Arc<std::sync::Mutex<Option<VotingKeys>>>;
+
+fn stored_choice(choice: &Choice) -> String {
+    match choice {
+        Choice::For(id) => format!("for:{id}"),
+        Choice::Lock => "lock".into(),
+        Choice::Abstain => "abstain".into(),
+    }
+}
+
+fn persist_result(store: &Store, record: &PendingVote, outcome: &Outcome) -> bool {
+    let code = match outcome {
+        Outcome::Counted => 0,
+        Outcome::Rejected { code } => *code,
+        _ => return false,
+    };
+    store
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_mut()
+        .is_some_and(|s| s.settle(record, code) == Ok(true))
+}
+
+struct Batch {
+    ask: u64,
+    label: String,
+    choice: Choice,
+    last_ok: bool,
+    store: Store,
+    chain: Arc<Chain>,
+    out: Sender<Event>,
+}
+
+impl Batch {
+    async fn one(
+        &self,
+        node: &str,
+        signer: &(VotingKey, VotingKeySource),
+        attempted: &AtomicBool,
+    ) -> Outcome {
+        let (key, source) = signer;
+        let pending = self
+            .store
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .and_then(|store| store.pending(node, &self.label).cloned());
+        if pending.is_some() {
+            return Outcome::NotSent(NotSent::Readiness(Readiness::Unclear));
+        }
+        let Ok((contest, _)) = self.chain.contest(&self.label).await else {
+            return Outcome::NotSent(NotSent::Readiness(Readiness::Unread));
+        };
+        if contest.winner.is_some()
+            || contest.contenders.is_empty()
+            || matches!(&self.choice, Choice::For(id) if !contest.contenders.iter().any(|c| &c.identity == id))
+        {
+            return Outcome::NotSent(NotSent::InvalidChoice);
+        }
+        let Ok(mut votes) = self.chain.votes_by_node(node, &key.hash).await else {
+            return Outcome::NotSent(NotSent::Readiness(Readiness::Unread));
+        };
+        // The batch already holds the signer; typed keys are checked again before reservation.
+        votes.has_key = true;
+        let row = votes.for_contest(&self.label, false);
+        match row.ready_for(&self.choice) {
+            Readiness::Ready => {}
+            Readiness::Last if self.last_ok => {}
+            Readiness::Last => return Outcome::NotSent(NotSent::LastConfirmation),
+            why => return Outcome::NotSent(NotSent::Readiness(why)),
+        }
+        let Ok(signed) = self
+            .chain
+            .prepare_vote(&self.label, &self.choice, node, key)
+            .await
+        else {
+            return Outcome::NotSent(NotSent::Preparation);
+        };
+        let record = PendingVote {
+            pro_tx: node.into(),
+            label: self.label.clone(),
+            voter_hash: key.hash,
+            choice: stored_choice(&self.choice),
+            used: row.used,
+            nonce: signed.nonce,
+            signed_transition: signed.bytes.clone(),
+        };
+        {
+            let mut held = self.store.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(store) = held.as_mut() else {
+                return Outcome::NotSent(NotSent::Locked);
+            };
+            if *source == VotingKeySource::Typed && !store.has_key(&key.hash) {
+                return Outcome::NotSent(NotSent::Readiness(Readiness::NoKey));
+            }
+            match store.reserve(record.clone()) {
+                Ok(true) => {}
+                Ok(false) => return Outcome::NotSent(NotSent::Readiness(Readiness::Unclear)),
+                Err(_) => return Outcome::NotSent(NotSent::Storage),
+            }
+        }
+        attempted.store(true, Ordering::SeqCst);
+        let outcome = signed.submit().await;
+        if matches!(outcome, Outcome::Counted | Outcome::Rejected { .. })
+            && !persist_result(&self.store, &record, &outcome)
+        {
+            return Outcome::Unclear;
+        }
+        outcome
+    }
+
+    fn emit(&self, node: String, outcome: Outcome) {
+        let _ = self.out.send(Event::VoteOutcome {
+            ask: self.ask,
+            node,
+            outcome,
+        });
+    }
+}
+
+async fn run_nodes<K, F: std::future::Future<Output = Outcome>>(
+    nodes: Vec<String>,
+    mut signers: HashMap<String, K>,
+    mut locked: watch::Receiver<()>,
+    mut send: impl FnMut(String, K, Arc<AtomicBool>) -> F,
+    mut emit: impl FnMut(String, Outcome),
+) {
+    let mut interrupted = false;
+    for node in nodes {
+        let attempted = Arc::new(AtomicBool::new(false));
+        let outcome = if interrupted || locked.has_changed().unwrap_or(true) {
+            signers.clear();
+            Outcome::NotSent(NotSent::Locked)
+        } else if let Some(key) = signers.remove(&node) {
+            tokio::select! { biased;
+                _ = locked.changed() => {
+                    interrupted = true;
+                    signers.clear();
+                    if attempted.load(Ordering::SeqCst) { Outcome::Unclear } else { Outcome::NotSent(NotSent::Locked) }
+                }
+                result = send(node.clone(), key, attempted.clone()) => result
+            }
+        } else {
+            Outcome::NotSent(NotSent::MissingNode)
+        };
+        emit(node, outcome);
+    }
+}
+
+async fn read_nodes<F: std::future::Future<Output = evolite_api::voting::VotesByNode>>(
+    nodes: Vec<(String, [u8; 20], VotingKeySource)>,
+    ask: u64,
+    mut lock: watch::Receiver<()>,
+    out: &Sender<Event>,
+    mut read: impl FnMut(String, [u8; 20], VotingKeySource) -> F,
+) {
+    let total = nodes.len();
+    if total == 0 {
+        let _ = out.send(Event::NodeVotesRead {
+            ask,
+            node: None,
+            votes: Default::default(),
+            read: 0,
+            total,
+        });
+    }
+    for (index, (node, hash, source)) in nodes.into_iter().enumerate() {
+        let votes = tokio::select! { biased; _ = lock.changed() => return, votes = read(node.clone(), hash, source) => votes };
+        if out
+            .send(Event::NodeVotesRead {
+                ask,
+                node: Some(node),
+                votes,
+                read: index + 1,
+                total,
+            })
+            .is_err()
+        {
+            break;
+        }
+    }
+}
+
+impl Real {
+    pub(in crate::real) async fn start_vote(
+        &mut self,
+        ask: u64,
+        contest: String,
+        choice: Choice,
+        nodes: Vec<String>,
+        last_ok: bool,
+        password: Password,
+    ) {
+        let locked = self.vote_lock.subscribe();
+        let batch = Batch {
+            ask,
+            label: dpns::normalized(&contest.to_lowercase()),
+            choice,
+            last_ok,
+            store: self.voting.clone(),
+            chain: self.chain.clone(),
+            out: self.out.clone(),
+        };
+        let refuse = |why: NotSent| {
+            for node in &nodes {
+                batch.emit(node.clone(), Outcome::NotSent(why.clone()));
+            }
+        };
+        if self
+            .voting
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_none()
+        {
+            refuse(NotSent::Locked);
+            return;
+        }
+        let Ok(permit) = self.vote_batch.clone().try_lock_owned() else {
+            refuse(NotSent::Busy);
+            return;
+        };
+        let keys = match self
+            .open_vault_counted(&password)
+            .await
+            .and_then(|(_, secret)| seed_of(&secret))
+            .and_then(|seed| keys_from(seed_bytes(&seed)))
+        {
+            Ok(keys) => keys,
+            Err(error) => {
+                refuse(NotSent::Password(error));
+                return;
+            }
+        };
+        let mut signers = HashMap::new();
+        let network = crate::network::dash();
+        for row in self
+            .masternodes
+            .iter()
+            .flat_map(|(_, nodes)| nodes)
+            .filter(|n| nodes.contains(&n.pro_tx))
+        {
+            let Some(hash) = row.voting_key else {
+                continue;
+            };
+            let key = match row.can_vote {
+                VotingKeySource::FromPhrase { index } => {
+                    phrase_voting_key(&keys, network, index).ok()
+                }
+                VotingKeySource::Typed => self
+                    .voting
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .as_ref()
+                    .and_then(|store| store.wif(&hex(&hash)))
+                    .and_then(|wif| parse_voting_key(&wif, network).ok()),
+                VotingKeySource::No => None,
+            };
+            if let Some(key) = key.filter(|key| key.hash == hash) {
+                signers.insert(row.pro_tx.clone(), (key, row.can_vote));
+            }
+        }
+        tokio::spawn(async move {
+            let _guard = permit;
+            run_nodes(
+                nodes,
+                signers,
+                locked,
+                |node, key, attempted| {
+                    let b = &batch;
+                    async move { b.one(&node, &key, &attempted).await }
+                },
+                |node, outcome| batch.emit(node, outcome),
+            )
+            .await;
+        });
+    }
+
+    pub(in crate::real) fn recheck_pending_votes(&self) {
+        let nodes = self
+            .voting
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|s| s.pending_nodes())
+            .unwrap_or_default();
+        if !nodes.is_empty() {
+            self.read_node_votes(0, Some(nodes));
+        }
+    }
+
+    pub(in crate::real) fn read_node_votes(&self, ask: u64, selected: Option<Vec<String>>) {
+        let selected = |id: &str| selected.as_ref().is_none_or(|s| s.iter().any(|n| n == id));
+        let mut eligible: std::collections::BTreeMap<_, _> = self
+            .masternodes
+            .iter()
+            .flat_map(|(_, nodes)| nodes)
+            .filter(|node| node.can_vote != VotingKeySource::No && selected(&node.pro_tx))
+            .filter_map(|node| Some((node.pro_tx.clone(), (node.voting_key?, node.can_vote))))
+            .collect();
+        if let Some(store) = self
+            .voting
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            for (id, hash) in store.journal_voters().filter(|(id, _)| selected(id)) {
+                eligible
+                    .entry(id.to_owned())
+                    .or_insert((hash, VotingKeySource::No));
+            }
+        }
+        let nodes = eligible
+            .into_iter()
+            .map(|(node, (hash, source))| (node, hash, source))
+            .collect();
+        let chain = self.chain.clone();
+        let store = self.voting.clone();
+        let locked = self.vote_lock.subscribe();
+        let out = self.out.clone();
+        tokio::spawn(async move {
+            read_nodes(nodes, ask, locked, &out, |node, hash, source| {
+                let chain = &chain;
+                let store = &store;
+                async move {
+                    let mut votes = chain.votes_by_node(&node, &hash).await.unwrap_or_default();
+                    let pending = store
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .as_ref()
+                        .map(|s| s.pending_for_node(&node))
+                        .unwrap_or_default();
+                    for record in pending {
+                        let outcome = chain.pending_vote_outcome(&record).await;
+                        persist_result(store, &record, &outcome);
+                    }
+                    let held = store.lock().unwrap_or_else(|e| e.into_inner());
+                    let Some(open) = held.as_ref() else {
+                        return Default::default();
+                    };
+                    open.apply_to_node_votes(&node, source, &hash, &mut votes);
+                    votes
+                }
+            })
+            .await;
+        });
+    }
+
+    pub(in crate::real) async fn add_voting_key(
+        &mut self,
+        wif: &Password,
+    ) -> Result<(), VotingKeyError> {
+        if self
+            .voting
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_none()
+        {
+            return Err(VotingKeyError::Locked);
+        }
+        let hash = parse_voting_key(wif.expose(), crate::network::dash())?.hash;
+        let manager = self
+            .chain
+            .manager()
+            .await
+            .map_err(|_| VotingKeyError::ListLoading)?;
+        let rows = manager.spv().masternode_list_summaries().await;
+        let matched = rows
+            .as_ref()
+            .map(|list| list.iter().any(|row| row.voting_key_id == hash));
+        self.store_matched_voting_key(wif, hash, matched)
+    }
+
+    pub(in crate::real) fn store_matched_voting_key(
+        &mut self,
+        wif: &Password,
+        hash: [u8; 20],
+        matched: Option<bool>,
+    ) -> Result<(), VotingKeyError> {
+        match matched {
+            None => return Err(VotingKeyError::ListLoading),
+            Some(false) => return Err(VotingKeyError::NoNode),
+            Some(true) => {}
+        }
+        let mut held = self.voting.lock().unwrap_or_else(|e| e.into_inner());
+        let store = held.as_mut().ok_or(VotingKeyError::Locked)?;
+        match store.add(Zeroizing::new(wif.expose().trim().to_owned()), &hash) {
+            Ok(true) => {
+                self.masternodes = None;
+                Ok(())
+            }
+            Ok(false) => Err(VotingKeyError::AlreadyAdded),
+            Err(evolite_local::voting::VotingError::Full) => Err(VotingKeyError::TooMany),
+            Err(_) => Err(VotingKeyError::Storage),
+        }
+    }
+
+    pub(in crate::real) fn remove_voting_key(
+        &mut self,
+        address: &str,
+    ) -> Result<(), VotingKeyError> {
+        let mut held = self.voting.lock().unwrap_or_else(|e| e.into_inner());
+        let store = held.as_mut().ok_or(VotingKeyError::Locked)?;
+        let hash = store.list().into_iter().map(|(hash, _)| hash).find(|hash| {
+            decode_hash(hash).is_some_and(|h| address_of(h, crate::network::dash()) == address)
+        });
+        if let Some(hash) = hash {
+            store.remove(&hash).map_err(|_| VotingKeyError::Storage)?;
+            self.masternodes = None;
+        }
+        Ok(())
+    }
+
+    pub(in crate::real) fn typed_voting_hashes(&self) -> HashSet<[u8; 20]> {
+        self.voting
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|store| {
+                store
+                    .list()
+                    .into_iter()
+                    .filter_map(|(hash, _)| decode_hash(&hash))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub(in crate::real) fn voting_rows(&self, nodes: &[Masternode]) -> Vec<VotingKeyRow> {
+        let mut rows: Vec<_> = self
+            .typed_voting_hashes()
+            .into_iter()
+            .map(|hash| VotingKeyRow {
+                address: address_of(hash, crate::network::dash()),
+                nodes: self.voting_list_loaded.then(|| {
+                    u16::try_from(nodes.iter().filter(|n| n.voting_key == Some(hash)).count())
+                        .unwrap_or(u16::MAX)
+                }),
+            })
+            .collect();
+        rows.sort_by(|a, b| a.address.cmp(&b.address));
+        rows
+    }
+}
+
+fn decode_hash(text: &str) -> Option<[u8; 20]> {
+    if text.len() != 40 || !text.is_ascii() {
+        return None;
+    }
+    let mut hash = [0; 20];
+    for (i, byte) in hash.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).ok()?;
+    }
+    Some(hash)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn three_voting_nodes_read_four_names_in_three_streams() {
+        let (_hold, lock) = watch::channel(());
+        let (out, events) = std::sync::mpsc::channel();
+        let calls = std::cell::Cell::new(0);
+        let nodes = (0..3)
+            .map(|i| (format!("node{i}"), [i; 20], VotingKeySource::Typed))
+            .collect();
+        read_nodes(nodes, 1, lock, &out, |_, _, _| async {
+            calls.set(calls.get() + 1);
+            let votes = (0..4)
+                .map(|i| (format!("name{i}"), (Choice::Lock, 1)))
+                .collect();
+            evolite_api::voting::VotesByNode {
+                votes,
+                read: true,
+                allowed: 3,
+                ..Default::default()
+            }
+        })
+        .await;
+        assert_eq!(calls.get(), 3);
+        let results: Vec<_> = events.try_iter().collect();
+        assert_eq!(results.len(), 3);
+        for (i, event) in results.into_iter().enumerate() {
+            let Event::NodeVotesRead {
+                read, total, votes, ..
+            } = event
+            else {
+                panic!("expected node read")
+            };
+            assert_eq!((read, total, votes.votes.len()), (i + 1, 3, 4));
+        }
+    }
+
+    #[tokio::test]
+    async fn lock_during_a_vote_preserves_sent_and_stops_the_remaining_nodes() {
+        let (lock, locked) = watch::channel(());
+        let nodes: Vec<String> = ["first", "second", "third"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let keys = nodes.iter().map(|n| (n.clone(), ())).collect();
+        let mut results = Vec::new();
+        run_nodes(
+            nodes,
+            keys,
+            locked,
+            |node, _, attempted| {
+                let lock = &lock;
+                async move {
+                    if node == "first" {
+                        return Outcome::Counted;
+                    }
+                    assert_eq!(node, "second");
+                    attempted.store(true, Ordering::SeqCst);
+                    lock.send_replace(());
+                    std::future::pending().await
+                }
+            },
+            |_, outcome| results.push(outcome),
+        )
+        .await;
+        assert_eq!(
+            results,
+            [
+                Outcome::Counted,
+                Outcome::Unclear,
+                Outcome::NotSent(NotSent::Locked)
+            ]
+        );
+    }
+}

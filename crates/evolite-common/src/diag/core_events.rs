@@ -31,6 +31,12 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::SetLargeSpend { .. } => "set_large_spend",
         Command::ReadAppBudgets { .. } => "read_app_budgets",
         Command::ForgetApp { .. } => "forget_app",
+        Command::Vote { .. } => "vote",
+        Command::ReadVotingContests { .. } => "read_voting_contests",
+        Command::ReadNodeVotes { .. } => "read_node_votes",
+        Command::AddVotingKey { .. } => "add_voting_key",
+        Command::RemoveVotingKey { .. } => "remove_voting_key",
+        Command::ReadContenderLink { .. } => "read_contender_link",
         Command::CheckName { .. } => "check_name",
         Command::HideNameRequest { .. } => "hide_name_request",
         Command::CloseNameNotice { .. } => "close_name_notice",
@@ -255,6 +261,35 @@ pub fn answer(event: &Event) -> Option<Record> {
         Event::BackupRestored(r) => ("backup_restored", backup_outcome(r)),
         Event::IdentityKeyRevealed(r) => ("identity_key_revealed", outcome(r)),
         Event::Sent { result: r, .. } => ("sent", outcome(r)),
+        Event::VoteOutcome { outcome, .. } => (
+            "vote_outcome",
+            match outcome {
+                evolite_api::voting::Outcome::Counted => "counted",
+                evolite_api::voting::Outcome::Unclear => "unclear",
+                evolite_api::voting::Outcome::NotSent(_) => "not_sent",
+                evolite_api::voting::Outcome::Rejected { .. } => "rejected",
+            },
+        ),
+        Event::VotingContestsRead { partial, .. } => {
+            ("voting_contests", if *partial { "partial" } else { "read" })
+        }
+        Event::NodeVotesRead { votes, .. } => {
+            ("node_votes", if votes.read { "read" } else { "unread" })
+        }
+        Event::VotingKeyChanged(result) => (
+            "voting_key_changed",
+            if result.is_ok() { "ok" } else { "refused" },
+        ),
+        Event::ContenderLinkRead { link, .. } => (
+            "contender_link_read",
+            match link {
+                evolite_api::ContenderLink::Some(_) => "present",
+                evolite_api::ContenderLink::None | evolite_api::ContenderLink::NoContract => {
+                    "absent"
+                }
+                _ => "unread",
+            },
+        ),
         Event::NameChecked { result, .. } => ("name_checked", outcome(result)),
         // How it ended only: no label, no identity.
         Event::NameContestEnded { result, .. } => (

@@ -2956,6 +2956,7 @@
   "Accepting invitations comes in a later version.": "Приймати запрошення можна буде в наступній версії.",
   "An identity from an invitation is not private: the person who invited you paid for it from their Core coins and knows which identity it is.": "Ідентичність за запрошенням не приватна: той, хто запросив, оплатив її зі своїх монет Core і знає, яка це ідентичність.",
   "Building the private proof": "Будуємо приватний доказ",
+  "In Advanced mode you can create an identity directly from Core. This is not private.": "У розширеному режимі можна створити особу прямо з Core. Це не приватно.",
   "Create from Core (not private)": "Створити з Core (не приватно)",
   "Create now": "Створити зараз",
   "Create privately": "Створити приватно",
@@ -3252,5 +3253,9 @@
   "View only: a node cannot be registered or its keys changed here.": "Лише перегляд: зареєструвати ноду чи змінити її ключі тут не можна.",
   "Waiting for the list": "Чекає на список",
   "Working": "Працює",
-  "the service address is not known": "адреса сервісу невідома"
+  "the service address is not known": "адреса сервісу невідома",
+  "This is a Dash address, not a key: a voting key is its private key (WIF)": "Це адреса Dash, а не ключ: ключ голосування — її закритий ключ (WIF)",
+  "This looks like a raw key in hex: give the voting key as WIF": "Схоже на ключ у hex: введіть ключ голосування у форматі WIF",
+  "This key is for the other Dash network": "Цей ключ — для іншої мережі Dash",
+  "This is not a private key": "Це не закритий ключ"
 }

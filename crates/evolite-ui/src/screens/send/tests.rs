@@ -1061,15 +1061,15 @@ fn the_price_on_record_is_the_one_the_send_form_shows() {
     );
 }
 
-/// Platform meters credits and has no cap, so their fee is an estimate, said so
-/// on the fee and on the total. A Core fee is known before signing and stays "at most".
 #[test]
 fn only_a_fee_known_before_signing_says_at_most() {
-    let confirm::FeeLines { label, fee, total } = confirm::fee_lines(100_000, 5_000, true);
-    assert_eq!(label, "Fee, about");
-    assert!(fee.starts_with("≈ "), "{fee}");
-    assert!(total.starts_with("≈ "), "{total}");
-    let confirm::FeeLines { label, fee, total } = confirm::fee_lines(100_000, 226, false);
+    for source in [Source::Credits, Source::PlatformAddress, Source::Pool] {
+        let confirm::FeeLines { label, fee, total } = confirm::fee_lines(100_000, 5_000, source);
+        assert_eq!(label, "Fee, about");
+        assert!(fee.starts_with("≈ "), "{fee}");
+        assert!(total.starts_with("≈ "), "{total}");
+    }
+    let confirm::FeeLines { label, fee, total } = confirm::fee_lines(100_000, 226, Source::Core);
     assert_eq!(label, "Fee, at most");
     assert!(!fee.contains('≈') && !total.contains('≈'), "{fee} {total}");
 }

@@ -2870,6 +2870,7 @@
   "Accepting invitations comes in a later version.": "Davetleri kabul etmek sonraki bir sürümde gelecek.",
   "An identity from an invitation is not private: the person who invited you paid for it from their Core coins and knows which identity it is.": "Davetle gelen kimlik gizli değildir: sizi davet eden kişi onu kendi Core coinleriyle ödedi ve hangi kimlik olduğunu bilir.",
   "Building the private proof": "Gizli kanıt oluşturuluyor",
+  "In Advanced mode you can create an identity directly from Core. This is not private.": "Gelişmiş modda doğrudan Core üzerinden kimlik oluşturabilirsiniz. Bu işlem gizli değildir.",
   "Create from Core (not private)": "Core'dan oluştur (gizli değil)",
   "Create now": "Şimdi oluştur",
   "Create privately": "Gizli oluştur",
@@ -3154,5 +3155,9 @@
   "View only: a node cannot be registered or its keys changed here.": "Yalnızca görüntüleme: burada node kaydedilemez, anahtarları da değiştirilemez.",
   "Waiting for the list": "Liste bekleniyor",
   "Working": "Çalışıyor",
-  "the service address is not known": "hizmet adresi bilinmiyor"
+  "the service address is not known": "hizmet adresi bilinmiyor",
+  "This is a Dash address, not a key: a voting key is its private key (WIF)": "Bu bir Dash adresi, anahtar değil: oy anahtarı onun özel anahtarıdır (WIF)",
+  "This looks like a raw key in hex: give the voting key as WIF": "Hex biçiminde ham bir anahtara benziyor: oy anahtarını WIF olarak girin",
+  "This key is for the other Dash network": "Bu anahtar diğer Dash ağı için",
+  "This is not a private key": "Bu bir özel anahtar değil"
 }

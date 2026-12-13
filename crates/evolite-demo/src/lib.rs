@@ -44,6 +44,14 @@ pub const UNCLEAR_UNITS: u64 = 13;
 pub const DEMO_KEY_WIF: &str = "cMahea7zqjxrtgAbB7LSGbcQUr1uX1ojuat9jZodMN87JcbXMTcA";
 pub const DEMO_KEY_HEX: &str = "0000000000000000000000000000000000000000000000000000000000000001";
 
+fn demo_node_votes() -> voting::VotesByNode {
+    voting::VotesByNode {
+        read: true,
+        allowed: 5,
+        ..Default::default()
+    }
+}
+
 /// A password the demo takes as wrong for a spend: empty, or [`WRONG_PASSWORD`].
 fn refused(password: &Password) -> bool {
     password.expose().is_empty() || password.expose() == WRONG_PASSWORD
@@ -142,6 +150,7 @@ struct Mock {
     /// When the staged "Find my tokens" started.
     tokens_started: Option<Instant>,
     next_request: u64,
+    demo_votes: HashMap<String, voting::VotesByNode>,
     /// The last App Connect v2 request shown, to approve.
     asked_v2: Option<(u64, AppRequestKind)>,
     /// The pictures of the wallet's NFTs, by key ([`Nft::art`]).
@@ -526,6 +535,204 @@ impl Mock {
                     ask: None,
                 }
             }
+            Command::Vote {
+                ask,
+                choice,
+                contest,
+                nodes,
+                last_ok,
+                password,
+            } => {
+                let label = evolite_common::dpns::normalized(&contest.to_lowercase());
+                for node in nodes {
+                    let result = (|| {
+                        let wallet = self
+                            .snapshot
+                            .wallet
+                            .as_ref()
+                            .ok_or(voting::NotSent::Locked)?;
+                        if refused(&password) {
+                            return Err(voting::NotSent::Password(CoreError::WrongPassword));
+                        }
+                        let row = wallet
+                            .masternodes
+                            .iter()
+                            .find(|row| row.pro_tx == node)
+                            .ok_or(voting::NotSent::MissingNode)?;
+                        if label != "a11ce"
+                            || matches!(&choice, voting::Choice::For(id) if id != demo::LAB_IDENTITY)
+                        {
+                            return Err(voting::NotSent::InvalidChoice);
+                        }
+                        let votes = self
+                            .demo_votes
+                            .entry(node.clone())
+                            .or_insert_with(demo_node_votes);
+                        votes.has_key = row.can_vote != VotingKeySource::No;
+                        let current = votes.for_contest(&label, false);
+                        match current.ready_for(&choice) {
+                            voting::Readiness::Ready => {}
+                            voting::Readiness::Last if last_ok => {}
+                            voting::Readiness::Last => {
+                                return Err(voting::NotSent::LastConfirmation);
+                            }
+                            why => return Err(voting::NotSent::Readiness(why)),
+                        }
+                        votes
+                            .votes
+                            .insert(label.clone(), (choice.clone(), current.used + 1));
+                        Ok(())
+                    })();
+                    let _ = out.send(Event::VoteOutcome {
+                        ask,
+                        node,
+                        outcome: result
+                            .map_or_else(voting::Outcome::NotSent, |_| voting::Outcome::Counted),
+                    });
+                }
+                return false;
+            }
+            Command::ReadVotingContests { ask } => {
+                let mut contest = voting::Contest {
+                    normalized: "a11ce".into(),
+                    contenders: vec![voting::Contender {
+                        identity: demo::LAB_IDENTITY.into(),
+                        label: "Alice".into(),
+                        votes: 0,
+                    }],
+                    locked: 0,
+                    abstained: 0,
+                };
+                for node in self.snapshot.wallet.iter().flat_map(|w| &w.masternodes) {
+                    if let Some((choice, _)) = self
+                        .demo_votes
+                        .get(&node.pro_tx)
+                        .and_then(|v| v.votes.get("a11ce"))
+                    {
+                        let weight = if node.kind == MasternodeKind::Evonode {
+                            4
+                        } else {
+                            1
+                        };
+                        match choice {
+                            voting::Choice::For(_) => contest.contenders[0].votes += weight,
+                            voting::Choice::Lock => contest.locked += weight,
+                            voting::Choice::Abstain => contest.abstained += weight,
+                        }
+                    }
+                }
+                Event::VotingContestsRead {
+                    ask,
+                    contests: vec![contest],
+                    partial: false,
+                }
+            }
+            Command::ReadNodeVotes { ask, nodes } => {
+                let selected: Vec<_> = self
+                    .snapshot
+                    .wallet
+                    .iter()
+                    .flat_map(|w| &w.masternodes)
+                    .filter(|n| {
+                        (n.can_vote != VotingKeySource::No
+                            || self.demo_votes.contains_key(&n.pro_tx))
+                            && nodes.as_ref().is_none_or(|s| s.contains(&n.pro_tx))
+                    })
+                    .collect();
+                let total = selected.len();
+                if total > 0 {
+                    for (i, node) in selected.into_iter().enumerate() {
+                        let mut votes = self
+                            .demo_votes
+                            .get(&node.pro_tx)
+                            .cloned()
+                            .unwrap_or_else(demo_node_votes);
+                        votes.has_key = node.can_vote != VotingKeySource::No;
+                        let _ = out.send(Event::NodeVotesRead {
+                            ask,
+                            node: Some(node.pro_tx.clone()),
+                            votes,
+                            read: i + 1,
+                            total,
+                        });
+                    }
+                    return false;
+                }
+                Event::NodeVotesRead {
+                    ask,
+                    node: None,
+                    votes: Default::default(),
+                    read: 0,
+                    total,
+                }
+            }
+            Command::AddVotingKey { wif } => {
+                let result =
+                    (|| {
+                        let wallet = self
+                            .snapshot
+                            .wallet
+                            .as_mut()
+                            .ok_or(VotingKeyError::Locked)?;
+                        let (address, hash) = evolite_common::voting_key::typed_address(
+                            wif.expose(),
+                            self.snapshot.network,
+                        )?;
+                        let matching = wallet
+                            .masternodes
+                            .iter()
+                            .filter(|n| n.voting_key == Some(hash))
+                            .count();
+                        if matching == 0 {
+                            return Err(VotingKeyError::NoNode);
+                        }
+                        if wallet.voting_keys.iter().any(|row| row.address == address) {
+                            return Err(VotingKeyError::AlreadyAdded);
+                        }
+                        if wallet.voting_keys.len() >= 100 {
+                            return Err(VotingKeyError::TooMany);
+                        }
+                        wallet.voting_keys.push(VotingKeyRow {
+                            address,
+                            nodes: Some(u16::try_from(matching).unwrap_or(u16::MAX)),
+                        });
+                        for node in wallet.masternodes.iter_mut().filter(|n| {
+                            n.voting_key == Some(hash) && n.can_vote == VotingKeySource::No
+                        }) {
+                            node.can_vote = VotingKeySource::Typed;
+                        }
+                        Ok(())
+                    })();
+                changed = result.is_ok();
+                Event::VotingKeyChanged(result)
+            }
+            Command::RemoveVotingKey { address } => {
+                let result = self
+                    .snapshot
+                    .wallet
+                    .as_mut()
+                    .ok_or(VotingKeyError::Locked)
+                    .map(|w| {
+                        w.voting_keys.retain(|row| row.address != address);
+                        for node in &mut w.masternodes {
+                            if node.can_vote == VotingKeySource::Typed
+                                && node.voting_key.is_some_and(|hash| {
+                                    evolite_common::voting_key::address(hash, self.snapshot.network)
+                                        == address
+                                })
+                            {
+                                node.can_vote = VotingKeySource::No;
+                            }
+                        }
+                    });
+                changed = result.is_ok();
+                Event::VotingKeyChanged(result)
+            }
+            Command::ReadContenderLink { ask, owner, .. } => Event::ContenderLinkRead {
+                ask,
+                owner,
+                link: ContenderLink::None,
+            },
             Command::CheckName { label } => Event::NameChecked {
                 result: check_name(&label),
                 label,
@@ -728,7 +935,14 @@ impl Mock {
                     glb: model.image.starts_with(b"glTF"),
                     can_fit: raster && stored > room,
                 };
-                let refusal = (stored > room).then_some(SeriesRefusal::ImageTooBig(stored));
+                let invalid_supply = model.supply == 0 || mint > model.supply;
+                let refusal = if invalid_supply {
+                    Some(SeriesRefusal::Supply)
+                } else {
+                    (stored > room).then_some(SeriesRefusal::ImageTooBig(stored))
+                };
+                // A refused quantity must not allocate serials or add copy fees.
+                let mint = if invalid_supply { 0 } else { mint };
                 Event::ModelPlanned {
                     result: Ok(SeriesPlan {
                         serials: (1..=mint).collect(),
@@ -2864,6 +3078,7 @@ pub fn run(
         shield_what: ("shield", DoneWhat::Shield),
         tokens_started: None,
         next_request: 0,
+        demo_votes: HashMap::new(),
         asked_v2: None,
         gallery: demo_art(),
         artist: Some(Artist::start(out.clone(), wake.clone(), art)),
@@ -2939,6 +3154,7 @@ mod tests {
             shield_what: ("shield", DoneWhat::Shield),
             tokens_started: None,
             next_request: 0,
+            demo_votes: HashMap::new(),
             asked_v2: None,
             gallery: demo_art(),
             artist: None,

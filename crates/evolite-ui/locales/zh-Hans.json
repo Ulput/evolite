@@ -2827,6 +2827,7 @@
   "Accepting invitations comes in a later version.": "接受邀请将在以后的版本中提供。",
   "An identity from an invitation is not private: the person who invited you paid for it from their Core coins and knows which identity it is.": "通过邀请获得的身份不是私密的：邀请你的人用自己的 Core 币支付了费用，并且知道是哪个身份。",
   "Building the private proof": "正在构建私密证明",
+  "In Advanced mode you can create an identity directly from Core. This is not private.": "在高级模式下，你可以直接从 Core 创建身份。此操作不具备隐私保护。",
   "Create from Core (not private)": "从 Core 创建（非私密）",
   "Create now": "立即创建",
   "Create privately": "私密创建",
@@ -3105,5 +3106,9 @@
   "View only: a node cannot be registered or its keys changed here.": "仅供查看：这里不能注册节点，也不能更改其密钥。",
   "Waiting for the list": "等待列表",
   "Working": "工作中",
-  "the service address is not known": "服务地址未知"
+  "the service address is not known": "服务地址未知",
+  "This is a Dash address, not a key: a voting key is its private key (WIF)": "这是 Dash 地址，不是密钥：投票密钥是它的私钥（WIF）",
+  "This looks like a raw key in hex: give the voting key as WIF": "这看起来是十六进制的原始密钥：请以 WIF 格式输入投票密钥",
+  "This key is for the other Dash network": "此密钥属于另一个 Dash 网络",
+  "This is not a private key": "这不是私钥"
 }

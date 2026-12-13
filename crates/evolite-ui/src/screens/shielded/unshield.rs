@@ -33,13 +33,11 @@ pub(super) fn unshield_summary(
     left_text: &str,
 ) {
     let p = a.p;
-    // The pool's fee is promised at most, as the top-up from the pool says it: the network took
-    // 0.00114359 of a declared 0.0011436, whichever way out.
     kv_mono(
         ui,
         &p,
         tr!("Platform fee"),
-        &format!(tr!("up to ≈ {}"), crate::format::amount(fee)),
+        &amount_as(fee, Precision::About),
     );
     // The app's one «Hide amounts», at the one balance shown.
     crate::components::kv_row_eye(

@@ -3042,6 +3042,7 @@
   "Accepting invitations comes in a later version.": "قبول الدعوات سيأتي في إصدار لاحق.",
   "An identity from an invitation is not private: the person who invited you paid for it from their Core coins and knows which identity it is.": "الهوية التي تأتي بدعوة ليست خاصة: من دعاك دفع ثمنها من عملات Core الخاصة به ويعرف أي هوية هي.",
   "Building the private proof": "جارٍ إنشاء الإثبات الخاص",
+  "In Advanced mode you can create an identity directly from Core. This is not private.": "في الوضع المتقدم، يمكنك إنشاء هوية مباشرة من Core. هذه العملية ليست خاصة.",
   "Create from Core (not private)": "الإنشاء من Core (غير خاص)",
   "Create now": "أنشئ الآن",
   "Create privately": "إنشاء خاص",
@@ -3350,5 +3351,9 @@
   "View only: a node cannot be registered or its keys changed here.": "للعرض فقط: لا يمكن هنا تسجيل عقدة ولا تغيير مفاتيحها.",
   "Waiting for the list": "بانتظار القائمة",
   "Working": "تعمل",
-  "the service address is not known": "عنوان الخدمة غير معروف"
+  "the service address is not known": "عنوان الخدمة غير معروف",
+  "This is a Dash address, not a key: a voting key is its private key (WIF)": "هذا عنوان Dash وليس مفتاحًا: مفتاح التصويت هو مفتاحه الخاص (WIF)",
+  "This looks like a raw key in hex: give the voting key as WIF": "يبدو هذا مفتاحًا خامًا بصيغة hex: أدخل مفتاح التصويت بصيغة WIF",
+  "This key is for the other Dash network": "هذا المفتاح لشبكة Dash الأخرى",
+  "This is not a private key": "هذا ليس مفتاحًا خاصًا"
 }

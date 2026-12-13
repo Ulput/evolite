@@ -2827,6 +2827,7 @@
   "Accepting invitations comes in a later version.": "Nhận lời mời sẽ có ở phiên bản sau.",
   "An identity from an invitation is not private: the person who invited you paid for it from their Core coins and knows which identity it is.": "Danh tính từ lời mời không riêng tư: người mời bạn đã trả bằng coin Core của họ và biết đó là danh tính nào.",
   "Building the private proof": "Đang tạo bằng chứng riêng tư",
+  "In Advanced mode you can create an identity directly from Core. This is not private.": "Ở chế độ nâng cao, bạn có thể tạo danh tính trực tiếp từ Core. Thao tác này không riêng tư.",
   "Create from Core (not private)": "Tạo từ Core (không riêng tư)",
   "Create now": "Tạo ngay",
   "Create privately": "Tạo riêng tư",
@@ -3105,5 +3106,9 @@
   "View only: a node cannot be registered or its keys changed here.": "Chỉ xem: ở đây không thể đăng ký node hay đổi khóa của node.",
   "Waiting for the list": "Đang chờ danh sách",
   "Working": "Đang hoạt động",
-  "the service address is not known": "không rõ địa chỉ dịch vụ"
+  "the service address is not known": "không rõ địa chỉ dịch vụ",
+  "This is a Dash address, not a key: a voting key is its private key (WIF)": "Đây là địa chỉ Dash, không phải khóa: khóa bỏ phiếu là khóa riêng của nó (WIF)",
+  "This looks like a raw key in hex: give the voting key as WIF": "Có vẻ là khóa thô dạng hex: hãy nhập khóa bỏ phiếu ở dạng WIF",
+  "This key is for the other Dash network": "Khóa này thuộc mạng Dash còn lại",
+  "This is not a private key": "Đây không phải là khóa riêng"
 }

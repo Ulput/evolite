@@ -860,15 +860,14 @@ fn fee_label(v: &FormView) -> &'static str {
     }
 }
 
-/// The fee: from the credits and the Platform addresses an estimate, «≈», as Platform meters
-/// them.
+/// Use the same fee precision as the last look.
 fn fee_value(v: &FormView) -> String {
     // Nothing to pay for a payment that cannot be made (R-1а).
     if v.address_foreign_name || v.pool_to_name {
         return "—".into();
     }
     let fee = crate::format::amount(v.source.fee);
-    if matches!(v.source.source, Source::Credits | Source::PlatformAddress) {
+    if super::confirm::estimated_fee(v.source.source) {
         format!("≈ {fee}")
     } else {
         fee
@@ -1319,16 +1318,13 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
             {
                 small_right(ui, p, &line);
             }
-            // Platform meters credits and address payments: an estimate there, as in the last look
-            // (the QA pass of 2026-11-10).
-            let about = matches!(source.source, Source::Credits | Source::PlatformAddress);
             let (fee, about, left) = match fund {
                 Some(plan) => (
                     Some(plan.on_top + plan.core_fee),
                     true,
                     Some(source.duffs - plan.total),
                 ),
-                None => (fee, about, left),
+                None => (fee, super::confirm::estimated_fee(source.source), left),
             };
             let fee_text = match fee {
                 Some(fee) if about => amount_as(fee, Precision::About),
@@ -1376,7 +1372,14 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
                 ui,
                 p,
                 tr!("Left"),
-                &left.map_or("—".into(), crate::format::balance),
+                &left.map_or("—".into(), |d| {
+                    let balance = crate::format::balance(d);
+                    if source.source == Source::Pool {
+                        format!("≈ {balance}")
+                    } else {
+                        balance
+                    }
+                }),
                 value,
             );
             if let Some(note) = &summary_note {

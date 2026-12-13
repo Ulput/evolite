@@ -2827,6 +2827,7 @@
   "Accepting invitations comes in a later version.": "招待の受け取りは今後のバージョンで対応します。",
   "An identity from an invitation is not private: the person who invited you paid for it from their Core coins and knows which identity it is.": "招待によるアイデンティティはプライベートではありません：招待した人が自分の Core のコインで支払い、どのアイデンティティかを知っています。",
   "Building the private proof": "プライベート証明を作成中",
+  "In Advanced mode you can create an identity directly from Core. This is not private.": "詳細モードでは Core から直接 ID を作成できます。この操作は非公開ではありません。",
   "Create from Core (not private)": "Core から作成（プライベートではない）",
   "Create now": "今すぐ作成",
   "Create privately": "プライベートに作成",
@@ -3105,5 +3106,9 @@
   "View only: a node cannot be registered or its keys changed here.": "表示のみ：ここではノードの登録もキーの変更もできません。",
   "Waiting for the list": "リスト待ち",
   "Working": "稼働中",
-  "the service address is not known": "サービスのアドレスは不明です"
+  "the service address is not known": "サービスのアドレスは不明です",
+  "This is a Dash address, not a key: a voting key is its private key (WIF)": "これは Dash アドレスで、鍵ではありません：投票鍵はその秘密鍵（WIF）です",
+  "This looks like a raw key in hex: give the voting key as WIF": "16 進の生の鍵のようです：投票鍵を WIF 形式で入力してください",
+  "This key is for the other Dash network": "この鍵はもう一方の Dash ネットワーク用です",
+  "This is not a private key": "これは秘密鍵ではありません"
 }

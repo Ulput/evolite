@@ -345,3 +345,104 @@ fn an_old_price_now_dearer_stops_and_says_so() {
         "a knowing click"
     );
 }
+
+#[test]
+fn the_send_token_card_moves_a_large_balance_below_a_long_name() {
+    let (_turn, mut kit) = demo_app("tokens-send", "en");
+    kit.set_size(egui::vec2(800.0, 600.0));
+    let name = "Long token name for a seasonal roasted coffee subscription membership";
+    let amount = u64::MAX;
+    with_row(&mut kit, "the long token name and balance", |row| {
+        row.info.names = vec![("en".to_owned(), name.to_owned())];
+        row.info.decimals = 0;
+        row.balance = Some(amount);
+    });
+    let dialog = crate::components::dialog_seen(&kit.ctx).expect("token send dialog");
+    let name_rect = token_card_text(&kit, name);
+    let available = token_card_text(&kit, "available");
+    let amount_rect = token_card_text(&kit, &crate::screens::tokens::state::held_amount(amount, 0));
+    for rect in [name_rect, available, amount_rect] {
+        assert!(
+            dialog.rect.contains_rect(rect),
+            "{rect:?} outside {:?}",
+            dialog.rect
+        );
+    }
+    assert!(
+        available.top() >= name_rect.bottom(),
+        "{name_rect:?} and {available:?}"
+    );
+    assert!(
+        amount_rect.left() >= available.right(),
+        "{available:?} and {amount_rect:?}"
+    );
+    assert!((available.center().y - amount_rect.center().y).abs() <= 2.0);
+}
+
+fn token_card_text(kit: &Kit, text: &str) -> egui::Rect {
+    token_card_label(kit, text, |s| s == text)
+}
+
+fn token_card_label(kit: &Kit, text: &str, matches: impl Fn(&str) -> bool) -> egui::Rect {
+    let dialog = crate::components::dialog_seen(&kit.ctx).expect("token send dialog");
+    kit.query_all_by(|n| {
+        n.value().as_deref().is_some_and(&matches) || n.label().as_deref().is_some_and(&matches)
+    })
+    .find(|node| {
+        let mut parent = node.accesskit_node().parent();
+        while let Some(ancestor) = parent {
+            if dialog.nodes.contains(&ancestor.locate().0.0) {
+                return true;
+            }
+            parent = ancestor.parent();
+        }
+        false
+    })
+    .unwrap_or_else(|| panic!("missing card text: {text}"))
+    .rect()
+}
+
+#[test]
+fn the_send_token_card_keeps_an_issuer_name_that_matches_a_ui_word() {
+    let (_turn, mut kit) = demo_app("tokens-send", "ru");
+    kit.set_size(egui::vec2(800.0, 600.0));
+    with_row(&mut kit, "the issuer's token name", |row| {
+        row.info.names = vec![("en".to_owned(), "Send".to_owned())];
+    });
+    let _ = token_card_text(&kit, "Send");
+}
+
+#[test]
+fn the_send_token_card_keeps_the_full_id_below_the_balance() {
+    for lang in ["ru", "en", "ar"] {
+        let (_turn, mut kit) = demo_app("tokens-send", lang);
+        kit.set_size(egui::vec2(800.0, 600.0));
+        kit.run_steps(4);
+        let wallet = kit
+            .state()
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.wallet.as_ref())
+            .expect("demo wallet");
+        let row = wallet
+            .tokens
+            .rows
+            .iter()
+            .find(|row| row.offer.is_some())
+            .expect("demo token");
+        let token_id = row.info.token_id.as_str();
+        let id = token_card_label(&kit, token_id, |s| s.contains(token_id));
+        let available = token_card_text(&kit, &crate::i18n::t("available"));
+        let balance = token_card_text(
+            &kit,
+            &crate::screens::tokens::state::held_amount(
+                row.balance.expect("demo balance"),
+                row.info.decimals,
+            ),
+        );
+        assert!(
+            id.top() >= available.bottom().max(balance.bottom()),
+            "{lang}: {id:?} overlaps {available:?} or {balance:?}"
+        );
+    }
+}
