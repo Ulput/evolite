@@ -314,7 +314,8 @@ fn short_pool_shows_the_way_to_advanced_settings_without_switching_modes() {
         has_words(k, "directly from Core. This is not private.")
     });
     assert!(!has_text(&kit, "Create from Core (not private)"));
-    kit.get_by_label("Change the mode").click();
+    kit.get_by_role_and_label(Role::Button, "Change the mode")
+        .click();
     show_wallet_edited(&mut kit, 6, "mode settings", short, |k| {
         k.state().screen == Screen::Settings && has_text(k, "Advanced mode")
     });
