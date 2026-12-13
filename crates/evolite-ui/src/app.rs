@@ -48,6 +48,7 @@ macro_rules! screen_states {
             &mut $app.identity,
             &mut $app.pool,
             &mut $app.collection,
+            &mut $app.masternode_registration,
             &mut $app.contacts,
             &mut $app.create_identity,
             &mut $app.requests,
@@ -106,6 +107,7 @@ pub struct App {
     pool: screens::shielded::PoolState,
     requests: screens::app_requests::AppRequests,
     collection: screens::collection::CollectionState,
+    pub(crate) masternode_registration: screens::masternodes::registration::Registration,
     /// The tokens screen, its dialogs and their answers.
     tokens: screens::tokens::TokensState,
     /// The Workshop's pages (W1–W4) and the new collection's form.
@@ -430,6 +432,7 @@ impl App {
             contacts: Default::default(),
             pool: Default::default(),
             collection: Default::default(),
+            masternode_registration: Default::default(),
             tokens: Default::default(),
             workshop: Default::default(),
             settings: screens::settings::SettingsState::new(launch.dark, Section::Network, false),

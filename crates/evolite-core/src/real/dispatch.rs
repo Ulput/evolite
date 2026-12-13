@@ -739,6 +739,10 @@ impl Real {
                     },
                 }
             }
+            Command::ListRegistrationCollateral { ask, kind } => Event::RegistrationCollateral {
+                ask,
+                result: self.registration_collateral(kind).await,
+            },
             Command::ListCoins { ask } => Event::Coins {
                 ask,
                 result: self.list_coins().await,

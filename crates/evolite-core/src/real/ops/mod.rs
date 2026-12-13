@@ -31,6 +31,7 @@ pub(super) mod pool;
 pub(super) mod pool_identity;
 pub(super) mod pool_payouts;
 mod rebroadcast;
+mod registration;
 pub(in crate::real) mod resend;
 pub(super) mod series;
 pub(super) mod series_ops;

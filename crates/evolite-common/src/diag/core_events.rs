@@ -50,6 +50,7 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::RevealIdentityKey { .. } => "reveal_identity_key",
         Command::HideRequest { .. } => "hide_request",
         Command::PreviewPayment { .. } => "preview_payment",
+        Command::ListRegistrationCollateral { .. } => "list_registration_collateral",
         Command::ListCoins { .. } => "list_coins",
         // Amount and address stay out.
         Command::PreviewMixed { .. } => "preview_mixed",
@@ -304,6 +305,9 @@ pub fn answer(event: &Event) -> Option<Record> {
         Event::AppRequest { request, .. } => ("app_request", outcome(request)),
         Event::PaymentPreview { result, .. } => ("payment_preview", outcome(result)),
         // What the coins are stays out: no outpoint, address or amount.
+        Event::RegistrationCollateral { result, .. } => {
+            ("registration_collateral", outcome(result))
+        }
         Event::Coins { result, .. } => ("coins", outcome(result)),
         // Neither the fee nor the excess nor the coins: only how it ended.
         Event::MixedPreview { result, .. } => ("mixed_preview", outcome(result)),

@@ -2973,6 +2973,11 @@ pub enum Command {
     PreviewPayment {
         to: String,
     },
+    /// Inspect this wallet's confirmed registration collateral without reserving or spending it.
+    ListRegistrationCollateral {
+        ask: u64,
+        kind: MasternodeKind,
+    },
     /// The open wallet's Core coins for «Coins» on Send: read from the wallet, no
     /// network (R-14). Answered with [`Event::Coins`] carrying the same `ask`: the form keeps
     /// only the answer to its last ask (a wallet switch, a lock, a dialog opened again).
@@ -3967,6 +3972,11 @@ pub enum Event {
     PaymentPreview {
         to: String,
         result: Result<String, CoreError>,
+    },
+    /// Confirmed free collateral in this wallet, read locally for the registration dialog.
+    RegistrationCollateral {
+        ask: u64,
+        result: Result<Vec<String>, CoreError>,
     },
     /// The answer to `ListCoins`: the coins a Core payment may be made of.
     Coins {

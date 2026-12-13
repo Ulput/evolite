@@ -356,6 +356,40 @@ impl Mock {
                 Event::PaymentPreview { to, result }
             }
             // The example's coins in every state: without a wallet, none.
+            Command::ListRegistrationCollateral { ask, kind } => Event::RegistrationCollateral {
+                ask,
+                result: self
+                    .snapshot
+                    .wallet
+                    .as_ref()
+                    .map(|wallet| {
+                        let mut coins = demo::demo_coins(now());
+                        if self
+                            .scenario
+                            .state
+                            .contains(&scenario::State::CollateralCoins)
+                        {
+                            coins.extend(scenario::collateral_coins(now()));
+                        }
+                        let amount = match kind {
+                            MasternodeKind::Regular => 100_000_000_000,
+                            MasternodeKind::Evonode => 400_000_000_000,
+                        };
+                        coins
+                            .into_iter()
+                            .filter(|coin| {
+                                coin.value == amount
+                                    && coin.state == CoinState::Final
+                                    && !wallet.masternodes.iter().any(|node| {
+                                        node.status != MasternodeStatus::Retired
+                                            && node.collateral.as_deref() == Some(&coin.outpoint)
+                                    })
+                            })
+                            .map(|coin| coin.outpoint)
+                            .collect()
+                    })
+                    .ok_or(CoreError::NotSynced),
+            },
             Command::ListCoins { ask } => Event::Coins {
                 ask,
                 result: match &self.snapshot.wallet {

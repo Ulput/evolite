@@ -188,6 +188,18 @@ fn registration_rechecks_the_current_wallet_outputs_when_building_the_payload() 
     };
     let none = BTreeSet::new();
     assert_eq!(
+        super::super::available_outpoints(&wallet, kind, 11, &none),
+        vec![outpoint.to_string()]
+    );
+    assert!(super::super::available_outpoints(&wallet, kind, 0, &none).is_empty());
+    assert!(
+        super::super::available_outpoints(&wallet, MasternodeKind::Evonode, 11, &none).is_empty()
+    );
+    assert!(
+        super::super::available_outpoints(&wallet, kind, 11, &BTreeSet::from([outpoint]))
+            .is_empty()
+    );
+    assert_eq!(
         build(&wallet, 11, &none).unwrap().collateral_outpoint,
         outpoint
     );

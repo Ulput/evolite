@@ -42,6 +42,49 @@ pub enum CollateralError {
     Unconfirmed,
 }
 
+pub(crate) fn available_outpoints(
+    wallet: &ManagedWalletInfo,
+    kind: MasternodeKind,
+    tip: u32,
+    claimed: &BTreeSet<OutPoint>,
+) -> Vec<String> {
+    use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
+    if wallet.network() != key_wallet::Network::Testnet {
+        return Vec::new();
+    }
+    let funding = wallet.accounts().all_funding_accounts();
+    let mut available = Vec::new();
+    for coin in coins_once(wallet) {
+        if coin.value() != collateral_amount(kind)
+            || !coin.txout.script_pubkey.is_p2pkh()
+            || !funding.iter().any(|a| {
+                a.keys()
+                    .managed_account_type()
+                    .all_addresses()
+                    .iter()
+                    .any(|address| address.script_pubkey() == coin.txout.script_pubkey)
+            })
+            || !coin.is_mature(tip)
+            || coin.is_locked
+            || !coin.is_confirmed
+            || coin.height == 0
+            || coin.height > tip
+            || wallet
+                .observed_spent_outpoints()
+                .contains_key(&coin.outpoint)
+            || claimed.contains(&coin.outpoint)
+        {
+            continue;
+        }
+        available.push(coin.outpoint);
+    }
+    available.sort_unstable();
+    available
+        .into_iter()
+        .map(|outpoint| outpoint.to_string())
+        .collect()
+}
+
 impl PreparedCollateral {
     /// Locate the exact payment to the fresh wallet address in the signed funding transaction.
     fn from_payment(

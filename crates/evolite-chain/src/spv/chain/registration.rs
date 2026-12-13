@@ -31,6 +31,31 @@ pub(super) async fn write_pool_snapshot(
 }
 
 impl Chain {
+    /// Read the wallet and checked Core height again on selection. This is a preview only.
+    pub async fn registration_outpoints(
+        &self,
+        wallet: &PlatformWallet,
+        kind: evolite_api::MasternodeKind,
+        claimed: &BTreeSet<key_wallet::dashcore::OutPoint>,
+    ) -> Option<Vec<String>> {
+        let sync = self.status();
+        if wallet.network() != Network::Testnet
+            || !crate::convert::coins_known(&sync, true)
+            || !sync.masternodes.is_some_and(|stage| stage.done)
+        {
+            return None;
+        }
+        let tip = sync.headers?.height;
+        let manager = wallet.wallet_manager().read().await;
+        let (_, info) = manager.get_wallet_and_info(&wallet.wallet_id())?;
+        Some(crate::registration::available_outpoints(
+            &info.core_wallet,
+            kind,
+            tip,
+            claimed,
+        ))
+    }
+
     pub(crate) async fn issue_registration_address(
         &self,
         wallet: &PlatformWallet,

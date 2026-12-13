@@ -3,6 +3,8 @@
 //! nothing here registers a node or changes its keys. The menu has the item only while
 //! the list is not empty ([`shown`]).
 
+pub(crate) mod registration;
+
 use super::txt;
 use crate::components::{
     Assets, card, copy_icon_at, fit_id, page_header, paint_text, para, text_width, word_chip,

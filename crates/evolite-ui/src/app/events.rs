@@ -106,6 +106,9 @@ impl App {
             }
             Event::Sent { id, result } => self.send.on_sent(*id, result),
             Event::PaymentPreview { to, result } => self.send.on_preview(to, result),
+            Event::RegistrationCollateral { ask, result } => {
+                self.masternode_registration.on_collateral(*ask, result);
+            }
             Event::Coins { ask, result } => {
                 // Each takes only the answer to its own ask.
                 self.send.on_coins(*ask, result);
