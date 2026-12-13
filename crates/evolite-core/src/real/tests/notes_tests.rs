@@ -369,6 +369,33 @@ async fn a_deleted_wallets_tax_categories_go_with_its_folder() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[tokio::test]
+async fn an_invalidated_voting_list_does_not_finish_as_an_empty_list() {
+    let mut core = core_with_vault("voting-invalidated-list", "pw");
+    assert_eq!(core.unlock(&pw("pw")).await, Ok(()));
+    core.voting_list_loaded = true;
+    core.masternodes = None;
+    let (out, events) = std::sync::mpsc::channel();
+    let previous_out = std::mem::replace(&mut core.out, out);
+    core.read_node_votes(1, None);
+    core.masternodes = Some(((None, 0), Vec::new()));
+    core.read_node_votes(2, None);
+    core.out = previous_out;
+    let replies = tokio::task::spawn_blocking(move || events.into_iter().collect::<Vec<_>>())
+        .await
+        .unwrap();
+    assert!(matches!(
+        replies.as_slice(),
+        [Event::NodeVotesRead {
+            ask: 2,
+            node: None,
+            read: 0,
+            total: 0,
+            ..
+        }]
+    ));
+}
+
 /// A typed voting key opens with the wallet, is kept encrypted (no key in any
 /// file), and goes with the lock; it is back after the unlock. Mutant: the keys not dropped at
 /// the lock → red.
@@ -382,7 +409,7 @@ async fn a_typed_voting_key_goes_with_the_lock() {
     )
     .unwrap();
     let key = evolite_chain::voting::phrase_voting_key(&keys, crate::network::dash(), 0).unwrap();
-    let wif = evolite_chain::voting::wif_of(&key, crate::network::dash());
+    let wif = evolite_chain::voting::wif_of(&key, crate::network::dash()).unwrap();
     let supplied = Password::new(wif.to_string());
     assert_eq!(
         core.store_matched_voting_key(&supplied, key.hash, None),

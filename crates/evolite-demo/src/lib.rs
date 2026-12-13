@@ -628,11 +628,15 @@ impl Mock {
                 }
             }
             Command::ReadNodeVotes { ask, nodes } => {
-                let selected: Vec<_> = self
-                    .snapshot
-                    .wallet
+                let Some(wallet) = self.snapshot.wallet.as_ref() else {
+                    return false;
+                };
+                if self.snapshot.vault != VaultState::Unlocked {
+                    return false;
+                }
+                let selected: Vec<_> = wallet
+                    .masternodes
                     .iter()
-                    .flat_map(|w| &w.masternodes)
                     .filter(|n| {
                         (n.can_vote != VotingKeySource::No
                             || self.demo_votes.contains_key(&n.pro_tx))
@@ -3172,6 +3176,14 @@ mod tests {
             not_synced_said: false,
         };
         (m, tx, rx)
+    }
+
+    #[test]
+    fn demo_voting_history_skips_the_locked_wallet() {
+        let (mut model, out, events) = mock();
+        model.snapshot.vault = VaultState::Locked;
+        model.handle(Command::ReadNodeVotes { ask: 1, nodes: None }, &out);
+        assert!(events.try_recv().is_err());
     }
 
     #[test]

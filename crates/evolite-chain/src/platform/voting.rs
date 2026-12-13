@@ -79,14 +79,17 @@ pub fn parse_voting_key(
 }
 
 /// The DIP-3 path of the phrase's voting key `index`: `m/9'/coin'/3'/1'/index`.
-pub fn voting_path(network: dashcore::Network, index: u32) -> key_wallet::DerivationPath {
+pub fn voting_path(
+    network: dashcore::Network,
+    index: u32,
+) -> Result<key_wallet::DerivationPath, String> {
     let coin = if network == dashcore::Network::Mainnet {
         5
     } else {
         1
     };
     key_wallet::DerivationPath::from_str(&format!("m/9'/{coin}'/3'/1'/{index}"))
-        .expect("a well-formed path")
+        .map_err(|_| "invalid voting derivation index".to_owned())
 }
 
 /// The phrase's voting key `index` (AC-A4: a node registered with it is found without typing).
@@ -95,7 +98,7 @@ pub fn phrase_voting_key(
     network: dashcore::Network,
     index: u32,
 ) -> Result<VotingKey, String> {
-    let secret = crate::apps::app_connect_v2::keys::derive(keys, &voting_path(network, index))?;
+    let secret = crate::apps::app_connect_v2::keys::derive(keys, &voting_path(network, index)?)?;
     VotingKey::of(*secret, true).ok_or_else(|| "not a key".to_owned())
 }
 
@@ -117,17 +120,20 @@ pub fn address_of(hash: [u8; 20], network: dashcore::Network) -> String {
 
 /// The WIF of `key` on `network` (wiped when dropped): to keep a phrase key as a typed one in
 /// a test, or to hand it to the stand's dashd (never shown on a screen).
-pub fn wif_of(key: &VotingKey, network: dashcore::Network) -> Zeroizing<String> {
+pub fn wif_of(
+    key: &VotingKey,
+    network: dashcore::Network,
+) -> Result<Zeroizing<String>, KeyInputError> {
     let inner = dashcore::crypto::ecdsa::EcdsaSecretKey::from_bytes(&key.secret)
-        .expect("a key made from its own bytes");
-    Zeroizing::new(
+        .map_err(|_| KeyInputError::NotAKey)?;
+    Ok(Zeroizing::new(
         dashcore::PrivateKey {
             compressed: true,
             network,
             inner,
         }
         .to_wif(),
-    )
+    ))
 }
 
 /// The SPV list and registration transaction use txid bytes. The SDK voter identity uses RPC order.
@@ -191,8 +197,7 @@ impl crate::spv::chain::Chain {
                 .dpp
                 .validation
                 .voting
-                .votes_allowed_per_masternode
-                .into(),
+                .votes_allowed_per_masternode,
             ..Default::default()
         };
         let pro_tx = pro_tx_from_display(display)?;
@@ -458,9 +463,14 @@ mod tests {
     fn the_phrases_voting_keys_are_dip3s() {
         let keys = crate::keys_of(PHRASE).unwrap();
         let testnet = dashcore::Network::Testnet;
-        assert_eq!(voting_path(testnet, 0).to_string(), "m/9'/1'/3'/1'/0");
         assert_eq!(
-            voting_path(dashcore::Network::Mainnet, 3).to_string(),
+            voting_path(testnet, 0).unwrap().to_string(),
+            "m/9'/1'/3'/1'/0"
+        );
+        assert_eq!(
+            voting_path(dashcore::Network::Mainnet, 3)
+                .unwrap()
+                .to_string(),
             "m/9'/5'/3'/1'/3"
         );
         let a = phrase_voting_key(&keys, testnet, 0).unwrap();
