@@ -1340,7 +1340,7 @@ fn a_single_copy_supply_needs_no_manual_issue_quantity() {
         kit.get_by_role_and_label(Role::TextInput, issue_now)
             .accesskit_node()
             .value(),
-        Some("1")
+        Some("1".to_owned())
     );
     retype(&mut kit, issue_now, "2");
     wait_for(&mut kit, "over supply", |kit| {
