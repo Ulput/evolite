@@ -40,10 +40,11 @@ fn instance(doc: &Document) -> Option<Instance> {
 async fn nft_documents(
     sdk: &dash_sdk::Sdk,
     query: DocumentQuery,
-) -> Result<dash_sdk::query_types::Documents, dash_sdk::Error> {
+) -> Result<dash_sdk::query_types::Documents, Box<dash_sdk::Error>> {
     Document::fetch_many_with_metadata(sdk, query, Some(NFT_READ_SETTINGS))
         .await
         .map(|(documents, _)| documents)
+        .map_err(Box::new)
 }
 
 fn by_model(model: &Identifier) -> WhereClause {
