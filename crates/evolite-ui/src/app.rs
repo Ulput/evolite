@@ -552,6 +552,10 @@ impl App {
         ));
         #[cfg(feature = "dev-tools")]
         app.unlock_for_shot();
+        #[cfg(any(qa_login, all(test, feature = "dev-tools", feature = "real")))]
+        if let Some(password) = launch.qa_password.take() {
+            app.core.send(evolite_api::Command::Unlock { password });
+        }
         Ok(app)
     }
 
@@ -1042,7 +1046,11 @@ fn wallet_busy_indicator(
 fn start_again(ctx: &egui::Context) {
     // 2026-11-22: through relaunch, so a test (a resync done in the demo) never starts the test
     // binary again beside the person's windows.
-    match crate::relaunch::start(std::env::args_os().skip(1).collect()) {
+    // A resync restarts locked. The one-time input has already been consumed.
+    let args = std::env::args_os()
+        .skip(1)
+        .filter(|arg| arg != "--qa-login");
+    match crate::relaunch::start(args.collect()) {
         Ok(_) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
         Err(e) => eprintln!("evolite did not start again: {e}"),
     }

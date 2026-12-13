@@ -38,6 +38,8 @@ mod credit_demo;
 mod credits_after;
 mod dialog_keys;
 mod dialog_scroll;
+#[cfg(feature = "real")]
+mod qa_login;
 pub(super) use dialog_scroll::observe_dialog_checkpoint;
 mod dialogs;
 mod earlier_addresses;
@@ -138,6 +140,7 @@ pub(crate) struct TestCore {
     inner: evolite_core::Core,
     wake: std::sync::mpsc::Receiver<()>,
     started_operation: std::cell::Cell<bool>,
+    unlock_dispatches: std::cell::Cell<u64>,
     spend_dispatches: std::cell::Cell<u64>,
 }
 
@@ -147,6 +150,7 @@ impl TestCore {
             inner,
             wake,
             started_operation: Default::default(),
+            unlock_dispatches: Default::default(),
             spend_dispatches: Default::default(),
         }
     }
@@ -162,6 +166,9 @@ impl TestCore {
 
     pub(crate) fn send(&self, command: evolite_api::Command) {
         use evolite_api::Command;
+        if matches!(command, Command::Unlock { .. }) {
+            self.unlock_dispatches.set(self.unlock_dispatches.get() + 1);
+        }
         if matches!(command, Command::Spend { .. }) {
             self.spend_dispatches.set(self.spend_dispatches.get() + 1);
         }

@@ -2,6 +2,9 @@
 //! `dev-tools` feature also which core and which screen to open (screenshots and checks) and a
 //! screenshot to save; without it those flags are not read at all.
 
+#[cfg(any(qa_login, all(test, feature = "dev-tools", feature = "real")))]
+pub(crate) mod qa_login;
+
 use crate::screens::Screen;
 #[cfg(feature = "dev-tools")]
 use crate::screens::onboarding::Onboarding;
@@ -110,6 +113,8 @@ pub(crate) fn base_dir() -> PathBuf {
 /// What the app starts with.
 pub struct Launch {
     pub core: CoreChoice,
+    #[cfg(any(qa_login, all(test, feature = "dev-tools", feature = "real")))]
+    pub qa_password: Option<evolite_api::Password>,
     pub screen: Screen,
     pub dark: bool,
     /// `--lang <code>`: the interface language for this run (screenshots in every language).
@@ -203,6 +208,15 @@ fn training_screen(args: &[String]) -> Option<&str> {
 impl Launch {
     /// Validate the offline demo before opening any wallet or starting diagnostics.
     pub fn checked(args: &[String]) -> Result<Self, &'static str> {
+        if args
+            .iter()
+            .any(|arg| arg == "--qa-login" || arg.starts_with("--qa-login="))
+        {
+            #[cfg(qa_login)]
+            return qa_login::checked(args, &base_dir(), std::io::stdin());
+            #[cfg(not(qa_login))]
+            return Err("QA login requires a QA build.");
+        }
         if !args.iter().any(|arg| arg == "--credit-demo") {
             // The six training screens are answered by the in-process peer of a
             // real + dev-tools build. Every other build would ignore `--screen` and open
@@ -331,6 +345,8 @@ impl Launch {
             lang,
             network,
             app_dir,
+            #[cfg(any(qa_login, all(test, feature = "dev-tools", feature = "real")))]
+            qa_password: None,
             switched: args.iter().any(|a| a == crate::network_choice::SWITCHED),
             window_at: arg(crate::network_choice::WINDOW_AT)
                 .and_then(crate::network_choice::window_at),

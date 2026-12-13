@@ -97,15 +97,18 @@ fn main() {
     // A windowed release has no console of its own: what the screenshot tools print goes to
     // the terminal they were started from.
     #[cfg(all(windows, feature = "dev-tools"))]
-    // SAFETY: attaching to the parent's console; nothing else uses the console here.
-    unsafe {
-        windows_sys::Win32::System::Console::AttachConsole(
-            windows_sys::Win32::System::Console::ATTACH_PARENT_PROCESS,
-        );
+    if !std::env::args().any(|arg| arg == "--qa-login") {
+        // SAFETY: attaching to the parent's console; nothing else uses the console here.
+        unsafe {
+            windows_sys::Win32::System::Console::AttachConsole(
+                windows_sys::Win32::System::Console::ATTACH_PARENT_PROCESS,
+            );
+        }
     }
     let args: Vec<String> = std::env::args().collect();
     #[cfg(feature = "dev-tools")]
-    if args.iter().any(|arg| arg == "--list-presets") {
+    if args.iter().any(|arg| arg == "--list-presets") && !args.iter().any(|arg| arg == "--qa-login")
+    {
         print!("{}", presets::markdown());
         return;
     }
