@@ -464,20 +464,35 @@ fn form_body(
 /// them.
 fn token_card(ui: &mut Ui, p: &crate::theme::Palette, view: &SendView) {
     let row = view.row;
+    let name = crate::i18n::own(state::name(&row.info));
+    let balance = state::held_amount(view.balance, row.info.decimals);
+    let caption = tr!("available");
     card(p, Margin::same(14)).fill(p.raised).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        // The name and «available» share the first line; the id and its issuer have the
-        // card's whole width under it. Side by side with the amount, the id line took the
-        // width and was drawn over it.
+        let header_width = crate::components::text_width(ui, &name, sans(14.0, Weight::SemiBold))
+            + crate::components::text_width(ui, caption, sans(12.0, Weight::Regular))
+            + crate::components::text_width(ui, &balance, mono(13.0, Weight::Medium))
+            + 2.0 * ui.spacing().item_spacing.x;
+        let stacked = header_width.ceil() > ui.available_width();
+        if stacked {
+            ui.add(crate::components::para(
+                &name,
+                14.0,
+                Weight::SemiBold,
+                p.text,
+            ));
+        }
         ui.horizontal(|ui| {
-            ui.label(semibold_txt(p, &state::name_in_text(&row.info), 14.0));
+            if !stacked {
+                ui.label(semibold_txt(p, &name, 14.0));
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(
-                    egui::RichText::new(state::held_amount(view.balance, row.info.decimals))
+                    egui::RichText::new(balance)
                         .font(mono(13.0, Weight::Medium))
                         .color(p.text),
                 );
-                ui.label(muted_txt(p, tr!("available"), 12.0));
+                ui.label(muted_txt(p, caption, 12.0));
             });
         });
         ui.add(muted_para(p, &id_line(&row.info, false), 12.0));
