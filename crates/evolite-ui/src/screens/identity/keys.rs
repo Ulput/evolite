@@ -90,54 +90,98 @@ pub(super) fn keys_summary(
         let p = a.p;
         let active = || id.active_keys();
         let this = active().filter(|k| k.owner == KeyOwner::This).count();
-        let mut apps: Vec<&str> = active()
+        let mut seen = std::collections::BTreeSet::new();
+        let apps: Vec<&str> = active()
             .filter_map(|k| match &k.owner {
-                KeyOwner::App(name) => Some(name.as_str()),
+                KeyOwner::App(name) if seen.insert(name.as_str()) => Some(name.as_str()),
                 _ => None,
             })
             .collect();
-        apps.dedup();
         let other = active().filter(|k| k.owner == KeyOwner::Other).count();
         let disabled = id.keys.len() - active().count();
-        let mut line = |label: &str, value: String| {
-            divider(ui, &p);
-            kv_row(ui, &p, label, &value, style(UI));
-        };
-        if this > 0 {
-            line(
+        let app_font = if width < 450.0 { SMALL } else { UI }
+            .weight(Weight::Medium)
+            .mono();
+        let rows: [(_, _, _, &[&str]); 4] = [
+            (
+                this,
                 tr!("This wallet's"),
-                format!(tr!("{} · active"), crate::format::count(this as u64)),
-            );
-        }
-        if !apps.is_empty() {
-            line(
-                tr!("Apps"),
-                format!(
-                    "{} · {}",
-                    crate::format::count(apps.len() as u64),
-                    apps.join(", ")
-                ),
-            );
-        }
-        if other > 0 {
-            line(
+                Some(tr!("keys are active")),
+                &[],
+            ),
+            (apps.len(), tr!("Apps"), None, &apps),
+            (
+                other,
                 tr!("Another wallet"),
-                format!(
-                    tr!("{} · evolite does not sign with them"),
-                    crate::format::count(other as u64)
-                ),
-            );
+                Some(tr!("evolite does not sign with them")),
+                &[],
+            ),
+            (disabled, tr!("Disabled"), None, &[]),
+        ];
+        for (count, label, status, ids) in rows {
+            if count == 0 {
+                continue;
+            }
+            key_group(ui, &p, count, label, status, ids, app_font);
         }
-        if disabled > 0 {
-            line(tr!("Disabled"), crate::format::count(disabled as u64));
-        }
+        ui.add_space(3.0);
         divider(ui, &p);
-        ui.add_space(4.0);
+        ui.add_space(14.0);
         if text_action(ui, a, "key", tr!("Manage keys ›")).clicked() {
             manage = true;
         }
     });
     manage
+}
+
+/// Show a nonempty group with its count, signing status, and complete application IDs.
+fn key_group(
+    ui: &mut Ui,
+    p: &crate::theme::Palette,
+    count: usize,
+    label: &str,
+    status: Option<&str>,
+    ids: &[&str],
+    app_font: crate::theme::type_scale::Step,
+) {
+    divider(ui, p);
+    ui.add_space(9.0);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let count = crate::format::count(count as u64);
+        let number = ui.label(text(&count, UI.weight(Weight::Medium).mono(), p.text));
+        ui.add_space((34.0 - number.rect.width()).max(6.0));
+        ui.vertical(|ui| {
+            let available = ui.available_width();
+            let text_width = |s| crate::components::text_width(ui, s, style(UI));
+            if let Some(status) =
+                status.filter(|s| text_width(label) + 12.0 + text_width(s) <= available)
+            {
+                ui.horizontal(|ui| {
+                    ui.label(text(label, UI, p.muted).line_height(Some(20.0)));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(text(status, UI, p.text));
+                    });
+                });
+            } else {
+                ui.label(text(label, UI, p.muted).line_height(Some(20.0)));
+                if let Some(status) = status {
+                    ui.add(egui::Label::new(text(status, UI, p.text)).wrap());
+                }
+            }
+            if !ids.is_empty() {
+                ui.add_space(4.0);
+                for id in ids {
+                    let owned = crate::i18n::own(id);
+                    ui.add(
+                        egui::Label::new(text(&owned, app_font, p.text).line_height(Some(22.0)))
+                            .wrap(),
+                    );
+                }
+            }
+        });
+    });
+    ui.add_space(9.0);
 }
 
 /// K1's own state. A shown private key lives here only while K1 is on screen and the wallet
