@@ -286,6 +286,10 @@ fn issue(
 }
 
 #[cfg(test)]
+#[path = "vectors/registration_v1.rs"]
+mod historical;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use key_wallet::dashcore::{OutPoint, TxOut, Txid};
