@@ -2,6 +2,9 @@
 
 mod payload;
 pub use payload::{RegistrationError, RegistrationFields};
+mod summary;
+pub(crate) use summary::RegistrationCandidates;
+pub use summary::{RegistrationInput, RegistrationSummary, RegistrationSummaryError};
 mod keys;
 pub use keys::RegistrationKeys;
 mod draft;
@@ -10,7 +13,7 @@ pub use draft::{RegistrationDraft, RegistrationSession};
 use evolite_api::MasternodeKind;
 use key_wallet::dashcore::{Address, OutPoint, ScriptBuf, Transaction};
 use key_wallet::wallet::managed_wallet_info::ManagedWalletInfo;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::convert::coins_once;
 
@@ -48,16 +51,16 @@ pub enum CollateralLookupError {
     IncompleteHistory,
 }
 
-pub(crate) fn available_outpoints(
+pub(crate) fn owned_collateral_candidates(
     wallet: &ManagedWalletInfo,
     kind: MasternodeKind,
     tip: u32,
     claimed: &BTreeSet<OutPoint>,
-) -> Vec<String> {
+) -> BTreeMap<OutPoint, PreparedCollateral> {
     use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
     use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
     if wallet.network() != key_wallet::Network::Testnet {
-        return Vec::new();
+        return BTreeMap::new();
     }
     let accounts = wallet.accounts();
     let funding = accounts
@@ -107,9 +110,19 @@ pub(crate) fn available_outpoints(
         }
     }
     matches
-        .keys()
-        .filter(|id| !rejected.contains(*id))
-        .map(ToString::to_string)
+        .into_iter()
+        .filter(|(id, _)| !rejected.contains(id))
+        .map(|(outpoint, (output, _))| {
+            (
+                outpoint,
+                PreparedCollateral {
+                    wallet_id: wallet.wallet_id,
+                    outpoint,
+                    script: output.script_pubkey.clone(),
+                    amount: output.value,
+                },
+            )
+        })
         .collect()
 }
 

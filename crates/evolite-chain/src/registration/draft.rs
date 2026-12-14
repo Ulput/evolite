@@ -1,6 +1,5 @@
 use super::{
     CollateralError, PreparedCollateral, RegistrationError, RegistrationFields, RegistrationKeys,
-    payload::EvoService,
 };
 use crate::chain::Chain;
 use evolite_api::MasternodeKind;
@@ -116,26 +115,15 @@ impl RegistrationDraft {
         service: std::net::SocketAddrV4,
         platform_ports: Option<(u16, u16)>,
     ) -> Result<RegistrationFields, RegistrationError> {
-        let platform = match (self.keys.platform_node_id(), platform_ports) {
-            (Some(node_id), Some((p2p_port, http_port))) => Some(EvoService {
-                node_id,
-                p2p_port,
-                http_port,
-            }),
-            (None, None) => None,
-            _ => return Err(RegistrationError::InvalidService),
-        };
-        Ok(RegistrationFields {
-            wallet_id: self.wallet_id,
-            collateral_script: self.destination.script_pubkey(),
-            owner: self.keys.owner,
-            voting: self.keys.voting,
-            operator: self.keys.operator,
+        RegistrationFields::from_keys(
+            self.wallet_id,
+            self.destination.script_pubkey(),
+            &self.keys,
             payout,
             operator_reward,
             service,
-            platform,
-        })
+            platform_ports,
+        )
     }
 
     /// Recheck the active wallet before creating the payment to this BIP44 destination.

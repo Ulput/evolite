@@ -188,15 +188,18 @@ fn registration_rechecks_the_current_wallet_outputs_when_building_the_payload() 
     };
     let none = BTreeSet::new();
     assert_eq!(
-        super::super::available_outpoints(&wallet, kind, 11, &none),
-        vec![outpoint.to_string()]
+        super::super::owned_collateral_candidates(&wallet, kind, 11, &none)
+            .into_keys()
+            .collect::<Vec<_>>(),
+        vec![outpoint]
     );
-    assert!(super::super::available_outpoints(&wallet, kind, 0, &none).is_empty());
+    assert!(super::super::owned_collateral_candidates(&wallet, kind, 0, &none).is_empty());
     assert!(
-        super::super::available_outpoints(&wallet, MasternodeKind::Evonode, 11, &none).is_empty()
+        super::super::owned_collateral_candidates(&wallet, MasternodeKind::Evonode, 11, &none)
+            .is_empty()
     );
     assert!(
-        super::super::available_outpoints(&wallet, kind, 11, &BTreeSet::from([outpoint]))
+        super::super::owned_collateral_candidates(&wallet, kind, 11, &BTreeSet::from([outpoint]))
             .is_empty()
     );
     assert_eq!(
@@ -220,7 +223,7 @@ fn registration_rechecks_the_current_wallet_outputs_when_building_the_payload() 
         .accounts_mut()
         .standard_bip32_accounts
         .insert(0, second_view);
-    assert!(super::super::available_outpoints(&wallet, kind, 11, &none).is_empty());
+    assert!(super::super::owned_collateral_candidates(&wallet, kind, 11, &none).is_empty());
     wallet.accounts_mut().standard_bip32_accounts.remove(&0);
     wallet
         .accounts_mut()

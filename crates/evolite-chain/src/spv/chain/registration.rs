@@ -1,5 +1,7 @@
 use super::{Chain, SqlitePersister};
+use crate::registration::RegistrationCandidates;
 use crate::registration::{CollateralLookupError, RegistrationError};
+use key_wallet::dashcore::OutPoint;
 use key_wallet::{
     Address, KeySource, ManagedAccountType, Network, Wallet,
     gap_limit::DEFAULT_EXTERNAL_GAP_LIMIT,
@@ -10,7 +12,10 @@ use platform_wallet::{
     PlatformWallet,
     changeset::{AccountAddressPoolEntry, PlatformWalletChangeSet, PlatformWalletPersistence},
 };
-use std::{collections::BTreeSet, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 pub(super) async fn write_pool_snapshot(
     store: Arc<crate::store::Store<SqlitePersister>>,
@@ -30,18 +35,18 @@ pub(super) async fn write_pool_snapshot(
     .map_err(|e| e.to_string())?
 }
 
-fn discard_claimed(
-    candidates: &mut Vec<String>,
+fn discard_claimed<T>(
+    candidates: &mut BTreeMap<OutPoint, T>,
     missing: &mut BTreeSet<[u8; 32]>,
     registrations: impl IntoIterator<Item = ([u8; 32], key_wallet::dashcore::OutPoint, bool)>,
 ) -> Option<()> {
     let mut claimed = BTreeSet::new();
     for (hash, outpoint, pending) in registrations {
         if missing.remove(&hash) || pending {
-            claimed.insert(outpoint.to_string());
+            claimed.insert(outpoint);
         }
     }
-    candidates.retain(|id| !claimed.contains(id));
+    candidates.retain(|id, _| !claimed.contains(id));
     // A verified SML entry commits to its ProRegTx, but omits the collateral outpoint.
     (candidates.is_empty() || missing.is_empty()).then_some(())
 }
@@ -75,6 +80,15 @@ impl Chain {
         wallet: &PlatformWallet,
         kind: evolite_api::MasternodeKind,
     ) -> Result<Vec<String>, crate::registration::CollateralLookupError> {
+        let candidates = self.registration_candidates(wallet, kind).await?.outputs;
+        Ok(candidates.into_keys().map(|id| id.to_string()).collect())
+    }
+
+    pub(crate) async fn registration_candidates(
+        &self,
+        wallet: &PlatformWallet,
+        kind: evolite_api::MasternodeKind,
+    ) -> Result<RegistrationCandidates, CollateralLookupError> {
         use crate::registration::CollateralLookupError::{IncompleteHistory, NotSynced};
         let sync = self.status();
         let tip = sync.headers.ok_or(NotSynced)?.height;
@@ -104,9 +118,15 @@ impl Chain {
             .unwrap_or_else(|e| e.into_inner())
             .clone();
         let mut candidates =
-            crate::registration::available_outpoints(&info.core_wallet, kind, tip, &held);
+            crate::registration::owned_collateral_candidates(&info.core_wallet, kind, tip, &held);
+        let mut owners = BTreeSet::new();
         if candidates.is_empty() {
-            return Ok(candidates);
+            return Ok(RegistrationCandidates {
+                height: tip,
+                outputs: candidates,
+                nodes: list,
+                owners,
+            });
         }
 
         let accounts = info.core_wallet.accounts.all_accounts();
@@ -117,7 +137,11 @@ impl Chain {
         let mut registrations = Vec::new();
         for record in records {
             if let Some((hash, outpoint)) = registration_claim(&record.transaction)? {
-                registrations.push((hash, outpoint, record.context.block_info().is_none()));
+                let pending = record.context.block_info().is_none();
+                if (missing.contains(&hash) || pending) && let Some(key_wallet::dashcore::transaction::TransactionPayload::ProviderRegistrationPayloadType(payload)) = &record.transaction.special_transaction_payload {
+                    owners.insert(payload.owner_key_hash);
+                }
+                registrations.push((hash, outpoint, pending));
             }
         }
         discard_claimed(&mut candidates, &mut missing, registrations).ok_or(IncompleteHistory)?;
@@ -128,7 +152,12 @@ impl Chain {
         {
             return Err(NotSynced);
         }
-        Ok(candidates)
+        Ok(RegistrationCandidates {
+            height: tip,
+            outputs: candidates,
+            nodes: list,
+            owners,
+        })
     }
 
     pub(crate) async fn issue_registration_address(
@@ -345,7 +374,7 @@ mod tests {
             txid: Txid::from_byte_array([12; 32]),
             vout: 0,
         };
-        let mut ids = vec![known.to_string(), pending.to_string(), free.to_string()];
+        let mut ids = BTreeMap::from([(known, ()), (pending, ()), (free, ())]);
         let reg = ([1; 32], known, false);
         let unconfirmed = ([3; 32], pending, true);
         let mut listed = BTreeSet::from([[1; 32], [2; 32]]);
@@ -353,13 +382,13 @@ mod tests {
             discard_claimed(&mut ids, &mut listed, [reg, unconfirmed]),
             None
         );
-        assert_eq!(ids, vec![free.to_string()]);
+        assert_eq!(ids, BTreeMap::from([(free, ())]));
         assert_eq!(listed, BTreeSet::from([[2; 32]]));
         assert_eq!(
             discard_claimed(&mut ids, &mut listed, [([2; 32], known, false)]),
             Some(())
         );
-        assert_eq!(ids, vec![free.to_string()]);
+        assert_eq!(ids, BTreeMap::from([(free, ())]));
     }
 
     #[test]

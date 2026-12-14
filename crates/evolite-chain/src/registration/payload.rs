@@ -81,6 +81,37 @@ impl PreparedCollateral {
 }
 
 impl RegistrationFields {
+    pub(super) fn from_keys(
+        wallet_id: [u8; 32],
+        collateral_script: ScriptBuf,
+        keys: &super::RegistrationKeys,
+        payout: Address,
+        operator_reward: u16,
+        service: SocketAddrV4,
+        platform_ports: Option<(u16, u16)>,
+    ) -> Result<Self, RegistrationError> {
+        let platform = match (keys.platform_node_id(), platform_ports) {
+            (Some(node_id), Some((p2p_port, http_port))) => Some(EvoService {
+                node_id,
+                p2p_port,
+                http_port,
+            }),
+            (None, None) => None,
+            _ => return Err(RegistrationError::InvalidService),
+        };
+        Ok(Self {
+            wallet_id,
+            collateral_script,
+            owner: keys.owner,
+            voting: keys.voting,
+            operator: keys.operator,
+            payout,
+            operator_reward,
+            service,
+            platform,
+        })
+    }
+
     /// Rebuild the external-collateral payload from the current wallet and the frozen fee plan.
     /// The caller checks activation, the verified list and the canonical preview before signing.
     pub fn unsigned_testnet_payload(
@@ -105,9 +136,7 @@ impl RegistrationFields {
         prepared: &PreparedCollateral,
         fee_plan: &Transaction,
     ) -> Result<ProviderRegistrationPayload, RegistrationError> {
-        if self.wallet_id != prepared.wallet_id || self.collateral_script != prepared.script {
-            return Err(RegistrationError::Collateral(CollateralError::Unavailable));
-        }
+        let kind = self.validate(prepared)?;
         let mut fee_inputs = BTreeSet::new();
         if fee_plan.version != 3
             || fee_plan.input.is_empty()
@@ -118,6 +147,35 @@ impl RegistrationFields {
             })
         {
             return Err(RegistrationError::InvalidFeeInputs);
+        }
+        let node_type = match kind {
+            MasternodeKind::Regular => ProviderMasternodeType::Regular,
+            MasternodeKind::Evonode => ProviderMasternodeType::HighPerformance,
+        };
+        Ok(ProviderRegistrationPayload::new(
+            node_type,
+            0,
+            prepared.outpoint,
+            self.service.into(),
+            self.owner,
+            self.operator,
+            self.voting,
+            self.operator_reward,
+            self.payout.script_pubkey(),
+            fee_plan.hash_inputs(),
+            Vec::new(),
+            self.platform.as_ref().map(|p| p.node_id),
+            self.platform.as_ref().map(|p| p.p2p_port),
+            self.platform.as_ref().map(|p| p.http_port),
+        ))
+    }
+
+    pub(super) fn validate(
+        &self,
+        prepared: &PreparedCollateral,
+    ) -> Result<MasternodeKind, RegistrationError> {
+        if self.wallet_id != prepared.wallet_id || self.collateral_script != prepared.script {
+            return Err(RegistrationError::Collateral(CollateralError::Unavailable));
         }
         let kind = if self.platform.is_some() {
             MasternodeKind::Evonode
@@ -177,25 +235,6 @@ impl RegistrationFields {
                 return Err(RegistrationError::InvalidService);
             }
         }
-        let node_type = match kind {
-            MasternodeKind::Regular => ProviderMasternodeType::Regular,
-            MasternodeKind::Evonode => ProviderMasternodeType::HighPerformance,
-        };
-        Ok(ProviderRegistrationPayload::new(
-            node_type,
-            0,
-            prepared.outpoint,
-            self.service.into(),
-            self.owner,
-            self.operator,
-            self.voting,
-            self.operator_reward,
-            payout_script,
-            fee_plan.hash_inputs(),
-            Vec::new(),
-            self.platform.as_ref().map(|p| p.node_id),
-            self.platform.as_ref().map(|p| p.p2p_port),
-            self.platform.as_ref().map(|p| p.http_port),
-        ))
+        Ok(kind)
     }
 }
