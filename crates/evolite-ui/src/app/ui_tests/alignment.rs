@@ -519,6 +519,56 @@ fn painted_text_in(kit: &Kit, text: &str, within: egui::Rect) -> Option<egui::Re
     found.into_iter().find(|r| within.contains_rect(*r))
 }
 
+/// The shared narrow layout can still leave room beside the id for a centered date.
+#[test]
+fn contact_dates_share_the_actions_axis_at_medium_width() {
+    for lang in ["ru", "ar"] {
+        let (_turn, mut kit) = demo_app("contacts", lang);
+        settled_preset(&mut kit, "contacts", egui::vec2(1024.0, 1300.0));
+        show_edited(
+            &mut kit,
+            2,
+            "three-line contact rows",
+            |app| {
+                let wallet = app.snapshot.as_mut().unwrap().wallet.as_mut().unwrap();
+                for contact in &mut wallet.contacts {
+                    match contact.name.as_deref() {
+                        // This row needs the three-line layout for the whole section.
+                        Some("kate") => contact.name = Some("long-contact-name-".repeat(4)),
+                        Some("dash-core-dev") => contact.last_payment = None,
+                        _ => {}
+                    }
+                }
+            },
+            |kit| {
+                kit.query_all_by_role(Role::Button).any(|n| {
+                    n.label().is_some_and(|s| s.contains("@bob")) && n.rect().height() == 84.0
+                })
+            },
+        );
+        for (handle, label) in [
+            ("@bob", "received"),
+            ("@alice", "last payment"),
+            ("@dash-core-dev", "in contacts"),
+        ] {
+            let row = kit
+                .query_all_by_role(Role::Button)
+                .find(|n| {
+                    n.label().is_some_and(|s| s.contains(handle)) && n.rect().height() == 84.0
+                })
+                .expect("contact row")
+                .rect();
+            // The AccessKit row and painted words share y even in a mirrored frame.
+            let band = egui::Rect::from_x_y_ranges(0.0..=1024.0, row.y_range());
+            let words = painted_text_in(&kit, &crate::i18n::t(label), band).expect("date label");
+            assert!(
+                (row.center().y - words.center().y).abs() <= 3.0,
+                "{lang} {handle}: row {row:?}, label {words:?}"
+            );
+        }
+    }
+}
+
 /// Item 10, the theme cards: at 800×600 each card's name stays 16 px inside its card — a long
 /// one («Как в системе», «Wie im System») takes two lines — and the three cards are one height.
 #[test]

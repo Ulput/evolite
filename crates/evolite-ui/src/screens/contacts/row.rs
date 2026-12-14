@@ -110,9 +110,8 @@ pub(super) fn one_line_fits(
     words_end + 8.0 <= width - 20.0 - buttons - column
 }
 
-/// The narrow look of a row, three lines — the name and its marks, with
-/// «received · day» on the right up to the buttons; the whole id; what the contact is to us, cut
-/// with «…». When the marks leave the day no room on the first line, it ends the third.
+/// Three lines: the name and marks, the full id, and the relationship.
+/// Center the date beside the actions whenever the id leaves it room.
 fn narrow_words(
     ui: &Ui,
     p: &crate::theme::Palette,
@@ -155,7 +154,7 @@ fn narrow_words(
             )
             .right();
     }
-    painter.text(
+    let identity = painter.text(
         pos2(x, y2),
         Align2::LEFT_CENTER,
         crate::i18n::t(&crate::text::whole(&c.identity_id)),
@@ -168,7 +167,13 @@ fn narrow_words(
     let when_w = width_of(ui.ctx(), &when, sans(13.0, Weight::Medium));
     let label_w = width_of(ui.ctx(), &label, sans(11.0, Weight::Regular));
     let day_left = right - when_w - 5.0 - label_w;
-    let day_y = if marks_end + 12.0 <= day_left { y1 } else { y3 };
+    let day_y = if identity.right() + 12.0 <= day_left {
+        rect.center().y
+    } else if marks_end + 12.0 <= day_left {
+        y1
+    } else {
+        y3
+    };
     painter.text(
         pos2(right, day_y),
         Align2::RIGHT_CENTER,
