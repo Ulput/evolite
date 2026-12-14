@@ -6,7 +6,12 @@ use super::{
 };
 use crate::chain::Chain;
 use evolite_api::MasternodeKind;
-use key_wallet::dashcore::{Address, Network, OutPoint, PubkeyHash};
+use key_wallet::dashcore::{
+    Address, Network, OutPoint, PubkeyHash,
+    blockdata::transaction::special_transaction::provider_registration::ProviderRegistrationPayload,
+    bls_sig_utils::{BLSPublicKey, BlsScheme},
+    sml::masternode_list_entry::MasternodeNetInfo,
+};
 use platform_wallet::{PlatformWallet, masternode::MasternodeListSummary};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -17,8 +22,29 @@ use std::{
 pub(crate) struct RegistrationCandidates {
     pub height: u32,
     pub outputs: BTreeMap<OutPoint, PreparedCollateral>,
-    pub nodes: Vec<MasternodeListSummary>,
+    pub nodes: Vec<RegistryFields>,
     pub owners: BTreeSet<PubkeyHash>,
+}
+
+/// List summaries omit the BLS encoding version; pending ProReg payloads retain it.
+pub(crate) struct RegistryFields {
+    service_address: Option<std::net::SocketAddr>,
+    has_extended_net_info: bool,
+    operator_public_key: [u8; 48],
+    operator_scheme: Option<BlsScheme>,
+    platform_node_id: Option<[u8; 20]>,
+}
+
+impl From<MasternodeListSummary> for RegistryFields {
+    fn from(node: MasternodeListSummary) -> Self {
+        Self {
+            service_address: node.service_address,
+            has_extended_net_info: node.has_extended_net_info,
+            operator_public_key: node.operator_public_key,
+            operator_scheme: None,
+            platform_node_id: node.platform_node_id,
+        }
+    }
 }
 
 /// The caller must pass the wallet ID captured when it selected the collateral.
@@ -74,6 +100,8 @@ pub enum RegistrationSummaryError {
     Fields(RegistrationError),
     OwnerInUse,
     OperatorInUse,
+    /// A listed key matches under a possible encoding; the SML adapter omits its version.
+    OperatorEncodingConflict,
     ServiceInUse,
     PlatformIdInUse,
 }
@@ -115,6 +143,39 @@ impl Chain {
 }
 
 impl RegistrationCandidates {
+    pub(crate) fn record_registration(
+        &mut self,
+        payload: &ProviderRegistrationPayload,
+        pending_only: bool,
+    ) {
+        if let Some(shared) = &payload.shared_collateral
+            && !shared.shares.is_empty()
+        {
+            self.owners
+                .extend(shared.shares.iter().map(|share| share.owner_key_hash));
+        } else {
+            self.owners.insert(payload.owner_key_hash);
+        }
+        // Confirmed registrations can since have changed operator and service. Use their
+        // current SML fields; only outstanding registrations contribute fields from history.
+        if pending_only {
+            self.nodes.push(RegistryFields {
+                service_address: payload.service_address.primary_service_address(),
+                has_extended_net_info: matches!(
+                    payload.service_address,
+                    MasternodeNetInfo::Extended(_)
+                ),
+                operator_public_key: payload.operator_public_key.to_bytes(),
+                operator_scheme: Some(if payload.version == 1 {
+                    BlsScheme::Legacy
+                } else {
+                    BlsScheme::Modern
+                }),
+                platform_node_id: payload.platform_node_id.map(|id| id.to_byte_array()),
+            });
+        }
+    }
+
     fn review(
         self,
         input: RegistrationInput,
@@ -140,11 +201,29 @@ impl RegistrationCandidates {
             return Err(RegistrationSummaryError::OwnerInUse);
         }
         let platform_id = keys.platform_node_id().map(|id| id.to_byte_array());
+        let basic = keys.operator.to_bytes();
+        let legacy = BLSPublicKey::from(
+            keys.operator
+                .as_scheme(BlsScheme::Modern)
+                .reencode(BlsScheme::Legacy)
+                .map_err(|_| RegistrationError::InvalidKeys)?,
+        )
+        .to_bytes();
         let mut partial_service_list = false;
         for node in self.nodes {
             partial_service_list |= node.has_extended_net_info || node.service_address.is_none();
-            if node.operator_public_key == keys.operator.to_bytes() {
-                return Err(RegistrationSummaryError::OperatorInUse);
+            let raw = node.operator_public_key;
+            match node.operator_scheme {
+                Some(BlsScheme::Modern) if raw == basic => {
+                    return Err(RegistrationSummaryError::OperatorInUse);
+                }
+                Some(BlsScheme::Legacy) if raw == legacy => {
+                    return Err(RegistrationSummaryError::OperatorInUse);
+                }
+                None if raw == basic || raw == legacy => {
+                    return Err(RegistrationSummaryError::OperatorEncodingConflict);
+                }
+                _ => {}
             }
             if node.service_address.is_some_and(|addr| {
                 addr.port() == input.service.port()
@@ -167,145 +246,4 @@ impl RegistrationCandidates {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use key_wallet::dashcore::{ScriptBuf, Txid, address::Payload};
-
-    fn fixture(
-        kind: MasternodeKind,
-    ) -> (RegistrationCandidates, RegistrationInput, RegistrationKeys) {
-        let wallet = crate::keys_from(&[19; 64]).unwrap();
-        let keys = RegistrationKeys::from_wallet(&wallet, kind, 7).unwrap();
-        let outpoint = OutPoint {
-            txid: Txid::from_byte_array([3; 32]),
-            vout: 2,
-        };
-        let input = RegistrationInput {
-            wallet_id: wallet.compute_wallet_id(),
-            kind,
-            collateral: outpoint,
-            provider_index: 7,
-            service: "1.2.3.4:19999".parse().unwrap(),
-            platform_ports: (kind == MasternodeKind::Evonode).then_some((26656, 443)),
-            payout: Address::new(
-                Network::Testnet,
-                Payload::PubkeyHash(PubkeyHash::from_byte_array([5; 20])),
-            ),
-            operator_reward: 250,
-        };
-        let prepared = PreparedCollateral {
-            wallet_id: input.wallet_id,
-            outpoint,
-            script: ScriptBuf::new_p2pkh(&PubkeyHash::from_byte_array([6; 20])),
-            amount: super::super::collateral_amount(kind),
-        };
-        let candidates = RegistrationCandidates {
-            height: 11,
-            outputs: BTreeMap::from([(outpoint, prepared)]),
-            nodes: Vec::new(),
-            owners: BTreeSet::new(),
-        };
-        (candidates, input, keys)
-    }
-
-    fn node() -> MasternodeListSummary {
-        MasternodeListSummary {
-            pro_tx_hash: [1; 32],
-            service_address: None,
-            platform_http_port: None,
-            operator_public_key: [0; 48],
-            voting_key_id: [0; 20],
-            platform_node_id: None,
-            is_valid: false,
-            is_evonode: false,
-            has_extended_net_info: true,
-        }
-    }
-
-    #[test]
-    fn registration_summary_uses_selected_output_and_public_roles_without_a_fee_plan() {
-        for kind in [MasternodeKind::Regular, MasternodeKind::Evonode] {
-            let (mut candidates, input, keys) = fixture(kind);
-            candidates.nodes.push(node());
-            let expected = input.clone();
-            let review = candidates.review(input, keys.clone()).unwrap();
-            assert_eq!(review.input(), &expected);
-            assert_eq!(review.keys(), &keys);
-            assert_eq!(
-                review.keys().platform_node_id().is_some(),
-                kind == MasternodeKind::Evonode
-            );
-            assert_eq!(
-                review.collateral_amount(),
-                super::super::collateral_amount(kind)
-            );
-            assert_eq!(review.checked_height(), 11);
-            assert!(review.has_unchecked_service_addresses());
-        }
-    }
-
-    #[test]
-    fn registration_summary_rechecks_collateral_service_and_payout_before_any_fee_plan() {
-        let (c, mut i, keys) = fixture(MasternodeKind::Regular);
-        i.collateral.vout += 1;
-        assert_eq!(
-            c.review(i, keys).unwrap_err(),
-            RegistrationError::Collateral(CollateralError::Unavailable).into()
-        );
-        let (c, mut i, keys) = fixture(MasternodeKind::Regular);
-        i.platform_ports = Some((26656, 443));
-        assert_eq!(
-            c.review(i, keys).unwrap_err(),
-            RegistrationError::InvalidService.into()
-        );
-        let (c, mut i, keys) = fixture(MasternodeKind::Evonode);
-        i.platform_ports = Some((443, 443));
-        assert_eq!(
-            c.review(i, keys).unwrap_err(),
-            RegistrationError::InvalidService.into()
-        );
-        let (c, mut i, keys) = fixture(MasternodeKind::Regular);
-        i.operator_reward = 10_001;
-        assert_eq!(
-            c.review(i, keys).unwrap_err(),
-            RegistrationError::InvalidPayout.into()
-        );
-    }
-
-    #[test]
-    fn registration_summary_refuses_proven_registry_conflicts() {
-        let (mut c, i, keys) = fixture(MasternodeKind::Regular);
-        c.owners.insert(keys.owner);
-        assert_eq!(
-            c.review(i, keys).unwrap_err(),
-            RegistrationSummaryError::OwnerInUse
-        );
-        let (mut c, i, keys) = fixture(MasternodeKind::Regular);
-        c.nodes.push(MasternodeListSummary {
-            operator_public_key: keys.operator.to_bytes(),
-            ..node()
-        });
-        assert_eq!(
-            c.review(i, keys).unwrap_err(),
-            RegistrationSummaryError::OperatorInUse
-        );
-        let (mut c, i, keys) = fixture(MasternodeKind::Regular);
-        c.nodes.push(MasternodeListSummary {
-            service_address: Some("[::ffff:1.2.3.4]:19999".parse().unwrap()),
-            ..node()
-        });
-        assert_eq!(
-            c.review(i, keys).unwrap_err(),
-            RegistrationSummaryError::ServiceInUse
-        );
-        let (mut c, i, keys) = fixture(MasternodeKind::Evonode);
-        c.nodes.push(MasternodeListSummary {
-            platform_node_id: keys.platform_node_id().map(|id| id.to_byte_array()),
-            ..node()
-        });
-        assert_eq!(
-            c.review(i, keys).unwrap_err(),
-            RegistrationSummaryError::PlatformIdInUse
-        );
-    }
-}
+mod tests;

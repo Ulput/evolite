@@ -117,16 +117,19 @@ impl Chain {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        let mut candidates =
-            crate::registration::owned_collateral_candidates(&info.core_wallet, kind, tip, &held);
-        let mut owners = BTreeSet::new();
-        if candidates.is_empty() {
-            return Ok(RegistrationCandidates {
-                height: tip,
-                outputs: candidates,
-                nodes: list,
-                owners,
-            });
+        let mut candidates = RegistrationCandidates {
+            height: tip,
+            outputs: crate::registration::owned_collateral_candidates(
+                &info.core_wallet,
+                kind,
+                tip,
+                &held,
+            ),
+            nodes: list.into_iter().map(Into::into).collect(),
+            owners: BTreeSet::new(),
+        };
+        if candidates.outputs.is_empty() {
+            return Ok(candidates);
         }
 
         let accounts = info.core_wallet.accounts.all_accounts();
@@ -139,12 +142,13 @@ impl Chain {
             if let Some((hash, outpoint)) = registration_claim(&record.transaction)? {
                 let pending = record.context.block_info().is_none();
                 if (missing.contains(&hash) || pending) && let Some(key_wallet::dashcore::transaction::TransactionPayload::ProviderRegistrationPayloadType(payload)) = &record.transaction.special_transaction_payload {
-                    owners.insert(payload.owner_key_hash);
+                    candidates.record_registration(payload, pending && !missing.contains(&hash));
                 }
                 registrations.push((hash, outpoint, pending));
             }
         }
-        discard_claimed(&mut candidates, &mut missing, registrations).ok_or(IncompleteHistory)?;
+        discard_claimed(&mut candidates.outputs, &mut missing, registrations)
+            .ok_or(IncompleteHistory)?;
         let after = self.status();
         if !crate::convert::coins_known(&after, true)
             || after.headers.ok_or(NotSynced)?.height != tip
@@ -152,12 +156,7 @@ impl Chain {
         {
             return Err(NotSynced);
         }
-        Ok(RegistrationCandidates {
-            height: tip,
-            outputs: candidates,
-            nodes: list,
-            owners,
-        })
+        Ok(candidates)
     }
 
     pub(crate) async fn issue_registration_address(
