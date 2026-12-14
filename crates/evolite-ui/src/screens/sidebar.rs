@@ -264,7 +264,7 @@ pub fn sidebar(
                     return;
                 }
                 let layout = if rail {
-                    Layout::bottom_up(Align::Max)
+                    Layout::bottom_up(Align::Center)
                 } else {
                     Layout::right_to_left(Align::Center)
                 };
