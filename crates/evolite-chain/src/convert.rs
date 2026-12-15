@@ -620,7 +620,7 @@ pub fn asset_unlocks(records: &[TransactionRecord]) -> std::collections::HashMap
         .collect()
 }
 
-fn unlock_index(tx: &key_wallet::dashcore::Transaction) -> Option<u64> {
+pub(crate) fn unlock_index(tx: &key_wallet::dashcore::Transaction) -> Option<u64> {
     use key_wallet::dashcore::blockdata::transaction::special_transaction::TransactionPayload;
     match &tx.special_transaction_payload {
         Some(TransactionPayload::AssetUnlockPayloadType(p)) => Some(p.base.index),
@@ -1484,14 +1484,14 @@ pub fn thaw(
     info.update_balance();
 }
 
-/// R-4: one duff of DASH.
-const DUFFS_PER_DASH: u64 = 100_000_000;
-
 /// R-4 (the architect, «soft» protection): a coin of exactly a masternode's collateral
 /// (1000 DASH) or an evonode's (4000 DASH) looks like one, though no registration of ours names it
 /// (a node whose keys are not from this phrase: key-wallet keeps no ProRegTx of a collateral alone).
 pub fn looks_like_collateral(duffs: u64) -> bool {
-    duffs == 1_000 * DUFFS_PER_DASH || duffs == 4_000 * DUFFS_PER_DASH
+    use evolite_api::MasternodeKind::{Evonode, Regular};
+    [Regular, Evonode]
+        .into_iter()
+        .any(|kind| duffs == crate::registration::collateral_amount(kind))
 }
 
 /// R-4: the coins that hold a masternode up — the collateral outpoints of the wallet's
@@ -2212,7 +2212,7 @@ pub fn rehome_filed_coins(
 
 /// The accounts a Core payment pays from (`SEND_FUNDING_SOURCES` at index 0): BIP44 and BIP32
 /// account 0 and every DashPay receiving account.
-fn send_accounts(
+pub(crate) fn send_accounts(
     info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
 ) -> impl Iterator<Item = &key_wallet::managed_account::ManagedCoreFundsAccount> {
     use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;

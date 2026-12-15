@@ -2667,6 +2667,8 @@ dependencies = [
 name = "evolite-api"
 version = "1.0.0-demo.2"
 dependencies = [
+ "bs58",
+ "futures-channel",
  "lz4_flex",
  "unicode-normalization",
  "zeroize",
@@ -2770,6 +2772,7 @@ name = "evolite-demo"
 version = "1.0.0-demo.2"
 dependencies = [
  "chrono",
+ "dashcore",
  "evolite-api",
  "evolite-art",
  "evolite-common",

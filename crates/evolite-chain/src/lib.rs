@@ -22,7 +22,9 @@ pub mod mixed_pay;
 pub use evolite_coinjoin as coinjoin;
 pub mod network;
 mod platform;
+pub mod protx;
 pub mod read_failure;
+pub mod registration;
 mod spv;
 pub mod store;
 

@@ -67,7 +67,7 @@ impl WithdrawalStatus {
 }
 
 impl WithdrawalStatus {
-    fn shown(self) -> WithdrawalState {
+    pub fn shown(self) -> WithdrawalState {
         match self {
             Self::Queued => WithdrawalState::Queued,
             Self::Pooled => WithdrawalState::Pooled,

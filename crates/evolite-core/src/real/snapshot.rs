@@ -734,6 +734,18 @@ impl Real {
                 .collect();
             self.payouts_seen(&mut history, &unlocks, &spent, &by_operation, &mine);
         }
+        if let Ok(rows) = Chain::recorded_masternode_withdrawals(
+            &self.paths.masternode_rewards,
+            &id,
+            &meta.wallet_id,
+            crate::network::current(),
+            &self.chain.stored_history(),
+        ) {
+            history.extend(
+                rows.iter()
+                    .map(|row| row.activity(own_core.contains(&row.to))),
+            );
+        }
         match_pool_arrivals(&mut history);
         self.hold_change(id, &history).await;
         // Sends on Platform shown from "Sign" until their own lines are here.

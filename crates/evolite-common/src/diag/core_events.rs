@@ -33,6 +33,7 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::ForgetApp { .. } => "forget_app",
         Command::Vote { .. } => "vote",
         Command::ReadVotingContests { .. } => "read_voting_contests",
+        Command::ReadMasternodeUpdate { .. } => "read_masternode_update",
         Command::ReadNodeVotes { .. } => "read_node_votes",
         Command::AddVotingKey { .. } => "add_voting_key",
         Command::RemoveVotingKey { .. } => "remove_voting_key",
@@ -50,7 +51,9 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::RevealIdentityKey { .. } => "reveal_identity_key",
         Command::HideRequest { .. } => "hide_request",
         Command::PreviewPayment { .. } => "preview_payment",
+        Command::ListRegistrationCollateral { .. } => "list_registration_collateral",
         Command::ListCoins { .. } => "list_coins",
+        Command::ReadMasternodeRewards { .. } => "read_masternode_rewards",
         // Amount and address stay out.
         Command::PreviewMixed { .. } => "preview_mixed",
         Command::PreviewMixedLock { .. } => "preview_mixed_lock",
@@ -118,6 +121,7 @@ fn spend(op: &Spend) -> &'static str {
     match op {
         Spend::Send { .. } => "send",
         Spend::SendMany { .. } => "send_many",
+        Spend::WithdrawRewards { .. } => "withdraw_rewards",
         Spend::SendMixed { .. } => "send_mixed",
         Spend::TopUpIdentity { .. } => "top_up_identity",
         Spend::ResumeTopUp => "resume_top_up",
@@ -273,6 +277,14 @@ pub fn answer(event: &Event) -> Option<Record> {
         Event::VotingContestsRead { partial, .. } => {
             ("voting_contests", if *partial { "partial" } else { "read" })
         }
+        Event::MasternodeUpdateRead { result, .. } => (
+            "masternode_update",
+            if result.is_some() {
+                "read"
+            } else {
+                "unavailable"
+            },
+        ),
         Event::NodeVotesRead { votes, .. } => {
             ("node_votes", if votes.read { "read" } else { "unread" })
         }
@@ -304,7 +316,20 @@ pub fn answer(event: &Event) -> Option<Record> {
         Event::AppRequest { request, .. } => ("app_request", outcome(request)),
         Event::PaymentPreview { result, .. } => ("payment_preview", outcome(result)),
         // What the coins are stays out: no outpoint, address or amount.
+        Event::RegistrationCollateral { result, .. } => {
+            ("registration_collateral", outcome(result))
+        }
         Event::Coins { result, .. } => ("coins", outcome(result)),
+        Event::MasternodeRewards { result, .. } => ("masternode_rewards", outcome(result)),
+        Event::RewardWithdrawalResult { result, .. } => (
+            "reward_withdrawal",
+            match result {
+                Ok(evolite_api::WithdrawalState::Failed) => "failed",
+                Ok(evolite_api::WithdrawalState::Complete) => "paid",
+                Ok(_) => "submitted",
+                Err(_) => outcome(result),
+            },
+        ),
         // Neither the fee nor the excess nor the coins: only how it ended.
         Event::MixedPreview { result, .. } => ("mixed_preview", outcome(result)),
         Event::MixedLockPreview { result, .. } => ("mixed_lock_preview", outcome(result)),
@@ -391,6 +416,44 @@ mod tests {
     use super::*;
     use evolite_api::DoneWhat;
     use evolite_api::{NoteText, Password, Source};
+
+    #[test]
+    fn reward_diagnostics_include_only_the_operation_and_outcome() {
+        let asked = command(&Command::Spend {
+            op: Spend::WithdrawRewards {
+                review: None,
+                pro_tx: "private-node-id".into(),
+                to: "private-core-recipient".into(),
+                amount: 23_456_789,
+            },
+            password: None,
+            ask: 853_771,
+            large_confirmed: false,
+        });
+        assert_eq!(
+            asked,
+            Record::Command {
+                name: "withdraw_rewards"
+            }
+        );
+        let result = answer(&Event::RewardWithdrawalResult {
+            document_id: None,
+            ask: Some(853_771),
+            result: Ok(evolite_api::WithdrawalState::Failed),
+        })
+        .unwrap();
+        let line = result.line(std::time::UNIX_EPOCH);
+        assert!(line.contains("reward_withdrawal") && line.contains("failed"));
+        for secret in [
+            "private-node-id",
+            "private-core-recipient",
+            "23456789",
+            "853771",
+        ] {
+            assert!(!line.contains(secret));
+            assert!(!asked.line(std::time::UNIX_EPOCH).contains(secret));
+        }
+    }
 
     /// The answer's outcome says which read failed — group, contract, enc_keys —
     /// with no id.

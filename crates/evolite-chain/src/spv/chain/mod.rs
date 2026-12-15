@@ -23,6 +23,8 @@ mod masternodes;
 pub mod mixed_lock;
 mod nft_series;
 pub mod rebroadcast;
+mod registration;
+pub(crate) use registration::PendingAddressWrite;
 pub mod sign_message;
 mod store_read;
 mod token_actions;
@@ -33,8 +35,9 @@ pub use contacts::*;
 pub use contracts::WriteToken;
 pub use identities::*;
 pub use masternodes::{
-    MasternodesRead, Mine, PHRASE_VOTING_KEYS, fork_v24, held_collateral, list_has_v3,
-    our_voting_keys, same_masternode_history, wallet_masternodes,
+    MasternodesRead, Mine, PHRASE_VOTING_KEYS, RewardWithdrawalError, RewardWithdrawalOutcome,
+    fork_v24, held_collateral, list_has_v3, our_voting_keys, same_masternode_history,
+    wallet_masternodes,
 };
 pub use store_read::*;
 pub use token_actions::{Bought, BuyRefused, ClaimDoc, Claimable, Every, Offer, Perpetual};
@@ -92,6 +95,7 @@ pub struct ChainPaths {
 }
 
 pub struct Chain {
+    reward_payout_cache: tokio::sync::Mutex<masternodes::PayoutCache>,
     #[cfg(feature = "credit-demo")]
     demo: Option<credit_demo::Demo>,
     manager: tokio::sync::Mutex<Option<Arc<Manager>>>,
@@ -218,6 +222,7 @@ impl Default for Chain {
         Self {
             #[cfg(feature = "credit-demo")]
             demo: None,
+            reward_payout_cache: Default::default(),
             manager: tokio::sync::Mutex::new(None),
             starting: tokio::sync::Mutex::new(()),
             running: AtomicBool::new(false),
@@ -709,17 +714,7 @@ impl Chain {
         if pools.is_empty() {
             return;
         }
-        let id = wallet.wallet_id();
-        let changeset = platform_wallet::changeset::PlatformWalletChangeSet {
-            account_address_pools: pools,
-            ..Default::default()
-        };
-        let saved = tokio::task::spawn_blocking(move || {
-            use platform_wallet::changeset::PlatformWalletPersistence;
-            store.store(id, changeset).map_err(|e| format!("{e:?}"))
-        })
-        .await;
-        if let Ok(Err(e)) = saved {
+        if let Err(e) = registration::write_pool_snapshot(store, wallet.wallet_id(), pools).await {
             crate::diag::platform_failed("save_pools", &e);
         }
     }

@@ -160,6 +160,11 @@ pub const FOLDER_FILES: &[(&str, bool, &str)] = &[
     ),
     ("notes.enc", true, "notes"),
     (
+        "masternode-rewards.sqlite",
+        false,
+        "signed attempts, including pending withdrawals, belong to this installation",
+    ),
+    (
         "held-since.json",
         false,
         "when this computer first saw each unconfirmed spend held: its own mempool expiry",

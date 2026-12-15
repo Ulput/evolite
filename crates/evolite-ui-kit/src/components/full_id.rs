@@ -143,7 +143,7 @@ pub fn copy_action_at(
 /// the value's last line); «Copy» in its hint and its name.
 pub fn copy_icon_at(ui: &mut Ui, a: &mut Assets, id: &str, what: &str, at: Rect) {
     let p = a.p;
-    let key = egui::Id::new("card-copy").with(id);
+    let key = egui::Id::new("card-copy").with(id).with(ui.layer_id().id);
     let copied = crate::clipboard::just_copied(ui.ctx(), key);
     let resp = ui.interact(at, key.with("action"), Sense::click());
     let color = if resp.hovered() || resp.has_focus() {

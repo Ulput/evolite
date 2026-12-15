@@ -1,4 +1,5 @@
 use crate::sync::SyncState;
+use dashcore::BlockHash;
 use std::fmt;
 use std::time::Instant;
 
@@ -9,6 +10,7 @@ pub struct ChainLockProgress {
     state: SyncState,
     /// The highest block height of a valid ChainLock.
     best_validated_height: u32,
+    live_chainlock: Option<(u32, BlockHash)>,
     /// Number of ChainLocks successfully verified.
     valid: u32,
     /// Number of ChainLocks that failed validation.
@@ -22,6 +24,7 @@ impl Default for ChainLockProgress {
         Self {
             state: Default::default(),
             best_validated_height: 0,
+            live_chainlock: None,
             valid: 0,
             invalid: 0,
             last_activity: Instant::now(),
@@ -37,6 +40,16 @@ impl ChainLockProgress {
     /// Get the highest block height of a valid ChainLock.
     pub fn best_validated_height(&self) -> u32 {
         self.best_validated_height
+    }
+    /// Last lock authenticated against both a header and quorum during this run.
+    pub fn live_chainlock(&self) -> Option<(u32, BlockHash)> {
+        self.live_chainlock
+    }
+
+    pub(super) fn record_verified(&mut self, height: u32, hash: BlockHash) {
+        self.live_chainlock = Some((height, hash));
+        self.add_valid(1);
+        self.update_best_validated_height(height);
     }
     /// Number of ChainLocks successfully verified.
     pub fn valid(&self) -> u32 {

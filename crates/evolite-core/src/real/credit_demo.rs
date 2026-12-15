@@ -136,6 +136,7 @@ fn offline_command(command: &Command) -> bool {
             | Command::ReceiveAddress { .. }
             | Command::SaveAddress { .. }
             | Command::ForgetAddress { .. }
+            | Command::ListRegistrationCollateral { .. }
             | Command::ListCoins { .. }
             | Command::PreviewPayment { .. }
             | Command::SetNote { .. }

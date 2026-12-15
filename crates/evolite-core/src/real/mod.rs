@@ -283,6 +283,8 @@ pub struct Paths {
     pub name_requests: PathBuf,
     /// What the wallet did on Platform ([`journal::Journal`]).
     pub journal: PathBuf,
+    /// Signed reward attempts and proof-backed history for this installation.
+    pub masternode_rewards: PathBuf,
     /// How far Platform was read back into the journal ([`platform_history::Marks`]).
     pub platform_sync: PathBuf,
     /// What Platform proved about the wallet's asset locks.
@@ -369,6 +371,7 @@ impl Paths {
             pool_identity: wallets.join("pool-identity.json"),
             name_requests: wallets.join("name-requests.json"),
             journal: wallets.join("platform-history.json"),
+            masternode_rewards: wallets.join("masternode-rewards.sqlite"),
             platform_sync: wallets.join("platform-sync.json"),
             lock_status: wallets.join("lock-status.json"),
             token_history: wallets.join("token-history.json"),

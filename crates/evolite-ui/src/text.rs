@@ -657,6 +657,9 @@ pub fn activity_title_in(a: &Activity, book: &[SavedAddress]) -> String {
     reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 pub fn activity_title(a: &Activity) -> String {
+    if a.is_masternode_withdrawal() {
+        return tr!("Masternode withdrawal").into();
+    }
     match &a.kind {
         // A contact: by its @name, or a short id when it has none.
         ActivityKind::Received { from: Some(from) }

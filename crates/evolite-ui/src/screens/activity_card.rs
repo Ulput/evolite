@@ -837,6 +837,8 @@ enum Related<'a> {
     /// Finished by Platform; this wallet has not seen the payout (not one of its addresses, or
     /// not synced that far): nothing to open.
     PaidByPlatform,
+    /// A signed attempt without a document proving its acceptance.
+    Unclear,
     /// Not paid yet, as far as the last proved read knows.
     Waiting,
     /// Core did not confirm the payout in time: Platform signs it again by itself.
@@ -865,6 +867,7 @@ fn related<'a>(
             (Some(WithdrawalState::Complete), None) => Some(Related::PaidByPlatform),
             (Some(WithdrawalState::Expired), _) => Some(Related::Retrying),
             (Some(WithdrawalState::Failed), _) => Some(Related::NotPaid),
+            (None, _) if act.is_masternode_withdrawal() => Some(Related::Unclear),
             _ => Some(Related::Waiting),
         },
         ActivityKind::Received { .. } => linked.map(Related::Withdrawal),
@@ -1001,6 +1004,18 @@ fn related_block(
                 ("check", p.muted),
                 tr!("Paid by Platform"),
                 None,
+                false,
+            );
+        }
+        Related::Unclear => {
+            related_row(
+                ui,
+                a,
+                ("pending", p.muted),
+                tr!("Withdrawal status"),
+                Some(tr!(
+                    "The outcome is still unknown. Do not send this withdrawal again. You can close this window and check later."
+                )),
                 false,
             );
         }
@@ -1337,7 +1352,15 @@ fn detail_body(
             });
     }
     // No «Moved» row: the sentence above already says the sum (D-2).
-    if crate::text::cost_unknown(act) {
+    if let Some(reward) = detail.masternode_withdrawal.as_ref()
+        && act.fee.is_none()
+    {
+        let label = match reward.fee_credits {
+            Some(credits) => format!("{credits} {}", tr!("credits")),
+            None => tr!("no record").into(),
+        };
+        kv_row(ui, &p, tr!("Platform fee"), &label, value.clone());
+    } else if crate::text::cost_unknown(act) {
         // The fee of a write found on the network is not known here.
         kv_row(ui, &p, tr!("Fee"), tr!("no record"), value.clone());
     } else if let Some((label, part)) = amount_part(act) {

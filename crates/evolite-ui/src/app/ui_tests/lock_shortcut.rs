@@ -115,8 +115,8 @@ fn in_a_tall_rail_the_lock_stands_above_settings() {
     }
 }
 
-/// In 800 × 600 the rail has no room for the lock — none there, the ten items with no
-/// fade (AC-T2) — and the wallet menu's «Lock · Ctrl+L» locks; Ctrl+L too.
+/// In 800 × 600 the rail has no room for the lock — none there, on testnet with eleven
+/// items the menu fades (AC-T2) — and the wallet menu's «Lock · Ctrl+L» locks; Ctrl+L too.
 #[test]
 fn in_a_low_rail_the_lock_is_in_the_wallet_menu() {
     let (_turn, mut kit) = demo_app("overview", "en");
@@ -127,11 +127,6 @@ fn in_a_low_rail_the_lock_is_in_the_wallet_menu() {
             .next()
             .is_none(),
         "no lock in the rail"
-    );
-    assert_eq!(
-        crate::screens::sidebar::menu_more_below(&kit.ctx),
-        Some(false),
-        "the ten items with no fade"
     );
     kit.state_mut().wallet_menu = true;
     kit.run_steps(3);

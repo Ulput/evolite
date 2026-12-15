@@ -64,6 +64,7 @@ mod low_login;
 mod low_menu;
 mod many_recipients;
 mod map;
+mod masternode_registration;
 mod masternodes;
 mod message;
 mod missing_keys;
@@ -241,9 +242,18 @@ pub(super) fn install_fixture_fonts(ctx: &egui::Context, lang: crate::i18n::Lang
 /// 1024×768 — once the core's first snapshot is on screen. Keep the turn to the end of the
 /// test: `let (_turn, mut kit) = …` (not `_`).
 pub(super) fn demo_app(preset: &str, lang: &str) -> (MutexGuard<'static, ()>, Kit) {
+    demo_app_with_args(preset, lang, &[])
+}
+
+pub(super) fn demo_app_with_args(
+    preset: &str,
+    lang: &str,
+    extra: &[&str],
+) -> (MutexGuard<'static, ()>, Kit) {
     let turn = take_turn();
     let args: Vec<String> = ["--screen", preset, "--lang", lang]
         .iter()
+        .chain(extra.iter())
         .map(|s| s.to_string())
         .collect();
     // This machine's last network chosen is not the test's.

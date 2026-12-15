@@ -89,7 +89,88 @@ pub fn withdrawal_document_id(first: &PlatformAddress, nonce: u32, script: &[u8]
     .to_string(Encoding::Base58)
 }
 
+/// The identity withdrawal document is owned by the identity. Its nonce occupies eight bytes.
+pub fn identity_withdrawal_document_id(
+    owner: Identifier,
+    nonce: u64,
+    output_script: &[u8],
+) -> Identifier {
+    use dpp::data_contracts::withdrawals_contract;
+    use dpp::data_contracts::withdrawals_contract::v1::document_types::withdrawal;
+    let mut entropy = nonce.to_be_bytes().to_vec();
+    entropy.extend_from_slice(output_script);
+    dpp::document::Document::generate_document_id_v0(
+        &withdrawals_contract::ID,
+        &owner,
+        withdrawal::NAME,
+        &entropy,
+    )
+}
+
+fn checked_withdrawal_status(
+    doc: &dpp::document::Document,
+    owner: Identifier,
+    id: Identifier,
+    amount_credits: u64,
+    output_script: &[u8],
+) -> Result<crate::journal::WithdrawalStatus, String> {
+    use dpp::data_contracts::withdrawals_contract::v1::document_types::withdrawal;
+    use dpp::document::DocumentV0Getters;
+    use dpp::platform_value::btreemap_extensions::BTreeValueMapHelper;
+
+    let payment = crate::pool_payout::withdrawal_of(doc)
+        .ok_or_else(|| String::from("withdrawal document is missing payout data"))?;
+    if payment.owner != owner
+        || payment.id != id
+        || payment.script != output_script
+        || payment.amount != amount_credits
+    {
+        return Err(String::from(
+            "withdrawal document differs from the signed payout",
+        ));
+    }
+    let status: u64 = doc
+        .properties()
+        .get_integer(withdrawal::properties::STATUS)
+        .map_err(|e| e.to_string())?;
+    crate::journal::WithdrawalStatus::of(status)
+        .ok_or_else(|| String::from("unknown withdrawal status"))
+}
+
 impl Chain {
+    /// Fetch the payout status for the signed nonce and effective script. A terminal document
+    /// can be deleted, so absence alone cannot release an outstanding withdrawal for retry.
+    pub async fn identity_withdrawal_status(
+        &self,
+        owner: Identifier,
+        nonce: u64,
+        amount_credits: u64,
+        output_script: &[u8],
+    ) -> Result<Option<(crate::journal::WithdrawalStatus, u64)>, String> {
+        use dash_sdk::platform::{DocumentQuery, Fetch};
+        use dpp::data_contracts::withdrawals_contract::v1::document_types::withdrawal;
+        use dpp::document::Document;
+        use dpp::system_data_contracts::{SystemDataContract, load_system_data_contract};
+
+        self.ready()?;
+        let sdk = self.sdk().await?;
+        let contract = load_system_data_contract(SystemDataContract::Withdrawals, sdk.version())
+            .map_err(|e| e.to_string())?;
+        let id = identity_withdrawal_document_id(owner, nonce, output_script);
+        let query = DocumentQuery::new(contract, withdrawal::NAME)
+            .map_err(|e| e.to_string())?
+            .with_document_id(&id);
+        let (document, metadata) = Document::fetch_with_metadata(&sdk, query, None)
+            .await
+            .map_err(|e| e.to_string())?;
+        document
+            .map(|doc| {
+                checked_withdrawal_status(&doc, owner, id, amount_credits, output_script)
+                    .map(|status| (status, metadata.height))
+            })
+            .transpose()
+    }
+
     /// Each of the wallet's Platform addresses (bech32m) with its credits, in their own order,
     /// as of the last sync: what the form plans with (a transfer leaves its recipient out).
     pub async fn address_inputs(&self, wallet: &PlatformWallet) -> Vec<(String, u64)> {
@@ -642,6 +723,51 @@ pub(super) mod tests {
         let (outputs, strategy) = transfer_outputs(&inputs, payer_at, to);
         assert_eq!((outputs.len(), outputs[&to]), (1, 120_000_000));
         assert_eq!(strategy, vec![AddressFundsFeeStrategyStep::ReduceOutput(0)]);
+    }
+
+    #[test]
+    fn identity_withdrawal_document_id_matches_drive() {
+        let owner = Identifier::new([7; 32]);
+        let expected = Identifier::new([
+            109, 98, 191, 38, 72, 180, 86, 150, 139, 148, 219, 20, 123, 207, 99, 59, 238, 211, 206,
+            169, 241, 139, 189, 6, 65, 174, 245, 192, 27, 228, 192, 160,
+        ]);
+        assert_eq!(
+            identity_withdrawal_document_id(owner, 259, &[0x76, 0xa9]),
+            expected
+        );
+    }
+
+    #[test]
+    fn identity_withdrawal_status_requires_the_same_payout() {
+        use dpp::document::{Document, DocumentV0};
+        use dpp::platform_value::Value;
+        let owner = Identifier::new([7; 32]);
+        let script = vec![0x76, 0xa9];
+        let id = identity_withdrawal_document_id(owner, 259, &script);
+        let document = |status| {
+            Document::V0(DocumentV0 {
+                id,
+                owner_id: owner,
+                properties: [
+                    ("amount".into(), Value::U64(2_000_000)),
+                    ("outputScript".into(), Value::Bytes(script.clone())),
+                    ("status".into(), Value::U8(status)),
+                ]
+                .into(),
+                ..Default::default()
+            })
+        };
+        let proved = document(3);
+        assert_eq!(
+            checked_withdrawal_status(&proved, owner, id, 2_000_000, &script),
+            Ok(crate::journal::WithdrawalStatus::Complete)
+        );
+        assert!(checked_withdrawal_status(&proved, id, id, 2_000_000, &script).is_err());
+        assert!(checked_withdrawal_status(&proved, owner, owner, 2_000_000, &script).is_err());
+        assert!(checked_withdrawal_status(&proved, owner, id, 2_001_000, &script).is_err());
+        assert!(checked_withdrawal_status(&proved, owner, id, 2_000_000, &[0x51]).is_err());
+        assert!(checked_withdrawal_status(&document(6), owner, id, 2_000_000, &script).is_err());
     }
 
     /// The document id is Drive's: the contract's owner, the first input's nonce and address,

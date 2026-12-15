@@ -1,7 +1,9 @@
-//! «Masternodes»: the wallet's masternodes as the checked masternode list and its own
-//! provider transactions show them (Figma, the masternodes page, S1–S5). View only:
-//! nothing here registers a node or changes its keys. The menu has the item only while
-//! the list is not empty ([`shown`]).
+//! Masternode cards, reward withdrawals, updates and collateral choice.
+//! An empty wallet has an entry point only when registration is available.
+
+pub(crate) mod registration;
+pub mod rewards;
+pub mod updates;
 
 use super::txt;
 use crate::components::{
@@ -9,39 +11,103 @@ use crate::components::{
 };
 use crate::context::Ctx;
 use crate::theme::{Palette, Weight, mono, sans};
-use egui::{Align2, Margin, Rect, Sense, Ui, vec2};
+use egui::{Align2, CornerRadius, Layout, Margin, Rect, Sense, Ui, UiBuilder, vec2};
 use evolite_api::{Masternode, MasternodeKind, MasternodeStatus, Timestamp};
 
 /// The menu's item: after «Tokens», before the Workshop's line.
 pub const ITEM: (super::Screen, &str, &str) =
     (super::Screen::Masternodes, "masternode", tr!("Masternodes"));
 
-/// The item and the screen only for a wallet with masternodes (found by a voting key too).
+fn can_register(snap: &evolite_api::Snapshot) -> bool {
+    evolite_api::features::on(
+        evolite_api::features::Feature::MasternodeRegistration,
+        snap.network,
+    )
+}
+
+/// Viewing existing nodes stays available on either network.
 pub fn shown(snap: &evolite_api::Snapshot) -> bool {
     snap.wallet
         .as_ref()
-        .is_some_and(|w| !w.masternodes.is_empty())
+        .is_some_and(|w| !w.masternodes.is_empty() || can_register(snap))
 }
 
 /// What is unknown in a row: «—», never 0 or empty.
 const UNKNOWN: &str = "—";
 
-/// The screen: the header with the count, the line that it is view only, a card for each node.
-pub fn masternodes(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
+/// The header and the list remain visible under each node-specific dialog.
+pub(crate) fn masternodes(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    rewards: &mut rewards::Rewards,
+    updates: &mut updates::Updates,
+    registration: &mut registration::Registration,
+) {
     let wallet = cx.wallet();
-    // The list emptied under the screen (another wallet, a node gone): no section any more.
-    if wallet.masternodes.is_empty() {
+    let enabled = evolite_api::features::on(
+        evolite_api::features::Feature::MasternodeUpdate,
+        cx.snap.network,
+    );
+    if !enabled || wallet.masternodes.is_empty() {
+        updates.leave();
+    }
+    let mut actions = updates::Actions::new(enabled);
+    let creation = can_register(cx.snap);
+    if wallet.masternodes.is_empty() && !creation {
+        registration.leave();
+        rewards.leave();
         cx.go(super::Screen::Overview);
         return;
     }
     let p = a.p;
     let now = cx.now;
+    if evolite_api::features::on(
+        evolite_api::features::Feature::MasternodeWithdraw,
+        cx.snap.network,
+    ) {
+        for node in &wallet.masternodes {
+            if node.kind == MasternodeKind::Evonode {
+                if let Some(command) = rewards.read(node, std::time::Instant::now()) {
+                    cx.send(command);
+                }
+                ui.ctx().request_repaint_after(rewards::READ_INTERVAL);
+            }
+        }
+    }
     let count = wallet.masternodes.len().to_string();
-    page_header(ui, a, tr!("Masternodes"), Some(&count), |_, _| {});
+    page_header(ui, a, tr!("Masternodes"), Some(&count), |ui, a| {
+        if creation
+            && crate::components::button(
+                ui,
+                a,
+                tr!("Create masternode"),
+                crate::components::ButtonKind::Primary,
+                None,
+            )
+            .clicked()
+        {
+            updates.leave();
+            registration.open();
+        }
+    });
     ui.add_space(4.0);
     ui.add(
         para(
-            tr!("View only: a node cannot be registered or its keys changed here."),
+            if wallet.masternodes.is_empty() {
+                tr!("Your masternodes will appear here automatically once your wallet syncs")
+            } else if enabled && wallet.masternodes.len() > 3 {
+                tr!("Select a node to see its details and actions.")
+            } else if enabled {
+                tr!("Choose “Actions” on a node to change its settings.")
+            } else if evolite_api::features::on(
+                evolite_api::features::Feature::MasternodeWithdraw,
+                cx.snap.network,
+            ) {
+                tr!("An EvoNode’s Platform rewards can be withdrawn with its payout key.")
+            } else {
+                tr!("View only: a node cannot be registered or its keys changed here.")
+            },
             13.0,
             Weight::Regular,
             p.muted,
@@ -55,7 +121,9 @@ pub fn masternodes(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
         .show(ui, |ui| {
             if wallet.masternodes.len() <= 3 {
                 for node in &wallet.masternodes {
-                    node_card(ui, a, node, now);
+                    ui.push_id(&node.pro_tx, |ui| {
+                        node_card(ui, a, node, now, rewards, cx, &mut actions)
+                    });
                     ui.add_space(12.0);
                 }
             } else {
@@ -65,82 +133,124 @@ pub fn masternodes(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
                         if i > 0 {
                             crate::components::divider(ui, &p);
                         }
-                        ui.push_id(&node.pro_tx, |ui| node_row(ui, a, node, now));
+                        ui.push_id(&node.pro_tx, |ui| {
+                            node_row(ui, a, node, now, rewards, cx, &mut actions, i == 0)
+                        });
                     }
                 });
             }
         });
     crate::diagnostics::screen_offset(out.state.offset.y);
+    rewards.dialog(ui, a, cx);
+    if enabled {
+        updates.show(ui, a, cx, actions);
+    }
+    registration.dialog(ui, a, cx);
 }
 
-/// A compact row keeps the full read-only card within reach of the keyboard.
-fn node_row(ui: &mut Ui, a: &mut Assets, node: &Masternode, now: chrono::DateTime<chrono::Local>) {
+/// A compact row keeps the full read-only card within reach of the keyboard: the row is the
+/// card's header in the shared list, and its details expand directly beneath it.
+#[allow(clippy::too_many_arguments)]
+fn node_row(
+    ui: &mut Ui,
+    a: &mut Assets,
+    node: &Masternode,
+    now: chrono::DateTime<chrono::Local>,
+    rewards: &mut rewards::Rewards,
+    cx: &Ctx,
+    actions: &mut updates::Actions,
+    first: bool,
+) {
     let p = a.p;
     let key = ui.id().with("node-details");
     let mut expanded = ui.data(|d| d.get_temp::<bool>(key)).unwrap_or_default();
-    let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
+    let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), 60.0), Sense::click());
+    if response.clicked() {
+        expanded = !expanded;
+        ui.data_mut(|d| d.insert_temp(key, expanded));
+    }
     let service = node.service.as_deref().unwrap_or(&node.pro_tx);
     let kind = node_kind(node);
-    let (status, color, _) = status_chip(&p, node.status);
+    let (status, color, bordered) = status_chip(&p, node.status);
     let name = format!(
         "{service}, {}, {}",
         crate::i18n::spoken(kind),
         crate::i18n::spoken(status)
     );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
-    if response.hovered() || response.has_focus() {
+    if expanded {
+        let top = if first { 16 } else { 0 };
+        ui.painter().rect_filled(
+            row,
+            CornerRadius {
+                nw: top,
+                ne: top,
+                sw: 0,
+                se: 0,
+            },
+            p.raised,
+        );
+    } else if response.hovered() || response.has_focus() {
         ui.painter().rect_filled(row, 4, p.raised);
     }
-    let center = row.center().y;
-    let at = |x| egui::pos2(x, center);
-    a.icons.icon("masternode", p.muted, &p, 16.0).paint_at(
-        ui,
-        Rect::from_center_size(at(row.left() + 24.0), vec2(16.0, 16.0)),
+    let header = row.shrink2(vec2(16.0, 0.0));
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .max_rect(header)
+            .layout(Layout::left_to_right(egui::Align::Center)),
     );
-    let font = mono(13.0, Weight::Medium);
-    let type_x = row.left() + 44.0 + (row.width() - 90.0) * 0.40;
-    let shown = fit_id(service, &|v| {
-        text_width(ui, v, font.clone()) <= type_x - row.left() - 55.0
+    child.spacing_mut().item_spacing.x = 12.0;
+    let (tile, _) = child.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
+    child
+        .painter()
+        .rect_filled(tile, 10, if expanded { p.surface } else { p.raised });
+    a.icons.icon("masternode", p.text, &p, 20.0).paint_at(
+        &child,
+        Rect::from_center_size(tile.center(), vec2(20.0, 20.0)),
+    );
+    child.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.label(txt(kind, 15.0, Weight::SemiBold, p.text));
+        match &node.service {
+            Some(service) => ui.label(
+                egui::RichText::new(service)
+                    .font(mono(12.0, Weight::Regular))
+                    .color(p.muted),
+            ),
+            None => ui.label(txt(
+                tr!("the service address is not known"),
+                12.0,
+                Weight::Regular,
+                p.muted,
+            )),
+        };
     });
-    paint_text(
-        ui,
-        at(row.left() + 44.0),
-        Align2::LEFT_CENTER,
-        &shown,
-        font,
-        p.text,
-    );
-    paint_text(
-        ui,
-        at(type_x),
-        Align2::LEFT_CENTER,
-        kind,
-        sans(13.0, Weight::Medium),
-        p.text,
-    );
-    paint_text(
-        ui,
-        at(row.right() - 39.0),
-        Align2::RIGHT_CENTER,
-        status,
-        sans(13.0, Weight::Medium),
-        color,
-    );
-    if response.clicked() {
-        expanded = !expanded;
-        ui.data_mut(|d| d.insert_temp(key, expanded));
-    }
-    let arrow = if expanded {
-        "chevron-down"
-    } else {
-        "chevron-right"
-    };
-    a.icons.icon(arrow, p.muted, &p, 16.0).paint_at(
-        ui,
-        Rect::from_center_size(at(row.right() - 18.0), vec2(16.0, 16.0)),
-    );
+    child.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+        let arrow = if expanded {
+            "chevron-down"
+        } else {
+            "chevron-right"
+        };
+        ui.add(a.icons.icon(arrow, p.muted, &p, 16.0));
+        word_chip(ui, &p, status, color, bordered);
+        if expanded {
+            actions.trigger(ui, a, node);
+        }
+    });
     if expanded {
-        node_card(ui, a, node, now);
+        let indent: i8 = if row.width() >= 560.0 { 64 } else { 16 };
+        egui::Frame::new()
+            .inner_margin(Margin {
+                left: indent,
+                right: 16,
+                top: 2,
+                bottom: 16,
+            })
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 8.0;
+                node_details(ui, a, node, now, rewards, cx);
+            });
     }
 }
 
@@ -207,38 +317,67 @@ pub fn last_reward(
 
 /// One node: its kind, service and chip; the payout, last payment and collateral rows (none for
 /// a node found only by a voting key); its ProTxHash to copy; what its status means.
-fn node_card(ui: &mut Ui, a: &mut Assets, node: &Masternode, now: chrono::DateTime<chrono::Local>) {
+fn node_card(
+    ui: &mut Ui,
+    a: &mut Assets,
+    node: &Masternode,
+    now: chrono::DateTime<chrono::Local>,
+    rewards: &mut rewards::Rewards,
+    cx: &Ctx,
+    actions: &mut updates::Actions,
+) {
     let p = a.p;
     card(&p, Margin::same(20)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 8.0;
-        head(ui, a, node);
+        head(ui, a, node, actions);
         ui.add_space(4.0);
-        if !node.voting_only {
-            id_row(ui, a, tr!("Payout address"), node.payout.as_deref(), false);
-            let reward = last_reward(node.last_reward, now);
-            crate::components::kv_row_fit(
-                ui,
-                &p,
-                tr!("Last payment to this address"),
-                &reward,
-                mono(13.0, Weight::Medium),
-            );
-            id_row(ui, a, tr!("Collateral"), node.collateral.as_deref(), false);
-        }
-        id_row(ui, a, "ProTxHash", Some(&node.pro_tx), true);
-        let lines = status_line(node.status).into_iter().chain(node.voting_only.then_some(tr!(
-            "Found by a voting key of this phrase: there is no registration in the wallet, so no collateral or payouts are seen."
-        )));
-        for line in lines {
-            ui.add(para(line, 13.0, Weight::Regular, p.muted).line_height(18.0));
-        }
+        node_details(ui, a, node, now, rewards, cx);
     });
+}
+
+/// What a node card says under its head: payout, last payment, collateral, ProTxHash and status.
+fn node_details(
+    ui: &mut Ui,
+    a: &mut Assets,
+    node: &Masternode,
+    now: chrono::DateTime<chrono::Local>,
+    rewards: &mut rewards::Rewards,
+    cx: &Ctx,
+) {
+    let p = a.p;
+    if !node.voting_only {
+        id_row(ui, a, tr!("Payout address"), node.payout.as_deref(), true);
+        let reward = last_reward(node.last_reward, now);
+        crate::components::kv_row_fit(
+            ui,
+            &p,
+            tr!("Last payment to this address"),
+            &reward,
+            mono(13.0, Weight::Medium),
+        );
+        id_row(ui, a, tr!("Collateral"), node.collateral.as_deref(), true);
+    }
+    id_row(ui, a, "ProTxHash", Some(&node.pro_tx), true);
+    let lines = status_line(node.status).into_iter().chain(node.voting_only.then_some(tr!(
+        "Found by a voting key of this phrase: there is no registration in the wallet, so no collateral or payouts are seen."
+    )));
+    for line in lines {
+        ui.add(para(line, 13.0, Weight::Regular, p.muted).line_height(18.0));
+    }
+    if node.kind == MasternodeKind::Evonode
+        && evolite_api::features::on(
+            evolite_api::features::Feature::MasternodeWithdraw,
+            cx.snap.network,
+        )
+    {
+        rewards.card(ui, a, node, cx.wallet());
+    }
 }
 
 /// The card's head: the icon in its 36 × 36 tile, «Masternode» / «Evonode» over the service
 /// address (or that it is not known), the status chip on the right.
-fn head(ui: &mut Ui, a: &mut Assets, node: &Masternode) {
+fn head(ui: &mut Ui, a: &mut Assets, node: &Masternode, actions: &mut updates::Actions) {
     let p = a.p;
     let (chip, color, bordered) = status_chip(&p, node.status);
     ui.horizontal(|ui| {
@@ -267,6 +406,7 @@ fn head(ui: &mut Ui, a: &mut Assets, node: &Masternode) {
             };
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+            actions.trigger(ui, a, node);
             word_chip(ui, &p, chip, color, bordered);
         });
     });
@@ -280,10 +420,22 @@ const COPY_ICON: f32 = 24.0;
 /// on the right — whole when it fits, else shortened in its middle; «—» unknown;
 /// with `copy`, the copy icon after it.
 fn id_row(ui: &mut Ui, a: &mut Assets, label: &str, id: Option<&str>, copy: bool) {
+    id_row_at(ui, a, label, 13.0, id, copy);
+}
+
+/// [`id_row`] with the label size picked by its caller (a compact info card uses 12).
+pub(super) fn id_row_at(
+    ui: &mut Ui,
+    a: &mut Assets,
+    label: &str,
+    label_size: f32,
+    id: Option<&str>,
+    copy: bool,
+) {
     let p = a.p;
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
-    let label_font = sans(13.0, Weight::Regular);
+    let label_font = sans(label_size, Weight::Regular);
     let value_font = mono(13.0, Weight::Medium);
     let label_w = text_width(ui, label, label_font.clone());
     let icon_w = if copy && id.is_some() { COPY_SLOT } else { 0.0 };

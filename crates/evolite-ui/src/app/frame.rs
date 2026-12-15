@@ -693,6 +693,11 @@ impl App {
     fn draw_page(&mut self, ui: &mut egui::Ui, cx: &mut Ctx<'_>) {
         // Left a screen: what it forgets on leaving (№10).
         if self.drawn != self.screen {
+            if self.drawn == Screen::Masternodes {
+                self.masternode_rewards.leave();
+                self.masternode_updates.leave();
+                self.masternode_registration.leave();
+            }
             if self.drawn == Screen::Receive {
                 self.receive.leave();
             }
@@ -725,7 +730,14 @@ impl App {
                 Screen::Tokens => scrolled(ui, |ui| {
                     screens::tokens::tokens(ui, a, cx, &mut self.tokens)
                 }),
-                Screen::Masternodes => screens::masternodes::masternodes(ui, a, cx),
+                Screen::Masternodes => screens::masternodes::masternodes(
+                    ui,
+                    a,
+                    cx,
+                    &mut self.masternode_rewards,
+                    &mut self.masternode_updates,
+                    &mut self.masternode_registration,
+                ),
                 Screen::Workshop => screens::workshop::workshop(
                     ui,
                     a,

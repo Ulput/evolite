@@ -16,7 +16,7 @@ const SMALLEST: [f32; 2] = [800.0, 440.0];
 /// spends (a spend's row of buttons or password field). Each must be seen by the presets with its
 /// summary, spending where it spends; and the code holds no other
 /// (`the_summary_dialogs_are_all_listed`)., the architect.
-const SUMMARY_DIALOGS: [(&str, bool); 32] = [
+const SUMMARY_DIALOGS: [(&str, bool); 33] = [
     ("accept-contact", true),
     ("add-contact", true),
     ("add-name", true),
@@ -34,6 +34,7 @@ const SUMMARY_DIALOGS: [(&str, bool); 32] = [
     ("gift-dialog", true),
     ("key-change", true),
     ("resend", true),
+    ("reward-withdrawal", true),
     ("send-confirm", true),
     // A payment to several.
     ("send-many-confirm", true),

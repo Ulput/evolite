@@ -8,9 +8,10 @@
 
 #![forbid(unsafe_code)]
 
+/// The type of [`RevealedKey`]'s values, for the cores and the interface.
+pub use futures_channel::oneshot as read_cancellation;
 use std::fmt;
 use std::sync::Arc;
-/// The type of [`RevealedKey`]'s values, for the cores and the interface.
 pub use zeroize::Zeroizing;
 
 pub mod address;
@@ -25,6 +26,8 @@ pub mod fee_choice;
 pub mod fiat;
 pub mod key_plan;
 pub mod lock_coins;
+pub mod masternode_update;
+mod masternode_withdrawal;
 pub mod message;
 pub mod passphrase;
 pub mod receive;
@@ -468,6 +471,8 @@ pub struct Activity {
 /// what it has; the card draws no line for what is empty.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Detail {
+    /// Proof-linked values of an EvoNode payout; credits can be smaller than one duff.
+    pub masternode_withdrawal: Option<MasternodeWithdrawalDetails>,
     /// What proved it, said in words: a verified InstantLock or a ChainLock.
     pub confirm: Option<Confirm>,
     /// R-5: a payment of this wallet that «Broadcast again» may send once more — a
@@ -2742,6 +2747,69 @@ impl fmt::Debug for NoteText {
     }
 }
 
+/// Values from the reviewed Core payout and proved Platform identity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RewardReview {
+    pub owner: [u8; 32],
+    pub block_hash: [u8; 32],
+    pub core_height: u32,
+    pub transfer_key_id: u32,
+    pub payout_hash: [u8; 20],
+    pub balance_credits: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RewardAccess {
+    MissingKey,
+    UnverifiedPayout,
+    Ready(RewardReview),
+}
+
+impl RewardAccess {
+    pub fn review(self) -> Option<RewardReview> {
+        match self {
+            Self::Ready(review) => Some(review),
+            Self::MissingKey | Self::UnverifiedPayout => None,
+        }
+    }
+}
+
+/// A proved Platform balance and the limits for a withdrawal on the current protocol.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MasternodeRewards {
+    pub access: RewardAccess,
+    pub balance_credits: u64,
+    /// The Core fee taken from the signed amount before it reaches the recipient.
+    pub core_fee_duffs: Duffs,
+    pub minimum_duffs: Duffs,
+    pub maximum_duffs: Duffs,
+    pub pending: bool,
+    pub history: Vec<MasternodeWithdrawal>,
+    pub history_complete: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MasternodeWithdrawal {
+    pub document_id: [u8; 32],
+    pub at: Timestamp,
+    pub to: String,
+    pub amount: Duffs,
+    /// The amount payable on Core after the document's own Core fee.
+    pub net_duffs: Option<Duffs>,
+    /// The Platform charge, only when proved for this exact transition.
+    pub fee_credits: Option<u64>,
+    /// A confirmed Core asset unlock whose index, script and net amount match the document.
+    pub payout_txid: Option<String>,
+    /// None while a possibly dispatched transition has no matching proof.
+    pub status: Option<WithdrawalState>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MasternodeWithdrawalDetails {
+    pub fee_credits: Option<u64>,
+    pub net_duffs: Option<Duffs>,
+}
+
 /// Result of reading the owner-authored identityVerify document for a contender.
 #[derive(Clone, PartialEq, Eq)]
 pub enum ContenderLink {
@@ -2766,6 +2834,17 @@ impl fmt::Debug for ContenderLink {
 
 #[derive(Debug)]
 pub enum Command {
+    /// Read this EvoNode's balance, payout-key availability and pending withdrawal.
+    ReadMasternodeRewards {
+        cancelled: read_cancellation::Receiver<()>,
+        retry_failed_scan: bool,
+        ask: u64,
+        pro_tx: String,
+    },
+    ReadMasternodeUpdate {
+        ask: u64,
+        pro_tx: String,
+    },
     Vote {
         ask: u64,
         contest: String,
@@ -2972,6 +3051,11 @@ pub enum Command {
     /// [`Event::PaymentPreview`]; a payment to a contact is signed only to the address shown.
     PreviewPayment {
         to: String,
+    },
+    /// Inspect this wallet's confirmed registration collateral without reserving or spending it.
+    ListRegistrationCollateral {
+        ask: u64,
+        kind: MasternodeKind,
     },
     /// The open wallet's Core coins for «Coins» on Send: read from the wallet, no
     /// network (R-14). Answered with [`Event::Coins`] carrying the same `ask`: the form keeps
@@ -3267,6 +3351,13 @@ pub enum Command {
 /// no spend can go past the password gate (R-27).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Spend {
+    /// Withdraw EvoNode rewards with the payout key to an explicit Core destination.
+    WithdrawRewards {
+        review: Option<RewardReview>,
+        pro_tx: String,
+        amount: Duffs,
+        to: String,
+    },
     /// Pay `amount` to `to` (an address, `@name` or a contact) from `from`. Answered with
     /// [`Event::Sent`].
     Send {
@@ -3519,12 +3610,22 @@ pub enum Spend {
 }
 
 impl Spend {
+    /// Network gates are checked before password attempts or any wallet operations.
+    pub fn enabled_on(&self, network: Network) -> bool {
+        match self {
+            Self::WithdrawRewards { .. } => {
+                features::on(features::Feature::MasternodeWithdraw, network)
+            }
+            _ => true,
+        }
+    }
     /// Whether it asks for the wallet's password whatever "Password for every send" says: an App
     /// Connect v2 sign-in, which cannot be undone for the identity (round 4, R-6).
     pub fn asks_password_always(&self) -> bool {
         matches!(
             self,
             Spend::ApproveApp { grant: Some(_), .. }
+                | Spend::WithdrawRewards { .. }
                 | Spend::UpdateKeys { .. }
                 // A readonly contract: it cannot be undone or changed, and costs ≥ 0.19 DASH.
                 | Spend::RegisterContract { .. }
@@ -3556,6 +3657,7 @@ impl Spend {
             | Spend::CreateModel { .. }
             | Spend::ApproveApp { grant: Some(_), .. } => true,
             Spend::ApproveApp { grant: None, .. }
+            | Spend::WithdrawRewards { .. }
             | Spend::Send { .. }
             | Spend::SendMany { .. }
             | Spend::SendMixed { .. }
@@ -3579,6 +3681,7 @@ impl Spend {
     /// The `what` of the operation's `Done` (or `"send"` for [`Event::Sent`]).
     pub fn what(&self) -> DoneWhat {
         match self {
+            Spend::WithdrawRewards { .. } => DoneWhat::WithdrawRewards,
             Spend::Send { .. } | Spend::SendMany { .. } | Spend::SendMixed { .. } => DoneWhat::Send,
             Spend::TopUpIdentity { .. } | Spend::TopUpFromMixed { .. } | Spend::ResumeTopUp => {
                 DoneWhat::TopUp
@@ -3616,6 +3719,11 @@ impl Spend {
     /// there): the event its screen already waits for.
     pub fn refused(&self, why: CoreError) -> Event {
         match self {
+            Spend::WithdrawRewards { .. } => Event::RewardWithdrawalResult {
+                document_id: None,
+                ask: None,
+                result: Err(why),
+            },
             Spend::Send { id, .. } | Spend::SendMany { id, .. } | Spend::SendMixed { id, .. } => {
                 Event::Sent {
                     id: *id,
@@ -3713,6 +3821,7 @@ pub enum PicturesOff {
 /// kind of answer has to be given a place (R-10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DoneWhat {
+    WithdrawRewards,
     AddressBook,
     App,
     /// `ReadAppBudgets`: the app's session keys were read (the new snapshot shows them).
@@ -3810,6 +3919,7 @@ impl DoneWhat {
             Self::Rescan => "rescan",
             Self::Resync => "resync",
             Self::Send => "send",
+            Self::WithdrawRewards => "withdraw_rewards",
             Self::SendToken => "send-token",
             Self::TaxCategory => "tax-category",
             Self::LocalFile => "local-file",
@@ -3836,6 +3946,21 @@ impl fmt::Display for DoneWhat {
 
 #[derive(Debug)]
 pub enum Event {
+    RewardWithdrawalResult {
+        document_id: Option<[u8; 32]>,
+        ask: Option<u64>,
+        result: Result<WithdrawalState, CoreError>,
+    },
+    MasternodeRewards {
+        ask: u64,
+        pro_tx: String,
+        result: Result<MasternodeRewards, CoreError>,
+    },
+    MasternodeUpdateRead {
+        ask: u64,
+        pro_tx: String,
+        result: Option<masternode_update::Current>,
+    },
     VoteOutcome {
         ask: u64,
         node: String,
@@ -3968,6 +4093,11 @@ pub enum Event {
         to: String,
         result: Result<String, CoreError>,
     },
+    /// Confirmed free collateral in this wallet, read locally for the registration dialog.
+    RegistrationCollateral {
+        ask: u64,
+        result: Result<Vec<String>, CoreError>,
+    },
     /// The answer to `ListCoins`: the coins a Core payment may be made of.
     Coins {
         ask: u64,
@@ -4009,7 +4139,9 @@ impl Event {
     /// This answer to the [`Command::Spend`] numbered `ask` carries it back
     /// (a `Done`; other events are left as they are).
     pub fn answering(mut self, ask: u64) -> Self {
-        if let Event::Done { ask: carried, .. } = &mut self {
+        if let Event::Done { ask: carried, .. }
+        | Event::RewardWithdrawalResult { ask: carried, .. } = &mut self
+        {
             *carried = Some(ask);
         }
         self
