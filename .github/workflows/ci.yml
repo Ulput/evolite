@@ -258,8 +258,10 @@ jobs:
     name: coverage
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/dev') }}
     runs-on: ubuntu-24.04
-    # A hung instrumented test would hold the runner for GitHub's six hours otherwise.
-    timeout-minutes: 90
+    # A hung instrumented test would hold the runner for GitHub's six hours otherwise. The
+    # local Windows clean run (tests + build) took about 127 minutes; leave room for the first
+    # Linux run before tuning this down.
+    timeout-minutes: 180
     defaults:
       run:
         shell: bash
@@ -303,8 +305,12 @@ jobs:
       # The version measured locally; built from crates.io with its own lock file.
       - name: cargo-llvm-cov 0.9.2
         run: cargo install cargo-llvm-cov --version 0.9.2 --locked
+      # --no-fail-fast: one failing test binary must not cut the other binaries' profiles short.
+      # The timing flake in credit_demo is skipped here only; the ordinary test jobs still run it.
       - name: tests with coverage (dev-tools)
-        run: cargo llvm-cov --workspace --locked --features evolite-ui/dev-tools --no-report
+        run: >-
+          cargo llvm-cov --workspace --locked --features evolite-ui/dev-tools --no-report
+          --no-fail-fast -- --skip app::ui_tests::credit_demo::training_identity_can_be_made_without_a_name
       # Our crates only: not the vendored rust-dashcore, not the dependencies.
       - name: coverage report
         if: ${{ !cancelled() }}

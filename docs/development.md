@@ -107,7 +107,7 @@ Four checks, each running its commands in this order:
 | | `cargo test --workspace --locked --features evolite-ui/dev-tools --no-fail-fast` |
 | | `umask 0002 && cargo test --workspace --locked private_folders` |
 | | `cargo clippy --workspace --all-targets --locked -- -D warnings` (the code under `cfg(target_os = "macos")`) |
-| `coverage` | on pushes to `dev` and by hand only, beside the others: `cargo llvm-cov --workspace --locked --features evolite-ui/dev-tools --no-report`, then the report — see "Test coverage" |
+| `coverage` | on pushes to `dev` and by hand only, beside the others: `cargo llvm-cov --workspace --locked --features evolite-ui/dev-tools --no-report --no-fail-fast`, then the report — see "Test coverage" |
 
 The lints are set once for the workspace (`[workspace.lints]` in `Cargo.toml`, thresholds in
 `clippy.toml`): clippy's default set plus a few rules of ours, each with its reason in
@@ -165,15 +165,18 @@ artifact `coverage` the whole report: `coverage-summary.txt`, `coverage.json`, `
 `llvm-tools-preview` component (installing either asks the customer first):
 
 ```sh
-cargo llvm-cov --workspace --locked --features evolite-ui/dev-tools --no-report
+cargo llvm-cov --workspace --locked --features evolite-ui/dev-tools --no-report --no-fail-fast
 cargo llvm-cov report --json --output-path coverage.json --ignore-filename-regex '(^|/)(vendor|\.cargo|\.rustup)/'
 python3 scripts/coverage-summary.py coverage.json --modules 20
 ```
 
-The instrumented build lives in `<target>/llvm-cov-target`, beside the ordinary one: count on
-its size on a full disk. `evolite-ui`'s line is apart — its code is mostly drawn, and kittest
-runs it on the demo core. `--modules N` lists the N least covered files of the core and the
-chain with 50 lines or more: where untested paths are likely.
+`--no-fail-fast` keeps the other test binaries' profiles when one binary has a failure; the CI
+coverage job also skips the known timing flake `credit_demo::training_identity_can_be_made_without_a_name`
+(`-- --skip …`), which still runs in the ordinary test jobs. The instrumented build lives in
+`<target>/llvm-cov-target`, beside the ordinary one: count on its size on a full disk.
+`evolite-ui`'s line is apart — its code is mostly drawn, and kittest runs it on the demo core.
+`--modules N` lists the N least covered files of the core and the chain with 50 lines or more:
+where untested paths are likely.
 
 ### Comments and task ids
 
