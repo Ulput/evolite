@@ -166,12 +166,6 @@ impl Registration {
             return;
         };
         let regular = kind == MasternodeKind::Regular;
-        let amount = if regular { "1 000 DASH" } else { "4 000 DASH" };
-        let kind_amount = if regular {
-            tr!("Masternode · 1 000 DASH")
-        } else {
-            tr!("Evonode · 4 000 DASH")
-        };
         let title = match page {
             Page::Type => tr!("Create masternode"),
             Page::Method if regular => tr!("Masternode collateral"),
@@ -187,7 +181,7 @@ impl Registration {
             |ui, a, part| match part {
                 Part::Footer => self.footer(ui, a, page, kind, &mut send),
                 Part::Middle => {
-                    self.middle(ui, a, page, kind, amount, kind_amount, &mut send);
+                    self.middle(ui, a, page, kind, &mut send);
                     false
                 }
                 Part::Summary => false,
@@ -256,13 +250,18 @@ impl Registration {
         a: &mut Assets,
         page: Page,
         kind: MasternodeKind,
-        amount: &str,
-        kind_amount: &str,
         send: &mut impl FnMut(Command),
     ) {
         let ink = a.p.ink;
         let line = |ui: &mut Ui, text: &str| {
             ui.add(para(text, 14.0, Weight::Regular, ink));
+        };
+        let regular = kind == MasternodeKind::Regular;
+        let amount = if regular { "1 000 DASH" } else { "4 000 DASH" };
+        let kind_amount = if regular {
+            tr!("Masternode · 1 000 DASH")
+        } else {
+            tr!("Evonode · 4 000 DASH")
         };
         match page {
             Page::Type => {
@@ -283,59 +282,7 @@ impl Registration {
                     }
                 }
             }
-            Page::Method => {
-                line(
-                    ui,
-                    &format!(
-                        tr!("Required collateral: {}. After verification it stays in your wallet."),
-                        amount
-                    ),
-                );
-                let (name, detail) = if self.failure.is_some() {
-                    (
-                        tr!("Why collateral is unavailable"),
-                        tr!("Availability could not be verified.").to_owned(),
-                    )
-                } else if self.coins.as_ref().is_some_and(Vec::is_empty) {
-                    (
-                        tr!("Why collateral is unavailable"),
-                        format!(tr!("No available collateral of {}"), amount),
-                    )
-                } else {
-                    (
-                        tr!("Choose existing collateral"),
-                        format!(tr!("Confirmed receipt of {}"), amount),
-                    )
-                };
-                if choice_row(ui, a, "wallet", name, &detail, None).clicked() {
-                    self.page = Some(Page::Existing);
-                    send(self.query(kind, false));
-                }
-                if choice_row(
-                    ui,
-                    a,
-                    "send",
-                    tr!("Transfer to myself"),
-                    tr!("Create separate collateral at my own address"),
-                    None,
-                )
-                .clicked()
-                {
-                    self.page = Some(Page::Transfer);
-                }
-                if choice_row(
-                    ui,
-                    a,
-                    "masternode",
-                    tr!("Include collateral in registration"),
-                    tr!("One transaction instead of a separate transfer"),
-                    None,
-                )
-                .clicked()
-                {
-                    self.page = Some(Page::Internal);
-                }
-            }
+            Page::Method => self.method_page(ui, a, kind, amount, send),
             Page::Existing => {
                 line(ui, kind_amount);
                 if self.selection_lost {
@@ -420,6 +367,71 @@ impl Registration {
                     ),
                 );
             }
+        }
+    }
+
+    fn method_page(
+        &mut self,
+        ui: &mut Ui,
+        a: &mut Assets,
+        kind: MasternodeKind,
+        amount: &str,
+        send: &mut impl FnMut(Command),
+    ) {
+        let ink = a.p.ink;
+        let line = |ui: &mut Ui, text: &str| {
+            ui.add(para(text, 14.0, Weight::Regular, ink));
+        };
+        line(
+            ui,
+            &format!(
+                tr!("Required collateral: {}. After verification it stays in your wallet."),
+                amount
+            ),
+        );
+        let (name, detail) = if self.failure.is_some() {
+            (
+                tr!("Why collateral is unavailable"),
+                tr!("Availability could not be verified.").to_owned(),
+            )
+        } else if self.coins.as_ref().is_some_and(Vec::is_empty) {
+            (
+                tr!("Why collateral is unavailable"),
+                format!(tr!("No available collateral of {}"), amount),
+            )
+        } else {
+            (
+                tr!("Choose existing collateral"),
+                format!(tr!("Confirmed receipt of {}"), amount),
+            )
+        };
+        if choice_row(ui, a, "wallet", name, &detail, None).clicked() {
+            self.page = Some(Page::Existing);
+            send(self.query(kind, false));
+        }
+        if choice_row(
+            ui,
+            a,
+            "send",
+            tr!("Transfer to myself"),
+            tr!("Create separate collateral at my own address"),
+            None,
+        )
+        .clicked()
+        {
+            self.page = Some(Page::Transfer);
+        }
+        if choice_row(
+            ui,
+            a,
+            "masternode",
+            tr!("Include collateral in registration"),
+            tr!("One transaction instead of a separate transfer"),
+            None,
+        )
+        .clicked()
+        {
+            self.page = Some(Page::Internal);
         }
     }
 }
@@ -582,6 +594,16 @@ fn choice_row(
     r
 }
 
+impl ScreenState for Registration {
+    fn forget(&mut self, _: Why) {
+        self.leave();
+    }
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    fn flows(&mut self) -> Vec<&mut dyn crate::components::spend_flow::AnyFlow> {
+        Vec::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -648,15 +670,5 @@ mod tests {
         state.on_collateral(stale, &Ok(vec![id]));
         assert!(state.coins.is_none());
         assert_eq!(state.kind, Some(MasternodeKind::Evonode));
-    }
-}
-
-impl ScreenState for Registration {
-    fn forget(&mut self, _: Why) {
-        self.leave();
-    }
-    #[cfg(all(test, demo_core, feature = "dev-tools"))]
-    fn flows(&mut self) -> Vec<&mut dyn crate::components::spend_flow::AnyFlow> {
-        Vec::new()
     }
 }

@@ -914,7 +914,11 @@ fn reward_presets_open_the_named_withdrawal_state() {
     assert!(!has_words(&kit, "Paid out"));
     drop(kit);
     drop(turn);
+}
 
+#[test]
+fn reward_presets_show_retrying_paid_and_failed_states() {
+    let size = egui::vec2(1280., 800.);
     let (turn, mut kit) = at("masternode-rewards-retrying", "en", size);
     wait_for(&mut kit, "retrying payout", |kit| {
         has_words(kit, "Retrying the payout")
@@ -968,7 +972,11 @@ fn reward_presets_open_the_named_withdrawal_state() {
     assert!(!has_words(&kit, "Back to masternodes"));
     drop(kit);
     drop(turn);
+}
 
+#[test]
+fn reward_presets_show_missing_key_and_disabled_withdrawal() {
+    let size = egui::vec2(1280., 800.);
     let (turn, mut kit) = at("masternode-rewards-missing-key", "en", size);
     wait_for(&mut kit, "missing payout key", |kit| {
         has_words(kit, "No verified payout key is available for this EvoNode.")

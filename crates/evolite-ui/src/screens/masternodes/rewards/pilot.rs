@@ -85,13 +85,13 @@ impl Pilot {
         let Some(id) = self.document_id else {
             return;
         };
-        if let Some(row) = q.history.iter().find(|row| row.document_id == id) {
-            if let Some(state) = row.status {
-                self.answer = Some(Ok(state));
-                if state == WithdrawalState::Complete {
-                    self.core_payment.clone_from(&row.payout_txid);
-                    self.net_duffs = row.net_duffs;
-                }
+        if let Some(row) = q.history.iter().find(|row| row.document_id == id)
+            && let Some(state) = row.status
+        {
+            self.answer = Some(Ok(state));
+            if state == WithdrawalState::Complete {
+                self.core_payment.clone_from(&row.payout_txid);
+                self.net_duffs = row.net_duffs;
             }
         }
     }
@@ -477,6 +477,8 @@ impl Rewards {
         }
     }
 
+    #[allow(clippy::too_many_lines, reason = "one dialog layout match")]
+    #[allow(clippy::too_many_arguments, reason = "one dialog layout match")]
     fn draw_step(
         &mut self,
         ui: &mut Ui,
