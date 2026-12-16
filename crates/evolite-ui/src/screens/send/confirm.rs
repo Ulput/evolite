@@ -940,13 +940,7 @@ fn summary(
                 ui.label(muted_txt(&p, tr!("Counting the mixed coins…"), 12.0));
             }
         },
-        None => amount_lines(
-            ui,
-            &p,
-            (amount, source.fee),
-            source.source,
-            rate,
-        ),
+        None => amount_lines(ui, &p, (amount, source.fee), source.source, rate),
     }
     // (R-7): the rate it is signed at, in words and digits; R-3a: a fee over the
     // payment is said (one zero too many), not refused.

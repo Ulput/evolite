@@ -116,7 +116,7 @@ pub use new_model::ModelForm;
 /// Which page of the Workshop is shown.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum Page {
-        /// The Workshop's home page.
+    /// The Workshop's home page.
     #[default]
     Home,
     /// W2 (W3 over it, then the steps).
