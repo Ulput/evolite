@@ -106,7 +106,8 @@ impl Chain {
         within: Duration,
         proved: bool,
     ) -> Vec<Result<Cached, String>> {
-        self.fresh_many_with_settings(ids, within, proved, None).await
+        self.fresh_many_with_settings(ids, within, proved, None)
+            .await
     }
 
     /// Keep cache and proof rules identical while bounding NFT contract requests.

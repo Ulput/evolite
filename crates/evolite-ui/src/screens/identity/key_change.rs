@@ -12,11 +12,11 @@ use evolite_api::{IdentityKey, KeyLevel, KeyOwner, KeyPurpose};
 /// Which change the dialog makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChangeKind {
-        /// Disable the key at this index.
+    /// Disable the key at this index.
     Disable(u32),
-        /// Replace the identity's main key.
+    /// Replace the identity's main key.
     ReplaceMaster,
-        /// Replace DashPay's encryption keys as a pair.
+    /// Replace DashPay's encryption keys as a pair.
     ReplaceDashPay,
     /// K5: a key for a ready purpose, chosen in the dialog.
     Add,

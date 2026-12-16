@@ -974,10 +974,7 @@ mod tests {
     fn too_many_decimals_are_told_apart_from_a_wrong_amount() {
         with(Unit::Dash, NumberStyle::CommaDot);
         assert!(too_precise("0.000000018"));
-        assert!(
-            too_precise("0,000000018"),
-            "a comma is a decimal mark too"
-        );
+        assert!(too_precise("0,000000018"), "a comma is a decimal mark too");
         assert!(
             !too_precise("1,234.123456789"),
             "two marks: not one number at all"
