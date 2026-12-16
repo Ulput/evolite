@@ -7,6 +7,8 @@ Platform 5.1 (`v5.1.0`, 3dce832) pins rust-dashcore at tag **v0.46.1** (3905d948
 
 Every other rust-dashcore crate (dashcore, key-wallet, hashes, …) comes from the tag (this workspace's `[workspace.dependencies]`). The copies are 3905d948's files with evolite's patches on top; each patch below says why, its tests and mutants, and when to remove it.
 
+Two manifest-only edits keep `cargo deny --all-features --locked check` clean without weakening the checks. Both copies carry `publish = false` (evolite never publishes them; cargo-deny then accepts their upstream path and git dependencies as private-crate wildcards instead of warnings). `dash-spv/Cargo.toml` spells out `dashcore_hashes`, `dash-network-seeds`, `git-state` (same git/tag as the vendored workspace) and `key-wallet-manager` (`path = "../key-wallet-manager"`) because cargo-deny 0.22.2 reports `unresolved-workspace-dependency` bugs for those four inherited entries when the copy is read through the root `[patch]`. The resolved dependency graph is unchanged.
+
 ## Patches
 
 | No. | Patch | Crate | State |

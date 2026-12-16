@@ -2,6 +2,9 @@
 name = "dash-spv"
 description = "Dash SPV (Simplified Payment Verification) client library"
 edition = "2021"
+# evolite never publishes its vendored copy; also lets cargo-deny treat its patched path and git
+# dependencies as private-crate wildcards (EVOLITE.md).
+publish = false
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -18,11 +21,13 @@ dashcore = { workspace = true, features = [
     "quorum_validation",
     "tokio",
 ] }
-dashcore_hashes = { workspace = true }
-dash-network-seeds = { workspace = true }
+# Explicit specs for the four dependencies cargo-deny could not inherit from the vendored
+# workspace (EVOLITE.md); identical to its [workspace.dependencies] entries.
+dashcore_hashes = { git = "https://github.com/dashpay/rust-dashcore", tag = "v0.46.1" }
+dash-network-seeds = { git = "https://github.com/dashpay/rust-dashcore", tag = "v0.46.1" }
 key-wallet = { workspace = true }
-key-wallet-manager = { workspace = true }
-git-state = { workspace = true }
+key-wallet-manager = { path = "../key-wallet-manager" }
+git-state = { git = "https://github.com/dashpay/rust-dashcore", tag = "v0.46.1" }
 
 # BIP324 v2 P2P encrypted transport
 bip324 = { workspace = true, features = ["tokio"] }

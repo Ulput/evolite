@@ -3,6 +3,9 @@ name = "key-wallet-manager"
 description = "High-level wallet management for Dash (WalletManager, WalletInterface, events, compact filters)"
 edition = "2021"
 keywords = ["dash", "wallet", "manager", "spv"]
+# evolite never publishes its vendored copy; also lets cargo-deny treat its patched path and git
+# dependencies as private-crate wildcards (EVOLITE.md).
+publish = false
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
