@@ -171,7 +171,11 @@ Comments in the code do not point at the team's working papers (`docs/tasks`, `d
 Docs that are in git (`docs/development.md`, `docs/verify.md`, `docs/installer.md`) may be named.
 `bash scripts/internal-doc-refs.sh` checks it: a new pointer is an error; the ones that were there
 before the rule are counted a file a line in `scripts/internal-doc-refs.allow`, which only shrinks.
-A task's number alone (`BUG-.`, `FEAT-.`) is not such a pointer and is not checked here.
+Only comment lines are read (the first non-space is `//`, `/*`, `*` or `#`): code lines, string
+literals, fixtures and a comment trailing code on the same line are not matched, so write the
+comment on its own line. `bash scripts/internal-doc-refs.sh --self-test` checks the guard in a
+temporary repository. A task's number alone (`BUG-.`, `FEAT-.`) is not such a pointer and is not
+checked here.
 
 ## Architecture
 
