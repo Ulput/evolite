@@ -3420,6 +3420,70 @@ mod tests {
         assert_eq!(model.snapshot.wallets[0].wrong_tries, before);
     }
 
+    #[test]
+    fn collateral_coins_are_marked_and_need_consent_and_password() {
+        use evolite_api::{CoinChoice, CollateralMark};
+        let (mut model, tx, rx) = mock();
+        model.scenario = scenario::Scenario {
+            state: &[scenario::State::CollateralCoins],
+            ..Default::default()
+        };
+        model.snapshot = model.scenario.snapshot(0);
+        model.handle(Command::ListCoins { ask: 1 }, &tx);
+        let coins = rx
+            .try_iter()
+            .find_map(|event| match event {
+                Event::Coins {
+                    ask: 1,
+                    result: Ok(coins),
+                } => Some(coins),
+                _ => None,
+            })
+            .expect("the coins");
+        let known = coins
+            .iter()
+            .find(|c| c.collateral == Some(CollateralMark::Known))
+            .expect("the node's collateral");
+        let likely = coins
+            .iter()
+            .find(|c| c.collateral == Some(CollateralMark::Likely))
+            .expect("only looks like one");
+        assert_ne!(known.outpoint, likely.outpoint);
+        let send = |allowed: std::collections::BTreeSet<String>| Spend::Send {
+            id: 1,
+            from: Source::Core,
+            to: "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f2c".into(),
+            amount: 5_000_000,
+            note: None,
+            rate: None,
+            coins: Some(CoinChoice::Within {
+                coins: vec![known.outpoint.clone()],
+                all: false,
+                allowed,
+            }),
+            fee_rate: None,
+            fee_shown: None,
+        };
+        let without = send(Default::default());
+        assert!(!without.asks_password_always());
+        assert!(matches!(
+            model.spend(without),
+            Event::Sent {
+                result: Err(CoreError::CollateralChosen),
+                ..
+            }
+        ));
+        let with = send([known.outpoint.clone()].into_iter().collect());
+        assert!(with.asks_password_always());
+        assert!(!matches!(
+            model.spend(with),
+            Event::Sent {
+                result: Err(CoreError::CollateralChosen),
+                ..
+            }
+        ));
+    }
+
     fn mock() -> (Mock, Sender<Event>, Receiver<Event>) {
         let (tx, rx) = channel();
         let m = Mock {

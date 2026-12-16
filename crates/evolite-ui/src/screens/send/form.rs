@@ -70,6 +70,8 @@ pub(super) struct FormView<'a> {
     /// A payment from chosen coins: what it takes, or how much is short.
     pub(super) coin_plan: Option<Result<evolite_api::coin_plan::CoinPlan, Duffs>>,
     pub(super) coins_chosen: usize,
+    /// What the choice does with the wallet's protected coins, when it has any.
+    pub(super) collateral_hint: Option<(String, bool)>,
     /// «Fiat rate» on and a price from the core; fresh or not.
     pub(super) rate: Option<super::currency::Rate>,
     /// From «Mixed»: the core's plan for this amount and recipient, once it gave it.
@@ -220,6 +222,9 @@ impl<'a> FormView<'a> {
             unsignable_short = refusal.is_some();
             refusal
         });
+        let collateral_hint = (source.source == Source::Core && !fund_own)
+            .then(|| super::coins::form_hint(form, &fees))
+            .flatten();
         let terms = RecipientTerms {
             all,
             source,
@@ -242,6 +247,7 @@ impl<'a> FormView<'a> {
             fees,
             coin_plan,
             coins_chosen: form.coins.chosen.len(),
+            collateral_hint,
             address_card: AddressCard::of(cx.wallet()),
             own_platform_address: cx.wallet().platform_address.clone(),
             fills_address: if cx.wallet().identity.is_some() {
@@ -1384,6 +1390,16 @@ pub(super) fn summary_card(ui: &mut Ui, p: &crate::theme::Palette, v: &FormView,
             );
             if let Some(note) = &summary_note {
                 summary_note_row(ui, p, note);
+            }
+            if let Some((hint, risky)) = &v.collateral_hint {
+                let color = if *risky {
+                    crate::components::attention_color(p)
+                } else {
+                    p.muted
+                };
+                ui.add(
+                    crate::components::para(hint, 12.0, Weight::Regular, color).line_height(18.0),
+                );
             }
             divider(ui, p);
             ui.add(

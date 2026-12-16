@@ -50,6 +50,8 @@ pub(super) struct ManyView {
     /// What the rows need more than the source has.
     pub(super) short: Option<Duffs>,
     pub(super) rate: Option<u64>,
+    /// The plan spends a collateral chosen on purpose.
+    pub(super) takes_collateral: bool,
 }
 
 /// Whether «+ Recipient» is offered: from Core, with the advanced features on (R-9, Н2), not
@@ -259,8 +261,10 @@ pub(super) fn view(cx: &Ctx, form: &SendForm, source: &SourceView) -> Option<Man
     } else {
         values.iter().sum()
     };
+    let mut takes_collateral = false;
     let (fee, all_amount, change) = if all_at.is_some() {
         // Everything the coins hold goes: the fee of spending them all.
+        takes_collateral = chosen.iter().any(|c| c.collateral.is_some());
         let fee = if chosen.is_empty() {
             fees.core_payment.saturating_add(extra)
         } else {
@@ -276,10 +280,13 @@ pub(super) fn view(cx: &Ctx, form: &SendForm, source: &SourceView) -> Option<Man
         let change = (change >= evolite_api::coin_plan::DUST).then_some(change);
         (fee, None, change)
     } else {
-        match evolite_api::coin_plan::coin_plan(&values, fixed_sum, false, |k| {
+        match super::coins::plan_with(&chosen, fixed_sum, false, |k| {
             fees.core_fee_for_inputs(k).saturating_add(extra)
         }) {
-            Ok(plan) => (plan.fee, None, (plan.change > 0).then_some(plan.change)),
+            Ok(plan) => {
+                takes_collateral = plan.takes_collateral;
+                (plan.fee, None, (plan.change > 0).then_some(plan.change))
+            }
             Err(_) => (fees.core_payment_to(fixed_sum, n), None, None),
         }
     };
@@ -340,6 +347,7 @@ pub(super) fn view(cx: &Ctx, form: &SendForm, source: &SourceView) -> Option<Man
         ready,
         short,
         rate,
+        takes_collateral,
     })
 }
 
@@ -781,6 +789,17 @@ pub(super) fn confirm(
             return close || timed_out;
         }
         crate::screens::stale_core_line(ui, &p, &cx.snap.sync);
+        if form.coins.collateral_chosen() && mv.takes_collateral {
+            let chosen: Vec<_> = form
+                .coins
+                .chosen_coins()
+                .into_iter()
+                .filter(|c| form.coins.allowed.contains(&c.outpoint))
+                .collect();
+            for warning in super::coins::collateral_warnings(&chosen, cx.wallet()) {
+                crate::components::danger_warning(ui, a, &warning);
+            }
+        }
         // UC-4: every address whole, a mono block without «Copy» — the one typed
         // and the one a contact is paid at alike; a name stays in its line.
         for (r, address) in recipients.iter().zip(&addresses) {

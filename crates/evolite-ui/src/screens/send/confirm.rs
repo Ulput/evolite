@@ -350,6 +350,17 @@ fn confirm_body(ui: &mut Ui, a: &mut Assets, cx: &Ctx, form: &SendForm, body: Co
     };
     kv_row(ui, &p, tr!("From"), &from, sans(13.0, Weight::Medium));
     recipient_lines(ui, &p, form, &look);
+    if form.coins.collateral_chosen() && coin_plan.is_some_and(|p| p.takes_collateral) {
+        let chosen: Vec<_> = form
+            .coins
+            .chosen_coins()
+            .into_iter()
+            .filter(|c| form.coins.allowed.contains(&c.outpoint))
+            .collect();
+        for warning in super::coins::collateral_warnings(&chosen, cx.wallet()) {
+            crate::components::danger_warning(ui, a, &warning);
+        }
+    }
     if let Some(plan) = coin_plan {
         if plan.dust_to_fee {
             ui.label(muted_txt(
@@ -940,13 +951,7 @@ fn summary(
                 ui.label(muted_txt(&p, tr!("Counting the mixed coins…"), 12.0));
             }
         },
-        None => amount_lines(
-            ui,
-            &p,
-            (amount, source.fee),
-            source.source,
-            rate,
-        ),
+        None => amount_lines(ui, &p, (amount, source.fee), source.source, rate),
     }
     // (R-7): the rate it is signed at, in words and digits; R-3a: a fee over the
     // payment is said (one zero too many), not refused.

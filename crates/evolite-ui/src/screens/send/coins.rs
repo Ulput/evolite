@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::components::{kv_mono, muted_txt, semibold_txt};
-use evolite_api::{Coin, CoinChoice, CoinState, coin_plan};
+use evolite_api::{Coin, CoinChoice, CoinState, CollateralMark, MasternodeKind, Wallet, coin_plan};
 use std::collections::BTreeSet;
 
 /// Coins under this are hidden in the list unless ticked or «Show small ones» (R-13).
@@ -46,10 +46,16 @@ impl Order {
 pub struct CoinPick {
     /// The coins chosen and applied: the payment takes from these. Empty: the wallet chooses.
     pub chosen: BTreeSet<String>,
+    /// The protected coins among `chosen` that the person confirmed on purpose (R-4).
+    pub allowed: BTreeSet<String>,
     /// The dialog is open, with its own ticks until «Apply».
     pub dialog: bool,
     pub manual: bool,
     pub ticked: BTreeSet<String>,
+    /// The protected coins among `ticked` confirmed on purpose in the dialog.
+    pub confirmed: BTreeSet<String>,
+    /// A protected coin whose warning is open before it is ticked.
+    pub warning: Option<String>,
     pub order: Order,
     pub show_small: bool,
     /// The number of the last `ListCoins`: only its answer is taken.
@@ -69,9 +75,17 @@ impl CoinPick {
     /// a recipient that is an @name (R-9).
     pub fn reset(&mut self) {
         self.chosen.clear();
+        self.allowed.clear();
         self.ticked.clear();
+        self.confirmed.clear();
+        self.warning = None;
         self.manual = false;
         self.dialog = false;
+    }
+
+    /// A protected coin is among the chosen coins, confirmed on purpose.
+    pub(super) fn collateral_chosen(&self) -> bool {
+        self.chosen.iter().any(|o| self.allowed.contains(o))
     }
 
     /// Asks the core for the coins again (the dialog opens, or a payment is checked).
@@ -126,7 +140,12 @@ impl CoinPick {
         (!self.chosen.is_empty()).then(|| CoinChoice::Within {
             coins: self.chosen.iter().cloned().collect(),
             all,
-            allowed: Default::default(),
+            allowed: self
+                .chosen
+                .iter()
+                .filter(|o| self.allowed.contains(*o))
+                .cloned()
+                .collect(),
         })
     }
 
@@ -152,6 +171,12 @@ impl SendForm {
                 self.suggested = None;
             }
         }
+    }
+
+    /// A payment from Core that spends a collateral chosen on purpose asks for the password
+    /// (R-4).
+    pub(super) fn asks_collateral_password(&self, source: Source) -> bool {
+        source == Source::Core && self.coins.collateral_chosen()
     }
 
     /// The core's answer to `ListCoins`: only that of the last ask (a switch, a lock, a dialog
@@ -205,6 +230,114 @@ fn state_words(state: CoinState) -> (&'static str, &'static str) {
         // A contact's coin waiting for its account (not to tick).
         CoinState::Unsignable => ("pending", tr!("can't be signed for yet")),
     }
+}
+
+/// How a protected coin is marked in the list.
+fn mark_words(mark: CollateralMark) -> &'static str {
+    match mark {
+        CollateralMark::Known => tr!("Masternode collateral"),
+        CollateralMark::Likely => tr!("Looks like a collateral"),
+    }
+}
+
+/// The node whose collateral is `outpoint`, if the wallet lists it.
+fn node_for<'a>(w: &'a Wallet, outpoint: &str) -> Option<&'a evolite_api::Masternode> {
+    w.masternodes.iter().find(|m| {
+        m.status != evolite_api::MasternodeStatus::Retired
+            && m.collateral.as_deref() == Some(outpoint)
+    })
+}
+
+/// The node as a sentence names it: its service address, else its short ProTxHash.
+pub(super) fn node_label(w: &Wallet, outpoint: &str) -> String {
+    match node_for(w, outpoint) {
+        Some(node) => node
+            .service
+            .clone()
+            .unwrap_or_else(|| crate::text::short_pro_tx(&node.pro_tx)),
+        None => short_outpoint(outpoint),
+    }
+}
+
+/// The warning texts of a payment that may spend protected coins chosen on purpose.
+pub(super) fn collateral_warnings(coins: &[&Coin], w: &Wallet) -> Vec<String> {
+    let mut out = Vec::new();
+    for coin in coins {
+        match coin.collateral {
+            Some(CollateralMark::Known) => out.push(format!(
+                tr!(
+                    "You are spending a collateral of {}. Masternode {} will stop working and receiving payouts."
+                ),
+                crate::format::amount(coin.value),
+                node_label(w, &coin.outpoint)
+            )),
+            Some(CollateralMark::Likely) => out.push(format!(
+                tr!(
+                    "A coin of {} that looks like a collateral is used in the payment. If it is a collateral, the node will stop working."
+                ),
+                crate::format::amount(coin.value)
+            )),
+            None => {}
+        }
+    }
+    out
+}
+
+/// The line under «Coins» on the form while the wallet has protected coins: what the
+/// choice does with them, and whether it needs attention.
+pub(super) fn form_hint(form: &SendForm, fees: &evolite_api::Fees) -> Option<(String, bool)> {
+    if fees.core_collateral <= 0 {
+        return None;
+    }
+    let chosen = form.coins.chosen_coins();
+    if chosen.is_empty() {
+        return Some(if form.max {
+            (
+                format!(
+                    tr!(
+                        "{} are not included in the payment. The collateral and a similar coin are protected."
+                    ),
+                    crate::format::amount(fees.core_collateral)
+                ),
+                false,
+            )
+        } else {
+            (
+                tr!(
+                    "“Max” and automatic selection do not use the collateral or coins that look like one."
+                )
+                .to_owned(),
+                false,
+            )
+        });
+    }
+    let known = chosen
+        .iter()
+        .any(|c| c.collateral == Some(CollateralMark::Known));
+    let likely = chosen
+        .iter()
+        .any(|c| c.collateral == Some(CollateralMark::Likely));
+    Some(if known {
+        (
+            tr!(
+                "Masternode collateral selected by hand. When you pay, the node will stop working."
+            )
+            .to_owned(),
+            true,
+        )
+    } else if likely {
+        (
+            tr!("A coin that looks like a collateral is selected. Check it before you pay.")
+                .to_owned(),
+            true,
+        )
+    } else {
+        (
+            tr!("An ordinary coin is selected. The collateral and a similar coin will stay in the wallet.")
+                .to_owned(),
+            false,
+        )
+    })
 }
 
 /// «Coins» under «From» (F1–F3): from Core only (R-1); for an @name inactive with the reason;
@@ -274,6 +407,12 @@ pub(super) fn coins_row(
         .clicked()
     {
         form.coins.ticked = form.coins.chosen.clone();
+        form.coins.confirmed = form
+            .coins
+            .chosen
+            .intersection(&form.coins.allowed)
+            .cloned()
+            .collect();
         form.coins.manual = !form.coins.chosen.is_empty();
         form.coins.dialog = true;
         form.coins.reveal_group = true;
@@ -297,25 +436,37 @@ pub(super) fn coins_row(
 }
 
 /// The dialog «Coins for the payment» (CC1–CC4): the mode, the order and small coins, what is
-/// ticked and what it pays, the list, «Apply».
-pub(super) fn coins_dialog(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView) {
+/// ticked and what it pays, the list, «Apply». A protected coin first asks for confirmation.
+pub(super) fn coins_dialog(
+    ui: &mut Ui,
+    a: &mut Assets,
+    form: &mut SendForm,
+    v: &FormView,
+    w: &Wallet,
+) {
     if !form.coins.dialog {
         return;
     }
+    let warning = warning_coin(form);
+    let (icon, title) = match warning.as_ref().and_then(|c| c.collateral) {
+        Some(CollateralMark::Known) => ("warning", tr!("Choose collateral?")),
+        Some(CollateralMark::Likely) => ("warning", tr!("The coin looks like a collateral")),
+        _ => ("filter", tr!("Coins for the payment")),
+    };
     let fees = v.fees.clone();
     let amount = v.amount.unwrap_or(0);
     let mut apply = false;
+    let mut warning_choice: Option<bool> = None;
     // What the footer says, and whether «Apply» is off, as the middle found.
     let mut foot = Foot::Fine;
-    let shell = crate::components::Dialog::titled(
-        "send-coins",
-        "filter",
-        tr!("Coins for the payment"),
-        640.0,
-    );
+    let shell = crate::components::Dialog::titled("send-coins", icon, title, 640.0);
     let closed = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
             if part == crate::components::Part::Footer {
+                if let Some(coin) = &warning {
+                    warning_choice = warning_footer(ui, a, coin);
+                    return false;
+                }
                 // The footer: always in the window.
                 let (note, color, icon, off) = match &foot {
                     Foot::Fine => (
@@ -377,6 +528,10 @@ pub(super) fn coins_dialog(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: 
                 // result read as «open», «×» and Escape — the dialog's own close — did nothing).
                 return apply || cancel;
             }
+            if let Some(coin) = &warning {
+                collateral_warning_body(ui, a, &p, coin, w);
+                return false;
+            }
             let pick = &mut form.coins;
             ui.spacing_mut().item_spacing.y = 12.0;
             let mut mode = usize::from(pick.manual);
@@ -392,6 +547,7 @@ pub(super) fn coins_dialog(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: 
                 pick.manual = mode == 1;
                 if !pick.manual {
                     pick.ticked.clear();
+                    pick.confirmed.clear();
                 }
             }
             let mut reason = Foot::Fine;
@@ -405,16 +561,156 @@ pub(super) fn coins_dialog(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: 
             foot = reason;
             false
         });
+    finish_coins_dialog(form, closed, apply, warning_choice);
+}
+
+/// The coin whose warning is open, if it is still listed and final; else none, the warning
+/// closed.
+fn warning_coin(form: &mut SendForm) -> Option<Coin> {
+    let out = form.coins.warning.as_deref()?;
+    let coin = form
+        .coins
+        .listed()
+        .iter()
+        .find(|c| c.outpoint == out)
+        .cloned();
+    if coin
+        .as_ref()
+        .is_some_and(|c| c.state == CoinState::Final && c.collateral.is_some())
+    {
+        return coin;
+    }
+    form.coins.warning = None;
+    None
+}
+
+/// «Back» or «Choose» of the warning before a protected coin is ticked.
+fn warning_footer(ui: &mut Ui, a: &mut Assets, coin: &Coin) -> Option<bool> {
+    let mut back = false;
+    let mut choose = false;
+    crate::components::button_row_destructive(ui, |ui| {
+        if crate::components::button(ui, a, tr!("Back"), ButtonKind::Ghost, None).clicked() {
+            back = true;
+        }
+        let label = if coin.collateral == Some(CollateralMark::Known) {
+            tr!("Choose collateral")
+        } else {
+            tr!("Choose coin")
+        };
+        if crate::components::button(ui, a, label, ButtonKind::Danger, None).clicked() {
+            choose = true;
+        }
+    });
+    if back {
+        Some(false)
+    } else if choose {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+/// What the warning's answer, «Apply» and the dialog's close leave on the form.
+fn finish_coins_dialog(
+    form: &mut SendForm,
+    closed: bool,
+    apply: bool,
+    warning_choice: Option<bool>,
+) {
+    if let Some(choose) = warning_choice {
+        if choose
+            && let Some(out) = form.coins.warning.clone()
+            && form
+                .coins
+                .listed()
+                .iter()
+                .any(|c| c.outpoint == out && c.state == CoinState::Final)
+        {
+            form.coins.ticked.insert(out.clone());
+            form.coins.confirmed.insert(out);
+        }
+        form.coins.warning = None;
+    }
     if apply {
         form.coins.chosen = if form.coins.manual {
             std::mem::take(&mut form.coins.ticked)
         } else {
             BTreeSet::new()
         };
+        if form.coins.manual {
+            form.coins.allowed = form
+                .coins
+                .confirmed
+                .intersection(&form.coins.chosen)
+                .cloned()
+                .collect();
+        } else {
+            form.coins.allowed.clear();
+        }
     }
     if closed || apply {
         form.coins.dialog = false;
         form.coins.ticked.clear();
+        form.coins.confirmed.clear();
+        form.coins.warning = None;
+    }
+}
+
+/// The warning before a protected coin is ticked: what it holds up and what stops.
+fn collateral_warning_body(
+    ui: &mut Ui,
+    a: &mut Assets,
+    p: &crate::theme::Palette,
+    coin: &Coin,
+    w: &Wallet,
+) {
+    ui.spacing_mut().item_spacing.y = 12.0;
+    match coin.collateral {
+        Some(CollateralMark::Known) => {
+            let node = node_for(w, &coin.outpoint);
+            let kind = if node.is_some_and(|n| n.kind == MasternodeKind::Evonode) {
+                tr!("Evonode")
+            } else {
+                tr!("Masternode")
+            };
+            let service = node_label(w, &coin.outpoint);
+            let value = crate::format::amount(coin.value);
+            kv_mono(ui, p, kind, &service);
+            kv_mono(ui, p, tr!("Confirmed collateral"), &value);
+            crate::components::danger_warning(
+                ui,
+                a,
+                tr!(
+                    "The node will stop working and receiving payouts, even if only part of the collateral goes into the payment."
+                ),
+            );
+            ui.add(crate::components::muted_para(
+                p,
+                tr!("You will check the payment once more before sending."),
+                13.0,
+            ));
+        }
+        Some(CollateralMark::Likely) => {
+            ui.label(semibold_txt(p, &crate::format::amount(coin.value), 16.0));
+            let line = if coin.value == MasternodeKind::Evonode.collateral_amount() {
+                tr!(
+                    "The amount matches an evonode collateral. The link to a node is not confirmed."
+                )
+            } else {
+                tr!(
+                    "The amount matches a masternode collateral. The link to a node is not confirmed."
+                )
+            };
+            ui.add(crate::components::text_para(p, line, 14.0));
+            crate::components::danger_warning(
+                ui,
+                a,
+                tr!(
+                    "If this is a collateral, the node will stop working and receiving payouts after the payment."
+                ),
+            );
+        }
+        None => {}
     }
 }
 
@@ -623,6 +919,13 @@ fn manual_part(
                 }
             }
         });
+    if listed.iter().any(|c| c.collateral.is_some()) {
+        ui.add(crate::components::muted_para(
+            &p,
+            tr!("To spend a protected coin, confirm the choice and enter the password before sending."),
+            12.0,
+        ));
+    }
     match reason {
         Some(r) if r.is_empty() => Foot::MixedWithOrdinary,
         Some(r) => Foot::Off(r),
@@ -709,13 +1012,17 @@ fn coin_row(
                 } else {
                     shown
                 };
-                // A screen reader hears the coin by its amount and address (TEAM 2.1a).
+                // A screen reader hears the coin by its amount, address and mark (TEAM 2.1a).
                 let tick = tick_box(ui, a, &mut on, can);
+                let mark = match coin.collateral {
+                    Some(m) => format!(" · {}", crate::i18n::t(mark_words(m))),
+                    None => String::new(),
+                };
                 crate::components::named_choice(
                     &tick,
                     egui::WidgetType::Checkbox,
                     on,
-                    &format!("{shown} · {}", crate::text::whole(&coin.address)),
+                    &format!("{shown} · {}{mark}", crate::text::whole(&coin.address)),
                 );
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
@@ -736,6 +1043,9 @@ fn coin_row(
                         mono(12.0, Weight::Regular),
                         p.muted,
                     ));
+                    if let Some(mark) = coin.collateral {
+                        ui.label(txt(mark_words(mark), 12.0, Weight::Medium, p.accent));
+                    }
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let (icon, words) = if spent {
@@ -748,9 +1058,14 @@ fn coin_row(
                 });
                 if on != ticked && can {
                     if on {
-                        pick.ticked.insert(coin.outpoint.clone());
+                        if coin.collateral.is_some() && !pick.confirmed.contains(&coin.outpoint) {
+                            pick.warning = Some(coin.outpoint.clone());
+                        } else {
+                            pick.ticked.insert(coin.outpoint.clone());
+                        }
                     } else {
                         pick.ticked.remove(&coin.outpoint);
+                        pick.confirmed.remove(&coin.outpoint);
                     }
                 }
             });
@@ -768,7 +1083,11 @@ pub(super) fn confirm_inputs(
 ) {
     let p = a.p;
     let mut chosen = form.coins.chosen_coins();
-    chosen.sort_by_key(|c| std::cmp::Reverse(c.value));
+    if plan.takes_collateral {
+        chosen.sort_by_key(|c| std::cmp::Reverse(c.value));
+    } else {
+        chosen.sort_by_key(|c| (c.collateral.is_some(), std::cmp::Reverse(c.value)));
+    }
     let (taken, rest) = chosen.split_at(plan.taken.min(chosen.len()));
     egui::Frame::new()
         .fill(p.bg)
@@ -922,15 +1241,35 @@ pub(super) fn linked_note(coins: &[&Coin]) -> Option<String> {
 }
 
 /// The plan of a payment of `amount` from `coins` with the wallet's fees: how many it takes,
-/// the fee and the change, or how much is short (R-5, R-7).
+/// the fee and the change, or how much is short (R-5, R-7). Ordinary coins pay first; a
+/// collateral chosen by hand only when they fall short.
 pub(super) fn plan(
     coins: &[&Coin],
     amount: Duffs,
     all: bool,
     fees: &evolite_api::Fees,
 ) -> Result<coin_plan::CoinPlan, Duffs> {
-    let values: Vec<Duffs> = coins.iter().map(|c| c.value).collect();
-    coin_plan::coin_plan(&values, amount, all, |k| fees.core_fee_for_inputs(k))
+    plan_with(coins, amount, all, |k| fees.core_fee_for_inputs(k))
+}
+
+/// [`plan`] with a fee per input count of its own (a payment to several adds the outputs).
+pub(super) fn plan_with(
+    coins: &[&Coin],
+    amount: Duffs,
+    all: bool,
+    fee_of: impl Fn(usize) -> Duffs,
+) -> Result<coin_plan::CoinPlan, Duffs> {
+    let ordinary: Vec<Duffs> = coins
+        .iter()
+        .filter(|c| c.collateral.is_none())
+        .map(|c| c.value)
+        .collect();
+    let node: Vec<Duffs> = coins
+        .iter()
+        .filter(|c| c.collateral.is_some())
+        .map(|c| c.value)
+        .collect();
+    coin_plan::coin_plan_apart((&ordinary, &node), amount, all, fee_of)
 }
 
 #[cfg(test)]
@@ -946,6 +1285,7 @@ mod tests {
             state,
             at: None,
             mixing: None,
+            collateral: None,
         }
     }
 
@@ -990,5 +1330,62 @@ mod tests {
         assert_eq!(pick.gone(&pick.chosen.clone()), Some("03:0".into()));
         pick.reset();
         assert!(pick.choice(false).is_none());
+    }
+
+    #[test]
+    fn the_choice_allows_only_the_confirmed_protected_coins() {
+        let mut pick = CoinPick {
+            chosen: ["01:0".to_owned(), "02:0".to_owned()].into(),
+            allowed: ["01:0".to_owned()].into(),
+            ..Default::default()
+        };
+        let one: BTreeSet<String> = ["01:0".to_owned()].into();
+        let choice = pick.choice(false).unwrap();
+        assert_eq!(choice.allowed(), &one);
+        assert!(!pick.choice(true).unwrap().allowed().contains("02:0"));
+        pick.reset();
+        assert!(pick.chosen.is_empty() && pick.allowed.is_empty());
+        assert!(!pick.collateral_chosen());
+    }
+
+    #[test]
+    fn an_ordinary_coin_pays_before_a_chosen_collateral() {
+        let fees = |n: usize| match n {
+            0 => 0,
+            _ => 226 + 148 * (n as Duffs - 1),
+        };
+        let mut ordinary = coin(1, 500_000_000, CoinState::Final);
+        ordinary.collateral = None;
+        let mut node = coin(2, 100_000_000_000, CoinState::Final);
+        node.collateral = Some(CollateralMark::Known);
+        let coins = [&ordinary, &node];
+        let plan = plan_with(&coins, 300_000_000, false, fees).unwrap();
+        assert_eq!(plan.taken, 1);
+        assert!(!plan.takes_collateral, "the ordinary coin pays alone");
+        let plan = plan_with(&coins, 600_000_000, false, fees).unwrap();
+        assert_eq!(plan.taken, 1);
+        assert!(plan.takes_collateral, "the ordinary coin falls short");
+        let plan = plan_with(&coins, 0, true, fees).unwrap();
+        assert!(plan.takes_collateral, "Max spends every chosen coin");
+    }
+
+    #[test]
+    fn a_successful_payment_forgets_the_confirmed_collateral() {
+        let mut form = SendForm::empty();
+        form.coins.chosen = ["01:0".into()].into();
+        form.coins.allowed = ["01:0".into()].into();
+        form.last_payment = 1;
+        form.waiting = 1;
+        let sent = evolite_api::SentPayment {
+            txid: "ab".into(),
+            amount: 5_000_000,
+            fee: 226,
+            relayed: true,
+        };
+        form.on_sent(1, &Err(CoreError::NotEnough));
+        assert!(form.coins.collateral_chosen(), "a refusal keeps the choice");
+        form.on_sent(1, &Ok(sent));
+        assert!(!form.coins.collateral_chosen());
+        assert!(form.coins.chosen.is_empty() && form.coins.allowed.is_empty());
     }
 }
