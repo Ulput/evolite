@@ -712,6 +712,11 @@ pub fn send(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut SendForm) {
         }
     }
     view.many = many::view(cx, form, view.source);
+    if let Some(takes_collateral) = view.many.as_ref().map(|mv| mv.takes_collateral) {
+        view.collateral_hint = (view.source.source == Source::Core && !view.fund_own)
+            .then(|| coins::form_hint(form, &view.fees, takes_collateral))
+            .flatten();
+    }
     let mut asked = Asked::default();
 
     // Side by side when the form keeps at least 420 px, otherwise the summary goes below.
@@ -779,7 +784,16 @@ fn confirm_or_many(
     signed: Option<Duffs>,
     ask_password: bool,
 ) {
-    let ask_password = ask_password || form.asks_collateral_password(view.source.source);
+    let takes_collateral = view.many.as_ref().map_or_else(
+        || {
+            view.coin_plan
+                .as_ref()
+                .is_some_and(|plan| plan.as_ref().is_ok_and(|plan| plan.takes_collateral))
+        },
+        |many| many.takes_collateral,
+    );
+    let ask_password =
+        ask_password || form.asks_collateral_password(view.source.source, takes_collateral);
     if let Some(mv) = &view.many {
         if form.confirming {
             many::confirm(ui, a, cx, form, mv, ask_password);

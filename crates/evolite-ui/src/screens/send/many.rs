@@ -256,8 +256,10 @@ pub(super) fn view(cx: &Ctx, form: &SendForm, source: &SourceView) -> Option<Man
     let fixed_sum: Duffs = fixed.iter().flatten().sum();
     let chosen = form.coins.chosen_coins();
     let values: Vec<Duffs> = chosen.iter().map(|c| c.value).collect();
+    // What a payment can take: the chosen coins, else only what Core may spend — never the
+    // protected collaterals, maturing rewards or coins not signable yet.
     let held: Duffs = if chosen.is_empty() {
-        source.duffs
+        fees.core_sendable(source.duffs)
     } else {
         values.iter().sum()
     };
@@ -874,7 +876,7 @@ fn sign_and_send_many(
             recipients,
             note: form.note_to_send().map(evolite_api::NoteText),
             rate: None,
-            coins: form.coins.choice(any_all),
+            coins: form.coins.choice(any_all, mv.takes_collateral),
             fee_rate: mv.rate,
             // R-7: never more than the fee shown (with dust change).
             fee_shown: Some(mv.fee),

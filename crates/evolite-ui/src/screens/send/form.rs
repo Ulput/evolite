@@ -222,8 +222,11 @@ impl<'a> FormView<'a> {
             unsignable_short = refusal.is_some();
             refusal
         });
+        let takes_collateral = coin_plan
+            .as_ref()
+            .is_some_and(|plan| plan.as_ref().is_ok_and(|plan| plan.takes_collateral));
         let collateral_hint = (source.source == Source::Core && !fund_own)
-            .then(|| super::coins::form_hint(form, &fees))
+            .then(|| super::coins::form_hint(form, &fees, takes_collateral))
             .flatten();
         let terms = RecipientTerms {
             all,

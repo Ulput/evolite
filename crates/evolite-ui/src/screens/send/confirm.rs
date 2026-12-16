@@ -372,8 +372,7 @@ fn confirm_body(ui: &mut Ui, a: &mut Assets, cx: &Ctx, form: &SendForm, body: Co
                 12.0,
             ));
         }
-        let mut taken = form.coins.chosen_coins();
-        taken.sort_by_key(|c| std::cmp::Reverse(c.value));
+        let mut taken = super::coins::planned_chosen(form, plan);
         taken.truncate(plan.taken);
         if let Some(note) = super::coins::linked_note(&taken) {
             crate::components::info_notice(ui, a, &note);
@@ -870,6 +869,7 @@ fn sign_and_send(
     let fee_rate = super::fee::rate(cx, form, &to);
     // R-7 (AC-T-F4): the fee «at most» the last look showed, at its rate — the coins' plan
     // when coins are chosen, else Core's (the architect: always, from Core).
+    let mut takes_collateral = false;
     let fee_shown = (from == Source::Core).then(|| {
         let fees = super::fee::rated(&cx.wallet().fees, fee_rate);
         let chosen = form.coins.chosen_coins();
@@ -880,8 +880,13 @@ fn sign_and_send(
                 .find(|s| s.source == Source::Core)
                 .map_or(fees.core_payment, |s| s.fee)
         } else {
-            super::coins::plan(&chosen, amount, form.max, &fees)
-                .map_or(fees.core_payment, |plan| plan.fee)
+            match super::coins::plan(&chosen, amount, form.max, &fees) {
+                Ok(plan) => {
+                    takes_collateral = plan.takes_collateral;
+                    plan.fee
+                }
+                Err(_) => fees.core_payment,
+            }
         }
     });
     form.sent_to = to.clone();
@@ -889,8 +894,9 @@ fn sign_and_send(
     form.last_payment += 1;
     cx.send(Command::Spend {
         op: Spend::Send {
-            // The coins chosen, «Max» spending them all; none: the wallet chooses.
-            coins: form.coins.choice(form.max),
+            // The coins chosen, «Max» spending them all; none: the wallet chooses. A collateral
+            // the plan does not take is left out, so its warning and password are not asked.
+            coins: form.coins.choice(form.max, takes_collateral),
             fee_rate,
             fee_shown,
             id: form.last_payment,

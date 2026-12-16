@@ -135,17 +135,35 @@ impl CoinPick {
             )
     }
 
-    /// The choice for the core: `None` while the wallet chooses.
-    pub(super) fn choice(&self, all: bool) -> Option<CoinChoice> {
-        (!self.chosen.is_empty()).then(|| CoinChoice::Within {
-            coins: self.chosen.iter().cloned().collect(),
-            all,
-            allowed: self
-                .chosen
+    /// The choice for the core: `None` while the wallet chooses. A confirmed collateral the
+    /// plan does not spend (`takes_collateral`) is left out, with its consent: the core would
+    /// otherwise ask for the password and keep a consent the payment does not use.
+    pub(super) fn choice(&self, all: bool, takes_collateral: bool) -> Option<CoinChoice> {
+        if self.chosen.is_empty() {
+            return None;
+        }
+        let coins: Vec<String> = self
+            .chosen
+            .iter()
+            .filter(|o| takes_collateral || !self.allowed.contains(*o))
+            .cloned()
+            .collect();
+        if coins.is_empty() {
+            return None;
+        }
+        let allowed = if takes_collateral {
+            coins
                 .iter()
                 .filter(|o| self.allowed.contains(*o))
                 .cloned()
-                .collect(),
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
+        Some(CoinChoice::Within {
+            coins,
+            all,
+            allowed,
         })
     }
 
@@ -173,10 +191,10 @@ impl SendForm {
         }
     }
 
-    /// A payment from Core that spends a collateral chosen on purpose asks for the password
-    /// (R-4).
-    pub(super) fn asks_collateral_password(&self, source: Source) -> bool {
-        source == Source::Core && self.coins.collateral_chosen()
+    /// A payment from Core whose plan spends a collateral chosen on purpose asks for the
+    /// password (R-4): a collateral chosen but paid around by ordinary coins does not.
+    pub(super) fn asks_collateral_password(&self, source: Source, takes_collateral: bool) -> bool {
+        source == Source::Core && takes_collateral && self.coins.collateral_chosen()
     }
 
     /// The core's answer to `ListCoins`: only that of the last ask (a switch, a lock, a dialog
@@ -284,8 +302,13 @@ pub(super) fn collateral_warnings(coins: &[&Coin], w: &Wallet) -> Vec<String> {
 }
 
 /// The line under «Coins» on the form while the wallet has protected coins: what the
-/// choice does with them, and whether it needs attention.
-pub(super) fn form_hint(form: &SendForm, fees: &evolite_api::Fees) -> Option<(String, bool)> {
+/// planned payment does with them, and whether it needs attention. A collateral the plan does
+/// not take (`takes_collateral`) is not warned about: ordinary coins pay first.
+pub(super) fn form_hint(
+    form: &SendForm,
+    fees: &evolite_api::Fees,
+    takes_collateral: bool,
+) -> Option<(String, bool)> {
     if fees.core_collateral <= 0 {
         return None;
     }
@@ -310,6 +333,13 @@ pub(super) fn form_hint(form: &SendForm, fees: &evolite_api::Fees) -> Option<(St
                 false,
             )
         });
+    }
+    if !takes_collateral {
+        return Some((
+            tr!("An ordinary coin is selected. The collateral and a similar coin will stay in the wallet.")
+                .to_owned(),
+            false,
+        ));
     }
     let known = chosen
         .iter()
@@ -1073,6 +1103,18 @@ fn coin_row(
     let _ = frame;
 }
 
+/// The chosen coins in the order the plan takes them: ordinary coins first unless the plan
+/// spends a collateral, then largest first.
+pub(super) fn planned_chosen<'a>(form: &'a SendForm, plan: &coin_plan::CoinPlan) -> Vec<&'a Coin> {
+    let mut chosen = form.coins.chosen_coins();
+    if plan.takes_collateral {
+        chosen.sort_by_key(|c| std::cmp::Reverse(c.value));
+    } else {
+        chosen.sort_by_key(|c| (c.collateral.is_some(), std::cmp::Reverse(c.value)));
+    }
+    chosen
+}
+
 /// The last look's «Inputs: k of n» block and what follows (P1): the coins taken, the ticked
 /// ones not needed muted, the change, the addresses that become linked.
 pub(super) fn confirm_inputs(
@@ -1082,12 +1124,7 @@ pub(super) fn confirm_inputs(
     plan: &coin_plan::CoinPlan,
 ) {
     let p = a.p;
-    let mut chosen = form.coins.chosen_coins();
-    if plan.takes_collateral {
-        chosen.sort_by_key(|c| std::cmp::Reverse(c.value));
-    } else {
-        chosen.sort_by_key(|c| (c.collateral.is_some(), std::cmp::Reverse(c.value)));
-    }
+    let chosen = planned_chosen(form, plan);
     let (taken, rest) = chosen.split_at(plan.taken.min(chosen.len()));
     egui::Frame::new()
         .fill(p.bg)
@@ -1329,7 +1366,7 @@ mod tests {
         pick.chosen = ["03:0".to_owned()].into();
         assert_eq!(pick.gone(&pick.chosen.clone()), Some("03:0".into()));
         pick.reset();
-        assert!(pick.choice(false).is_none());
+        assert!(pick.choice(false, false).is_none());
     }
 
     #[test]
@@ -1340,9 +1377,15 @@ mod tests {
             ..Default::default()
         };
         let one: BTreeSet<String> = ["01:0".to_owned()].into();
-        let choice = pick.choice(false).unwrap();
+        let choice = pick.choice(false, true).unwrap();
         assert_eq!(choice.allowed(), &one);
-        assert!(!pick.choice(true).unwrap().allowed().contains("02:0"));
+        assert_eq!(choice.outpoints().len(), 2);
+        assert!(!pick.choice(true, true).unwrap().allowed().contains("02:0"));
+        // When the plan pays the ordinary coins alone, the confirmed collateral stays out:
+        // the core is not asked for a password or consent the payment does not use.
+        let ordinary_only = pick.choice(false, false).unwrap();
+        assert_eq!(ordinary_only.outpoints(), ["02:0"]);
+        assert!(ordinary_only.allowed().is_empty());
         pick.reset();
         assert!(pick.chosen.is_empty() && pick.allowed.is_empty());
         assert!(!pick.collateral_chosen());

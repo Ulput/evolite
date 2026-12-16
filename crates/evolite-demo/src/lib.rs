@@ -105,6 +105,55 @@ fn credit_address(wallet: &mut Wallet, duffs: Duffs) {
     wallet.balances.platform_address = (all / 1_000) as Duffs;
 }
 
+/// The demo collateral coins a chosen set actually spends, by the same ordinary-first
+/// plan as the wallet, so `core_collateral` and `core_sendable` stay in step after a payment.
+fn demo_collateral_spent(
+    fees: &Fees,
+    listed: &[Coin],
+    protected: &[Coin],
+    choice: &CoinChoice,
+    total: Duffs,
+    recipients: usize,
+    fee_rate: Option<u64>,
+) -> Duffs {
+    let chosen: Vec<&Coin> = listed
+        .iter()
+        .chain(protected)
+        .filter(|coin| choice.outpoints().contains(&coin.outpoint))
+        .collect();
+    let ordinary: Vec<Duffs> = chosen
+        .iter()
+        .filter(|coin| coin.collateral.is_none())
+        .map(|coin| coin.value)
+        .collect();
+    let collateral: Vec<Duffs> = chosen
+        .iter()
+        .filter(|coin| coin.collateral.is_some())
+        .map(|coin| coin.value)
+        .collect();
+    let extra = evolite_api::extra_outputs_fee(recipients.saturating_sub(1));
+    let extra = fee_rate.map_or(extra, |rate| evolite_api::fee_choice::at_rate(extra, rate));
+    let Ok(plan) = evolite_api::coin_plan::coin_plan_apart(
+        (&ordinary, &collateral),
+        total,
+        choice.all(),
+        |k| fees.core_fee_for_inputs(k).saturating_add(extra),
+    ) else {
+        return 0;
+    };
+    if !plan.takes_collateral {
+        return 0;
+    }
+    let mut ordered = chosen;
+    ordered.sort_by_key(|coin| std::cmp::Reverse(coin.value));
+    ordered
+        .into_iter()
+        .take(plan.taken)
+        .filter(|coin| coin.collateral.is_some())
+        .map(|coin| coin.value)
+        .sum()
+}
+
 /// The demo's "Check the phrase": word number, choices, the right one's place.
 const DEMO_CHECK: [(usize, [&str; 3], usize); 4] = [
     (2, ["canvas", "cactus", "camera"], 0),
@@ -2143,11 +2192,12 @@ impl Mock {
             id,
             recipients,
             rate,
+            coins,
             fee_rate,
             ..
         } = &op
         {
-            let result = self.pay_many(recipients, *fee_rate);
+            let result = self.pay_many(recipients, coins.as_ref(), *fee_rate);
             if result.is_ok()
                 && let Some(line) = self
                     .snapshot
@@ -2699,8 +2749,21 @@ impl Mock {
     fn pay_many(
         &mut self,
         recipients: &[evolite_api::SendTo],
+        coins: Option<&evolite_api::CoinChoice>,
         fee_rate: Option<u64>,
     ) -> Result<SentPayment, CoreError> {
+        let (protected, listed) = if self
+            .scenario
+            .state
+            .contains(&scenario::State::CollateralCoins)
+        {
+            (
+                scenario::collateral_coins(now()).to_vec(),
+                crate::demo::demo_coins(now()),
+            )
+        } else {
+            (Vec::new(), Vec::new())
+        };
         let wallet = self
             .snapshot
             .wallet
@@ -2747,10 +2810,37 @@ impl Mock {
         let total: Duffs = recipients.iter().map(|r| r.amount).sum();
         let fee = wallet.fees.core_payment_to(total, recipients.len());
         let fee = fee_rate.map_or(fee, |rate| evolite_api::fee_choice::at_rate(fee, rate));
-        if wallet.fees.core_sendable(wallet.balances.core) < total.saturating_add(fee) {
+        let chosen_protected: Duffs = coins.map_or(0, |choice| {
+            protected
+                .iter()
+                .filter(|coin| {
+                    choice.outpoints().contains(&coin.outpoint)
+                        && choice.allowed().contains(&coin.outpoint)
+                })
+                .map(|coin| coin.value)
+                .sum()
+        });
+        if wallet
+            .fees
+            .core_sendable(wallet.balances.core)
+            .saturating_add(chosen_protected)
+            < total.saturating_add(fee)
+        {
             return Err(CoreError::NotEnough);
         }
+        let spent_collateral = coins.map_or(0, |choice| {
+            demo_collateral_spent(
+                &wallet.fees,
+                &listed,
+                &protected,
+                choice,
+                total,
+                recipients.len(),
+                fee_rate,
+            )
+        });
         wallet.balances.core -= total + fee;
+        wallet.fees.core_collateral = (wallet.fees.core_collateral - spent_collateral).max(0);
         let line = wallet.activity.iter().map(|a| a.id).max().unwrap_or(0) + 1;
         let kind = ActivityKind::Sent {
             to: recipients[0].to.trim().to_owned(),
