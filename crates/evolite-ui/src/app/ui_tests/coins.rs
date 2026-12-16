@@ -40,7 +40,7 @@ impl HeldCoinReply {
 }
 
 /// The demo's answer to the preset's `ListCoins` is in.
-fn coins_in(kit: &mut Kit) {
+pub(super) fn coins_in(kit: &mut Kit) {
     wait_for(kit, "the preset's coin request", |k| {
         k.state().send.coins.ask > 0
     });
@@ -306,4 +306,294 @@ fn a_coin_not_to_sign_for_says_so_and_cannot_be_ticked() {
     kit.run_steps(2);
     assert_eq!(kit.state().send.coins.ticked, before, "not ticked");
     assert!(!kit.state().send.coins.ticked.contains(&first));
+}
+
+pub(super) const DEMO_COLLATERAL: &str =
+    "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0:1";
+const LIKELY_COLLATERAL: &str =
+    "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1:0";
+
+/// The check box of the coin carrying `mark` in its name.
+pub(super) fn marked_tick<'k>(kit: &'k Kit, mark: &str) -> egui_kittest::Node<'k> {
+    kit.query_all_by_role(Role::CheckBox)
+        .find(|n| n.accesskit_node().label().is_some_and(|l| l.contains(mark)))
+        .unwrap_or_else(|| panic!("the tick marked {mark}"))
+}
+
+/// R-4: a known collateral is ticked only after the warning, and the payment asks for
+/// the password; cancel keeps the choice and a successful answer clears it.
+#[test]
+fn a_known_collateral_is_chosen_only_after_the_warning_and_the_password() {
+    let (_turn, mut kit) = demo_app("coins-collateral", "en");
+    coins_in(&mut kit);
+    assert!(has_words(&kit, "Masternode collateral"));
+    assert!(has_words(&kit, "Looks like a collateral"));
+
+    marked_tick(&kit, "Masternode collateral").click();
+    kit.run_steps(3);
+    assert!(has_words(&kit, "Choose collateral?"));
+    assert!(has_words(
+        &kit,
+        "The node will stop working and receiving payouts, even if only part of the collateral goes into the payment."
+    ));
+    assert!(has_words(&kit, "203.0.113.24:19999"));
+    assert!(has_words(&kit, "Confirmed collateral"));
+    assert!(!kit.state().send.coins.ticked.contains(DEMO_COLLATERAL));
+
+    button(&kit, "Back").click();
+    kit.run_steps(3);
+    assert!(!has_words(&kit, "Choose collateral?"));
+    assert!(!kit.state().send.coins.ticked.contains(DEMO_COLLATERAL));
+    assert!(!kit.state().send.coins.allowed.contains(DEMO_COLLATERAL));
+
+    marked_tick(&kit, "Masternode collateral").click();
+    kit.run_steps(2);
+    button(&kit, "Choose collateral").click();
+    kit.run_steps(3);
+    assert!(kit.state().send.coins.ticked.contains(DEMO_COLLATERAL));
+    assert!(kit.state().send.coins.confirmed.contains(DEMO_COLLATERAL));
+    assert!(
+        !kit.state().send.coins.allowed.contains(DEMO_COLLATERAL),
+        "the choice is applied only with Apply"
+    );
+
+    // Unticking forgets the consent: ticking again asks again.
+    marked_tick(&kit, "Masternode collateral").click();
+    kit.run_steps(3);
+    assert!(!kit.state().send.coins.ticked.contains(DEMO_COLLATERAL));
+    assert!(!kit.state().send.coins.confirmed.contains(DEMO_COLLATERAL));
+    marked_tick(&kit, "Masternode collateral").click();
+    kit.run_steps(3);
+    assert!(has_words(&kit, "Choose collateral?"));
+    button(&kit, "Choose collateral").click();
+    kit.run_steps(2);
+
+    button(&kit, "Apply").click();
+    kit.run_steps(3);
+    let send = &kit.state().send;
+    assert!(send.coins.chosen.contains(DEMO_COLLATERAL));
+    assert!(send.coins.allowed.contains(DEMO_COLLATERAL));
+    assert!(!send.coins.dialog);
+
+    kit.state_mut().send.amount = "0,05".into();
+    kit.state_mut().send.suggested = None;
+    kit.run_steps(3);
+    assert!(has_words(&kit, "Masternode collateral selected by hand"));
+
+    wait_for(&mut kit, "«Check and send» ready", ready);
+    press(&mut kit, "Check and send");
+    wait_for(&mut kit, "«Check the payment»", |k| {
+        has_words(k, "Check the payment")
+    });
+    let collateral = crate::format::amount(100_000_000_000);
+    assert!(has_words(
+        &kit,
+        &format!(
+            "You are spending a collateral of {collateral}. Masternode 203.0.113.24:19999 will stop working and receiving payouts."
+        )
+    ));
+    assert!(has_words(&kit, "Wallet password"));
+    assert!(
+        button(&kit, "Sign and send").accesskit_node().is_disabled(),
+        "the password is required for a collateral"
+    );
+    kit.query_all_by_role_and_label(Role::Button, "Cancel")
+        .last()
+        .expect("the dialog's «Cancel»")
+        .click();
+    kit.run_steps(3);
+    assert!(kit.state().send.coins.chosen.contains(DEMO_COLLATERAL));
+    assert!(kit.state().send.coins.allowed.contains(DEMO_COLLATERAL));
+
+    let send = &mut kit.state_mut().send;
+    send.last_payment = 1;
+    send.waiting = 1;
+    send.on_sent(
+        1,
+        &Ok(evolite_api::SentPayment {
+            txid: "ab".into(),
+            amount: 5_000_000,
+            fee: 226,
+            relayed: true,
+        }),
+    );
+    assert!(send.coins.chosen.is_empty() && send.coins.allowed.is_empty());
+}
+
+/// R-4: a coin that only looks like a collateral is warned apart and confirmed by itself.
+#[test]
+fn a_coin_that_only_looks_like_a_collateral_is_warned_apart() {
+    let (_turn, mut kit) = demo_app("coins-collateral", "en");
+    coins_in(&mut kit);
+    marked_tick(&kit, "Looks like a collateral").click();
+    kit.run_steps(3);
+    assert!(has_words(&kit, "The coin looks like a collateral"));
+    assert!(has_words(
+        &kit,
+        "The amount matches a masternode collateral. The link to a node is not confirmed."
+    ));
+    assert!(has_words(
+        &kit,
+        "If this is a collateral, the node will stop working and receiving payouts after the payment."
+    ));
+    assert!(!kit.state().send.coins.ticked.contains(LIKELY_COLLATERAL));
+    button(&kit, "Back").click();
+    kit.run_steps(3);
+    assert!(!kit.state().send.coins.ticked.contains(LIKELY_COLLATERAL));
+
+    marked_tick(&kit, "Looks like a collateral").click();
+    kit.run_steps(2);
+    button(&kit, "Choose coin").click();
+    kit.run_steps(3);
+    assert!(kit.state().send.coins.ticked.contains(LIKELY_COLLATERAL));
+    assert!(kit.state().send.coins.confirmed.contains(LIKELY_COLLATERAL));
+    button(&kit, "Apply").click();
+    kit.run_steps(3);
+    assert!(kit.state().send.coins.allowed.contains(LIKELY_COLLATERAL));
+    assert!(has_words(
+        &kit,
+        "A coin that looks like a collateral is selected."
+    ));
+}
+
+/// R-4: automatic choice and «Max» leave the protected coins alone: no warning and no
+/// password are asked for an ordinary payment from Core.
+#[test]
+fn automatic_and_max_leave_the_collateral_alone() {
+    let (_turn, mut kit) = demo_app("send-collateral", "en");
+    coins_in(&mut kit);
+    assert!(kit.state().send.coins.chosen.is_empty());
+    assert!(kit.state().send.coins.allowed.is_empty());
+    assert!(has_words(
+        &kit,
+        "automatic selection do not use the collateral"
+    ));
+
+    let (core, fee, held) = {
+        let w = kit
+            .state()
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.wallet.as_ref())
+            .expect("the demo wallet");
+        (w.balances.core, w.fees.core_payment, w.fees.core_collateral)
+    };
+    button(&kit, "Max").click();
+    wait_for(&mut kit, "Max leaves the protected coins out", |k| {
+        crate::format::parse_amount(&k.state().send.amount) == Some(core - fee - held)
+    });
+    wait_for(&mut kit, "the hint under «Summary»", |k| {
+        has_words(
+            k,
+            "are not included in the payment. The collateral and a similar coin are protected.",
+        )
+    });
+    assert!(kit.state().send.coins.chosen.is_empty());
+
+    wait_for(&mut kit, "«Check and send» ready", ready);
+    press(&mut kit, "Check and send");
+    wait_for(&mut kit, "«Check the payment»", |k| {
+        has_words(k, "Check the payment")
+    });
+    assert!(!has_words(&kit, "Wallet password"));
+    assert!(!has_words(&kit, "You are spending a collateral"));
+    wait_for(&mut kit, "«Sign and send» enabled", |k| {
+        !button(k, "Sign and send").accesskit_node().is_disabled()
+    });
+}
+
+/// R-4: an ordinary coin picked by hand needs neither the collateral warning nor the password.
+#[test]
+fn an_ordinary_coin_needs_no_collateral_warning_or_password() {
+    let (_turn, mut kit) = demo_app("coins-collateral", "en");
+    coins_in(&mut kit);
+    kit.query_all_by_role(Role::CheckBox)
+        .find(|n| {
+            n.accesskit_node()
+                .label()
+                .is_some_and(|l| l.contains("DASH") && !l.contains("collateral"))
+        })
+        .expect("an ordinary coin")
+        .click();
+    kit.run_steps(3);
+    assert!(!has_words(&kit, "Choose collateral?"));
+    assert!(!has_words(&kit, "The coin looks like a collateral"));
+    button(&kit, "Apply").click();
+    kit.run_steps(3);
+    assert!(has_words(&kit, "An ordinary coin is selected."));
+    assert!(kit.state().send.coins.allowed.is_empty());
+
+    kit.state_mut().send.amount = "0,05".into();
+    kit.state_mut().send.suggested = None;
+    kit.run_steps(3);
+    wait_for(&mut kit, "«Check and send» ready", ready);
+    press(&mut kit, "Check and send");
+    wait_for(&mut kit, "«Check the payment»", |k| {
+        has_words(k, "Check the payment")
+    });
+    assert!(!has_words(&kit, "Wallet password"));
+    assert!(!has_words(&kit, "You are spending a collateral"));
+}
+
+/// Should 1: a collateral chosen by hand is paid around when the ordinary coins cover the
+/// payment: no warning and no password until the plan really takes the collateral.
+#[test]
+fn a_collateral_paid_around_asks_no_warning_or_password() {
+    let (_turn, mut kit) = demo_app("coins-collateral", "en");
+    coins_in(&mut kit);
+    // Tick the ordinary 5 DASH coin, then the known collateral (with its warning).
+    kit.query_all_by_role(Role::CheckBox)
+        .find(|n| {
+            n.accesskit_node()
+                .label()
+                .is_some_and(|l| l.contains("5.0000 DASH"))
+        })
+        .expect("the ordinary 5 DASH coin")
+        .click();
+    kit.run_steps(3);
+    marked_tick(&kit, "Masternode collateral").click();
+    kit.run_steps(3);
+    button(&kit, "Choose collateral").click();
+    kit.run_steps(3);
+    button(&kit, "Apply").click();
+    kit.run_steps(3);
+    let send = &kit.state().send;
+    assert!(
+        send.coins.chosen.contains(DEMO_COLLATERAL) && send.coins.allowed.contains(DEMO_COLLATERAL)
+    );
+    assert!(send.coins.chosen.iter().any(|o| o != DEMO_COLLATERAL));
+
+    // 1 DASH is covered by the 5 DASH ordinary coin: the collateral stays in the wallet.
+    kit.state_mut().send.amount = "1".into();
+    kit.state_mut().send.suggested = None;
+    kit.run_steps(3);
+    assert!(has_words(&kit, "An ordinary coin is selected."));
+    assert!(!has_words(&kit, "Masternode collateral selected by hand"));
+    wait_for(&mut kit, "Check and send ready", ready);
+    press(&mut kit, "Check and send");
+    wait_for(&mut kit, "Check the payment", |k| {
+        has_words(k, "Check the payment")
+    });
+    assert!(!has_words(&kit, "Wallet password"));
+    assert!(!has_words(&kit, "You are spending a collateral"));
+    kit.query_all_by_role_and_label(Role::Button, "Cancel")
+        .last()
+        .expect("the dialog Cancel")
+        .click();
+    kit.run_steps(3);
+
+    // 10 DASH falls short of the 5 DASH ordinary coin: the collateral now pays.
+    kit.state_mut().send.amount = "10".into();
+    kit.state_mut().send.suggested = None;
+    kit.run_steps(3);
+    assert!(has_words(&kit, "Masternode collateral selected by hand"));
+    assert!(!has_words(&kit, "An ordinary coin is selected."));
+    wait_for(&mut kit, "Check and send ready", ready);
+    press(&mut kit, "Check and send");
+    wait_for(&mut kit, "Check the payment", |k| {
+        has_words(k, "Check the payment")
+    });
+    assert!(has_words(&kit, "You are spending a collateral"));
+    assert!(has_words(&kit, "Wallet password"));
+    assert!(button(&kit, "Sign and send").accesskit_node().is_disabled());
 }

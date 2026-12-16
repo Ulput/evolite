@@ -91,6 +91,7 @@ Four checks, each running its commands in this order:
 | Check | Commands |
 |---|---|
 | `linux` | `cargo fmt --all --check` |
+| | `bash scripts/internal-doc-refs.sh` (no new pointers at the team's working papers in the code, see below) |
 | | `cargo clippy --workspace --all-targets --locked --features evolite-ui/dev-tools -- -D warnings` |
 | | `bash scripts/release-deps-guard.sh` (dpp's validation turned on by dash-sdk alone, no network or TLS under jsonschema; all six release targets) |
 | | `cargo deny --all-features --locked check` (`deny.toml`: RustSec advisories, licences, sources; jsonschema only under dpp with `draft202012` only; all six release targets) |
@@ -184,6 +185,18 @@ goes into the commit message and the handoff.
 - Guard: `crates/evolite-common/src/task_ids_guard.rs` — `cargo t no_task_id_in_the_comments`
   fails on an id in a comment of `crates/` (Rust and TOML; strings and code are not read). No
   crate is exempt.
+
+Comments in the code do not point at the team's working papers (`docs/tasks`, `docs/team`,
+`docs/design`, `docs/analysis`, `docs/architecture`, reviews, handoffs, `decisions.md`, `QUEUE.md`,
+`TEAM.md`): they are not in the repository, so the comment itself says what the code does and why.
+Docs that are in git (`docs/development.md`, `docs/verify.md`, `docs/installer.md`) may be named.
+`bash scripts/internal-doc-refs.sh` checks it: a new pointer is an error; the ones that were there
+before the rule are counted a file a line in `scripts/internal-doc-refs.allow`, which only shrinks.
+Only comment lines are read (the first non-space is `//`, `/*`, `*` or `#`): code lines, string
+literals, fixtures and a comment trailing code on the same line are not matched, so write the
+comment on its own line. `bash scripts/internal-doc-refs.sh --self-test` checks the guard in a
+temporary repository. A task's number alone (`BUG-.`, `FEAT-.`) is not such a pointer and is not
+checked here.
 
 ## Architecture
 

@@ -1059,7 +1059,7 @@ const DEMO_COLLATERAL: &str = "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c
 /// no registration of the wallet names — it only looks like a collateral.
 pub(super) fn collateral_coins(t: evolite_api::Timestamp) -> [evolite_api::Coin; 2] {
     let day = 24 * 60 * 60;
-    let coin = |outpoint: &str, address: &str, ago| evolite_api::Coin {
+    let coin = |outpoint: &str, address: &str, ago, collateral| evolite_api::Coin {
         outpoint: outpoint.into(),
         value: 100_000_000_000,
         address: address.into(),
@@ -1067,17 +1067,20 @@ pub(super) fn collateral_coins(t: evolite_api::Timestamp) -> [evolite_api::Coin;
         state: evolite_api::CoinState::Final,
         at: Some(t - ago),
         mixing: None,
+        collateral: Some(collateral),
     };
     [
         coin(
             DEMO_COLLATERAL,
             "yMnK4rT8vQ2wX6pB9cJ3hL7sD5fG1aZ8eM",
             400 * day,
+            evolite_api::CollateralMark::Known,
         ),
         coin(
             "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1:0",
             "yLk7Pq2Ws5Ed8Rf1Tg4Yh6Uj9Ik3Ol0Zax",
             30 * day,
+            evolite_api::CollateralMark::Likely,
         ),
     ]
 }

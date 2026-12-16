@@ -20,7 +20,7 @@ impl MasternodeWithdrawal {
             .filter(|_| self.status == Some(WithdrawalState::Complete));
         let fee = self
             .fee_credits
-            .and_then(|credits| (credits % 1000 == 0).then(|| (credits / 1000) as i64));
+            .and_then(|credits| (credits % 1000 == 0).then_some((credits / 1000) as i64));
         Activity {
             id: u64::from_be_bytes(self.document_id[..8].try_into().expect("eight bytes")),
             key: format!("{PREFIX}{document}"),

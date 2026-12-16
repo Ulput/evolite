@@ -2055,6 +2055,16 @@ pub enum MasternodeKind {
     Evonode,
 }
 
+impl MasternodeKind {
+    /// The collateral a node of this kind holds, in duffs.
+    pub fn collateral_amount(self) -> Duffs {
+        match self {
+            Self::Regular => 100_000_000_000,
+            Self::Evonode => 400_000_000_000,
+        }
+    }
+}
+
 /// A masternode's state in the checked masternode list. A light client sees no PoSe
 /// score and no payment queue — only valid or not.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -2396,6 +2406,19 @@ pub struct Coin {
     /// the rounds it has (0 for one that is no denomination) and those a coin needs. It goes only
     /// with others like it.
     pub mixing: Option<(u8, u8)>,
+    /// It holds a masternode up (R-4): a known collateral, or a coin whose amount
+    /// matches one. A payment leaves it alone unless the person confirmed it.
+    pub collateral: Option<CollateralMark>,
+}
+
+/// Why a coin is protected as a masternode collateral (R-4).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CollateralMark {
+    /// The outpoint is named as collateral by a masternode of this wallet.
+    Known,
+    /// The amount equals a masternode or evonode collateral; no registration of this
+    /// wallet names it.
+    Likely,
 }
 
 /// Whether a coin can go into a payment now (R-4).
@@ -3620,17 +3643,26 @@ impl Spend {
         }
     }
     /// Whether it asks for the wallet's password whatever "Password for every send" says: an App
-    /// Connect v2 sign-in, which cannot be undone for the identity (round 4, R-6).
+    /// Connect v2 sign-in, which cannot be undone for the identity (round 4, R-6), or a payment
+    /// taking a masternode's collateral confirmed on purpose (R-4).
     pub fn asks_password_always(&self) -> bool {
-        matches!(
-            self,
+        match self {
             Spend::ApproveApp { grant: Some(_), .. }
-                | Spend::WithdrawRewards { .. }
-                | Spend::UpdateKeys { .. }
-                // A readonly contract: it cannot be undone or changed, and costs ≥ 0.19 DASH.
-                | Spend::RegisterContract { .. }
-                | Spend::ResendRequests { .. }
-        )
+            | Spend::WithdrawRewards { .. }
+            | Spend::UpdateKeys { .. }
+            // A readonly contract: it cannot be undone or changed, and costs ≥ 0.19 DASH.
+            | Spend::RegisterContract { .. }
+            | Spend::ResendRequests { .. } => true,
+            Spend::Send {
+                coins: Some(choice),
+                ..
+            }
+            | Spend::SendMany {
+                coins: Some(choice),
+                ..
+            } => !choice.allowed().is_empty(),
+            _ => false,
+        }
     }
 
     /// Whether it takes the identity for its run, one change of the identity at a time: the
