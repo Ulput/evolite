@@ -78,6 +78,12 @@ impl App {
             Event::AddressFunded { .. } => {
                 self.last_done = Some(("FundAddress".into(), true));
             }
+            Event::RewardWithdrawalResult { result, .. } => {
+                self.last_done = Some((
+                    format!("WithdrawRewards {:?}", result.as_ref().err()),
+                    result.is_ok(),
+                ));
+            }
             _ => {}
         }
     }
