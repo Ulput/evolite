@@ -224,16 +224,15 @@ impl RegistrationFields {
         {
             return Err(RegistrationError::InvalidService);
         }
-        if let Some(platform) = &self.platform {
-            if platform.node_id.to_byte_array() == [0; 20]
+        if let Some(platform) = &self.platform
+            && (platform.node_id.to_byte_array() == [0; 20]
                 || matches!(platform.p2p_port, 0 | 9999)
                 || matches!(platform.http_port, 0 | 9999)
                 || platform.p2p_port == platform.http_port
                 || port == platform.p2p_port
-                || port == platform.http_port
-            {
-                return Err(RegistrationError::InvalidService);
-            }
+                || port == platform.http_port)
+        {
+            return Err(RegistrationError::InvalidService);
         }
         Ok(kind)
     }

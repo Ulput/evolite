@@ -1,6 +1,13 @@
 use super::super::super::tests::registration;
+use super::super::{RewardIdentity, recheck_reward_key};
 use super::*;
 use dashcore::transaction::special_transaction::provider_update_registrar::ProviderUpdateRegistrarPayload;
+use dpp::identity::identity_public_key::v0::IdentityPublicKeyV0;
+use dpp::identity::{Identity, KeyType, Purpose, SecurityLevel};
+use dpp::platform_value::string_encoding::Encoding;
+use dpp::prelude::Identifier;
+use key_wallet::bip32::DerivationPath;
+use std::future::ready;
 
 fn p2pkh() -> ScriptBuf {
     ScriptBuf::from(super::super::super::p2pkh_of(&[17; 20]))
@@ -108,7 +115,9 @@ fn core_payout_rejects_stale_and_future_tips() {
     assert!(recent(100, 1000));
     assert!(!recent(100, 1001));
     assert!(!recent(101, 100));
-    assert!(REGISTRATION_BYTES + MAX_BLOCKS * BLOCK_BYTES <= MAX_BYTES);
+    const {
+        assert!(REGISTRATION_BYTES + MAX_BLOCKS * BLOCK_BYTES <= MAX_BYTES);
+    };
 }
 
 #[test]
@@ -245,19 +254,35 @@ fn core_payout_long_interval_needs_continuity_or_exact_proved_checkpoint() {
     assert_eq!(walk.accept(&reg, &blocks[0], None), Ok(Some(p2pkh())));
 }
 
-/// Offline boundary: the anchor and Platform identity have already been authenticated.
-/// The full Core blocks, registration, latest payout, TRANSFER and review use production
-/// checks. The local fixture contains public data only.
-#[tokio::test]
-async fn core_payout_transfer_review_follows_the_proved_script_until_key_access() {
-    use super::super::{RewardIdentity, recheck_reward_key};
-    use dpp::identity::identity_public_key::v0::IdentityPublicKeyV0;
-    use dpp::identity::{Identity, KeyType, Purpose, SecurityLevel};
-    use dpp::platform_value::string_encoding::Encoding;
-    use dpp::prelude::Identifier;
-    use key_wallet::bip32::DerivationPath;
-    use std::cell::Cell;
+struct PayoutKeyCase {
+    reg: Transaction,
+    owner: Identifier,
+    hash: [u8; 20],
+    own_script: ScriptBuf,
+    own_path: DerivationPath,
+    key: IdentityPublicKeyV0,
+    balance: u64,
+    state: RewardIdentity,
+    base: Block,
+    updated: Block,
+    tip: Block,
+    anchor: BlockHash,
+}
 
+fn identity_with_transfer_key(
+    owner: Identifier,
+    balance: u64,
+    key: IdentityPublicKeyV0,
+) -> Identity {
+    Identity::V0(dpp::identity::v0::IdentityV0 {
+        id: owner,
+        public_keys: [(key.id, key.into())].into(),
+        balance,
+        revision: 1,
+    })
+}
+
+async fn payout_key_case() -> PayoutKeyCase {
     let reg = register();
     let owner = Identifier::from_string(&reg.txid().to_string(), Encoding::Hex).unwrap();
     let own_public: dashcore::PublicKey =
@@ -277,17 +302,9 @@ async fn core_payout_transfer_review_follows_the_proved_script_until_key_access(
         data: hash.to_vec().into(),
         disabled_at: None,
     };
-    let identity = |balance, key: IdentityPublicKeyV0| {
-        Identity::V0(dpp::identity::v0::IdentityV0 {
-            id: owner,
-            public_keys: [(key.id, key.into())].into(),
-            balance,
-            revision: 1,
-        })
-    };
     let balance = 250_000_000_000;
     let state = RewardIdentity::read(Some(false), false, async {
-        Ok((identity(balance, key.clone()), 11))
+        Ok((identity_with_transfer_key(owner, balance, key.clone()), 11))
     })
     .await
     .unwrap();
@@ -295,6 +312,43 @@ async fn core_payout_transfer_review_follows_the_proved_script_until_key_access(
     let updated = block(base.block_hash(), &[update(&reg, own_script.clone())]);
     let tip = block(updated.block_hash(), &[]);
     let anchor = tip.block_hash();
+    PayoutKeyCase {
+        reg,
+        owner,
+        hash,
+        own_script,
+        own_path,
+        key,
+        balance,
+        state,
+        base,
+        updated,
+        tip,
+        anchor,
+    }
+}
+
+/// Offline boundary: the anchor and Platform identity have already been authenticated.
+/// The full Core blocks, registration, latest payout, TRANSFER and review use production
+/// checks. The local fixture contains public data only.
+#[tokio::test]
+async fn core_payout_transfer_review_follows_the_proved_script_until_key_access() {
+    use std::cell::Cell;
+
+    let PayoutKeyCase {
+        reg,
+        owner,
+        hash,
+        own_script,
+        own_path,
+        key,
+        balance,
+        state,
+        base,
+        updated,
+        tip,
+        anchor,
+    } = payout_key_case().await;
     let blocks = |id, hash| {
         let registration = Registration::from_transaction(id, &reg)?;
         let mut walk = Walk {
@@ -308,7 +362,6 @@ async fn core_payout_transfer_review_follows_the_proved_script_until_key_access(
         }
         Err(Error::UnverifiedPayout)
     };
-    use std::future::ready;
     let local_path = |bytes: Vec<u8>| {
         ready(
             (bytes == own_script.as_bytes())
@@ -345,7 +398,7 @@ async fn core_payout_transfer_review_follows_the_proved_script_until_key_access(
         recheck_reward_key(
             &review,
             approved_key,
-            &identity(balance - 1, key.clone()),
+            &identity_with_transfer_key(owner, balance - 1, key.clone()),
             11
         )
         .is_err()
@@ -354,7 +407,8 @@ async fn core_payout_transfer_review_follows_the_proved_script_until_key_access(
         recheck_reward_key(
             &review,
             approved_key,
-            &identity(
+            &identity_with_transfer_key(
+                owner,
                 balance,
                 IdentityPublicKeyV0 {
                     disabled_at: Some(1),
@@ -390,7 +444,29 @@ async fn core_payout_transfer_review_follows_the_proved_script_until_key_access(
             .await,
         Err(Error::MissingPayoutKey)
     ));
+}
 
+/// Offline boundary: a later P2SH replacement is refused before any payout key is read.
+#[tokio::test]
+async fn core_payout_transfer_review_rejects_p2sh_replacement_before_key_access() {
+    use std::cell::Cell;
+
+    let PayoutKeyCase {
+        reg,
+        hash,
+        own_script,
+        own_path,
+        state,
+        anchor,
+        ..
+    } = payout_key_case().await;
+    let local_path = |bytes: Vec<u8>| {
+        ready(
+            (bytes == own_script.as_bytes())
+                .then(|| own_path.clone())
+                .ok_or(Error::MissingPayoutKey),
+        )
+    };
     let replacement = block(
         anchor,
         &[update(
