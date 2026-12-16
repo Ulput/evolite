@@ -1,4 +1,4 @@
-//! FEAT-0071 M (DIP-0035): the hash a share owner signs to dissolve a shared masternode — Dash
+//! DIP-0035: the hash a share owner signs to dissolve a shared masternode — Dash
 //! Core v24.0.3 `CProDisTx::MakeSignHash` (`src/evo/providertx.cpp:546`), in Core's order:
 //!
 //! `"DashSharedMNDissolve"`, payload version, tx version, tx type, lock time, every input's
@@ -62,27 +62,36 @@ pub struct RegisteredShares<'a> {
     pub shares: &'a [key_wallet::dashcore::blockdata::transaction::special_transaction::provider_registration::CollateralShare],
 }
 
-/// Check the payees, penalty distribution and standard dust policy for a signed dissolution
-/// at its prospective block height. This checks refund outputs, not the signatures or fee policy.
+/// Consensus ceiling on the ProDisTx fee (`CProDisTx::MAX_FEE`).
+pub const MAX_FEE: u64 = 1_000_000;
+
+/// Check the payees, penalty distribution, fee and standard dust policy for a dissolution at its
+/// prospective block height. Signatures are checked only when `check_signatures` is set: the
+/// output-only oracle uses false.
+pub fn check_prodis(
+    tx: &Transaction,
+    node: &RegisteredShares<'_>,
+    spend_height: u32,
+    check_signatures: bool,
+) -> Result<(), &'static str> {
+    check_outputs(tx, node, spend_height, None, check_signatures)
+}
+
+/// Check the refund outputs only, without signatures (used by the published RPC vectors).
 pub fn check_refund_outputs(
     tx: &Transaction,
     node: &RegisteredShares<'_>,
     spend_height: u32,
 ) -> Result<(), &'static str> {
-    use key_wallet::dashcore::blockdata::transaction::special_transaction::TransactionPayload;
-    let Some(TransactionPayload::ProviderDissolvePayloadType(p)) =
-        tx.special_transaction_payload.as_ref()
-    else {
-        return Err("bad-prodis-type");
-    };
-    check_outputs(tx, node, spend_height, p.signatures.len())
+    check_outputs(tx, node, spend_height, None, false)
 }
 
 pub(crate) fn check_outputs(
     tx: &Transaction,
     node: &RegisteredShares<'_>,
     spend_height: u32,
-    signature_count: usize,
+    expected_sig_count: Option<usize>,
+    check_signatures: bool,
 ) -> Result<(), &'static str> {
     use key_wallet::dashcore::blockdata::transaction::special_transaction::TransactionPayload;
     let Some(TransactionPayload::ProviderDissolvePayloadType(p)) =
@@ -90,8 +99,17 @@ pub(crate) fn check_outputs(
     else {
         return Err("bad-prodis-type");
     };
+    if p.version == 0 || p.version > ProviderDissolvePayload::CURRENT_VERSION {
+        return Err("bad-prodis-version");
+    }
     if p.pro_tx_hash != node.collateral.txid {
         return Err("bad-prodis-hash");
+    }
+    let shared = (crate::shared_terms::MIN_SHARES..=crate::shared_terms::MAX_SHARES)
+        .contains(&node.shares.len())
+        && node.shares.iter().all(|s| s.amount > 0);
+    if !shared {
+        return Err("bad-prodis-not-shared");
     }
     if tx.input.len() != 1
         || tx.input[0].previous_output != node.collateral
@@ -101,15 +119,24 @@ pub(crate) fn check_outputs(
     }
     let actor_index = usize::from(p.actor_index);
     let actor = node.shares.get(actor_index).ok_or("bad-prodis-actor")?;
-    let unanimous = signature_count == node.shares.len();
-    if !(crate::shared_terms::MIN_SHARES..=crate::shared_terms::MAX_SHARES)
-        .contains(&node.shares.len())
-        || node.shares.iter().any(|s| s.amount <= 0)
-    {
-        return Err("bad-prodis-not-shared");
+    let signature_count = expected_sig_count.unwrap_or(p.signatures.len());
+    if signature_count == 0 || signature_count > crate::shared_terms::MAX_SHARES {
+        return Err("bad-prodis-sig-count");
     }
+    let unanimous = signature_count == node.shares.len();
     if signature_count != 1 && !unanimous {
         return Err("bad-prodis-sig-count");
+    }
+    let other_count = node.shares.len() - 1;
+    // The zero-valued actor output is refused by consensus even when the relay dust check
+    // would run first; report its own reason when it is clearly the actor's trailing output.
+    if tx.output.len() == node.shares.len()
+        && tx
+            .output
+            .last()
+            .is_some_and(|last| last.script_pubkey == actor.script_refund && last.value == 0)
+    {
+        return Err("bad-prodis-actor-output-zero");
     }
     // Standard relay checks dust before the special transaction rules are applied.
     if tx
@@ -119,7 +146,6 @@ pub(crate) fn check_outputs(
     {
         return Err("dust");
     }
-    let other_count = node.shares.len() - 1;
     if !(other_count..=node.shares.len()).contains(&tx.output.len()) {
         return Err("bad-prodis-payee-count");
     }
@@ -150,18 +176,41 @@ pub(crate) fn check_outputs(
         }
         bonus += received;
     }
-    if tx
-        .output
-        .get(other_count)
-        .is_some_and(|o| o.script_pubkey != actor.script_refund)
-    {
-        return Err("bad-prodis-payee");
+    if let Some(actor_out) = tx.output.get(other_count) {
+        if actor_out.script_pubkey != actor.script_refund {
+            return Err("bad-prodis-payee");
+        }
+        if actor_out.value == 0 {
+            return Err("bad-prodis-actor-output-zero");
+        }
     }
     if bonus < required {
         return Err("bad-prodis-penalty-sum");
     }
+    let out_total: i128 = tx.output.iter().map(|o| i128::from(o.value)).sum();
+    let total: i128 = node.shares.iter().map(|s| i128::from(s.amount)).sum();
+    let fee = total - out_total;
+    if fee < 0 || fee > i128::from(MAX_FEE) {
+        return Err("bad-prodis-fee");
+    }
     if !unanimous && bonus > i128::from(node.early_penalty) {
         return Err("bad-prodis-bonus");
+    }
+    if check_signatures {
+        let count = u8::try_from(signature_count).map_err(|_| "bad-prodis-sig-count")?;
+        let hash = dissolve_sighash(tx, p, count);
+        let valid = if unanimous {
+            p.signatures.len() == node.shares.len()
+                && node.shares.iter().zip(&p.signatures).all(|(share, sig)| {
+                    crate::shared_consent::signed_by(hash, sig, share.owner_key_hash)
+                })
+        } else {
+            p.signatures.len() == 1
+                && crate::shared_consent::signed_by(hash, &p.signatures[0], actor.owner_key_hash)
+        };
+        if !valid {
+            return Err("bad-prodis-sig");
+        }
     }
     Ok(())
 }
@@ -243,6 +292,218 @@ mod tests {
                 as_the_functional_test(&tx, &p, count)
             );
         }
+    }
+
+    /// Full `CheckProDisTxForList` coverage: valid signed unilateral and unanimous
+    /// dissolutions pass, and each Core refusal reason (`bad-prodis-*`, `dust`) is returned.
+    #[test]
+    fn prodis_checks_sigs_outputs_fee_and_refusals_as_core() {
+        use key_wallet::dashcore::blockdata::transaction::special_transaction::provider_registration::CollateralShare;
+        use key_wallet::dashcore::crypto::ecdsa::EcdsaSecretKey;
+        use key_wallet::dashcore::{PublicKey, Txid};
+        const C: i64 = 100_000_000;
+        fn key(n: u8) -> EcdsaSecretKey {
+            EcdsaSecretKey::from_bytes(&[n; 32]).unwrap()
+        }
+        fn key_hash(key: &EcdsaSecretKey) -> PubkeyHash {
+            PublicKey::new(key.public_key()).pubkey_hash()
+        }
+        let shares: Vec<_> = [(400 * C, 11u8, 1u8), (300 * C, 12, 2), (300 * C, 13, 3)]
+            .into_iter()
+            .map(|(amount, refund, owner)| CollateralShare {
+                amount,
+                script_refund: ScriptBuf::new_p2pkh(&key_hash(&key(refund))),
+                script_reward: ScriptBuf::new(),
+                owner_key_hash: key_hash(&key(owner)),
+            })
+            .collect();
+        let pro_tx = Txid::from_byte_array([0xab; 32]);
+        let actor = 1usize;
+        let fee = 1_000u64;
+        let penalty = 7 * C as u64;
+        let others = [shares[0].clone(), shares[2].clone()];
+        let bonuses = crate::shared_terms::split_by_shares(penalty as i64, &others);
+        let mut output: Vec<_> = others
+            .iter()
+            .zip(bonuses)
+            .map(|(share, bonus)| TxOut {
+                value: (share.amount + bonus) as u64,
+                script_pubkey: share.script_refund.clone(),
+            })
+            .collect();
+        output.push(TxOut {
+            value: 300 * C as u64 - penalty - fee,
+            script_pubkey: shares[actor].script_refund.clone(),
+        });
+        let payload = ProviderDissolvePayload {
+            version: ProviderDissolvePayload::CURRENT_VERSION,
+            pro_tx_hash: pro_tx,
+            actor_index: actor as u16,
+            signatures: vec![],
+        };
+        let tx = Transaction {
+            version: 3,
+            lock_time: 0,
+            input: vec![TxIn {
+                previous_output: OutPoint::new(pro_tx, 2),
+                ..Default::default()
+            }],
+            output,
+            special_transaction_payload: Some(TransactionPayload::ProviderDissolvePayloadType(
+                payload.clone(),
+            )),
+        };
+        let node = RegisteredShares {
+            collateral: OutPoint::new(pro_tx, 2),
+            registered_height: 100,
+            early_period_blocks: 50,
+            early_penalty: penalty,
+            shares: &shares,
+        };
+        let sighash = dissolve_sighash(&tx, &payload, 1);
+        let sig = key(2).sign_recoverable(sighash.as_byte_array());
+        let mut signed = tx.clone();
+        if let Some(TransactionPayload::ProviderDissolvePayloadType(p)) =
+            signed.special_transaction_payload.as_mut()
+        {
+            p.signatures = vec![sig];
+        }
+        assert_eq!(check_prodis(&signed, &node, 120, true), Ok(()));
+
+        let edit_payload = |change: &dyn Fn(&mut ProviderDissolvePayload)| {
+            let mut copy = signed.clone();
+            if let Some(TransactionPayload::ProviderDissolvePayloadType(p)) =
+                copy.special_transaction_payload.as_mut()
+            {
+                change(p);
+            }
+            check_prodis(&copy, &node, 120, true)
+        };
+        assert_eq!(edit_payload(&|p| p.version = 0), Err("bad-prodis-version"));
+        assert_eq!(
+            edit_payload(&|p| p.signatures.clear()),
+            Err("bad-prodis-sig-count")
+        );
+        assert_eq!(
+            edit_payload(&|p| p.signatures.push(sig)),
+            Err("bad-prodis-sig-count")
+        );
+        assert_eq!(
+            edit_payload(&|p| p.pro_tx_hash = Txid::from_byte_array([9; 32])),
+            Err("bad-prodis-hash")
+        );
+        assert_eq!(
+            edit_payload(&|p| p.actor_index = 3),
+            Err("bad-prodis-actor")
+        );
+
+        let edit_tx = |change: &dyn Fn(&mut Transaction)| {
+            let mut copy = signed.clone();
+            change(&mut copy);
+            check_prodis(&copy, &node, 120, true)
+        };
+        assert_eq!(
+            edit_tx(&|t| t.input[0].previous_output.vout = 3),
+            Err("bad-prodis-input")
+        );
+        assert_eq!(
+            edit_tx(&|t| t.output[0].script_pubkey = ScriptBuf::new_p2pkh(&key_hash(&key(99)))),
+            Err("bad-prodis-payee")
+        );
+        assert_eq!(
+            edit_tx(&|t| t.output[2].value = 0),
+            Err("bad-prodis-actor-output-zero")
+        );
+        assert_eq!(edit_tx(&|t| t.output[2].value = 1), Err("dust"));
+        assert_eq!(
+            edit_tx(&|t| t.output[2].value -= 1_000_001),
+            Err("bad-prodis-fee")
+        );
+        assert_eq!(
+            edit_tx(&|t| {
+                t.output[0].value += 1;
+                t.output[2].value -= 1;
+            }),
+            Err("bad-prodis-bonus")
+        );
+        assert_eq!(
+            edit_tx(&|t| t.output[0].value -= 1),
+            Err("bad-prodis-penalty-floor")
+        );
+        let wrong_sig = key(1).sign_recoverable(sighash.as_byte_array());
+        let mut wrong = signed.clone();
+        if let Some(TransactionPayload::ProviderDissolvePayloadType(p)) =
+            wrong.special_transaction_payload.as_mut()
+        {
+            p.signatures = vec![wrong_sig];
+        }
+        assert_eq!(
+            check_prodis(&wrong, &node, 120, true),
+            Err("bad-prodis-sig")
+        );
+
+        let one = [shares[0].clone()];
+        let not_shared = RegisteredShares {
+            shares: &one,
+            ..node
+        };
+        assert_eq!(
+            check_prodis(&signed, &not_shared, 120, true),
+            Err("bad-prodis-not-shared")
+        );
+
+        // Unanimous: one signature per share in share order, no penalty required.
+        let mut unanimous_output: Vec<_> = shares
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != actor)
+            .map(|(_, share)| TxOut {
+                value: share.amount as u64,
+                script_pubkey: share.script_refund.clone(),
+            })
+            .collect();
+        unanimous_output.push(TxOut {
+            value: 300 * C as u64 - fee,
+            script_pubkey: shares[actor].script_refund.clone(),
+        });
+        let u_payload = ProviderDissolvePayload {
+            version: ProviderDissolvePayload::CURRENT_VERSION,
+            pro_tx_hash: pro_tx,
+            actor_index: actor as u16,
+            signatures: vec![],
+        };
+        let mut unanimous = Transaction {
+            version: 3,
+            lock_time: 0,
+            input: vec![TxIn {
+                previous_output: OutPoint::new(pro_tx, 2),
+                ..Default::default()
+            }],
+            output: unanimous_output,
+            special_transaction_payload: Some(TransactionPayload::ProviderDissolvePayloadType(
+                u_payload.clone(),
+            )),
+        };
+        let u_hash = dissolve_sighash(&unanimous, &u_payload, 3);
+        let u_sigs: Vec<_> = [1u8, 2, 3]
+            .into_iter()
+            .map(|n| key(n).sign_recoverable(u_hash.as_byte_array()))
+            .collect();
+        if let Some(TransactionPayload::ProviderDissolvePayloadType(p)) =
+            unanimous.special_transaction_payload.as_mut()
+        {
+            p.signatures = u_sigs.clone();
+        }
+        assert_eq!(check_prodis(&unanimous, &node, 120, true), Ok(()));
+        if let Some(TransactionPayload::ProviderDissolvePayloadType(p)) =
+            unanimous.special_transaction_payload.as_mut()
+        {
+            p.signatures.swap(0, 1);
+        }
+        assert_eq!(
+            check_prodis(&unanimous, &node, 120, true),
+            Err("bad-prodis-sig")
+        );
     }
 
     /// Core's properties (`evo_sharedmn_tests.cpp:747`, `prodis_validation`): the count of

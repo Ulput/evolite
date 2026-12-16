@@ -1,4 +1,4 @@
-//! FEAT-0071 M (DIP-0035): the consent hash each share owner signs (its join signature) to agree
+//! DIP-0035: the consent hash each share owner signs (its join signature) to agree
 //! to a shared registration — Dash Core v24.0.3 `CProRegTx::MakeSharedRegConsentHash`
 //! (`src/evo/providertx.cpp:380`), field by field in Core's order:
 //!
@@ -112,6 +112,108 @@ pub fn consent_hash(
     put(&mut h, &terms.early_period_blocks)?;
     put(&mut h, &terms.early_penalty)?;
     Ok(sha256d::Hash::from_engine(h))
+}
+
+/// Verify a compact consent signature against `owner` as Core's `VerifyHashCanonical` does.
+pub fn verify_consent_signature(
+    hash: sha256d::Hash,
+    sig: &key_wallet::dashcore::ecdsa::EcdsaRecSignature,
+    owner: key_wallet::dashcore::PubkeyHash,
+) -> bool {
+    signed_by(hash, sig, owner)
+}
+
+/// Sign `hash` with the wallet key at `path`, requiring the result to recover to `owner`.
+/// The key is derived and dropped inside this call; only the compact signature leaves it.
+pub fn sign_hash(
+    keys: &key_wallet::Wallet,
+    path: &key_wallet::DerivationPath,
+    hash: sha256d::Hash,
+    owner: key_wallet::dashcore::PubkeyHash,
+) -> Result<key_wallet::dashcore::ecdsa::EcdsaRecSignature, String> {
+    let key = keys
+        .derive_private_key(path)
+        .map_err(|_| "Share owner key unavailable".to_string())?;
+    let sig = key.sign_recoverable(hash.as_byte_array());
+    if !signed_by(hash, &sig, owner) {
+        return Err("Not the share owner".into());
+    }
+    Ok(sig)
+}
+
+/// Sign the consent hash of `payload` over `tx` for `share_index` with the wallet's share owner
+/// key at `path`.
+pub fn sign_consent(
+    keys: &key_wallet::Wallet,
+    path: &key_wallet::DerivationPath,
+    tx: &Transaction,
+    payload: &ProviderRegistrationPayload,
+    share_index: usize,
+) -> Result<key_wallet::dashcore::ecdsa::EcdsaRecSignature, String> {
+    let terms = payload
+        .shared_collateral
+        .as_ref()
+        .ok_or_else(|| "Not a shared registration".to_string())?;
+    let share = terms.shares.get(share_index).ok_or("Unknown share")?;
+    let hash = consent_hash(tx, payload).map_err(|_| "No consent hash".to_string())?;
+    sign_hash(keys, path, hash, share.owner_key_hash)
+}
+
+/// Whether every share's join signature in `payload` is present and valid over `tx`.
+pub fn join_signatures_valid(tx: &Transaction, payload: &ProviderRegistrationPayload) -> bool {
+    let Some(terms) = payload.shared_collateral.as_ref() else {
+        return false;
+    };
+    let Ok(hash) = consent_hash(tx, payload) else {
+        return false;
+    };
+    terms.join_sigs.len() == terms.shares.len()
+        && terms
+            .shares
+            .iter()
+            .zip(&terms.join_sigs)
+            .all(|(share, sig)| signed_by(hash, sig, share.owner_key_hash))
+}
+
+/// Put `sig` into `payload`'s join-signature slot for `share_index` if it is valid and the slot is
+/// empty or carries the same signature. Never replaces a different signature (a stale copy).
+pub fn insert_join_signature(
+    tx: &mut Transaction,
+    share_index: usize,
+    sig: &key_wallet::dashcore::ecdsa::EcdsaRecSignature,
+) -> Result<(), String> {
+    use key_wallet::dashcore::blockdata::transaction::special_transaction::TransactionPayload;
+    let hash = {
+        let Some(TransactionPayload::ProviderRegistrationPayloadType(payload)) =
+            tx.special_transaction_payload.as_ref()
+        else {
+            return Err("Not a shared registration".into());
+        };
+        consent_hash(tx, payload).map_err(|_| "No consent hash".to_string())?
+    };
+    let Some(TransactionPayload::ProviderRegistrationPayloadType(payload)) =
+        tx.special_transaction_payload.as_mut()
+    else {
+        return Err("Not a shared registration".into());
+    };
+    let terms = payload
+        .shared_collateral
+        .as_mut()
+        .ok_or_else(|| "Not a shared registration".to_string())?;
+    if terms.join_sigs.len() != terms.shares.len() {
+        return Err("Join signature count does not match the share count".into());
+    }
+    let share = terms.shares.get(share_index).ok_or("Unknown share")?;
+    if !signed_by(hash, sig, share.owner_key_hash) {
+        return Err("The signature does not verify for this share".into());
+    }
+    let slot = &mut terms.join_sigs[share_index];
+    let empty = AsRef::<[u8]>::as_ref(slot).iter().all(|b| *b == 0);
+    if !empty && slot != sig {
+        return Err("A different signature for this share is already recorded".into());
+    }
+    slot.clone_from(sig);
+    Ok(())
 }
 
 /// Dash Core requires a compact signature with a canonical header and low S, recovered
@@ -303,5 +405,59 @@ mod tests {
         let (tx, mut p) = base();
         p.shared_collateral = None;
         assert_eq!(consent_hash(&tx, &p), Err(NoHash::NotShared));
+    }
+
+    /// The share owner's wallet signs the consent hash with its DIP-9 owner key; the compact
+    /// signature recovers to the share's owner key hash and fits only its own slot.
+    #[test]
+    fn a_share_owner_signs_the_consent_hash_with_its_own_key() {
+        use key_wallet::account::AccountType;
+        use key_wallet::bip32::ChildNumber;
+        use key_wallet::dashcore::Network;
+        let keys = crate::keys_from(&[37u8; 64]).unwrap();
+        let path = AccountType::ProviderOwnerKeys
+            .derivation_path(Network::Testnet)
+            .unwrap()
+            .child(ChildNumber::from_normal_idx(7).unwrap());
+        let owner = key_wallet::dashcore::PublicKey::new(keys.derive_public_key(&path).unwrap())
+            .pubkey_hash();
+        let (mut tx, mut payload) = base();
+        payload.shared_collateral.as_mut().unwrap().shares[0].owner_key_hash = owner;
+        payload.shared_collateral.as_mut().unwrap().join_sigs =
+            vec![EcdsaRecSignature::from([0u8; 65]); 2];
+        tx.special_transaction_payload = Some(TransactionPayload::ProviderRegistrationPayloadType(
+            payload.clone(),
+        ));
+        let digest = consent_hash(&tx, &payload).unwrap();
+        let sig = sign_consent(&keys, &path, &tx, &payload, 0).unwrap();
+        assert!(verify_consent_signature(digest, &sig, owner));
+        assert!(!verify_consent_signature(
+            digest,
+            &sig,
+            payload.shared_collateral.as_ref().unwrap().shares[1].owner_key_hash
+        ));
+        assert!(sign_consent(&keys, &path, &tx, &payload, 1).is_err());
+        insert_join_signature(&mut tx, 0, &sig).unwrap();
+        let inserted = match tx.special_transaction_payload.as_ref().unwrap() {
+            TransactionPayload::ProviderRegistrationPayloadType(p) => p,
+            _ => unreachable!(),
+        };
+        assert_eq!(
+            inserted.shared_collateral.as_ref().unwrap().join_sigs[0],
+            sig
+        );
+        // A byte-identical duplicate is fine, a different signature for the same slot is not.
+        insert_join_signature(&mut tx, 0, &sig).unwrap();
+        let bytes: &[u8] = sig.as_ref();
+        let mut raw: [u8; 65] = bytes.try_into().unwrap();
+        raw[10] ^= 1;
+        let other = EcdsaRecSignature::from(raw);
+        assert!(insert_join_signature(&mut tx, 0, &other).is_err());
+        // Changing the terms moves the digest: the old signature no longer verifies.
+        let mut changed = payload.clone();
+        changed.shared_collateral.as_mut().unwrap().shares[0].amount += 1;
+        let new_digest = consent_hash(&tx, &changed).unwrap();
+        assert_ne!(new_digest, digest);
+        assert!(!verify_consent_signature(new_digest, &sig, owner));
     }
 }

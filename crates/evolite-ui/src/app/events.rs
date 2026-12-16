@@ -148,6 +148,14 @@ impl App {
             Event::PhraseRevealed(result) => self.settings.on_revealed(result.clone()),
             Event::SharedExitReviewed(ask, result) => self.shared_exit.reviewed(*ask, result),
             Event::SharedExitPrepared(ask, result) => self.shared_exit.prepared(*ask, result),
+            // The proposal, standby and reward-update screens wait for the approved N1-N4
+            // mockups; the core answers are kept out of the exit flow until then.
+            Event::SharedProposalOpened(_, _)
+            | Event::SharedProposalConsentSigned(_, _)
+            | Event::SharedProposalFundingSigned(_, _)
+            | Event::SharedStandbyPrepared(_, _)
+            | Event::SharedRewardPrepared(_, _)
+            | Event::SharedCoinsDeclined(_, _) => {}
             Event::MessageSigned(result) => self.message.on_signed(result),
             Event::Xpub(result) => self.settings.on_xpub(result.clone()),
             Event::BackupSaved(result) => {

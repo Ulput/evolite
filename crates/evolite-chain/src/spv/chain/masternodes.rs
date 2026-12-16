@@ -1248,7 +1248,7 @@ mod tests {
 
 /// The registration height determines the early-exit penalty. A chainlocked copy supersedes
 /// a stale confirmation after a reorg. Conflicting evidence at the same strength is insufficient.
-fn confirmed_registration<'a>(
+pub(super) fn confirmed_registration<'a>(
     records: impl Iterator<Item = &'a TransactionRecord>,
     hash: dashcore::Txid,
 ) -> Result<(&'a Transaction, u32), String> {

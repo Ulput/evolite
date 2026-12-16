@@ -1,4 +1,4 @@
-//! FEAT-0071 M (DIP-0035): the share table of a shared registration checked as Dash Core v24
+//! DIP-0035: the share table of a shared registration checked as Dash Core v24
 //! checks it before anything else (`IsShareListTriviallyValid`, `src/evo/providertx.cpp:98`, with
 //! `AreShareAmountsValid` `:80` and `IsEarlyPenaltyValid` `:64`). The wallet checks an offer the
 //! same way before showing its terms: a table Core refuses is refused here, with Core's reason,
@@ -21,7 +21,7 @@ pub const MIN_SHARE: i64 = 100 * COIN;
 /// `CProRegTx::MAX_EARLY_PERIOD_BLOCKS` (`providertx.h:147`): about two years of blocks.
 pub const MAX_EARLY_PERIOD_BLOCKS: u32 = 420_480;
 /// A regular masternode's collateral (`dmn_types::Regular.collat_amount`); shared evonodes are
-/// not taken (FEAT-0071: Regular only).
+/// not taken (Regular only).
 pub const REGULAR_COLLATERAL: i64 = 1_000 * COIN;
 
 /// Why Core refuses a share table: [`Refusal::reason`] is Core's reject reason.
@@ -156,7 +156,7 @@ pub const SHARED_PAYLOAD_VERSION: u16 = 3;
 
 /// Why an offered registration is not one the wallet joins: Core's shape rules
 /// (`CProRegTx::IsTriviallyValid`, `src/evo/providertx.cpp:315`), the share table's, or one of
-/// evolite's own (`NotShared`, `NotRegular`: FEAT-0071 joins regular shared masternodes only).
+/// evolite's own (`NotShared`, `NotRegular`: evolite joins regular shared masternodes only).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RegRefusal {
     Version,

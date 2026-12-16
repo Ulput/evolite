@@ -173,6 +173,11 @@ impl Chain {
             .map(|coins| coins.keys().copied().collect())
     }
 
+    /// The currently reserved shared-registration outpoints, when the reserve file is readable.
+    pub fn shared_reserved_coins(&self) -> Option<BTreeSet<OutPoint>> {
+        self.shared_reserved()
+    }
+
     pub(super) fn reconcile_shared(
         &self,
         records: &[key_wallet::managed_account::transaction_record::TransactionRecord],
@@ -190,6 +195,40 @@ impl Chain {
                 }
             }
         })
+    }
+
+    /// Decline the listed placed reservations: every coin must still be in the reserve, and the
+    /// whole set returns to a freshly derived address of this wallet. Nothing is sent when the
+    /// reserve is unreadable or the set includes an unprotected coin.
+    pub async fn decline_shared_reserved(
+        &self,
+        wallet: &PlatformWallet,
+        keys: &key_wallet::Wallet,
+        coins: &BTreeSet<OutPoint>,
+        fees: (Option<u64>, Option<u64>),
+    ) -> Result<Paid, String> {
+        if coins.is_empty() {
+            return Err("No reserved coins to return".into());
+        }
+        let reserved = self
+            .shared_reserved()
+            .ok_or("Shared registration reservations unavailable")?;
+        if !coins.is_subset(&reserved) {
+            return Err("The coins are not reserved for a shared registration".into());
+        }
+        let state = wallet.state().await;
+        let total = coins.iter().try_fold(0u64, |sum, outpoint| {
+            let value = crate::shared_inputs::own_coin_value(&state.core_wallet, outpoint)
+                .ok_or("A reserved coin is not available in this wallet")?;
+            sum.checked_add(value)
+                .ok_or("The reserved coins total is out of range")
+        })?;
+        drop(state);
+        let decline = Decline {
+            coins: coins.clone(),
+            amount: total,
+        };
+        self.decline_shared(wallet, keys, &decline, fees).await
     }
 
     /// The wallet derives the sole recipient itself. Relay or a lost response leaves the
@@ -246,7 +285,7 @@ mod tests {
         (chain, dir)
     }
 
-    /// FEAT-0071 M, R-4: a coin reserved for a shared registration is held as a collateral —
+    /// A coin reserved for a shared registration is held as a collateral —
     /// no payment takes it — and the reservation outlives a restart (read back when the store
     /// opens); released, it is a plain coin again. Mutants: `collateral` without the reserved
     /// coins, or the reservation kept in memory only — red.

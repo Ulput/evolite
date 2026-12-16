@@ -1,4 +1,4 @@
-//! FEAT-0071 M (DIP-0035): the collateral of a shared masternode is not paid to a key: it is the
+//! DIP-0035: the collateral of a shared masternode is not paid to a key: it is the
 //! fixed template `0x04 "DSHC" OP_DROP OP_TRUE` (hex `04445348437551`), which at the script layer
 //! anyone can spend; consensus alone guards it — created only as the collateral output of a valid
 //! shared ProRegTx, spent only by a valid ProDisTx. Dash Core v24.0.3 `src/evo/sharedcollateral.h`

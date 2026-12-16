@@ -218,3 +218,77 @@ fn shared_exit_uses_the_reviewed_funding_and_real_owner_key() {
     assert_eq!(hash.to_string(), correct.digest);
     assert_eq!(signed.output, expected.output);
 }
+
+#[test]
+fn standby_pair_signs_full_and_immediate_variants() {
+    use crate::shared_dissolve::check_prodis;
+    use crate::shared_exit::Exit;
+    use key_wallet::account::AccountType;
+    use key_wallet::bip32::ChildNumber;
+    use key_wallet::dashcore::{Network, PublicKey};
+    let cases: Vec<Vector> =
+        serde_json::from_str(include_str!("testdata/shared_dashd.json")).unwrap();
+    let v = cases
+        .iter()
+        .find(|c| c.name == "three_shares_early")
+        .unwrap();
+    let mut reg: Transaction = deserialize(&bytes(&v.tx)).unwrap();
+    let actor = 1u16;
+    let path = AccountType::ProviderOwnerKeys
+        .derivation_path(Network::Testnet)
+        .unwrap()
+        .child(ChildNumber::from_normal_idx(7).unwrap());
+    let keys = key_wallet::Wallet::from_seed_bytes(
+        [37u8; 64],
+        Network::Testnet,
+        key_wallet::wallet::initialization::WalletAccountCreationOptions::Default,
+    )
+    .unwrap();
+    let public = keys.derive_public_key(&path).unwrap();
+    let owner = PublicKey::new(public).pubkey_hash();
+    let (early_penalty, early_period, shares) = {
+        let Some(TransactionPayload::ProviderRegistrationPayloadType(p)) =
+            reg.special_transaction_payload.as_mut()
+        else {
+            panic!()
+        };
+        let terms = p.shared_collateral.as_mut().unwrap();
+        terms.shares[usize::from(actor)].owner_key_hash = owner;
+        (
+            terms.early_penalty,
+            terms.early_period_blocks,
+            terms.shares.clone(),
+        )
+    };
+    let signed = Exit::standby_pair(&reg, 604, actor, 100_000, path)
+        .unwrap()
+        .sign(&keys)
+        .unwrap();
+    assert_eq!(signed.full_review.penalty, 0);
+    assert!(signed.full_review.early_until == Some(604 + early_period));
+    let immediate = signed
+        .immediate
+        .expect("early penalty yields immediate variant");
+    assert_eq!(immediate.0.penalty, early_penalty);
+    let parse =
+        |file: &evolite_api::SharedExitFile| -> Transaction { deserialize(&file.0).unwrap() };
+    let full_tx = parse(&signed.full);
+    let immediate_tx = parse(&immediate.1);
+    assert_ne!(full_tx.txid(), immediate_tx.txid());
+    let node = crate::shared_dissolve::RegisteredShares {
+        collateral: full_tx.input[0].previous_output,
+        registered_height: 604,
+        early_period_blocks: early_period,
+        early_penalty: early_penalty as u64,
+        shares: &shares,
+    };
+    assert_eq!(
+        check_prodis(&full_tx, &node, 604 + early_period, true),
+        Ok(())
+    );
+    assert_eq!(check_prodis(&immediate_tx, &node, 604, true), Ok(()));
+    assert_eq!(
+        check_prodis(&full_tx, &node, 605, true),
+        Err("bad-prodis-penalty-floor")
+    );
+}

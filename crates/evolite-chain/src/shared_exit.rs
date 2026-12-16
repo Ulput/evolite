@@ -18,6 +18,39 @@ pub(crate) struct Exit {
     hash: sha256d::Hash,
 }
 
+/// A signed standby pair: the full-principal dissolution (valid from the end of the early
+/// period) and, when the penalty is non-zero, the immediate one paying it.
+pub(crate) struct StandbyPair {
+    pub full: Exit,
+    pub immediate: Option<Exit>,
+}
+
+pub(crate) struct SignedStandby {
+    pub full_review: SharedExitReview,
+    pub full: SharedExitFile,
+    pub immediate: Option<(SharedExitReview, SharedExitFile)>,
+}
+
+impl StandbyPair {
+    pub(crate) fn sign(self, keys: &key_wallet::Wallet) -> Result<SignedStandby, String> {
+        let full_review = self.full.review.clone();
+        let full = self.full.sign(keys, &full_review)?;
+        let immediate = match self.immediate {
+            Some(exit) => {
+                let review = exit.review.clone();
+                let file = exit.sign(keys, &review)?;
+                Some((review, file))
+            }
+            None => None,
+        };
+        Ok(SignedStandby {
+            full_review,
+            full,
+            immediate,
+        })
+    }
+}
+
 impl Exit {
     pub(crate) fn build(
         registration: &Transaction,
@@ -25,6 +58,85 @@ impl Exit {
         next_height: u32,
         actor: u16,
         fee: u64,
+        path: key_wallet::DerivationPath,
+    ) -> Result<Self, String> {
+        use TransactionPayload::*;
+        let Some(ProviderRegistrationPayloadType(p)) = &registration.special_transaction_payload
+        else {
+            return Err("Not a provider registration".into());
+        };
+        let terms = crate::shared_terms::check_shared_registration(p)
+            .map_err(|why| why.reason().to_string())?;
+        let age = next_height
+            .checked_sub(registered)
+            .ok_or("Unknown registration height")?;
+        let penalty = if age < terms.early_period_blocks {
+            terms.early_penalty as u64
+        } else {
+            0
+        };
+        Self::build_at(
+            registration,
+            registered,
+            actor,
+            fee,
+            penalty,
+            next_height,
+            path,
+        )
+    }
+
+    /// Both standby variants of this wallet's share, independent of the current height:
+    /// the full-principal one and the immediate one paying the early penalty (when non-zero).
+    pub(crate) fn standby_pair(
+        registration: &Transaction,
+        registered: u32,
+        actor: u16,
+        fee: u64,
+        path: key_wallet::DerivationPath,
+    ) -> Result<StandbyPair, String> {
+        use TransactionPayload::*;
+        let Some(ProviderRegistrationPayloadType(p)) = &registration.special_transaction_payload
+        else {
+            return Err("Not a provider registration".into());
+        };
+        let terms = crate::shared_terms::check_shared_registration(p)
+            .map_err(|why| why.reason().to_string())?;
+        let penalty_free = registered
+            .checked_add(terms.early_period_blocks)
+            .ok_or("Invalid early period")?;
+        let full = Self::build_at(
+            registration,
+            registered,
+            actor,
+            fee,
+            0,
+            penalty_free.max(registered),
+            path.clone(),
+        )?;
+        let immediate = if terms.early_penalty <= 0 {
+            None
+        } else {
+            Some(Self::build_at(
+                registration,
+                registered,
+                actor,
+                fee,
+                terms.early_penalty as u64,
+                registered,
+                path,
+            )?)
+        };
+        Ok(StandbyPair { full, immediate })
+    }
+
+    fn build_at(
+        registration: &Transaction,
+        registered: u32,
+        actor: u16,
+        fee: u64,
+        penalty: u64,
+        check_height: u32,
         path: key_wallet::DerivationPath,
     ) -> Result<Self, String> {
         use TransactionPayload::*;
@@ -49,14 +161,6 @@ impl Exit {
             .shares
             .get(usize::from(actor))
             .ok_or("Unknown share")?;
-        let age = next_height
-            .checked_sub(registered)
-            .ok_or("Unknown registration height")?;
-        let penalty = if age < terms.early_period_blocks {
-            terms.early_penalty as u64
-        } else {
-            0
-        };
         // Dash Core's maximum fee for ProDisTx is 0.01 DASH.
         if !(1..=1_000_000).contains(&fee) {
             return Err("Invalid shared dissolution fee".into());
@@ -110,7 +214,7 @@ impl Exit {
             early_penalty: terms.early_penalty as u64,
             shares: &terms.shares,
         };
-        crate::shared_dissolve::check_outputs(&tx, &node, next_height, 1)?;
+        crate::shared_dissolve::check_outputs(&tx, &node, check_height, Some(1), false)?;
         let hash = dissolve_sighash(&tx, &payload, 1);
         let review = SharedExitReview {
             pro_tx: registration.txid().to_string(),

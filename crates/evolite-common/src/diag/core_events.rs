@@ -48,6 +48,12 @@ pub fn command_name(command: &Command) -> &'static str {
         // No address, no text.
         Command::ReviewSharedExit { .. } => "review_shared_exit",
         Command::PrepareSharedExit { .. } => "prepare_shared_exit",
+        Command::OpenSharedProposal { .. } => "open_shared_proposal",
+        Command::SignSharedConsent { .. } => "sign_shared_consent",
+        Command::SignSharedFunding { .. } => "sign_shared_funding",
+        Command::PrepareSharedStandby { .. } => "prepare_shared_standby",
+        Command::PrepareSharedReward { .. } => "prepare_shared_reward",
+        Command::DeclineSharedCoins { .. } => "decline_shared_coins",
         Command::SignMessage { .. } => "sign_message",
         Command::ExportXpub { .. } => "export_xpub",
         Command::RevealIdentityKey { .. } => "reveal_identity_key",
@@ -261,6 +267,12 @@ pub fn answer(event: &Event) -> Option<Record> {
         // «message signed», never the signature.
         Event::SharedExitReviewed(_, r) => ("shared_exit_reviewed", outcome(r)),
         Event::SharedExitPrepared(_, r) => ("shared_exit_prepared", outcome(r)),
+        Event::SharedProposalOpened(_, r) => ("shared_proposal_opened", outcome(r)),
+        Event::SharedProposalConsentSigned(_, r) => ("shared_proposal_consent_signed", outcome(r)),
+        Event::SharedProposalFundingSigned(_, r) => ("shared_proposal_funding_signed", outcome(r)),
+        Event::SharedStandbyPrepared(_, r) => ("shared_standby_prepared", outcome(r)),
+        Event::SharedRewardPrepared(_, r) => ("shared_reward_prepared", outcome(r)),
+        Event::SharedCoinsDeclined(_, r) => ("shared_coins_declined", outcome(r)),
         Event::MessageSigned(r) => ("message_signed", outcome(r)),
         // «xpub shown», never the key.
         Event::Xpub(r) => ("xpub", outcome(r)),

@@ -26,6 +26,7 @@ mod nft_series;
 pub mod rebroadcast;
 mod registration;
 pub(crate) use registration::PendingAddressWrite;
+mod shared_flow;
 pub mod sign_message;
 mod store_read;
 mod token_actions;
@@ -149,7 +150,7 @@ pub struct Chain {
     /// list last showed them ([`Self::set_collateral_outpoints`]); none until it is read.
     collateral_outpoints:
         Arc<std::sync::RwLock<std::collections::BTreeSet<key_wallet::dashcore::OutPoint>>>,
-    /// FEAT-0071 M, R-4: the coins held for shared registrations not yet sent, with when
+    /// The coins held for shared registrations not yet sent, with when
     /// ([`shared_reserve`]); read from its file when the store opens.
     shared_reserve: Mutex<Option<Arc<shared_reserve::Reserve>>>,
     /// The network's contracts kept on this computer (C5), opened with the store.
@@ -1422,7 +1423,7 @@ impl Chain {
     }
 
     /// R-4: what a payment leaves alone ([`crate::convert::Collateral`]) — the
-    /// collaterals of the wallet's nodes and (FEAT-0071 M, R-4) the coins held for a shared
+    /// collaterals of the wallet's nodes and the coins held for a shared
     /// registration ([`shared_reserve`]).
     pub fn collateral(&self) -> crate::convert::Collateral {
         let collateral = self

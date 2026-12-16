@@ -671,6 +671,142 @@ impl Real {
                 }
                 .await,
             ),
+            Command::OpenSharedProposal { ask, path } => Event::SharedProposalOpened(
+                ask,
+                async {
+                    let id = self.unlocked.as_ref().ok_or_else(locked)?.id;
+                    let wallet = loaded(&self.chain, &id).await?;
+                    self.chain
+                        .open_shared_proposal(&wallet, &path)
+                        .await
+                        .map_err(CoreError::Failed)
+                }
+                .await,
+            ),
+            Command::SignSharedConsent {
+                ask,
+                path,
+                approved,
+                password,
+            } => Event::SharedProposalConsentSigned(
+                ask,
+                async {
+                    let id = self.unlocked.as_ref().ok_or_else(locked)?.id;
+                    self.checked_vault(&password).await?;
+                    let wallet = loaded(&self.chain, &id).await?;
+                    let keys = self
+                        .unlocked
+                        .as_ref()
+                        .and_then(|u| u.keys.as_ref())
+                        .ok_or_else(locked)?;
+                    self.chain
+                        .sign_shared_consent(&wallet, keys, &path, &approved)
+                        .await
+                        .map_err(CoreError::Failed)
+                }
+                .await,
+            ),
+            Command::SignSharedFunding {
+                ask,
+                path,
+                approved,
+                password,
+            } => Event::SharedProposalFundingSigned(
+                ask,
+                async {
+                    let id = self.unlocked.as_ref().ok_or_else(locked)?.id;
+                    self.checked_vault(&password).await?;
+                    let wallet = loaded(&self.chain, &id).await?;
+                    let keys = self
+                        .unlocked
+                        .as_ref()
+                        .and_then(|u| u.keys.as_ref())
+                        .ok_or_else(locked)?;
+                    self.chain
+                        .sign_shared_funding(&wallet, keys, &path, &approved)
+                        .await
+                        .map_err(CoreError::Failed)
+                }
+                .await,
+            ),
+            Command::PrepareSharedStandby {
+                ask,
+                pro_tx,
+                share_index,
+                fee,
+                password,
+            } => Event::SharedStandbyPrepared(
+                ask,
+                async {
+                    let id = self.unlocked.as_ref().ok_or_else(locked)?.id;
+                    self.checked_vault(&password).await?;
+                    let wallet = loaded(&self.chain, &id).await?;
+                    let keys = self
+                        .unlocked
+                        .as_ref()
+                        .and_then(|u| u.keys.as_ref())
+                        .ok_or_else(locked)?;
+                    self.chain
+                        .prepare_shared_standby(&wallet, keys, &pro_tx, share_index, fee)
+                        .await
+                        .map_err(CoreError::Failed)
+                }
+                .await,
+            ),
+            Command::PrepareSharedReward {
+                ask,
+                pro_tx,
+                share_index,
+                reward_address,
+                password,
+            } => Event::SharedRewardPrepared(
+                ask,
+                async {
+                    let id = self.unlocked.as_ref().ok_or_else(locked)?.id;
+                    self.checked_vault(&password).await?;
+                    let wallet = loaded(&self.chain, &id).await?;
+                    let keys = self
+                        .unlocked
+                        .as_ref()
+                        .and_then(|u| u.keys.as_ref())
+                        .ok_or_else(locked)?;
+                    self.chain
+                        .prepare_shared_reward(&wallet, keys, &pro_tx, share_index, &reward_address)
+                        .await
+                        .map_err(CoreError::Failed)
+                }
+                .await,
+            ),
+            Command::DeclineSharedCoins {
+                ask,
+                coins,
+                password,
+            } => Event::SharedCoinsDeclined(
+                ask,
+                async {
+                    let id = self.unlocked.as_ref().ok_or_else(locked)?.id;
+                    self.checked_vault(&password).await?;
+                    let wallet = loaded(&self.chain, &id).await?;
+                    let keys = self
+                        .unlocked
+                        .as_ref()
+                        .and_then(|u| u.keys.as_ref())
+                        .ok_or_else(locked)?;
+                    let mut set = std::collections::BTreeSet::new();
+                    for coin in &coins {
+                        let outpoint = coin
+                            .parse::<key_wallet::dashcore::OutPoint>()
+                            .map_err(|_| CoreError::Failed("Invalid coin outpoint".into()))?;
+                        set.insert(outpoint);
+                    }
+                    self.chain
+                        .decline_shared_reserved(&wallet, keys, &set, (None, None))
+                        .await
+                        .map(|_| ())
+                        .map_err(CoreError::Failed)
+                }
+                .await,
+            ),
             Command::SignMessage {
                 address,
                 message,

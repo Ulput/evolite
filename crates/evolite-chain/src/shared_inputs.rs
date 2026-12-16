@@ -1,4 +1,4 @@
-//! FEAT-0071 M (DIP-0035, shared masternodes): the wallet signs its own inputs of a transaction
+//! DIP-0035 shared masternodes: the wallet signs its own inputs of a transaction
 //! someone else put together — the funding of a shared registration, where each participant
 //! brings coins and signs only them. key-wallet's `TransactionSigner::sign_tx` signs every input
 //! `0..n` in order, so it cannot be used: here the inputs are found by outpoint, and only those
@@ -6,7 +6,7 @@
 //!
 //! SIGHASH_ALL signs every output too: a transaction with our input and an output to someone
 //! else would carry our signature if nobody looked. So signing takes a [`Checked`] — a type only
-//! [`check_offer`] makes (review FEAT-0071-M-r1, Must) — and that checks, against what the person
+//! [`check_offer`] makes — and that checks, against what the person
 //! agreed to on the terms screen ([`Agreed`]):
 //! - the payload is a shared registration Core takes the shape of
 //!   ([`crate::shared_terms::check_shared_registration`]), our share in it as agreed, its refund
@@ -200,6 +200,11 @@ fn pays_wallet(info: &ManagedWalletInfo, script: &ScriptBuf) -> bool {
     })
 }
 
+/// Whether `script` is one of this wallet's own addresses (for callers building [`Agreed`]).
+pub fn wallet_pays_script(info: &ManagedWalletInfo, script: &ScriptBuf) -> bool {
+    pays_wallet(info, script)
+}
+
 /// `tx` checked against `agreed` (the module's list), or why it is not signed.
 pub fn check_offer(
     tx: &Transaction,
@@ -225,7 +230,11 @@ pub fn check_offer(
     }
     let share = &agreed.share;
     let reward_ours = share.script_reward.is_empty() || pays_wallet(info, &share.script_reward);
-    if !pays_wallet(info, &share.script_refund) || !reward_ours {
+    let change_ours = agreed
+        .change
+        .as_ref()
+        .is_none_or(|change| pays_wallet(info, &change.script_pubkey));
+    if !pays_wallet(info, &share.script_refund) || !reward_ours || !change_ours {
         return Err(OfferRefused::NotOurAddress);
     }
     let collateral = TxOut {
@@ -289,6 +298,11 @@ fn own_coin(
             let utxo = account.utxos.get(outpoint)?;
             Some((utxo.clone(), account.address_derivation_path(&utxo.address)))
         })
+}
+
+/// The value of one of the wallet's coins, if this wallet holds it.
+pub fn own_coin_value(info: &ManagedWalletInfo, outpoint: &OutPoint) -> Option<u64> {
+    own_coin(info, outpoint).map(|(utxo, _)| utxo.value())
 }
 
 /// Our inputs in `tx` for the coins `chosen`, or why nothing is signed (the module's last
@@ -596,7 +610,7 @@ mod tests {
         }
     }
 
-    /// Review FEAT-0071-M-r1 (Must): each substitution in an offer is refused before anything is
+    /// Each substitution in an offer is refused before anything is
     /// signed — an output to someone else, a smaller share, a fee above the agreed one, an output
     /// more, the collateral not the template or short, our refund elsewhere, a lock time.
     /// Mutants: outputs not compared, the fee not compared, the share not compared, the lock
@@ -663,6 +677,15 @@ mod tests {
         assert_eq!(
             check(&refund_elsewhere, &elsewhere),
             Some(OfferRefused::NotOurAddress)
+        );
+        let mut stolen_change = agreed.clone();
+        stolen_change.change.as_mut().unwrap().script_pubkey = pays(0x66, 0).script_pubkey;
+        let mut change_tx = tx.clone();
+        change_tx.output[1] = stolen_change.change.clone().unwrap();
+        assert_eq!(
+            check(&change_tx, &stolen_change),
+            Some(OfferRefused::NotOurAddress),
+            "change to someone else"
         );
 
         let mut unconsented = tx.clone();
@@ -761,7 +784,7 @@ mod tests {
                 .is_ok()
     }
 
-    /// FEAT-0071 M: the wallet's chosen coins are signed where they are in the transaction —
+    /// The wallet's chosen coins are signed where they are in the transaction —
     /// with the key of each coin's address, over the whole transaction — and the other inputs
     /// are left as they came. Mutants: signing inputs `0..n` in order (as `sign_tx` does), or
     /// one coin's key for every input — red.
@@ -808,7 +831,7 @@ mod tests {
         );
     }
 
-    /// FEAT-0071 M: nothing is signed when a chosen coin is not the wallet's, not spent, spent
+    /// Nothing is signed when a chosen coin is not the wallet's, not spent, spent
     /// twice or already signed, or when the transaction spends a coin of the wallet not chosen.
     /// Mutant: the check for a coin not chosen gone — red.
     #[test]

@@ -1745,6 +1745,26 @@ impl Mock {
             Command::PrepareSharedExit { ask, .. } => {
                 Event::SharedExitPrepared(ask, Err(CoreError::NotAvailable(NO_WALLET.into())))
             }
+            Command::OpenSharedProposal { ask, .. } => {
+                Event::SharedProposalOpened(ask, Err(CoreError::NotAvailable(NO_WALLET.into())))
+            }
+            Command::SignSharedConsent { ask, .. } => Event::SharedProposalConsentSigned(
+                ask,
+                Err(CoreError::NotAvailable(NO_WALLET.into())),
+            ),
+            Command::SignSharedFunding { ask, .. } => Event::SharedProposalFundingSigned(
+                ask,
+                Err(CoreError::NotAvailable(NO_WALLET.into())),
+            ),
+            Command::PrepareSharedStandby { ask, .. } => {
+                Event::SharedStandbyPrepared(ask, Err(CoreError::NotAvailable(NO_WALLET.into())))
+            }
+            Command::PrepareSharedReward { ask, .. } => {
+                Event::SharedRewardPrepared(ask, Err(CoreError::NotAvailable(NO_WALLET.into())))
+            }
+            Command::DeclineSharedCoins { ask, .. } => {
+                Event::SharedCoinsDeclined(ask, Err(CoreError::NotAvailable(NO_WALLET.into())))
+            }
             // A fixed test string as the signature (`evolite_core::message`), never a wallet's; the
             // switch, the address (this wallet's receiving one) and the password as the core.
             Command::SignMessage {

@@ -32,7 +32,9 @@ mod shared_exit;
 pub mod shared_inputs;
 #[cfg(test)]
 mod shared_oracle_tests;
+pub mod shared_session;
 pub mod shared_terms;
+pub mod shared_update;
 mod spv;
 pub mod store;
 

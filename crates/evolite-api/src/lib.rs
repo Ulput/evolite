@@ -2067,6 +2067,102 @@ impl fmt::Debug for SharedExitFile {
     }
 }
 
+/// Stage of a dash-qt shared-masternode session envelope.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SharedProposalStage {
+    Draft,
+    Frozen,
+    Signing,
+    Combined,
+    FundingSigned,
+    Broadcast,
+}
+
+impl SharedProposalStage {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Draft => "draft",
+            Self::Frozen => "frozen",
+            Self::Signing => "signing",
+            Self::Combined => "combined",
+            Self::FundingSigned => "fundingSigned",
+            Self::Broadcast => "broadcast",
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SharedProposalShare {
+    pub label: String,
+    pub amount: Duffs,
+    pub owner_address: String,
+    pub refund_address: String,
+    pub reward_address: String,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SharedProposalTerms {
+    pub core_p2p_addrs: String,
+    pub operator_pub_key: String,
+    pub voting_address: String,
+    pub operator_reward: u16,
+    pub early_period_blocks: u32,
+    pub early_penalty: Duffs,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SharedProposalContribution {
+    pub label: String,
+    pub inputs: Vec<String>,
+    pub change_address: Option<String>,
+    pub change_amount: Option<Duffs>,
+}
+
+/// The terms and funding of a coordinator's session file, with this wallet's own share and
+/// contribution when it holds one.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SharedProposalReview {
+    pub session_id: String,
+    pub session_code: String,
+    pub revision: i32,
+    pub stage: SharedProposalStage,
+    pub network: String,
+    pub fingerprint: String,
+    pub edited: bool,
+    pub pro_tx: Option<String>,
+    pub consent_hash: Option<String>,
+    pub shares: Vec<SharedProposalShare>,
+    pub terms: SharedProposalTerms,
+    pub contributions: Vec<SharedProposalContribution>,
+    pub own_share_index: Option<u16>,
+    pub own_inputs: Vec<String>,
+    pub signed_shares: Vec<u16>,
+}
+
+/// Updated session envelope text (never printed in diagnostics).
+pub struct SharedProposalFile(pub String);
+impl fmt::Debug for SharedProposalFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SharedProposalFile(redacted)")
+    }
+}
+
+/// Standby dissolution text file: the full-principal and immediate signed transactions.
+pub struct SharedStandbyFile(pub String);
+impl fmt::Debug for SharedStandbyFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SharedStandbyFile(redacted)")
+    }
+}
+
+/// Signed ProUpShareTx for the local export.
+pub struct SharedRewardUpdateFile(pub Vec<u8>);
+impl fmt::Debug for SharedRewardUpdateFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SharedRewardUpdateFile(redacted)")
+    }
+}
+
 /// Whether Dash Core v24 (shared masternodes) is active on the network, as checked
 /// data shows it (a proved coinbase of version 4 or later, or a version-3 entry in the checked
 /// masternode list). No signal: inactive — the safe side.
@@ -2874,6 +2970,47 @@ pub enum Command {
     PrepareSharedExit {
         ask: u64,
         approved: SharedExitReview,
+        password: Password,
+    },
+    /// Read a coordinator's session envelope and summarize its terms for this wallet.
+    OpenSharedProposal {
+        ask: u64,
+        path: String,
+    },
+    /// Authenticate and add this wallet's compact consent signature to the session file.
+    SignSharedConsent {
+        ask: u64,
+        path: String,
+        approved: SharedProposalReview,
+        password: Password,
+    },
+    /// Authenticate and sign this wallet's own funding inputs of a combined session file.
+    SignSharedFunding {
+        ask: u64,
+        path: String,
+        approved: SharedProposalReview,
+        password: Password,
+    },
+    /// Authenticate and sign both standby dissolution variants into a local text file.
+    PrepareSharedStandby {
+        ask: u64,
+        pro_tx: String,
+        share_index: u16,
+        fee: u64,
+        password: Password,
+    },
+    /// Authenticate and build the signed ProUpShareTx changing one share's reward address.
+    PrepareSharedReward {
+        ask: u64,
+        pro_tx: String,
+        share_index: u16,
+        reward_address: String,
+        password: Password,
+    },
+    /// Authenticate and return the reserved coins of this shared registration to the wallet.
+    DeclineSharedCoins {
+        ask: u64,
+        coins: Vec<String>,
         password: Password,
     },
     /// Read this EvoNode's balance, payout-key availability and pending withdrawal.
@@ -3990,6 +4127,12 @@ impl fmt::Display for DoneWhat {
 pub enum Event {
     SharedExitReviewed(u64, Result<SharedExitReview, CoreError>),
     SharedExitPrepared(u64, Result<SharedExitFile, CoreError>),
+    SharedProposalOpened(u64, Result<SharedProposalReview, CoreError>),
+    SharedProposalConsentSigned(u64, Result<SharedProposalFile, CoreError>),
+    SharedProposalFundingSigned(u64, Result<SharedProposalFile, CoreError>),
+    SharedStandbyPrepared(u64, Result<SharedStandbyFile, CoreError>),
+    SharedRewardPrepared(u64, Result<SharedRewardUpdateFile, CoreError>),
+    SharedCoinsDeclined(u64, Result<(), CoreError>),
     RewardWithdrawalResult {
         document_id: Option<[u8; 32]>,
         ask: Option<u64>,
