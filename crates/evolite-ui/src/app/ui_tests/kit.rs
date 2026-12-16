@@ -73,7 +73,7 @@ pub(super) fn has_text(kit: &Kit, text: &str) -> bool {
 }
 
 /// The texts painted this frame, nested shapes included: what is on screen, tree or not
-/// (BUG-228: secret words are painted, not put in the tree).
+/// (: secret words are painted, not put in the tree).
 pub(super) fn painted_texts(kit: &Kit) -> Vec<String> {
     fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
         match shape {
@@ -128,7 +128,7 @@ pub(super) fn node_names(kit: &Kit) -> Vec<String> {
 }
 
 /// A click on the words of the widget named `name`, not on its centre or its icon: the label
-/// inside it (BUG-17, BUG-18). A row clicked through `a11y::row_click` (BUG-40) has its words
+/// inside it. A row clicked through `a11y::row_click` has its words
 /// beside it in the tree, not inside: then they are the label that says the same.
 pub(super) fn click_words_of(kit: &mut Kit, name: &str) {
     let is_label = |n: &egui_kittest::Node<'_>| n.accesskit_node().role() == Role::Label;

@@ -269,7 +269,7 @@ fn an_encryption_binding_needs_a_contract_that_keeps_a_current_key() {
     }
 }
 
-/// BUG-295: an encryption binding on DashPay — its rule Latest, the one the rule alone let pass —
+/// An encryption binding on DashPay — its rule Latest, the one the rule alone let pass —
 /// or on any other system contract is refused outright, whatever its rule; no key of it is ever
 /// sent, registered or made.
 #[test]
@@ -385,7 +385,7 @@ fn keys_are_built_as_the_dip_says() {
     );
 }
 
-/// BUG-290: an encryption key this phrase registered for an app (rotation 0, or a later one
+/// An encryption key this phrase registered for an app (rotation 0, or a later one
 /// past ours on the identity) is the app's, with its contract; another's key bound to the same
 /// contract, the other half, an unbound key, a later rotation with no earlier one: not.
 #[test]
@@ -493,7 +493,7 @@ fn an_encryption_key_is_registered_sent_or_left_out() {
     );
 }
 
-/// Review r2: the slots are the session keys in request order, then the encryption keys; each
+/// The slots are the session keys in request order, then the encryption keys; each
 /// response has its own nonce and wallet key, and the app opens both to the same keys.
 #[test]
 fn each_response_is_sealed_anew_with_the_slots_in_order() {

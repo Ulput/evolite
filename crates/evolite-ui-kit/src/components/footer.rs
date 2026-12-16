@@ -35,10 +35,10 @@ enum Keys {
 ///
 /// ```ignore
 /// let pressed = DialogFooter::new(tr!("Cancel"), tr!("Send the request"))
-///     .busy(waiting, tr!("Sending…"))
-///     .ready(ready)
-///     .entered(entered)
-///     .show(ui, a);
+/// .busy(waiting, tr!("Sending…"))
+/// .ready(ready)
+/// .entered(entered)
+/// .show(ui, a);
 /// ```
 ///
 /// - `ready`: whether the action can be pressed now. While `busy`, it cannot, whatever `ready`

@@ -1,4 +1,4 @@
-//! BUG-202: the words of a recovery phrase are never translated, on any screen that shows them.
+//! The words of a recovery phrase are never translated, on any screen that shows them.
 //! Twelve BIP39 words are words of the interface too («address», «open»…): in Russian they
 //! came out as «адрес», «открыт», and a phrase written down so restores nothing.
 
@@ -21,7 +21,7 @@ fn interface_bip39_words(n: usize) -> Vec<String> {
 }
 
 /// The core's phrase first, then `words` instead: given before it, the core's would replace
-/// them (a loaded run was slow enough for that, batch 26).
+/// them (a loaded run was slow enough for that).
 fn give_phrase(kit: &mut Kit, words: &[String]) {
     wait_for(kit, "the core's phrase", |k| {
         k.state()
@@ -37,7 +37,7 @@ fn give_phrase(kit: &mut Kit, words: &[String]) {
 }
 
 /// Waits until `n` of `words` are painted: a fixed number of frames is not enough in a loaded
-/// run (batch 26, BUG-187).
+/// run.
 fn wait_painted(kit: &mut Kit, words: &[String], n: usize) {
     wait_for(kit, "the words painted", |k| {
         let painted = painted_texts(k);
@@ -52,7 +52,7 @@ fn words_as_they_are(kit: &Kit, words: &[String], named: bool) {
     for w in words {
         assert!(painted.iter().any(|t| t == w), "«{w}» painted: {painted:?}");
         if named {
-            // BUG-228: named by its place, not by the word, unless reading is on.
+            // Named by its place, not by the word, unless reading is on.
             assert!(!has_text(kit, w), "«{w}» not in the tree");
         }
         let translated = t_in(Lang::Ru, w).into_owned();

@@ -8,14 +8,14 @@ pub(super) struct SourceView {
     pub(super) icon: &'static str,
     pub(super) title: &'static str,
     pub(super) duffs: Duffs,
-    /// The fee of the amount typed (BUG-55: from Core, of the coins it takes).
+    /// The fee of the amount typed (: from Core, of the coins it takes).
     pub(super) fee: Duffs,
     /// The fee "Max" leaves room for: from Core, spending every coin.
     pub(super) max_fee: Duffs,
     /// Credits to a Core address: what Platform checks before it takes the withdrawal.
     pub(super) withdrawal: Option<Withdrawal>,
     /// The balance is read in this run: Core is (its own rules are `core_as_of`), credits once
-    /// `credits_read`, the pool once `checked_at` (BUG-113). Unread, `duffs` is no amount to
+    /// `credits_read`, the pool once `checked_at`. Unread, `duffs` is no amount to
     /// refuse or fill in by.
     pub(super) read: bool,
     pub(super) note_icon: &'static str,
@@ -155,7 +155,7 @@ pub(super) fn credits_to_core(to: &str, network: evolite_api::Network) -> bool {
     !(to.is_empty() || to.starts_with('@') || credits_to_platform_address(to, network))
 }
 
-/// Credits to `to` go to a Platform address, whose transfer costs more than one to a name (BUG-108).
+/// Credits to `to` go to a Platform address, whose transfer costs more than one to a name.
 fn credits_to_platform_address(to: &str, network: evolite_api::Network) -> bool {
     evolite_api::address::is_platform(to, network)
 }
@@ -183,7 +183,7 @@ pub(super) fn sources(w: &Wallet, to: &str, amount: Duffs) -> Vec<SourceView> {
 }
 
 /// [`sources`] on `network`: on mainnet without «Platform address» until its payments are proven
-/// live on testnet (FEAT-0015 review r1, Must 1).
+/// live on testnet (review).
 pub(super) fn sources_on(
     network: evolite_api::Network,
     w: &Wallet,
@@ -234,7 +234,7 @@ pub(super) fn sources_on(
                 "From the pool: the amount and the recipient are not visible on the network."
             ),
         },
-        // FEAT-0015: what the addresses do is chosen by the recipient; public, unlike the pool
+        // What the addresses do is chosen by the recipient; public, unlike the pool
         // (R-10).
         SourceView {
             source: Source::PlatformAddress,
@@ -244,7 +244,7 @@ pub(super) fn sources_on(
             fee: address,
             max_fee: address_max,
             withdrawal: None,
-            // Not checked in this run: its last known balance, dimmed (BUG-113), as the others.
+            // Not checked in this run: its last known balance, dimmed, as the others.
             read: w.balances.platform_address_read,
             note_icon: "eye",
             note: tr!(
@@ -252,7 +252,7 @@ pub(super) fn sources_on(
             ),
         },
     ];
-    // FEAT-0030: «Mixed» right after Core, only while the CoinJoin accounts hold something.
+    // «Mixed» right after Core, only while the CoinJoin accounts hold something.
     if let Some(mixed) = super::mixed::mixed_source(w) {
         all.insert(1, mixed);
     }
@@ -261,7 +261,7 @@ pub(super) fn sources_on(
 }
 
 /// Whether `source` is offered on `network`: «Platform address» where the network matrix lets its
-/// payments in (FEAT-0015 review r1, Must 1; FEAT-0037).
+/// payments in (review,;).
 pub(super) fn shown_on(network: evolite_api::Network, source: Source) -> bool {
     source != Source::PlatformAddress
         || evolite_api::features::on(
@@ -271,7 +271,7 @@ pub(super) fn shown_on(network: evolite_api::Network, source: Source) -> bool {
 }
 
 /// What a payment of `amount` duffs from the Platform addresses to `to` costs, by the plan the
-/// core signs (FEAT-0015 R-7), and the fee «Max» leaves room for: the balance less what «Max»
+/// core signs (R-7), and the fee «Max» leaves room for: the balance less what «Max»
 /// gets. With no plan possible (nothing typed, too little): the fee of one address paying.
 pub(super) fn address_fees(
     w: &Wallet,
@@ -282,10 +282,10 @@ pub(super) fn address_fees(
     use evolite_api::address_plan::{CREDITS_PER_DUFF, duffs_up, move_for, plan_to};
     let kind = move_for(to, network);
     let credits = (amount.max(0) as u64).saturating_mul(CREDITS_PER_DUFF);
-    // A transfer never pays from the address it pays to (BUG-141, QA pass 23).
+    // A transfer never pays from the address it pays to.
     let (inputs, names) = (&w.platform_inputs, &w.platform_input_addresses);
     // The plan's own fee; with no plan, one address's. More than the other addresses carry is
-    // said by `form::address_refusal`, not counted as a fee (BUG-141 r1, should 1).
+    // said by `form::address_refusal`, not counted as a fee.
     let fee = plan_to(kind, credits, false, inputs, names, to)
         .map_or_else(|_| duffs_up(kind.fee(1)), |plan| duffs_up(plan.fee));
     let max_fee = plan_to(kind, 0, true, inputs, names, to).map_or(fee, |plan| {
@@ -295,8 +295,8 @@ pub(super) fn address_fees(
 }
 
 /// The line under a source's title: its balance; for Core not known yet in this sync, only that
-/// (BUG-77). «As of when» for a last checked Core balance goes under the row
-/// ([`as_of_caption`]), so a long one does not push the third card to a second row (BUG-67).
+/// «As of when» for a last checked Core balance goes under the row
+/// ([`as_of_caption`]), so a long one does not push the third card to a second row.
 pub(super) fn source_detail(
     s: &SourceView,
     as_of: Option<evolite_api::CoreAsOf>,
@@ -316,7 +316,7 @@ pub(super) fn source_detail(
 }
 
 /// Under the row of sources: the Core balance on its card is the last checked one, and since
-/// when (BUG-77, BUG-67). None when Core is checked in this sync or not known yet.
+/// when. None when Core is checked in this sync or not known yet.
 pub(super) fn as_of_caption(
     as_of: Option<evolite_api::CoreAsOf>,
     line: Option<&str>,
@@ -328,7 +328,7 @@ pub(super) fn as_of_caption(
 }
 
 /// What a «From» card says: a balance not read yet is not a 0 — with nothing kept from before it
-/// is not known (BUG-91, BUG-113, BUG-115); kept, it is shown dimmed ([`source_dim`]).
+/// is not known (); kept, it is shown dimmed ([`source_dim`]).
 pub(super) fn source_line(
     s: &SourceView,
     as_of: Option<evolite_api::CoreAsOf>,
@@ -349,14 +349,14 @@ pub(super) struct CardWidths {
 }
 
 /// The column each «From» card stands in, in `width`: equal columns that hold the widest words
-/// ([`from_columns`]), and the icons on every card or on none (the designer, BUG-81 r2) — on
+/// ([`from_columns`]), and the icons on every card or on none (the designer) — on
 /// all when the column holds the widest card with its icon. The columns are equal, so one
 /// answer for the panel is one for each row, two plus one included.
 pub(super) fn from_layout(width: f32, cards: &[CardWidths]) -> Vec<CardColumn> {
     let widest = |f: fn(&CardWidths) -> f32| cards.iter().map(f).fold(0.0, f32::max);
     let mut column = from_columns(width, cards.len(), widest(|c| c.words));
-    // Four sources: one row of four, or two rows of two — never three and one (FEAT-0015
-    // AC-D10); five (FEAT-0030): three and two, not four and one.
+    // Four sources: one row of four, or two rows of two — never three and one (
+    // AC-D10); five: three and two, not four and one.
     let per_row = ((width + 8.0) / (column + 8.0)).floor() as usize;
     let fewer = match (cards.len(), per_row) {
         (4, 3) => Some(2.0),
@@ -382,7 +382,7 @@ pub(super) fn source_dim(s: &SourceView) -> bool {
 }
 
 /// The one line under the row of sources: Core's last check, then credits and the pool kept from
-/// before and not read yet, in one line (BUG-113, BUG-115).
+/// before and not read yet, in one line.
 pub(super) fn sources_caption(
     as_of: Option<evolite_api::CoreAsOf>,
     line: Option<&str>,
@@ -409,11 +409,11 @@ pub(super) fn form_problem(typed: &str, s: &SourceView, synced: bool) -> Option<
     use AmountProblem::{MoreThanBalance, NoFunds, NoRoomForFee};
     amount_problem(typed, s.duffs, s.fee, s.withdrawal)
         .filter(|p| synced || *p != NoFunds)
-        // Over a balance not read yet nothing is known to be too much (BUG-113).
+        // Over a balance not read yet nothing is known to be too much.
         .filter(|p| s.read || !matches!(p, NoFunds | MoreThanBalance | NoRoomForFee))
 }
 
-/// Where a payment from the pool goes, by the recipient typed (BUG-112).
+/// Where a payment from the pool goes, by the recipient typed.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum PoolRoute {
     /// An @name: not from the pool (no private address in a DashPay profile).
@@ -452,7 +452,7 @@ pub(super) fn route_line(
     network: evolite_api::Network,
 ) -> Option<(&'static str, &'static str)> {
     let to = to.trim();
-    // From the pool only a private address keeps the amount and the recipient hidden (BUG-112).
+    // From the pool only a private address keeps the amount and the recipient hidden.
     if s.source == Source::Pool {
         return match pool_route(to, network)? {
             PoolRoute::Name => None,

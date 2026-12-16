@@ -160,7 +160,7 @@ pub(super) fn password(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, o: &mut Onboar
             }
         });
     });
-    // FEAT-0041, an edge case: allowed, but better two.
+    // An edge case: allowed, but better two.
     if !o.bip39.is_empty() && o.bip39.same_as(&o.password) {
         ui.add(crate::components::muted_para(
             &p,

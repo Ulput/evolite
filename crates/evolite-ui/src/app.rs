@@ -11,9 +11,9 @@ mod ui_tests;
 use crate::theme::install_fonts as install_app_fonts;
 #[cfg(all(test, demo_core, feature = "dev-tools"))]
 use ui_tests::install_fixture_fonts as install_app_fonts;
-// FEAT-0037: testnet and mainnet, a switch by starting again.
+// Testnet and mainnet, a switch by starting again.
 mod network;
-// BUG-169: a screen entered from several places goes back to where it was entered from.
+// A screen entered from several places goes back to where it was entered from.
 mod back;
 
 use crate::cli::{CoreChoice, Launch};
@@ -26,7 +26,7 @@ use egui::{Frame, Margin, Stroke};
 use evolite_api::{Command, Snapshot, VaultState};
 use evolite_core::Core;
 
-/// What "Switching…" waits for (BUG-39 №15).
+/// What "Switching…" waits for (№15).
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum WalletBusy {
     /// "Add wallet": the core making room for the new one.
@@ -38,20 +38,23 @@ enum WalletBusy {
 /// "Switching…" goes after this long even with no answer: never a spinner for good.
 const WALLET_BUSY_FOR: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// TECH-spend-flow: every screen state that forgets, in one list (AC-T2): the lock, a wallet
+/// Every screen state that forgets, in one list (AC-T2): the lock, a wallet
 /// switch and an identity switch go through it. A macro over the fields, so it borrows only
 /// them (the lock's frame holds the snapshot meanwhile).
 macro_rules! screen_states {
     ($app:expr) => {
         [
             &mut $app.fund_address as &mut dyn crate::screen_state::ScreenState,
+            &mut $app.masternode_rewards,
             &mut $app.identity,
             &mut $app.pool,
             &mut $app.collection,
+            &mut $app.masternode_registration,
             &mut $app.contacts,
             &mut $app.create_identity,
             &mut $app.requests,
             &mut $app.tokens,
+            &mut $app.masternode_updates,
             &mut $app.workshop,
             &mut $app.identity_keys,
             &mut $app.send,
@@ -84,15 +87,15 @@ pub struct App {
     pub(crate) core: ui_tests::TestCore,
     /// The last snapshot from the core; `None` until the first one arrives.
     snapshot: Option<Snapshot>,
-    /// FEAT-0004 B: the open wallet's pause as the spends' password fields count it down, cut
+    /// B: the open wallet's pause as the spends' password fields count it down, cut
     /// as the core cuts it when the clock is set back.
     spend_pause: crate::screens::pause::Cut,
     screen: Screen,
     /// The screen of the wallet drawn last: when it differs from `screen`, the person left it.
     drawn: Screen,
-    /// BUG-169: where Send goes back to (one step); none off a returning screen.
+    /// Where Send goes back to (one step); none off a returning screen.
     back: Option<back::Back>,
-    /// History's filters and search (FEAT-0009): kept for this wallet and this unlock only.
+    /// History's filters and search: kept for this wallet and this unlock only.
     history: screens::activity_filters::History,
     send: screens::send::SendForm,
     receive: screens::receive::ReceiveForm,
@@ -101,22 +104,25 @@ pub struct App {
     shared_exit: screens::masternodes::exit::Flow,
     message: screens::message::MessageWindow,
     identity: screens::identity::IdentityState,
-    /// FEAT-0015 stage 2: the Platform address funded from Core.
+    /// Stage 2: the Platform address funded from Core.
     fund_address: screens::fund_address::FundAddressState,
+    masternode_rewards: screens::masternodes::rewards::Rewards,
     contacts: screens::contacts::ContactsState,
     pool: screens::shielded::PoolState,
     requests: screens::app_requests::AppRequests,
     collection: screens::collection::CollectionState,
-    /// FEAT-0019: the tokens screen, its dialogs and their answers.
+    pub(crate) masternode_registration: screens::masternodes::registration::Registration,
+    /// The tokens screen, its dialogs and their answers.
     tokens: screens::tokens::TokensState,
-    /// FEAT-0038: the Workshop's pages (W1–W4) and the new collection's form.
+    masternode_updates: screens::masternodes::updates::Updates,
+    /// The Workshop's pages (W1–W4) and the new collection's form.
     workshop: screens::workshop::WorkshopState,
     settings: screens::settings::SettingsState,
     create_identity: screens::create_identity::CreateIdentityForm,
-    /// BUG-351: whether the last frame's snapshot had the sync done — a payment refused «wait for
+    /// Whether the last frame's snapshot had the sync done — a payment refused «wait for
     /// the sync to finish» while it ran is let go of once it ends ([`App::forget_not_synced`]).
     sync_was_done: bool,
-    /// FEAT-0020 K1.
+    /// The identity screen's key state, kept across frames.
     identity_keys: screens::identity::KeysState,
     unlock: screens::unlock::UnlockForm,
     onboarding: Option<Onboarding>,
@@ -124,12 +130,12 @@ pub struct App {
     #[cfg(feature = "dev-tools")]
     dev: dev::DevState,
     /// The last spend's answer and whether it went through: the test of every paying dialog
-    /// (BUG-274) tells a success from a refusal by it.
+    /// tells a success from a refusal by it.
     #[cfg(test)]
     pub last_done: Option<(String, bool)>,
     /// The demo has no wallet behind most spends and refuses them («NotAvailable»): on, such a
     /// refusal reaches the screens as the spend gone through — the test of every paying dialog
-    /// (BUG-274) sees what each does after a success.
+    /// sees what each does after a success.
     #[cfg(test)]
     pub pretend_paid: bool,
     #[cfg(all(test, demo_core, feature = "dev-tools"))]
@@ -147,26 +153,25 @@ pub struct App {
     /// The «Advanced» mode last said to the core while its snapshot said otherwise:
     /// said once, again only when what is wanted changes ([`advanced_to_tell`]).
     advanced_asked: Option<bool>,
-    /// When the rate was last asked for because Send or «Request an amount» needed it
-    /// (FEAT-0008, AC-T4).
+    /// When the rate was last asked for because Send or «Request an amount» needed it.
     rate_asked: Option<evolite_api::Timestamp>,
     /// For `on_exit`, which gets no context: the copied phrase is wiped there too.
     egui_ctx: Option<egui::Context>,
     /// The data folder; `None` in the demo. Its `settings.json` holds the app's settings, each
     /// wallet's folder that wallet's. What both hold now, together.
     data_dir: Option<std::path::PathBuf>,
-    /// The app's common folder (FEAT-0037): its `settings.json` holds the app's settings, the same
+    /// The app's common folder: its `settings.json` holds the app's settings, the same
     /// for both networks; the last network chosen. `None` in the demo.
     app_dir: Option<std::path::PathBuf>,
-    /// The other network's folder and wallets, for the switch (FEAT-0037).
+    /// The other network's folder and wallets, for the switch.
     networks: network::Networks,
     /// A switch of network under way.
     net_switch: Option<network::Switching>,
     /// The network asked for is open in another window: said (AC-A6).
     switch_held: Option<evolite_api::Network>,
-    /// The switch to this network did not start evolite there (review r1, Should 1): said.
+    /// The switch to this network did not start evolite there (review): said.
     switch_failed: Option<evolite_api::Network>,
-    /// Tests: the run a switch starts has ended (review r1, Should 1).
+    /// Tests: the run a switch starts has ended (review).
     #[cfg(test)]
     pub(crate) restart_ends: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The command a switch would start again with (tests start nothing, AC-T6б).
@@ -182,7 +187,7 @@ pub struct App {
     /// the wallet menu under the switcher is open.
     wallet_menu: bool,
     /// Which visit of the screen this is: its widgets, and so its scroll position, live under
-    /// this number (BUG-48).
+    /// this number.
     visits: Visits<Screen>,
     /// "Add wallet" asked: the onboarding to open (none: the welcome screen) once the
     /// core has made room for the new wallet.
@@ -191,11 +196,11 @@ pub struct App {
     /// password, opens over its unlock screen.
     forgot_other: Option<String>,
     /// "Add wallet" or "‹ Back to "…"" clicked and the core has not answered yet: "Switching…"
-    /// shows at once (BUG-39 №15), for [`WALLET_BUSY_FOR`] at most.
+    /// shows at once (№15), for [`WALLET_BUSY_FOR`] at most.
     wallet_busy: Option<(std::time::Instant, WalletBusy)>,
-    /// The open wallet the screens' state belongs to: another one clears it (BUG-45).
+    /// The open wallet the screens' state belongs to: another one clears it.
     screens_wallet: Option<String>,
-    /// TECH-spend-flow: the identity the wallet acts as, for the screens' state: another one
+    /// The identity the wallet acts as, for the screens' state: another one
     /// ends the paid windows asked for the last one (`Why::IdentitySwitch`).
     screens_identity: Option<String>,
     /// "Open "…"" over the screen (Figma 29), while open.
@@ -216,7 +221,7 @@ pub struct App {
     fonts: (crate::i18n::Lang, bool),
     /// Whether the window is kept out of screen captures now (a phrase is on screen).
     capture_hidden: bool,
-    /// SEC-3: the window's input scope is a password's.
+    /// The window's input scope is a password's.
     secret_scope: bool,
     /// Screens and long frames for the journal.
     watch: crate::diagnostics::FrameWatch,
@@ -236,28 +241,41 @@ struct CoreSettings {
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, launch: Launch) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, launch: Launch) -> Result<Self, String> {
+        #[cfg(all(feature = "real", feature = "dev-tools"))]
+        if matches!(launch.core, CoreChoice::CreditDemo { .. }) {
+            return Self::try_with_art(cc, launch, evolite_core::ArtOptions::off());
+        }
         let art = evolite_core::ArtOptions {
             cache: Some(crate::cli::cache_for(&launch.core)),
             ..Default::default()
         };
-        Self::with_art(cc, launch, art)
+        Self::try_with_art(cc, launch, art)
+    }
+
+    #[cfg(all(test, feature = "dev-tools"))]
+    fn with_art(
+        cc: &eframe::CreationContext<'_>,
+        launch: Launch,
+        art: evolite_core::ArtOptions,
+    ) -> Self {
+        Self::try_with_art(cc, launch, art).expect("start the test wallet")
     }
 
     /// [`Self::new`] with NFT pictures drawn and kept as `art` says; the UI tests pass
     /// [`evolite_core::ArtOptions::off`].
     #[allow(
         clippy::too_many_lines,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
-    pub(crate) fn with_art(
+    fn try_with_art(
         cc: &eframe::CreationContext<'_>,
         launch: Launch,
         art: evolite_core::ArtOptions,
-    ) -> Self {
+    ) -> Result<Self, String> {
         // eframe restores egui's memory from the last run, scroll offsets too, and the visits
         // of the screens count from 1 again: a screen would open at the offset of whatever
-        // held its number then (BUG-102).
+        // held its number then.
         cc.egui_ctx
             .data_mut(|d| d.remove_by_type::<egui::containers::scroll_area::State>());
         #[cfg(feature = "dev-tools")]
@@ -283,6 +301,8 @@ impl App {
             CoreChoice::Real(dir) => dir.join("core-node.txt").exists(),
             #[cfg(demo_core)]
             CoreChoice::Mock => false,
+            #[cfg(all(feature = "real", feature = "dev-tools"))]
+            CoreChoice::CreditDemo { .. } => false,
         };
         // `--zoom` first: `--window`'s size is in points, so the window grows with it.
         #[cfg(feature = "dev-tools")]
@@ -297,11 +317,15 @@ impl App {
             cc.egui_ctx
                 .send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(w, h)));
         }
-        let data_dir = match &launch.core {
-            CoreChoice::Real(dir) if !demo => Some(dir.clone()),
-            _ => None,
+        let (data_dir, app_dir) = match &launch.core {
+            CoreChoice::Real(dir) if !demo => (Some(dir.clone()), Some(launch.app_dir.clone())),
+            #[cfg(all(feature = "real", feature = "dev-tools"))]
+            CoreChoice::CreditDemo { dir, reply } => {
+                let profile = Core::training_profile_dir(dir, *reply);
+                (Some(profile.clone()), Some(profile))
+            }
+            _ => (None, None),
         };
-        let app_dir = data_dir.as_ref().map(|_| launch.app_dir.clone());
         // The other network's folder: the same one with `--data-dir` (the common folder is the
         // data folder then), else its own beside this one.
         let other = network::other(launch.network);
@@ -332,6 +356,14 @@ impl App {
         ) {
             scenario.frozen_now = Some(chrono::Local::now().timestamp());
         }
+        let send = if demo {
+            screens::send::SendForm {
+                previewed: "@alice".into(),
+                ..Default::default()
+            }
+        } else {
+            screens::send::SendForm::empty()
+        };
         #[cfg(all(test, demo_core, feature = "dev-tools"))]
         let (notify, core_woke) = std::sync::mpsc::sync_channel(1);
         let wake = move || {
@@ -340,6 +372,10 @@ impl App {
             let _ = notify.try_send(());
         };
         let core = match launch.core {
+            #[cfg(all(feature = "real", feature = "dev-tools"))]
+            CoreChoice::CreditDemo { ref dir, reply } => {
+                Core::credit_demo(dir.clone(), reply, wake)?
+            }
             // The demo on mainnet only for screenshots of how mainnet looks; it has no wallet.
             #[cfg(demo_core)]
             CoreChoice::Mock => {
@@ -357,14 +393,26 @@ impl App {
         };
         #[cfg(all(test, demo_core, feature = "dev-tools"))]
         let core = ui_tests::TestCore::new(core, core_woke);
-        // The Figma example only with the example wallet.
-        let send = if demo {
-            screens::send::SendForm {
-                previewed: "@alice".into(),
-                ..Default::default()
-            }
+        #[cfg(all(feature = "real", feature = "dev-tools"))]
+        let training_many = matches!(launch.core, CoreChoice::CreditDemo { .. })
+            && (launch.dev.preset("send-many") || launch.dev.preset("send-many-unknown"));
+        #[cfg(all(feature = "real", feature = "dev-tools"))]
+        let send = if training_many {
+            // The preset is a payment to two from Core: the form opens with the rows the
+            // screen's name promises, not as an empty ordinary form that a test would fill
+            // behind the interface.
+            screens::send::SendForm::paying_many(vec![
+                ("yMrDQWqicXKL8xdJg23oYVVqKNtm5AwvXQ".into(), 1_000_000),
+                ("yRd4FhXfVGHXpsuZXPNkMrfD9GVj46pnjt".into(), 2_000_000),
+            ])
+        } else if matches!(launch.core, CoreChoice::CreditDemo { .. })
+            && (launch.dev.preset("send-credits")
+                || launch.dev.preset("send-credits-unknown")
+                || launch.dev.preset("send-credits-invalid"))
+        {
+            screens::send::SendForm::paying(evolite_api::Source::Credits, String::new())
         } else {
-            screens::send::SendForm::empty()
+            send
         };
         let mut app = Self {
             a: Assets {
@@ -387,10 +435,13 @@ impl App {
             requests: Default::default(),
             identity: Default::default(),
             fund_address: Default::default(),
+            masternode_rewards: Default::default(),
             contacts: Default::default(),
             pool: Default::default(),
             collection: Default::default(),
+            masternode_registration: Default::default(),
             tokens: Default::default(),
+            masternode_updates: Default::default(),
             workshop: Default::default(),
             settings: screens::settings::SettingsState::new(launch.dark, Section::Network, false),
             create_identity: Default::default(),
@@ -449,14 +500,22 @@ impl App {
             secret_scope: false,
             watch: Default::default(),
         };
+        #[cfg(all(feature = "real", feature = "dev-tools"))]
+        if matches!(launch.core, CoreChoice::CreditDemo { .. }) {
+            app.dev.training_screen = Some(if launch.screen == Screen::Welcome {
+                Screen::Overview
+            } else {
+                launch.screen
+            });
+        }
         #[cfg(feature = "dev-tools")]
         app.apply_presets(&cc.egui_ctx, &launch.dev, demo);
-        // SEC-2 B5: a secret a crashed run left on the clipboard goes now.
+        // B5: a secret a crashed run left on the clipboard goes now.
         if let Some(dir) = &app.data_dir {
             crate::clipboard::start(dir.join("clipboard-secret"));
         }
         if let (Some(dir), Some(common)) = (&app.data_dir, &app.app_dir) {
-            // The app's settings from the common folder (FEAT-0037); the network folder's file
+            // The app's settings from the common folder; the network folder's file
             // from before for a wallet's part not taken yet.
             let saved = crate::prefs::app_prefs(
                 common,
@@ -471,6 +530,12 @@ impl App {
         }
         #[cfg(feature = "dev-tools")]
         app.apply_settings_presets(&launch.dev);
+        // The payment-to-two presets are Advanced-only: the mode must be on before the first
+        // frame reads the form, or the rows would be cleared as not offered.
+        #[cfg(all(feature = "real", feature = "dev-tools"))]
+        if training_many {
+            app.settings.set("advanced", true);
+        }
         app.saved_prefs = app.settings.prefs(&app.collection.trusted);
         app.saved_prefs.identity = app.chosen_identity.clone();
         // The language: `--lang`, else the one chosen, else the system's; the example wallet
@@ -498,7 +563,11 @@ impl App {
         ));
         #[cfg(feature = "dev-tools")]
         app.unlock_for_shot();
-        app
+        #[cfg(any(qa_login, all(test, feature = "dev-tools", feature = "real")))]
+        if let Some(password) = launch.qa_password.take() {
+            app.core.send(evolite_api::Command::Unlock { password });
+        }
+        Ok(app)
     }
 
     /// The script check (`--screen probe`, dev-tools) is open.
@@ -598,7 +667,7 @@ impl App {
         }
     }
 
-    /// FEAT-0045: a backup button pressed opens its dialog; the path chosen goes to the core,
+    /// A backup button pressed opens its dialog; the path chosen goes to the core,
     /// a save with the wallet's half of the settings (the architect, answer 5).
     fn backup_step(&mut self) {
         use crate::backup_file::Pick;
@@ -662,8 +731,8 @@ impl App {
         self.core.send(command);
     }
 
-    /// FEAT-0045: the wallet's settings a restored file holds, filling only what is not set
-    /// here (review r1, Must 1); the app's own stay.
+    /// The wallet's settings a restored file holds, filling only what is not set
+    /// here (review); the app's own stay.
     fn take_backup_settings(&mut self, from: &str) {
         let Ok(from) = serde_json::from_str::<crate::prefs::Prefs>(from) else {
             return;
@@ -693,7 +762,7 @@ impl App {
         // the app's part to the data folder, the wallet's to its folder. With no wallet
         // open, only the app's — but an old file not split yet is written whole, so its wallet
         // part is not lost before its wallet takes it.
-        // The app's part to the common folder (FEAT-0037). An old file in the network folder is
+        // The app's part to the common folder. An old file in the network folder is
         // left as it was, so its wallet part is there until its wallet takes it; with
         // `--data-dir` that file is the common one, and is written whole while it holds one.
         let (app, wallet) = crate::prefs::split(&now);
@@ -773,11 +842,11 @@ impl App {
         self.saved_prefs = Default::default();
     }
 
-    /// BUG-45: what the screens hold of one wallet — a top-up's "Credits added", the saved
+    /// What the screens hold of one wallet — a top-up's "Credits added", the saved
     /// CSV, answers, forms half typed — is not shown in the next one. Only when another wallet
     /// opens: "Add wallet" then "Back to" the same one keeps it.
     fn follow_wallet_screens(&mut self, ctx: &egui::Context, snapshot: &Snapshot) {
-        // TECH-spend-flow: the wallet acts as another identity of its own (the same wallet):
+        // The wallet acts as another identity of its own (the same wallet):
         // a window asked for the last one is over; the core still finishes what it was asked.
         let identity = snapshot
             .wallet
@@ -808,15 +877,15 @@ impl App {
         if self.screens_wallet.replace(open.id.clone()).is_none() {
             return;
         }
-        // Another wallet's screens open at the top (BUG-102).
+        // Another wallet's screens open at the top.
         self.visits.forget();
         forget_screens!(self, crate::screen_state::Why::WalletSwitch);
         self.receive = Default::default();
-        // BUG-228: another wallet ends the reading of a phrase shown.
+        // Another wallet ends the reading of a phrase shown.
         self.settings.phrase_reading.off();
         self.settings.check_reading.off();
         screens::activity::forget(ctx);
-        // FEAT-0009 R-5: another wallet starts from «All».
+        // R-5: another wallet starts from «All».
         self.history = Default::default();
     }
 
@@ -844,7 +913,7 @@ impl App {
         }
     }
 
-    /// Opens Identity with the contest card of `identity`'s claim on `label` (FEAT-0021, every
+    /// Opens Identity with the contest card of `identity`'s claim on `label` (every
     /// entry: AC-T21). When another identity of the wallet claimed it, the wallet acts as that
     /// one first, and the card opens once the snapshot shows it.
     pub(crate) fn open_contest(&mut self, identity: &str, label: &str) {
@@ -866,7 +935,7 @@ impl App {
 
 /// Counts the visits of a place (a screen, a settings section): a new number each time the
 /// place shown changes, the same while it stays. A scroll area under that number opens at the
-/// top on every visit and keeps its place while the person stays (BUG-48).
+/// top on every visit and keeps its place while the person stays.
 pub(crate) struct Visits<T> {
     shown: Option<T>,
     n: u32,
@@ -907,7 +976,7 @@ fn demo_notes_in_language(s: &mut Snapshot) {
     }
 }
 
-/// BUG-169 r1 Should 1: the return to `place` is given up (Send left another way than back, or
+/// The return to `place` is given up (Send left another way than back, or
 /// a lock): what was left open there for it closes — a contact's profile on Contacts, an
 /// operation's card on History or Overview.
 fn give_up_return(
@@ -945,7 +1014,7 @@ fn wallet_still_busy(
 }
 
 /// "Switching…" with a spinner at the top of whatever is on screen, from the click on "Add
-/// wallet" or "Back to" until the core has answered (BUG-39 №15): its answer takes seconds.
+/// wallet" or "Back to" until the core has answered (№15): its answer takes seconds.
 fn wallet_busy_indicator(
     ui: &mut egui::Ui,
     p: &theme::Palette,
@@ -989,14 +1058,18 @@ fn wallet_busy_indicator(
 fn start_again(ctx: &egui::Context) {
     // 2026-11-22: through relaunch, so a test (a resync done in the demo) never starts the test
     // binary again beside the person's windows.
-    match crate::relaunch::start(std::env::args_os().skip(1).collect()) {
+    // A resync restarts locked. The one-time input has already been consumed.
+    let args = std::env::args_os()
+        .skip(1)
+        .filter(|arg| arg != "--qa-login");
+    match crate::relaunch::start(args.collect()) {
         Ok(_) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
         Err(e) => eprintln!("evolite did not start again: {e}"),
     }
 }
 
 impl App {
-    /// BUG-351 (В3, the class of BUG-266 for the paid forms): when the sync ends, a payment the
+    /// (В3, the class of for the paid forms): when the sync ends, a payment the
     /// core refused «wait for the sync to finish» (`CoreError::NotSynced`) while it ran is no
     /// longer said as if it held — in Send, the top-up, a new identity, a name and the pool's
     /// moves. Nothing is sent again (they are payments): the form is as before the press, and
@@ -1051,7 +1124,7 @@ impl App {
 
 impl eframe::App for App {
     /// egui keeps its zoom in the memory eframe saves: a `--zoom` run (dev-tools) would leave the
-    /// next ordinary run zoomed (screenshot-zoom r1). Its memory is not saved.
+    /// next ordinary run zoomed (screenshot-zoom). Its memory is not saved.
     fn persist_egui_memory(&self) -> bool {
         #[cfg(feature = "dev-tools")]
         if self.dev.zoomed {
@@ -1094,8 +1167,8 @@ impl eframe::App for App {
     }
 }
 
-/// What to tell the core of the «Advanced» mode, if anything (FEAT-0040…0046,
-/// BUG-252): only to an open wallet's core — locked, the core keeps it off and nothing is said;
+/// What to tell the core of the «Advanced» mode, if anything (…0046,
+/// Only to an open wallet's core — locked, the core keeps it off and nothing is said;
 /// open, what the app wants when the core has otherwise, once until that changes (`asked`).
 fn advanced_to_tell(
     allowed: bool,
@@ -1115,7 +1188,7 @@ fn advanced_to_tell(
 }
 
 /// A screen with no scroll area of its own, in one: its words below the window are reached by
-/// the wheel (BUG-277, the class of a page that does not scroll).
+/// the wheel (the class of a page that does not scroll).
 fn scrolled(ui: &mut egui::Ui, page: impl FnOnce(&mut egui::Ui)) {
     let out = egui::ScrollArea::vertical()
         .auto_shrink(false)
@@ -1127,7 +1200,7 @@ fn scrolled(ui: &mut egui::Ui, page: impl FnOnce(&mut egui::Ui)) {
 mod tests {
     use super::*;
 
-    /// BUG-252: locked, nothing is said and the core keeps it off; the unlock says it once; an
+    /// Locked, nothing is said and the core keeps it off; the unlock says it once; an
     /// answer that agrees ends it, and a lock after it says nothing again.
     #[test]
     fn the_switch_is_said_only_to_an_open_wallet() {
@@ -1163,7 +1236,7 @@ mod tests {
         assert!(!keys_gone(None, Locked));
     }
 
-    /// BUG-48: History scrolled down, then Identity → Identity's scroll area is a new one
+    /// History scrolled down, then Identity → Identity's scroll area is a new one
     /// (opens at the top); staying on a screen keeps it; coming back is a new visit again.
     #[test]
     fn every_visit_of_a_screen_scrolls_on_its_own() {
@@ -1182,7 +1255,7 @@ mod tests {
         assert_ne!(back, identity);
     }
 
-    /// BUG-48, end to end in egui: two places under different visits keep separate scroll
+    /// End to end in egui: two places under different visits keep separate scroll
     /// offsets, though the scroll areas themselves have no id of their own.
     #[test]
     fn a_scrolled_screen_does_not_scroll_the_next_one() {

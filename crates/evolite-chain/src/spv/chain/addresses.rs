@@ -1,4 +1,4 @@
-//! Paying from the wallet's Platform addresses (FEAT-0015): a transfer to a Platform address, a
+//! Paying from the wallet's Platform addresses: a transfer to a Platform address, a
 //! withdrawal to Core, a top-up of one of the wallet's identities. The inputs are the ones
 //! `evolite_api::address_plan` chose from balances proved just before (the architect,
 //! 2026-11-10); nothing is left to platform-wallet's own choice, and no change output is made:
@@ -44,7 +44,7 @@ pub(crate) async fn address_signer(
     address_signer_of(wallet, keys, ACCOUNT).await
 }
 
-/// [`address_signer`] of the DIP-17 payment account `account` (key class 0): FEAT-0048's
+/// [`address_signer`] of the DIP-17 payment account `account` (key class 0): the
 /// refusal account is 1.
 pub(crate) async fn address_signer_of(
     wallet: &PlatformWallet,
@@ -89,10 +89,90 @@ pub fn withdrawal_document_id(first: &PlatformAddress, nonce: u32, script: &[u8]
     .to_string(Encoding::Base58)
 }
 
+/// The identity withdrawal document is owned by the identity. Its nonce occupies eight bytes.
+pub fn identity_withdrawal_document_id(
+    owner: Identifier,
+    nonce: u64,
+    output_script: &[u8],
+) -> Identifier {
+    use dpp::data_contracts::withdrawals_contract;
+    use dpp::data_contracts::withdrawals_contract::v1::document_types::withdrawal;
+    let mut entropy = nonce.to_be_bytes().to_vec();
+    entropy.extend_from_slice(output_script);
+    dpp::document::Document::generate_document_id_v0(
+        &withdrawals_contract::ID,
+        &owner,
+        withdrawal::NAME,
+        &entropy,
+    )
+}
+
+fn checked_withdrawal_status(
+    doc: &dpp::document::Document,
+    owner: Identifier,
+    id: Identifier,
+    amount_credits: u64,
+    output_script: &[u8],
+) -> Result<crate::journal::WithdrawalStatus, String> {
+    use dpp::data_contracts::withdrawals_contract::v1::document_types::withdrawal;
+    use dpp::document::DocumentV0Getters;
+    use dpp::platform_value::btreemap_extensions::BTreeValueMapHelper;
+
+    let payment = crate::pool_payout::withdrawal_of(doc)
+        .ok_or_else(|| String::from("withdrawal document is missing payout data"))?;
+    if payment.owner != owner
+        || payment.id != id
+        || payment.script != output_script
+        || payment.amount != amount_credits
+    {
+        return Err(String::from(
+            "withdrawal document differs from the signed payout",
+        ));
+    }
+    let status: u64 = doc
+        .properties()
+        .get_integer(withdrawal::properties::STATUS)
+        .map_err(|e| e.to_string())?;
+    crate::journal::WithdrawalStatus::of(status)
+        .ok_or_else(|| String::from("unknown withdrawal status"))
+}
+
 impl Chain {
+    /// Fetch the payout status for the signed nonce and effective script. A terminal document
+    /// can be deleted, so absence alone cannot release an outstanding withdrawal for retry.
+    pub async fn identity_withdrawal_status(
+        &self,
+        owner: Identifier,
+        nonce: u64,
+        amount_credits: u64,
+        output_script: &[u8],
+    ) -> Result<Option<(crate::journal::WithdrawalStatus, u64)>, String> {
+        use dash_sdk::platform::{DocumentQuery, Fetch};
+        use dpp::data_contracts::withdrawals_contract::v1::document_types::withdrawal;
+        use dpp::document::Document;
+        use dpp::system_data_contracts::{SystemDataContract, load_system_data_contract};
+
+        self.ready()?;
+        let sdk = self.sdk().await?;
+        let contract = load_system_data_contract(SystemDataContract::Withdrawals, sdk.version())
+            .map_err(|e| e.to_string())?;
+        let id = identity_withdrawal_document_id(owner, nonce, output_script);
+        let query = DocumentQuery::new(contract, withdrawal::NAME)
+            .map_err(|e| e.to_string())?
+            .with_document_id(&id);
+        let (document, metadata) = Document::fetch_with_metadata(&sdk, query, None)
+            .await
+            .map_err(|e| e.to_string())?;
+        document
+            .map(|doc| {
+                checked_withdrawal_status(&doc, owner, id, amount_credits, output_script)
+                    .map(|status| (status, metadata.height))
+            })
+            .transpose()
+    }
+
     /// Each of the wallet's Platform addresses (bech32m) with its credits, in their own order,
-    /// as of the last sync: what the form plans with (a transfer leaves its recipient out,
-    /// BUG-141).
+    /// as of the last sync: what the form plans with (a transfer leaves its recipient out).
     pub async fn address_inputs(&self, wallet: &PlatformWallet) -> Vec<(String, u64)> {
         let mut found = wallet.platform().addresses_with_balances().await;
         found.sort_by_key(|(address, _)| *address);
@@ -102,7 +182,7 @@ impl Chain {
             .collect()
     }
 
-    /// Whether `address` is one of the wallet's own Core addresses, used or still to be (R-3).
+    /// Whether `address` is one of the wallet's own Core addresses, used or still to be.
     pub async fn owns_core_address(&self, wallet: &PlatformWallet, address: &Address) -> bool {
         wallet
             .state()
@@ -131,7 +211,7 @@ impl Chain {
 
     /// The same, proved now: what a payment plans with, so a stale sync gives neither a
     /// refusal nor another choice of addresses. What it proves goes into the wallet's own
-    /// balances too (BUG-141): a stale one there — the form planned 0.00287511 on a fresh copy
+    /// balances too: a stale one there — the form planned 0.00287511 on a fresh copy
     /// of the data, the proof said less — is corrected at once, so the tile, the snapshot and
     /// the form show what the core plans with, instead of «enough» on the form and «not
     /// enough» after the password.
@@ -269,13 +349,13 @@ impl Chain {
         })
     }
 
-    /// FEAT-0048: gives the open wallet the refusal account (DIP-17 account 1, key class 0)
+    /// Gives the open wallet the refusal account (DIP-17 account 1, key class 0)
     /// when it lacks it. The order is platform-wallet's for a DashPay account (contacts.rs):
     /// the registration goes to the store first, so a failed write changes nothing, and the
     /// next load has the account before any of its address or balance rows (the store refuses
     /// rows it cannot place). Then the account goes into the wallet and its managed info, then
     /// the address provider is rebuilt so the sync watches it. Nothing changes when the account
-    /// is there already; a wallet born before FEAT-0048 gets it at its next open
+    /// is there already; a wallet born before this account gets it at its next open
     /// ([`Self::open_wallet`]).
     pub async fn ensure_refusal_account(
         &self,
@@ -292,7 +372,7 @@ impl Chain {
         Ok(())
     }
 
-    /// FEAT-0048: where Platform returns the money when it refuses to create the identity at
+    /// Where Platform returns the money when it refuses to create the identity at
     /// DIP-9 slot `slot`: the refusal account's address at index `slot`. It comes from the
     /// account's own address pool, so it is the address the sync watches; a slot past the
     /// pool's end extends the pool (and the provider) to it. Account 0, the one «Receive»
@@ -341,7 +421,7 @@ impl Chain {
         PlatformAddress::try_from(address).map_err(|e| e.to_string())
     }
 
-    /// FEAT-0048 r1 Must 2: the credits on `address` now, read with proof (`0` when Platform
+    /// The credits on `address` now, read with proof (`0` when Platform
     /// holds none there). An `Err` when it could not be read: what starts from it waits.
     pub async fn address_credits_proved(&self, address: PlatformAddress) -> Result<u64, String> {
         use dash_sdk::platform::Fetch;
@@ -353,7 +433,7 @@ impl Chain {
         Ok(info.map_or(0, |info| info.balance))
     }
 
-    /// FEAT-0048: the credits on slot `slot`'s refusal address as of the last sync of the
+    /// The credits on slot `slot`'s refusal address as of the last sync of the
     /// wallet's Platform addresses (the refusal account is synced as account 0 is). `None`: the
     /// account or that address is not there.
     pub async fn refusal_credits(&self, wallet: &PlatformWallet, slot: u32) -> Option<u64> {
@@ -373,7 +453,7 @@ impl Chain {
         )
     }
 
-    /// FEAT-0048: [`Self::ensure_refusal_account`] at an open, before the client syncs the
+    /// [`Self::ensure_refusal_account`] at an open, before the client syncs the
     /// wallet's Platform addresses. The keys are made only when the account is missing (once
     /// per wallet: the store keeps it after). A failure does not stop the open: the account is
     /// tried again when a refusal address is asked for.
@@ -396,7 +476,7 @@ impl Chain {
         }
     }
 
-    /// FEAT-0048: stores the refusal account's registration, then puts the account into both
+    /// Stores the refusal account's registration, then puts the account into both
     /// halves of the open wallet the way key-wallet builds them at birth: the account (its xpub
     /// from `keys`) into the wallet's accounts, its address pool into the managed info.
     /// platform-wallet has no call for a Platform payment account. Whether it added anything.
@@ -488,7 +568,7 @@ impl Chain {
     }
 }
 
-/// FEAT-0048: the Platform account a refused private identity creation pays back to (the
+/// The Platform account a refused private identity creation pays back to (the
 /// architect: account 1, key class 0, index = the identity's slot). «Receive» shows account 0
 /// only, so these addresses are never handed out for receiving.
 pub(crate) const REFUSAL_ACCOUNT: u32 = 1;
@@ -571,11 +651,11 @@ pub(super) mod tests {
     use evolite_api::address_plan as plan;
 
     /// The plan's fees are never below the protocol's minimums at every version evolite may
-    /// meet (dpp's own estimates); since QA pass 21 they are above them, as Platform meters
-    /// more (AC-T3). The limits are the version tables'.
+    /// meet (dpp's own estimates); since they are above them, as Platform meters
+    /// more. The limits are the version tables'.
     #[test]
     fn the_plans_fees_and_limits_are_the_protocols() {
-        // PV15: at each network's protocol (mainnet 14, testnet 15), not only this build's newest.
+        // At each network's protocol (mainnet 14, testnet 15), not only this build's newest.
         for network in [evolite_api::Network::Mainnet, evolite_api::Network::Testnet] {
             plans_fees_and_limits_at(crate::network::version_known(network));
         }
@@ -643,6 +723,51 @@ pub(super) mod tests {
         let (outputs, strategy) = transfer_outputs(&inputs, payer_at, to);
         assert_eq!((outputs.len(), outputs[&to]), (1, 120_000_000));
         assert_eq!(strategy, vec![AddressFundsFeeStrategyStep::ReduceOutput(0)]);
+    }
+
+    #[test]
+    fn identity_withdrawal_document_id_matches_drive() {
+        let owner = Identifier::new([7; 32]);
+        let expected = Identifier::new([
+            109, 98, 191, 38, 72, 180, 86, 150, 139, 148, 219, 20, 123, 207, 99, 59, 238, 211, 206,
+            169, 241, 139, 189, 6, 65, 174, 245, 192, 27, 228, 192, 160,
+        ]);
+        assert_eq!(
+            identity_withdrawal_document_id(owner, 259, &[0x76, 0xa9]),
+            expected
+        );
+    }
+
+    #[test]
+    fn identity_withdrawal_status_requires_the_same_payout() {
+        use dpp::document::{Document, DocumentV0};
+        use dpp::platform_value::Value;
+        let owner = Identifier::new([7; 32]);
+        let script = vec![0x76, 0xa9];
+        let id = identity_withdrawal_document_id(owner, 259, &script);
+        let document = |status| {
+            Document::V0(DocumentV0 {
+                id,
+                owner_id: owner,
+                properties: [
+                    ("amount".into(), Value::U64(2_000_000)),
+                    ("outputScript".into(), Value::Bytes(script.clone())),
+                    ("status".into(), Value::U8(status)),
+                ]
+                .into(),
+                ..Default::default()
+            })
+        };
+        let proved = document(3);
+        assert_eq!(
+            checked_withdrawal_status(&proved, owner, id, 2_000_000, &script),
+            Ok(crate::journal::WithdrawalStatus::Complete)
+        );
+        assert!(checked_withdrawal_status(&proved, id, id, 2_000_000, &script).is_err());
+        assert!(checked_withdrawal_status(&proved, owner, owner, 2_000_000, &script).is_err());
+        assert!(checked_withdrawal_status(&proved, owner, id, 2_001_000, &script).is_err());
+        assert!(checked_withdrawal_status(&proved, owner, id, 2_000_000, &[0x51]).is_err());
+        assert!(checked_withdrawal_status(&document(6), owner, id, 2_000_000, &script).is_err());
     }
 
     /// The document id is Drive's: the contract's owner, the first input's nonce and address,
@@ -732,7 +857,7 @@ pub(super) mod tests {
         )
     }
 
-    /// FEAT-0048: the refusal account is stored with the wallet: after a restart the store
+    /// The refusal account is stored with the wallet: after a restart the store
     /// loads (it refuses rows it cannot place) with the account in it, and a second ensure
     /// changes nothing.
     #[tokio::test(flavor = "multi_thread")]
@@ -766,7 +891,7 @@ pub(super) mod tests {
         again.stop().await;
     }
 
-    /// FEAT-0048: credits on a refusal address are there after a restart, before any sync. The
+    /// Credits on a refusal address are there after a restart, before any sync. The
     /// balance goes in as the address sync writes one (a `PlatformAddressChangeSet` row through
     /// the wallet's store); the load gives it back to account 1.
     #[tokio::test(flavor = "multi_thread")]
@@ -834,7 +959,7 @@ pub(super) mod tests {
         again.stop().await;
     }
 
-    /// FEAT-0048: each slot has its own refusal address, none is the one «Receive» shows, and
+    /// Each slot has its own refusal address, none is the one «Receive» shows, and
     /// asking for them leaves account 0 as it was. The address is the DIP-17 one
     /// (m/9'/1'/17'/1'/0'/slot), also past the pool's first 20.
     #[tokio::test(flavor = "multi_thread")]
@@ -859,7 +984,7 @@ pub(super) mod tests {
         chain.stop().await;
     }
 
-    /// FEAT-0048: a restore in a new folder has the refusal account as soon as the wallet is
+    /// A restore in a new folder has the refusal account as soon as the wallet is
     /// open (no sync runs on the store alone), with the same addresses.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_restored_wallet_has_the_refusal_account_before_any_sync() {

@@ -1,4 +1,4 @@
-//! FEAT-0012: an operation's tax category in its card (`card/tax-category`, the designer's
+//! An operation's tax category in its card (`card/tax-category`, the designer's
 //! frames 01–03) and the window that explains it (`dialog/tax-explainer`, frame 04).
 //!
 //! The row shows the pair the operation's direction allows — «Expense | Transfer out» for
@@ -342,7 +342,7 @@ pub fn explainer(ui: &mut Ui, a: &mut Assets) {
     let closed = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
             match part {
-                // Not a dialog with a summary (BUG-249): never asked.
+                // Not a dialog with a summary: never asked.
                 Part::Summary => false,
                 Part::Middle => {
                     ui.spacing_mut().item_spacing.y = 12.0;

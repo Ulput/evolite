@@ -1,4 +1,4 @@
-//! FEAT-0038 W10 (UC-13) on the demo core: the Collection's card of one copy — «Orange pin»,
+//! W10 (UC-13) on the demo core: the Collection's card of one copy — «Orange pin»,
 //! bought, no. 1 for sale at 0.5 DASH — offers the Workshop's series windows on that copy:
 //! «Give…», «Change the price…», «Take off sale…», or «Sell…» once it is not for sale (AC-A11).
 
@@ -94,7 +94,7 @@ fn the_one_copys_price_is_changed() {
     assert!(has_words(&kit, "for sale · 0.7500 DASH"));
 }
 
-/// BUG-318 (BUG-186's rule for every summary), the one copy's window from the Collection: the
+/// ('S rule for every summary), the one copy's window from the Collection: the
 /// price change is signed with «Credits: now › at least …»; the write runs and the credits drop
 /// meanwhile (a balance pass reads the identity charged) — the line stays what it was signed
 /// with until the core answers. Mutant: `series_dialog`'s `held_credits` the live credits → the

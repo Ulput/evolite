@@ -23,7 +23,7 @@ unsafe impl Send for Job {}
 impl Job {
     /// A new job capped at `memory` bytes, for a worker to be created in it
     /// (`PROC_THREAD_ATTRIBUTE_JOB_LIST`): never a moment when the worker exists outside it
-    /// (BUG-168, the worker left suspended when the wallet ended before putting it in).
+    /// (the worker left suspended when the wallet ended before putting it in).
     pub(crate) fn new(memory: usize) -> io::Result<Self> {
         // SAFETY: plain Win32 calls on a handle this function creates and owns; the structures
         // are zero-initialised (valid for these PODs) and passed with their exact sizes.
@@ -82,7 +82,7 @@ impl Job {
         self.0
     }
 
-    /// Whether `process` is in this job (BUG-168).
+    /// Whether `process` is in this job.
     pub(crate) fn holds(&self, process: HANDLE) -> bool {
         let mut result = 0;
         // SAFETY: two open handles and an out pointer.

@@ -86,7 +86,7 @@ pub fn numbered_step_at(
 }
 
 /// [`numbered_step_at`] with `below` drawn under the detail, in the step's column: an address in
-/// the monospace font, whose «x» between digits Inter would draw as «×» (FEAT-0015 stage 2,
+/// the monospace font, whose «x» between digits Inter would draw as «×» (stage 2,
 /// the designer).
 pub fn numbered_step_then(
     ui: &mut Ui,

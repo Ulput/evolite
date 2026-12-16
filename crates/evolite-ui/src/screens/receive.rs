@@ -86,13 +86,13 @@ fn targets(w: &Wallet, network: Network) -> Vec<Target> {
 pub struct ReceiveForm {
     pub target: usize,
     pub amount: String,
-    /// «Request an amount» in the currency of «Fiat rate» (FEAT-0008, UC-2): the unit is
+    /// «Request an amount» in the currency of «Fiat rate» (UC-2): the unit is
     /// kept for the session; the text typed in it.
     pub in_currency: bool,
     pub fiat: String,
-    /// FEAT-0057 П6: «A label for the request», the link's `label` (R-6.1); not kept (UC-6.3).
+    /// П6: «A label for the request», the link's `label` (R-6.1); not kept (UC-6.3).
     pub label: String,
-    /// «Earlier addresses» show what is left on each, from the wallet's coins (BUG-201): the
+    /// «Earlier addresses» show what is left on each, from the wallet's coins: the
     /// answer to Receive's last `ListCoins`, none until it comes.
     pub coins: Option<Vec<Coin>>,
     coins_ask: u64,
@@ -101,13 +101,13 @@ pub struct ReceiveForm {
     /// What the coins were last asked for: the history's length, the Core balance, whether it
     /// is checked in this sync, the address shown.
     coins_for: Option<CoinsFor>,
-    /// FEAT-0053 UC-2: the whole list of «Earlier addresses», open over the screen.
+    /// UC-2: the whole list of «Earlier addresses», open over the screen.
     pub earlier: Option<EarlierList>,
-    /// `--screen receive-earlier` (FEAT-0053 step 0): the screen held at its end, the tile and
+    /// `--screen receive-earlier` (step 0): the screen held at its end, the tile and
     /// «Show all (n)» in the window, as `about-end` holds Settings: the offset of the end, from
     /// the last frame's sizes.
     pub scroll_to_end: Option<f32>,
-    /// FEAT-0053: the earlier addresses worked out once a snapshot, not each frame (the tile
+    /// The earlier addresses worked out once a snapshot, not each frame (the tile
     /// and the whole list read the same).
     snapshot: u64,
     past: Option<(PastKey, std::rc::Rc<[PastAddress]>)>,
@@ -126,7 +126,7 @@ struct PastKey {
     current: String,
 }
 
-/// FEAT-0053 UC-2, UC-3: the whole list — what is typed in its search and how many rows show.
+/// UC-2, UC-3: the whole list — what is typed in its search and how many rows show.
 #[derive(Debug, PartialEq)]
 pub struct EarlierList {
     pub search: String,
@@ -191,13 +191,13 @@ impl ReceiveForm {
     }
 
     /// The person left the screen (App calls it): coming back, "Request an amount" starts
-    /// empty — what was typed (a mistake too) does not wait there (BUG-39 №10).
+    /// empty — what was typed (a mistake too) does not wait there (№10).
     pub fn leave(&mut self) {
         self.amount.clear();
         self.fiat.clear();
         self.earlier = None;
         self.scroll_to_end = None;
-        // FEAT-0057 П6 (UC-6.3): the label goes with the amount.
+        // П6 (UC-6.3): the label goes with the amount.
         self.label.clear();
     }
 
@@ -255,7 +255,7 @@ fn copy_id(what: &str) -> egui::Id {
 }
 
 /// BIP21: `dash:<address>?amount=0.25&label=…`, the amount with a dot and without trailing
-/// zeros; the label (FEAT-0057 П6, R-6.1) as a link reads it back ([`payment_uri::clean_note`]),
+/// zeros; the label (П6, R-6.1) as a link reads it back ([`payment_uri::clean_note`]),
 /// percent-encoded; blank — no parameter.
 pub fn payment_uri(address: &str, duffs: Option<i64>, label: &str) -> String {
     let mut query = Vec::new();
@@ -282,7 +282,7 @@ pub fn payment_uri(address: &str, duffs: Option<i64>, label: &str) -> String {
     }
 }
 
-/// FEAT-0057 П6: «A label for the request (optional)» with its count, the example inside and,
+/// П6: «A label for the request (optional)» with its count, the example inside and,
 /// under it, who sees it (R-6.3: the example goes when typing, the warning stays).
 fn label_field(ui: &mut Ui, p: &crate::theme::Palette, label: &mut String) {
     ui.vertical(|ui| {
@@ -313,7 +313,7 @@ fn label_field(ui: &mut Ui, p: &crate::theme::Palette, label: &mut String) {
         // R-6.2: what cannot be in a label is not typed into it.
         let typed = crate::payment_uri::label_typed(label);
         if typed != *label {
-            // r1 (the architect): the cursor stays after what was typed — moved back by what
+            // (The architect): the cursor stays after what was typed — moved back by what
             // was dropped before it (a bidi mark in a paste), not left where it was.
             let id = ui.make_persistent_id("receive-label");
             if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), id)
@@ -429,8 +429,8 @@ pub fn receive(
     }
     ui.spacing_mut().item_spacing.y = 24.0;
     page_header(ui, a, tr!("Receive"), None, |_, _| {});
-    // Its own scroll, as the other screens have (BUG-48): «Earlier addresses» goes on under
-    // the bottom edge at 1024×768 (BUG-72).
+    // Its own scroll, as the other screens have: «Earlier addresses» goes on under
+    // the bottom edge at 1024×768.
     let mut scroll = egui::ScrollArea::vertical().auto_shrink(false);
     if let Some(end) = form.scroll_to_end {
         scroll = scroll.vertical_scroll_offset(end);
@@ -444,7 +444,7 @@ pub fn receive(
         let amount = form.requested(rate.as_ref());
         let uri = payment_uri(&t.value, amount, &form.label);
         // No address yet (the keys are being read): no QR and nothing to copy — a QR without
-        // its address says nothing of what it holds (BUG-74 №1).
+        // its address says nothing of what it holds (№1).
         let ready = !t.value.trim().is_empty();
         let qr_payload = if t.uri {
             uri.as_str()
@@ -530,7 +530,7 @@ fn address_column(
     ui.set_width(ui.available_width());
     ui.spacing_mut().item_spacing.y = 16.0;
     // Its letters, not the air of the font's ascent above them, start at the
-    // QR's top edge (FEAT-0034 item 4).
+    // QR's top edge (item 4).
     let label = egui::WidgetText::from(txt(&t.label, 13.0, Weight::Medium, p.muted)).into_galley(
         ui,
         Some(egui::TextWrapMode::Wrap),
@@ -670,7 +670,7 @@ fn earlier_addresses(
     };
     if !past.is_empty() {
         let now = cx.now;
-        // Not checked in this sync: the coins may have moved since (BUG-77).
+        // Not checked in this sync: the coins may have moved since.
         let checked = cx.wallet().balances.core_as_of.is_none();
         let coins = form.coins.as_deref();
         let width = ui.available_width();
@@ -680,13 +680,13 @@ fn earlier_addresses(
             a,
             width,
             (tr!("Earlier addresses"), tr!("still receive payments")),
-            // The app's one «Hide amounts», as an icon (FEAT-0007).
+            // The app's one «Hide amounts», as an icon.
             |ui, a| {
                 crate::components::amount_toggle(ui, a, true);
             },
             |ui, a| {
                 // 1 px less than the card's 10: the first row keeps 6 px from the eye's
-                // hover (designer's r1).
+                // hover (designer's).
                 ui.add_space(-1.0);
                 for old in past.iter().take(PAST_SHOWN) {
                     past_row(ui, a, old, coins, checked, now);
@@ -707,8 +707,8 @@ fn earlier_addresses(
 }
 
 /// One earlier address in a list: the address (whole when the line has room, else shortened in
-/// its middle — FEAT-0051 R-5, whole under the pointer and in its name), its payments and when
-/// the last came, what is left on it (BUG-201). A click copies it (UC-4).
+/// its middle — R-5, whole under the pointer and in its name), its payments and when
+/// the last came, what is left on it. A click copies it (UC-4).
 fn past_row(
     ui: &mut Ui,
     a: &mut Assets,
@@ -784,14 +784,14 @@ pub(crate) fn searched<'a>(past: &'a [PastAddress], key: &str) -> Vec<&'a PastAd
         .collect()
 }
 
-/// FEAT-0053 UC-2…UC-4, the approved mockup (2026-11-28): «Earlier addresses» whole, a window of
+/// UC-2…UC-4, the approved mockup (2026-11-28): «Earlier addresses» whole, a window of
 /// 536 over the screen. Its header says how many, newest first (one line at a low window); the
 /// search by any part of the address is pinned under it, the rows scroll under the search, 20
 /// at a time with «Show more» at their end; the footer pinned: «Shown X of N» and «Close». A
 /// search that keeps none: «No address matches» and where it looks.
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 fn earlier_window(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ReceiveForm, t: &Target) {
     if form.earlier.is_none() {
@@ -971,7 +971,7 @@ const PAST_SHOWN: usize = 5;
 
 pub(crate) use evolite_api::receive::{PastAddress, past_addresses};
 
-/// What is left on an earlier address (BUG-201): its unspent coins, not all it ever received.
+/// What is left on an earlier address: its unspent coins, not all it ever received.
 /// `None` while the wallet's coins are not listed yet; 0 for an address with none left, which
 /// still receives.
 pub(crate) fn left_on(address: &str, coins: Option<&[Coin]>) -> Option<Duffs> {
@@ -985,7 +985,7 @@ pub(crate) fn left_on(address: &str, coins: Option<&[Coin]>) -> Option<Duffs> {
 }
 
 /// How far below a galley's top its highest letter starts: the font's ascent leaves a few
-/// points of air above the letters, which a top edge next to them shows (FEAT-0034 item 4).
+/// points of air above the letters, which a top edge next to them shows (item 4).
 pub(crate) fn ink_top(galley: &egui::Galley) -> f32 {
     galley
         .rows
@@ -1015,7 +1015,7 @@ fn note_qr_rect(ui: &Ui, rect: Rect) {
     let _ = (ui, rect);
 }
 
-/// Where the QR card stands while there is no address yet: the same size, empty (BUG-74 №1).
+/// Where the QR card stands while there is no address yet: the same size, empty (№1).
 pub(crate) fn qr_waiting(ui: &mut Ui, p: &crate::theme::Palette) {
     let side = 261.0 + 40.0;
     let (rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
@@ -1031,7 +1031,7 @@ pub(crate) fn qr_waiting(ui: &mut Ui, p: &crate::theme::Palette) {
 
 /// QR card: always dark modules on white with a quiet zone, in both themes, so any camera
 /// reads it. 261 px of code inside 20 px of white padding, radius 16.
-/// BUG-249 (A9): the smallest side of a QR code, in points: what a low window leaves it, and
+/// (A9): the smallest side of a QR code, in points: what a low window leaves it, and
 /// still read by our own scanner (`qr_least_side_still_reads`).
 pub(crate) const QR_LEAST: f32 = 120.0;
 /// Its side in a window tall enough.
@@ -1043,10 +1043,10 @@ pub(crate) fn qr_side(height: f32) -> f32 {
     (height - 300.0).clamp(QR_LEAST, QR_MOST)
 }
 
-/// FEAT-0057 П6: the code's quiet zone, in modules each side (the designer, 2026-11-27).
+/// П6: the code's quiet zone, in modules each side (the designer, 2026-11-27).
 const QUIET: usize = 4;
 
-/// FEAT-0057 П6: the fewest physical pixels a module is drawn with — at one a camera (and our
+/// П6: the fewest physical pixels a module is drawn with — at one a camera (and our
 /// own scanner) loses the code.
 const MODULE_LEAST_PX: f32 = 2.0;
 
@@ -1060,7 +1060,7 @@ pub(crate) fn qr_side_for(height: f32, modules: usize, ppp: f32) -> f32 {
 
 pub(crate) fn qr_card(ui: &mut Ui, p: &crate::theme::Palette, payload: &str) {
     let code = qrcode::QrCode::with_error_correction_level(payload, qrcode::EcLevel::M).ok();
-    // FEAT-0057 П6 (the designer): a quiet zone of four modules each side — without it a
+    // П6 (the designer): a quiet zone of four modules each side — without it a
     // scanner may not find the code's edges.
     let quiet = QUIET;
     let ppp = ui.ctx().pixels_per_point();
@@ -1108,7 +1108,7 @@ pub(crate) fn qr_card(ui: &mut Ui, p: &crate::theme::Palette, payload: &str) {
 #[cfg(test)]
 mod tests {
 
-    /// BUG-249 (A9, the architect's condition 6): the code at its smallest side, laid out as
+    /// (A9, the architect's condition 6): the code at its smallest side, laid out as
     /// `qr_card` lays it out on a plain screen (whole pixels per module, a quiet zone of four),
     /// still reads with our own scanner — a long «My QR» link included.
     #[test]
@@ -1117,7 +1117,7 @@ mod tests {
             "yMrDQWqicXKL8xdJg23oYVVqKNtm5AwvXQ",
             "alice-in-the-long-name",
         );
-        // FEAT-0057 П6: the longest request — an amount and a label of 60 four-byte characters,
+        // П6: the longest request — an amount and a label of 60 four-byte characters,
         // and of 60 Cyrillic ones.
         let emoji = super::payment_uri(
             "yMrDQWqicXKL8xdJg23oYVVqKNtm5AwvXQ",
@@ -1139,7 +1139,7 @@ mod tests {
                 qrcode::QrCode::with_error_correction_level(payload, qrcode::EcLevel::M).unwrap();
             let n = code.width();
             let quiet = super::QUIET;
-            // FEAT-0057 П6: the side `qr_card` takes in the lowest window, at a pixel a point —
+            // П6: the side `qr_card` takes in the lowest window, at a pixel a point —
             // larger than QR_LEAST for a dense code, so a module is never under two pixels.
             let side = super::qr_side_for(300.0, n + 2 * quiet, 1.0);
             let module = (side / (n + 2 * quiet) as f32).floor().max(1.0) as u32;
@@ -1198,7 +1198,7 @@ mod tests {
     };
     use evolite_api::{Activity, ActivityKind, Chain, Proof};
 
-    /// FEAT-0008 AC-T10: 25 USD at 30.78 ask for 0.81221572 DASH; the link carries DASH only.
+    /// AC-T10: 25 USD at 30.78 ask for 0.81221572 DASH; the link carries DASH only.
     #[test]
     fn a_request_in_the_currency_links_the_dash_it_buys() {
         crate::format::set_display(crate::format::Display {
@@ -1240,7 +1240,7 @@ mod tests {
         assert_eq!(payment_uri("yX", Some(1), ""), "dash:yX?amount=0.00000001");
     }
 
-    /// FEAT-0053 (review r1): the earlier addresses are worked out once a snapshot — the same
+    /// (Review): the earlier addresses are worked out once a snapshot — the same
     /// list each frame; again for a new snapshot, for lines changed under the same one and for
     /// another address shown. Mutants: worked out each frame, or never again — red.
     #[test]
@@ -1347,7 +1347,7 @@ mod tests {
         );
     }
 
-    /// BUG-33: 0.001 sent to our own address A — A is an earlier address with that payment.
+    /// 0.001 Sent to our own address A — A is an earlier address with that payment.
     #[test]
     fn an_address_paid_from_the_wallet_itself_is_an_earlier_address() {
         let history = [Activity {
@@ -1389,7 +1389,7 @@ mod tests {
         assert!(past_addresses(&[pool], "yNow").is_empty());
     }
 
-    /// BUG-201: an earlier address shows what is left on it, not all it received. Two payments
+    /// An earlier address shows what is left on it, not all it received. Two payments
     /// came to yA (0.001 and 0.0005), the first was spent: 0.0005 is left. yB has nothing left
     /// and still says 0: it still receives. Before the coins are listed nothing is said.
     #[test]
@@ -1410,7 +1410,7 @@ mod tests {
         assert_eq!(left_on("yA", None), None, "the coins not listed yet");
     }
 
-    /// FEAT-0053 R-1: an address of the CoinJoin account is never an earlier address — not even
+    /// R-1: an address of the CoinJoin account is never an earlier address — not even
     /// when another line to it says nothing (one line marking it is enough). Mutant: the mark
     /// not read → red.
     #[test]
@@ -1452,7 +1452,7 @@ mod tests {
         assert_eq!(listed, ["yOld", "yCore"]);
     }
 
-    /// FEAT-0053 UC-3, R-5: a search keeps the addresses with its letters and digits anywhere in
+    /// UC-3, R-5: a search keeps the addresses with its letters and digits anywhere in
     /// them, the case aside, spaces at its ends dropped; an empty one keeps all, newest first.
     /// Mutants: the case kept, or only the start matched → red.
     #[test]

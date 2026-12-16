@@ -1,5 +1,5 @@
-//! TECH-bug-prevention (г), TEAM.md §8d-3 (a hard case: the sync ends after the form opened),
-//! the class of BUG-266 for the paid forms. A payment the core refused with «wait for the sync to
+//! (Г), TEAM.md §8d-3 (a hard case: the sync ends after the form opened),
+//! the class of for the paid forms. A payment the core refused with «wait for the sync to
 //! finish» (`CoreError::NotSynced`) while the wallet was syncing is not sent again by itself — it
 //! is a payment — but once the sync ends the refusal is not left on screen as if it still held:
 //! its words go, and the form is as before the press (pressing again sends).
@@ -8,7 +8,7 @@ use super::*;
 use evolite_api::{CoreError, SyncStage};
 
 /// The snapshot's sync at `stage`, set again every frame through [`draw_edited`]: a demo
-/// snapshot coming meanwhile would take it back (TECH-kittest-snapshot-guard).
+/// snapshot coming meanwhile would take it back.
 fn at_stage(stage: SyncStage) -> impl Fn(&mut App) {
     move |app| {
         if let Some(s) = app.snapshot.as_mut() {
@@ -94,7 +94,7 @@ fn add_name_forgets_not_synced_once_synced() {
     );
 }
 
-/// BUG-351 r1 Should: a window that shows its answer from its flow (here the Platform address's
+/// Should: a window that shows its answer from its flow (here the Platform address's
 /// top-up on the Overview) — the flow lets go of it.
 #[test]
 fn fund_address_forgets_not_synced_once_synced() {
@@ -113,7 +113,7 @@ fn fund_address_forgets_not_synced_once_synced() {
     );
 }
 
-/// BUG-351 r1 Should: a contact request (DashPay), whose window keeps the answer out of its flow.
+/// Should: a contact request (DashPay), whose window keeps the answer out of its flow.
 #[test]
 fn a_contact_request_forgets_not_synced_once_synced() {
     refused_then_synced(

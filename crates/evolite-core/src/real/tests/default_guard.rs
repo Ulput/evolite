@@ -1,4 +1,4 @@
-//! TECH-bug-prevention (а), TEAM.md §8d-4: in the core's and the chain's own code a read that
+//! TEAM.md §8d-4: in the core's and the chain's own code a read that
 //! failed is never quietly taken as zero or empty. Every `.unwrap_or(0)`, `.unwrap_or(0.0)` and
 //! `.unwrap_or_default()` outside tests carries `// default-ok: <why>` on its line or the line
 //! above: a reason a default is right there (a count shown, a list that is honestly empty, a
@@ -36,7 +36,7 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
 
 /// The lines of `text` with its test modules (`#[cfg(test)]` followed by a `mod`, up to the
 /// brace that closes it) blanked: the file's own code, each line where it was. A test module in
-/// the middle of a file hides only itself (review r1: one at line 44 of `snapshot.rs` hid the
+/// the middle of a file hides only itself (review: one at line 44 of `snapshot.rs` hid the
 /// two thousand lines after it).
 fn own_code(text: &str) -> Vec<&str> {
     let mut lines: Vec<&str> = text.lines().collect();

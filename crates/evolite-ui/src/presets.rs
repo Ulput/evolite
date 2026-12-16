@@ -31,6 +31,7 @@ impl Startup {
 use evolite_core::scenario::{Pause, PoolState, Scenario, Stall, State, TokenState};
 
 pub struct Preset {
+    pub training_reply: Option<evolite_api::TrainingReply>,
     pub data: Option<Scenario>,
     pub name: &'static str,
     pub screen: Screen,
@@ -41,14 +42,16 @@ pub struct Preset {
 }
 
 macro_rules! presets {
-    ($($frame:ident $name:literal, $about:literal => $screen:expr $(; $open:expr)? $(=> $data:tt)?,)*) => {
+    ($($frame:ident $name:literal, $about:literal => $screen:expr $(; $open:expr)? $(=> $data:tt)?,)*
+     @training $($training:ident $entry:literal, $description:literal => $reply:ident,)*) => {
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-        pub enum Open { $($frame,)* }
+        pub enum Open { $($frame,)* $($training,)* }
 
-        pub const PRESETS: &[Preset] = &[$(Preset { name: $name, screen: $screen, open: Open::$frame, lang: None, about: $about, startup: presets!(@open $($open)?), data: presets!(@data $($data)?) },)*];
+        pub const PRESETS: &[Preset] = &[$(Preset { training_reply: None, name: $name, screen: $screen, open: Open::$frame, lang: None, about: $about, startup: presets!(@open $($open)?), data: presets!(@data $($data)?) },)*
+            $(Preset { training_reply: Some(evolite_api::TrainingReply::$reply), name: $entry, screen: Screen::Send, open: Open::$training, lang: None, about: $description, startup: Startup::Screen, data: None },)*];
 
         #[cfg(test)]
-        pub const NAMES: &[&str] = &[$($name,)*];
+        pub const STATIC_NAMES: &[&str] = &[$($name,)*];
     };
     (@data) => { None };
     (@data [$($state:expr),+]) => { Some(Scenario { state: &[$($state),+], stall: None, frozen_now: None }) };
@@ -395,6 +398,38 @@ presets! {
     Masternodes "masternodes", "Working, PoSe-banned and voting-only nodes" => Screen::Masternodes => [State::Masternodes { statuses: false }],
     SharedExit "masternode-share", "Shared masternode exit review" => Screen::Masternodes => [State::SharedExit],
     MasternodesStatuses "masternodes-statuses", "Pending, revoked, retired and unknown nodes" => Screen::Masternodes => [State::Masternodes { statuses: true }],
+    MasternodeRewards "masternode-rewards", "EvoNode with a payout key and reward credits" => Screen::Masternodes => [State::MasternodeRewards],
+    MasternodeActions "masternode-actions", "Node actions menu" => Screen::Masternodes => [State::Masternodes { statuses: false }],
+    MasternodeUpdate "masternode-update", "Keys and payout choice for a node" => Screen::Masternodes => [State::Masternodes { statuses: false }],
+    MasternodeUpdateKeys "masternode-update-keys", "Change operator and voting keys" => Screen::Masternodes => [State::Masternodes { statuses: false }],
+    MasternodeUpdatePayout "masternode-update-payout", "Change payout address" => Screen::Masternodes => [State::Masternodes { statuses: false }],
+    MasternodeUpdateExplain "masternode-update-explain", "Service update or revoke explanation" => Screen::Masternodes => [State::Masternodes { statuses: false }],
+    MasternodeUpdateUnverified "masternode-update-unverified", "Node could not be confirmed" => Screen::Masternodes => [State::Masternodes { statuses: false }],
+    MasternodeRegister "masternode-register", "Create a masternode: node type" => Screen::Masternodes => [State::Masternodes { statuses: false }],
+    MasternodeRegisterEvonode "masternode-register-evonode", "Create a masternode: EvoNode chosen" => Screen::Masternodes => [State::Masternodes { statuses: false }],
+    MasternodeRegisterMethod "masternode-register-method", "Registration: collateral methods" => Screen::Masternodes => [State::Masternodes { statuses: false }, State::CollateralCoins],
+    MasternodeRegisterEvonodeMethod "masternode-register-evonode-method", "EvoNode registration with no 4 000 DASH receipt" => Screen::Masternodes => [State::Masternodes { statuses: false }],
+    MasternodeRegisterExisting "masternode-register-existing", "Registration: select an existing collateral" => Screen::Masternodes => [State::Masternodes { statuses: false }, State::CollateralCoins],
+    MasternodeRegisterNoCollateral "masternode-register-no-collateral", "Registration: no free 1 000 DASH receipt" => Screen::Masternodes => [State::Masternodes { statuses: false }],
+    MasternodeRegisterTransfer "masternode-register-transfer", "Registration: transfer collateral to my address" => Screen::Masternodes => [State::Masternodes { statuses: false }],
+    MasternodeRegisterInternal "masternode-register-internal", "Registration: include collateral in registration" => Screen::Masternodes => [State::Masternodes { statuses: false }],
+    MasternodeRegisterSelected "masternode-register-selected", "Registration: collateral selected, server setup next" => Screen::Masternodes => [State::Masternodes { statuses: false }, State::CollateralCoins],
+    MasternodeRewardsWithdraw "masternode-rewards-withdraw", "Withdraw rewards: amount and receiving address" => Screen::Masternodes => [State::MasternodeRewards],
+    MasternodeRewardsConfirm "masternode-rewards-confirm", "Withdraw rewards: confirm the payout" => Screen::Masternodes => [State::MasternodeRewards],
+    MasternodeRewardsChecking "masternode-rewards-checking", "Withdraw rewards: outcome still unknown" => Screen::Masternodes => [State::MasternodeRewards],
+    MasternodeRewardsQueued "masternode-rewards-queued", "Withdraw rewards: waiting for Platform" => Screen::Masternodes => [State::MasternodeRewards],
+    MasternodeRewardsRetrying "masternode-rewards-retrying", "Withdraw rewards: Platform retries the payout" => Screen::Masternodes => [State::MasternodeRewards],
+    MasternodeRewardsPaid "masternode-rewards-paid", "Withdraw rewards: paid out" => Screen::Masternodes => [State::MasternodeRewards],
+    MasternodeRewardsFailed "masternode-rewards-failed", "Withdraw rewards: not paid out" => Screen::Masternodes => [State::MasternodeRewards],
+    MasternodeRewardsMissingKey "masternode-rewards-missing-key", "EvoNode without a verified payout key" => Screen::Masternodes => [State::MasternodeRewardsMissingKey],
+
+    @training
+    SendCredits "send-credits", "Pay from identity credits" => Delivered,
+    SendCreditsInvalid "send-credits-invalid", "Credit transfer with an invalid block signature" => InvalidProof,
+    SendCoreUnknown "send-core-unknown", "Core transfer without peer relay confirmation" => Lost,
+    SendCreditsUnknown "send-credits-unknown", "Credit transfer without a network answer" => Lost,
+    SendMany "send-many", "Core transfer to two recipients" => Delivered,
+    SendManyUnknown "send-many-unknown", "Core transfer to two recipients without peer relay confirmation" => Lost,
 }
 
 pub fn named(name: &str) -> Option<&'static Preset> {

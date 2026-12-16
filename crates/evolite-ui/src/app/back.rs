@@ -1,4 +1,4 @@
-//! BUG-169: a screen entered from several places goes back to where it was entered from —
+//! A screen entered from several places goes back to where it was entered from —
 //! «Cancel», the «‹ {place}» link above its title, Esc without a dialog and the mouse's «back»
 //! (АРХ-1). One step deep; the place's own state (scroll, filters, an open profile or card)
 //! lives in `App` across screens already, so the screen alone is remembered.
@@ -44,8 +44,8 @@ pub(crate) fn esc_or_mouse_back(ctx: &egui::Context) -> bool {
     })
 }
 
-/// The screens that go back to where they were entered from: Send, a token's page (FEAT-0019
-/// T-3) and the keys' screen K1 (FEAT-0020 AC-T17).
+/// The screens that go back to where they were entered from: Send, a token's page (
+/// T-3) and the keys' screen K1 (AC-T17).
 pub(crate) fn returning(screen: Screen) -> bool {
     matches!(
         screen,
@@ -72,8 +72,8 @@ pub(crate) fn back_after(from: Screen, to: Screen, back: Option<Back>, here: Her
 }
 
 /// Where going back leads (AC-T2): the place remembered while it is still there — the same
-/// wallet and identity, a screen with the menu that this network has (FEAT-0037) — else the
-/// returning `screen`'s own parent (FEAT-0020 AC-T18: K1 belongs to Identity; Send to Overview,
+/// wallet and identity, a screen with the menu that this network has — else the
+/// returning `screen`'s own parent (AC-T18: K1 belongs to Identity; Send to Overview,
 /// as R-3 said).
 pub(crate) fn back_to(
     back: Option<&Back>,
@@ -97,7 +97,7 @@ pub(crate) fn back_to(
 pub(crate) fn parent(screen: Screen) -> Screen {
     match screen {
         Screen::IdentityKeys => Screen::Identity,
-        // FEAT-0019 T-3 R-3: a token's page to Tokens.
+        // T-3 R-3: a token's page to Tokens.
         Screen::TokenPage => Screen::Tokens,
         _ => Screen::Overview,
     }
@@ -153,7 +153,7 @@ mod tests {
             Screen::Activity
         );
         assert_eq!(back_to(None, &w, Testnet, Screen::Send), Screen::Overview);
-        // FEAT-0020 AC-T18: K1 without a place goes to Identity, its part.
+        // AC-T18: K1 without a place goes to Identity, its part.
         assert_eq!(
             back_to(None, &w, Testnet, Screen::IdentityKeys),
             Screen::Identity

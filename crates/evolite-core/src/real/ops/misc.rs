@@ -3,8 +3,8 @@
 
 use crate::real::*;
 
-/// FEAT-0054 part 2 (the architect, r1 §8d-2): while an identity's own collections are still
-/// looked for (BUG-271), its list is «Loading», never «no NFTs»; a search that failed is said
+/// While an identity's own collections are still
+/// looked for, its list is «Loading», never «no NFTs»; a search that failed is said
 /// as a failure, with «Try again». The lists' states joined as `Nfts::shown` joins them.
 pub(in crate::real) fn own_search_held(
     nfts: Vec<Nft>,
@@ -42,7 +42,7 @@ pub(in crate::real) fn own_search_held(
 }
 
 impl Real {
-    /// The NFTs of all the wallet's `identities` together as last found (FEAT-0055), and an ask
+    /// The NFTs of all the wallet's `identities` together as last found, and an ask
     /// in the background for each identity's list when it is due (proofs must be checkable
     /// first).
     pub(in crate::real) fn shown_nfts(
@@ -55,12 +55,12 @@ impl Real {
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = owners.clone();
         // The collection's contract is on testnet only: nothing is asked where the network
-        // matrix leaves it off (FEAT-0037).
+        // matrix leaves it off.
         let here = evolite_api::features::on(
             evolite_api::features::Feature::Collection,
             crate::network::current(),
         );
-        // r1 (answer 1): the collections the person chose — any of the wallet's identities' own
+        // The collections the person chose — any of the wallet's identities' own
         // and those added by id: their pictures are drawn without asking.
         let added = self.added_collections.read(Clone::clone);
         let mut chosen: Vec<String> = identities
@@ -79,7 +79,7 @@ impl Real {
                 .map(|n| format!("@{n}"))
                 .unwrap_or_else(|| owner.chars().take(8).collect());
             let (chain, nfts, refresh) = (self.chain.clone(), self.nfts.clone(), self.refresher());
-            // FEAT-0054: the identity's own collections (kept from the Workshop) and the ones
+            // The identity's own collections (kept from the Workshop) and the ones
             // added by id; only those of the evolite standard are read.
             let mut collections: Vec<String> = self
                 .chain
@@ -96,18 +96,18 @@ impl Real {
             let search = self.nft_search.clone();
             let journal = self.journal.clone();
             tokio::spawn(async move {
-                // TECH-read-deadlines (audit Д9): the limit on a task of its own, not on a
+                // The limit on a task of its own, not on a
                 // `poll` a stuck proof would block (`names::read_within`).
                 let read = {
                     let owner = owner.clone();
                     async move {
-                        // FEAT-0054 part 2: what came to the identity or it bought, from its
+                        // What came to the identity or it bought, from its
                         // cursor on (a fresh copy from the start), kept by the wallet.
                         let before =
                             // default-ok: no cursor yet: the search starts from the oldest (a fresh copy)
                             search.read(|all| all.get(&owner).cloned().unwrap_or_default());
                         let (found, gifts) = chain.find_received(&owner, &before).await?;
-                        // BUG-321: the gifts it got, History's lines — kept before the cursor
+                        // The gifts it got, History's lines — kept before the cursor
                         // moves past them, or a line not kept would not be read again.
                         if !gifts.is_empty() {
                             journal.merge_network(
@@ -154,11 +154,11 @@ impl Real {
         own_search_held(nfts, each, |id| self.own_search_of(id))
     }
 
-    /// FEAT-0054 «Add a collection by id»: the contract read with its proof and kept only when
+    /// «Add a collection by id»: the contract read with its proof and kept only when
     /// it is an NFT collection of the evolite standard; the identities' lists are asked again.
     pub(in crate::real) async fn add_collection(&self, id: &str) -> Result<(), CoreError> {
         let id = id.trim().to_owned();
-        // r1 Should 2: not where the network matrix leaves the Collection off (FEAT-0037).
+        // Not where the network matrix leaves the Collection off.
         if !evolite_api::features::on(
             evolite_api::features::Feature::Collection,
             crate::network::current(),
@@ -172,7 +172,7 @@ impl Real {
                 tr!("This is not a contract id: 44 letters and digits").into(),
             ));
         }
-        // r1 Should 3: a read that failed is said in words; the SDK's text goes to the journal.
+        // A read that failed is said in words; the SDK's text goes to the journal.
         let standard = self.chain.is_standard_collection(&id).await.map_err(|e| {
             crate::diag::platform_failed("collection_check", &e);
             CoreError::NotAvailable(tr!("Could not check the contract — try again").into())
@@ -195,7 +195,7 @@ impl Real {
         Ok(())
     }
 
-    /// FEAT-0054 r1: «Always show from …» — `issuer`'s pictures drawn without asking, kept.
+    /// «Always show from …» — `issuer`'s pictures drawn without asking, kept.
     pub(in crate::real) fn trust_issuer(&self, issuer: &str) -> Result<(), CoreError> {
         let issuer = issuer.trim().to_owned();
         if issuer.is_empty() {
@@ -212,7 +212,7 @@ impl Real {
             .map_err(|e| CoreError::NotAvailable(e.to_string()))
     }
 
-    /// BUG-359: «Remove» — `issuer`'s pictures wait for «Show» again, kept so.
+    /// «Remove» — `issuer`'s pictures wait for «Show» again, kept so.
     pub(in crate::real) fn forget_issuer(&self, issuer: &str) -> Result<(), CoreError> {
         let issuer = issuer.trim();
         self.trusted_issuers
@@ -224,7 +224,7 @@ impl Real {
             .map_err(|e| CoreError::NotAvailable(e.to_string()))
     }
 
-    /// FEAT-0054: the collection `id` added by hand no longer shown.
+    /// The collection `id` added by hand no longer shown.
     pub(in crate::real) fn remove_collection(&self, id: &str) -> Result<(), CoreError> {
         self.added_collections
             .update(|all| {
@@ -279,7 +279,7 @@ impl Real {
     }
 
     /// Р1, Settings › Privacy › «Check for a new version»: on, the release's signed `latest.json`
-    /// is read once a day — the first time only once a wallet was open in this run (review r1),
+    /// is read once a day — the first time only once a wallet was open in this run,
     /// never at a bare start — and what a signed, not older file says goes into the snapshot. Off,
     /// the task stops and what was learnt is forgotten. Each check goes to the journal by its
     /// result and the file's date.
@@ -410,8 +410,8 @@ impl Real {
                 bytes,
                 packing: evolite_render::Packing::Plain,
             })
-            // BUG-269: a Workshop model's picture as read from Platform, on any copy — and,
-            // FEAT-0054, every NFT's of the Collection.
+            // A Workshop model's picture as read from Platform, on any copy — and,
+            // every NFT's of the Collection.
             .or_else(|| {
                 self.chain
                     .workshop_picture(art)
@@ -424,7 +424,7 @@ impl Real {
                         },
                     })
             })
-            // FEAT-0038 W5: the file chosen for a new model and its copy.
+            // The file chosen for a new model and its copy.
             .or_else(|| self.artist.as_ref().and_then(|a| a.local(art)))
     }
 

@@ -1,4 +1,4 @@
-//! Reading a QR from a picture (FEAT-0006): the button in a field (`field/qr-button`), its
+//! Reading a QR from a picture: the button in a field (`field/qr-button`), its
 //! menu (`menu/qr-source`), the line under the field (`field/qr-note`) and the overlay while a
 //! picture is dragged over the window. The work itself is `qr_scan`.
 

@@ -1,4 +1,4 @@
-//! FEAT-0046: «Broadcast again» on the card of a payment the network has not confirmed
+//! «Broadcast again» on the card of a payment the network has not confirmed
 //! (`--screen activity-card-stuck`: line 3 of the demo, until it is broadcast again).
 
 use super::*;

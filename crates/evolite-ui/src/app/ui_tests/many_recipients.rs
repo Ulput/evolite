@@ -1,4 +1,4 @@
-//! FEAT-0056: one Core payment to several recipients on the demo core — «+ Recipient» only
+//! One Core payment to several recipients on the demo core — «+ Recipient» only
 //! with the advanced features, the rows and «All», «Paste a list», the last look with one
 //! password, and the one line in History.
 
@@ -246,7 +246,7 @@ fn the_rows_and_the_last_look_fit_small_windows() {
 
 const PRIVACY: &str = "Every recipient sees the whole transaction";
 
-/// FEAT-0056 R-12, AC-A10: a contact and an address — the muted line over the totals; the contact
+/// R-12, AC-A10: a contact and an address — the muted line over the totals; the contact
 /// taken out, or a contact alone, no line; at 1024 and 800 × 440 the line and «Check and send»
 /// stay within the window. Mutant: the line for any list → red.
 #[test]

@@ -1,4 +1,4 @@
-//! FEAT-0034: rows whose items stand on one axis — the label and «Hide the amounts», the
+//! Rows whose items stand on one axis — the label and «Hide the amounts», the
 //! filter row of History — and room kept for what may appear.
 
 use super::*;
@@ -203,7 +203,7 @@ fn a_narrow_window_does_not_squeeze_a_settings_label() {
     }
 }
 
-/// r1 Must 1: in the wallet menu the eye stands on the middle of the «WALLETS ON THIS COMPUTER»
+/// In the wallet menu the eye stands on the middle of the «WALLETS ON THIS COMPUTER»
 /// header, a 28 px band right above the first wallet's row (2 px apart). The header's words are
 /// painted, so the band is found from that row.
 #[test]
@@ -239,7 +239,7 @@ fn the_wallet_menus_eye_is_on_its_headers_middle() {
     );
 }
 
-/// r1 P3 4: the toggle's hover does not reach the row above or under it where they are close —
+/// P3 4: the toggle's hover does not reach the row above or under it where they are close —
 /// the source cards under «From» on Send.
 #[test]
 fn the_toggles_hover_stays_off_its_neighbours() {
@@ -458,7 +458,7 @@ fn card_around(kit: &Kit, inside: egui::Rect) -> egui::Rect {
 }
 
 /// Item 6, AC-D3: the cards of one row are one height — Contacts' «How it works» — in en, ru and
-/// de at 1024 wide. (Apps' row of three went with FEAT-0023 round 4: the approved L1 has none.)
+/// de at 1024 wide. (Apps' row of three went with round 4: the approved L1 has none.)
 #[test]
 fn the_cards_of_a_row_are_one_height() {
     let rows: [(&str, [&str; 3]); 1] = [(
@@ -555,7 +555,7 @@ fn the_theme_cards_keep_their_names_inside() {
     }
 }
 
-/// Item 8, designer's r1: in «Open …» the line kept for «Wrong password» is the gap between
+/// Item 8, designer's: in «Open …» the line kept for «Wrong password» is the gap between
 /// the password and the catching-up note, about 20–24 px, not added to the usual gap.
 #[test]
 fn in_open_the_error_line_is_the_gap() {
@@ -585,7 +585,7 @@ fn in_open_the_error_line_is_the_gap() {
     }
 }
 
-/// Designer's r1 P3 1: every widget near «Hide the amounts» stands at least 6 px from the
+/// Designer's P3 1: every widget near «Hide the amounts» stands at least 6 px from the
 /// toggle's hover area, on every screen it is on, at 1024×768 and 800×600.
 #[test]
 fn the_toggles_hover_area_keeps_6_px_from_its_neighbours() {
@@ -705,7 +705,7 @@ fn shows_its_hover(kit: &mut Kit, hover: egui::Rect) -> bool {
         .any(|r| (r.min - hover.min).length() < 0.6 && (r.max - hover.max).length() < 0.6)
 }
 
-/// Designer's r1 of part 2: in each pool action tile the title with its line under it stands
+/// Designer's of part 2: in each pool action tile the title with its line under it stands
 /// on the tile's middle, as the icon does (ru, de at 1024×768).
 #[test]
 fn the_pools_tile_words_stand_on_the_tiles_middle() {
@@ -735,7 +735,7 @@ fn the_pools_tile_words_stand_on_the_tiles_middle() {
     }
 }
 
-/// Designer's r1 of part 2: in Settings' section list every name ends 12 px inside its item, as
+/// Designer's of part 2: in Settings' section list every name ends 12 px inside its item, as
 /// it starts 12 px in, and stays inside it top to bottom — a long one takes two lines. The
 /// chosen one (Appearance) is drawn bolder; ru, de at 800×600 and 1024×768.
 #[test]

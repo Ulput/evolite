@@ -1,15 +1,15 @@
-//! FEAT-0048: an identity created privately, from the pool (`IdentityCreateFromShieldedPool`).
+//! An identity created privately, from the pool (`IdentityCreateFromShieldedPool`).
 //! Nothing moves on Core: the pool's notes pay a fixed exit, the identity gets it minus the fee,
 //! the change stays in the pool. Before anything is sent, a record is written in the wallet's
 //! folder (slot, exit, refusal address, name): a creation whose result is not proved is never
-//! sent again (BUG-243), and the record says what to look for.
+//! sent again, and the record says what to look for.
 
 use super::super::*;
 use evolite_chain::identity;
 use evolite_chain::pool::{CreateNotes, PendingCreate};
 use serde::{Deserialize, Serialize};
 
-/// r1 Must 1: what an unproved creation left armed, as the record keeps it (see
+/// What an unproved creation left armed, as the record keeps it (see
 /// [`PendingCreate`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(in crate::real) struct PendingRecord {
@@ -60,16 +60,16 @@ pub(in crate::real) struct PoolIdentityRecord {
     /// identity found in the slot later is another one.
     #[serde(default)]
     pub refused: Option<u64>,
-    /// r1 Must 1: what the unproved send left armed in the pool, read right after it.
+    /// What the unproved send left armed in the pool, read right after it.
     #[serde(default)]
     pub pending: Option<PendingRecord>,
-    /// r1 Must 1: proved never to execute (its anchor gone, its notes free again): the money is
+    /// Proved never to execute (its anchor gone, its notes free again): the money is
     /// in the pool, and a new creation may start. Kept for the plate until then.
     #[serde(default)]
     pub not_delivered: bool,
 }
 
-/// PV15: whether the identity is in the record's slot — the wallet's own list, or Platform's
+/// Whether the identity is in the record's slot — the wallet's own list, or Platform's
 /// proved answer. A read that did not answer is `NotKnown`, never «not made».
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(in crate::real) enum Slot {
@@ -79,7 +79,7 @@ pub(in crate::real) enum Slot {
     NotKnown,
 }
 
-/// PV15: the slot from the wallet's own list (`listed`) and, when it was asked, Platform's
+/// The slot from the wallet's own list (`listed`) and, when it was asked, Platform's
 /// proved read (`proved`): listed — made; otherwise only a proved answer says made or not.
 pub(in crate::real) fn slot_from(listed: bool, proved: Option<Result<bool, String>>) -> Slot {
     match (listed, proved) {
@@ -98,9 +98,9 @@ pub(in crate::real) enum Outcome {
     Made,
     /// Platform paid the money back to the refusal address: these credits.
     Refused(u64),
-    /// Neither yet: not «failed» (BUG-243), nothing is sent again.
+    /// Neither yet: not «failed», nothing is sent again.
     Waiting,
-    /// r1 Must 1, PV15: proved never to execute: its notes freed and unspent — platform-wallet
+    /// Proved never to execute: its notes freed and unspent — platform-wallet
     /// 5.1 frees them (its PendingRedrive record, kept across restarts) only once Platform has
     /// pruned the transition's anchor, after which it can never execute — and Platform proved
     /// no identity in its slot.
@@ -164,7 +164,7 @@ fn creation_blocked(path: &std::path::Path, from_pool: bool) -> bool {
     }
 }
 
-/// r1 Must 2: the refusal address's credits before sending, from a proved read; a read that
+/// The refusal address's credits before sending, from a proved read; a read that
 /// failed stops the creation (never `0`, which would turn a remainder into a false refusal).
 fn refusal_before(read: Result<u64, String>) -> Result<u64, CoreError> {
     read.map_err(read_failure)
@@ -175,13 +175,13 @@ fn write_record(path: &std::path::Path, record: &PoolIdentityRecord) -> Result<(
     evolite_local::json_file::write(path, &bytes).map_err(|e| e.to_string())
 }
 
-/// Whether `exit` is one the network creates identities from now (FEAT-0048 R-2).
+/// Whether `exit` is one the network creates identities from now (R-2).
 pub(in crate::real) fn exit_offered(fees: &Fees, exit: Duffs) -> bool {
     fees.pool_identity_exits.contains(&exit)
 }
 
 impl Real {
-    /// r1 Should 2: whether an identity can be created from the pool now — the build has the
+    /// Whether an identity can be created from the pool now — the build has the
     /// pool, the keys are open, Platform is ready, the pool is connected for the open wallet and
     /// the network takes an exit. Otherwise (UC-6) the creation from Core is the fallback even
     /// in the «Simple» mode.
@@ -203,7 +203,7 @@ impl Real {
         creation_blocked(&self.paths.pool_identity, false)
     }
 
-    /// FEAT-0048 UC-3, UC-4: the creation from the pool whose outcome is not known yet, or which
+    /// UC-3, UC-4: the creation from the pool whose outcome is not known yet, or which
     /// Platform refused; the record goes once the identity is in its slot. Nothing while one is
     /// being made: that job answers for itself.
     pub(in crate::real) async fn unfinished_pool_identity(
@@ -218,14 +218,14 @@ impl Real {
         if record.not_delivered {
             return Some(shown(&record));
         }
-        // r1 Must 1: the transition's notes, read for the plate. Held: platform-wallet judges
-        // them after each scan. PV15 decision 3: platform-wallet 5.1 keeps the reservation across
+        // The transition's notes, read for the plate. Held: platform-wallet judges
+        // them after each scan. decision 3: platform-wallet 5.1 keeps the reservation across
         // a restart itself (its PendingRedrive record) and decides when to free the notes —
         // evolite never holds them again (that could lock what 5.1 freed).
         let notes = match &record.pending {
             Some(pending) => {
                 let pending = PendingCreate::from(pending);
-                // PV15 (the architect, condition 1): this run's read, from the pool connected
+                // (The architect, condition 1): this run's read, from the pool connected
                 // for this wallet (platform-wallet's redrive records loaded) — `None` when it is
                 // not. Never a fallback: no last lines, no cache, no earlier run's notes. A
                 // «Released» that is not this run's read could take a creation still in flight
@@ -241,7 +241,7 @@ impl Real {
             .identity_in_slot(wallet, record.slot)
             .await
             .is_some();
-        // PV15: «not made» is Platform's proved answer, asked only when it decides (a pending
+        // «Not made» is Platform's proved answer, asked only when it decides (a pending
         // creation whose notes were freed); the keys locked — not known.
         let proved = if !listed && record.pending.is_some() && notes == Some(CreateNotes::Released)
         {
@@ -284,7 +284,7 @@ impl Real {
         }
     }
 
-    /// FEAT-0048 UC-4 «Shield again»: what Platform returned for a refused creation goes back
+    /// UC-4 «Shield again»: what Platform returned for a refused creation goes back
     /// into the pool; then the record goes, and with it the plate. Refused when nothing was
     /// returned, the wallet locked, or the pool not connected or busy.
     pub(in crate::real) fn shield_refund(&mut self) -> Result<(), CoreError> {
@@ -321,14 +321,14 @@ impl Real {
         Ok(())
     }
 
-    /// FEAT-0048 UC-1: creates an identity from the pool with `exit` and, when given, registers
+    /// UC-1: creates an identity from the pool with `exit` and, when given, registers
     /// `name` from its credits. Refused before anything moves: an exit the network does not
     /// take, a locked wallet, the pool not connected or busy, an identity being made or one
     /// cut short, a creation from the pool whose outcome is not known yet. The answer comes
     /// later (`Done { what: Identity }`).
     #[allow(
         clippy::too_many_lines,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     pub(in crate::real) async fn create_identity_from_pool(
         &mut self,
@@ -344,7 +344,7 @@ impl Real {
             ));
         }
         let path = self.paths.pool_identity.clone();
-        // r1 Must 1: one proved not delivered gives way to a new creation.
+        // One proved not delivered gives way to a new creation.
         if creation_blocked(&path, true) {
             return Err(CoreError::NotAvailable(
                 tr!("The identity from the pool is still being checked — wait for its outcome")
@@ -409,14 +409,14 @@ impl Real {
                         .refusal_address(&wallet, &keys, slot)
                         .await
                         .map_err(core_failure)?;
-                    // r1 Must 2: what is on the refusal address now, proved, before anything
+                    // What is on the refusal address now, proved, before anything
                     // is written. A refused creation leaves the slot free, so the next one takes
                     // the same slot and address; what «Shield again» could not take stays there,
                     // and only credits above it are this creation's refusal. Not read: nothing
                     // starts on a guess.
                     let before = refusal_before(chain.address_credits_proved(refusal).await)?;
                     // Kept before anything is sent: a creation cut short is looked for by its
-                    // slot, never sent again (BUG-243); the name is finished as any new
+                    // slot, never sent again; the name is finished as any new
                     // identity's (ResumeIdentity, `nameless_slot`).
                     identity::remember_name(&pending, slot, label.as_deref())
                         .map_err(core_failure)?;
@@ -447,21 +447,21 @@ impl Real {
                         .await;
                     let identity_id = match created {
                         Ok((identity_id, credits)) => {
-                            // BUG-319 p. 3: what it cost, on its line in History and in the
+                            // P. 3: what it cost, on its line in History and in the
                             // price record; credits not read — not known, never 0.
                             pool_history.creation_cost(
                                 &identity_id,
                                 credits.map(|c| exit.saturating_sub(identity::credits_as_duffs(c))),
                                 now(),
                             );
-                            // r1 Should 1: the fee really taken, to tune the one shown.
+                            // The fee really taken, to tune the one shown.
                             if let Some(credits) = credits {
                                 let fee = exit.saturating_sub(identity::credits_as_duffs(credits));
                                 crate::diag::record(crate::diag::Record::IdentityFromPoolFee {
                                     exit,
                                     fee,
                                 });
-                                // BUG-319: measured, for the next fee shown.
+                                // Measured, for the next fee shown.
                                 if let Err(e) =
                                     pool_fees.record(fee, fees.pool_identity_create_floor)
                                 {
@@ -474,7 +474,7 @@ impl Real {
                         // the phrase's identities now: one made puts the outcome in the next
                         // snapshot; otherwise the next unlock's search (or «Find») finds it.
                         Err(e @ pool::PoolError::Unconfirmed) => {
-                            // r1 Must 1: what it left armed, while platform-wallet holds it.
+                            // What it left armed, while platform-wallet holds it.
                             if let (Some(pending), Ok(Some(mut record))) = (
                                 chain.pending_identity_create(&wallet).await,
                                 read_record(&path),
@@ -506,7 +506,7 @@ impl Real {
                             )
                             .await
                     {
-                        // BUG-243 (4): the identity is made; the name may have gone out.
+                        // (4): The identity is made; the name may have gone out.
                         super::identity::name_not_seen(
                             &chain,
                             &wallet,
@@ -622,7 +622,7 @@ mod tests {
         }
     }
 
-    /// R-9, BUG-243: not proved is not «failed»: with neither the identity nor the money back,
+    /// R-9,: not proved is not «failed»: with neither the identity nor the money back,
     /// it waits (and is never sent again); the identity in its slot ends it.
     #[test]
     fn an_unproved_creation_waits_until_its_slot_answers() {
@@ -692,7 +692,7 @@ mod tests {
         }
     }
 
-    /// r1 Must 1, «lost», PV15: the notes freed and unspent (platform-wallet 5.1 frees them only
+    /// «Lost»,: the notes freed and unspent (platform-wallet 5.1 frees them only
     /// once the anchor is pruned — also while evolite was not running, never seen held in this
     /// run) and Platform proved the slot empty: not delivered.
     #[test]
@@ -704,7 +704,7 @@ mod tests {
         );
     }
 
-    /// r1 Must 1: everything short of that proof waits — the notes spent and no identity yet
+    /// Everything short of that proof waits — the notes spent and no identity yet
     /// (it landed, the identity follows), still held, not in the store, not read, or no
     /// reservation was read at the send.
     #[test]
@@ -730,7 +730,7 @@ mod tests {
         );
     }
 
-    /// r1 Must 1: the identity found, or the money back, still decides first.
+    /// The identity found, or the money back, still decides first.
     #[test]
     fn the_identity_or_a_refusal_comes_before_not_delivered() {
         let released = Some(CreateNotes::Released);
@@ -744,7 +744,7 @@ mod tests {
         );
     }
 
-    /// PV15: freed notes alone are not enough — the slot must be proved empty. A read that
+    /// Freed notes alone are not enough — the slot must be proved empty. A read that
     /// did not answer (or a locked wallet) waits; so does an identity listed or proved there.
     /// Mutant: «not made» from the wallet's list alone (`slot_from` NotMade for any unlisted).
     #[test]
@@ -782,7 +782,7 @@ mod tests {
         );
     }
 
-    /// r1 Must 2: a refusal address that could not be read stops the creation; it is never
+    /// A refusal address that could not be read stops the creation; it is never
     /// taken as empty.
     #[test]
     fn an_unread_refusal_address_starts_nothing() {
@@ -790,7 +790,7 @@ mod tests {
         assert_eq!(refusal_before(Ok(12_345)).unwrap(), 12_345);
     }
 
-    /// r1 Must 1: a record from before r1 reads, with nothing pending and not «not delivered».
+    /// A record from before reads, with nothing pending and not «not delivered».
     #[test]
     fn a_record_from_before_r1_reads() {
         let old = br#"{"slot":1,"exit":3000000,"refusal":"tdash1x","name":null,"sent_at":5,"before":0,"refused":null}"#;

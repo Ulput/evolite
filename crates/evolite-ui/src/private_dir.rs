@@ -6,7 +6,7 @@
 //! On Windows the folder gets its own protected list, inherited by everything inside: full access
 //! for its owner, SYSTEM and Administrators, nobody else. On Unix the folder and any missing
 //! above it are 0700. Only a folder evolite creates: an existing one keeps the access its owner
-//! gave it (the core takes write access from others at start, BUG-94: the store refuses it).
+//! gave it (the core takes write access from others at start,: the store refuses it).
 
 use std::path::Path;
 
@@ -27,7 +27,7 @@ pub fn create(dir: &Path) -> std::io::Result<()> {
 
 /// The folders missing above `path`, not `path` itself: on Unix they are the owner's alone
 /// whatever the umask, since the wallet's database refuses a folder above it that others can
-/// write to (`~/.local` of a new user, made by the installer, BUG-94).
+/// write to (`~/.local` of a new user, made by the installer).
 pub fn create_above(path: &Path) -> std::io::Result<()> {
     match path.parent() {
         Some(parent) => owners_alone().create(parent),

@@ -1,4 +1,4 @@
-//! BUG-140, BUG-149: the login screens in a low window. Below 640 px high the logo is compact
+//! The login screens in a low window. Below 640 px high the logo is compact
 //! (the mark 40 with the word beside it), the screen starts 24 from the top, and a fade at its
 //! foot says there is more below: «Open» and «Create a wallet» are in sight without scrolling.
 //! From 640 px they are as before. The add-wallet welcome starts under its top bar.
@@ -117,7 +117,7 @@ fn the_fade_goes_at_the_end_of_the_screen() {
     assert!(fade(&kit).is_none(), "the fade stays at the end");
 }
 
-/// BUG-149: «A new wallet on this computer» in 800×440 starts under the top bar: under «‹ Back
+/// «A new wallet on this computer» in 800×440 starts under the top bar: under «‹ Back
 /// to …» and the bar's logo, not drawn over by them. Also in 1024×768.
 #[test]
 fn the_add_wallet_title_is_under_its_top_bar() {
@@ -151,7 +151,7 @@ fn the_add_wallet_title_is_under_its_top_bar() {
     }
 }
 
-/// The designer's BUG-140 review: in 800×440 the wallets are 8 under «Which wallet to open?»,
+/// The designer's review: in 800×440 the wallets are 8 under «Which wallet to open?»,
 /// and «Open» is still in sight — the 4 come from the room above it, and the error's line under
 /// the password keeps its place.
 #[test]
@@ -159,7 +159,7 @@ fn in_the_smallest_window_the_wallets_are_8_under_the_title() {
     for lang in ["en", "ru", "ar"] {
         let (_turn, kit) = window_at("wallet-unlock", lang, LOW);
         let first = kit
-            // A wallet, not the network switch above (FEAT-0037): its segments name a network.
+            // A wallet, not the network switch above: its segments name a network.
             .query_all_by(|n| {
                 n.role() == Role::RadioButton
                     && !n
@@ -186,7 +186,7 @@ fn in_the_smallest_window_the_wallets_are_8_under_the_title() {
     }
 }
 
-/// FEAT-0037 AC-D3, N3: on mainnet the «BETA» band takes 28 from the top, and in 800×440 «Open»
+/// AC-D3, N3: on mainnet the «BETA» band takes 28 from the top, and in 800×440 «Open»
 /// under three wallets is still in sight without scrolling: below 640 px a wallet's row is 48
 /// and the password is 20 above «Open» (the designer's L1mS). In ru and ar too.
 #[test]

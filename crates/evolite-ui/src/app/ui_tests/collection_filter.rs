@@ -1,5 +1,5 @@
-//! FEAT-0055: the Collection shows the NFTs of every identity of the wallet together; with
-//! several identities a filter on top — the one identity picker (BUG-265) with «All» first —
+//! The Collection shows the NFTs of every identity of the wallet together; with
+//! several identities a filter on top — the one identity picker with «All» first —
 //! shows one identity's only; with one identity there is no filter. On the hard preset of 10
 //! long-named identities (TEAM.md §8d).
 
@@ -67,7 +67,7 @@ fn all_shows_every_identitys_nfts_and_a_chip_only_its_own() {
     let (_turn, mut kit) = demo_app("collection-identities-long", "en");
     wait_for(&mut kit, "every NFT", |kit| shows_only(kit, None));
     assert!(kit.state().collection.only.is_none());
-    // FEAT-0057 П1: ten identities — the list.
+    // П1: ten identities — the list.
     wait_for(
         &mut kit,
         "the list's button",
@@ -109,7 +109,7 @@ fn one_identity_has_no_filter() {
     assert!(shows_only(&kit, None), "the NFTs still all shown");
 }
 
-/// The demo's two identities: the Collection shows both identities' NFTs (FEAT-0055), the
+/// The demo's two identities: the Collection shows both identities' NFTs, the
 /// second's among them.
 #[test]
 fn the_collection_shows_the_nfts_of_every_identity() {
@@ -123,7 +123,7 @@ fn the_collection_shows_the_nfts_of_every_identity() {
     );
 }
 
-/// FEAT-0055 r1: under one identity's chip its own list's state. @satoshi-lab's list is read and
+/// Under one identity's chip its own list's state. @satoshi-lab's list is read and
 /// empty while @satoshi's read failed: lab's chip says «no NFTs yet», not «could not load»;
 /// «All» says the failure, with satoshi's saved NFTs.
 #[test]

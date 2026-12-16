@@ -1,9 +1,9 @@
-//! BUG-265: the one identity picker — «Work as» on Identity, «Identity» on Tokens and the
+//! The one identity picker — «Work as» on Identity, «Identity» on Tokens and the
 //! Workshop. Built from the Identity screen's (design review №14): the label in the middle of
 //! the first row of pills; many identities wrap onto more rows, each from under the first pill,
-//! never past the page. A name too long for a whole row is shortened in its middle (FEAT-0051
+//! never past the page. A name too long for a whole row is shortened in its middle (
 //! R-5); the full one is on hover and in the pill's name for a screen reader. The Collection
-//! uses it as a filter (FEAT-0055, [`identity_filter`]): «All» first, then the identities.
+//! uses it as a filter ([`identity_filter`]): «All» first, then the identities.
 
 use super::identity_list::PickerAsk;
 use super::prelude::*;
@@ -40,7 +40,7 @@ pub fn identity_picker(
         new,
         aside,
     };
-    // FEAT-0057 П1 (R-1.1): from five identities, a button and a list with search.
+    // П1 (R-1.1): from five identities, a button and a list with search.
     if wallet.identities.len() >= super::LIST_FROM {
         let p = super::identity_list::identity_list(ui, a, wallet, ask);
         return Picked {
@@ -52,7 +52,7 @@ pub fn identity_picker(
     picker_row(ui, a, &wallet.identities, ask)
 }
 
-/// FEAT-0055: the Collection's filter by identity — «All» (on while `only` is `None`), then
+/// The Collection's filter by identity — «All» (on while `only` is `None`), then
 /// every identity of `wallet`, `only` on. Clicking the one on changes nothing. `Some(None)`:
 /// all now; `Some(Some(id))`: that identity's only.
 #[allow(clippy::option_option)]
@@ -70,7 +70,7 @@ pub fn identity_filter(
         new: None,
         aside: None,
     };
-    // FEAT-0057 П1 (R-1.1): from five identities the list, «All» its first row.
+    // П1 (R-1.1): from five identities the list, «All» its first row.
     let picked = if wallet.identities.len() >= super::LIST_FROM {
         let p = super::identity_list::identity_list(ui, a, wallet, ask);
         Picked {
@@ -166,7 +166,7 @@ pub fn identity_full_name(choice: &IdentityChoice) -> String {
 }
 
 /// One identity's pill, no wider than `room`: the whole name when it fits, else its middle
-/// shortened (FEAT-0051 R-5); on hover the whole name and the id.
+/// shortened (R-5); on hover the whole name and the id.
 fn identity_pill(
     ui: &mut Ui,
     p: &Palette,

@@ -1,4 +1,4 @@
-//! 10 · Apps (FEAT-0023 round 4, L1/L2): the apps signed in as the identity by App Connect v2,
+//! 10 · Apps (round 4, L1/L2): the apps signed in as the identity by App Connect v2,
 //! each with what it may do, how much of its limit is spent and until when; «Renew» and
 //! «Disconnect»; the disconnected ones below with «Remove from the list». How much is left
 //! comes from Platform (R-3): asked once a visit.
@@ -44,7 +44,7 @@ pub fn state_of(app: &ConnectedApp) -> AppState {
     }
 }
 
-/// How often an open «Apps» asks for the budgets again, seconds (BUG-147).
+/// How often an open «Apps» asks for the budgets again, seconds.
 const BUDGETS_AGAIN: f64 = 30.0;
 
 /// Whether an app's budgets are asked for now: not yet in this visit, or [`BUDGETS_AGAIN`] ago.
@@ -53,7 +53,7 @@ fn budgets_due(asked: Option<f64>, time: f64) -> bool {
 }
 
 /// «Spent X of Y · until Z» of a key; until Platform was asked in this run, «checking» instead
-/// of X: never a 0 that is not one (BUG-147).
+/// of X: never a 0 that is not one.
 fn spent_line(key: &SessionKey, now: chrono::DateTime<chrono::Local>) -> String {
     let limit = format!(
         "{} {}",
@@ -61,10 +61,10 @@ fn spent_line(key: &SessionKey, now: chrono::DateTime<chrono::Local>) -> String 
         crate::format::unit_name()
     );
     // Already in the language: kept whole (`own`), or a date with words of its own («18 de feb
-    // de 2027») takes the line apart and leaves it half English (BUG-250, B3).
+    // de 2027») takes the line apart and leaves it half English (B3).
     let limit = crate::i18n::own(&limit);
     let until = crate::i18n::own(&text::date_short(key.expires_at, now));
-    // BUG-302: after a renewal what the earlier keys spent stays on the card, apart from this
+    // After a renewal what the earlier keys spent stays on the card, apart from this
     // key's limit.
     // Not known (the read before the renewal failed): said so, never as 0 (§8d).
     let spent = key
@@ -146,7 +146,7 @@ fn state_chip(ui: &mut Ui, a: &mut Assets, state: AppState, now: chrono::DateTim
                 ui.spacing_mut().item_spacing.x = 6.0;
                 // The card's row runs right to left, and so does this one inside it: the words
                 // go in first there, so that the icon stands before them, as in every status
-                // (the designer's r4 note 2).
+                // (the designer's note 2).
                 let image = a.icons.icon(icon, color, &p, 14.0);
                 let words = txt(&words, 12.0, Weight::Medium, color);
                 if ui.layout().prefer_right_to_left() {
@@ -201,7 +201,7 @@ fn app_card(
                         text::date_short(at, now)
                     ),
                     None => {
-                        // FEAT-0051 R-5: the contract whole when the line has room for it.
+                        // R-5: the contract whole when the line has room for it.
                         let room = ui.available_width() - 140.0;
                         let font = crate::theme::sans(12.0, crate::theme::Weight::Regular);
                         let id = crate::components::fit_id(&app.id, &|s: &str| {
@@ -291,10 +291,10 @@ fn app_card(
 
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 pub fn apps(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, requests: &mut AppRequests) {
-    // BUG-262: no identity — its empty state; an app signs in as an identity.
+    // No identity — its empty state; an app signs in as an identity.
     ui.spacing_mut().item_spacing.y = 22.0;
     if super::no_identity::page(ui, a, cx, tr!("Apps"), super::no_identity::Needs::Apps) {
         return;
@@ -324,7 +324,7 @@ pub fn apps(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, requests: &mut AppRequest
         }
     }
     // R-3: what is left comes from Platform, asked on each visit for each connected app and again
-    // every [`BUDGETS_AGAIN`] while the screen is open (BUG-147).
+    // every [`BUDGETS_AGAIN`] while the screen is open.
     let time = ui.input(|i| i.time);
     let mut connected = false;
     for app in wallet.apps.iter().filter(|a| a.disconnected_at.is_none()) {
@@ -348,7 +348,7 @@ pub fn apps(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, requests: &mut AppRequest
             requests.qr_error = None;
         }
     });
-    // BUG-204, BUG-212: the files of this screen that did not read and were set aside.
+    // The files of this screen that did not read and were set aside.
     crate::screens::set_aside::banners(ui, a, cx, &[evolite_api::LocalFile::ConnectedApps]);
     if let Some(why) = requests.qr_error {
         crate::components::qr_note(ui, a, &crate::components::QrNote::Error(why));
@@ -515,7 +515,7 @@ mod tests {
     use super::*;
     use evolite_api::{AppBinding, CoreError, KeyLevel};
 
-    /// BUG-302: after a renewal the card keeps what the earlier keys spent, beside this key's
+    /// After a renewal the card keeps what the earlier keys spent, beside this key's
     /// limit; none before, nothing more said.
     #[test]
     fn a_renewed_key_says_what_the_earlier_keys_spent() {
@@ -536,7 +536,7 @@ mod tests {
         assert!(line.contains("by the earlier keys"), "{line}");
         key.remaining = None;
         assert!(spent_line(&key, now).contains("by the earlier keys"));
-        // BUG-302 r1: not read before the renewal: «not known», never «0».
+        // Not read before the renewal: «not known», never «0».
         key.spent_before = None;
         for remaining in [None, Some(929_404)] {
             key.remaining = remaining;
@@ -664,7 +664,7 @@ mod budgets_due_tests {
     use super::{budgets_due, spent_line};
     use evolite_api::{AppBinding, KeyLevel, SessionKey, SessionKeyState};
 
-    /// BUG-147 AC-T3: a budget not read in this run is «checking», not «Spent 0»; once read,
+    /// AC-T3: a budget not read in this run is «checking», not «Spent 0»; once read,
     /// the limit less what is left.
     #[test]
     fn an_unread_budget_is_checking_not_0() {
@@ -679,7 +679,7 @@ mod budgets_due_tests {
             remaining: None,
             spent_before: Some(0),
         };
-        // The limit and the date are kept whole (`own`, BUG-250): read without their marks.
+        // The limit and the date are kept whole (`own`): read without their marks.
         let bare = |s: String| s.replace(['\u{2068}', '\u{2069}'], "");
         let unread = bare(spent_line(&key, now));
         assert!(unread.starts_with("Spent: checking… of 0.09"), "{unread}");
@@ -688,7 +688,7 @@ mod budgets_due_tests {
         assert!(read.starts_with("Spent 0.01 of 0.09"), "{read}");
     }
 
-    /// BUG-147 AC-T1: asked at once on a visit, then not again for 30 s while the screen stays.
+    /// AC-T1: asked at once on a visit, then not again for 30 s while the screen stays.
     #[test]
     fn an_open_apps_screen_asks_at_most_every_30_s() {
         assert!(budgets_due(None, 12.0));

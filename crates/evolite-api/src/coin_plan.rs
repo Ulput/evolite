@@ -1,4 +1,4 @@
-//! What a Core payment from chosen coins will take (FEAT-0013, path 2): the form shows it in
+//! What a Core payment from chosen coins will take (path 2): the form shows it in
 //! «Summary» and the last look, and the core refuses a set that cannot pay before building.
 //! The same rule as key-wallet's `LargestFirst` within the set: the largest coins until they
 //! cover the amount and the fee of that many inputs; «Max» (`All`) every coin, no change.

@@ -3,8 +3,8 @@
 //! (`WDA_EXCLUDEFROMCAPTURE`, Windows 10 2004 and later): screenshot tools, recorders, screen
 //! sharing and remote-desktop viewers get a blank window instead. The app's own `--screenshot`
 //! reads egui's frame, not the screen, and is not affected. On macOS the window's sharing type
-//! is `None` (SEC-10, [`macos`]): screenshots miss it, newer recorders may not, so a warning
-//! comes first as well. Linux has no such switch (SEC-7).
+//! is `None` ([`macos`]): screenshots miss it, newer recorders may not, so a warning
+//! comes first as well. Linux has no such switch.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -84,7 +84,7 @@ pub fn apply(frame: &eframe::Frame, hidden: bool) -> bool {
     }
 }
 
-/// SEC-7: the desktop session on Linux, where no capture can be refused, or macOS (SEC-10),
+/// The desktop session on Linux, where no capture can be refused, or macOS,
 /// where newer recorders may still see the window: the warning before the phrase says what can
 /// see it.
 // Told only on Linux and macOS (and in tests): on Windows no warning is asked for.
@@ -98,7 +98,7 @@ pub enum Session {
     Wayland,
     /// Not told: the X11 text, the stricter.
     Unknown,
-    /// SEC-10: screenshots miss the window; a recording or screen sharing may not.
+    /// Screenshots miss the window; a recording or screen sharing may not.
     // Made on macOS and Windows by `phrase_warning`; in tests only by the kittests (dev-tools).
     #[cfg_attr(any(test, target_os = "linux"), allow(dead_code))]
     MacOs,
@@ -164,7 +164,7 @@ pub fn note_window(frame: &eframe::Frame) {
 }
 
 /// The session the phrase would be shown in when a warning must come first: on Linux and macOS
-/// (SEC-10: the window is left out of screenshots, newer recorders may still see it); Windows
+/// (: the window is left out of screenshots, newer recorders may still see it); Windows
 /// keeps the phrase out of captures. In every network: a phrase is not tied to one
 /// (analyst-155).
 pub fn phrase_warning() -> Option<Session> {
@@ -178,7 +178,7 @@ pub fn phrase_warning() -> Option<Session> {
             2 => Some(false),
             _ => None,
         };
-        // BUG-256: the block is the function's tail on Linux — no `return` (clippy).
+        // The block is the function's tail on Linux — no `return` (clippy).
         Some(session_of(
             std::env::var("XDG_SESSION_TYPE").ok().as_deref(),
             var("WAYLAND_DISPLAY"),

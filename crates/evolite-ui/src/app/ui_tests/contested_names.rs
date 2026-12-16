@@ -1,4 +1,4 @@
-//! FEAT-0021 on the demo core: a contested name's check (N1), its review (N2) with the fund «not
+//! On the demo core: a contested name's check (N1), its review (N2) with the fund «not
 //! returned» before the password (AC-T6), the request sent (N3), «DPNS names» in every state of a
 //! contest (N4, AC-T8), and the contest card (N5) opened from its row (AC-T21, entry 1).
 
@@ -50,9 +50,9 @@ fn a_contested_name_is_answered_with_its_vote_and_goes_to_the_review() {
 }
 
 /// AC-T6 and AC-D2: the review says the fund is not returned, in its summary, in a wide window
-/// and in the smallest (800 × 440, the footer kept in the window, BUG-122); «Sign and send» waits
+/// in the smallest (800 × 440, the footer kept in the window); «Sign and send» waits
 /// for the password. Where the summary is pinned the warning stands above the password; in the
-/// one scroll (BUG-249 r4: the footer pinned under it) it scrolls with the summary, which is not
+/// one scroll (: the footer pinned under it) it scrolls with the summary, which is not
 /// seen yet, so the button is held until a press brings it in.
 #[test]
 fn the_review_says_the_fund_is_not_returned_above_the_password() {
@@ -73,7 +73,7 @@ fn the_review_says_the_fund_is_not_returned_above_the_password() {
             .next()
             .unwrap_or_else(|| panic!("{size:?}: the password"))
             .rect();
-        // BUG-249: the warning is in the review's summary. Where the window leaves the pinned
+        // The warning is in the review's summary. Where the window leaves the pinned
         // part room it stays in the window; in a window too low for it (the one scroll) it
         // scrolls with the summary, and the button acts only once that summary was in sight.
         let dialog = crate::components::dialog_seen(&kit.ctx).expect("the review");
@@ -256,7 +256,7 @@ fn history_keeps_a_hidden_names_lines_and_opens_its_card() {
     assert!(!has_text(&kit, "Hide from the list"), "already hidden");
 }
 
-/// BUG-191: a claim's card names the fund and the writes apart — «Fund for the vote · not
+/// A claim's card names the fund and the writes apart — «Fund for the vote · not
 /// refunded» and «Writes to Platform» — and calls nothing a fee.
 #[test]
 fn a_claims_card_names_the_fund_and_the_writes() {
@@ -323,7 +323,7 @@ fn add_a_name_leads_to_the_request_it_already_has() {
     );
 }
 
-/// Review r1, Should 1: «×» on Overview's notice of the vote takes it away and the core keeps it
+/// «×» On Overview's notice of the vote takes it away and the core keeps it
 /// closed (the demo as the file does); the vote's other entries stay.
 #[test]
 fn overviews_notice_closed_stays_closed() {
@@ -385,7 +385,7 @@ fn a_contested_name_at_the_creation_is_claimed_right_after() {
             .expect("«Create for …»")
             .scroll_to_me()
     };
-    // In sight first: the Core form starts with its warning (FEAT-0048).
+    // In sight first: the Core form starts with its warning.
     create_for(&kit);
     // egui scrolls there over a few frames: the click comes once it stands.
     kit.run_steps(10);
@@ -480,8 +480,8 @@ fn a_link_not_written_is_offered_again_alone() {
     );
 }
 
-/// BUG-193: N3's «Credits @…» with a long name and both sums: the sums go under the label, the
-/// row two lines high, as BUG-180's in «Buy».
+/// N3's «Credits @…» with a long name and both sums: the sums go under the label, the
+/// row two lines high, as 's in «Buy».
 #[test]
 fn the_reviews_credits_row_does_not_overlap_its_label() {
     let (_turn, mut kit) = demo_app("add-name-review", "en");
@@ -513,7 +513,7 @@ fn the_reviews_credits_row_does_not_overlap_its_label() {
     assert!(rect.height() > 30.0, "{rect:?}");
 }
 
-/// BUG-192: «New identity» with a contested name puts in the least its claim right after takes
+/// «New identity» with a contested name puts in the least its claim right after takes
 /// (the write and the fund), not 0.3 DASH, and says so; the steps name the label typed and its
 /// fund, with no «preorder + domain»; the vote's span is the network's (the demo's 90 minutes).
 /// A regular name then gets the 0.3 DASH back while the person has not changed the amount.
@@ -569,7 +569,7 @@ fn a_contested_name_at_the_creation_suggests_its_claims_least() {
     );
 }
 
-/// BUG-220: N3 says what the claim took — its History line's debit (the credits before and
+/// N3 says what the claim took — its History line's debit (the credits before and
 /// after) — and, before that line is in, the claim's own estimate with «≈»: never the regular
 /// name's price plus the fund (QA: 0.10072473 for a claim that took 0.10107336).
 #[test]
@@ -588,7 +588,7 @@ fn the_sent_claim_says_what_it_took() {
         .expect("the wallet");
     let fund = 10_000_000;
     let regular = crate::format::amount(fees.name_price(false) + fund);
-    // BUG-225: N2t's total (its write row, the fund, no link), not the credits' bound.
+    // N2t's total (its write row, the fund, no link), not the credits' bound.
     assert_eq!(
         fees.name_claim_total(fund, 0),
         fees.name_claim_writes() + fund,
@@ -628,7 +628,7 @@ fn the_sent_claim_says_what_it_took() {
     assert!(!has_words(&kit, &estimate), "the fact, not the estimate");
 }
 
-/// BUG-207 (the review's scenario 9): «Write the link again» writes once per click, and never
+/// (The review's scenario 9): «Write the link again» writes once per click, and never
 /// again while it waits or once answered; a wrong password is said under its field and the field
 /// is empty; the lock wipes a typed password; the answer is the card's, not «Add a name»'s.
 #[test]

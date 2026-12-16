@@ -1,4 +1,4 @@
-//! FEAT-0051 R-4, R-5: identifiers shown whole. [`full_id`] — the block of a card or an object's
+//! R-4, R-5: identifiers shown whole. [`full_id`] — the block of a card or an object's
 //! screen: the id in mono, wrapped at any character, never «…», selectable, and «Copy» under it
 //! (the designer, 2026-11-22). [`fit_id`] — an id in a list's line: whole when it fits, else
 //! shortened in its middle to the room, not shorter than 4…4 (`text::middle_fit`, the one way to
@@ -143,7 +143,7 @@ pub fn copy_action_at(
 /// the value's last line); «Copy» in its hint and its name.
 pub fn copy_icon_at(ui: &mut Ui, a: &mut Assets, id: &str, what: &str, at: Rect) {
     let p = a.p;
-    let key = egui::Id::new("card-copy").with(id);
+    let key = egui::Id::new("card-copy").with(id).with(ui.layer_id().id);
     let copied = crate::clipboard::just_copied(ui.ctx(), key);
     let resp = ui.interact(at, key.with("action"), Sense::click());
     let color = if resp.hovered() || resp.has_focus() {

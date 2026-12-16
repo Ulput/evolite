@@ -17,17 +17,17 @@ struct NameFacts {
     contested: bool,
     /// The vote's fund (R-3).
     fund: evolite_api::Duffs,
-    /// What the name wants on the identity up front (BUG-97).
+    /// What the name wants on the identity up front.
     needed: evolite_api::Duffs,
     credits: evolite_api::Duffs,
     read: bool,
-    /// The credits are short of `needed` (BUG-116).
+    /// The credits are short of `needed`.
     short: bool,
     /// N3: the claim went through.
     sent: bool,
-    /// BUG-274: «Register» went through.
+    /// «Register» went through.
     written: bool,
-    /// BUG-225: the writes shown — a contested name's are its claim's.
+    /// The writes shown — a contested name's are its claim's.
     shown: evolite_api::Duffs,
 }
 
@@ -43,7 +43,7 @@ struct NameClicks {
 
 /// "Add a name": one more DPNS name for this identity, checked live like on "Create an
 /// identity" and paid from its credits. A regular name is registered at once; a contested one
-/// (FEAT-0021) goes through «Check the name request» (N2) — the write and the fund on lines of
+/// goes through «Check the name request» (N2) — the write and the fund on lines of
 /// their own, the vote's times, and the fund «not returned» before the password — and is then
 /// in the masternode vote (N3).
 pub(super) fn add_name_dialog(
@@ -94,7 +94,7 @@ fn name_facts(
     asked: &mut Vec<Command>,
 ) -> NameFacts {
     // «@name»; empty for an identity without a name, whose sentences are whole of their own
-    // (BUG-270: a Latin «identity» put into «for {}» read «для identity» in ru).
+    // (: a Latin «identity» put into «for {}» read «для identity» in ru).
     let me = id.name().map_or_else(String::new, |n| format!("@{n}"));
     let fee = wallet.fees.name_price(id.names.is_empty());
     // The name goes to the core once per change; the answer comes back as an event.
@@ -114,7 +114,7 @@ fn name_facts(
         form.check.clone()
     };
     let contested = matches!(&check, Some(Ok(c)) if c.contested());
-    // BUG-97: what the name wants on the identity up front, not its price; a contested one wants
+    // What the name wants on the identity up front, not its price; a contested one wants
     // the fund too (R-3).
     let fund = form
         .review
@@ -122,14 +122,14 @@ fn name_facts(
     let needed = wallet.fees.name_credits_needed() + if contested { fund } else { 0 };
     let credits = wallet.balances.credits;
     let read = wallet.balances.credits_read;
-    // Kept credits not checked in this run claim no lack (BUG-116).
+    // Kept credits not checked in this run claim no lack.
     let short = read && wallet.balances.credits_checked && credits < needed;
     let sent = form.review.is_some() && matches!(form.result, Some(Ok(())));
-    // BUG-274: «Register» went through — the dialog says so and closes with «Done»; the form
+    // «Register» went through — the dialog says so and closes with «Done»; the form
     // (the same name «available», its new price, «Register») is not shown again for a name just
     // bought.
     let written = form.review.is_none() && matches!(form.result, Some(Ok(())));
-    // BUG-225: a contested name's writes are its claim's, the figure N2t shows.
+    // A contested name's writes are its claim's, the figure N2t shows.
     let shown = if contested {
         wallet.fees.name_claim_writes()
     } else {
@@ -165,7 +165,7 @@ fn dialog_title(form: &NameForm, f: &NameFacts) -> String {
     }
 }
 
-/// BUG-249: what the name costs and who pays: the summary when «Register» pays at once, the
+/// What the name costs and who pays: the summary when «Register» pays at once, the
 /// form's middle when the review (N2) still comes.
 fn costs(ui: &mut Ui, p: &crate::theme::Palette, f: &NameFacts) {
     let value = style(UI.weight(Weight::Medium).mono());
@@ -198,7 +198,7 @@ fn costs(ui: &mut Ui, p: &crate::theme::Palette, f: &NameFacts) {
     );
 }
 
-/// BUG-249: what is agreed to, pinned over the password: N2's costs, the total and the fund
+/// What is agreed to, pinned over the password: N2's costs, the total and the fund
 /// «not returned»; the form's costs when «Register» pays at once.
 fn pinned_costs(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, form: &mut NameForm, f: &NameFacts) {
     let p = a.p;
@@ -206,7 +206,7 @@ fn pinned_costs(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, form: &mut NameFor
         _ if f.sent || f.written => {}
         Some(r) => {
             review_summary(ui, a, wallet, form, r);
-            // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+            // FR-7: the large-spend tick with what it agrees to.
             form.flow.password.summary_tick(ui, &p);
         }
         None if !f.contested => {
@@ -217,7 +217,7 @@ fn pinned_costs(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, form: &mut NameFor
     }
 }
 
-/// The footer (BUG-122): always in the window. N3's «Open the request» and «Done», «Done» once
+/// The footer: always in the window. N3's «Open the request» and «Done», «Done» once
 /// written, N2's, or the password with «Cancel» and «Register» / «Check the request». Whether
 /// the dialog closes.
 fn form_footer(
@@ -414,7 +414,7 @@ fn after_clicks(
 }
 
 /// N2's body: the name and identity, the optional link (R-5, АРХ-6), and the vote's times; its
-/// costs are in [`review_summary`] (BUG-249).
+/// costs are in [`review_summary`].
 fn review_body(
     ui: &mut Ui,
     a: &mut Assets,
@@ -439,7 +439,7 @@ fn review_body(
         me,
         style(UI.weight(Weight::Medium)),
     );
-    // FEAT-0021 АРХ-6 (AC-T11, AC-T14): the link «where my identity is confirmed», optional, a
+    // АРХ-6 (AC-T11, AC-T14): the link «where my identity is confirmed», optional, a
     // document of its own; its cost on a line of its own in the summary.
     if wallet.identity_links {
         ui.vertical(|ui| {
@@ -489,14 +489,14 @@ fn review_body(
     name_answer(ui, a, form);
 }
 
-/// BUG-249: N2's summary, pinned over the password: the write and the fund on lines of their
+/// N2's summary, pinned over the password: the write and the fund on lines of their
 /// own (the fund that rose, was and now, R-2), the link's write, the total and the credits
 /// before and after, and the fund «not returned» above the password in any window (AC-T6).
 fn review_summary(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, form: &NameForm, r: Review) {
     let p = a.p;
     let value = style(UI.weight(Weight::Medium).mono());
-    // BUG-190: a contested domain costs more than a regular name: the bound the credits are
-    // checked by (preorder + domain at its peak), never below what is charged. BUG-225: and
+    // A contested domain costs more than a regular name: the bound the credits are
+    // checked by (preorder + domain at its peak), never below what is charged: and
     // above the claims' writes as metered, the same figure as N2.
     let write = wallet.fees.name_claim_writes();
     kv_row(
@@ -549,7 +549,7 @@ fn review_summary(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, form: &NameForm,
         &amount_as(total, Precision::About),
         style(UI.weight(Weight::SemiBold).mono()),
     );
-    // FEAT-0057 П3 (R-3.1, R-3.4): the one line «Credits @me: now › after», after the total —
+    // П3 (R-3.1, R-3.4): the one line «Credits @me: now › after», after the total —
     // the vote's fund in it.
     crate::components::credits_after(
         ui,
@@ -570,7 +570,7 @@ fn review_summary(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, form: &NameForm,
     );
 }
 
-/// The link typed in the review: none when empty, else checked (FEAT-0021 AC-T11).
+/// The link typed in the review: none when empty, else checked (AC-T11).
 fn link_of(form: &NameForm) -> Result<Option<String>, evolite_core::dpns::LinkProblem> {
     if form.link.trim().is_empty() {
         return Ok(None);
@@ -579,7 +579,7 @@ fn link_of(form: &NameForm) -> Result<Option<String>, evolite_core::dpns::LinkPr
 }
 
 /// N2's footer: the password and «Back» / «Sign and send the request»; the fund «not returned»
-/// is in the summary over it (BUG-249).
+/// is in the summary over it.
 fn review_footer(
     ui: &mut Ui,
     a: &mut Assets,
@@ -604,7 +604,7 @@ fn review_footer(
     false
 }
 
-/// BUG-220: what the newest claim of `label` took from the credits, as its History line says.
+/// What the newest claim of `label` took from the credits, as its History line says.
 fn claim_paid(wallet: &Wallet, label: &str) -> Option<evolite_api::Duffs> {
     wallet
         .activity
@@ -624,7 +624,7 @@ fn sent_body(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, me: &str, form: &Name
     let Some(r) = form.review else {
         return;
     };
-    // BUG-220: what the claim took, from its line in History (the credits before and after),
+    // What the claim took, from its line in History (the credits before and after),
     // else the claim's own estimate with «≈»: never a regular name's price with the fund.
     let total = match claim_paid(wallet, &form.asked) {
         Some(paid) => dash(paid),
@@ -634,7 +634,7 @@ fn sent_body(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, me: &str, form: &Name
             } else {
                 0
             };
-            // BUG-225 (review S): N2t's own total, the claims' writes as metered.
+            // (Review S): N2t's own total, the claims' writes as metered.
             amount_as(wallet.fees.name_claim_total(r.fund, link), Precision::About)
         }
     };
@@ -680,7 +680,7 @@ pub struct Review {
 }
 
 /// The name, and what DPNS says of it. True when «Open the request ›» under «you are already in
-/// the vote» was clicked (FEAT-0021 N1 answer 8, entry 5).
+/// the vote» was clicked (N1 answer 8, entry 5).
 fn name_field(
     ui: &mut Ui,
     p: &crate::theme::Palette,
@@ -718,7 +718,7 @@ fn name_field(
                 p.danger,
             ),
             None => (None, p.muted),
-            // FEAT-0021 N1: every answer of the check, in its tone.
+            // N1: every answer of the check, in its tone.
             Some(Ok(answer)) => {
                 let (line, tone) = super::contest::check_line(
                     label,
@@ -855,13 +855,13 @@ pub struct NameForm {
     /// The label last sent to `CheckName`, and its answer.
     pub asked: String,
     pub check: Option<Result<NameCheck, CoreError>>,
-    /// When [`Self::asked`] went to the core: a long silence is said in words (Д11, BUG-87).
+    /// When [`Self::asked`] went to the core: a long silence is said in words (Д11).
     pub asked_at: Option<std::time::Instant>,
     pub result: Option<Result<(), CoreError>>,
-    /// The name's spend (TECH-spend-flow): sent once, its own answer only, "password for every
+    /// The name's spend: sent once, its own answer only, "password for every
     /// payment" in it — the name is paid from the credits.
     pub flow: crate::components::spend_flow::SpendFlow<()>,
-    /// A contested name under review (FEAT-0021 N2), and after it the request sent (N3).
+    /// A contested name under review (N2), and after it the request sent (N3).
     pub review: Option<Review>,
     /// Opened from Identity's «Claim @x ›» (UC-5): straight to the review once the check says
     /// the name can be claimed.

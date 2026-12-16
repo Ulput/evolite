@@ -41,7 +41,7 @@ fn shield(from: &str) -> ActivityKind {
     }
 }
 
-/// Review r1 must 1: the snapshot's pass over its history and its pool. Lines are made
+/// The snapshot's pass over its history and its pool. Lines are made
 /// before the wallet knows what they are for (`Real::wallet`): a lock's identity comes from
 /// `lock_line`, a lock made for the pool turns into a shield, and the pool's own lines are
 /// settled too.

@@ -1,4 +1,4 @@
-//! BUG-204, BUG-212 (the analyst's AC-A1…A6): a banner on the screen of each file of the wallet
+//! (The analyst's AC-A1…A6): a banner on the screen of each file of the wallet
 //! that was set aside — the file's name and no folder, «Try again» that leaves it when the file
 //! still does not read, «Start this part over…» with what comes back from the network, «Show in
 //! folder» and «Report a problem».
@@ -56,7 +56,7 @@ fn each_file_set_aside_has_its_banner_on_its_screen() {
     ));
 }
 
-/// TECH-bug-prevention (а2), review r1: the weekly copy's setting did not read — no copy is
+/// (А2), review: the weekly copy's setting did not read — no copy is
 /// written, and Overview says so (not only Settings, where the person may not look for months).
 /// Its link opens the backup settings with the banner.
 #[test]
@@ -74,7 +74,7 @@ fn a_backup_setting_set_aside_is_said_on_overview() {
     button(&kit, "Try again");
 }
 
-/// BUG-316: «Open the backup settings ›» is the notice's own action — under its text, where the
+/// «Open the backup settings ›» is the notice's own action — under its text, where the
 /// text starts (past the notice's icon), not a line of its own with a second warning icon that
 /// reads as another warning.
 #[test]
@@ -101,7 +101,7 @@ fn the_banner_names_the_file_not_the_folder() {
     wait_for(&mut kit, "the banner", |kit| {
         has_words(kit, "Journal.json.unreadable-1763302200")
     });
-    // BUG-256: the demo's folder, as this system writes it.
+    // The demo's folder, as this system writes it.
     let folder = crate::app::dev::demo_set_aside_dir();
     assert!(!has_words(&kit, &folder.to_string_lossy()));
     assert!(!has_words(&kit, "evolite-demo"));

@@ -1,4 +1,4 @@
-//! FEAT-0002: the pause after too many wrong passwords on the unlock screen and in
+//! The pause after too many wrong passwords on the unlock screen and in
 //! "Open "…"" — the warning before it, the plate and the disabled button in it, the line after.
 
 use super::*;
@@ -127,7 +127,7 @@ fn after_the_pause_the_next_one_is_named() {
     assert_eq!(open_enabled(&kit, "Open the wallet"), Some(true));
 }
 
-/// BUG-70: in German the whole line is on screen with «1 Min.», no second point, in the window.
+/// In German the whole line is on screen with «1 Min.», no second point, in the window.
 #[test]
 fn german_says_the_next_pause_with_one_point_and_in_full() {
     let (_turn, mut kit) = demo_app("unlock-wait-end", "de");
@@ -195,7 +195,7 @@ fn the_countdown_reads_left_to_right_in_arabic() {
     assert!(shown.contains("0:45") && !shown.contains("45:0"), "{shown}");
 }
 
-/// BUG-203 r3 (QA, dev-046292ed): a password refused in a pause in «Show the phrase» says the
+/// (QA, dev-046292ed): a password refused in a pause in «Show the phrase» says the
 /// pause and its countdown, as the unlock does, not «It did not work». One app per test, held
 /// with its turn to the end (the kit drops before the turn): a second app in one test let the
 /// turn go while the first was still alive.
@@ -213,7 +213,7 @@ fn show_the_phrase_says_the_pause() {
     assert!(!has_words(&kit, "It did not work"));
 }
 
-/// BUG-203 r3: the same in «Check the phrase», not «The vault did not open».
+/// The same in «Check the phrase», not «The vault did not open».
 #[test]
 fn check_the_phrase_says_the_pause() {
     let until = chrono::Utc::now().timestamp() + 30;
@@ -249,7 +249,7 @@ fn last_enabled(kit: &Kit, english: &str) -> Option<bool> {
         .map(|n| !n.accesskit_node().is_disabled())
 }
 
-/// FEAT-0004 B (AC-T3): the payment's last look in the wallet's pause — the plate with its
+/// B (AC-T3): the payment's last look in the wallet's pause — the plate with its
 /// countdown under the password, «Sign and send» disabled even with a password typed; the pause
 /// over, the plate goes and the button may sign.
 #[test]
@@ -271,7 +271,7 @@ fn the_payments_password_waits_out_the_pause() {
     });
 }
 
-/// FEAT-0004 B (AC-T3): «Change password» in the wallet's pause — the plate in place of the
+/// B (AC-T3): «Change password» in the wallet's pause — the plate in place of the
 /// error, the button disabled with everything typed; the pause over, it may go.
 #[test]
 fn changing_the_password_waits_out_the_pause() {
@@ -295,7 +295,7 @@ fn changing_the_password_waits_out_the_pause() {
     });
 }
 
-/// FEAT-0004 B QA (b): «Change password» warns after the 3rd and 4th wrong password, as the
+/// B QA (b): «Change password» warns after the 3rd and 4th wrong password, as the
 /// unlock screen does.
 #[test]
 fn changing_the_password_warns_before_the_pause() {
@@ -317,7 +317,7 @@ fn changing_the_password_warns_before_the_pause() {
     );
 }
 
-/// FEAT-0004 V (the analyst): turning the large-spend threshold off says so in its dialog —
+/// V (the analyst): turning the large-spend threshold off says so in its dialog —
 /// not the words of a higher threshold.
 #[test]
 fn turning_the_threshold_off_says_no_spend_asks_the_tick() {

@@ -1,5 +1,5 @@
 //! Keyboard and screen reader plumbing the app and the installer share: a Tab stop of its own for
-//! a row of widgets (BUG-40), a name for a text field (BUG-41) and the keyboard of a dialog: where
+//! a row of widgets, a name for a text field and the keyboard of a dialog: where
 //! its focus starts and what Enter does in its fields (the designer's rule b′).
 
 use egui::{Event, Id, Key, Response, Sense, Ui};
@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 /// Clicks and a Tab stop for a whole row drawn with `ui.horizontal(..)` (a text action, a
 /// checkbox and its words), under an id of its own. Not `row.interact(..)`: egui registers the
 /// row's `Ui` again with its hover-only sense under that id and takes the focus back from it, so
-/// Tab lost the focus there (BUG-40, as the settings rows in BUG-18). Registered after the row's
+/// Tab lost the focus there (as the settings rows in). Registered after the row's
 /// widgets, it is on top of them: a click on the words is the row's.
 pub fn row_click(ui: &Ui, row: &Response, salt: &str) -> Response {
     ui.interact(row.rect, row.id.with(salt), Sense::click())
@@ -20,7 +20,7 @@ fn next_field_name_id() -> Id {
 
 /// The name a screen reader says for the next text field drawn in this frame: its label above
 /// (`components::field_label` calls this), or what a field without one is for. Without it Tab
-/// stops on a field that is only «edit text» (BUG-41).
+/// stops on a field that is only «edit text».
 pub fn name_next_field(ui: &Ui, name: &str) {
     let pass = ui.ctx().cumulative_pass_nr();
     ui.data_mut(|d| d.insert_temp(next_field_name_id(), (pass, name.to_owned())));
@@ -234,7 +234,7 @@ pub fn swallow_confirm_keys(ctx: &egui::Context) {
 
 /// The dialog's clock for a fresh key starts again now: its primary that spends has only now
 /// taken the focus (enabled late: the payment's address on its way), and what it does has only
-/// now been seen (review r2, should 1).
+/// now been seen (review).
 pub fn dialog_restart_clock(ctx: &egui::Context) {
     with_keys(ctx, |k| k.opened = Instant::now());
 }

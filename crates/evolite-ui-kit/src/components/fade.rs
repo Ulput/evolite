@@ -1,4 +1,4 @@
-//! A fade at the bottom of a scrolled list or part: there is more below (FEAT-0036, BUG-122).
+//! A fade at the bottom of a scrolled list or part: there is more below.
 
 use super::prelude::*;
 

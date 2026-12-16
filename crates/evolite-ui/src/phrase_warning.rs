@@ -1,8 +1,8 @@
-//! SEC-7: on Linux no capture of the window can be refused — any X11 program can take the
+//! On Linux no capture of the window can be refused — any X11 program can take the
 //! screen, and on Wayland a screenshot, a recording or a screen share the person allowed sees
 //! it. So before each showing of the recovery phrase (O1, Settings › Show the phrase) a warning
 //! says so, the text for the session ([`crate::capture::Session`]), with what to do first; the
-//! phrase is drawn only after «Show the phrase». On macOS (SEC-10) the same warning, with its
+//! phrase is drawn only after «Show the phrase». On macOS the same warning, with its
 //! own text: the window is left out of screenshots, but a recording or screen sharing may still
 //! see it. Windows keeps the window out of captures instead ([`crate::capture`]).
 

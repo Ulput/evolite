@@ -17,18 +17,18 @@ struct CoreTopUp<'a> {
     now: chrono::DateTime<chrono::Local>,
     /// The identity as the words name it: «@name», or «identity».
     me: String,
-    /// Core as sure as it is (BUG-80).
+    /// Core as sure as it is.
     core_amount: CardAmount,
     core: Option<i64>,
     /// The asset lock's Core fee.
     fee: i64,
     /// A top-up running, with its amount.
     running: Option<i64>,
-    /// What «Top up» signed (BUG-177).
+    /// What «Top up» signed.
     signed: Option<SignedTopUp>,
 }
 
-/// BUG-249: what the middle reckoned for the summary: the amount, the Core fee, Platform's fee
+/// What the middle reckoned for the summary: the amount, the Core fee, Platform's fee
 /// on top, the identity's credits after and whether they are known.
 type Sums = (Option<i64>, i64, i64, i64, bool);
 
@@ -77,12 +77,12 @@ pub(super) fn top_up_dialog(
         .name()
         .map_or_else(|| "identity".to_string(), |n| format!("@{n}"));
     let fees = &wallet.fees;
-    // Core as sure as it is (BUG-80): not known yet, no «More than there is on Core».
+    // Core as sure as it is: not known yet, no «More than there is on Core».
     let core_amount = CardAmount::core(&wallet.balances);
     let core = core_amount.known();
     // The asset lock is one Core transaction: its fee is about a typical payment's.
     let fee = fees.core_payment;
-    // BUG-177: what was signed stays shown while it runs and once it is done; a top-up that did
+    // What was signed stays shown while it runs and once it is done; a top-up that did
     // not go through (an error, a wrong password) gives the form back with its amount.
     let done = state
         .top_up_result
@@ -106,7 +106,7 @@ pub(super) fn top_up_dialog(
     let mut send = None;
     // What the middle reckoned of the amount, for the footer's button.
     let mut checked: Checked = (None, false, false);
-    // BUG-249: what the middle reckoned for the summary.
+    // What the middle reckoned for the summary.
     let mut sums: Sums = (None, fee, fees.top_up_on_top(), 0, false);
     let close = Dialog::titled("top-up", "top-up", tr!("Top up the identity"), 464.0)
         .summary()
@@ -131,7 +131,7 @@ pub(super) fn top_up_dialog(
         });
     if again {
         // «Top up again»: a new top-up from an empty field, on the balances of now — and from the
-        // source by the order again (BUG-346 r1 nit: a source kept from before is not this one's).
+        // source by the order again (: a source kept from before is not this one's).
         form.signed = None;
         form.sent_from = None;
         form.amount.clear();
@@ -163,7 +163,7 @@ pub(super) fn top_up_dialog(
     }
 }
 
-/// BUG-249: what is agreed to, pinned over the password: the Core fee, Platform's fee, the total
+/// What is agreed to, pinned over the password: the Core fee, Platform's fee, the total
 /// from Core and the identity's credits after.
 fn core_summary(ui: &mut Ui, a: &mut Assets, v: &CoreTopUp, sums: Sums, flow: &mut SpendFlow<i64>) {
     let p = a.p;
@@ -177,7 +177,7 @@ fn core_summary(ui: &mut Ui, a: &mut Assets, v: &CoreTopUp, sums: Sums, flow: &m
         &amount_as(fee, Precision::About),
         value.clone(),
     );
-    // BUG-93: the fee of Platform goes on top, the amount reaches the identity whole.
+    // The fee of Platform goes on top, the amount reaches the identity whole.
     kv_row(
         ui,
         &p,
@@ -198,7 +198,7 @@ fn core_summary(ui: &mut Ui, a: &mut Assets, v: &CoreTopUp, sums: Sums, flow: &m
         ui,
         &p,
         tr!("On the identity after"),
-        // Reckoned from the credits: «—» until they are checked in this run (BUG-116).
+        // Reckoned from the credits: «—» until they are checked in this run.
         &if known {
             format!(
                 tr!("{} · ≈ {} operations"),
@@ -210,13 +210,13 @@ fn core_summary(ui: &mut Ui, a: &mut Assets, v: &CoreTopUp, sums: Sums, flow: &m
         },
         value,
     );
-    // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+    // FR-7: the large-spend tick with what it agrees to.
     if v.signed.is_none() {
         flow.password.summary_tick(ui, &p);
     }
 }
 
-/// The footer (BUG-122): the password and the buttons, always in the window. Whether it closes.
+/// The footer: the password and the buttons, always in the window. Whether it closes.
 fn core_footer(
     ui: &mut Ui,
     a: &mut Assets,
@@ -229,7 +229,7 @@ fn core_footer(
     let p = a.p;
     let (amount, too_much, too_little) = checked;
     let running = v.running;
-    // BUG-177: after «Top up» no button signs the same amount again: «Close», and
+    // After «Top up» no button signs the same amount again: «Close», and
     // «Top up again» with an empty field once this one is over.
     if v.signed.is_some() {
         let mut close = false;
@@ -310,7 +310,7 @@ fn core_middle(
     if signed.is_none() {
         amount_input(ui, &p, form, v);
     }
-    // Signed: its own numbers, not the new snapshot's (BUG-177).
+    // Signed: its own numbers, not the new snapshot's.
     let amount = match signed {
         Some(s) => Some(s.amount),
         None => crate::format::parse_amount(&form.amount).filter(|d| *d > 0),
@@ -386,7 +386,7 @@ fn amount_warnings(
     if too_much {
         ui.label(text(tr!("More than there is on Core"), SMALL, p.danger));
     }
-    // BUG-93 review must 1: Platform refuses a smaller lock and its DASH stay in it.
+    // Platform refuses a smaller lock and its DASH stay in it.
     let least = fees.top_up_amount_least();
     let too_little = signed.is_none() && amount.is_some_and(|d| d < least);
     if too_little {
@@ -523,7 +523,7 @@ pub(super) fn unfinished_top_up_text(
         let explained =
             matches!(last, Some((_, Err(CoreError::NotAvailable(why)))) if why != TOP_UP_SETTLED);
         let text = if explained {
-            // FEAT-0051 R-7.
+            // The line follows the «Advanced» text setting.
             if crate::text::advanced() {
                 format!(
                     tr!("{} of the top-up are awaiting the ChainLock of their block."),
@@ -616,22 +616,22 @@ pub(super) fn top_up_blocked_by(
 }
 
 /// "Top up the identity" as typed, before it is sent. It opens empty, with the «0.0000» hint
-/// (BUG-182, the rule of BUG-172: no amount is put into what gets signed).
+/// (the rule of no amount is put into what gets signed).
 #[derive(Default)]
 pub struct TopUpForm {
     /// UC-7: where it comes from, as chosen; `None`: by the order — the pool when it holds some,
     /// else fully mixed coins when there are some, else Core.
     pub from: Option<TopUpFrom>,
     pub sources_open: bool,
-    /// FEAT-0048 step 2: the core's plan for the amount from fully mixed coins.
+    /// Step 2: the core's plan for the amount from fully mixed coins.
     pub mixed: MixedLock,
     pub amount: String,
     /// An amount put in for the person (`format::fill_suggested`) until they change it: none
     /// when the form opens; a `--screen` frame with an amount sets one.
     pub suggested: Option<i64>,
-    /// What «Top up» signed (BUG-177): shown instead of the form until «Top up again».
+    /// What «Top up» signed: shown instead of the form until «Top up again».
     pub signed: Option<SignedTopUp>,
-    /// BUG-346: the source a top-up was sent from — kept while it runs and after its answer. The
+    /// The source a top-up was sent from — kept while it runs and after its answer. The
     /// pool's balance drops by the move at once, so «by the order» (the pool only when it holds
     /// more than a top-up's fee) would turn to Core in the middle of it: Core's words over a
     /// pool move, and Core's form after it, ready for a second top-up. Chosen by hand: none.
@@ -643,14 +643,14 @@ pub struct TopUpForm {
 pub enum TopUpFrom {
     /// `Spend::TopUpFromPool`.
     Pool,
-    /// `Spend::TopUpFromMixed` (FEAT-0048 step 2).
+    /// `Spend::TopUpFromMixed` (step 2).
     Mixed,
     /// `Spend::TopUpIdentity`: an asset lock on Core.
     Core,
 }
 
 /// What the pool must hold for a top-up from it: its fee and at least one duff (a top-up from
-/// the pool takes no asset lock, so no lock minimum). BUG-354 r1: the one threshold of the choice
+/// the pool takes no asset lock, so no lock minimum): the one threshold of the choice
 /// ([`pool_has`]) and of the words saying why not.
 fn pool_needed(w: &Wallet) -> Duffs {
     w.fees.pool_top_up + 1
@@ -667,7 +667,7 @@ fn mixed_has(w: &Wallet) -> Duffs {
 /// The source as chosen, or by the order (UC-7): the pool, mixed coins, Core — only one that
 /// holds something.
 pub(super) fn top_up_from(form: &TopUpForm, w: &Wallet) -> TopUpFrom {
-    // BUG-346: a top-up sent stays from where it was sent, whatever its move did to that balance.
+    // A top-up sent stays from where it was sent, whatever its move did to that balance.
     if let Some(sent) = form.sent_from {
         return sent;
     }
@@ -725,9 +725,9 @@ fn from_rows(
                 }
         })
         .collect();
-    // BUG-354: the pool connected but holding less than a top-up from it needs — shown in the
+    // The pool connected but holding less than a top-up from it needs — shown in the
     // list, off, with why, so the list opens and says it (it did nothing before).
-    // BUG-354 on 5.1 (QA): the pool not read yet (connecting, or connected and never read) — in
+    // On 5.1 (QA): the pool not read yet (connecting, or connected and never read) — in
     // the list too, off, «Reading the pool…»: the arrow never promises a choice and does nothing.
     let pool_reading =
         w.pool.connecting || (w.pool.address.is_some() && w.pool.checked_at.is_none());
@@ -775,10 +775,10 @@ fn from_rows(
 
 /// UC-7: a top-up from the pool (`TopUpFromPool`) or from fully mixed coins (`TopUpFromMixed`,
 /// R-M1): «From», the amount, «Exactly from denominations» with «Take» for mixed coins, the plan;
-/// once done, its answer and «Done» (BUG-274).
+/// once done, its answer and «Done».
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 fn top_up_private_dialog(
     ui: &mut Ui,
@@ -828,7 +828,7 @@ fn top_up_private_dialog(
                             mixed_lock::plan_lines(ui, a, &mut form.mixed, MixedTo::TopUp, d);
                         }
                     }
-                    // BUG-319 r3: the fee as the pool's are promised — at most, never a bare
+                    // The fee as the pool's are promised — at most, never a bare
                     // «≈» the network may beat (it took 0.00111 of a declared 0.0011436); it
                     // comes from the pool on top, so the identity gets the amount itself.
                     _ => kv_row(
@@ -950,7 +950,7 @@ fn top_up_private_dialog(
         if let Some(command) = flow.command(op, ask, amount) {
             asked.push(command);
             state.top_up_result = None;
-            // BUG-346: from here on, from where it was sent.
+            // From here on, from where it was sent.
             form.sent_from = Some(from);
         }
     } else if close && !busy {
@@ -978,13 +978,13 @@ pub(super) const TOP_UP_SETTLED: &str = tr!(
 );
 
 /// The top-up is done: what to say. `None`: it did not go through ([`top_up_error`]). A lock
-/// taken on an earlier attempt is done too, but no credits were added by this one (BUG-7 review).
+/// taken on an earlier attempt is done too, but no credits were added by this one (review).
 pub(super) fn top_up_done_text(
     duffs: evolite_api::Duffs,
     result: &Result<(), CoreError>,
 ) -> Option<String> {
     match result {
-        // BUG-303: at least the amount: what Platform does not take of its fee on top (BUG-93)
+        // At least the amount: what Platform does not take of its fee on top
         // comes too; the exact sum is on the line in History.
         Ok(()) => Some(format!(
             tr!(

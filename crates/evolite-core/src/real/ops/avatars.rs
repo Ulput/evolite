@@ -28,7 +28,7 @@ const PRIVATE: &str =
 const TOO_BIG: &str = tr!("the picture is over 1 MB");
 const NOT_PICTURE: &str = tr!("the link is not a picture: PNG, JPEG, GIF, WebP or SVG is needed");
 /// Imgur's stand-in for a picture it does not have (deleted, or a wrong id): a real PNG, so it
-/// would be taken as the avatar without this (FEAT-0018, АРХ-6 point 3).
+/// would be taken as the avatar without this (АРХ-6 point 3).
 const REMOVED: &str = tr!("Imgur did not find this picture: it may have been deleted");
 /// A picture that did not download for a network reason is tried again after this long.
 const RETRY: Duration = Duration::from_secs(5 * 60);
@@ -191,7 +191,7 @@ impl Avatars {
         self.fetch(id, url, hash, ready, None)
     }
 
-    /// [`Self::want`] while `keep` holds (FEAT-0039, strangers' pictures in the suggestions):
+    /// [`Self::want`] while `keep` holds (strangers' pictures in the suggestions):
     /// nothing starts once it is off, and a download that ends after it went off is not kept —
     /// tried again only when asked again.
     pub fn want_while(
@@ -431,7 +431,7 @@ mod tests {
         assert_eq!(avatars.lock().running, 0);
     }
 
-    /// FEAT-0018, АРХ-6 point 3: Imgur's stand-in for a missing picture is refused by where the
+    /// АРХ-6 point 3: Imgur's stand-in for a missing picture is refused by where the
     /// redirects ended; a real picture there is not.
     #[test]
     fn imgurs_removed_picture_is_refused() {
@@ -443,7 +443,7 @@ mod tests {
         assert!(!imgur_removed(&uri("https://i.imgur.com/a/removed.png")));
     }
 
-    /// FEAT-0018 AC-T1, live (reads five public addresses on i.imgur.com; uploads nothing):
+    /// Live (reads five public addresses on i.imgur.com; uploads nothing):
     /// a picture there downloads by `ureq` without a User-Agent of ours, the same bytes under
     /// another extension; without one it is Imgur's page, not a picture. A missing id of
     /// Imgur's own length (7) is Imgur's stand-in, refused in words; one of another length

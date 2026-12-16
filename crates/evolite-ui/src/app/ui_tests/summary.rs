@@ -1,4 +1,4 @@
-//! BUG-249: a dialog that asks agreement pins its summary (the amount, the fee, the total, the
+//! A dialog that asks agreement pins its summary (the amount, the fee, the total, the
 //! ticks) with the footer; in a window too low for that and a middle of a few lines, everything
 //! under the header scrolls as one, and the primary never acts on a summary not seen.
 
@@ -98,7 +98,7 @@ fn the_summary_is_read_before_the_button() {
     }
 }
 
-/// The architect's condition 5 (BUG-122 at an ordinary size): at 1024×768 the footer stays put
+/// The architect's condition 5 (at an ordinary size): at 1024×768 the footer stays put
 /// and the summary with it; only the middle scrolls, if anything does.
 #[test]
 fn at_an_ordinary_size_the_footer_and_summary_stay_put() {
@@ -118,7 +118,7 @@ fn at_an_ordinary_size_the_footer_and_summary_stay_put() {
     }
 }
 
-/// Review r1 Must: a Danger button that signs («Disconnect» an app) is held as a primary is: in
+/// Must: a Danger button that signs («Disconnect» an app) is held as a primary is: in
 /// the one scroll its first click sends nothing and brings the summary into sight; the second
 /// disconnects.
 #[test]
@@ -186,11 +186,11 @@ fn disconnect_with_the_summary_unseen_shows_it_and_sends_nothing() {
     assert!(gone(&kit), "the second click disconnects");
 }
 
-/// FEAT-0038 W0–W4 r2 Must 2: «Check the collection» signs 10+ DASH, so its summary (the fee,
+/// W0–W4: «Check the collection» signs 10+ DASH, so its summary (the fee,
 /// the credits after, that it cannot be undone, the large spend's tick) is pinned with the
 /// footer. Its middle is a few lines: at the smallest window the summary is in sight as soon as
 /// it opens; below it (no window the app allows, `theme::MIN_WINDOW`) it may scroll, and then the
-/// primary is held until it is in sight (BUG-249 r4: «in sight now») — either way the first
+/// primary is held until it is in sight (: «in sight now») — either way the first
 /// Enter never acts on it unseen — and a screen reader reads it before «Sign and create».
 #[test]
 fn the_collection_review_pins_its_summary() {
@@ -231,7 +231,7 @@ fn the_collection_review_pins_its_summary() {
     }
 }
 
-/// BUG-249 r4, QA on the real core (dev 284687bf, (c)): the identity top-up at 800 × 440 — the
+/// QA on the real core (dev 284687bf, (c)): the identity top-up at 800 × 440 — the
 /// summary scrolled into sight by the wheel, then out of it again — and the first «Top up by …»
 /// sent at once: «seen once» let it go. The primary acts only while the summary is in sight
 /// now; else its press brings the summary in, and the next press acts.
@@ -322,7 +322,7 @@ fn the_top_up_with_its_summary_scrolled_away_first_brings_it_in() {
     assert!(sent(&kit), "the second press sends");
 }
 
-/// BUG-249 r4, QA (⚠️): after the wheel, the first click on the password field left the focus in
+/// QA (⚠️): after the wheel, the first click on the password field left the focus in
 /// the amount, and the password went into it («0,001wrong-pass-64»). A click on the pinned field
 /// takes the focus, whatever the scroll did before.
 #[test]
@@ -378,7 +378,7 @@ fn after_the_wheel_a_click_on_the_password_types_into_it() {
     assert_eq!(amount(&kit), before, "nothing typed into the amount");
 }
 
-/// BUG-249 r4, QA (⚠️): after a wrong password the form comes back (its amount field again), and
+/// QA (⚠️): after a wrong password the form comes back (its amount field again), and
 /// the next click on the password field must take the focus — QA's typed into the amount, and
 /// the Enter after it sent nothing.
 #[test]
@@ -432,7 +432,7 @@ fn after_a_wrong_password_a_click_on_the_password_types_into_it() {
     assert_eq!(amount(&kit), before, "nothing typed into the amount");
 }
 
-/// BUG-249 r4, QA on qa-f62: «Top up the identity» opened only on the third click of the
+/// QA on qa-f62: «Top up the identity» opened only on the third click of the
 /// Identity screen's «Top up». One click opens it, and it stays open — the click that opened
 /// it is not a click outside it.
 #[test]

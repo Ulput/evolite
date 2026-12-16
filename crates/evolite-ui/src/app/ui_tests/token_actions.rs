@@ -1,4 +1,4 @@
-//! FEAT-0019 T-2: «Claim» and «Buy» on the demo core — where the buttons are, the refusals
+//! T-2: «Claim» and «Buy» on the demo core — where the buttons are, the refusals
 //! before the password, a price that grew (P2), and the demo never pretending to spend.
 
 use super::*;

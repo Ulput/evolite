@@ -1,4 +1,4 @@
-//! BUG-317: a top-up from the pool sent from «Top up the identity» — its progress is that
+//! A top-up from the pool sent from «Top up the identity» — its progress is that
 //! window's, not the pool's: «Shield into the private pool» is never left at «Building the
 //! proof 95 %» with nothing awaited, and its moves stay free.
 

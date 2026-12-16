@@ -1,4 +1,4 @@
-//! BUG-74: what screens show while things load — no QR without its address, no red «At least…»
+//! What screens show while things load — no QR without its address, no red «At least…»
 //! while identities are looked for, no «0» beside «Looking for your NFTs…», and the first Tab on the
 //! screen, not in the menu.
 
@@ -61,7 +61,7 @@ fn says_start(kit: &Kit, part: &str) -> bool {
 
 /// №2, CS-4.1: while identities are looked for, no money line and no buttons — one may yet be
 /// found; once the search is done, the empty state with «Create an identity» and «Search again»
-/// (BUG-262: no «At least ≈ … is needed» from Core any more). A failed search is not done either.
+/// (: no «At least ≈ … is needed» from Core any more). A failed search is not done either.
 #[test]
 fn identity_says_nothing_of_money_while_it_searches() {
     let (_turn, mut kit) = demo_app("identity", "en");
@@ -98,8 +98,8 @@ fn identity_says_nothing_of_money_while_it_searches() {
         "no money line after a failed search"
     );
     with_wallet_drawn(&mut kit, |w| none_yet(w, IdentitySearch::Done));
-    // BUG-262: after the search, the empty state — no money line at all (creation is from the
-    // pool by default, FEAT-0048).
+    // After the search, the empty state — no money line at all (creation is from the
+    // pool by default).
     assert!(
         says_start(&kit, "You have no identity yet"),
         "after the search"

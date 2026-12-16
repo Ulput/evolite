@@ -1,4 +1,4 @@
-//! FEAT-0070: the wallet's masternodes, view only. platform-wallet aggregates provider special
+//! The wallet's masternodes, view only. platform-wallet aggregates provider special
 //! transactions into masternodes (`aggregate_masternodes`), but its own query reads only the
 //! records in memory, which are empty after a restart: here the store's records join this run's.
 //! The status is the checked masternode list's (SPV), never a server's: a light client sees no
@@ -16,6 +16,9 @@ use platform_wallet::masternode::{
 };
 
 use super::Chain;
+mod rewards;
+pub(super) use rewards::PayoutCache;
+pub use rewards::{RewardWithdrawalError, RewardWithdrawalOutcome};
 
 /// A provider transaction, keyed by txid: `(height, position in its block, transaction)`.
 type ProviderTxs = BTreeMap<dashcore::Txid, (u32, u32, Transaction)>;
@@ -34,6 +37,7 @@ fn provider_txs<'a>(records: impl Iterator<Item = &'a TransactionRecord>) -> Pro
                 && let Some(block) = block
             {
                 *height = block.height();
+                // default-ok: a position the record does not carry is the first place in its block
                 *position = block.position().unwrap_or_default();
             }
             continue;
@@ -42,6 +46,7 @@ fn provider_txs<'a>(records: impl Iterator<Item = &'a TransactionRecord>) -> Pro
             r.txid,
             (
                 block.map_or(0, |b| b.height()),
+                // default-ok: a position the record does not carry is the first place in its block
                 block.and_then(|b| b.position()).unwrap_or_default(),
                 r.transaction.clone(),
             ),
@@ -144,7 +149,16 @@ pub fn our_voting_keys(
     account: Option<&key_wallet::bip32::ExtendedPubKey>,
     pool: impl IntoIterator<Item = [u8; 20]>,
 ) -> HashSet<[u8; 20]> {
-    let derived = account.into_iter().flat_map(|xpub| {
+    phrase_voting_hashes(account)
+        .map(|(hash, _)| hash)
+        .chain(pool)
+        .collect()
+}
+
+fn phrase_voting_hashes(
+    account: Option<&key_wallet::bip32::ExtendedPubKey>,
+) -> impl Iterator<Item = ([u8; 20], u32)> + '_ {
+    account.into_iter().flat_map(|xpub| {
         (0..PHRASE_VOTING_KEYS).filter_map(move |index| {
             let child = key_wallet::bip32::ChildNumber::from_normal_idx(index).ok()?;
             let key = xpub.derive_pub(&[child]).ok()?;
@@ -154,9 +168,9 @@ pub fn our_voting_keys(
                     .script_pubkey()
                     .as_bytes(),
             )
+            .map(|hash| (hash, index))
         })
-    });
-    derived.chain(pool).collect()
+    })
 }
 
 /// The P2PKH script of a key hash.
@@ -242,7 +256,7 @@ pub fn masternodes_of(
         .map(|r| {
             let payout = r.payout_script.as_deref();
             Masternode {
-                pro_tx: display_hex(&r.pro_tx_hash),
+                pro_tx: crate::voting::pro_tx_of(r.pro_tx_hash).to_string(),
                 kind: if r.is_evonode {
                     MasternodeKind::Evonode
                 } else {
@@ -261,14 +275,18 @@ pub fn masternodes_of(
                 collateral: collateral_of(r)
                     .map(|(txid, vout)| format!("{}:{vout}", display_hex(&txid))),
                 last_reward: payout
-                    .filter(|script| !shared_payout(*script))
+                    .filter(|script| !shared_payout(script))
                     .and_then(|script| last_reward(history.iter().copied(), script)),
                 voting_only: only_votes(r, mine),
+                voting_key: list
+                    .and_then(|rows| rows.iter().find(|row| row.pro_tx_hash == r.pro_tx_hash))
+                    .map(|row| row.voting_key_id),
+                can_vote: evolite_api::VotingKeySource::No,
                 share: share_of(txs, &r.pro_tx_hash, mine.scripts, network),
             }
         })
         .map(|mut m| {
-            // FEAT-0071: a shared node dissolved by a ProDisTx of it.
+            // A shared node dissolved by a ProDisTx of it.
             if dissolved(txs, &m.pro_tx) {
                 m.status = MasternodeStatus::Dissolved;
             }
@@ -279,7 +297,7 @@ pub fn masternodes_of(
     for s in list.into_iter().flatten() {
         if voting.contains(&s.voting_key_id) && !ours.contains(&s.pro_tx_hash) {
             shown.push(Masternode {
-                pro_tx: display_hex(&s.pro_tx_hash),
+                pro_tx: crate::voting::pro_tx_of(s.pro_tx_hash).to_string(),
                 kind: if s.is_evonode {
                     MasternodeKind::Evonode
                 } else {
@@ -295,6 +313,8 @@ pub fn masternodes_of(
                 collateral: None,
                 last_reward: None,
                 voting_only: true,
+                voting_key: Some(s.voting_key_id),
+                can_vote: evolite_api::VotingKeySource::No,
                 share: None,
             });
         }
@@ -303,13 +323,17 @@ pub fn masternodes_of(
 }
 
 impl Chain {
-    /// FEAT-0070: the wallet's masternodes now — its provider transactions of this run and of
+    /// The wallet's masternodes now — its provider transactions of this run and of
     /// the store, against the checked masternode list. One copy of the list per call: call it
     /// when the list's height moved, not on every frame.
-    pub async fn masternodes(&self, wallet: &PlatformWallet) -> MasternodesRead {
+    pub async fn masternodes(
+        &self,
+        wallet: &PlatformWallet,
+        typed: &HashSet<[u8; 20]>,
+    ) -> MasternodesRead {
         use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
         let stored = self.stored_history();
-        let (live, voting, scripts) = {
+        let (live, voting, scripts, phrase_indices) = {
             let manager = wallet.wallet_manager().read().await;
             let Some((held, info)) = manager.get_wallet_and_info(&wallet.wallet_id()) else {
                 return MasternodesRead::default();
@@ -333,14 +357,17 @@ impl Chain {
                 .flat_map(|a| a.managed_account_type().all_addresses())
                 .filter_map(|address| key_hash(address.script_pubkey().as_bytes()));
             let account = held.accounts.provider_voting_keys.as_ref();
-            let voting = our_voting_keys(account.map(|a| &a.account_xpub), pool);
-            // FEAT-0071: the wallet's own scripts, for a share's refund or reward address.
+            let account = account.map(|a| &a.account_xpub);
+            let phrase_indices = phrase_voting_hashes(account).collect::<HashMap<_, _>>();
+            let mut voting: HashSet<_> = phrase_indices.keys().copied().chain(pool).collect();
+            voting.extend(typed.iter().copied());
+            // The wallet's own scripts, for a share's refund or reward address.
             let scripts: HashSet<Vec<u8>> = accounts
                 .iter()
                 .flat_map(|a| a.managed_account_type().all_addresses())
                 .map(|address| address.script_pubkey().to_bytes())
                 .collect();
-            (live, voting, scripts)
+            (live, voting, scripts, phrase_indices)
         };
         // The list's height first: a list read after it is at least as high.
         let list_height = self.status().masternodes.map(|m| m.height);
@@ -352,14 +379,27 @@ impl Chain {
             voting: &voting,
             scripts: &scripts,
         };
+        let mut nodes = read_and_hold(
+            (&live, &stored),
+            list.as_deref().map(|l| (l, list_height)),
+            &mine,
+            crate::network::dash(),
+            |collateral| self.set_collateral_outpoints(collateral),
+        );
+        for node in &mut nodes {
+            if let Some(hash) = node.voting_key {
+                node.can_vote = if let Some(index) = phrase_indices.get(&hash) {
+                    evolite_api::VotingKeySource::FromPhrase { index: *index }
+                } else if typed.contains(&hash) {
+                    evolite_api::VotingKeySource::Typed
+                } else {
+                    evolite_api::VotingKeySource::No
+                };
+            }
+        }
         MasternodesRead {
-            nodes: read_and_hold(
-                (&live, &stored),
-                list.as_deref().map(|l| (l, list_height)),
-                &mine,
-                crate::network::dash(),
-                |collateral| self.set_collateral_outpoints(collateral),
-            ),
+            nodes,
+            list_loaded: list.is_some(),
             list_v3: list.as_deref().is_some_and(list_has_v3),
         }
     }
@@ -384,8 +424,9 @@ fn read_and_hold(
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MasternodesRead {
     pub nodes: Vec<Masternode>,
-    /// FEAT-0071: the checked list has a version-3 entry (only after v24 activates).
+    /// The checked list has a version-3 entry (only after v24 activates).
     pub list_v3: bool,
+    pub list_loaded: bool,
 }
 
 /// What of a node is the wallet's: its voting keys (hash160) and its own scripts.
@@ -394,13 +435,13 @@ pub struct Mine<'a> {
     pub scripts: &'a HashSet<Vec<u8>>,
 }
 
-/// FEAT-0071: a version-3 entry (an extended address map) in the checked masternode list: such
+/// A version-3 entry (an extended address map) in the checked masternode list: such
 /// entries exist only once v24 is active. Their absence proves nothing.
 pub fn list_has_v3(list: &[MasternodeListSummary]) -> bool {
     list.iter().any(|s| s.has_extended_net_info)
 }
 
-/// FEAT-0071: Dash Core v24 active, by checked data only: a proved coinbase of payload version 4
+/// Dash Core v24 active, by checked data only: a proved coinbase of payload version 4
 /// or later (Core accepts it only while v24 is active), or a version-3 entry in the checked list.
 /// No data: not active.
 pub fn fork_v24(coinbase_version: Option<u16>, list_v3: bool) -> bool {
@@ -439,7 +480,7 @@ fn reward_or_refund(
     }
 }
 
-/// FEAT-0071 stage S: our share of the shared node `pro_tx`: the first share whose refund or
+/// Stage S: our share of the shared node `pro_tx`: the first share whose refund or
 /// reward script is one of the wallet's (`scripts`). Its reward address is the latest
 /// ProUpShareTx's of it (by height, then place in the block), else the registration's.
 fn share_of(
@@ -496,7 +537,7 @@ fn share_of(
     })
 }
 
-/// FEAT-0071: whether a ProDisTx of `pro_tx` (shown hex) is among `txs`.
+/// Whether a ProDisTx of `pro_tx` (shown hex) is among `txs`.
 fn dissolved(txs: &ProviderTxs, pro_tx: &str) -> bool {
     use dashcore::transaction::TransactionPayload;
     txs.values().any(|(_, _, tx)| {
@@ -528,10 +569,10 @@ pub fn wallet_masternodes(
 
 /// The key hash of a P2PKH script.
 fn key_hash(script: &[u8]) -> Option<[u8; 20]> {
-    // OP_DUP OP_HASH160 <20> … OP_EQUALVERIFY OP_CHECKSIG
-    (script.len() == 25 && script[..3] == [0x76, 0xa9, 0x14])
-        .then(|| script[3..23].try_into().ok())
-        .flatten()
+    dashcore::Script::from_bytes(script)
+        .p2pkh_public_key_hash_bytes()?
+        .try_into()
+        .ok()
 }
 
 #[cfg(test)]
@@ -563,6 +604,33 @@ mod tests {
         }
     }
 
+    #[tokio::test(flavor = "multi_thread")]
+    async fn masternode_withdrawal_owner_hint_is_verified_after_restore() {
+        use super::super::addresses::tests::{open_on, store_paths};
+        use dashcore::hashes::hash160;
+        use platform_wallet::wallet::ProviderKeyKind;
+
+        let paths = store_paths("masternode-owner-lookup", true);
+        let (chain, wallet, _) = open_on(&paths).await;
+        tokio::task::spawn_blocking(move || {
+            let owner = wallet
+                .derive_provider_key_at_index(ProviderKeyKind::Owner, 3, None, false)
+                .expect("restored wallet has a provider-owner account");
+            let hash = hash160::Hash::hash(&owner.public_key_bytes).to_byte_array();
+            let found = wallet
+                .masternode_withdrawal_keys(Some(&hash), None, Some(2))
+                .unwrap();
+            assert_eq!(found.owner_key.map(|(index, _)| index), Some(3));
+            let foreign = wallet
+                .masternode_withdrawal_keys(Some(&[0x55; 20]), None, Some(3))
+                .unwrap();
+            assert!(!foreign.can_withdraw());
+        })
+        .await
+        .unwrap();
+        chain.stop().await;
+    }
+
     fn txs_of(tx: &Transaction) -> ProviderTxs {
         let mut txs = ProviderTxs::new();
         txs.insert(tx.txid(), (100, 1, tx.clone()));
@@ -590,7 +658,7 @@ mod tests {
         )
     }
 
-    /// FEAT-0070 AC-T1: a registration from the store (after a restart nothing of it is in
+    /// AC-T1: a registration from the store (after a restart nothing of it is in
     /// memory) against a list where it is not valid: the node, «PoSe banned», with its
     /// collateral. Mutant: only this run's records (as platform-wallet's own query) → red.
     #[test]
@@ -616,7 +684,7 @@ mod tests {
         );
     }
 
-    /// FEAT-0070 AC-T2: no list yet → «Unknown», never «Active»; not in the list → «Retired».
+    /// AC-T2: no list yet → «Unknown», never «Active»; not in the list → «Retired».
     /// Mutant: an unloaded list read as valid → red.
     #[test]
     fn no_list_yet_is_unknown_and_not_active() {
@@ -641,7 +709,7 @@ mod tests {
         assert_eq!(gone[0].status, MasternodeStatus::Retired);
     }
 
-    /// r1 Must: a registration (at height 100) absent from a list below it is «Pending», not
+    /// A registration (at height 100) absent from a list below it is «Pending», not
     /// «Retired» — its collateral stays protected; the list's height unknown is «Pending» too.
     /// Mutant: no height compare → red.
     #[test]
@@ -690,7 +758,7 @@ mod tests {
     }
 
     /// The registration `tx` with `change` made to its payload: another transaction, another node.
-    fn registration(
+    pub(super) fn registration(
         change: impl FnOnce(
             &mut dashcore::blockdata::transaction::special_transaction::provider_registration::ProviderRegistrationPayload,
         ),
@@ -963,6 +1031,8 @@ mod tests {
         script.extend([5u8; 20]);
         script.extend([0x88, 0xac]);
         assert_eq!(key_hash(&script), Some([5; 20]));
+        script[24] = 0x51;
+        assert_eq!(key_hash(&script), None);
         assert_eq!(key_hash(&[0xa9, 0x14]), None);
     }
 
@@ -986,7 +1056,7 @@ mod tests {
 
     /// The devnet ProRegTx made a shared one: three shares of 250, 250 and 500 DASH, an early
     /// period of 1000 blocks; share 1's reward goes to `reward`, its refund to `refund`.
-    fn shared(reward: dashcore::ScriptBuf, refund: dashcore::ScriptBuf) -> Transaction {
+    pub(super) fn shared(reward: dashcore::ScriptBuf, refund: dashcore::ScriptBuf) -> Transaction {
         use dashcore::blockdata::transaction::special_transaction::provider_registration::{
             CollateralShare, SharedCollateral,
         };
@@ -1037,7 +1107,7 @@ mod tests {
         scripts.iter().map(|s| s.to_bytes()).collect()
     }
 
-    /// FEAT-0071 AC-T1, AC-T4: our share found by its reward address alone (the refund is not
+    /// AC-T1, AC-T4: our share found by its reward address alone (the refund is not
     /// ours): 250 of 1000 DASH, the 2nd of 3, the early period to the registration's height +
     /// 1000, the others' reward addresses (an empty reward is the refund). Mutant: only the
     /// refund script compared → red.
@@ -1063,7 +1133,7 @@ mod tests {
         assert!(nobodys[0].share.is_none());
     }
 
-    /// FEAT-0071 AC-T2: the latest ProUpShareTx of our share (by height, then place in the
+    /// AC-T2: the latest ProUpShareTx of our share (by height, then place in the
     /// block) is where our rewards go; another share's update does not count. Mutant: the first
     /// one wins → red.
     #[test]
@@ -1106,7 +1176,7 @@ mod tests {
         assert_eq!(found[0].share.as_ref().unwrap().reward_address, Some(want));
     }
 
-    /// FEAT-0071 AC-T3: a ProDisTx of the node: «Dissolved». Mutant: the ProDisTx ignored → red.
+    /// AC-T3: a ProDisTx of the node: «Dissolved». Mutant: the ProDisTx ignored → red.
     #[test]
     fn a_dissolved_shared_node_says_so() {
         use dashcore::blockdata::transaction::special_transaction::provider_dissolve::ProviderDissolvePayload;
@@ -1134,7 +1204,7 @@ mod tests {
         assert_eq!(found[0].status, MasternodeStatus::Dissolved);
     }
 
-    /// FEAT-0071 AC-T5: v24 by checked data only — a coinbase of version 4 or later, or a v3
+    /// AC-T5: v24 by checked data only — a coinbase of version 4 or later, or a v3
     /// entry in the list; no data: not active. Mutants: `>= 3`; no data taken as active; the
     /// list's signal ignored → red.
     #[test]

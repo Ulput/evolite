@@ -1,4 +1,4 @@
-//! FEAT-0003: local payment notes — in History's rows and its search, in an operation's card
+//! Local payment notes — in History's rows and its search, in an operation's card
 //! (added, edited and deleted in place; Escape and a click outside are the edit's, not the
 //! card's), in Send and its last look, and gone with a lock or another wallet.
 
@@ -259,7 +259,7 @@ fn a_note_cut_at_the_limit_says_so() {
     );
 }
 
-/// E2 (AC-D6, review r1 must 1): the line says what became of the file. Put aside: new notes
+/// E2 (AC-D6, review): the line says what became of the file. Put aside: new notes
 /// go to a new file. Not read now: it is left as it is and no note is saved until the wallet
 /// opens again (the core refuses every write then).
 #[test]

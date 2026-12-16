@@ -1,4 +1,4 @@
-//! FEAT-0045: the system's «Save as» and «Open» for the backup file, on a thread of their own
+//! The system's «Save as» and «Open» for the backup file, on a thread of their own
 //! so that the window keeps drawing; the core reads and writes the file. In tests no dialog
 //! opens: the path a test put here is «chosen» ([`test_pick`]).
 
@@ -11,7 +11,7 @@ pub enum Pick {
     SharedExit,
     Save,
     Open,
-    /// The folder of the automatic copies (FEAT-0045 step 2).
+    /// The folder of the automatic copies (step 2).
     Folder,
 }
 
@@ -80,7 +80,7 @@ pub fn ask(pick: Pick, name: &str) -> Receiver<Option<PathBuf>> {
                     dialog.save_file()
                 }
                 Pick::Open => dialog.pick_file(),
-                // BUG-344: the folder's dialog over evolite too, not behind it.
+                // The folder's dialog over evolite too, not behind it.
                 Pick::Folder => {
                     let folder = rfd::FileDialog::new().set_title(&title);
                     #[cfg(windows)]
@@ -103,6 +103,9 @@ fn put(template: &str, what: &str) -> String {
 fn refusal(e: &evolite_api::backup::BackupError) -> String {
     use evolite_api::backup::BackupError as E;
     match e {
+        E::TrainingUnavailable => {
+            crate::i18n::t(tr!("This action is unavailable in the training wallet")).into_owned()
+        }
         E::Locked => crate::i18n::t(tr!("The wallet is locked")).into_owned(),
         E::OtherWallet => crate::i18n::t(tr!("This file is from another wallet")).into_owned(),
         E::OtherNetwork(network) => put(tr!("This file is for {}"), network),
@@ -153,7 +156,7 @@ fn what_came(done: &evolite_api::backup::Restored) -> String {
         notes,
         plural_in(notes as u32, tr!("{} note"), tr!("{} notes")),
     );
-    // Review r1, Could 1: notes the file had changed later than here.
+    // Could 1: notes the file had changed later than here.
     let newer = done.notes_newer;
     add(
         newer,

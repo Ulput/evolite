@@ -1,5 +1,5 @@
-//! BUG-279 (the security audit's F3) on rust-dashcore v0.46.1 (PV15, patch No. 20, the
-//! architect's conditions in `docs/tasks/reviews/PV15-vendor-patches.md`).
+//! Spends that hold our coins, on rust-dashcore v0.46.1 (the security audit's F3; patch No. 20
+//! of `vendor/rust-dashcore/EVOLITE.md`).
 //!
 //! Any input naming our coin takes it out of the balance, and in the mempool no signature is
 //! checked: a peer could freeze our coin with an unsigned spend that never settles, and

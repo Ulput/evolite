@@ -1,4 +1,4 @@
-//! FEAT-0020-resend on the screens (the analyst's R-1…R-11 in BUG-231): before the password of
+//! On the screens (the analyst's R-1…R-11 in): before the password of
 //! «Replace the DashPay pair», what the requests sent again will cost (R-1–R-3); on the keys
 //! screen, the batch running and what is still owed (R-5, R-6, R-8); and the window «Send
 //! requests again», for every contact owed one or for one from its card (R-8, R-9). No names
@@ -10,7 +10,7 @@ use crate::screens::txt;
 use evolite_api::{ContactState, Duffs, Resend, Spend, Wallet};
 
 /// «Send requests again»: for every contact owed one (`contact: None`) or for one. Its spend
-/// goes through [`SpendFlow`] (TECH-spend-flow): its password, sent once, its own answer only.
+/// goes through [`SpendFlow`]: its password, sent once, its own answer only.
 pub struct ResendWindow {
     pub(crate) contact: Option<String>,
     pub(crate) flow: crate::components::spend_flow::SpendFlow<()>,
@@ -228,7 +228,7 @@ pub(crate) fn window(
         .summary()
         .show(ui, a, |ui, a, part| {
             let p = a.p;
-            // BUG-249: what is agreed to, pinned over the password: how many requests and their fee.
+            // What is agreed to, pinned over the password: how many requests and their fee.
             if part == Part::Summary {
                 ui.spacing_mut().item_spacing.y = 10.0;
                 ui.label(txt(
@@ -243,7 +243,7 @@ pub(crate) fn window(
                     Weight::Regular,
                     p.text,
                 ));
-                // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+                // FR-7: the large-spend tick with what it agrees to.
                 win.flow.password.summary_tick(ui, &p);
                 return false;
             }

@@ -1,8 +1,8 @@
-//! One pass of the token search (FEAT-0019 UC-1а, R-11): the [`crawl`] state asks, the network
+//! One pass of the token search: the [`crawl`] state asks, the network
 //! answers, the [`pace`] keeps it to one request a second. The network, the clock and the sleep
 //! are the caller's, so the pass is tested without either. The SDK picks the node of each request
 //! itself, so the pool is paced as one node (HANDOFF part 3); a node that asks to slow down
-//! pauses the pass, never bans the node (BUG-78).
+//! pauses the pass, never bans the node.
 
 use std::future::Future;
 use std::time::Duration;
@@ -16,7 +16,7 @@ pub enum Failure {
     /// Wait this long, then go on.
     Slow(Duration),
     /// No complete answer in time: the same place is asked again with a smaller page; only at
-    /// the smallest page is it a failure (architect's decision on batch 39).
+    /// the smallest page is it a failure (architect's decision on).
     TimedOut(String),
     /// The network did not answer, or the proof did not check.
     Failed(String),
@@ -72,7 +72,7 @@ impl Sizer {
     /// the size now.
     #[allow(
         clippy::indexing_slicing,
-        reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+        reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
     )]
     fn limits(&self, pass: &Pass, base: Limits) -> Limits {
         let size = SIZES[self.at];
@@ -92,7 +92,7 @@ impl Sizer {
     /// An answer to a sized request: the new size when it grew.
     #[allow(
         clippy::indexing_slicing,
-        reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+        reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
     )]
     fn answered(&mut self) -> Option<u32> {
         self.streak += 1;
@@ -108,7 +108,7 @@ impl Sizer {
     /// smallest size or less already (then the timeout is a failure).
     #[allow(
         clippy::indexing_slicing,
-        reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+        reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
     )]
     fn timed_out(&mut self, asked: u32) -> Option<u32> {
         self.streak = 0;
@@ -213,7 +213,7 @@ impl Tally {
 }
 
 /// The stage of the pass under way in `cache`, what it has done of it already (in this run or
-/// in one cut short before: the count does not go back after a cut and a retry, BUG-238) and
+/// in one cut short before: the count does not go back after a cut and a retry) and
 /// of how many, once known. A stage of contracts to read counts from where this run takes it:
 /// what was read before a cut is not told apart from what is left.
 pub fn so_far<P>(cache: &Cache<P>) -> Option<(Stage, u32, Option<u32>)> {
@@ -688,7 +688,7 @@ mod tests {
         batch: 100,
     };
 
-    /// Batch 39 (architect's decision, (a)): pages over 10 time out. A run starts at 25, the
+    /// (architect's decision, (a)): pages over 10 time out. A run starts at 25, the
     /// timeout asks the same place again at once at 10 (not a failure, no wait), and after 3
     /// answers in a row it tries 25 again. The pass ends whole.
     #[test]
@@ -735,7 +735,7 @@ mod tests {
         assert_eq!(cache.pass, Pass::Pages { after: None });
     }
 
-    /// Batch 39, (c): after a cut and a retry the count goes on from what the pass read, not
+    /// (c): after a cut and a retry the count goes on from what the pass read, not
     /// from 0 («0 of 800» after «Retry»).
     #[test]
     fn the_count_does_not_go_back_after_a_cut_and_a_retry() {

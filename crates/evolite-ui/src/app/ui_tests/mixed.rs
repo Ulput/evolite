@@ -1,4 +1,4 @@
-//! FEAT-0030 phase A on the demo core: the «Mixed» tile, «Mixed» as a source on Send with its
+//! Phase A on the demo core: the «Mixed» tile, «Mixed» as a source on Send with its
 //! refusals and its excess, the coins not fully mixed in «Coins», the mixing lines in History.
 //! The demo holds 1.00001 and twice 0.100001 DASH fully mixed, three coins of 0.0100001 not yet
 //! (`evolite_demo::demo::MIXED_SPENDABLE`, `demo_coins`), and its plan burns by АРХ-9а.
@@ -65,7 +65,7 @@ fn a_payment_from_mixed_shows_the_coins_and_the_excess_before_the_password() {
     assert!(ready(&kit));
 }
 
-/// AC-A5 (S2), BUG-261 A2, A3: `@name` that is not an established contact, and a Platform
+/// AC-A5 (S2), A2, A3: `@name` that is not an established contact, and a Platform
 /// address, are refused with what to do; the button stays grey.
 #[test]
 fn mixed_coins_go_only_to_a_core_address_or_a_contact() {
@@ -76,7 +76,7 @@ fn mixed_coins_go_only_to_a_core_address_or_a_contact() {
             "@bob",
             "From mixed coins you can pay @bob only as a DashPay contact",
         ),
-        // FEAT-0048 A15: no «do not go to Platform» anywhere.
+        // A15: no «do not go to Platform» anywhere.
         (
             "tdash1qq7x4m9n2r8v5k3j6h0w4p2s8d5f7g9l3c0zq",
             "From mixed coins you can pay to a Core address or to a DashPay contact",
@@ -93,7 +93,7 @@ fn mixed_coins_go_only_to_a_core_address_or_a_contact() {
     }
 }
 
-/// BUG-261 A1: an established contact by `@name` — its plan as any, and the review says where the
+/// A1: an established contact by `@name` — its plan as any, and the review says where the
 /// money goes: «To @alice · their Core address for you», no address before the password.
 #[test]
 fn a_contact_is_paid_from_mixed_coins_to_their_core_address() {
@@ -233,7 +233,7 @@ fn coins_not_fully_mixed_go_only_alone() {
     assert!(button(&kit, "Apply").accesskit_node().is_disabled());
 }
 
-/// AC-A7 (H1): the mixing lines under «Mixed» — a day of them one line (FEAT-0052), each with
+/// AC-A7 (H1): the mixing lines under «Mixed» — a day of them one line, each with
 /// its own words when a search finds them — and a payment from mixed coins named by its source.
 #[test]
 fn history_says_mixing_apart() {
@@ -242,7 +242,7 @@ fn history_says_mixing_apart() {
         has_words(kit, "Mixing, ") && painted_has(kit, "Mixing coins")
     });
     assert!(has_words(&kit, "Mixed ·"), "the payment's source");
-    // FEAT-0052 R-6: found, each is its own line again.
+    // R-6: found, each is its own line again.
     kit.state_mut().history.query = "mixing".into();
     wait_for(&mut kit, "the mixing lines", |kit| {
         has_words(kit, "Mixing (CoinJoin)")
@@ -281,7 +281,7 @@ fn mixed_screens_open_in_arabic() {
     assert!(s.mixed.quote.clone().is_some_and(|q| q.is_ok()));
 }
 
-/// R1: a wallet from DashPay with mixed coins has nothing to agree to — a note that they are
+/// A wallet from DashPay with mixed coins has nothing to agree to — a note that they are
 /// apart and spendable, no checkbox, «Set the password» on.
 #[test]
 fn a_dashpay_wallet_with_mixed_coins_goes_on_without_a_tick() {
@@ -397,14 +397,14 @@ fn rect_saying(kit: &Kit, part: &str) -> Option<egui::Rect> {
 
 /// The designer's round 2, item 2: at 800 × 440 the last look's middle is brought to the excess
 /// block of P2 — the tick says nothing without it — while P1, nothing to agree to, opens at its
-/// top as every dialog does (BUG-122).
+/// top as every dialog does.
 #[test]
 fn a_low_last_look_shows_the_excess_to_agree_to() {
     use crate::components::dialog_seen;
     for (preset, brought) in [("send-mixed-agree", true), ("send-mixed-confirm", false)] {
         let (turn, mut kit) = demo_app(preset, "en");
         kit.set_size(egui::vec2(800.0, 440.0));
-        // BUG-187: the preset opens the last look on its first frame, before the demo core has
+        // The preset opens the last look on its first frame, before the demo core has
         // answered, and a loaded run drew more frames on what was there then: enough for P1's
         // middle to be brought down (settled at 90, 4 of 10 under a full suite). The last look
         // opens again once the core is quiet (bounded by `PATIENCE`), as the app opens it: from
@@ -420,7 +420,7 @@ fn a_low_last_look_shows_the_excess_to_agree_to() {
                 && dialog_seen(&kit.ctx).is_some_and(|d| d.scrolled.is_some())
         });
         // Brought down by its scroll: waited for, not a number of frames, as a loaded machine
-        // takes more of them (BUG-156, the BUG-144 kind). P1 has nothing to wait for: it must
+        // takes more of them (the kind). P1 has nothing to wait for: it must
         // stay at its top whatever the frames.
         let block_in_view = |kit: &Kit| {
             dialog_seen(&kit.ctx).is_some_and(|d| {
@@ -430,7 +430,7 @@ fn a_low_last_look_shows_the_excess_to_agree_to() {
                         .is_some_and(|(view, block)| view.expand(1.0).contains_rect(block))
             })
         };
-        // P1 (BUG-167): not «after 10 frames» but once its middle has stopped moving — a loaded
+        // P1: not «after 10 frames» but once its middle has stopped moving — a loaded
         // machine had it mid-layout at frame 10. Then exactly at its top: a settled offset that
         // is not 0 is the dialog opened scrolled, the bug this guards, and still fails.
         let settled = if brought {
@@ -459,7 +459,7 @@ fn a_low_last_look_shows_the_excess_to_agree_to() {
 }
 
 /// Frames until the dialog's middle stops moving: the same offset `frames` frames in a row, at
-/// most [`PATIENCE`] (BUG-167). What the person sees once the layout has settled — however many
+/// most [`PATIENCE`]. What the person sees once the layout has settled — however many
 /// frames a loaded machine takes to get there.
 fn settled_offset(kit: &mut Kit, frames: usize) -> f32 {
     let started = std::time::Instant::now();

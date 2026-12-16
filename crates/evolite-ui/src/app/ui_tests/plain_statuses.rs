@@ -1,4 +1,4 @@
-//! FEAT-0051 on the demo core: plain statuses (R-1), the seal and its words for a screen reader
+//! On the demo core: plain statuses (R-1), the seal and its words for a screen reader
 //! (R-2, R-3), ids whole where they fit and shortened in their middle where they do not (R-5),
 //! the Overview's line in plain words (R-7).
 

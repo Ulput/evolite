@@ -24,8 +24,8 @@ const MAGIC: &[u8; 4] = b"EVR1";
 pub const FIRST_FRAME: u32 = 1;
 /// Request flag: the bytes are raw deflate ([`Limits::raw_deflate`]).
 pub const RAW_DEFLATE: u32 = 2;
-/// Request flag: not drawn but made into a copy of at most `side` bytes (FEAT-0038 R-21,
-/// [`crate::fit`]); the answer is a [`Reply::Fitted`].
+/// Request flag: not drawn but made into a copy of at most `side` bytes ([`crate::fit`]); the
+/// answer is a [`Reply::Fitted`].
 pub const FIT: u32 = 4;
 
 /// What a worker answers with, besides a refusal.
@@ -394,7 +394,7 @@ mod tests {
         }
     }
 
-    /// FEAT-0038 R-21: a copy and «does not fit» go through as they were sent.
+    /// A copy and «does not fit» go through as they were sent.
     #[test]
     fn a_fitted_copy_goes_through() {
         let limits = Limits::default();

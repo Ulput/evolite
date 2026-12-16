@@ -223,7 +223,7 @@ impl PackedArt {
     /// All frames unpacked (tests, the preview): `Invalid` if one does not unpack whole.
     #[allow(
         clippy::indexing_slicing,
-        reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+        reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
     )]
     pub fn unpacked(&self) -> Result<Art, RenderError> {
         let frames = (0..self.frames.len())

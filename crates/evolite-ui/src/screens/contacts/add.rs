@@ -21,7 +21,7 @@ pub(super) fn take_scan(ui: &Ui, adding: &mut AddContact) {
     }
 }
 
-/// The names suggested while the field has the focus (FEAT-0039): «@» is not needed here;
+/// The names suggested while the field has the focus: «@» is not needed here;
 /// one's own identities are not offered, a contact is tagged and opens its card.
 pub(super) fn suggest_names(
     ui: &Ui,
@@ -94,9 +94,9 @@ pub(super) fn add_summary(
         &format!(tr!("{me} · credits"), me = me),
         value,
     );
-    // FEAT-0057 П3: what the credits are now and after this write.
+    // П3: what the credits are now and after this write.
     crate::components::credits_after(ui, a, me, credits, crate::components::Charge::About(fee));
-    // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+    // FR-7: the large-spend tick with what it agrees to.
     password.summary_tick(ui, &p);
 }
 
@@ -179,7 +179,7 @@ pub(super) fn name_field(
     let mut open_card = None;
     ui.spacing_mut().item_spacing.y = 6.0;
     field_label(ui, &p, tr!("Name in DPNS"));
-    // FEAT-0039: the list's keys go before the field's.
+    // The list's keys go before the field's.
     let field = ui.make_persistent_id("add-contact-name");
     adding.field = Some(field);
     let rows = std::mem::take(&mut adding.name_rows);
@@ -272,7 +272,7 @@ pub(super) fn name_answer(
             ));
         }
         // One or two letters are not asked about: say why "Send" stays off, as the Send
-        // screen does for `@ab` (BUG-39 №4).
+        // screen does for `@ab` (№4).
         _ if (1..3).contains(&typed.trim_start_matches('@').len()) => {
             ui.label(danger_txt(
                 &p,

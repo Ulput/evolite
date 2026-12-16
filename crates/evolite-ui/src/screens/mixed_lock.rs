@@ -1,4 +1,4 @@
-//! FEAT-0048 step 2: fully mixed coins to Platform — a new identity (path M), the shown
+//! Step 2: fully mixed coins to Platform — a new identity (path M), the shown
 //! identity's top-up (UC-7) and «Shield» (UC-8). One piece for the three screens: the core's plan
 //! for an amount (`Command::PreviewMixedLock`), what the review says of it (the coins, the Core
 //! fee, «exactly, no excess» or the excess and its yes above 0.01, И7) and «Exactly from
@@ -325,7 +325,7 @@ mod tests {
         );
     }
 
-    /// r2 Should: an amount typed digit by digit is asked once, after it stays for [`QUIET`].
+    /// An amount typed digit by digit is asked once, after it stays for [`QUIET`].
     #[test]
     fn an_amount_is_asked_once_it_stays_as_typed() {
         let t0 = std::time::Instant::now();

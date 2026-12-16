@@ -58,7 +58,7 @@ pub struct Onboarding {
     pub step: Step,
     long_phrase: bool,
     phrase_hidden: bool,
-    /// SEC-7: «Show the phrase» was pressed in the Linux warning, and the journal heard of
+    /// «Show the phrase» was pressed in the Linux warning, and the journal heard of
     /// it: once for this phrase.
     phrase_warned: bool,
     phrase_warning_told: bool,
@@ -77,13 +77,13 @@ pub struct Onboarding {
     lock_choice: Option<usize>,
     restore_words: Zeroizing<Vec<String>>,
     restore_hidden: bool,
-    /// BUG-228: «read the words to a screen reader», one per step, for one showing.
+    /// «Read the words to a screen reader», one per step, for one showing.
     phrase_reading: crate::secret_words::Reading,
     verify_reading: crate::secret_words::Reading,
     restore_reading: crate::secret_words::Reading,
     focused: Option<usize>,
     paste_error: bool,
-    /// SEC-2 B4: the phrase pasted was taken off the clipboard: said under the fields.
+    /// B4: the phrase pasted was taken off the clipboard: said under the fields.
     paste_wiped: bool,
     /// The new phrase from the core, and how long it was asked to be.
     phrase: Option<Phrase>,
@@ -95,7 +95,7 @@ pub struct Onboarding {
     error: Option<String>,
     /// Press the step's main button on the first frame (screenshots of later steps).
     submit_on_open: bool,
-    /// FEAT-0041: «Have a BIP-39 passphrase?» / «Advanced» is open.
+    /// «Have a BIP-39 passphrase?» / «Advanced» is open.
     bip39_open: bool,
     /// The BIP-39 passphrase typed and its repeat (on «Create»): wiped once the wallet is
     /// asked for — kept until then for the password step's warning.
@@ -193,7 +193,7 @@ impl Onboarding {
         self.phrase.is_some()
     }
 
-    /// Whether the new phrase is hidden by «Hide» (BUG-228 r2's test).
+    /// Whether the new phrase is hidden by «Hide» ('s test).
     #[cfg(all(test, demo_core, feature = "dev-tools"))]
     pub(crate) fn phrase_hidden(&self) -> bool {
         self.phrase_hidden
@@ -206,7 +206,7 @@ impl Onboarding {
         self.focused = Some(i);
     }
 
-    /// A test types the BIP-39 passphrase and its repeat (FEAT-0041): the repeat field is below a
+    /// A test types the BIP-39 passphrase and its repeat: the repeat field is below a
     /// test window's fold.
     #[cfg(all(test, demo_core, feature = "dev-tools"))]
     pub(crate) fn type_bip39(&mut self, passphrase: &str, repeat: &str) {
@@ -237,7 +237,7 @@ impl Onboarding {
                     }
                     // The core's own reason, e.g. "This wallet is already on this computer —
                     // “Main”": the phrase is right, and "did not fit" would send the person to
-                    // check good words (BUG-27).
+                    // check good words.
                     Err(CoreError::NotAvailable(why)) => self.error = Some(why.clone()),
                     Err(_) => {
                         self.error = Some(
@@ -363,7 +363,7 @@ pub fn onboarding(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, o: &mut Onboarding)
                     }
                     match o.step {
                         Step::Phrase => {
-                            // FEAT-0041 r1: only when the core has it on — it takes the
+                            // Only when the core has it on — it takes the
                             // passphrase then (not while adding from a locked wallet's choice).
                             let advanced = cx.advanced() && cx.snap.advanced_features;
                             if let Some(next) = phrase(ui, a, o, crate::is_demo(cx.snap), advanced)
@@ -444,7 +444,7 @@ fn actions(
 mod tests {
     use super::*;
 
-    /// BUG-27: a phrase whose wallet is already here is a right phrase — the core's reason is
+    /// A phrase whose wallet is already here is a right phrase — the core's reason is
     /// said, with the wallet's name, not "the phrase did not fit".
     #[test]
     fn a_phrase_already_on_this_computer_says_so() {

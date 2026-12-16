@@ -1,4 +1,4 @@
-//! «Buy» (FEAT-0019 T-2, UC-8, АРХ-10): the issuer's price as the screens read it. The price is
+//! «Buy» (UC-8, АРХ-10): the issuer's price as the screens read it. The price is
 //! per smallest unit of the token, in credits, and the count is in smallest units too (as Dash
 //! Evo Tool counts it); what a count costs is [`evolite_api::tokens::quote`].
 
@@ -20,7 +20,7 @@ mod tests {
     use super::*;
     use evolite_api::tokens::{Quote, quote};
 
-    /// AC-T12: Platform's two kinds of price, as the screens count them.
+    /// Platform's two kinds of price, as the screens count them.
     #[test]
     fn both_kinds_of_price_read_as_tiers() {
         let (single, one) = tiers_of(&TokenPricingSchedule::SinglePrice(1_000));

@@ -16,13 +16,13 @@ pub fn kv_row(ui: &mut Ui, p: &Palette, label: &str, value: &str, value_font: Fo
     kv_row_in(ui, p, label, value, value_font, p.text);
 }
 
-/// [`kv_row`] whose value goes under its label when the two do not share one line (BUG-180, the
-/// rule of BUG-157): a long `@name` in the label and two sums in the value.
+/// [`kv_row`] whose value goes under its label when the two do not share one line (the
+/// rule of): a long `@name` in the label and two sums in the value.
 pub fn kv_row_fit(ui: &mut Ui, p: &Palette, label: &str, value: &str, value_font: FontId) {
     kv_row_fit_in(ui, p, label, value, value_font, p.text);
 }
 
-/// [`kv_row_fit`] with the value in `color` (FEAT-0057 П3: amber when few credits are left);
+/// [`kv_row_fit`] with the value in `color` (П3: amber when few credits are left);
 /// a value longer than the row itself wraps under its label, as [`kv_row_in`]'s.
 pub fn kv_row_fit_in(
     ui: &mut Ui,
@@ -63,10 +63,10 @@ pub fn kv_row_fit_in(
     );
 }
 
-/// [`kv_row`] with the value in `color` (red for credits not added, BUG-57).
+/// [`kv_row`] with the value in `color` (red for credits not added).
 ///
-/// TEAM.md §8d-2 (the class of BUG-258, every row of the app): a label and a value that do not
-/// share the row are never drawn over each other — the value goes under its label (BUG-157's
+/// TEAM.md §8d-2 (the class of, every row of the app): a label and a value that do not
+/// share the row are never drawn over each other — the value goes under its label ('s
 /// rule), and one longer than the row wraps there.
 pub fn kv_row_in(
     ui: &mut Ui,
@@ -131,7 +131,7 @@ pub fn kv_row_in(
     );
 }
 
-/// A row's value: in mono, its words in Inter ([`with_figures`], BUG-154) — «@satoshi ·
+/// A row's value: in mono, its words in Inter ([`with_figures`]) — «@satoshi ·
 /// credits»; in another font, as [`paint_text`] draws it.
 pub fn paint_value(
     ui: &Ui,
@@ -154,15 +154,15 @@ pub fn paint_value(
     rect
 }
 
-/// [`kv_row`] with the icon of [`amount_toggle`] right after the label (BUG-73: «Payments» of
+/// [`kv_row`] with the icon of [`amount_toggle`] right after the label (: «Payments» of
 /// a contact, «From the Core wallet» in a dialog): as high as a [`kv_row`], the toggle taking
-/// only its icon's 16 px in the row (FEAT-0034), the value on the right.
+/// only its icon's 16 px in the row, the value on the right.
 pub fn kv_row_eye(ui: &mut Ui, a: &mut Assets, label: &str, value: &str, value_font: FontId) {
     let color = a.p.text;
     kv_row_eye_in(ui, a, label, value, value_font, color);
 }
 
-/// [`kv_row_eye`] with the value in `color` (a Core amount not checked now is muted, BUG-80).
+/// [`kv_row_eye`] with the value in `color` (a Core amount not checked now is muted).
 pub fn kv_row_eye_in(
     ui: &mut Ui,
     a: &mut Assets,
@@ -203,8 +203,8 @@ pub fn inner(width: f32, margin: i8) -> f32 {
 /// cell draws its card with [`RowCell::card`], which lays the content out and leaves a place
 /// for the background; when the row is laid out and the tallest card is known, every
 /// background is painted at that height (the architect's «background last», responsive
-/// review 2026-11-06). Nothing is kept between frames and no other frame is asked for, so
-/// nothing can flicker (BUG-62). The room a shorter card gets is at its end, under its content.
+/// 2026-11-06). Nothing is kept between frames and no other frame is asked for, so
+/// nothing can flicker. The room a shorter card gets is at its end, under its content.
 /// Returns the two columns' rectangles, both of the row's height (nothing when one is under
 /// the other).
 pub fn two_columns(
@@ -260,7 +260,7 @@ pub fn grid_layout(width: f32, n: usize, spec: GridSpec) -> (usize, f32) {
 }
 
 /// The width of each of `n` equal columns in `width` (8 px between them), whole pixels: all
-/// `n` in one row when each holds `least`, otherwise fewer per row (BUG-81), one under another
+/// `n` in one row when each holds `least`, otherwise fewer per row, one under another
 /// at the least. «From» on Send and on «Create an identity»; unlike [`grid_layout`] the least
 /// is what the widest cell's words need, not a minimum of the responsive spec.
 pub fn from_columns(width: f32, n: usize, least: f32) -> f32 {
@@ -276,7 +276,7 @@ pub fn from_columns(width: f32, n: usize, least: f32) -> f32 {
 /// ([`grid_layout`]), all of one width (`cell` is told it, with the cell's index). The cards of
 /// a row are one height in the very frame they are drawn, as in [`two_columns`]: each cell draws
 /// its card with [`RowCell::card`], and the backgrounds are painted last, at the tallest one's
-/// height (the responsive spec, R4). Returns the number of columns.
+/// height (the responsive spec). Returns the number of columns.
 pub fn grid(
     ui: &mut Ui,
     n: usize,
@@ -395,7 +395,7 @@ pub fn list_card(
 }
 
 /// [`list_card`] with something more at the right end of its title row, after the note
-/// (`right`, drawn right to left): the eye of «Earlier addresses» (FEAT-0007).
+/// (`right`, drawn right to left): the eye of «Earlier addresses».
 pub fn list_card_with(
     ui: &mut Ui,
     a: &mut Assets,
@@ -456,7 +456,7 @@ fn list_card_framed(
 mod tests {
     use super::*;
 
-    /// BUG-81: three columns while each holds the widest words, then two, then one; a column
+    /// Three columns while each holds the widest words, then two, then one; a column
     /// and the 8 px between them never take more than the panel.
     #[test]
     fn the_sources_take_as_many_columns_as_hold_their_words() {
@@ -512,7 +512,7 @@ mod tests {
     const TALL: f32 = 4.0 * 30.0 + 3.0 * 10.0 + 2.0 * 24.0 + 2.0;
 
     /// Design review 2026-11-05 №7: two cards of a row side by side are one height, the shorter
-    /// one grown to the taller — painted so in the very first frame (BUG-62).
+    /// one grown to the taller — painted so in the very first frame.
     #[test]
     fn two_cards_side_by_side_are_one_height_in_the_first_frame() {
         let ctx = egui::Context::default();
@@ -526,7 +526,7 @@ mod tests {
         assert_eq!(rects[0].left() + 250.0 + 20.0, rects[1].left(), "gap 20");
     }
 
-    /// BUG-62: the cards of a row stand still, frame after frame, and no frame asks for
+    /// The cards of a row stand still, frame after frame, and no frame asks for
     /// another — before, the heights were measured the frame before and the two cards took
     /// turns growing, asking for a repaint each time: the tiles flickered.
     #[test]
@@ -555,7 +555,7 @@ mod tests {
         balanced: true,
     };
 
-    /// Responsive spec R4: as many columns of the least width as fit, at most the cells or
+    /// Responsive spec: as many columns of the least width as fit, at most the cells or
     /// `max_cols`; four tiles stand 4, 2 by 2 or one under another, never 3 and 1.
     #[test]
     fn a_grid_takes_as_many_columns_as_fit() {
@@ -581,7 +581,7 @@ mod tests {
         assert_eq!(grid_columns(751.0, 3, apps), 2, "2 and 1 is fine here");
         assert_eq!(grid_columns(495.0, 3, apps), 1);
         assert_eq!(grid_columns(5000.0, 5, apps), 3, "no more than max_cols");
-        // Collection's tiles have their own grid since BUG-188 (`collection::tile_grid`).
+        // Collection's tiles have their own grid since (`collection::tile_grid`).
         assert_eq!(
             grid_columns(5000.0, 2, apps),
             2,
@@ -590,7 +590,7 @@ mod tests {
         assert_eq!(grid_columns(5000.0, 0, apps), 1);
     }
 
-    /// Responsive spec R4: the cards of each row of a grid are one height, the row's tallest,
+    /// Responsive spec: the cards of each row of a grid are one height, the row's tallest,
     /// in the very first frame; another row keeps its own.
     #[test]
     fn the_cards_of_a_grid_row_are_one_height_in_the_first_frame() {

@@ -1,4 +1,4 @@
-//! FEAT-0012 (AC-T7): an operation's tax category in its card — the pair its direction allows,
+//! (AC-T7): an operation's tax category in its card — the pair its direction allows,
 //! a click or an arrow switching it at once, a refusal putting it back with the reason, one Tab
 //! stop for the pair and one for «?», the window «?» opens, and Arabic mirrored but for the
 //! codes of the CSV.

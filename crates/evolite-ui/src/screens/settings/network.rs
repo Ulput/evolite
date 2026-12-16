@@ -13,7 +13,7 @@ use evolite_api::{Command, CoreError};
 
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 pub(super) fn network(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut SettingsState) {
     let sync = &cx.snap.sync;
@@ -35,11 +35,11 @@ pub(super) fn network(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Set
             "evolite picks the nodes itself and checks everything they send. There is usually nothing to change here."
         )),
     );
-    // Both networks can be picked (FEAT-0037, the customer's М3): the other one asks first,
+    // Both networks can be picked (the customer's М3): the other one asks first,
     // then evolite signs out of the wallet and opens that network's sign-in.
     let mainnet = cx.snap.network == evolite_api::Network::Mainnet;
     let mut net = usize::from(mainnet);
-    // TECH-mainnet-lock: on testnet, why the other network is off — and choosing it does nothing.
+    // On testnet, why the other network is off — and choosing it does nothing.
     let locked = !crate::network_choice::can_open(evolite_api::Network::Mainnet);
     let why = crate::i18n::t(crate::network_choice::MAINNET_LOCKED_WHY).into_owned();
     let off = [None, (!mainnet && locked).then_some(why.as_str())];
@@ -62,7 +62,7 @@ pub(super) fn network(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Set
             (
                 tr!("Network"),
                 net_line,
-                // TECH-mainnet-lock: «Mainnet» drawn off while it may not be opened.
+                // «Mainnet» drawn off while it may not be opened.
                 Control::SegmentedOff(&["Testnet", "Mainnet"], &mut net, &off),
             ),
             (
@@ -72,7 +72,7 @@ pub(super) fn network(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Set
             ),
             (
                 tr!("Platform (DAPI)"),
-                // FEAT-0051 R-7: the Dash terms only for advanced users.
+                // R-7: the Dash terms only for advanced users.
                 if crate::text::advanced() {
                     tr!("Answers are verified with GroveDB proofs")
                 } else {
@@ -82,7 +82,7 @@ pub(super) fn network(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Set
             ),
         ],
     );
-    // N4: what this network does not have yet, from the network matrix (FEAT-0037).
+    // N4: what this network does not have yet, from the network matrix.
     if mainnet {
         ui.add_space(24.0);
         testnet_only(ui, a, cx.snap.network);
@@ -120,7 +120,7 @@ pub(super) fn network(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Set
         ),
         None => tr!("Connect only to the given Core node, e.g. your own dashd.").into(),
     };
-    // FEAT-0050: choosing a node and syncing again are Advanced only.
+    // Choosing a node and syncing again are Advanced only.
     let advanced = cx.advanced();
     let mut rows = vec![
         (
@@ -137,7 +137,7 @@ pub(super) fn network(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Set
         ),
     ];
     if advanced {
-        // Last, so that its address field opens right under it (BUG-39 №11).
+        // Last, so that its address field opens right under it (№11).
         rows.push((tr!("Own node"), &own_line, Control::Toggle(&mut own)));
     }
     group(ui, a, tr!("Verification"), rows);
@@ -263,7 +263,7 @@ pub fn nodes_dialog(ui: &mut Ui, a: &mut Assets, cx: &Ctx, tab: &mut super::Node
     let p = a.p;
     Dialog::titled("nodes-dialog", "peers", tr!("Nodes"), 560.0).show(ui, a, |ui, a, part| {
             if part == Part::Footer {
-                // The footer (BUG-122): always in the window.
+                // The footer: always in the window.
                 let mut close = false;
                 button_row(ui, |ui| {
                     if button(ui, a, tr!("Close"), ButtonKind::Ghost, None).clicked() {

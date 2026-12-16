@@ -86,7 +86,7 @@ impl egui::Plugin for FocusRing {
     }
 }
 
-/// Tab with nothing focused starts on the screen, not in the menu drawn before it (BUG-74 №4):
+/// Tab with nothing focused starts on the screen, not in the menu drawn before it (№4):
 /// called before the menu, it holds that press back. Shift+Tab is egui's own (the last widget).
 pub fn hold_first_tab(ctx: &Context) -> bool {
     let first = ctx.input(|i| i.key_pressed(Key::Tab) && i.modifiers.is_none())

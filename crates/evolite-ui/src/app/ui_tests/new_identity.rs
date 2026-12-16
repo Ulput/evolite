@@ -1,4 +1,4 @@
-//! FEAT-0014: one more identity — «+ New identity» last in «Work as», why it is off, the form
+//! One more identity — «+ New identity» last in «Work as», why it is off, the form
 //! with no name, «Check the new identity», the banner after it, and the DashPay-on-Android line
 //! (AC-T9, AC-T10, AC-D1–D11).
 
@@ -24,7 +24,7 @@ fn on_starting(kit: &Kit, start: &str) -> Option<bool> {
 #[test]
 fn the_new_identity_pill_stands_with_one_identity_and_opens_the_form() {
     let (_turn, mut kit) = demo_app("identity", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     with_wallet(&mut kit, |w| w.identities.truncate(1));
     assert!(has_text(&kit, "Work as"), "«Work as» with one identity");
     assert_eq!(on_starting(&kit, NEW), Some(true), "«{NEW}» on");
@@ -40,7 +40,7 @@ fn the_new_identity_pill_stands_with_one_identity_and_opens_the_form() {
 #[test]
 fn the_pill_is_off_with_its_reason_while_a_creation_is_unfinished() {
     let (_turn, mut kit) = demo_app("identity-unfinished", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     kit.run_steps(3);
     assert_eq!(on_starting(&kit, NEW), Some(false), "«{NEW}» off");
     assert!(has_text(
@@ -61,7 +61,7 @@ fn the_pill_is_off_with_its_reason_while_a_creation_is_unfinished() {
 #[test]
 fn the_pill_is_off_while_a_creation_is_under_way() {
     let (_turn, mut kit) = demo_app("identity", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     kit.run_steps(3);
     assert_eq!(on_starting(&kit, NEW), Some(true), "«{NEW}» on before");
     kit.state_mut().create_identity.set_waiting(true);
@@ -84,12 +84,12 @@ fn the_pill_is_off_while_a_creation_is_under_way() {
     );
 }
 
-/// R-4 (review r1 must 2): a stopped top-up does not hold a new identity back, and the pill
+/// R-4 (review): a stopped top-up does not hold a new identity back, and the pill
 /// sends nobody to continue it — werner555's stopped 0.5 DASH top-up must not be continued.
 #[test]
 fn a_stopped_top_up_leaves_the_pill_on() {
     let (_turn, mut kit) = demo_app("identity", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     with_wallet(&mut kit, |w| {
         w.unfinished_top_up = Some(evolite_api::UnfinishedTopUp {
             locked: 50_000_000,
@@ -110,7 +110,7 @@ fn a_stopped_top_up_leaves_the_pill_on() {
 #[test]
 fn arrows_go_along_work_as_to_the_new_identity() {
     let (_turn, mut kit) = demo_app("identity", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     let first = kit
         .state()
         .snapshot
@@ -160,7 +160,7 @@ fn the_form_without_a_name_says_what_it_means_and_creates() {
     );
 }
 
-/// KICKOFF, review r1 should 6 (mutation B9): the first identity needs a name — only the UI
+/// KICKOFF, review (mutation B9): the first identity needs a name — only the UI
 /// holds this rule, the core takes an empty one. With no identity yet an empty name is not
 /// «no name»: no line saying what that means, nothing at 0 for the name, «Create» off.
 #[test]
@@ -189,7 +189,7 @@ fn the_first_identity_needs_a_name() {
     );
 }
 
-/// Review r1 must 1: without a name the form asks for what the core will take. At testnet's
+/// Without a name the form asks for what the core will take. At testnet's
 /// prices 0.0015 DASH is enough with a name (at least 135 000 duffs) and too little without one
 /// (200 000): the hint says the nameless least and «Create» is off.
 #[test]
@@ -226,7 +226,7 @@ fn a_nameless_identity_asks_for_its_own_least_top_up() {
     );
 }
 
-/// BUG-93: the form says the amount becomes credits whole and the fees go on top; every fee
+/// The form says the amount becomes credits whole and the fees go on top; every fee
 /// (the name, the creation, the Core fee) is on a row of its own, as an estimate.
 #[test]
 fn the_form_says_fees_are_on_top_of_the_amount() {
@@ -267,7 +267,7 @@ fn the_form_says_fees_are_on_top_of_the_amount() {
     );
 }
 
-/// BUG-93: a top-up from Core: the amount reaches the identity whole, so Platform's fee is on
+/// A top-up from Core: the amount reaches the identity whole, so Platform's fee is on
 /// its own row and in the total from Core; «Max» leaves it, and an amount that does not leave
 /// it is more than there is.
 #[test]
@@ -308,7 +308,7 @@ fn a_top_up_shows_platforms_fee_on_top() {
         "«Max» leaves the fee"
     );
     assert!(!has_text(&kit, "More than there is on Core"));
-    // BUG-93 review must 1: at Platform's least lock the button is on; one duff less, the
+    // At Platform's least lock the button is on; one duff less, the
     // minimum is said and the button off.
     let hint = format!(
         "At least {} — Dash Platform takes no smaller asset lock",
@@ -334,7 +334,7 @@ fn a_top_up_shows_platforms_fee_on_top() {
     );
 }
 
-/// AC-D7 (frame 7), BUG-93: «Check the new identity» lists the amount into credits, exactly,
+/// AC-D7 (frame 7),: «Check the new identity» lists the amount into credits, exactly,
 /// every fee on its own row as an estimate, and the total from Core: the amount and the fees.
 #[test]
 fn the_review_lists_what_is_locked_and_its_total() {
@@ -376,7 +376,7 @@ fn the_review_lists_what_is_locked_and_its_total() {
     assert!(shows(&kit, "@evolite-2026"));
 }
 
-/// BUG-93: the name refused for lack of credits, the identity made, says what to do: the
+/// The name refused for lack of credits, the identity made, says what to do: the
 /// credits are short, and it can be finished after a top-up; a lock still waiting does not.
 #[test]
 fn a_name_short_of_credits_says_to_top_up_and_continue() {
@@ -406,7 +406,7 @@ fn a_name_short_of_credits_says_to_top_up_and_continue() {
     assert!(!has_text(&kit, text), "a lock waiting: not this");
 }
 
-/// BUG-93 review should 2: after a failed name the chosen identity is still the old one, and a
+/// After a failed name the chosen identity is still the old one, and a
 /// top-up goes to the chosen one: «Top up» on the card chooses the new one and opens the form.
 #[test]
 fn a_name_short_of_credits_tops_up_the_new_identity() {
@@ -470,7 +470,7 @@ fn a_new_identity_is_shown_with_its_banner_which_closes() {
     wait_for(&mut kit, "«Create for …» on", |kit| {
         on_starting(kit, "Create for ") == Some(true)
     });
-    // BUG-93: two more lines on the form; the button is below the fold of the default window.
+    // Two more lines on the form; the button is below the fold of the default window.
     kit.set_size(egui::vec2(1024.0, 1000.0));
     kit.run_steps(2);
     kit.query_all_by_role(Role::Button)

@@ -2,7 +2,7 @@
 //! the work in the background, "Disconnect" takes the app's session keys back. Only App Connect
 //! v2 ([`super::app_connect2`]): v1 (`dash-key:` v1, `dash-st:`) is not supported (the
 //! customer, 2026-11-11), and the v1 sign-ins in older files are neither listed nor touched;
-//! their keys stay on the identity for key management (FEAT-0020).
+//! their keys stay on the identity for key management.
 
 use evolite_api::*;
 use evolite_chain::app_connect_v2;
@@ -90,7 +90,7 @@ impl Real {
         self.approve_connect2(*job, grant).map(|()| true)
     }
 
-    /// "Remove from the list" (D2): a disconnected app of the shown identity leaves the list;
+    /// "Remove from the list": a disconnected app of the shown identity leaves the list;
     /// nothing is spent and nothing goes to Platform. `Done { what: DoneWhat::ForgetApp }`.
     pub(in crate::real) fn forget_app(&self, contract: &str) -> Result<(), CoreError> {
         let (wallet_id, _) = self.dashpay_ready()?;
@@ -117,12 +117,12 @@ impl Real {
         Ok(())
     }
 
-    /// "Disconnect" (a spend: it passes the password gate first, BUG-42): the sign-in's live
+    /// "Disconnect" (a spend: it passes the password gate first): the sign-in's live
     /// session keys are disabled in a MASTER-signed update, never its encryption keys, its
     /// response is deleted, and the app leaves the list. `Done { what: DoneWhat::Disconnect }`.
     pub(in crate::real) fn disconnect_app(&self, contract: &str) -> Result<(), CoreError> {
         let (wallet_id, keys) = self.dashpay_ready()?;
-        // One change of the identity's keys at a time (FEAT-0020, the review's Should 1).
+        // One change of the identity's keys at a time (the review's).
         let Some(busy) = self.identity_busy.take() else {
             return Err(super::identity_keys::identity_busy());
         };
@@ -137,7 +137,7 @@ impl Real {
                     .await
                     .map_err(CoreError::NotAvailable)?;
                 let me = app_connect2::base58(&who.id_bytes());
-                // BUG-363 (review 2026-12-02 M7): a change of this identity's keys not known to
+                // (Review 2026-12-02 M7): a change of this identity's keys not known to
                 // have gone through may still land — signed again now, paid twice.
                 if unclear.keys_on_their_way(&me) {
                     return Err(CoreError::NotAvailable(
@@ -150,7 +150,7 @@ impl Real {
                     .ok_or(CoreError::NotAvailable(
                         tr!("This app is no longer in the list").into(),
                     ))?;
-                // BUG-145: what disabling the keys cost, from the credits before and after.
+                // What disabling the keys cost, from the credits before and after.
                 let acting = Some(me.clone());
                 let who_id = who.id;
                 let before = chain.identity_credits(&wallet, &who_id, false).await;
@@ -160,8 +160,8 @@ impl Real {
                 let who = if ids.is_empty() {
                     who
                 } else {
-                    // BUG-363 (M7): the MASTER-signed change by the one rule
-                    // (TECH-after-send-outcome): an error after the send has the identity read
+                    // (M7): the MASTER-signed change by the one rule
+                    // an error after the send has the identity read
                     // again — its keys off, done; else not known, kept, a repeat waits.
                     // Moved into the send's own task: it holds the private halves of the keys.
                     let send = {
@@ -239,7 +239,7 @@ mod tests {
     use super::*;
     use crate::real::connected_apps::Session;
 
-    /// FEAT-0023, the customer's 2026-11-11 decision 1a: an older file's v1 entries do not show
+    /// The customer's 2026-11-11 decision 1a: an older file's v1 entries do not show
     /// up among the apps, and they do not disturb the v2 sign-ins of the same identity.
     #[test]
     fn only_v2_sign_ins_of_the_shown_identity_are_listed() {

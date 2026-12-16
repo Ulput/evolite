@@ -1,5 +1,5 @@
-//! App Connect v2 on screen (FEAT-0023 round 4, docs/design/app-connect-v2-2026-11-11.md):
-//! the request (A1, A1b, renewal R2), the refusals (E1–E3), how renewing works (R1) and
+//! App Connect v2 on screen (round 4, docs/design/app-connect-v2-2026-11-11.md):
+//! the request (A1, A1b, renewal), the refusals (E1–E3), how renewing works (R1) and
 //! removing a disconnected app from the list (D2).
 //!
 //! One spending limit and one period for the whole connection: the keys share the limit, so
@@ -57,7 +57,7 @@ impl Choice {
             0 => SessionLimits::DEFAULT_BUDGET,
             asked => asked.min(limits.max_budget),
         };
-        // BUG-301: a renewal selects the limit the person chose before, when it is less than
+        // A renewal selects the limit the person chose before, when it is less than
         // what the app asks: more only by their own choice.
         let budget = match renews {
             Some(old) if old.limit > 0 => budget.min(old.limit),
@@ -289,7 +289,7 @@ fn explanation(
             dash(amount)
         ),
     };
-    // BUG-301: a renewal selected the person's limit before, under what the app asks.
+    // A renewal selected the person's limit before, under what the app asks.
     let asked = match (renews, total) {
         (Some(old), Some(amount)) if old.limit > 0 && old.limit < amount => format!(
             tr!(
@@ -391,7 +391,7 @@ fn permanent(ui: &mut Ui, a: &mut Assets, identity: &str) {
         });
 }
 
-/// FEAT-0051 r2 (the architect): V1's warning in one amber line, pinned with what is agreed to
+/// (The architect): V1's warning in one amber line, pinned with what is agreed to
 /// — the password gives it; the whole warning ([`permanent`]) stays in the middle.
 fn irreversible_line(ui: &mut Ui, a: &mut Assets, identity: &str) {
     let p = a.p;
@@ -413,7 +413,7 @@ fn irreversible_line(ui: &mut Ui, a: &mut Assets, identity: &str) {
     });
 }
 
-/// FEAT-0051 r3: the footer's one line of consent in a low window — amber, 28 high, 16 icon,
+/// The footer's one line of consent in a low window — amber, 28 high, 16 icon,
 /// 12 Medium. Too long, only the names in it are shortened in their middle, the app's first,
 /// then the @name; what is given and «irreversible» never (the designer). Shortened: whole under
 /// the pointer.
@@ -467,7 +467,7 @@ fn renewal_note(ui: &mut Ui, a: &mut Assets, app: &str, old: &Renewal) {
                 ),
                 app,
                 spent,
-                // BUG-301 r2: of the connection's limit, not of its first key's budget.
+                // Of the connection's limit, not of its first key's budget.
                 dash(old.limit),
                 text::date_long(old.until)
             ))
@@ -493,7 +493,7 @@ struct Asked<'r> {
     now: DateTime<Local>,
 }
 
-/// The request dialog (A1, A1b; R2 for a renewal). Returns what the person picked.
+/// The request dialog (A1, A1b; for a renewal). Returns what the person picked.
 pub fn request(
     ui: &mut Ui,
     a: &mut Assets,
@@ -555,13 +555,13 @@ pub fn request(
         .summary()
         .show(ui, a, |ui, a, part| {
             ui.spacing_mut().item_spacing.y = 12.0;
-            // BUG-249 r3 and F1: pinned over the password, a line each — each encryption key the
+            // F1: pinned over the password, a line each — each encryption key the
             // app gets, the limit, the period's end, what adding the keys costs and who pays. The
             // rights with their heading, who the app is and the explanations scroll in the middle
-            // (FEAT-0051, 2026-11-25: the heading no longer parted from its list).
-            // r2 (the architect): over the key lines, V1's «Irreversible» in one amber line, the
+            // (2026-11-25: the heading no longer parted from its list).
+            // (The architect): over the key lines, V1's «Irreversible» in one amber line, the
             // whole warning left in the middle. In a window too low for the summary to stay put
-            // (BUG-249's one scroll) the amounts scroll and one line of consent stays in the
+            // ('s one scroll) the amounts scroll and one line of consent stays in the
             // footer: V1's when there is one, else the keys the app gets.
             let v1 = asked.renews.is_none() && asked.breaks_old_clients;
             let scrolls = crate::components::dialog_summary_scrolls(ui.ctx(), "app-connect-v2");
@@ -601,7 +601,7 @@ pub fn request(
     pick
 }
 
-/// The request's pinned part (BUG-249 r3, F1): V1's amber line, the keys, the limit and period,
+/// The request's pinned part (F1): V1's amber line, the keys, the limit and period,
 /// what adding the keys costs, who pays, the credits after and the large-spend tick.
 fn request_summary(
     ui: &mut Ui,
@@ -640,7 +640,7 @@ fn request_summary(
         tr!("Pays"),
         &format!(tr!("{} · credits"), asked.identity),
     );
-    // FEAT-0057 П3: the credits now and after the keys are added; in BUG-249's one
+    // П3: the credits now and after the keys are added; in 's one
     // scroll it scrolls with the amounts (the coordinator, 2026-11-25).
     crate::components::credits_after(
         ui,
@@ -652,7 +652,7 @@ fn request_summary(
         // R-3.3: `fee_of_keys` is an upper bound — «after» at least.
         crate::components::Charge::AtMost(asked.cost),
     );
-    // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+    // FR-7: the large-spend tick with what it agrees to.
     if state.consent == Consent::Asking {
         state.flow.password.summary_tick(ui, &p);
     }
@@ -669,13 +669,13 @@ fn request_footer(
     v1: bool,
 ) -> Option<Pick> {
     let p = a.p;
-    // r2: the one line of consent, in sight with the password when the summary
+    // The one line of consent, in sight with the password when the summary
     // scrolls.
     if scrolls && state.consent == Consent::Asking {
         footer_consent_line(ui, a, asked, v1);
     }
     // Pinned: the password and the buttons (asked always: this cannot be undone). The
-    // app asks, not the person: Enter in the field never connects (rule b′, BUG-30).
+    // app asks, not the person: Enter in the field never connects (rule b′).
     if state.consent == Consent::Asking {
         state
             .flow
@@ -721,7 +721,7 @@ fn request_footer(
     pick
 }
 
-/// r3 (the designer, the architect: F1): one amber line, the key the app gets
+/// (The designer, the architect: F1): one amber line, the key the app gets
 /// always in it — with V1 too, «irreversible» beside it; only V1, its line.
 fn footer_consent_line(ui: &mut Ui, a: &mut Assets, asked: &Asked, v1: bool) {
     let p = a.p;
@@ -825,7 +825,7 @@ fn app_card(ui: &mut Ui, a: &mut Assets, asked: &Asked) {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     ui.label(semibold_txt(&p, app, 15.0));
                     ui.label(muted_txt(&p, tr!("what the app calls itself"), 12.0));
-                    // FEAT-0051 UC-4: what the person signs in to, in full, in mono, with
+                    // UC-4: what the person signs in to, in full, in mono, with
                     // nothing to copy — the contract and its owner.
                     ui.label(muted_txt(&p, tr!("contract"), 12.0));
                     crate::components::full_id(ui, a, asked.app_id, false);
@@ -844,7 +844,7 @@ fn app_card(ui: &mut Ui, a: &mut Assets, asked: &Asked) {
         });
 }
 
-/// BUG-29 (c): a row of text, the identity of «Work as»; with more than one, where
+/// (C): a row of text, the identity of «Work as»; with more than one, where
 /// to change it.
 fn sign_in_as(ui: &mut Ui, a: &mut Assets, cx: &Ctx, identity: &str) {
     let p = a.p;
@@ -888,7 +888,7 @@ fn rights(ui: &mut Ui, a: &mut Assets, state: &mut AppRequests, asked: &Asked) {
                 .and_then(|g| g.keys[i].map(|(b, _)| b))
                 .unwrap_or(offer.budget);
             // The line under it as close as under the primary key, not the body's
-            // 12 px (the designer's r4 note 3).
+            // 12 px (the designer's note 3).
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 checkbox(ui, a, &mut on, &binding_words(&offer.binding, app));
@@ -937,12 +937,12 @@ fn limit_choice(ui: &mut Ui, a: &mut Assets, state: &mut AppRequests, limits: &S
             &p,
             "app-connect-amount",
             &mut state.choice.amount,
-            // BUG-341: an example in the chosen unit and format, as the presets beside.
+            // An example in the chosen unit and format, as the presets beside.
             &number(25_000_000),
             FieldKind::Amount,
             |_| {},
         );
-        // BUG-161: what is not one amount is said under the field, as under the others.
+        // What is not one amount is said under the field, as under the others.
         if let Some(hint) = crate::format::amount_hint(&state.choice.amount) {
             wrapped(ui, &hint, 12.0, p.danger);
         }
@@ -978,11 +978,11 @@ fn period_choice(ui: &mut Ui, a: &mut Assets, state: &mut AppRequests, limits: &
     }
 }
 
-/// BUG-249 and F1: the request's pinned summary — the encryption keys whose private key the app
+/// F1: the request's pinned summary — the encryption keys whose private key the app
 /// gets ([`key_words`]: the password is the consent to give them), its limit and its period's
 /// end ("—" while the choice is not one the wallet takes; a limit says nothing without its
 /// term, and a renewal changes the term). The rights as chosen, under their heading, stay in
-/// the middle with their choices (the designer and the architect, FEAT-0051, 2026-11-25).
+/// the middle with their choices (the designer and the architect,, 2026-11-25).
 fn summary(
     ui: &mut Ui,
     a: &mut Assets,
@@ -1068,7 +1068,7 @@ pub fn refusal_words(why: &AppLinkRefusal, app: &str) -> RefusalWords {
                 app
             ),
         ),
-        // TECH-mainnet-all: DIP-0015 keeps the transitional link off mainnet — the app has the
+        // DIP-0015 keeps the transitional link off mainnet — the app has the
         // other one.
         AppLinkRefusal::MainnetCarrier => (
             t(tr!("This link is not for mainnet")),
@@ -1103,7 +1103,7 @@ pub fn refusal_words(why: &AppLinkRefusal, app: &str) -> RefusalWords {
                 "Switch evolite to testnet in Settings › Network and nodes, then open the link again. Nothing was spent."
             )),
         ),
-        // BUG-323: Platform answered and the answer was not read — which read, not «the network
+        // Platform answered and the answer was not read — which read, not «the network
         // refused»; a contract perhaps newer than this evolite (the architect).
         AppLinkRefusal::ReadFailed {
             stage,
@@ -1111,14 +1111,14 @@ pub fn refusal_words(why: &AppLinkRefusal, app: &str) -> RefusalWords {
             undecoded,
             ..
         } => {
-            // FEAT-0051 R-5: the id whole; the paragraph wraps it.
+            // R-5: the id whole; the paragraph wraps it.
             let short = crate::i18n::own(id);
             let body = match stage {
                 ConnectRead::Group => format!(
                     tr!("Could not read the app's contract group {} from Platform."),
                     short
                 ),
-                // r1 (Should 1): «newer» only when the answer came and was not taken.
+                // (Should 1): «newer» only when the answer came and was not taken.
                 ConnectRead::Contract if *undecoded => format!(
                     tr!(
                         "Could not read the app's contract {}: it may be newer than this version of evolite."
@@ -1172,7 +1172,7 @@ pub fn refusal_words(why: &AppLinkRefusal, app: &str) -> RefusalWords {
 }
 
 /// The refusal dialog (E1–E3): «attention» tone, never red. Returns true when closed; with
-/// `again` the person asks to paste another link; with `retry` (BUG-323) to open this one again.
+/// `again` the person asks to paste another link; with `retry` to open this one again.
 pub fn refusal(
     ui: &mut Ui,
     a: &mut Assets,
@@ -1181,7 +1181,7 @@ pub fn refusal(
     retry: &mut Option<String>,
 ) -> bool {
     let RefusalWords { title, body, hint } = refusal_words(why, tr!("app"));
-    // BUG-323: a failed read's own text, under «Details», for the person and for QA.
+    // A failed read's own text, under «Details», for the person and for QA.
     let read_failed = match why {
         AppLinkRefusal::ReadFailed { details, link, .. } => Some((details.clone(), link.clone())),
         _ => None,
@@ -1192,7 +1192,7 @@ pub fn refusal(
         Dialog::titled("app-link-refused", "warning", &title, 470.0).show(ui, a, |ui, a, part| {
             let p = a.p;
             if part == Part::Footer {
-                // The footer (BUG-122): always in the window.
+                // The footer: always in the window.
                 let mut close = false;
                 crate::components::button_row(ui, |ui| {
                     if matches!(why, AppLinkRefusal::Stale)
@@ -1248,7 +1248,7 @@ pub fn renew_how(
     *closed = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
             if part == Part::Footer {
-                // The footer (BUG-122): always in the window.
+                // The footer: always in the window.
                 let mut close = false;
                 crate::components::button_row(ui, |ui| {
                     if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
@@ -1299,7 +1299,7 @@ pub fn remove_dialog(ui: &mut Ui, a: &mut Assets, app: &str, closed: &mut bool) 
     *closed = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
             if part == Part::Footer {
-                // The footer (BUG-122): always in the window.
+                // The footer: always in the window.
                 let mut close = false;
                 let pressed =
                     crate::components::DialogFooter::new(tr!("Cancel"), tr!("Remove from the list"))

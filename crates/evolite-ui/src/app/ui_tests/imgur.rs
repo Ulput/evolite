@@ -1,4 +1,4 @@
-//! FEAT-0018: under «Picture link» in «Edit profile», Imgur as an example of where to put a
+//! Under «Picture link» in «Edit profile», Imgur as an example of where to put a
 //! picture (frame AV1) and the warning for a link to an Imgur page (frame AV2).
 
 use super::*;

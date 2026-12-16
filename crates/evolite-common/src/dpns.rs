@@ -32,10 +32,10 @@ pub fn normalized(label: &str) -> String {
 }
 
 /// The fewest characters of a name's beginning the suggestions ask the network about
-/// (FEAT-0039, analyst-132): no DPNS name is shorter.
+/// (analyst-132): no DPNS name is shorter.
 pub const SEARCH_FROM: usize = 3;
 
-/// The homograph-safe form of a name's beginning as typed, for the suggestions (FEAT-0039):
+/// The homograph-safe form of a name's beginning as typed, for the suggestions:
 /// without the leading `@` and a whole `.dash`, lowercase, then [`normalized`]. `None` when it
 /// cannot begin a DPNS name (a space, a dot, a letter outside ASCII…): an address or an id,
 /// not a name. «AIice», «alice» and «a1ice» give one form. Empty for «@» alone.
@@ -61,10 +61,10 @@ pub fn is_contested(label: &str) -> bool {
 }
 
 /// The most a link «where my identity is confirmed» may hold: the `url` of the network's
-/// `identityVerify` schema (FEAT-0021 АРХ-6), not the 255 first written in R-10.
+/// `identityVerify` schema, not the 255 first written in the rules.
 pub const IDENTITY_LINK_MAX: usize = 128;
 
-/// Why a link «where my identity is confirmed» is refused before the password (AC-T11).
+/// Why a link «where my identity is confirmed» is refused before the password.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LinkProblem {
     /// Only `https://`: the schema lets `http` through, a link without encryption is no use.
@@ -75,7 +75,7 @@ pub enum LinkProblem {
     NotALink,
 }
 
-/// The link as written into the document (AC-T11): trimmed, `https://`, at most
+/// The link as written into the document: trimmed, `https://`, at most
 /// [`IDENTITY_LINK_MAX`] characters, a host with a dot and only the characters of a URI.
 pub fn identity_link(text: &str) -> Result<String, LinkProblem> {
     let link = text.trim();
@@ -105,9 +105,91 @@ pub fn identity_link(text: &str) -> Result<String, LinkProblem> {
     Ok(link.to_owned())
 }
 
+/// Keep unsafe controls visible when presenting a link received from another identity.
+pub fn visible_identity_link(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_control() || crate::note_text::turns_direction(c) {
+                '�'
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+/// Why a link published by a contender can only be copied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpenLinkError {
+    NotHttps,
+    NotALink,
+    UserInfo,
+}
+
+/// Returns the visible host of an HTTPS link after validating the complete authority.
+pub fn openable_link(text: &str) -> Result<String, OpenLinkError> {
+    if text.trim() != text {
+        return Err(OpenLinkError::NotALink);
+    }
+    identity_link(text).map_err(|error| match error {
+        LinkProblem::NotHttps => OpenLinkError::NotHttps,
+        LinkProblem::TooLong | LinkProblem::NotALink => OpenLinkError::NotALink,
+    })?;
+    let authority = text[8..].split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.contains('@') {
+        return Err(OpenLinkError::UserInfo);
+    }
+    let url = url::Url::parse(text).map_err(|_| OpenLinkError::NotALink)?;
+    url.host_str()
+        .map(str::to_owned)
+        .ok_or(OpenLinkError::NotALink)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unsafe_link_controls_are_visible_and_diagnostics_hide_the_host() {
+        let link = "https://example.com/\u{202e}a\n";
+        assert_eq!(
+            visible_identity_link(link),
+            "https://example.com/\u{fffd}a\u{fffd}"
+        );
+        assert_eq!(openable_link(link), Err(OpenLinkError::NotALink));
+        let event = evolite_api::Event::ContenderLinkRead {
+            ask: 1,
+            owner: "owner".into(),
+            link: evolite_api::ContenderLink::Some(link.into()),
+        };
+        assert!(!format!("{event:?}").contains("example.com"));
+    }
+
+    #[test]
+    fn only_a_valid_https_authority_can_open() {
+        assert_eq!(
+            openable_link("https://example.com:443/a@b"),
+            Ok("example.com".into())
+        );
+        assert_eq!(
+            openable_link("https://user@good.com@evil.com"),
+            Err(OpenLinkError::UserInfo)
+        );
+        for text in ["http://example.com", "javascript:void(0)"] {
+            assert_eq!(openable_link(text), Err(OpenLinkError::NotHttps));
+        }
+        for text in [
+            " https://example.com",
+            "https://example.com:a",
+            "https://example.com/a b",
+        ] {
+            assert_eq!(openable_link(text), Err(OpenLinkError::NotALink));
+        }
+        assert_eq!(
+            openable_link(&format!("https://example.com/{}", "a".repeat(109))),
+            Err(OpenLinkError::NotALink)
+        );
+    }
 
     #[test]
     fn takes_labels_as_dpns_does() {
@@ -120,7 +202,7 @@ mod tests {
         assert_eq!(label(&"a".repeat(64)), Err(CoreError::BadName));
     }
 
-    /// FEAT-0039 AC-T1: the beginning typed is asked in DPNS's own form; what cannot begin a
+    /// The beginning typed is asked in DPNS's own form; what cannot begin a
     /// name is not asked at all.
     #[test]
     fn a_typed_beginning_is_searched_in_the_homograph_safe_form() {
@@ -149,7 +231,7 @@ mod tests {
         assert!(!is_contested("a-very-long-name-of-letters"));
     }
 
-    /// FEAT-0021 AC-T11: a link is taken only `https://`, within 128 characters, a host with a dot
+    /// A link is taken only `https://`, within 128 characters, a host with a dot
     /// and the characters of a URI; refused in words otherwise, before any password.
     #[test]
     fn an_identity_link_is_https_within_128_and_a_real_link() {

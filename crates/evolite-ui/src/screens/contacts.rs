@@ -62,7 +62,7 @@ const HOW: [(&str, &str, &str); 3] = [
 
 #[derive(Default)]
 pub struct ContactsState {
-    /// FEAT-0057 П4: the search over requests and contacts, from 9 of them (З-2).
+    /// П4: the search over requests and contacts, from 9 of them (З-2).
     pub search: String,
     /// The identity the search was typed for: another one clears it (A4.4).
     pub search_for: Option<String>,
@@ -78,8 +78,8 @@ pub struct ContactsState {
     pub result: Option<Result<(), CoreError>>,
     /// "Send" on a contact: the Send screen opens with this recipient.
     pub pay: Option<String>,
-    /// A request or an answer (TECH-spend-flow): "password for every payment" in it — both
-    /// cost credits (BUG-42) — sent once, its own answer only.
+    /// A request or an answer: "password for every payment" in it — both
+    /// cost credits — sent once, its own answer only.
     pub flow: crate::components::spend_flow::SpendFlow<()>,
     /// "Accept" on a request: the identity whose request waits in "Accept the request" (what
     /// the answer makes public, and the password when asked).
@@ -94,16 +94,16 @@ pub struct ContactsState {
     ask: bool,
     /// «My QR» is open (FR-8).
     pub my_qr: bool,
-    /// FEAT-0057 П2 (R-2.2): DashPay's keys are missing — requests and «Accept» cannot work.
+    /// П2 (R-2.2): DashPay's keys are missing — requests and «Accept» cannot work.
     pub keys_missing: bool,
-    /// П2 r2: how many times «Check again» asked the core to read the identity's keys.
+    /// П2: how many times «Check again» asked the core to read the identity's keys.
     pub reads_asked: u32,
-    /// П2 r2 nit: the identity whose keys «Check again» asked for, until the core answers
+    /// П2: the identity whose keys «Check again» asked for, until the core answers
     /// ([`Self::on_keys_read`]): its row says «checking…», not the failure it is retrying.
     pub read_asked: Option<String>,
-    /// FEAT-0020-resend: what the shown identity owes, this frame (R-9, R-11).
+    /// What the shown identity owes, this frame (R-9, R-11).
     owed: Option<evolite_api::Resend>,
-    /// FEAT-0020-resend R-9: «Send the request again» from a contact's card.
+    /// R-9: «Send the request again» from a contact's card.
     pub resend: Option<crate::screens::identity::resend::ResendWindow>,
 }
 
@@ -113,12 +113,12 @@ pub struct AddContact {
     /// The name last sent to the core, and its answer.
     pub asked: String,
     pub resolution: Option<Result<ResolvedName, CoreError>>,
-    /// «QR» in the name field (FEAT-0006), and what it said until the name is typed again.
+    /// «QR» in the name field, and what it said until the name is typed again.
     pub scanner: crate::qr_scan::Scanner,
     pub qr_error: Option<&'static str>,
-    /// When [`Self::asked`] went to the core: a long silence is said in words (BUG-87).
+    /// When [`Self::asked`] went to the core: a long silence is said in words.
     pub asked_at: Option<std::time::Instant>,
-    /// The names suggested under the field (FEAT-0039), their rows for this frame, and the
+    /// The names suggested under the field, their rows for this frame, and the
     /// field's widget id as last drawn.
     pub names: crate::components::name_suggest::NameSuggest,
     pub name_rows: Vec<crate::components::name_suggest::Row>,
@@ -126,7 +126,7 @@ pub struct AddContact {
 }
 
 impl ContactsState {
-    /// П2 r2 nit: the core answered a read of the identity's keys: the row says what it found
+    /// П2: the core answered a read of the identity's keys: the row says what it found
     /// again («could not check» if this one failed too).
     pub fn on_keys_read(&mut self) {
         self.read_asked = None;
@@ -139,7 +139,7 @@ impl ContactsState {
             .is_some_and(|window| window.on_done(ask, result))
     }
 
-    /// BUG-110: "Not enough credits" stays until the identity has more or another identity is
+    /// "Not enough credits" stays until the identity has more or another identity is
     /// worked as. `credits`: `None` while the balance is not read yet.
     fn forget_not_enough_after_top_up(&mut self, credits: Option<Duffs>, identity: Option<&str>) {
         if !matches!(self.result, Some(Err(CoreError::NotEnough))) {
@@ -180,7 +180,7 @@ impl ContactsState {
             self.accepting = None;
         }
         self.result = Some(result.clone());
-        // A new answer is measured from the balance it comes at (BUG-110 r1).
+        // A new answer is measured from the balance it comes at.
         self.refused_with = None;
     }
 
@@ -194,7 +194,7 @@ impl ContactsState {
     /// focus on the next visit.
     pub fn on_lock(&mut self) {
         self.flow.forget();
-        // FEAT-0020-resend: «Send the request again» closes, its password wiped.
+        // «Send the request again» closes, its password wiped.
         self.resend = None;
         self.hiding = false;
         self.accepting = None;
@@ -202,7 +202,7 @@ impl ContactsState {
         self.privacy_closed = false;
     }
 
-    /// The core's names for the suggestions (FEAT-0039).
+    /// The core's names for the suggestions.
     pub fn on_suggestions(
         &mut self,
         seq: u64,
@@ -258,7 +258,7 @@ pub(crate) fn about_line(c: &Contact, now: DateTime<Local>) -> String {
             } else {
                 plural(c.payments, tr!("payment"), tr!("payments"))
             };
-            // BUG-292 (R-5.1): the date both had a request, the later one; none known — no date.
+            // (R-5.1): the date both had a request, the later one; none known — no date.
             let since = c
                 .record
                 .mutual()
@@ -273,7 +273,7 @@ pub(crate) fn about_line(c: &Contact, now: DateTime<Local>) -> String {
 }
 
 /// The line under a contact's name as drawn, at most `room` wide: whole, or cut at a word with
-/// "…" (in reading order, so in Arabic the left end goes: BUG-117).
+/// "…" (in reading order, so in Arabic the left end goes:).
 pub(crate) fn about_shown(
     ctx: &egui::Context,
     about: &str,
@@ -290,17 +290,17 @@ pub(crate) fn about_shown(
     })
 }
 
-/// FEAT-0057 П2 (R-2.2): DashPay cannot send or answer a request from `id` here — its pair does
+/// П2 (R-2.2): DashPay cannot send or answer a request from `id` here — its pair does
 /// not work here (K7), or the identity has no key of this wallet to sign with (R-1.2, 1). Only
-/// once whose the keys are is known: «not known» is not «missing» (BUG-243).
+/// once whose the keys are is known: «not known» is not «missing».
 pub fn keys_missing(id: &evolite_api::Identity) -> bool {
-    // П2 r2: only the keys read in this run (BUG-338); kept from before, nothing is turned off.
+    // П2: only the keys read in this run; kept from before, nothing is turned off.
     id.read
         && evolite_api::key_plan::ready(&id.keys)
             .is_some_and(|r| !r.ours || crate::screens::identity::needs_dashpay(id))
 }
 
-/// П2 r2 nit: the row as shown — «checking…» while «Check again» waits for its answer (`asked`),
+/// П2: the row as shown — «checking…» while «Check again» waits for its answer (`asked`),
 /// the read not in yet.
 pub fn keys_row_shown(id: &evolite_api::Identity, asked: bool) -> KeysRow {
     match keys_row(id) {
@@ -309,7 +309,7 @@ pub fn keys_row_shown(id: &evolite_api::Identity, asked: bool) -> KeysRow {
     }
 }
 
-/// П2 r2: what the «DashPay keys» row says — from the keys read in this run only (BUG-338's
+/// П2: what the «DashPay keys» row says — from the keys read in this run only ('s
 /// `Identity::read`): kept from before, «checking…» (no «no», no «Add keys»); the reads of this
 /// run failed, «could not check» with «Check again».
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -335,13 +335,13 @@ pub fn keys_row(id: &evolite_api::Identity) -> KeysRow {
     }
 }
 
-/// FEAT-0057 П2 (R-2.1): the «DashPay keys» row says «yes» — none of R-1.2's states 1–3 (a key
+/// П2 (R-2.1): the «DashPay keys» row says «yes» — none of R-1.2's states 1–3 (a key
 /// of this wallet, the sign-in key, a DECRYPTION key) and DashPay works here.
 fn keys_ready(id: &evolite_api::Identity, ready: &evolite_api::IdentityReady) -> bool {
     ready.ours && ready.sign_in && ready.dashpay && !crate::screens::identity::needs_dashpay(id)
 }
 
-/// FEAT-0057 П2: one row of the block — what, its state word, and its action on the right.
+/// П2: one row of the block — what, its state word, and its action on the right.
 fn need_row(
     ui: &mut Ui,
     p: &crate::theme::Palette,
@@ -360,9 +360,9 @@ fn need_row(
     });
 }
 
-/// FEAT-0057 П2 (UC-2.1): «What DashPay contacts need · @x» and «N of 3» — the identity, its
+/// П2 (UC-2.1): «What DashPay contacts need · @x» and «N of 3» — the identity, its
 /// name, DashPay's keys, each missing one with its way: «Add a name», «Add keys · ≈ fee» (one
-/// update, BUG-286/298's path: UC-2.2), or why it cannot be done here (R-2.3), or the credits
+/// update, /298's path: UC-2.2), or why it cannot be done here (R-2.3), or the credits
 /// it needs with «Top up» (R-2.4). Nothing when all is there (UC-2.3, no «Not now»: R-2.5), and
 /// nothing before the keys are read (§8d: no «no» before it is known).
 fn needs_block(
@@ -376,7 +376,7 @@ fn needs_block(
     let named = id.name().is_some();
     let row = keys_row_shown(id, read_asked.as_deref() == Some(id.id.as_str()));
     let keys_ok = row == KeysRow::Yes;
-    // П2 r2: a name there and the keys only being checked — nothing to say yet.
+    // П2: a name there and the keys only being checked — nothing to say yet.
     if named && matches!(row, KeysRow::Yes | KeysRow::Checking) {
         return;
     }
@@ -427,7 +427,7 @@ fn needs_block(
         }
         match row {
             KeysRow::Yes => need_row(ui, &p, tr!("DashPay keys"), yes, None),
-            // П2 r2: kept from before — not «no» on keys that may have changed since.
+            // П2: kept from before — not «no» on keys that may have changed since.
             KeysRow::Checking => need_row(
                 ui,
                 &p,
@@ -496,7 +496,7 @@ fn needs_block(
     if top_up {
         cx.top_up();
     }
-    // П2 r2 (BUG-338's way): the identity read from Platform again.
+    // П2 ('s way): the identity read from Platform again.
     if read_again {
         *reads_asked += 1;
         *read_asked = Some(id.id.clone());
@@ -506,15 +506,15 @@ fn needs_block(
     }
 }
 
-/// A request's date; not known — said so, never another date in its place (BUG-292, §8d).
+/// A request's date; not known — said so, never another date in its place (§8d).
 fn day_or_unknown(at: Option<evolite_api::Timestamp>, now: DateTime<Local>) -> String {
     at.map_or_else(|| tr!("time unknown").into(), |at| text::when(at, now))
 }
 
-/// FEAT-0057 П4 (З-2): from this many requests and contacts together, the search.
+/// П4 (З-2): from this many requests and contacts together, the search.
 pub const SEARCH_FROM: usize = 9;
 
-/// UC-4.2 (BUG-268's rule): `@name` from its start, a word of the display name from its start,
+/// UC-4.2 ('s rule): `@name` from its start, a word of the display name from its start,
 /// the id from its start — case aside. The display name is the contact's own words (R-4.2):
 /// searching does not change how it is shown.
 pub fn contact_matches(c: &Contact, query: &str) -> bool {
@@ -540,7 +540,7 @@ fn search_field(ui: &mut Ui, p: &crate::theme::Palette, width: f32, search: &mut
         ui.set_width(width);
         let filled = !search.is_empty();
         // No label above it (the frame has the hint only): the hint is its name for a screen
-        // reader too (BUG-41).
+        // reader too.
         crate::a11y::name_next_field(ui, tr!("Name, @name or id"));
         let field = text_field(
             ui,
@@ -572,7 +572,7 @@ fn search_field(ui: &mut Ui, p: &crate::theme::Palette, width: f32, search: &mut
 /// The small label and value on the right of a row.
 fn when_line(c: &Contact, now: DateTime<Local>) -> (&'static str, String) {
     match (c.state, c.last_payment) {
-        // FEAT-0057 П5 (UC-5.2): the date of each side's request, both for a contact (the later).
+        // П5 (UC-5.2): the date of each side's request, both for a contact (the later).
         (ContactState::Incoming, _) => (tr!("received"), day_or_unknown(c.record.they_added, now)),
         (ContactState::Outgoing, _) => {
             (tr!("request sent"), day_or_unknown(c.record.you_added, now))
@@ -585,7 +585,7 @@ fn when_line(c: &Contact, now: DateTime<Local>) -> (&'static str, String) {
 }
 
 pub fn contacts(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut ContactsState) {
-    // BUG-262: no identity — its empty state, not «Add a contact» and «My QR» that cannot act.
+    // No identity — its empty state, not «Add a contact» and «My QR» that cannot act.
     ui.spacing_mut().item_spacing.y = 22.0;
     if super::no_identity::page(
         ui,
@@ -607,7 +607,7 @@ pub fn contacts(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut ContactsS
     page_header(ui, a, tr!("Contacts"), None, |ui, a| {
         header_buttons(ui, a, wallet, state);
     });
-    // BUG-204, BUG-212: the files of this screen that did not read and were set aside.
+    // The files of this screen that did not read and were set aside.
     crate::screens::set_aside::banners(
         ui,
         a,
@@ -697,13 +697,13 @@ pub fn contacts(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut ContactsS
     }
 }
 
-/// BUG-231 R-3, R-5: «Needs a new request» on an established contact whose request points to a
+/// R-3, R-5: «Needs a new request» on an established contact whose request points to a
 /// disabled key; gone by itself once platform-wallet clears the mark.
 fn needs_request(c: &Contact) -> Option<&'static str> {
     (c.state == ContactState::Established && c.channel_broken).then_some(tr!("Needs a new request"))
 }
 
-/// FEAT-0020-resend R-9: an established contact owed a request from the shown identity.
+/// R-9: an established contact owed a request from the shown identity.
 fn waits_for_us(owed: Option<&evolite_api::Resend>, c: &Contact) -> bool {
     c.state == ContactState::Established
         && crate::screens::identity::resend::waits(owed, &c.identity_id)
@@ -712,7 +712,7 @@ fn waits_for_us(owed: Option<&evolite_api::Resend>, c: &Contact) -> bool {
 /// Core payments to and from `handle` (the core names a contact's payments by it), newest first.
 fn paid<'a>(activity: &'a [Activity], handle: &'a str) -> impl Iterator<Item = &'a Activity> {
     activity.iter().filter(move |act| match &act.kind {
-        // FEAT-0056: a payment to several counts for each contact among its recipients.
+        // A payment to several counts for each contact among its recipients.
         ActivityKind::Sent { to } => {
             to == handle
                 || crate::text::sent_to(act)
@@ -724,7 +724,7 @@ fn paid<'a>(activity: &'a [Activity], handle: &'a str) -> impl Iterator<Item = &
     })
 }
 
-/// [`paid`]'s count, for the History filter's class test (FEAT-0056).
+/// [`paid`]'s count, for the History filter's class test.
 #[cfg(test)]
 pub(crate) fn paid_for_tests(activity: &[Activity], handle: &str) -> usize {
     paid(activity, handle).count()
@@ -736,7 +736,7 @@ fn profile_dialog(
     ui: &mut Ui,
     a: &mut Assets,
     c: &Contact,
-    // History's lines, and whether the contacts' accounts are still rescanned (FEAT-0057 П5).
+    // History's lines, and whether the contacts' accounts are still rescanned (П5).
     (activity, rescan): (&[Activity], bool),
     now: DateTime<Local>,
     state: &mut ContactsState,
@@ -751,7 +751,7 @@ fn profile_dialog(
     .show(ui, a, |ui, a, part| {
         let p = a.p;
         if part == Part::Footer {
-            // The footer (BUG-122): always in the window.
+            // The footer: always in the window.
             return profile_footer(ui, a, c, &mut pay);
         }
         about_block(ui, a, &c.profile);
@@ -823,7 +823,7 @@ fn add_contact(
     let result = state.result.clone();
     // The request costs credits: "password for every payment" asks for it here.
     let ask = crate::components::password_asked(cx.snap);
-    // BUG-318: the credits as signed, read before the password borrows the flow.
+    // The credits as signed, read before the password borrows the flow.
     let credits = state.flow.credits(crate::components::Credits::of(wallet));
     let password = &mut state.flow.password;
     let mut send = false;
@@ -833,14 +833,14 @@ fn add_contact(
             .summary();
     let close = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
-            // BUG-249: what is agreed to, pinned over the password: the write's fee and who
+            // What is agreed to, pinned over the password: the write's fee and who
             // pays it.
             if part == Part::Summary {
                 add_summary(ui, a, password, fee, &me, credits);
                 return false;
             }
             if part == Part::Footer {
-                // The footer (BUG-122): always in the window.
+                // The footer: always in the window.
                 return add_footer(
                     ui,
                     a,
@@ -942,7 +942,7 @@ fn my_qr(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, open: &mut bool) {
     let closed = Dialog::titled("my-qr", "scan", &title, 440.0).show(ui, a, |ui, a, part| {
         let p = a.p;
         if part == Part::Footer {
-            // The footer (BUG-122): always in the window.
+            // The footer: always in the window.
             let mut close = false;
             button_row(ui, |ui| {
                 if button(ui, a, tr!("Close"), ButtonKind::Ghost, None).clicked() {
@@ -988,7 +988,7 @@ fn my_qr(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, open: &mut bool) {
 }
 
 /// "Accept the request": what the answer makes public, before it goes (PRIV-1), and the password
-/// when the wallet asks for it for every payment: the answer costs credits (BUG-42). The request
+/// when the wallet asks for it for every payment: the answer costs credits. The request
 /// row has no room for either.
 fn accept_dialog(
     ui: &mut Ui,
@@ -1017,10 +1017,10 @@ fn accept_dialog(
     )
     .summary();
     let closed = shell.show(ui, a, |ui, a, part| {
-            // BUG-249: what is agreed to, pinned over the password: the answer's fee.
+            // What is agreed to, pinned over the password: the answer's fee.
             if part == Part::Summary {
                 kv_mono(ui, &p, tr!("A write to Platform"), &amount_as(wallet.fees.contact_request, Precision::About));
-                // FEAT-0057 П3: what the credits are now and after this answer.
+                // П3: what the credits are now and after this answer.
                 crate::components::credits_after(
                     ui,
                     a,
@@ -1028,12 +1028,12 @@ fn accept_dialog(
                     state.flow.credits(crate::components::Credits::of(wallet)),
                     crate::components::Charge::About(wallet.fees.contact_request),
                 );
-                // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+                // FR-7: the large-spend tick with what it agrees to.
                 state.flow.password.summary_tick(ui, &p);
                 return false;
             }
             if part == Part::Footer {
-                // The footer (BUG-122): always in the window.
+                // The footer: always in the window.
                 if let Some(Err(e)) = &state.result
                     && !state.flow.password.is_wrong()
                 {
@@ -1183,7 +1183,7 @@ fn privacy_dialog(ui: &mut Ui, a: &mut Assets, state: &mut ContactsState) {
         |ui, a, part| {
             let p = a.p;
             if part == Part::Footer {
-                // The footer (BUG-122): always in the window.
+                // The footer: always in the window.
                 let mut close = false;
                 button_row(ui, |ui| {
                     if button(ui, a, tr!("Got it"), ButtonKind::Primary, None).clicked() {
@@ -1269,7 +1269,7 @@ fn found_box(ui: &mut Ui, a: &mut Assets, found: &ResolvedName, asked: &mut Vec<
         });
 }
 
-/// What a dialog says when the identity has less than the network wants before it writes (BUG-107):
+/// What a dialog says when the identity has less than the network wants before it writes:
 /// the price is not the whole of it, and the write is refused below this. Nothing while the balance
 /// is not read yet.
 fn balance_warning(credits: Option<Duffs>, needed: Duffs) -> Option<String> {
@@ -1282,13 +1282,12 @@ fn balance_warning(credits: Option<Duffs>, needed: Duffs) -> Option<String> {
 }
 
 /// The identity's credits, once read and checked in this run: kept ones claim no lack
-/// (BUG-116).
 fn known_credits(wallet: &Wallet) -> Option<Duffs> {
     (wallet.balances.credits_read && wallet.balances.credits_checked)
         .then_some(wallet.balances.credits)
 }
 
-/// The identity's credits, read and checked, do not cover the answer as estimated (BUG-197
+/// The identity's credits, read and checked, do not cover the answer as estimated (
 /// AC-T3): «Accept» is refused before the password, with the reason.
 fn answer_short(credits: Option<Duffs>, fee: Duffs) -> bool {
     credits.is_some_and(|c| c < fee)
@@ -1333,7 +1332,7 @@ impl crate::screen_state::ScreenState for ContactsState {
     #[cfg(all(test, demo_core, feature = "dev-tools"))]
     fn flows(&mut self) -> Vec<&mut dyn crate::components::spend_flow::AnyFlow> {
         let mut flows: Vec<&mut dyn crate::components::spend_flow::AnyFlow> = vec![&mut self.flow];
-        // FEAT-0020-resend: «Send the request again»'s flow too.
+        // «Send the request again»'s flow too.
         if let Some(window) = &mut self.resend {
             flows.push(&mut window.flow);
         }
@@ -1353,7 +1352,7 @@ mod tests {
     use super::*;
     use evolite_api::{Chain, Proof};
 
-    /// BUG-107: below what the network wants the dialog says so, at it or above nothing is added.
+    /// Below what the network wants the dialog says so, at it or above nothing is added.
     #[test]
     fn the_dialog_warns_only_below_the_balance_the_network_wants() {
         assert!(balance_warning(Some(126_042), 230_000).is_some());
@@ -1364,7 +1363,7 @@ mod tests {
         );
     }
 
-    /// BUG-197 AC-T3: 80 000 of credits against an answer estimated at 92 648 — refused before
+    /// AC-T3: 80 000 of credits against an answer estimated at 92 648 — refused before
     /// the password; enough, or not read yet — not refused.
     #[test]
     fn an_answer_the_credits_do_not_cover_is_refused_first() {
@@ -1376,7 +1375,6 @@ mod tests {
         );
     }
 
-    /// BUG-110.
     #[test]
     fn not_enough_credits_goes_when_the_credits_or_identity_change() {
         let mut state = ContactsState {
@@ -1410,7 +1408,7 @@ mod tests {
         );
     }
 
-    /// BUG-110 r1 P3: a new refusal starts from the balance it came at, not the first one's.
+    /// P3: a new refusal starts from the balance it came at, not the first one's.
     #[test]
     fn a_second_refusal_is_measured_from_its_own_balance() {
         let mut state = ContactsState {
@@ -1426,7 +1424,7 @@ mod tests {
         assert!(state.result.is_none(), "topped up from 50 to 80: gone");
     }
 
-    /// PRIV-1 r1 P3: a lock closes «Contact privacy» with the other dialogs, and its link does
+    /// PRIV-1 P3: a lock closes «Contact privacy» with the other dialogs, and its link does
     /// not take the focus on the next visit.
     #[test]
     fn a_lock_closes_the_privacy_dialog() {
@@ -1496,7 +1494,7 @@ mod tests {
 
     #[test]
     fn a_picture_that_did_not_download_is_said_whole_in_every_language() {
-        // BUG-15 (reopened): the core's reason has its own colon ("…: PNG, JPEG, …"), and
+        // (Reopened): the core's reason has its own colon ("…: PNG, JPEG, …"), and
         // "{}: {}." took the whole sentence by that colon, leaving the reason English.
         use crate::i18n::{Lang, t_in};
         let reasons = [

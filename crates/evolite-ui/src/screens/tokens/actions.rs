@@ -1,4 +1,4 @@
-//! «Claim» and «Buy» (FEAT-0019 T-2; the designer's K1, K1u, P1, P2, P1S): the windows, and the
+//! «Claim» and «Buy» (T-2; the designer's K1, K1u, P1, P2, P1S): the windows, and the
 //! rules that refuse before the password. A row shows «Claim» only with a proved claim this
 //! identity may make, «Buy» only with the issuer's proved price (R-15, R-21, AC-D1).
 
@@ -134,10 +134,10 @@ fn every_text(every: Every) -> String {
 /// «Claim»: one token.
 pub struct ClaimState {
     pub token_id: String,
-    /// Its spend (TECH-spend-flow): the password, sent once, its own answer only.
+    /// Its spend: the password, sent once, its own answer only.
     pub flow: crate::components::spend_flow::SpendFlow<()>,
     pub result: Option<Result<(), CoreError>>,
-    /// What «Sign and claim» signed (BUG-179): shown while it runs and once done, not the next
+    /// What «Sign and claim» signed: shown while it runs and once done, not the next
     /// distribution reckoned on the new balances.
     pub signed: Option<Claims>,
 }
@@ -166,27 +166,27 @@ impl ClaimState {
 pub struct BuyState {
     pub token_id: String,
     pub count: String,
-    /// Its spend (TECH-spend-flow): the password, sent once, its own answer only.
+    /// Its spend: the password, sent once, its own answer only.
     pub flow: crate::components::spend_flow::SpendFlow<()>,
     pub result: Option<Result<(), CoreError>>,
     /// The price per unit the last purchase agreed to, when the network said it grew (P2).
     pub was: Option<u64>,
     /// A fresh price was asked for (R-22), not answered yet.
     pub asked_price: bool,
-    /// What «Sign and buy» signed (BUG-179): the price and the credits it was reckoned on.
+    /// What «Sign and buy» signed: the price and the credits it was reckoned on.
     pub signed: Option<SignedBuy>,
-    /// «Sign and buy» pressed on a price over a minute old (BUG-181): what it showed, while the
+    /// «Sign and buy» pressed on a price over a minute old: what it showed, while the
     /// price is read again.
     pub pending: Option<Pending>,
-    /// The price could not be read again in time (BUG-181 r2, Should 1): nothing was sent.
+    /// The price could not be read again in time: nothing was sent.
     pub unchecked: bool,
-    /// The price read again came dearer (BUG-181): the new total and the one shown; nothing was
+    /// The price read again came dearer: the new total and the one shown; nothing was
     /// sent, the next «Sign and buy» is a knowing one.
     pub dearer: Option<(u64, u64)>,
 }
 
-/// «Sign and buy» pressed on an old price (BUG-181): the total shown, the count it was for
-/// (r2, Should 2: another count typed meanwhile was never shown a total) and when, in ms.
+/// «Sign and buy» pressed on an old price: the total shown, the count it was for
+/// (r2,: another count typed meanwhile was never shown a total) and when, in ms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pending {
     pub total: u64,
@@ -194,7 +194,7 @@ pub struct Pending {
     pub at_ms: u64,
 }
 
-/// How long a price is waited for after «Sign and buy» on an old one (BUG-181 r2, Should 1).
+/// How long a price is waited for after «Sign and buy» on an old one.
 pub const RECHECK_WAIT_MS: u64 = 30_000;
 
 /// Whether `pending` still stands: the same count in the field, and not waited for longer than
@@ -219,7 +219,7 @@ pub struct SignedBuy {
     pub at: evolite_api::Timestamp,
 }
 
-/// What a price read again means for a purchase pressed on the old one (BUG-181, the
+/// What a price read again means for a purchase pressed on the old one (the
 /// architect's rule): decided by the total, not by the price's age.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reread {
@@ -334,7 +334,7 @@ pub(super) fn claim_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &m
         tokens.claiming = None;
         return;
     };
-    // BUG-179: what was signed stays shown while it runs and once done; an error gives the
+    // What was signed stays shown while it runs and once done; an error gives the
     // window back to what is to claim now.
     let done = matches!(form.result, Some(Ok(())));
     if !form.flow.waiting() && !done {
@@ -362,7 +362,7 @@ pub(super) fn claim_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &m
     let closed = crate::components::Dialog::titled("token-claim", "token", &title, width(ui))
         .summary()
         .show(ui, a, |ui, a, part| {
-            // BUG-249: what is agreed to, pinned over the password: what accrued and the fee
+            // What is agreed to, pinned over the password: what accrued and the fee
             // (or that the credits are short of it).
             if part == Part::Summary {
                 claim_summary(
@@ -427,7 +427,7 @@ fn claim_kind(
     }
 }
 
-/// BUG-249: K1's summary, pinned over the password: what accrued, the fee or «top up», the
+/// K1's summary, pinned over the password: what accrued, the fee or «top up», the
 /// credits now and after, and the large-spend tick.
 fn claim_summary(
     ui: &mut Ui,
@@ -440,9 +440,9 @@ fn claim_summary(
     let p = a.p;
     ui.spacing_mut().item_spacing.y = 10.0;
     match accrued {
-        // K1: the figure in mono, 15 SemiBold.
+        // The figure in mono, 15 SemiBold.
         Some(amount) => kv_row(ui, &p, tr!("Accrued"), amount, mono(15.0, Weight::SemiBold)),
-        // K1u.
+        // No figure when the amount is not known.
         None => kv_row(
             ui,
             &p,
@@ -461,7 +461,7 @@ fn claim_summary(
             &format!(tr!("Fee, in credits of {}"), crate::i18n::own(from)),
             &amount_as(fee as i64, Precision::About),
         );
-        // FEAT-0057 П3: the credits now and after this write.
+        // П3: the credits now and after this write.
         crate::components::credits_after(
             ui,
             a,
@@ -470,7 +470,7 @@ fn claim_summary(
             crate::components::Charge::about(fee),
         );
     }
-    // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+    // FR-7: the large-spend tick with what it agrees to.
     form.flow.password.summary_tick(ui, &p);
 }
 
@@ -507,7 +507,7 @@ fn claim_footer(
             });
             return close;
         }
-        // BUG-205: it may have gone through: said so, and no repeat.
+        // It may have gone through: said so, and no repeat.
         Some(Err(e @ (CoreError::Unclear | CoreError::UnclearWhich))) => {
             return super::unclear_footer(ui, a, e);
         }
@@ -634,10 +634,10 @@ fn problem_words(problem: BuyProblem, row: &TokenRow, from: &str, credits: Optio
 /// What P1 shows in one frame, reckoned before the window is drawn.
 struct BuyView<'v> {
     row: &'v TokenRow,
-    /// The offer shown: as signed while it runs and once done (BUG-179), else the live one.
+    /// The offer shown: as signed while it runs and once done, else the live one.
     offer: &'v Offer,
     from: &'v str,
-    /// The payer's credits, as signed while it runs and once done (BUG-179).
+    /// The payer's credits, as signed while it runs and once done.
     credits: Option<u64>,
     decimals: u8,
     count: Option<TokenAmount>,
@@ -648,7 +648,7 @@ struct BuyView<'v> {
     old: bool,
     now_ms: u64,
     ask: bool,
-    /// What the purchase really took, from its History line (BUG-181).
+    /// What the purchase really took, from its History line.
     charged: Option<i64>,
     read_at: &'v str,
 }
@@ -667,7 +667,7 @@ pub(super) fn buy_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut
         tokens.buying = None;
         return;
     };
-    // BUG-179: what was signed stays shown while it runs and once done.
+    // What was signed stays shown while it runs and once done.
     let done = matches!(form.result, Some(Ok(())));
     if !form.flow.waiting() && !done {
         form.signed = None;
@@ -678,7 +678,7 @@ pub(super) fn buy_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut
         .map_or(live.clone(), |s| s.offer.clone());
     let wallet = cx.wallet();
     let mut who = sender(wallet);
-    // FEAT-0057 П3: the credits line — as signed while it runs and once done (BUG-179), else as
+    // П3: the credits line — as signed while it runs and once done, else as
     // the snapshot has them, a failed read too (§8d).
     let payer_credits = match &form.signed {
         Some(s) => crate::components::Credits::signed(s.credits),
@@ -732,7 +732,7 @@ pub(super) fn buy_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut
     let closed = crate::components::Dialog::titled("token-buy", "token", &title, width(ui))
         .summary()
         .show(ui, a, |ui, a, part| {
-            // BUG-249: what is agreed to, pinned over the password: the total, the fee (or that
+            // What is agreed to, pinned over the password: the total, the fee (or that
             // the credits are short of it), the credits after, and that it cannot be undone.
             if part == Part::Summary {
                 ui.spacing_mut().item_spacing.y = 10.0;
@@ -744,7 +744,7 @@ pub(super) fn buy_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut
                     &mut top_up,
                     problem,
                 );
-                // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+                // FR-7: the large-spend tick with what it agrees to.
                 form.flow.password.summary_tick(ui, &p);
                 return false;
             }
@@ -775,7 +775,7 @@ pub(super) fn buy_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut
     }
 }
 
-/// BUG-181: what the purchase really took (the price may have come lower than shown): its
+/// What the purchase really took (the price may have come lower than shown): its
 /// History line, the first «Bought» of this token since it was signed.
 fn charged_of(cx: &Ctx, row: &TokenRow, signed: Option<&SignedBuy>) -> Option<i64> {
     let label = evolite_api::tokens::name_in(&row.info, "en").to_owned();
@@ -789,7 +789,7 @@ fn charged_of(cx: &Ctx, row: &TokenRow, signed: Option<&SignedBuy>) -> Option<i6
     })
 }
 
-/// BUG-181: the purchase pressed on an old price, settled; the purchase that goes on that click,
+/// The purchase pressed on an old price, settled; the purchase that goes on that click,
 /// if any.
 fn reread_pending(
     form: &mut BuyState,
@@ -798,7 +798,7 @@ fn reread_pending(
     (now_ms, old): (u64, bool),
 ) -> Option<Spend> {
     let mut buy = None;
-    // BUG-181 r2: no fresh price in 30 s (no answer, or the read refused), or another count
+    // No fresh price in 30 s (no answer, or the read refused), or another count
     // typed — the pending purchase is dropped and nothing is sent.
     if let Some(pending) = form.pending
         && let Err(said) = pending_holds(pending, count, now_ms)
@@ -806,7 +806,7 @@ fn reread_pending(
         form.pending = None;
         form.unchecked = said;
     }
-    // BUG-181: pressed on an old price, read again now: by the total — the same or less goes on
+    // Pressed on an old price, read again now: by the total — the same or less goes on
     // that click, more is said and waits, what cannot be bought is the form's own refusal.
     if let Some(Pending { total: shown, .. }) =
         form.pending.filter(|_| !old && !form.flow.waiting())
@@ -872,7 +872,7 @@ fn buy_footer(
         .filter(|_| !form.flow.password.is_wrong())
     {
         Some(Ok(())) => return bought_footer(ui, a, view.charged),
-        // BUG-205: it may have gone through: said so, and no repeat.
+        // It may have gone through: said so, and no repeat.
         Some(Err(e @ (CoreError::Unclear | CoreError::UnclearWhich))) => {
             return super::unclear_footer(ui, a, e);
         }
@@ -925,7 +925,7 @@ fn buy_buttons(
             form.dearer = None;
             form.unchecked = false;
             if view.old {
-                // R-22, BUG-181: the price is read again first; the purchase goes on
+                // R-22,: the price is read again first; the purchase goes on
                 // that click unless the total grew.
                 form.pending = Some(Pending {
                     total,
@@ -955,13 +955,13 @@ fn buy_buttons(
     close
 }
 
-/// P1's body: the notices that the price grew (BUG-181, P2), which token, the price card and the
+/// P1's body: the notices that the price grew (P2), which token, the price card and the
 /// count to buy.
 fn buy_body(ui: &mut Ui, a: &mut Assets, form: &mut BuyState, view: &BuyView) {
     let p = a.p;
     let decimals = view.decimals;
     ui.spacing_mut().item_spacing.y = 10.0;
-    // BUG-181: the price read again came dearer: nothing was sent.
+    // The price read again came dearer: nothing was sent.
     if let Some((now, was)) = form.dearer {
         error_notice(
             ui,
@@ -1083,7 +1083,7 @@ fn count_field(ui: &mut Ui, p: &crate::theme::Palette, form: &mut BuyState, view
     });
 }
 
-/// BUG-249: P1's summary, pinned over the password: the total, the fee or «top up», the credits
+/// P1's summary, pinned over the password: the total, the fee or «top up», the credits
 /// before and after, and that a purchase cannot be undone.
 fn buy_summary(
     ui: &mut Ui,
@@ -1115,7 +1115,7 @@ fn buy_summary(
             &amount_as(fee as i64, Precision::About),
         );
     }
-    // FEAT-0057 П3 (R-3.1): the one line «Credits: now › after» — the price with the fee.
+    // П3 (R-3.1): the one line «Credits: now › after» — the price with the fee.
     if let Some(total) = total {
         let charge = purchase_total_duffs(total).saturating_add(fee);
         crate::components::credits_after(
@@ -1285,7 +1285,7 @@ mod tests {
         assert!(form.result.is_none(), "not waited for: not taken");
     }
 
-    /// The architect's pause regression (T-3 r1): on a proved pause a transfer and a purchase
+    /// The architect's pause regression (T-3): on a proved pause a transfer and a purchase
     /// are refused before the password, each with its reason. A claim is not: Platform 575d961
     /// checks the pause on a transfer and a direct purchase, not on a plain claim
     /// (`token_claim_transition_action` has no pause check, only the claim to the pool has), so

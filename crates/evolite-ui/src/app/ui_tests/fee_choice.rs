@@ -1,4 +1,4 @@
-//! FEAT-0040: the fee of a Core payment for advanced users — «Fee» under «Coins» in Send.
+//! The fee of a Core payment for advanced users — «Fee» under «Coins» in Send.
 
 use super::*;
 use evolite_api::fee_choice::FeeChoice;

@@ -1,4 +1,4 @@
-//! The token page and its «Management» (FEAT-0019 T-3; the designer's M1, M1g, M2…M7): what the
+//! The token page and its «Management» (T-3; the designer's M1, M1g, M2…M7): what the
 //! shown identity may do with a token it manages, and one window per action. Only the actions
 //! its rules allow are drawn (R-15); one it takes only with a group says «needs the group's
 //! signatures» with no button (T-3.9); the ones that cannot be undone ask for «I understand»
@@ -27,7 +27,7 @@ pub struct PageState {
     pub token_id: String,
     pub check: String,
     asked: bool,
-    /// The core's failed reads of the page already taken (BUG-222).
+    /// The core's failed reads of the page already taken.
     failures_seen: u32,
     /// A read asked again and not answered yet: «Reading…», not the failure.
     reading: bool,
@@ -35,14 +35,14 @@ pub struct PageState {
     retry_at: Option<std::time::Instant>,
     /// The failures counted when the page was opened: the tries again count from there.
     opened_at: u32,
-    /// «Check» (BUG-222 QA): what was sent and is not answered yet, the last answer, and a
+    /// «Check» (QA): what was sent and is not answered yet, the last answer, and a
     /// «Check» on an empty field.
     checking: Option<String>,
     answer: Option<FrozenCheck>,
     check_empty: bool,
 }
 
-/// After which failed read the page tries again by itself, and in how many seconds (BUG-222):
+/// After which failed read the page tries again by itself, and in how many seconds:
 /// later each time, then only on «Try again».
 const AUTO_RETRY_SECS: [u64; 3] = [5, 15, 45];
 
@@ -67,7 +67,7 @@ impl PageState {
         }
     }
 
-    /// What the core says of the page's reads (BUG-222): `failed` is how many failed in a row,
+    /// What the core says of the page's reads: `failed` is how many failed in a row,
     /// if the last did. A new failure ends «Reading…» and sets the next try, later each time.
     /// True when it is time to ask again.
     fn on_reads(&mut self, failed: Option<u32>, now: std::time::Instant) -> bool {
@@ -88,7 +88,7 @@ impl PageState {
     }
 
     /// Opened, its read asked: the failures the core counted before belong to an earlier
-    /// visit (BUG-222 review r1, Should): only one after this counts, and until then it reads.
+    /// visit (review, Should): only one after this counts, and until then it reads.
     fn opened(&mut self, failed: Option<u32>) {
         self.failures_seen = failed.unwrap_or(0);
         self.opened_at = self.failures_seen;
@@ -107,7 +107,7 @@ impl PageState {
         self.failures_seen > 0 && !self.reading
     }
 
-    /// «Check» pressed (BUG-222 QA): the identity to ask about, or none for an empty field,
+    /// «Check» pressed (QA): the identity to ask about, or none for an empty field,
     /// which gets a hint instead of a read.
     fn check_asked(&mut self) -> Option<String> {
         let asked = self.check.trim().to_owned();
@@ -146,7 +146,7 @@ impl PageState {
     }
 }
 
-/// The line under «Check» (BUG-222 QA).
+/// The line under «Check» (QA).
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum CheckSaid {
     Empty,
@@ -227,7 +227,7 @@ pub struct IssuerForm {
     pub names: Vec<TokenName>,
     pub names_from: usize,
     pub names_read: bool,
-    /// Its spend (TECH-spend-flow): the password, sent once, its own answer only.
+    /// Its spend: the password, sent once, its own answer only.
     pub flow: crate::components::spend_flow::SpendFlow<()>,
     pub result: Option<Result<(), CoreError>>,
 }
@@ -458,7 +458,7 @@ pub fn page_screen(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut Token
         cx.go(crate::screens::Screen::Tokens);
         return;
     };
-    // BUG-222: a read that failed says so and is tried again, not «Reading…» for ever.
+    // A read that failed says so and is tried again, not «Reading…» for ever.
     let failed_reads = cx
         .wallet()
         .tokens
@@ -554,7 +554,7 @@ pub fn page_screen(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, tokens: &mut Token
 }
 
 /// The page not read yet: «Reading the token's rules…», or that the read failed, when it tries
-/// again and «Try again» (BUG-222); whether «Try again» was clicked.
+/// again and «Try again»; whether «Try again» was clicked.
 fn page_unread(ui: &mut Ui, a: &mut Assets, failed: bool, retry_in: Option<u64>) -> bool {
     let p = a.p;
     if !failed {
@@ -760,7 +760,7 @@ fn frozen_balances(
             12.0,
         ));
         check_field(ui, a, pst, check);
-        // BUG-222 QA: the answer to «Check», under the field.
+        // QA: the answer to «Check», under the field.
         if let Some((line, color)) = check_line(pst.check_said(page.checked.as_ref()), &p) {
             ui.label(txt(&line, 12.0, Weight::Medium, color));
         }
@@ -813,7 +813,7 @@ fn frozen_row(
         });
 }
 
-/// The field and «Check» on one line (the designer's nit); «Check» puts the identity to ask
+/// The field and «Check» on one line (the designer's); «Check» puts the identity to ask
 /// about in `check`.
 fn check_field(ui: &mut Ui, a: &mut Assets, pst: &mut PageState, check: &mut Option<String>) {
     let p = a.p;
@@ -961,7 +961,7 @@ fn setting_row(
     });
 }
 
-/// Whether this identity's mint has somewhere to go (the architect's Must 2): Platform mints to
+/// Whether this identity's mint has somewhere to go (the architect's): Platform mints to
 /// the identity named in the mint, else to the rule's `NewTokensDestinationIdentity`, never to
 /// the signer by itself. With no choice allowed and no destination there is no mint at all.
 pub(super) fn mint_goes_somewhere(page: &TokenPage) -> bool {
@@ -993,7 +993,7 @@ fn op_of(form: &IssuerForm, decimals: u8, page: &TokenPage, me: Option<&str>) ->
     op_typed(form, decimals, page, me).filter(|op| !unchanged(page, op))
 }
 
-/// A settings change to what is set already (the architect's r2): Platform would take the fee
+/// A settings change to what is set already (the architect's): Platform would take the fee
 /// for nothing, so there is no operation, and the window says «It is set this way already».
 fn unchanged(page: &TokenPage, op: &IssuerOp) -> bool {
     let IssuerOp::Setting(change) = op else {
@@ -1023,14 +1023,14 @@ fn op_typed(
     Some(match &form.window {
         IssuerWindow::Mint => {
             let amount = amount()?;
-            // Must 1: over the supply limit there is no mint; the line under it says why.
+            // Over the supply limit there is no mint; the line under it says why.
             if page
                 .max_supply
                 .is_some_and(|max| page.supply.saturating_add(amount) > max)
             {
                 return None;
             }
-            // Must 2: «Yourself» names this identity; with no choice, the rule's destination.
+            // «Yourself» names this identity; with no choice, the rule's destination.
             let to = if page.choose_destination {
                 Some(if form.to_other {
                     who()?
@@ -1261,7 +1261,7 @@ mod tests {
         assert!(op_of(&form, 2, &p, None).is_none(), "no English");
     }
 
-    /// The architect's r2: a change to what is set already is no operation — in the values
+    /// The architect's: a change to what is set already is no operation — in the values
     /// and in who may change them; a real change is one.
     #[test]
     fn an_unchanged_setting_is_no_operation() {
@@ -1316,7 +1316,7 @@ mod tests {
         form
     }
 
-    /// Must 2: «Yourself» names this identity; no choice — the rule's destination; neither —
+    /// «Yourself» names this identity; no choice — the rule's destination; neither —
     /// no mint and no button.
     #[test]
     fn a_mint_names_where_it_goes() {
@@ -1342,7 +1342,7 @@ mod tests {
         assert!(mint_goes_somewhere(&free) && mint_goes_somewhere(&ruled));
     }
 
-    /// Must 1: the limit 100.00, 90.00 out — 10.00 is a mint, 20.00 is none.
+    /// The limit 100.00, 90.00 out — 10.00 is a mint, 20.00 is none.
     #[test]
     fn a_mint_over_the_limit_is_no_operation() {
         let limited = page(true, None, 9_000, Some(10_000));
@@ -1369,7 +1369,7 @@ mod tests {
         );
     }
 
-    /// Should 2: 2 decimals, 0.0001 DASH a token — 100 000 credits a unit; 8 decimals, the
+    /// 2 Decimals, 0.0001 DASH a token — 100 000 credits a unit; 8 decimals, the
     /// same price — no operation, and the step said is 0.001 DASH.
     #[test]
     fn a_price_is_kept_exactly_or_not_at_all() {
@@ -1389,7 +1389,7 @@ mod tests {
         assert_eq!(price_step(2), 1, "any duff");
     }
 
-    /// BUG-222: a failed read ends «Reading…»: the page says so and tries again by itself after
+    /// A failed read ends «Reading…»: the page says so and tries again by itself after
     /// 5, 15 and 45 s, then only on «Try again». A failure already taken changes nothing.
     #[test]
     fn a_page_that_cannot_be_read_says_so_and_tries_again_later_each_time() {
@@ -1421,7 +1421,7 @@ mod tests {
         assert_eq!(pst.retry_at, None, "then only on «Try again»");
     }
 
-    /// BUG-222 review r1, Should: reopened after three failures, the page reads, and does not
+    /// Should: reopened after three failures, the page reads, and does not
     /// say «could not be read» nor wait 45 s for a failure of the earlier visit; a new one counts.
     #[test]
     fn a_page_reopened_after_failures_reads_again() {
@@ -1445,7 +1445,7 @@ mod tests {
         assert_eq!(fresh.retry_at, Some(t0 + Duration::from_secs(5)));
     }
 
-    /// BUG-222 QA: an empty «Check» asks nothing and says so; the answer to what was sent is
+    /// QA: an empty «Check» asks nothing and says so; the answer to what was sent is
     /// kept until the field changes; one for other text is not taken; a failed read drops the
     /// question.
     #[test]

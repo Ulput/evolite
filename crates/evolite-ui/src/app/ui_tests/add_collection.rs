@@ -1,4 +1,4 @@
-//! FEAT-0054: Settings › Advanced › «Add a collection by id», the fallback for a collection the
+//! Settings › Advanced › «Add a collection by id», the fallback for a collection the
 //! search did not find. A contract that is not of the evolite standard is refused under the
 //! field; an id kept is listed with «Remove», and «Remove» takes it out.
 
@@ -74,7 +74,7 @@ fn a_collection_is_added_by_id_refused_when_not_of_the_standard_and_removed() {
     wait_for(&mut kit, "removed", |kit| added(kit).is_empty());
 }
 
-/// Only in Advanced mode (the Advanced fallback, not in «Simple», FEAT-0050).
+/// Only in Advanced mode (the Advanced fallback, not in «Simple»).
 #[test]
 fn add_a_collection_by_id_is_only_for_advanced_users() {
     let (_turn, mut kit) = demo_app("advanced", "en");

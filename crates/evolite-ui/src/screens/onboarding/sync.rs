@@ -14,7 +14,7 @@ use evolite_api::{SyncInfo, SyncStage};
 /// O6 · First sync: the core's sync, stage by stage.
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 pub(super) fn sync(ui: &mut Ui, a: &mut Assets, sync: &SyncInfo, demo: bool) -> Option<Outcome> {
     let p = a.p;
@@ -52,8 +52,8 @@ pub(super) fn sync(ui: &mut Ui, a: &mut Assets, sync: &SyncInfo, demo: bool) -> 
     let width = ui.available_width();
     let title = crate::text::sync_title(sync);
     let filtering = sync.stage == SyncStage::Filters;
-    // BUG-163: the 48 px mark moves as the menu's (one clock, BUG-137), in the middle of the
-    // words' height (O7); the bar is the menu's (BUG-155), 4 high, its room kept when it goes.
+    // The 48 px mark moves as the menu's (one clock), in the middle of the
+    // words' height (O7); the bar is the menu's, 4 high, its room kept when it goes.
     let shown = card(&p, Margin::symmetric(32, 28)).show(ui, |ui| {
         ui.set_width(inner(width, 32));
         ui.horizontal(|ui| {
@@ -111,7 +111,7 @@ pub(super) fn sync(ui: &mut Ui, a: &mut Assets, sync: &SyncInfo, demo: bool) -> 
         .inner
     });
     let (clock, words) = shown.inner;
-    // A polite status at a new stage, a stop and the end, not at each percent (BUG-137 AC-D7);
+    // A polite status at a new stage, a stop and the end, not at each percent (AC-D7);
     // its words stand whole on the card: no tooltip.
     sidebar::card_status(
         ui,

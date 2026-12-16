@@ -1,5 +1,5 @@
 //! Which balances an operation changes and which way it moved money for the whole wallet
-//! ([`Activity::layers`], [`Activity::flow`], FEAT-0009 R-1 and R-2): the screens cannot tell
+//! ([`Activity::layers`], [`Activity::flow`]): the screens cannot tell
 //! a shield's source, a lock's target or whose address a withdrawal paid; the core can.
 
 use evolite_api::layer::{CORE, IDENTITY, MIXED, PLATFORM_ADDRESS, POOL, TOKENS};
@@ -50,11 +50,11 @@ pub fn of(kind: &ActivityKind, chain: Chain) -> (u8, Flow) {
         // The pool's own transfer to a private address of ours is on Platform.
         SelfTransfer { .. } if chain == Chain::Platform => (POOL, Flow::Between),
         SelfTransfer { .. } | IdentityTransfer { .. } => (CORE, Flow::Between),
-        // FEAT-0030: a round stays within «Mixed»; the preparation moves Core into it.
+        // A round stays within «Mixed»; the preparation moves Core into it.
         Mixing { .. } => (MIXED, Flow::Between),
         IntoMixing => (CORE | MIXED, Flow::Between),
         PlatformReceived => (PLATFORM_ADDRESS, Flow::In),
-        // An identity topped up from the wallet's Platform addresses (FEAT-0015): no Core in it.
+        // An identity topped up from the wallet's Platform addresses: no Core in it.
         TopUp { .. } if chain == Chain::Platform => (PLATFORM_ADDRESS | IDENTITY, Flow::Between),
         // An asset lock: Core to the identity it registers or tops up, or to the Platform
         // address (no identity and no registration).
@@ -74,13 +74,13 @@ pub fn of(kind: &ActivityKind, chain: Chain) -> (u8, Flow) {
         }
         PoolReceived => (POOL, Flow::In),
         PoolSent => (POOL, Flow::Out),
-        // FEAT-0049 r1: between the wallet's own places, the pool and Core.
+        // Between the wallet's own places, the pool and Core.
         PoolToCore { .. } => (POOL | CORE, Flow::Between),
-        // BUG-320: between the wallet's own places, the pool and an identity.
+        // Between the wallet's own places, the pool and an identity.
         PoolToIdentity { .. } => (POOL | IDENTITY, Flow::Between),
         // Paid in credits by the identity; the payout is a line of its own (Core, received).
         Withdrawal { .. } | CreditTransfer { .. } => (IDENTITY, Flow::Out),
-        // BUG-145: App Connect, a token sent, an app's own writes: credits leave the identity.
+        // App Connect, a token sent, an app's own writes: credits leave the identity.
         AppSignIn { .. }
         | AppRenewed { .. }
         | AppDisconnected { .. }
@@ -91,31 +91,31 @@ pub fn of(kind: &ActivityKind, chain: Chain) -> (u8, Flow) {
         | NameRegistered { .. }
         | NameClaimed { .. }
         | NameLinkWritten { .. }
-        // BUG-205: refused, only its fee left the identity.
+        // Refused, only its fee left the identity.
         | NotDone { .. }
-        // FEAT-0020-resend: requests sent again, paid by the identity.
+        // Requests sent again, paid by the identity.
         | ContactsResent { .. } => (IDENTITY, Flow::Out),
-        // FEAT-0019 T-1: tokens, on the identity; their amounts are not DASH (the TOKENS layer). A
+        // Tokens, on the identity; their amounts are not DASH (the TOKENS layer). A
         // token sent costs the identity its fee.
         TokenSent { .. } => (IDENTITY | TOKENS, Flow::Out),
         TokenReceived { .. } => (IDENTITY | TOKENS, Flow::In),
-        // FEAT-0038 R-15: the buyer's credits came to the identity.
+        // The buyer's credits came to the identity.
         NftSold { .. } | NftReceived { .. } => (IDENTITY, Flow::In),
-        // FEAT-0038: a collection registered, paid with the identity's credits.
+        // A collection registered, paid with the identity's credits.
         CollectionCreated { .. } | ModelCreated { .. } => (IDENTITY, Flow::Out),
-        // BUG-307: a series' writes, paid with the identity's credits.
+        // A series' writes, paid with the identity's credits.
         NftSeries { .. } => (IDENTITY, Flow::Out),
         TokenBalance { up, .. } => (IDENTITY | TOKENS, if *up { Flow::In } else { Flow::Out }),
         TokenClaimed { .. } => (IDENTITY | TOKENS, Flow::In),
         TokenBought { .. } => (IDENTITY | TOKENS, Flow::Out),
         TokenIssuer { .. } => (IDENTITY | TOKENS, Flow::Out),
-        // From the wallet's Platform addresses (FEAT-0015): to anyone's Platform address, or to a
-        // Core address of this wallet only (R-3).
+        // From the wallet's Platform addresses: to anyone's Platform address, or to a
+        // Core address of this wallet only.
         AddressSent { .. } => (PLATFORM_ADDRESS, Flow::Out),
         AddressWithdrawal { .. } => (PLATFORM_ADDRESS | CORE, Flow::Between),
-        // From Core to the wallet's own Platform address (FEAT-0015 stage 2): a move between its own.
+        // From Core to the wallet's own Platform address: a move between its own.
         AddressFunded => (CORE | PLATFORM_ADDRESS, Flow::Between),
-        // Costs nothing: someone asked us, or a name's vote ended (FEAT-0021).
+        // Costs nothing: someone asked us, or a name's vote ended.
         ContactRequestIn { .. } | NameContestEnded { .. } => (IDENTITY, Flow::In),
     }
 }
@@ -220,7 +220,7 @@ mod tests {
         }
     }
 
-    /// AC-T1: every kind of line and the balances it changes (R-1).
+    /// Every kind of line and the balances it changes.
     #[test]
     fn each_line_is_in_every_layer_whose_money_it_moves() {
         use ActivityKind::*;
@@ -309,7 +309,7 @@ mod tests {
         }
     }
 
-    /// AC-T2: the direction for the whole wallet (R-2) — every move between own balances, and
+    /// The direction for the whole wallet — every move between own balances, and
     /// a withdrawal or credits to someone else's as out.
     #[test]
     fn only_the_fee_leaving_is_between_your_own() {

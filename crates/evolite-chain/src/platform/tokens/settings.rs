@@ -1,4 +1,4 @@
-//! A token's settings as its issuer may change them (FEAT-0019 T-3.8, AC-T14, the architect's
+//! A token's settings as its issuer may change them (the architect's
 //! Q4 table): which fields, under which rule, who may change the value and who may change who
 //! may, and the fields locked for good («nobody» chosen at creation). Never offered: the
 //! perpetual distribution, the main control group, the pool's minimum notes (АРХ-11).
@@ -19,7 +19,7 @@ use dpp::prelude::Identifier;
 
 use super::rights::{Action, Right, right};
 
-/// A field of the settings window (M7).
+/// A field of the settings window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Setting {
     /// Names and localizations; the decimals stay as they are.
@@ -186,7 +186,7 @@ pub fn may_apply(
     )
 }
 
-/// Whether `item` hands a rule to «nobody»: for good, so the window asks for the tick (AC-T14).
+/// Whether `item` hands a rule to «nobody»: for good, so the window asks for the tick.
 pub fn to_no_one(item: &TokenConfigurationChangeItem) -> bool {
     use TokenConfigurationChangeItem as I;
     matches!(
@@ -250,7 +250,7 @@ mod tests {
         })
     }
 
-    /// AC-T14: who may change each field, the lock for «nobody», on the owner's token.
+    /// Who may change each field, the lock for «nobody», on the owner's token.
     #[test]
     fn each_field_says_who_may_change_it() {
         let owner = Identifier::new([1; 32]);
@@ -283,7 +283,7 @@ mod tests {
         );
     }
 
-    /// AC-T14: the check before signing is Platform's; «nobody» asks for the tick; the items
+    /// The check before signing is Platform's; «nobody» asks for the tick; the items
     /// never offered are not.
     #[test]
     fn a_change_is_checked_as_platform_checks_it() {

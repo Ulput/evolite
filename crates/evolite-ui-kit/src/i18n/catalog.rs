@@ -97,7 +97,7 @@ impl Catalog {
             return seen.clone();
         }
         // A whole sentence the screens ended with a full stop goes before a template that only
-        // half fits: "{}: {}." would keep a core reason with a colon in it English (BUG-35).
+        // half fits: "{}: {}." would keep a core reason with a colon in it English.
         let found = self
             .by_template(text, false)
             .or_else(|| self.with_full_stop(text))
@@ -159,7 +159,7 @@ impl Catalog {
                 match self.translate(&c) {
                     Some(t) => translated.push(t),
                     None => {
-                        // BUG-270 r1: a place that runs over a « · » took a piece's words with
+                        // A place that runs over a « · » took a piece's words with
                         // it — «Received{}» and «Received privately · 1.2 DASH» — and the pieces
                         // know better («Получено приватно · 1.2 DASH»), so it is not whole.
                         whole &= c.split_whitespace().count() <= MAX_UNTRANSLATED_WORDS
@@ -243,7 +243,7 @@ fn fill(parts: &[String], text: &str) -> Option<Vec<String>> {
         } else {
             // The first place the next text follows after a non-empty gap. A gap that opens
             // with words kept whole (`own`, FSI … PDI) takes them whole: a date «29. November»
-            // never ends at its own «. » (BUG-250, B1). Marks are not nested: `own` of a text
+            // never ends at its own «. » (B1). Marks are not nested: `own` of a text
             // already marked ends at the first PDI, which is still past the inner text.
             let skip = match at.strip_prefix('\u{2068}').and_then(|r| r.find('\u{2069}')) {
                 Some(close) => '\u{2068}'.len_utf8() + close + '\u{2069}'.len_utf8(),
@@ -255,7 +255,7 @@ fn fill(parts: &[String], text: &str) -> Option<Vec<String>> {
         if captured.is_empty() {
             return None;
         }
-        // BUG-270: a place never cuts a word. «Received{}» (a notification's «Received» with its
+        // A place never cuts a word. «Received{}» (a notification's «Received» with its
         // amount after it) took «Received privately · …» as «Received» + «privately · …», and a
         // screen reader heard «Пришло privately…». A letter on both sides of a place's edge is one
         // word, not a template's text and its place.
@@ -303,7 +303,7 @@ fn put(pattern: &str, captures: &[String]) -> String {
                 out.push_str(put_in);
                 rest = &after[close + 1..];
                 // An abbreviation's point ends the sentence too: «… die nächste Pause 1 Min.»,
-                // not «1 Min..» (BUG-70). An ellipsis on either side stays.
+                // not «1 Min..». An ellipsis on either side stays.
                 if abbreviated(put_in) && rest.starts_with('.') && !rest.starts_with("..") {
                     rest = &rest[1..];
                 }
@@ -337,7 +337,7 @@ mod fill_tests {
         form.split("{}").map(str::to_owned).collect()
     }
 
-    /// BUG-270 r1 (the architect's Should): a template's place never cuts a word — «Received{}»
+    /// (The architect's Should): a template's place never cuts a word — «Received{}»
     /// (a notification's «Received» and its amount) does not take «Receivedprivately», and
     /// still takes the amount it was made for; the other edge of a place the same.
     #[test]

@@ -40,7 +40,7 @@ pub const BUTTON_HEIGHT: f32 = 41.0;
 /// width the buttons took last frame; the first frame, or one whose buttons changed width, is
 /// drawn again before it is shown (as `egui::Grid` does). A fixed height, not `with_layout`:
 /// that one takes all the height left and centres the buttons in it, and a dialog keeps its
-/// size and its top (BUG-39 №3, №13), so whatever comes under the row would grow the dialog
+/// size and its top (№3, №13), so whatever comes under the row would grow the dialog
 /// every frame.
 pub fn button_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     row_of_buttons(ui, Row::Ordinary, add)
@@ -101,7 +101,7 @@ struct RowKeys {
     cancel: Option<egui::Id>,
     /// Its last enabled primary button.
     primary: Option<egui::Id>,
-    /// Its last enabled primary or danger button: what the row does (BUG-274).
+    /// Its last enabled primary or danger button: what the row does.
     act: Option<egui::Id>,
 }
 
@@ -119,7 +119,7 @@ fn row_button(ui: &Ui, id: egui::Id, kind: ButtonKind, enabled: bool) {
         return;
     };
     match kind {
-        // BUG-249 r1: a Danger that signs while the summary is out of sight: its keys bring
+        // A Danger that signs while the summary is out of sight: its keys bring
         // the summary in instead of pressing it.
         ButtonKind::Danger if enabled && super::summary_unseen(ctx) => {
             row.danger = true;
@@ -135,7 +135,7 @@ fn row_button(ui: &Ui, id: egui::Id, kind: ButtonKind, enabled: bool) {
                 row.act = Some(id);
             }
         }
-        // BUG-249: the summary out of sight: Enter, or the primary's own keys, bring it in
+        // The summary out of sight: Enter, or the primary's own keys, bring it in
         // instead of pressing.
         ButtonKind::Primary if enabled && super::summary_unseen(ctx) => {
             row.primary = Some(id);
@@ -172,7 +172,7 @@ fn row_button(ui: &Ui, id: egui::Id, kind: ButtonKind, enabled: bool) {
 fn row_of_buttons<R>(ui: &mut Ui, kind: Row, add: impl FnOnce(&mut Ui) -> R) -> R {
     let ctx = ui.ctx().clone();
     if kind == Row::Spend {
-        // BUG-249: a dialog whose row spends must have its summary (the test of them all).
+        // A dialog whose row spends must have its summary (the test of them all).
         super::note_spend(&ctx);
     }
     let marked = kind == Row::Destructive;
@@ -197,7 +197,7 @@ fn row_of_buttons<R>(ui: &mut Ui, kind: Row, add: impl FnOnce(&mut Ui) -> R) -> 
         }
         row
     });
-    // BUG-274: a row's act on (its primary or danger button) — in a dialog that spends, what
+    // A row's act on (its primary or danger button) — in a dialog that spends, what
     // the test of every paying dialog looks for. Not only a `Row::Spend`: a key change or App
     // Connect pays from a destructive row, with the password above it.
     if let Some(act) = row.as_ref().and_then(|r| r.act) {
@@ -214,7 +214,7 @@ fn row_of_buttons<R>(ui: &mut Ui, kind: Row, add: impl FnOnce(&mut Ui) -> R) -> 
         {
             ctx.memory_mut(|m| m.request_focus(id));
             // The wait for a fresh Enter counts from when the primary took the focus, not from
-            // the opening: enabled late, it was not seen before (review r2, should 1).
+            // the opening: enabled late, it was not seen before (review).
             if kind == Row::Spend {
                 crate::a11y::dialog_restart_clock(&ctx);
             }
@@ -277,9 +277,9 @@ pub fn button_enabled(
     let p = a.p;
     let font = sans(14.0, Weight::SemiBold);
     let w = width.unwrap_or_else(|| button_width(ui, label));
-    // BUG-249 (never sign unseen): a dialog's primary while its summary is out of sight takes
+    // (Never sign unseen): a dialog's primary while its summary is out of sight takes
     // no click: a press over it brings the summary into sight instead.
-    // A Danger button signs too («Disconnect», disabling keys): held alike (review r1 Must).
+    // A Danger button signs too («Disconnect», disabling keys): held alike (review Must).
     let held = enabled
         && matches!(kind, ButtonKind::Primary | ButtonKind::Danger)
         && super::summary_unseen(ui.ctx())
@@ -294,7 +294,7 @@ pub fn button_enabled(
     let (rect, resp) = ui.allocate_exact_size(vec2(w, BUTTON_HEIGHT), sense);
     // Not `hovered()`: a held button senses no click, so the click goes to the dialog behind it
     // and egui calls nothing hovered while a click is on — the press was lost whenever the
-    // button was not in a scroll area (BUG-249 r4, its footer pinned).
+    // button was not in a scroll area (its footer pinned).
     if held && resp.contains_pointer() && ui.input(|i| i.pointer.primary_clicked()) {
         super::show_summary(ui.ctx());
     }
@@ -361,7 +361,7 @@ pub fn button_enabled(
     }
 }
 
-/// BUG-217 (the designer's values): a button that cannot be pressed has one look whatever its
+/// (The designer's values): a button that cannot be pressed has one look whatever its
 /// kind: a flat `raised` plate, no border, `muted` text, at full opacity, the same on hover.
 /// Faded by kind, a disabled outline still read as a live button beside a faded filled one, and
 /// a red one only frightened. A ghost stays without a plate, its text muted.
@@ -419,7 +419,7 @@ pub fn mini_button(ui: &mut Ui, p: &Palette, label: &str) -> Response {
 pub fn text_action(ui: &mut Ui, a: &mut Assets, icon: &str, label: &str) -> Response {
     let p = a.p;
     // Its own size first, so a row that wraps puts it on the next line instead of letting it go
-    // past the row's end (BUG-249, A7: «Report a problem» in Russian out of the window).
+    // past the row's end (A7: «Report a problem» in Russian out of the window).
     let size = vec2(
         16.0 + 6.0 + text_width(ui, label, sans(13.0, Weight::Medium)),
         20.0,
@@ -438,15 +438,15 @@ pub fn text_action(ui: &mut Ui, a: &mut Assets, icon: &str, label: &str) -> Resp
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// What [`amount_toggle`] asks of the app: «Hide amounts» switched over (FEAT-0007).
+/// What [`amount_toggle`] asks of the app: «Hide amounts» switched over.
 const AMOUNTS_FLIP: &str = "amounts-flip";
 
-/// amount-toggle (FEAT-0007): the «eye» beside a screen's main amount. It shows the action —
+/// amount-toggle: the «eye» beside a screen's main amount. It shows the action —
 /// «Hide the amounts» while they are seen, «Show the amounts» while hidden — and a click, Enter
 /// or Space switches the one «Hide amounts» of Settings → Security, for the whole app (the app
 /// takes it with [`take_amounts_flip`]). `compact`: the icon alone, 28 × 28, its words in the
 /// tooltip (the wallet menu, «Earlier addresses»); else icon 16 + 12 Medium, padding 8 × 6.
-/// One per screen or dialog where balances or sums of payments are seen (BUG-73).
+/// One per screen or dialog where balances or sums of payments are seen.
 pub fn amount_toggle(ui: &mut Ui, a: &mut Assets, compact: bool) -> Response {
     let p = a.p;
     let hidden = crate::format::display().hide;
@@ -459,7 +459,7 @@ pub fn amount_toggle(ui: &mut Ui, a: &mut Assets, compact: bool) -> Response {
     // It takes only its icon's height in the row, so a label placed before it keeps the row's
     // centre: egui centres a widget by the row's height when the widget is placed, and a 28 px
     // toggle made the row taller after the label was set, 5 px above the toggle's middle
-    // (FEAT-0034 item 1). Its hover and its click stand 4 px around its icon (designer's r1).
+    // (item 1). Its hover and its click stand 4 px around its icon (designer's).
     let width = amount_toggle_width(ui, compact);
     let (place, placed) = ui.allocate_exact_size(vec2(width, ICON), Sense::hover());
     let hover_w = if compact {
@@ -514,7 +514,7 @@ pub fn amount_toggle(ui: &mut Ui, a: &mut Assets, compact: bool) -> Response {
 /// The height [`amount_toggle`] takes in its row: its icon's.
 const ICON: f32 = 16.0;
 /// How far its hover and its click reach past its icon, up and down (and to the sides when
-/// compact): 4 px, so that what stands next to it keeps more room (designer's r1).
+/// compact): 4 px, so that what stands next to it keeps more room (designer's).
 const OVERHANG: f32 = 4.0;
 
 /// How wide [`amount_toggle`] is now (its words change with the setting).
@@ -541,7 +541,7 @@ mod tests {
     use super::*;
     use egui::{Event, PointerButton, RawInput};
 
-    /// BUG-217: in both themes a disabled button has one look whatever its kind (a `raised`
+    /// In both themes a disabled button has one look whatever its kind (a `raised`
     /// plate, no border, `muted` text), and a disabled outline is not the live one.
     #[test]
     fn a_disabled_button_looks_one_way_and_not_live() {
@@ -633,7 +633,7 @@ mod tests {
         fonts: bool,
     }
 
-    /// Review r3 of b′: the wait for a fresh Enter counts from when the late primary took the
+    /// Of b′: the wait for a fresh Enter counts from when the late primary took the
     /// focus, not from the opening — an Enter right after it turns on presses nothing, one the
     /// wait later presses it.
     #[test]

@@ -350,7 +350,7 @@ fn check_the_payment_shows_its_ring_and_a_click_signs_at_once() {
 }
 
 /// A sign-in is asked by a site, not by the person (rule b′): Enter in the password field
-/// never connects, however ready the dialog is; only «Connect» itself does (FEAT-0023 round 4).
+/// never connects, however ready the dialog is; only «Connect» itself does (round 4).
 #[test]
 fn enter_cannot_allow_an_app_to_sign_in() {
     use crate::screens::app_requests::Consent;

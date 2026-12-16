@@ -1,4 +1,4 @@
-//! FEAT-0057 П3 on the demo core: «Credits @name: now › after» in every window that writes to
+//! П3 on the demo core: «Credits @name: now › after» in every window that writes to
 //! Platform on an identity's credits (A3.1), amber with «Top up» when few would be left (A3.2),
 //! dots under «Hide amounts» (A3.4).
 
@@ -55,7 +55,7 @@ fn write_window(preset: &str) -> (std::sync::MutexGuard<'static, ()>, Kit) {
     {
         c.chosen = Some(evolite_api::key_plan::KeyRequest::Transfers);
     }
-    // BUG-298: key 1 is the last sign-in key — its warning first; the summary, with the line,
+    // Key 1 is the last sign-in key — its warning first; the summary, with the line,
     // once «Disable anyway» is chosen.
     if preset == "key-disable"
         && let Some(c) = kit.state_mut().identity_keys.change.as_mut()
@@ -74,7 +74,7 @@ fn every_write_window_says_the_credits_now_and_after() {
     }
 }
 
-/// §8d, the class (r2, Must 2): in every write window a failed read is said — «(last known) ·
+/// §8d, the class (r2): in every write window a failed read is said — «(last known) ·
 /// could not update» or «could not read» — with no «after»; none feeds the line by itself.
 #[test]
 fn every_write_window_says_a_failed_credits_read() {

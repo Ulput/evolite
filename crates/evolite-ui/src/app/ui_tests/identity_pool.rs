@@ -1,4 +1,4 @@
-//! Identity, the private pool and the collection (branch I: BUG-46 and the designer's review
+//! Identity, the private pool and the collection (branch I: and the designer's review
 //! 2026-11-05 №7, 14, 15, 16, 27): how their cards stand in the 1024 px window.
 //!
 //! Cards are frames, not in the tree: a card's edge is a label's edge less the card's margin
@@ -45,7 +45,7 @@ fn close(a: f32, b: f32, what: &str) {
     assert!((a - b).abs() <= 1.0, "{what}: {a} and {b}");
 }
 
-/// BUG-46, its steps: «Work as» an identity with a 24-character name. The name wraps or ends in
+/// Its steps: «Work as» an identity with a 24-character name. The name wraps or ends in
 /// «…» inside its card; the «Platform credits» card and its «Transfer» stay in the window.
 #[test]
 fn a_long_name_keeps_the_credits_in_the_window() {
@@ -72,7 +72,7 @@ fn a_long_name_keeps_the_credits_in_the_window() {
 #[test]
 fn identity_cards_stand_on_one_grid() {
     let (_turn, mut kit) = demo_app("identity", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     kit.run_steps(3);
     let profile = profile_name(&kit).left() - NAME_IN_PROFILE;
     let credits = words(&kit, "Platform credits").rect().left() - TITLE_AFTER_ICON;
@@ -84,7 +84,7 @@ fn identity_cards_stand_on_one_grid() {
 }
 
 /// №7: one grid on the pool — «In the pool» and «How it works» are halves, and the actions
-/// under them stand in the same two columns: at 1024 px four in a row (responsive spec R4: each
+/// under them stand in the same two columns: at 1024 px four in a row (responsive spec: each
 /// at least a tile wide), the first and the third at the halves' left edges.
 #[test]
 fn pool_cards_stand_on_one_grid() {
@@ -104,7 +104,7 @@ fn pool_cards_stand_on_one_grid() {
 }
 
 /// №14: with many identities «Work as» wraps, and the second row of pills begins under the
-/// first pill, not under «Work as». FEAT-0057 П1: chips up to four — four long names.
+/// first pill, not under «Work as». П1: chips up to four — four long names.
 #[test]
 fn work_as_wraps_under_the_first_pill() {
     let (_turn, mut kit) = demo_app("identity", "en");
@@ -145,7 +145,7 @@ fn edit_profile_stands_in_the_cards_corner() {
     let (_turn, kit) = demo_app("identity", "en");
     let name = profile_name(&kit);
     let credits = words(&kit, "Platform credits").rect().left() - TITLE_AFTER_ICON;
-    // The words stand beside the action's own click area (`a11y::row_click`, BUG-40).
+    // The words stand beside the action's own click area (`a11y::row_click`).
     let words = kit
         .query_by_role_and_label(Role::Label, "Edit profile")
         .or_else(|| kit.query_by_role_and_label(Role::Label, "Create a profile"))
@@ -240,7 +240,7 @@ fn card_backgrounds(kit: &Kit) -> Vec<egui::Rect> {
     found
 }
 
-/// BUG-62: the cards of a row are one height from the very first frame of the screen, and stay
+/// The cards of a row are one height from the very first frame of the screen, and stay
 /// so — frame after frame nothing under the first row moves. Before, the heights were measured
 /// the frame before: the first frame showed a short card, and the two cards of a row took turns
 /// growing every frame (`grow` grew a card by about its own height more than asked), so the
@@ -292,7 +292,7 @@ fn the_cards_stand_still_frame_after_frame() {
     }
 }
 
-/// BUG-54 part 2, BUG-93: «Max» on «Create an identity» leaves the name, the creation and the
+/// Part 2,: «Max» on «Create an identity» leaves the name, the creation and the
 /// Core fee of the asset lock's transaction — all of them on top of the amount — and the sum
 /// it then asks for is not «More than there is on Core».
 #[test]
@@ -319,7 +319,7 @@ fn max_for_a_new_identity_leaves_the_lock_its_fee() {
     assert!(!has_text(&kit, "More than there is on Core"));
 }
 
-/// BUG-93 review should 3: without a name «Max» leaves only the creation and the lock's Core
+/// Without a name «Max» leaves only the creation and the lock's Core
 /// fee: nothing is paid for a name.
 #[test]
 fn max_for_a_nameless_identity_leaves_only_the_creation_and_the_core_fee() {
@@ -343,7 +343,7 @@ fn max_for_a_nameless_identity_leaves_only_the_creation_and_the_core_fee() {
     );
 }
 
-/// BUG-54 part 2, review r1 must; BUG-93: the least amount is in the form's own terms, what
+/// Part 2, review must;: the least amount is in the form's own terms, what
 /// becomes credits: at testnet's prices the name's peak wants 130 000 on the identity and the
 /// 90 000 on top covers part of it, so 40 000 at least — the form says so and does not
 /// create below it; at the least it does.
@@ -354,7 +354,7 @@ fn a_new_identity_asks_for_at_least_what_platform_takes() {
         "At least {} — less may not cover the name's registration",
         crate::format::amount(75_000)
     );
-    // Review r2 should 1: the button too, not only the hint.
+    // The button too, not only the hint.
     let create_on = |kit: &Kit| {
         kit.query_all_by_role(Role::Button)
             .find(|b| {
@@ -365,7 +365,7 @@ fn a_new_identity_asks_for_at_least_what_platform_takes() {
             .is_some_and(|b| !b.accesskit_node().is_disabled())
     };
     // The demo core may send its own snapshot first: the fees are set again before every frame,
-    // and only frames drawn from them count. What the form says is waited for (BUG-120b): the
+    // only frames drawn from them count. What the form says is waited for: the
     // first such frame may still lack the core's other answers under load. A form that never
     // says it fails on PATIENCE, naming what it waited for.
     let shown = |kit: &mut Kit, amount: &str, expected: (bool, bool), what: &str| {
@@ -412,7 +412,7 @@ fn a_new_identity_asks_for_at_least_what_platform_takes() {
     );
 }
 
-/// Responsive spec R4: the cards of every row of a grid — Overview's tiles and
+/// Responsive spec: the cards of every row of a grid — Overview's tiles and
 /// the pool's two cards — are one height in the very first frame of the screen, at the
 /// four widths of the spec, left to right and mirrored (`ar`); and Overview's four tiles stand
 /// 4 in a row or 2 by 2, never 3 and 1.
@@ -447,7 +447,7 @@ fn grid_rows_are_one_height_in_the_first_frame_at_every_width() {
                     "{screen:?} {lang} {width}: no row in {cards:?}"
                 );
                 if screen == Screen::Overview {
-                    // Five tiles with the mixed coins (FEAT-0030): 3 and 2, never a tile alone
+                    // Five tiles with the mixed coins: 3 and 2, never a tile alone
                     // in a row under others (designer-49).
                     let alone = in_rows.values().filter(|n| **n == 1).count();
                     assert!(
@@ -467,9 +467,9 @@ fn grid_rows_are_one_height_in_the_first_frame_at_every_width() {
 #[test]
 fn a_wide_amount_takes_a_smaller_font_in_its_tile() {
     let (_turn, mut kit) = demo_app("overview", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     let duffs = 23_456_789_012;
-    // Four tiles: without the mixed coins (FEAT-0030 adds a fifth).
+    // Four tiles: without the mixed coins (adds a fifth).
     with_wallet(&mut kit, |w| {
         w.balances.core = duffs;
         w.balances.mixed = None;
@@ -501,9 +501,9 @@ fn a_wide_amount_takes_a_smaller_font_in_its_tile() {
 /// label inside it (the title is 13, the detail 12). `core` puts that balance into the wallet.
 fn tile_amounts(core: i64) -> Vec<egui::Rect> {
     let (_turn, mut kit) = demo_app("overview", "en");
-    // Four tiles, the Platform address's among them: Advanced (FEAT-0050).
+    // Four tiles, the Platform address's among them: Advanced.
     kit.state_mut().settings.set("advanced", true);
-    // Four tiles: without the mixed coins (FEAT-0030 adds a fifth).
+    // Four tiles: without the mixed coins (adds a fifth).
     with_wallet(&mut kit, |w| {
         w.balances.core = core;
         w.balances.mixed = None;
@@ -557,7 +557,7 @@ fn a_row_of_tiles_has_one_amount_size() {
     );
 }
 
-/// R4a (the designer, 2026-11-07): in the 1024 px window 1,234.56789012 DASH of Core is too
+/// (The designer, 2026-11-07): in the 1024 px window 1,234.56789012 DASH of Core is too
 /// wide even at 20. It is not wrapped: fewer decimals, rounded, «≈» in front, on one line inside
 /// its tile, of one size with the row; the full amount with its unit is the screen reader's
 /// description and the tooltip on Tab focus (nothing of it before). «Hide amounts» hides it all.
@@ -566,7 +566,7 @@ fn a_four_digit_balance_is_shortened_in_its_tile_and_said_in_full() {
     const CORE: i64 = 123_456_789_012;
     const FULL: &str = "1,234.56789012 DASH";
     let (_turn, mut kit) = demo_app("overview", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     kit.set_size(egui::vec2(WINDOW, 800.0));
     with_wallet(&mut kit, |w| {
         w.balances.core = CORE;
@@ -650,7 +650,7 @@ fn a_four_digit_balance_is_shortened_in_its_tile_and_said_in_full() {
     );
 }
 
-/// BUG-188: the Collection's tiles (148–196, gap 12) stand `floor((W + 12) / 160)` in a row, left
+/// The Collection's tiles (148–196, gap 12) stand `floor((W + 12) / 160)` in a row, left
 /// to right and mirrored (`ar`); the card stands beside them only from content of 952. At 800 the
 /// grid is 676: 4; at 1024 868: 5, no panel; at 1280 952 − 300 − 24 = 628: 4 beside the panel; at
 /// 1600 the content is 1200 and the grid 876: 5. The columns are counted on those widths; a
@@ -702,7 +702,7 @@ fn the_collection_takes_as_many_columns_as_fit_at_every_width() {
     }
 }
 
-/// BUG-95: a system that cannot isolate pictures is said once, in words that fit, at the usual
+/// A system that cannot isolate pictures is said once, in words that fit, at the usual
 /// window and in the narrow one; not on every tile.
 #[test]
 fn pictures_off_is_said_once_on_the_collection() {
@@ -730,7 +730,7 @@ fn pictures_off_is_said_once_on_the_collection() {
     }
 }
 
-/// R4b, the rule of R4a on the pool's own card: at 1024 «1,234.56789012 DASH» at 36 is wider than
+/// The rule of R4a on the pool's own card: at 1024 «1,234.56789012 DASH» at 36 is wider than
 /// its half of the screen. It stays on one line inside the card, with fewer decimals and «≈», and
 /// says the whole amount to a screen reader; wide enough, it is shown whole. Hidden, nothing.
 #[test]
@@ -773,7 +773,7 @@ fn a_long_pool_balance_stays_on_one_line_and_is_said_in_full() {
     );
 }
 
-/// BUG-354: the top-up from Core with the pool connected but holding less than a top-up from it
+/// The top-up from Core with the pool connected but holding less than a top-up from it
 /// needs (QA: 0.00069296): «From» opens, and the pool is in the list, off, with why. Pressing it
 /// keeps Core. Before, the list did not open at all. Mutant: the list opens only with a source
 /// that can pay — red.
@@ -815,7 +815,7 @@ fn the_top_ups_sources_open_with_a_pool_too_small_said() {
     );
 }
 
-/// BUG-354 r1 Should: one threshold for «the pool can pay» and for the words saying it cannot —
+/// Should: one threshold for «the pool can pay» and for the words saying it cannot —
 /// the fee and one duff. At the fee itself: off, «needed» is the fee and a duff. Just above it
 /// (more than the fee, less than the fee and a Core lock's minimum, where the two parted): the
 /// pool pays and is the source, no «not enough». Mutant: the words with a lock's minimum — red.
@@ -897,7 +897,7 @@ fn the_pool_is_enough_by_one_threshold() {
     );
 }
 
-/// BUG-354 on 5.1 (QA): the pool not read yet — connecting, no balance known. «From» opens all
+/// On 5.1 (QA): the pool not read yet — connecting, no balance known. «From» opens all
 /// the same: the pool in the list, off, «Reading the pool…»; pressing it keeps Core. Mutant: the
 /// pool being read not counted — the list does not open, red.
 #[test]

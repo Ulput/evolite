@@ -56,8 +56,8 @@ pub fn side_for(points: f32, pixels_per_point: f32) -> u32 {
     pixels.div_ceil(STEP).saturating_mul(STEP).min(MAX_SIDE)
 }
 
-/// BUG-282: whether a picture of the Collection may be drawn — from a source the person chose,
-/// an issuer kept as trusted, or asked to see (FEAT-0054 r1) — or waits for «Show». Every
+/// Whether a picture of the Collection may be drawn — from a source the person chose,
+/// an issuer kept as trusted, or asked to see — or waits for «Show». Every
 /// [`ArtCache::paint`] says which, computed from the same check, never a constant.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Consent {
@@ -176,7 +176,7 @@ impl ArtCache {
     }
 
     /// Paints `art` into `rect`, asking the core for it at this size when it has not been
-    /// drawn yet. Until then, the same picture at another size, or a placeholder. BUG-282: a
+    /// drawn yet. Until then, the same picture at another size, or a placeholder: a
     /// picture that waits for consent is not asked for nor drawn — a plain square in its place.
     pub fn paint(
         &mut self,
@@ -219,7 +219,7 @@ impl ArtCache {
         consent: Consent,
         send: &mut impl FnMut(Command),
     ) -> Drawn {
-        // BUG-282 r1 (Should): as [`Self::paint`] — a picture that waits for consent is not
+        // (Should): as [`Self::paint`] — a picture that waits for consent is not
         // asked for nor drawn; the page says it is not shown yet.
         if consent == Consent::Waits {
             return Drawn::Waiting;
@@ -424,9 +424,9 @@ fn current(now_ms: u64, picture: &Picture, total: u64) -> (usize, Duration) {
     (0, Duration::from_millis(TICK_MS - now_ms % TICK_MS))
 }
 
-/// BUG-258: the words wrap to the box and are painted only when they fit in it — a small
+/// The words wrap to the box and are painted only when they fit in it — a small
 /// thumbnail is the box alone, never words over what is beside it.
-/// TEAM.md §8d-2 (BUG-277): in tests, an invisible rectangle where a picture goes, in paint
+/// TEAM.md §8d-2: in tests, an invisible rectangle where a picture goes, in paint
 /// order, so the class check finds words of the page drawn over a picture. A picture's own
 /// words (its stand-in) are clipped to it.
 #[cfg(any(test, feature = "test-hooks"))]

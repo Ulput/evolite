@@ -1,4 +1,4 @@
-//! SEC-3 (phrase review В1): the words of the phrase and a password typed are not seen by
+//! (Phrase review В1): the words of the phrase and a password typed are not seen by
 //! Windows' text services. While such a field has focus:
 //!
 //! - **no IME**: the field takes egui's IME request back (`PlatformOutput::ime`), so egui-winit

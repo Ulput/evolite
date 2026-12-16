@@ -1,4 +1,4 @@
-//! FEAT-0048 step 2: fully mixed coins to Platform on the screens — a new identity (path M: A9,
+//! Step 2: fully mixed coins to Platform on the screens — a new identity (path M: A9,
 //! A10, A11, И6), «Shield» (UC-8: A16, A18) and the identity's top-up (UC-7: A12, A13). The demo
 //! answers «not enough» to every plan; the plans are put in as the core would give them.
 

@@ -1,8 +1,8 @@
-//! FEAT-0044: signed messages in dash-qt's format (`signmessage` / `verifymessage`): a compact
+//! Signed messages in dash-qt's format (`signmessage` / `verifymessage`): a compact
 //! recoverable signature over the message's UTF-8 bytes as they are, base64. Checking needs no
 //! wallet and no unlock — it is called by the interface directly (the architect, answer 4).
 //! Signing is platform-wallet's (`CoreWallet::sign_message`), with this wallet's keys; the core
-//! first allows only an address of BIP44 account 0 (R-11).
+//! first allows only an address of BIP44 account 0.
 
 use key_wallet::dashcore::sign_message::{
     MessageSignatureError, from_base64, is_signed_by_address, signed_msg_hash,

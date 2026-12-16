@@ -2,7 +2,7 @@
 
 use super::prelude::*;
 
-/// A menu item's height; the sidebar gives 36 in a low window (FEAT-0036).
+/// A menu item's height; the sidebar gives 36 in a low window.
 pub const NAV_ITEM: f32 = 40.0;
 
 /// nav/default · nav/active: `height` px ([`NAV_ITEM`]), radius 10, icon 20 + label 14. In the
@@ -70,7 +70,7 @@ pub fn note_galley(
     width: f32,
     color: Color32,
 ) -> std::sync::Arc<egui::Galley> {
-    // Arabic is cut by words from its end in reading order (BUG-118): egui's own cut keeps the
+    // Arabic is cut by words from its end in reading order: egui's own cut keeps the
     // left of the row, the end of an Arabic phrase. A word too long still meets egui's cut.
     let shown = cut_to(
         ui.ctx(),
@@ -85,7 +85,7 @@ pub fn note_galley(
 /// A note laid out in one row, cut with «…» to `width`. egui keeps the laid-out text from frame
 /// to frame, so a long note is not measured anew each frame (AC-T9).
 fn note_job(shown: String, width: f32, color: Color32) -> egui::text::LayoutJob {
-    // An address in the note in the monospace font (BUG-154).
+    // An address in the note in the monospace font.
     let mut job = super::with_ids(&shown, sans(12.0, Weight::Regular), color, None);
     job.wrap = egui::text::TextWrapping {
         max_width: width,
@@ -102,7 +102,7 @@ thread_local! {
         std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
-/// FEAT-0051 R-5: `title` with its longest id (the mono span, 26+ characters) shortened in its
+/// R-5: `title` with its longest id (the mono span, 26+ characters) shortened in its
 /// middle so the title fits `width` on one line — whole when it fits. A title with no id, or
 /// one that fits, as it is.
 pub fn fit_title_id(ui: &Ui, title: &str, width: f32) -> String {
@@ -151,7 +151,7 @@ pub fn fit_title_id(ui: &Ui, title: &str, width: f32) -> String {
 
 /// An operation's title as drawn: Inter, with the Dash addresses, short ids and txids in it
 /// in mono ("amounts, addresses, txid and hashes — monospaced", design review summary №10).
-/// A row's title as drawn: [`title_job`] on one line, cut with «…» (BUG-254).
+/// A row's title as drawn: [`title_job`] on one line, cut with «…».
 pub fn row_title_job(title: &str, color: Color32, width: f32) -> egui::text::LayoutJob {
     let mut job = title_job(title, color, width);
     job.wrap.max_rows = 1;
@@ -215,7 +215,7 @@ fn looks_like_code(word: &str) -> bool {
 }
 
 /// An amount as a label. With "Hide amounts" it reads "•••• DASH", under the pointer too:
-/// only the eye ([`amount_toggle`]) or Settings show it again (FEAT-0007).
+/// only the eye ([`amount_toggle`]) or Settings show it again.
 pub fn amount_label(ui: &mut Ui, shown: &str, font: FontId, color: Color32) -> Response {
     let text = if crate::format::display().hide {
         crate::format::mask(shown)
@@ -229,7 +229,7 @@ pub fn amount_label(ui: &mut Ui, shown: &str, font: FontId, color: Color32) -> R
     )
 }
 
-/// A balance card's amount and how sure it is (BUG-77, the designer's improvement 1).
+/// A balance card's amount and how sure it is (the designer's improvement 1).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum CardAmount {
     /// Known now: in the text colour.
@@ -243,7 +243,7 @@ pub enum CardAmount {
 impl CardAmount {
     /// `duffs` — Core's balance or a sum that counts it — as sure as Core's balance is
     /// ([`evolite_api::Balances::core_as_of`]). Every place that shows Core goes through this
-    /// (BUG-80): a 0 before the first check is not an amount.
+    /// a 0 before the first check is not an amount.
     pub fn as_core(b: &evolite_api::Balances, duffs: i64) -> Self {
         match b.core_as_of {
             None => Self::Now(duffs),
@@ -265,7 +265,7 @@ impl CardAmount {
         Self::as_core(b, b.total())
     }
 
-    /// An amount on Platform: `duffs` while `read`, else «—», never a 0 (BUG-91).
+    /// An amount on Platform: `duffs` while `read`, else «—», never a 0.
     pub fn platform(read: bool, duffs: i64) -> Self {
         if read {
             Self::Now(duffs)
@@ -342,7 +342,7 @@ pub struct ActionCard<'a> {
     pub enabled: bool,
 }
 
-/// [`balance_card_in`] with an action under its line (FEAT-0015 stage 2, frame 21: «Top up from
+/// [`balance_card_in`] with an action under its line (stage 2, frame 21: «Top up from
 /// Core ›», 12 SemiBold, the accent); dim and inactive when `enabled` is false (24). Whether it
 /// was clicked.
 pub fn balance_card_action(
@@ -408,7 +408,7 @@ pub fn balance_card_action(
 }
 
 /// [`balance_card_in`] whose amount shows at most `decimals` decimals, «≈» and the full amount
-/// in its tooltip when it has more (R4; the designer, FEAT-0030: denominations give long
+/// in its tooltip when it has more (R4; the designer,: denominations give long
 /// fractions).
 pub fn balance_card_at_most(
     ui: &mut Ui,
@@ -739,7 +739,7 @@ mod tests {
         }
     }
 
-    /// R4a (the designer, 2026-11-07): an amount too wide for its tile keeps as many decimals as
+    /// (The designer, 2026-11-07): an amount too wide for its tile keeps as many decimals as
     /// fit, rounded, «≈» in front; never fewer than two, even when two do not fit either.
     #[test]
     fn a_wide_tile_amount_keeps_the_decimals_that_fit() {
@@ -822,7 +822,7 @@ mod tests {
 mod row_title_tests {
     use super::*;
 
-    /// BUG-254: a title longer than the row (an identity's id in Russian at 800 wide) stays on
+    /// A title longer than the row (an identity's id in Russian at 800 wide) stays on
     /// one line, cut with «…», never a second line over the one under it.
     #[test]
     fn a_long_title_stays_on_one_line() {

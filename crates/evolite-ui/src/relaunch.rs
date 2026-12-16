@@ -1,7 +1,7 @@
 //! The one place evolite starts its own executable again: after a resync or for a new Core node
 //! (`app::start_again`), and the network switch (`app::network`). In tests nothing starts: a test
 //! binary started again runs the suite once more, outside the harness and beside the person's
-//! windows — during batch 69's check (2026-11-22) a demo evolite window came up over QA's. The
+//! windows — during 's check (2026-11-22) a demo evolite window came up over QA's. The
 //! start is kept for [`started`] instead, and `no_test_starts_its_own_executable` holds every
 //! other file to this one.
 
@@ -53,7 +53,7 @@ mod tests {
         );
     }
 
-    /// The guard (2026-11-22, a demo window over QA's during a check; the architect's r1 Should):
+    /// The guard (2026-11-22, a demo window over QA's during a check; the architect's Should):
     /// no source of the app starts a program — its own executable (`current_exe()`), another
     /// one (`Command::new`) or the Windows shell's «execute» — but in the places named here, each
     /// with its reason. A new one fails here: start through [`super::start`], or keep it out of

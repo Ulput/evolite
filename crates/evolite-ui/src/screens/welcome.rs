@@ -20,20 +20,20 @@ pub fn welcome(
     let p = a.p;
     let low = low_window(ui);
     let adding = cx.snap.adding_wallet;
-    // FEAT-0050 UC-1: the very first run asks the mode first.
+    // UC-1: the very first run asks the mode first.
     let wallets = if first_run { 0 } else { cx.snap.wallets.len() };
     if super::onboarding::mode::to_ask(settings, wallets, other_wallets, adding) {
         super::onboarding::mode::ask(ui, a, settings, cx.snap.network);
         return;
     }
-    // An empty network beside one with wallets says where they are (FEAT-0037 AC-A2, L2m);
+    // An empty network beside one with wallets says where they are (AC-A2, L2m);
     // the very first run, with none anywhere, says nothing.
     let elsewhere = !adding && cx.snap.wallets.is_empty() && other_wallets > 0;
     // Below 640 px with that line (the designer's L2mS): the words 520 wide and 12 apart, so the
     // three buttons stay in sight.
     let tight = low && elsewhere;
     let column = if tight { 520.0 } else { 440.0 };
-    // Below 640 px high the logo is compact (BUG-140).
+    // Below 640 px high the logo is compact.
     let content_h = if low {
         536.0 - (119.0 - COMPACT_LOGO)
     } else {
@@ -41,12 +41,12 @@ pub fn welcome(
     };
     // Figma 31: another wallet beside the ones here. Its top bar (`App`: «‹ Back to …», the
     // logo, the network) floats over the window's top: the screen starts under it and never
-    // scrolls under it. In a low window the title was drawn under the bar's logo (BUG-149).
+    // scrolls under it. In a low window the title was drawn under the bar's logo.
     if adding {
         let bar_bottom = ui.ctx().content_rect().top() + ADDING_BAR;
         ui.add_space((bar_bottom - ui.cursor().top()).max(0.0));
     }
-    // A window too low for the screen scrolls it (BUG-138, as the unlock screen, BUG-127): the
+    // A window too low for the screen scrolls it (as the unlock screen): the
     // third button and the foot stay within reach. Centred in the window's height when it fits.
     let room = ui.available_height();
     let shown = egui::ScrollArea::vertical()
@@ -120,7 +120,7 @@ pub fn welcome(
             let footer = format!(tr!("Wallets on this computer: {}"), cx.snap.wallets.len());
             ui.label(muted_txt(&p, &footer, 13.0));
         } else {
-            // The language and the theme can be changed here, before any wallet (BUG-53).
+            // The language and the theme can be changed here, before any wallet.
             super::settings::language_and_theme(ui, a, cx.snap.network, settings);
         }
     });
@@ -132,21 +132,20 @@ pub fn welcome(
     dash_evolution_logo(ui, a, shown.inner);
 }
 
-/// Whether the window is low for the login screens (BUG-140): the menu's rule, below 640 px
-/// high (FEAT-0036).
+/// Whether the window is low for the login screens: the menu's rule, below 640 px
+/// high.
 pub(crate) fn low_window(ui: &Ui) -> bool {
     super::sidebar::low(ui.ctx().content_rect().height())
 }
 
-/// The top room of a login screen in a low window: 24, not centred (BUG-140).
+/// The top room of a login screen in a low window: 24, not centred.
 pub(crate) const LOW_TOP: f32 = 24.0;
 
-/// The compact logo's height: the mark's (BUG-140).
+/// The compact logo's height: the mark's.
 pub(crate) const COMPACT_LOGO: f32 = 40.0;
 
 /// The logo at the top of a login screen: stacked at `height`; in a low window compact, the
 /// mark 40 with the word beside it in one line (the brand's horizontal lockup), ≈ 60 px less
-/// (BUG-140).
 pub(crate) fn login_logo(ui: &mut Ui, a: &mut Assets, low: bool, height: f32) -> egui::Response {
     let p = a.p;
     let logo = if low {
@@ -160,7 +159,7 @@ pub(crate) fn login_logo(ui: &mut Ui, a: &mut Assets, low: bool, height: f32) ->
     resp
 }
 
-/// The fade's height at the foot of a login screen with more below (BUG-140, as the menu's and
+/// The fade's height at the foot of a login screen with more below (as the menu's and
 /// the dialogs').
 const LOW_FADE: f32 = 16.0;
 
@@ -179,7 +178,7 @@ pub(crate) fn more_below_fade<R>(
 }
 
 /// How far down the window the add-wallet top bar reaches (`App`: the logo at 18, 28 high; the
-/// back link at 22), with room under it (BUG-149).
+/// back link at 22), with room under it.
 pub(crate) const ADDING_BAR: f32 = 62.0;
 
 /// The Dash Evolution logo, alone and centred at the foot of the welcome and unlock screens:

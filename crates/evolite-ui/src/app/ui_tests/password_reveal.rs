@@ -1,4 +1,4 @@
-//! BUG-123: the word that shows a password («Show», «عرض») stands 14 px inside the field's
+//! The word that shows a password («Show», «عرض») stands 14 px inside the field's
 //! frame on its side, in Arabic as in English — measured on what is painted, after the mirror.
 
 use super::*;
@@ -69,7 +69,7 @@ fn reveal_inset(preset: &str, lang: &str) -> f32 {
     }
 }
 
-/// BUG-123: 14 px from the frame on the word's side (the field's inset), within a point, in
+/// 14 Px from the frame on the word's side (the field's inset), within a point, in
 /// English and in Arabic, on the unlock screen and in a form.
 #[test]
 fn the_reveal_word_keeps_its_inset_in_arabic_too() {

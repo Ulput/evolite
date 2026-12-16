@@ -32,7 +32,7 @@ pub mod activity_resend;
 pub mod activity_tax;
 mod elsewhere;
 mod overview;
-// FEAT-0052: `--screen overview-mixing` scrolled to the latest operations.
+// `--Screen overview-mixing` scrolled to the latest operations.
 #[cfg(feature = "dev-tools")]
 pub use overview::show_latest;
 #[cfg(feature = "dev-tools")]
@@ -68,11 +68,11 @@ pub enum Screen {
     Shielded,
     Apps,
     Collection,
-    /// FEAT-0019: the identity's Dash Platform tokens, on both networks
+    /// The identity's Dash Platform tokens, on both networks
     /// (`evolite_api::features`: mainnet has them since the customer's 2026-11-14); a network
     /// the matrix leaves them off would only explain (R-9).
     Tokens,
-    /// FEAT-0019 T-3: one token's page (M1), entered from Tokens; the sidebar keeps Tokens lit.
+    /// T-3: one token's page (M1), entered from Tokens; the sidebar keeps Tokens lit.
     TokenPage,
     /// The wallet's masternodes, view only; in the menu after «Tokens» only while the
     /// wallet has some.
@@ -80,10 +80,10 @@ pub enum Screen {
     Settings,
     /// 07: opened from Identity; the sidebar keeps Identity lit.
     CreateIdentity,
-    /// FEAT-0038: the Workshop (W1) and its pages (W2–W4), behind «Show the Workshop» (W0); in
+    /// The Workshop (W1) and its pages (W2–W4), behind «Show the Workshop» (W0); in
     /// the menu after the rest, past a line, only while that switch is on.
     Workshop,
-    /// FEAT-0020 K1: an identity's keys, opened from Identity, Settings or Apps; the sidebar keeps
+    /// K1: an identity's keys, opened from Identity, Settings or Apps; the sidebar keeps
     /// Identity lit, «‹ {place}» goes back to where it was opened from (AC-T17).
     IdentityKeys,
     /// O1–O6, without the sidebar.
@@ -108,7 +108,7 @@ pub const NAV: [(Screen, &str, &str); 10] = [
     (Screen::Tokens, "token", tr!("Tokens")),
 ];
 
-/// What a menu item needs of the network matrix (FEAT-0037); `None`: every network has it.
+/// What a menu item needs of the network matrix; `None`: every network has it.
 pub fn feature_of(screen: Screen) -> Option<evolite_api::features::Feature> {
     use evolite_api::features::Feature;
     match screen {
@@ -124,7 +124,7 @@ pub fn shown_on(screen: Screen, network: evolite_api::Network) -> bool {
     feature_of(screen).is_none_or(|f| evolite_api::features::on(f, network))
 }
 
-/// A screen's name as the menu says it (the key): what «‹ {place}» names (BUG-169). Settings by
+/// A screen's name as the menu says it (the key): what «‹ {place}» names. Settings by
 /// its button; «Create an identity» is Identity's, as the menu keeps it lit.
 pub fn place_name(screen: Screen) -> &'static str {
     match screen {

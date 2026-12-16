@@ -1,5 +1,5 @@
 //! 11–13 · Requests from apps, decoded by the core: sign-in with App Connect v2 (its own
-//! screen is FEAT-0023 round 4; App Connect v1 is not supported) and the key exchange over QR.
+//! screen is round 4; App Connect v1 is not supported) and the key exchange over QR.
 //! Plus the dialogs to paste a link and to disconnect an app. The answer goes back to the
 //! core; nothing here holds a key.
 
@@ -28,18 +28,18 @@ pub struct AppRequests {
     /// answer while the dialog is open.
     pub disconnecting: Option<(String, String)>,
     pub disconnect_result: Option<Result<(), CoreError>>,
-    /// "Disconnect" (TECH-spend-flow): "password for every payment" in it — it is an
-    /// IdentityUpdate the identity pays for (FEAT-0023, BUG-42) — sent once, its own answer only.
+    /// "Disconnect": "password for every payment" in it — it is an
+    /// IdentityUpdate the identity pays for — sent once, its own answer only.
     pub disconnect_flow: crate::components::spend_flow::SpendFlow<()>,
     /// "Allow" / "Sign": "password for every payment" in it — the app spends the identity's
-    /// credits or adds a key to it (BUG-42) — sent once, its own answer only.
+    /// credits or adds a key to it — sent once, its own answer only.
     pub flow: crate::components::spend_flow::SpendFlow<()>,
-    /// Where the person's yes to [`Self::open`] is (BUG-30).
+    /// Where the person's yes to [`Self::open`] is.
     pub consent: Consent,
-    /// «Scan QR» (FEAT-0006, UC-4) and what it said when the code was not an app's.
+    /// «Scan QR» (UC-4) and what it said when the code was not an app's.
     pub scanner: crate::qr_scan::Scanner,
     pub qr_error: Option<&'static str>,
-    /// App Connect v2 (FEAT-0023 round 4): the request dialog's choices.
+    /// App Connect v2 (round 4): the request dialog's choices.
     pub choice: super::connect2::Choice,
     /// A refused link, said in its own dialog (E1–E3).
     pub refused: Option<evolite_api::AppLinkRefusal>,
@@ -52,14 +52,14 @@ pub struct AppRequests {
     /// The banner the sign-in under way will leave when it is done.
     pub connecting: Option<String>,
     /// The apps whose budgets were asked for in this visit of the screen, and when (`egui` time,
-    /// seconds). Forgotten on leaving the screen, so each visit asks again (BUG-147).
+    /// seconds). Forgotten on leaving the screen, so each visit asks again.
     pub budgets_asked: std::collections::HashMap<String, f64>,
     /// `--screen apps-…` (dev-tools): what to open once the list has its apps — `renew`,
     /// `disconnect`, `remove` or `to-end` (the list scrolled to the disconnected ones).
     pub preset: Option<&'static str>,
     /// `--screen connect-limits`: the request scrolled to its end (A1b).
     pub body_to_end: bool,
-    /// BUG-334: the read under way, by its number (`ask`): «Reading the app's request…» until
+    /// The read under way, by its number (`ask`): «Reading the app's request…» until
     /// its answer comes (the reads take up to half a minute). Only its own answer is taken.
     pub reading: Option<u64>,
     /// The number the next read gets.
@@ -68,7 +68,7 @@ pub struct AppRequests {
 
 /// The person's yes to a request ("Allow sign-in", "Sign", "The code matches"). The core takes
 /// the request away at the first answer, so after a yes there is nothing left to answer: a
-/// second yes would come back "out of date" and a "no" would not stop what is under way (BUG-30).
+/// second yes would come back "out of date" and a "no" would not stop what is under way.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Consent {
     /// Not answered: both buttons work.
@@ -80,7 +80,7 @@ pub enum Consent {
     Sent,
     /// The yes did not go through ([`AppRequests::result`] says why); the request is over. A
     /// wrong wallet password is not this: the core refused it before touching the request, so
-    /// the dialog asks again (BUG-42).
+    /// the dialog asks again.
     Failed,
 }
 
@@ -94,7 +94,7 @@ pub enum Pick {
 }
 
 impl AppRequests {
-    /// BUG-334: `text` read by the core, and «Reading the app's request…» shown until it
+    /// `Text` read by the core, and «Reading the app's request…» shown until it
     /// answers: the paste window and a refusal close.
     pub fn read(&mut self, text: String) -> Command {
         self.next_ask += 1;
@@ -107,13 +107,13 @@ impl AppRequests {
         }
     }
 
-    /// BUG-334: «Cancel» while reading: the read's answer, when it comes, is not its number
+    /// «Cancel» while reading: the read's answer, when it comes, is not its number
     /// any more and is dropped. A read spends nothing.
     pub fn cancel_reading(&mut self) {
         self.reading = None;
     }
 
-    /// BUG-336: «Paste a link» opens empty — a link pasted before is not the next one, and a
+    /// «Paste a link» opens empty — a link pasted before is not the next one, and a
     /// paste must not be added to it.
     pub fn start_pasting(&mut self) {
         self.pasting = true;
@@ -123,7 +123,7 @@ impl AppRequests {
 
     /// Takes the core's answer to a link or to the user's decision.
     pub fn on_request(&mut self, request: Result<AppRequest, CoreError>, ask: Option<u64>) {
-        // BUG-334 r1: the answer to a read of this screen is taken only while it is the read
+        // The answer to a read of this screen is taken only while it is the read
         // under way — one left («Cancel») or replaced by another is dropped, whatever order the
         // answers come in. A link opened from outside (`None`) is shown as before.
         if let Some(ask) = ask {
@@ -134,7 +134,7 @@ impl AppRequests {
         }
         match request {
             Ok(r) => {
-                // BUG-209: another request starts clean — the password typed for the one it
+                // Another request starts clean — the password typed for the one it
                 // replaces, that one's yes under way and its banner are not this one's. Its
                 // late answer then finds no flow waiting for it.
                 if self.open.as_ref().is_none_or(|open| open.id != r.id) {
@@ -199,7 +199,7 @@ impl AppRequests {
         if self.consent == Consent::Sending && result == Err(CoreError::WrongPassword) {
             // The core's gate refused the password before the request was touched: it is
             // still held, so the person retypes and says yes again. The line under the field
-            // says what happened (BUG-42).
+            // says what happened.
             self.consent = Consent::Asking;
             self.result = Some(result);
         } else if self.consent == Consent::Sending {
@@ -228,10 +228,10 @@ impl AppRequests {
     }
 
     /// The person's click on the open request, and the command it sends to the core. After a
-    /// yes nothing goes to the core again; closing while it is sent keeps the dialog (BUG-30).
-    /// `ask`: the wallet wants its password for every spend, and a yes is one (BUG-42).
+    /// yes nothing goes to the core again; closing while it is sent keeps the dialog.
+    /// `ask`: the wallet wants its password for every spend, and a yes is one.
     /// An App Connect v2 sign-in takes the dialog's choices and always the password: it cannot be
-    /// undone for the identity (FEAT-0023 round 4).
+    /// undone for the identity (round 4).
     pub fn pick(&mut self, pick: Pick, ask: bool, now: i64) -> Option<Command> {
         let request = self.open.clone()?;
         let id = request.id;
@@ -285,7 +285,7 @@ fn app_word(app: &str) -> (&str, bool) {
     }
 }
 
-/// The app for the person: its own word in the quotes of the interface language (BUG-52;
+/// The app for the person: its own word in the quotes of the interface language (
 /// «…» stays the core's marker).
 pub fn app_label(app: &str) -> String {
     match app_word(app) {
@@ -317,7 +317,7 @@ pub fn show(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut AppRequests) 
                 state.start_pasting();
             }
         }
-        // BUG-323: «Try again» opens the same link again.
+        // «Try again» opens the same link again.
         if let Some(text) = retry {
             cx.send(state.read(text));
         }
@@ -326,7 +326,7 @@ pub fn show(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut AppRequests) 
         return;
     };
     let ask = password_asked(cx.snap);
-    // App Connect v2, the one kind of request an app can make (FEAT-0023).
+    // App Connect v2, the one kind of request an app can make.
     let now = cx.now.timestamp();
     if let Some(pick) = super::connect2::request(ui, a, cx, state, &request)
         && let Some(command) = state.pick(pick, ask, now)
@@ -346,7 +346,7 @@ pub fn disconnect_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut 
         crate::components::Dialog::titled("app-disconnect", "lock", &title, 462.0).summary();
     let closed = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
-            // BUG-249: what is agreed to, pinned over the password: the identity update and
+            // What is agreed to, pinned over the password: the identity update and
             // who pays it. What it does stays in the middle above.
             if part == Part::Summary {
                 kv_mono(ui, &p, tr!("Identity update"), &amount_as(cost, Precision::About));
@@ -357,7 +357,7 @@ pub fn disconnect_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut 
                     .and_then(|i| i.name())
                     .map_or_else(|| "identity".to_owned(), |n| format!("@{n}"));
                 kv_mono(ui, &p, tr!("Pays"), &format!(tr!("{} · credits"), pays));
-                // FEAT-0057 П3: the credits now and after the update.
+                // П3: the credits now and after the update.
                 crate::components::credits_after(
                     ui,
                     a,
@@ -367,14 +367,14 @@ pub fn disconnect_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut 
                         .credits(crate::components::Credits::of(cx.wallet())),
                     crate::components::Charge::About(cost),
                 );
-                // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+                // FR-7: the large-spend tick with what it agrees to.
                 if !state.disconnect_flow.waiting() {
                     state.disconnect_flow.password.summary_tick(ui, &p);
                 }
                 return false;
             }
             if part == Part::Footer {
-                // The footer (BUG-122): always in the window.
+                // The footer: always in the window.
                 let mut close = false;
                 let ask = password_asked(cx.snap);
                 let entered = !state.disconnect_flow.waiting()
@@ -455,7 +455,7 @@ pub fn disconnect_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut 
     }
 }
 
-/// BUG-334: while the core reads a link — the app's contract, its owner, the groups and the
+/// While the core reads a link — the app's contract, its owner, the groups and the
 /// keys, from Platform with proofs, up to half a minute — the screen says so, and the read can
 /// be left (its answer is dropped then).
 fn reading_dialog(ui: &mut Ui, a: &mut Assets, state: &mut AppRequests) {
@@ -502,7 +502,7 @@ fn paste_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut AppReques
         |ui, a, part| {
             let p = a.p;
             if part == Part::Footer {
-                // The footer (BUG-122): always in the window.
+                // The footer: always in the window.
                 let mut close = false;
                 let ready = !state.link.trim().is_empty();
                 let pressed = DialogFooter::new(tr!("Cancel"), tr!("Open"))
@@ -565,7 +565,7 @@ impl crate::screen_state::ScreenState for AppRequests {
 
     fn forget(&mut self, why: crate::screen_state::Why) {
         match why {
-            // BUG-334 r2: the read numbers go on — a late answer to the last wallet's read
+            // The read numbers go on — a late answer to the last wallet's read
             // is not the next wallet's first.
             crate::screen_state::Why::WalletSwitch => {
                 *self = Self {
@@ -639,7 +639,7 @@ mod tests {
         matches!(command, Some(Command::DeclineApp { id }) if id == want)
     }
 
-    /// BUG-30: after a yes, neither a second yes nor "Decline" nor ✕ goes to the core, and the
+    /// After a yes, neither a second yes nor "Decline" nor ✕ goes to the core, and the
     /// dialog stays until the network answers.
     #[test]
     fn after_a_yes_nothing_more_goes_to_the_core() {
@@ -652,7 +652,7 @@ mod tests {
         assert!(state.open.is_some(), "the dialog waits for the network");
     }
 
-    /// BUG-30, FEAT-0023 round 4: the network's yes closes the dialog and the list says the app
+    /// Round 4: the network's yes closes the dialog and the list says the app
     /// is connected (A1, after); nothing more goes to the core.
     #[test]
     fn a_yes_that_went_through_is_shown_as_done() {
@@ -672,7 +672,7 @@ mod tests {
         assert!(state.pick(Pick::No, false, 0).is_none(), "no request left");
     }
 
-    /// BUG-30: a yes that failed says why and is over: no second try, closing sends no "no".
+    /// A yes that failed says why and is over: no second try, closing sends no "no".
     #[test]
     fn a_failed_yes_says_why_and_is_over() {
         let mut state = asked(7);
@@ -686,7 +686,7 @@ mod tests {
         assert_eq!(state.result, None);
     }
 
-    /// BUG-30 with BUG-42: a wrong wallet password on "Allow" ends nothing. The core's gate
+    /// With: a wrong wallet password on "Allow" ends nothing. The core's gate
     /// refused it before the request was touched, so the dialog asks again: the line under the
     /// field says why, and the next yes goes to the core with the retyped password.
     #[test]
@@ -726,7 +726,7 @@ mod tests {
         assert!(is_no(state.pick(Pick::Close, false, 0), 9));
     }
 
-    /// BUG-209: a new request replaces the open one with nothing of it — the password typed
+    /// A new request replaces the open one with nothing of it — the password typed
     /// for it is not this one's, and its yes under way answers nothing here.
     #[test]
     fn another_request_takes_nothing_of_the_one_it_replaces() {
@@ -767,7 +767,7 @@ mod tests {
         assert!(state.flow.password.ready(true));
     }
 
-    /// BUG-52, review should: the app's own word, which the core marks «…», is quoted as the
+    /// Should: the app's own word, which the core marks «…», is quoted as the
     /// interface language quotes; an `@name` from Platform is shown as it is.
     #[test]
     fn an_apps_own_word_is_quoted_in_the_interface_language() {
@@ -780,7 +780,7 @@ mod tests {
         set(Lang::En);
     }
 
-    /// FEAT-0023 round 5 (the coordinator's live pass): «Yappr connected: limit …» does not stay
+    /// Round 5 (the coordinator's live pass): «Yappr connected: limit …» does not stay
     /// above the list once an app is disconnected; a refused disconnect leaves it.
     #[test]
     fn a_disconnect_takes_the_connected_banner_away() {
@@ -800,10 +800,10 @@ mod tests {
         assert_eq!(state.connected, None);
     }
 
-    /// BUG-334 r1: only the answer to the read under way is taken, in whatever order the
+    /// Only the answer to the read under way is taken, in whatever order the
     /// answers come — a read left (A) answers after the next one (B) started: A is dropped, B
     /// shown; A answering after B is dropped too. A link from outside (`None`) is shown as
-    /// before. BUG-336: the paste window opens empty.
+    /// before: the paste window opens empty.
     #[test]
     fn only_the_answer_to_the_read_under_way_is_taken() {
         let mut state = AppRequests::default();
@@ -827,7 +827,7 @@ mod tests {
         state.pasting = false;
         state.on_request(Err(CoreError::BadLink), a);
         assert!(!state.pasting, "A after B dropped");
-        // BUG-334 r2: a wallet switch keeps the numbers — the last wallet's read (its first,
+        // A wallet switch keeps the numbers — the last wallet's read (its first,
         // 1) answering late is not the next wallet's first read.
         let mut switched = AppRequests::default();
         let Command::OpenAppLink { ask: old, .. } = switched.read("dashpay://old".into()) else {

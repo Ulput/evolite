@@ -1,4 +1,4 @@
-//! FEAT-0046: on the card of a payment the network has not confirmed — what that means in plain
+//! On the card of a payment the network has not confirmed — what that means in plain
 //! words (R-3, R-3a, R-7) and «Broadcast again» (R-2): the same signed bytes to the nodes once
 //! more, no password, nothing new spent. The button is behind the advanced switch (UC-4); the
 //! words are for everyone.

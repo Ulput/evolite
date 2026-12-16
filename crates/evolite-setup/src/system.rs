@@ -292,12 +292,12 @@ mod imp {
 
     /// Deletes the uninstaller `exe` once this process has exited, then its folder if nothing
     /// else is left in it — a running executable cannot delete itself on Windows. A hidden `cmd`
-    /// tries about once a second for up to ten minutes (BUG-246: the last screen stays open as
+    /// tries about once a second for up to ten minutes (: the last screen stays open as
     /// long as the person reads it, and one try two seconds later found the file still running);
     /// the uninstaller starts it again when its window closes. `rmdir` without `/S` never removes
     /// a folder with anything in it.
     ///
-    /// The paths never go into the command line (review r1, Must): the folder is the person's
+    /// The paths never go into the command line (review, Must): the folder is the person's
     /// choice, and inside quotes `cmd` still expands `%VAR%`, the loop's `%i` and, with delayed
     /// expansion on, `!…!`. They go through the child's environment and are read only by
     /// delayed expansion, whose result is not parsed again; `/D` skips the registry's AutoRun.
@@ -456,7 +456,7 @@ mod imp {
     }
 }
 
-/// SEC-4 (review S1): the app excludes itself from Windows Error Reporting's dumps at every
+/// (Review S1): the app excludes itself from Windows Error Reporting's dumps at every
 /// start (`crash_reports::keep_out`, by file name, for the user); uninstalling takes it off.
 /// Best effort: nothing to undo if it was never there. Elsewhere nothing was added.
 pub fn forget_crash_exclusion(exe: &Path) {

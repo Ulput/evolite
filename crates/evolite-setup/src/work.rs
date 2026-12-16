@@ -207,7 +207,7 @@ fn remove_data(known: &Known, data: bool) -> Result<(), String> {
 /// The running uninstaller, when the removal left it to go after this process exits.
 static SELF_DELETE: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-/// BUG-246: called as the window closes — the uninstaller's file and its folder go once this
+/// Called as the window closes — the uninstaller's file and its folder go once this
 /// process is gone, however long the last screen stayed open.
 pub fn delete_self_at_exit() {
     if let Some(exe) = SELF_DELETE.lock().unwrap_or_else(|e| e.into_inner()).take() {
@@ -259,7 +259,7 @@ fn run_remove(job: &Remove, p: &Shared) -> Result<(), String> {
     system::remove_entry()?;
     if cfg!(windows) && me.as_deref() == Some(uninstaller.as_path()) {
         system::delete_after_exit(&uninstaller);
-        // BUG-246: and once more when the window closes ([`delete_self_at_exit`]).
+        // And once more when the window closes ([`delete_self_at_exit`]).
         *SELF_DELETE.lock().unwrap_or_else(|e| e.into_inner()) = Some(uninstaller);
     } else {
         let _ = std::fs::remove_dir(&job.dir);
@@ -273,7 +273,7 @@ mod tests {
     use super::*;
 
     /// A new process holds a copy of this process's open files until its `exec` closes them, and
-    /// a file lock lasts while any copy is open (BUG-98: about 45 ms on macOS's CI). Every test
+    /// a file lock lasts while any copy is open (: about 45 ms on macOS's CI). Every test
     /// in this binary that starts a process takes this, and so does the test of the lock, so
     /// that none starts while the lock is tested.
     static PROCESS_STARTS: Mutex<()> = Mutex::new(());
@@ -293,7 +293,7 @@ mod tests {
         }
     }
 
-    /// Installer review r1, Should: the removal of the data itself. Without the tick all three
+    /// Installer review, Should: the removal of the data itself. Without the tick all three
     /// folders stay; with it exactly Roaming/evolite, evolite-mainnet and evolite-app go, and a
     /// folder and a file beside them named alike stay — the guard of the folder with mainnet's
     /// money.
@@ -494,7 +494,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// BUG-98, the failure's message: this test's own lock is gone, yet the file counts as
+    /// The failure's message: this test's own lock is gone, yet the file counts as
     /// locked (seen once, on macOS, cause not proven). Says for how long, and who has it open
     /// if that lasts past 200 ms; the test fails all the same.
     fn still_held(known: &Known) -> String {
@@ -623,9 +623,9 @@ mod tests {
         );
     }
 
-    /// BUG-246: the running uninstaller and then its empty folder go once it has exited, even
+    /// The running uninstaller and then its empty folder go once it has exited, even
     /// when it ran on for a while after the removal asked (its last screen open). A copy of
-    /// `ping.exe` running for about 4 s stands in for it. Review r1: in a folder whose name
+    /// `ping.exe` running for about 4 s stands in for it. Review: in a folder whose name
     /// `cmd` would expand (`%i`, `%TEMP%`, `!x!`, `&`, `^`, brackets), and the folders such an
     /// expansion would name instead are left alone.
     #[cfg(windows)]
@@ -689,7 +689,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    /// Review r1: no path goes into `cmd`'s line: it is fixed, the paths only by the names of
+    /// No path goes into `cmd`'s line: it is fixed, the paths only by the names of
     /// variables of its own environment, read by delayed expansion, AutoRun skipped.
     #[cfg(windows)]
     #[test]

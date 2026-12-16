@@ -23,7 +23,7 @@ impl FundAddressState {
 
     /// Whether a new funding may be started: none running, none stopped that holds it back (24:
     /// the tile's action is dim and inactive then). A stopped one whose «Continue» failed holds
-    /// nothing back (BUG-160).
+    /// nothing back.
     pub fn may_start(&self, wallet: &Wallet) -> bool {
         self.running().is_none()
             && !wallet
@@ -138,7 +138,7 @@ fn steps_dialog(ui: &mut Ui, a: &mut Assets, state: &mut FundAddressState, walle
                 StepState::of(2, current),
             );
             // The address under the words, in the monospace font: Inter draws «x» between digits
-            // as «×» (the designer, FEAT-0015-stage2-design).
+            // as «×» (the designer, -design).
             numbered_step_then(
                 ui,
                 a,
@@ -190,11 +190,11 @@ fn resume_dialog(
     .summary();
     let close = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
-            // BUG-249: what is agreed to, pinned over the password: what arrives at the address
+            // What is agreed to, pinned over the password: what arrives at the address
             // and what Platform keeps of the lock.
             if part == Part::Summary {
                 // What the lock brings, as the review says it (the designer): the lock less what
-                // Platform keeps of it — more without an InstantLock (BUG-171).
+                // Platform keeps of it — more without an InstantLock.
                 let on_top = unfinished.on_top;
                 let value = mono(13.0, Weight::Medium);
                 kv_row(
@@ -211,7 +211,7 @@ fn resume_dialog(
                     &amount_as(on_top, Precision::About),
                     value,
                 );
-                // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+                // FR-7: the large-spend tick with what it agrees to.
                 state.resume.password.summary_tick(ui, &p);
                 return false;
             }
@@ -247,7 +247,7 @@ fn resume_dialog(
                 )
                 .line_height(20.0),
             );
-            // Where it goes (BUG-171 AC-T2): the address it was signed for, or — after a restore,
+            // Where it goes (AC-T2): the address it was signed for, or — after a restore,
             // with no record of it — the one it will go to now; as the review shows it.
             field_label(ui, &p, tr!("To · this wallet's Platform address"));
             ui.label(

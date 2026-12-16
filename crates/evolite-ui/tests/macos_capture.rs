@@ -1,4 +1,4 @@
-//! SEC-10: the sharing type of the window as `capture::apply` sets it on macOS: `None` while
+//! The sharing type of the window as `capture::apply` sets it on macOS: `None` while
 //! the phrase or a key is shown, `ReadOnly` (the system's own) after. AppKit makes windows on
 //! the main thread only, so this test has its own `main` (`harness = false`). Elsewhere it does
 //! nothing. Nothing is drawn: the window is never shown.

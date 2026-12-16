@@ -1,7 +1,7 @@
-//! W7 «Model» (FEAT-0038 UC-6), W8 «Give» (UC-8) and «Issue more», W9 «Put up for sale», «Change
+//! W7 «Model» (UC-6), W8 «Give» (UC-8) and «Issue more», W9 «Put up for sale», «Change
 //! the price» (UC-7) and «Take off sale» (UC-9), the series' plate (W12, W12b) on the model's page. Numbers, not a row per copy (AC-D12): how many one has, which
 //! are for sale at what price, how many were sold; the actions go as one series — how many,
-//! one «Check» pinned over the password (BUG-249), one signature, one write per copy.
+//! one «Check» pinned over the password, one signature, one write per copy.
 
 use super::*;
 use crate::components::spend_flow::SpendFlow;
@@ -37,7 +37,7 @@ pub enum Action {
 
 /// Platform's `$price` is in credits: 1 duff = 1 000 credits.
 /// A price in duffs as Platform's credits (1 duff = 1 000); `None` for one that is not a price
-/// (below 0, or past what credits hold) — no plan then, never a price of 0 (W9 r1, §8d).
+/// (below 0, or past what credits hold) — no plan then, never a price of 0 (W9, §8d).
 fn credits_of(duffs: Duffs) -> Option<evolite_api::series::Credits> {
     u64::try_from(duffs).ok()?.checked_mul(1_000)
 }
@@ -69,9 +69,9 @@ pub struct SeriesForm {
     asked: Option<SeriesKind>,
     changed_at: f64,
     plan: Option<(SeriesKind, Result<SeriesPlan, CoreError>)>,
-    /// BUG-266: when a «not synced» plan was first seen; it is asked again.
+    /// When a «not synced» plan was first seen; it is asked again.
     not_synced: evolite_api::retry::Retry,
-    /// W7 r2: the sync's stage when the form last looked.
+    /// W7: the sync's stage when the form last looked.
     sync_seen: Option<evolite_api::SyncStage>,
     pub(crate) flow: SpendFlow<()>,
 }
@@ -82,7 +82,7 @@ impl SeriesForm {
             action,
             target,
             copy: None,
-            // BUG-259: empty, its hint «1» — a «1» typed into ahead of the cursor made «12».
+            // Empty, its hint «1» — a «1» typed into ahead of the cursor made «12».
             how_many: String::new(),
             to: String::new(),
             price: String::new(),
@@ -114,7 +114,7 @@ impl SeriesForm {
     pub fn one(action: Action, target: SeriesTarget, copy: OneCopy) -> Self {
         let mut form = Self::new(action, target);
         form.copy = Some(copy);
-        // One copy has no «How many» (BUG-259 left it empty for the series): it is one.
+        // One copy has no «How many» (left it empty for the series): it is one.
         form.how_many = "1".into();
         if action == Action::Unprice {
             form.which = copy.price;
@@ -191,7 +191,7 @@ impl SeriesForm {
         self.count().unwrap_or(0)
     }
 
-    /// BUG-353: «How many» as it reads — its hint «1» while empty (BUG-259 left it empty, so a
+    /// «How many» as it reads — its hint «1» while empty (left it empty, so a
     /// «1» typed ahead of the cursor did not make «12»), else the number typed; `None` for no
     /// number. The field showed «1» and the window waited for one to be typed.
     fn count(&self) -> Option<u32> {
@@ -359,7 +359,7 @@ pub(super) fn page(
         model: model_id.to_owned(),
     };
     let key = (contract.to_owned(), model_id.to_owned());
-    // W7 r1 Must: a read that failed is said and asked again on «Retry» or after 30 s.
+    // W7 Must: a read that failed is said and asked again on «Retry» or after 30 s.
     let now = ui.input(|i| i.time);
     state.now = now;
     let again = std::mem::take(&mut state.retry_reads);
@@ -397,14 +397,14 @@ pub(super) fn page(
         .collect();
     let who = super::super::tokens::shown_name(&wallet);
     ask_given(ui, cx, state, &key, now, again);
-    // BUG-324 r2 Should: «at least» the series' gifts while the network does not show them.
+    // Should: «at least» the series' gifts while the network does not show them.
     let given = state.given_shown(&key);
     let numbers = Numbers {
         mine,
         for_sale: counts.as_ref().map(|_| for_sale),
         free,
         sold: counts.as_ref().and_then(|c| c.sold),
-        // BUG-276: from the same sales as the count (their prices), on every copy — not History,
+        // From the same sales as the count (their prices), on every copy — not History,
         // which has only the sales this copy saw.
         sold_for: counts.as_ref().and_then(|c| c.sold_for),
         who,
@@ -447,7 +447,7 @@ pub(super) fn page(
         ),
         12.0,
     ));
-    // W7-7: the contract's id whole, at the advanced level only (FEAT-0051 R-4).
+    // W7-7: the contract's id whole, at the advanced level only (R-4).
     if cx.advanced() {
         contract_id(ui, a, contract);
     }
@@ -475,7 +475,7 @@ fn model_of(state: &WorkshopState, contract: &str, model_id: &str) -> Option<Mod
     }
 }
 
-/// BUG-314: «Sold» is the sales the core read: they first, then the counts.
+/// «Sold» is the sales the core read: they first, then the counts.
 fn ask_counts(
     cx: &mut Ctx,
     state: &mut WorkshopState,
@@ -493,7 +493,7 @@ fn ask_counts(
     }
 }
 
-/// BUG-324 r2: after a gift, «Given» again until the network gives it; asks for «Given».
+/// After a gift, «Given» again until the network gives it; asks for «Given».
 fn ask_given(
     ui: &mut Ui,
     cx: &mut Ctx,
@@ -726,7 +726,7 @@ fn open_series_form(
         state.series = Some(SeriesForm::new(Action::Sell, target.clone()));
     }
     match asked {
-        // BUG-352: one copy at the price is W10's window of that copy — its number, no «If all
+        // One copy at the price is W10's window of that copy — its number, no «If all
         // are bought», no count on the button — not a series of 1.
         Some(PriceAct::Change(from, Some(serial))) => {
             let copy = OneCopy {
@@ -752,7 +752,7 @@ fn open_series_form(
     }
 }
 
-/// W7: content at least this wide has two columns, the picture beside the rest. BUG-277: the
+/// W7: content at least this wide has two columns, the picture beside the rest: the
 /// mockup has two at 1024 (the content 868 wide there, a column of 422 beside the picture) and
 /// one at 800 (644); 900 gave one column at 1024.
 const WIDE: f32 = 760.0;
@@ -782,7 +782,7 @@ struct Numbers {
 }
 
 /// A History line about this model (W7-6): its sales, and its series (issues, gifts, sales put
-/// up, taken off: BUG-307).
+/// up, taken off:).
 fn about_model(act: &evolite_api::Activity, name: &str) -> bool {
     match &act.kind {
         evolite_api::ActivityKind::NftSold { model: Some(m), .. }
@@ -810,7 +810,7 @@ fn picture(
         (tr!("Without a picture").to_owned(), false)
     } else {
         let mut send = |c: Command| cx.send(c);
-        // BUG-282: the identity's own model.
+        // The identity's own model.
         match art.paint_or_tell(ui, &model.art, rect, crate::art::Consent::Own, &mut send) {
             crate::art::Drawn::Ready => return,
             crate::art::Drawn::Waiting => (tr!("The picture is loading…").to_owned(), false),
@@ -822,9 +822,9 @@ fn picture(
     };
     let inner = rect.shrink(24.0);
     let mut again = false;
-    // BUG-277: a child of its own, not `scope_builder`: that moved the page's cursor to the end
+    // A child of its own, not `scope_builder`: that moved the page's cursor to the end
     // of these words, inside the picture — in one column the name, the rules and the supply
-    // were drawn in the frame, in two the column beside it started 24 px early (BUG-276).
+    // were drawn in the frame, in two the column beside it started 24 px early.
     // Clipped to the picture: its words never leave it.
     let mut child = ui.new_child(
         egui::UiBuilder::new()
@@ -894,7 +894,7 @@ fn supply(ui: &mut Ui, a: &mut Assets, supply: u32, issued: Option<u32>) {
     let p = a.p;
     let count = |n: u32| crate::format::count(n as u64);
     let line = match issued {
-        // BUG-325: one issued is «number no. 1», not «no. 1–1».
+        // One issued is «number no. 1», not «no. 1–1».
         Some(1) => format!(tr!("supply {} · number no. {}"), count(supply), count(1)),
         Some(n) if n > 0 => format!(
             tr!("supply {} · numbers no. {}–{}"),
@@ -1032,7 +1032,7 @@ fn given_tile(n: &Numbers) -> (String, Option<String>) {
     (number, Some(parts))
 }
 
-/// «last: today, 13:04, @name». BUG-324: «today, 13:04» in the interface language before it
+/// «last: today, 13:04, @name»: «today, 13:04» in the interface language before it
 /// goes in, kept as one piece — left a place of «last: {}, {}», the line split at its first
 /// comma and «today» stayed English («сегодня» in «Recent» beside it).
 pub(super) fn last_gift(
@@ -1050,8 +1050,8 @@ pub(super) fn last_gift(
     format!(tr!("last: {}, {}"), crate::i18n::own(&when), to)
 }
 
-/// BUG-325: the numbers a gift or an issue takes — «no. 2» for one, «no. 2–5» for a run (not
-/// «no. 2–2»), and r1 Should: a list where they have gaps — a gift leaves those for sale, so it
+/// The numbers a gift or an issue takes — «no. 2» for one, «no. 2–5» for a run (not
+/// «no. 2–2»), and Should: a list where they have gaps — a gift leaves those for sale, so it
 /// may take 2, 4, 5, which «no. 2–5» would say with the 3 for sale among them. `None` for none.
 pub(super) fn serials_words(give: bool, serials: &[u32]) -> Option<String> {
     let mut sorted = serials.to_vec();
@@ -1230,7 +1230,7 @@ type Signed = (u32, Option<(Duffs, Duffs)>, Option<Spend>, Option<String>);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PriceAct {
     /// S4 «Change the price» of the copies at this price; the one copy's number when it is
-    /// alone at it (BUG-352: then W10's window of one copy).
+    /// alone at it (: then W10's window of one copy).
     Change(Duffs, Option<u32>),
     /// S5 «Take off {n}»: this many at this price.
     TakeOff(Duffs, u32),
@@ -1552,7 +1552,7 @@ fn series_plate(
         if s.refused > 0 {
             ui.label(danger_txt(&p, &format!(tr!("refused: {}"), s.refused), 12.0));
         }
-        // BUG-258: the words and the button go on to the next line at the medium window.
+        // The words and the button go on to the next line at the medium window.
         if !close_here {
             ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
@@ -1596,7 +1596,7 @@ fn series_plate(
 
 /// W8 «Give», «Issue more», W9 «Put up for sale», «Change the price», «Take off sale», W12b
 /// «Continue»: how many (to whom, at what price), the plan, the summary pinned over the password
-/// (BUG-249; AC-A6 «N records × ≈ one · ≈ all», the credits now and after), «Sign and …».
+/// (AC-A6 «N records × ≈ one · ≈ all», the credits now and after), «Sign and …».
 fn series_window(
     ui: &mut Ui,
     a: &mut Assets,
@@ -1618,7 +1618,7 @@ fn series_window(
 /// was signed and answered well: the window is gone then (`slot` is `None`).
 #[allow(
     clippy::cognitive_complexity,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 pub(crate) fn series_dialog(
     ui: &mut Ui,
@@ -1631,7 +1631,7 @@ pub(crate) fn series_dialog(
     let Some(form) = slot.as_mut() else {
         return false;
     };
-    // BUG-318: the credits the window was signed with, held until it is sent.
+    // The credits the window was signed with, held until it is sent.
     let held_credits = form
         .flow
         .credits(crate::components::Credits::of(cx.wallet()));
@@ -1653,7 +1653,7 @@ pub(crate) fn series_dialog(
     };
     let title = series_parts::title(form.action, &name);
     let under = series_parts::under(form, have, &by_price, &name, on_sale);
-    // One window per kind of series (BUG-249 r3: an id the guard reads): «Continue» opens the
+    // One window per kind of series (: an id the guard reads): «Continue» opens the
     // one of the series it resumes.
     let gives = match form.action {
         Action::Give => true,
@@ -1665,7 +1665,7 @@ pub(crate) fn series_dialog(
     let planned = form.planned().cloned();
     let (records, fees, op, why) = series_parts::signed(form, &planned, &by_price, &who);
     if let Some(op) = &op {
-        // FEAT-0004 FR-7: the large spend's tick from the start, in the summary.
+        // FR-7: the large spend's tick from the start, in the summary.
         form.flow.password.watch(Some(op));
     }
     let action = form.action;
@@ -1674,7 +1674,7 @@ pub(crate) fn series_dialog(
         .and_then(|p| p.as_ref().ok())
         .map(|p| p.serials.clone())
         .unwrap_or_default();
-    // BUG-349: something to plan typed and its plan not here yet (settling, or asked and the
+    // Something to plan typed and its plan not here yet (settling, or asked and the
     // core still counting — QA waited 12 s): the rows of the price say «Calculating…» in their
     // place, so the window does not look ready to sign and the password does not move later.
     let counting =

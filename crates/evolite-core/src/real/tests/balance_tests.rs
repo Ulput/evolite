@@ -13,7 +13,7 @@ fn folder(tag: &str) -> PathBuf {
     dir
 }
 
-/// BUG-77 r1 must: after a start the headers reach the tip at N while dash-spv already says
+/// After a start the headers reach the tip at N while dash-spv already says
 /// the filters are done — at N − k, the last run's height. The balance then is the last
 /// run's: shown as of when it was checked, and the file keeps that time (it is not written
 /// again as if checked now, which made the later «as of» a false one).

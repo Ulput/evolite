@@ -21,7 +21,7 @@ pub struct SwitchForm {
     pub password: crate::secret::Secret<String>,
     pub waiting: bool,
     pub error: Option<String>,
-    /// The core refused the password unchecked: the wallet's pause ends then (FEAT-0002).
+    /// The core refused the password unchecked: the wallet's pause ends then.
     pub refused: Option<evolite_api::Timestamp>,
     /// The end counted down to, cut down if the clock is set back meanwhile (AC-T3).
     pub cut: pause::Cut,
@@ -118,7 +118,7 @@ pub fn switch_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut Switc
                 if !form.waiting && !field.has_focus() && form.password.is_empty() {
                     field.request_focus();
                 }
-                // The wallet's pause (FEAT-0002): its plate in place of the catching-up note.
+                // The wallet's pause: its plate in place of the catching-up note.
                 let gate = secret_password::Gate::of(
                     Some(target),
                     form.refused,
@@ -131,7 +131,7 @@ pub fn switch_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut Switc
                 }
                 secret_password::under_field(ui, a, form.error.as_deref(), gate.wrong_tries);
                 // The line kept for the error is the gap to the note, about 23 px, not added to
-                // a gap of its own (designer, FEAT-0034 item 8 r1).
+                // a gap of its own (designer, item 8).
                 ui.add_space(-4.0);
                 match paused {
                     Some(secs) => {

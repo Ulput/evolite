@@ -1,4 +1,4 @@
-//! FEAT-0044: «Message» — sign with an address of this wallet, or check someone's signature, in
+//! «Message» — sign with an address of this wallet, or check someone's signature, in
 //! dash-qt's format. Opened from «Receive» and from «Settings › Advanced › Tools», behind the
 //! advanced switch. Signing asks the wallet's password every time (R-13); checking needs neither
 //! the password nor the wallet (`evolite_chain::message::verify_message`, called here). The lock

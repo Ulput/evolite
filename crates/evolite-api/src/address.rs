@@ -1,4 +1,4 @@
-//! What a typed recipient is, by the network the app runs on (TECH-address-kind, BUG-211): the one
+//! What a typed recipient is, by the network the app runs on: the one
 //! place that knows Platform's address prefix. Platform addresses and the pool's private (Orchard)
 //! ones share it; which of the two an address is, and whether it is valid at all, is the core's to
 //! say (it parses them) — the screens only need the kind to pick a fee, a route and their words.
@@ -25,7 +25,7 @@ fn other(network: Network) -> Network {
 /// What a recipient typed or pasted is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AddressKind {
-    /// `@name`: a DPNS name (the leading `@` of FEAT-0039's recipient rule).
+    /// `@name`: a DPNS name (the leading `@` of the recipient rule).
     Name,
     /// This network's Platform or private address, in any case.
     Platform,
@@ -77,7 +77,7 @@ mod tests {
     const T: &str = "tdash1kz0xs3dle5xwmq4mk8rh9pkcr8txmqmeyk3xg6";
     const M: &str = "dash1kz0xs3dle5xwmq4mk8rh9pkcr8txmqmeyk3xg6";
 
-    /// AC-T1: both networks, either case, the other network's, a name, a Core address, junk.
+    /// Both networks, either case, the other network's, a name, a Core address, junk.
     #[test]
     fn the_kind_is_by_the_networks_own_prefix() {
         assert_eq!(kind(M, Mainnet), AddressKind::Platform);
@@ -105,7 +105,7 @@ mod tests {
             );
             assert_eq!(kind("", network), AddressKind::Other);
             assert_eq!(kind("hello", network), AddressKind::Other);
-            // The fullwidth ＠ is not FEAT-0039's name sign.
+            // The fullwidth ＠ is not the name sign.
             assert_eq!(kind("＠alice", network), AddressKind::Other);
         }
         assert!(is_platform(M, Mainnet) && !is_platform(M, Testnet));
@@ -114,7 +114,7 @@ mod tests {
         assert!(is_platform(T, Testnet) && !is_platform(T, Mainnet));
     }
 
-    /// AC-T2 (TECH-address-kind): outside this file and the tests, no source of the screens, the
+    /// Outside this file and the tests, no source of the screens, the
     /// core, the chain or this API writes a Platform prefix — every check goes through [`kind`].
     /// Searched with the opening quote: `dash1` is the end of `tdash1`.
     #[test]

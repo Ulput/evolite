@@ -7,7 +7,7 @@ use egui::{Color32, FontId, Response, RichText, Ui};
 /// Text in Inter at a size and weight, in a colour, wrapped to the width there is: what
 /// `egui::Label::new(txt(..)).wrap()` draws, except in the Arabic interface. egui wraps a line
 /// after [`crate::i18n::visual`] has put it in visual order, so a right-to-left paragraph came
-/// out with its end in the first line (BUG-119); here [`crate::i18n::t_wrapped`] breaks it in
+/// out with its end in the first line; here [`crate::i18n::t_wrapped`] breaks it in
 /// reading order first. Text without Arabic goes through the very same `Label` as before.
 pub fn para(text: &str, size: f32, w: Weight, color: Color32) -> Para<'_> {
     Para {
@@ -38,9 +38,9 @@ impl Para<'_> {
         self
     }
 
-    /// The words as a label shows them; an address in them in the monospace font (BUG-154).
+    /// The words as a label shows them; an address in them in the monospace font.
     fn rich(&self, shown: String) -> egui::WidgetText {
-        // A mono paragraph (an address, a txid) keeps a name or words in it in Inter (BUG-154).
+        // A mono paragraph (an address, a txid) keeps a name or words in it in Inter.
         let mono = matches!(&self.font.family, egui::FontFamily::Monospace)
             || matches!(&self.font.family, egui::FontFamily::Name(n) if n.starts_with("mono"));
         if mono {
@@ -58,11 +58,11 @@ impl Para<'_> {
 }
 
 /// Whether `text` is Arabic in the Arabic interface: the only text [`lines`] breaks itself, and
-/// the only text cut by words in reading order rather than by egui (BUG-118).
+/// the only text cut by words in reading order rather than by egui.
 ///
 /// An Arabic name in another interface (a contact's display name on an English screen) is left
 /// to egui on purpose: there the paragraph runs left to right, and a long one with an Arabic
-/// name in it may wrap the name's words in visual order. Rare, and noted in BUG-119 r1 P3 2.
+/// name in it may wrap the name's words in visual order. Rare, and noted in P3 2.
 pub fn breaks_itself(text: &str) -> bool {
     crate::i18n::rtl()
         && crate::i18n::t_in(crate::i18n::current(), text)
@@ -72,7 +72,7 @@ pub fn breaks_itself(text: &str) -> bool {
 
 /// What to give egui to lay out `text` in `font`, wrapped at `width`: [`crate::i18n::t`] of it,
 /// or, for Arabic in the Arabic interface, its lines from [`crate::i18n::t_wrapped`], each
-/// within `width`, so egui's own wrap finds nothing left to break (BUG-119).
+/// within `width`, so egui's own wrap finds nothing left to break.
 pub fn lines(ctx: &egui::Context, text: &str, font: &FontId, width: f32) -> String {
     lines_measured(text, font, width, |line| {
         ctx.fonts_mut(|f| f.layout_no_wrap(line.to_owned(), font.clone(), Color32::WHITE))
@@ -96,7 +96,7 @@ pub fn lines_measured(
 /// ending in «…» when the text is longer: [`crate::i18n::t`] of it, for egui's own cut, or, for
 /// Arabic in the Arabic interface, its lines from [`crate::i18n::t_wrapped_rows`], cut at a word
 /// from its end in reading order — egui's cut kept the left of a row, the end of an Arabic
-/// phrase, and dropped its start (BUG-118).
+/// phrase, and dropped its start.
 pub fn cut_to(ctx: &egui::Context, text: &str, font: &FontId, width: f32, rows: usize) -> String {
     arranged(text, font, width, rows, |line| {
         ctx.fonts_mut(|f| f.layout_no_wrap(line.to_owned(), font.clone(), Color32::WHITE))
@@ -163,7 +163,7 @@ impl egui::Widget for Para<'_> {
         }
         let shown = lines(ui.ctx(), self.text, &self.font, width);
         // Against the translation, not the English key: a translation may break a line the key
-        // doesn't, and that line is no break of ours (BUG-119 r1 P3 1).
+        // doesn't, and that line is no break of ours (P3 1).
         let own_breaks = crate::i18n::t_in(crate::i18n::current(), self.text)
             .matches('\n')
             .count();
@@ -184,7 +184,7 @@ impl egui::Widget for Para<'_> {
 }
 
 /// Whether `run` (letters, digits and «…», nothing else) is written like an address, a hash, an
-/// id or a key (BUG-154): a Platform address, a long Base58 or hex string with both letters and
+/// id or a key: a Platform address, a long Base58 or hex string with both letters and
 /// digits, or one shortened around «…» with a digit in it.
 pub fn address_like(run: &str) -> bool {
     let lower = run.to_ascii_lowercase();
@@ -199,7 +199,7 @@ pub fn address_like(run: &str) -> bool {
     run.len() >= 26 && has_digit && has_letter || short_hash(run)
 }
 
-/// A short commit hash (BUG-159): 7 to 12 lowercase hex characters with a digit and a letter —
+/// A short commit hash: 7 to 12 lowercase hex characters with a digit and a letter —
 /// `575d961`, `aca0202`; not a word («facade») nor a number.
 fn short_hash(run: &str) -> bool {
     (7..=12).contains(&run.len())
@@ -210,7 +210,7 @@ fn short_hash(run: &str) -> bool {
         && run.chars().any(|c| c.is_ascii_lowercase())
 }
 
-/// An e-mail address (BUG-159): `name@domain.tld`, the domain with a dot and a final part of two
+/// An e-mail address: `name@domain.tld`, the domain with a dot and a final part of two
 /// letters or more.
 fn email_like(run: &str) -> bool {
     let Some((name, domain)) = run.split_once('@') else {
@@ -226,7 +226,7 @@ fn email_like(run: &str) -> bool {
         && !domain.contains('@')
 }
 
-/// A version (BUG-159): `0.1.0`, `v1.2.13` — three parts of digits, the first of one or two, the
+/// A version: `0.1.0`, `v1.2.13` — three parts of digits, the first of one or two, the
 /// others up to three; not a date («14.11.2026», a part of four digits) nor an amount with its
 /// thousands («1.200.000», every part after the first of three digits).
 fn version_like(run: &str) -> bool {
@@ -242,7 +242,7 @@ fn version_like(run: &str) -> bool {
 
 /// The runs of `text` that are addresses, hashes, ids or keys ([`address_like`]), e-mails and
 /// versions, as byte ranges: drawn in the monospace font, as Inter's «x» between digits reads
-/// as «×» (BUG-154, BUG-159).
+/// as «×».
 pub fn address_runs(text: &str) -> Vec<std::ops::Range<usize>> {
     let mut found = Vec::new();
     // Wider runs first: an e-mail or a version holds dots and an @ the others stop at.
@@ -260,7 +260,7 @@ pub fn address_runs(text: &str) -> Vec<std::ops::Range<usize>> {
         let inside = found
             .iter()
             .any(|f| f.start <= run.start && run.end <= f.end);
-        // An @name is a name, whatever its letters (BUG-159 r1 Should 1: «@cafe2024» is no hash).
+        // An @name is a name, whatever its letters (: «@cafe2024» is no hash).
         let at_name = text[..run.start].ends_with(['@', '＠']);
         if !inside && !at_name && address_like(&text[run.clone()]) {
             found.push(run);
@@ -290,7 +290,7 @@ fn runs_of(text: &str, piece: impl Fn(char) -> bool) -> Vec<std::ops::Range<usiz
     out
 }
 
-/// BUG-154: `text` (already in the interface language) in `font`, but every address, hash, id
+/// `Text` (already in the interface language) in `font`, but every address, hash, id
 /// and key in it ([`address_runs`]) in the monospace font of the same size and
 /// weight. In Inter a lowercase «x» between digits reads as «×», and an address is checked by
 /// eye before signing.
@@ -332,7 +332,7 @@ fn mono_like(font: &FontId) -> FontId {
     }
 }
 
-/// BUG-154, the designer: a line meant for the monospace font (`font`, mono) whose words are
+/// The designer: a line meant for the monospace font (`font`, mono) whose words are
 /// set in Inter of the same size and weight — figures, amounts, ids and codes (DASH, USD: all
 /// capitals, five letters at most) stay mono, a word or an @name does not: «@satoshi ·
 /// credits», «yPq8…8e4k · this wallet · Nov 14». A line with no words is all mono, as before.

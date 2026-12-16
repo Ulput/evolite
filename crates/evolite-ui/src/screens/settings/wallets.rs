@@ -43,7 +43,7 @@ impl RenameForm {
         }
     }
 
-    /// The saved name and colour in `wallets` at once (BUG-23): the core has them when it says
+    /// The saved name and colour in `wallets` at once: the core has them when it says
     /// so, and the list need not wait for its next snapshot.
     pub fn show_saved(&self, wallets: &mut [evolite_api::WalletEntry]) {
         if let Some(w) = wallets.iter_mut().find(|w| w.id == self.id) {
@@ -155,8 +155,8 @@ fn wallet_row(
     );
     ui.painter().galley(pos2(x, row.top() + 17.0), name, p.text);
     // At most two rows, the second ending in «…»: the row is 73 high, and a third
-    // crossed the divider under it (de at 800 × 440, FEAT-0033 design review).
-    // Arabic is cut by words from its end in reading order (BUG-118).
+    // crossed the divider under it (de at 800 × 440, design review).
+    // Arabic is cut by words from its end in reading order.
     let line = crate::components::cut_to(
         ui.ctx(),
         &crate::screens::wallets::settings_line(w, snap, cx.now),
@@ -575,7 +575,7 @@ mod tests {
         }
     }
 
-    /// BUG-23: a saved name is in the list as soon as the core says so, before its next
+    /// A saved name is in the list as soon as the core says so, before its next
     /// snapshot; the other wallets are left as they are.
     #[test]
     fn a_saved_name_shows_before_the_next_snapshot() {

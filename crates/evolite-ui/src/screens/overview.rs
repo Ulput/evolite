@@ -14,7 +14,7 @@ use egui::{Align, Layout, Ui, vec2};
 use evolite_api::{Duffs, Proof, Source, Timestamp};
 
 /// 02 · Overview: header, total, four balance cards, quick actions, recent activity.
-/// `empty_hint_closed`: the empty restored wallet's banner is not shown again (FEAT-0041 R-13;
+/// `empty_hint_closed`: the empty restored wallet's banner is not shown again (R-13;
 /// this wallet's setting).
 pub fn overview(
     ui: &mut Ui,
@@ -28,13 +28,13 @@ pub fn overview(
     let b = &wallet.balances;
     let synced = text::coins_known(cx.snap.sync.stage);
     // The Core balance not checked in this sync: the last checked one, dim, with its time, or
-    // none — «Total» counts it, so it is as sure (BUG-77).
+    // none — «Total» counts it, so it is as sure.
     let as_of = text::core_as_of(b.core_as_of, cx.now);
     let unknown = b.core_as_of == Some(evolite_api::CoreAsOf::NotYet);
-    // The private pool not read in this run yet (BUG-66): «Total» counts it as its tile shows
+    // The private pool not read in this run yet: «Total» counts it as its tile shows
     // it. One line under «Total» says what it does not know yet, Core's and the pool's together.
     let pool = pool_amount(b.shielded, wallet.pool.checked_at);
-    // A real core built without the pool never reads it (review r1, should 1); the demo does.
+    // A real core built without the pool never reads it (review); the demo does.
     let pool_read = cfg!(feature = "pool") || crate::is_demo(cx.snap);
     let total_line = if b.platform_known() {
         total_line(as_of.as_deref(), unknown, pool, pool_read)
@@ -58,9 +58,9 @@ pub fn overview(
             cx.go(Screen::Receive);
         }
     });
-    // FEAT-0015 stage 2: a funding of the Platform address under way, stopped or done (23–25).
+    // Stage 2: a funding of the Platform address under way, stopped or done (23–25).
     super::fund_address::on_overview(ui, a, cx, fund);
-    // Р1 (review r1): a security fix is out, from a signed answer — said here too. Closed, it
+    // Р1 (review): a security fix is out, from a signed answer — said here too. Closed, it
     // stays closed for this run only (egui's temporary memory is not saved), so it is back at the
     // next start until that version is installed.
     if let Some(u) = cx.snap.update.as_ref().filter(|u| u.newer && u.critical) {
@@ -84,7 +84,7 @@ pub fn overview(
             }
         }
     }
-    // FEAT-0021 V2, entry 2: a name of the identity in its masternode vote.
+    // V2, entry 2: a name of the identity in its masternode vote.
     super::identity::contest::overview_notice(ui, a, cx);
     empty_hint(ui, a, cx, empty_hint_closed);
     let wallet = cx.wallet();
@@ -145,15 +145,15 @@ fn total_block(
     });
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
-        // «Total» and the eye that hides every amount of the app (FEAT-0007).
+        // «Total» and the eye that hides every amount of the app.
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
             ui.label(txt(tr!("Total"), 13.0, Weight::Medium, p.muted));
             crate::components::amount_toggle(ui, a, false);
         });
-        // The total keeps 6 px from the eye's hover (designer's r1).
+        // The total keeps 6 px from the eye's hover (designer's).
         ui.add_space(3.0);
-        // A part not known yet leaves no sum to say, and no rate to apply to one (BUG-91).
+        // A part not known yet leaves no sum to say, and no rate to apply to one.
         let sum = CardAmount::total(b).known();
         let total = sum.map_or_else(|| "—".to_owned(), crate::format::amount);
         amount_label(ui, &total, mono(44.0, Weight::Medium), total_color);
@@ -172,7 +172,7 @@ fn total_block(
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
             // While the sync runs the wallet does not know all its coins: nothing is final. Nor
-            // while the contacts' accounts are rescanned (BUG-221): their coins may still come,
+            // while the contacts' accounts are rescanned: their coins may still come,
             // and a short balance with no word read as lost money.
             if !synced || cx.snap.sync.contacts_rescan {
                 chip(ui, a, "pending", tr!("Syncing"), false).on_hover_text(
@@ -187,7 +187,7 @@ fn total_block(
                 return;
             }
             let updated = cx.now.format("%H:%M");
-            // FEAT-0051 R-7: plain words unless the advanced ones are asked for.
+            // R-7: plain words unless the advanced ones are asked for.
             let advanced = crate::text::advanced();
             let (proof, line) = if all_proved {
                 (
@@ -220,10 +220,10 @@ fn total_block(
     });
 }
 
-/// FEAT-0050 R-5 (A6): in Simple, money or a task in what is hidden is said — its amount and the
+/// R-5 (A6): in Simple, money or a task in what is hidden is said — its amount and the
 /// way to it, Settings › «Mode»: credits on the Platform address, a Workshop series under way
 /// or stopped with writes left. An identity already made is shown anyway (R-6), and a stopped
-/// operation's banner in either mode (BUG-248).
+/// operation's banner in either mode.
 fn hidden_in_simple(ui: &mut Ui, a: &mut Assets, cx: &Ctx, wallet: &evolite_api::Wallet) {
     if cx.advanced() {
         return;
@@ -261,7 +261,7 @@ struct CardsView<'a> {
     /// Core's balance is not known yet.
     unknown: bool,
     network: evolite_api::Network,
-    /// «Top up from Core ›» is active (FEAT-0015 stage 2).
+    /// «Top up from Core ›» is active (stage 2).
     may_fund: bool,
     /// The contacts' accounts are being rescanned.
     rescan: bool,
@@ -273,7 +273,7 @@ struct CardsView<'a> {
 /// clicked.
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 fn balance_cards(ui: &mut Ui, a: &mut Assets, view: CardsView) -> bool {
     let CardsView {
@@ -287,13 +287,13 @@ fn balance_cards(ui: &mut Ui, a: &mut Assets, view: CardsView) -> bool {
         advanced,
     } = view;
     let mut fund = false;
-    // «Top up from Core ›» only where the network matrix has it (FEAT-0037: not on mainnet).
+    // «Top up from Core ›» only where the network matrix has it (: not on mainnet).
     let top_up = evolite_api::features::on(
         evolite_api::features::Feature::PlatformAddressTopUp,
         network,
     );
     let b = &wallet.balances;
-    // The credits of every identity of the wallet, as «Total» counts them (BUG-56); the one
+    // The credits of every identity of the wallet, as «Total» counts them; the one
     // worked as has its own on Identity.
     let several = wallet.identities.len() > 1;
     let credits_title = match wallet.identity.as_ref().and_then(|i| i.name()) {
@@ -305,9 +305,9 @@ fn balance_cards(ui: &mut Ui, a: &mut Assets, view: CardsView) -> bool {
         "{unit} · {}",
         text::plural(b.core_addresses, tr!("address"), tr!("addresses"))
     );
-    // Not checked in this sync: when it was, or that it is not known yet (BUG-77).
+    // Not checked in this sync: when it was, or that it is not known yet.
     let core_line = match &as_of {
-        // BUG-221: the contacts' coins may still come while their accounts are rescanned.
+        // The contacts' coins may still come while their accounts are rescanned.
         _ if rescan => format!("{unit} · {}", tr!("may be incomplete")),
         Some(line) if !unknown => format!("{unit} · {line}"),
         Some(line) => line.clone(),
@@ -326,7 +326,7 @@ fn balance_cards(ui: &mut Ui, a: &mut Assets, view: CardsView) -> bool {
     } else {
         format!(tr!("{unit} in Platform credits"), unit = unit)
     };
-    // Not checked in this run: no name and no count either, they may change once it is (BUG-115).
+    // Not checked in this run: no name and no count either, they may change once it is.
     let credits = credits_amount(b);
     let (credits_title, credits_line) = match credits {
         CardAmount::Now(_) => (credits_title.as_str(), credits_line),
@@ -341,8 +341,7 @@ fn balance_cards(ui: &mut Ui, a: &mut Assets, view: CardsView) -> bool {
         CardAmount::Earlier(_) => format!(tr!("{unit} · not checked yet"), unit = unit),
         CardAmount::Unknown => tr!("Not known yet").to_owned(),
     };
-    // Where the network matrix leaves its payments off, the tile with money on it says so
-    // (FEAT-0037 AC-A5).
+    // Where the network matrix leaves its payments off, the tile with money on it says so.
     let paying_off = !evolite_api::features::on(
         evolite_api::features::Feature::PlatformAddressPayments,
         network,
@@ -354,12 +353,12 @@ fn balance_cards(ui: &mut Ui, a: &mut Assets, view: CardsView) -> bool {
     } else {
         tr!("Not known yet").to_owned()
     };
-    // FEAT-0030: «Mixed» right after Core, only while the CoinJoin accounts hold something;
+    // «Mixed» right after Core, only while the CoinJoin accounts hold something;
     // as sure as Core, whose sync it comes with (O2).
     let mixed = b.mixed.map(|m| {
         let amount = CardAmount::as_core(b, m.spendable);
         let line = match amount {
-            // BUG-260: rounds not known yet — not «not mixed yet».
+            // Rounds not known yet — not «not mixed yet».
             CardAmount::Now(_) if m.checking > 0 => {
                 let (number, exact) = crate::format::rounded_number(m.checking, 4);
                 let number = if exact {
@@ -372,11 +371,11 @@ fn balance_cards(ui: &mut Ui, a: &mut Assets, view: CardsView) -> bool {
             }
             CardAmount::Now(_) if m.unfinished > 0 => {
                 // Two pieces, each translated on its own.
-                // Four decimals, «≈» when there are more (the designer, R4): denominations give
+                // Four decimals, «≈» when there are more (the designer): denominations give
                 // long fractions; the tile's tip has the whole.
                 let (number, exact) = crate::format::rounded_number(m.unfinished, 4);
                 let number = if crate::format::display().hide {
-                    // «Hide amounts» hides this one too (BUG-250, C2).
+                    // «Hide amounts» hides this one too (C2).
                     crate::format::mask(&number)
                 } else if exact {
                     number
@@ -406,13 +405,13 @@ fn balance_cards(ui: &mut Ui, a: &mut Assets, view: CardsView) -> bool {
     if let Some((amount, line)) = &mixed {
         cards.insert(1, ("mixed", tr!("Mixed"), *amount, line));
     }
-    // FEAT-0050: the Platform address is Advanced only; in Simple its money is said under the
+    // The Platform address is Advanced only; in Simple its money is said under the
     // cards ([`hidden_in_simple`]).
     if !advanced {
         cards.retain(|c| c.0 != "platform-address");
     }
     // Four cards in a row while each is at least a tile wide, else two by two, else one under
-    // another (responsive spec R4); five 3 and 2, never 4 and 1 (designer-49). A row's cards are
+    // another (responsive spec); five 3 and 2, never 4 and 1 (designer-49). A row's cards are
     // one height in the first frame.
     let spec = GridSpec {
         min_w: TILE_MIN_W,
@@ -434,7 +433,7 @@ fn balance_cards(ui: &mut Ui, a: &mut Assets, view: CardsView) -> bool {
         let (icon, title, amount, detail) = &cards[i];
         let font = fonts[i / cols].clone();
         if *icon == "mixed" {
-            // At most 4 decimals, the whole in the tooltip (the designer, R4).
+            // At most 4 decimals, the whole in the tooltip (the designer).
             balance_card_at_most(
                 ui,
                 a,
@@ -446,7 +445,7 @@ fn balance_cards(ui: &mut Ui, a: &mut Assets, view: CardsView) -> bool {
             );
             mixed_tip(ui, b.mixed.map(|m| m.unfinished).filter(|u| *u > 0));
         } else if *icon == "platform-address" && top_up {
-            // FEAT-0015 stage 2 (21): «Top up from Core ›», dim while one is running or
+            // Stage 2 (21): «Top up from Core ›», dim while one is running or
             // stopped (24).
             fund |= balance_card_action(
                 ui,
@@ -470,7 +469,7 @@ fn balance_cards(ui: &mut Ui, a: &mut Assets, view: CardsView) -> bool {
     fund
 }
 
-/// The «Mixed» tile says where its coins come from, on hover and on Tab focus (FEAT-0030 O1):
+/// The «Mixed» tile says where its coins come from, on hover and on Tab focus (O1):
 /// a stop of its own, named for a screen reader. `ui` is the tile's cell, drawn.
 fn mixed_tip(ui: &mut Ui, unfinished: Option<evolite_api::Duffs>) {
     let rect = ui.min_rect();
@@ -580,7 +579,7 @@ fn latest_operations(
     let b = &wallet.balances;
     let block = ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 4.0;
-        // BUG-204: the journal set aside — a line that leads to History's banner.
+        // The journal set aside — a line that leads to History's banner.
         crate::screens::set_aside::overview_line(ui, a, cx);
         ui.allocate_ui_with_layout(
             vec2(ui.available_width(), 41.0),
@@ -604,7 +603,7 @@ fn latest_operations(
             };
             crate::components::empty_line(ui, a, words, None);
         }
-        // FEAT-0052 UC-4: a day of CoinJoin's operations is one line here too.
+        // UC-4: a day of CoinJoin's operations is one line here too.
         let all: Vec<usize> = (0..wallet.activity.len()).collect();
         for line in super::activity_mixing::lines(&wallet.activity, &all, &chrono::Local)
             .into_iter()
@@ -628,7 +627,7 @@ fn latest_operations(
                     title: &text::activity_title_in(act, &wallet.address_book),
                     detail: &detail,
                     proof: Some(act.proof),
-                    // BUG-176: a write whose cost is not known shows a dash, not 0.
+                    // A write whose cost is not known shows a dash, not 0.
                     amount: &if text::cost_unknown(act) {
                         "—".to_owned()
                     } else {
@@ -650,7 +649,7 @@ fn latest_operations(
             }
         }
     });
-    // FEAT-0052 A9: the frame of the Overview with the day of mixing among its latest.
+    // A9: the frame of the Overview with the day of mixing among its latest.
     if ui.data(|d| d.get_temp::<bool>(latest_id()).unwrap_or(false)) {
         ui.scroll_to_rect(block.response.rect, Some(Align::Max));
     }
@@ -666,7 +665,7 @@ pub fn show_latest(ctx: &egui::Context) {
     ctx.data_mut(|d| d.insert_temp(latest_id(), true));
 }
 
-/// The credits' tile (BUG-115), by the pool's rule: checked in this run, the amount; kept from
+/// The credits' tile, by the pool's rule: checked in this run, the amount; kept from
 /// an earlier run, that amount dim; nothing known, or a kept 0, none.
 pub(super) fn credits_amount(b: &evolite_api::Balances) -> CardAmount {
     match (b.credits_read, b.credits_checked, b.all_credits) {
@@ -676,7 +675,7 @@ pub(super) fn credits_amount(b: &evolite_api::Balances) -> CardAmount {
     }
 }
 
-/// The private pool's tile (BUG-66, the designer's improvement 1): read in this run
+/// The private pool's tile (the designer's improvement 1): read in this run
 /// (`checked_at`), its amount; not read yet, the amount the pool's store already gives (dim),
 /// or none — a 0 before the first read is not known, it is not there yet.
 pub(super) fn pool_amount(shielded: Duffs, checked_at: Option<Timestamp>) -> CardAmount {
@@ -687,12 +686,12 @@ pub(super) fn pool_amount(shielded: Duffs, checked_at: Option<Timestamp>) -> Car
     }
 }
 
-/// The one line under «Total» (BUG-77, BUG-66): what it does not know yet, or nothing. `core`:
+/// The one line under «Total»: what it does not know yet, or nothing. `core`:
 /// Core's line ([`text::core_as_of`]), `core_unknown` when it is «Not known yet» — then «Total»
 /// is «—» and that line alone says why, whatever the pool. Otherwise Core's time and the pool
 /// not read yet go into one line. A build without the pool (`pool_built` false: a developer's
 /// build) never reads it: the pool is left out of the line and does not dim «Total» (review
-/// batch-2026-11-07 r1, should 1).
+/// batch-2026-11-07).
 fn total_line(
     core: Option<&str>,
     core_unknown: bool,
@@ -719,7 +718,7 @@ fn total_line(
     })
 }
 
-/// FEAT-0041 R-13, AC-A6: a restored wallet that the whole sync found empty — no Core history,
+/// R-13, AC-A6: a restored wallet that the whole sync found empty — no Core history,
 /// no identity, no credits — says what to check: the BIP-39 passphrase if it has one, else the
 /// phrase and a passphrase it may have had (analyst-160). Closed by «×»; once money comes it is
 /// not shown again. A new wallet, not restored, has none.
@@ -786,7 +785,7 @@ fn empty_hint(ui: &mut Ui, a: &mut Assets, cx: &Ctx, closed: &mut bool) {
 mod tests {
     use super::*;
 
-    /// BUG-115: credits kept from an earlier run are dim until checked; nothing known, or a kept 0,
+    /// Credits kept from an earlier run are dim until checked; nothing known, or a kept 0,
     /// is not known.
     #[test]
     fn credits_kept_from_before_are_dim_until_checked() {
@@ -811,7 +810,7 @@ mod tests {
         assert_eq!(credits_amount(&b(false, false, 47)), CardAmount::Unknown);
     }
 
-    /// BUG-66: no 0 for the pool before it is read; what the store has is shown dim.
+    /// No 0 for the pool before it is read; what the store has is shown dim.
     #[test]
     fn the_pool_is_not_zero_before_it_is_read() {
         assert_eq!(pool_amount(0, None), CardAmount::Unknown);
@@ -826,7 +825,7 @@ mod tests {
         );
     }
 
-    /// BUG-66 with BUG-77: Core and the pool both unchecked — one line under «Total», not two;
+    /// With: Core and the pool both unchecked — one line under «Total», not two;
     /// Core not known at all — «Total» is «—» and only Core's «Not known yet» is said.
     #[test]
     fn total_has_one_line_for_core_and_the_pool() {
@@ -862,7 +861,7 @@ mod tests {
         }
     }
 
-    /// Review batch-2026-11-07 r1, should 1: a build without the pool never reads it — the
+    /// Batch-2026-11-07,: a build without the pool never reads it — the
     /// line under «Total» leaves the pool out (none at all, or Core's alone), so «Total» is not
     /// dimmed for it; Core not known yet is still said.
     #[test]

@@ -11,15 +11,14 @@ use crate::theme::{Weight, sans};
 use egui::{Align, Layout, Stroke, Ui, vec2};
 use evolite_api::SyncStage;
 
-/// Below this height the menu is low (FEAT-0036): no logo at the top, items of
+/// Below this height the menu is low: no logo at the top, items of
 /// [`NAV_ITEM_LOW`], the sync card of 44 px.
 pub const LOW_MENU: f32 = 640.0;
 /// The sidebar frame's border (`app.rs`).
 const PANEL_BORDER: f32 = 1.0;
 /// What a synced block line ends with when its block has a ChainLock. A no-break space after
 /// the «·»: a line too long breaks before «· ChainLock», which goes down whole, never leaving
-/// the «·» at the end of the first row, away from the word it introduces (BUG-119, design
-/// review).
+/// the «·» at the end of the first row, away from the word it introduces (design).
 pub(crate) const CHAINLOCKED: &str = " ·\u{a0}ChainLock";
 /// A menu item's height in a low menu: 36, so 40 apart.
 pub const NAV_ITEM_LOW: f32 = 36.0;
@@ -29,7 +28,7 @@ pub fn low(height: f32) -> bool {
     height < LOW_MENU
 }
 
-/// The fade's height: it reaches up over the last whole item (the designer, FEAT-0036 row 3).
+/// The fade's height: it reaches up over the last whole item (the designer, row 3).
 const FADE: f32 = 24.0;
 
 #[cfg(test)]
@@ -54,7 +53,7 @@ pub(crate) fn menu_fade(ctx: &egui::Context) -> Option<Option<egui::Rect>> {
     ctx.data(|d| d.get_temp::<Option<egui::Rect>>(more_id()))
 }
 
-/// Tests: `n` more menu items after [`NAV`], as «Votes» (FEAT-0026) will be, before it is in.
+/// Tests: `n` more menu items after [`NAV`], as «Votes» will be, before it is in.
 #[cfg(all(test, demo_core, feature = "dev-tools"))]
 pub(crate) fn add_menu_items(ctx: &egui::Context, n: usize) {
     ctx.data_mut(|d| d.insert_temp(extra_id(), n));
@@ -74,7 +73,7 @@ fn more_items(ctx: &egui::Context) -> Vec<(Screen, &'static str, &'static str)> 
 /// without the logo and with closer items. `menu`: the wallet menu is open.
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 pub fn sidebar(
     ui: &mut Ui,
@@ -95,8 +94,8 @@ pub fn sidebar(
     // The panel's 1 px border, above and below, is not in `area` (`app.rs`, the sidebar's
     // frame): with it, the menu in a window 640 px high is 640.
     let compact = low(area.height() + 2.0 * PANEL_BORDER);
-    // FEAT-0036: no logo at the top in a low window; BUG-264 (the customer): none on the rail
-    // either — the mark stays in the sync card (BUG-75). The switcher 20 px from the top.
+    // No logo at the top in a low window; (the customer): none on the rail
+    // either — the mark stays in the sync card. The switcher 20 px from the top.
     let bare = compact || rail;
     #[cfg(test)]
     ui.ctx()
@@ -120,7 +119,7 @@ pub fn sidebar(
         ui.add_space(24.0);
     }
     // Footer pinned to the bottom: the sync card (64 px, the rail's 52; 44 in a low window,
-    // BUG-155), 12 px, network and settings (40 px), 20 px. The items scroll between, never
+    // 12 Px, network and settings (40 px), 20 px. The items scroll between, never
     // under it: at 150 % on a laptop the window is about 450 px high.
     let sync_h = if compact {
         SYNC_LOW
@@ -129,10 +128,10 @@ pub fn sidebar(
     } else {
         SYNC_WIDE
     };
-    // FEAT-0057 П8: the lock beside Settings while a wallet is open (R-8.1). BUG-331 (the
+    // П8: the lock beside Settings while a wallet is open (R-8.1). (the
     // designer, 2026-11-26): in the rail above Settings, 36 × 36 each, 8 apart — and only when
     // the whole rail fits with it: the items, the sync card, the lock and Settings, no scroll
-    // and no fade (FEAT-0036 AC-T2). By the items' height as measured (the last frame's), not by
+    // no fade (AC-T2). By the items' height as measured (the last frame's), not by
     // a height of the window. Else the wallet menu's «Lock» and Ctrl+L.
     let lock = lockable(cx.snap);
     let measured_id = nav_height_id();
@@ -141,7 +140,7 @@ pub fn sidebar(
         egui::pos2(area.left(), area.bottom() - 60.0),
         egui::pos2(area.right(), area.bottom() - 20.0),
     );
-    // BUG-263 (the customer): the rail has no network mark on mainnet any more — it said
+    // (The customer): the rail has no network mark on mainnet any more — it said
     // nothing the band at the top does not, and looked like an alarm. The sync card sits above
     // the footer again.
     let room_with_lock = footer.top() - 12.0 - sync_h - 12.0 - KEY - KEY_GAP - ui.cursor().top();
@@ -156,7 +155,7 @@ pub fn sidebar(
         egui::pos2(area.right(), footer.top() - 12.0 - lift),
     );
     let room = (sync.top() - 12.0 - ui.cursor().top()).max(40.0);
-    // What this network has (the network matrix, FEAT-0037).
+    // What this network has (the network matrix).
     #[allow(unused_mut)]
     let mut items: Vec<_> = NAV
         .into_iter()
@@ -180,7 +179,7 @@ pub fn sidebar(
                         && matches!(active, Screen::CreateIdentity | Screen::IdentityKeys))
                     || (screen == Screen::Tokens && active == Screen::TokenPage);
                 let resp = nav_item(ui, a, icon, label, lit, rail, height);
-                // Tab to an item under the edge brings it into view (FEAT-0036 AC-D4).
+                // Tab to an item under the edge brings it into view (AC-D4).
                 if resp.gained_focus() {
                     crate::diagnostics::ask_scroll(ui.ctx());
                     resp.scroll_to_me(None);
@@ -189,7 +188,7 @@ pub fn sidebar(
                     cx.go(screen);
                 }
             }
-            // FEAT-0038 W0, AC-A1: the Workshop after the rest, past a line — a tool, not money;
+            // W0, AC-A1: the Workshop after the rest, past a line — a tool, not money;
             // only while «Show the Workshop» is on.
             if cx.workshop() {
                 ui.add_space(4.0);
@@ -210,10 +209,10 @@ pub fn sidebar(
             }
         });
     // More below the edge: a fade into the menu's colour at the bottom of the list, gone once
-    // it is scrolled to its end (FEAT-0036 row 3).
+    // it is scrolled to its end (row 3).
     let view = shown.inner_rect;
     ui.data_mut(|d| d.insert_temp(measured_id, shown.content_size.y));
-    // BUG-331 r1 (Should): the lock's row decided by the height just measured, not by the last
+    // (Should): the lock's row decided by the height just measured, not by the last
     // frame's: on the first frame (none yet, after the unlock too) or when the items change
     // (tokens, NFTs, the network), the frame is drawn again at once — no frame without the lock
     // and then with it, the sync card jumping 44; no lock with the fade (as `button_row`).
@@ -228,7 +227,7 @@ pub fn sidebar(
     #[cfg(not(test))]
     let _ = fade;
     if rail_lock {
-        // BUG-331: the lock above Settings, 36 × 36 each, 8 apart, in the rail's middle; for
+        // The lock above Settings, 36 × 36 each, 8 apart, in the rail's middle; for
         // Tab the lock first, as read from the top.
         let settings_at = egui::Rect::from_center_size(
             egui::pos2(area.center().x, footer.center().y),
@@ -248,10 +247,10 @@ pub fn sidebar(
                     network_chip(ui, a, network);
                 }
                 if !rail && lock {
-                    // r2 (Should 1): the lock left of Settings at the foot's right, and made
+                    // (Should 1): the lock left of Settings at the foot's right, and made
                     // first, so Tab reads them as the eye does — the lock, then Settings (as in
                     // the rail; mirrored in Arabic by the frame's `rtl`).
-                    // BUG-331: 36 × 36 each, 8 apart.
+                    // 36 × 36 Each, 8 apart.
                     let settings_at = egui::Rect::from_min_size(
                         egui::pos2(
                             ui.max_rect().right() - 2.0 - KEY,
@@ -287,7 +286,7 @@ pub fn sidebar(
     sync_card(ui, a, status, sync, rail, compact);
 }
 
-/// FEAT-0057 П8 R-8.1: a wallet is open and unlocked — there is something to lock.
+/// П8 R-8.1: a wallet is open and unlocked — there is something to lock.
 pub(crate) fn lockable(snap: &evolite_api::Snapshot) -> bool {
     snap.vault == evolite_api::VaultState::Unlocked && snap.wallets.iter().any(|w| w.open)
 }
@@ -301,7 +300,7 @@ pub(crate) fn lock_shortcut() -> &'static str {
     }
 }
 
-/// FEAT-0057 П8: the lock, 40 px square as Settings — what «Lock now» in Settings › Security
+/// П8: the lock, 40 px square as Settings — what «Lock now» in Settings › Security
 /// does, the same command (UC-8.2). A Tab stop named «Lock» (R-8.3).
 fn lock_button(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, at: Option<egui::Rect>) {
     let p = a.p;
@@ -324,12 +323,12 @@ fn lock_button(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, at: Option<egui::Rect>
     }
 }
 
-/// Where the menu's items' height, as last measured, is kept (BUG-331).
+/// Where the menu's items' height, as last measured, is kept.
 pub(crate) fn nav_height_id() -> egui::Id {
     egui::Id::new("evolite-nav-content-height")
 }
 
-/// BUG-331 (the designer): the lock and Settings beside it, 36 × 36 each, 8 apart.
+/// (The designer): the lock and Settings beside it, 36 × 36 each, 8 apart.
 const KEY: f32 = 36.0;
 const KEY_GAP: f32 = 8.0;
 
@@ -390,7 +389,7 @@ fn settings_button(
     }
 }
 
-/// The sync card's height in the wide menu (BUG-155, the designer's B).
+/// The sync card's height in the wide menu (the designer's B).
 pub(crate) const SYNC_WIDE: f32 = 64.0;
 /// The rail's square.
 pub(crate) const SYNC_RAIL: f32 = 52.0;
@@ -399,7 +398,7 @@ pub(crate) const SYNC_LOW: f32 = 44.0;
 /// The words' column in the wide menu: from 10 right of the mark to 10 from the card's edge.
 pub(crate) const WORDS: f32 = 156.0;
 
-/// What the sync card's bar shows (BUG-155).
+/// What the sync card's bar shows.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Bar {
     /// None: synced.
@@ -433,7 +432,7 @@ pub(crate) struct CardWords {
     pub bar: Bar,
 }
 
-/// When the tip came, for «updated {}» (BUG-155 AC-A9): the time today, else the date as History
+/// When the tip came, for «updated {}» (AC-A9): the time today, else the date as History
 /// gives it and the time.
 pub(crate) fn tip_time(at: evolite_api::Timestamp, now: chrono::DateTime<chrono::Local>) -> String {
     let clock = crate::fiat_lines::clock(at);
@@ -447,7 +446,7 @@ pub(crate) fn tip_time(at: evolite_api::Timestamp, now: chrono::DateTime<chrono:
 }
 
 /// `text` in the interface language in reading order: the card's lines are put together from
-/// pieces and turned to visual order once, where they are drawn (BUG-153: pieces turned already
+/// pieces and turned to visual order once, where they are drawn (: pieces turned already
 /// and turned again swap places in Arabic).
 fn reading(text: &str) -> std::borrow::Cow<'_, str> {
     crate::i18n::t_in(crate::i18n::current(), text)
@@ -518,7 +517,7 @@ fn stale_words(status: &evolite_api::SyncInfo, minutes: u32) -> CardWords {
     }
 }
 
-/// The sync card's words (BUG-155, the analyst's AC-A1…A9). `platform`: the mark goes for
+/// The sync card's words (the analyst's AC-A1…A9). `platform`: the mark goes for
 /// Platform ([`MarkClock::platform`]).
 pub(crate) fn card_words(
     status: &evolite_api::SyncInfo,
@@ -556,8 +555,8 @@ pub(crate) fn card_words(
         return stale_words(status, minutes);
     }
     if status.stage == SyncStage::Done && platform {
-        // Core done, Platform catching up (BUG-137): «Platform» and three works at most on the
-        // card (the designer, BUG-155 r1), «Sync» with all of them in the tooltip.
+        // Core done, Platform catching up: «Platform» and three works at most on the
+        // card (the designer), «Sync» with all of them in the tooltip.
         let all: Vec<String> = status
             .platform
             .iter()
@@ -569,13 +568,13 @@ pub(crate) fn card_words(
             detail_short: None,
             stopped: false,
             warning: false,
-            // Whatever goes (contacts, tokens…): the general «Sync» (the designer, BUG-155).
+            // Whatever goes (contacts, tokens…): the general «Sync» (the designer).
             tip_title: tr!("Sync").to_string(),
             tip_detail: format!(tr!("Platform: {works}"), works = all.join(" · ")),
             bar: Bar::Running,
         };
     }
-    // FEAT-0051 R-7: in plain words the card says only how the sync goes — no block, no
+    // R-7: in plain words the card says only how the sync goes — no block, no
     // ChainLock, those are for advanced users.
     if status.stage == SyncStage::Done && !crate::text::advanced() {
         let updated = status
@@ -584,7 +583,7 @@ pub(crate) fn card_words(
             .unwrap_or_default();
         return CardWords {
             title: tr!("Synced").to_string(),
-            // BUG-155: when the tip came is the tooltip's, not the card's.
+            // When the tip came is the tooltip's, not the card's.
             detail: String::new(),
             detail_short: None,
             stopped: false,
@@ -610,8 +609,8 @@ pub(crate) fn card_words(
             stopped: false,
             warning: false,
             tip_title: tr!("Synced").to_string(),
-            // In Arabic each piece on its own (BUG-166): the time stood with «ChainLock», a Latin run
-            // beside it, and read before «updated» (as BUG-118, BUG-119).
+            // In Arabic each piece on its own: the time stood with «ChainLock», a Latin run
+            // beside it, and read before «updated» (as).
             tip_detail: if crate::i18n::rtl() {
                 tip.iter()
                     .map(|p| crate::i18n::own(p))
@@ -648,7 +647,7 @@ pub(crate) fn card_words(
 }
 
 /// One line of the card's words at `pos`, cut with «…» at `width` (in Arabic from its end in
-/// reading order, BUG-118).
+/// reading order).
 fn card_line(
     ui: &Ui,
     text: &str,
@@ -678,7 +677,7 @@ pub(crate) struct CardLayout {
     pub(crate) bar: egui::Rect,
 }
 
-/// Where the card's parts stand (BUG-155, the designer's table): the mark, the words' column and
+/// Where the card's parts stand (the designer's table): the mark, the words' column and
 /// the bar, for a card `sync` of the wide menu or the rail.
 pub(crate) fn card_layout(sync: egui::Rect, rail: bool, compact: bool) -> CardLayout {
     let mark = if rail {
@@ -741,7 +740,7 @@ pub(crate) fn card_shown(ctx: &egui::Context) -> Option<CardShown> {
     ctx.data(|d| d.get_temp::<CardShown>(card_id()))
 }
 
-/// The sync card (BUG-155, the designer's B + O7): the mark and the words in the middle of the
+/// The sync card (the designer's B + O7): the mark and the words in the middle of the
 /// card's height in every state, a 3 px bar at its foot while sync goes; in the rail the mark
 /// alone, centred, the bar under it. The whole words on hover and on keyboard focus in every
 /// size, and for the screen reader.
@@ -760,7 +759,7 @@ fn sync_card(
         words: at,
         bar: bar_rect,
     } = card_layout(sync, rail, compact);
-    // The same mark in every size (BUG-137 AC-D1).
+    // The same mark in every size (AC-D1).
     let clock = sync_mark(ui, a, status, mark);
     let words = card_words(
         &words_status(status, &clock),
@@ -851,7 +850,7 @@ fn sync_card(
 /// The bar's way to the end when sync is done, seconds (as the mark's, `TO_DONE`).
 const BAR_GONE: f64 = 0.4;
 /// Before it goes, the fill runs on from where it was to the end, seconds (the designer's review
-/// of BUG-155: it jumped from 45 % to the end).
+/// of it jumped from 45 % to the end).
 const BAR_TO_END: f64 = 0.3;
 /// A new stage's fill fades in, seconds: no jump back from the last stage's.
 const BAR_NEW: f64 = 0.2;
@@ -860,7 +859,7 @@ const BAR_RUN: f64 = 1.4;
 
 /// The bar `t` seconds after sync was done, coming from `last`: how far its fill reaches and how
 /// opaque it is; `None` once gone. The fill runs on from where it was to the end, then fades
-/// with the track (the designer's review of BUG-155: it jumped from 45 % to the end).
+/// with the track (the designer's review of it jumped from 45 % to the end).
 pub(crate) fn bar_going(last: Bar, t: f64) -> Option<(f32, f32)> {
     let from = match last {
         Bar::Part(part) | Bar::Stopped(part) => part,
@@ -888,7 +887,7 @@ struct BarClock {
     gone: Option<(f64, Bar)>,
 }
 
-/// The sync card's bar (BUG-155): the track in `line`, the fill in `accent` (`danger` at a stop);
+/// The sync card's bar: the track in `line`, the fill in `accent` (`danger` at a stop);
 /// a short piece running round while how much is left is not known. The frame mirror turns it
 /// for Arabic (right to left). With the system's animations off nothing moves.
 pub(crate) fn sync_bar(
@@ -980,7 +979,7 @@ pub(crate) fn sync_bar(
     }
 }
 
-/// The block's left edge on the bar's left end and at home, in the logo's 64 × 64 (BUG-75).
+/// The block's left edge on the bar's left end and at home, in the logo's 64 × 64.
 const BLOCK_FROM: f32 = 12.9;
 const BLOCK_HOME: f32 = 40.15;
 /// Where the block stands still when the sync stopped: halfway.
@@ -992,7 +991,7 @@ const TO_DONE: f64 = 0.4;
 
 /// Where the moving block is at `t` (0..1) of its cycle: its left edge in the logo's 64 × 64
 /// and its opacity. It shows at the bar's left end, rides to its home (ease-out cubic), stays
-/// and fades (the designer's curve, BUG-75).
+/// fades (the designer's curve).
 pub(crate) fn block_at(t: f32) -> (f32, f32) {
     let t = t.clamp(0.0, 1.0);
     if t < 0.12 {
@@ -1030,7 +1029,7 @@ pub(crate) enum RailMark {
     },
 }
 
-/// Platform work moves the mark once it has gone this long (BUG-137): no flash for a short one.
+/// Platform work moves the mark once it has gone this long: no flash for a short one.
 const PLATFORM_AFTER: f64 = 0.6;
 /// A pause shorter than this between two works does not end a cycle.
 const PLATFORM_GAP: f64 = 1.0;
@@ -1042,7 +1041,7 @@ pub(crate) struct MarkClock {
     cycle: Option<f64>,
     /// The way to the full logo: when it began, and where the block was then and how bright.
     to_done: Option<(f64, f32, f32)>,
-    /// Platform work (BUG-137): since when it goes without a pause of [`PLATFORM_GAP`], and when
+    /// Platform work: since when it goes without a pause of [`PLATFORM_GAP`], and when
     /// it was last seen.
     platform_since: Option<f64>,
     platform_seen: Option<f64>,
@@ -1118,7 +1117,7 @@ pub(crate) fn rail_mark_now(
         return (mark, false);
     }
     let core = status.stage != SyncStage::Done;
-    // BUG-137: Platform work too, once it has gone 0.6 s, or while the cycle it began is owed
+    // Platform work too, once it has gone 0.6 s, or while the cycle it began is owed
     // its end (moving only: still, there is no cycle to finish).
     if !status.platform.is_empty() {
         clock.last_works = status
@@ -1184,7 +1183,7 @@ pub(crate) fn rail_mark_now(
     (mark, true)
 }
 
-/// A kind of Platform work, as the words name it (BUG-137).
+/// A kind of Platform work, as the words name it.
 fn platform_work(work: evolite_api::PlatformWork) -> &'static str {
     use evolite_api::PlatformWork::*;
     match work {
@@ -1197,7 +1196,7 @@ fn platform_work(work: evolite_api::PlatformWork) -> &'static str {
     }
 }
 
-/// What Platform catches up on, for the card (BUG-137): three at most, then «and N more».
+/// What Platform catches up on, for the card: three at most, then «and N more».
 fn platform_words(works: &[evolite_api::PlatformWork]) -> String {
     let names: Vec<String> = works
         .iter()
@@ -1222,7 +1221,7 @@ pub(crate) fn rail_mark_shown(ctx: &egui::Context) -> Option<(RailMark, bool)> {
     ctx.data(|d| d.get_temp::<(RailMark, bool)>(rail_mark_id()))
 }
 
-/// The one clock of every sync mark (BUG-163 AC-D6): the menu's and the first sync's (O6) go on
+/// The one clock of every sync mark (AC-D6): the menu's and the first sync's (O6) go on
 /// from the same point of the cycle, from one screen to the other.
 fn mark_clock_id() -> egui::Id {
     egui::Id::new("evolite-sync-mark-clock")
@@ -1235,8 +1234,8 @@ pub(crate) fn mark_cycle(ctx: &egui::Context) -> Option<f64> {
         .and_then(|c| c.cycle)
 }
 
-/// The sync mark at `mark`'s size, in every size of the menu (BUG-137) and on the first sync
-/// (O6, 48 px, BUG-163): «the block finds its place» while Core or Platform catches up, the full
+/// The sync mark at `mark`'s size, in every size of the menu and on the first sync
+/// (O6, 48 px): «the block finds its place» while Core or Platform catches up, the full
 /// logo once done, the danger block at a stop. Asks for frames only while it moves. Its clock,
 /// for the words: one for every mark.
 pub(crate) fn sync_mark(
@@ -1301,13 +1300,13 @@ pub(crate) struct CardStatus<'a> {
     pub(crate) id: egui::Id,
     pub(crate) clock: &'a MarkClock,
     pub(crate) words: &'a CardWords,
-    /// Off where the words stand whole already (the first sync, BUG-163).
+    /// Off where the words stand whole already (the first sync).
     pub(crate) tooltip: bool,
 }
 
-/// The sync card's whole words (BUG-155 AC-A3, A4): a tooltip on hover and on keyboard focus in
+/// The sync card's whole words (AC-A3, A4): a tooltip on hover and on keyboard focus in
 /// every size, and one name for the screen reader — a polite status that changes with the stage,
-/// the end and a stop, not with each percent (BUG-137 AC-D7).
+/// the end and a stop, not with each percent (AC-D7).
 pub(crate) fn card_status(ui: &mut Ui, a: &mut Assets, card: CardStatus) {
     let CardStatus {
         status,
@@ -1322,7 +1321,7 @@ pub(crate) fn card_status(ui: &mut Ui, a: &mut Assets, card: CardStatus) {
     let stopped = words.stopped;
     let title = crate::i18n::t(&words.tip_title).into_owned();
     let detail = crate::i18n::t(&words.tip_detail).into_owned();
-    // The reader is told only of a new stage, the end and a stop, and of Platform's turn (BUG-137
+    // The reader is told only of a new stage, the end and a stop, and of Platform's turn (
     // AC-D7): the status is a polite live region for a second after one, quiet while the percent,
     // the minutes left and the Platform works move on.
     // SPV 2a: entering «No new blocks», or its hour, is told too.
@@ -1340,7 +1339,7 @@ pub(crate) fn card_status(ui: &mut Ui, a: &mut Assets, card: CardStatus) {
         };
     let live = if now - changed < 1.0 {
         // One frame when the second is over, for a still mark too: the status goes quiet then,
-        // not at the next snapshot (review r1 nit).
+        // not at the next snapshot (review).
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_secs_f64(
                 (1.0 - (now - changed)).max(0.0),
@@ -1350,7 +1349,7 @@ pub(crate) fn card_status(ui: &mut Ui, a: &mut Assets, card: CardStatus) {
         egui::accesskit::Live::Off
     };
     // Platform's works change often: the reader is told «Sync · Platform», the
-    // works are in the tooltip (BUG-137 AC-T7: a second work does not change the name).
+    // works are in the tooltip (AC-T7: a second work does not change the name).
     let spoken = if platform {
         format!("{title} · Platform")
     } else {
@@ -1543,7 +1542,7 @@ mod tests {
         )
     }
 
-    /// BUG-137 AC-D2, AC-D3: Platform work moves the mark once it has gone 0.6 s; a shorter one
+    /// AC-D2, AC-D3: Platform work moves the mark once it has gone 0.6 s; a shorter one
     /// does not touch it.
     #[test]
     fn platform_work_moves_the_mark_after_six_tenths_of_a_second() {
@@ -1573,7 +1572,7 @@ mod tests {
         assert!(!clock.platform());
     }
 
-    /// BUG-137 AC-D3: a cycle begun runs to its end, then 0.4 s to the full logo; a pause under
+    /// AC-D3: a cycle begun runs to its end, then 0.4 s to the full logo; a pause under
     /// a second between two works does not break it.
     #[test]
     fn a_platform_cycle_runs_to_its_end() {
@@ -1612,7 +1611,7 @@ mod tests {
         );
     }
 
-    /// BUG-137 AC-D5: the system's animations off: no frames, the mark dim with the block at the
+    /// AC-D5: the system's animations off: no frames, the mark dim with the block at the
     /// bar's start (Platform has no percent); then the full logo at once.
     #[test]
     fn platform_work_with_animations_off_is_dim_and_still() {
@@ -1695,7 +1694,7 @@ mod tests {
         assert_eq!(words(&s, false).title, "Synced");
     }
 
-    /// BUG-137, BUG-155: Core first; with Core done, «Sync» and what goes, three at most on the
+    /// Core first; with Core done, «Sync» and what goes, three at most on the
     /// card, all of them in the tooltip; the bar runs.
     #[test]
     fn the_words_say_platform_once_core_is_done() {
@@ -1720,7 +1719,7 @@ mod tests {
         assert_eq!(words(&on_platform(&[]), false).title, "Synced");
     }
 
-    /// BUG-155 AC-A1: the short name on the card, the percent first in the second line, the
+    /// AC-A1: the short name on the card, the percent first in the second line, the
     /// full name with it in the tooltip; the bar shows the same part.
     #[test]
     fn a_stage_is_named_short_on_the_card_and_in_full_in_the_tooltip() {
@@ -1740,7 +1739,7 @@ mod tests {
         assert_eq!(w.bar, Bar::Running);
     }
 
-    /// BUG-155 AC-A5: a stop says «Stopped» in `danger` and why; the tooltip «The sync stopped»
+    /// AC-A5: a stop says «Stopped» in `danger` and why; the tooltip «The sync stopped»
     /// with the reason whole; the bar stands where it stopped, or halfway.
     #[test]
     fn a_stop_is_said_on_the_card_with_its_reason() {
@@ -1762,11 +1761,11 @@ mod tests {
         assert_eq!(w.bar, Bar::Stopped(0.5));
     }
 
-    /// BUG-155 AC-A6, A9: synced — no bar; «block {} · ChainLock» on the card, «block {}» when
+    /// AC-A6, A9: synced — no bar; «block {} · ChainLock» on the card, «block {}» when
     /// that is too long; the tooltip adds when the tip came: the time today, the date before.
     #[test]
     fn synced_says_the_block_and_when_it_came() {
-        // FEAT-0051 R-7: the block and ChainLock are the advanced user's words.
+        // R-7: the block and ChainLock are the advanced user's words.
         crate::text::set_advanced(true);
         let mut s = on_platform(&[]);
         s.chainlocked = true;
@@ -1792,7 +1791,7 @@ mod tests {
         assert_eq!(w.tip_detail, "block 1,284,112");
     }
 
-    /// BUG-165: Core's nodes are counted in the language's plural: «1 узел», «3 узла», «5 узлов».
+    /// Core's nodes are counted in the language's plural: «1 узел», «3 узла», «5 узлов».
     #[test]
     fn core_nodes_are_counted_in_russian() {
         crate::i18n::set(crate::i18n::Lang::Ru);
@@ -1805,12 +1804,12 @@ mod tests {
         crate::i18n::set(crate::i18n::Lang::En);
     }
 
-    /// BUG-166: in Arabic the synced tooltip reads «block · ChainLock · updated 14:32» right to left:
+    /// In Arabic the synced tooltip reads «block · ChainLock · updated 14:32» right to left:
     /// the time stays with «updated», not with «ChainLock» (drawn left to right: the time, «updated»,
     /// then «ChainLock»).
     #[test]
     fn in_arabic_the_time_stays_with_updated() {
-        // FEAT-0051 R-7: «ChainLock» on the card is the advanced user's.
+        // R-7: «ChainLock» on the card is the advanced user's.
         crate::text::set_advanced(true);
         crate::i18n::set(crate::i18n::Lang::Ar);
         let mut s = on_platform(&[]);
@@ -1829,7 +1828,7 @@ mod tests {
         );
     }
 
-    /// BUG-155, the designer's review: once synced the fill runs on from where it was to the end,
+    /// The designer's review: once synced the fill runs on from where it was to the end,
     /// never jumping there, and only then goes with the track.
     #[test]
     fn the_bar_runs_to_its_end_before_it_goes() {
@@ -1852,7 +1851,7 @@ mod tests {
         assert_eq!(bar_going(Bar::Running, 0.0), Some((1.0, 1.0)));
     }
 
-    /// BUG-155: the designer's places — the mark in the middle of the card's height in every
+    /// The designer's places — the mark in the middle of the card's height in every
     /// size, the words' column 156 from 50, the bar at the foot (wide), under the words (low),
     /// under the mark (rail).
     #[test]

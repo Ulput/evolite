@@ -1,4 +1,4 @@
-//! The Send form (branch S: BUG-32, 35, 36, BUG-39 №5–7, 9): what a person sees on it.
+//! The Send form (branch S:, 35, 36, №5–7, 9): what a person sees on it.
 
 use super::*;
 use crate::i18n::{Lang, t_in};
@@ -23,7 +23,7 @@ fn typed(kit: &mut Kit, to: &str, preview: Result<String, CoreError>) {
     kit.run_steps(3);
 }
 
-/// BUG-35: the core's word for a typo in the address is said in Russian on a Russian screen,
+/// The core's word for a typo in the address is said in Russian on a Russian screen,
 /// with the full stop the form puts after it.
 #[test]
 fn a_typo_in_the_address_is_said_in_the_language_on_screen() {
@@ -39,7 +39,7 @@ fn a_typo_in_the_address_is_said_in_the_language_on_screen() {
     assert!(!has_text(&kit, &format!("{NOT_AN_ADDRESS}.")));
 }
 
-/// BUG-36, its steps: while the wallet syncs, «To» = the wallet's own address and «Max». The
+/// Its steps: while the wallet syncs, «To» = the wallet's own address and «Max». The
 /// long «wait for the sync» line stays in the form's column — it ends before «Summary»
 /// begins — and the whole «Summary» card stays inside the 1024 px window. Its rows are
 /// painted, not in the tree: the card is the heading's left edge plus its inner width.
@@ -80,7 +80,7 @@ fn the_wait_for_sync_line_keeps_the_summary_in_the_window() {
     );
 }
 
-/// BUG-39 №9: the wallet's own address is not offered for the address book; it is said to be
+/// №9: The wallet's own address is not offered for the address book; it is said to be
 /// the wallet's own. Someone else's address still is offered.
 #[test]
 fn the_wallets_own_address_is_not_offered_for_the_address_book() {
@@ -104,7 +104,7 @@ fn the_wallets_own_address_is_not_offered_for_the_address_book() {
     assert!(has_text(&kit, "Save to the address book"));
 }
 
-/// BUG-68: the wallet's own address pasted with spaces around is its own too — the form asks
+/// The wallet's own address pasted with spaces around is its own too — the form asks
 /// the core about the trimmed address and says so, not «Save to the address book».
 #[test]
 fn the_wallets_own_address_with_spaces_around_is_its_own() {
@@ -122,7 +122,7 @@ fn the_wallets_own_address_with_spaces_around_is_its_own() {
     assert!(!has_text(&kit, "Save to the address book"));
 }
 
-/// BUG-67: the sources of «From» stand in one row of equal columns, a Core balance with all
+/// The sources of «From» stand in one row of equal columns, a Core balance with all
 /// eight decimals too and the other two long as well (1024 × 768, the rail), in Russian as the
 /// bug was found and in English. Before the fix «Приватный пул» went to a second row.
 #[test]
@@ -135,7 +135,7 @@ fn the_sources_stay_in_one_row_of_equal_columns() {
         ),
     ] {
         let (_turn, mut kit) = demo_app("send", lang);
-        kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+        kit.state_mut().settings.set("advanced", true); // Advanced only
         show_wallet_edited(
             &mut kit,
             5,
@@ -145,7 +145,7 @@ fn the_sources_stay_in_one_row_of_equal_columns() {
                 // The other two long as well: the widest the row gets.
                 w.balances.credits = 123_456_789;
                 w.balances.shielded = 98_765_432;
-                // The four sources of FEAT-0015; five with mixed coins (FEAT-0030), apart.
+                // The four sources of; five with mixed coins, apart.
                 w.balances.mixed = None;
             },
             |_| true,
@@ -173,7 +173,7 @@ fn the_sources_stay_in_one_row_of_equal_columns() {
     }
 }
 
-/// BUG-81: every source of «From» lies whole inside the form's panel — between «From» on the
+/// Every source of «From» lies whole inside the form's panel — between «From» on the
 /// left and «Hide the amounts» on the right — in equal columns, at about 1024 (the rail; 1000
 /// is the panel the QA window had) and wider (the menu), in Russian and English. With the
 /// bug's balances they stay in one row and the words keep the padding on the right; with
@@ -189,7 +189,7 @@ fn every_source_lies_inside_the_from_panel() {
     ];
     for lang in ["ru", "en"] {
         let (_turn, mut kit) = demo_app("send", lang);
-        kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+        kit.state_mut().settings.set("advanced", true); // Advanced only
         let names =
             ["Core", "Credits", "Private pool", "Platform address"].map(crate::i18n::spoken);
         let from = crate::i18n::spoken("From");
@@ -283,7 +283,7 @@ fn every_source_lies_inside_the_from_panel() {
 }
 
 /// The answer to a name is long in coming: the Send form says the network is slow, not
-/// «Checking» for minutes (BUG-87).
+/// «Checking» for minutes.
 #[test]
 fn a_name_with_no_answer_for_long_is_said_in_words_on_send() {
     let (_turn, mut kit) = demo_app("send", "en");
@@ -315,7 +315,7 @@ fn a_name_just_asked_is_only_being_checked_on_send() {
     assert!(!has_words(&kit, "The network is slow to answer"));
 }
 
-/// BUG-296: the name's card comes in the place «Checking the name» kept — «Amount» under it
+/// The name's card comes in the place «Checking the name» kept — «Amount» under it
 /// stays where it was, and what is typed there goes in the field (QA: it moved ~38 points down
 /// and the first amount typed was lost).
 #[test]
@@ -351,7 +351,7 @@ fn the_name_card_does_not_move_the_amount() {
     );
 }
 
-/// `NotSynced`, sent at once when the lists are not in: the words, not «Checking» (BUG-87).
+/// `NotSynced`, sent at once when the lists are not in: the words, not «Checking».
 #[test]
 fn a_name_not_checkable_yet_says_why_on_send() {
     let (_turn, mut kit) = demo_app("send", "en");
@@ -369,10 +369,10 @@ fn a_name_not_checkable_yet_says_why_on_send() {
     assert!(!has_words(&kit, "Checking the name in DPNS"));
 }
 
-/// BUG-67 in every interface language: the bug's balances at 1024 × 768 (the rail) stay in equal
+/// In every interface language: the bug's balances at 1024 × 768 (the rail) stay in equal
 /// columns, whatever the words of the language, and with the Core balance «as of» yesterday too
 /// (its words under the row, not on the card). Before the fix Core's line took the cards to two
-/// rows or one column. Since FEAT-0015 there are four sources: one row, or two rows of two
+/// rows or one column. Since there are four sources: one row, or two rows of two
 /// (AC-D10: 3 + 1 never).
 #[test]
 fn the_sources_stay_in_one_row_in_every_language() {
@@ -380,7 +380,7 @@ fn the_sources_stay_in_one_row_in_every_language() {
     for lang in crate::i18n::Lang::ALL {
         let code = lang.code();
         let (turn, mut kit) = demo_app("send", code);
-        kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+        kit.state_mut().settings.set("advanced", true); // Advanced only
         show_wallet_edited(
             &mut kit,
             5,
@@ -435,7 +435,7 @@ fn the_sources_stay_in_one_row_in_every_language() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// The «From» cards come in rows of one size: all four in one, or two of two (FEAT-0015
+/// The «From» cards come in rows of one size: all four in one, or two of two (
 /// AC-D10: three and one never).
 fn even_rows(cards: &[egui::Rect]) -> bool {
     let mut rows: Vec<(f32, usize)> = Vec::new();
@@ -468,14 +468,14 @@ fn painted_rects(kit: &Kit, text: &str) -> Vec<egui::Rect> {
     out
 }
 
-/// BUG-126: in Arabic the labels of «Check the payment» stay inside the dialog. «الرسوم، بحد
+/// In Arabic the labels of «Check the payment» stay inside the dialog. «الرسوم، بحد
 /// أقصى» («Fee, at most») stood past its right edge over the form behind: the address in «To»
 /// behind the dialog is kept left to right, and a label that fell inside its place was moved with
 /// it instead of being mirrored. The dialog stands in the middle of the window and the form at its
 /// top, so the window's height brings each label of the dialog over the field in turn.
 #[test]
 fn the_last_looks_labels_stay_inside_the_dialog_in_arabic() {
-    // From chosen coins (FEAT-0013 P1), as the bug was seen.
+    // From chosen coins (P1), as the bug was seen.
     let (_turn, mut kit) = demo_app("send-coins-confirm", "ar");
     let sign = crate::i18n::spoken("Sign and send");
     wait_for(&mut kit, "«Sign and send»", |kit| {
@@ -505,7 +505,7 @@ fn the_last_looks_labels_stay_inside_the_dialog_in_arabic() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// BUG-142: «Max» from Core leaves out a coin no payment can sign for yet (a contact's coin the
+/// «Max» from Core leaves out a coin no payment can sign for yet (a contact's coin the
 /// store filed in account 0): with it, the payment failed to build.
 #[test]
 fn max_from_core_leaves_out_a_coin_that_cannot_be_signed_for() {
@@ -570,7 +570,7 @@ fn max_from_core_leaves_out_a_collateral_and_a_reward_still_maturing() {
     );
 }
 
-/// BUG-142 AC-142-1…5: from Core, a part of the balance no payment can sign for yet is said
+/// AC-142-1…5: from Core, a part of the balance no payment can sign for yet is said
 /// under the amount, hidden with «Hide amounts»; an amount within the balance but past it is
 /// refused in its words; other sources say nothing; it goes when the part is 0.
 #[test]

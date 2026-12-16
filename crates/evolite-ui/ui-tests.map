@@ -51,6 +51,7 @@ path crates/evolite-ui/src/screens/fund_address/*     Send Overview Settings
 path crates/evolite-ui/src/screens/identity/contest.rs Identity + *
 path crates/evolite-ui/src/screens/identity/key*      IdentityKeys Identity
 path crates/evolite-ui/src/screens/identity/*         Identity + Contacts IdentityKeys Settings
+path crates/evolite-ui/src/screens/masternodes/*      Masternodes
 path crates/evolite-ui/src/screens/masternodes.rs     Masternodes + *
 path crates/evolite-ui/src/screens/message.rs         Receive + Settings
 path crates/evolite-ui/src/screens/mixed_lock.rs      CreateIdentity Identity Shielded
@@ -58,7 +59,7 @@ path crates/evolite-ui/src/screens/no_identity.rs     Apps Collection Contacts I
 path crates/evolite-ui/src/screens/onboarding/*       Onboarding + Settings Welcome
 path crates/evolite-ui/src/screens/overview.rs        Overview + Shielded
 path crates/evolite-ui/src/screens/receive.rs         Receive + Contacts Settings Shielded
-path crates/evolite-ui/src/screens/send/*             Send + Activity Overview
+path crates/evolite-ui/src/screens/send/*             Send + Activity Overview Masternodes
 path crates/evolite-ui/src/screens/set_aside.rs       Activity Apps Contacts Identity Overview Send Settings
 path crates/evolite-ui/src/screens/settings/*         Settings + Onboarding Overview Unlock Welcome
 path crates/evolite-ui/src/screens/shielded*          Shielded + CreateIdentity Send
@@ -130,6 +131,7 @@ test contact_search     Contacts
 test contacts_needs     Contacts Identity IdentityKeys
 test contacts_privacy   Contacts
 test contested_names    Activity CreateIdentity Identity Overview
+test credit_demo       Activity Onboarding Overview Send Unlock
 test core_known         Activity CreateIdentity Identity Overview Settings Shielded
 test credits_after      Apps Contacts Identity IdentityKeys TokenPage Tokens Workshop
 test dialog_keys        Apps Onboarding Send Settings Shielded
@@ -154,6 +156,7 @@ test login              Settings Unlock Welcome
 test low_login          Unlock Welcome
 test low_menu           Contacts Overview
 test many_recipients    Send Settings
+test masternode_registration Masternodes
 test masternodes        Masternodes Overview
 test message            Receive
 test missing_keys       Apps Contacts Identity IdentityKeys Overview Settings Workshop

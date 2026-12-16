@@ -1,7 +1,7 @@
 //! «Top up the Platform address» (frame 22) and «Check the top-up» (22b): one dialog, the form
 //! counting what the address gets and what leaves Core, then the review with the password and
-//! «Sign and top up» (BUG-42: the password on the review, not in the form). Long dialogs keep
-//! their header and footer in the window (BUG-122).
+//! «Sign and top up» (: the password on the review, not in the form). Long dialogs keep
+//! their header and footer in the window.
 
 use super::{FundAddressState, FundForm};
 use crate::components::{
@@ -111,7 +111,7 @@ pub fn fund_dialog(
     after_buttons(state, wallet, &buttons, close, asked);
 }
 
-/// BUG-249: what it costs and what arrives — the review's summary, pinned over the
+/// What it costs and what arrives — the review's summary, pinned over the
 /// password; the form's middle.
 fn costs(ui: &mut Ui, p: &Palette, review: bool, plan: Plan, wallet: &Wallet) {
     let value = mono(13.0, Weight::Medium);
@@ -172,7 +172,7 @@ fn review_summary(
         tr!("The DASH are locked in Core for Platform. Once signed, this cannot be undone; if the connection drops, evolite continues from the same place."),
         12.0,
     ));
-    // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
+    // FR-7: the large-spend tick with what it agrees to.
     password.summary_tick(ui, p);
 }
 
@@ -238,7 +238,7 @@ fn review_from_to(ui: &mut Ui, p: &Palette, wallet: &Wallet) {
         &format!("Core · {}", dash(wallet.balances.core)),
     );
     field_label(ui, p, tr!("To · this wallet's Platform address"));
-    // Whole and solid, as every address on a review (FEAT-0035), in the monospace
+    // Whole and solid, as every address on a review, in the monospace
     // font: Inter draws «x» between digits as «×» (the designer).
     ui.label(
         egui::RichText::new(&wallet.platform_address)

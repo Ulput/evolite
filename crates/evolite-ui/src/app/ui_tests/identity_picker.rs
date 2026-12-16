@@ -1,4 +1,4 @@
-//! BUG-265, FEAT-0057 П1: one identity picker on Identity, Tokens, the Workshop and the
+//! П1: one identity picker on Identity, Tokens, the Workshop and the
 //! Collection. Up to four identities, its chips; from five, a button and a list with search
 //! (R-1.1). On the hard preset of 10 long-named identities (werner555's wallet, TEAM.md §8d) the
 //! button and the list stay within the window, every identity is there to choose, and the
@@ -7,7 +7,7 @@
 
 use super::*;
 
-/// The whole names of the preset's identities (the screen reader's, FEAT-0051 R-5).
+/// The whole names of the preset's identities (the screen reader's, R-5).
 pub(super) fn names() -> Vec<String> {
     let first = evolite_api::IdentityChoice {
         id: "first".into(),
@@ -186,7 +186,7 @@ fn only_the_identity_screen_offers_a_new_identity() {
         ("workshop-identities-long", "NFT collection", false),
     ] {
         let (_turn, mut kit) = demo_app(preset, "en");
-        kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+        kit.state_mut().settings.set("advanced", true); // Advanced only
         kit.run_steps(2);
         wait_for(&mut kit, seen, |kit| has_words(kit, seen));
         wait_for(&mut kit, "the list's button", all_pills);
@@ -327,7 +327,7 @@ fn the_keyboard_opens_moves_and_chooses() {
     assert!(search_field(&kit).is_none(), "closed");
 }
 
-/// FEAT-0057 П1 r1 (Must): the open list asks for every identity's credits once at its opening
+/// П1 (Must): the open list asks for every identity's credits once at its opening
 /// — not each frame (a storm of reads) — and once more when it is opened again.
 #[test]
 fn the_open_list_asks_for_the_credits_once() {
@@ -345,7 +345,7 @@ fn the_open_list_asks_for_the_credits_once() {
     assert_eq!(asked() - before, 2, "opened again: one more");
 }
 
-/// BUG-340: in each `*-identities-long` preset the identity chosen is the one shown — its card,
+/// In each `*-identities-long` preset the identity chosen is the one shown — its card,
 /// credits and tokens under its long name, never the demo's @satoshi beside it.
 #[test]
 fn the_long_presets_show_the_identity_chosen() {
