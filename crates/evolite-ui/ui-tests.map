@@ -61,7 +61,7 @@ path crates/evolite-ui/src/screens/overview.rs        Overview + Shielded
 path crates/evolite-ui/src/screens/receive.rs         Receive + Contacts Settings Shielded
 path crates/evolite-ui/src/screens/send/*             Send + Activity Overview Masternodes
 path crates/evolite-ui/src/screens/set_aside.rs       Activity Apps Contacts Identity Overview Send Settings
-path crates/evolite-ui/src/screens/settings/*         Settings + Onboarding Overview Unlock Welcome
+path crates/evolite-ui/src/screens/settings/*         Settings + CreateIdentity Onboarding Overview Unlock Welcome
 path crates/evolite-ui/src/screens/shielded*          Shielded + CreateIdentity Send
 path crates/evolite-ui/src/screens/tokens/state.rs    Tokens TokenPage + *
 path crates/evolite-ui/src/screens/tokens/*           Tokens TokenPage + Workshop
@@ -182,6 +182,7 @@ test plain_statuses     Activity Overview Settings
 test pool_levels        Settings Shielded
 test pool_moves         Shielded
 test pool_progress      Identity Shielded
+test qa_login           Welcome Overview
 test qr                 Apps Contacts Send
 test receive_label      Overview Receive
 test resend             Activity
