@@ -30,7 +30,7 @@ impl Sandboxed {
             .is_ok()
     }
 
-    /// The worker's process id (BUG-168: a test follows it after its parent is gone).
+    /// The worker's process id (a test follows it after its parent is gone).
     pub fn id(&self) -> u32 {
         self.child.lock().unwrap_or_else(|e| e.into_inner()).id()
     }

@@ -54,6 +54,13 @@ Screenshots are not kept in git: the app takes them itself (`--screen … --scre
 
 ## Tests
 
+For an isolated UI test edit after a full green check, run
+`bash /c/reps/tools/check-branch.sh --affected-from <full-green-sha> --target-dir <role-target> -j 2`
+from the committed task worktree with current dev merged. The checker compares both trees, requires
+the original full report, and writes a separate affected report after verifying the selected test
+names. Use the usual merge command. It rechecks the baseline and revision at admission. Shared
+helpers, unknown files, changes to product code and dependencies still need a full check.
+
 ```
 cargo t                                         # all tests: cargo test --workspace (an alias)
 cargo t --features evolite-ui/dev-tools         # the same with the screenshot tools and the demo core
@@ -86,7 +93,9 @@ Three checks, one per system, each running its commands in this order:
 | `linux` | `cargo fmt --all --check` |
 | | `bash scripts/internal-doc-refs.sh` (no new pointers at the team's working papers in the code, see below) |
 | | `cargo clippy --workspace --all-targets --locked --features evolite-ui/dev-tools -- -D warnings` |
-| | `bash scripts/release-deps-guard.sh` (the release carries none of dpp's test-only packages; jsonschema only through dash-sdk → dpp, `draft202012` only, no network or TLS under it; all six release targets) |
+| | `bash scripts/release-deps-guard.sh` (dpp's validation turned on by dash-sdk alone, no network or TLS under jsonschema; all six release targets) |
+| | `cargo deny --all-features --locked check` (`deny.toml`: RustSec advisories, licences, sources; jsonschema only under dpp with `draft202012` only; all six release targets) |
+| | `cargo machete` (no dependency that no crate uses) |
 | | `cargo test --workspace --locked` |
 | | `cargo test --workspace --locked --features evolite-ui/dev-tools` |
 | | `umask 0002 && cargo test --workspace --locked private_folders` (Linux and macOS: the folders evolite makes pass the check of the wallet's database, BUG-94) |
@@ -99,9 +108,15 @@ Three checks, one per system, each running its commands in this order:
 | | `umask 0002 && cargo test --workspace --locked private_folders` |
 | | `cargo clippy --workspace --all-targets --locked -- -D warnings` (the code under `cfg(target_os = "macos")`) |
 
-The lints are set once for the workspace (`[workspace.lints]` in `Cargo.toml`): clippy's default
-set, every warning an error in CI. When a lint is wrong for one place, allow it on that item only,
-with the reason in it:
+The lints are set once for the workspace (`[workspace.lints]` in `Cargo.toml`, thresholds in
+`clippy.toml`): clippy's default set plus a few rules of ours, each with its reason in
+`Cargo.toml` — `dbg!`, `todo!`, `unimplemented!` and an `unsafe` block without a `// SAFETY:`
+comment are errors; `println!`/`eprintln!` outside `main.rs`, a function over 150 lines or over
+30 of cognitive complexity are warnings; `unwrap`/`expect` in `evolite-core`, `evolite-chain` and
+`evolite-local`, and indexing in `evolite-chain/src/platform` and `evolite-render` (bytes from
+outside) are warnings. Tests are exempt from unwrap, expect, indexing and printing. Every warning
+is an error in CI. When a lint is wrong for one place, allow it on that item only, with the reason
+in it (an `allow` without a reason is a Must on review):
 
 ```rust
 #[allow(
@@ -111,21 +126,56 @@ with the reason in it:
 fn sign_transition(/* … */) {}
 ```
 
+The `allow`s that came with these rules (TECH-quality-stage1) say «split it / check its bounds
+when this function next changes»: whoever changes such a function next does that and removes the
+line.
+
+Before handing a branch over, besides clippy and the tests, run the two dependency checks CI runs
+(`cargo install --locked cargo-deny@0.22.2 cargo-machete@0.10.1` once):
+
+```
+cargo deny --all-features check   # advisories, licences, sources, bans (deny.toml)
+cargo machete                     # unused dependencies; a false one goes to [package.metadata.cargo-machete] with why
+```
+
+A new advisory that has no fix yet goes to `[advisories] ignore` with its reason and a review
+date; a new licence is a decision (the lead's), not a line added to turn CI green.
+
+Mutants of the branch's changed functions run apart from the full check, at night or when a
+branch is handed over: `bash /c/reps/tools/mutants-branch.sh --target-dir <your dir>` from the
+worktree's root (`cargo install --locked cargo-mutants@27.1.0` once). It runs
+`cargo mutants --in-diff` against dev (`.cargo/mutants.toml` says what is left out) and writes the
+mutants no test catches to `docs/tasks/checks/<branch>-<commit>-mutants.txt`. At this stage they
+do not make anything red: read them, and add the test that catches the ones that matter. It is
+not a step of `check-branch.sh` because one mutant of `evolite-ui` takes about half an hour with
+its baseline build and tests.
+
+A new Rust release is taken on purpose, in a small pull request of its own: `channel` in
+`rust-toolchain.toml` (and the release in `linux-check/Dockerfile`), with the fixes its new
+lints ask for.
+
+### Comments and task ids
+
+The task cards are outside git and the public repository, so a comment says why in its own words:
+no `BUG-…`, `FEAT-…`, `SEC-…`, `SYNC-…`, `TECH-…` or `PV…` in a comment of `crates/`. The id
+goes into the commit message and the handoff.
+
+- A test's name says the behaviour; it keeps no task id.
+- Guard: `crates/evolite-common/src/task_ids_guard.rs` — `cargo t no_task_id_in_the_comments`
+  fails on an id in a comment of `crates/` (Rust and TOML; strings and code are not read). No
+  crate is exempt.
+
 Comments in the code do not point at the team's working papers (`docs/tasks`, `docs/team`,
 `docs/design`, `docs/analysis`, `docs/architecture`, reviews, handoffs, `decisions.md`, `QUEUE.md`,
 `TEAM.md`): they are not in the repository, so the comment itself says what the code does and why.
 Docs that are in git (`docs/development.md`, `docs/verify.md`, `docs/installer.md`) may be named.
 `bash scripts/internal-doc-refs.sh` checks it: a new pointer is an error; the ones that were there
 before the rule are counted a file a line in `scripts/internal-doc-refs.allow`, which only shrinks.
-A task's number alone (`BUG-…`, `FEAT-…`) is not such a pointer and is not checked here.
-
-A new Rust release is taken on purpose, in a small pull request of its own: `channel` in
-`rust-toolchain.toml` (and the release in `linux-check/Dockerfile`), with the fixes its new
-lints ask for.
+A task's number alone (`BUG-.`, `FEAT-.`) is not such a pointer and is not checked here.
 
 ## Architecture
 
-Eleven crates in one workspace; the boundary between the interface and the wallet is the types in
+The interface and the wallet exchange the types defined in
 `evolite-api`.
 
 | Crate | What is inside | What is not there |
@@ -140,12 +190,14 @@ Eleven crates in one workspace; the boundary between the interface and the walle
 | `crates/evolite-chain` | dash-spv, platform-wallet and dash-sdk behind our wrappers: the chain and its sync, the store, identities, DashPay, the pool, NFTs, apps, and turning what they report into what the screens show. | The operations and the core's state. |
 | `crates/evolite-core` | The wallet on its own thread. `Core::real` (`real/`): the wallet's state and its operations (payments, identities, DashPay, the pool, apps), over `evolite-chain` and `evolite-local`. `Core::mock`, from `evolite-demo`, — the demo with the example from the mockups. | egui. |
 | `crates/evolite-render` | The renderer for untrusted pictures (SVG with SMIL and CSS animation, PNG, JPEG, GIF, WebP, GLB) in a separate sandboxed process — `docs/renderer.md`. | Keys, the network, the user's files. |
-| `crates/evolite-ui` | Screens in egui (the `evolite` binary), the renderer without window code (`evolite-renderer`, placed alongside) and the installer (`evolite-setup`). | Keys, the network, the wallet's files on disk. |
+| [`crates/evolite-ui-kit`](../crates/evolite-ui-kit/src/lib.rs) | Shared egui components, theme, fonts, icons, accessibility, localization and right-to-left layout. Start here to reuse or customize a widget across screens. | Screen-specific state and wallet operations. |
+| `crates/evolite-ui` | Screens in egui (the `evolite` binary) and the renderer without window code (`evolite-renderer`, placed alongside). | Keys, the network, the wallet's files on disk. |
+| `crates/evolite-setup` | The installer and uninstaller (`evolite-setup`, `docs/installer.md`), its own crate since 2026-12-02. It takes the app's theme, fonts, i18n and right-to-left modules from `evolite-ui-kit` by `#[path]`; its catalogs are in `crates/evolite-setup/locales`. | The wallet: it only copies and removes the program. |
 
 Dependencies point one way: `evolite-ui` → `evolite-core` → `evolite-chain` → `evolite-local`;
 `evolite-chain` also takes `evolite-art`, `evolite-render` and `evolite-coinjoin`; `evolite-core`
 takes `evolite-memlock` (with `real`); `evolite-art` and `evolite-demo` take `evolite-render`;
-`evolite-common` and `evolite-api` are at the bottom. `evolite-ui` sees only `evolite-api`, `evolite-core` and `evolite-render`.
+`evolite-common` and `evolite-api` are at the bottom. `evolite-ui` uses `evolite-ui-kit` for shared presentation code.
 
 A screen receives `Ctx` — the latest snapshot, the time and a place for commands. Commands go to
 the core after the frame, answers arrive as events and wake the interface; a frame never waits for
@@ -162,11 +214,17 @@ the `demo` feature, which `dev-tools` turns on, with `dev-stops` (`evolite-core`
 ### Interface
 
 - egui / eframe **0.36** — the same line as Dash Evo Tool.
-- `components/` — the UI kit from Figma: buttons, status badges, cards, fields, toggles,
-  transaction rows, dialogs. Almost everything is drawn by hand with `Painter`.
+- `crates/evolite-ui-kit` — the UI kit from Figma, its own crate: buttons, cards, fields,
+  toggles, notices, dialogs, rows (`components/`), with `theme`, `icons`, `i18n`, `format`, `rtl`,
+  `a11y`, `focus` and the clipboard. Almost everything is drawn by hand with `Painter`. It knows no
+  screen and no core: the components that know the wallet (a payment's flow and password, the
+  identities to choose from, a History line, the network and status chips, the QR scanner) stay in
+  `evolite-ui/src/components`, which re-exports the kit, so a screen writes `crate::components`
+  and `crate::theme` either way. Its test hooks (one language per test thread, the clipboard
+  muted) are the `test-hooks` feature, which only evolite-ui's tests turn on.
 - `screens/` — one file per screen; large ones get a folder (`onboarding/`, `settings/`,
   `send/`, `identity/`).
-- `i18n/` and `locales/` — localisation. The source language of the interface is English:
+- `i18n/` (in the kit) and `locales/` (in evolite-ui) — localisation. The source language of the interface is English:
   strings are marked with the `tr!("…")` macro, and the English text is the key.
   `perl crates/evolite-ui/locales/extract.pl` collects the keys from the `tr!` marks into
   `locales/_keys.json`. The catalogs `locales/<code>.json` cover 14 languages, `ru.json` among

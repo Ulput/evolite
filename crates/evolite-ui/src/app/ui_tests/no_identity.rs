@@ -1,4 +1,4 @@
-//! BUG-262: the screens that need an identity, in a wallet with none — their empty state, never a
+//! The screens that need an identity, in a wallet with none — their empty state, never a
 //! button that does nothing (A1, A5), «Looking for…» while the phrase's identity is looked for
 //! (A2), «Continue creating» for a creation cut short (A3), and no empty state while any identity
 //! is there (A4).
@@ -54,7 +54,7 @@ fn off(kit: &Kit) -> Vec<String> {
 fn each_screen_without_an_identity_shows_its_empty_state() {
     for (preset, title, line) in SCREENS {
         let (_turn, mut kit) = demo_app(preset, "en");
-        settle(&mut kit);
+        settled_preset(&mut kit, preset, egui::vec2(1024., 768.));
         assert!(has_text(&kit, title), "{preset}: «{title}»");
         assert!(has_words(&kit, line), "{preset}: «{line}»");
         assert!(
@@ -71,12 +71,15 @@ fn each_screen_without_an_identity_shows_its_empty_state() {
         );
         let create = button(&kit, "Create an identity");
         assert!(!create.accesskit_node().is_disabled());
+        let previous = kit.state().screen;
         create.click();
-        settle(&mut kit);
+        wait_for_frame(&mut kit, "navigation after Create an identity", |k| {
+            k.state().screen != previous
+        });
         assert_eq!(
             kit.state().screen,
             Screen::CreateIdentity,
-            "{preset}: to the creation (FEAT-0048)"
+            "{preset}: to the creation"
         );
     }
 }
@@ -86,7 +89,7 @@ fn each_screen_without_an_identity_shows_its_empty_state() {
 #[test]
 fn while_the_identity_is_looked_for_nothing_is_offered() {
     let (_turn, mut kit) = demo_app("no-identity-contacts", "en");
-    settle(&mut kit);
+    settled_preset(&mut kit, "no-identity-contacts", egui::vec2(1024., 768.));
     show_wallet_edited(
         &mut kit,
         3,
@@ -106,7 +109,7 @@ fn while_the_identity_is_looked_for_nothing_is_offered() {
     );
 }
 
-/// r1 Should 1 (§8d, the third state): the search failed — on each screen but Identity (which
+/// (§8D, the third state): the search failed — on each screen but Identity (which
 /// says it above its own) why and «Search again», never «Create an identity»; no button off.
 #[test]
 fn a_failed_search_offers_to_search_again_not_to_create() {
@@ -115,7 +118,7 @@ fn a_failed_search_offers_to_search_again_not_to_create() {
         .filter(|(p, ..)| *p != "no-identity-identity")
     {
         let (_turn, mut kit) = demo_app(preset, "en");
-        settle(&mut kit);
+        settled_preset(&mut kit, preset, egui::vec2(1024., 768.));
         show_wallet_edited(
             &mut kit,
             3,
@@ -153,7 +156,7 @@ fn a_failed_search_offers_to_search_again_not_to_create() {
 #[test]
 fn a_creation_cut_short_is_continued_not_started_anew() {
     let (_turn, mut kit) = demo_app("no-identity-tokens", "en");
-    settle(&mut kit);
+    settled_preset(&mut kit, "no-identity-tokens", egui::vec2(1024., 768.));
     show_wallet_edited(
         &mut kit,
         3,
@@ -183,7 +186,7 @@ fn a_creation_cut_short_is_continued_not_started_anew() {
 #[test]
 fn no_empty_state_while_any_identity_is_there() {
     let (_turn, mut kit) = demo_app("contacts", "en");
-    settle(&mut kit);
+    settled_preset(&mut kit, "contacts", egui::vec2(1024., 768.));
     let identities = kit
         .state()
         .snapshot

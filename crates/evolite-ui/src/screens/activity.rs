@@ -4,8 +4,9 @@ use super::activity_filters::{self, Filters, History, Period, Status};
 use super::activity_mixing;
 use super::txt;
 use crate::components::{
-    Assets, ButtonKind, TxRow, button, button_enabled, button_row, checkbox, notice, page_header,
-    pill, section_label, text_action, tx_row_clickable,
+    Assets, ButtonKind, TxRow, button, button_enabled, button_row, checkbox, confirmed_notice,
+    danger_txt, error_notice, info_notice, muted_txt, page_header, pill, section_label,
+    text_action, tx_row_clickable,
 };
 use crate::context::Ctx;
 use crate::csv_export;
@@ -15,7 +16,7 @@ use chrono::{DateTime, Local};
 use egui::{Align, Layout, Margin, Stroke, Ui};
 use evolite_api::{Activity, Command, Flow};
 
-// The operation's card lives apart (FEAT-0005); History and the app reach it from here.
+// The operation's card lives apart; History and the app reach it from here.
 #[cfg(all(test, feature = "dev-tools"))]
 pub use super::activity_card::note_edit;
 pub use super::activity_card::{card_window, forget_note, on_note_done, open_card};
@@ -28,20 +29,20 @@ fn saved_id() -> egui::Id {
     egui::Id::new("csv-export")
 }
 
-/// Whether the last export left operations out (BUG-100): beside [`saved_id`], so its answer stays
+/// Whether the last export left operations out: beside [`saved_id`], so its answer stays
 /// one value.
 fn left_out_id() -> egui::Id {
     saved_id().with("left-out")
 }
 
-/// The last export's answer, when another wallet opens: its file is not this one's (BUG-45).
+/// The last export's answer, when another wallet opens: its file is not this one's.
 pub fn forget(ctx: &egui::Context) {
     ctx.data_mut(|d| {
         d.remove::<Result<(std::path::PathBuf, usize), String>>(saved_id());
         d.remove::<bool>(left_out_id());
     });
-    // And a note half edited in a card of that wallet's operation (FEAT-0003), and its day of
-    // mixing open (FEAT-0052).
+    // a note half edited in a card of that wallet's operation, and its day of
+    // mixing open.
     forget_note(ctx);
     activity_mixing::close_day(ctx);
 }
@@ -53,14 +54,14 @@ pub fn saved(ctx: &egui::Context) -> Option<Result<(std::path::PathBuf, usize), 
 }
 
 /// 05 · History: layer pills, «Filters», search, the filters on as chips, operations grouped by
-/// day (FEAT-0009).
+/// day.
 pub fn activity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, h: &mut History) {
     let wallet = cx.wallet();
     ui.spacing_mut().item_spacing.y = 18.0;
     let saved_id = saved_id();
     let mut export = false;
     page_header(ui, a, tr!("History"), None, |ui, a| {
-        // «Hide the amounts» before «Export CSV» (BUG-73), and so in the Tab order too: the two
+        // «Hide the amounts» before «Export CSV», and so in the Tab order too: the two
         // are laid out left to right in the place they take at the right end.
         let gap = 10.0;
         let width = crate::components::amount_toggle_width(ui, false)
@@ -88,9 +89,9 @@ pub fn activity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, h: &mut History) {
             );
         });
     });
-    // BUG-277 (the class): everything under the header scrolls — the filters open in German at
+    // (The class): everything under the header scrolls — the filters open in German at
     // 800 × 600 leave the list no room otherwise. The export's answer just come starts it again
-    // from its top (BUG-83).
+    // from its top.
     let mut page = egui::ScrollArea::vertical().auto_shrink(false);
     if export
         || ui.data(|d| {
@@ -101,7 +102,7 @@ pub fn activity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, h: &mut History) {
         page = page.vertical_scroll_offset(0.0);
     }
     let out = page.show(ui, |ui| {
-        // BUG-204, BUG-212: the files of this screen that did not read and were set aside.
+        // The files of this screen that did not read and were set aside.
         crate::screens::set_aside::banners(
             ui,
             a,
@@ -116,7 +117,7 @@ pub fn activity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, h: &mut History) {
         let mut shown: Vec<usize> = h
             .shown(&wallet.activity, &wallet.address_book, &cx.now)
             .to_vec();
-        // FEAT-0019 T-1: «Tokens» opened asks for the newest page of the tokens' history, once; a
+        // T-1: «Tokens» opened asks for the newest page of the tokens' history, once; a
         // token chosen in «Token: …» shows only its lines.
         let on_tokens = h.filters.layer == activity_filters::TOKENS_LAYER;
         if on_tokens && !h.tokens_open {
@@ -134,7 +135,6 @@ pub fn activity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, h: &mut History) {
             ui.data(|d| d.get_temp(saved_id));
         // The export's answer has just appeared (or a new one came) above the list: the list
         // starts again from its top, the first day and its first row right under the banner
-        // (BUG-83).
         let shown_id = saved_id.with("shown");
         let banner_new =
             export || saved.is_some() && !ui.data(|d| d.get_temp(shown_id).unwrap_or(false));
@@ -142,14 +142,14 @@ pub fn activity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, h: &mut History) {
         ui.data_mut(|d| d.insert_temp(saved_id.with("restart"), banner_new));
         export_banner(ui, a, saved);
         filter_row(ui, a, cx, h, &shown, total);
-        // E2 (FEAT-0003, AC-D6): the notes file did not open and was put aside, untouched; or it
-        // could not be read now and is left where it is, with no note saved over it (r1 must 1).
+        // E2 (AC-D6): the notes file did not open and was put aside, untouched; or it
+        // could not be read now and is left where it is, with no note saved over it (r1).
         if let Some(error) = wallet.notes_error {
             notes_problem(ui, a, error);
         }
         // The filters on, each with its cross, and how many lines they leave (UC-5).
         let chips = h.filters.chips();
-        // FEAT-0057 R-7.5, §8d: History still filling (the sync not done), the Platform part
+        // R-7.5, §8d: History still filling (the sync not done), the Platform part
         // not read (its journal set aside) — the totals say so.
         let partial = Partial {
             loading: cx.snap.sync.stage != evolite_api::SyncStage::Done,
@@ -171,7 +171,7 @@ pub fn activity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, h: &mut History) {
             }
             // A day's heading only above its lines: a day the filters empty has none (AC-D3).
             let mut day = String::new();
-            // FEAT-0052: CoinJoin's operations of a day one line (R-1, R-2); a search shows
+            // CoinJoin's operations of a day one line (R-1, R-2); a search shows
             // each that it finds on its own (R-6).
             let lines = if h.query.trim().is_empty() {
                 activity_mixing::lines(&wallet.activity, &shown, &Local)
@@ -191,7 +191,7 @@ pub fn activity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, h: &mut History) {
                     }
                 }
             }
-            // FEAT-0019 T-1: older pages of the tokens' history, and what History cannot know.
+            // T-1: older pages of the tokens' history, and what History cannot know.
             if on_tokens {
                 ui.add_space(12.0);
                 if text_action(ui, a, "activity", tr!("Show earlier")).clicked() {
@@ -201,11 +201,9 @@ pub fn activity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, h: &mut History) {
                     });
                 }
                 ui.add_space(8.0);
-                notice(
+                info_notice(
                     ui,
                     a,
-                    "info",
-                    a.p.muted,
                     tr!("For tokens without a transfer history evolite sees only a change of balance — where it came from is unknown. There are no tokens in the CSV: the export is DASH only."),
                 );
             }
@@ -216,7 +214,7 @@ pub fn activity(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, h: &mut History) {
     card_window(ui, a, cx);
 }
 
-/// The token a line of tokens is about, as History names it (FEAT-0019 T-1).
+/// The token a line of tokens is about, as History names it (T-1).
 fn token_of(act: &Activity) -> Option<&str> {
     match &act.kind {
         evolite_api::ActivityKind::TokenSent { token, .. }
@@ -384,7 +382,7 @@ fn run_export(
         }
     }
     if let Some(only_shown) = h.export {
-        // The number the file will hold, not the number of rows on screen (BUG-100).
+        // The number the file will hold, not the number of rows on screen.
         let own = csv_export::Own::of(wallet);
         let lines = (
             csv_export::lines(shown.iter().map(|i| &wallet.activity[*i]), &own),
@@ -431,42 +429,33 @@ fn export_banner(
     let p = a.p;
     match saved {
         Some(Ok((path, lines))) => {
-            notice(
+            confirmed_notice(
                 ui,
                 a,
-                "confirmed",
-                p.accent,
                 &format!(
                     tr!("Saved {} in DashPay's (TaxBit) format: {}"),
                     text::plural(lines as u32, tr!("operation"), tr!("operations")),
                     path.display()
                 ),
             );
-            // A move between own balances is no income or expense (BUG-37, rule 6).
-            ui.label(txt(
+            // A move between own balances is no income or expense (rule 6).
+            ui.label(muted_txt(
+                &p,
                 tr!("Transfers between your own balances are written as their fee only"),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
             if ui.data(|d| d.get_temp::<bool>(left_out_id()).unwrap_or(false)) {
-                ui.add(crate::components::para(
-                    LEFT_OUT,
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
+                ui.add(crate::components::muted_para(&p, LEFT_OUT, 12.0));
             }
             if button(ui, a, tr!("Show in folder"), ButtonKind::Ghost, None).clicked() {
                 crate::links::show_in_folder(&path);
             }
         }
-        Some(Err(why)) => notice(
+        Some(Err(why)) => error_notice(
             ui,
             a,
-            "warning",
-            p.danger,
             &format!(tr!("The file was not saved: {why}."), why = why),
+            None,
         ),
         None => {}
     }
@@ -489,7 +478,7 @@ fn filter_row(
         .sum::<f32>()
         + gap * (LAYER_PILLS.len() - 1) as f32;
     // At 1024 with the rail the search narrows; «Filters» stays (the designer's rule). With the
-    // seventh pill, «Tokens» (FEAT-0019 T-1), it narrows once more before the row would break.
+    // seventh pill, «Tokens» (T-1), it narrows once more before the row would break.
     let filters_w = filters_width(ui, h.filters.chips().len());
     let fits =
         |search: f32| pills_w + gap + search + 28.0 + gap + filters_w <= ui.available_width();
@@ -502,10 +491,10 @@ fn filter_row(
     };
     let right_w = search_width + 28.0 + gap + filters_w;
     // In a narrow window the pills take a row of their own over the search and «Filters», not
-    // running under them (FEAT-0034 item 9).
+    // running under them (item 9).
     if pills_w + gap + right_w > ui.available_width() {
         if pills_w > ui.available_width() {
-            // BUG-249 (A6): the pills alone wider than the page (Japanese at 800 wide) wrap,
+            // (A6): the pills alone wider than the page (Japanese at 800 wide) wrap,
             // or they would widen the page and take the search out of the window with them.
             ui.horizontal_wrapped(|ui| {
                 ui.set_max_width(ui.available_width());
@@ -534,18 +523,18 @@ fn filter_row(
 const LAYER_PILLS: [&str; 7] = [
     tr!("All"),
     "Core",
-    // FEAT-0030 A3: mixing and payments from mixed coins.
+    // A3: mixing and payments from mixed coins.
     tr!("Mixed"),
     "Platform",
     tr!("Private pool"),
     "Identity",
-    // FEAT-0019 T-1.
+    // The token layer's name.
     tr!("Tokens"),
 ];
 
 /// The height of the filter row: the search's, so the pills and «Filters» (34) are centred on
 /// it from the start. egui centres a widget by the row's height when the widget is placed; the
-/// pills went in first and the search made the row taller after them (FEAT-0034 item 2).
+/// pills went in first and the search made the row taller after them (item 2).
 const FILTER_ROW: f32 = 42.0;
 
 /// One band of the filter row, [`FILTER_ROW`] high, its items centred on it.
@@ -584,17 +573,12 @@ fn search_and_filters(
                 .corner_radius(10)
                 .inner_margin(Margin::symmetric(14, 11))
                 .show(ui, |ui| {
-                    // No label above: what it is for is its name (BUG-41).
+                    // No label above: what it is for is its name.
                     crate::a11y::name_next_field(ui, tr!("Address, name, amount, note"));
                     crate::rtl::text_edit(
                         ui,
                         egui::TextEdit::singleline(&mut h.query)
-                            .hint_text(txt(
-                                tr!("Address, name, amount, note"),
-                                14.0,
-                                Weight::Regular,
-                                p.muted,
-                            ))
+                            .hint_text(muted_txt(&p, tr!("Address, name, amount, note"), 14.0))
                             .font(sans(14.0, Weight::Regular))
                             .frame(egui::Frame::NONE)
                             .desired_width(search_width),
@@ -647,7 +631,7 @@ fn chips_row(
 ) {
     let p = a.p;
     let total = activity.len();
-    // FEAT-0057 П7: what the lines shown brought and took, after «Shown N of M».
+    // П7: what the lines shown brought and took, after «Shown N of M».
     let lines: Vec<&evolite_api::Activity> =
         shown.iter().filter_map(|i| activity.get(*i)).collect();
     let pill = h.filters.layer;
@@ -694,7 +678,7 @@ fn chips_row(
                 below = !fits;
                 if let Some(w) = sums.as_ref().filter(|_| fits) {
                     if !w.tail.is_empty() {
-                        let said = ui.label(txt(&w.tail, 13.0, Weight::Regular, p.muted));
+                        let said = ui.label(muted_txt(&p, &w.tail, 13.0));
                         estimate_hint(said, w);
                     }
                     ui.label(
@@ -702,9 +686,9 @@ fn chips_row(
                             .font(mono(13.0, Weight::Medium))
                             .color(p.text),
                     );
-                    ui.label(txt(" · ", 13.0, Weight::Regular, p.muted));
+                    ui.label(muted_txt(&p, " · ", 13.0));
                 }
-                ui.label(txt(&count, 13.0, Weight::Regular, p.muted));
+                ui.label(muted_txt(&p, &count, 13.0));
             });
         });
     }
@@ -715,7 +699,7 @@ fn chips_row(
             let mut first = true;
             for part in w.sums.split(" · ") {
                 if !first {
-                    ui.label(txt(" · ", 13.0, Weight::Regular, p.muted));
+                    ui.label(muted_txt(&p, " · ", 13.0));
                 }
                 first = false;
                 ui.label(
@@ -725,15 +709,15 @@ fn chips_row(
                 );
             }
             for part in w.tail.split(" · ").filter(|s| !s.is_empty()) {
-                ui.label(txt(" · ", 13.0, Weight::Regular, p.muted));
-                let said = ui.label(txt(part, 13.0, Weight::Regular, p.muted));
+                ui.label(muted_txt(&p, " · ", 13.0));
+                let said = ui.label(muted_txt(&p, part, 13.0));
                 estimate_hint(said, w);
             }
         });
     }
 }
 
-/// FEAT-0057 R-7.5, §8d: what the totals may not hold yet.
+/// R-7.5, §8d: what the totals may not hold yet.
 #[derive(Clone, Copy, Default)]
 struct Partial {
     /// The sync is not done: History may still get older lines.
@@ -748,11 +732,11 @@ pub(crate) struct TotalsWords {
     pub sums: String,
     pub tail: String,
     pub estimated: bool,
-    /// r1 Must: «went» holds what is not known exactly.
+    /// «Went» holds what is not known exactly.
     pub went_estimated: bool,
 }
 
-/// The architect on R-7.1 and r1: «k estimated» says on hover why — what came, what went.
+/// The architect on R-7.1: «k estimated» says on hover why — what came, what went.
 fn estimate_hint(said: egui::Response, w: &TotalsWords) {
     let mut why = Vec::new();
     if w.estimated {
@@ -770,11 +754,11 @@ fn estimate_hint(said: egui::Response, w: &TotalsWords) {
     }
 }
 
-/// FEAT-0057 П7 (UC-7.1, R-7.2, R-7.4): «in +5.7978 DASH · out −0.0102 DASH» — by the direction
+/// П7 (UC-7.1, R-7.2, R-7.4): «in +5.7978 DASH · out −0.0102 DASH» — by the direction
 /// chosen, only «in» or only «out» — and «· 1 estimated · without 1 pending» after it, muted;
 /// «in ≈ +…» when «in» holds an estimate (the architect on R-7.1), never without its «≈» nor the
 /// «≈» without an estimate. Dots under «Hide amounts», the count stays. Each piece translated
-/// whole before it is joined (BUG-307). Whether the tail says «estimated» (its hint).
+/// whole before it is joined. Whether the tail says «estimated» (its hint).
 pub(crate) fn totals_words(
     t: activity_filters::Totals,
     flow: Option<evolite_api::Flow>,
@@ -802,7 +786,7 @@ pub(crate) fn totals_words(
         };
         parts.push(crate::i18n::t_in(lang, words).replacen("{}", &money(t.came), 1));
     }
-    // r1 Must: «went» holds an estimate — its own «≈», counted with the others.
+    // «Went» holds an estimate — its own «≈», counted with the others.
     let shows_out = flow != Some(Flow::In);
     let went_estimated = shows_out && t.went_estimated > 0;
     if shows_out {
@@ -854,22 +838,18 @@ pub(crate) fn totals_words(
 
 /// What the list says when it has no lines.
 fn empty_list(ui: &mut Ui, a: &mut Assets, h: &mut History, cx: &Ctx, filtered: bool) {
-    let p = a.p;
     let wallet = cx.wallet();
     if filtered {
-        // UC-8: the panel's filters leave nothing.
-        ui.vertical_centered(|ui| {
-            ui.label(txt(
-                tr!("Nothing matches these filters"),
-                14.0,
-                Weight::Regular,
-                p.muted,
-            ));
-            ui.add_space(12.0);
-            if button(ui, a, tr!("Reset the filters"), ButtonKind::Secondary, None).clicked() {
-                h.filters.reset();
-            }
-        });
+        // The panel's filters leave nothing.
+        let reset = crate::components::empty_line(
+            ui,
+            a,
+            tr!("Nothing matches these filters"),
+            Some(tr!("Reset the filters")),
+        );
+        if reset {
+            h.filters.reset();
+        }
     } else {
         // Nothing at all is not "nothing found".
         let empty = if wallet.activity.is_empty() {
@@ -881,7 +861,7 @@ fn empty_list(ui: &mut Ui, a: &mut Assets, h: &mut History, cx: &Ctx, filtered: 
         } else {
             tr!("Nothing found")
         };
-        ui.vertical_centered(|ui| ui.label(txt(empty, 14.0, Weight::Regular, p.muted)));
+        crate::components::empty_line(ui, a, empty, None);
     }
 }
 
@@ -912,7 +892,7 @@ fn operation_row(ui: &mut Ui, a: &mut Assets, cx: &Ctx, act: &Activity, day: &mu
     day_heading(ui, &p, act.at, cx.now, day);
     let mut detail = text::row_detail(act, cx.now);
     // How a withdrawal or a request to us stands, and which identity of ours it
-    // came to (BUG-58).
+    // came to.
     for part in [
         text::activity_for(act),
         text::activity_status(act).map(str::to_owned),
@@ -921,7 +901,7 @@ fn operation_row(ui: &mut Ui, a: &mut Assets, cx: &Ctx, act: &Activity, day: &mu
     .flatten()
     {
         detail.push_str(" · ");
-        // In reading order: the row turns the whole line to visual order once (BUG-152).
+        // In reading order: the row turns the whole line to visual order once.
         detail.push_str(crate::i18n::t_in(crate::i18n::current(), &part).as_ref());
     }
     let row = tx_row_clickable(
@@ -988,7 +968,7 @@ fn filters_button(ui: &mut Ui, a: &mut Assets, on: usize, open: bool) -> egui::R
     let p = a.p;
     let label = filters_label(on);
     let font = sans(13.0, Weight::SemiBold);
-    // As high as the pills beside it (FEAT-0034 item 2).
+    // As high as the pills beside it (item 2).
     let size = egui::vec2(filters_width(ui, on), crate::components::PILL_HEIGHT);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
     let color = if open || on > 0 || resp.hovered() {
@@ -1083,7 +1063,7 @@ fn filter_panel(
         screen.left() + 8.0,
         (screen.right() - WIDTH - 8.0).max(screen.left() + 8.0),
     );
-    // BUG-249 (A5): never taller than the window. The sections scroll in what is left under
+    // (A5): never taller than the window. The sections scroll in what is left under
     // the button; «Reset» and «Done» stay under them. Too little left: the panel goes up.
     const MARGINS: f32 = 40.0; // the frame's 20 above and below
     const BOTTOM_ROW: f32 = 54.0; // «Reset», the count, «Done», and the space over them
@@ -1213,7 +1193,7 @@ fn panel_bottom(ui: &mut Ui, a: &mut Assets, h: &mut History, (shown, total): (u
         if button(ui, a, tr!("Reset"), ButtonKind::Ghost, None).clicked() {
             h.filters.reset();
         }
-        ui.label(txt(&shown_of(shown, total), 13.0, Weight::Regular, p.muted));
+        ui.label(muted_txt(&p, &shown_of(shown, total), 13.0));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked() {
                 h.open = false;
@@ -1230,7 +1210,7 @@ fn date_fields(ui: &mut Ui, a: &mut Assets, h: &mut History) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         for (word, from) in [(tr!("from"), true), (tr!("to"), false)] {
-            ui.label(txt(word, 13.0, Weight::Regular, p.muted));
+            ui.label(muted_txt(&p, word, 13.0));
             let typed = if from { &mut h.from } else { &mut h.to };
             egui::Frame::new()
                 .fill(p.raised)
@@ -1243,7 +1223,7 @@ fn date_fields(ui: &mut Ui, a: &mut Assets, h: &mut History) {
                         crate::rtl::text_edit(
                             ui,
                             egui::TextEdit::singleline(typed)
-                                .hint_text(txt("31.10.2026", 13.0, Weight::Regular, p.muted))
+                                .hint_text(muted_txt(&p, "31.10.2026", 13.0))
                                 .font(mono(13.0, Weight::Regular))
                                 .frame(egui::Frame::NONE)
                                 .desired_width(92.0),
@@ -1263,17 +1243,12 @@ fn date_fields(ui: &mut Ui, a: &mut Assets, h: &mut History) {
         h.filters.period = Period::Custom(from, to);
     }
     if wrong {
-        ui.label(txt(
-            tr!("A date as 31.10.2026"),
-            12.0,
-            Weight::Regular,
-            p.danger,
-        ));
+        ui.label(danger_txt(&p, tr!("A date as 31.10.2026"), 12.0));
     }
 }
 
 /// In the export question and under the export's answer, when the file holds fewer lines than
-/// there are operations (BUG-100).
+/// there are operations.
 pub const LEFT_OUT: &str = tr!(
     "Not every operation becomes a line of the file: those not final yet, the second half of a transfer between your own balances and those with no amount, an unknown fee or an unknown time are left out."
 );
@@ -1295,75 +1270,68 @@ fn export_question(
     filters: &Filters,
 ) -> Ask {
     let mut go = false;
-    let closed = crate::components::dialog_with_footer(
-        ui,
-        a,
+    let closed = crate::components::Dialog::titled(
         "history-export-filtered",
         "export-csv",
         tr!("Export CSV"),
         440.0,
-        |ui, a, part| {
-            let p = a.p;
-            if part == crate::components::Part::Footer {
-                // The footer (BUG-122): always in the window.
-                let mut close = false;
-                button_row(ui, |ui| {
-                    if button(ui, a, tr!("Export"), ButtonKind::Primary, None).clicked() {
-                        go = true;
-                    }
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                });
-                return close || go;
-            }
-            ui.label(txt(
-                tr!("Filters are on. What to export?"),
-                14.0,
-                Weight::Regular,
-                p.text,
-            ));
-            // In reading order: the card turns the whole line to visual order once (BUG-152).
-            let what = filters
-                .chips()
-                .into_iter()
-                .map(|c| {
-                    crate::i18n::t_in(crate::i18n::current(), &activity_filters::chip_label(c))
-                        .into_owned()
-                })
-                .collect::<Vec<_>>()
-                .join(" · ");
-            let only = format!(
-                tr!("Only the shown ones · {}"),
-                crate::format::count(shown_lines as u64)
-            );
-            if crate::components::option_card(ui, a, "check", &only, &what, only_shown).clicked() {
-                only_shown = true;
-            }
-            let all = format!(
-                tr!("The whole history · {}"),
-                crate::format::count(total_lines as u64)
-            );
-            if crate::components::option_card(ui, a, "activity", &all, "", !only_shown).clicked() {
-                only_shown = false;
-            }
-            // Rows and lines differ for the choice made: why, in plain words (BUG-100).
-            let (rows, lines) = if only_shown {
-                (shown, shown_lines)
-            } else {
-                (total, total_lines)
-            };
-            if lines != rows {
-                ui.add(crate::components::para(
-                    LEFT_OUT,
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
-            }
-            false
-        },
-    );
+    )
+    .show(ui, a, |ui, a, part| {
+        let p = a.p;
+        if part == crate::components::Part::Footer {
+            // The footer: always in the window.
+            let mut close = false;
+            button_row(ui, |ui| {
+                if button(ui, a, tr!("Export"), ButtonKind::Primary, None).clicked() {
+                    go = true;
+                }
+                if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
+                    close = true;
+                }
+            });
+            return close || go;
+        }
+        ui.label(txt(
+            tr!("Filters are on. What to export?"),
+            14.0,
+            Weight::Regular,
+            p.text,
+        ));
+        // In reading order: the card turns the whole line to visual order once.
+        let what = filters
+            .chips()
+            .into_iter()
+            .map(|c| {
+                crate::i18n::t_in(crate::i18n::current(), &activity_filters::chip_label(c))
+                    .into_owned()
+            })
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let only = format!(
+            tr!("Only the shown ones · {}"),
+            crate::format::count(shown_lines as u64)
+        );
+        if crate::components::option_card(ui, a, "check", &only, &what, only_shown).clicked() {
+            only_shown = true;
+        }
+        let all = format!(
+            tr!("The whole history · {}"),
+            crate::format::count(total_lines as u64)
+        );
+        if crate::components::option_card(ui, a, "activity", &all, "", !only_shown).clicked() {
+            only_shown = false;
+        }
+        // Rows and lines differ for the choice made: why, in plain words.
+        let (rows, lines) = if only_shown {
+            (shown, shown_lines)
+        } else {
+            (total, total_lines)
+        };
+        if lines != rows {
+            ui.add(crate::components::muted_para(&p, LEFT_OUT, 12.0));
+        }
+        false
+    });
     if go {
         Ask::Export(only_shown)
     } else if closed {

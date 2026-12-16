@@ -1,11 +1,11 @@
-//! TECH-busy-guard: «one change of the identity at a time» as a guard, not a hand-kept flag.
+//! «one change of the identity at a time» as a guard, not a hand-kept flag.
 //!
 //! [`BusyFlag::take`] raises the flag and hands back a [`BusyGuard`]; the flag goes down when
 //! the guard is dropped — the task's end, its panic, or the task dropped from outside. Before
 //! this the flag was lowered by hand in a dozen places, and a task that panicked left the
 //! identity busy until a restart, its screen never answered.
 //!
-//! The flag is one `Arc` for the core and its parked chain (BUG-210): «Add a wallet» → «Back»
+//! The flag is one `Arc` for the core and its parked chain: «Add a wallet» → «Back»
 //! keeps the same flag while a task started before it still runs.
 
 use std::sync::Arc;
@@ -25,7 +25,7 @@ impl BusyFlag {
         self.0.load(Ordering::SeqCst)
     }
 
-    /// Whether `self` and `other` are one flag (the core's and its parked chain's, BUG-210).
+    /// Whether `self` and `other` are one flag (the core's and its parked chain's).
     #[cfg(test)]
     pub(in crate::real) fn same_as(&self, other: &BusyFlag) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
@@ -64,7 +64,7 @@ mod tests {
         assert!(flag.take().is_some());
     }
 
-    /// AC-T1: a task that panics, and one dropped from outside, both let the identity go.
+    /// A task that panics, and one dropped from outside, both let the identity go.
     #[tokio::test]
     async fn a_task_that_panics_or_is_dropped_lets_the_identity_go() {
         let flag = BusyFlag::default();
@@ -89,7 +89,7 @@ mod tests {
         assert!(!flag.is_busy(), "free after the task is dropped");
     }
 
-    /// AC-T3: the identity's flag is raised and lowered only through [`BusyFlag::take`] and
+    /// The identity's flag is raised and lowered only through [`BusyFlag::take`] and
     /// [`BusyGuard`]: no store or swap on it by hand anywhere in the core's code or tests.
     #[test]
     fn the_identity_flag_is_only_lowered_by_its_guard() {

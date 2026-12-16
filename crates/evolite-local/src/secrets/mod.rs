@@ -5,3 +5,4 @@ pub mod backup;
 pub mod notes;
 pub mod security;
 pub mod vault;
+pub mod voting;

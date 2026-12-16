@@ -1,16 +1,16 @@
-//! FEAT-0020-resend on the screens (the analyst's R-1…R-11 in BUG-231): before the password of
+//! On the screens (the analyst's R-1…R-11 in): before the password of
 //! «Replace the DashPay pair», what the requests sent again will cost (R-1–R-3); on the keys
 //! screen, the batch running and what is still owed (R-5, R-6, R-8); and the window «Send
 //! requests again», for every contact owed one or for one from its card (R-8, R-9). No names
 //! in any of it but the contact's own card (AC-A6).
 
 use super::*;
-use crate::components::{Part, dialog_with_summary, error_notice};
+use crate::components::{Dialog, DialogFooter, Part, Pressed, error_notice, warning_notice};
 use crate::screens::txt;
 use evolite_api::{ContactState, Duffs, Resend, Spend, Wallet};
 
 /// «Send requests again»: for every contact owed one (`contact: None`) or for one. Its spend
-/// goes through [`SpendFlow`] (TECH-spend-flow): its password, sent once, its own answer only.
+/// goes through [`SpendFlow`]: its password, sent once, its own answer only.
 pub struct ResendWindow {
     pub(crate) contact: Option<String>,
     pub(crate) flow: crate::components::spend_flow::SpendFlow<()>,
@@ -69,13 +69,12 @@ pub(super) fn before_password(ui: &mut Ui, a: &mut Assets, w: &Wallet, change_fe
     let each = w.fees.contact_request;
     let ours = each.saturating_mul(n as Duffs);
     ui.add(
-        crate::components::para(
+        crate::components::muted_para(
+            &p,
             tr!(
                 "After the change, evolite will send new contact requests to your contacts, so they can pay you again."
             ),
             13.0,
-            Weight::Regular,
-            p.muted,
         )
         .line_height(18.0),
     );
@@ -118,11 +117,9 @@ pub(super) fn before_password(ui: &mut Ui, a: &mut Assets, w: &Wallet, change_fe
     }
     // R-3: the change is not refused for the requests.
     if let Some(k) = covered(w, change_fee, each, n) {
-        notice(
+        warning_notice(
             ui,
             a,
-            "warning",
-            p.accent,
             &format!(
                 tr!(
                     "There are credits for the key change and {} of {} requests. Send the rest after a top-up with “Send requests again” on the keys screen."
@@ -158,16 +155,14 @@ pub(super) fn on_keys(ui: &mut Ui, a: &mut Assets, w: &Wallet) -> bool {
         );
     }
     if !r.blocked.is_empty() {
-        notice(ui, a, "warning", p.danger, blocked_words());
+        error_notice(ui, a, blocked_words(), None);
     }
     if r.due.is_empty() {
         return false;
     }
-    notice(
+    warning_notice(
         ui,
         a,
-        "warning",
-        p.accent,
         &format!(
             tr!(
                 "Not every contact got a new request — {} left. Until it is sent, they cannot pay you."
@@ -229,78 +224,70 @@ pub(crate) fn window(
         Some(_) => tr!("Send the request again"),
         None => tr!("Send requests again"),
     };
-    let closed = dialog_with_summary(ui, a, "resend", "contacts", title, 440.0, |ui, a, part| {
-        let p = a.p;
-        // BUG-249: what is agreed to, pinned over the password: how many requests and their fee.
-        if part == Part::Summary {
-            ui.spacing_mut().item_spacing.y = 10.0;
-            ui.label(txt(
-                &format!(tr!("Contacts: {}"), m),
-                13.0,
-                Weight::Regular,
-                p.text,
-            ));
-            ui.label(txt(
-                &format!(tr!("Fee for the requests ≈ {}"), crate::format::amount(fee)),
-                13.0,
-                Weight::Regular,
-                p.text,
-            ));
-            // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
-            win.flow.password.summary_tick(ui, &p);
-            return false;
-        }
-        if part == Part::Footer {
-            let mut close = false;
-            win.flow.password.field(ui, &p, "resend-password", true);
-            if let Some(Err(e)) = win.flow.result().filter(|_| !win.flow.password.is_wrong()) {
-                error_notice(
-                    ui,
-                    a,
-                    &text::error_text(e),
-                    text::error_details(e).as_deref(),
-                );
+    let closed = Dialog::titled("resend", "contacts", title, 440.0)
+        .summary()
+        .show(ui, a, |ui, a, part| {
+            let p = a.p;
+            // What is agreed to, pinned over the password: how many requests and their fee.
+            if part == Part::Summary {
+                ui.spacing_mut().item_spacing.y = 10.0;
+                ui.label(txt(
+                    &format!(tr!("Contacts: {}"), m),
+                    13.0,
+                    Weight::Regular,
+                    p.text,
+                ));
+                ui.label(txt(
+                    &format!(tr!("Fee for the requests ≈ {}"), crate::format::amount(fee)),
+                    13.0,
+                    Weight::Regular,
+                    p.text,
+                ));
+                // FR-7: the large-spend tick with what it agrees to.
+                win.flow.password.summary_tick(ui, &p);
+                return false;
             }
-            let ready = m > 0 && win.flow.password.ready(true) && win.flow.can_act();
-            let mut go = false;
-            button_row(ui, |ui| {
-                if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
+            if part == Part::Footer {
+                let mut close = false;
+                win.flow.password.field(ui, &p, "resend-password", true);
+                if let Some(Err(e)) = win.flow.result().filter(|_| !win.flow.password.is_wrong()) {
+                    error_notice(
+                        ui,
+                        a,
+                        &text::error_text(e),
+                        text::error_details(e).as_deref(),
+                    );
+                }
+                let ready = m > 0 && win.flow.password.ready(true) && win.flow.can_act();
+                let pressed = DialogFooter::new(tr!("Cancel"), tr!("Sign and send"))
+                    .ready(ready)
+                    .show(ui, a);
+                if pressed == Pressed::Cancel {
                     close = true;
                 }
-                go = crate::components::button_enabled(
+                let go = pressed == Pressed::Action;
+                if go {
+                    let op = Spend::ResendRequests {
+                        identity: identity.to_owned(),
+                        contact: win.contact.clone(),
+                    };
+                    // Sent once: a second press while it waits sends nothing.
+                    if let Some(command) = win.flow.command(op, true, ()) {
+                        cx.send(command);
+                    }
+                }
+                return close;
+            }
+            ui.spacing_mut().item_spacing.y = 10.0;
+            if let Some(k) = covered(&w, 0, each, m) {
+                warning_notice(
                     ui,
                     a,
-                    tr!("Sign and send"),
-                    ButtonKind::Primary,
-                    None,
-                    ready,
-                )
-                .clicked();
-            });
-            if go {
-                let op = Spend::ResendRequests {
-                    identity: identity.to_owned(),
-                    contact: win.contact.clone(),
-                };
-                // Sent once: a second press while it waits sends nothing.
-                if let Some(command) = win.flow.command(op, true, ()) {
-                    cx.send(command);
-                }
+                    &format!(tr!("There are credits for {} of {} requests."), k, m),
+                );
             }
-            return close;
-        }
-        ui.spacing_mut().item_spacing.y = 10.0;
-        if let Some(k) = covered(&w, 0, each, m) {
-            notice(
-                ui,
-                a,
-                "warning",
-                p.accent,
-                &format!(tr!("There are credits for {} of {} requests."), k, m),
-            );
-        }
-        false
-    });
+            false
+        });
     if closed {
         *slot = None;
     }

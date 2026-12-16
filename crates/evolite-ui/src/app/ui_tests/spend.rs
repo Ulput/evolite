@@ -1,4 +1,4 @@
-//! BUG-42 (R-27 AC-T4): the last step of every spend has the "Wallet password" field when the
+//! (R-27 AC-T4): the last step of every spend has the "Wallet password" field when the
 //! wallet asks for it for every send, and none when it does not.
 
 use super::*;
@@ -92,7 +92,7 @@ fn every_spend_asks_for_the_password_only_when_the_wallet_wants_it() {
 #[test]
 fn a_wrong_password_says_which_operation_did_not_happen() {
     let (_turn, mut kit) = last_step("add-name", None, true);
-    // The field has no name yet (BUG-41): the only password field of the step.
+    // The field has no name yet: the only password field of the step.
     kit.query_all_by_role(Role::PasswordInput)
         .next()
         .expect("the password field")
@@ -142,7 +142,7 @@ fn sign_with(kit: &mut Kit, password: &str) {
 
 const WRONG_SAID: &str = "Wrong password — the payment is not signed.";
 
-/// BUG-92: from any source a wrong password is answered in the last look, at its field: the
+/// From any source a wrong password is answered in the last look, at its field: the
 /// dialog does not close, nothing went into the form's result, and the amount is still there.
 /// Before the fix the dialog closed and the line stood below the window's edge.
 #[test]
@@ -176,7 +176,7 @@ fn a_wrong_password_stays_in_the_last_look_with_the_error_at_the_field() {
     }
 }
 
-/// BUG-92: the password is corrected in place, the line goes as it changes, and the right one
+/// The password is corrected in place, the line goes as it changes, and the right one
 /// closes the dialog; the demo refuses the payment then, on the form.
 #[test]
 fn a_corrected_password_goes_on_from_the_same_dialog() {
@@ -211,7 +211,7 @@ fn a_corrected_password_goes_on_from_the_same_dialog() {
     );
 }
 
-/// BUG-92: while the core has not answered the dialog says so and offers neither signing again
+/// While the core has not answered the dialog says so and offers neither signing again
 /// nor «Cancel»; a slow answer does not hold it for ever.
 #[test]
 fn the_last_look_waits_for_the_answer_and_not_for_ever() {
@@ -238,7 +238,7 @@ fn the_last_look_waits_for_the_answer_and_not_for_ever() {
     assert!(send.password.is_empty(), "the password wiped");
 }
 
-/// BUG-92: with the dialog closed, a refusal is brought into view: in a low window the line
+/// With the dialog closed, a refusal is brought into view: in a low window the line
 /// under the buttons is inside it. Before the fix it stood past the bottom edge.
 #[test]
 fn a_refused_payment_comes_into_view_on_the_form() {
@@ -268,7 +268,7 @@ fn a_refused_payment_comes_into_view_on_the_form() {
     assert!(line.bottom() <= 480.0, "{line:?} past the window");
 }
 
-/// R-10 r1 must 2: every payment signed gets the next number, and the core's answer says it back.
+/// R-10: every payment signed gets the next number, and the core's answer says it back.
 #[test]
 fn each_payment_signed_has_its_own_number() {
     let (_turn, mut kit) = demo_app("send-confirm", "en");
@@ -281,8 +281,8 @@ fn each_payment_signed_has_its_own_number() {
     });
 }
 
-/// BUG-92 r1, must 1: with an earlier payment
-/// still unanswered the dialog does not wait: it closes at once, as before BUG-92, and that
+/// With an earlier payment
+/// still unanswered the dialog does not wait: it closes at once, as before, and that
 /// payment's «wrong password», arriving now, goes to the form. Waiting would have left «not
 /// signed» and «Sign and send» on screen with this payment already queued: a double send.
 #[test]
@@ -336,7 +336,7 @@ fn with_the_payment_in_history(kit: &mut Kit) {
     );
 }
 
-/// BUG-92 r1, should 1: a real repeat is warned of in the last look; the payment being signed,
+/// A real repeat is warned of in the last look; the payment being signed,
 /// whose own «Sending» row is already in the history, is not a repeat of itself.
 #[test]
 fn the_last_look_does_not_call_its_own_payment_a_repeat() {
@@ -354,7 +354,7 @@ fn can_check_and_send(kit: &Kit) -> bool {
     !button(kit, "Check and send").accesskit_node().is_disabled()
 }
 
-/// BUG-92 r2, must 2: payment A unanswered, B signed and queued behind it, then A's «wrong
+/// Payment A unanswered, B signed and queued behind it, then A's «wrong
 /// password». The form must not offer to send again —
 /// no amount back, «Check and send» off — and A's refusal is still said, in sight. With «Max»
 /// too, which would fill the amount again.
@@ -414,7 +414,7 @@ fn at_wrong_tries(kit: &mut Kit, wrong: u32, said: &str) {
     );
 }
 
-/// FEAT-0004: the payment's last look warns after the 3rd and 4th wrong password, as the unlock
+/// The payment's last look warns after the 3rd and 4th wrong password, as the unlock
 /// screen does — the count is the wallet's. Mutant: no `tries_lines` under its field.
 #[test]
 fn the_payments_password_warns_before_the_pause() {
@@ -425,7 +425,7 @@ fn the_payments_password_warns_before_the_pause() {
     at_wrong_tries(&mut kit, 4, "1 attempt left before a pause.");
 }
 
-/// FEAT-0004: a spend's own password window (an identity's top-up) warns the same way; none
+/// A spend's own password window (an identity's top-up) warns the same way; none
 /// when no password is asked. Mutant: no `tries_lines_plain` in `SpendPassword::field`.
 #[test]
 fn a_spends_password_window_warns_before_the_pause() {

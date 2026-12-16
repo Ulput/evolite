@@ -11,6 +11,8 @@ members = [
     "crates/evolite-core",
     "crates/evolite-render",
     "crates/evolite-ui",
+    "crates/evolite-ui-kit",
+    "crates/evolite-setup",
 ]
 # rust-dashcore v0.46.1: evolite's copies of dash-spv and key-wallet-manager, their own workspace, read through [patch] below (PV15).
 exclude = ["vendor/rust-dashcore"]
@@ -95,6 +97,10 @@ debug = "line-tables-only"
 # stack and there are dozens per build dir; a failing test still prints its message and file:line.
 [profile.test]
 debug = false
+
+# The worker and its in-process tests both exercise the real five-second image budget.
+[profile.test.package.evolite-render]
+opt-level = 3
 
 [profile.dev.package."*"]
 debug = false

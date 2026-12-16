@@ -12,19 +12,34 @@ use key_wallet::wallet::managed_wallet_info::fee::{FeeRate, estimate_tx_size};
 
 use super::sync::SyncStatus;
 
+/// BIP44 account zero's first external address.
+pub fn first_receive_address(
+    wallet: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
+) -> Option<Address> {
+    use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
+    use key_wallet::managed_account::managed_account_type::ManagedAccountType;
+    let account = wallet.accounts.standard_bip44_accounts.get(&0)?;
+    match account.managed_account_type() {
+        ManagedAccountType::Standard {
+            external_addresses, ..
+        } => external_addresses.address_at_index(0),
+        _ => None,
+    }
+}
+
 /// The wallet's coins are known: headers at the tip and, for an open wallet, its filters too —
 /// once done up to the headers' tip in this run ([`SyncStatus::filters_at_tip`]), not only
-/// "done", which dash-spv says right after a start against the last run's height (BUG-77 r1
+/// "done", which dash-spv says right after a start against the last run's height (
 /// must), and not below that height since. Once latched, dash-spv's "done" is not asked again:
 /// it puts the filters back to syncing for a moment on each new block, and the balance dimmed
-/// at every block (BUG-77 r2 should 1). The latch goes when the headers are not done (all peers
+/// at every block. The latch goes when the headers are not done (all peers
 /// lost) and on a rewind ([`SyncStatus::latch_filters_at_tip`]).
 /// Until the first filter report after a restart there is none, and that is "not yet".
 pub fn coins_known(s: &SyncStatus, wallet: bool) -> bool {
     s.headers.is_some_and(|h| h.done)
         && (!wallet
             || match s.wallet_synced {
-                // BUG-162: the wallet's own sync, not the client's filters — those may have
+                // The wallet's own sync, not the client's filters — those may have
                 // reached the tip for nobody before the wallet joined.
                 Some(at) => s.wallet_at_tip.is_some_and(|tip| at >= tip),
                 // Before the core's first note of it: the filters' latch (reset when a wallet
@@ -38,7 +53,7 @@ pub fn coins_known(s: &SyncStatus, wallet: bool) -> bool {
 /// A wallet's balance counted between two reads of the sync status is checked only when its
 /// coins were known at both: `before` is read before the coins are counted, `after` once they
 /// are. A count made while a rewound pass was below the tip and checked only once the pass had
-/// reached it showed 4,82 as checked for a moment (live, BUG-77 workarounds).
+/// reached it showed 4,82 as checked for a moment (live, workarounds).
 pub fn count_checked(counted: bool, before: &SyncStatus, after: &SyncStatus) -> bool {
     counted && coins_known(before, true) && coins_known(after, true)
 }
@@ -50,7 +65,7 @@ pub fn sync_info(s: &SyncStatus, wallet: bool) -> SyncInfo {
     let tip = headers.map_or(0, |h| h.target);
     // The part of `from..to` done at `at`: the work of this run, not the height. A warm folder
     // is near the tip from the start, and height / tip said «100 %» while there were hundreds
-    // of blocks to go (BUG-60). Nothing between the two: nothing to count.
+    // of blocks to go. Nothing between the two: nothing to count.
     let span = |from: u32, at: u32, to: u32| {
         (to > from).then(|| at.saturating_sub(from) as f32 / (to - from) as f32)
     };
@@ -69,7 +84,6 @@ pub fn sync_info(s: &SyncStatus, wallet: bool) -> SyncInfo {
             ),
         ),
         // The list height moves only when the lists are done: no count, only the step
-        // (BUG-61).
         (_, Some(m), _) if !m.done => (
             if s.lists_answered {
                 SyncStage::Quorums
@@ -81,13 +95,13 @@ pub fn sync_info(s: &SyncStatus, wallet: bool) -> SyncInfo {
         // A third each for the filter headers, the filters downloaded and the batches done:
         // the done height alone stood at 28 % for minutes while a restored wallet's blocks
         // came, then jumped to the end.
-        // Done only at the headers' tip (BUG-77 r2): what dash-spv calls done right after a start
+        // Done only at the headers' tip: what dash-spv calls done right after a start
         // is the last run's height, and the coins are not known yet.
         (_, _, Some(f)) if wallet && !coins_known(s, true) => {
             // No start known yet (the first report of a new or restored wallet): no count.
             let from = s.filters_from.map(|from| from.min(f.height));
             let stored = s.filters_stored.max(f.height);
-            // The last part is the wallet's own pass when known (BUG-162), not the client's.
+            // The last part is the wallet's own pass when known, not the client's.
             let done = s.wallet_synced.unwrap_or(f.height);
             let parts = [s.filter_headers.max(stored), stored, done];
             (
@@ -201,7 +215,7 @@ pub fn name_contact_payments(
         let ActivityKind::Sent { to } = &mut a.kind else {
             continue;
         };
-        // FEAT-0056 (А-3): each recipient of a payment to several, by its own address.
+        // (А-3): each recipient of a payment to several, by its own address.
         if let Some(detail) = a.detail.as_deref_mut() {
             for r in &mut detail.sent_to {
                 if let Some((_, friend)) = keys.get(r.address.as_str()) {
@@ -216,7 +230,7 @@ pub fn name_contact_payments(
     }
 }
 
-/// FEAT-0056: the addresses a payment out went to — every recipient of one to several, else its
+/// The addresses a payment out went to — every recipient of one to several, else its
 /// one address.
 pub fn paid_addresses(a: &Activity) -> Vec<&str> {
     match a.detail.as_deref().filter(|d| !d.sent_to.is_empty()) {
@@ -225,9 +239,9 @@ pub fn paid_addresses(a: &Activity) -> Vec<&str> {
     }
 }
 
-/// FEAT-0057 П5 (R-5.2): what was paid each way with each of `me`'s established contacts, from
-/// FEAT-0056's seam: a Sent line's outputs to others, each its address and amount.
-/// - Every recipient the transaction names (FEAT-0056, `Detail.sent_to`; BUG-322: a payment to
+/// П5 (R-5.2): what was paid each way with each of `me`'s established contacts, from
+/// 'S seam: a Sent line's outputs to others, each its address and amount.
+/// Every recipient the transaction names (`Detail.sent_to`;: a payment to
 ///   one too): its own output's amount, exact — the fee is not in any output, so a fee not
 ///   known changes none of them.
 /// - A line without them (a demo's, an older one): the line's address, its amount less the
@@ -268,11 +282,11 @@ pub fn sent_outputs(a: &Activity) -> Vec<SentOutput> {
 
 /// Payments with each of `me`'s established contacts as the history shows them (after
 /// [`name_contact_payments`]): a wallet restored from its phrase has none on record in
-/// platform-wallet, the chain has them. BUG-196: by the pair — the history and the keys are the
+/// platform-wallet, the chain has them: by the pair — the history and the keys are the
 /// whole wallet's, and its identities may share a contact; one's payments are not another's.
 /// Out: a line to an address of the contact's key (`keys`), what its output there carried. In: a
 /// line to our account for that contact (`receipts`, [`own_contact_receipts`]), its amount.
-/// BUG-322: one pass — the payments' count and the last of them are these same lines, both ways
+/// One pass — the payments' count and the last of them are these same lines, both ways
 /// (it was the payments out alone, counted apart).
 pub fn total_contact_payments(
     history: &[Activity],
@@ -344,7 +358,7 @@ pub fn settle(history: &mut [Activity], chainlocked: Option<u32>) {
     for a in history {
         if a.proof == Proof::InBlock && a.block.is_some_and(|b| b <= locked) {
             a.proof = Proof::ChainLock;
-            // The card says it in words too (FEAT-0005): the block it is in.
+            // The card says it in words too: the block it is in.
             if let Some(detail) = a.detail.as_deref_mut() {
                 detail.confirm = confirm(a.proof, a.block);
             }
@@ -405,13 +419,13 @@ fn kind_of(
 /// What a transaction did to the wallet, each input and each output once: our outputs (received,
 /// change) less the coins of ours it spent, by their index in the transaction. platform-wallet
 /// folds a transaction's records from every account it touches and adds up their nets; a coin
-/// two accounts hold (a contact's coin also in account 0, BUG-77 U1) was then subtracted twice —
-/// a transfer to an own address showed −0,05153778 for a fee of 0,00003778 (BUG-85). The
+/// two accounts hold (a contact's coin also in account 0, U1) was then subtracted twice —
+/// a transfer to an own address showed −0,05153778 for a fee of 0,00003778. The
 /// details are already one per index (the fold keeps the first); key-wallet's own net is this
 /// same sum per account (`recompute_net_and_direction`). A payment in is counted by its details
 /// too: one transaction paying two of our accounts has both outputs in them (this run's records
 /// as one, [`one_per_transaction`]), and an output two accounts hold would be added twice by the
-/// fold (BUG-85 r1 should 1). A record keeps its own net only with no details at all, and an
+/// fold. A record keeps its own net only with no details at all, and an
 /// asset lock with no input of ours: its details there are of the lock's payload.
 pub fn net_once(record: &TransactionRecord) -> i64 {
     use std::collections::BTreeMap;
@@ -438,12 +452,12 @@ pub fn net_once(record: &TransactionRecord) -> i64 {
 /// This run's records (one per account a transaction touches) as one per transaction, each
 /// group folded with [`merge_slices`] in the order given. Picking one account's record left a
 /// transfer to an own address that spent a contact's coin as the contact account's view: the
-/// coin out, nothing back (BUG-85).
+/// coin out, nothing back.
 pub fn one_per_transaction<'a>(
     records: impl IntoIterator<Item = &'a TransactionRecord>,
 ) -> Vec<TransactionRecord> {
     let mut merged: Vec<TransactionRecord> = Vec::new();
-    // BUG-239: a contact's watch account (the addresses we pay them at) sees the contact's
+    // A contact's watch account (the addresses we pay them at) sees the contact's
     // coins as received and the contact's spends as its inputs: never ours. platform-wallet
     // leaves these slices out of the store; this run's records leave them out too.
     for r in records.into_iter().filter(|r| !is_contact_watch(r)) {
@@ -465,7 +479,7 @@ fn finality(context: &TransactionContext) -> u8 {
     }
 }
 
-/// Two accounts' records of one transaction as one (BUG-237: the store keeps one row per
+/// Two accounts' records of one transaction as one (: the store keeps one row per
 /// transaction, and a later account's slice wrote over the others' — a DashPay rescan's left a
 /// payment without its change). The same rule for the store's write and the screen's merge.
 ///
@@ -525,7 +539,7 @@ pub fn merge_slices(first: &TransactionRecord, second: &TransactionRecord) -> Tr
     merged
 }
 
-/// BUG-239: the record of a contact's watch account (`DashpayExternalAccount`, the addresses
+/// The record of a contact's watch account (`DashpayExternalAccount`, the addresses
 /// we pay a contact at): its «received» and its inputs are the contact's, not the wallet's.
 pub fn is_contact_watch(record: &TransactionRecord) -> bool {
     matches!(
@@ -564,7 +578,7 @@ fn settle_record(record: &mut TransactionRecord) {
     }
 }
 
-/// A stored record's outputs to an address of this wallet as ours (BUG-86). The store keeps one
+/// A stored record's outputs to an address of this wallet as ours. The store keeps one
 /// row per transaction and the last write wins: a transfer of «All» to an own address of
 /// account 0 that also spent contact coins was kept as the contact account's slice alone —
 /// its coins in, the output `Sent`, because that account does not know account 0's address
@@ -597,7 +611,7 @@ pub fn own_outputs(
 }
 
 /// The index of each asset unlock among `records`, by txid: what Platform wrote into the
-/// withdrawal it pays (FEAT-0005 АРХ-2).
+/// withdrawal it pays (АРХ-2).
 pub fn asset_unlocks(records: &[TransactionRecord]) -> std::collections::HashMap<String, u64> {
     records
         .iter()
@@ -606,7 +620,7 @@ pub fn asset_unlocks(records: &[TransactionRecord]) -> std::collections::HashMap
         .collect()
 }
 
-fn unlock_index(tx: &key_wallet::dashcore::Transaction) -> Option<u64> {
+pub(crate) fn unlock_index(tx: &key_wallet::dashcore::Transaction) -> Option<u64> {
     use key_wallet::dashcore::blockdata::transaction::special_transaction::TransactionPayload;
     match &tx.special_transaction_payload {
         Some(TransactionPayload::AssetUnlockPayloadType(p)) => Some(p.base.index),
@@ -623,7 +637,7 @@ pub fn activity(record: &TransactionRecord, seen: Timestamp, instant_verified: b
         .find(|o| o.role == OutputRole::Sent)
         .and_then(|o| o.address.as_ref())
         .map(|a| a.to_string());
-    // Our own receiving address the payment came to, and what came there. FEAT-0049 r1: a
+    // Our own receiving address the payment came to, and what came there: a
     // withdrawal evolite asked for comes to an address of the change chain, which key-wallet
     // calls change: an asset unlock names that one.
     let received = record
@@ -643,9 +657,9 @@ pub fn activity(record: &TransactionRecord, seen: Timestamp, instant_verified: b
         .and_then(|o| Some((o.address.as_ref()?.to_string(), o.value)));
     let (mut kind, chain) = kind_of(record.direction, record.transaction_type, sent_to.clone());
     // Paid out: the payee's address; received — from someone else or from one of our own
-    // addresses (BUG-33) — our own address it came to: "Receive" lists them.
+    // addresses — our own address it came to: "Receive" lists them.
     let address = match &mut kind {
-        // BUG-329: a payment to several of our own addresses moved what came to each of them;
+        // A payment to several of our own addresses moved what came to each of them;
         // the line names the first.
         ActivityKind::SelfTransfer { moved } => received.map(|(address, value)| {
             let to_ours: u64 = record
@@ -672,7 +686,7 @@ pub fn activity(record: &TransactionRecord, seen: Timestamp, instant_verified: b
     let proof = proof(&record.context, instant_verified);
     let block = record.context.block_info().map(|b| b.height());
     let mut detail = detail_of(record, &kind, proof, block);
-    // FEAT-0056 (А-3): a payment to several names them all, from the transaction alone.
+    // (А-3): a payment to several names them all, from the transaction alone.
     let sent: Vec<evolite_api::SentTo> = record
         .output_details
         .iter()
@@ -685,7 +699,7 @@ pub fn activity(record: &TransactionRecord, seen: Timestamp, instant_verified: b
             })
         })
         .collect();
-    // BUG-322: a payment to one too — what it got, exact even when the fee is not known.
+    // A payment to one too — what it got, exact even when the fee is not known.
     detail.sent_to = sent;
     Activity {
         key: format!("core:{txid}"),
@@ -714,6 +728,62 @@ pub fn activity(record: &TransactionRecord, seen: Timestamp, instant_verified: b
     }
 }
 
+/// How many blocks a block's reward waits before it can be spent.
+const REWARD_MATURITY: u32 = 100;
+
+/// How many more blocks until a reward in the block at `height` can be spent, the chain being
+/// at `tip`: `None` once it can — the same moment a payment may take the coin.
+pub fn matures_in(height: u32, tip: u32) -> Option<u32> {
+    let left = height.saturating_add(REWARD_MATURITY).saturating_sub(tip);
+    (left > 0).then_some(left)
+}
+
+/// The payout addresses of the wallet's own masternodes, each with its node (`pro_tx`); an
+/// address two nodes are paid to names neither.
+pub fn reward_addresses<'a>(
+    nodes: impl IntoIterator<Item = &'a evolite_api::Masternode>,
+) -> std::collections::HashMap<String, Option<String>> {
+    let mut found = std::collections::HashMap::new();
+    for node in nodes.into_iter().filter(|n| !n.voting_only) {
+        if let Some(address) = &node.payout {
+            found
+                .entry(address.clone())
+                .and_modify(|shared| *shared = None)
+                .or_insert_with(|| Some(node.pro_tx.clone()));
+        }
+    }
+    found
+}
+
+/// A block's reward that came to a payout address of one of the wallet's masternodes
+/// (`payouts`, [`reward_addresses`]) is «Masternode reward», with how long it still matures
+/// (`tip`: the chain's height). Any other line keeps what [`activity`] made of it.
+pub fn mark_reward(
+    act: &mut Activity,
+    record: &TransactionRecord,
+    payouts: &std::collections::HashMap<String, Option<String>>,
+    tip: u32,
+) {
+    if !record.transaction.is_coin_base() {
+        return;
+    }
+    let paid = record
+        .output_details
+        .iter()
+        .filter(|o| o.role == OutputRole::Received)
+        .filter_map(|o| Some(o.address.as_ref()?.to_string()))
+        .find_map(|address| payouts.get(&address).map(|node| (address, node.clone())));
+    let (Some((address, pro_tx)), Some(height)) = (paid, act.block) else {
+        return;
+    };
+    act.kind = ActivityKind::MasternodeReward {
+        pro_tx,
+        matures_in: matures_in(height, tip),
+    };
+    act.address = Some(address);
+    (act.layers, act.flow) = crate::layers::of(&act.kind, act.chain);
+}
+
 /// The addresses of the wallet's CoinJoin accounts, which [`mark_mixing`] tells mixing lines by.
 pub fn coinjoin_addresses(
     info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
@@ -727,7 +797,7 @@ pub fn coinjoin_addresses(
         .collect()
 }
 
-/// A Core line of the history as FEAT-0030 A3 shows it, from the record's own details
+/// A Core line of the history as A3 shows it, from the record's own details
 /// (`coinjoin`: the wallet's CoinJoin addresses, [`coinjoin_addresses`]):
 /// - a mixing round ([`evolite_coinjoin::mixing_shape`]; key-wallet's own mark needs 3
 ///   participants) — «Mixing (CoinJoin)», its fee what left the wallet (none as a rule);
@@ -748,7 +818,7 @@ pub fn mark_mixing(
         return;
     }
     let on_coinjoin = |a: Option<&Address>| a.is_some_and(|a| coinjoin.contains(a));
-    // FEAT-0053 R-1: the line's own address, which «Earlier addresses» lists, is a CoinJoin
+    // R-1: the line's own address, which «Earlier addresses» lists, is a CoinJoin
     // one — by the transaction's outputs, any type of it.
     if let Some(at) = act.address.as_deref() {
         let on = record.output_details.iter().any(|o| {
@@ -823,8 +893,8 @@ pub fn mark_mixing(
     }
 }
 
-/// What proved a Core operation, in the card's words (FEAT-0005 AC-T3): an InstantLock only as
-/// [`proof`] gives it — verified (BUG-26); a ChainLock with its block. Nothing for the mempool or
+/// What proved a Core operation, in the card's words (AC-T3): an InstantLock only as
+/// [`proof`] gives it — verified; a ChainLock with its block. Nothing for the mempool or
 /// a block not locked yet: the chip says that.
 pub fn confirm(proof: Proof, block: Option<u32>) -> Option<Confirm> {
     match proof {
@@ -836,7 +906,7 @@ pub fn confirm(proof: Proof, block: Option<u32>) -> Option<Confirm> {
 
 /// R-5 (the architect, answer 3): a payment of this wallet that can be broadcast again — a
 /// standard transaction going out or between own addresses, not in a block yet. Not an asset
-/// lock or unlock, not a mixing round, not one coming in, not one confirmed (batch 63: the card
+/// lock or unlock, not a mixing round, not one coming in, not one confirmed (: the card
 /// would offer it).
 pub fn resendable(record: &TransactionRecord) -> bool {
     record.transaction_type == TransactionType::Standard
@@ -855,7 +925,7 @@ pub fn confirmed(record: &TransactionRecord) -> bool {
     )
 }
 
-/// The card's own addresses of a Core transaction (FEAT-0005 АРХ-3): ours it spent, one per
+/// The card's own addresses of a Core transaction (АРХ-3): ours it spent, one per
 /// input, and ours that got coins — `Received` only, change is not shown (designer-16). From the
 /// record's details, which [`one_per_transaction`] and [`attribute_late_inputs`] made whole over
 /// the accounts. Incomplete where the kind needs what the record lacks: a transfer between own
@@ -902,7 +972,7 @@ fn detail_of(
 /// the wallet's own outputs in the other records; a record that spends one of them gets the
 /// input, the outputs it did not list — by `is_ours`, the same rule as [`own_outputs`]: ours
 /// (`Received`, `Change`) or paid out (`Sent`) — and its net, direction and fee again (the
-/// same rules as key-wallet's). BUG-232 (QA batch 31, qa-f31): a payment between own
+/// same rules as key-wallet's). (qa-f31): a payment between own
 /// identities kept in the store as the contact account's slice lists only the contact's
 /// output; its change, unlisted, was taken as paid out («Отправлено ydp4… −0,1452581»).
 pub fn attribute_late_inputs(
@@ -914,7 +984,7 @@ pub fn attribute_late_inputs(
     use std::collections::HashMap;
 
     // The outputs of ours the inputs are matched against: those a record lists as ours, and
-    // (BUG-232, QA batch 36: qa-f31's tx2 spends tx1's change, unlisted in tx1's stored slice)
+    // (: qa-f31's tx2 spends tx1's change, unlisted in tx1's stored slice)
     // those it does not list that `is_ours` knows — the same rule as for the outputs below.
     let mut ours: HashMap<OutPoint, (u64, Address)> = HashMap::new();
     for r in records.iter() {
@@ -923,7 +993,7 @@ pub fn attribute_late_inputs(
             let listed = r.output_details.iter().find(|d| d.index == index);
             // Listed as ours, or else by the same rule as the outputs (`is_ours`, by address):
             // unlisted, or listed as paid out by an account that does not know the address.
-            // A contact's watch account lists the contact's coins as received (BUG-239): its
+            // A contact's watch account lists the contact's coins as received: its
             // roles are not the wallet's; only `is_ours` says.
             let address = match listed {
                 Some(d)
@@ -1017,7 +1087,7 @@ pub fn fee_rate() -> FeeRate {
 
 /// "Fee, at most" of a transfer of credits. Platform meters these writes and nothing gives their
 /// cost in advance; its protocol minimum (100 duffs) is no bound. Seen on testnet: to an identity
-/// 2 901 duffs (manual pass 16), to a Platform address about 3 400 (live run of 2026-11-08) and
+/// 2 901 duffs (manual), to a Platform address about 3 400 (live run of 2026-11-08) and
 /// 9 900 (the skill `platform-wallet`). These are our margin over that, not a limit of the protocol.
 const CREDIT_TRANSFER: Duffs = 5_000;
 const CREDIT_TRANSFER_TO_ADDRESS: Duffs = 20_000;
@@ -1025,26 +1095,26 @@ const CREDIT_TRANSFER_TO_ADDRESS: Duffs = 20_000;
 /// not bring it down, few enough that one fee misread from a stale balance does not stay for good.
 const RECENT_TRANSFERS: usize = 8;
 
-/// How many of the last metered writes of a kind its estimate looks at (BUG-197).
+/// How many of the last metered writes of a kind its estimate looks at.
 const RECENT_WRITES: usize = 5;
 
-/// What the network wants on the identity before it writes a contact request (BUG-107): Platform
+/// What the network wants on the identity before it writes a contact request: Platform
 /// compares the balance with an estimate (`validate_fees_of_event`, a dry run at worst-case tree
-/// costs), not with the fee, and then takes less. Manual pass 16 was refused at 126 042 duffs and
+/// costs), not with the fee, and then takes less. Manual was refused at 126 042 duffs and
 /// accepted at 226 042; where between is not known, this is above the accepted one.
 const CONTACT_REQUEST_BALANCE: Duffs = 230_000;
 
 /// A contact request on testnet, 2026-11-05: 0.00102028 DASH (manual run M-7), rounded up.
 const CONTACT_REQUEST: Duffs = 105_000;
-/// A DashPay profile's first write on testnet, 2026-11-15: 0.0004685 DASH (QA pass 24, C4), with
-/// about a third on top (BUG-171 P3). It was priced as a contact request, 0.00105: more than twice.
+/// A DashPay profile's first write on testnet, 2026-11-15: 0.0004685 DASH (C4), with
+/// about a third on top (P3). It was priced as a contact request, 0.00105: more than twice.
 const PROFILE: Duffs = 62_000;
 /// A regular DPNS name on testnet, 2026-11-05: 0.00057979 DASH (evolite-test-data), rounded up.
 /// What a *later* name costs: a first name on an identity measured about 77 200 and the form
-/// shows [`Fees::name_price`] (BUG-97). What it needs up front is not this: see
+/// shows [`Fees::name_price`]. What it needs up front is not this: see
 /// [`Fees::name_credits_needed`].
 const NAME_REGULAR: Duffs = 65_000;
-/// What goes on top for an identity with its six keys (BUG-93). The firm number is the live
+/// What goes on top for an identity with its six keys. The firm number is the live
 /// 222 937 duffs of a creation and a first name together (2026-11-08); the creation alone is
 /// inferred, and is between about 147 000 (Platform's fixtures per key) and 165 000 (the total
 /// less a name's 57 979). Platform's processing fee depends on the state of its trees, so this
@@ -1053,10 +1123,10 @@ const NAME_REGULAR: Duffs = 65_000;
 const IDENTITY_CREATE: Duffs = 175_000;
 
 /// What an identity's asset lock holds and takes from Core (`create_identity`): the amount
-/// asked for and the fees on top of it, with a margin (BUG-93), so the amount reaches the
+/// asked for and the fees on top of it, with a margin, so the amount reaches the
 /// identity whole and what the margin leaves stays as credits — or `None` below
 /// [`Fees::identity_amount_least`]: the lock would be refused, or the name short of credits
-/// with the DASH already locked. Without a name (`named` false, FEAT-0014 R-7) nothing is paid
+/// with the DASH already locked. Without a name (`named` false, R-7) nothing is paid
 /// for one.
 pub fn identity_lock(top_up: u64, fees: &Fees, named: bool) -> Option<u64> {
     let amount = Duffs::try_from(top_up).unwrap_or(Duffs::MAX);
@@ -1065,9 +1135,9 @@ pub fn identity_lock(top_up: u64, fees: &Fees, named: bool) -> Option<u64> {
 }
 
 /// What a top-up's asset lock holds (`top_up_identity`): the amount asked for and Platform's fee
-/// on top of it (BUG-93), so the amount reaches the identity whole — or `None` below
+/// on top of it, so the amount reaches the identity whole — or `None` below
 /// [`Fees::top_up_amount_least`]: Platform would refuse the lock, its DASH would stay in it and
-/// every next top-up would wait for it (review must 1).
+/// every next top-up would wait for it (review).
 pub fn top_up_lock(amount: u64, fees: &Fees) -> Option<u64> {
     let enough = Duffs::try_from(amount).unwrap_or(Duffs::MAX) >= fees.top_up_amount_least();
     enough.then(|| amount.saturating_add(fees.top_up_on_top() as u64))
@@ -1088,7 +1158,7 @@ pub fn top_up_lock_min(version: &dpp::version::PlatformVersion) -> Duffs {
 }
 
 /// The least an asset lock may hold to fund a Platform address, in duffs, at protocol
-/// `version` (FEAT-0015 stage 2): dpp's own `calculate_min_required_fee` of the transition with
+/// `version` (stage 2): dpp's own `calculate_min_required_fee` of the transition with
 /// no address inputs and one output — the asset lock's processing start and the output's cost.
 /// A smaller lock is refused and its DASH stay locked.
 pub fn address_fund_lock_min(version: &dpp::version::PlatformVersion) -> Duffs {
@@ -1113,13 +1183,13 @@ pub fn identity_lock_min(version: &dpp::version::PlatformVersion, keys: u64) -> 
     (credits.div_ceil(1000) + start) as Duffs
 }
 
-/// The wallet's unspent Core coins, each once (BUG-77, R-34): the coins of every funds-bearing
+/// The wallet's unspent Core coins, each once (R-34): the coins of every funds-bearing
 /// account but the CoinJoin ones, one per outpoint. platform-wallet's balance adds the accounts
-/// up, and the store's early load (BUG-65) puts a contact's DIP-15 coin whose owner it does not
+/// up, and the store's early load puts a contact's DIP-15 coin whose owner it does not
 /// find into account 0 («funds-account-fallback»); the filters then find it again in its own
 /// DashPay account, and the sum counted it twice (werner555: 3,9172 instead of 3,8657 DASH).
 ///
-/// The CoinJoin account's coins are not Core coins here (FEAT-0030 AC-T2, BUG-121): a payment
+/// The CoinJoin account's coins are not Core coins here (AC-T2): a payment
 /// never takes them (spending them with others undoes the mixing), so the Core balance, its
 /// checks and its coin steps leave them out too; [`mixed_coins`] has them.
 pub fn coins_once(
@@ -1138,7 +1208,7 @@ pub fn coins_once(
         .collect()
 }
 
-/// A coin of the CoinJoin account, with how far it is mixed (FEAT-0030 AC-T3).
+/// A coin of the CoinJoin account, with how far it is mixed (AC-T3).
 #[derive(Debug, Clone)]
 pub struct MixedCoin {
     pub utxo: key_wallet::Utxo,
@@ -1169,7 +1239,7 @@ impl evolite_coinjoin::History for OwnHistory<'_> {
     }
 }
 
-/// BUG-260: the wallet's own history for counting rounds — the records in memory **and** those
+/// The wallet's own history for counting rounds — the records in memory **and** those
 /// in the store. After a restart platform-wallet keeps in memory only what the scan has seen
 /// since; a coin whose rounds go back before it lost them (0 rounds, «not mixed yet»).
 fn own_history<'a>(
@@ -1198,7 +1268,7 @@ fn own_history<'a>(
 }
 
 /// The coins of the wallet's CoinJoin accounts, each once, with their rounds counted in one pass
-/// over the wallet's history (FEAT-0030 AC-T3, AC-T8): spendable when fully mixed and final
+/// over the wallet's history (AC-T3, AC-T8): spendable when fully mixed and final
 /// (`verified`: the InstantLocks checked in this run, as [`coin_is_final`]).
 pub fn mixed_coins(
     info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
@@ -1235,7 +1305,7 @@ pub fn mixed_coins(
 }
 
 /// The coins of the CoinJoin accounts that have not been through all the rounds, with how many
-/// they have (FEAT-0030 AC-A6): «Coins» lists them apart, and a payment takes them only alone.
+/// they have (AC-A6): «Coins» lists them apart, and a payment takes them only alone.
 pub fn unfinished_coins(
     info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
     stored: &[TransactionRecord],
@@ -1254,7 +1324,7 @@ pub fn unfinished_coins(
         .collect()
 }
 
-/// BUG-260: the denominations by their rounds — `[0, 1–3, ≥ 4, unknown]`, counts only — for the
+/// The denominations by their rounds — `[0, 1–3, ≥ 4, unknown]`, counts only — for the
 /// journal.
 pub fn rounds_buckets(coins: &[MixedCoin]) -> [u32; 4] {
     let mut buckets = [0u32; 4];
@@ -1273,7 +1343,7 @@ pub fn rounds_buckets(coins: &[MixedCoin]) -> [u32; 4] {
     buckets
 }
 
-/// «Mixed» on the overview (FEAT-0030 AC-T3): `None` when the CoinJoin accounts hold nothing.
+/// «Mixed» on the overview (AC-T3): `None` when the CoinJoin accounts hold nothing.
 pub fn mixed_balance(coins: &[MixedCoin]) -> Option<Mixed> {
     if coins.is_empty() {
         return None;
@@ -1306,7 +1376,7 @@ pub fn mixed_balance(coins: &[MixedCoin]) -> Option<Mixed> {
 
 /// Whether a coin can be spent as final: in a block, or InstantSend-locked by a lock whose signature
 /// was verified in this run (`verified`, R-1). dash-spv marks a coin locked before its lock is
-/// checked, and on any lock at all (BUG-111), so key-wallet's `is_instantlocked` alone says nothing.
+/// checked, and on any lock at all, so key-wallet's `is_instantlocked` alone says nothing.
 pub fn coin_is_final(
     coin: &key_wallet::Utxo,
     verified: impl Fn(&key_wallet::dashcore::Txid) -> bool,
@@ -1314,7 +1384,7 @@ pub fn coin_is_final(
     coin.is_confirmed || (coin.is_instantlocked && verified(&coin.outpoint.txid))
 }
 
-/// TECH-finality-journal: of the coins of `info`'s funding accounts, how many are in a block,
+/// Of the coins of `info`'s funding accounts, how many are in a block,
 /// InstantSend-locked by a lock verified in this run (`verified`), and locked by one that was not.
 pub fn finality_counts(
     info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
@@ -1355,7 +1425,7 @@ pub fn freeze_unfinal(
     let mut frozen = std::collections::BTreeSet::new();
     for account in info.accounts_mut().all_funding_accounts_mut() {
         for utxo in account.utxos.values_mut() {
-            // FEAT-0070 R-4: a masternode's collateral is locked for platform-wallet's builders
+            // R-4: a masternode's collateral is locked for platform-wallet's builders
             // (an asset lock from the wallet's balance) as a coin not final is.
             if (coin_is_final(utxo, &verified) || (keep_trusted && utxo.is_trusted))
                 && !collateral.guards(utxo)
@@ -1414,17 +1484,17 @@ pub fn thaw(
     info.update_balance();
 }
 
-/// FEAT-0070 R-4: one duff of DASH.
-const DUFFS_PER_DASH: u64 = 100_000_000;
-
-/// FEAT-0070 R-4 (the architect, «soft» protection): a coin of exactly a masternode's collateral
+/// R-4 (the architect, «soft» protection): a coin of exactly a masternode's collateral
 /// (1000 DASH) or an evonode's (4000 DASH) looks like one, though no registration of ours names it
 /// (a node whose keys are not from this phrase: key-wallet keeps no ProRegTx of a collateral alone).
 pub fn looks_like_collateral(duffs: u64) -> bool {
-    duffs == 1_000 * DUFFS_PER_DASH || duffs == 4_000 * DUFFS_PER_DASH
+    use evolite_api::MasternodeKind::{Evonode, Regular};
+    [Regular, Evonode]
+        .into_iter()
+        .any(|kind| duffs == crate::registration::collateral_amount(kind))
 }
 
-/// FEAT-0070 R-4: the coins that hold a masternode up — the collateral outpoints of the wallet's
+/// R-4: the coins that hold a masternode up — the collateral outpoints of the wallet's
 /// own nodes (`known`, from the masternode list) and any coin that looks like one — and those of
 /// them the person chose on purpose, warned that the node stops (`allowed`). Asked at every
 /// build, never kept as a flag on the coin: a lock does not outlive a restart or a rescan.
@@ -1442,7 +1512,7 @@ impl Collateral {
         }
     }
 
-    /// The same, with `chosen` taken on purpose (`CoinChoice` with `allow_collateral`).
+    /// The same, with `chosen` taken on purpose (`CoinChoice`'s `allowed`).
     pub fn allowing(
         mut self,
         chosen: impl IntoIterator<Item = key_wallet::dashcore::OutPoint>,
@@ -1462,45 +1532,64 @@ impl Collateral {
     }
 }
 
-/// FEAT-0070 R-4: whether a coin of `chosen` (`txid:vout`) holds a node up — a collateral chosen
-/// by hand, which the core takes only on purpose.
+/// Whether a coin of `chosen` (`txid:vout`) holds a node up and was not taken on purpose
+/// ([`Collateral::guards`]): a collateral chosen by hand, which the core refuses.
 pub fn chosen_collateral(
     info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
     collateral: &Collateral,
     chosen: &[String],
 ) -> bool {
-    coins_once(info).iter().any(|u| {
-        let id = u.outpoint.to_string();
-        chosen.contains(&id) && collateral.holds(&u.outpoint, u.value())
-    })
+    coins_once(info)
+        .iter()
+        .any(|u| chosen.contains(&u.outpoint.to_string()) && collateral.guards(u))
 }
 
-/// FEAT-0070 R-4: `collateral`, with the chosen coins taken on purpose when `choice` says so.
+/// `collateral`, with those of the chosen coins that `choice` takes on purpose — each by its own
+/// outpoint: one collateral allowed does not allow another.
 pub fn collateral_for(
     collateral: Collateral,
     choice: Option<&evolite_api::CoinChoice>,
 ) -> Collateral {
-    match choice.filter(|c| c.allows_collateral()) {
+    match choice {
         Some(c) => collateral.allowing(
             c.outpoints()
                 .iter()
+                .filter(|o| c.allowed().contains(*o))
                 .filter_map(|o| o.parse::<key_wallet::dashcore::OutPoint>().ok()),
         ),
         None => collateral,
     }
 }
 
-/// The coins a payment may take: of the accounts of `SEND_FUNDING_SOURCES` at index 0, each once,
-/// and final ([`coin_is_final`]). Coins of another account could not be signed for. Nor a
-/// coin its account does not derive the address of (BUG-142, [`unsignable`]): a copy another
-/// account holds as its own is taken instead. FEAT-0070 R-4: nor a masternode's collateral,
-/// unless chosen on purpose ([`Collateral::guards`]) — for «Max» too.
-pub fn payable_coins(
-    info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
-    verified: impl Fn(&key_wallet::dashcore::Txid) -> bool,
+/// The chosen coins a payment takes, apart: the ordinary ones, which pay first, and the
+/// collaterals taken on purpose, spent only when the ordinary ones fall short.
+pub fn ordinary_first(
+    coins: Vec<key_wallet::Utxo>,
     collateral: &Collateral,
+) -> (Vec<key_wallet::Utxo>, Vec<key_wallet::Utxo>) {
+    coins
+        .into_iter()
+        .partition(|u| !collateral.holds(&u.outpoint, u.value()))
+}
+
+/// What a payment can ever pay with — the one rule for «Max», for the check of an amount, for
+/// the fee shown and for the signing: the coins of the accounts of `SEND_FUNDING_SOURCES` at
+/// index 0, each once, that
+/// - their account derives the address of ([`unsignable`]): a copy another account
+///   holds as its own is taken instead; coins of another account could not be signed for;
+/// - do not hold a masternode up, unless taken on purpose ([`Collateral::guards`]);
+/// - are not a block reward still maturing (100 blocks): the network refuses a payment spending
+///   one;
+/// - `also` lets through (finality, for the signing).
+fn coins_to_pay(
+    info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
+    collateral: &Collateral,
+    also: impl Fn(&key_wallet::Utxo) -> bool,
 ) -> Vec<key_wallet::Utxo> {
     use key_wallet::account::ManagedAccountTrait;
+    use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
+    // The height key-wallet's own selection asks maturity at.
+    let tip = info.last_processed_height();
     let mut seen = std::collections::HashSet::new();
     send_accounts(info)
         .flat_map(|account| {
@@ -1510,13 +1599,71 @@ pub fn payable_coins(
                 .filter(move |u| account.address_derivation_path(&u.address).is_some())
         })
         .filter(|utxo| {
-            coin_is_final(utxo, &verified) && !collateral.guards(utxo) && seen.insert(utxo.outpoint)
+            also(utxo)
+                && !collateral.guards(utxo)
+                && utxo.is_mature(tip)
+                && seen.insert(utxo.outpoint)
         })
         .cloned()
         .collect()
 }
 
-/// What each address of the live wallet's coin-bearing accounts is to it (BUG-194): change (an
+/// What a payment can pay with once its coins are final ([`coins_to_pay`], finality aside):
+/// what «Max» and the fee shown count, so that they say what the signing will do.
+pub fn spendable_coins(
+    info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
+    collateral: &Collateral,
+) -> Vec<key_wallet::Utxo> {
+    coins_to_pay(info, collateral, |_| true)
+}
+
+/// What of the Core balance no payment takes though it could sign for it, in duffs: the
+/// masternodes' collaterals not taken on purpose, and the block rewards still maturing. «Max»
+/// leaves both out: with [`unsignable`], the rest of the balance is [`spendable_coins`].
+pub fn set_aside(
+    info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
+    collateral: &Collateral,
+) -> (Duffs, Duffs) {
+    use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
+    let tip = info.last_processed_height();
+    let signable = signable_outpoints(info);
+    let sum = |held: bool| {
+        coins_once(info)
+            .into_iter()
+            .filter(|u| signable.contains(&u.outpoint))
+            .filter(|u| collateral.guards(u) == held && (held || !u.is_mature(tip)))
+            .filter_map(|u| coin_duffs(u.value()))
+            .fold(0, Duffs::saturating_add)
+    };
+    (sum(true), sum(false))
+}
+
+/// The sets of chosen coins a payment tries, in order ([`ordinary_first`]): the ordinary ones
+/// alone, and only if they do not cover it, with the collaterals taken on purpose. «Max» (`all`),
+/// or no such collateral among them: the one set, whole.
+pub fn sets_to_try(
+    coins: Vec<key_wallet::Utxo>,
+    collateral: &Collateral,
+    all: bool,
+) -> Vec<Vec<key_wallet::Utxo>> {
+    let (ordinary, node) = ordinary_first(coins, collateral);
+    if all || ordinary.is_empty() || node.is_empty() {
+        return vec![ordinary.into_iter().chain(node).collect()];
+    }
+    let every = ordinary.iter().cloned().chain(node).collect();
+    vec![ordinary, every]
+}
+
+/// The coins a payment may take now: [`coins_to_pay`], and final ([`coin_is_final`]).
+pub fn payable_coins(
+    info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
+    verified: impl Fn(&key_wallet::dashcore::Txid) -> bool,
+    collateral: &Collateral,
+) -> Vec<key_wallet::Utxo> {
+    coins_to_pay(info, collateral, |utxo| coin_is_final(utxo, &verified))
+}
+
+/// What each address of the live wallet's coin-bearing accounts is to it: change (an
 /// internal pool) or received, by script — the accounts `own_scripts` reads from the store: BIP44,
 /// BIP32, CoinJoin and DashPay receiving. platform-wallet writes a pool to the store only when it
 /// registers an account, so the store's table ends at the first gap window (index 0–29): change
@@ -1552,7 +1699,7 @@ pub fn live_own(
     own
 }
 
-/// BUG-232: how far past the last address it has made a pool of ours is searched for a
+/// How far past the last address it has made a pool of ours is searched for a
 /// payment to it. A pool grows only from the addresses it has seen used (the gap limit, 30), and
 /// key-wallet reads each transaction once: on a fresh copy of an older data folder, a payment
 /// to an address beyond the pool as it then stood stays «sent», though the address is ours.
@@ -1587,9 +1734,9 @@ pub struct PastTheGap {
     adopted: Vec<Address>,
 }
 
-/// BUG-232 (qa-f29, tx1): which of the BIP44 and BIP32 pools would take in addresses of `paid`
+/// (Qa-f29, tx1): which of the BIP44 and BIP32 pools would take in addresses of `paid`
 /// that are theirs within [`GAP_LOOKAHEAD`] past the last address each has made, or made already
-/// and not marked used (review r1 S1), and how each
+/// not marked used (review S1), and how each
 /// would be then: made up to the furthest one found, those marked used, and the usual gap after
 /// them — as key-wallet does for an address it sees used; then again from there, so a run of
 /// them is found. Only addresses derived from our own keys can match. Read-only, on copies of
@@ -1639,7 +1786,7 @@ pub fn find_past_the_gap(
                 if probe.maintain_gap_limit(&source).is_err() {
                     break;
                 }
-                // Past the end, or (review r1 S1: a wallet restarted since, whose pool came
+                // Past the end, or (review S1: a wallet restarted since, whose pool came
                 // from the store) made already but not marked used.
                 let found: Vec<(u32, Address)> = paid
                     .iter()
@@ -1722,7 +1869,7 @@ pub fn take_in_past_the_gap(
     adopted
 }
 
-/// BUG-232 review r1 M1, PV15: the live wallet's coins of the outputs `owed` a rescan
+/// M1,: the live wallet's coins of the outputs `owed` a rescan
 /// (`uncredited_outputs` before it), as key-wallet holds them — none made here, none for an
 /// outpoint it does not hold. On rust-dashcore 0.46 the rescan of a finalized record takes in
 /// its outputs to addresses derived since and corrects the record (upstream #1326, the held
@@ -1747,7 +1894,7 @@ pub fn coins_of_owed(
     coins
 }
 
-/// BUG-232 review r1 (M1, S1, and a close before the rescan): outputs read as paid out (role
+/// (M1, S1, and a close before the rescan): outputs read as paid out (role
 /// `Sent`) of records in a block that pay an address of our funding accounts' pools now, and are
 /// neither a coin of ours, nor spent by a record we have (`records`, and the live wallet's own),
 /// nor seen spent by the wallet: each with its block height. A rescan of that block gives them
@@ -1814,7 +1961,7 @@ pub fn adopt_addresses_past_the_gap(
     take_in_past_the_gap(info, finds)
 }
 
-/// BUG-232: the BIP44 account 0's change pool, its highest used and highest made index (0 when
+/// The BIP44 account 0's change pool, its highest used and highest made index (0 when
 /// none), for the journal.
 pub fn change_pool_ends(
     info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
@@ -1843,7 +1990,7 @@ pub fn change_pool_ends(
 }
 
 /// The address pools of the live wallet's BIP44, BIP32 and CoinJoin accounts as the store keeps
-/// them (BUG-194): every derived address of each pool, with whether it is used. platform-wallet
+/// them: every derived address of each pool, with whether it is used. platform-wallet
 /// itself writes them only when it registers an account; [`crate::chain::Chain::save_pools`]
 /// writes these.
 pub fn pool_entries(
@@ -1875,7 +2022,7 @@ pub fn pool_entries(
 }
 
 /// The addresses of the live wallet's DashPay receiving accounts, each with the identities it
-/// is between (BUG-194): the account of identity `to` for payments from its contact `from`, both
+/// is between: the account of identity `to` for payments from its contact `from`, both
 /// base58. Both identities are this wallet's when `from` is one of them: a payment between them.
 pub fn own_contact_receipts(
     info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
@@ -1897,7 +2044,7 @@ pub fn own_contact_receipts(
 }
 
 /// A transfer between own addresses that paid a DashPay receiving address of one of this
-/// wallet's identities from another of them (BUG-194: @1108c → @1108b, both in one wallet): one
+/// wallet's identities from another of them (: @1108c → @1108b, both in one wallet): one
 /// line «Transfer between your identities», the fee only, with what moved. `ours`: this wallet's
 /// identities (base58), each as History names it («@name», or its id); `receipts`:
 /// [`own_contact_receipts`].
@@ -1926,7 +2073,7 @@ pub fn name_identity_transfers(
     }
 }
 
-/// The wallet's coins by kind of account, how many and their sum in duffs (BUG-150, the journal):
+/// The wallet's coins by kind of account, how many and their sum in duffs (the journal):
 /// BIP44, BIP32, DashPay receiving, CoinJoin.
 pub fn coin_kinds(
     info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
@@ -1963,7 +2110,7 @@ pub fn coins_record(
     }
 }
 
-/// The coins right after the unlock's [`rehome_filed_coins`], with how many it moved (BUG-148):
+/// The coins right after the unlock's [`rehome_filed_coins`], with how many it moved:
 /// the line before it, `unlock`, shows the store's filing, this one what a payment sees from
 /// then on. Numbers only.
 pub fn rehomed_record(
@@ -1978,7 +2125,7 @@ pub fn rehomed_record(
 }
 
 /// The outpoints a Core payment can sign for: of the coins [`send_accounts`] hold, those whose
-/// account derives their address (BUG-142).
+/// account derives their address.
 pub fn signable_outpoints(
     info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
 ) -> std::collections::HashSet<key_wallet::dashcore::OutPoint> {
@@ -1994,9 +2141,9 @@ pub fn signable_outpoints(
         .collect()
 }
 
-/// What of the Core balance no payment can sign for now (BUG-142): coins held only by an account
+/// What of the Core balance no payment can sign for now: coins held only by an account
 /// that does not derive their address — a contact's coin the store's early load filed in
-/// account 0 (BUG-65) before its DashPay account has it. platform-wallet finds no key for them;
+/// account 0 before its DashPay account has it. platform-wallet finds no key for them;
 /// «Max» from Core leaves them out until the account that owns them holds them.
 pub fn unsignable(info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo) -> Duffs {
     let signable = signable_outpoints(info);
@@ -2009,7 +2156,7 @@ pub fn unsignable(info: &key_wallet::wallet::managed_wallet_info::ManagedWalletI
 }
 
 /// Moves each coin filed in BIP44 or BIP32 account 0 at an address that account does not derive
-/// (BUG-148: a contact's coin the store's early load put there, BUG-65) to the DashPay receiving
+/// (: a contact's coin the store's early load put there) to the DashPay receiving
 /// account that derives it, once that account exists. The filters do not look at the coin's
 /// block again, so it would stay where it was, [`unsignable`] for good. Coins no account derives
 /// stay. Answers how many moved.
@@ -2027,8 +2174,8 @@ pub fn rehome_filed_coins(
     ] {
         let Some(source) = source else { continue };
         for utxo in source.utxos.values() {
-            // Nor one held by a payment on its way: its reservation is the account's (the BUG-148
-            // review, P3 2).
+            // Nor one held by a payment on its way: its reservation is the account's (the
+            // P3 2).
             if utxo.is_locked || source.address_derivation_path(&utxo.address).is_some() {
                 continue;
             }
@@ -2065,7 +2212,7 @@ pub fn rehome_filed_coins(
 
 /// The accounts a Core payment pays from (`SEND_FUNDING_SOURCES` at index 0): BIP44 and BIP32
 /// account 0 and every DashPay receiving account.
-fn send_accounts(
+pub(crate) fn send_accounts(
     info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
 ) -> impl Iterator<Item = &key_wallet::managed_account::ManagedCoreFundsAccount> {
     use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
@@ -2102,7 +2249,7 @@ fn coin_duffs(value: u64) -> Option<Duffs> {
 /// The wallet's coins (`values`, in duffs) as [`Fees::core_coins`]: largest first, each with
 /// the fee of a payment spending it and every larger one — what platform-wallet's selection
 /// (key-wallet `BranchAndBound`, which accumulates the largest coins when no change-free set
-/// fits) pays for an amount those coins cover (BUG-55).
+/// fits) pays for an amount those coins cover.
 pub fn core_coins(values: Vec<u64>) -> Vec<CoreCoin> {
     // Coins above `MAX_MONEY` left out, as in [`core_balance`].
     let mut values: Vec<Duffs> = values.into_iter().filter_map(coin_duffs).collect();
@@ -2125,10 +2272,12 @@ pub fn fees(coins: usize) -> Fees {
         core_payment: fee_rate().calculate_fee(estimate_tx_size(coins.max(1), 1, true)) as Duffs,
         // The coins themselves: [`core_coins`], once the wallet's are read.
         core_unsignable: 0,
+        core_collateral: 0,
+        core_immature: 0,
         core_coins: Vec::new(),
         // The final coins: the snapshot's, once read (SPV item 3).
         lock_coins: Vec::new(),
-        // PV15: the network's known protocol's, until the SDK says its own ([`lock_inputs_max`],
+        // The network's known protocol's, until the SDK says its own ([`lock_inputs_max`],
         // Б2).
         lock_inputs_max: lock_inputs_max(crate::network::version_before_sdk()),
         credit_transfer: CREDIT_TRANSFER,
@@ -2136,7 +2285,7 @@ pub fn fees(coins: usize) -> Fees {
         nft_transfer: 30_000,
         // Documents are metered by Platform; until this data folder has paid for one of a kind
         // ([`platform_fees`] then takes what it really cost), what testnet charged
-        // ([`tests::the_first_writes_are_priced_near_what_platform_charges`], BUG-54). A typical
+        // ([`tests::the_first_writes_are_priced_near_what_platform_charges`]). A typical
         // write ("≈ N operations" on the credits tile, an app's request) is a contact request.
         document_write: CONTACT_REQUEST,
         identity_create: IDENTITY_CREATE,
@@ -2144,7 +2293,7 @@ pub fn fees(coins: usize) -> Fees {
         identity_lock_min: 241_000,
         // The same, at 15 ([`top_up_lock_min`]).
         top_up_lock_min: 50_500,
-        // FEAT-0015 stage 2: until measured, the architect's estimate; the threshold for one output at
+        // Stage 2: until measured, the architect's estimate; the threshold for one output at
         // 15 ([`address_fund_lock_min`]).
         address_fund_on_top: evolite_api::address_fund::ADDRESS_FUND_ON_TOP,
         address_fund_lock_min: 56_000,
@@ -2152,7 +2301,7 @@ pub fn fees(coins: usize) -> Fees {
         // with a margin ([`Fees::name_on_top`]).
         name_regular: NAME_REGULAR,
         name_contested: 20_000_000,
-        // PV15: until the SDK speaks its version, the network's known protocol's fund; the vote's
+        // Until the SDK speaks its version, the network's known protocol's fund; the vote's
         // durations need the network too ([`contest_times`], set with every snapshot).
         name_contest_fund: contest_fund(crate::network::version_before_sdk()),
         name_vote_secs: 0,
@@ -2185,7 +2334,7 @@ pub fn fees(coins: usize) -> Fees {
     }
 }
 
-/// The fund a contested name's claim pays at `version` (FEAT-0021, AC-T5): not returned to anyone
+/// The fund a contested name's claim pays at `version` (AC-T5): not returned to anyone
 /// (АРХ-2). From protocol 14 it doubles at 250 contenders and every 50 after; a claim checks the
 /// network's own figure before it is signed (R-2).
 pub fn contest_fund(version: &dpp::version::PlatformVersion) -> Duffs {
@@ -2210,7 +2359,7 @@ pub fn lock_inputs_max(version: &dpp::version::PlatformVersion) -> usize {
 }
 
 /// How long a masternode vote on a name lasts and how long others may join it, by `version` and
-/// the network (FEAT-0021, АРХ-4, as DET's `contest_durations`): mainnet's production windows,
+/// the network (АРХ-4, as DET's `contest_durations`): mainnet's production windows,
 /// every other network's testing ones.
 pub fn contest_times(fees: &mut Fees, version: &dpp::version::PlatformVersion, mainnet: bool) {
     let voting = &version.dpp.voting_versions;
@@ -2244,7 +2393,7 @@ pub fn platform_fees(
     use super::journal::What;
     let duffs = |credits: u64| credits.div_ceil(1000) as Duffs;
     let min = &version.fee_version.state_transition_min_fees;
-    // "At most" must not be below what is taken (BUG-108): the bound, or a quarter over the dearest
+    // "At most" must not be below what is taken: the bound, or a quarter over the dearest
     // of the recent transfers to that kind of destination.
     let at_most = |bound: Duffs, to_a_name: bool| {
         let kind = |w: &What| matches!(w, What::Credits { to } if to.starts_with('@') == to_a_name);
@@ -2254,7 +2403,7 @@ pub fn platform_fees(
     };
     fees.credit_transfer = at_most(CREDIT_TRANSFER, true);
     fees.credit_transfer_to_address = at_most(CREDIT_TRANSFER_TO_ADDRESS, false);
-    // BUG-197: a metered write is promised at no less than it may take. Platform's fee for a
+    // A metered write is promised at no less than it may take. Platform's fee for a
     // document moves with the state of its trees (a contact answer promised at 73 936 took
     // 74 118), so the last fee alone is too little: the default, or a quarter over the dearest of
     // the last few writes of that kind — one rule for every fee the journal meters, as
@@ -2277,7 +2426,7 @@ pub fn platform_fees(
     });
     fees.name_regular = metered(fees.name_regular, &|w| matches!(w, What::Name { .. }));
     fees.name_contest_fund = contest_fund(version);
-    // BUG-225: a claim's writes (preorder + a contested domain) are dearer than a regular
+    // A claim's writes (preorder + a contested domain) are dearer than a regular
     // name's: metered from the claims themselves, by the same rule, above the credits' bound.
     let claim_writes = metered(fees.name_credits_needed(), &|w| {
         matches!(w, What::NameClaim { .. })
@@ -2291,8 +2440,8 @@ pub fn platform_fees(
     (fees.key_add_bound, fees.key_add_unbound) = key_add_rates(journal);
 }
 
-/// What a new key costs, bound to a contract and not (BUG-183), by the rule of every metered
-/// write (BUG-197, TECH-key-fee-rule): the default, or a quarter over the dearest key of the
+/// What a new key costs, bound to a contract and not, by the rule of every metered
+/// write (-rule): the default, or a quarter over the dearest key of the
 /// last [`RECENT_WRITES`] changes of keys of that kind alone (all their new keys bound, or
 /// none), when that is more. Before, a third over the last change alone: one cheap change
 /// lowered the promise below a dearer one just before it.
@@ -2360,7 +2509,7 @@ mod tests {
         utxo
     }
 
-    /// BUG-77 (R-34): the store's early load puts a contact's DIP-15 coin into account 0, the
+    /// (R-34): the store's early load puts a contact's DIP-15 coin into account 0, the
     /// filters find it again in its DashPay account — one outpoint in two accounts. The balance
     /// shown and checked counts it once; platform-wallet's sum counts it twice (the mutation
     /// «take `balance()`» is red here).
@@ -2396,7 +2545,7 @@ mod tests {
         assert_eq!(values, [100_000, 5_050_000, 381_424_464]);
     }
 
-    /// R-1 / BUG-26: dash-spv's "InstantSend" is InstantSend here only with a verified lock.
+    /// R-1 /: dash-spv's "InstantSend" is InstantSend here only with a verified lock.
     #[test]
     fn an_instant_lock_counts_only_when_verified() {
         let locked = TransactionContext::InstantSend(Default::default());
@@ -2405,7 +2554,7 @@ mod tests {
         assert_eq!(proof(&TransactionContext::Mempool, true), Proof::Mempool);
     }
 
-    /// BUG-197 AC-T1, AC-T2: a metered write is promised at a quarter over the dearest of the
+    /// AC-T1, AC-T2: a metered write is promised at a quarter over the dearest of the
     /// last five of its kind, never below its default: a contact answer after 73 936 and 74 118
     /// is promised at 92 647 or more; so for a profile, any document, a name, a withdrawal.
     #[test]
@@ -2470,7 +2619,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-54: before the first write of a kind, the estimate is within 30 % of what testnet
+    /// Before the first write of a kind, the estimate is within 30 % of what testnet
     /// charged (2026-11-05, manual run M-7) — a contact request was promised at a tenth of it —
     /// and the credits tile counts typical writes at that price.
     #[test]
@@ -2496,7 +2645,7 @@ mod tests {
             "a typical write ≈ {}",
             f.document_write
         );
-        // A profile: 0.0004685 charged (BUG-171 P3), not priced as a contact request.
+        // A profile: 0.0004685 charged (P3), not priced as a contact request.
         let profile: Duffs = 46_850;
         assert!(
             f.profile >= profile && (f.profile - profile) * 10 <= profile * 4,
@@ -2515,11 +2664,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-93, the estimate: the live creation with a name (@qa-kestrel-1108b, 2026-11-08) cost
+    /// The estimate: the live creation with a name (@qa-kestrel-1108b, 2026-11-08) cost
     /// 222 937 duffs together; what goes on top covers it (the amount is never short) with a
     /// margin of at most 20 %, and is not the 106 000 of the protocol's minimum plus the name.
     #[test]
-    fn bug_93_the_fees_on_top_cover_what_testnet_charged() {
+    fn the_fees_on_top_cover_what_testnet_charged() {
         let dir = std::env::temp_dir().join(format!("evolite-bug93-est-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let journal = super::super::journal::Journal::new(dir.join("platform-history.json"));
@@ -2536,10 +2685,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-93 (the customer): the amount typed is what ends up as credits; every fee is on top.
+    /// (The customer): the amount typed is what ends up as credits; every fee is on top.
     /// The lock holds the amount and the fees, and the live charge leaves at least the amount.
     #[test]
-    fn bug_93_the_lock_is_the_amount_and_the_fees_on_top() {
+    fn the_lock_is_the_amount_and_the_fees_on_top() {
         let f = fees(0);
         let on_top = f.identity_fees_on_top(true) as u64;
         assert_eq!(identity_lock(500_000, &f, true), Some(500_000 + on_top));
@@ -2554,12 +2703,12 @@ mod tests {
         }
     }
 
-    /// BUG-93: a top-up's lock is the amount and the fee on top, and the live fee (8 130 duffs
-    /// on 0.01 DASH, 2026-11-05) leaves at least the amount. The review's must 1: Platform's
+    /// A top-up's lock is the amount and the fee on top, and the live fee (8 130 duffs
+    /// on 0.01 DASH, 2026-11-05) leaves at least the amount. The review's: Platform's
     /// least lock (50 500 at protocol 15) is reached at the least amount, and one duff below it
     /// no lock is made.
     #[test]
-    fn bug_93_a_top_up_locks_the_amount_and_the_fee_on_top() {
+    fn a_top_up_locks_the_amount_and_the_fee_on_top() {
         let dir = std::env::temp_dir().join(format!("evolite-bug93-top-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let journal = super::super::journal::Journal::new(dir.join("platform-history.json"));
@@ -2582,7 +2731,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// FEAT-0015 stage 2 (the architect, дизайнер-51): the least lock that funds a Platform
+    /// Stage 2 (the architect, дизайнер-51): the least lock that funds a Platform
     /// address is 56 000 duffs at protocol 15 — 50 000 to start processing and 6 000 for the
     /// one output — and what the form and the core see before the SDK is up is the same.
     #[test]
@@ -2593,27 +2742,27 @@ mod tests {
         assert_eq!(
             fees(0).address_fund_least(),
             35_000,
-            "«At least 0,00035 DASH to the address» (56 000 less 21 000 on top, BUG-171 AC-T5)"
+            "«At least 0,00035 DASH to the address» (56 000 less 21 000 on top)"
         );
     }
 
-    /// BUG-93 review should 1: a `Continue` after a failed domain pays the preorder again
+    /// A `Continue` after a failed domain pays the preorder again
     /// (32 318 duffs at protocol 14, without a refund): the fees on top cover that too, with
     /// the longest legal name (about 7 500 more than the live 16 characters).
     #[test]
-    fn bug_93_a_name_retried_still_leaves_the_amount() {
+    fn a_name_retried_still_leaves_the_amount() {
         let f = fees(0);
         let typed = 500_000;
         let lock = identity_lock(typed, &f, true).unwrap();
         assert!(lock - (222_937 + 32_318 + 7_500) >= typed, "{lock} locked");
     }
 
-    /// BUG-97, the edge that matters: the least lock accepted for a named identity leaves, after
+    /// The edge that matters: the least lock accepted for a named identity leaves, after
     /// the creation at its upper estimate (175 000; measured 145 715), enough for the first
     /// preorder and the domain's peak out of what remains: 165 000. Bare, the domain's peak is
     /// above the 78 546 Platform refused it at and at most the 117 786 it took it from.
     #[test]
-    fn bug_97_the_least_named_lock_can_pay_for_the_name_after_the_creation() {
+    fn the_least_named_lock_can_pay_for_the_name_after_the_creation() {
         let dir = std::env::temp_dir().join(format!("evolite-bug93-min-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let journal = super::super::journal::Journal::new(dir.join("platform-history.json"));
@@ -2639,10 +2788,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-54 part 2, review r1 must: Platform refuses an identity's asset lock below
+    /// Part 2, review must: Platform refuses an identity's asset lock below
     /// `calculate_min_required_fee` (protocol 3 on: base, the lock's processing start, six keys
     /// = 241 000 duffs at 15) and its DASH stay locked — such a lock is never made; one at the
-    /// minimum is. BUG-93: with a name the least is higher still.
+    /// minimum is: with a name the least is higher still.
     #[test]
     fn an_identity_lock_is_never_below_what_platform_takes() {
         let dir = std::env::temp_dir().join(format!("evolite-lock-min-{}", std::process::id()));
@@ -2675,7 +2824,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-108: before the first transfer "Fee, at most" said the protocol's minimum (100 duffs)
+    /// Before the first transfer "Fee, at most" said the protocol's minimum (100 duffs)
     /// and Platform took 2 901. Not below what it was seen to take, for either destination.
     #[test]
     fn at_most_a_first_transfer_is_not_below_what_platform_took() {
@@ -2694,7 +2843,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-108: a cheap transfer does not lower the next one's bound, and a dear one raises only
+    /// A cheap transfer does not lower the next one's bound, and a dear one raises only
     /// its own destination's, with a margin over what was taken.
     #[test]
     fn at_most_follows_a_dearer_transfer_of_the_same_destination() {
@@ -2730,7 +2879,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-108: "at most" looks at the last transfers of a destination, not only the last: a
+    /// "At most" looks at the last transfers of a destination, not only the last: a
     /// cheap one after a dear one does not bring it down, and one reading gone wrong (a stale
     /// balance) does not raise it for good.
     #[test]
@@ -2765,7 +2914,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// FEAT-0021 AC-T5: a contested name's fund and its vote's durations come from the protocol
+    /// AC-T5: a contested name's fund and its vote's durations come from the protocol
     /// version and the network, not from figures in the code: 0.1 DASH from protocol 14 (0.2
     /// before), 14 days with 7 to join on mainnet, 90 minutes with 45 elsewhere.
     #[test]
@@ -2793,7 +2942,7 @@ mod tests {
         );
     }
 
-    /// BUG-183 AC-T1: a key without a binding 24 000 duffs, DashPay's pair 80 000, only
+    /// AC-T1: a key without a binding 24 000 duffs, DashPay's pair 80 000, only
     /// disabling the protocol's update; testnet's measures (17 428, 17 810 a key, 59 125 the pair)
     /// stay under the estimate less a quarter. AC-T3: App Connect's two bound keys and its
     /// document by the same rates.
@@ -2819,9 +2968,9 @@ mod tests {
         );
     }
 
-    /// BUG-183 AC-T2: a pair that cost 70 000 lifts the bound rate to a third over 35 000 a key;
+    /// AC-T2: a pair that cost 70 000 lifts the bound rate to a third over 35 000 a key;
     /// a cheap change never takes a rate below the default.
-    /// TECH-key-fee-rule: a key's rate is a quarter over the dearest of the recent changes of
+    /// Rule: a key's rate is a quarter over the dearest of the recent changes of
     /// that kind, as every metered write — a cheaper change after a dearer one does not lower
     /// it; never below the default. Mutant: the last change alone, a third over (the old rule),
     /// gives 40 000 after the cheap one.
@@ -2854,9 +3003,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// TECH-key-fee-rule: App Connect's keys (bound to the app's contract, `fee_of_keys`) and the
+    /// Rule: App Connect's keys (bound to the app's contract, `fee_of_keys`) and the
     /// keys screen's (`key_plan::fee`) cost the same for the same keys, from the same measured
-    /// fees (BUG-236: App Connect prices with them too).
+    /// fees (: App Connect prices with them too).
     #[test]
     fn app_connect_and_the_keys_screen_price_keys_alike() {
         use super::super::journal::{Journal, Kind, entry_of};
@@ -2923,7 +3072,7 @@ mod tests {
             moved: 10_000,
             ..Default::default()
         });
-        // A name: a quarter over what it took, never below the default (BUG-197); a cheap
+        // A name: a quarter over what it took, never below the default; a cheap
         // transfer: still the bound.
         let mut f = fees(0);
         let name_default = f.name_regular;
@@ -2932,7 +3081,7 @@ mod tests {
             (f.name_regular, f.credit_transfer),
             (name_default.max(123_456 * 5 / 4), CREDIT_TRANSFER)
         );
-        // BUG-225: a claim that wrote 107 336 (its fund apart) and one dearer: the estimate is
+        // A claim that wrote 107 336 (its fund apart) and one dearer: the estimate is
         // a quarter over the dearest, above the bound; N2 and N2t show this one figure.
         for (at, writes) in [(3, 107_336), (4, 1_400_000)] {
             journal.add(super::super::journal::Entry {
@@ -2950,7 +3099,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// BUG-232 (QA batch 31, qa-f31's tx1): a payment between own identities kept in the store
+    /// (Qa-f31's tx1): a payment between own identities kept in the store
     /// as the contact account's slice: it lists only the 10 000 to our own DashPay address, not
     /// the change. Once its input is ours, the unlisted change is ours by the same rule as
     /// `own_outputs` (the store's pools here; the live ones may end before it): a transfer
@@ -3065,7 +3214,7 @@ mod tests {
         assert_eq!(line.amount, -((change + fee) as i64));
     }
 
-    /// BUG-232 (QA batch 36, qa-f31's tx1 and tx2): both kept in the store as a contact
+    /// (Qa-f31's tx1 and tx2): both kept in the store as a contact
     /// account's slice, each listing only its 10 000 to our own DashPay address. tx2 spends
     /// tx1's change, unlisted in tx1's slice: by the same rule of «ours» it is our coin spent, so
     /// tx2 is a transfer between own addresses too, the fee only — not «received 0.0001».
@@ -3212,7 +3361,7 @@ mod tests {
         assert!(theirs[1].input_details.is_empty(), "its input is not ours");
     }
 
-    /// BUG-239 (QA batch 37, qa-f37's tx 6a1e14…): a payment from a contact to us, spending
+    /// (Qa-f37's tx 6a1e14…): a payment from a contact to us, spending
     /// the contact's coins at the addresses we pay them at — coins we sent them. This run's
     /// records include the contact's watch account (`DashpayExternalAccount`): it lists our
     /// payment's output to the contact as received and the contact's spend as its inputs. The
@@ -3350,8 +3499,8 @@ mod tests {
         );
     }
 
-    /// FEAT-0057 П5, A5.2, A5.6: what was paid each way with a contact, from History's lines and
-    /// by the pair (BUG-196): out without the network's fee (the mutant: with it), in as it came,
+    /// П5, A5.2, A5.6: what was paid each way with a contact, from History's lines and
+    /// by the pair: out without the network's fee (the mutant: with it), in as it came,
     /// another identity's payment to the same contact not counted.
     #[test]
     fn a_contacts_payments_are_summed_each_way_from_history() {
@@ -3435,7 +3584,7 @@ mod tests {
         assert_eq!((r.received, r.received_count), (50_000, 1));
     }
 
-    /// FEAT-0057 П5 r2, Must 3: a payment whose fee is not known (a restored line) — the sum has
+    /// П5,: a payment whose fee is not known (a restored line) — the sum has
     /// the fee in it and says so (`sent_exact: false`, «≈» on the card), the count still exact;
     /// never a fee of 0 taken for known (the mutant: `sent_exact` left true).
     #[test]
@@ -3506,7 +3655,7 @@ mod tests {
         );
     }
 
-    /// BUG-322 (QA: @ozzieq31 «Payments · 3» over 3 sent and 1 received; «Sent ≈ 0.00300678»):
+    /// (QA: @ozzieq31 «Payments · 3» over 3 sent and 1 received; «Sent ≈ 0.00300678»):
     /// the count is the payments both ways and the last of them, from the same pass as the sums;
     /// what was sent is what the contact's output got — exact with the fee not known, never the
     /// fee in it. Mutants: the count of the payments out alone; the line's amount for the sum.
@@ -3588,7 +3737,7 @@ mod tests {
         );
     }
 
-    /// FEAT-0056 with FEAT-0057 П5: a payment to three with two contacts among them gives each
+    /// With П5: a payment to three with two contacts among them gives each
     /// contact what its own output got — not the line's whole amount — and counts it once for
     /// each; a fee not known leaves them exact (no output carries the fee). Mutant:
     /// `sent_outputs` without the recipients (the line's one address) → red.
@@ -3672,7 +3821,7 @@ mod tests {
         }
     }
 
-    /// BUG-232 review (QA batch 31) condition 2: the live side of «ours» leaves out the
+    /// Condition 2: the live side of «ours» leaves out the
     /// addresses we pay a contact at (`DashpayExternalAccount`), so a payment to a contact never
     /// becomes a transfer between own; our own contact-receiving account's are in.
     #[test]
@@ -3920,7 +4069,7 @@ mod tests {
         assert_eq!((contacts[0].payments, contacts[1].payments), (1, 1));
     }
 
-    /// BUG-196 AC-T1, AC-T2: one wallet, our identities A and B, a contact C of both, three
+    /// AC-T1, AC-T2: one wallet, our identities A and B, a contact C of both, three
     /// payments A → C. A's C: 3, the last of them; B's C: none and no «last» — on record in
     /// platform-wallet or not (a restore: none on record).
     #[test]
@@ -4090,7 +4239,7 @@ mod tests {
         assert_eq!(fees(0).core_payment, one);
     }
 
-    /// BUG-55: a small payment from a wallet of many coins costs one coin's fee, "Max" what
+    /// A small payment from a wallet of many coins costs one coin's fee, "Max" what
     /// spending them all costs — not the same figure for both.
     #[test]
     fn a_payment_costs_the_coins_it_takes_not_every_coin() {
@@ -4183,7 +4332,7 @@ mod tests {
         }
     }
 
-    /// BUG-162 AC-T1: the client's filters at the tip say nothing of the wallet — its own synced
+    /// AC-T1: the client's filters at the tip say nothing of the wallet — its own synced
     /// height does: 0 is «Filters», not «Done»; at the tip, «Done».
     #[test]
     fn the_wallets_own_height_says_whether_its_coins_are_known() {
@@ -4208,7 +4357,7 @@ mod tests {
         assert!(!coins_known(&s, true));
     }
 
-    /// BUG-162 AC-T2, AC-T4: the customer's first start — the client's filters reach the tip
+    /// AC-T2, AC-T4: the customer's first start — the client's filters reach the tip
     /// with no wallet; a wallet joins; its own pass runs from 0 to the tip. «Filters» shows once,
     /// without a «Done» in between, and no count is checked until its pass is at the tip.
     #[test]
@@ -4296,7 +4445,7 @@ mod tests {
         s.latch_filters_at_tip();
     }
 
-    /// BUG-77 workarounds r1 should 2 (the race in `Real::wallet()`): the coins are counted
+    /// Workarounds (the race in `Real::wallet`): the coins are counted
     /// while a rewound pass is below the tip, and the pass reaches it before the count is
     /// checked. Known only after: not checked — that count is the rewound pass's 4,82.
     #[test]
@@ -4318,7 +4467,7 @@ mod tests {
         assert!(!count_checked(false, &known, &after), "no balance counted");
     }
 
-    /// BUG-77 r1 must: right after a start dash-spv says the filters are done — against the
+    /// Must: right after a start dash-spv says the filters are done — against the
     /// filter headers it has, i.e. the last run's height — while the headers are already at the
     /// network's tip. The coins are then the last run's: not known, so not shown as checked now
     /// and no basis for a payment. Known once the filters reach the headers' tip; a new block
@@ -4350,7 +4499,7 @@ mod tests {
         filters_done_at(&mut s, 1001);
         assert!(coins_known(&s, true));
         // Then dash-spv puts the filters back to syncing for a moment, as on every block (r2
-        // should 1: the tile dimmed and the stage said «Filters» at each one).
+        // The tile dimmed and the stage said «Filters» at each one).
         s.headers = Some(Stage {
             height: 1002,
             target: 1002,
@@ -4368,7 +4517,7 @@ mod tests {
         );
         assert_eq!(sync_info(&s, true).stage, SyncStage::Done);
         filters_done_at(&mut s, 1002);
-        // A rewind (DashPay's backfill, BUG-64's rescan): the filters below where they were.
+        // A rewind (DashPay's backfill, 's rescan): the filters below where they were.
         filters_done_at(&mut s, 900);
         assert!(!coins_known(&s, true));
         // A new client on the same status: the next run proves it again.
@@ -4378,7 +4527,7 @@ mod tests {
         assert!(!coins_known(&s, true));
     }
 
-    /// r2 should 2: the latch goes with a rewind. Meanwhile the headers went on two blocks; the
+    /// The latch goes with a rewind. Meanwhile the headers went on two blocks; the
     /// filters climbing back to the old latch are not at the tip, and the two blocks above it
     /// were not scanned yet.
     #[test]
@@ -4458,7 +4607,7 @@ mod tests {
     }
 
     /// The journal of 2026-11-06: a warm folder, 637 headers and 662 filters behind. The
-    /// percent is of this run's work, not of the height (BUG-60).
+    /// percent is of this run's work, not of the height.
     fn warm_start() -> SyncStatus {
         let mut s = SyncStatus {
             phase: Phase::Syncing,
@@ -4515,7 +4664,7 @@ mod tests {
         let info = sync_info(&s, true);
         assert_eq!(info.stage, SyncStage::Masternodes);
         assert_eq!(info.progress, None);
-        // A node answered: its quorums are checked (BUG-61).
+        // A node answered: its quorums are checked.
         s.lists_answered = true;
         let info = sync_info(&s, true);
         assert_eq!(info.stage, SyncStage::Quorums);
@@ -4602,7 +4751,7 @@ mod kind_tests {
         );
     }
 
-    /// BUG-33: a payment to one of our own receiving addresses names that address and what
+    /// A payment to one of our own receiving addresses names that address and what
     /// came there, so "Receive" lists it with the others.
     #[test]
     fn a_transfer_to_our_own_address_names_it_and_what_came() {
@@ -4624,7 +4773,7 @@ mod kind_tests {
             value,
         };
         // Our coin of 0,00998 in: what came, the change and the fee (key-wallet has no transfer
-        // of ours without an input of ours, BUG-85 r1 should 1).
+        // of ours without an input of ours).
         let mut record = TransactionRecord::new(
             Transaction {
                 version: 2,
@@ -4660,7 +4809,7 @@ mod kind_tests {
             "not the change address"
         );
         assert_eq!((line.amount, line.fee), (-226, Some(226)));
-        // BUG-329: a payment to two of our own addresses moved what came to both — the change
+        // A payment to two of our own addresses moved what came to both — the change
         // not among it; the line still names the first. Mutant: the first one's alone → red.
         let second = address(9);
         record
@@ -4671,8 +4820,8 @@ mod kind_tests {
         assert_eq!(line.address, Some(ours.to_string()));
     }
 
-    /// BUG-85, werner555's transfer of «All» to its own address: a contact's coin (0,0515) that
-    /// account 0 also holds (BUG-77 U1) is spent with the rest; only the fee 0,00003778 left.
+    /// Werner555's transfer of «All» to its own address: a contact's coin (0,0515) that
+    /// account 0 also holds (U1) is spent with the rest; only the fee 0,00003778 left.
     /// Account 0's view: both coins in, all back; the contact account's: its coin in, nothing
     /// back. (A) The store's fold adds the two nets: −0,05153778. (B) This run's records, the
     /// contact account's first: it was picked alone — the coin out, nothing back.
@@ -4824,7 +4973,7 @@ mod kind_tests {
         }
     }
 
-    /// BUG-85 r1 should 1: one payment in to two of our accounts (an address of account 0 and
+    /// One payment in to two of our accounts (an address of account 0 and
     /// a contact's) is one line of both outputs, in this run as after a restart. The first
     /// account's net alone left the second output out of the sum.
     #[test]
@@ -4851,14 +5000,14 @@ mod kind_tests {
         let mut folded = one[0].clone();
         folded.net_amount = 100_000;
         assert_eq!(activity(&folded, 0, true).amount, 100_000);
-        // An output both accounts hold (the mirror of BUG-77 U1) is counted once, though the
+        // An output both accounts hold (the mirror of U1) is counted once, though the
         // fold adds it twice.
         let mut twice = zero.clone();
         twice.net_amount = 140_000;
         assert_eq!(activity(&twice, 0, true).amount, 70_000);
     }
 
-    /// BUG-85 r1 should 2: an asset lock's records stay the spending account's alone. The other
+    /// An asset lock's records stay the spending account's alone. The other
     /// account's details are of the lock's payload, by its own indexes: folded by index with the
     /// transaction's outputs, the credit output would turn the burnt one into a coin received.
     #[test]
@@ -4905,7 +5054,7 @@ mod kind_tests {
     }
 }
 
-/// FEAT-0005a, AC-T2/T3: the card's own addresses and its proof in words, from records as
+/// AC-T2/T3: the card's own addresses and its proof in words, from records as
 /// key-wallet keeps them (no network).
 #[cfg(test)]
 mod detail_tests {
@@ -4985,7 +5134,7 @@ mod detail_tests {
         )
     }
 
-    /// FEAT-0056 А-3 (§8d п.1): a payment to three, read from the transaction alone (another
+    /// А-3 (§8d п.1): a payment to three, read from the transaction alone (another
     /// copy, a restore: no local record of it) — two to contacts' keys, one to a stranger — is one
     /// line with all three recipients and what each got; each contact is named, the stranger's
     /// address stays; each contact counts it as a payment. A payment to one keeps no list.
@@ -5074,7 +5223,7 @@ mod detail_tests {
             vec![out(0, 11, 1_000)],
             -1_226,
         );
-        // BUG-322: a payment to one names its recipient too — what it got, exact, though the
+        // A payment to one names its recipient too — what it got, exact, though the
         // fee is not known here (the record's inputs are not all ours).
         let to_one = activity(&one, 0, false).detail.unwrap().sent_to;
         assert_eq!(to_one.len(), 1);
@@ -5084,7 +5233,7 @@ mod detail_tests {
         );
     }
 
-    /// FEAT-0046 R-5 (AC-T-T3): a standard payment going out or between own addresses may be
+    /// R-5 (AC-T-T3): a standard payment going out or between own addresses may be
     /// broadcast again; one coming in, an asset lock and a mixing round may not. AC-T-T4: one
     /// whose coin another transaction of the wallet spends was replaced.
     #[test]
@@ -5101,7 +5250,7 @@ mod detail_tests {
             )
         };
         assert!(resendable(&at(TransactionDirection::Outgoing)));
-        // Confirmed: not again (batch 63).
+        // Confirmed: not again.
         let mut mined = at(TransactionDirection::Outgoing);
         mined.context =
             TransactionContext::InBlock(BlockInfo::new(100, BlockHash::all_zeros(), 1_700_000_000));
@@ -5137,7 +5286,7 @@ mod detail_tests {
         assert!(replaced(&stuck, &[&stuck, &other, &apart]));
     }
 
-    /// FEAT-0005 АРХ-2: an asset unlock gives the index Platform wrote into its withdrawal; any
+    /// АРХ-2: an asset unlock gives the index Platform wrote into its withdrawal; any
     /// other transaction gives none.
     #[test]
     fn an_asset_unlock_gives_its_index() {
@@ -5322,7 +5471,7 @@ mod detail_tests {
         assert!(detail(&activity(&lost, 0, true)).incomplete);
     }
 
-    /// Review r1 should 2 (D3): a payment out whose inputs of ours were not kept says so; one
+    /// (D3): a payment out whose inputs of ours were not kept says so; one
     /// in with its output of ours does not.
     #[test]
     fn a_payment_out_without_its_inputs_is_incomplete() {
@@ -5354,7 +5503,7 @@ mod detail_tests {
         assert!(!detail(&line).incomplete);
     }
 
-    /// AC-T3: an InstantLock in words only when verified (BUG-26); a block not locked yet has
+    /// AC-T3: an InstantLock in words only when verified; a block not locked yet has
     /// none until a ChainLock over it settles it — then with its block.
     #[test]
     fn the_proof_in_words_follows_the_chip() {
@@ -5391,7 +5540,7 @@ mod detail_tests {
         );
     }
 
-    /// BUG-86, werner555's «All» to its own address ydAH…WiXC (account 0, receiving), on a fresh
+    /// Werner555's «All» to its own address ydAH…WiXC (account 0, receiving), on a fresh
     /// copy: the rescan after the sync recorded the transaction in the contact account too, and
     /// that slice alone stayed in the store — the contact's coins in, the output `Sent` (the
     /// contact account does not know account 0's address). The late inputs then made it a
@@ -5484,7 +5633,7 @@ mod detail_tests {
         assert_eq!(lock.output_details[0].role, OutputRole::Sent);
     }
 
-    /// BUG-194 AC-T1, AC-T2 (qa-f21's kestrel7): 0.0001 from @1108c to @1108b and back, both
+    /// AC-T1, AC-T2 (qa-f21's kestrel7): 0.0001 from @1108c to @1108b and back, both
     /// identities of this wallet. The store's pools end at index 29, so the change of each (3, 5)
     /// is `Sent` in the stored records and tx2 lists no input. By the store alone tx1 showed its
     /// change paid out (−0,1452581) and tx2 only «received +0,0001»; with the live wallet's own
@@ -5713,7 +5862,7 @@ mod detail_cost {
     }
 }
 
-/// FEAT-0030 phase A: the CoinJoin account's coins apart from Core.
+/// Phase A: the CoinJoin account's coins apart from Core.
 #[cfg(test)]
 mod coinjoin_tests {
     use super::*;
@@ -5813,7 +5962,7 @@ mod coinjoin_tests {
         }
     }
 
-    /// BUG-148: a contact's coin filed in account 0 by the store's early load goes to its own
+    /// A contact's coin filed in account 0 by the store's early load goes to its own
     /// DashPay receiving account once that exists (the filters do not look at its block again):
     /// then it can be signed for and «Max» takes it; the balance does not change.
     #[test]
@@ -5860,12 +6009,12 @@ mod coinjoin_tests {
             account.utxos.insert(mine.outpoint, mine.clone());
             account.utxos.insert(filed.outpoint, filed.clone());
         }
-        // The journal's numbers by kind (BUG-150): BIP44, BIP32, DashPay, CoinJoin.
+        // The journal's numbers by kind: BIP44, BIP32, DashPay, CoinJoin.
         assert_eq!(coin_kinds(&info)[0], (2, 5_100_000));
         assert_eq!(coin_kinds(&info)[2], (0, 0));
         assert_eq!(unsignable(&info), 100_000, "filed: not to sign for");
         assert_eq!(rehome_filed_coins(&mut info), 1);
-        // The unlock's line after the move says so (BUG-148, QA pass 23: the line before it
+        // The unlock's line after the move says so (: the line before it
         // showed the store's filing, and the coin seemed to move only after the filters).
         assert_eq!(
             rehomed_record(&info, 1),
@@ -5887,7 +6036,7 @@ mod coinjoin_tests {
         assert_eq!(rehome_filed_coins(&mut info), 0, "nothing left to move");
     }
 
-    /// BUG-142: a contact's coin the store's early load filed in account 0 (BUG-65), at an address
+    /// A contact's coin the store's early load filed in account 0, at an address
     /// that account does not derive, is the wallet's (the balance counts it) but no payment can
     /// sign for it: platform-wallet finds no derivation path, and «Max» from Core failed with
     /// «no derivation path for selected input address». A payment is offered only the coins
@@ -5925,7 +6074,7 @@ mod coinjoin_tests {
         assert_eq!(unsignable(&info), 100_000);
     }
 
-    /// FEAT-0070 AC-T 5: exactly a masternode's (1000 DASH) or an evonode's (4000 DASH) collateral
+    /// AC-T 5: exactly a masternode's (1000 DASH) or an evonode's (4000 DASH) collateral
     /// looks like one; a duff off either does not.
     #[test]
     fn a_coin_of_exactly_a_collateral_looks_like_one() {
@@ -5969,7 +6118,7 @@ mod coinjoin_tests {
         (info, coins.map(|c| c.outpoint))
     }
 
-    /// FEAT-0070 AC-T 3, AC-A2: a payment — «Max» too — never takes a masternode's collateral,
+    /// AC-T 3, AC-A2: a payment — «Max» too — never takes a masternode's collateral,
     /// known by the list or looking like one; chosen on purpose, it may. Mutant: the filter in
     /// `payable_coins` gone — red.
     #[test]
@@ -5997,7 +6146,7 @@ mod coinjoin_tests {
         assert!(!chosen_collateral(&info, &collateral, &[plain.to_string()]));
     }
 
-    /// FEAT-0070 AC-T 3: before platform-wallet's builders (an asset lock from the wallet's
+    /// AC-T 3: before platform-wallet's builders (an asset lock from the wallet's
     /// balance: identity, pool, top-up) a collateral is locked as a coin not final is, and given
     /// back after. Mutant: no lock in `freeze_unfinal` — red.
     #[test]
@@ -6022,15 +6171,90 @@ mod coinjoin_tests {
         );
     }
 
-    /// FEAT-0070 AC-T 4: a choice with `allow_collateral` takes its collateral on purpose; the
-    /// same choice without the flag does not. Mutant: the flag ignored — red.
+    /// Each collateral is taken on purpose by its own outpoint: two chosen, one allowed — the
+    /// other is still refused and still not paid with. Mutant: every chosen coin allowed once
+    /// any is (`collateral_for` without its filter) — red.
+    #[test]
+    fn one_collateral_taken_on_purpose_does_not_take_another() {
+        let (info, [plain, lookalike, known]) = with_collaterals();
+        let choice = evolite_api::CoinChoice::Within {
+            coins: vec![plain.to_string(), lookalike.to_string(), known.to_string()],
+            all: false,
+            allowed: [known.to_string()].into(),
+        };
+        let collateral = collateral_for(Collateral::new([known].into()), Some(&choice));
+        assert!(
+            chosen_collateral(&info, &collateral, choice.outpoints()),
+            "the other one was not allowed"
+        );
+        let mut paid: Vec<_> = payable_coins(&info, |_| true, &collateral)
+            .iter()
+            .map(|u| u.outpoint)
+            .collect();
+        paid.sort();
+        let mut want = vec![plain, known];
+        want.sort();
+        assert_eq!(paid, want);
+        assert!(!chosen_collateral(
+            &info,
+            &collateral,
+            &[plain.to_string(), known.to_string()]
+        ));
+    }
+
+    /// A collateral taken on purpose is tried only after the other chosen coins: first they
+    /// alone, then with it. «Max», or the collateral chosen alone — the one set. Mutant: the
+    /// whole set at once — the signing takes the largest coin first, the collateral: red.
+    #[test]
+    fn a_collateral_taken_on_purpose_is_tried_after_the_other_coins() {
+        let (info, [plain, _, known]) = with_collaterals();
+        let collateral = Collateral::new([known].into()).allowing([known]);
+        let coins = || payable_coins(&info, |_| true, &collateral);
+        let ids = |sets: Vec<Vec<key_wallet::Utxo>>| -> Vec<Vec<OutPoint>> {
+            sets.iter()
+                .map(|set| {
+                    let mut ids: Vec<_> = set.iter().map(|u| u.outpoint).collect();
+                    ids.sort();
+                    ids
+                })
+                .collect()
+        };
+        let mut both = vec![plain, known];
+        both.sort();
+        assert_eq!(
+            ids(sets_to_try(coins(), &collateral, false)),
+            vec![vec![plain], both.clone()]
+        );
+        assert_eq!(ids(sets_to_try(coins(), &collateral, true)), vec![both]);
+        let alone: Vec<_> = coins()
+            .into_iter()
+            .filter(|u| u.outpoint == known)
+            .collect();
+        assert_eq!(
+            ids(sets_to_try(alone, &collateral, false)),
+            vec![vec![known]]
+        );
+        // No collateral among them: as before, the one set.
+        let plain_only = Collateral::new([known].into());
+        assert_eq!(
+            ids(sets_to_try(
+                payable_coins(&info, |_| true, &plain_only),
+                &plain_only,
+                false
+            )),
+            vec![vec![plain]]
+        );
+    }
+
+    /// A choice that allows its collateral takes it on purpose; the same
+    /// choice without it does not. Mutant: what is allowed ignored — red.
     #[test]
     fn only_a_choice_on_purpose_takes_a_collateral() {
         let (info, [_, _, known]) = with_collaterals();
         let choice = |allow: bool| evolite_api::CoinChoice::Within {
             coins: vec![known.to_string()],
             all: true,
-            allow_collateral: allow,
+            allowed: allow.then(|| known.to_string()).into_iter().collect(),
         };
         let takes = |allow: bool| {
             let c = collateral_for(Collateral::new([known].into()), Some(&choice(allow)));
@@ -6101,7 +6325,7 @@ mod coinjoin_tests {
         );
     }
 
-    /// AC-T2, BUG-121 p. 1: a coin of the CoinJoin account is no Core coin — not in the balance,
+    /// AC-T2, p. 1: a coin of the CoinJoin account is no Core coin — not in the balance,
     /// not among the coins a payment may take; «Mixed» has it. Red when `coins_once` takes every
     /// funds account again.
     #[test]
@@ -6142,7 +6366,7 @@ mod coinjoin_tests {
         assert_eq!(coins.len(), 1);
         assert_eq!(coins[0].utxo.outpoint, mixed.outpoint);
         // Not in the wallet's history: its rounds are not known, so it is not spendable — and
-        // «being checked», not «not mixed yet» (BUG-260).
+        // «being checked», not «not mixed yet».
         assert_eq!(
             mixed_balance(&coins),
             Some(Mixed {
@@ -6225,7 +6449,7 @@ mod coinjoin_tests {
         );
     }
 
-    /// BUG-260 (the architect's cases on a made-up chain): money in → denominations made beside
+    /// (The architect's cases on a made-up chain): money in → denominations made beside
     /// change (0 rounds) → six rounds with strangers; a second coin through three. (1) The whole
     /// history in memory: six rounds, fully mixed; three: not. (2) Its start only in the store
     /// (after a restart platform-wallet keeps in memory only what the scan saw since): counted
@@ -6507,7 +6731,7 @@ mod coinjoin_tests {
         assert_eq!(act.layers, CORE, "an ordinary payment stays Core");
     }
 
-    /// FEAT-0053 R-1 (§8d-1: from the transaction alone, so a restart and another copy say the
+    /// R-1 (§8d-1: from the transaction alone, so a restart and another copy say the
     /// same): a payment in to a CoinJoin address, and a move of our own to one that is not a
     /// preparation, mark their address as CoinJoin; a payment in to a Core address does not.
     /// Mutant: the mark never set → red.
@@ -6561,7 +6785,7 @@ mod coinjoin_tests {
 }
 
 /// The wallet's own Platform addresses as text (`tdash1…`): every address of its Platform
-/// account, used or not — a transfer to one of them stays in the wallet (QA pass 21).
+/// account, used or not — a transfer to one of them stays in the wallet.
 pub fn own_platform_addresses(
     info: &key_wallet::wallet::managed_wallet_info::ManagedWalletInfo,
 ) -> std::collections::HashSet<String> {
@@ -6580,7 +6804,7 @@ pub fn own_platform_addresses(
 }
 
 /// Whether `to`, a recipient as it was typed, is one of `own` ([`own_platform_addresses`]).
-/// bech32m may be typed in capitals (QA21 r1 P3 1): a valid address is never in mixed case and
+/// bech32m may be typed in capitals (QA21 P3 1): a valid address is never in mixed case and
 /// its lowercase is the one spelling `own` holds; the network's prefix still has to match.
 pub fn is_own_platform_address(own: &std::collections::HashSet<String>, to: &str) -> bool {
     let to = to.trim();
@@ -6593,7 +6817,7 @@ mod own_address_tests {
     use super::is_own_platform_address;
     use dpp::address_funds::PlatformAddress;
 
-    /// QA21 r1 P3 1: the wallet's address typed in capitals is still its own; mixed case is no
+    /// QA21 P3 1: the wallet's address typed in capitals is still its own; mixed case is no
     /// address at all, and another address is another's.
     #[test]
     fn an_own_platform_address_is_known_in_capitals_too() {
@@ -6624,7 +6848,7 @@ mod freeze_tests {
     use std::collections::HashMap;
 
     /// A confirmed coin, one InstantSend-locked, one marked InstantSend by a lock not verified
-    /// (dash-spv's mark, or one the store restored, BUG-173), our own change waiting for its
+    /// (dash-spv's mark, or one the store restored), our own change waiting for its
     /// block, and one a payment holds (locked by its reservation).
     fn wallet() -> (ManagedWalletInfo, [OutPoint; 5]) {
         let keys = super::super::keys_of(
@@ -6752,7 +6976,7 @@ mod freeze_tests {
     }
 }
 
-/// BUG-232: an address of ours past the pool's gap is taken in.
+/// An address of ours past the pool's gap is taken in.
 #[cfg(test)]
 mod gap_tests {
     use super::*;
@@ -6820,7 +7044,7 @@ mod gap_tests {
         assert!(adopt_addresses_past_the_gap(&mut info, &keys, &[near]).is_empty());
     }
 
-    /// BUG-232 end to end, qa-f29's tx1: our coin spent to our own receiving address and to a
+    /// End to end, qa-f29's tx1: our coin spent to our own receiving address and to a
     /// change 3 past the pool. Before: the change counts as sent («Sent», the change and the fee);
     /// after taking it in, the same record in the same run reads as a transfer between own
     /// addresses, the fee only, as the restart showed it.
@@ -6972,7 +7196,7 @@ mod gap_tests {
     }
 }
 
-/// BUG-237: [`merge_slices`], one rule for the store's write and the screen.
+/// [`Merge_slices`], one rule for the store's write and the screen.
 #[cfg(test)]
 pub(crate) mod merge_slices_tests {
     use super::*;
@@ -7202,5 +7426,143 @@ pub(crate) mod merge_slices_tests {
             merge_slices(&bip44, &spends_too).account_type,
             bip44.account_type
         );
+    }
+}
+
+#[cfg(test)]
+mod reward_tests {
+    use super::*;
+    use key_wallet::dashcore;
+    use key_wallet::managed_account::transaction_record::OutputDetail;
+    use key_wallet::transaction_checking::BlockInfo;
+
+    fn address(n: u8) -> Address {
+        Address::new(
+            key_wallet::Network::Testnet,
+            dashcore::address::Payload::PubkeyHash(dashcore::PubkeyHash::from_byte_array([n; 20])),
+        )
+    }
+
+    /// A payment of 1.75 DASH to `to` in the block at `height`: a block's reward (`coinbase`),
+    /// or an ordinary one.
+    fn paid(to: &Address, height: u32, coinbase: bool) -> TransactionRecord {
+        let from = if coinbase {
+            dashcore::OutPoint::null()
+        } else {
+            dashcore::OutPoint::new(dashcore::Txid::from_byte_array([7; 32]), 0)
+        };
+        let tx = dashcore::Transaction {
+            version: 3,
+            lock_time: 0,
+            input: vec![dashcore::TxIn {
+                previous_output: from,
+                ..Default::default()
+            }],
+            output: vec![dashcore::TxOut {
+                value: 175_000_000,
+                script_pubkey: to.script_pubkey(),
+            }],
+            special_transaction_payload: None,
+        };
+        TransactionRecord::new(
+            tx,
+            key_wallet::account::AccountType::Standard {
+                index: 0,
+                standard_account_type: key_wallet::account::StandardAccountType::BIP44Account,
+            },
+            TransactionContext::InBlock(BlockInfo::new(
+                height,
+                dashcore::BlockHash::from_byte_array([0; 32]),
+                1_700_000_000,
+            )),
+            TransactionType::Standard,
+            TransactionDirection::Incoming,
+            Vec::new(),
+            vec![OutputDetail {
+                index: 0,
+                role: OutputRole::Received,
+                address: Some(to.clone()),
+                value: 175_000_000,
+            }],
+            175_000_000,
+        )
+    }
+
+    fn node(pro_tx: &str, payout: &Address) -> evolite_api::Masternode {
+        evolite_api::Masternode {
+            pro_tx: pro_tx.to_owned(),
+            kind: evolite_api::MasternodeKind::Regular,
+            service: None,
+            status: evolite_api::MasternodeStatus::Active,
+            payout: Some(payout.to_string()),
+            collateral: None,
+            last_reward: None,
+            voting_key: None,
+            can_vote: evolite_api::VotingKeySource::No,
+            voting_only: false,
+            share: None,
+        }
+    }
+
+    /// A reward waits 100 blocks from its own: 100 left in its block, 1 at the 99th after it,
+    /// none from the 100th — when a payment may take the coin.
+    #[test]
+    fn a_reward_matures_in_a_hundred_blocks() {
+        assert_eq!(matures_in(1_000, 1_000), Some(100));
+        assert_eq!(matures_in(1_000, 1_099), Some(1));
+        assert_eq!(matures_in(1_000, 1_100), None);
+        assert_eq!(matures_in(1_000, 5_000), None);
+    }
+
+    /// A block's reward to the payout address of one of the wallet's nodes is «Masternode
+    /// reward» of that node, maturing while under 100 blocks old and plain after; an ordinary
+    /// payment to that address, and a reward to another address, stay «Received»; an address two
+    /// nodes are paid to names neither. Mutant: nothing marked → red; any payment to the address
+    /// marked → red.
+    #[test]
+    fn a_reward_to_a_nodes_payout_address_is_a_masternode_reward() {
+        let (payout, other) = (address(1), address(2));
+        let nodes = [node("aa", &payout)];
+        let payouts = reward_addresses(&nodes);
+        let line = |record: &TransactionRecord, tip| {
+            let mut act = activity(record, 0, false);
+            mark_reward(&mut act, record, &payouts, tip);
+            act
+        };
+        let young = line(&paid(&payout, 1_000, true), 1_040);
+        assert_eq!(
+            young.kind,
+            ActivityKind::MasternodeReward {
+                pro_tx: Some("aa".into()),
+                matures_in: Some(60),
+            }
+        );
+        assert_eq!(young.amount, 175_000_000);
+        assert_eq!(young.address, Some(payout.to_string()));
+        let ripe = line(&paid(&payout, 1_000, true), 1_100);
+        assert_eq!(
+            ripe.kind,
+            ActivityKind::MasternodeReward {
+                pro_tx: Some("aa".into()),
+                matures_in: None,
+            }
+        );
+        let plain = line(&paid(&payout, 1_000, false), 1_040);
+        assert!(
+            matches!(plain.kind, ActivityKind::Received { .. }),
+            "{plain:?}"
+        );
+        let elsewhere = line(&paid(&other, 1_000, true), 1_040);
+        assert!(matches!(elsewhere.kind, ActivityKind::Received { .. }));
+        // Two nodes paid to one address: the reward is one of theirs, not known which.
+        let two = [node("aa", &payout), node("bb", &payout)];
+        assert_eq!(reward_addresses(&two)[&payout.to_string()], None);
+        let voter = evolite_api::Masternode {
+            voting_key: None,
+            can_vote: evolite_api::VotingKeySource::No,
+            voting_only: true,
+            ..node("cc", &other)
+        };
+        assert!(reward_addresses(&[voter]).is_empty(), "not ours to be paid");
     }
 }

@@ -1,4 +1,4 @@
-//! The wallet's own search of the network for tokens (FEAT-0019 UC-1а, R-11), as a state that
+//! The wallet's own search of the network for tokens, as a state that
 //! says what to ask next and takes the answers. No network here: the caller asks Platform with
 //! proofs (`getDataContractsByRange`, `getDataContractsLatestVersions`, the contracts) and hands
 //! back only what was proved. The whole state is [`Cache`], kept on disk between runs, so a pass
@@ -7,7 +7,7 @@
 //! A pass: every contract id page by page after the last one (`start_after`); ids not seen
 //! before are to be read. Then the latest versions of every contract read: a grown version is
 //! read again, with tokens or without, as an update may bring a token into a contract that had
-//! none (dpp `validate_update` v1; review r1, Should 1). Then the contracts to read, in batches.
+//! none (dpp `validate_update` v1; review). Then the contracts to read, in batches.
 //!
 //! A first pass (nothing known yet) reads the pages with their contracts instead (dev2-3,
 //! `ids_only: false`): the ids and the contracts in one proved answer, about half the requests.
@@ -223,7 +223,7 @@ impl<P> Cache<P> {
                 }
                 // One the proof says is not there is not asked again either: dash-sdk's proved `FetchMany`
                 // answers every id asked, `None` being a proved absence, and `crawl_step` gives only those
-                // present (part 3 review r1, answer 4).
+                // present (part 3 review, answer 4).
                 for id in ids {
                     self.to_read.remove(id);
                 }
@@ -550,7 +550,7 @@ mod tests {
         cache.begin();
         run(&mut cache, &mut net, 100);
         // Two new contracts, one with a token; contract 5 updated with a second token; contract
-        // 3 (no tokens) updated, read again as an update may bring a token (Should 1).
+        // 3 (no tokens) updated, read again as an update may bring a token.
         net.contracts.insert(id(8), (1, None));
         net.contracts.insert(id(9), (1, Some("T9".into())));
         net.contracts.insert(id(5), (2, Some("T5+".into())));
@@ -582,7 +582,7 @@ mod tests {
         assert_eq!(versions, (1..=7).map(id).collect::<BTreeSet<Id>>());
     }
 
-    /// Review r1, Should 1: an update may bring a token into a contract that had none (dpp
+    /// An update may bring a token into a contract that had none (dpp
     /// `validate_update` v1), so a grown version is read again whether it had tokens or not.
     #[test]
     fn a_token_added_by_an_update_to_a_contract_without_tokens_is_found() {

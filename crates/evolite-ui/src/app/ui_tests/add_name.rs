@@ -1,4 +1,4 @@
-//! BUG-97: a name is two paid steps, and Platform wants the domain's peak out of what remains
+//! A name is two paid steps, and Platform wants the domain's peak out of what remains
 //! after the preorder. The form starts nothing the credits cannot finish.
 
 use super::*;
@@ -7,24 +7,9 @@ use evolite_api::{UnfinishedIdentity, Wallet};
 
 const NEEDED: i64 = 165_000;
 
-fn shows(kit: &Kit, text: &str) -> bool {
-    kit.query_all_by(|n| {
-        n.label().is_some_and(|l| l.contains(text)) || n.value().is_some_and(|v| v.contains(text))
-    })
-    .next()
-    .is_some()
-}
-
-/// Whether the button called `name` is drawn, and on.
-fn on(kit: &Kit, name: &str) -> Option<bool> {
-    kit.query_all_by_role(Role::Button)
-        .find(|b| b.accesskit_node().label().as_deref() == Some(name))
-        .map(|b| !b.accesskit_node().is_disabled())
-}
-
 /// Puts `change` on the wallet the app shows until `seen` holds on the same frame: the demo
 /// core's own snapshots may come first and put theirs back.
-fn shown_with(
+fn wallet_shown_with(
     kit: &mut Kit,
     change: impl Fn(&mut Wallet),
     seen: impl Fn(&Kit) -> bool,
@@ -56,7 +41,7 @@ fn form_with(credits: i64, read: bool, first: bool) -> (std::sync::MutexGuard<'s
         }
     };
     let price = if first { 78_000 } else { 57_979 };
-    shown_with(
+    wallet_shown_with(
         &mut kit,
         change,
         move |kit| {
@@ -77,7 +62,7 @@ fn form_with(credits: i64, read: bool, first: bool) -> (std::sync::MutexGuard<'s
     (turn, kit)
 }
 
-/// The two refused attempts of pass 12, and the one that went through, read off the form.
+/// The two refused attempts of, and the one that went through, read off the form.
 #[test]
 fn a_name_the_credits_cannot_finish_is_not_started() {
     let (_turn, mut kit) = form_with(102_105, true, true);
@@ -115,7 +100,7 @@ fn the_edge_of_what_a_name_needs() {
     assert_eq!(on(&kit, "Register"), Some(false), "one duff short is short");
 }
 
-/// BUG-91: credits not read yet are not a 0 and not plenty: nothing can start, and nothing
+/// Credits not read yet are not a 0 and not plenty: nothing can start, and nothing
 /// says how many it has.
 #[test]
 fn credits_not_read_yet_start_nothing_and_say_so() {
@@ -129,7 +114,7 @@ fn credits_not_read_yet_start_nothing_and_say_so() {
     assert_eq!(on(&kit, "Top up ›"), None, "nothing to top up yet");
 }
 
-/// The form promised 57 979 for a first name; a first name measured 77 200 (pass 8).
+/// The form promised 57 979 for a first name; a first name measured 77 200.
 #[test]
 fn a_first_name_is_priced_as_a_first_name() {
     let (_turn, kit) = form_with(180_406, true, true);
@@ -164,7 +149,7 @@ fn continue_is_off_while_the_made_identity_cannot_pay_for_the_name() {
             identity: id,
         });
     };
-    shown_with(
+    wallet_shown_with(
         &mut kit,
         |w| unfinished(w, 102_105),
         |kit| on(kit, "Continue") == Some(false),
@@ -179,7 +164,7 @@ fn continue_is_off_while_the_made_identity_cannot_pay_for_the_name() {
         Some(true),
         "the top-up of that identity"
     );
-    shown_with(
+    wallet_shown_with(
         &mut kit,
         |w| unfinished(w, 180_406),
         |kit| on(kit, "Continue") == Some(true),

@@ -1,6 +1,6 @@
-//! FEAT-0038 item 2, FEAT-0031 stage 1: the Workshop's reading for the shown identity. Every
+//! The Workshop's reading for the shown identity. Every
 //! answer is [`Event::Workshop`] of the ask; nothing here spends. Sales are kept per identity
-//! with where their reading stands, so a sale is read once (AC-T-W4) and a model's «Продано» is
+//! with where their reading stands, so a sale is read once and a model's «Продано» is
 //! counted from them.
 
 use std::collections::HashMap;
@@ -28,7 +28,7 @@ struct Sold {
 
 impl WorkshopState {
     /// How many of `model` in `contract` `identity` sold, of the sales read, and what they
-    /// brought (BUG-276: from the sales themselves, not History); `None` before any.
+    /// brought (from the sales themselves, not History); `None` before any.
     fn sold(&self, identity: &str, contract: &str, model: &str) -> Option<(u32, Duffs)> {
         let all = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let sold = all.get(identity)?;
@@ -67,7 +67,7 @@ impl Real {
             let refused = Err(CoreError::Failed("no identity".into()));
             return (answer(ask, refused), false);
         };
-        // BUG-271 r1: «Retry» (a new read of the list) goes again for a failed search too.
+        // «Retry» (a new read of the list) goes again for a failed search too.
         if ask == WorkshopAsk::Collections {
             self.own_contracts_again(&identity);
         }
@@ -217,7 +217,7 @@ fn given(
     }
 }
 
-/// A sale as History's line (R-15, AC-T-W4): keyed by its `purchase`, so it is one line however
+/// A sale as History's line: keyed by its `purchase`, so it is one line however
 /// often it is read; the price came in.
 fn sale_entry(sale: &Sale, identity: &str) -> journal::Entry {
     let buyer = match &sale.buyer_name {
@@ -235,7 +235,7 @@ fn sale_entry(sale: &Sale, identity: &str) -> journal::Entry {
     entry
 }
 
-/// BUG-321: an NFT given to `identity` as History's line «Получено «…» № … · от @…», keyed by
+/// An NFT given to `identity` as History's line «Получено «…» № … · от @…», keyed by
 /// its `transfer`: one line however often and on whichever copy it is read; nothing spent.
 pub(in crate::real) fn received_entry(
     got: &evolite_api::workshop::ReceivedNft,
@@ -256,7 +256,7 @@ pub(in crate::real) fn received_entry(
 mod tests {
     use super::*;
 
-    /// BUG-321: a gift got is one History line «Получено» — read again, and after a restart,
+    /// A gift got is one History line «Получено» — read again, and after a restart,
     /// still one; it costs nothing.
     #[test]
     fn a_gift_got_is_one_line_however_often_it_is_read() {
@@ -315,7 +315,7 @@ mod tests {
         }
     }
 
-    /// AC-T-W4: a sale read twice counts once; «Продано» is per model.
+    /// A sale read twice counts once; «Продано» is per model.
     #[test]
     fn a_sale_counts_once_per_model() {
         let state = WorkshopState::default();
@@ -336,7 +336,7 @@ mod tests {
         assert_eq!(state.sold("other", "c", "m"), None);
     }
 
-    /// BUG-314 r1: a second sale, read after the first from the cursor (only what came since) —
+    /// A second sale, read after the first from the cursor (only what came since) —
     /// «Продано 2» with both prices, and two History lines; the first read again adds nothing.
     #[test]
     fn a_sale_after_the_first_read_makes_two() {

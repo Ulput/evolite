@@ -106,11 +106,11 @@ jobs:
           echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/evolite-rust/target" >> "$GITHUB_ENV"
       - name: Build
         working-directory: evolite-rust
-        run: cargo build --locked --release --target ${{ matrix.target }} --bin evolite --bin evolite-renderer --bin evolite-setup
+        run: cargo build --config .cargo/windows-dist.toml --locked --release --target ${{ matrix.target }} --bin evolite --bin evolite-renderer --bin evolite-setup
       - name: Installer tests
         if: ${{ !matrix.cross }}
         working-directory: evolite-rust
-        run: cargo test --release --target ${{ matrix.target }} -p evolite-ui --bin evolite-setup -- --include-ignored
+        run: cargo test --config .cargo/windows-dist.toml --release --target ${{ matrix.target }} -p evolite-setup -- --include-ignored
 
       - name: Pack the installer
         working-directory: evolite-rust/target/${{ matrix.target }}/release
@@ -132,6 +132,11 @@ jobs:
           # Relative to the workspace: on Windows bash's $PWD is /c/…, which upload-artifact
           # does not understand.
           echo "SETUP=evolite-rust/target/${{ matrix.target }}/release/$out" >> "$GITHUB_ENV"
+      - name: Check Windows imports before upload
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./evolite-rust/scripts/check-windows-imports.ps1 -Directory ./evolite-rust/target/${{ matrix.target }}/release -PackedInstaller $env:SETUP
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: evolite-setup-${{ matrix.name }}

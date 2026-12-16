@@ -1,6 +1,6 @@
-//! FEAT-0036: the menu in a low window. Below 640 px high the top logo goes and the items are
-//! 36 px, 40 apart, so all ten (with «Tokens», FEAT-0019) fit in 800×600; when they still do
-//! not fit, a fade at the bottom of the list says so, and the wheel and Tab reach the last one.
+//! The menu in a low window. Below 640 px high the top logo goes and the items are
+//! 36 px, 40 apart. On testnet the menu has eleven items (with «Masternodes»), so in
+//! 800×600 the list fades at the bottom; the wheel and Tab reach the last one.
 
 use super::*;
 use crate::screens::sidebar::{add_menu_items, menu_fade, menu_more_below};
@@ -16,7 +16,7 @@ fn item(kit: &Kit, name: &str) -> egui::Rect {
         .unwrap_or_else(|| panic!("the menu item «{name}»"))
 }
 
-/// The app on Overview at `size`, with `extra` more menu items after the nine of today.
+/// The app on Overview at `size`, with `extra` more menu items after the eleven testnet items.
 fn menu_at(
     lang: &str,
     size: egui::Vec2,
@@ -36,28 +36,67 @@ fn rhythm(kit: &Kit) -> (f32, f32, f32) {
     (first.height(), second.top() - first.top(), first.top())
 }
 
-/// AC-T 2, AC-D1, AC-D2: in 800×600 all ten items are in view without scrolling, with no fade;
-/// no logo at the top (the items begin under the switcher, 20 px from the top), items 36 px,
-/// 40 apart.
+/// AC-T 2, AC-D1, AC-D2: in 800×600 the ten original items fit, the eleventh «Masternodes»
+/// is past the edge and the fade says so; no logo at the top (the items begin under the
+/// switcher, 20 px from the top), items 36 px, 40 apart; the wheel and Tab reach it.
 #[test]
-fn in_800_by_600_all_ten_items_are_in_view() {
-    let (_turn, kit) = menu_at("en", egui::vec2(800.0, 600.0), 0);
-    let last = item(&kit, "Tokens");
+fn in_800_by_600_the_eleven_items_fade_and_the_last_is_reached() {
+    let (turn, mut kit) = menu_at("en", egui::vec2(800.0, 600.0), 0);
+    let end = 600.0 - FOOTER_LOW;
+    let tokens = item(&kit, "Tokens");
     assert!(
-        last.bottom() <= 600.0 - FOOTER_LOW + 0.5,
-        "«Tokens» ends at {}, the list at {}",
-        last.bottom(),
-        600.0 - FOOTER_LOW
+        tokens.bottom() <= end + 0.5,
+        "«Tokens» ends at {}, the list at {end}",
+        tokens.bottom()
+    );
+    assert!(
+        item(&kit, "Masternodes").bottom() > end,
+        "«Masternodes» is past the edge"
     );
     assert_eq!(
         menu_more_below(&kit.ctx),
-        Some(false),
-        "no fade when all fit"
+        Some(true),
+        "the fade for the eleventh item"
     );
     let (height, step, top) = rhythm(&kit);
     assert_eq!((height, step), (36.0, 40.0));
     // The border, 20 px, the switcher (44 in the rail), 4 px: no logo above it (with it 129).
     assert_eq!(top, 69.0, "the items begin under the switcher");
+
+    // The wheel brings «Masternodes» into view.
+    let over = item(&kit, "Overview").center();
+    kit.input_mut().events.push(egui::Event::PointerMoved(over));
+    kit.input_mut().events.push(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -600.0),
+        modifiers: egui::Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+    });
+    kit.run_steps(30);
+    assert!(
+        item(&kit, "Masternodes").bottom() <= end + 0.5,
+        "the wheel brings «Masternodes» into view: it ends at {}",
+        item(&kit, "Masternodes").bottom()
+    );
+    assert_eq!(
+        menu_more_below(&kit.ctx),
+        Some(false),
+        "at the end, no fade"
+    );
+    drop(kit);
+    drop(turn);
+
+    // Tab reaches it too.
+    let (turn, mut kit) = menu_at("en", egui::vec2(800.0, 600.0), 0);
+    tab_to(&mut kit, "Masternodes");
+    kit.run_steps(30);
+    assert!(
+        item(&kit, "Masternodes").bottom() <= end + 0.5,
+        "Tab brings «Masternodes» into view: it ends at {}",
+        item(&kit, "Masternodes").bottom()
+    );
+    drop(kit);
+    drop(turn);
 }
 
 /// AC-T 3, AC-D4: in 800×440 the last item is past the edge and the fade shows; the wheel brings
@@ -66,7 +105,10 @@ fn in_800_by_600_all_ten_items_are_in_view() {
 fn in_800_by_440_the_fade_shows_and_the_last_item_is_reached() {
     let (_turn, mut kit) = menu_at("en", egui::vec2(800.0, 440.0), 0);
     let end = 440.0 - FOOTER_LOW;
-    assert!(item(&kit, "Tokens").bottom() > end, "past the edge");
+    assert!(
+        item(&kit, "Masternodes").bottom() > end,
+        "the last item is past the edge"
+    );
     assert_eq!(menu_more_below(&kit.ctx), Some(true), "the fade");
 
     // The wheel, over the menu.
@@ -80,9 +122,9 @@ fn in_800_by_440_the_fade_shows_and_the_last_item_is_reached() {
     });
     kit.run_steps(30);
     assert!(
-        item(&kit, "Tokens").bottom() <= end + 0.5,
-        "the wheel brings «Tokens» into view: it ends at {}",
-        item(&kit, "Tokens").bottom()
+        item(&kit, "Masternodes").bottom() <= end + 0.5,
+        "the wheel brings «Masternodes» into view: it ends at {}",
+        item(&kit, "Masternodes").bottom()
     );
     assert_eq!(
         menu_more_below(&kit.ctx),
@@ -95,13 +137,13 @@ fn in_800_by_440_the_fade_shows_and_the_last_item_is_reached() {
 #[test]
 fn in_800_by_440_tab_brings_the_last_item_into_view() {
     let (_turn, mut kit) = menu_at("en", egui::vec2(800.0, 440.0), 0);
-    tab_to(&mut kit, "Tokens");
+    tab_to(&mut kit, "Masternodes");
     kit.run_steps(30);
     let end = 440.0 - FOOTER_LOW;
     assert!(
-        item(&kit, "Tokens").bottom() <= end + 0.5,
-        "«Tokens» ends at {}, the list at {end}",
-        item(&kit, "Tokens").bottom()
+        item(&kit, "Masternodes").bottom() <= end + 0.5,
+        "«Masternodes» ends at {}, the list at {end}",
+        item(&kit, "Masternodes").bottom()
     );
 }
 
@@ -129,8 +171,8 @@ fn the_menu_turns_low_below_640_and_back() {
 fn the_mainnet_band_takes_its_height_from_the_menu() {
     let (_turn, mut kit) = menu_at("en", egui::vec2(1024.0, 640.0), 0);
     assert_eq!(rhythm(&kit).0, 40.0);
-    // TECH-flaky-kittests r2: the core quiet first, then the band kept in.
-    settle(&mut kit);
+    // The core quiet first, then the band kept in.
+    settled_preset(&mut kit, "overview", egui::vec2(1024., 640.));
     show_edited(
         &mut kit,
         3,
@@ -144,7 +186,7 @@ fn the_mainnet_band_takes_its_height_from_the_menu() {
     );
     assert!(
         has_words(&kit, "Mainnet: real DASH"),
-        "the band (FEAT-0037: its words)"
+        "the band (its words)"
     );
     assert_eq!(rhythm(&kit).0, 36.0, "the menu under the band is low");
 }

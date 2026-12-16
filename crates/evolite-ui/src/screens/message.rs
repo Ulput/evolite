@@ -1,18 +1,18 @@
-//! FEAT-0044: «Message» — sign with an address of this wallet, or check someone's signature, in
+//! «Message» — sign with an address of this wallet, or check someone's signature, in
 //! dash-qt's format. Opened from «Receive» and from «Settings › Advanced › Tools», behind the
 //! advanced switch. Signing asks the wallet's password every time (R-13); checking needs neither
 //! the password nor the wallet (`evolite_chain::message::verify_message`, called here). The lock
 //! closes it and its texts go (R-10). The person's text is shown as it is (`i18n::own`, R-15).
 
 use crate::components::{
-    Assets, ButtonKind, FieldKind, button, button_enabled, button_row, dialog, field_label, notice,
-    para, text_field, txt,
+    Assets, ButtonKind, Dialog, DialogFooter, FieldKind, Pressed, button, button_row, danger_txt,
+    field_label, muted_para, muted_txt, para, text_field, text_field_secret, txt, warning_notice,
 };
 use crate::context::Ctx;
+use crate::screen_state::{ScreenState, Why};
 use crate::theme::Weight;
 use egui::Ui;
-use evolite_api::{Command, CoreError, Password};
-use zeroize::Zeroizing;
+use evolite_api::{Command, CoreError};
 
 /// R-9: the most characters a message may have.
 const MESSAGE_MAX: usize = 10_000;
@@ -23,12 +23,13 @@ pub enum Tab {
     Check,
 }
 
-#[derive(Clone)]
-struct State {
+/// The window's state while it is open. Not `Clone`: it holds the password, wiped when the
+/// window closes and this is dropped.
+struct MessageState {
     tab: Tab,
     address: String,
     message: String,
-    password: Zeroizing<String>,
+    password: crate::secret::Secret<String>,
     waiting: bool,
     signed: Option<Result<String, String>>,
     check_address: String,
@@ -36,63 +37,72 @@ struct State {
     check_signature: String,
 }
 
-fn state_id() -> egui::Id {
-    egui::Id::new("message-dialog")
+/// The message window, open while it holds a state. `App` holds it and lists it with the
+/// screen states, so the lock closes it with the rest.
+#[derive(Default)]
+pub struct MessageWindow {
+    open: Option<MessageState>,
 }
 
-fn get(ctx: &egui::Context) -> Option<State> {
-    ctx.data(|d| d.get_temp::<Option<State>>(state_id()))
-        .flatten()
+impl ScreenState for MessageWindow {
+    /// The lock and another wallet close it, both tabs: the texts, the signature and the
+    /// password go (the address was the last wallet's). Another identity leaves it as it is.
+    fn forget(&mut self, why: Why) {
+        if matches!(why, Why::Lock | Why::WalletSwitch) {
+            self.open = None;
+        }
+    }
+
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    fn flows(&mut self) -> Vec<&mut dyn crate::components::spend_flow::AnyFlow> {
+        Vec::new()
+    }
 }
 
-fn put(ctx: &egui::Context, state: Option<State>) {
-    ctx.data_mut(|d| d.insert_temp(state_id(), state));
-}
-
-/// Opens the window on `tab`, signing with `address` by default (the current receiving one).
-pub fn open(ctx: &egui::Context, tab: Tab, address: &str) {
-    put(
-        ctx,
-        Some(State {
+impl MessageWindow {
+    /// Opens the window on `tab`, signing with `address` by default (the current receiving one).
+    pub fn open(&mut self, tab: Tab, address: &str) {
+        self.open = Some(MessageState {
             tab,
             address: address.to_owned(),
             message: String::new(),
-            password: Zeroizing::new(String::new()),
+            password: crate::secret::Secret::empty(),
             waiting: false,
             signed: None,
             check_address: String::new(),
             check_message: String::new(),
             check_signature: String::new(),
-        }),
-    );
-}
+        });
+    }
 
-/// R-10: the lock closes it; the texts and the signature go.
-pub fn close(ctx: &egui::Context) {
-    put(ctx, None);
-}
+    /// Whether the window is open (tests).
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
 
-/// Whether the window is open (tests).
-#[cfg(all(test, demo_core, feature = "dev-tools"))]
-pub fn is_open(ctx: &egui::Context) -> bool {
-    get(ctx).is_some()
-}
-
-/// Tests: the texts of a tab, as if typed (`None` leaves one as it is).
-#[cfg(all(test, demo_core, feature = "dev-tools"))]
-pub fn type_in(
-    ctx: &egui::Context,
-    tab: Tab,
-    (address, message, third): (Option<&str>, Option<&str>, Option<&str>),
-) {
-    if let Some(mut state) = get(ctx) {
+    /// Tests: the texts of a tab, as if typed (`None` leaves one as it is).
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub fn type_in(
+        &mut self,
+        tab: Tab,
+        (address, message, third): (Option<&str>, Option<&str>, Option<&str>),
+    ) {
+        let Some(state) = &mut self.open else {
+            return;
+        };
         state.tab = tab;
         // As typing does: the last answer goes.
         if tab == Tab::Sign {
             state.signed = None;
         }
         let (a, m, t) = match tab {
-            Tab::Sign => (&mut state.address, &mut state.message, &mut *state.password),
+            Tab::Sign => {
+                if let Some(password) = third {
+                    state.password = crate::secret::Secret::new(password.to_owned());
+                }
+                (&mut state.address, &mut state.message, &mut String::new())
+            }
             Tab::Check => (
                 &mut state.check_address,
                 &mut state.check_message,
@@ -104,70 +114,61 @@ pub fn type_in(
                 *field = value.to_owned();
             }
         }
-        put(ctx, Some(state));
     }
-}
 
-/// The core's answer to `SignMessage`.
-pub fn on_signed(ctx: &egui::Context, result: &Result<String, CoreError>) {
-    if let Some(mut state) = get(ctx) {
+    /// The core's answer to `SignMessage`.
+    pub fn on_signed(&mut self, result: &Result<String, CoreError>) {
+        let Some(state) = &mut self.open else {
+            return;
+        };
         state.waiting = false;
         state.signed = Some(match result {
             Ok(signature) => {
-                state.password = Zeroizing::new(String::new());
+                state.password.forget();
                 Ok(signature.clone())
             }
             Err(CoreError::WrongPassword) => Err(tr!("Wrong password").into()),
             Err(CoreError::NotAvailable(why)) => Err(why.clone()),
             Err(e) => Err(crate::text::error_text(e)),
         });
-        put(ctx, Some(state));
     }
-}
 
-/// The window, while it is open.
-pub fn window(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
-    let Some(mut state) = get(ui.ctx()) else {
-        return;
-    };
-    let p = a.p;
-    let mut send = None;
-    let closed = dialog(
-        ui,
-        a,
-        "message-dialog",
-        "edit",
-        tr!("Message"),
-        520.0,
-        |ui, a| {
-            let mut close = false;
-            ui.horizontal(|ui| {
-                for (tab, label) in [(Tab::Sign, tr!("Sign")), (Tab::Check, tr!("Check"))] {
-                    let kind = if state.tab == tab {
-                        ButtonKind::Secondary
-                    } else {
-                        ButtonKind::Ghost
-                    };
-                    if button(ui, a, label, kind, None).clicked() {
-                        state.tab = tab;
+    /// The window, while it is open.
+    pub fn show(&mut self, ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
+        let Some(state) = &mut self.open else {
+            return;
+        };
+        let mut send = None;
+        let closed = Dialog::titled("message-dialog", "edit", tr!("Message"), 520.0).show_middle(
+            ui,
+            a,
+            |ui, a| {
+                let mut close = false;
+                ui.horizontal(|ui| {
+                    for (tab, label) in [(Tab::Sign, tr!("Sign")), (Tab::Check, tr!("Check"))] {
+                        let kind = if state.tab == tab {
+                            ButtonKind::Secondary
+                        } else {
+                            ButtonKind::Ghost
+                        };
+                        if button(ui, a, label, kind, None).clicked() {
+                            state.tab = tab;
+                        }
                     }
+                });
+                match state.tab {
+                    Tab::Sign => sign_tab(ui, a, state, &mut send, &mut close),
+                    Tab::Check => check_tab(ui, a, state, &mut close),
                 }
-            });
-            match state.tab {
-                Tab::Sign => sign_tab(ui, a, cx, &mut state, &mut send, &mut close),
-                Tab::Check => check_tab(ui, a, &mut state, &mut close),
-            }
-            close
-        },
-    );
-    if let Some(command) = send {
-        cx.send(command);
-    }
-    if closed {
-        close(ui.ctx());
-    } else {
-        let _ = p;
-        put(ui.ctx(), Some(state));
+                close
+            },
+        );
+        if let Some(command) = send {
+            cx.send(command);
+        }
+        if closed {
+            self.open = None;
+        }
     }
 }
 
@@ -180,14 +181,13 @@ fn limited(text: &mut String) {
 fn sign_tab(
     ui: &mut Ui,
     a: &mut Assets,
-    cx: &mut Ctx,
-    state: &mut State,
+    state: &mut MessageState,
     send: &mut Option<Command>,
     close: &mut bool,
 ) {
     let p = a.p;
     // R-5: before anything is typed.
-    notice(ui, a, "warning", p.accent, WARNING);
+    warning_notice(ui, a, WARNING);
     field_label(ui, &p, tr!("Address"));
     if text_field(
         ui,
@@ -213,11 +213,10 @@ fn sign_tab(
         state.signed = None;
     }
     if state.message.chars().count() >= MESSAGE_MAX {
-        ui.label(txt(
+        ui.label(muted_txt(
+            &p,
             &crate::i18n::t(tr!("At most 10,000 characters")),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
     }
     match &state.signed {
@@ -225,19 +224,18 @@ fn sign_tab(
             field_label(ui, &p, tr!("Signature"));
             ui.add(egui::Label::new(txt(signature, 13.0, Weight::Medium, p.text)).wrap());
             let signature = signature.clone();
-            button_row(ui, |ui| {
-                if button(ui, a, tr!("Done"), ButtonKind::Ghost, None).clicked() {
-                    *close = true;
-                }
-                if button(ui, a, tr!("Copy the signature"), ButtonKind::Primary, None).clicked() {
-                    // R-14: not a secret — as an address is copied.
-                    crate::clipboard::copy(ui.ctx(), signature.clone());
-                }
-            });
+            let pressed = DialogFooter::new(tr!("Done"), tr!("Copy the signature")).show(ui, a);
+            if pressed == Pressed::Cancel {
+                *close = true;
+            }
+            if pressed == Pressed::Action {
+                // R-14: not a secret — as an address is copied.
+                crate::clipboard::copy(ui.ctx(), signature.clone());
+            }
         }
         answer => {
             field_label(ui, &p, tr!("Wallet password"));
-            text_field(
+            text_field_secret(
                 ui,
                 &p,
                 "message-password",
@@ -247,33 +245,33 @@ fn sign_tab(
                 |_| {},
             );
             if let Some(Err(why)) = answer {
-                ui.label(txt(&crate::i18n::t(why), 12.0, Weight::Regular, p.danger));
+                ui.label(danger_txt(&p, &crate::i18n::t(why), 12.0));
             }
-            button_row(ui, |ui| {
-                if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                    *close = true;
-                }
-                // An empty message proves nothing: not signed (the card's edge case).
-                let ready = !state.waiting
-                    && !state.message.is_empty()
-                    && !state.address.trim().is_empty()
-                    && !state.password.is_empty();
-                if button_enabled(ui, a, tr!("Sign"), ButtonKind::Primary, None, ready).clicked() {
-                    *send = Some(Command::SignMessage {
-                        address: state.address.trim().to_owned(),
-                        message: state.message.clone(),
-                        password: Password::new(state.password.to_string()),
-                    });
-                    state.waiting = true;
-                    state.signed = None;
-                }
-            });
+            // An empty message proves nothing: not signed (the card's edge case).
+            let ready = !state.waiting
+                && !state.message.is_empty()
+                && !state.address.trim().is_empty()
+                && !state.password.is_empty();
+            let pressed = DialogFooter::new(tr!("Cancel"), tr!("Sign"))
+                .ready(ready)
+                .show(ui, a);
+            if pressed == Pressed::Cancel {
+                *close = true;
+            }
+            if pressed == Pressed::Action {
+                *send = Some(Command::SignMessage {
+                    address: state.address.trim().to_owned(),
+                    message: state.message.clone(),
+                    password: state.password.to_password(),
+                });
+                state.waiting = true;
+                state.signed = None;
+            }
         }
     }
-    let _ = cx;
 }
 
-fn check_tab(ui: &mut Ui, a: &mut Assets, state: &mut State, close: &mut bool) {
+fn check_tab(ui: &mut Ui, a: &mut Assets, state: &mut MessageState, close: &mut bool) {
     let p = a.p;
     field_label(ui, &p, tr!("Address"));
     text_field(
@@ -320,13 +318,12 @@ fn check_tab(ui: &mut Ui, a: &mut Assets, state: &mut State, close: &mut bool) {
             if color { p.accent } else { p.danger },
         ));
         if !color {
-            ui.add(para(
+            ui.add(muted_para(
+                &p,
                 &crate::i18n::t(tr!(
                     "The message must match to the character, spaces and line breaks included"
                 )),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
         }
     }

@@ -11,7 +11,7 @@
 //! animations as frames), also gzip-compressed (`.svgz`) or as raw deflate when the request
 //! says so ([`Limits::raw_deflate`]). Everything is decoded within [`Limits`] and scaled down to
 //! fit them.
-// TECH-quality-stage1: the renderer reads untrusted pictures — indexing that can panic is said why
+// The renderer reads untrusted pictures — indexing that can panic is said why
 // it cannot.
 #![warn(clippy::indexing_slicing)]
 

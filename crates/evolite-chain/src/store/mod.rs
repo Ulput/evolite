@@ -1,5 +1,4 @@
-//! platform-wallet's SQLite store with what it does not keep (BUG-77, R-34, workarounds (1) and
-//! (2) of BUG-77.md «Обход в evolite»):
+//! platform-wallet's SQLite store with what it does not keep:
 //!
 //! 1. **DashPay's backfill record.** platform-wallet rewinds the filters to where contacts were
 //!    first paid unless a stored record says those blocks were already scanned with the
@@ -29,16 +28,16 @@
 //! Claims only stop a credit: a coin wrongly claimed can make the balance lower, never higher.
 //! Only coins whose spender the store holds in a final block are claimed: one with a ChainLock,
 //! or at or below the last ChainLock applied (a record seen in a catch-up stays `InBlock` for
-//! good, BUG-99). A send seen in the mempool alone may never be mined, and a block above the
+//! good). A send seen in the mempool alone may never be mined, and a block above the
 //! last ChainLock may be reorganized out: either way its coin must come back, not stay hidden
 //! until a resync.
 //!
 //! **A spent coin the store has as unspent.** When a pass brings a funding transaction the
 //! wallet has no record of in memory (records are not loaded), the store is told of its outputs
 //! as new, and its upsert writes them unspent whatever they were; the wallet in memory knows
-//! better until the next start, and the coin is back then (BUG-99). So a coin a final block
+//! better until the next start, and the coin is back then. So a coin a final block
 //! spent is taken out at every load, however its row reads. Such a write no longer happens when
-//! the wallet says it did not credit the coin ([`CoreChangeSet::utxo_credit_verdicts`], BUG-99b):
+//! the wallet says it did not credit the coin ([`CoreChangeSet::utxo_credit_verdicts`]):
 //! the check at the load is for rows written before that, and for a spend from an earlier run
 //! that is not final yet, which the wallet credits again until its block comes.
 
@@ -192,9 +191,9 @@ pub struct Store<P> {
     db: PathBuf,
     file: PathBuf,
     wallets: Mutex<BTreeMap<WalletId, Tracked>>,
-    /// One write at a time from reading a transaction's stored row to writing the merge
-    /// (BUG-237): platform-wallet's sync and the contacts' rescan both write, and a slice read
-    /// between another's read and write would be lost again.
+    /// One write at a time from reading a transaction's stored row to writing the merge:
+    /// platform-wallet's sync and the contacts' rescan both write, and a slice read between
+    /// another's read and write would be lost again.
     writing: Mutex<()>,
 }
 
@@ -253,7 +252,7 @@ impl<P> Store<P> {
             .is_some_and(f)
     }
 
-    /// The store's file (BUG-273: what is read straight from it, read only).
+    /// The store's file (what is read straight from it, read only).
     pub fn db_path(&self) -> &std::path::Path {
         &self.db
     }
@@ -484,7 +483,7 @@ impl<P: PlatformWalletPersistence> PlatformWalletPersistence for Store<P> {
 
     fn load(&self) -> Result<ClientStartState, PersistenceError> {
         if !plain() {
-            // PV15: before the wallets are read, so key-wallet loads these coins as its own.
+            // Before the wallets are read, so key-wallet loads these coins as its own.
             self.restore_record_coins();
         }
         let mut state = self.with(P::load)?;
@@ -550,7 +549,7 @@ impl<P: PlatformWalletPersistence> PlatformWalletPersistence for Store<P> {
 }
 
 impl<P: PlatformWalletPersistence> Store<P> {
-    /// BUG-237: the store keeps one row per transaction and its last write wins — a DashPay
+    /// The store keeps one row per transaction and its last write wins — a DashPay
     /// rescan's slice wrote over the spending account's, and the payment lost its change. Each
     /// record of the round is merged with the round's other slices of its transaction, then with
     /// the row already stored ([`convert::merge_slices`], the stored one first): the row holds
@@ -569,7 +568,7 @@ impl<P: PlatformWalletPersistence> Store<P> {
     }
 }
 
-/// Takes out of a round's new coins those the wallet did not credit (BUG-99b): the SQLite store
+/// Takes out of a round's new coins those the wallet did not credit: the SQLite store
 /// ignores the verdict and would write them unspent over a spent row. A coin the wallet did
 /// credit has no verdict, so a funding brought back after a sweep still lands unspent.
 fn only_credited_as_new(core: &mut CoreChangeSet) {
@@ -649,8 +648,8 @@ fn spent_outpoints(db: &Path, wallet: &WalletId) -> Result<BTreeSet<OutPoint>, S
 
 /// `core_utxos` rows with this `spent`; the outpoint is the store's bincode of it.
 impl<P: PlatformWalletPersistence> Store<P> {
-    /// PV15 (No. 11 dropped: upstream #1326 takes in a finalized transaction's outputs to
-    /// addresses derived since, on the rescan, and corrects its record). The bridge writes the
+    /// Patch No. 11 is dropped: upstream #1326 takes in a finalized transaction's outputs to
+    /// addresses derived since, on the rescan, and corrects its record. The bridge writes the
     /// corrected record's row at once, but our SQLite store writes a coin only from `new_utxos`:
     /// closed before evolite saved the coin (`Chain::save_coins`), the row says the output is
     /// ours, no coin row exists, and a rescan gives nothing (the record already owns it). Such

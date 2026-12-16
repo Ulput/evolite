@@ -1,8 +1,8 @@
-//! The wallet's claims on contested names, kept up to date while the wallet is open (FEAT-0021,
-//! АРХ-1, R-9): one proved read of each open request's vote, every 2 minutes on testnet and every
-//! 15 on mainnet, and at once when woken. Nothing is read when no request is open, and a read that
-//! fails leaves the request as it was (AC-T4). A result is told once, as
-//! [`Event::NameContestEnded`] (R-11), and a win reads the identity's names again (AC-T7).
+//! The wallet's claims on contested names, kept up to date while the wallet is open (АРХ-1, R-9):
+//! one proved read of each open request's vote, every 2 minutes on testnet and every 15 on mainnet,
+//! and at once when woken. Nothing is read when no request is open, and a read that fails leaves
+//! the request as it was. A result is told once, as [`Event::NameContestEnded`], and a win reads
+//! the identity's names again.
 
 use crate::real::*;
 
@@ -11,7 +11,7 @@ pub(in crate::real) fn poll_every(mainnet: bool) -> Duration {
     Duration::from_secs(if mainnet { 15 * 60 } else { 2 * 60 })
 }
 
-/// The requests a round reads (AC-T4): the open ones only — none when none is open.
+/// The requests a round reads: the open ones only — none when none is open.
 pub(in crate::real) fn to_read(requests: &[name_requests::NameRequest]) -> Vec<(String, String)> {
     requests
         .iter()
@@ -21,7 +21,7 @@ pub(in crate::real) fn to_read(requests: &[name_requests::NameRequest]) -> Vec<(
 }
 
 /// What the poll keeps and tells: the requests' file, the events' way out, the journal for
-/// History's result line (N6), the network, and what wakes it before its time.
+/// History's result line, the network, and what wakes it before its time.
 pub(in crate::real) struct NamePoll {
     pub requests: Arc<name_requests::NameRequests>,
     pub out: Sender<Event>,
@@ -30,7 +30,7 @@ pub(in crate::real) struct NamePoll {
     pub wake: Arc<tokio::sync::Notify>,
 }
 
-/// History's line for how a vote ended (FEAT-0021 N6): no amount, the identity that claimed.
+/// History's line for how a vote ended: no amount, the identity that claimed.
 pub(in crate::real) fn result_entry(
     identity: &str,
     label: &str,
@@ -54,7 +54,7 @@ pub(in crate::real) fn result_entry(
     }
 }
 
-/// FEAT-0045: the claims whose link came from a backup «not written», to read from the network.
+/// The claims whose link came from a backup «not written», to read from the network.
 fn links_to_check(all: &[name_requests::NameRequest]) -> Vec<(String, String)> {
     all.iter()
         .filter(|r| r.link_unchecked)
@@ -73,7 +73,7 @@ pub(in crate::real) async fn keep_name_requests_fresh(
     let file = poll.requests.clone();
     while live() {
         let _ = file.prune(now());
-        // FEAT-0045: a link restored from a backup as «not written» is read first — there, it
+        // A link restored from a backup as «not written» is read first — there, it
         // is written; not there, its retry is offered. Never written from here (the architect).
         for (identity, label) in links_to_check(&file.load()) {
             if !live() {
@@ -93,7 +93,7 @@ pub(in crate::real) async fn keep_name_requests_fresh(
             if !live() {
                 return;
             }
-            // A failed read keeps the request as it was (AC-T4).
+            // A failed read keeps the request as it was.
             let Ok((contest, _)) = chain.contest(&label).await else {
                 continue;
             };
@@ -128,7 +128,7 @@ mod tests {
     use super::*;
     use name_requests::{NameRequest, Outcome, Tally};
 
-    /// AC-T4: the interval follows the network, and a round reads the open requests only.
+    /// The interval follows the network, and a round reads the open requests only.
     #[test]
     fn open_requests_alone_are_read_at_the_networks_pace() {
         assert_eq!(poll_every(false), Duration::from_secs(120));

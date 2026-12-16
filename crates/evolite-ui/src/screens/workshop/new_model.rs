@@ -1,4 +1,4 @@
-//! W5 «New model» (FEAT-0038 UC-5, UC-5a, R-21, R-22), its review and the issue's steps (W6).
+//! W5 «New model» (UC-5, UC-5a, R-21, R-22), its review and the issue's steps (W6).
 //!
 //! The picture is chosen from a file and never decoded here: the core takes its metadata out,
 //! weighs it against the room of this very write (it depends on the name and description) and
@@ -12,7 +12,8 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use super::*;
 use crate::components::spend_flow::SpendFlow;
 use crate::components::{
-    FieldKind, Part, dialog_with_summary, error_notice, field_label, kv_row_fit, text_field,
+    Dialog, DialogFooter, FieldKind, Part, Pressed, error_notice, field_label, kv_row_fit,
+    muted_txt, semibold_txt, text_field,
 };
 use evolite_api::series::{
     DOES_NOT_FIT, FittedPicture, NewModel, OUT_OF_TIME, PictureCheck, SeriesPlan, SeriesRefusal,
@@ -49,6 +50,7 @@ pub struct ModelForm {
     description: String,
     supply: String,
     mint: String,
+    mint_edited: bool,
     file: Option<Chosen>,
     /// A file being chosen (the dialog runs off the frame).
     picking: Option<Receiver<Option<Chosen>>>,
@@ -64,20 +66,30 @@ pub struct ModelForm {
     asked: Option<(NewModel, u32)>,
     changed_at: f64,
     plan: Option<((NewModel, u32), Result<SeriesPlan, CoreError>)>,
-    /// BUG-266: when a «not synced» plan was first seen; it is asked again.
+    /// When a «not synced» plan was first seen; it is asked again.
     not_synced: evolite_api::retry::Retry,
-    /// W7 r2: the sync's stage when the form last looked.
+    /// W7: the sync's stage when the form last looked.
     sync_seen: Option<evolite_api::SyncStage>,
     review: bool,
     pub(crate) flow: SpendFlow<Signed>,
+}
+
+/// Empty fields use the quantities shown as hints.
+const DEFAULT_MINT: u32 = 10;
+const SUPPLY_HINT: &str = "100";
+const MINT_HINT: &str = "0";
+
+fn or_hint(typed: &str, hint: &str) -> Option<u32> {
+    let typed = typed.trim();
+    if typed.is_empty() { hint } else { typed }.parse().ok()
 }
 
 impl ModelForm {
     pub fn new(contract: &str) -> Self {
         Self {
             contract: contract.to_owned(),
-            supply: "100".into(),
-            mint: "10".into(),
+            supply: SUPPLY_HINT.into(),
+            mint: DEFAULT_MINT.to_string(),
             ..Self::default()
         }
     }
@@ -92,12 +104,21 @@ impl ModelForm {
         *self = Self::default();
     }
 
+    /// Keep the initial quantity within the supply until the user chooses their own.
+    fn update_default_mint(&mut self) {
+        if !self.mint_edited
+            && let Some(supply) = self.supply()
+        {
+            self.mint = supply.min(DEFAULT_MINT).to_string();
+        }
+    }
+
     fn supply(&self) -> Option<u32> {
-        self.supply.trim().parse().ok().filter(|n| *n > 0)
+        or_hint(&self.supply, SUPPLY_HINT).filter(|n| *n > 0)
     }
 
     fn mint(&self) -> Option<u32> {
-        self.mint.trim().parse().ok()
+        or_hint(&self.mint, MINT_HINT)
     }
 
     /// The bytes the model carries now: the copy once «Use» was pressed, else the file.
@@ -123,6 +144,16 @@ impl ModelForm {
     }
 
     /// The plan of what the form shows now, if it came.
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(super) fn word_plan_pending(&self) -> bool {
+        self.asked.is_some() && self.plan.is_none()
+    }
+
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(super) fn word_plan_ready(&self) -> bool {
+        self.planned().is_some_and(Result::is_ok) && !self.flow.waiting()
+    }
+
     fn planned(&self) -> Option<&Result<SeriesPlan, CoreError>> {
         let draft = self.draft()?;
         self.plan
@@ -239,7 +270,7 @@ fn sniffed(bytes: &[u8]) -> Option<&'static str> {
 }
 
 /// A name whose extension says another type than the bytes (W5: «This is not PNG, though the
-/// file is named .png»): what the name claims, and the extension.
+/// file is named.png»): what the name claims, and the extension.
 fn mismatch(name: &str, bytes: &[u8]) -> Option<(&'static str, String)> {
     let ext = name.rsplit_once('.')?.1.to_lowercase();
     let claimed = match ext.as_str() {
@@ -258,7 +289,7 @@ fn mismatch(name: &str, bytes: &[u8]) -> Option<(&'static str, String)> {
 fn pick(ctx: &egui::Context) -> Receiver<Option<Chosen>> {
     let (tx, rx) = channel();
     let ctx = ctx.clone();
-    // BUG-344: the window the dialog belongs to, taken on the frame (it is in front now): without
+    // The window the dialog belongs to, taken on the frame (it is in front now): without
     // it Windows opened the dialog behind evolite or off the screen.
     let parent = crate::qr_scan::Parent::now();
     let _ = std::thread::Builder::new()
@@ -344,6 +375,20 @@ fn refusal_words(r: &SeriesRefusal, room: Option<usize>, who: &str) -> String {
     }
 }
 
+/// A file chosen in the dialog, once it is there.
+fn take_picked(form: &mut ModelForm) {
+    if let Some(rx) = &form.picking {
+        match rx.try_recv() {
+            Ok(Some(chosen)) => {
+                form.picking = None;
+                form.take_file(chosen);
+            }
+            Ok(None) | Err(TryRecvError::Disconnected) => form.picking = None,
+            Err(TryRecvError::Empty) => {}
+        }
+    }
+}
+
 /// W5, or its steps once signed.
 pub(super) fn page(
     ui: &mut Ui,
@@ -373,19 +418,9 @@ pub(super) fn page(
     page_header(ui, a, tr!("New model"), None, |_, _| {});
     let form = &mut state.model;
     let held_credits = form.flow.credits(crate::components::Credits::of(&wallet));
-    // A file chosen in the dialog.
-    if let Some(rx) = &form.picking {
-        match rx.try_recv() {
-            Ok(Some(chosen)) => {
-                form.picking = None;
-                form.take_file(chosen);
-            }
-            Ok(None) | Err(TryRecvError::Disconnected) => form.picking = None,
-            Err(TryRecvError::Empty) => {}
-        }
-    }
+    take_picked(form);
     let now = ui.input(|i| i.time);
-    // BUG-266: «wait for the sync» is not the last word: asked again a moment later.
+    // «Wait for the sync» is not the last word: asked again a moment later.
     let answer = super::not_synced(form.planned());
     let moved = super::sync_moved(&mut form.sync_seen, cx.snap.sync.stage);
     if super::retry_not_synced(ui, now, answer, moved, &mut form.not_synced) {
@@ -443,24 +478,28 @@ pub(super) fn page(
             cx,
             art,
             form,
-            check.as_ref(),
-            plan.as_ref(),
-            why.as_deref(),
+            PictureView {
+                check: check.as_ref(),
+                plan: plan.as_ref(),
+                why: why.as_deref(),
+            },
         );
         fields(ui, a, form, now);
     };
-    // BUG-272: a model to plan, not planned yet.
+    // A model to plan, not planned yet.
     let counting = form.draft().is_some() && form.mismatch.is_none() && planned.is_none();
     let mut right = |ui: &mut Ui, a: &mut Assets, form: &ModelForm| {
         summary(
             ui,
             a,
-            &who,
-            held_credits,
-            plan.as_ref(),
-            counting,
-            form.mint().unwrap_or(0),
-            why.as_deref(),
+            ModelSummary {
+                who: &who,
+                credits: held_credits,
+                plan: plan.as_ref(),
+                counting,
+                mint: form.mint().unwrap_or(0),
+                why: why.as_deref(),
+            },
             &mut pressed_check,
             &mut cancel,
         );
@@ -500,28 +539,38 @@ pub(super) fn page(
             a,
             cx,
             &mut state.model,
-            &identity,
-            &contract,
-            model,
-            mint,
-            &plan,
+            ModelReview {
+                identity: &identity,
+                contract: &contract,
+                model,
+                mint,
+                plan: &plan,
+            },
         );
     }
 }
 
+/// What the core said of the picture and the series, for the picture card.
+#[derive(Clone, Copy)]
+struct PictureView<'a> {
+    /// The picture as the core read it.
+    check: Option<&'a PictureCheck>,
+    plan: Option<&'a SeriesPlan>,
+    /// Why «Check» waits; empty: it waits with nothing to say.
+    why: Option<&'a str>,
+}
+
 /// The picture: the file, its preview, its weight on the room's scale, what was taken out of
 /// it, and «Make a smaller copy» when it is over the room (R-21).
-#[allow(clippy::too_many_arguments)]
 fn picture_card(
     ui: &mut Ui,
     a: &mut Assets,
     cx: &mut Ctx,
     art: &mut crate::art::ArtCache,
     form: &mut ModelForm,
-    check: Option<&PictureCheck>,
-    plan: Option<&SeriesPlan>,
-    why: Option<&str>,
+    picture: PictureView<'_>,
 ) {
+    let PictureView { check, plan, .. } = picture;
     let p = a.p;
     let width = ui.available_width();
     let mut choose = false;
@@ -581,7 +630,7 @@ fn picture_card(
                         // say which; not «after compression» (the analyst, W5 strings).
                         format!(tr!("{} · written as {}"), from, to)
                     };
-                    ui.label(txt(&line, 12.0, Weight::Regular, p.muted));
+                    ui.label(muted_txt(&p, &line, 12.0));
                     // The scale «12 of 19 KB · 3 parts».
                     let fraction = (check.size as f32 / check.room.max(1) as f32).min(1.0);
                     crate::components::progress_bar(ui, &p, fraction);
@@ -599,20 +648,19 @@ fn picture_card(
                             crate::text::plural(parts as u32, tr!("part"), tr!("parts"))
                         );
                     }
-                    ui.label(txt(&scale, 12.0, Weight::Regular, p.muted));
+                    ui.label(muted_txt(&p, &scale, 12.0));
                     if parts > 1 {
-                        ui.label(txt(
+                        ui.label(muted_txt(
+                            &p,
                             &format!(
                                 tr!("The picture is written in {} — still one record, at a higher price."),
                                 crate::text::plural(parts as u32, tr!("part"), tr!("parts"))
                             ),
                             12.0,
-                            Weight::Regular,
-                            p.muted,
                         ));
                     }
                 } else {
-                    ui.label(txt(&from, 12.0, Weight::Regular, p.muted));
+                    ui.label(muted_txt(&p, &from, 12.0));
                 }
                 if button(ui, a, tr!("Choose another file"), ButtonKind::Ghost, None).clicked() {
                     choose = true;
@@ -642,7 +690,7 @@ fn picture_card(
                 None,
             );
         }
-        fit_offer(ui, a, cx, art, form, check, plan, why);
+        fit_offer(ui, a, cx, art, form, picture);
     });
     if choose && form.picking.is_none() {
         form.picking = Some(pick(ui.ctx()));
@@ -652,10 +700,9 @@ fn picture_card(
 /// R-21: over the room — for a raster the offer and «Make a smaller copy», its run and its
 /// result with «Use»; for SVG and GLB the honest refusal; a picture that could not be read or
 /// does not fit at all, its line.
-#[allow(clippy::too_many_arguments)]
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 fn fit_offer(
     ui: &mut Ui,
@@ -663,10 +710,9 @@ fn fit_offer(
     cx: &mut Ctx,
     art: &mut crate::art::ArtCache,
     form: &mut ModelForm,
-    check: Option<&PictureCheck>,
-    plan: Option<&SeriesPlan>,
-    why: Option<&str>,
+    picture: PictureView<'_>,
 ) {
+    let PictureView { check, plan, why } = picture;
     let p = a.p;
     let too_big = matches!(
         plan.and_then(|p| p.refusal.as_ref()),
@@ -696,7 +742,8 @@ fn fit_offer(
             .rect_filled(rect, egui::CornerRadius::same(10), p.raised);
         let mut send = |c: Command| cx.send(c);
         art.paint(ui, &p, &copy.art, rect, crate::art::Consent::Own, &mut send);
-        ui.label(txt(
+        ui.label(muted_txt(
+            &p,
             &format!(
                 tr!("Original file: {}×{}, {}"),
                 copy.source_width,
@@ -704,8 +751,6 @@ fn fit_offer(
                 crate::text::bytes(form.file.as_ref().map_or(0, |f| f.bytes.len()) as u64)
             ),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
         ui.label(txt(
             &format!(
@@ -764,7 +809,7 @@ fn fit_offer(
             );
             return;
         }
-        // Batch 65: the time ran out, not the room — the picture may fit on another try, so
+        // the time ran out, not the room — the picture may fit on another try, so
         // «Make a smaller copy» stays below.
         Some(Err(CoreError::Failed(why))) if why == OUT_OF_TIME => {
             super::super::tokens::para(
@@ -898,23 +943,27 @@ fn fields(ui: &mut Ui, a: &mut Assets, form: &mut ModelForm, now: f64) {
             &p,
             "workshop-model-supply",
             &mut form.supply,
-            "100",
+            SUPPLY_HINT,
             FieldKind::Text,
             |_| {},
         );
+        form.supply.retain(|c| c.is_ascii_digit());
+        if form.supply != before.2 {
+            form.update_default_mint();
+        }
         field_label(ui, &p, tr!("Issue now · The rest — later."));
-        text_field(
+        let issue_now = text_field(
             ui,
             &p,
             "workshop-model-mint",
             &mut form.mint,
-            "0",
+            MINT_HINT,
             FieldKind::Text,
             |_| {},
         );
+        form.mint.retain(|c| c.is_ascii_digit());
+        form.mint_edited |= issue_now.changed();
     });
-    form.supply.retain(|c| c.is_ascii_digit());
-    form.mint.retain(|c| c.is_ascii_digit());
     if (
         form.name.clone(),
         form.description.clone(),
@@ -926,24 +975,41 @@ fn fields(ui: &mut Ui, a: &mut Assets, form: &mut ModelForm, now: f64) {
     }
 }
 
+/// What «Summary» shows.
+#[derive(Clone, Copy)]
+struct ModelSummary<'a> {
+    /// The identity's shown name.
+    who: &'a str,
+    credits: crate::components::Credits,
+    plan: Option<&'a SeriesPlan>,
+    /// A model to plan, not planned yet.
+    counting: bool,
+    /// The copies issued now.
+    mint: u32,
+    /// Why «Check» waits; empty: it waits with nothing to say.
+    why: Option<&'a str>,
+}
+
 /// «Summary»: the model, the copies, the total, the credits after, the one-signature line.
-#[allow(clippy::too_many_arguments)]
 fn summary(
     ui: &mut Ui,
     a: &mut Assets,
-    who: &str,
-    credits: crate::components::Credits,
-    plan: Option<&SeriesPlan>,
-    counting: bool,
-    mint: u32,
-    why: Option<&str>,
+    view: ModelSummary<'_>,
     check: &mut bool,
     cancel: &mut bool,
 ) {
+    let ModelSummary {
+        who,
+        credits,
+        plan,
+        counting,
+        mint,
+        why,
+    } = view;
     let p = a.p;
     let width = ui.available_width();
     let value = crate::theme::mono(13.0, Weight::Medium);
-    // BUG-259: the estimates carry their margin — «at most».
+    // The estimates carry their margin — «at most».
     let about = |d: Option<Duffs>| super::at_most(d, counting);
     let model_fee = plan.and_then(|p| p.model.as_ref()).map(|m| m.fee);
     // The copies: what the total holds besides the model (the first copy costs more).
@@ -952,7 +1018,7 @@ fn summary(
     crate::components::card(&p, egui::Margin::same(24)).show(ui, |ui| {
         ui.set_width(crate::components::inner(width, 24));
         ui.spacing_mut().item_spacing.y = 10.0;
-        ui.label(txt(tr!("Summary"), 18.0, Weight::SemiBold, p.text));
+        ui.label(semibold_txt(&p, tr!("Summary"), 18.0));
         kv_row_fit(
             ui,
             &p,
@@ -961,7 +1027,7 @@ fn summary(
             value.clone(),
         );
         kv_row_fit(ui, &p, tr!("Model"), &about(model_fee), value.clone());
-        // BUG-343: no copies issued now — no row of «0 copies · 0.0000».
+        // No copies issued now — no row of «0 copies · 0.0000».
         if mint > 0 {
             kv_row_fit(
                 ui,
@@ -973,7 +1039,7 @@ fn summary(
         }
         crate::components::divider(ui, &p);
         kv_row_fit(ui, &p, tr!("Total"), &about(total), value.clone());
-        // FEAT-0057 П3 (R-3.1): the one line «Credits: now › after» for the whole series.
+        // П3 (R-3.1): the one line «Credits: now › after» for the whole series.
         crate::components::credits_after(
             ui,
             a,
@@ -993,43 +1059,44 @@ fn summary(
                 crate::text::plural(mint + 1, tr!("record"), tr!("records"))
             )
         } else {
-            // BUG-343: the model alone — not «the model and 0 copies».
+            // The model alone — not «the model and 0 copies».
             tr!("You sign once: evolite writes the model — 1 record on the network.").to_owned()
         };
         super::super::tokens::para(ui, &once, 12.0, p.muted, None);
-        crate::components::button_row(ui, |ui| {
-            if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                *cancel = true;
-            }
-            *check = button_enabled(
-                ui,
-                a,
-                tr!("Check"),
-                ButtonKind::Primary,
-                None,
-                why.is_none(),
-            )
-            .clicked();
-        });
+        let pressed = DialogFooter::new(tr!("Cancel"), tr!("Check"))
+            .ready(why.is_none())
+            .show(ui, a);
+        if pressed == Pressed::Cancel {
+            *cancel = true;
+        }
+        *check = pressed == Pressed::Action;
         if let Some(why) = why.filter(|w| !w.is_empty()) {
             super::super::tokens::para(ui, why, 12.0, p.danger, None);
         }
     });
 }
 
-/// «Check the model»: what is written, the fee, the password, «Sign and issue».
-#[allow(clippy::too_many_arguments)]
-fn review(
-    ui: &mut Ui,
-    a: &mut Assets,
-    cx: &mut Ctx,
-    form: &mut ModelForm,
-    identity: &str,
-    contract: &str,
+/// What «Check the model» signs for.
+struct ModelReview<'a> {
+    /// The identity's id.
+    identity: &'a str,
+    /// The collection's contract id.
+    contract: &'a str,
     model: NewModel,
+    /// The copies issued now.
     mint: u32,
-    plan: &SeriesPlan,
-) {
+    plan: &'a SeriesPlan,
+}
+
+/// «Check the model»: what is written, the fee, the password, «Sign and issue».
+fn review(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ModelForm, view: ModelReview<'_>) {
+    let ModelReview {
+        identity,
+        contract,
+        model,
+        mint,
+        plan,
+    } = view;
     let name = model.name.clone();
     let supply = model.supply;
     let op = Spend::CreateModel {
@@ -1039,18 +1106,13 @@ fn review(
         mint,
         fee_max: plan.total,
     };
-    // FEAT-0004 FR-7: the large spend's tick from the start, in the summary.
+    // FR-7: the large spend's tick from the start, in the summary.
     form.flow.password.watch(Some(&op));
-    // BUG-249: what is signed — the model, its copies, the total, that the picture stays — is
+    // What is signed — the model, its copies, the total, that the picture stays — is
     // pinned over the password.
-    let closed = dialog_with_summary(
-        ui,
-        a,
-        "workshop-check-model",
-        "nft",
-        tr!("Check the model"),
-        480.0,
-        |ui, a, part| {
+    let closed = Dialog::titled("workshop-check-model", "nft", tr!("Check the model"), 480.0)
+        .summary()
+        .show(ui, a, |ui, a, part| {
             let p = a.p;
             let value = crate::theme::mono(13.0, Weight::Medium);
             if part == Part::Summary {
@@ -1059,7 +1121,7 @@ fn review(
                     ui,
                     &p,
                     tr!("Total"),
-                    // BUG-343: the margin's estimate, as in the form — «at most».
+                    // The margin's estimate, as in the form — «at most».
                     &super::at_most(Some(plan.total), false),
                     value.clone(),
                 );
@@ -1089,21 +1151,13 @@ fn review(
                     );
                 }
                 let ready = form.flow.password.ready(true) && form.flow.can_act();
-                let mut go = false;
-                crate::components::button_row(ui, |ui| {
-                    if button(ui, a, tr!("Back"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    go = button_enabled(
-                        ui,
-                        a,
-                        tr!("Sign and issue"),
-                        ButtonKind::Primary,
-                        None,
-                        ready,
-                    )
-                    .clicked();
-                });
+                let pressed = DialogFooter::new(tr!("Back"), tr!("Sign and issue"))
+                    .ready(ready)
+                    .show(ui, a);
+                if pressed == Pressed::Cancel {
+                    close = true;
+                }
+                let go = pressed == Pressed::Action;
                 if go {
                     let signed = Signed {
                         name: name.clone(),
@@ -1138,8 +1192,7 @@ fn review(
                 value.clone(),
             );
             false
-        },
-    );
+        });
     if closed && !form.flow.waiting() {
         form.review = false;
         if !form.signed() {
@@ -1189,8 +1242,8 @@ fn issuing(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut WorkshopState,
                     None => ("pending", p.muted),
                 };
                 ui.add(a.icons.icon(icon, color, &p, 16.0));
-                // BUG-258: wraps beside its icon at the medium window.
-                ui.add(crate::components::para(words, 14.0, Weight::Regular, p.text));
+                // Wraps beside its icon at the medium window.
+                ui.add(crate::components::text_para(&p, words, 14.0));
             });
         };
         let failed = matches!(result, Some(Err(_)));
@@ -1251,6 +1304,28 @@ fn issuing(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut WorkshopState,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_default_issue_quantity_tracks_supply() {
+        let mut form = ModelForm::new("collection");
+        assert_eq!(form.mint(), Some(10));
+        form.supply = "1".into();
+        form.update_default_mint();
+        assert_eq!(form.mint, "1");
+        form.supply.clear();
+        form.update_default_mint();
+        assert_eq!(form.supply(), Some(100));
+        assert_eq!(form.mint(), Some(10));
+        form.mint_edited = true;
+        form.supply = "1".into();
+        form.update_default_mint();
+        assert_eq!(form.mint(), Some(10));
+        form.mint.clear();
+        form.update_default_mint();
+        assert_eq!(form.mint(), Some(0));
+        form.supply = "0".into();
+        assert_eq!(form.supply(), None);
+    }
 
     /// The analyst (W5 strings): every refusal a new model can get says its own reason — none
     /// falls to «This model cannot be written».

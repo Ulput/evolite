@@ -1,12 +1,13 @@
 //! The password step: it encrypts the phrase on this computer; with a strength hint.
 
-use super::txt;
 use super::{Flow, Onboarding, actions, heading, steps};
-use crate::components::{Assets, FieldKind, field_label, notice, pill, text_field};
+use crate::components::{
+    Assets, FieldKind, danger_txt, field_label, muted_txt, notice, pill, text_field_secret,
+};
 use crate::context::Ctx;
 use crate::theme::{Weight, sans};
 use egui::{Align2, CornerRadius, Rect, Sense, Ui, pos2, vec2};
-use evolite_api::{Command, Password};
+use evolite_api::Command;
 use zeroize::Zeroize;
 
 /// Password strength 0–4: under 8 characters too short, then by length once every kind of
@@ -78,11 +79,11 @@ pub(super) fn password(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, o: &mut Onboar
             "The password encrypts the phrase on disk and is needed for every signature. It does not restore the wallet — the phrase does."
         ),
     );
-    let level = strength(&o.password);
+    let level = o.password.expose(|t| strength(t));
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
         field_label(ui, &p, tr!("Password"));
-        text_field(
+        text_field_secret(
             ui,
             &p,
             "ob-password",
@@ -115,16 +116,16 @@ pub(super) fn password(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, o: &mut Onboar
             sans(12.0, Weight::Regular),
             p.muted,
         );
-        if let Some(line) = missing_line(&o.password) {
-            ui.label(txt(&line, 12.0, Weight::Regular, p.muted));
+        if let Some(line) = o.password.expose(|t| missing_line(t)) {
+            ui.label(muted_txt(&p, &line, 12.0));
         }
     });
-    let mismatch = !o.repeat.is_empty() && o.repeat != o.password;
+    let mismatch = !o.repeat.is_empty() && !o.repeat.same_as(&o.password);
     let mut entered = false;
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
         field_label(ui, &p, tr!("Repeat the password"));
-        let field = text_field(
+        let field = text_field_secret(
             ui,
             &p,
             "ob-repeat",
@@ -136,12 +137,7 @@ pub(super) fn password(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, o: &mut Onboar
         // Enter after the repeat creates the wallet, as the button does.
         entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         if mismatch {
-            ui.label(txt(
-                tr!("The passwords do not match"),
-                12.0,
-                Weight::Regular,
-                p.danger,
-            ));
+            ui.label(danger_txt(&p, tr!("The passwords do not match"), 12.0));
         }
     });
     ui.vertical(|ui| {
@@ -164,15 +160,14 @@ pub(super) fn password(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, o: &mut Onboar
             }
         });
     });
-    // FEAT-0041, an edge case: allowed, but better two.
-    if !o.bip39.is_empty() && *o.bip39 == *o.password {
-        ui.add(crate::components::para(
+    // An edge case: allowed, but better two.
+    if !o.bip39.is_empty() && o.bip39.same_as(&o.password) {
+        ui.add(crate::components::muted_para(
+            &p,
             tr!(
                 "The BIP-39 passphrase is the same as the wallet password. Better make them different: the BIP-39 passphrase is part of the key, and the wallet password can be changed"
             ),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
     }
     notice(
@@ -185,9 +180,10 @@ pub(super) fn password(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, o: &mut Onboar
         ),
     );
     if let Some(error) = &o.error {
-        ui.label(txt(error, 12.0, Weight::Regular, p.danger));
+        ui.label(danger_txt(&p, error, 12.0));
     }
-    let ready = missing(&o.password).is_empty() && o.password == o.repeat && !o.waiting;
+    let ready =
+        o.password.expose(|t| missing(t)).is_empty() && o.password.same_as(&o.repeat) && !o.waiting;
     let label = if o.waiting {
         tr!("Creating…")
     } else if o.flow == Flow::Create {
@@ -200,7 +196,7 @@ pub(super) fn password(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, o: &mut Onboar
         // The password goes to the core and is wiped here at once.
         // A restored phrase took its passphrase to the core with the words.
         cx.send(Command::CreateWallet {
-            password: Password::new(o.password.to_string()),
+            password: o.password.to_password(),
             passphrase: super::bip39::typed(o).filter(|_| o.flow == Flow::Create),
         });
         o.password.zeroize();

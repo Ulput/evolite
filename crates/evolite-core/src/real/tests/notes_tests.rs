@@ -1,6 +1,6 @@
 use super::*;
 
-/// FEAT-0003 (AC-T7): "Sync again" keeps the payment notes, and they still open, on the
+/// "Sync again" keeps the payment notes, and they still open, on the
 /// same keys.
 #[test]
 fn a_resync_keeps_the_payment_notes() {
@@ -22,7 +22,7 @@ fn a_resync_keeps_the_payment_notes() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// FEAT-0031 C5 (review condition 5): «Sync again» takes the network's contracts with the SPV
+/// «Sync again» takes the network's contracts with the SPV
 /// data, before anything opens them; a wallet's own files stay.
 #[test]
 fn a_resync_clears_the_contracts_cache() {
@@ -43,9 +43,9 @@ fn a_resync_clears_the_contracts_cache() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// FEAT-0003: the notes open with the wallet and go with its lock (the key and every
+/// The notes open with the wallet and go with its lock (the key and every
 /// decrypted note), are kept encrypted only, come back after the next unlock — with a new
-/// password too, since their key is the seed's (AC-T8) — and are not taken while locked.
+/// password too, since their key is the seed's — and are not taken while locked.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_notes_open_with_the_wallet_and_go_with_its_lock() {
     let mut core = core_with_vault("notes-lock", "pw");
@@ -103,7 +103,7 @@ async fn the_notes_open_with_the_wallet_and_go_with_its_lock() {
     assert!(!notes.unreadable());
 }
 
-/// Review r1 must 1 (§4a, lock → unlock): a notes file the unlock could not read (a folder
+/// (§4A, lock → unlock): a notes file the unlock could not read (a folder
 /// in its place: no access) is not written over, "Details" says why, and the next unlock
 /// that reads it saves notes again.
 #[tokio::test(flavor = "multi_thread")]
@@ -137,7 +137,7 @@ async fn a_notes_file_not_read_at_the_unlock_is_kept_until_one_reads_it() {
     assert_eq!(core.notes.lock().unwrap().as_ref().unwrap().trouble(), None);
 }
 
-/// FEAT-0003 with BUG-76: "Add a wallet" locks this one (the loop locks the core it
+/// "Add a wallet" locks this one (the loop locks the core it
 /// replaces), so its notes go; "Back" opens it again with its password, and they come back.
 #[tokio::test(flavor = "multi_thread")]
 async fn adding_a_wallet_drops_the_notes_and_back_opens_them_again() {
@@ -171,7 +171,7 @@ async fn adding_a_wallet_drops_the_notes_and_back_opens_them_again() {
     );
 }
 
-/// FEAT-0003 (AC-T7, UC-7): a deleted wallet's notes go with its folder, so the same
+/// A deleted wallet's notes go with its folder, so the same
 /// phrase restored later finds none.
 #[tokio::test]
 async fn a_deleted_wallets_notes_go_with_its_folder() {
@@ -197,7 +197,7 @@ fn usd(price: i64, at: Timestamp) -> FiatRate {
     }
 }
 
-/// FEAT-0008 AC-T5: a payment keeps the rate «Summary» showed if it is fresh and in the
+/// A payment keeps the rate «Summary» showed if it is fresh and in the
 /// setting's currency, else the core's own, else none; with «Fiat rate» off none at all; a
 /// payment refused before it leaves keeps nothing; a kept rate goes under the operation's key.
 #[tokio::test(flavor = "multi_thread")]
@@ -265,7 +265,7 @@ fn line(key: &str, at: Timestamp) -> Activity {
     }
 }
 
-/// FEAT-0008 AC-T6 on two snapshots: what the wallet knew until it first knew all its coins
+/// On two snapshots: what the wallet knew until it first knew all its coins
 /// (an old or restored wallet's history, found by the sync) gets no rate; a line first seen
 /// after that gets the rate of now once, and keeps it.
 #[tokio::test(flavor = "multi_thread")]
@@ -291,7 +291,7 @@ async fn only_operations_first_seen_after_the_sync_get_the_rate() {
     assert_eq!(notes.rate("core:found"), None);
 }
 
-/// FEAT-0012 AC-T4: `SetTaxTransfer` keeps the flag by the operation's key and answers
+/// `SetTaxTransfer` keeps the flag by the operation's key and answers
 /// `Done`; the snapshot's line carries it; a key that is no operation's, a locked wallet and a
 /// file that cannot be written are refused and change nothing.
 #[tokio::test(flavor = "multi_thread")]
@@ -352,7 +352,7 @@ async fn the_tax_category_is_kept_by_the_key_and_refused_when_it_cannot_be() {
     assert!(!changed && matches!(event, Some(Event::Done { result: Err(_), .. })));
 }
 
-/// FEAT-0012 AC-T5 (R-4): the tax category is in the notes' file, so it goes with a deleted
+/// The tax category is in the notes' file, so it goes with a deleted
 /// wallet's folder, and the same phrase restored into a clean folder has none.
 #[tokio::test]
 async fn a_deleted_wallets_tax_categories_go_with_its_folder() {
@@ -367,4 +367,172 @@ async fn a_deleted_wallets_tax_categories_go_with_its_folder() {
     let restored = notes::Notes::open(paths.notes.clone(), &[1; 64], "ab");
     assert!(!restored.transfer("core:aa") && !restored.any());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_invalidated_voting_list_does_not_finish_as_an_empty_list() {
+    let mut core = core_with_vault("voting-invalidated-list", "pw");
+    assert_eq!(core.unlock(&pw("pw")).await, Ok(()));
+    core.voting_list_loaded = true;
+    core.masternodes = None;
+    let (out, events) = std::sync::mpsc::channel();
+    let previous_out = std::mem::replace(&mut core.out, out);
+    core.read_node_votes(1, None);
+    core.masternodes = Some(((None, 0), Vec::new()));
+    core.read_node_votes(2, None);
+    core.out = previous_out;
+    let replies = tokio::task::spawn_blocking(move || events.into_iter().collect::<Vec<_>>())
+        .await
+        .unwrap();
+    assert!(matches!(
+        replies.as_slice(),
+        [Event::NodeVotesRead {
+            ask: 2,
+            node: None,
+            read: 0,
+            total: 0,
+            ..
+        }]
+    ));
+}
+
+/// A typed voting key opens with the wallet, is kept encrypted (no key in any
+/// file), and goes with the lock; it is back after the unlock. Mutant: the keys not dropped at
+/// the lock → red.
+#[tokio::test]
+async fn a_typed_voting_key_goes_with_the_lock() {
+    let mut core = core_with_vault("voting-lock", "pw");
+    assert_eq!(core.unlock(&pw("pw")).await, Ok(()));
+    // A testnet WIF of the test phrase's voting key 0 (not a real node's).
+    let keys = evolite_chain::keys_of(
+        "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+    )
+    .unwrap();
+    let key = evolite_chain::voting::phrase_voting_key(&keys, crate::network::dash(), 0).unwrap();
+    let wif = evolite_chain::voting::wif_of(&key, crate::network::dash()).unwrap();
+    let supplied = Password::new(wif.to_string());
+    assert_eq!(
+        core.store_matched_voting_key(&supplied, key.hash, None),
+        Err(VotingKeyError::ListLoading)
+    );
+    assert_eq!(
+        core.store_matched_voting_key(&supplied, key.hash, Some(false)),
+        Err(VotingKeyError::NoNode)
+    );
+    assert!(core.typed_voting_hashes().is_empty());
+    assert_eq!(
+        core.store_matched_voting_key(&supplied, key.hash, Some(true)),
+        Ok(())
+    );
+    assert_eq!(
+        core.store_matched_voting_key(&supplied, key.hash, Some(true)),
+        Err(VotingKeyError::AlreadyAdded)
+    );
+    let folder = core.paths.vault.parent().unwrap().to_owned();
+    assert!(!every_file_text(&folder).contains(wif.as_str()));
+    let list_key = (
+        core.chain.status().masternodes.map(|s| s.height),
+        core.chain.stored_history().len(),
+    );
+    let reservation = evolite_local::voting::PendingVote {
+        pro_tx: "pending-node".into(),
+        label: "alice".into(),
+        voter_hash: key.hash,
+        choice: "lock".into(),
+        used: 0,
+        nonce: 1,
+        signed_transition: vec![1],
+    };
+    assert_eq!(
+        core.voting
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .reserve(reservation),
+        Ok(true)
+    );
+    core.masternodes = Some((list_key, Vec::new()));
+    core.voting_list_loaded = true;
+    core.lock().await.unwrap();
+    assert!(core.masternodes.is_none());
+    assert!(!core.voting_list_loaded);
+    assert!(core.typed_voting_hashes().is_empty());
+    assert_eq!(
+        core.add_voting_key(&supplied).await,
+        Err(VotingKeyError::Locked)
+    );
+    assert_eq!(core.unlock(&pw("pw")).await, Ok(()));
+    assert_eq!(
+        list_key,
+        (
+            core.chain.status().masternodes.map(|s| s.height),
+            core.chain.stored_history().len()
+        )
+    );
+    assert!(
+        core.voting
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .pending("pending-node", "alice")
+            .is_some()
+    );
+    assert!(core.typed_voting_hashes().contains(&key.hash));
+    let address = evolite_chain::voting::address_of(key.hash, crate::network::dash());
+    core.remove_voting_key(&address).unwrap();
+    assert!(core.typed_voting_hashes().is_empty());
+}
+
+#[tokio::test]
+async fn voting_key_limit_and_failed_writes_preserve_the_previous_keys() {
+    use evolite_local::voting::{MAX_KEYS, VotingKeys};
+    let mut core = core_with_vault("voting-store-errors", "pw");
+    assert_eq!(
+        core.remove_voting_key("missing"),
+        Err(VotingKeyError::Locked)
+    );
+    assert_eq!(core.unlock(&pw("pw")).await, Ok(()));
+    let path = fresh_dir("voting-store-path").join("store");
+    std::fs::create_dir_all(&path).unwrap();
+    let file = path.join("voting.enc");
+    let open = || VotingKeys::open(file.clone(), &[7; 64], "w1");
+    *core.voting.lock().unwrap() = Some(open());
+    let fixture = pw("synthetic-voting-key");
+    assert_eq!(
+        core.store_matched_voting_key(&fixture, [0; 20], Some(true)),
+        Ok(())
+    );
+    let before = std::fs::read(&file).unwrap();
+    let backup = path.with_file_name("original-store");
+    std::fs::rename(&path, &backup).unwrap();
+    std::fs::write(&path, b"cannot create child").unwrap();
+    assert_eq!(
+        core.store_matched_voting_key(&fixture, [1; 20], Some(true)),
+        Err(VotingKeyError::Storage)
+    );
+    let address = evolite_chain::voting::address_of([0; 20], crate::network::dash());
+    assert_eq!(
+        core.remove_voting_key(&address),
+        Err(VotingKeyError::Storage)
+    );
+    assert_eq!(core.typed_voting_hashes(), [[0; 20]].into_iter().collect());
+    std::fs::remove_file(&path).unwrap();
+    std::fs::rename(backup, &path).unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    for value in 1..MAX_KEYS {
+        assert_eq!(
+            core.store_matched_voting_key(&fixture, [u8::try_from(value).unwrap(); 20], Some(true)),
+            Ok(())
+        );
+    }
+    let full = std::fs::read(&file).unwrap();
+    assert_eq!(
+        core.store_matched_voting_key(&fixture, [255; 20], Some(true)),
+        Err(VotingKeyError::TooMany)
+    );
+    assert_eq!(core.typed_voting_hashes().len(), MAX_KEYS);
+    assert_eq!(open().list().len(), MAX_KEYS);
+    assert_eq!(std::fs::read(file).unwrap(), full);
 }

@@ -1,4 +1,4 @@
-//! BUG-94, Unix only: the store's check of the folders above it. Their names begin with
+//! Unix only: the store's check of the folders above it. Their names begin with
 //! `private_folders`: CI runs them again under `umask 0002`, the default of many Linux desktops.
 
 use std::os::unix::fs::PermissionsExt;

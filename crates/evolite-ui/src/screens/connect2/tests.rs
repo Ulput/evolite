@@ -210,11 +210,11 @@ fn each_refusal_says_nothing_was_spent() {
         R::OldNetwork,
         R::Malformed,
     ] {
-        let (title, body, hint) = refusal_words(&why, "Yappr");
+        let RefusalWords { title, body, hint } = refusal_words(&why, "Yappr");
         assert!(!title.is_empty() && !body.is_empty(), "{why:?}");
         assert!(hint.contains("Nothing was spent"), "{why:?}: {hint}");
     }
-    let (_, body, _) = refusal_words(&R::Version { v: "1".into() }, "Yappr");
+    let RefusalWords { body, .. } = refusal_words(&R::Version { v: "1".into() }, "Yappr");
     assert!(body.contains("(v=1)"), "{body}");
 }
 
@@ -331,7 +331,7 @@ fn the_keys_words_are_translated() {
     crate::i18n::set(crate::i18n::Lang::En);
 }
 
-/// BUG-161, App Connect's «Your amount» limit: «0,002» and «0.002» are the same limit in every
+/// App Connect's «Your amount» limit: «0,002» and «0.002» are the same limit in every
 /// language; «1,000,000» is no limit (none is granted) and the line under the field says so.
 #[test]
 fn your_amount_reads_one_mark_and_refuses_two() {
@@ -361,7 +361,7 @@ fn your_amount_reads_one_mark_and_refuses_two() {
     crate::i18n::set(crate::i18n::Lang::En);
 }
 
-/// BUG-301: a renewal selects the limit the person chose before (0.015) when the app asks more
+/// A renewal selects the limit the person chose before (0.015) when the app asks more
 /// (0.51), and says so — more only by their choice; a first sign-in selects what the app asks.
 #[test]
 fn a_renewal_selects_the_limit_chosen_before() {
@@ -384,8 +384,8 @@ fn a_renewal_selects_the_limit_chosen_before() {
     assert!(said.contains("Your limit before"), "{said}");
 }
 
-/// BUG-323: a failed read says which — the group, the contract (perhaps newer than this
-/// evolite), the identity's keys for a contract — by its whole id (FEAT-0051), never «refused».
+/// A failed read says which — the group, the contract (perhaps newer than this
+/// evolite), the identity's keys for a contract — by its whole id, never «refused».
 #[test]
 fn a_failed_read_says_which_by_its_id() {
     let id = "8mjmcXmfLyFAX6BkawQbiuWUaNXyN3T7cSKTdTXhpDVU";
@@ -401,7 +401,7 @@ fn a_failed_read_says_which_by_its_id() {
             details: "decoding".into(),
             link: "dashpay://connect?v=2".into(),
         };
-        let (title, body, hint) = refusal_words(&why, "Yappr");
+        let RefusalWords { title, body, hint } = refusal_words(&why, "Yappr");
         assert_eq!(title, "Could not read the app's request");
         assert!(body.contains(says), "{stage:?}: {body}");
         assert!(body.contains(id), "the whole id: {body}");
@@ -409,7 +409,7 @@ fn a_failed_read_says_which_by_its_id() {
     }
 }
 
-/// BUG-323 r1 (Should 1): «newer than this evolite» only when Platform answered and the answer
+/// (Should 1): «newer than this evolite» only when Platform answered and the answer
 /// was not taken; a timeout or an unreachable node is «could not read … from Platform».
 #[test]
 fn a_contract_is_called_newer_only_when_its_answer_was_not_taken() {
@@ -424,7 +424,7 @@ fn a_contract_is_called_newer_only_when_its_answer_was_not_taken() {
             },
             "Yappr",
         )
-        .1
+        .body
     };
     assert!(
         words(true).contains("newer than this version"),

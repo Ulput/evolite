@@ -1,46 +1,12 @@
-//! BUG-80: every place that shows the Core balance goes through `CardAmount::as_core` — before
+//! Every place that shows the Core balance goes through `CardAmount::as_core` — before
 //! the first check (`CoreAsOf::NotYet`) it says «Ещё не знаем» or «—», never a 0, and no form
 //! says «Больше, чем есть на Core» against a balance not known.
 
 use super::*;
-use evolite_api::{CoreAsOf, Snapshot, Wallet};
-
-/// A label or value with `text` in it.
-fn shows(kit: &Kit, text: &str) -> bool {
-    kit.query_all_by(|n| {
-        n.label().is_some_and(|l| l.contains(text)) || n.value().is_some_and(|v| v.contains(text))
-    })
-    .next()
-    .is_some()
-}
-
-fn wallet(s: &mut Snapshot) -> &mut Wallet {
-    s.wallet.as_mut().expect("a wallet")
-}
-
-/// Puts `change` on every snapshot and draws until `seen` holds on the same frame: the demo
-/// core's own snapshots come in between.
-fn shown_with(
-    kit: &mut Kit,
-    change: impl Fn(&mut Snapshot),
-    what: &str,
-    seen: impl Fn(&Kit) -> bool,
-) {
-    show_edited(
-        kit,
-        1,
-        what,
-        |app| {
-            if let Some(s) = app.snapshot.as_mut() {
-                change(s);
-            }
-        },
-        seen,
-    );
-}
+use evolite_api::{CoreAsOf, Snapshot};
 
 /// Core empty and as sure as `as_of`.
-fn core(as_of: Option<CoreAsOf>) -> impl Fn(&mut Snapshot) {
+fn zeroed_core_as_of(as_of: Option<CoreAsOf>) -> impl Fn(&mut Snapshot) {
     move |s| {
         let w = wallet(s);
         w.balances.core = 0;
@@ -49,7 +15,7 @@ fn core(as_of: Option<CoreAsOf>) -> impl Fn(&mut Snapshot) {
 }
 
 const MORE: &str = "Больше, чем есть на Core";
-/// FEAT-0014 (frame 9): the creation says it in place of the InstantSend hint, with both sums.
+/// (Frame 9): the creation says it in place of the InstantSend hint, with both sums.
 const NEEDED: &str = "Нужно не меньше ≈";
 const NOT_KNOWN: &str = "Ещё не знаем";
 
@@ -60,13 +26,16 @@ fn create_identity_does_not_measure_against_core_not_known() {
     let (_turn, mut kit) = demo_app("create-identity", "ru");
     shown_with(
         &mut kit,
-        core(Some(CoreAsOf::NotYet)),
+        zeroed_core_as_of(Some(CoreAsOf::NotYet)),
         "Core not known yet",
         |k| has_text(k, NOT_KNOWN) && !shows(k, NEEDED),
     );
-    shown_with(&mut kit, core(None), "Core checked at 0", |k| {
-        shows(k, NEEDED) && !has_text(k, NOT_KNOWN)
-    });
+    shown_with(
+        &mut kit,
+        zeroed_core_as_of(None),
+        "Core checked at 0",
+        |k| shows(k, NEEDED) && !has_text(k, NOT_KNOWN),
+    );
 }
 
 /// Identity → «Пополнить»: the same for the top-up's Core row.
@@ -75,23 +44,26 @@ fn top_up_does_not_measure_against_core_not_known() {
     let (_turn, mut kit) = demo_app("top-up", "ru");
     shown_with(
         &mut kit,
-        core(Some(CoreAsOf::NotYet)),
+        zeroed_core_as_of(Some(CoreAsOf::NotYet)),
         "Core not known yet",
         |k| has_text(k, NOT_KNOWN) && !has_text(k, MORE),
     );
-    shown_with(&mut kit, core(None), "Core checked at 0", |k| {
-        has_text(k, MORE)
-    });
+    shown_with(
+        &mut kit,
+        zeroed_core_as_of(None),
+        "Core checked at 0",
+        |k| has_text(k, MORE),
+    );
 }
 
-/// Identity without an identity (BUG-262): the empty state, «У вас пока нет личности», and no
-/// Core amount at all — creation is from the pool by default (FEAT-0048), whatever Core is.
+/// Identity without an identity: the empty state, «У вас пока нет личности», and no
+/// Core amount at all — creation is from the pool by default, whatever Core is.
 #[test]
 fn identity_without_one_says_no_core_amount() {
     let (_turn, mut kit) = demo_app("identity", "ru");
     let no_identity = |as_of: Option<CoreAsOf>| {
         move |s: &mut Snapshot| {
-            core(as_of)(s);
+            zeroed_core_as_of(as_of)(s);
             let w = wallet(s);
             w.identity = None;
             w.identities.clear();
@@ -117,7 +89,7 @@ fn shield_from_core_not_known_is_not_zero() {
     let (_turn, mut kit) = demo_app("shield-core", "ru");
     shown_with(
         &mut kit,
-        core(Some(CoreAsOf::NotYet)),
+        zeroed_core_as_of(Some(CoreAsOf::NotYet)),
         "Core not known yet",
         |k| shows(k, &format!("Core: {NOT_KNOWN}")) && !shows(k, "комиссия Platform берётся"),
     );
@@ -126,7 +98,7 @@ fn shield_from_core_not_known_is_not_zero() {
         crate::text::core_as_of(Some(CoreAsOf::Checked(at)), chrono::Local::now()).expect("a line");
     shown_with(
         &mut kit,
-        core(Some(CoreAsOf::Checked(at))),
+        zeroed_core_as_of(Some(CoreAsOf::Checked(at))),
         "Core checked earlier",
         |k| shows(k, &format!(" · {line}")),
     );
@@ -147,11 +119,11 @@ fn wallet_menu_total_is_a_dash_while_core_is_not_known() {
         .clone();
     let now = chrono::Local::now();
     let line = |snap: &Snapshot| crate::screens::wallets::menu_line(&open, snap, now);
-    core(None)(&mut snap);
+    zeroed_core_as_of(None)(&mut snap);
     assert_ne!(line(&snap), "open · —", "checked: an amount");
-    core(Some(CoreAsOf::Checked(1)))(&mut snap);
+    zeroed_core_as_of(Some(CoreAsOf::Checked(1)))(&mut snap);
     assert_ne!(line(&snap), "open · —", "checked earlier: the amount");
-    core(Some(CoreAsOf::NotYet))(&mut snap);
+    zeroed_core_as_of(Some(CoreAsOf::NotYet))(&mut snap);
     assert_eq!(line(&snap), "open · —");
 }
 
@@ -163,7 +135,7 @@ fn delete_dialog_balance_is_not_known_not_zero() {
     shown_with(
         &mut kit,
         |s| {
-            core(Some(CoreAsOf::NotYet))(s);
+            zeroed_core_as_of(Some(CoreAsOf::NotYet))(s);
             let b = &mut wallet(s).balances;
             b.all_credits = 0;
             b.platform_address = 0;
@@ -203,7 +175,7 @@ fn a_core_amount_is_as_sure_as_core() {
     assert_eq!(CardAmount::Unknown.balance(), "—");
 }
 
-/// Platform not read yet: «—» and «Not known yet», not a 0 (BUG-91).
+/// Platform not read yet: «—» and «Not known yet», not a 0.
 #[test]
 fn overview_says_platform_is_not_known_until_read() {
     let (_turn, mut kit) = demo_app("overview", "en");
@@ -247,14 +219,14 @@ fn the_total_is_unknown_until_platform_is_read() {
     b.credits_read = true;
     assert_eq!(CardAmount::total(&b), CardAmount::Unknown);
     b.platform_address_read = true;
-    // BUG-115: credits kept from an earlier run, not checked in this one: no total yet.
+    // Credits kept from an earlier run, not checked in this one: no total yet.
     assert_eq!(CardAmount::total(&b), CardAmount::Unknown);
     b.credits_checked = true;
     assert_eq!(CardAmount::total(&b), CardAmount::Now(17));
 }
 
 /// «Total» with Platform unread and Core empty: a dash, not a sum of what happens to be known.
-/// The sum here is one no tile shows, so it can only be the total (BUG-91 r1, must 1).
+/// The sum here is one no tile shows, so it can only be the total.
 #[test]
 fn overview_total_is_a_dash_until_platform_is_read() {
     let (_turn, mut kit) = demo_app("overview", "en");
@@ -269,7 +241,7 @@ fn overview_total_is_a_dash_until_platform_is_read() {
             b.shielded = 40_000;
             b.credits_read = read;
             b.platform_address_read = read;
-            // No mixed coins here (FEAT-0030): the sum is of these.
+            // No mixed coins here: the sum is of these.
             b.mixed = None;
         }
     };
@@ -307,7 +279,7 @@ fn overview_has_no_fiat_line_while_the_total_is_not_known() {
 }
 
 /// Empty lists while Platform's search runs say «still reading», on the Overview and in History;
-/// «none yet» only once it ended (BUG-91 r1, should 3).
+/// «none yet» only once it ended.
 #[test]
 fn no_operations_waits_for_the_search_of_platform() {
     const READING: &str =
@@ -331,7 +303,7 @@ fn no_operations_waits_for_the_search_of_platform() {
     }
 }
 
-/// The pool's list says «still reading» until the pool was read once (BUG-91 r1, should 1).
+/// The pool's list says «still reading» until the pool was read once.
 #[test]
 fn the_pool_list_is_still_reading_until_checked() {
     let (_turn, mut kit) = demo_app("shielded", "en");
@@ -353,11 +325,10 @@ fn the_pool_list_is_still_reading_until_checked() {
 }
 
 /// Shielding: unread credits and address say «—», no 0, and such a row cannot be chosen
-/// (BUG-91 r1, should 2).
 #[test]
 fn shield_sources_are_dashes_until_read_and_cannot_be_chosen() {
     let (_turn, mut kit) = demo_app("shield", "en");
-    // FEAT-0049: the Platform address is a source at the advanced level.
+    // The Platform address is a source at the advanced level.
     kit.state_mut().settings.set("advanced", true);
     let unread = |s: &mut Snapshot| {
         let b = &mut wallet(s).balances;

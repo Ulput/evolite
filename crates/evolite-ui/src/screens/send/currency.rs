@@ -1,4 +1,4 @@
-//! The amount in the currency of «Fiat rate» (FEAT-0008): the unit switch's state, the
+//! The amount in the currency of «Fiat rate»: the unit switch's state, the
 //! amount it makes in DASH and the lines that say by which rate. What is signed is always the
 //! amount in DASH (R-2); the currency is an estimate with «≈».
 
@@ -160,7 +160,7 @@ mod tests {
         crate::format::set_display(Default::default());
     }
 
-    /// BUG-161, the currency in «Send» and «Receive» (`FiatLine::dash_text`): «0,02» and
+    /// The currency in «Send» and «Receive» (`FiatLine::dash_text`): «0,02» and
     /// «0.02» are the same cents in every language; «1,000,000» is no amount, said as such,
     /// and gives no DASH.
     #[test]

@@ -1,4 +1,4 @@
-//! Р1 (design REL-verify, review r1): the update check on the demo core, which answers with a fixed
+//! Р1 (design REL-verify, review): the update check on the demo core, which answers with a fixed
 //! release and never asks the network — About says what is out with its links and the keys, Settings
 //! has a dot (said to a screen reader), the switch in Privacy turns it all off, and a security fix
 //! is said on the Overview, closable.

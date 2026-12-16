@@ -1,10 +1,10 @@
-//! BUG-275 (the architect's decision, 2026-11-22): a Core payout from Platform says where it
+//! A Core payout from Platform says where it
 //! came from on any copy — proved from the network, not from the copy that withdrew
 //! ([`evolite_chain::pool_payout`]). Each asset unlock to an address of the wallet has its
 //! withdrawal document read once, by `transactionIndex`. Only the document is kept (by the
 //! unlock's txid, in `pool-payouts.json`: ids, amount, time, script — public data); where it
 //! came from is decided again on every snapshot by the notes and identities known then (r1
-//! Must 1: on a fresh copy the pool's notes come after the first read — a verdict kept then
+//! on a fresh copy the pool's notes come after the first read — a verdict kept then
 //! would say «from Platform» for good). A read that failed, or found no document yet, is not
 //! kept and goes again by the shared rule (`evolite_api::retry`), the pass with a deadline; its
 //! kind goes to the journal. In the History: a payout out of the pool is «withdrawal from the
@@ -346,7 +346,7 @@ mod tests {
         )
     }
 
-    /// BUG-275 (TEAM.md §8d В1, «read back»): a fresh copy's History — the pool's restored
+    /// A fresh copy's History — the pool's restored
     /// spend and the payout «withdrawal from Platform» — with the documents the network gave:
     /// the payout says «from the pool», the spend whose entry links the matched note becomes «to
     /// your Core balance» with the document's amount and time. An identity's withdrawal stays as
@@ -424,7 +424,7 @@ mod tests {
         );
     }
 
-    /// r1 Must 1: the pool's notes not scanned yet — the payout is «from Platform»; the note
+    /// The pool's notes not scanned yet — the payout is «from Platform»; the note
     /// comes with a later scan — the same kept document says «from the pool», with no new read.
     #[test]
     fn a_note_found_later_names_the_pool_without_a_new_read() {

@@ -32,23 +32,22 @@ fn is_demo(snap: &evolite_api::Snapshot) -> bool {
     cfg!(demo_core) && snap.demo
 }
 
-mod a11y;
+// The UI kit (`evolite-ui-kit`) by the names the screens use: `crate::theme`, `crate::i18n` and
+// the rest; `components` adds the ones that know the wallet to the kit's.
+use evolite_ui_kit::{
+    a11y, art, clipboard, focus, format, i18n, icons, rtl, secret_input, secret_words, theme,
+};
+
 mod app;
-mod art;
 mod backup_file;
 mod capture;
 mod cli;
-mod clipboard;
 mod components;
 mod context;
 mod crash_reports;
 mod csv_export;
 mod diagnostics;
 mod fiat_lines;
-mod focus;
-mod format;
-mod i18n;
-mod icons;
 mod links;
 mod motion;
 mod network_choice;
@@ -56,28 +55,27 @@ mod notify;
 mod payment_uri;
 mod phrase_warning;
 mod prefs;
+#[cfg(feature = "dev-tools")]
+mod presets;
 mod private_dir;
 mod qr_scan;
 mod relaunch;
-mod rtl;
 mod screen_state;
 mod screens;
-mod secret_input;
-mod secret_words;
+mod secret;
 #[cfg(feature = "dev-tools")]
 mod shot;
 mod text;
-mod theme;
 mod window;
 
-/// SEC-8 (Пр3): in a build with `dev-tools` only (the screenshot flags, `--open` with a
+/// (Пр3): in a build with `dev-tools` only (the screenshot flags, `--open` with a
 /// password from the environment, the demo core): the installer's `--pack` finds it in the
-/// program and refuses to pack it (`setup::main::not_a_release`).
+/// program and refuses to pack it (`evolite-setup`, `not_a_release`).
 #[cfg(feature = "dev-tools")]
 #[used]
 static DEV_TOOLS_MARK: [u8; 23] = *b"evolite:dev-tools-build";
 
-/// SEC-8 (review S2): in a build without the real core (`--no-default-features`: the demo core
+/// (Review S2): in a build without the real core (`--no-default-features`: the demo core
 /// only, made-up money): `--pack` refuses it too.
 #[cfg(not(feature = "real"))]
 #[used]
@@ -89,9 +87,9 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some(evolite_render::worker::FLAG) {
         evolite_render::worker::run();
     }
-    // SEC-4: a crash with a wallet open leaves no memory dump and no fault box.
+    // A crash with a wallet open leaves no memory dump and no fault box.
     crash_reports::keep_out();
-    // SEC-8 (Пр3): a dev-tools build carries its mark, kept by the linker.
+    // (Пр3): a dev-tools build carries its mark, kept by the linker.
     #[cfg(feature = "dev-tools")]
     std::hint::black_box(&DEV_TOOLS_MARK);
     #[cfg(not(feature = "real"))]
@@ -99,19 +97,30 @@ fn main() {
     // A windowed release has no console of its own: what the screenshot tools print goes to
     // the terminal they were started from.
     #[cfg(all(windows, feature = "dev-tools"))]
-    // SAFETY: attaching to the parent's console; nothing else uses the console here.
-    unsafe {
-        windows_sys::Win32::System::Console::AttachConsole(
-            windows_sys::Win32::System::Console::ATTACH_PARENT_PROCESS,
-        );
+    if !std::env::args().any(|arg| arg == "--qa-login") {
+        // SAFETY: attaching to the parent's console; nothing else uses the console here.
+        unsafe {
+            windows_sys::Win32::System::Console::AttachConsole(
+                windows_sys::Win32::System::Console::ATTACH_PARENT_PROCESS,
+            );
+        }
     }
     let args: Vec<String> = std::env::args().collect();
-    let launch = cli::Launch::from_args(&args);
+    #[cfg(feature = "dev-tools")]
+    if args.iter().any(|arg| arg == "--list-presets") && !args.iter().any(|arg| arg == "--qa-login")
+    {
+        print!("{}", presets::markdown());
+        return;
+    }
+    let launch = cli::Launch::checked(&args).unwrap_or_else(|why| {
+        eprintln!("{why}");
+        std::process::exit(2);
+    });
     let lang = launch.lang.unwrap_or_else(i18n::system);
     // A data folder made now is its owner's alone, wherever --data-dir puts it — before the
     // journal below or the core create anything in it. (Without the demo core, the real one is
     // the only choice.) A network's own folder opened as the other network's is refused before
-    // anything is made in it (FEAT-0037 AC-T7).
+    // anything is made in it (AC-T7).
     #[allow(
         irrefutable_let_patterns,
         reason = "without the demo core CoreChoice has only Real"
@@ -125,10 +134,10 @@ fn main() {
     }
     // The journal for problem reports, beside the wallet's files (the demo's in its cache).
     diagnostics::start(&cli::logs_for(&launch.core));
-    // QA builds: dash-spv's peer lines, its bans among them, beside the journal (SPV P0 r1).
+    // QA builds: dash-spv's peer lines, its bans among them, beside the journal (SPV P0).
     #[cfg(feature = "dev-tools")]
     diagnostics::spv_network_log(&cli::logs_for(&launch.core));
-    // `--stop-after asset-lock` (dev-tools, BUG-160): a top-up of the Platform address from
+    // `--stop-after asset-lock` (dev-tools): a top-up of the Platform address from
     // Core ends the process once its lock is made, before Platform is asked.
     #[cfg(feature = "dev-tools")]
     match launch.dev.stop_after.as_deref() {
@@ -149,8 +158,8 @@ fn main() {
     let zoom: Option<f32> = None;
     // The smallest window fits a 1280 × 720 screen at 150 % (853 points wide) and a 1366 × 768
     // one at 150 % (512 high, less the taskbar and the title bar); screens scroll below that
-    // height, and below 1280 wide the menu is a rail (responsive spec R2).
-    // After a switch of network: the old window's place and size (FEAT-0037 AC-T6ж).
+    // height, and below 1280 wide the menu is a rail (responsive spec).
+    // After a switch of network: the old window's place and size (AC-T6ж).
     let at = launch.window_at;
     let (size, min) = match (window, at) {
         (Some(size), _) => (size, size),
@@ -160,7 +169,16 @@ fn main() {
     // The last run ended with its window open (a crash, a driver reset): the saved size and the
     // maximized state are dropped, so the window that may have brought it down does not open
     // again at once.
-    let (mark, crashed) = window::OpenMark::take(&window::mark_path()).unwrap_or((None, false));
+    #[cfg(all(feature = "real", feature = "dev-tools"))]
+    let demo_window_dir = matches!(launch.core, cli::CoreChoice::CreditDemo { .. })
+        .then(|| cli::cache_for(&launch.core));
+    #[cfg(not(all(feature = "real", feature = "dev-tools")))]
+    let demo_window_dir: Option<std::path::PathBuf> = None;
+    let (mark, crashed) = if demo_window_dir.is_some() {
+        (None, false)
+    } else {
+        window::OpenMark::take(&window::mark_path()).unwrap_or((None, false))
+    };
     if crashed {
         window::forget_saved_window(APP_ID);
         evolite_core::diag::record(evolite_core::diag::Record::WindowReset);
@@ -175,6 +193,7 @@ fn main() {
     }
     let options = eframe::NativeOptions {
         viewport,
+        persistence_path: demo_window_dir,
         // A size asked for is not overridden by the one remembered from the last run, and a
         // zoomed run's window is not remembered.
         persist_window: window.is_none() && at.is_none() && zoom.is_none(),
@@ -185,7 +204,7 @@ fn main() {
     let result = eframe::run_native(
         APP_ID,
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, launch)))),
+        Box::new(move |cc| Ok(Box::new(app::App::new(cc, launch)?))),
     );
     match result {
         Ok(()) => {

@@ -1,4 +1,4 @@
-//! FEAT-0048 step 2: an asset lock paid only with fully mixed denominations — to create an
+//! An asset lock paid only with fully mixed denominations — to create an
 //! identity, top one up, or shield into the pool. The coins are ours to choose
 //! (`evolite_coinjoin::pick_denominations`); platform-wallet's own builder takes CoinJoin coins
 //! only whole-account (the architect, М-1). Here: the transaction and its check. Every input's
@@ -39,7 +39,7 @@ fn lock_builder_at(
         ))
 }
 
-/// The most a lock of `inputs` coins may pay in fee (FEAT-0048 r1, the architect): ten times the
+/// The most a lock of `inputs` coins may pay in fee (the architect): ten times the
 /// usual fee of its size, and never less than 0.001 DASH. A wrong rate or size estimate would
 /// otherwise burn the coins into the fee; past it the lock is refused before it is signed.
 pub fn fee_ceiling(inputs: usize) -> u64 {
@@ -118,7 +118,7 @@ mod tests {
         (1..=3).map(|n| coin(n, 1_000_010)).collect()
     }
 
-    /// A9: 3 × 0.0100001 → one burn, one credit of the coins less the fee, no change, only the
+    /// 3 × 0.0100001 → one burn, one credit of the coins less the fee, no change, only the
     /// chosen coins spent.
     #[test]
     fn a_lock_from_three_hundredths_is_one_credit_less_the_fee() {
@@ -136,7 +136,7 @@ mod tests {
         assert!(fee > 0 && fee < 10_000, "a Core fee: {fee}");
     }
 
-    /// FEAT-0048 r1: a lock whose fee is far above the usual (a wrong rate) is refused before it
+    /// A lock whose fee is far above the usual (a wrong rate) is refused before it
     /// is signed; the usual one passes under the ceiling.
     #[test]
     fn a_lock_burning_its_coins_into_the_fee_is_refused() {

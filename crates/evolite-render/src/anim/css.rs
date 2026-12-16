@@ -333,7 +333,7 @@ impl Declared {
     /// The layers, each longhand list repeated to the number of names.
     #[allow(
         clippy::indexing_slicing,
-        reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+        reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
     )]
     fn layers(&self) -> Vec<Layer> {
         let pick = |list: &[String], i: usize| -> Option<String> {
@@ -496,7 +496,7 @@ impl Func {
 
     #[allow(
         clippy::indexing_slicing,
-        reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+        reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
     )]
     fn lerp(&self, other: &Func, f: f64) -> Option<Func> {
         let l = |a: f64, b: f64| a + (b - a) * f;
@@ -857,7 +857,7 @@ impl Css {
     /// The value of `property` at keyframe progress `p` of `layer`.
     #[allow(
         clippy::indexing_slicing,
-        reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+        reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
     )]
     fn value(&self, element: &Animated, layer: &Layer, property: &str, p: f64) -> Option<String> {
         let (_, frames) = self

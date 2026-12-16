@@ -1,4 +1,4 @@
-//! «Something to claim» (FEAT-0019, the architect's answer to designer-45): whether a perpetual
+//! «Something to claim» (the architect's answer to designer-45): whether a perpetual
 //! distribution has passed at least one interval since this identity last claimed it. No amount:
 //! the distribution's function can give zero for an interval (stage 2 counts it).
 
@@ -17,7 +17,7 @@ use dpp::prelude::Identifier;
 use dpp::version::PlatformVersion;
 
 /// Whether `identity` may claim a perpetual distribution to `recipient` of a contract owned by
-/// `owner` (FEAT-0019 T-2.1, R-15, R-20): the identity named, or the contract's owner; a
+/// `owner`: the identity named, or the contract's owner; a
 /// distribution to evonodes by participation is not claimed here (the customer, analyst-119).
 pub fn may_claim(
     recipient: &TokenDistributionRecipient,
@@ -229,11 +229,11 @@ mod estimate_tests {
             .map(crate::network::version_known)
     }
 
-    /// AC-T11: the estimate is what `rewards_in_interval` gives from the creation's cycle start or
+    /// The estimate is what `rewards_in_interval` gives from the creation's cycle start or
     /// the last claim, on sets of moments; a fixed amount pays each whole interval passed.
     #[test]
     fn the_estimate_is_platforms_count() {
-        // PV15: on each network's own protocol (testnet 15, mainnet 14), not this build's
+        // On each network's own protocol (testnet 15, mainnet 14), not this build's
         // newest.
         for pv in versions() {
             let d = every_minute(DistributionFunction::FixedAmount { amount: 10 });
@@ -286,7 +286,7 @@ mod estimate_tests {
     /// T-2.1: more cycles than one claim pays: capped, and more stays to claim.
     #[test]
     fn more_cycles_than_one_claim_pays_are_capped() {
-        // PV15: on each network's own protocol (testnet 15, mainnet 14), not this build's
+        // On each network's own protocol (testnet 15, mainnet 14), not this build's
         // newest.
         for pv in versions() {
             let max = pv.system_limits.max_token_redemption_cycles as u64;

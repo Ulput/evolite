@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// BUG-39 №11: the «Core node address» field opens right under «Own node», not under the
+/// №11: The «Core node address» field opens right under «Own node», not under the
 /// «Proxy» row after it.
 #[test]
 fn the_own_node_field_is_right_under_its_switch() {
@@ -40,7 +40,7 @@ fn no_connected_apps_shows_the_next_step() {
             })
     });
     // The apps cleared before every frame: a snapshot of the demo core in between put them back
-    // and moved the button under the click (flaky under load, as BUG-120).
+    // moved the button under the click (flaky under load, as).
     let no_apps = |w: &mut evolite_api::Wallet| w.apps.clear();
     show_wallet_edited(&mut kit, 3, "no connected apps", no_apps, |kit| {
         has_text(kit, "No connected apps")
@@ -56,7 +56,7 @@ fn no_connected_apps_shows_the_next_step() {
     assert_eq!(pastes.len(), 2, "the header's and the empty card's");
     // The click again, on the button where it stands now, until the dialog opens: the frame that
     // takes the click can take a late snapshot of the demo core too (the app's own update), and
-    // the apps it brings back move the button from under it (BUG-164, a loaded check of dev).
+    // the apps it brings back move the button from under it (a loaded check of dev).
     let started = std::time::Instant::now();
     while !kit.state().requests.pasting {
         assert!(
@@ -74,17 +74,25 @@ fn no_connected_apps_shows_the_next_step() {
     }
 }
 
-/// BUG-28: «Source code · GitHub ›» in About opens the repository in the browser, from its
+/// «Source code · GitHub ›» in About opens the repository in the browser, from its
 /// words and from «GitHub ›» alike (in tests the link is only noted).
 #[test]
 fn the_source_code_row_opens_the_repository() {
     let (_turn, mut kit) = demo_app("about-end", "en");
     kit.run_steps(3);
     let before = crate::links::opened().len();
-    words(&kit, "Source code").click();
-    kit.run_steps(2);
-    words(&kit, "GitHub").click();
-    kit.run_steps(2);
+    // Each click again, where its words stand now, until its link is noted: the frame that takes
+    // a click can take a late snapshot of the demo core too, and what it brings moves the row
+    // from under the click (seen once, in a loaded check).
+    for label in ["Source code", "GitHub"] {
+        let noted = crate::links::opened().len();
+        let started = std::time::Instant::now();
+        while crate::links::opened().len() == noted {
+            assert!(started.elapsed() < PATIENCE, "no link from «{label}»");
+            words(&kit, label).click();
+            kit.run_steps(2);
+        }
+    }
     assert_eq!(
         crate::links::opened()[before..],
         [

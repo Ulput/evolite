@@ -1,0 +1,113 @@
+# cargo-deny (TECH-quality-stage1): run by CI on every build, `cargo deny --all-features check`;
+# locally before handing a branch over. https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+# The six release targets (build.yml): a dependency of one system only is checked too.
+targets = [
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+]
+# What ships: dev-dependencies (dpp's `validation` for the tests, kittest, …) are not in a release.
+exclude-dev = true
+
+[advisories]
+# RustSec: a known vulnerability or an unmaintained/unsound crate is red. An exception only as
+#   { id = "RUSTSEC-…", reason = "… — review by YYYY-MM-DD" }
+ignore = [
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 (ed25519-dalek 2 under dpp): only the AVX-512 backend is wrong, and 4.x selects it only on nightly; we build with stable 1.99.1 (rust-toolchain.toml). No 4.x fix; goes with Platform's move to ed25519-dalek 3 — review by 2027-03-01" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained (no vulnerability); held by Platform and egui's tree, not by a choice of ours — review by 2027-03-01" },
+]
+
+[licenses]
+# Permissive licences only; copyleft (GPL, AGPL, LGPL) is red. The list is what the release tree
+# holds (2026-12-02); a new licence is a decision, not a line added to make CI green.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "BSL-1.0",
+    "CC0-1.0",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0", # webpki-roots: Mozilla's root list as data
+]
+confidence-threshold = 0.9
+exceptions = [
+    # egui's built-in fonts (Ubuntu, Noto, emoji): font licences, for those fonts only.
+    { crate = "epaint_default_fonts", allow = ["OFL-1.1", "Ubuntu-font-1.0"] },
+]
+
+# Platform 5.1 and tenderdash leave `license` out of these manifests; their repositories' licence:
+# Platform's LICENSE is MIT, rs-tenderdash-abci's packages are Apache-2.0.
+[[licenses.clarify]]
+crate = "dpp"
+expression = "MIT"
+license-files = []
+[[licenses.clarify]]
+crate = "dash-sdk"
+expression = "MIT"
+license-files = []
+[[licenses.clarify]]
+crate = "dash-platform-macros"
+expression = "MIT"
+license-files = []
+[[licenses.clarify]]
+crate = "drive-proof-verifier"
+expression = "MIT"
+license-files = []
+[[licenses.clarify]]
+crate = "json-schema-compatibility-validator"
+expression = "MIT"
+license-files = []
+[[licenses.clarify]]
+crate = "rs-dapi-client"
+expression = "MIT"
+license-files = []
+[[licenses.clarify]]
+crate = "simple-signer"
+expression = "MIT"
+license-files = []
+[[licenses.clarify]]
+crate = "tenderdash-proto-compiler"
+expression = "Apache-2.0"
+license-files = []
+
+[bans]
+# Platform's tree holds several versions of some crates (prost, tonic, …); seen, not red.
+multiple-versions = "warn"
+# Our crates' path dependencies are fine (allow-wildcard-paths); the vendor copies of dash-spv and
+# key-wallet-manager are not `publish = false`, so cargo-deny takes their path dependencies for
+# crates.io wildcards. Warn, not deny, to keep the vendor manifests as upstream has them.
+wildcards = "warn"
+allow-wildcard-paths = true
+deny = [
+    # PV15 (the customer, 2026-11-28; architect FEAT-0038-V1-module-r1.md «PV15»): dpp's JSON Schema
+    # validation is for tests, but dash-sdk v5.1 turns it on itself (upstream #5809, DashPay's
+    # private contact requests). jsonschema may be in the release tree only under dpp.
+    { crate = "jsonschema", wrappers = ["dpp"] },
+]
+
+# The same exception, narrowed: jsonschema's own features are `draft202012` only — no
+# `resolve-http` / `resolve-file`, so nothing of the network or TLS comes in under it.
+[[bans.features]]
+crate = "jsonschema"
+allow = ["draft202012"]
+exact = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# rust-dashcore 0.46 takes rust-bitcoin's crates (bitcoin_hashes, …) from git at a fixed rev.
+allow-git = ["https://github.com/rust-bitcoin/rust-bitcoin"]
+
+[sources.allow-org]
+# Dash Platform, rust-dashcore, base-sdk, grovedb, tenderdash and their forks; evolite's own copy
+# of two rust-dashcore crates is the path dependency vendor/rust-dashcore.
+github = ["dashpay"]

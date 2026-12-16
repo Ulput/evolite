@@ -9,6 +9,8 @@ extern crate evolite_common;
 
 #[cfg(test)]
 mod layers_tests;
+#[cfg(test)]
+mod snapshot_tests;
 
 use evolite_api::*;
 use evolite_art::Artist;
@@ -26,28 +28,72 @@ const OFFLINE: &str = tr!("This is the mockup's example: it does not connect to 
 use evolite_common::PASSWORD_NEEDED;
 
 /// The one password the demo's unlock refuses, so the UI tests can see "Wrong password"
-/// (BUG-16); any other opens the example wallet.
+/// any other opens the example wallet.
 pub const WRONG_PASSWORD: &str = "wrong";
-/// FEAT-0054: a contract id the demo refuses as not of the evolite standard (a token contract).
+/// A contract id the demo refuses as not of the evolite standard (a token contract).
 pub const DEMO_NOT_STANDARD: &str = "9mK3pQ7vT2wR8sY4uZ6xB1cD5eF8gH2jK4LM7nP9qR3s";
-/// FEAT-0042: the demo's account public key — BIP32 test vector 1, testnet form.
+/// The demo's account public key — BIP32 test vector 1, testnet form.
 pub const DEMO_XPUB: &str = "tpubD6NzVbkrYhZ4XgiXtGrdW5XDAPFCL9h7we1vwNCpn8tGbBcgfVYjXyhWo4E1xkh56hjod1RhGjxbaTLV3X4FyWuejifB9jusQ46QzG87VKY";
 
-/// BUG-205: a token amount the demo answers as «not known to have gone through»
+/// A token amount the demo answers as «not known to have gone through»
 /// ([`CoreError::Unclear`]), as the real core does when a send's answer does not come.
 pub const UNCLEAR_UNITS: u64 = 13;
 
-/// FEAT-0020 AC-T16: the private key the demo shows — key 1, the textbook test key, on testnet;
+/// AC-T16: the private key the demo shows — key 1, the textbook test key, on testnet;
 /// never a wallet's. The UI tests look for it where it must not be.
 pub const DEMO_KEY_WIF: &str = "cMahea7zqjxrtgAbB7LSGbcQUr1uX1ojuat9jZodMN87JcbXMTcA";
 pub const DEMO_KEY_HEX: &str = "0000000000000000000000000000000000000000000000000000000000000001";
+
+fn demo_node_votes() -> voting::VotesByNode {
+    voting::VotesByNode {
+        read: true,
+        allowed: 5,
+        ..Default::default()
+    }
+}
 
 /// A password the demo takes as wrong for a spend: empty, or [`WRONG_PASSWORD`].
 fn refused(password: &Password) -> bool {
     password.expose().is_empty() || password.expose() == WRONG_PASSWORD
 }
 
-/// `duffs` arrive on the demo's Platform address (FEAT-0015 stage 2): on its largest input,
+/// Keep the identity picker and the selected and combined balances in sync after a write.
+fn change_credits(
+    balances: &mut Balances,
+    identity: &mut IdentityChoice,
+    selected: bool,
+    delta: Duffs,
+) {
+    let applied = match &mut identity.credits {
+        Some(credits) => {
+            let previous = *credits;
+            *credits = previous.saturating_add(delta).max(0);
+            *credits - previous
+        }
+        None => delta,
+    };
+    if selected {
+        balances.credits = identity
+            .credits
+            .unwrap_or_else(|| balances.credits.saturating_add(applied).max(0));
+    }
+    balances.all_credits = balances.all_credits.saturating_add(applied).max(0);
+}
+
+fn spend_selected_credits(
+    balances: &mut Balances,
+    identities: &mut [IdentityChoice],
+    selected: Option<&Identity>,
+    cost: Duffs,
+) {
+    if let Some(row) =
+        selected.and_then(|selected| identities.iter_mut().find(|row| row.id == selected.id))
+    {
+        change_credits(balances, row, true, -cost);
+    }
+}
+
+/// `duffs` arrive on the demo's Platform address (stage 2): on its largest input,
 /// as one address of the wallet.
 fn credit_address(wallet: &mut Wallet, duffs: Duffs) {
     let credits = (duffs.max(0) as u64).saturating_mul(1_000);
@@ -69,7 +115,8 @@ const DEMO_CHECK: [(usize, [&str; 3], usize); 4] = [
 
 mod answers;
 mod demo;
-/// TECH-bug-prevention (г): the 300 coins of the many-coins presets.
+pub mod scenario;
+/// (Г): the 300 coins of the many-coins presets.
 pub use demo::{MANY_COINS, MANY_COINS_MIXING, MANY_COINS_ROUNDS, many_coin_outpoint, many_coins};
 mod tokens;
 mod workshop;
@@ -84,24 +131,28 @@ pub fn example_wallet(t: Timestamp) -> Wallet {
 }
 
 struct Mock {
+    platform_finish: Option<Instant>,
+    scenario: scenario::Scenario,
     snapshot: Snapshot,
+    reward_history: std::collections::BTreeMap<String, Vec<(MasternodeWithdrawal, Duffs)>>,
     /// The phrase between "new phrase / use phrase" and "create wallet".
     pending: Option<Phrase>,
     /// When the staged first sync started.
     sync_started: Option<Instant>,
     /// When the staged proof for "Hide in the pool" started.
     shield_started: Option<Instant>,
-    /// TECH-spend-flow: the number of the spend being handled, and of the shield started, for
+    /// The number of the spend being handled, and of the shield started, for
     /// its answer later.
     spend_ask: u64,
     shield_ask: u64,
-    /// What the staged proof is (BUG-317): its progress's name and its answer's — a shield,
+    /// What the staged proof is: its progress's name and its answer's — a shield,
     /// or a top-up from the pool, as the real core reports them.
     shield_what: (&'static str, DoneWhat),
-    /// When the staged "Find my tokens" started (FEAT-0019).
+    /// When the staged "Find my tokens" started.
     tokens_started: Option<Instant>,
     next_request: u64,
-    /// The last App Connect v2 request shown, to approve (FEAT-0023).
+    demo_votes: HashMap<String, voting::VotesByNode>,
+    /// The last App Connect v2 request shown, to approve.
     asked_v2: Option<(u64, AppRequestKind)>,
     /// The pictures of the wallet's NFTs, by key ([`Nft::art`]).
     gallery: HashMap<String, evolite_art::Stored>,
@@ -109,30 +160,30 @@ struct Mock {
     artist: Option<Artist>,
     /// The wallet open before "Add wallet", for "Cancel".
     adding_from: Option<String>,
-    /// Wrong passwords of the demo wallets, in memory (FEAT-0002).
+    /// Wrong passwords of the demo wallets, in memory.
     tries: evolite_common::attempts::Ledger,
-    /// FEAT-0046 AC-A1: how many payments were broadcast again (the demo's nodes).
+    /// AC-A1: how many payments were broadcast again (the demo's nodes).
     pub(crate) rebroadcasts: u32,
-    /// FEAT-0045: the backups «saved», in memory by path — the notes they hold, by line.
+    /// The backups «saved», in memory by path — the notes they hold, by line.
     backups: std::collections::BTreeMap<std::path::PathBuf, Vec<(String, String)>>,
-    /// Collections «registered» in this run (FEAT-0038 W2): their ids and names, listed by the
+    /// Collections «registered» in this run (W2): their ids and names, listed by the
     /// Workshop's reading after the example's.
     collections_made: Vec<(String, String)>,
-    /// BUG-314: the Workshop's sales were asked: «Sold» and the sale's History line from then on.
+    /// The Workshop's sales were asked: «Sold» and the sale's History line from then on.
     sales_read: bool,
     /// W9: the example model's copies and their prices; a price series changes them.
     shelf: Vec<evolite_api::workshop::Instance>,
     /// W10: the copies of another collection's model the wallet holds (one, bought); a series
     /// on that model changes them.
     pins: Vec<evolite_api::workshop::Instance>,
-    /// BUG-266: the check of a collection named [`workshop::SYNC_PENDING`] said «not synced»
+    /// The check of a collection named [`workshop::SYNC_PENDING`] said «not synced»
     /// once — as a sync that ends after the form was opened.
     not_synced_said: bool,
-    /// FEAT-0041 r1: the wallet being added was asked for from an open one.
+    /// The wallet being added was asked for from an open one.
     adding_open: bool,
-    /// FEAT-0041: the BIP-39 passphrase of each wallet that has one (NFKD), by its id.
+    /// The BIP-39 passphrase of each wallet that has one (NFKD), by its id.
     passphrases: HashMap<String, String>,
-    /// FEAT-0041 R-12: the phrases (with their passphrases) made into wallets in this run — the
+    /// R-12: the phrases (with their passphrases) made into wallets in this run — the
     /// pair again is refused, the phrase with another passphrase is another wallet.
     made: Vec<(Vec<String>, String)>,
 }
@@ -141,7 +192,7 @@ impl Mock {
     #[allow(
         clippy::cognitive_complexity,
         clippy::too_many_lines,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     fn handle(&mut self, command: Command, out: &Sender<Event>) -> bool {
         let mut changed = false;
@@ -192,7 +243,7 @@ impl Mock {
                 let result = if password.expose().is_empty() {
                     Err(CoreError::WrongPassword)
                 } else if new_passphrase.is_some() && !self.snapshot.advanced_features {
-                    // FEAT-0040: hidden is off — as the real core.
+                    // Hidden is off — as the real core.
                     Err(CoreError::NotAvailable(evolite_common::ADVANCED_OFF.into()))
                 } else if new_passphrase
                     .as_ref()
@@ -203,7 +254,7 @@ impl Mock {
                     ))
                 } else {
                     // The mock does not store the phrase; it forgets it with the password, and
-                    // keeps only which wallet has a passphrase (FEAT-0041).
+                    // keeps only which wallet has a passphrase.
                     let phrase = self.pending.take();
                     let passphrase = match &new_passphrase {
                         Some(p) => passphrase::normalized(p.expose()).to_string(),
@@ -260,15 +311,15 @@ impl Mock {
                     ask: None,
                 }
             }
-            // The example network's names (FEAT-0039): nothing is asked of a network.
+            // The example network's names: nothing is asked of a network.
             Command::SuggestNames { prefix, seq } => Event::NameSuggestions {
                 seq,
                 result: Ok(answers::suggest(&prefix)),
             },
             // The example network's profiles have no pictures: the switch changes nothing here.
             Command::StrangerPictures { .. } => return changed,
-            // FEAT-0040…0046: kept as said; the demo never locks.
-            // BUG-252: as the real core, a locked wallet keeps it off.
+            // …0046: Kept as said; the demo never locks.
+            // As the real core, a locked wallet keeps it off.
             Command::AdvancedFeatures { on } => {
                 self.snapshot.advanced_features = on && self.advanced_allowed();
                 return true;
@@ -305,15 +356,85 @@ impl Mock {
                 let result = answers::preview(&to, contacts);
                 Event::PaymentPreview { to, result }
             }
-            // The example's coins in every state (FEAT-0013): without a wallet, none.
+            // The example's coins in every state: without a wallet, none.
+            Command::ReadMasternodeRewards { ask, pro_tx, .. } => {
+                let result = self.masternode_rewards(&pro_tx);
+                Event::MasternodeRewards {
+                    ask,
+                    pro_tx,
+                    result,
+                }
+            }
+            Command::ListRegistrationCollateral { ask, .. }
+                if !evolite_api::features::on(
+                    evolite_api::features::Feature::MasternodeRegistration,
+                    self.snapshot.network,
+                ) =>
+            {
+                Event::RegistrationCollateral {
+                    ask,
+                    result: Err(CoreError::NotAvailable(
+                        tr!("View only: a node cannot be registered or its keys changed here.")
+                            .into(),
+                    )),
+                }
+            }
+            Command::ListRegistrationCollateral { ask, kind } => Event::RegistrationCollateral {
+                ask,
+                result: self
+                    .snapshot
+                    .wallet
+                    .as_ref()
+                    .map(|wallet| {
+                        let mut coins = demo::demo_coins(now());
+                        if self
+                            .scenario
+                            .state
+                            .contains(&scenario::State::CollateralCoins)
+                        {
+                            coins.extend(scenario::collateral_coins(now()));
+                        }
+                        let amount = match kind {
+                            MasternodeKind::Regular => 100_000_000_000,
+                            MasternodeKind::Evonode => 400_000_000_000,
+                        };
+                        coins
+                            .into_iter()
+                            .filter(|coin| {
+                                coin.value == amount
+                                    && coin.state == CoinState::Final
+                                    && !wallet.masternodes.iter().any(|node| {
+                                        node.status != MasternodeStatus::Retired
+                                            && node.collateral.as_deref() == Some(&coin.outpoint)
+                                    })
+                            })
+                            .map(|coin| coin.outpoint)
+                            .collect()
+                    })
+                    .ok_or(CoreError::NotSynced),
+            },
             Command::ListCoins { ask } => Event::Coins {
                 ask,
                 result: match &self.snapshot.wallet {
-                    Some(_) => Ok(demo::demo_coins(now())),
+                    Some(_) if self.scenario.state.contains(&scenario::State::ManyCoins) => {
+                        Ok(many_coins(now()))
+                    }
+                    Some(_) => {
+                        let at = now();
+                        let mut coins = demo::demo_coins(at);
+                        if self
+                            .scenario
+                            .state
+                            .contains(&scenario::State::CollateralCoins)
+                        {
+                            coins.extend(scenario::collateral_coins(at));
+                        }
+                        Ok(coins)
+                    }
                     None => Err(CoreError::NotAvailable(NO_WALLET.into())),
                 },
             },
-            // FEAT-0030: the example's mixed coins, as the real core plans them.
+            // The example's mixed coins, as the real core plans them.
             Command::PreviewMixedLock { ask, .. } => Event::MixedLockPreview {
                 ask,
                 result: Err(CoreError::NotEnough),
@@ -321,7 +442,7 @@ impl Mock {
             Command::PreviewMixed { ask, to, amount } => Event::MixedPreview {
                 ask,
                 result: match &self.snapshot.wallet {
-                    // BUG-261 A2: `@name` only as an established contact, as the real core says.
+                    // A2: `@name` only as an established contact, as the real core says.
                     Some(w)
                         if to.trim().starts_with('@')
                             && !w.contacts.iter().any(|c| {
@@ -439,7 +560,7 @@ impl Mock {
                     ask: None,
                 }
             }
-            // FEAT-0021 Should 1: «×» on Overview's notice, kept until the result.
+            // «×» On Overview's notice, kept until the result.
             Command::CloseNameNotice { identity, label } => {
                 if let Some(c) = self
                     .snapshot
@@ -471,15 +592,238 @@ impl Mock {
                     ask: None,
                 }
             }
+            Command::Vote {
+                ask,
+                choice,
+                contest,
+                nodes,
+                last_ok,
+                password,
+            } => {
+                let label = evolite_common::dpns::normalized(&contest.to_lowercase());
+                for node in nodes {
+                    let result = (|| {
+                        let wallet = self
+                            .snapshot
+                            .wallet
+                            .as_ref()
+                            .ok_or(voting::NotSent::Locked)?;
+                        if refused(&password) {
+                            return Err(voting::NotSent::Password(CoreError::WrongPassword));
+                        }
+                        let row = wallet
+                            .masternodes
+                            .iter()
+                            .find(|row| row.pro_tx == node)
+                            .ok_or(voting::NotSent::MissingNode)?;
+                        if label != "a11ce"
+                            || matches!(&choice, voting::Choice::For(id) if id != demo::LAB_IDENTITY)
+                        {
+                            return Err(voting::NotSent::InvalidChoice);
+                        }
+                        let votes = self
+                            .demo_votes
+                            .entry(node.clone())
+                            .or_insert_with(demo_node_votes);
+                        votes.has_key = row.can_vote != VotingKeySource::No;
+                        let current = votes.for_contest(&label, false);
+                        match current.ready_for(&choice) {
+                            voting::Readiness::Ready => {}
+                            voting::Readiness::Last if last_ok => {}
+                            voting::Readiness::Last => {
+                                return Err(voting::NotSent::LastConfirmation);
+                            }
+                            why => return Err(voting::NotSent::Readiness(why)),
+                        }
+                        votes
+                            .votes
+                            .insert(label.clone(), (choice.clone(), current.used + 1));
+                        Ok(())
+                    })();
+                    let _ = out.send(Event::VoteOutcome {
+                        ask,
+                        node,
+                        outcome: result
+                            .map_or_else(voting::Outcome::NotSent, |_| voting::Outcome::Counted),
+                    });
+                }
+                return false;
+            }
+            Command::ReadVotingContests { ask } => {
+                let mut contest = voting::Contest {
+                    normalized: "a11ce".into(),
+                    contenders: vec![voting::Contender {
+                        identity: demo::LAB_IDENTITY.into(),
+                        label: "Alice".into(),
+                        votes: 0,
+                    }],
+                    locked: 0,
+                    abstained: 0,
+                };
+                for node in self.snapshot.wallet.iter().flat_map(|w| &w.masternodes) {
+                    if let Some((choice, _)) = self
+                        .demo_votes
+                        .get(&node.pro_tx)
+                        .and_then(|v| v.votes.get("a11ce"))
+                    {
+                        let weight = if node.kind == MasternodeKind::Evonode {
+                            4
+                        } else {
+                            1
+                        };
+                        match choice {
+                            voting::Choice::For(_) => contest.contenders[0].votes += weight,
+                            voting::Choice::Lock => contest.locked += weight,
+                            voting::Choice::Abstain => contest.abstained += weight,
+                        }
+                    }
+                }
+                Event::VotingContestsRead {
+                    ask,
+                    contests: vec![contest],
+                    partial: false,
+                }
+            }
+            Command::ReadMasternodeUpdate { ask, pro_tx } => {
+                let result = self.snapshot.wallet.as_ref().and_then(|wallet| {
+                    let node = evolite_api::masternode_update::selected(
+                        self.snapshot.network,
+                        &wallet.masternodes,
+                        &pro_tx,
+                    )?;
+                    let operator = scenario::demo_operator(node);
+                    Some(evolite_api::masternode_update::Current {
+                        kind: node.kind,
+                        service: node.service.clone(),
+                        operator,
+                        voting: node.voting_key,
+                    })
+                });
+                Event::MasternodeUpdateRead {
+                    ask,
+                    pro_tx,
+                    result,
+                }
+            }
+            Command::ReadNodeVotes { ask, nodes } => {
+                let Some(wallet) = self.snapshot.wallet.as_ref() else {
+                    return false;
+                };
+                if self.snapshot.vault != VaultState::Unlocked {
+                    return false;
+                }
+                let selected: Vec<_> = wallet
+                    .masternodes
+                    .iter()
+                    .filter(|n| {
+                        (n.can_vote != VotingKeySource::No
+                            || self.demo_votes.contains_key(&n.pro_tx))
+                            && nodes.as_ref().is_none_or(|s| s.contains(&n.pro_tx))
+                    })
+                    .collect();
+                let total = selected.len();
+                if total > 0 {
+                    for (i, node) in selected.into_iter().enumerate() {
+                        let mut votes = self
+                            .demo_votes
+                            .get(&node.pro_tx)
+                            .cloned()
+                            .unwrap_or_else(demo_node_votes);
+                        votes.has_key = node.can_vote != VotingKeySource::No;
+                        let _ = out.send(Event::NodeVotesRead {
+                            ask,
+                            node: Some(node.pro_tx.clone()),
+                            votes,
+                            read: i + 1,
+                            total,
+                        });
+                    }
+                    return false;
+                }
+                Event::NodeVotesRead {
+                    ask,
+                    node: None,
+                    votes: Default::default(),
+                    read: 0,
+                    total,
+                }
+            }
+            Command::AddVotingKey { wif } => {
+                let result =
+                    (|| {
+                        let wallet = self
+                            .snapshot
+                            .wallet
+                            .as_mut()
+                            .ok_or(VotingKeyError::Locked)?;
+                        let (address, hash) = evolite_common::voting_key::typed_address(
+                            wif.expose(),
+                            self.snapshot.network,
+                        )?;
+                        let matching = wallet
+                            .masternodes
+                            .iter()
+                            .filter(|n| n.voting_key == Some(hash))
+                            .count();
+                        if matching == 0 {
+                            return Err(VotingKeyError::NoNode);
+                        }
+                        if wallet.voting_keys.iter().any(|row| row.address == address) {
+                            return Err(VotingKeyError::AlreadyAdded);
+                        }
+                        if wallet.voting_keys.len() >= 100 {
+                            return Err(VotingKeyError::TooMany);
+                        }
+                        wallet.voting_keys.push(VotingKeyRow {
+                            address,
+                            nodes: Some(u16::try_from(matching).unwrap_or(u16::MAX)),
+                        });
+                        for node in wallet.masternodes.iter_mut().filter(|n| {
+                            n.voting_key == Some(hash) && n.can_vote == VotingKeySource::No
+                        }) {
+                            node.can_vote = VotingKeySource::Typed;
+                        }
+                        Ok(())
+                    })();
+                changed = result.is_ok();
+                Event::VotingKeyChanged(result)
+            }
+            Command::RemoveVotingKey { address } => {
+                let result = self
+                    .snapshot
+                    .wallet
+                    .as_mut()
+                    .ok_or(VotingKeyError::Locked)
+                    .map(|w| {
+                        w.voting_keys.retain(|row| row.address != address);
+                        for node in &mut w.masternodes {
+                            if node.can_vote == VotingKeySource::Typed
+                                && node.voting_key.is_some_and(|hash| {
+                                    evolite_common::voting_key::address(hash, self.snapshot.network)
+                                        == address
+                                })
+                            {
+                                node.can_vote = VotingKeySource::No;
+                            }
+                        }
+                    });
+                changed = result.is_ok();
+                Event::VotingKeyChanged(result)
+            }
+            Command::ReadContenderLink { ask, owner, .. } => Event::ContenderLinkRead {
+                ask,
+                owner,
+                link: ContenderLink::None,
+            },
             Command::CheckName { label } => Event::NameChecked {
                 result: check_name(&label),
                 label,
             },
             // The demo identity is always found.
             Command::FindIdentities => return changed,
-            // FEAT-0057 П1: the demo's credits are as Platform has them.
+            // П1: the demo's credits are as Platform has them.
             Command::ReadAllCredits => return changed,
-            // FEAT-0054: an id of 43–44 base58 characters is kept, as the real core keeps a
+            // An id of 43–44 base58 characters is kept, as the real core keeps a
             // contract of the evolite standard; DEMO_NOT_STANDARD is a contract that is not one.
             Command::AddCollection { id } => {
                 let id = id.trim().to_owned();
@@ -555,7 +899,7 @@ impl Mock {
                 }
                 return true;
             }
-            // FEAT-0038 module V1: the fee of the collection the probe registered on testnet
+            // Module V1: the fee of the collection the probe registered on testnet
             // (2026-11-20), 0.1 DASH a keyword; nothing refused. The demo registers nothing.
             Command::CheckContract { identity, draft } => {
                 let evolite_api::contracts::ContractDraft::NftCollection {
@@ -563,7 +907,7 @@ impl Mock {
                     main_contract,
                     description,
                 } = &draft;
-                // BUG-266: the first check of this name is «not synced»; the next one answers.
+                // The first check of this name is «not synced»; the next one answers.
                 let pending =
                     description.as_deref() == Some(workshop::SYNC_PENDING) && !self.not_synced_said;
                 // «Belongs to a contract» (W2): any id of base58 letters is the example game's.
@@ -596,12 +940,12 @@ impl Mock {
                     }
                 }
             }
-            // FEAT-0038: a plan as the real core makes it, on serials from 1 and the probe's
+            // A plan as the real core makes it, on serials from 1 and the probe's
             // estimates; the demo writes nothing, so it stops and closes nothing either.
             Command::PlanSeries { target, kind } => {
                 use evolite_api::series::{SeriesKind, SeriesPlan};
                 let (count, per_write) = match &kind {
-                    // BUG-259: the real core's `per_write::MINT` (the model has instances).
+                    // The real core's `per_write::MINT` (the model has instances).
                     SeriesKind::Mint { count } => (*count, 52_000),
                     SeriesKind::Price { count, .. } => (*count, 5_400),
                     SeriesKind::Reprice { .. } => (0, 5_400),
@@ -673,11 +1017,18 @@ impl Mock {
                     glb: model.image.starts_with(b"glTF"),
                     can_fit: raster && stored > room,
                 };
-                let refusal = (stored > room).then_some(SeriesRefusal::ImageTooBig(stored));
+                let invalid_supply = model.supply == 0 || mint > model.supply;
+                let refusal = if invalid_supply {
+                    Some(SeriesRefusal::Supply)
+                } else {
+                    (stored > room).then_some(SeriesRefusal::ImageTooBig(stored))
+                };
+                // A refused quantity must not allocate serials or add copy fees.
+                let mint = if invalid_supply { 0 } else { mint };
                 Event::ModelPlanned {
                     result: Ok(SeriesPlan {
                         serials: (1..=mint).collect(),
-                        // BUG-259: the first copy of a new model costs more (`MINT_FIRST`).
+                        // The first copy of a new model costs more (`MINT_FIRST`).
                         per_write: 52_000,
                         total: fee
                             + if mint > 0 {
@@ -794,7 +1145,7 @@ impl Mock {
             },
             // The same gate as the real core's, in memory: the demo wallets take any password
             // but an empty one and [`WRONG_PASSWORD`].
-            // TECH-spend-flow: the answer carries the window's number back.
+            // The answer carries the window's number back.
             Command::Spend {
                 op,
                 password,
@@ -802,15 +1153,19 @@ impl Mock {
                 large_confirmed,
             } => {
                 self.spend_ask = ask;
-                // FEAT-0004 FR-7 (AC-T8): the real core's threshold, before the password.
-                let gate = if self.large_refused(&op, large_confirmed) {
+                // FR-7 (AC-T8): the real core's threshold, before the password.
+                let gate = if !op.enabled_on(self.snapshot.network) {
+                    Err(CoreError::NotAvailable(
+                        tr!("Reward withdrawals are unavailable on this network.").into(),
+                    ))
+                } else if self.large_refused(&op, large_confirmed) {
                     Err(CoreError::LargeSpendNotConfirmed)
                 } else {
                     self.spend_gate(password.as_ref(), op.asks_password_always())
                 };
                 let event = match gate {
                     Err(why) => op.refused(why),
-                    // FEAT-0038 W2: the collection is «registered» at once, under a new id; the
+                    // W2: the collection is «registered» at once, under a new id; the
                     // Workshop lists it from now on.
                     Ok(()) if matches!(op, Spend::RegisterContract { .. }) => {
                         let Spend::RegisterContract {
@@ -851,10 +1206,12 @@ impl Mock {
                     }
                     Ok(()) => {
                         let event = self.spend(op);
-                        // A new identity or a v2 sign-in changes the wallet (FEAT-0014, FEAT-0023).
                         changed |= matches!(
                             event,
-                            Event::Done {
+                            Event::RewardWithdrawalResult {
+                                document_id: Some(_),
+                                ..
+                            } | Event::Done {
                                 what: DoneWhat::Identity
                                     | DoneWhat::App
                                     | DoneWhat::Disconnect
@@ -864,14 +1221,14 @@ impl Mock {
                                 ..
                             }
                         );
-                        // So does a payment from the Platform addresses (FEAT-0015).
+                        // So does a payment from the Platform addresses.
                         changed |= matches!(event, Event::Sent { result: Ok(_), .. });
                         event
                     }
                 };
                 event.answering(ask)
             }
-            // FEAT-0004 FR-7 (AC-T8): as the real core — lower or on without the password,
+            // FR-7 (AC-T8): as the real core — lower or on without the password,
             // higher or off with it.
             Command::SetLargeSpend { duffs, password } => {
                 let result = match &mut self.snapshot.wallet {
@@ -913,7 +1270,7 @@ impl Mock {
                 }
             }
             // The demo wallets have no password: any opens them, but an empty one and
-            // [`WRONG_PASSWORD`]; wrong ones count as in the real core (FEAT-0002).
+            // [`WRONG_PASSWORD`]; wrong ones count as in the real core.
             Command::Unlock { password } => {
                 let id = self
                     .snapshot
@@ -1029,7 +1386,7 @@ impl Mock {
                     ask: None,
                 }
             }
-            // FEAT-0046: as the real core — behind the switch, once a minute, only a payment of
+            // As the real core — behind the switch, once a minute, only a payment of
             // ours that may go again; the line waits anew.
             Command::Rebroadcast { txid } => {
                 let now = evolite_common::now();
@@ -1078,7 +1435,7 @@ impl Mock {
                     ask: None,
                 }
             }
-            // FEAT-0045: in memory only — nothing is written; a path never saved is «damaged».
+            // In memory only — nothing is written; a path never saved is «damaged».
             Command::SaveBackup { path, .. } => {
                 let notes = self.snapshot.wallet.as_ref().map_or_else(Vec::new, |w| {
                     w.activity
@@ -1093,7 +1450,7 @@ impl Mock {
                 self.backups.insert(path, notes);
                 Event::BackupSaved(Ok(name))
             }
-            // FEAT-0045 step 2: in memory — the first copy «written» at once; a folder whose
+            // Step 2: in memory — the first copy «written» at once; a folder whose
             // name says «missing» is one that is not there (UC-5, for the kittests).
             Command::SetAutoBackup { folder, .. } => {
                 let now = evolite_common::now();
@@ -1138,7 +1495,7 @@ impl Mock {
                 };
                 Event::BackupRestored(result)
             }
-            // FEAT-0012: in memory only, as the notes (FR-11).
+            // In memory only, as the notes (FR-11).
             Command::SetTaxTransfer { key, transfer } => {
                 let line = self.snapshot.wallet.as_mut().and_then(|w| {
                     w.activity
@@ -1161,7 +1518,7 @@ impl Mock {
                     ask: None,
                 }
             }
-            // BUG-204: the demo writes no file. A file set aside (a preset lays it over the
+            // The demo writes no file. A file set aside (a preset lays it over the
             // snapshot) still does not read on «Try again»; «Start over» goes through.
             Command::TryFileAgain { .. } => Event::Done {
                 what: DoneWhat::LocalFile,
@@ -1170,11 +1527,16 @@ impl Mock {
                 )),
                 ask: None,
             },
-            Command::StartFileOver { .. } => Event::Done {
-                what: DoneWhat::LocalFile,
-                result: Ok(()),
-                ask: None,
-            },
+            Command::StartFileOver { file } => {
+                if let Some(wallet) = self.snapshot.wallet.as_mut() {
+                    wallet.set_aside.retain(|entry| entry.file != file);
+                }
+                Event::Done {
+                    what: DoneWhat::LocalFile,
+                    result: Ok(()),
+                    ask: None,
+                }
+            }
             Command::RenameWallet { id, name, color } => {
                 let name = name.trim().to_owned();
                 let result = match self.snapshot.wallets.iter_mut().find(|w| w.id == id) {
@@ -1197,10 +1559,10 @@ impl Mock {
                     ask: None,
                 }
             }
-            // The Workshop's example reading (FEAT-0038 item 2); nothing is asked of a network.
-            // BUG-314: the sales read write the sale's History line, as the real core's do.
+            // The Workshop's example reading (item 2); nothing is asked of a network.
+            // The sales read write the sale's History line, as the real core's do.
             Command::ReadWorkshop { ask } => {
-                // BUG-314 r1: read again, the core answers what came since its cursor — the
+                // Read again, the core answers what came since its cursor — the
                 // example's one sale only the first time.
                 let since = ask == evolite_api::workshop::WorkshopAsk::Sales && self.sales_read;
                 if ask == evolite_api::workshop::WorkshopAsk::Sales {
@@ -1224,7 +1586,7 @@ impl Mock {
                 });
                 return changed;
             }
-            // The example network's tokens (FEAT-0019 AC-T7); nothing is asked of a network.
+            // The example network's tokens (AC-T7); nothing is asked of a network.
             Command::FindToken { id } => Event::TokenFound {
                 result: Ok(tokens::find(&id)),
                 query: id,
@@ -1251,7 +1613,7 @@ impl Mock {
                 }
                 return changed;
             }
-            // The demo's token history is in its snapshot already (FEAT-0019 T-1).
+            // The demo's token history is in its snapshot already (T-1).
             Command::ReadTokenHistory { .. } => return changed,
             // R-22: the demo's prices are read again, as of now.
             Command::ReadTokenPrices => {
@@ -1263,7 +1625,7 @@ impl Mock {
                 }
                 Event::Snapshot(Box::new(self.shown()))
             }
-            // FEAT-0019 T-3: the demo's token page.
+            // T-3: the demo's token page.
             Command::ReadTokenPage { token_id, check } => {
                 let now = demo::now();
                 if let Some(w) = self.snapshot.wallet.as_mut() {
@@ -1272,9 +1634,10 @@ impl Mock {
                     page.checked = check.map(|c| tokens::demo_check(&page, &c));
                     w.tokens.page = Some(page);
                 }
+                self.scenario.apply_token_page(&mut self.snapshot, now);
                 Event::Snapshot(Box::new(self.shown()))
             }
-            // FEAT-0057 П8: the open wallet locks, as the real core's (its unlock takes the demo
+            // П8: the open wallet locks, as the real core's (its unlock takes the demo
             // password); with no wallet open there is nothing to lock.
             Command::Lock => {
                 let result = if self.snapshot.wallets.iter().any(|w| w.open) {
@@ -1307,11 +1670,15 @@ impl Mock {
                 self.snapshot.fiat = currency.map(|currency| FiatRate {
                     currency,
                     price: 4_796_150_000,
-                    at: now(),
+                    at: if self.scenario.state.contains(&scenario::State::StaleRate) {
+                        now() - 2 * 60 * 60
+                    } else {
+                        now()
+                    },
                 });
                 return true;
             }
-            // Р1 (review r1): a fixed newer release, never the network; off, nothing.
+            // Р1 (review): a fixed newer release, never the network; off, nothing.
             Command::CheckUpdate { on } => {
                 self.snapshot.update = on.then(|| evolite_api::UpdateInfo {
                     version: DEMO_UPDATE.into(),
@@ -1342,7 +1709,7 @@ impl Mock {
                     Err(CoreError::NotAvailable(NO_WALLET.into()))
                 })
             }
-            // FEAT-0044: a fixed test string as the signature (`evolite_core::message`), never a wallet's; the
+            // A fixed test string as the signature (`evolite_core::message`), never a wallet's; the
             // switch, the address (this wallet's receiving one) and the password as the core.
             Command::SignMessage {
                 address, password, ..
@@ -1362,7 +1729,7 @@ impl Mock {
             } else {
                 Ok("IAM2qX24tYx/bdBTIgVLhD8QEAjrPlJpmjB4nZHdRYGIBa4DmVulAcwjPnWe6Q5iEwXH6F0pUCJP/ZeHPWS1h1o=".into())
             }),
-            // FEAT-0042: BIP32's published test vector 1 (testnet form), never a wallet's; the
+            // BIP32's published test vector 1 (testnet form), never a wallet's; the
             // switch and the password as the real core asks them.
             Command::ExportXpub { password } => Event::Xpub(if !self.snapshot.advanced_features {
                 Err(CoreError::NotAvailable(evolite_common::ADVANCED_OFF.into()))
@@ -1374,7 +1741,7 @@ impl Mock {
                     "m/44'/1'/0'".into(),
                 ))
             }),
-            // FEAT-0020 AC-T16: a published test key, never a wallet's, and the real core's
+            // AC-T16: a published test key, never a wallet's, and the real core's
             // refusals; the password counted as the unlock's.
             Command::RevealIdentityKey {
                 identity,
@@ -1382,11 +1749,11 @@ impl Mock {
                 password,
             } => {
                 let revealed = self.reveal_identity_key(identity, key_id, &password);
-                // SEC-11: the wrong passwords counted, as the unlock shows them.
+                // The wrong passwords counted, as the unlock shows them.
                 changed = true;
                 Event::IdentityKeyRevealed(revealed)
             }
-            // FEAT-0020: the example identity is as Platform has it.
+            // The example identity is as Platform has it.
             Command::ReadIdentityKeys { .. } => Event::Done {
                 what: DoneWhat::KeysRead,
                 result: Ok(()),
@@ -1405,7 +1772,7 @@ impl Mock {
                                 choices: choices.iter().map(|c| (*c).to_owned()).collect(),
                             })
                             .collect(),
-                        // FEAT-0041 R-6: asked only of a wallet with one.
+                        // R-6: asked only of a wallet with one.
                         passphrase: self.open_passphrase().is_some(),
                     })
                 })
@@ -1427,13 +1794,13 @@ impl Mock {
         changed
     }
 
-    /// FEAT-0041: the open wallet's BIP-39 passphrase, when it has one.
+    /// The open wallet's BIP-39 passphrase, when it has one.
     fn open_passphrase(&self) -> Option<&String> {
         let open = self.snapshot.wallets.iter().find(|w| w.open)?;
         self.passphrases.get(&open.id)
     }
 
-    /// As the real core (BUG-252, FEAT-0041 r1): «on» is taken with the wallet unlocked, with no
+    /// As the real core: «on» is taken with the wallet unlocked, with no
     /// wallet yet, or while one is added from an open wallet.
     fn advanced_allowed(&self) -> bool {
         self.snapshot.vault == VaultState::Unlocked
@@ -1445,17 +1812,21 @@ impl Mock {
     fn shown(&self) -> Snapshot {
         let mut s = self.snapshot.clone();
         s.advanced_allowed = self.advanced_allowed();
+        let problems = evolite_common::diag::check_snapshot(&s);
+        #[cfg(test)]
+        debug_assert!(problems.is_empty(), "{problems:?}");
+        #[cfg(not(test))]
+        let _ = problems;
         s
     }
 
     /// The open wallet locked, as the real core's lock: the advanced features go off with it
-    /// (BUG-252).
     fn lock_wallet(&mut self) {
         self.snapshot.vault = VaultState::Locked;
         self.snapshot.advanced_features = false;
     }
 
-    /// FEAT-0004 FR-7: a spend of more than the wallet's threshold on mainnet without the tick.
+    /// FR-7: a spend of more than the wallet's threshold on mainnet without the tick.
     fn large_refused(&self, op: &evolite_api::Spend, large_confirmed: bool) -> bool {
         let Some(wallet) = &self.snapshot.wallet else {
             return false;
@@ -1467,7 +1838,7 @@ impl Mock {
 
     /// Before anything of a spend: with "password for every send" on, a password (any but an
     /// empty one, as the demo's unlock); without one the spend is refused.
-    /// `always`: as the real core, a spend that asks whatever the setting (FEAT-0023).
+    /// `always`: as the real core, a spend that asks whatever the setting.
     fn spend_gate(&mut self, password: Option<&Password>, always: bool) -> Result<(), CoreError> {
         let Some(wallet) = &self.snapshot.wallet else {
             return Err(CoreError::NotAvailable(NO_WALLET.into()));
@@ -1477,7 +1848,7 @@ impl Mock {
         }
         match password {
             None => Err(CoreError::NotAvailable(PASSWORD_NEEDED.into())),
-            // FEAT-0004 A (AC-T8): counted as the real core counts it, for the open wallet.
+            // A (AC-T8): counted as the real core counts it, for the open wallet.
             Some(p) => {
                 let id = self
                     .snapshot
@@ -1555,9 +1926,14 @@ impl Mock {
             }
         }
         let total = serials.len() as u32;
-        wallet.balances.credits -= per_write * total as Duffs;
+        spend_selected_credits(
+            &mut wallet.balances,
+            &mut wallet.identities,
+            wallet.identity.as_ref(),
+            per_write * total as Duffs,
+        );
         let id = wallet.series.iter().map(|s| s.id).max().unwrap_or(0) + 1;
-        // BUG-307: its one History line — «Taken off sale N», never a gift.
+        // Its one History line — «Taken off sale N», never a gift.
         let duffs = |credits: u64| Duffs::try_from(credits / 1_000).unwrap_or(Duffs::MAX);
         let act = match kind {
             SeriesKind::Price { price, .. } => evolite_api::series::SeriesAct::Price {
@@ -1591,8 +1967,124 @@ impl Mock {
 
     #[allow(
         clippy::too_many_lines,
-        reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+        reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
+    fn masternode_rewards(
+        &self,
+        pro_tx: &str,
+    ) -> Result<evolite_api::MasternodeRewards, CoreError> {
+        use evolite_api::features::{Feature, on};
+        if !on(Feature::MasternodeWithdraw, self.snapshot.network) {
+            return Err(CoreError::NotAvailable(
+                tr!("Reward withdrawals are unavailable on this network.").into(),
+            ));
+        }
+        let wallet = self
+            .snapshot
+            .wallet
+            .as_ref()
+            .ok_or(CoreError::NotAvailable(NO_WALLET.into()))?;
+        let node = wallet
+            .masternodes
+            .iter()
+            .find(|node| node.pro_tx == pro_tx && node.kind == evolite_api::MasternodeKind::Evonode)
+            .ok_or(CoreError::NotSynced)?;
+        let rows = self.reward_history.get(pro_tx).into_iter().flatten();
+        let balance = rows.clone().fold(250_000_000_i64, |left, (entry, fee)| {
+            left - entry.amount - fee
+        });
+        let core_fee = dashcore::transaction::special_transaction::asset_unlock::qualified_asset_unlock::ASSET_UNLOCK_TX_SIZE as Duffs;
+        Ok(evolite_api::MasternodeRewards {
+            access: if self
+                .scenario
+                .state
+                .contains(&scenario::State::MasternodeRewards)
+                && node.payout.as_deref() == Some(scenario::REWARD_PAYOUT)
+                && !node.voting_only
+            {
+                evolite_api::RewardAccess::Ready(evolite_api::RewardReview {
+                    owner: dashcore::hashes::sha256::Hash::hash(pro_tx.as_bytes()).to_byte_array(),
+                    block_hash: [1; 32],
+                    core_height: 1,
+                    transfer_key_id: 1,
+                    payout_hash: [1; 20],
+                    balance_credits: balance as u64 * 1000,
+                })
+            } else {
+                evolite_api::RewardAccess::MissingKey
+            },
+            balance_credits: balance as u64 * 1000,
+            core_fee_duffs: core_fee,
+            minimum_duffs: evolite_api::address_plan::MIN_WITHDRAWAL.div_ceil(1000) as Duffs
+                + core_fee,
+            maximum_duffs: (balance - wallet.fees.credit_withdrawal_reserve).max(0),
+            pending: false,
+            history: rows.rev().map(|(entry, _)| entry.clone()).collect(),
+            history_complete: true,
+        })
+    }
+
+    fn withdraw_rewards(
+        &mut self,
+        pro_tx: &str,
+        amount: Duffs,
+        to: &str,
+    ) -> Result<[u8; 32], CoreError> {
+        let quote = self.masternode_rewards(pro_tx)?;
+        if quote.access.review().is_none() {
+            return Err(CoreError::NotAvailable(
+                tr!("No verified payout key is available for this EvoNode.").into(),
+            ));
+        }
+        let network = match self.snapshot.network {
+            Network::Testnet => dashcore::Network::Testnet,
+            Network::Mainnet => dashcore::Network::Mainnet,
+        };
+        to.parse::<dashcore::Address<dashcore::address::NetworkUnchecked>>()
+            .map_err(|_| CoreError::BadAddress)?
+            .require_network(network)
+            .map_err(|_| CoreError::BadAddress)?;
+        if amount < quote.minimum_duffs {
+            return Err(CoreError::BadAmount);
+        }
+        if amount > quote.maximum_duffs {
+            return Err(CoreError::NotEnough);
+        }
+        let wallet = self
+            .snapshot
+            .wallet
+            .as_ref()
+            .ok_or(CoreError::NotAvailable(NO_WALLET.into()))?;
+        let sequence: usize = self.reward_history.values().map(Vec::len).sum();
+        let entries = self.reward_history.entry(pro_tx.to_owned()).or_default();
+        let document_id = dashcore::hashes::sha256::Hash::hash(
+            format!("demo-reward:{pro_tx}:{sequence}").as_bytes(),
+        )
+        .to_byte_array();
+        entries.push((
+            MasternodeWithdrawal {
+                document_id,
+                at: now(),
+                fee_credits: Some(wallet.fees.credit_withdrawal as u64 * 1000),
+                net_duffs: amount.checked_sub(quote.core_fee_duffs),
+                payout_txid: None,
+                to: to.to_owned(),
+                amount,
+                status: Some(WithdrawalState::Queued),
+            },
+            wallet.fees.credit_withdrawal,
+        ));
+        let row = entries
+            .last()
+            .expect("just inserted")
+            .0
+            .activity(wallet.core_address == to);
+        if let Some(wallet) = self.snapshot.wallet.as_mut() {
+            wallet.activity.insert(0, row);
+        }
+        Ok(document_id)
+    }
+
     fn spend(&mut self, op: Spend) -> Event {
         let bad_amount = match &op {
             Spend::Shield { amount, .. }
@@ -1603,6 +2095,26 @@ impl Mock {
         };
         if bad_amount {
             return op.refused(CoreError::BadAmount);
+        }
+        if self
+            .scenario
+            .state
+            .contains(&scenario::State::CollateralCoins)
+            && let Spend::Send {
+                from: Source::Core,
+                coins: Some(choice),
+                ..
+            }
+            | Spend::SendMany {
+                coins: Some(choice),
+                ..
+            } = &op
+            && scenario::collateral_coins(0).iter().any(|coin| {
+                choice.outpoints().contains(&coin.outpoint)
+                    && !choice.allowed().contains(&coin.outpoint)
+            })
+        {
+            return op.refused(CoreError::CollateralChosen);
         }
         if let Spend::Send {
             id,
@@ -1626,7 +2138,7 @@ impl Mock {
             }
             return Event::Sent { id: *id, result };
         }
-        // FEAT-0056: a Core payment to several, as the real core answers it.
+        // A Core payment to several, as the real core answers it.
         if let Spend::SendMany {
             id,
             recipients,
@@ -1647,7 +2159,7 @@ impl Mock {
             }
             return Event::Sent { id: *id, result };
         }
-        // BUG-205: a token sent or bought of exactly [`UNCLEAR_UNITS`] is «not known to have gone
+        // A token sent or bought of exactly [`UNCLEAR_UNITS`] is «not known to have gone
         // through», for the windows' tests and presets.
         if matches!(&op, Spend::SendToken { amount, .. } if *amount == UNCLEAR_UNITS)
             || matches!(&op, Spend::BuyToken { count, .. } if *count == UNCLEAR_UNITS)
@@ -1655,6 +2167,24 @@ impl Mock {
             return op.refused(CoreError::Unclear);
         }
         let why = match op {
+            Spend::WithdrawRewards {
+                pro_tx,
+                amount,
+                to,
+                review,
+            } => {
+                let result = self.masternode_rewards(&pro_tx).and_then(|quote| {
+                    if quote.access.review() != review || review.is_none() {
+                        return Err(CoreError::NotSynced);
+                    }
+                    self.withdraw_rewards(&pro_tx, amount, &to)
+                });
+                return Event::RewardWithdrawalResult {
+                    document_id: result.as_ref().ok().copied(),
+                    result: result.map(|_| WithdrawalState::Queued),
+                    ask: Some(self.spend_ask),
+                };
+            }
             Spend::Shield { .. } => {
                 self.shield_started = Some(Instant::now());
                 self.shield_ask = self.spend_ask;
@@ -1664,7 +2194,7 @@ impl Mock {
                     fraction: 0.0,
                 };
             }
-            // BUG-317: staged as the real core does it — the pool's progress, then its answer.
+            // Staged as the real core does it — the pool's progress, then its answer.
             Spend::TopUpFromPool { .. } => {
                 self.shield_started = Some(Instant::now());
                 self.shield_ask = self.spend_ask;
@@ -1678,14 +2208,14 @@ impl Mock {
                 tr!("This is the mockup's example: there is nothing to unshield")
             }
             Spend::ShieldRefund => tr!("Nothing was returned to put back into the pool"),
-            // FEAT-0048 step 2: the demo has no fully mixed coins to lock.
+            // Step 2: the demo has no fully mixed coins to lock.
             Spend::CreateIdentityFromMixed { .. }
             | Spend::TopUpFromMixed { .. }
             | Spend::ShieldFromMixed { .. } => {
                 tr!("This is the mockup's example: there are no fully mixed coins")
             }
             // As the real core: the keys disabled, the record kept until "Remove from the list".
-            // FEAT-0020 AC-T8: the real core's plan on the example identity, with its refusals.
+            // AC-T8: the real core's plan on the example identity, with its refusals.
             Spend::UpdateKeys {
                 identity,
                 add,
@@ -1698,7 +2228,7 @@ impl Mock {
                     ask: None,
                 };
             }
-            // FEAT-0020-resend in the demo: what is owed goes, a line for the batch.
+            // In the demo: what is owed goes, a line for the batch.
             Spend::ResendRequests { contact, .. } => {
                 let result = self.resend_requests(contact.as_deref());
                 return Event::Done {
@@ -1741,7 +2271,7 @@ impl Mock {
                     ask: None,
                 };
             }
-            // FEAT-0048: privately, from the pool — as the real core: one of the network's exits,
+            // Privately, from the pool — as the real core: one of the network's exits,
             // the pool pays it, nothing moves on Core.
             Spend::CreateIdentityFromPool { name, exit } => {
                 let result = self.create_identity_from_pool(name.as_deref(), exit);
@@ -1751,7 +2281,7 @@ impl Mock {
                     ask: None,
                 };
             }
-            // FEAT-0015 stage 2 (AC-T10).
+            // Stage 2 (AC-T10).
             Spend::FundAddress { amount } => {
                 let result = self.fund_address(amount);
                 return Event::Done {
@@ -1768,7 +2298,7 @@ impl Mock {
                     ask: None,
                 };
             }
-            // FEAT-0021: a regular name at once, a contested one into the vote.
+            // A regular name at once, a contested one into the vote.
             Spend::AddName {
                 name,
                 contest_fund,
@@ -1781,7 +2311,7 @@ impl Mock {
                     ask: None,
                 };
             }
-            // FEAT-0021 АРХ-6: the link alone, as the real core writes it (AC-T12).
+            // АРХ-6: the link alone, as the real core writes it (AC-T12).
             Spend::SetNameLink { label, url } => {
                 let result = self.set_name_link(&label, url);
                 return Event::Done {
@@ -1820,7 +2350,7 @@ impl Mock {
         Ok(())
     }
 
-    /// «Add a name» in the demo (FEAT-0021), as the real core answers: a name that cannot be
+    /// «Add a name» in the demo, as the real core answers: a name that cannot be
     /// claimed as it stands is refused; a contested one is refused if the fund agreed to is not the
     /// one asked now (R-2), or if the credits do not hold the write and the fund (R-3); then a
     /// regular name is registered and a contested one goes into the vote, paid from the credits.
@@ -1874,7 +2404,12 @@ impl Mock {
             .identity
             .as_mut()
             .ok_or(CoreError::NotAvailable(NO_WALLET.into()))?;
-        wallet.balances.credits -= cost;
+        spend_selected_credits(
+            &mut wallet.balances,
+            &mut wallet.identities,
+            Some(identity),
+            cost,
+        );
         let contest = state.open().then(|| NameContest {
             contenders: vec![(identity.id.clone(), 0)],
             winner: None,
@@ -1896,7 +2431,7 @@ impl Mock {
         Ok(())
     }
 
-    /// The link of the shown identity's claim on `label` written, changed or removed (FEAT-0021
+    /// The link of the shown identity's claim on `label` written, changed or removed (
     /// АРХ-6, AC-T12), as the real core answers: a link that does not pass is refused in words;
     /// a name with no claim is not found.
     fn set_name_link(&mut self, label: &str, url: Option<String>) -> Result<(), CoreError> {
@@ -1921,7 +2456,7 @@ impl Mock {
         Ok(())
     }
 
-    /// «Hide» on a lost or blocked name (FEAT-0021 R-12): no longer listed among the names; another
+    /// «Hide» on a lost or blocked name (R-12): no longer listed among the names; another
     /// identity, or a name not lost or blocked, is refused and nothing changes.
     fn hide_name(&mut self, identity: &str, label: &str) -> Result<(), CoreError> {
         let shown = self
@@ -1946,10 +2481,10 @@ impl Mock {
         Ok(())
     }
 
-    /// "Create an identity" in the demo (FEAT-0014): the next slot gets an identity with the
+    /// "Create an identity" in the demo: the next slot gets an identity with the
     /// name, or none, and becomes the chosen one, as the real core answers once Platform has
     /// it. Refused while a creation is cut short, as the real core refuses it.
-    /// FEAT-0048: an identity from the pool: the exit leaves the pool, the identity holds it
+    /// An identity from the pool: the exit leaves the pool, the identity holds it
     /// minus the fee, Core is untouched (A1).
     fn create_identity_from_pool(
         &mut self,
@@ -2011,7 +2546,7 @@ impl Mock {
             profile: None,
             slot,
         });
-        // BUG-320: the pool's line names the new identity, its fee what the network took.
+        // The pool's line names the new identity, its fee what the network took.
         let line = wallet.activity.iter().map(|a| a.id).max().unwrap_or(0) + 1;
         let kind = ActivityKind::PoolToIdentity {
             identity: label.as_ref().map_or(id.clone(), |l| format!("@{l}")),
@@ -2080,7 +2615,7 @@ impl Mock {
             .max()
             .unwrap_or(0);
         let id = format!("{}Hk2Wm4nPq8rSt3uVw5xYz6aBc9dEf2gHj7kLm1n9QwP", slot + 2);
-        // BUG-93: the amount becomes credits whole, the fees are on top of it.
+        // The amount becomes credits whole, the fees are on top of it.
         let lock = wallet.fees.identity_lock_for(top_up, label.is_some());
         let keys = wallet
             .identity
@@ -2143,7 +2678,7 @@ impl Mock {
                 address: None,
                 layers,
                 flow,
-                // Stable as the demo's other keys (FEAT-0003).
+                // Stable as the demo's other keys.
                 key: format!("demo:{line}"),
                 note: None,
                 rate: None,
@@ -2154,10 +2689,10 @@ impl Mock {
         Ok(())
     }
 
-    /// A payment from the Platform addresses in the demo (FEAT-0015), as the real core makes
+    /// A payment from the Platform addresses in the demo, as the real core makes
     /// it: the recipient chooses the operation; a foreign Core address or name is refused; the
     /// addresses give what [`address_plan`] says, the line goes into the history.
-    /// FEAT-0056 in the demo: one Core payment to several, with the real core's rules — 2 to 50
+    /// In the demo: one Core payment to several, with the real core's rules — 2 to 50
     /// rows, «All» on one at most, an @name only a contact (paid at its preview's address), not
     /// dust — and its fee of all the outputs at the rate; one line «Sent to {n} recipients»
     /// naming each.
@@ -2212,7 +2747,7 @@ impl Mock {
         let total: Duffs = recipients.iter().map(|r| r.amount).sum();
         let fee = wallet.fees.core_payment_to(total, recipients.len());
         let fee = fee_rate.map_or(fee, |rate| evolite_api::fee_choice::at_rate(fee, rate));
-        if wallet.balances.core < total + fee {
+        if wallet.fees.core_sendable(wallet.balances.core) < total.saturating_add(fee) {
             return Err(CoreError::NotEnough);
         }
         wallet.balances.core -= total + fee;
@@ -2327,8 +2862,18 @@ impl Mock {
         let left: u64 = wallet.platform_inputs.iter().sum();
         wallet.balances.platform_address = (left / CREDITS_PER_DUFF) as Duffs;
         if kind == AddressMove::TopUp {
-            wallet.balances.credits += amount;
-            wallet.balances.all_credits += amount;
+            let label = to.trim_start_matches('@');
+            if let Some(row) = wallet.identities.iter_mut().find(|row| {
+                row.name
+                    .as_deref()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(label))
+            }) {
+                let selected = wallet
+                    .identity
+                    .as_ref()
+                    .is_some_and(|identity| identity.id == row.id);
+                change_credits(&mut wallet.balances, row, selected, amount);
+            }
         }
         let fee = duffs_up(plan.fee);
         let line = wallet.activity.iter().map(|a| a.id).max().unwrap_or(0) + 1;
@@ -2364,7 +2909,7 @@ impl Mock {
         })
     }
 
-    /// «Top up the Platform address» in the demo (FEAT-0015 stage 2, AC-T10): the same plan
+    /// «Top up the Platform address» in the demo (stage 2, AC-T10): the same plan
     /// and refusals as the real core ([`evolite_api::address_fund::fund_plan`]); what leaves
     /// Core is the lock and its fee, the address gets the amount, the line is «Transfer from
     /// Core to the Platform address». Refused while one is stopped, as the real core refuses it.
@@ -2384,7 +2929,7 @@ impl Mock {
                 tr!("First finish the stopped top-up of the Platform address — its money is already locked").into(),
             ));
         }
-        let spendable = wallet.balances.core - wallet.fees.core_unsignable;
+        let spendable = wallet.fees.core_sendable(wallet.balances.core);
         let plan = fund_plan(amount, false, spendable, &wallet.fees).map_err(|why| match why {
             FundRefusal::BelowLeast { .. } => CoreError::BadAmount,
             FundRefusal::NotEnough { .. } => CoreError::NotEnough,
@@ -2439,7 +2984,7 @@ impl Mock {
         Ok(())
     }
 
-    /// FEAT-0020 AC-T8: the real core's plan on the shown identity, done at once — new keys this
+    /// AC-T8: the real core's plan on the shown identity, done at once — new keys this
     /// wallet's, the disabled ones dated now — or refused in the same words.
     fn update_keys(
         &mut self,
@@ -2467,7 +3012,7 @@ impl Mock {
         for key in id.keys.iter_mut().filter(|k| plan.disable.contains(&k.id)) {
             key.disabled_at = Some(at);
         }
-        // FEAT-0020-resend: the pair replaced — its contacts get a new request each.
+        // The pair replaced — its contacts get a new request each.
         let replaces = plan.add.iter().any(|k| k.dashpay)
             && id.keys.iter().any(|k| {
                 plan.disable.contains(&k.id)
@@ -2509,14 +3054,19 @@ impl Mock {
         Ok(())
     }
 
-    /// FEAT-0020-resend in the demo: `sent` of `of` requests went, `due` still owed; their fee
+    /// In the demo: `sent` of `of` requests went, `due` still owed; their fee
     /// from the credits and a line in History, as the real core writes (one a batch).
     fn resent(&mut self, sent: u32, of: u32, due: Vec<String>) {
         let Some(wallet) = self.snapshot.wallet.as_mut() else {
             return;
         };
         let fee = wallet.fees.contact_request.saturating_mul(sent as Duffs);
-        wallet.balances.credits = wallet.balances.credits.saturating_sub(fee);
+        spend_selected_credits(
+            &mut wallet.balances,
+            &mut wallet.identities,
+            wallet.identity.as_ref(),
+            fee,
+        );
         let kind = ActivityKind::ContactsResent {
             sent,
             of,
@@ -2579,7 +3129,7 @@ impl Mock {
         Ok(())
     }
 
-    /// FEAT-0020 R-10 in the demo: the key `key_id` of the shown identity, refused as the real
+    /// R-10 in the demo: the key `key_id` of the shown identity, refused as the real
     /// core refuses (closed wallet, no such key, disabled, an app's, another wallet's) before
     /// the password; then [`DEMO_KEY_WIF`] — the published test key 1, never a wallet's.
     fn reveal_identity_key(
@@ -2635,7 +3185,7 @@ impl Mock {
         })
     }
 
-    /// A demo wallet's password checked as the real core checks one (FEAT-0002): refused
+    /// A demo wallet's password checked as the real core checks one: refused
     /// unchecked in a pause; empty and [`WRONG_PASSWORD`] are wrong and counted, in memory only.
     fn check_password(&mut self, id: &str, password: &Password) -> Result<(), CoreError> {
         use evolite_common::attempts::Outcome;
@@ -2670,7 +3220,14 @@ impl Mock {
     }
 
     fn tick(&mut self, out: &Sender<Event>) -> bool {
-        let tokens = self.tick_tokens();
+        let platform_finished = self
+            .platform_finish
+            .is_some_and(|end| Instant::now() >= end);
+        if platform_finished {
+            self.platform_finish = None;
+            self.snapshot.sync.platform.clear();
+        }
+        let tokens = self.tick_tokens() || platform_finished;
         // The proof for "Hide in the pool": about six seconds, then the honest "no wallet".
         if let Some(started) = self.shield_started {
             let fraction = (started.elapsed().as_secs_f32() / 6.0).min(1.0);
@@ -2721,27 +3278,21 @@ impl Mock {
 }
 
 pub fn run(
+    scenario: scenario::Scenario,
     inbox: Receiver<Command>,
     out: Sender<Event>,
     wake: Arc<dyn Fn() + Send + Sync>,
     art: evolite_art::ArtOptions,
 ) {
     let mut mock = Mock {
-        snapshot: Snapshot {
-            network: evolite_common::network::current(),
-            sync: synced(),
-            core_v24: Default::default(),
-            vault: VaultState::Unlocked,
-            wallet: Some(demo_wallet(now())),
-            demo: true,
-            elsewhere: false,
-            fiat: None,
-            update: None,
-            advanced_features: false,
-            advanced_allowed: false,
-            wallets: demo_wallets(now()),
-            adding_wallet: false,
-        },
+        scenario,
+        platform_finish: matches!(
+            scenario.stall,
+            Some(scenario::Stall::Platform { short: true })
+        )
+        .then(|| Instant::now() + Duration::from_millis(300)),
+        snapshot: scenario.snapshot(now()),
+        reward_history: Default::default(),
         pending: None,
         sync_started: None,
         shield_started: None,
@@ -2750,6 +3301,7 @@ pub fn run(
         shield_what: ("shield", DoneWhat::Shield),
         tokens_started: None,
         next_request: 0,
+        demo_votes: HashMap::new(),
         asked_v2: None,
         gallery: demo_art(),
         artist: Some(Artist::start(out.clone(), wake.clone(), art)),
@@ -2797,9 +3349,83 @@ mod tests {
     use super::*;
     use std::sync::mpsc::channel;
 
+    #[test]
+    fn reward_withdrawal_uses_node_balance_and_the_current_network() {
+        let (mut model, tx, rx) = mock();
+        model.scenario = scenario::Scenario {
+            state: &[scenario::State::MasternodeRewards],
+            ..Default::default()
+        };
+        model.snapshot = model.scenario.snapshot(0);
+        model.snapshot.network = Network::Testnet;
+        let wallet = model.snapshot.wallet.as_ref().unwrap();
+        let index = wallet
+            .masternodes
+            .iter()
+            .position(|node| node.kind == evolite_api::MasternodeKind::Evonode)
+            .unwrap();
+        let node = &wallet.masternodes[index];
+        assert_eq!(wallet.masternodes.len(), 3);
+        assert_eq!(node.status, evolite_api::MasternodeStatus::PoseBanned);
+        assert_ne!(node.payout.as_deref(), Some(wallet.core_address.as_str()));
+        let pro_tx = node.pro_tx.clone();
+        let to = wallet.core_address.clone();
+        let fees = wallet.fees.credit_withdrawal;
+        let quote = model.masternode_rewards(&pro_tx).unwrap();
+        let balance = quote.balance_credits;
+        {
+            let wallet = model.snapshot.wallet.as_mut().unwrap();
+            wallet.masternodes[index].voting_only = true;
+        }
+        let voting = model.masternode_rewards(&pro_tx).unwrap();
+        assert_eq!(voting.balance_credits, balance);
+        assert_eq!(voting.access, evolite_api::RewardAccess::MissingKey);
+        assert!(voting.history.is_empty());
+        assert!(model.withdraw_rewards(&pro_tx, 100_000_000, &to).is_err());
+        model.snapshot.wallet.as_mut().unwrap().masternodes[index].voting_only = false;
+        assert_eq!(100_000_000 - quote.core_fee_duffs, 99_999_810);
+        assert_eq!(
+            model.withdraw_rewards(&pro_tx, 100_000_000, "bad"),
+            Err(CoreError::BadAddress)
+        );
+        model.withdraw_rewards(&pro_tx, 100_000_000, &to).unwrap();
+        assert_eq!(
+            model.masternode_rewards(&pro_tx).unwrap().balance_credits,
+            balance - (100_000_000 + fees as u64) * 1000
+        );
+        model.snapshot.wallet.as_mut().unwrap().masternodes[index].payout =
+            Some("yM9DkiJ1tKexyy6rEBjm3jbg4pLbpkRNKe".to_owned());
+        assert!(matches!(
+            model.withdraw_rewards(&pro_tx, 100_000_000, &to),
+            Err(CoreError::NotAvailable(_))
+        ));
+        model.snapshot.network = Network::Mainnet;
+        let before = model.snapshot.wallets[0].wrong_tries;
+        model.handle(
+            Command::Spend {
+                op: Spend::WithdrawRewards {
+                    review: None,
+                    pro_tx,
+                    to,
+                    amount: 100_000_000,
+                },
+                password: Some(Password::new(WRONG_PASSWORD.into())),
+                ask: 73,
+                large_confirmed: true,
+            },
+            &tx,
+        );
+        assert!(rx.try_iter().any(|e|matches!(e,Event::RewardWithdrawalResult {ask:Some(73),result:Err(CoreError::NotAvailable(ref reason)),..}
+            if reason == "Reward withdrawals are unavailable on this network.")));
+        assert_eq!(model.snapshot.wallets[0].wrong_tries, before);
+    }
+
     fn mock() -> (Mock, Sender<Event>, Receiver<Event>) {
         let (tx, rx) = channel();
         let m = Mock {
+            scenario: Default::default(),
+            reward_history: Default::default(),
+            platform_finish: None,
             snapshot: Snapshot {
                 network: evolite_common::network::current(),
                 sync: synced(),
@@ -2823,6 +3449,7 @@ mod tests {
             shield_what: ("shield", DoneWhat::Shield),
             tokens_started: None,
             next_request: 0,
+            demo_votes: HashMap::new(),
             asked_v2: None,
             gallery: demo_art(),
             artist: None,
@@ -2840,6 +3467,20 @@ mod tests {
             not_synced_said: false,
         };
         (m, tx, rx)
+    }
+
+    #[test]
+    fn demo_voting_history_skips_the_locked_wallet() {
+        let (mut model, out, events) = mock();
+        model.snapshot.vault = VaultState::Locked;
+        model.handle(
+            Command::ReadNodeVotes {
+                ask: 1,
+                nodes: None,
+            },
+            &out,
+        );
+        assert!(events.try_recv().is_err());
     }
 
     #[test]
@@ -2878,7 +3519,7 @@ mod tests {
         }
     }
 
-    /// FEAT-0002 (FR-9, AC-A12): the demo counts as the real core — an empty password is wrong
+    /// (FR-9, AC-A12): the demo counts as the real core — an empty password is wrong
     /// too, the 5th starts a pause of 30 s in which even a right one is refused, each wallet
     /// apart; a right one clears the count, a deletion forgets it.
     #[test]
@@ -2941,17 +3582,17 @@ mod tests {
     }
 
     #[test]
-    fn demo_balances_add_up_to_the_figma_total() {
-        // Figma's 12.846, and the coins mixed in DashPay (FEAT-0030, O1: «Total» counts them).
+    fn demo_total_includes_both_identities_and_the_mixed_account() {
+        // The original 12.846 DASH includes the first identity. The second holds 0.15 DASH.
         let b = demo_wallet(0).balances;
         let mixed = b.mixed.expect("the demo's mixed coins");
         assert_eq!(
             b.total(),
-            1_284_600_000 + mixed.spendable + mixed.unfinished
+            1_284_600_000 + 15_000_000 + mixed.spendable + mixed.unfinished
         );
     }
 
-    /// BUG-252: as the real core — on while open, off when the wallet locks, and «on» not taken
+    /// As the real core — on while open, off when the wallet locks, and «on» not taken
     /// while it stays locked.
     #[test]
     fn a_locked_wallet_keeps_the_advanced_features_off() {
@@ -2964,12 +3605,12 @@ mod tests {
         assert!(!m.snapshot.advanced_features, "not taken while locked");
     }
 
-    /// FEAT-0048 A1: an identity from the pool — the exit leaves the pool, the identity holds
+    /// A1: an identity from the pool — the exit leaves the pool, the identity holds
     /// it minus the fee, Core is untouched; an exit the network does not take, or more than the
     /// pool holds, is refused with nothing changed.
-    /// FEAT-0048 UC-4: the demo has no refused creation, so «Shield again» is refused and
+    /// UC-4: the demo has no refused creation, so «Shield again» is refused and
     /// nothing moves.
-    /// FEAT-0056 (A1, A3, A7) in the demo: two addresses and a contact by @name are one line
+    /// (A1, A3, A7) in the demo: two addresses and a contact by @name are one line
     /// naming all three at the contact's preview address; Core gives the total and the fee of
     /// three outputs; «All» twice or 51 rows are refused with nothing changed.
     #[test]
@@ -3125,7 +3766,7 @@ mod tests {
         }
     }
 
-    /// FEAT-0041 R-12, AC-A11: as the real core, one phrase with two passphrases is two
+    /// R-12, AC-A11: as the real core, one phrase with two passphrases is two
     /// wallets; the same pair again is refused; a new wallet's passphrase needs the switch, and
     /// the check asks it of the wallet that has one.
     #[test]
@@ -3199,7 +3840,7 @@ mod tests {
         }
     }
 
-    /// FEAT-0003 (FR-11): the demo adds, changes and deletes a note in memory, as the core's
+    /// (FR-11): the demo adds, changes and deletes a note in memory, as the core's
     /// rules say; an operation it does not have, or a note too long, is refused.
     #[test]
     fn a_note_is_set_changed_and_deleted_in_memory() {
@@ -3276,7 +3917,7 @@ mod tests {
         );
     }
 
-    /// FEAT-0014 (AC-T4, AC-T6, R-7): the demo's new identity takes the next slot, is the
+    /// (AC-T4, AC-T6, R-7): the demo's new identity takes the next slot, is the
     /// chosen one at once, counts in all the credits, and may have no name; a cut-short
     /// creation is finished first.
     #[test]
@@ -3300,7 +3941,7 @@ mod tests {
             (2, "satoshi-apps2")
         );
         assert_eq!(w.identities.last().unwrap().id, made.id);
-        // BUG-93: the amount becomes credits whole; the fees are on top of it.
+        // The amount becomes credits whole; the fees are on top of it.
         let lock = w.fees.identity_lock_for(30_000_000, true);
         assert_eq!(w.balances.core, core_before - lock);
         assert_eq!(w.balances.credits, 30_000_000, "the chosen one: the new");
@@ -3332,7 +3973,7 @@ mod tests {
         assert_eq!(m.snapshot.wallet.as_ref().unwrap().identities.len(), 4);
     }
 
-    /// FEAT-0020 AC-T8: the demo changes the example identity's keys by the real core's plan —
+    /// AC-T8: the demo changes the example identity's keys by the real core's plan —
     /// the main key replaced at max+1, the old one dated — and refuses in the same words.
     #[test]
     fn the_demo_changes_keys_by_the_plan() {
@@ -3377,7 +4018,7 @@ mod tests {
         );
     }
 
-    /// FEAT-0019 AC-T7: the example's tokens are added, found and searched again through the
+    /// AC-T7: the example's tokens are added, found and searched again through the
     /// commands, as the screens will use them; a token is never sent.
     #[test]
     fn the_demo_answers_the_token_commands() {
@@ -3433,7 +4074,7 @@ mod tests {
         ));
     }
 
-    /// FEAT-0039: the example network's names by their beginning, in DPNS's form and order,
+    /// The example network's names by their beginning, in DPNS's form and order,
     /// the profile's name with them; nothing for fewer than 3 characters.
     #[test]
     fn the_demo_suggests_names_by_their_beginning() {
@@ -3468,7 +4109,7 @@ mod tests {
         assert!(ask("zzq", 10).is_empty());
     }
 
-    /// BUG-205: [`UNCLEAR_UNITS`] of a token sent or bought is answered «not known», as the
+    /// [`UNCLEAR_UNITS`] of a token sent or bought is answered «not known», as the
     /// real core answers a send whose answer did not come; any other amount is not.
     #[test]
     fn a_token_amount_of_thirteen_is_not_known() {
@@ -3538,7 +4179,7 @@ mod tests {
         ));
     }
 
-    /// BUG-141, QA pass 23: to the address Receive shows, which holds credits itself, the demo
+    /// To the address Receive shows, which holds credits itself, the demo
     /// pays from the other address and leaves that one as it was — as the real core plans it
     /// (`plan_to`), and as Platform wants: an output address is never an input.
     #[test]
@@ -3579,7 +4220,7 @@ mod tests {
         assert!(after[1] < before[1], "the other paid");
     }
 
-    /// FEAT-0015: the demo pays from its Platform addresses as the real core does: to a
+    /// The demo pays from its Platform addresses as the real core does: to a
     /// Platform address and to its own Core address; a foreign Core address and a foreign
     /// name are refused, nothing is taken.
     #[test]
@@ -3629,6 +4270,31 @@ mod tests {
         let line = &m.snapshot.wallet.as_ref().unwrap().activity[0];
         assert!(matches!(line.kind, ActivityKind::AddressSent { .. }));
         assert_eq!((line.amount, line.fee), (-(1_000_000 + fee), Some(fee)));
+
+        for index in 0..2 {
+            let wallet = m.snapshot.wallet.as_ref().unwrap();
+            let recipient = &wallet.identities[index];
+            let name = format!("@{}", recipient.name.as_ref().unwrap());
+            let selected = wallet
+                .identity
+                .as_ref()
+                .is_some_and(|id| id.id == recipient.id);
+            let before = (
+                wallet.balances.credits,
+                wallet.balances.all_credits,
+                recipient.credits.unwrap(),
+            );
+            assert!(send(&mut m, &name, 1_000_000).is_ok());
+            let shown = m.shown();
+            assert!(evolite_api::snapshot::problems(&shown).is_empty());
+            let wallet = shown.wallet.unwrap();
+            assert_eq!(
+                wallet.balances.credits,
+                before.0 + if selected { 1_000_000 } else { 0 }
+            );
+            assert_eq!(wallet.balances.all_credits, before.1 + 1_000_000);
+            assert_eq!(wallet.identities[index].credits, Some(before.2 + 1_000_000));
+        }
 
         let own = m.snapshot.wallet.as_ref().unwrap().core_address.clone();
         assert!(send(&mut m, &own, 10_000_000).is_ok(), "own Core address");
@@ -3737,7 +4403,7 @@ mod tests {
         }
     }
 
-    /// BUG-137 AC-T4: a spend is the person's own operation, not a sync: the sync card's mark
+    /// AC-T4: a spend is the person's own operation, not a sync: the sync card's mark
     /// does not move for it.
     #[test]
     fn a_spend_is_no_platform_sync() {
@@ -3785,7 +4451,7 @@ mod tests {
                 (what, CoreError::WrongPassword),
                 "{op:?}"
             );
-            // FEAT-0004 A: each wrong one counts; the next kind starts clear.
+            // A: each wrong one counts; the next kind starts clear.
             m.tries = Default::default();
             for w in &mut m.snapshot.wallets {
                 w.wrong_tries = 0;
@@ -3894,7 +4560,7 @@ mod tests {
         ));
     }
 
-    /// BUG-231 AC-A1, AC-A3: a contact whose channel is broken is refused by name, in words
+    /// AC-A1, AC-A3: a contact whose channel is broken is refused by name, in words
     /// and not «in a minute»; once the mark is gone its address is there again.
     #[test]
     fn a_broken_channel_is_refused_by_name() {
@@ -3951,7 +4617,7 @@ mod tests {
         assert_eq!(check_name("ab"), Err(CoreError::BadName));
     }
 
-    /// FEAT-0021 (AC-T8): the demo answers «Add a name» as the real core does — a name that
+    /// (AC-T8): the demo answers «Add a name» as the real core does — a name that
     /// cannot be claimed, a fund other than the one asked now, too few credits: refused with
     /// nothing paid; a regular name registered; a contested one in the vote with the protocol's
     /// times; «Hide» only on a lost or blocked name of the shown identity.
@@ -4038,7 +4704,7 @@ mod tests {
         assert_eq!(m.hide_name("other", "sam"), Err(CoreError::NameNotFound));
     }
 
-    /// FEAT-0021 АРХ-6 (AC-T12): a claim's link is written alone — the request stays, nothing is
+    /// АРХ-6 (AC-T12): a claim's link is written alone — the request stays, nothing is
     /// charged for a fund; a link that does not pass and a name not claimed are refused.
     #[test]
     fn the_demo_writes_a_claims_link_alone() {
@@ -4082,7 +4748,7 @@ mod tests {
         assert_eq!(link(&m), (None, false), "removed");
     }
 
-    /// FEAT-0023: v2 links are read, App Connect v1 ones refused in words of their own.
+    /// V2 links are read, App Connect v1 ones refused in words of their own.
     #[test]
     fn decodes_app_links_and_refuses_others() {
         let wallet = demo_wallet(0);
@@ -4104,7 +4770,7 @@ mod tests {
         );
     }
 
-    /// FEAT-0023: the demo walks an App Connect v2 sign-in as the real core does: the request
+    /// The demo walks an App Connect v2 sign-in as the real core does: the request
     /// with the wallet's limits, «Allow» with the person's limits (never without the primary
     /// key), the app in the list with its session keys, and what is left of their budgets.
     #[test]

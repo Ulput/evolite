@@ -1,4 +1,4 @@
-//! FEAT-0003: local payment notes — in History's rows and its search, in an operation's card
+//! Local payment notes — in History's rows and its search, in an operation's card
 //! (added, edited and deleted in place; Escape and a click outside are the edit's, not the
 //! card's), in Send and its last look, and gone with a lock or another wallet.
 
@@ -42,7 +42,7 @@ fn card_open(kit: &Kit) -> bool {
 }
 
 /// A press and release of the pointer at `at`.
-fn click_at(kit: &mut Kit, at: egui::Pos2) {
+fn click_at_in_one_frame(kit: &mut Kit, at: egui::Pos2) {
     let input = kit.input_mut();
     input.events.push(egui::Event::PointerMoved(at));
     for pressed in [true, false] {
@@ -115,7 +115,7 @@ fn a_note_is_added_in_the_card_and_shows_in_its_row() {
 fn escape_and_a_click_outside_belong_to_the_edit_not_to_the_card() {
     let (_turn, mut kit) = demo_app("activity-card-note-edit", "en");
     wait_for(&mut kit, "the note's field", |kit| field(kit).is_some());
-    click_at(&mut kit, egui::pos2(12.0, 760.0));
+    click_at_in_one_frame(&mut kit, egui::pos2(12.0, 760.0));
     assert!(field(&kit).is_some(), "still editing");
     assert!(card_open(&kit), "a click outside");
     kit.key_press(Key::Escape);
@@ -133,7 +133,7 @@ fn escape_and_a_click_outside_belong_to_the_edit_not_to_the_card() {
     screens::open_card(&kit.ctx, 3);
     kit.run_steps(3);
     assert!(card_open(&kit));
-    click_at(&mut kit, egui::pos2(12.0, 760.0));
+    click_at_in_one_frame(&mut kit, egui::pos2(12.0, 760.0));
     assert!(!card_open(&kit));
 }
 
@@ -259,7 +259,7 @@ fn a_note_cut_at_the_limit_says_so() {
     );
 }
 
-/// E2 (AC-D6, review r1 must 1): the line says what became of the file. Put aside: new notes
+/// E2 (AC-D6, review): the line says what became of the file. Put aside: new notes
 /// go to a new file. Not read now: it is left as it is and no note is saved until the wallet
 /// opens again (the core refuses every write then).
 #[test]
@@ -271,7 +271,6 @@ fn the_notes_line_says_what_became_of_the_file() {
         has_text(kit, ASIDE)
     });
     assert!(!has_text(&kit, NOT_READ));
-    kit.state_mut().dev.notes_error = Some(evolite_api::NotesError::NotRead);
     show_wallet_edited(
         &mut kit,
         1,

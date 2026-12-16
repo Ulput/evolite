@@ -1,4 +1,4 @@
-//! BUG-319: what the network really took to create an identity from the pool, against the
+//! What the network really took to create an identity from the pool, against the
 //! formula's floor — the last [`KEPT`] ratios, one file per network beside the wallets (a
 //! property of the network, not of a wallet: not in a wallet's folder, not in its backup; the
 //! next creation measures it again). The fee shown is an upper estimate from them
@@ -15,7 +15,7 @@ pub const UNMEASURED_PERMILLE: u64 = 2_500;
 /// Above the highest ratio measured: × 1.15.
 pub const MARGIN_PERCENT: u64 = 115;
 
-/// The fee shown before a creation (R-2 of BUG-319): never below what was measured —
+/// The fee shown before a creation: never below what was measured —
 /// `floor` × the highest of `ratios` (in thousandths) × 1.15, or × 2.5 with none. Rounded up:
 /// a fee is never shown smaller than it is.
 pub fn upper(floor: Duffs, ratios: &[u32]) -> Duffs {
@@ -27,7 +27,7 @@ pub fn upper(floor: Duffs, ratios: &[u32]) -> Duffs {
     scaled.div_ceil(100_000) as Duffs
 }
 
-/// The ratios kept (BUG-319 r1 Should): between × 1 and × 10 of the floor. One outside is a bad
+/// The ratios kept: between × 1 and × 10 of the floor. One outside is a bad
 /// read (a fee below the formula's own floor, or a credits read that missed), not the network:
 /// kept, it would raise the fee shown for the next ten creations.
 pub const SANE_PERMILLE: std::ops::RangeInclusive<u32> = 1_000..=10_000;
@@ -90,7 +90,7 @@ impl PoolFees {
 mod tests {
     use super::*;
 
-    /// BUG-319 (the architect's test): with 1.66 and 2.17 measured, the fee shown is at least
+    /// With 1.66 and 2.17 measured, the fee shown is at least
     /// floor × 2.17 × 1.15; with none, × 2.5 — not the old constant × 1.8 (the mutant).
     #[test]
     fn the_fee_shown_is_above_every_measurement() {
@@ -110,7 +110,7 @@ mod tests {
         assert_eq!(ratio(0, 155_140), None);
     }
 
-    /// r1 Should: a ratio outside × 1…× 10 is refused and said, the kept ones untouched.
+    /// A ratio outside × 1…× 10 is refused and said, the kept ones untouched.
     #[test]
     fn a_ratio_outside_one_to_ten_is_not_kept() {
         let dir = std::env::temp_dir().join(format!("evolite-pool-fees-x-{}", std::process::id()));

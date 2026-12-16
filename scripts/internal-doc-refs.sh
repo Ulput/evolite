@@ -3,7 +3,8 @@
 # the repository, so such a pointer leads a reader nowhere. Docs that are in git
 # (docs/development.md, docs/verify.md, docs/installer.md …) may be named.
 #
-# Looked at: every tracked file but docs/, vendor/, *.md and .gitignore. Red:
+# Looked at: comment lines in every tracked file but docs/, vendor/, *.md and .gitignore
+# (Rust `//`, `///`, `//!`, `/* ... */` and `#` in TOML, YAML, shell and data notes). Red:
 #   - a file with such a pointer that is not in scripts/internal-doc-refs.allow;
 #   - a listed file with more of them than its line allows.
 # The list is what was there when the rule came. It only shrinks: a file with fewer pointers
@@ -15,7 +16,7 @@
 #   bash scripts/internal-doc-refs.sh --show   every pointer, file:line
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 2
-PAT='docs/(tasks|team|design|analysis|architecture)([^A-Za-z0-9_-]|$)|reviews/|HANDOFF|decisions\.md|QUEUE\.md|TEAM\.md'
+PAT='^[[:space:]]*(//|/\*|\*|#).*(docs/(tasks|team|design|analysis|architecture)([^A-Za-z0-9_-]|$)|reviews/|HANDOFF|decisions\.md|QUEUE\.md|TEAM\.md)'
 ALLOW=scripts/internal-doc-refs.allow
 SCOPE=(-- . ':!docs' ':!vendor' ':!*.md' ':!.gitignore' ':!scripts/internal-doc-refs.sh' ":!$ALLOW")
 # `git grep` ends with 1 when nothing matches: that is the clean tree, not a failure.

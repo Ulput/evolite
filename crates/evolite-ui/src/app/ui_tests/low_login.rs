@@ -1,4 +1,4 @@
-//! BUG-140, BUG-149: the login screens in a low window. Below 640 px high the logo is compact
+//! The login screens in a low window. Below 640 px high the logo is compact
 //! (the mark 40 with the word beside it), the screen starts 24 from the top, and a fade at its
 //! foot says there is more below: «Open» and «Create a wallet» are in sight without scrolling.
 //! From 640 px they are as before. The add-wallet welcome starts under its top bar.
@@ -33,11 +33,11 @@ fn in_sight(kit: &Kit, name: &str) -> bool {
 }
 
 /// A preset at a window size, settled.
-fn at(preset: &str, lang: &str, size: egui::Vec2) -> (MutexGuard<'static, ()>, Kit) {
+fn window_at(preset: &str, lang: &str, size: egui::Vec2) -> (MutexGuard<'static, ()>, Kit) {
     let (turn, mut kit) = demo_app(preset, lang);
     kit.set_size(size);
     kit.run_steps(4);
-    settle(&mut kit);
+    settled_preset(&mut kit, preset, size);
     (turn, kit)
 }
 
@@ -49,7 +49,7 @@ const LOW: egui::Vec2 = egui::vec2(800.0, 440.0);
 fn in_the_smallest_window_the_main_button_is_in_sight_under_a_compact_logo() {
     for lang in ["en", "ru", "ar"] {
         for (preset, main) in [("wallet-unlock", "Open"), ("welcome", "Create a wallet")] {
-            let (_turn, kit) = at(preset, lang, LOW);
+            let (_turn, kit) = window_at(preset, lang, LOW);
             let main = crate::i18n::spoken(main);
             assert!(
                 in_sight(&kit, &main),
@@ -81,7 +81,7 @@ fn in_the_smallest_window_the_main_button_is_in_sight_under_a_compact_logo() {
 fn from_640_high_the_login_screens_are_as_before() {
     for size in [egui::vec2(800.0, 640.0), egui::vec2(1024.0, 768.0)] {
         for (preset, height) in [("wallet-unlock", 96.0), ("welcome", 119.0)] {
-            let (_turn, kit) = at(preset, "en", size);
+            let (_turn, kit) = window_at(preset, "en", size);
             let (rect, compact) = logo(&kit).expect("a logo");
             assert!(!compact, "{size:?} {preset}: the compact logo");
             assert!(
@@ -91,14 +91,14 @@ fn from_640_high_the_login_screens_are_as_before() {
             );
         }
     }
-    let (_turn, kit) = at("welcome", "en", egui::vec2(1024.0, 768.0));
+    let (_turn, kit) = window_at("welcome", "en", egui::vec2(1024.0, 768.0));
     assert!(fade(&kit).is_none(), "a fade over a screen that fits");
 }
 
 /// The fade goes once the screen is scrolled to its end: nothing more below.
 #[test]
 fn the_fade_goes_at_the_end_of_the_screen() {
-    let (_turn, mut kit) = at("wallet-unlock", "en", LOW);
+    let (_turn, mut kit) = window_at("wallet-unlock", "en", LOW);
     assert!(fade(&kit).is_some(), "no fade at the top");
     let centre = kit.ctx.content_rect().center();
     for _ in 0..30 {
@@ -117,12 +117,12 @@ fn the_fade_goes_at_the_end_of_the_screen() {
     assert!(fade(&kit).is_none(), "the fade stays at the end");
 }
 
-/// BUG-149: «A new wallet on this computer» in 800×440 starts under the top bar: under «‹ Back
+/// «A new wallet on this computer» in 800×440 starts under the top bar: under «‹ Back
 /// to …» and the bar's logo, not drawn over by them. Also in 1024×768.
 #[test]
 fn the_add_wallet_title_is_under_its_top_bar() {
     for (lang, size) in [("ru", LOW), ("en", LOW), ("ru", egui::vec2(1024.0, 768.0))] {
-        let (_turn, kit) = at("wallet-add", lang, size);
+        let (_turn, kit) = window_at("wallet-add", lang, size);
         let title = crate::i18n::spoken("A new wallet on this computer");
         let top = kit.ctx.content_rect().top();
         let title = rect_of(&kit, &title).expect("the title");
@@ -151,15 +151,15 @@ fn the_add_wallet_title_is_under_its_top_bar() {
     }
 }
 
-/// The designer's BUG-140 review: in 800×440 the wallets are 8 under «Which wallet to open?»,
+/// The designer's review: in 800×440 the wallets are 8 under «Which wallet to open?»,
 /// and «Open» is still in sight — the 4 come from the room above it, and the error's line under
 /// the password keeps its place.
 #[test]
 fn in_the_smallest_window_the_wallets_are_8_under_the_title() {
     for lang in ["en", "ru", "ar"] {
-        let (_turn, kit) = at("wallet-unlock", lang, LOW);
+        let (_turn, kit) = window_at("wallet-unlock", lang, LOW);
         let first = kit
-            // A wallet, not the network switch above (FEAT-0037): its segments name a network.
+            // A wallet, not the network switch above: its segments name a network.
             .query_all_by(|n| {
                 n.role() == Role::RadioButton
                     && !n
@@ -186,16 +186,14 @@ fn in_the_smallest_window_the_wallets_are_8_under_the_title() {
     }
 }
 
-/// FEAT-0037 AC-D3, N3: on mainnet the «BETA» band takes 28 from the top, and in 800×440 «Open»
+/// AC-D3, N3: on mainnet the «BETA» band takes 28 from the top, and in 800×440 «Open»
 /// under three wallets is still in sight without scrolling: below 640 px a wallet's row is 48
 /// and the password is 20 above «Open» (the designer's L1mS). In ru and ar too.
 #[test]
 fn on_mainnet_open_is_in_sight_under_the_band_in_the_smallest_window() {
     for lang in ["en", "ru", "ar"] {
-        let (_turn, mut kit) = at("wallet-unlock", lang, LOW);
-        // TECH-flaky-kittests r2: the core quiet first, then the band kept in (a late snapshot
-        // put testnet back, as in the unlock-scroll test).
-        settle(&mut kit);
+        let (_turn, mut kit) = window_at("wallet-unlock", lang, LOW);
+        // window_at has prepared the startup snapshot before we override its network.
         show_edited(
             &mut kit,
             4,

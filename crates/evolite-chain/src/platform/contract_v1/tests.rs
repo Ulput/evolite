@@ -12,7 +12,7 @@ use super::rules::{KeywordRefusal, Refusal};
 use super::*;
 
 /// Testnet's protocol when the probe ran (2026-11-19): 14, read after a proved answer (the
-/// SDK's seed before one is 13). PV15: mainnet's still; testnet is on 15 since 2026-11-26.
+/// SDK's seed before one is 13). Mainnet's still; testnet is on 15 since 2026-11-26.
 fn testnet() -> &'static PlatformVersion {
     PlatformVersion::get(14).unwrap()
 }
@@ -29,7 +29,7 @@ fn words(w: &[&str]) -> Vec<String> {
     w.iter().map(|s| s.to_string()).collect()
 }
 
-/// AC-T-W1: the collection by the profile builds at testnet's protocol, `readonly`, with the
+/// The collection by the profile builds at testnet's protocol, `readonly`, with the
 /// profile's flags and indexes, and its fee is what testnet took.
 #[test]
 fn the_collection_template_builds_at_the_networks_protocol() {
@@ -55,7 +55,7 @@ fn the_collection_template_builds_at_the_networks_protocol() {
     assert_eq!(built.bytes, 2_323);
 }
 
-/// AC-T-W2: the fee before the password. The registration exactly as Platform counts it; the
+/// The fee before the password. The registration exactly as Platform counts it; the
 /// whole estimate never below what testnet took for the probe's collection.
 #[test]
 fn the_fee_is_exact_and_never_below_what_was_taken() {
@@ -85,7 +85,7 @@ fn the_fee_is_exact_and_never_below_what_was_taken() {
     );
 }
 
-/// FEAT-0019's token probe: 0.40 registration, 401 bytes, 0.00186311 on top.
+/// the token probe: 0.40 registration, 401 bytes, 0.00186311 on top.
 #[test]
 fn the_storage_covers_the_token_probe() {
     let fee = Fee {
@@ -114,7 +114,7 @@ fn price_in_an_index_is_refused_before_signing() {
     );
 }
 
-/// FEAT-0019 АРХ-13: keywords lowercase, 3–50 characters, no spaces or control characters, no
+/// Keywords lowercase, 3–50 characters, no spaces or control characters, no
 /// repeats; at most 5 (architect, 2026-11-20).
 #[test]
 fn keywords_follow_platforms_rules() {
@@ -377,7 +377,7 @@ fn the_schema_takes_a_long_description_and_no_main_contract() {
     assert!(r.is_valid(), "no mainContract: {:?}", r.errors);
 }
 
-/// FEAT-0038 V1 r1 Must 2: the template, built and fully checked at the network's version, is
+/// The template, built and fully checked at the network's version, is
 /// kept by the contracts cache and read back from its file (a cache opened anew) whole — the
 /// read path does not check it against the newest version's schema, so a contract lawful at
 /// the network's is never refused there.

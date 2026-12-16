@@ -1,4 +1,4 @@
-//! FEAT-0040: the fee of a Core payment to an address, for advanced users — «Normal», «Higher»
+//! The fee of a Core payment to an address, for advanced users — «Normal», «Higher»
 //! or «Custom», in duffs per kB. One place for the presets and the bounds: the form refuses what
 //! the core refuses.
 
@@ -15,7 +15,7 @@ pub const MIN: u64 = 1_000;
 /// The most «Custom» takes: 1 000 duffs a byte (R-3a, R-9; the architect 2026-11-20). One zero
 /// too many is warned of when the fee passes the payment, not refused.
 pub const MAX: u64 = 1_000_000;
-/// Over this «Custom» is warned of: ten times the normal.
+/// Over this «Custom» is warned of ten times the normal.
 pub const WARN_OVER: u64 = 10_000;
 
 /// The person's choice, kept for each wallet.

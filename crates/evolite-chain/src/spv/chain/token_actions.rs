@@ -1,4 +1,4 @@
-//! Claim and purchase of tokens (FEAT-0019 T-2): what a claim would pay and what a count costs,
+//! Claim and purchase of tokens: what a claim would pay and what a count costs,
 //! read with proofs before the buttons are shown; the claim and the purchase themselves, signed
 //! with the identity's CRITICAL authentication key (platform-wallet's choice, as the transfer).
 use super::WriteToken;
@@ -249,6 +249,12 @@ impl Chain {
         facts.read_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as u64);
+        // The training network sells and pays out nothing in this stage: no offer or claim is
+        // asked, so no button is shown on what was not proved.
+        #[cfg(feature = "credit-demo")]
+        if self.demo.is_some() {
+            return;
+        }
         for (token, bytes, position) in tokens {
             let Some(contract) = crate::platform::tokens::info::contract_from_bytes(bytes) else {
                 continue;

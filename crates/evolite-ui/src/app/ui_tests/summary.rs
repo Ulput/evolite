@@ -1,24 +1,18 @@
-//! BUG-249: a dialog that asks agreement pins its summary (the amount, the fee, the total, the
+//! A dialog that asks agreement pins its summary (the amount, the fee, the total, the
 //! ticks) with the footer; in a window too low for that and a middle of a few lines, everything
 //! under the header scrolls as one, and the primary never acts on a summary not seen.
 
+use super::smallest_window::startup_frame;
 use super::*;
 use crate::components::dialog_seen;
 
 const SUMMARY_LINE: &str = "A payment cannot be undone.";
 
-/// Whether «Sign and send» went: the form waits for the core's answer, or has it (the demo core
-/// answers at once).
-fn sent(kit: &Kit) -> bool {
-    let send = &kit.state().send;
-    send.waiting > 0 || send.result.is_some()
-}
-
 /// «Check the payment» with «Password for every send» on, opened in a window of `size` (closed
 /// and opened again there: what a larger window showed does not count as seen).
 fn review_at(size: [f32; 2]) -> (std::sync::MutexGuard<'static, ()>, Kit) {
     let (turn, mut kit) = demo_app("send-confirm-tall", "en");
-    settle(&mut kit);
+    super::dialog_scroll::opening_frame(&mut kit, "send-confirm-tall");
     kit.set_size(egui::vec2(size[0], size[1]));
     kit.state_mut().send.confirming = false;
     kit.run_steps(2);
@@ -41,7 +35,7 @@ fn enter_with_the_summary_unseen_shows_it_and_sends_nothing() {
     let (_turn, mut kit) = review_at([800.0, 300.0]);
     assert!(dialog_seen(&kit.ctx).unwrap().one_scroll, "the one scroll");
     // The password typed, the focus in its field (as after typing it).
-    kit.state_mut().send.password = evolite_api::Zeroizing::new("demo".to_owned());
+    kit.state_mut().send.password = crate::secret::Secret::new("demo".to_owned());
     kit.query_all_by_role(Role::PasswordInput)
         .next()
         .expect("the password field")
@@ -104,7 +98,7 @@ fn the_summary_is_read_before_the_button() {
     }
 }
 
-/// The architect's condition 5 (BUG-122 at an ordinary size): at 1024×768 the footer stays put
+/// The architect's condition 5 (at an ordinary size): at 1024×768 the footer stays put
 /// and the summary with it; only the middle scrolls, if anything does.
 #[test]
 fn at_an_ordinary_size_the_footer_and_summary_stay_put() {
@@ -124,13 +118,13 @@ fn at_an_ordinary_size_the_footer_and_summary_stay_put() {
     }
 }
 
-/// Review r1 Must: a Danger button that signs («Disconnect» an app) is held as a primary is: in
+/// Must: a Danger button that signs («Disconnect» an app) is held as a primary is: in
 /// the one scroll its first click sends nothing and brings the summary into sight; the second
 /// disconnects.
 #[test]
 fn disconnect_with_the_summary_unseen_shows_it_and_sends_nothing() {
     let (_turn, mut kit) = demo_app("apps-disconnect", "en");
-    settle(&mut kit);
+    startup_frame(&mut kit, "apps-disconnect", egui::vec2(1024., 768.), settle);
     kit.set_size(egui::vec2(800.0, 300.0));
     // Opened again in the low window: what a larger one showed does not count as seen.
     let asked = kit.state().requests.disconnecting.clone();
@@ -192,11 +186,11 @@ fn disconnect_with_the_summary_unseen_shows_it_and_sends_nothing() {
     assert!(gone(&kit), "the second click disconnects");
 }
 
-/// FEAT-0038 W0–W4 r2 Must 2: «Check the collection» signs 10+ DASH, so its summary (the fee,
+/// W0–W4: «Check the collection» signs 10+ DASH, so its summary (the fee,
 /// the credits after, that it cannot be undone, the large spend's tick) is pinned with the
 /// footer. Its middle is a few lines: at the smallest window the summary is in sight as soon as
 /// it opens; below it (no window the app allows, `theme::MIN_WINDOW`) it may scroll, and then the
-/// primary is held until it is in sight (BUG-249 r4: «in sight now») — either way the first
+/// primary is held until it is in sight (: «in sight now») — either way the first
 /// Enter never acts on it unseen — and a screen reader reads it before «Sign and create».
 #[test]
 fn the_collection_review_pins_its_summary() {
@@ -237,14 +231,14 @@ fn the_collection_review_pins_its_summary() {
     }
 }
 
-/// BUG-249 r4, QA on the real core (dev 284687bf, (c)): the identity top-up at 800 × 440 — the
+/// QA on the real core (dev 284687bf, (c)): the identity top-up at 800 × 440 — the
 /// summary scrolled into sight by the wheel, then out of it again — and the first «Top up by …»
 /// sent at once: «seen once» let it go. The primary acts only while the summary is in sight
 /// now; else its press brings the summary in, and the next press acts.
 #[test]
 fn the_top_up_with_its_summary_scrolled_away_first_brings_it_in() {
     let (_turn, mut kit) = demo_app("top-up", "en");
-    settle(&mut kit);
+    super::dialog_scroll::opening_frame(&mut kit, "top-up");
     kit.set_size(egui::vec2(800.0, 440.0));
     show_wallet_edited(
         &mut kit,
@@ -328,13 +322,13 @@ fn the_top_up_with_its_summary_scrolled_away_first_brings_it_in() {
     assert!(sent(&kit), "the second press sends");
 }
 
-/// BUG-249 r4, QA (⚠️): after the wheel, the first click on the password field left the focus in
+/// QA (⚠️): after the wheel, the first click on the password field left the focus in
 /// the amount, and the password went into it («0,001wrong-pass-64»). A click on the pinned field
 /// takes the focus, whatever the scroll did before.
 #[test]
 fn after_the_wheel_a_click_on_the_password_types_into_it() {
     let (_turn, mut kit) = demo_app("top-up", "en");
-    settle(&mut kit);
+    super::dialog_scroll::opening_frame(&mut kit, "top-up");
     kit.set_size(egui::vec2(800.0, 440.0));
     show_wallet_edited(
         &mut kit,
@@ -384,13 +378,13 @@ fn after_the_wheel_a_click_on_the_password_types_into_it() {
     assert_eq!(amount(&kit), before, "nothing typed into the amount");
 }
 
-/// BUG-249 r4, QA (⚠️): after a wrong password the form comes back (its amount field again), and
+/// QA (⚠️): after a wrong password the form comes back (its amount field again), and
 /// the next click on the password field must take the focus — QA's typed into the amount, and
 /// the Enter after it sent nothing.
 #[test]
 fn after_a_wrong_password_a_click_on_the_password_types_into_it() {
     let (_turn, mut kit) = demo_app("top-up", "en");
-    settle(&mut kit);
+    super::dialog_scroll::opening_frame(&mut kit, "top-up");
     show_wallet_edited(
         &mut kit,
         4,
@@ -438,15 +432,15 @@ fn after_a_wrong_password_a_click_on_the_password_types_into_it() {
     assert_eq!(amount(&kit), before, "nothing typed into the amount");
 }
 
-/// BUG-249 r4, QA on qa-f62: «Top up the identity» opened only on the third click of the
+/// QA on qa-f62: «Top up the identity» opened only on the third click of the
 /// Identity screen's «Top up». One click opens it, and it stays open — the click that opened
 /// it is not a click outside it.
 #[test]
 fn one_click_on_top_up_opens_the_dialog_and_it_stays() {
     for size in [egui::vec2(1280.0, 800.0), egui::vec2(800.0, 440.0)] {
         let (_turn, mut kit) = demo_app("identity", "en");
-        kit.set_size(size);
-        settle(&mut kit);
+
+        startup_frame(&mut kit, "identity", size, settle);
         assert!(kit.state().identity.top_up.is_none(), "closed at first");
         kit.query_all_by_role_and_label(Role::Button, "Top up")
             .next()

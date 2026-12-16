@@ -25,7 +25,7 @@ pub(super) fn appearance(
         (ThemeChoice::System, tr!("Match the system")),
     ];
     // One height for the three: the longest name in a narrow window takes two lines
-    // (FEAT-0034 item 10), and every card grows with it.
+    // (item 10), and every card grows with it.
     let h = themes
         .iter()
         .flat_map(|(_, label)| [true, false].map(|on| theme_name(ui, label, on, w, p.text)))
@@ -151,7 +151,7 @@ pub(super) fn appearance(
     *state.toggle("nft-ask-unknown") = ask;
 }
 
-/// BUG-359: under «Ask before showing», the issuers whose pictures are drawn without asking —
+/// Under «Ask before showing», the issuers whose pictures are drawn without asking —
 /// the wallet's and the settings' («Always show from …») — each with «Remove», which takes it
 /// from both: kept in one only, it would come back from the other. None: no list.
 pub(super) fn trusted_issuers(
@@ -170,11 +170,12 @@ pub(super) fn trusted_issuers(
     if all.is_empty() {
         return;
     }
+    let w = cx.wallet();
     let names: Vec<String> = all
         .iter()
         .map(|id| {
-            crate::i18n::own(&crate::components::fit_id(id, &|s: &str| {
-                s.chars().count() <= 24
+            crate::i18n::own(&issuer_name(w, id).unwrap_or_else(|| {
+                crate::components::fit_id(id, &|s: &str| s.chars().count() <= 24)
             }))
         })
         .collect();
@@ -196,6 +197,21 @@ pub(super) fn trusted_issuers(
     }
 }
 
+/// Look up the issuer by its exact identity ID, preferring a contact's name.
+fn issuer_name(wallet: &evolite_api::Wallet, id: &str) -> Option<String> {
+    let contact = wallet.contacts.iter().find(|c| c.identity_id == id);
+    let own = wallet.identities.iter().find(|identity| identity.id == id);
+    [
+        contact.and_then(|c| c.name.as_deref()),
+        own.and_then(|i| i.name.as_deref()),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|name| name.trim().trim_start_matches('@'))
+    .find(|name| !name.is_empty())
+    .map(|name| format!("@{name}"))
+}
+
 /// "Interface language": the fifteen languages by their own names, the current one marked; a
 /// choice applies at once and is kept in `settings.json`.
 pub(super) fn lang_dialog(ui: &mut Ui, a: &mut Assets, state: &mut SettingsState) {
@@ -203,64 +219,62 @@ pub(super) fn lang_dialog(ui: &mut Ui, a: &mut Assets, state: &mut SettingsState
     let p = a.p;
     let now = i18n::current();
     crate::theme::want_name_fonts();
-    let closed = crate::components::dialog(
-        ui,
-        a,
+    let closed = crate::components::Dialog::titled(
         "lang-picker",
         "language",
         tr!("Interface language"),
         420.0,
-        |ui, a| {
-            let mut close = false;
-            ui.spacing_mut().item_spacing.y = 2.0;
-            for lang in picker_order() {
-                let on = lang == now;
-                let (rect, resp) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
-                crate::components::named_choice(
-                    &resp,
-                    egui::WidgetType::RadioButton,
-                    on,
-                    lang.native(),
-                );
-                if on || resp.hovered() {
-                    ui.painter()
-                        .rect_filled(rect, CornerRadius::same(8), p.raised);
-                }
-                // A language's own name is never translated.
-                ui.painter().text(
-                    pos2(rect.left() + 12.0, rect.center().y),
-                    Align2::LEFT_CENTER,
-                    lang.native(),
-                    crate::theme::name_font(
-                        lang,
-                        14.0,
-                        if on {
-                            Weight::SemiBold
-                        } else {
-                            Weight::Regular
-                        },
-                    ),
-                    p.text,
-                );
-                if on {
-                    a.icons.icon("check", p.text, &p, 16.0).paint_at(
-                        ui,
-                        Rect::from_center_size(
-                            pos2(rect.right() - 18.0, rect.center().y),
-                            vec2(16.0, 16.0),
-                        ),
-                    );
-                }
-                if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                    state.lang = Some(lang);
-                    i18n::set(lang);
-                    close = true;
-                }
+    )
+    .show_middle(ui, a, |ui, a| {
+        let mut close = false;
+        ui.spacing_mut().item_spacing.y = 2.0;
+        for lang in picker_order() {
+            let on = lang == now;
+            let (rect, resp) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
+            crate::components::named_choice(
+                &resp,
+                egui::WidgetType::RadioButton,
+                on,
+                lang.native(),
+            );
+            if on || resp.hovered() {
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::same(8), p.raised);
             }
-            close
-        },
-    );
+            // A language's own name is never translated.
+            ui.painter().text(
+                pos2(rect.left() + 12.0, rect.center().y),
+                Align2::LEFT_CENTER,
+                lang.native(),
+                crate::theme::name_font(
+                    lang,
+                    14.0,
+                    if on {
+                        Weight::SemiBold
+                    } else {
+                        Weight::Regular
+                    },
+                ),
+                p.text,
+            );
+            if on {
+                a.icons.icon("check", p.text, &p, 16.0).paint_at(
+                    ui,
+                    Rect::from_center_size(
+                        pos2(rect.right() - 18.0, rect.center().y),
+                        vec2(16.0, 16.0),
+                    ),
+                );
+            }
+            if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                state.lang = Some(lang);
+                i18n::set(lang);
+                close = true;
+            }
+        }
+        close
+    });
     if closed {
         state.lang_picker = false;
     }
@@ -379,7 +393,7 @@ fn theme_card(
 }
 
 /// The foot of the welcome and unlock screens (Figma 28, 01): the network, then the language
-/// and the theme, each a link — before the password is typed (BUG-53). The language opens the
+/// the theme, each a link — before the password is typed. The language opens the
 /// same "Interface language" as Settings; the theme switches between dark and light. Both are
 /// the app's, not a wallet's: they are written to `settings.json` with no wallet open.
 pub(crate) fn language_and_theme(
@@ -395,7 +409,7 @@ pub(crate) fn language_and_theme(
     } else {
         tr!("light theme")
     };
-    // The network is at the top now, in its switch (FEAT-0037): the foot is the language and the
+    // The network is at the top now, in its switch: the foot is the language and the
     // theme.
     let _ = network;
     let font = sans(13.0, Weight::Regular);
@@ -408,7 +422,7 @@ pub(crate) fn language_and_theme(
         if foot_link(ui, &p, &lang).clicked() {
             state.lang_picker = true;
         }
-        ui.label(crate::screens::txt(" · ", 13.0, Weight::Regular, p.muted));
+        ui.label(crate::components::muted_txt(&p, " · ", 13.0));
         if foot_link(ui, &p, theme).clicked() {
             state.theme = if p.dark {
                 ThemeChoice::Light
@@ -426,10 +440,7 @@ pub(crate) fn language_and_theme(
 /// screen readers.
 fn foot_link(ui: &mut Ui, p: &Palette, text: &str) -> Response {
     let resp = ui
-        .add(
-            egui::Label::new(crate::screens::txt(text, 13.0, Weight::Regular, p.muted))
-                .sense(Sense::click()),
-        )
+        .add(egui::Label::new(crate::components::muted_txt(p, text, 13.0)).sense(Sense::click()))
         .on_hover_cursor(CursorIcon::PointingHand);
     if resp.hovered() {
         let r = resp.rect;

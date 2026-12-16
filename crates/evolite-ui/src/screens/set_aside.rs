@@ -1,10 +1,12 @@
-//! BUG-204, BUG-212 (the analyst's «what the person sees»): a banner on top of each screen that
+//! (The analyst's «what the person sees»): a banner on top of each screen that
 //! stands on one of the wallet's files when that file did not read and was set aside — money and
 //! the network are not touched, the file is not deleted, and what can be done: «Try again», «Show
 //! in folder», «Start this part over…» (with what comes back from the network) and «Report a
 //! problem». No password: none of these spends or shows a key (R-3).
 
-use crate::components::{Assets, ButtonKind, Part, button, close_cross, dialog_with_footer, para};
+use crate::components::{
+    Assets, ButtonKind, Dialog, Part, button, close_cross, muted_para, para, text_para,
+};
 use crate::context::Ctx;
 use crate::theme::Weight;
 use egui::{Align, CornerRadius, Frame, Layout, Margin, Ui};
@@ -43,7 +45,7 @@ fn part_name(file: LocalFile) -> &'static str {
 }
 
 /// What comes back from the network when the part starts over (checked against the code by the
-/// architect, BUG-204).
+/// architect).
 fn comes_back(file: LocalFile) -> &'static str {
     match file {
         LocalFile::Journal => tr!(
@@ -70,7 +72,7 @@ fn comes_back(file: LocalFile) -> &'static str {
         LocalFile::NftSeries => tr!(
             "The series' plates and “Continue” go away: what each series already wrote stays on the network and in your collection, and a series cut short is started again for what is left. evolite reads each model's highest serial from the network again, but a highest serial that was deleted may be issued again."
         ),
-        // TECH-bug-prevention (а2): until then no weekly copy is written.
+        // (А2): until then no weekly copy is written.
         LocalFile::AutoBackup => tr!(
             "The weekly copy stays off until you choose its folder again. The copies already written stay in their folder."
         ),
@@ -151,7 +153,7 @@ fn banner(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, aside: &evolite_api::SetAsi
                         .icon("warning", crate::components::attention_color(&p), &p, 18.0),
                 );
                 // Wrapped in what the icon and the cross leave: a long title (ru, fr, de) never
-                // widens the page (BUG-249, A7).
+                // widens the page (A7).
                 let room = (ui.available_width() - 16.0 - 8.0).max(80.0);
                 ui.allocate_ui(egui::vec2(room, 0.0), |ui| {
                     ui.set_max_width(room);
@@ -172,7 +174,8 @@ fn banner(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, aside: &evolite_api::SetAsi
                 });
             });
             // The file's name only, never the folder (AC-A6).
-            ui.add(para(
+            ui.add(text_para(
+                &p,
                 &format!(
                     tr!(
                         "Money and data on the network are not affected. The file is not deleted: evolite set it aside as {}."
@@ -180,12 +183,11 @@ fn banner(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, aside: &evolite_api::SetAsi
                     crate::i18n::own(&name)
                 ),
                 13.0,
-                Weight::Regular,
-                p.text,
             ));
-            // The journal keeps new lines in memory meanwhile (review r1, Should 1); the others
+            // The journal keeps new lines in memory meanwhile (review); the others
             // keep nothing new (the analyst).
-            ui.add(para(
+            ui.add(text_para(
+                &p,
                 if file == LocalFile::Journal {
                     tr!(
                         "New records still show here, but are saved only when the file is back or you start this part over. If evolite is closed before that, they are gone from this computer."
@@ -196,16 +198,13 @@ fn banner(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, aside: &evolite_api::SetAsi
                     )
                 },
                 13.0,
-                Weight::Regular,
-                p.text,
             ));
-            ui.add(para(
+            ui.add(muted_para(
+                &p,
                 tr!(
                     "This happens when the folder was opened by a newer evolite, or another program (an antivirus, a backup tool) held the file."
                 ),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
             if let Some(answer) = ui.data(|d| d.get_temp::<String>(answer_id(file))) {
                 ui.add(para(&answer, 12.0, Weight::Medium, p.danger));
@@ -247,29 +246,22 @@ fn confirm(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
     };
     let mut start = false;
     let title = format!(tr!("Start {} over?"), part_name(file));
-    let closed = dialog_with_footer(
-        ui,
-        a,
-        "set-aside-confirm",
-        "warning",
-        &title,
-        440.0,
-        |ui, a, part| {
+    let shell = Dialog::titled("set-aside-confirm", "warning", &title, 440.0);
+    let closed = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
             match part {
-                // Not a dialog with a summary (BUG-249): never asked.
+                // Not a dialog with a summary: never asked.
                 Part::Summary => false,
                 Part::Middle => {
                     ui.spacing_mut().item_spacing.y = 10.0;
-                    ui.add(para(comes_back(file), 13.0, Weight::Regular, p.text));
-                    ui.add(para(
-                    tr!(
-                        "The set-aside file stays in the folder: nothing is deleted. evolite starts this part with an empty file."
-                    ),
-                    13.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
+                    ui.add(text_para(&p, comes_back(file), 13.0));
+                    ui.add(muted_para(
+                        &p,
+                        tr!(
+                            "The set-aside file stays in the folder: nothing is deleted. evolite starts this part with an empty file."
+                        ),
+                        13.0,
+                    ));
                     false
                 }
                 Part::Footer => {
@@ -288,8 +280,7 @@ fn confirm(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
                     close
                 }
             }
-        },
-    );
+        });
     if start {
         ui.data_mut(|d| d.insert_temp(asked_id(), file));
         cx.send(Command::StartFileOver { file });

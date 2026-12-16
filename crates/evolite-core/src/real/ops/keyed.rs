@@ -1,7 +1,7 @@
-//! SEC-6 (the phrase review, П3): the background tasks that hold a copy of the wallet's keys or
+//! The background tasks that hold a copy of the wallet's keys or
 //! seed end with the lock. Before, a lock let them run to their end — seconds, or minutes on a
 //! slow network — with the keys in memory after «Lock». A paid operation is not cut here: cut
-//! after its broadcast it would leave no History line (the BUG-205 class); its copy goes with it
+//! after its broadcast it would leave no History line; its copy goes with it
 //! when it ends.
 
 use std::sync::{Arc, Mutex};
@@ -44,7 +44,7 @@ pub(in crate::real) const CONTACT_ACCOUNTS: &str = "contact_accounts";
 mod tests {
     use super::*;
 
-    /// SEC-6: a cut task lets go of what it holds (here a stand-in for the keys) at once, and is
+    /// A cut task lets go of what it holds (here a stand-in for the keys) at once, and is
     /// named; one that ended is not.
     #[tokio::test]
     async fn the_lock_cuts_a_task_and_its_copy_of_the_keys() {

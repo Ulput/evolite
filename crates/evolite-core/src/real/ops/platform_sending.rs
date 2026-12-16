@@ -1,5 +1,5 @@
 //! Sends on Platform of this run — credits and the pool's — from "Sign" until the history has
-//! them (BUG-12). Platform answers in seconds for credits and in tens of seconds for the pool
+//! them. Platform answers in seconds for credits and in tens of seconds for the pool
 //! (the proof is built first); until then the history showed nothing, and a payment that is not
 //! there gets made twice. A send shows as "being sent" at once and goes when its own line comes:
 //! the journal's for credits, the pool's for the pool. Kept in memory: after a restart the
@@ -105,13 +105,13 @@ impl PlatformSending {
 /// The line a send of credits becomes, as [`crate::real::journal::activity`] shows its entry.
 pub fn credits_line(what: &What) -> ActivityKind {
     match what {
-        // No status before Platform's document is read (BUG-58).
+        // No status before Platform's document is read.
         What::Withdrawal { to, .. } => ActivityKind::Withdrawal {
             to: to.clone(),
             status: None,
         },
         What::Credits { to, .. } => ActivityKind::CreditTransfer { to: to.clone() },
-        // From the Platform addresses (FEAT-0015): as the journal's line will show it.
+        // From the Platform addresses: as the journal's line will show it.
         What::AddressSent { to } => ActivityKind::AddressSent { to: to.clone() },
         What::AddressWithdrawal { to } => ActivityKind::AddressWithdrawal {
             to: to.clone(),
@@ -136,7 +136,7 @@ pub fn credits_line(what: &What) -> ActivityKind {
 fn same_kind(sent: &ActivityKind, line: &ActivityKind) -> bool {
     use ActivityKind as K;
     match (sent, line) {
-        // FEAT-0049 r1: a payment to an address of ours becomes «to your Core balance».
+        // A payment to an address of ours becomes «to your Core balance».
         (K::PoolSent, K::PoolSent | K::SelfTransfer { .. } | K::PoolToCore { .. }) => true,
         (K::PoolToCore { .. }, K::PoolToCore { .. } | K::PoolSent) => true,
         (K::CreditTransfer { to: a, .. }, K::CreditTransfer { to: b, .. }) => a == b,

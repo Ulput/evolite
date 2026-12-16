@@ -1,4 +1,4 @@
-//! FEAT-0052: the days of mixing as History and Overview put them together.
+//! The days of mixing as History and Overview put them together.
 
 use super::*;
 use chrono::{FixedOffset, Utc};
@@ -128,7 +128,7 @@ fn the_day_ends_at_local_midnight() {
         lines(&activity, &all(&activity), &Utc),
         vec![Line::Day(vec![0, 1])]
     );
-    // One with no time is none of them (BUG-47).
+    // One with no time is none of them.
     let undated = vec![line(3, ROUND, 0, 0, Proof::ChainLock), activity[0].clone()];
     assert_eq!(
         lines(&undated, &all(&undated), &Utc),
@@ -168,7 +168,7 @@ fn a_day_is_pending_while_one_is_and_sealed_only_when_all_are_checked() {
     use Proof::*;
     assert_eq!(of(&[ChainLock, Mempool, InstantLock]), Mempool);
     assert_eq!(of(&[ChainLock, Unconfirmed]), Unconfirmed);
-    // r1 Should: «Not confirmed» is the day's whichever of the two pending ones comes first.
+    // «Not confirmed» is the day's whichever of the two pending ones comes first.
     assert_eq!(of(&[Mempool, Unconfirmed]), Unconfirmed);
     assert_eq!(of(&[Unconfirmed, Sending]), Unconfirmed);
     assert_eq!(of(&[ChainLock, InstantLock, ChainLock]), ChainLock);
@@ -304,7 +304,7 @@ fn the_words_follow_the_mode_and_the_name_is_one_sentence() {
 /// before (none of the day's lines is merged).
 #[test]
 fn the_csv_keeps_a_line_a_transaction() {
-    let day = example_day(Local::now());
+    let day = example_day(Local::now(), 1_000_000);
     let csv = crate::csv_export::taxbit(&day, &crate::csv_export::Own::default());
     assert_eq!(csv.lines().count() - 1, 3, "{csv}");
     assert_eq!(
@@ -319,7 +319,7 @@ fn the_csv_keeps_a_line_a_transaction() {
 #[test]
 fn the_example_day_is_one_line_and_a_payment() {
     let now = Local::now();
-    let day = example_day(now);
+    let day = example_day(now, 1_000_000);
     assert_eq!(day.iter().filter(|a| is_mixing(a)).count(), 6);
     assert_eq!(
         lines(&day, &all(&day), &Local),
@@ -332,8 +332,8 @@ fn the_example_day_is_one_line_and_a_payment() {
         line(2, paid(), t - 3 * 86_400, 1, Proof::ChainLock),
         line(3, paid(), 0, 1, Proof::Proved),
     ];
-    with_example_day(&mut history, now);
-    with_example_day(&mut history, now);
+    with_example_day(&mut history, now, 1_000_000);
+    with_example_day(&mut history, now, 1_000_000);
     assert_eq!(history.len(), 3 + 7, "once");
     let ids: Vec<u64> = history.iter().map(|a| a.id).collect();
     assert_eq!(ids[0], 1);
@@ -381,9 +381,9 @@ fn the_line_says_its_times_and_the_card_its_date() {
     assert_eq!(
         detail(&of(&[0, 0]), None),
         "2 operations",
-        "no time (BUG-47)"
+        "no time"
     );
-    // On the Overview the day as the rows beside it say it (R-11 r2).
+    // On the Overview the day as the rows beside it say it (R-11).
     let day = of(&[at(12, 5, 0), at(10, 0, 0)]);
     let on = |d: u32, h: u32| {
         Local

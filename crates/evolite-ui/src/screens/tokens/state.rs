@@ -1,5 +1,5 @@
-//! The tokens screen's rules without drawing (FEAT-0019 part 4): how a token amount is written
-//! and read in the interface's number format (review r1, P3 1), the order of the rows and why a
+//! The tokens screen's rules without drawing (part 4): how a token amount is written
+//! read in the interface's number format (review, P3 1), the order of the rows and why a
 //! row cannot be sent, and the send form's checks before the password (AC-T3, R-3).
 
 use evolite_api::tokens::{
@@ -28,7 +28,7 @@ pub fn name(info: &evolite_api::tokens::TokenInfo) -> &str {
     evolite_api::tokens::name_in(info, crate::i18n::current().code())
 }
 
-/// What a person holds of a token as [`written`], or «••••» while «Hide amounts» is on (BUG-129,
+/// What a person holds of a token as [`written`], or «••••» while «Hide amounts» is on (
 /// as `format::balance` for DASH). What they type or send is not hidden.
 pub fn held_amount(amount: TokenAmount, decimals: u8) -> String {
     if crate::format::display().hide {
@@ -45,14 +45,14 @@ pub fn written(amount: TokenAmount, decimals: u8) -> String {
 }
 
 /// What «All» puts in a token's amount field: the language's decimal mark and no thousands marks,
-/// so it reads back as typed (BUG-161: a second mark is refused), as `format::input_text` for DASH.
+/// so it reads back as typed (: a second mark is refused), as `format::input_text` for DASH.
 pub fn input_written(amount: TokenAmount, decimals: u8) -> String {
     let (_, decimal) = crate::format::number_marks();
     amount_text(amount, decimals).replace('.', &decimal.to_string())
 }
 
 /// An amount kept as digits and a point («1250.00», [`amount_text`]) in the chosen number
-/// format: a History line keeps a token's amount so (BUG-145).
+/// format: a History line keeps a token's amount so.
 pub fn plain_written(plain: &str) -> String {
     let (group, decimal) = crate::format::number_marks();
     let (whole, fraction) = match plain.split_once('.') {
@@ -74,7 +74,7 @@ pub fn plain_written(plain: &str) -> String {
 }
 
 /// A typed amount in the token's smallest units, by the same rule as a DASH amount
-/// ([`crate::format::typed_parts`], BUG-161): one comma or point is the decimal mark in every
+/// ([`crate::format::typed_parts`]): one comma or point is the decimal mark in every
 /// language; a second mark is not a number, never read as another one.
 pub fn typed(input: &str, decimals: u8) -> Result<TokenAmount, AmountError> {
     let (whole, fraction) =
@@ -88,7 +88,7 @@ fn held(row: &TokenRow) -> bool {
 }
 
 /// Sendable rows first, then the ones a reason keeps (R-3а); by name inside each group (design §4,
-/// review 4b).
+/// 4B).
 pub fn ordered(rows: &[TokenRow]) -> Vec<&TokenRow> {
     let mut rows: Vec<&TokenRow> = rows.iter().collect();
     rows.sort_by(|a, b| {
@@ -237,13 +237,13 @@ mod tests {
         assert_eq!(typed("0,001", 2), Err(AmountError::TooManyDecimals));
         crate::i18n::set(crate::i18n::Lang::En);
         assert_eq!(written(125_000, 2), "1,250.00");
-        // BUG-161: one mark is the decimal mark in English too; two are refused.
+        // One mark is the decimal mark in English too; two are refused.
         assert_eq!(typed("1,25", 2), Ok(125));
         assert_eq!(typed("0,002", 3), Ok(2), "not 2 tokens");
         assert_eq!(typed("1,250.5", 2), Err(AmountError::NotANumber));
     }
 
-    /// BUG-161 for tokens: in every language «0,002» and «0.002» are the same amount, two marks
+    /// For tokens: in every language «0,002» and «0.002» are the same amount, two marks
     /// are not a number, and what «All» writes into the field reads back.
     #[test]
     fn a_token_amount_reads_alike_in_every_language() {

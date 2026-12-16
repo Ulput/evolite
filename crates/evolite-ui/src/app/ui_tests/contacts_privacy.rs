@@ -16,7 +16,7 @@ const POINTS: [&str; 5] = [
 ];
 
 /// Contacts with a request in the list: the demo's.
-fn contacts() -> (MutexGuard<'static, ()>, Kit) {
+fn contacts_with_request() -> (MutexGuard<'static, ()>, Kit) {
     let (turn, mut kit) = demo_app("contacts", "en");
     wait_for(&mut kit, "a request", |kit| {
         kit.query_all_by_role_and_label(Role::Button, "Hide")
@@ -40,7 +40,7 @@ fn tab_exactly(kit: &mut Kit, name: &str) {
 /// AC PRIV-1.3: the screen's own texts claim no more than is true.
 #[test]
 fn contacts_say_what_is_public_and_promise_no_unlinkable_payments() {
-    let (_turn, kit) = contacts();
+    let (_turn, kit) = contacts_with_request();
     for text in [
         "DashPay contacts: you exchanged requests. The requests themselves are public; the payment keys inside them are encrypted. Each payment goes to a new address from the contact's keys. A request is a write to Platform paid for by the identity's credits.",
         "Visible to everyone, forever: who, to whom and when. Inside is a key for paying you, encrypted for the recipient. The identity's credits pay for it.",
@@ -62,7 +62,7 @@ fn contacts_say_what_is_public_and_promise_no_unlinkable_payments() {
 /// AC PRIV-1.2: «Hide» says it is local only — on keyboard focus too, and to a screen reader.
 #[test]
 fn hide_says_it_is_local_on_focus_and_to_a_screen_reader() {
-    let (_turn, mut kit) = contacts();
+    let (_turn, mut kit) = contacts_with_request();
     let hide = kit
         .query_all_by_role_and_label(Role::Button, "Hide")
         .next()
@@ -89,7 +89,7 @@ fn add_a_contact_says_what_becomes_public() {
 /// without «password for every payment» its «Accept» sends the answer at once.
 #[test]
 fn accept_says_what_the_answer_makes_public_before_it_goes() {
-    let (_turn, mut kit) = contacts();
+    let (_turn, mut kit) = contacts_with_request();
     assert!(kit.state().contacts.accepting.is_none());
     kit.query_all_by_role_and_label(Role::Button, "Accept")
         .next()
@@ -121,7 +121,7 @@ fn accept_says_what_the_answer_makes_public_before_it_goes() {
 /// close it, and the focus goes back to the link.
 #[test]
 fn the_privacy_dialog_opens_from_the_link_and_closes_back_to_it() {
-    let (_turn, mut kit) = contacts();
+    let (_turn, mut kit) = contacts_with_request();
     for close in ["Escape", "Got it"] {
         tab_exactly(&mut kit, LINK);
         enter(&mut kit);
@@ -144,13 +144,13 @@ fn the_privacy_dialog_opens_from_the_link_and_closes_back_to_it() {
     }
 }
 
-/// PRIV-1 r1 must 1 (BUG-42 beside it): with «password for every payment» on, «Accept the
+/// PRIV-1 (beside it): with «password for every payment» on, «Accept the
 /// request» has the password field under the line about what is public; its «Accept» stays off
 /// while the field is empty, and the answer goes with the typed password — the demo core lets it
 /// past its password gate (not «password needed», not «wrong password»).
 #[test]
 fn accept_with_the_password_setting_asks_for_it_and_sends_it() {
-    let (_turn, mut kit) = contacts();
+    let (_turn, mut kit) = contacts_with_request();
     kit.state()
         .core
         .send(evolite_api::Command::SetPasswordEachSend {
@@ -221,7 +221,7 @@ fn accept_with_the_password_setting_asks_for_it_and_sends_it() {
     );
 }
 
-/// PRIV-1.5 (r1 should 1): in Arabic the line of «Add a contact» starts at the right — its
+/// PRIV-1.5 (r1): in Arabic the line of «Add a contact» starts at the right — its
 /// icon on the right of the words, the line the mirror of the English one — and «Contact
 /// privacy» opens from its link with all five points.
 #[test]
@@ -229,7 +229,7 @@ fn arabic_mirrors_the_public_line_and_shows_the_privacy_dialog() {
     let start = |lang: &str| {
         let (_turn, mut kit) = demo_app("add-contact", lang);
         kit.run_steps(3);
-        // Two lines in Arabic: a screen reader hears them in reading order (BUG-119).
+        // Two lines in Arabic: a screen reader hears them in reading order.
         let line = crate::i18n::spoken(ADD_LINE);
         let rect = kit
             .query_all(By::new().role(Role::Label).value(&line))
@@ -256,7 +256,7 @@ fn arabic_mirrors_the_public_line_and_shows_the_privacy_dialog() {
     kit.run_steps(3);
     assert!(kit.state().contacts.privacy, "not opened");
     for point in POINTS {
-        // As drawn when it is one line; in reading order when it takes more (BUG-119).
+        // As drawn when it is one line; in reading order when it takes more.
         let shown = crate::i18n::t(point).into_owned();
         let heard = crate::i18n::spoken(point);
         assert!(
@@ -266,7 +266,7 @@ fn arabic_mirrors_the_public_line_and_shows_the_privacy_dialog() {
     }
 }
 
-/// «Add a contact»: an answer long in coming is said in words (BUG-87).
+/// «Add a contact»: an answer long in coming is said in words.
 #[test]
 fn a_name_with_no_answer_for_long_is_said_in_words_on_add_contact() {
     let (_turn, mut kit) = demo_app("add-contact", "en");

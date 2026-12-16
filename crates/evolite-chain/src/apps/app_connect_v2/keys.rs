@@ -1,4 +1,4 @@
-//! App Connect v2 keys and the response envelope (FEAT-0023, round 2), as the DIP sets them:
+//! App Connect v2 keys and the response envelope (round 2), as the DIP sets them:
 //! "Session Keys", "Encryption Keys" and "Encryption Envelope".
 //!
 //! Session keys are derived from the phrase, not made up: the same request on the same phrase
@@ -91,7 +91,7 @@ pub fn encryption_key_path(
 }
 
 /// The private key at `path` of the phrase's wallet, as the envelope's slot takes it: kept in
-/// `Zeroizing` up to the seal, since session keys go to another party (review r2 P3).
+/// `Zeroizing` up to the seal, since session keys go to another party.
 /// key-wallet's own key type is another secp256k1 crate's, so only the bytes cross.
 pub fn derive(
     keys: &key_wallet::Wallet,

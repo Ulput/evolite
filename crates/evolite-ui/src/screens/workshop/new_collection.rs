@@ -1,4 +1,4 @@
-//! W2 «New NFT collection», its review W3 and the steps after signing (FEAT-0038 UC-4,
+//! W2 «New NFT collection», its review W3 and the steps after signing (UC-4,
 //! AC-A4, AC-A16): the name (the contract's description, 3–100 characters, no link), «Belongs
 //! to a contract» (optional), the rules the standard guarantees (nothing to choose), and the
 //! summary with the fee checked by the core before the password ([`Command::CheckContract`]).
@@ -6,9 +6,11 @@
 //! then the collection's page (W4).
 
 use super::*;
+use crate::components::StepState;
 use crate::components::spend_flow::SpendFlow;
 use crate::components::{
-    FieldKind, Part, dialog_with_summary, error_notice, field_label, kv_row_fit, notice, text_field,
+    Dialog, DialogFooter, FieldKind, Part, Pressed, danger_txt, error_notice, field_label,
+    kv_row_fit, muted_txt, semibold_txt, text_field, warning_notice,
 };
 use evolite_api::contracts::{
     ABOUT_NOT_WRITTEN, ABOUT_UNCLEAR, ContractCheck, ContractDraft, ContractFee, ContractRefusal,
@@ -31,9 +33,9 @@ pub struct NewCollection {
     changed_at: f64,
     /// The core's check of the draft it names.
     check: Option<(ContractDraft, Result<ContractCheck, CoreError>)>,
-    /// BUG-266: when a «not synced» check was first seen; it is asked again.
+    /// When a «not synced» check was first seen; it is asked again.
     not_synced: evolite_api::retry::Retry,
-    /// W7 r2: the sync's stage when the form last looked.
+    /// W7: the sync's stage when the form last looked.
     sync_seen: Option<evolite_api::SyncStage>,
     /// W3 open.
     review: bool,
@@ -93,6 +95,18 @@ impl NewCollection {
     }
 
     /// The draft the form makes now.
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(super) fn word_plan_pending(&self) -> bool {
+        self.asked.is_some() && self.check.is_none()
+    }
+
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(super) fn word_plan_ready(&self) -> bool {
+        self.check
+            .as_ref()
+            .is_some_and(|(draft, result)| draft == &self.draft() && result.is_ok())
+    }
+
     fn draft(&self) -> ContractDraft {
         let main = self.main.trim();
         ContractDraft::NftCollection {
@@ -180,7 +194,7 @@ fn refusal_words(r: &ContractRefusal, who: &str) -> String {
         ContractRefusal::MainContractMissing => {
             tr!("There is no contract with this id on Dash Platform.").into()
         }
-        // BUG-342 (BUG-323's words): which contract, and «newer» only when Platform's answer came
+        // ('S words): which contract, and «newer» only when Platform's answer came
         // and was not taken; «Details» has the answer.
         ContractRefusal::MainContractUnread { id, undecoded, .. } => {
             let id = crate::i18n::own(id);
@@ -236,7 +250,7 @@ pub(super) fn page(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Worksh
     // Ask the core again once the form rests on a draft it has not checked.
     let draft = form.draft();
     let fits = name_problem(&form.name).is_none();
-    // BUG-266: «wait for the sync» is not the last word: asked again a moment later.
+    // «Wait for the sync» is not the last word: asked again a moment later.
     let answer = super::not_synced(form.checked());
     let moved = super::sync_moved(&mut form.sync_seen, cx.snap.sync.stage);
     if super::retry_not_synced(ui, now, answer, moved, &mut form.not_synced) {
@@ -283,7 +297,7 @@ pub(super) fn page(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Worksh
             },
         },
     };
-    // BUG-342: what Platform answered when «Belongs to a contract» did not read.
+    // What Platform answered when «Belongs to a contract» did not read.
     let details: Option<String> = checked
         .as_ref()
         .and_then(|c| c.as_ref().ok())
@@ -297,18 +311,20 @@ pub(super) fn page(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Worksh
     let left = |ui: &mut Ui, a: &mut Assets, form: &mut NewCollection| {
         form_card(ui, a, form, now, checked.as_ref());
     };
-    // BUG-272: asked (or about to be) and not answered yet.
+    // Asked (or about to be) and not answered yet.
     let counting = fits && checked.is_none();
     let mut right = |ui: &mut Ui, a: &mut Assets| {
         summary(
             ui,
             a,
-            &who,
-            held_credits,
-            fee,
-            counting,
-            why.as_deref(),
-            details.as_deref(),
+            CollectionSummary {
+                who: &who,
+                credits: held_credits,
+                fee,
+                counting,
+                why: why.as_deref(),
+                details: details.as_deref(),
+            },
             &mut check_pressed,
             &mut cancel,
         );
@@ -342,7 +358,18 @@ pub(super) fn page(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Worksh
     if state.new.review
         && let Some(fee) = fee
     {
-        review(ui, a, cx, &mut state.new, &identity, &who, credits, fee);
+        review(
+            ui,
+            a,
+            cx,
+            &mut state.new,
+            CollectionReview {
+                identity: &identity,
+                who: &who,
+                credits,
+                fee,
+            },
+        );
     }
     let _ = p;
 }
@@ -388,7 +415,7 @@ fn form_card(
         }
         match name_problem(&form.name).filter(|w| !w.is_empty()) {
             Some(problem) => {
-                ui.label(txt(&problem, 12.0, Weight::Regular, p.danger));
+                ui.label(danger_txt(&p, &problem, 12.0));
             }
             None => super::super::tokens::para(
                 ui,
@@ -463,7 +490,7 @@ fn rules(ui: &mut Ui, a: &mut Assets) {
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
-                ui.label(txt(tr!("Collection rules"), 14.0, Weight::SemiBold, p.text));
+                ui.label(semibold_txt(&p, tr!("Collection rules"), 14.0));
                 ui.label(txt("NFT evolite v1", 12.0, Weight::Medium, p.accent));
             });
             for rule in [
@@ -477,31 +504,48 @@ fn rules(ui: &mut Ui, a: &mut Assets) {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     ui.add(a.icons.icon("check", p.muted, &p, 14.0));
-                    // BUG-258: a long rule wraps, not widens the column.
-                    ui.add(crate::components::para(rule, 13.0, Weight::Regular, p.text));
+                    // A long rule wraps, not widens the column.
+                    ui.add(crate::components::text_para(&p, rule, 13.0));
                 });
             }
         });
 }
 
+/// What the right column «Summary» shows.
+#[derive(Clone, Copy)]
+struct CollectionSummary<'a> {
+    /// The identity's shown name.
+    who: &'a str,
+    credits: crate::components::Credits,
+    fee: Option<ContractFee>,
+    /// Asked and not answered yet.
+    counting: bool,
+    /// Why «Check» waits; empty: it waits with nothing to say.
+    why: Option<&'a str>,
+    /// What Platform answered, under the reason.
+    details: Option<&'a str>,
+}
+
 /// The right column «Summary»: identity, credits, the fee, credits left; why «Check» waits.
-#[allow(clippy::too_many_arguments)]
 fn summary(
     ui: &mut Ui,
     a: &mut Assets,
-    who: &str,
-    credits: crate::components::Credits,
-    fee: Option<ContractFee>,
-    counting: bool,
-    why: Option<&str>,
-    details: Option<&str>,
+    view: CollectionSummary<'_>,
     check: &mut bool,
     cancel: &mut bool,
 ) {
+    let CollectionSummary {
+        who,
+        credits,
+        fee,
+        counting,
+        why,
+        details,
+    } = view;
     let p = a.p;
     let width = ui.available_width();
     let value = crate::theme::mono(13.0, Weight::Medium);
-    // BUG-259 r1: the «About» document's estimate carries its margin (MINT_FIRST) — then the
+    // The «About» document's estimate carries its margin (MINT_FIRST) — then the
     // total is «at most»; the registration alone is the network's own count, «≈».
     let padded = fee.is_some_and(|f| f.about > 0);
     let about = |d: Option<Duffs>| {
@@ -514,12 +558,12 @@ fn summary(
     crate::components::card(&p, egui::Margin::same(24)).show(ui, |ui| {
         ui.set_width(crate::components::inner(width, 24));
         ui.spacing_mut().item_spacing.y = 10.0;
-        ui.label(txt(tr!("Summary"), 18.0, Weight::SemiBold, p.text));
+        ui.label(semibold_txt(&p, tr!("Summary"), 18.0));
         kv_row_fit(ui, &p, tr!("Identity"), &crate::i18n::own(who), value.clone());
         crate::components::divider(ui, &p);
         let total = fee.map(|f| f.total());
         kv_row_fit(ui, &p, tr!("Collection registration"), &about(total), value.clone());
-        // FEAT-0057 П3 (R-3.1): the one line «Credits: now › after» for the registration.
+        // П3 (R-3.1): the one line «Credits: now › after» for the registration.
         crate::components::credits_after(
             ui,
             a,
@@ -540,20 +584,13 @@ fn summary(
             p.muted,
             None,
         );
-        crate::components::button_row(ui, |ui| {
-            if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                *cancel = true;
-            }
-            *check = button_enabled(
-                ui,
-                a,
-                tr!("Check"),
-                ButtonKind::Primary,
-                None,
-                why.is_none(),
-            )
-            .clicked();
-        });
+        let pressed = DialogFooter::new(tr!("Cancel"), tr!("Check"))
+            .ready(why.is_none())
+            .show(ui, a);
+        if pressed == Pressed::Cancel {
+            *cancel = true;
+        }
+        *check = pressed == Pressed::Action;
         if let Some(why) = why.filter(|w| !w.is_empty()) {
             super::super::tokens::para(ui, why, 12.0, p.danger, None);
             if let Some(details) = details {
@@ -563,18 +600,32 @@ fn summary(
     });
 }
 
+/// What W3 «Check the collection» signs for and shows.
+#[derive(Clone, Copy)]
+struct CollectionReview<'a> {
+    /// The identity's id.
+    identity: &'a str,
+    /// The identity's shown name.
+    who: &'a str,
+    /// The identity's credits, when read.
+    credits: Option<Duffs>,
+    fee: ContractFee,
+}
+
 /// W3 «Check the collection»: the summary, the warning, the password, «Sign and create».
-#[allow(clippy::too_many_arguments)]
 fn review(
     ui: &mut Ui,
     a: &mut Assets,
     cx: &mut Ctx,
     form: &mut NewCollection,
-    identity: &str,
-    who: &str,
-    credits: Option<Duffs>,
-    fee: ContractFee,
+    view: CollectionReview<'_>,
 ) {
+    let CollectionReview {
+        identity,
+        who,
+        credits,
+        fee,
+    } = view;
     let name = form.name.trim().to_owned();
     let draft = form.draft();
     let about = !form.main.trim().is_empty();
@@ -583,18 +634,18 @@ fn review(
         draft: draft.clone(),
         fee_max: fee.total(),
     };
-    // FEAT-0004 FR-7: the large spend's tick is shown from the start, in the summary.
+    // FR-7: the large spend's tick is shown from the start, in the summary.
     form.flow.password.watch(Some(&op));
-    // BUG-249 (W0–W4 r2 Must 2): a spend of 10+ DASH: its summary — the fee, the credits after,
+    // (W0–W4): a spend of 10+ DASH: its summary — the fee, the credits after,
     // that it cannot be undone, the tick — pinned over the password, read before the button.
-    let closed = dialog_with_summary(
-        ui,
-        a,
+    let shell = Dialog::titled(
         "workshop-check-collection",
         "nft",
         tr!("Check the collection"),
         480.0,
-        |ui, a, part| {
+    )
+    .summary();
+    let closed = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
             let value = crate::theme::mono(13.0, Weight::Medium);
             if part == Part::Summary {
@@ -603,7 +654,7 @@ fn review(
                     ui,
                     &p,
                     tr!("Registration"),
-                    &format!("≈ {}", crate::format::amount(fee.total())),
+                    &amount_as(fee.total(), Precision::About),
                     value.clone(),
                 );
                 if let Some(c) = credits {
@@ -611,7 +662,7 @@ fn review(
                         ui,
                         &p,
                         tr!("Credits after"),
-                        &format!("≈ {}", crate::format::amount(c - fee.total())),
+                        &amount_as(c - fee.total(), Precision::About),
                         value.clone(),
                     );
                 }
@@ -643,21 +694,13 @@ fn review(
                     );
                 }
                 let ready = form.flow.password.ready(true) && form.flow.can_act();
-                let mut go = false;
-                crate::components::button_row(ui, |ui| {
-                    if button(ui, a, tr!("Back"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    go = button_enabled(
-                        ui,
-                        a,
-                        tr!("Sign and create"),
-                        ButtonKind::Primary,
-                        None,
-                        ready,
-                    )
-                    .clicked();
-                });
+                let pressed = DialogFooter::new(tr!("Back"), tr!("Sign and create"))
+                    .ready(ready)
+                    .show(ui, a);
+                if pressed == Pressed::Cancel {
+                    close = true;
+                }
+                let go = pressed == Pressed::Action;
                 if go {
                     let signed = Signed {
                         name: name.clone(),
@@ -705,8 +748,7 @@ fn review(
                 );
             }
             false
-        },
-    );
+        });
     // Closed only while nothing waits: the answer comes to the steps.
     if closed && !form.flow.waiting() {
         form.review = false;
@@ -729,7 +771,7 @@ fn steps(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut WorkshopState) {
     };
     let result = form.flow.result().cloned();
     let registered = form.registered.clone();
-    // «About the collection» not written, or not known (its answer lost, r1 Should 3): the
+    // «About the collection» not written, or not known (its answer lost): the
     // collection is made either way; `true` — not known.
     let about_failed = match &result {
         Some(Err(CoreError::Failed(why))) if registered.is_some() => {
@@ -753,61 +795,52 @@ fn steps(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut WorkshopState) {
     let width = ui.available_width().min(560.0);
     crate::components::card(&p, egui::Margin::same(24)).show(ui, |ui| {
         ui.set_width(crate::components::inner(width, 24));
-        ui.spacing_mut().item_spacing.y = 12.0;
-        ui.label(txt(
-            &format!("«{}»", crate::i18n::own(&signed.name)),
-            16.0,
-            Weight::SemiBold,
-            p.text,
-        ));
-        let step = |ui: &mut Ui, a: &mut Assets, words: &str, done: Option<bool>| {
-            let p = a.p;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 10.0;
-                let (icon, color) = match done {
-                    Some(true) => ("check", p.accent),
-                    Some(false) => ("warning", p.danger),
-                    None => ("pending", p.muted),
-                };
-                ui.add(a.icons.icon(icon, color, &p, 16.0));
-                // BUG-258: wraps beside its icon at the medium window.
-                ui.add(crate::components::para(words, 14.0, Weight::Regular, p.text));
-            });
+        ui.spacing_mut().item_spacing.y = 14.0;
+        ui.label(semibold_txt(&p, &format!("«{}»", crate::i18n::own(&signed.name)), 16.0));
+        // The shared list of steps: under way, done, or waiting. A step that failed waits; what
+        // went wrong is said under the list.
+        let going = result.is_none();
+        let contract = if registered.is_some() {
+            StepState::Done
+        } else if going {
+            StepState::Now
+        } else {
+            StepState::Waiting
         };
-        let failed_before = matches!(&result, Some(Err(_))) && registered.is_none();
-        step(
+        crate::components::numbered_step_at(
             ui,
             a,
+            1,
             tr!("Registering the contract"),
-            if registered.is_some() {
-                Some(true)
-            } else if failed_before {
-                Some(false)
-            } else {
-                None
-            },
+            "",
+            contract,
         );
+        let mut n = 2;
         if signed.about {
-            step(
+            let about = match (&result, &about_failed) {
+                (Some(Ok(())), None) => StepState::Done,
+                (None, _) if registered.is_some() => StepState::Now,
+                _ => StepState::Waiting,
+            };
+            crate::components::numbered_step_at(
                 ui,
                 a,
+                n,
                 tr!("The “About the collection” document"),
-                match (&result, &about_failed) {
-                    (_, Some((_, false))) => Some(false),
-                    (Some(Ok(())), None) => Some(true),
-                    _ => None,
-                },
+                "",
+                about,
             );
+            n += 1;
         }
-        step(ui, a, tr!("Done"), result.as_ref().map(|r| r.is_ok()).filter(|ok| *ok));
+        let done = if matches!(result, Some(Ok(()))) {
+            StepState::Done
+        } else {
+            StepState::Waiting
+        };
+        crate::components::numbered_step_at(ui, a, n, tr!("Done"), "", done);
         match (&result, &about_failed) {
             (None, _) => {
-                ui.label(txt(
-                    tr!("This takes a few seconds."),
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
+                ui.label(muted_txt(&p, tr!("This takes a few seconds."), 12.0));
             }
             (Some(_), Some((why, unclear))) => {
                 let words = if *unclear {
@@ -819,7 +852,7 @@ fn steps(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut WorkshopState) {
                         "The collection is made, but its “About the collection” document was not written."
                     )
                 };
-                notice(ui, a, "warning", p.accent, words);
+                warning_notice(ui, a, words);
                 if !why.is_empty() {
                     crate::components::details_line(ui, &p, why);
                 }

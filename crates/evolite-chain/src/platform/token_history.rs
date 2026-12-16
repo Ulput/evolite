@@ -1,4 +1,4 @@
-//! Token history (FEAT-0019 T-1, АРХ-8): the `transfer` documents of the TokenHistory system
+//! Token history (АРХ-8): the `transfer` documents of the TokenHistory system
 //! contract for one identity and one token — to it (incoming) and from it (its own sends, which
 //! a restore brings back, R-19) — proved, 100 a page, in the order of `$createdAt`. Read only
 //! when asked (the token's layer in History, «Show earlier») or when a proved balance grew with
@@ -389,7 +389,7 @@ mod tests {
         assert_eq!((ids.len(), read.len()), (all.len(), all.len()));
     }
 
-    /// T-1.1 (AC-T10): page 2 goes on from page 1 with nothing lost and nothing twice — with
+    /// T-1.1: page 2 goes on from page 1 with nothing lost and nothing twice — with
     /// several documents of one millisecond across the pages' edge.
     #[test]
     fn page_two_goes_on_from_page_one() {

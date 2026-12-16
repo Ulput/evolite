@@ -1,4 +1,4 @@
-//! The network side of App Connect v2 ([`crate::app_connect_v2`], FEAT-0023 round 3): what
+//! The network side of App Connect v2 ([`crate::app_connect_v2`]): what
 //! Platform says about the contracts a request names, the protocol version, the identity's
 //! current key for a contract, the IdentityUpdates that add the granted keys or disable a
 //! session's, the `loginKeyResponse` in the AppConnect system contract, and the keys'
@@ -65,7 +65,7 @@ pub struct NewKey {
     pub secret: Zeroizing<[u8; SLOT]>,
 }
 
-/// BUG-323: which proved read of [`Chain::connect_facts`] failed, with the error: its text, then
+/// Which proved read of [`Chain::connect_facts`] failed, with the error: its text, then
 /// its `{:?}` form (the kind for the journal is taken from that, never the text).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FactsError {
@@ -96,7 +96,7 @@ impl Chain {
     }
 
     /// What Platform says (proved) about every contract and group `request` names. A failed read
-    /// says which it was (BUG-323).
+    /// says which it was.
     pub async fn connect_facts(&self, request: &Request) -> Result<Facts, FactsError> {
         let sdk = self.sdk().await.map_err(FactsError::Sdk)?;
         let mut facts = Facts::default();
@@ -175,7 +175,7 @@ impl Chain {
             .and_then(|by_purpose| by_purpose.get(&wanted).cloned().flatten()))
     }
 
-    /// The one IdentityUpdate sender of App Connect v2 and the keys screen (FEAT-0020 АРХ-5):
+    /// The one IdentityUpdate sender of App Connect v2 and the keys screen:
     /// adds `add` and disables `disable` on the identity, MASTER-signed, at most
     /// [`KEYS_PER_UPDATE`] new keys an update (the disabling goes with the first), then reads
     /// the identity again. The caller checks that every new key is there before it answers.
@@ -226,7 +226,7 @@ impl Chain {
         let (key, signer) = who
             .signer(Purpose::AUTHENTICATION, SecurityLevel::HIGH)
             .ok_or(tr!("The identity has no HIGH key from your phrase: there is nothing to sign the answer to the app with"))?;
-        // PV15 decision 1: that key and only it ([`OneKey`]): never one App Connect added.
+        // That key and only it ([`OneKey`]): never one App Connect added.
         let only = crate::key_signer::OneKey::new(&signer, key.id());
         let document = wallet
             .identity()
@@ -252,7 +252,7 @@ impl Chain {
         document: [u8; 32],
         response: &Response,
     ) -> Result<(), String> {
-        // PV15 decision 1: its HIGH key and only it ([`OneKey`]).
+        // Its HIGH key and only it ([`OneKey`]).
         let (key, signer) = who
             .signer(Purpose::AUTHENTICATION, SecurityLevel::HIGH)
             .ok_or(tr!("The identity has no HIGH key from your phrase: there is nothing to sign the answer to the app with"))?;

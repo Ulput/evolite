@@ -1,4 +1,4 @@
-//! FEAT-0057 П8 on the demo core: the lock beside Settings and Ctrl+L (⌘L) lock the open wallet
+//! П8 on the demo core: the lock beside Settings and Ctrl+L (⌘L) lock the open wallet
 //! from anywhere, a text field too, and forget what was typed; with no wallet open they do
 //! nothing.
 
@@ -81,7 +81,7 @@ fn with_no_wallet_open_ctrl_l_does_nothing() {
     assert_eq!(kit.state().screen, before);
 }
 
-/// BUG-331 (the designer): in a rail with room for it (1024 × 900) the lock stands above
+/// (The designer): in a rail with room for it (1024 × 900) the lock stands above
 /// Settings, 36 × 36 each, 8 apart, in the rail's middle; Tab reaches the lock, then Settings.
 #[test]
 fn in_a_tall_rail_the_lock_stands_above_settings() {
@@ -115,8 +115,8 @@ fn in_a_tall_rail_the_lock_stands_above_settings() {
     }
 }
 
-/// BUG-331: in 800 × 600 the rail has no room for the lock — none there, the ten items with no
-/// fade (FEAT-0036 AC-T2) — and the wallet menu's «Lock · Ctrl+L» locks; Ctrl+L too.
+/// In 800 × 600 the rail has no room for the lock — none there, on testnet with eleven
+/// items the menu fades (AC-T2) — and the wallet menu's «Lock · Ctrl+L» locks; Ctrl+L too.
 #[test]
 fn in_a_low_rail_the_lock_is_in_the_wallet_menu() {
     let (_turn, mut kit) = demo_app("overview", "en");
@@ -128,18 +128,13 @@ fn in_a_low_rail_the_lock_is_in_the_wallet_menu() {
             .is_none(),
         "no lock in the rail"
     );
-    assert_eq!(
-        crate::screens::sidebar::menu_more_below(&kit.ctx),
-        Some(false),
-        "the ten items with no fade"
-    );
     kit.state_mut().wallet_menu = true;
     kit.run_steps(3);
     kit.get_by_role_and_label(Role::Button, "Lock").click();
     wait_for(&mut kit, "the unlock screen", locked);
 }
 
-/// BUG-331: in 800 × 600, with no lock in the rail, Ctrl+L locks.
+/// In 800 × 600, with no lock in the rail, Ctrl+L locks.
 #[test]
 fn in_a_low_rail_ctrl_l_locks() {
     let (_turn, mut kit) = demo_app("overview", "en");
@@ -149,7 +144,7 @@ fn in_a_low_rail_ctrl_l_locks() {
     wait_for(&mut kit, "the unlock screen", locked);
 }
 
-/// r2 (Should 1): in the wide menu Tab reaches the lock, then Settings — as they are read, as in
+/// (Should 1): in the wide menu Tab reaches the lock, then Settings — as they are read, as in
 /// the rail; in Arabic the same order, the frame mirrored.
 #[test]
 fn in_the_wide_menu_tab_reaches_the_lock_before_settings() {
@@ -170,7 +165,7 @@ fn in_the_wide_menu_tab_reaches_the_lock_before_settings() {
     }
 }
 
-/// BUG-331 r1 (Should): the rail's lock is there on the frame drawn first — no measure kept yet,
+/// (Should): the rail's lock is there on the frame drawn first — no measure kept yet,
 /// as at the start or after the unlock — not one frame later with the sync card jumping 44.
 /// Mutant: without the frame drawn again, the first frame has no lock (red).
 #[test]
@@ -190,7 +185,7 @@ fn the_rails_lock_is_there_on_the_first_frame() {
     assert_eq!(first, Some(at), "the lock in its place on the first frame");
 }
 
-/// BUG-366: a lock closes «Open "…"» and wipes the other wallet's password typed in it — it
+/// A lock closes «Open "…"» and wipes the other wallet's password typed in it — it
 /// stayed over the unlock screen, ready to open that wallet.
 #[test]
 fn a_lock_closes_the_switch_dialog_and_its_password() {
@@ -203,7 +198,7 @@ fn a_lock_closes_the_switch_dialog_and_its_password() {
         .and_then(|s| s.wallets.iter().find(|w| !w.open).map(|w| w.id.clone()))
         .expect("another wallet");
     let mut form = crate::screens::switch_wallet::SwitchForm::new(other);
-    form.password.push_str("typed");
+    form.password.expose_mut(|p| p.push_str("typed"));
     kit.state_mut().switching = Some(form);
     kit.run_steps(2);
     assert!(kit.state().switching.is_some(), "the dialog is open");
@@ -211,4 +206,32 @@ fn a_lock_closes_the_switch_dialog_and_its_password() {
     wait_for(&mut kit, "the unlock screen", locked);
     kit.run_steps(2);
     assert!(kit.state().switching.is_none(), "closed, its password gone");
+}
+
+/// Settings forgets through the one list the lock goes through —
+/// «Make the large-payment check weaker» (its password field) and «Change password» with what
+/// was typed close. Mutant: `large_weaker` not forgotten → red.
+#[test]
+fn a_lock_closes_the_settings_password_dialogs() {
+    let (_turn, mut kit) = demo_app("overview", "en");
+    kit.run_steps(3);
+    let change = crate::screens::settings::PasswordChange {
+        old: crate::secret::Secret::new("main-wallet-26".into()),
+        new: crate::secret::Secret::new("Another-wallet-27!".into()),
+        ..Default::default()
+    };
+    kit.state_mut().settings.change = Some(change);
+    kit.state_mut().settings.large_weaker = Some((None, Default::default()));
+    kit.state_mut().core.send(evolite_api::Command::Lock);
+    wait_for(&mut kit, "the unlock screen", locked);
+    kit.run_steps(2);
+    let settings = &kit.state().settings;
+    assert!(
+        settings.large_weaker.is_none(),
+        "the weaker-check dialog closed"
+    );
+    assert!(
+        settings.change.is_none(),
+        "the change-password dialog closed"
+    );
 }

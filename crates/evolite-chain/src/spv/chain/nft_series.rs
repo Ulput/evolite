@@ -1,4 +1,4 @@
-//! The chain's side of «Workshop» series (FEAT-0038 item 1): instances of a model read with
+//! The chain's side of «Workshop» series: instances of a model read with
 //! proof by the unique `byImageSerial` index, and the four writes a series makes — an
 //! instance, a price, a transfer (a gift, or to oneself: off sale), a delete — signed with the
 //! identity's HIGH key of this phrase. The series runs in the core.
@@ -13,6 +13,8 @@ use dpp::identity::identity_public_key::accessors::v0::IdentityPublicKeyGettersV
 use dpp::identity::signer::Signer;
 use dpp::identity::{KeyType, Purpose, SecurityLevel};
 use dpp::platform_value::Value;
+
+use crate::platform::workshop_read::NFT_READ_SETTINGS;
 
 /// The instances' document type in a collection by the profile.
 const NFT: &str = "nft";
@@ -29,9 +31,20 @@ fn instance(doc: &Document) -> Option<Instance> {
         id: doc.id(),
         serial,
         owner: doc.owner_id(),
-        // BUG-327 r1 Should 1: the one reading of `$price` (0 is not for sale, R-14).
+        // The one reading of `$price` (0 is not for sale, R-14).
         price: crate::platform::workshop_read::price_of(doc).map(|c| c.0),
     })
+}
+
+/// The documents of `query`, proved, at [`NFT_READ_SETTINGS`].
+async fn nft_documents(
+    sdk: &dash_sdk::Sdk,
+    query: DocumentQuery,
+) -> Result<dash_sdk::query_types::Documents, Box<dash_sdk::Error>> {
+    Document::fetch_many_with_metadata(sdk, query, Some(NFT_READ_SETTINGS))
+        .await
+        .map(|(documents, _)| documents)
+        .map_err(Box::new)
 }
 
 fn by_model(model: &Identifier) -> WhereClause {
@@ -43,16 +56,17 @@ fn by_model(model: &Identifier) -> WhereClause {
 }
 
 impl Chain {
-    /// The collection's contract, proved in this run: a write is checked against it. BUG-358:
-    /// timed apart from the documents' query — its version may be asked of the network.
+    /// The collection's contract, proved in this run: a write is checked against it.
+    /// Timed apart from the documents' query — its version may be asked of the network.
     async fn nft_contract(&self, contract: Identifier) -> Result<Arc<DataContract>, String> {
-        crate::spv::turn::timed("nft_contract", self.fresh_proved(contract))
+        let fresh = self.fresh_for_nfts(contract, std::time::Duration::ZERO, true);
+        crate::spv::turn::timed("nft_contract", fresh)
             .await
             .map(|c| c.contract)
     }
 
     /// The highest serial of `model` the network holds, proved: one request by `byImageSerial`
-    /// descending (FEAT-0038 R-6). `None`: none.
+    /// descending. `None`: none.
     pub async fn nft_max_serial(
         &self,
         contract: Identifier,
@@ -98,8 +112,8 @@ impl Chain {
                 ascending: !descending,
             })
             .with_limit(limit.min(PAGE));
-        // BUG-358: the query alone, its contract read before.
-        let found = crate::spv::turn::timed("nft_page_query", Document::fetch_many(&sdk, query))
+        // The query alone, its contract read before.
+        let found = crate::spv::turn::timed("nft_page_query", nft_documents(&sdk, query))
             .await
             .map_err(|e| e.to_string())?;
         let mut page: Vec<Instance> = found.values().flatten().filter_map(instance).collect();
@@ -133,7 +147,7 @@ impl Chain {
             }),
         }
         .with_limit(1);
-        let found = Document::fetch_many(&sdk, query)
+        let found = nft_documents(&sdk, query)
             .await
             .map_err(|e| e.to_string())?;
         Ok(found.values().flatten().find_map(instance))
@@ -152,7 +166,7 @@ impl Chain {
             .map_err(|e| e.to_string())?
             .with_document_id(&model)
             .with_limit(1);
-        let found = crate::spv::turn::timed("nft_supply_query", Document::fetch_many(&sdk, query))
+        let found = crate::spv::turn::timed("nft_supply_query", nft_documents(&sdk, query))
             .await
             .map_err(|e| e.to_string())?;
         Ok(found.values().flatten().find_map(|d| {
@@ -163,7 +177,7 @@ impl Chain {
     }
 
     /// Whether this phrase signs for `owner` in the «Workshop»: an AUTHENTICATION · CRITICAL
-    /// key (FEAT-0038 R-1, R-18) and a HIGH one for the instances' writes, both of this wallet.
+    /// key and a HIGH one for the instances' writes, both of this wallet.
     pub async fn nft_keys_ready(
         wallet: &PlatformWallet,
         keys: &key_wallet::Wallet,
@@ -185,7 +199,7 @@ impl Chain {
     }
 
     /// The signer of `owner` and its HIGH key of this phrase (the instances' writes: their type
-    /// asks HIGH): each write signs with that key alone ([`OneKey`], PV15 decision 1); none —
+    /// asks HIGH): each write signs with that key alone ([`OneKey`]); none —
     /// said in words before anything is signed.
     async fn nft_signer(
         wallet: &PlatformWallet,
@@ -246,7 +260,7 @@ impl Chain {
             .map_err(|e| e.to_string())
     }
 
-    /// The room a model's picture has in its write (FEAT-0038 R-21): measured at the network's
+    /// The room a model's picture has in its write: measured at the network's
     /// version for this name, description and supply. Before a proved answer the version is
     /// not known: an error, never a guess.
     pub async fn nft_picture_room(
@@ -268,7 +282,7 @@ impl Chain {
     /// Writes the collection's «About the collection» document (`collectionInfo`, W2): the
     /// contract `main` it belongs to. Right after the collection's own registration, which kept
     /// the contract in the cache and the provider: it is not read again (a node a block behind
-    /// would say «no such contract» — r1 Should 1). Never repeated by the core.
+    /// would say «no such contract» —). Never repeated by the core.
     pub async fn nft_collection_info(
         &self,
         wallet: &PlatformWallet,
@@ -326,7 +340,7 @@ impl Chain {
         price: u64,
     ) -> Result<(), String> {
         if price == 0 {
-            // FEAT-0038 R-9 and the probe: a price of 0 stays as `$price: 0`, and a purchase
+            // The probe: a price of 0 stays as `$price: 0`, and a purchase
             // at it fails in Drive. Never sent.
             return Err("a price of 0 is not a price".into());
         }
@@ -364,7 +378,7 @@ impl Chain {
             .map_err(|e| e.to_string())
     }
 
-    /// Deletes instance `doc` for good (R-20).
+    /// Deletes instance `doc` for good.
     pub async fn nft_delete(
         &self,
         wallet: &PlatformWallet,
@@ -401,8 +415,8 @@ mod price_tests {
         })
     }
 
-    /// BUG-327 r1 Should 1: a series reads a copy's `$price` as the Workshop's pages do — in
-    /// credits, and 0 is not for sale (R-14) — so «Take off» does not count one at 0 as listed.
+    /// A series reads a copy's `$price` as the Workshop's pages do — in
+    /// credits, and 0 is not for sale — so «Take off» does not count one at 0 as listed.
     #[test]
     fn a_series_reads_the_price_as_the_pages_do() {
         let listed = instance(&doc(100_000_000)).expect("a copy");

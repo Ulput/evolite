@@ -1,4 +1,4 @@
-//! SEC-4 (phrase review Ф7): a crash of the wallet leaves no memory dump behind. With a wallet
+//! (Phrase review Ф7): a crash of the wallet leaves no memory dump behind. With a wallet
 //! open, the process holds the phrase and keys; Windows Error Reporting would write a dump of
 //! it (and, with the person's consent, send it to Microsoft). The panic itself is written to
 //! our journal through `scrub` already.
@@ -37,7 +37,7 @@ pub fn keep_out() -> bool {
 
 /// Takes `exe` off Windows Error Reporting's exclusions again (this user's); true when it is
 /// off or was never on. The tests' own binaries use it; the uninstaller has its own copy
-/// (`setup::system`), being another program.
+/// (`evolite-setup`'s `system`), being another program.
 #[cfg(all(test, windows))]
 fn let_in(exe: &std::path::Path) -> bool {
     use std::os::windows::ffi::OsStrExt;

@@ -1,4 +1,4 @@
-//! What the shown identity may do with a token it manages (FEAT-0019 T-3.1, AC-T13, R-15): each
+//! What the shown identity may do with a token it manages: each
 //! issuer action's rule asked with dpp's own `allowed_for_action_taker`, as Platform asks it. An
 //! action the identity completes alone gets its button; one it only takes part in through a
 //! group is said as «needs the group's signatures: k of n» (groups are shown only, T-3.9); one
@@ -150,7 +150,7 @@ mod tests {
         })
     }
 
-    /// AC-T13: the owner, a named identity, a group alone or not, and nobody, on sets of
+    /// The owner, a named identity, a group alone or not, and nobody, on sets of
     /// `AuthorizedActionTakers`.
     #[test]
     fn a_rule_gives_a_button_a_group_line_or_nothing() {

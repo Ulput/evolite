@@ -5,7 +5,7 @@
 //! binds the ciphertext to the network, wallet ID and birth height, so a file edited by hand
 //! fails to open instead of syncing the wrong wallet. Changing any of this needs a new version.
 //!
-//! Format `evolite/vault/v2` (FEAT-0041 R-15): the same, but what is encrypted is the phrase
+//! Format `evolite/vault/v2`: the same, but what is encrypted is the phrase
 //! **and its BIP-39 passphrase** (empty: none), with their lengths, padded with zeros to
 //! [`CONTENT`] bytes — every v2 file is as long as any other, so neither the format nor the
 //! length tells that a wallet has a passphrase. Every wallet this build writes is v2; a v1 file
@@ -24,14 +24,14 @@ use argon2::{Algorithm, Argon2, Params, Version};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-/// The format of the files written before FEAT-0041: read, never written.
+/// The format of the files written before the BIP-39 passphrase: read, never written.
 const FORMAT_V1: &str = "evolite/vault/v1";
 const FORMAT: &str = "evolite/vault/v2";
 
 /// The most bytes a phrase takes: 24 words of the longest word lists (Japanese, 3 bytes a
 /// character) with their separators.
 pub const PHRASE_BYTES: usize = 1024;
-/// The most bytes a BIP-39 passphrase takes after NFKD (FEAT-0041 R-10).
+/// The most bytes a BIP-39 passphrase takes after NFKD.
 pub const PASSPHRASE_BYTES: usize = 256;
 /// What v2 encrypts, always this long: a version byte, the two lengths (2 bytes each, little
 /// endian), the phrase, the passphrase, zeros. 1 024 + 256 + 5 = 1 285 fit, the rest is room.
@@ -121,7 +121,7 @@ pub enum VaultError {
     Unsupported,
     Corrupt,
     /// The phrase or the passphrase is longer than v2 holds: refused before anything is
-    /// written, never cut (FEAT-0041 R-10).
+    /// written, never cut.
     TooLong,
     Io(String),
 }
@@ -448,7 +448,7 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// A file as the builds before FEAT-0041 wrote it: the phrase alone, format v1.
+    /// A file as the builds before the BIP-39 passphrase wrote it: the phrase alone, format v1.
     fn seal_v1(phrase: &str, password: &str) -> VaultFile {
         let salt: [u8; 16] = random();
         let nonce: [u8; 12] = random();
@@ -489,7 +489,7 @@ mod tests {
         assert_eq!(open(&relabelled, "pw"), Err(VaultError::WrongPassword));
     }
 
-    /// AC-T-P1: a build before FEAT-0041 knew only v1 and answered any other format
+    /// A build before the BIP-39 passphrase knew only v1 and answered any other format
     /// «unsupported» (`format != "evolite/vault/v1"`), leaving the file as it was.
     #[test]
     fn an_older_build_refuses_v2_and_leaves_the_file() {
@@ -511,7 +511,7 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    /// FEAT-0041: the passphrase is sealed with the phrase and comes back as it was.
+    /// The passphrase is sealed with the phrase and comes back as it was.
     #[test]
     fn the_passphrase_comes_back() {
         for passphrase in ["", "TREZOR", " abc", "пароль", "㍿😀"] {
@@ -547,7 +547,7 @@ mod tests {
         assert!(!text.to_lowercase().contains("passphrase"));
     }
 
-    /// R-10: a passphrase over 256 bytes is refused before anything is written, not cut; so is
+    /// A passphrase over 256 bytes is refused before anything is written, not cut; so is
     /// a phrase over its room.
     #[test]
     fn too_long_is_refused_not_cut() {

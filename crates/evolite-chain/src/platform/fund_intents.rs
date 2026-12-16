@@ -1,11 +1,11 @@
-//! Where each funding of the Platform address was signed to go (BUG-171): `txid → address`,
+//! Where each funding of the Platform address was signed to go: `txid → address`,
 //! written once the lock is built, read by «Continue» so that it credits the address the review
 //! showed. The shown address is the next unused one, and it moves when the last one receives
 //! something: «Continue» after a restart took the one shown then, not the one signed for. After a
 //! restore from the phrase there is no record: «Continue» goes to the address shown now, and its
 //! dialog says which.
 //!
-//! A record outlives its lock (BUG-173, the architect): it also names the funding's line in the
+//! A record outlives its lock (the architect): it also names the funding's line in the
 //! history from the first frame of a start, before platform-wallet's store is read. It is marked
 //! taken when its lock is no longer open, and goes 90 days after that; at most 200 are kept, the
 //! oldest go first. Only the wallet's own addresses and txids that are on chain anyway — never in
@@ -43,7 +43,7 @@ struct File {
     /// By the lock's txid.
     #[serde(default)]
     records: BTreeMap<String, Record>,
-    /// BUG-171's first form, `txid → address`: read, written as `records`.
+    /// the first form, `txid → address`: read, written as `records`.
     #[serde(default, skip_serializing)]
     intents: BTreeMap<String, String>,
 }
@@ -118,7 +118,7 @@ impl FundIntents {
     }
 
     /// Whether `txid` is a funding of the Platform address recorded here, taken or not
-    /// (BUG-173: its line is named so from the first frame).
+    /// (its line is named so from the first frame).
     pub fn is_funding(&self, txid: &str) -> bool {
         self.with(|state| matches!(state, State::Read(records) if records.contains_key(txid)))
     }
@@ -189,7 +189,7 @@ mod tests {
         dir.join("fund-intents.json")
     }
 
-    /// BUG-171 AC-T1, BUG-173: recorded when the lock is built, read back — also by a new run;
+    /// Recorded when the lock is built, read back — also by a new run;
     /// once the lock is no longer open the record stays, taken, and still names the funding.
     #[test]
     fn a_record_outlives_its_lock() {
@@ -207,7 +207,7 @@ mod tests {
         assert!(!third.is_funding("cc"));
     }
 
-    /// BUG-173 (the architect): 90 days after its lock was taken a record goes; beyond 200 the
+    /// 90 days after its lock was taken a record goes; beyond 200 the
     /// oldest go, taken ones first.
     #[test]
     fn records_are_kept_90_days_and_200_at_most() {
@@ -238,7 +238,7 @@ mod tests {
         assert!(!records.contains_key("002"), "then the oldest open");
     }
 
-    /// BUG-171's first form, `txid → address`, reads as records.
+    /// the first form, `txid → address`, reads as records.
     #[test]
     fn the_first_form_still_reads() {
         let path = folder("first");
@@ -247,7 +247,7 @@ mod tests {
         assert_eq!(intents.address("aa").as_deref(), Some("tdash1kr95"));
     }
 
-    /// BUG-171 AC-T1: a file that cannot be read is not written over, and gives no address.
+    /// A file that cannot be read is not written over, and gives no address.
     #[test]
     fn a_broken_file_is_left_alone() {
         let path = folder("broken");

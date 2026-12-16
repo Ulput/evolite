@@ -1,4 +1,4 @@
-//! The registration's order and refusals on a network that is not one (FEAT-0038 module V1).
+//! The registration's order and refusals on a network that is not one.
 
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
@@ -161,7 +161,7 @@ fn a_registration_is_built_at_the_networks_protocol_and_kept() {
     );
 }
 
-/// AC-T-W6: no CRITICAL key of this wallet — refused before anything is read or sent.
+/// No CRITICAL key of this wallet — refused before anything is read or sent.
 #[test]
 fn no_key_is_refused_before_anything() {
     let mut net = Fake::new(&[ENOUGH], Write::Answers);
@@ -218,9 +218,9 @@ fn a_lost_answer_finds_the_contract_without_a_second_write() {
     assert_eq!(*net.kept.borrow(), [id]);
 }
 
-/// An error and nothing found right after: not «nothing registered» but «not seen» (r1
-/// Must 1, BUG-243) — with the nonce, for the core to keep and read again later; nothing kept
-/// yet. (The mutant «None → Failed» fails here.)
+/// An error and nothing found right after: not «nothing registered» but «not seen» — with the
+/// nonce, for the core to keep and read again later; nothing kept yet. (The mutant «None → Failed»
+/// fails here.)
 #[test]
 fn an_error_not_found_after_is_not_seen_rather_than_failed() {
     let net = Fake::new(&[ENOUGH], Write::Refused);

@@ -1,4 +1,4 @@
-//! FEAT-0038 item 2 and FEAT-0031 stage 1: what the Workshop reads. Asked with
+//! What the Workshop reads. Asked with
 //! [`crate::Command::ReadWorkshop`], answered with [`crate::Event::Workshop`]. Only reads,
 //! proved; nothing here spends. Collections and models pass as base58 ids (the series side,
 //! `crate::series`, takes them so).
@@ -11,17 +11,17 @@ pub enum WorkshopAsk {
     /// The shown identity's own collections: the contracts it owns that fit the NFT profile,
     /// with their models.
     Collections,
-    /// A model's numbers (R-14, AC-A14): how many one holds, for sale, sold. Also «Обновить».
+    /// A model's numbers: how many one holds, for sale, sold. Also «Обновить».
     Counts { contract: String, model: String },
     /// One's instances of a model, page by page in `$id` order (the architect's Q1), or only
-    /// those for sale: at most 5 network pages per ask (AC-T-M5); `after`: «Показать ещё».
+    /// those for sale: at most 5 network pages per ask; `after`: «Показать ещё».
     Instances {
         contract: String,
         model: String,
         for_sale: bool,
         after: Option<String>,
     },
-    /// What the identity sold since the last read (AC-T-W4); the core keeps where it stands.
+    /// What the identity sold since the last read; the core keeps where it stands.
     Sales,
     /// W7 «Given»: how many copies of a model the identity gave away, and the last gift
     /// (the architect, 2026-11-22: DocumentHistory's transfers from it, not to itself).
@@ -52,7 +52,7 @@ pub struct Given {
     pub this_computer_only: bool,
 }
 
-/// BUG-271 r1 (TEAM.md §8d-2): where the search for the shown identity's own collections on
+/// Where the search for the shown identity's own collections on
 /// the network stands — said on the Workshop while it is not done.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OwnSearch {
@@ -73,13 +73,13 @@ pub struct Collection {
     pub description: String,
     /// Anyone may make its instances; else the owner only.
     pub open: bool,
-    /// What it lacks, named on its screen (AC-T-C2).
+    /// What it lacks, named on its screen.
     pub limits: Vec<Limit>,
     pub models: Vec<Model>,
     pub checked_at: Timestamp,
 }
 
-/// A fitting contract's lack (AC-T-C2).
+/// A fitting contract's lack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Limit {
     /// «Отправитель неизвестен», no «Вернуть».
@@ -106,7 +106,7 @@ pub struct Model {
     pub supply: u32,
 }
 
-/// A model's numbers (R-14). `None`: not read (yet, or the read failed): «—».
+/// A model's numbers. `None`: not read (yet, or the read failed): «—».
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelCounts {
     pub contract: String,
@@ -118,10 +118,10 @@ pub struct ModelCounts {
     /// as `for_sale`.
     pub prices: Vec<(Duffs, u32)>,
     pub sold: Option<u32>,
-    /// BUG-276: what those `sold` sales brought, from the same sales (their prices); `None`
+    /// What those `sold` sales brought, from the same sales (their prices); `None`
     /// with `sold`.
     pub sold_for: Option<Duffs>,
-    /// The highest number issued, by anyone's copy (W4 «выпущено {m} из {n}», FEAT-0038 R-6);
+    /// The highest number issued, by anyone's copy (W4 «выпущено {m} из {n}»);
     /// `Some(0)`: none yet; `None`: not read.
     pub issued: Option<u32>,
     /// «проверено {время}».
@@ -162,7 +162,7 @@ pub struct Instance {
     pub price: Option<Duffs>,
 }
 
-/// BUG-321: an NFT given to the identity, from DocumentHistory's `transfer` to it — its line
+/// An NFT given to the identity, from DocumentHistory's `transfer` to it — its line
 /// «Получено «{model}» № {n} · от @{name}», keyed by `transfer`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReceivedNft {
@@ -177,7 +177,7 @@ pub struct ReceivedNft {
 }
 
 /// A sale, from DocumentHistory's `purchase`: a History line «Продан «{model}» № {n} ·
-/// @{name}», keyed by `purchase` (AC-T-W4); the amount is `price`.
+/// @{name}», keyed by `purchase`; the amount is `price`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sale {
     pub purchase: String,

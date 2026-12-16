@@ -1,7 +1,7 @@
 //! The one place evolite starts its own executable again: after a resync or for a new Core node
 //! (`app::start_again`), and the network switch (`app::network`). In tests nothing starts: a test
 //! binary started again runs the suite once more, outside the harness and beside the person's
-//! windows — during batch 69's check (2026-11-22) a demo evolite window came up over QA's. The
+//! windows — during 's check (2026-11-22) a demo evolite window came up over QA's. The
 //! start is kept for [`started`] instead, and `no_test_starts_its_own_executable` holds every
 //! other file to this one.
 
@@ -53,7 +53,7 @@ mod tests {
         );
     }
 
-    /// The guard (2026-11-22, a demo window over QA's during a check; the architect's r1 Should):
+    /// The guard (2026-11-22, a demo window over QA's during a check; the architect's Should):
     /// no source of the app starts a program — its own executable (`current_exe()`), another
     /// one (`Command::new`) or the Windows shell's «execute» — but in the places named here, each
     /// with its reason. A new one fails here: start through [`super::start`], or keep it out of
@@ -98,7 +98,7 @@ mod tests {
                 "macOS's `sw_vers` for the version line: no window",
             ),
             (
-                "i18n/mod.rs",
+                "kit/i18n/mod.rs",
                 "Command::new",
                 "macOS's `defaults` for the system language: no window",
             ),
@@ -134,28 +134,46 @@ mod tests {
             ("shell execute", ["Shell", "Execute"].concat()),
         ];
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        // The installer is its own crate since 2026-12-02 (tech/ui-structure): its sources are
+        // read too, named `setup/…` as before.
+        let setup = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../evolite-setup/src");
+        // The UI kit is its own crate too: its sources are named `kit/…`.
+        let kit = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../evolite-ui-kit/src");
+        let file_of = |f: &str| {
+            if let Some(rest) = f.strip_prefix("setup/") {
+                setup.join(rest)
+            } else if let Some(rest) = f.strip_prefix("kit/") {
+                kit.join(rest)
+            } else {
+                src.join(f)
+            }
+        };
         let mut found = Vec::new();
-        let mut dirs = vec![src.clone()];
-        while let Some(dir) = dirs.pop() {
-            for entry in std::fs::read_dir(&dir).expect("a source folder").flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    dirs.push(path);
-                    continue;
-                }
-                if path.extension().is_none_or(|e| e != "rs") {
-                    continue;
-                }
-                let rel = path
-                    .strip_prefix(&src)
-                    .unwrap()
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                let text = std::fs::read_to_string(&path).expect("a source file");
-                for (name, needle) in &needles {
-                    let named = NAMED.iter().any(|(f, n, _)| *f == rel && n == name);
-                    if text.contains(needle.as_str()) && !named {
-                        found.push(format!("{rel}: {name}"));
+        for (root, prefix) in [(&src, ""), (&setup, "setup/"), (&kit, "kit/")] {
+            let mut dirs = vec![root.clone()];
+            while let Some(dir) = dirs.pop() {
+                for entry in std::fs::read_dir(&dir).expect("a source folder").flatten() {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        dirs.push(path);
+                        continue;
+                    }
+                    if path.extension().is_none_or(|e| e != "rs") {
+                        continue;
+                    }
+                    let rel = format!(
+                        "{prefix}{}",
+                        path.strip_prefix(root)
+                            .unwrap()
+                            .to_string_lossy()
+                            .replace('\\', "/")
+                    );
+                    let text = std::fs::read_to_string(&path).expect("a source file");
+                    for (name, needle) in &needles {
+                        let named = NAMED.iter().any(|(f, n, _)| *f == rel && n == name);
+                        if text.contains(needle.as_str()) && !named {
+                            found.push(format!("{rel}: {name}"));
+                        }
                     }
                 }
             }
@@ -164,7 +182,7 @@ mod tests {
         let gone: Vec<String> = NAMED
             .iter()
             .filter(|(f, n, _)| {
-                let text = std::fs::read_to_string(src.join(f)).unwrap_or_default();
+                let text = std::fs::read_to_string(file_of(f)).unwrap_or_default();
                 let needle = &needles.iter().find(|(name, _)| name == n).unwrap().1;
                 !text.contains(needle.as_str())
             })

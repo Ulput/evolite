@@ -1,10 +1,10 @@
 //! The wrong-password count of each wallet of this computer, kept in the wallet's folder
-//! (`unlock-attempts.json`, FEAT-0002 AC-T1): `{"failures": n, "waitUntil": unix-seconds|null}`.
+//! (`unlock-attempts.json`): `{"failures": n, "waitUntil": unix-seconds|null}`.
 //! Not a secret; it goes with the folder when the wallet is deleted. A missing file is no
 //! count; a damaged one too (one line in the journal) — whoever can edit it can take the vault
 //! itself, so failing open costs nothing (Q-T2).
 //!
-//! Every password of the wallet counts here as one (FEAT-0004, R-31): the unlock, «Open …»,
+//! Every password of the wallet counts here as one: the unlock, «Open …»,
 //! the phrase and a key shown, the password changed, a deletion, a setting weakened and every
 //! spend that asks it (`spend_gate`) — through [`Attempts::begin`] / [`Attempts::record`]. Only a
 //! spend that asks no password (the setting off) touches no count.
@@ -51,7 +51,7 @@ impl Attempts {
     }
 
     /// When the pause of wallet `id` ends, if one lasts at `now`. An end cut down by a clock set
-    /// back is written to the file at once (R-31 item 4), so after a restart it is not longer.
+    /// back is written to the file at once, so after a restart it is not longer.
     pub fn check(&mut self, id: &str, now: u64) -> Option<u64> {
         let kept = self.ledger.get(id);
         let until = self.ledger.until(id, now, Instant::now());
@@ -66,7 +66,7 @@ impl Attempts {
     ///
     /// If that write fails, the try is counted in memory only and the check goes on: a fail-open
     /// on purpose. A process killed during Argon2 then loses that one try, but whoever can make
-    /// the folder unwritable can take the vault in it anyway (Q-T2; review r1, should 1).
+    /// the folder unwritable can take the vault in it anyway (Q-T2; review).
     pub fn begin(&mut self, id: &str, now: u64) -> Result<Tries, u64> {
         let kept = self.ledger.get(id);
         match self.ledger.begin(id, now, Instant::now()) {
@@ -163,7 +163,7 @@ mod tests {
         for _ in 0..4 {
             fail(&mut a, "w1", NOW);
         }
-        // The 5th: counted on the disk before the password is checked (AC-T2).
+        // The 5th: counted on the disk before the password is checked.
         let before = a.begin("w1", NOW).unwrap();
         let mut again = Attempts::read(&root, ["w1"]);
         assert_eq!(again.failures("w1"), 5);
@@ -203,7 +203,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// Review r1, must 1: the clock set back a day in a 5-minute pause. The end cut to one step
+    /// The clock set back a day in a 5-minute pause. The end cut to one step
     /// is written to the file, so a restart one step (and a second) later finds no pause.
     #[test]
     fn a_pause_cut_by_a_clock_set_back_stays_cut_after_a_restart() {

@@ -1,6 +1,6 @@
-//! FEAT-0044: what a check of a signed message says (dash-qt's format).
+//! What a check of a signed message says (dash-qt's format).
 
-/// R-3: the check's answer.
+/// The check's answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verified {
     /// «The signature is valid: the message was signed with this address's key».
@@ -11,7 +11,7 @@ pub enum Verified {
     NotASignature,
 }
 
-/// R-12: why an address cannot be checked against.
+/// Why an address cannot be checked against.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VerifyError {
     /// Not an address at all.

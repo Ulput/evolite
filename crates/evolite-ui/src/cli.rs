@@ -2,9 +2,14 @@
 //! `dev-tools` feature also which core and which screen to open (screenshots and checks) and a
 //! screenshot to save; without it those flags are not read at all.
 
+#[cfg(any(qa_login, all(test, feature = "dev-tools", feature = "real")))]
+pub(crate) mod qa_login;
+
 use crate::screens::Screen;
 #[cfg(feature = "dev-tools")]
-use crate::screens::onboarding::{Flow, Onboarding, Step};
+use crate::screens::onboarding::Onboarding;
+#[cfg(all(feature = "real", feature = "dev-tools"))]
+use evolite_api::TrainingReply;
 use std::path::PathBuf;
 
 #[derive(Clone)]
@@ -12,6 +17,8 @@ pub enum CoreChoice {
     /// The Figma example wallet with a staged sync: screenshots and the demo.
     #[cfg(demo_core)]
     Mock,
+    #[cfg(all(feature = "real", feature = "dev-tools"))]
+    CreditDemo { dir: PathBuf, reply: TrainingReply },
     /// dash-spv on testnet, files under this directory.
     Real(PathBuf),
 }
@@ -43,6 +50,8 @@ pub fn cache_for(core: &CoreChoice) -> PathBuf {
     match core {
         #[cfg(demo_core)]
         CoreChoice::Mock => cache_dir().join("demo"),
+        #[cfg(all(feature = "real", feature = "dev-tools"))]
+        CoreChoice::CreditDemo { dir, .. } => dir.join("credit-demo-cache"),
         CoreChoice::Real(dir) => {
             let dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.clone());
             let hash = Sha256::digest(dir.to_string_lossy().as_bytes());
@@ -57,11 +66,13 @@ pub fn logs_for(core: &CoreChoice) -> PathBuf {
     match core {
         #[cfg(demo_core)]
         CoreChoice::Mock => cache_dir().join("demo").join("logs"),
+        #[cfg(all(feature = "real", feature = "dev-tools"))]
+        CoreChoice::CreditDemo { dir, .. } => dir.join("credit-demo-logs"),
         CoreChoice::Real(dir) => dir.join("logs"),
     }
 }
 
-/// A network's own data folder beside the other's, in the OS's per-user data folder (FEAT-0037: the
+/// A network's own data folder beside the other's, in the OS's per-user data folder (: the
 /// switch's target).
 pub(crate) fn network_dir(network: evolite_api::Network) -> PathBuf {
     data_dir(None, network)
@@ -102,15 +113,17 @@ pub(crate) fn base_dir() -> PathBuf {
 /// What the app starts with.
 pub struct Launch {
     pub core: CoreChoice,
+    #[cfg(any(qa_login, all(test, feature = "dev-tools", feature = "real")))]
+    pub qa_password: Option<evolite_api::Password>,
     pub screen: Screen,
     pub dark: bool,
     /// `--lang <code>`: the interface language for this run (screenshots in every language).
     pub lang: Option<crate::i18n::Lang>,
-    /// `--network`, else the last network chosen, else testnet (FEAT-0037, AC-T6а).
+    /// `--network`, else the last network chosen, else testnet (AC-T6а).
     pub network: evolite_api::Network,
-    /// The app's common folder: the last network and the app's settings (FEAT-0037).
+    /// The app's common folder: the last network and the app's settings.
     pub app_dir: PathBuf,
-    /// Started by a switch of network (FEAT-0037): a held folder is said as that network open
+    /// Started by a switch of network: a held folder is said as that network open
     /// in another window.
     pub switched: bool,
     /// The old window's place and size, `x, y, w, h` in points, after a switch (AC-T6ж).
@@ -124,6 +137,7 @@ pub struct Launch {
 #[cfg(feature = "dev-tools")]
 #[derive(Default)]
 pub struct DevLaunch {
+    pub open: Option<crate::presets::Open>,
     /// `--screen`'s value: some screens open in a state from Figma (a dialog, a filled form).
     pub preset: Option<String>,
     /// Onboarding steps open filled in as in Figma.
@@ -142,19 +156,136 @@ pub struct DevLaunch {
     /// `--window 1280x800 --zoom 2` a screenshot of 2560 × 1600 pixels (marketing shots).
     pub zoom: Option<f32>,
     /// `--stop-after <step>`: the real core ends the process after that step of an operation,
-    /// for QA to continue it every time (BUG-160). `main` knows the steps.
+    /// for QA to continue it every time. `main` knows the steps.
     pub stop_after: Option<String>,
 }
 
 #[cfg(feature = "dev-tools")]
 impl DevLaunch {
     /// Opened with `--screen <name>` (or `--open <name>`).
+    /// Only demo launches supply wallet data to a core.
+    pub fn scenario(&self) -> Option<evolite_core::scenario::Scenario> {
+        if self.real_shot {
+            return None;
+        }
+        self.preset
+            .as_deref()
+            .and_then(crate::presets::named)
+            .and_then(|preset| preset.data)
+    }
+
+    pub fn opens(&self, view: crate::presets::Open) -> bool {
+        self.open == Some(view)
+    }
+
     pub fn preset(&self, name: &str) -> bool {
         self.preset.as_deref() == Some(name)
     }
 }
 
+/// The `--screen` presets that need the in-process training core. Kept here, not in
+/// `presets`, because a build without `dev-tools` has no preset table and must refuse them
+/// too; a dev-tools test keeps the list equal to the presets that carry a training reply.
+const TRAINING_SCREENS: [&str; 6] = [
+    "send-core-unknown",
+    "send-credits",
+    "send-credits-invalid",
+    "send-credits-unknown",
+    "send-many",
+    "send-many-unknown",
+];
+
+/// The `--screen` value when it names a screen of the training core. The builds that have the
+/// training core read the screen from the preset table instead.
+#[cfg(not(all(feature = "real", feature = "dev-tools")))]
+fn training_screen(args: &[String]) -> Option<&str> {
+    args.windows(2)
+        .find(|pair| pair[0] == "--screen")
+        .map(|pair| pair[1].as_str())
+        .filter(|name| TRAINING_SCREENS.contains(name))
+}
+
 impl Launch {
+    /// Validate the offline demo before opening any wallet or starting diagnostics.
+    pub fn checked(args: &[String]) -> Result<Self, &'static str> {
+        if args
+            .iter()
+            .any(|arg| arg == "--qa-login" || arg.starts_with("--qa-login="))
+        {
+            #[cfg(qa_login)]
+            return qa_login::checked(args, &base_dir(), std::io::stdin());
+            #[cfg(not(qa_login))]
+            return Err("QA login requires a QA build.");
+        }
+        if !args.iter().any(|arg| arg == "--credit-demo") {
+            // The six training screens are answered by the in-process peer of a
+            // real + dev-tools build. Every other build would ignore `--screen` and open
+            // an ordinary wallet under a training flag, so it is refused here, before any
+            // profile folder is chosen.
+            #[cfg(not(all(feature = "real", feature = "dev-tools")))]
+            if training_screen(args).is_some() {
+                return Err("The offline training wallet requires a real + dev-tools build.");
+            }
+            // In a real build without dev-tools `--demo` is not read at all: without this
+            // refusal it opens the ordinary wallet.
+            #[cfg(all(feature = "real", not(feature = "dev-tools")))]
+            if args.iter().any(|arg| arg == "--demo") {
+                return Err("The demo wallet requires a dev-tools build.");
+            }
+            let launch = Self::from_args(args);
+            #[cfg(all(feature = "real", feature = "dev-tools"))]
+            if matches!(launch.core, CoreChoice::CreditDemo { .. })
+                && args
+                    .windows(2)
+                    .any(|pair| pair[0] == "--network" && pair[1] != "testnet")
+            {
+                return Err("The offline demo wallet requires testnet.");
+            }
+            return Ok(launch);
+        }
+        #[cfg(not(all(feature = "real", feature = "dev-tools")))]
+        return Err("The credit demo requires a real + dev-tools build.");
+        #[cfg(all(feature = "real", feature = "dev-tools"))]
+        {
+            let value = |name| {
+                let mut matches = args.iter().enumerate().filter(|(_, s)| *s == name);
+                let (index, _) = matches.next()?;
+                let val = args.get(index + 1)?;
+                (matches.next().is_none() && !val.is_empty() && !val.starts_with("--"))
+                    .then_some(val.as_str())
+            };
+            let reply = match value("--credit-demo") {
+                Some("confirmed") => TrainingReply::Delivered,
+                Some("unknown") => TrainingReply::Lost,
+                _ => return Err("Use --credit-demo confirmed or --credit-demo unknown."),
+            };
+            let dir = value("--data-dir").ok_or("The credit demo requires --data-dir.")?;
+            if value("--network") != Some("testnet")
+                || args.iter().any(|s| {
+                    matches!(
+                        s.as_str(),
+                        "--demo" | "--open" | "--screen" | "--stop-after"
+                    )
+                })
+            {
+                return Err("Use --network testnet and no other wallet mode with the credit demo.");
+            }
+            let mut launch = Self::from_args_with(args, |_| None);
+            launch.core = CoreChoice::CreditDemo {
+                dir: dir.into(),
+                reply,
+            };
+            launch.screen = Screen::Send;
+            let preset = if reply == TrainingReply::Delivered {
+                "send-credits"
+            } else {
+                "send-credits-unknown"
+            };
+            launch.dev.preset = Some(preset.into());
+            Ok(launch)
+        }
+    }
+
     pub fn from_args(args: &[String]) -> Self {
         Self::from_args_with(args, crate::network_choice::read_last)
     }
@@ -170,10 +301,18 @@ impl Launch {
                 .and_then(|i| args.get(i + 1))
                 .map(String::as_str)
         };
-        // `--network`, else the last network chosen, else testnet (FEAT-0037, the customer's М3).
+        // `--network`, else the last network chosen, else testnet (the customer's М3).
         let app_dir = crate::network_choice::app_dir(arg("--data-dir"), &base_dir());
-        let network = crate::network_choice::start_network(arg("--network"), last(&app_dir));
-        // TECH-mainnet-lock: `--network mainnet` is refused, with why.
+        #[cfg(all(feature = "dev-tools", feature = "real"))]
+        let training = training_peer(args, arg("--screen")).is_some();
+        #[cfg(not(all(feature = "dev-tools", feature = "real")))]
+        let training = false;
+        let network = if training {
+            evolite_api::Network::Testnet
+        } else {
+            crate::network_choice::start_network(arg("--network"), last(&app_dir))
+        };
+        // `--Network mainnet` is refused, with why.
         if arg("--network") == Some("mainnet")
             && !crate::network_choice::can_open(evolite_api::Network::Mainnet)
         {
@@ -190,13 +329,24 @@ impl Launch {
             drop(real);
             (CoreChoice::Mock, Screen::Welcome)
         };
+        let lang = arg("--lang").and_then(crate::i18n::Lang::from_code);
+        #[cfg(feature = "dev-tools")]
+        let lang = lang.or_else(|| {
+            dev.preset
+                .as_deref()
+                .and_then(crate::presets::named)
+                .and_then(|preset| preset.lang)
+                .and_then(crate::i18n::Lang::from_code)
+        });
         Self {
             core,
             screen,
             dark: arg("--theme") != Some("light"),
-            lang: arg("--lang").and_then(crate::i18n::Lang::from_code),
+            lang,
             network,
             app_dir,
+            #[cfg(any(qa_login, all(test, feature = "dev-tools", feature = "real")))]
+            qa_password: None,
             switched: args.iter().any(|a| a == crate::network_choice::SWITCHED),
             window_at: arg(crate::network_choice::WINDOW_AT)
                 .and_then(crate::network_choice::window_at),
@@ -206,110 +356,23 @@ impl Launch {
     }
 }
 
-/// Every `--screen` preset (`dev_args` here; `app/dev.rs`, `apply_presets`): the Tab sweep goes
-/// through them all, and a test checks that no preset named in the code is missing here.
-/// (Only the tests read it.)
-#[cfg(all(test, feature = "dev-tools"))]
-#[rustfmt::skip]
-pub const PRESETS: &[&str] = &[
-    // BUG-262: each screen that needs an identity, in a wallet with none.
-    "no-identity-contacts", "no-identity-tokens", "no-identity-collection", "no-identity-workshop",
-    "no-identity-apps", "no-identity-identity",
-    "create", "verify", "password", "restore", "dashpay", "sync", "sync-nodes",
-    "overview", "overview-advanced", "hidden", "units", "remind", "wallet-menu", "wallet-switch", "overview-syncing", "sync-platform", "sync-platform-short", "sync-stale-30", "sync-stale-60",
-    "activity", "activity-card", "activity-filters", "activity-filters-empty", "activity-long-note",
-    "activity-card-self", "activity-card-received",
-    "activity-card-name", "activity-card-withdrawal-waiting", "activity-card-withdrawal-paid",
-    "activity-card-payout", "activity-card-lock-not-added", "activity-card-shield",
-    "activity-card-old", "activity-card-stuck", "activity-card-pool-sent", "activity-card-pool-received",
-    "activity-card-top-up", "activity-card-lock-used", "activity-card-lock-partly",
-    "activity-card-lock-not-received", "activity-card-lock-unknown",
-    "activity-card-long-title", "activity-fee-unknown",
-    "activity-notes", "activity-search-note", "activity-notes-unreadable", "activity-card-note",
-    "activity-card-add-note", "activity-card-note-edit", "activity-card-note-error",
-    "activity-card-tax-transfer", "activity-card-tax-received", "activity-card-tax-explainer",
-    "activity-card-tax-error",
-    "history-set-aside", "top-ups-set-aside", "overview-set-aside", "names-set-aside",
-    "apps-set-aside", "contacts-set-aside", "address-book-set-aside", "backup-set-aside",
-    "send-note", "send-note-limit", "send-confirm-note", "delete-notes",
-    "send", "send-confirm", "send-many-confirm", "send-confirm-wait", "send-done", "send-contact", "send-book", "names-offline", "send-syncing", "send-qr-menu",
-    "send-qr-filled", "send-qr-error", "send-confirm-link",
-    "send-from-address", "address-withdraw-warning", "address-withdraw-foreign", "address-top-up",
-    "address-confirm",
-    "core-to-platform-address", "send-fund-own",
-    "address-top-up-foreign",
-    "send-pool-unread", "send-pool-unknown",
-    "send-fiat", "send-fiat-confirm", "send-fiat-stale",
-    "send-coins", "send-coins-chosen", "send-coins-name", "send-coins-confirm", "coins-manual",
-    "coins-auto", "coins-not-enough", "coins-spent", "send-lookalike", "send-confirm-tall",
-    "overview-mixed", "send-mixed", "coins-mixed", "coins-mixed-refused", "activity-mixed",
-    "coins-many", "send-coins-many", "overview-coins-many",
-    "activity-mixing", "activity-mixing-advanced", "activity-mixing-day", "activity-mixing-card",
-    "overview-mixing",
-    "send-unsignable", "send-unsignable-short",
-    "fund-address", "fund-address-review", "fund-address-steps", "fund-address-unfinished", "fund-address-recovered",
-    "fund-address-resume", "fund-address-done",
-    "overview-mixed-unchecked", "send-mixed-name", "send-mixed-refused", "send-mixed-confirm",
-    "send-mixed-agree", "send-mixed-changed", "send-mixed-refused-confirm",
-    "receive", "receive-fiat",
-    "receive-earlier", "receive-earlier-all", "receive-earlier-search", "receive-earlier-none",
-    "activity-fiat", "activity-card-fiat", "activity-card-fiat-old", "activity-apps", "activity-tokens",
-    "identity", "identity-unfinished", "identity-created", "top-up-stopped", "top-up-awaiting",
-    "edit-profile", "edit-profile-password", "edit-profile-imgur-page",
-    "top-up", "top-up-bad-amount", "top-up-many-coins", "top-up-not-final", "top-up-pool",
-    "top-up-mixed", "add-name",
-    "names-contested", "contest-card", "contest-lost", "add-name-contested", "add-name-review",
-    "add-name-sent", "add-name-fund-rose", "contest-lost-hidden",
-    "contacts", "add-contact", "contact-profile", "my-qr", "contacts-no-encryption",
-    "contacts-channel-broken", "contact-accept", "contact-resend",
-    "identity-keys", "identity-key-shown", "identity-keys-no-encryption", "key-disable",
-    "key-replace-main", "key-replace-dashpay", "key-add", "identity-keys-foreign",
-    "key-enable-dashpay-foreign", "identity-keys-no-decryption", "contacts-no-decryption",
-    "identity-no-sign-in",
-    "create-identity", "creating", "create-identity-nameless", "create-identity-confirm",
-    "create-identity-short", "create-identity-unchecked", "create-identity-many-coins",
-    "create-identity-pool-short", "create-identity-pool-connecting", "create-identity-pool-off",
-    "create-identity-pool-checking", "create-identity-pool-refused", "create-identity-core",
-    "create-identity-pool-review", "create-identity-pool", "create-identity-pool-refund",
-    "create-identity-pool-not-delivered",
-    "shielded", "shield", "shield-core", "shield-mixed", "unshield", "unshield-bad-amount", "unshield-identity", "pool-address",
-    "apps", "connect", "connect-limits", "connect-renew", "refused-v1", "refused-stale",
-    "refused-mainnet", "apps-disconnected", "apps-renew", "apps-disconnect", "apps-remove",
-    "collection", "gift",
-    "collection-pin", "collection-pin-give", "collection-pin-reprice", "collection-pin-unprice",
-    "identities-long", "tokens-identities-long", "collection-identities-long", "workshop-identities-long",
-    "workshop", "workshop-new", "workshop-review", "workshop-steps", "workshop-collection",
-    "workshop-model", "workshop-model-copy", "workshop-model-review", "workshop-model-page",
-    "workshop-give", "workshop-issue", "workshop-sell", "workshop-reprice", "workshop-unprice",
-    "workshop-sale-done",
-    "workshop-model-page-actions",
-    "workshop-sale-done-actions",
-    "tokens", "tokens-first-search", "tokens-first-count", "tokens-balances", "tokens-again", "tokens-no-network-first", "tokens-pause", "tokens-no-network", "tokens-refresh-failed",
-    "tokens-not-read", "tokens-newer",
-    "tokens-empty", "tokens-all-hidden", "tokens-send", "tokens-review", "tokens-add", "tokens-mainnet",
-    "tokens-send-address", "tokens-send-more", "tokens-send-credits", "tokens-send-unknown",
-    "tokens-add-one", "tokens-add-many", "tokens-add-none", "tokens-add-hidden",
-    "tokens-claim", "tokens-claim-unknown", "tokens-buy", "tokens-buy-changed",
-    "tokens-page", "tokens-page-destroy", "tokens-names", "tokens-mint", "tokens-burn", "tokens-destroy", "tokens-suspend", "tokens-price",
-    "tokens-setting",
-    "probe",
-    "settings", "phrase", "check-phrase", "appearance", "appearance-rate", "change-password",
-    "change-password-wait",
-    "security", "backup", "notifications", "advanced", "advanced-workshop", "own-node", "nodes", "nodes-dapi", "about",
-    "about-end", "report", "report-letter", "delete", "resync", "language", "wallets",
-    "wallet-rename", "wallet-more", "network-switch",
-    "welcome", "first-run-mode", "welcome-other", "elsewhere", "forgot", "wallet-unlock", "wallet-add",
-    "unlock", "unlock-warn", "unlock-wait", "unlock-wait-end", "wallet-unlock-wait",
-    "wallet-switch-wait",
-];
+/// Whether the in-process peer will confirm the submitted payment or lose its reply.
+#[cfg(all(feature = "dev-tools", feature = "real"))]
+fn training_peer(args: &[String], preset: Option<&str>) -> Option<TrainingReply> {
+    if args.iter().any(|arg| arg == "--open") {
+        return None;
+    }
+    match preset {
+        None | Some("send" | "overview" | "activity") if args.iter().any(|arg| arg == "--demo") => {
+            Some(TrainingReply::Delivered)
+        }
+        _ => preset.and_then(crate::presets::named)?.training_reply,
+    }
+}
 
 /// `--screen`, `--open`, `--demo`, `--screenshot` and `--window`: the core (the demo for a
 /// screen, unless `--open` asks for the real wallet), the screen and its preset.
 #[cfg(feature = "dev-tools")]
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
 fn dev_args<'a>(
     args: &'a [String],
     arg: &dyn Fn(&str) -> Option<&'a str>,
@@ -318,421 +381,31 @@ fn dev_args<'a>(
     // `--open`: a screen as `--screen` opens it, but over the real wallet in `--data-dir`.
     let open = arg("--open");
     let preset = arg("--screen").or(open);
-    let onboarding = match preset {
-        Some("create") => Some(Onboarding::new(Flow::Create)),
-        Some("verify") => Some(Onboarding::example(Step::Verify)),
-        Some("password") => Some(Onboarding::example(Step::Password)),
-        Some("restore") => Some(Onboarding::example(Step::Restore)),
-        Some("dashpay") => Some(Onboarding::example(Step::Found)),
-        // `sync-nodes`: the sync after a restore with "About the nodes" open over it.
-        Some("sync" | "sync-nodes") => Some(Onboarding::example(Step::Sync)),
-        _ => None,
-    };
-    let example_link = match preset {
-        Some("connect" | "connect-limits") => Some("dashpay://connect?v=2&n=t&r=AQ"),
-        // The demo core reads these words in its links (FEAT-0023 round 4 shots).
-        Some("connect-renew") => Some("dashpay://connect?v=2&n=t&r=AQ&renew"),
-        Some("refused-v1") => Some("dash-key:3mJr7AoUXx2Wqd?n=t&v=1"),
-        Some("refused-stale") => Some("dashpay://connect?v=2&n=t&r=AQ&stale"),
-        Some("refused-mainnet") => Some("dashpay://connect?v=2&n=m&r=AQ"),
-        _ => None,
-    };
-    let screen = match (&onboarding, preset) {
-        (Some(o), _) => Screen::Onboarding(o.flow),
-        // `wallet-menu`: Overview with the wallet menu open (Figma 26).
-        // `wallet-switch`: "Open "Savings"" over Overview (Figma 29).
-        (
-            None,
-            Some(
-                "overview"
-                | "overview-advanced"
-                | "hidden"
-                | "units"
-                | "remind"
-                | "wallet-menu"
-                | "wallet-switch"
-                | "wallet-switch-wait"
-                | "overview-syncing"
-                | "sync-stale-30"
-                | "sync-stale-60"
-                | "sync-platform"
-                | "sync-platform-short"
-                | "overview-mixed"
-                | "overview-coins-many"
-                | "overview-mixed-unchecked"
-                | "overview-mixing"
-                | "fund-address"
-                | "fund-address-review"
-                | "fund-address-steps"
-                | "fund-address-unfinished"
-                | "fund-address-recovered"
-                | "fund-address-resume"
-                | "fund-address-done",
-            ),
-        ) => Screen::Overview,
-        (
-            None,
-            Some(
-                "activity"
-                | "activity-card"
-                | "activity-mixed"
-                | "activity-mixing"
-                | "activity-mixing-advanced"
-                | "activity-mixing-day"
-                | "activity-mixing-card"
-                | "activity-filters"
-                | "activity-filters-empty"
-                | "activity-long-note"
-                | "activity-card-self"
-                | "activity-card-received"
-                | "activity-card-name"
-                | "activity-card-withdrawal-waiting"
-                | "activity-card-withdrawal-paid"
-                | "activity-card-payout"
-                | "activity-card-lock-not-added"
-                | "activity-card-shield"
-                | "activity-card-old"
-                | "activity-card-stuck"
-                | "activity-card-pool-sent"
-                | "activity-card-pool-received"
-                | "activity-card-top-up"
-                | "activity-card-long-title"
-                | "activity-fee-unknown"
-                | "activity-card-lock-used"
-                | "activity-card-lock-partly"
-                | "activity-card-lock-not-received"
-                | "activity-card-lock-unknown"
-                | "activity-fiat"
-                | "activity-card-fiat"
-                | "activity-card-fiat-old"
-                | "activity-apps"
-                | "activity-tokens"
-                | "activity-notes"
-                | "activity-search-note"
-                | "activity-notes-unreadable"
-                | "activity-card-note"
-                | "activity-card-add-note"
-                | "activity-card-note-edit"
-                | "activity-card-note-error"
-                | "activity-card-tax-transfer"
-                | "activity-card-tax-received"
-                | "activity-card-tax-explainer"
-                | "activity-card-tax-error",
-            ),
-        ) => Screen::Activity,
-        (
-            None,
-            Some(
-                "send"
-                | "send-confirm"
-                | "send-many-confirm"
-                | "send-confirm-wait"
-                | "send-done"
-                | "send-contact"
-                | "send-book"
-                | "names-offline"
-                | "send-syncing"
-                | "send-note"
-                | "send-note-limit"
-                | "send-confirm-note"
-                | "send-qr-menu"
-                | "send-qr-filled"
-                | "send-qr-error"
-                | "send-confirm-link"
-                | "send-pool-unread"
-                | "send-pool-unknown"
-                | "send-from-address"
-                | "address-withdraw-warning"
-                | "address-withdraw-foreign"
-                | "address-top-up"
-                | "address-confirm"
-                | "core-to-platform-address"
-                | "send-fund-own"
-                | "address-top-up-foreign"
-                | "send-fiat"
-                | "send-fiat-confirm"
-                | "send-fiat-stale"
-                | "send-coins"
-                | "send-coins-chosen"
-                | "send-coins-name"
-                | "send-coins-confirm"
-                | "coins-manual"
-                | "coins-auto"
-                | "coins-not-enough"
-                | "coins-spent"
-                | "send-lookalike"
-                | "send-confirm-tall"
-                | "send-mixed"
-                | "send-unsignable"
-                | "send-unsignable-short"
-                | "send-mixed-name"
-                | "send-mixed-refused"
-                | "send-mixed-confirm"
-                | "send-mixed-agree"
-                | "send-mixed-changed"
-                | "send-mixed-refused-confirm"
-                | "coins-mixed"
-                | "coins-mixed-refused"
-                | "coins-many"
-                | "send-coins-many",
-            ),
-        ) => Screen::Send,
-        (
-            None,
-            Some(
-                "receive"
-                | "receive-fiat"
-                | "receive-earlier"
-                | "receive-earlier-all"
-                | "receive-earlier-search"
-                | "receive-earlier-none",
-            ),
-        ) => Screen::Receive,
-        // BUG-204, BUG-212: a file of the wallet set aside, on the screen of its banner.
-        (None, Some("history-set-aside" | "top-ups-set-aside")) => Screen::Activity,
-        (None, Some("overview-set-aside" | "backup-set-aside")) => Screen::Overview,
-        (None, Some("names-set-aside")) => Screen::Identity,
-        (None, Some("apps-set-aside")) => Screen::Apps,
-        (None, Some("contacts-set-aside")) => Screen::Contacts,
-        (None, Some("no-identity-contacts")) => Screen::Contacts,
-        (None, Some("no-identity-tokens")) => Screen::Tokens,
-        (None, Some("no-identity-collection")) => Screen::Collection,
-        (None, Some("no-identity-workshop")) => Screen::Workshop,
-        (None, Some("no-identity-apps")) => Screen::Apps,
-        (None, Some("no-identity-identity")) => Screen::Identity,
-        (None, Some("address-book-set-aside")) => Screen::Send,
-        (
-            None,
-            Some(
-                "identity"
-                | "identity-unfinished"
-                | "identity-no-sign-in"
-                | "identity-created"
-                | "top-up-stopped"
-                | "top-up-awaiting"
-                | "edit-profile"
-                | "edit-profile-password"
-                | "edit-profile-imgur-page"
-                | "top-up"
-                | "top-up-bad-amount"
-                | "top-up-many-coins"
-                | "top-up-not-final"
-                | "top-up-pool"
-                | "top-up-mixed"
-                | "add-name"
-                | "names-contested"
-                | "contest-card"
-                | "contest-lost"
-                | "add-name-contested"
-                | "add-name-review"
-                | "add-name-sent"
-                | "add-name-fund-rose"
-                | "contest-lost-hidden",
-            ),
-        ) => Screen::Identity,
-        (
-            None,
-            Some(
-                "contacts"
-                | "add-contact"
-                | "contact-profile"
-                | "my-qr"
-                | "contacts-no-encryption"
-                | "contacts-no-decryption"
-                | "contacts-channel-broken"
-                | "contact-accept"
-                | "contact-resend",
-            ),
-        ) => Screen::Contacts,
-        (
-            None,
-            Some(
-                "create-identity"
-                | "creating"
-                | "create-identity-nameless"
-                | "create-identity-confirm"
-                | "create-identity-short"
-                | "create-identity-unchecked"
-                | "create-identity-many-coins"
-                | "create-identity-pool-short"
-                | "create-identity-pool-connecting"
-                | "create-identity-pool-off"
-                | "create-identity-pool-checking"
-                | "create-identity-pool-refused"
-                | "create-identity-core"
-                | "create-identity-pool-review"
-                | "create-identity-pool"
-                | "create-identity-pool-refund"
-                | "create-identity-pool-not-delivered",
-            ),
-        ) => Screen::CreateIdentity,
-        // FEAT-0020 K1.
-        (
-            None,
-            Some(
-                "identity-keys"
-                | "identity-key-shown"
-                | "identity-keys-no-encryption"
-                | "key-disable"
-                | "key-replace-main"
-                | "key-replace-dashpay"
-                | "key-add"
-                | "identity-keys-foreign"
-                | "key-enable-dashpay-foreign"
-                | "identity-keys-no-decryption",
-            ),
-        ) => Screen::IdentityKeys,
-        (
-            None,
-            Some(
-                "shielded"
-                | "shield"
-                | "shield-core"
-                | "shield-mixed"
-                | "unshield"
-                | "unshield-bad-amount"
-                | "unshield-identity"
-                | "pool-address",
-            ),
-        ) => Screen::Shielded,
-        (
-            None,
-            Some(
-                "apps" | "connect" | "connect-limits" | "connect-renew" | "refused-v1"
-                | "refused-stale" | "refused-mainnet" | "apps-disconnected" | "apps-renew"
-                | "apps-disconnect" | "apps-remove",
-            ),
-        ) => Screen::Apps,
-        (
-            None,
-            Some(
-                "collection"
-                | "gift"
-                | "collection-identities-long"
-                | "collection-pin"
-                | "collection-pin-give"
-                | "collection-pin-reprice"
-                | "collection-pin-unprice",
-            ),
-        ) => Screen::Collection,
-        (None, Some("identities-long")) => Screen::Identity,
-        (
-            None,
-            Some(
-                "tokens"
-                | "tokens-identities-long"
-                | "tokens-first-search"
-                | "tokens-first-count"
-                | "tokens-balances"
-                | "tokens-again"
-                | "tokens-no-network-first"
-                | "tokens-pause"
-                | "tokens-no-network"
-                | "tokens-refresh-failed"
-                | "tokens-not-read"
-                | "tokens-newer"
-                | "tokens-empty"
-                | "tokens-send"
-                | "tokens-review"
-                | "tokens-add"
-                | "tokens-mainnet"
-                | "tokens-send-address"
-                | "tokens-send-more"
-                | "tokens-send-credits"
-                | "tokens-send-unknown"
-                | "tokens-add-one"
-                | "tokens-add-many"
-                | "tokens-add-none"
-                | "tokens-add-hidden"
-                | "tokens-all-hidden"
-                | "tokens-claim"
-                | "tokens-claim-unknown"
-                | "tokens-buy"
-                | "tokens-buy-changed",
-            ),
-        ) => Screen::Tokens,
-        (
-            None,
-            Some(
-                "tokens-page"
-                | "tokens-page-destroy"
-                | "tokens-names"
-                | "tokens-mint"
-                | "tokens-burn"
-                | "tokens-destroy"
-                | "tokens-suspend"
-                | "tokens-price"
-                | "tokens-setting",
-            ),
-        ) => Screen::TokenPage,
-        (
-            None,
-            Some(
-                "workshop"
-                | "workshop-identities-long"
-                | "workshop-new"
-                | "workshop-review"
-                | "workshop-steps"
-                | "workshop-collection"
-                | "workshop-model"
-                | "workshop-model-copy"
-                | "workshop-model-page"
-                | "workshop-give"
-                | "workshop-issue"
-                | "workshop-sell"
-                | "workshop-reprice"
-                | "workshop-unprice"
-                | "workshop-sale-done"
-                | "workshop-model-page-actions"
-                | "workshop-sale-done-actions"
-                | "workshop-model-review",
-            ),
-        ) => Screen::Workshop,
-        (None, Some("probe")) => Screen::Probe,
-        (
-            None,
-            Some(
-                "settings"
-                | "phrase"
-                | "check-phrase"
-                | "appearance"
-                | "change-password"
-                | "change-password-wait"
-                | "security"
-                | "backup"
-                | "notifications"
-                | "advanced"
-                | "advanced-workshop"
-                | "own-node"
-                | "appearance-rate"
-                | "nodes"
-                | "nodes-dapi"
-                | "about"
-                | "about-end"
-                | "report"
-                | "report-letter"
-                | "delete"
-                | "resync"
-                | "language"
-                | "wallets"
-                | "wallet-rename"
-                | "wallet-more"
-                | "delete-notes"
-                | "network-switch",
-            ),
-        ) => Screen::Settings,
-        _ => Screen::Welcome,
-    };
+    let entry = preset.and_then(crate::presets::named);
+    let screen = entry.map_or(Screen::Welcome, |entry| entry.screen);
+    let view = entry.map(|entry| entry.startup).unwrap_or_default();
     // Screenshots of screens show the Figma example, so they take the mock.
-    let core = if args.iter().any(|a| a == "--demo") || (preset.is_some() && open.is_none()) {
+    let interactive = args.iter().any(|a| a == "--demo");
+    let core = if open.is_none() && (preset.is_some() || interactive) {
         CoreChoice::Mock
     } else {
         real
     };
+    #[cfg(feature = "real")]
+    let core = if let Some(reply) = training_peer(args, preset) {
+        let root = arg("--data-dir").map_or_else(|| base_dir().join("evolite-demo"), PathBuf::from);
+        CoreChoice::CreditDemo {
+            dir: root.join("interactive-demo"),
+            reply,
+        }
+    } else {
+        core
+    };
     let dev = DevLaunch {
+        open: entry.map(|entry| entry.open),
         preset: preset.map(str::to_owned),
-        onboarding,
-        example_link,
+        onboarding: view.onboarding(),
+        example_link: view.example_link(),
         screenshot: arg("--screenshot").map(str::to_owned),
         real_shot: open.is_some(),
         window: arg("--window").and_then(|s| {
@@ -754,6 +427,8 @@ fn zoom_named(word: &str) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "dev-tools")]
+    use crate::screens::onboarding::Flow;
 
     /// `--zoom`: a number from 0.5 to 4, else none — never a 0 or a NaN given to egui.
     #[cfg(feature = "dev-tools")]
@@ -768,53 +443,85 @@ mod tests {
         }
     }
 
-    /// A preset named in `dev_args` or `apply_presets` is in [`PRESETS`], which the Tab sweep
-    /// goes through: a new one cannot drop out of it unseen.
     #[cfg(feature = "dev-tools")]
     #[test]
-    fn every_preset_in_the_code_is_listed() {
-        // Quoted names in the body of `dev_args`, and `preset("…")` in `app/dev.rs`.
-        let quoted = |text: &str| -> Vec<String> {
-            text.split('"')
-                .skip(1)
-                .step_by(2)
-                .filter(|s| {
-                    !s.is_empty()
-                        && s.starts_with(|c: char| c.is_ascii_lowercase())
-                        && s.chars()
-                            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-                })
-                .map(str::to_owned)
-                .collect()
-        };
-        let cli = include_str!("cli.rs");
-        let body = &cli[cli.find("fn dev_args").unwrap()..];
-        // Up to the function's own closing brace (the first `}` at the start of a line, CRLF
-        // or not): what follows it (`zoom_named` and its `#[cfg(feature = "dev-tools")]`) holds
-        // no preset.
-        let body = &body[..body.find("\n}").unwrap()];
-        let mut named = quoted(body);
-        let dev = include_str!("app/dev.rs");
-        for piece in dev.split("preset(\"").skip(1) {
-            named.push(piece.split('"').next().unwrap_or_default().to_owned());
+    fn preset_names_are_unique() {
+        let mut names = std::collections::HashSet::new();
+        for name in crate::presets::PRESETS.iter().map(|preset| preset.name) {
+            assert!(names.insert(name), "duplicate preset: {name}");
         }
-        let missing: Vec<&String> = named
+    }
+
+    /// What each preset opens, kept in a file beside this one: the presets move into one table,
+    /// and the table must open what the code here did. (`EVOLITE_KEEP_PRESET_SCREENS` set: the
+    /// file is written anew instead of compared.)
+    #[cfg(feature = "dev-tools")]
+    #[test]
+    fn every_preset_opens_the_screen_it_did() {
+        let now: String = crate::presets::PRESETS
             .iter()
-            .filter(|n| !PRESETS.contains(&n.as_str()))
+            .map(|preset| preset.name)
+            .map(|name| {
+                let screen = launch(&format!("--demo --screen {name}")).screen;
+                format!("{name}\t{screen:?}\n")
+            })
             .collect();
-        assert!(missing.is_empty(), "not in PRESETS: {missing:?}");
-        // And back: a name left in PRESETS after its preset went would open another screen
-        // ("welcome" is the screen of any name not matched: `_ => Screen::Welcome`).
-        let gone: Vec<&&str> = PRESETS
-            .iter()
-            .filter(|p| **p != "welcome")
-            .filter(|p| !body.contains(&format!("\"{p}\"")) && !dev.contains(&format!("\"{p}\"")))
+        if std::env::var_os("EVOLITE_KEEP_PRESET_SCREENS").is_some() {
+            let file = concat!(env!("CARGO_MANIFEST_DIR"), "/src/presets_screens.txt");
+            std::fs::write(file, &now).expect("the file is written");
+            return;
+        }
+        let kept = include_str!("presets_screens.txt").replace("\r\n", "\n");
+        assert_eq!(now, kept, "a preset opens another screen than it did");
+    }
+
+    #[cfg(feature = "dev-tools")]
+    #[test]
+    fn each_preset_produces_a_valid_snapshot() {
+        let mut seen = std::collections::HashSet::new();
+        let mut failures = Vec::new();
+        for preset in crate::presets::PRESETS {
+            assert!(seen.insert(preset.name), "duplicate preset {}", preset.name);
+            let snapshot = preset.data.unwrap_or_default().snapshot(1_790_000_000);
+            let problems = evolite_api::snapshot::problems(&snapshot);
+            if !problems.is_empty() {
+                failures.push((preset.name, problems));
+            }
+        }
+        assert!(failures.is_empty(), "{failures:?}");
+    }
+
+    #[cfg(feature = "dev-tools")]
+    #[test]
+    fn opening_a_real_wallet_never_selects_demo_data() {
+        let demo = launch("--screen coins-many");
+        assert!(demo.dev.scenario().is_some());
+        let real = launch("--data-dir test-copy --demo --open coins-many");
+        assert!(matches!(real.core, CoreChoice::Real(_)));
+        assert_eq!(real.screen, demo.screen);
+        assert!(real.dev.scenario().is_none());
+    }
+
+    #[cfg(feature = "dev-tools")]
+    #[test]
+    fn published_rows_list_every_named_view_once() {
+        let table = crate::presets::markdown();
+        let rows: Vec<_> = table.lines().skip(4).collect();
+        assert_eq!(rows.len(), crate::presets::PRESETS.len());
+        for (row, preset) in rows.iter().zip(crate::presets::PRESETS) {
+            assert!(row.starts_with(&format!("| `{}` |", preset.name)));
+            assert!(row.contains(preset.about));
+        }
+    }
+
+    #[cfg(feature = "dev-tools")]
+    #[test]
+    fn startup_views_only_read_snapshots() {
+        let code: String = include_str!("app/dev.rs")
+            .chars()
+            .filter(|c| !c.is_whitespace())
             .collect();
-        assert!(gone.is_empty(), "in PRESETS, not in the code: {gone:?}");
-        let mut sorted = PRESETS.to_vec();
-        sorted.sort_unstable();
-        sorted.dedup();
-        assert_eq!(sorted.len(), PRESETS.len(), "a preset listed twice");
+        assert!(!code.contains("self.snapshot.as_mut()"));
     }
 
     fn launch(args: &str) -> Launch {
@@ -824,6 +531,24 @@ mod tests {
             .collect();
         // The machine's own last choice is not the test's.
         Launch::from_args_with(&args, |_| None)
+    }
+
+    #[test]
+    fn credit_demo_refuses_ambiguous_or_incomplete_arguments() {
+        for args in [
+            "--credit-demo",
+            "--credit-demo unknown --network testnet",
+            "--credit-demo confirmed --data-dir copy --network mainnet",
+            "--credit-demo typo --data-dir copy --network testnet",
+            "--credit-demo confirmed --data-dir copy --network testnet --open send",
+            "--credit-demo confirmed --data-dir copy --network testnet --network mainnet",
+        ] {
+            let args = args
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            assert!(Launch::checked(&args).is_err(), "{args:?}");
+        }
     }
 
     #[cfg(any(feature = "real", feature = "dev-tools"))]
@@ -836,12 +561,23 @@ mod tests {
         ));
     }
 
-    /// The release reads no screenshot flags: `--screen` and `--demo` open the real wallet's
-    /// usual start, as if they were not there.
+    /// A release refuses the training mode: without `dev-tools` `--screen` is not read and
+    /// `--demo` would open the ordinary wallet under a training flag. `--open` keeps the
+    /// real wallet as it was.
     #[cfg(all(not(feature = "dev-tools"), feature = "real"))]
     #[test]
-    fn the_release_ignores_the_tool_flags() {
-        let l = launch("--screen send --demo --screenshot x.png");
+    fn the_release_refuses_the_training_flags() {
+        for screen in TRAINING_SCREENS {
+            let args = format!("--screen {screen} --data-dir copy --network testnet")
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            assert!(Launch::checked(&args).is_err(), "{screen}");
+        }
+        let demo = ["--demo", "--data-dir", "copy", "--network", "testnet"].map(str::to_owned);
+        assert!(Launch::checked(&demo).is_err());
+        // Not a training screen: the real wallet's usual start, as `from_args` reads it.
+        let l = launch("--screen send --open send --screenshot x.png");
         assert!(matches!(l.core, CoreChoice::Real(_)));
         assert_eq!(l.screen, Screen::Welcome);
     }
@@ -858,9 +594,122 @@ mod tests {
     #[cfg(feature = "dev-tools")]
     #[test]
     fn the_demo_for_a_screen_or_when_asked() {
+        #[cfg(not(feature = "real"))]
         assert!(matches!(launch("--demo").core, CoreChoice::Mock));
+        #[cfg(feature = "real")]
+        for args in ["--demo", "--demo --screen send", "--demo --screen activity"] {
+            assert!(matches!(
+                launch(args).core,
+                CoreChoice::CreditDemo {
+                    reply: TrainingReply::Delivered,
+                    ..
+                }
+            ));
+        }
         assert!(matches!(launch("--screen send").core, CoreChoice::Mock));
         assert!(matches!(launch("--open send").core, CoreChoice::Real(_)));
+    }
+
+    #[cfg(feature = "dev-tools")]
+    #[test]
+    fn static_sweeps_and_training_entries_cover_every_preset() {
+        let training = [
+            ("send-credits", evolite_api::TrainingReply::Delivered),
+            (
+                "send-credits-invalid",
+                evolite_api::TrainingReply::InvalidProof,
+            ),
+            ("send-core-unknown", evolite_api::TrainingReply::Lost),
+            ("send-credits-unknown", evolite_api::TrainingReply::Lost),
+            ("send-many", evolite_api::TrainingReply::Delivered),
+            ("send-many-unknown", evolite_api::TrainingReply::Lost),
+        ];
+        for name in crate::presets::STATIC_NAMES {
+            assert!(
+                matches!(launch(&format!("--screen {name}")).core, CoreChoice::Mock),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            crate::presets::STATIC_NAMES.len() + training.len(),
+            crate::presets::PRESETS.len()
+        );
+        for (name, expected) in training {
+            assert_eq!(
+                crate::presets::named(name).unwrap().training_reply,
+                Some(expected)
+            );
+            let args = [
+                "--screen",
+                name,
+                "--data-dir",
+                "test-copy",
+                "--network",
+                "testnet",
+            ]
+            .map(str::to_owned);
+            let result = Launch::checked(&args);
+            #[cfg(feature = "real")]
+            assert!(
+                matches!(result.unwrap().core, CoreChoice::CreditDemo { reply, .. } if reply == expected)
+            );
+            #[cfg(not(feature = "real"))]
+            assert!(result.is_err());
+        }
+    }
+
+    /// The six names the command line refuses in a build without the training core are the
+    /// presets that carry a training reply: a new one cannot drift from this list.
+    #[cfg(feature = "dev-tools")]
+    #[test]
+    fn the_training_screens_are_the_presets_of_the_training_core() {
+        let from_table: Vec<_> = crate::presets::PRESETS
+            .iter()
+            .filter(|preset| preset.training_reply.is_some())
+            .map(|preset| preset.name)
+            .collect();
+        assert_eq!(from_table.len(), TRAINING_SCREENS.len());
+        for name in from_table {
+            assert!(TRAINING_SCREENS.contains(&name), "{name}");
+        }
+    }
+
+    /// `--demo` is the mock in a build with the tools but without the real core.
+    #[cfg(all(feature = "dev-tools", not(feature = "real")))]
+    #[test]
+    fn the_demo_without_the_real_core_stays_the_mock() {
+        let args = ["--demo", "--data-dir", "copy", "--network", "testnet"].map(str::to_owned);
+        let launch = Launch::checked(&args).unwrap();
+        assert!(matches!(launch.core, CoreChoice::Mock));
+    }
+
+    /// `--demo` is the interactive training core in a real + dev-tools build.
+    #[cfg(all(feature = "real", feature = "dev-tools"))]
+    #[test]
+    fn the_training_demo_is_accepted_with_the_training_core() {
+        let args = ["--demo", "--data-dir", "copy", "--network", "testnet"].map(str::to_owned);
+        let launch = Launch::checked(&args).unwrap();
+        assert!(matches!(launch.core, CoreChoice::CreditDemo { .. }));
+    }
+
+    #[cfg(all(feature = "real", feature = "dev-tools"))]
+    #[test]
+    fn credit_demo_normal_entry_is_isolated_from_the_selected_wallet() {
+        let args = ["--demo", "--data-dir", "test-copy"].map(str::to_owned);
+        let launch = Launch::from_args_with(&args, |_| panic!("read the wallet's network"));
+        assert_eq!(launch.network, evolite_api::Network::Testnet);
+        assert!(
+            matches!(launch.core, CoreChoice::CreditDemo { dir, reply: TrainingReply::Delivered }
+            if dir == PathBuf::from("test-copy").join("interactive-demo"))
+        );
+        let wrong_network = ["--demo", "--network", "mainnet"].map(str::to_owned);
+        assert!(Launch::checked(&wrong_network).is_err());
+        let open = ["--open", "send-credits", "--data-dir", "test-copy"].map(str::to_owned);
+        let launch = Launch::checked(&open).unwrap();
+        assert!(launch.dev.real_shot);
+        assert!(
+            matches!(launch.core, CoreChoice::Real(dir) if dir.as_path() == std::path::Path::new("test-copy"))
+        );
     }
 
     #[cfg(any(feature = "real", feature = "dev-tools"))]
@@ -874,7 +723,7 @@ mod tests {
             Network::Testnet,
             "only the exact word"
         );
-        // TECH-mainnet-lock: `--network mainnet` is refused while mainnet is locked.
+        // `--Network mainnet` is refused while mainnet is locked.
         assert_eq!(
             launch("--network mainnet").network,
             if crate::network_choice::MAINNET_LOCKED {
@@ -893,7 +742,7 @@ mod tests {
         ));
     }
 
-    /// BUG-160: `--stop-after asset-lock` reaches `main` with the real core; nothing without it.
+    /// `--Stop-after asset-lock` reaches `main` with the real core; nothing without it.
     #[cfg(feature = "dev-tools")]
     #[test]
     fn a_stop_after_a_step_is_read() {

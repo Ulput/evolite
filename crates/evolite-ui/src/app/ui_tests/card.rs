@@ -1,4 +1,4 @@
-//! FEAT-0005a: the full card of a Core operation — from where to where, the parts of the
+//! The full card of a Core operation — from where to where, the parts of the
 //! amount, the proof in words — on the demo's payment out, payment in and transfer between own
 //! addresses; the other cards as they were.
 
@@ -7,7 +7,7 @@ use crate::format;
 use crate::text::group_thousands;
 
 /// The node whose words (name or label's value) are `text`, found once the card is up.
-fn shown(kit: &mut Kit, text: &str) -> egui::Rect {
+fn shown_rect(kit: &mut Kit, text: &str) -> egui::Rect {
     wait_for(kit, text, |kit| has_text(kit, text));
     kit.query_all_by(|n| n.label().as_deref() == Some(text) || n.value().as_deref() == Some(text))
         .next()
@@ -30,29 +30,29 @@ fn any_starts(kit: &Kit, start: &str) -> bool {
 #[test]
 fn a_transfer_between_own_addresses_shows_both_addresses_and_the_fee() {
     let (_turn, mut kit) = demo_app("activity-card-self", "en");
-    shown(
+    shown_rect(
         &mut kit,
         "From: yNBw5qT8mK2vL6pR9xC3sD1fG7hZ4aE2iReb · this wallet's address",
     );
-    shown(
+    shown_rect(
         &mut kit,
         "To: yhR9mK3vT6pL2wQ8xN5cB1sD7fG4aZ9eo4nr · this wallet's address",
     );
     let moved = format::balance(1_000_000);
-    shown(
+    shown_rect(
         &mut kit,
         &format!("Moved {moved} inside the wallet: only the fee left it."),
     );
-    // FEAT-0012 D-2: no «Moved» row, the sentence above says the sum.
+    // D-2: no «Moved» row, the sentence above says the sum.
     assert!(
         kit.query_all_by(|n| n.value().is_some_and(|v| v.starts_with("Moved: ")))
             .next()
             .is_none(),
         "a «Moved» row"
     );
-    shown(&mut kit, &format!("Fee: {}", format::amount(226)));
-    // FEAT-0051 R-2: what the seal says in plain words, the block for advanced users.
-    shown(
+    shown_rect(&mut kit, &format!("Fee: {}", format::amount(226)));
+    // R-2: what the seal says in plain words, the block for advanced users.
+    shown_rect(
         &mut kit,
         "Cryptographically checked: evolite checked the signature itself.",
     );
@@ -65,22 +65,22 @@ fn a_transfer_between_own_addresses_shows_both_addresses_and_the_fee() {
 }
 
 /// Mockup 02: a payment out comes from «Core · this wallet» and its inputs (the change not
-/// shown); the note sits under the proof's line and over the txid (FEAT-0005 item 9).
+/// shown); the note sits under the proof's line and over the txid (item 9).
 #[test]
 fn a_payment_out_comes_from_this_wallet_and_its_note_sits_over_the_txid() {
     let (_turn, mut kit) = demo_app("activity-card", "en");
-    let from = shown(&mut kit, "From: Core · this wallet · 3 inputs");
+    let from = shown_rect(&mut kit, "From: Core · this wallet · 3 inputs");
     // The payee as the person named it in the address book.
-    let to = shown(
+    let to = shown_rect(
         &mut kit,
         "To: yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5a9f2c · “Exchange · withdrawal” · from the address book",
     );
     assert!(from.top() < to.top());
-    let proof = shown(
+    let proof = shown_rect(
         &mut kit,
         "Cryptographically checked: evolite checked the signature itself.",
     );
-    let note = shown(
+    let note = shown_rect(
         &mut kit,
         "For the logo design · invoice no. 14 of 30 October",
     );
@@ -97,15 +97,15 @@ fn a_payment_out_comes_from_this_wallet_and_its_note_sits_over_the_txid() {
 #[test]
 fn a_payment_in_names_the_sender_and_our_address() {
     let (_turn, mut kit) = demo_app("activity-card-received", "en");
-    shown(&mut kit, "From: exchange");
-    shown(
+    shown_rect(&mut kit, "From: exchange");
+    shown_rect(
         &mut kit,
         "To: yNw3Hc6bV1qK8tR5mZ2xF9jD4sL7gP3aE6u · this wallet's address",
     );
     drop(kit);
     drop(_turn);
     let (_turn, mut kit) = demo_app("activity-card-received", "ru");
-    shown(
+    shown_rect(
         &mut kit,
         "Куда: yNw3Hc6bV1qK8tR5mZ2xF9jD4sL7gP3aE6u · адрес этого кошелька",
     );
@@ -118,12 +118,12 @@ fn a_line_without_detail_keeps_its_rows() {
     let (_turn, mut kit) = demo_app("activity", "en");
     kit.run_steps(2);
     crate::screens::open_card(&kit.ctx, 5);
-    shown(&mut kit, "Where: Platform");
+    shown_rect(&mut kit, "Where: Platform");
     assert!(!any_starts(&kit, "From:"));
 }
 
 /// The button whose name starts with `start`.
-fn press(kit: &mut Kit, start: &str) {
+fn press_starting(kit: &mut Kit, start: &str) {
     wait_for(kit, start, |kit| any_starts(kit, start));
     kit.query_all_by(|n| {
         n.role() == Role::Button && n.label().is_some_and(|l| l.starts_with(start))
@@ -142,20 +142,20 @@ fn a_name_says_its_identity_and_copies_its_document_id() {
     wait_for(&mut kit, "the identity", |kit| {
         any_starts(kit, "From: @satoshi · your identity")
     });
-    shown(
+    shown_rect(
         &mut kit,
         "To: Dash Platform · DPNS · domain document “nakamoto-dev.dash”",
     );
-    shown(
+    shown_rect(
         &mut kit,
         "Cryptographically checked: evolite checked the answer itself.",
     );
-    shown(&mut kit, "7Yd3kQw9nV2mRt6pLx4Hs8Fc1Bz5Jg3AeU6tNq2PvWk");
+    shown_rect(&mut kit, "7Yd3kQw9nV2mRt6pLx4Hs8Fc1Bz5Jg3AeU6tNq2PvWk");
     assert!(!any_starts(&kit, "Where:"));
-    press(&mut kit, "Copy the ID");
+    press_starting(&mut kit, "Copy the ID");
     wait_for(&mut kit, "Copied", |kit| has_text(kit, "Copied"));
     assert!(crate::links::opened().is_empty(), "no explorer by itself");
-    press(&mut kit, "Open in the Platform explorer");
+    press_starting(&mut kit, "Open in the Platform explorer");
     let opened = crate::links::opened();
     assert_eq!(opened.len(), 1);
     assert!(
@@ -173,11 +173,11 @@ fn a_withdrawal_not_paid_waits_and_opens_nothing() {
     wait_for(&mut kit, "waiting", |kit| {
         any_starts(kit, "Waiting for the Platform payout")
     });
-    shown(
+    shown_rect(
         &mut kit,
         &format!("Withdrawn: {}", format::amount(1_000_000)),
     );
-    shown(&mut kit, &format!("Fee: {}", format::amount(215_053)));
+    shown_rect(&mut kit, &format!("Fee: {}", format::amount(215_053)));
     assert!(
         kit.query_all_by(|n| {
             n.role() == Role::Button
@@ -188,6 +188,45 @@ fn a_withdrawal_not_paid_waits_and_opens_nothing() {
         .is_none(),
         "not a button"
     );
+}
+
+#[test]
+fn an_open_reward_history_card_distinguishes_an_unknown_attempt_from_a_proved_queue() {
+    let (_turn, mut kit) = demo_app("activity-card-withdrawal-waiting", "en");
+    wait_for(&mut kit, "the withdrawal card", |kit| {
+        any_starts(kit, "Waiting for the Platform payout")
+    });
+    for status in [None, Some(evolite_api::WithdrawalState::Queued)] {
+        draw_edited(&mut kit, 4, |app| {
+            if let Some(wallet) = app.snapshot.as_mut().and_then(|s| s.wallet.as_mut()) {
+                for act in &mut wallet.activity {
+                    if let evolite_api::ActivityKind::Withdrawal { to, .. } = &act.kind {
+                        let receipt = evolite_api::MasternodeWithdrawal {
+                            document_id: [3; 32],
+                            at: act.at,
+                            to: to.clone(),
+                            amount: 1_000_000,
+                            fee_credits: None,
+                            net_duffs: None,
+                            payout_txid: None,
+                            status,
+                        };
+                        let id = act.id;
+                        *act = receipt.activity(false);
+                        act.id = id;
+                    }
+                }
+            }
+        });
+        assert_eq!(
+            any_starts(&kit, "Waiting for the Platform payout"),
+            status.is_some()
+        );
+        assert_eq!(
+            any_starts(&kit, "Withdrawal status · The outcome is still unknown"),
+            status.is_none()
+        );
+    }
 }
 
 /// How the payout's card names its withdrawal; the row behind the card has no amount in its name.
@@ -205,11 +244,11 @@ fn back_to_the_withdrawal() -> String {
 fn a_paid_withdrawal_and_its_payout_open_each_other() {
     let (_turn, mut kit) = demo_app("activity-card-withdrawal-paid", "en");
     let paid = format!("Paid · block {}", group_thousands(1_283_802));
-    press(&mut kit, &paid);
+    press_starting(&mut kit, &paid);
     let back = back_to_the_withdrawal();
     wait_for(&mut kit, "the payout's card", |kit| any_starts(kit, &back));
     assert!(any_starts(&kit, "From: @satoshi · your identity"));
-    press(&mut kit, &back);
+    press_starting(&mut kit, &back);
     wait_for(&mut kit, "the withdrawal again", |kit| {
         any_starts(kit, &paid)
     });
@@ -261,7 +300,7 @@ fn open_in_identity_switches_to_that_identity() {
         },
         |_| true,
     );
-    press(&mut kit, "Open in Identity");
+    press_starting(&mut kit, "Open in Identity");
     wait_for(&mut kit, "the Identity screen", |kit| {
         kit.state().screen == crate::screens::Screen::Identity
     });
@@ -275,20 +314,20 @@ fn open_in_identity_switches_to_that_identity() {
     });
 }
 
-/// Mockup 06, BUG-57: a lock not taken says so in red's words and its line continues it.
+/// Mockup 06,: a lock not taken says so in red's words and its line continues it.
 #[test]
 fn a_lock_not_added_leads_to_the_identity_screen() {
     let (_turn, mut kit) = demo_app("activity-card-lock-not-added", "en");
-    shown(&mut kit, "From: Core · this wallet · asset lock");
+    shown_rect(&mut kit, "From: Core · this wallet · asset lock");
     wait_for(&mut kit, "the identity", |kit| {
         any_starts(kit, "To: @satoshi · your identity")
     });
-    shown(&mut kit, "Credits: not added");
+    shown_rect(&mut kit, "Credits: not added");
     assert!(
         !any_starts(&kit, "Open in Identity"),
         "«Continue» is the way"
     );
-    press(&mut kit, "The credits are not added yet");
+    press_starting(&mut kit, "The credits are not added yet");
     wait_for(&mut kit, "the Identity screen", |kit| {
         kit.state().screen == crate::screens::Screen::Identity
     });
@@ -298,12 +337,12 @@ fn a_lock_not_added_leads_to_the_identity_screen() {
 #[test]
 fn a_shield_shows_the_part_and_the_fee_apart() {
     let (_turn, mut kit) = demo_app("activity-card-shield", "en");
-    shown(&mut kit, "To: This wallet's private pool");
-    shown(
+    shown_rect(&mut kit, "To: This wallet's private pool");
+    shown_rect(
         &mut kit,
         &format!("Into the pool: {}", format::amount(248_788_300)),
     );
-    shown(&mut kit, &format!("Fee: {}", format::amount(1_211_700)));
+    shown_rect(&mut kit, &format!("Fee: {}", format::amount(1_211_700)));
     assert!(
         !any_starts(&kit, "Copy the ID"),
         "a shield writes no document"
@@ -315,8 +354,8 @@ fn a_shield_shows_the_part_and_the_fee_apart() {
 #[test]
 fn the_pools_lines_say_their_direction() {
     let (_turn, mut kit) = demo_app("activity-card-pool-sent", "en");
-    shown(&mut kit, "From: This wallet's private pool");
-    shown(
+    shown_rect(&mut kit, "From: This wallet's private pool");
+    shown_rect(
         &mut kit,
         "Part of the details of this operation was not saved",
     );
@@ -325,7 +364,7 @@ fn the_pools_lines_say_their_direction() {
         drop(_turn);
         demo_app("activity-card-pool-received", "en")
     };
-    shown(&mut kit, "To: This wallet's private pool");
+    shown_rect(&mut kit, "To: This wallet's private pool");
     assert!(!any_starts(&kit, "Part of the details"));
 }
 
@@ -333,7 +372,7 @@ fn the_pools_lines_say_their_direction() {
 #[test]
 fn a_top_up_says_how_much_was_added() {
     let (_turn, mut kit) = demo_app("activity-card-top-up", "en");
-    shown(
+    shown_rect(
         &mut kit,
         &format!("Credits: {} were added", format::amount(49_990_000)),
     );
@@ -344,17 +383,17 @@ fn a_top_up_says_how_much_was_added() {
 #[test]
 fn an_old_entry_has_no_empty_rows_and_one_line() {
     let (_turn, mut kit) = demo_app("activity-card-old", "en");
-    shown(
+    shown_rect(
         &mut kit,
         "Part of the details of this operation was not saved",
     );
-    shown(&mut kit, "To: @bob");
+    shown_rect(&mut kit, "To: @bob");
     assert!(!any_starts(&kit, "From:"));
     assert!(!any_starts(&kit, "Copy the ID"));
     assert!(!any_starts(&kit, "Open in Identity"));
 }
 
-/// Review r1 should 1: a screen reader hears «From» of a Core payment in the interface's
+/// A screen reader hears «From» of a Core payment in the interface's
 /// language, as it is shown — not the English key.
 #[test]
 fn the_from_of_a_payment_out_is_heard_in_the_language_shown() {
@@ -365,15 +404,14 @@ fn the_from_of_a_payment_out_is_heard_in_the_language_shown() {
     assert!(!any_starts(&kit, "Откуда: Core · this wallet"));
 }
 
-/// FR-6, review r1 should 2 (D7): a card whose record lost part of the details says so in one
+/// FR-6, review (D7): a card whose record lost part of the details says so in one
 /// line; the same card whole does not.
 #[test]
 fn a_card_with_details_not_saved_says_so() {
     const LINE: &str = "Part of the details of this operation was not saved";
     let (_turn, mut kit) = demo_app("activity-card", "en");
-    shown(&mut kit, "From: Core · this wallet · 3 inputs");
+    shown_rect(&mut kit, "From: Core · this wallet · 3 inputs");
     assert!(!has_text(&kit, LINE));
-    kit.state_mut().dev.incomplete_details = true;
     show_wallet_edited(
         &mut kit,
         2,
@@ -387,7 +425,7 @@ fn a_card_with_details_not_saved_says_so() {
     );
 }
 
-/// Review r1 should 3: in Arabic the «From → To» panel is mirrored as a whole — each row's
+/// In Arabic the «From → To» panel is mirrored as a whole — each row's
 /// label stands to the right of its value, on the same line.
 #[test]
 fn in_arabic_the_label_of_a_side_stands_right_of_its_value() {
@@ -437,7 +475,7 @@ fn in_arabic_the_label_of_a_side_stands_right_of_its_value() {
     );
 }
 
-// BUG-90: however many inputs and outputs an operation has, the card stays inside the window.
+// However many inputs and outputs an operation has, the card stays inside the window.
 
 const WINDOW: egui::Rect =
     egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1024.0, 768.0));
@@ -486,7 +524,7 @@ fn cross_and_close(kit: &Kit) -> (egui::Rect, egui::Rect) {
 
 /// The whole card is in the window, its frame too: egui keeps the cross and «Close» on screen
 /// even when the dialog's edge is cut off, so the dialog's padding is counted around them. The
-/// cross stands at the top of the header (BUG-114).
+/// cross stands at the top of the header.
 fn assert_inside(kit: &Kit, window: egui::Rect) {
     const PADDING: f32 = 24.0;
     let (cross, close) = cross_and_close(kit);
@@ -542,7 +580,7 @@ fn wheel_until(kit: &mut Kit, inputs: usize, outputs: usize, seen: impl Fn(&Kit)
     assert!(seen(kit), "the wheel did not get there");
 }
 
-/// BUG-90: 25 inputs at 1024×768 are one line «Core · this wallet · 25 inputs» beside «Show all»;
+/// 25 Inputs at 1024×768 are one line «Core · this wallet · 25 inputs» beside «Show all»;
 /// the cross and «Close» are in the window and «Close» closes the card.
 #[test]
 fn twenty_five_inputs_are_one_line_and_the_buttons_stay_in_the_window() {
@@ -558,7 +596,7 @@ fn twenty_five_inputs_are_one_line_and_the_buttons_stay_in_the_window() {
     close_card(&mut kit);
 }
 
-/// BUG-90: «Show all» lists all 25 inside the card: the buttons stay put and the wheel reaches
+/// «Show all» lists all 25 inside the card: the buttons stay put and the wheel reaches
 /// the last address and the txid's buttons.
 #[test]
 fn show_all_lists_the_inputs_inside_the_card_and_the_wheel_reaches_them() {
@@ -595,7 +633,7 @@ fn show_all_lists_the_inputs_inside_the_card_and_the_wheel_reaches_them() {
     close_card(&mut kit);
 }
 
-/// BUG-90, outputs: a transfer to 25 own addresses is the same line under «To», and its «Show
+/// Outputs: a transfer to 25 own addresses is the same line under «To», and its «Show
 /// all» too. The inputs' side, three addresses, stays listed.
 #[test]
 fn twenty_five_outputs_are_one_line_too() {
@@ -614,7 +652,7 @@ fn twenty_five_outputs_are_one_line_too() {
     assert_inside(&kit, WINDOW);
 }
 
-/// BUG-90 in Arabic, both sides long: the same, mirrored; and in a window as small as a laptop's.
+/// In Arabic, both sides long: the same, mirrored; and in a window as small as a laptop's.
 #[test]
 fn in_arabic_and_in_a_small_window_the_long_card_still_fits() {
     let (_turn, mut kit) = demo_app("activity-card-self", "ar");
@@ -638,7 +676,7 @@ fn in_arabic_and_in_a_small_window_the_long_card_still_fits() {
     close_card(&mut kit);
 }
 
-/// BUG-90: «Show all» belongs to the card it was pressed in; opened again it is one line.
+/// «Show all» belongs to the card it was pressed in; opened again it is one line.
 #[test]
 fn show_all_is_forgotten_when_the_card_closes() {
     let (_turn, mut kit) = demo_app("activity-card-self", "en");
@@ -653,7 +691,7 @@ fn show_all_is_forgotten_when_the_card_closes() {
     assert!(has_text(&kit, "Show all"));
 }
 
-/// BUG-90: in a tall window the card stands in the middle; «Show all» makes it grow past the
+/// In a tall window the card stands in the middle; «Show all» makes it grow past the
 /// window's bottom, and the dialog moves up so that its buttons stay on screen.
 #[test]
 fn a_card_grown_by_show_all_moves_up_to_stay_in_the_window() {
@@ -690,13 +728,13 @@ fn turn_wheel(kit: &mut Kit, by: f32, draw: impl FnOnce(&mut Kit)) {
     draw(kit);
 }
 
-/// BUG-90 r2: the ordinary card at 1024×768 is what it was before the area: nothing to scroll,
+/// The ordinary card at 1024×768 is what it was before the area: nothing to scroll,
 /// its lines as wide as «Close» goes, the txid on one line. Also in the languages where the card
 /// only just fits (5 px from the window's edges).
 #[test]
 fn an_ordinary_card_at_1024_by_768_does_not_scroll() {
     // Not es and pt-BR: their title of a transfer between own addresses takes two lines now
-    // that it keeps 12 px from the cross (BUG-114), and the card scrolls by one line, as AC-D7
+    // that it keeps 12 px from the cross, and the card scrolls by one line, as AC-D7
     // allows.
     for lang in ["en", "ru", "uk", "fr"] {
         let (_turn, mut kit) = demo_app("activity-card-self", lang);
@@ -734,7 +772,7 @@ fn an_ordinary_card_at_1024_by_768_does_not_scroll() {
 const SMALLEST: egui::Rect =
     egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(800.0, 440.0));
 
-/// BUG-90 r2: «Add a note» at the fold of a small window: the field it opens is seen, not only
+/// «Add a note» at the fold of a small window: the field it opens is seen, not only
 /// focused below the fold.
 #[test]
 fn the_note_field_opened_at_the_fold_is_seen() {
@@ -772,7 +810,7 @@ fn the_note_field_opened_at_the_fold_is_seen() {
     assert!(r.bottom() + 10.0 <= fold(&kit), "below the fold: {r:?}");
 }
 
-/// BUG-90 r2: Tab through the card in a small window: what has the focus is in the visible part,
+/// Tab through the card in a small window: what has the focus is in the visible part,
 /// so Enter is never pressed blind (the explorer above all).
 #[test]
 fn tab_brings_what_it_lands_on_into_view() {
@@ -807,7 +845,7 @@ fn tab_brings_what_it_lands_on_into_view() {
     }
 }
 
-/// BUG-90 r2: following the focus happens when it moves: the wheel can leave a focused button
+/// Following the focus happens when it moves: the wheel can leave a focused button
 /// behind, and it is not pulled back.
 #[test]
 fn the_wheel_can_leave_the_focused_button_behind() {
@@ -831,7 +869,7 @@ fn the_wheel_can_leave_the_focused_button_behind() {
     assert_eq!(focused(&kit).as_deref(), Some("Copy txid"));
 }
 
-/// BUG-90 r2: a card scrolled down, closed and opened again starts at the top.
+/// A card scrolled down, closed and opened again starts at the top.
 #[test]
 fn a_reopened_card_starts_at_the_top() {
     let (_turn, mut kit) = demo_app("activity-card-self", "en");
@@ -849,7 +887,7 @@ fn a_reopened_card_starts_at_the_top() {
     assert_eq!(rect_named(&kit, "Copy txid"), first);
 }
 
-/// BUG-90 r2: the summary counts addresses, not lines: a change address met twice is one.
+/// The summary counts addresses, not lines: a change address met twice is one.
 #[test]
 fn the_summary_counts_an_address_used_twice_once() {
     let (_turn, mut kit) = demo_app("activity-card-self", "en");
@@ -869,7 +907,7 @@ fn the_summary_counts_an_address_used_twice_once() {
     assert!(has_text(&kit, "To: Core · this wallet · 24 addresses"));
 }
 
-/// BUG-90 r2: the bar of a long card stands beside the lines, in the dialog's padding, and works
+/// The bar of a long card stands beside the lines, in the dialog's padding, and works
 /// there: pressed near its bottom end, it takes the card down.
 #[test]
 fn the_bar_of_a_long_card_stands_beside_the_lines() {
@@ -892,7 +930,7 @@ fn the_bar_of_a_long_card_stands_beside_the_lines() {
     );
 }
 
-/// BUG-114: an operation whose @name is long — DPNS allows 63 characters.
+/// An operation whose @name is long — DPNS allows 63 characters.
 const LONG_NAME: &str = "@qa-kestrel-1108b-with-a-name-long-enough-to-reach-the-cross";
 
 /// The card's title and its close cross, once the card of a contact request from
@@ -951,7 +989,7 @@ fn title_and_cross(kit: &mut Kit) -> (egui::Rect, egui::Rect) {
     (title, cross)
 }
 
-/// BUG-114: at 1024 wide a long title keeps 12 px from the close cross and takes at most two
+/// At 1024 wide a long title keeps 12 px from the close cross and takes at most two
 /// lines, in ru, de (longer words) and ar (the cross on the left).
 #[test]
 fn a_long_title_stays_clear_of_the_cross() {
@@ -978,39 +1016,39 @@ fn a_long_title_stays_clear_of_the_cross() {
     }
 }
 
-/// FEAT-0016, R-3: a lock Platform proved used says so, muted, with no red and no way to
+/// R-3: a lock Platform proved used says so, muted, with no red and no way to
 /// continue; the chip speaks only of the Core transaction.
 #[test]
 fn a_lock_platform_proved_used_says_so_and_offers_no_continue() {
     let (_turn, mut kit) = demo_app("activity-card-lock-used", "en");
-    shown(&mut kit, "Credits: used in Platform");
+    shown_rect(&mut kit, "Credits: used in Platform");
     assert!(any_starts(
         &kit,
         "Platform has proved that these DASH were used."
     ));
-    // FEAT-0051 R-1: «Completed» in plain words.
+    // R-1: «Completed» in plain words.
     assert!(any_starts(&kit, "Core · Completed"));
     assert!(!any_starts(&kit, "Continue on the Identity screen"));
     assert!(
         !any_starts(&kit, "Open in Identity"),
         "it does not say whose"
     );
-    press(&mut kit, "Open Identity");
+    press_starting(&mut kit, "Open Identity");
     wait_for(&mut kit, "the Identity screen", |kit| {
         kit.state().screen == crate::screens::Screen::Identity
     });
 }
 
-/// R-3а, BUG-57: a lock the wallet knows nothing of says so calmly, with the Core chip and no way
+/// R-3а,: a lock the wallet knows nothing of says so calmly, with the Core chip and no way
 /// to continue. Demo line 10 is such a lock.
 #[test]
 fn a_lock_without_a_record_says_so_and_offers_no_continue() {
     let (_turn, mut kit) = demo_app("activity-card-lock-unknown", "en");
-    shown(&mut kit, "Credits: no record");
+    shown_rect(&mut kit, "Credits: no record");
     assert!(any_starts(&kit, "This top-up was made on another computer"));
     assert!(any_starts(&kit, "Core · Completed"));
     assert!(!any_starts(&kit, "Continue on the Identity screen"));
-    press(&mut kit, "Open Identity");
+    press_starting(&mut kit, "Open Identity");
     wait_for(&mut kit, "the Identity screen", |kit| {
         kit.state().screen == crate::screens::Screen::Identity
     });
@@ -1020,29 +1058,29 @@ fn a_lock_without_a_record_says_so_and_offers_no_continue() {
 #[test]
 fn only_a_lock_not_added_is_red_but_every_lock_not_added_names_core() {
     let (_turn, mut kit) = demo_app("activity-card-lock-not-added", "en");
-    shown(&mut kit, "Credits: not added");
+    shown_rect(&mut kit, "Credits: not added");
     assert!(any_starts(&kit, "Core · Completed"));
     assert!(any_starts(&kit, "Continue on the Identity screen"));
     assert!(!any_starts(&kit, "Open Identity"));
 }
 
-/// FEAT-0016, R-3: what is left of a lock used in part, in the line and under it.
+/// R-3: what is left of a lock used in part, in the line and under it.
 #[test]
 fn a_lock_used_in_part_says_what_is_left() {
     let (_turn, mut kit) = demo_app("activity-card-lock-partly", "en");
     let left = format::amount(10_000_000);
-    shown(&mut kit, &format!("Credits: partly used, {left} left"));
+    shown_rect(&mut kit, &format!("Credits: partly used, {left} left"));
     assert!(any_starts(
         &kit,
         &format!("Platform has proved that only part of these DASH was used: {left} is left.")
     ));
 }
 
-/// FEAT-0016, R-3: not seen by Platform is said without red, and nothing is left to continue.
+/// R-3: not seen by Platform is said without red, and nothing is left to continue.
 #[test]
 fn a_lock_platform_has_not_seen_offers_no_continue() {
     let (_turn, mut kit) = demo_app("activity-card-lock-not-received", "en");
-    shown(&mut kit, "Credits: Platform has not received these DASH");
+    shown_rect(&mut kit, "Credits: Platform has not received these DASH");
     assert!(any_starts(
         &kit,
         "Platform has proved that these DASH have not reached it."
