@@ -186,6 +186,7 @@ impl DevLaunch {
 /// The `--screen` presets that need the in-process training core. Kept here, not in
 /// `presets`, because a build without `dev-tools` has no preset table and must refuse them
 /// too; a dev-tools test keeps the list equal to the presets that carry a training reply.
+#[cfg(any(test, not(all(feature = "real", feature = "dev-tools"))))]
 const TRAINING_SCREENS: [&str; 6] = [
     "send-core-unknown",
     "send-credits",

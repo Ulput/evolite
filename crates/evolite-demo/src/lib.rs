@@ -2134,6 +2134,7 @@ impl Mock {
         Ok(document_id)
     }
 
+    #[allow(clippy::too_many_lines, reason = "one match over spend kinds")]
     fn spend(&mut self, op: Spend) -> Event {
         let bad_amount = match &op {
             Spend::Shield { amount, .. }

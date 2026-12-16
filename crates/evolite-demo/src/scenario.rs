@@ -86,6 +86,7 @@ impl Scenario {
         })
     }
 
+    #[allow(clippy::too_many_lines, reason = "one match over named states")]
     pub fn apply(self, snapshot: &mut Snapshot, now: i64) {
         let now = self.frozen_now.unwrap_or(now);
         if let Some(stall) = self.stall {
