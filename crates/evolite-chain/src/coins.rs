@@ -156,6 +156,7 @@ pub fn listed<'a>(
             },
             at: at(&u.outpoint.txid),
             mixing: None,
+            collateral: None,
         })
         .collect();
     // Largest first, as the dialog opens (DDW's default).

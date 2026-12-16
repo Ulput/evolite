@@ -822,7 +822,21 @@ impl Real {
             .collect();
         let at = |txid: &key_wallet::dashcore::Txid| times.get(txid).copied();
         let verified = |txid: &key_wallet::dashcore::Txid| self.chain.instant_lock_verified(txid);
+        let collateral = self.chain.collateral();
+        let marks: HashMap<String, evolite_api::CollateralMark> = coins
+            .iter()
+            .filter_map(|(u, _)| {
+                collateral
+                    .mark(&u.outpoint, u.value())
+                    .map(|mark| (evolite_chain::coins::outpoint_text(&u.outpoint), mark))
+            })
+            .collect();
         let mut listed = evolite_chain::coins::listed(coins, verified, at);
+        for coin in &mut listed {
+            if let Some(mark) = marks.get(&coin.outpoint) {
+                coin.collateral = Some(*mark);
+            }
+        }
         // A coin no account can sign for yet is listed, not to tick (the review).
         let signable: std::collections::HashSet<String> =
             convert::signable_outpoints(&state.core_wallet)
@@ -847,10 +861,21 @@ impl Real {
                 )
             })
             .collect();
+        let apart_marks: HashMap<String, evolite_api::CollateralMark> = unfinished
+            .iter()
+            .filter_map(|(u, _)| {
+                collateral
+                    .mark(&u.outpoint, u.value())
+                    .map(|mark| (evolite_chain::coins::outpoint_text(&u.outpoint), mark))
+            })
+            .collect();
         let mut apart =
             evolite_chain::coins::listed(unfinished.iter().map(|(u, _)| (u, None)), verified, at);
         for coin in &mut apart {
             coin.mixing = rounds.get(&coin.outpoint).copied();
+            if let Some(mark) = apart_marks.get(&coin.outpoint) {
+                coin.collateral = Some(*mark);
+            }
         }
         listed.extend(apart);
         Ok(listed)
