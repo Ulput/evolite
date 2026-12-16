@@ -153,6 +153,10 @@ pub struct Chain {
     /// The coins held for shared registrations not yet sent, with when
     /// ([`shared_reserve`]); read from its file when the store opens.
     shared_reserve: Mutex<Option<Arc<shared_reserve::Reserve>>>,
+    /// A masternode list supplied by an offline test instead of the SPV client.
+    #[cfg(test)]
+    test_masternode_list:
+        std::sync::Mutex<Option<Vec<platform_wallet::masternode::MasternodeListSummary>>>,
     /// The network's contracts kept on this computer (C5), opened with the store.
     contracts: Mutex<Option<Arc<crate::platform::contracts::ContractCache>>>,
     /// W7 «Given»: which model a Workshop copy is of — read once, kept (it never changes).
@@ -251,6 +255,8 @@ impl Default for Chain {
             frozen: Default::default(),
             collateral_outpoints: Default::default(),
             shared_reserve: Default::default(),
+            #[cfg(test)]
+            test_masternode_list: Default::default(),
             contracts: Mutex::new(None),
             instance_models: Mutex::new(std::collections::HashMap::new()),
             workshop_pictures: Mutex::new(Vec::new()),
@@ -1155,6 +1161,36 @@ impl Chain {
             .await
             .clone()
             .ok_or_else(|| "the chain is not started".to_owned())
+    }
+
+    /// The checked masternode list summaries, or a test's injected list when offline.
+    pub(super) async fn masternode_list_summaries(
+        &self,
+    ) -> Option<Vec<platform_wallet::masternode::MasternodeListSummary>> {
+        #[cfg(test)]
+        if let Some(list) = self
+            .test_masternode_list
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
+            return Some(list);
+        }
+        match self.manager().await {
+            Ok(manager) => manager.spv().masternode_list_summaries().await,
+            Err(_) => None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_test_masternode_list(
+        &self,
+        list: Vec<platform_wallet::masternode::MasternodeListSummary>,
+    ) {
+        *self
+            .test_masternode_list
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(list);
     }
 
     /// The public key of BIP44 account 0 of Core of wallet `id`, as platform-wallet

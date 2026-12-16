@@ -373,6 +373,10 @@ fn node_card(
 }
 
 /// What a node card says under its head: payout, last payment, collateral, ProTxHash and status.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one row builder beside node_card; both receive the card's node, theme and screen state"
+)]
 fn node_details(
     ui: &mut Ui,
     a: &mut Assets,

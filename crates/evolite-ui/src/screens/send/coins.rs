@@ -255,6 +255,7 @@ fn mark_words(mark: CollateralMark) -> &'static str {
     match mark {
         CollateralMark::Known => tr!("Masternode collateral"),
         CollateralMark::Likely => tr!("Looks like a collateral"),
+        CollateralMark::Reserved => tr!("Shared masternode"),
     }
 }
 
@@ -295,7 +296,7 @@ pub(super) fn collateral_warnings(coins: &[&Coin], w: &Wallet) -> Vec<String> {
                 ),
                 crate::format::amount(coin.value)
             )),
-            None => {}
+            Some(CollateralMark::Reserved) | None => {}
         }
     }
     out
@@ -740,7 +741,7 @@ fn collateral_warning_body(
                 ),
             );
         }
-        None => {}
+        Some(CollateralMark::Reserved) | None => {}
     }
 }
 

@@ -99,6 +99,12 @@ pub(crate) fn check_outputs(
     else {
         return Err("bad-prodis-type");
     };
+    if tx.version != 3 {
+        return Err("bad-prodis-tx-version");
+    }
+    if tx.lock_time != 0 {
+        return Err("bad-prodis-locktime");
+    }
     if p.version == 0 || p.version > ProviderDissolvePayload::CURRENT_VERSION {
         return Err("bad-prodis-version");
     }
@@ -294,29 +300,35 @@ mod tests {
         }
     }
 
-    /// Full `CheckProDisTxForList` coverage: valid signed unilateral and unanimous
-    /// dissolutions pass, and each Core refusal reason (`bad-prodis-*`, `dust`) is returned.
-    #[test]
-    fn prodis_checks_sigs_outputs_fee_and_refusals_as_core() {
-        use key_wallet::dashcore::blockdata::transaction::special_transaction::provider_registration::CollateralShare;
-        use key_wallet::dashcore::crypto::ecdsa::EcdsaSecretKey;
-        use key_wallet::dashcore::{PublicKey, Txid};
-        const C: i64 = 100_000_000;
-        fn key(n: u8) -> EcdsaSecretKey {
-            EcdsaSecretKey::from_bytes(&[n; 32]).unwrap()
-        }
-        fn key_hash(key: &EcdsaSecretKey) -> PubkeyHash {
-            PublicKey::new(key.public_key()).pubkey_hash()
-        }
-        let shares: Vec<_> = [(400 * C, 11u8, 1u8), (300 * C, 12, 2), (300 * C, 13, 3)]
+    use key_wallet::dashcore::PublicKey;
+    use key_wallet::dashcore::blockdata::transaction::special_transaction::provider_registration::CollateralShare;
+    use key_wallet::dashcore::crypto::ecdsa::EcdsaSecretKey;
+
+    const C: i64 = 100_000_000;
+
+    fn prodis_key(n: u8) -> EcdsaSecretKey {
+        EcdsaSecretKey::from_bytes(&[n; 32]).unwrap()
+    }
+
+    fn prodis_key_hash(key: &EcdsaSecretKey) -> PubkeyHash {
+        PublicKey::new(key.public_key()).pubkey_hash()
+    }
+
+    fn prodis_shares() -> Vec<CollateralShare> {
+        [(400 * C, 11u8, 1u8), (300 * C, 12, 2), (300 * C, 13, 3)]
             .into_iter()
             .map(|(amount, refund, owner)| CollateralShare {
                 amount,
-                script_refund: ScriptBuf::new_p2pkh(&key_hash(&key(refund))),
+                script_refund: ScriptBuf::new_p2pkh(&prodis_key_hash(&prodis_key(refund))),
                 script_reward: ScriptBuf::new(),
-                owner_key_hash: key_hash(&key(owner)),
+                owner_key_hash: prodis_key_hash(&prodis_key(owner)),
             })
-            .collect();
+            .collect()
+    }
+
+    /// A signed unilateral dissolution of 3 shares, actor 1 paying the early penalty.
+    fn unilateral_prodis() -> (Transaction, Vec<CollateralShare>, Txid, u64, sha256d::Hash) {
+        let shares = prodis_shares();
         let pro_tx = Txid::from_byte_array([0xab; 32]);
         let actor = 1usize;
         let fee = 1_000u64;
@@ -353,6 +365,23 @@ mod tests {
                 payload.clone(),
             )),
         };
+        let sighash = dissolve_sighash(&tx, &payload, 1);
+        let sig = prodis_key(2).sign_recoverable(sighash.as_byte_array());
+        let mut signed = tx;
+        if let Some(TransactionPayload::ProviderDissolvePayloadType(p)) =
+            signed.special_transaction_payload.as_mut()
+        {
+            p.signatures = vec![sig];
+        }
+        (signed, shares, pro_tx, penalty, sighash)
+    }
+
+    /// Full `CheckProDisTxForList` coverage: valid signed unilateral dissolution passes, and
+    /// each Core refusal reason (`bad-prodis-*`, `dust`) is returned. Mutants: any rule dropped
+    /// or a reason changed - red.
+    #[test]
+    fn prodis_checks_sigs_outputs_fee_and_refusals_as_core() {
+        let (signed, shares, pro_tx, penalty, sighash) = unilateral_prodis();
         let node = RegisteredShares {
             collateral: OutPoint::new(pro_tx, 2),
             registered_height: 100,
@@ -360,14 +389,6 @@ mod tests {
             early_penalty: penalty,
             shares: &shares,
         };
-        let sighash = dissolve_sighash(&tx, &payload, 1);
-        let sig = key(2).sign_recoverable(sighash.as_byte_array());
-        let mut signed = tx.clone();
-        if let Some(TransactionPayload::ProviderDissolvePayloadType(p)) =
-            signed.special_transaction_payload.as_mut()
-        {
-            p.signatures = vec![sig];
-        }
         assert_eq!(check_prodis(&signed, &node, 120, true), Ok(()));
 
         let edit_payload = |change: &dyn Fn(&mut ProviderDissolvePayload)| {
@@ -378,6 +399,10 @@ mod tests {
                 change(p);
             }
             check_prodis(&copy, &node, 120, true)
+        };
+        let sig = match signed.special_transaction_payload.as_ref() {
+            Some(TransactionPayload::ProviderDissolvePayloadType(p)) => p.signatures[0],
+            _ => unreachable!(),
         };
         assert_eq!(edit_payload(&|p| p.version = 0), Err("bad-prodis-version"));
         assert_eq!(
@@ -402,12 +427,15 @@ mod tests {
             change(&mut copy);
             check_prodis(&copy, &node, 120, true)
         };
+        assert_eq!(edit_tx(&|t| t.version = 2), Err("bad-prodis-tx-version"));
+        assert_eq!(edit_tx(&|t| t.lock_time = 1), Err("bad-prodis-locktime"));
         assert_eq!(
             edit_tx(&|t| t.input[0].previous_output.vout = 3),
             Err("bad-prodis-input")
         );
         assert_eq!(
-            edit_tx(&|t| t.output[0].script_pubkey = ScriptBuf::new_p2pkh(&key_hash(&key(99)))),
+            edit_tx(&|t| t.output[0].script_pubkey =
+                ScriptBuf::new_p2pkh(&prodis_key_hash(&prodis_key(99)))),
             Err("bad-prodis-payee")
         );
         assert_eq!(
@@ -430,7 +458,7 @@ mod tests {
             edit_tx(&|t| t.output[0].value -= 1),
             Err("bad-prodis-penalty-floor")
         );
-        let wrong_sig = key(1).sign_recoverable(sighash.as_byte_array());
+        let wrong_sig = prodis_key(1).sign_recoverable(sighash.as_byte_array());
         let mut wrong = signed.clone();
         if let Some(TransactionPayload::ProviderDissolvePayloadType(p)) =
             wrong.special_transaction_payload.as_mut()
@@ -451,8 +479,22 @@ mod tests {
             check_prodis(&signed, &not_shared, 120, true),
             Err("bad-prodis-not-shared")
         );
+    }
 
-        // Unanimous: one signature per share in share order, no penalty required.
+    /// Unanimous dissolution: one signature per share in share order, no penalty required;
+    /// swapping two signatures fails.
+    #[test]
+    fn unanimous_prodis_requires_each_share_signature_in_order() {
+        let (_signed, shares, pro_tx, penalty, _) = unilateral_prodis();
+        let actor = 1usize;
+        let fee = 1_000u64;
+        let node = RegisteredShares {
+            collateral: OutPoint::new(pro_tx, 2),
+            registered_height: 100,
+            early_period_blocks: 50,
+            early_penalty: penalty,
+            shares: &shares,
+        };
         let mut unanimous_output: Vec<_> = shares
             .iter()
             .enumerate()
@@ -487,12 +529,12 @@ mod tests {
         let u_hash = dissolve_sighash(&unanimous, &u_payload, 3);
         let u_sigs: Vec<_> = [1u8, 2, 3]
             .into_iter()
-            .map(|n| key(n).sign_recoverable(u_hash.as_byte_array()))
+            .map(|n| prodis_key(n).sign_recoverable(u_hash.as_byte_array()))
             .collect();
         if let Some(TransactionPayload::ProviderDissolvePayloadType(p)) =
             unanimous.special_transaction_payload.as_mut()
         {
-            p.signatures = u_sigs.clone();
+            p.signatures = u_sigs;
         }
         assert_eq!(check_prodis(&unanimous, &node, 120, true), Ok(()));
         if let Some(TransactionPayload::ProviderDissolvePayloadType(p)) =

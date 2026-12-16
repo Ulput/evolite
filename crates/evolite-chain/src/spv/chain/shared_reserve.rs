@@ -207,6 +207,21 @@ impl Chain {
         coins: &BTreeSet<OutPoint>,
         fees: (Option<u64>, Option<u64>),
     ) -> Result<Paid, String> {
+        let (signed, recipient) = self
+            .decline_shared_reserved_checked(wallet, keys, coins, fees)
+            .await?;
+        self.relay_payment(wallet, &[recipient], signed, fees.1)
+            .await
+    }
+
+    /// Check and build the self-return of the reserved coins, before anything is relayed.
+    pub(super) async fn decline_shared_reserved_checked(
+        &self,
+        wallet: &PlatformWallet,
+        keys: &key_wallet::Wallet,
+        coins: &BTreeSet<OutPoint>,
+        fees: (Option<u64>, Option<u64>),
+    ) -> Result<(platform_wallet::SignedCoreTransaction, Recipient), String> {
         if coins.is_empty() {
             return Err("No reserved coins to return".into());
         }
@@ -224,11 +239,18 @@ impl Chain {
                 .ok_or("The reserved coins total is out of range")
         })?;
         drop(state);
+        use key_wallet::wallet::managed_wallet_info::fee::{FeeRate, estimate_tx_size};
+        let rate = FeeRate::new(fees.0.unwrap_or(evolite_api::fee_choice::NORMAL));
+        let fee = rate.calculate_fee(estimate_tx_size(coins.len(), 1, false));
+        let amount = total
+            .checked_sub(fee)
+            .ok_or("The reserved coins do not cover the return fee")?;
         let decline = Decline {
             coins: coins.clone(),
-            amount: total,
+            amount,
         };
-        self.decline_shared(wallet, keys, &decline, fees).await
+        self.decline_shared_checked(wallet, keys, &decline, fees)
+            .await
     }
 
     /// The wallet derives the sole recipient itself. Relay or a lost response leaves the
@@ -240,26 +262,55 @@ impl Chain {
         decline: &Decline,
         fees: (Option<u64>, Option<u64>),
     ) -> Result<Paid, String> {
+        let (signed, recipient) = self
+            .decline_shared_checked(wallet, keys, decline, fees)
+            .await?;
+        self.relay_payment(wallet, &[recipient], signed, fees.1)
+            .await
+    }
+
+    /// Build and sign the self-return transaction, checking that it spends exactly the reserved
+    /// inputs into one output to the derived address before it can be relayed.
+    pub(super) async fn decline_shared_checked(
+        &self,
+        wallet: &PlatformWallet,
+        keys: &key_wallet::Wallet,
+        decline: &Decline,
+        fees: (Option<u64>, Option<u64>),
+    ) -> Result<(platform_wallet::SignedCoreTransaction, Recipient), String> {
         let collateral = self.collateral().for_self_return(&decline.coins)?;
-        let to=self.own_change_address(wallet).await?.parse::<key_wallet::dashcore::Address<key_wallet::dashcore::address::NetworkUnchecked>>().map_err(|e|e.to_string())?.require_network(crate::network::dash()).map_err(|e|e.to_string())?;
-        let recipient = [Recipient {
+        let to = self
+            .own_change_address(wallet)
+            .await?
+            .parse::<key_wallet::dashcore::Address<key_wallet::dashcore::address::NetworkUnchecked>>()
+            .map_err(|e| e.to_string())?
+            .require_network(crate::network::dash())
+            .map_err(|e| e.to_string())?;
+        let recipient = Recipient {
             to,
             amount: decline.amount,
             all: true,
-        }];
+        };
         let choice = decline_choice(&decline.coins);
         let signed = self
-            .fund_with_collateral(wallet, keys, &recipient, Some(&choice), fees.0, collateral)
+            .fund_with_collateral(
+                wallet,
+                keys,
+                std::slice::from_ref(&recipient),
+                Some(&choice),
+                fees.0,
+                collateral,
+            )
             .await?;
         if !exact_return(
             signed.transaction(),
             &decline.coins,
-            &recipient[0].to.script_pubkey(),
+            &recipient.to.script_pubkey(),
         ) {
             wallet.core().abandon_transaction(&signed).await;
             return Err("The shared registration return changed".into());
         }
-        self.relay_payment(wallet, &recipient, signed, fees.1).await
+        Ok((signed, recipient))
     }
 }
 

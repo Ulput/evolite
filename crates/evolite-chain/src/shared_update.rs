@@ -3,8 +3,8 @@
 //! `CheckProUpShareTx` (`src/evo/providertx.cpp`, `specialtxman.cpp`).
 
 use dashcore::blockdata::transaction::special_transaction::{
-    SpecialTransactionBasePayloadEncodable, provider_registration::CollateralShare,
-    provider_update_share::ProviderUpdateSharePayload,
+    SpecialTransactionBasePayloadEncodable, TransactionPayload,
+    provider_registration::CollateralShare, provider_update_share::ProviderUpdateSharePayload,
 };
 use dashcore::crypto::ecdsa::EcdsaRecSignature;
 use dashcore::hashes::sha256d;
@@ -36,6 +36,12 @@ pub fn check_update_share(
     node: &SharedNode<'_>,
     check_signature: bool,
 ) -> Option<&'static str> {
+    if !matches!(
+        tx.special_transaction_payload,
+        Some(TransactionPayload::ProviderUpdateSharePayloadType(_))
+    ) {
+        return Some("bad-proupshare-type");
+    }
     if payload.version == 0 || payload.version > ProviderUpdateSharePayload::CURRENT_VERSION {
         return Some("bad-proupshare-version");
     }
@@ -54,9 +60,6 @@ pub fn check_update_share(
     let Some(share) = node.shares.get(usize::from(payload.share_index)) else {
         return Some("bad-proupshare-index");
     };
-    if !valid_payout_script(&payload.script_reward) {
-        return Some("bad-proupshare-payee-dest");
-    }
     if pays_key(&payload.script_reward, &node.voting_key_hash)
         || node
             .shares
@@ -201,6 +204,10 @@ mod tests {
             edit(&mut t, &mut p);
             check_update_share(&t, &p, &node, true)
         };
+        assert_eq!(
+            check(&|t, _| t.special_transaction_payload = None),
+            Some("bad-proupshare-type")
+        );
         assert_eq!(check(&|_, p| p.version = 0), Some("bad-proupshare-version"));
         assert_eq!(
             check(&|_, p| {

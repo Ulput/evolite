@@ -526,7 +526,8 @@ impl Session {
             Some(Value::String(stamped)) => {
                 !stamped.eq_ignore_ascii_case(&fingerprint(&json_without_fingerprint(&json)))
             }
-            _ => false,
+            // A missing or non-string fingerprint cannot be trusted: the file was edited.
+            _ => true,
         };
 
         let mut parsed = Session::new(network, session_id);
@@ -1578,6 +1579,19 @@ mod tests {
         let got = Session::parse(&edited, Network::Regtest).unwrap();
         assert!(got.edited, "fingerprint mismatch must warn");
         assert_eq!(got.session.revision, 6);
+        let mut removed: Value = serde_json::from_str(signed).unwrap();
+        removed.as_object_mut().unwrap().remove("fingerprint");
+        let missing = serde_json::to_string(&removed).unwrap();
+        let got = Session::parse(&missing, Network::Regtest).unwrap();
+        assert!(got.edited, "a removed fingerprint must warn");
+        let mut non_string: Value = serde_json::from_str(signed).unwrap();
+        non_string
+            .as_object_mut()
+            .unwrap()
+            .insert("fingerprint".into(), Value::from(1));
+        let numeric = serde_json::to_string(&non_string).unwrap();
+        let got = Session::parse(&numeric, Network::Regtest).unwrap();
+        assert!(got.edited, "a non-string fingerprint must warn");
         let changed = signed.replace("\"operatorReward\": 525", "\"operatorReward\": 526");
         assert!(
             Session::parse(&changed, Network::Regtest).is_err(),

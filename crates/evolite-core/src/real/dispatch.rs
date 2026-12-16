@@ -548,90 +548,15 @@ impl Real {
         (event, changed)
     }
 
+    /// Shared-masternode participation commands answer with an event; every other command is
+    /// returned unchanged to [`Self::handle`].
     #[allow(
         clippy::too_many_lines,
-        reason = "kept as one piece when the rule came in; split it when it next changes"
+        clippy::result_large_err,
+        reason = "one match keeps the shared participation routes in command order beside their events; the unhandled command passes unchanged to handle"
     )]
-    pub(super) async fn handle(&mut self, command: Command) -> (Option<Event>, bool) {
-        let event = match command {
-            Command::NewPhrase { words } => return self.new_phrase(words),
-            Command::UsePhrase { phrase, dashpay } => {
-                return self.use_phrase(phrase, dashpay).await;
-            }
-            Command::CreateWallet { .. } if self.leftovers => Event::Done {
-                what: DoneWhat::Create,
-                result: Err(CoreError::NotAvailable(LEFTOVERS.into())),
-                ask: None,
-            },
-            Command::CreateWallet {
-                password,
-                passphrase,
-            } => Event::Done {
-                what: DoneWhat::Create,
-                result: self.create(&password, passphrase.as_ref()).await,
-                ask: None,
-            },
-            Command::Unlock { password } => Event::Done {
-                what: DoneWhat::Unlock,
-                result: self.unlock_counted(&password).await,
-                ask: None,
-            },
-            Command::Lock => Event::Done {
-                what: DoneWhat::Lock,
-                result: self.lock().await,
-                ask: None,
-            },
-            Command::AutoLock { after_secs } => {
-                self.auto_lock = after_secs.map(Duration::from_secs);
-                self.last_touch = tokio::time::Instant::now();
-                return (None, false);
-            }
-            Command::Touch => {
-                self.last_touch = tokio::time::Instant::now();
-                return (None, false);
-            }
-            Command::CoreNode { address } => return self.core_node(address).await,
-            Command::FiatRate { currency } => {
-                self.fiat_rate(currency);
-                return (None, true);
-            }
-            Command::CheckUpdate { on } => {
-                self.check_update(on);
-                return (None, true);
-            }
-            Command::ReceiveAddress { fresh } => {
-                self.fresh_receive = fresh;
-                // The next snapshot takes the address again.
-                self.receive_address = None;
-                return (None, true);
-            }
-            Command::ChangePassword { old, new } => Event::Done {
-                what: DoneWhat::Password,
-                result: self.change_password(&old, &new).await,
-                ask: None,
-            },
-            Command::RevealPhrase { password, wallet } => {
-                // Counted as the unlock is, for the wallet whose phrase it is: no
-                // guessing another wallet's password from an open one without the pause. Only
-                // from an open wallet (r1 note).
-                let opened = match wallet.filter(|id| *id != self.wallet) {
-                    _ if self.unlocked.is_none() => Err(locked()),
-                    Some(id) => self.open_other_counted(&id, &password).await,
-                    None => self.open_vault_counted(&password).await,
-                };
-                // With its BIP-39 passphrase (empty: none, and no line for it).
-                let result = opened.map(|(_, secret)| {
-                    Phrase::with_passphrase(
-                        secret
-                            .phrase
-                            .split_whitespace()
-                            .map(str::to_owned)
-                            .collect(),
-                        passphrase::Passphrase::new(secret.passphrase.to_string()),
-                    )
-                });
-                Event::PhraseRevealed(result)
-            }
+    async fn shared_command(&mut self, command: Command) -> Result<Event, Command> {
+        Ok(match command {
             Command::ReviewSharedExit {
                 ask,
                 pro_tx,
@@ -807,6 +732,102 @@ impl Real {
                 }
                 .await,
             ),
+            other => return Err(other),
+        })
+    }
+
+    async fn reveal_phrase(&mut self, password: Password, wallet: Option<String>) -> Event {
+        // Counted as the unlock is, for the wallet whose phrase it is: no
+        // guessing another wallet's password from an open one without the pause. Only
+        // from an open wallet (r1 note).
+        let opened = match wallet.filter(|id| *id != self.wallet) {
+            _ if self.unlocked.is_none() => Err(locked()),
+            Some(id) => self.open_other_counted(&id, &password).await,
+            None => self.open_vault_counted(&password).await,
+        };
+        // With its BIP-39 passphrase (empty: none, and no line for it).
+        let result = opened.map(|(_, secret)| {
+            Phrase::with_passphrase(
+                secret
+                    .phrase
+                    .split_whitespace()
+                    .map(str::to_owned)
+                    .collect(),
+                passphrase::Passphrase::new(secret.passphrase.to_string()),
+            )
+        });
+        Event::PhraseRevealed(result)
+    }
+
+    #[allow(
+        clippy::too_many_lines,
+        reason = "kept as one piece when the rule came in; split it when it next changes"
+    )]
+    pub(super) async fn handle(&mut self, command: Command) -> (Option<Event>, bool) {
+        let command = match self.shared_command(command).await {
+            Ok(event) => return (Some(event), true),
+            Err(command) => command,
+        };
+        let event = match command {
+            Command::NewPhrase { words } => return self.new_phrase(words),
+            Command::UsePhrase { phrase, dashpay } => {
+                return self.use_phrase(phrase, dashpay).await;
+            }
+            Command::CreateWallet { .. } if self.leftovers => Event::Done {
+                what: DoneWhat::Create,
+                result: Err(CoreError::NotAvailable(LEFTOVERS.into())),
+                ask: None,
+            },
+            Command::CreateWallet {
+                password,
+                passphrase,
+            } => Event::Done {
+                what: DoneWhat::Create,
+                result: self.create(&password, passphrase.as_ref()).await,
+                ask: None,
+            },
+            Command::Unlock { password } => Event::Done {
+                what: DoneWhat::Unlock,
+                result: self.unlock_counted(&password).await,
+                ask: None,
+            },
+            Command::Lock => Event::Done {
+                what: DoneWhat::Lock,
+                result: self.lock().await,
+                ask: None,
+            },
+            Command::AutoLock { after_secs } => {
+                self.auto_lock = after_secs.map(Duration::from_secs);
+                self.last_touch = tokio::time::Instant::now();
+                return (None, false);
+            }
+            Command::Touch => {
+                self.last_touch = tokio::time::Instant::now();
+                return (None, false);
+            }
+            Command::CoreNode { address } => return self.core_node(address).await,
+            Command::FiatRate { currency } => {
+                self.fiat_rate(currency);
+                return (None, true);
+            }
+            Command::CheckUpdate { on } => {
+                self.check_update(on);
+                return (None, true);
+            }
+            Command::ReceiveAddress { fresh } => {
+                self.fresh_receive = fresh;
+                // The next snapshot takes the address again.
+                self.receive_address = None;
+                return (None, true);
+            }
+            Command::ChangePassword { old, new } => Event::Done {
+                what: DoneWhat::Password,
+                result: self.change_password(&old, &new).await,
+                ask: None,
+            },
+            Command::RevealPhrase { password, wallet } => {
+                self.reveal_phrase(password, wallet).await
+            }
             Command::SignMessage {
                 address,
                 message,
@@ -1304,6 +1325,7 @@ impl Real {
                 ops::tokens::make_due(&self.tokens.facts_handle());
                 return (None, true);
             }
+            _ => unreachable!("shared commands are answered before this match"),
         };
         (Some(event), true)
     }

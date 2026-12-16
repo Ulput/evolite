@@ -82,7 +82,46 @@ impl App {
         }
     }
 
+    /// The shared-exit answers and the events of the still-pending proposal screens.
+    fn shared_event(&mut self, event: &Event) -> bool {
+        match event {
+            Event::SharedExitReviewed(ask, result) => self.shared_exit.reviewed(*ask, result),
+            Event::SharedExitPrepared(ask, result) => self.shared_exit.prepared(*ask, result),
+            // The proposal, standby and reward-update screens wait for the approved N1-N4
+            // mockups; the core answers are kept out of the exit flow until then.
+            Event::SharedProposalOpened(_, _)
+            | Event::SharedProposalConsentSigned(_, _)
+            | Event::SharedProposalFundingSigned(_, _)
+            | Event::SharedStandbyPrepared(_, _)
+            | Event::SharedRewardPrepared(_, _)
+            | Event::SharedCoinsDeclined(_, _) => {}
+            _ => return false,
+        }
+        true
+    }
+
+    fn on_backup_saved(&mut self, result: &Result<String, evolite_api::backup::BackupError>) {
+        self.settings.backup_file.waiting = None;
+        self.settings.backup_file.said = Some(crate::backup_file::said_saved(result));
+    }
+
+    fn on_backup_restored(
+        &mut self,
+        result: &Result<evolite_api::backup::Restored, evolite_api::backup::BackupError>,
+    ) {
+        self.settings.backup_file.waiting = None;
+        if let Ok(restored) = result
+            && let Some(from) = restored.settings.as_deref()
+        {
+            self.take_backup_settings(from);
+        }
+        self.settings.backup_file.said = Some(crate::backup_file::said_restored(result));
+    }
+
     fn hand_over(&mut self, ctx: &egui::Context, event: &Event) {
+        if self.shared_event(event) {
+            return;
+        }
         match event {
             Event::MasternodeUpdateRead {
                 ask,
@@ -146,31 +185,10 @@ impl App {
                 }
             }
             Event::PhraseRevealed(result) => self.settings.on_revealed(result.clone()),
-            Event::SharedExitReviewed(ask, result) => self.shared_exit.reviewed(*ask, result),
-            Event::SharedExitPrepared(ask, result) => self.shared_exit.prepared(*ask, result),
-            // The proposal, standby and reward-update screens wait for the approved N1-N4
-            // mockups; the core answers are kept out of the exit flow until then.
-            Event::SharedProposalOpened(_, _)
-            | Event::SharedProposalConsentSigned(_, _)
-            | Event::SharedProposalFundingSigned(_, _)
-            | Event::SharedStandbyPrepared(_, _)
-            | Event::SharedRewardPrepared(_, _)
-            | Event::SharedCoinsDeclined(_, _) => {}
             Event::MessageSigned(result) => self.message.on_signed(result),
             Event::Xpub(result) => self.settings.on_xpub(result.clone()),
-            Event::BackupSaved(result) => {
-                self.settings.backup_file.waiting = None;
-                self.settings.backup_file.said = Some(crate::backup_file::said_saved(result));
-            }
-            Event::BackupRestored(result) => {
-                self.settings.backup_file.waiting = None;
-                if let Ok(restored) = result
-                    && let Some(from) = restored.settings.as_deref()
-                {
-                    self.take_backup_settings(from);
-                }
-                self.settings.backup_file.said = Some(crate::backup_file::said_restored(result));
-            }
+            Event::BackupSaved(result) => self.on_backup_saved(result),
+            Event::BackupRestored(result) => self.on_backup_restored(result),
             Event::IdentityKeyRevealed(result) => self.identity_keys.on_revealed(result.clone()),
             Event::PhraseCheck(result) => self.settings.on_phrase_questions(result),
             Event::PhraseChecked {
@@ -249,6 +267,15 @@ impl App {
             Event::TokenFound { query, result } => self.tokens.on_found(query, result),
             // Item 2: the Workshop's reading, for its pages.
             Event::Workshop { ask, result } => self.workshop.on_read(ask, result),
+            // The shared participation answers are handed over by `shared_event` above.
+            Event::SharedExitReviewed(_, _)
+            | Event::SharedExitPrepared(_, _)
+            | Event::SharedProposalOpened(_, _)
+            | Event::SharedProposalConsentSigned(_, _)
+            | Event::SharedProposalFundingSigned(_, _)
+            | Event::SharedStandbyPrepared(_, _)
+            | Event::SharedRewardPrepared(_, _)
+            | Event::SharedCoinsDeclined(_, _) => {}
         }
     }
 

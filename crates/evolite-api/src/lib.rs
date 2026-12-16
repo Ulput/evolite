@@ -2136,6 +2136,10 @@ pub struct SharedProposalReview {
     pub contributions: Vec<SharedProposalContribution>,
     pub own_share_index: Option<u16>,
     pub own_inputs: Vec<String>,
+    /// Sum of this wallet's contribution input values, when its coins are known.
+    pub own_inputs_value: Option<Duffs>,
+    /// The fee this wallet's contribution implies (inputs less its share and change).
+    pub own_fee: Option<Duffs>,
     pub signed_shares: Vec<u16>,
 }
 
@@ -2544,6 +2548,8 @@ pub enum CollateralMark {
     /// The amount equals a masternode or evonode collateral; no registration of this
     /// wallet names it.
     Likely,
+    /// The outpoint is reserved for a shared registration not yet sent.
+    Reserved,
 }
 
 /// Whether a coin can go into a payment now (R-4).

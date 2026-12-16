@@ -1572,7 +1572,9 @@ impl Collateral {
         outpoint: &key_wallet::dashcore::OutPoint,
         duffs: u64,
     ) -> Option<evolite_api::CollateralMark> {
-        if self.known.contains(outpoint) {
+        if self.reserved(outpoint) {
+            Some(evolite_api::CollateralMark::Reserved)
+        } else if self.known.contains(outpoint) {
             Some(evolite_api::CollateralMark::Known)
         } else if looks_like_collateral(duffs) {
             Some(evolite_api::CollateralMark::Likely)
@@ -6136,6 +6138,17 @@ mod coinjoin_tests {
         assert_eq!(collateral.mark(&other, 100_000_000_000), Some(Likely));
         assert_eq!(collateral.mark(&other, 400_000_000_000), Some(Likely));
         assert_eq!(collateral.mark(&other, 99_999_000_000), None);
+        let reserved = collateral.clone().with_reserve(Some([other].into()));
+        assert_eq!(
+            reserved.mark(&other, 123),
+            Some(evolite_api::CollateralMark::Reserved)
+        );
+        assert_eq!(reserved.mark(&known, 100_000_000_000), Some(Known));
+        let unreadable = collateral.with_reserve(None);
+        assert_eq!(
+            unreadable.mark(&other, 123),
+            Some(evolite_api::CollateralMark::Reserved)
+        );
     }
 
     /// AC-T 5: exactly a masternode's (1000 DASH) or an evonode's (4000 DASH) collateral

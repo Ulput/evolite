@@ -1656,6 +1656,8 @@ async fn shared_participation_commands_require_unlock_and_password() {
         contributions: vec![],
         own_share_index: Some(0),
         own_inputs: vec![],
+        own_inputs_value: None,
+        own_fee: None,
         signed_shares: vec![],
     };
     let ask = |password| Command::SignSharedConsent {

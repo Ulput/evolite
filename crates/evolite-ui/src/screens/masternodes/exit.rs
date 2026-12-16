@@ -181,20 +181,8 @@ impl Flow {
         }
         true
     }
-    fn draw_card(&mut self, ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, quantity: &str) {
+    fn draw_step(&mut self, ui: &mut Ui, a: &mut Assets, quantity: &str) {
         let p = a.p;
-        let title = match self.step {
-            Step::Share => tr!("Your share"),
-            Step::Review => tr!("Review exit terms"),
-            Step::Password => tr!("Sign exit"),
-            Step::Saved => tr!("Signed file saved"),
-            Step::Closed => return,
-        };
-        ui.horizontal_wrapped(|ui| {
-            ui.add(para(title, 19., Weight::SemiBold, p.text));
-            word_chip(ui, &p, "Testnet", p.accent, true);
-        });
-        ui.add_space(12.);
         match self.step {
             Step::Share => {
                 kv_row_fit(
@@ -294,6 +282,23 @@ impl Flow {
             }
             Step::Closed => {}
         }
+    }
+
+    fn draw_card(&mut self, ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, quantity: &str) {
+        let p = a.p;
+        let title = match self.step {
+            Step::Share => tr!("Your share"),
+            Step::Review => tr!("Review exit terms"),
+            Step::Password => tr!("Sign exit"),
+            Step::Saved => tr!("Signed file saved"),
+            Step::Closed => return,
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.add(para(title, 19., Weight::SemiBold, p.text));
+            word_chip(ui, &p, "Testnet", p.accent, true);
+        });
+        ui.add_space(12.);
+        self.draw_step(ui, a, quantity);
         if let Some(error) = &self.error {
             ui.add(para(error, 13., Weight::Regular, p.danger));
         }
