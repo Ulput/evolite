@@ -255,6 +255,7 @@ impl Chain {
             wallet
                 .masternode_withdrawal_keys(None, Some(&registered), None)
                 .map(|found| found.transfer_key)
+                .map_err(|_| ())
         })
         .await
         .map_err(|_| Error::Unavailable)?
@@ -454,6 +455,7 @@ impl Chain {
     }
 
     /// Only the payout key can commit the destination in the signed transition.
+    #[allow(clippy::too_many_arguments, reason = "withdrawal request args")]
     async fn prepare_reward_withdrawal(
         &self,
         path: &Path,
@@ -904,6 +906,197 @@ impl RewardAttempt {
     }
 }
 
+impl Chain {
+    /// Reserve the signed operation on disk before giving its bytes to any network transport.
+    /// A transport error still requires the same proof as a successful response.
+    #[allow(clippy::too_many_arguments, reason = "public withdrawal handler")]
+    pub async fn withdraw_rewards(
+        &self,
+        path: &Path,
+        wallet: Arc<PlatformWallet>,
+        keys: &key_wallet::Wallet,
+        owner: Identifier,
+        amount: u64,
+        destination: &str,
+        review: Option<evolite_api::RewardReview>,
+    ) -> Result<([u8; 32], RewardWithdrawalOutcome), RewardWithdrawalError> {
+        use dash_sdk::platform::transition::broadcast::BroadcastStateTransition;
+        if !on(Feature::MasternodeWithdraw, crate::network::current()) {
+            return Err(RewardWithdrawalError::NetworkDisabled);
+        }
+        let previous_request = RewardAttempt::last_request(&open_receipts(path)?, owner)?;
+        if RewardAttempt::pending(&open_receipts(path)?, owner)?.is_some() {
+            return Err(RewardWithdrawalError::AlreadyPending);
+        }
+        let wallet_id = wallet.wallet_id();
+        let prepared = self
+            .prepare_reward_withdrawal(path, wallet, keys, owner, amount, destination, review)
+            .await?;
+        let sdk = self
+            .sdk()
+            .await
+            .map_err(|_| RewardWithdrawalError::Unavailable)?;
+        {
+            let mut db = open_receipts(path)?;
+            let tx = db
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .map_err(|_| RewardWithdrawalError::Persistence)?;
+            bind_reward_owner(&tx, &wallet_id, owner)?;
+            prepared.attempt.reserve(&tx, previous_request)?;
+            tx.commit()
+                .map_err(|_| RewardWithdrawalError::Persistence)?;
+        }
+        let _response = prepared.transition.broadcast(&sdk, None).await;
+        let id = identity_withdrawal_document_id(
+            owner,
+            prepared.attempt.nonce,
+            &prepared.attempt.script,
+        );
+        let outcome = self
+            .check_reward_receipt(path, &prepared.attempt)
+            .await
+            .unwrap_or(RewardWithdrawalOutcome::Unclear);
+        Ok((id.into_buffer(), outcome))
+    }
+
+    /// Reconcile unfinished payouts without constructing or broadcasting another transition.
+    async fn recheck_recorded(
+        &self,
+        path: &Path,
+        owner: Identifier,
+    ) -> Result<(), RewardWithdrawalError> {
+        let unfinished = {
+            let db = open_receipts(path)?;
+            restored::reconcile_recorded(&db, owner)?;
+            let unfinished: Vec<_> = RewardAttempt::history(&db, owner)
+                .map_err(|_| RewardWithdrawalError::Persistence)?
+                .into_iter()
+                .filter(|(_, row)| {
+                    !matches!(
+                        row.status,
+                        Some(
+                            evolite_api::WithdrawalState::Complete
+                                | evolite_api::WithdrawalState::Failed
+                        )
+                    )
+                })
+                .collect();
+            if unfinished.is_empty() {
+                return Ok(());
+            }
+            let refresh = db
+                .execute(
+                    "INSERT INTO reward_receipt_reads(owner,started) VALUES (?1,unixepoch())
+                 ON CONFLICT(owner) DO UPDATE SET started=excluded.started
+                 WHERE started<=excluded.started-120 OR started>excluded.started",
+                    [owner.as_slice()],
+                )
+                .map_err(|_| RewardWithdrawalError::Persistence)?;
+            if refresh == 0 {
+                return Ok(());
+            }
+            unfinished
+        };
+        for (attempt, _) in unfinished {
+            self.check_reward_receipt(path, &attempt).await?;
+        }
+        Ok(())
+    }
+
+    /// Read only this wallet's bound receipts from disk. No SDK lookup or owner listing.
+    pub fn recorded_masternode_withdrawals(
+        path: &Path,
+        wallet: &key_wallet_manager::WalletId,
+        vault_id: &str,
+        network: evolite_api::Network,
+        stored: &[key_wallet::managed_account::transaction_record::TransactionRecord],
+    ) -> Result<Vec<evolite_api::MasternodeWithdrawal>, RewardWithdrawalError> {
+        if !on(Feature::MasternodeWithdraw, network)
+            || !path
+                .try_exists()
+                .map_err(|_| RewardWithdrawalError::Persistence)?
+        {
+            return Ok(Vec::new());
+        }
+        let db = open_wallet_receipts(path, wallet, vault_id)?;
+        Self::recorded_for_wallet(&db, wallet, stored)
+    }
+
+    fn recorded_for_wallet(
+        db: &rusqlite::Connection,
+        wallet: &key_wallet_manager::WalletId,
+        stored: &[key_wallet::managed_account::transaction_record::TransactionRecord],
+    ) -> Result<Vec<evolite_api::MasternodeWithdrawal>, RewardWithdrawalError> {
+        let mut query = db
+            .prepare("SELECT owner FROM reward_wallet_owners WHERE wallet=?1")
+            .map_err(|_| RewardWithdrawalError::Persistence)?;
+        let owners = query
+            .query_map([wallet.as_slice()], |row| row.get::<_, [u8; 32]>(0))
+            .map_err(|_| RewardWithdrawalError::Persistence)?;
+        let mut rows = Vec::new();
+        for owner in owners {
+            let owner = Identifier::new(owner.map_err(|_| RewardWithdrawalError::Persistence)?);
+            restored::reconcile_recorded(db, owner)?;
+            let local = RewardAttempt::history(db, owner)
+                .map_err(|_| RewardWithdrawalError::Persistence)?;
+            rows.extend(restored::merge(db, owner, local, stored.iter())?);
+        }
+        Ok(rows)
+    }
+
+    async fn reward_history(
+        &self,
+        path: &Path,
+        owner: Identifier,
+        wallet: &PlatformWallet,
+    ) -> Result<Vec<evolite_api::MasternodeWithdrawal>, RewardWithdrawalError> {
+        let local = {
+            let db = open_receipts(path)?;
+            restored::reconcile_recorded(&db, owner)?;
+            RewardAttempt::history(&db, owner).map_err(|_| RewardWithdrawalError::Persistence)?
+        };
+        let stored = self.stored_history();
+        let manager = wallet.wallet_manager().read().await;
+        let live = manager
+            .get_wallet_and_info(&wallet.wallet_id())
+            .into_iter()
+            .flat_map(|(_, info)| info.core_wallet.accounts.all_accounts())
+            .flat_map(|account| account.transactions().values());
+        restored::merge(
+            &open_receipts(path)?,
+            owner,
+            local,
+            stored.iter().chain(live),
+        )
+    }
+
+    async fn check_reward_receipt(
+        &self,
+        path: &Path,
+        attempt: &RewardAttempt,
+    ) -> Result<RewardWithdrawalOutcome, RewardWithdrawalError> {
+        let status = self
+            .identity_withdrawal_status(
+                attempt.owner,
+                attempt.nonce,
+                attempt.amount,
+                &attempt.script,
+            )
+            .await
+            // default-ok: an unread status proves nothing; the saved outcome stays Unclear
+            .unwrap_or(None);
+        // A balance proof can include another withdrawal or reward. Only a
+        // transaction-specific fee proof could attribute a charge to this request.
+        let saved = open_receipts(path).and_then(|db| {
+            if let Some((proved, height)) = status {
+                attempt.mark_proved(&db, proved, height)?;
+            }
+            attempt.saved_outcome(&db)
+        });
+        Ok(saved.unwrap_or(RewardWithdrawalOutcome::Unclear))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1282,195 +1475,5 @@ mod tests {
             next.saved_outcome(&reopened).unwrap(),
             RewardWithdrawalOutcome::Submitted(crate::journal::WithdrawalStatus::Failed)
         );
-    }
-}
-
-impl Chain {
-    /// Reserve the signed operation on disk before giving its bytes to any network transport.
-    /// A transport error still requires the same proof as a successful response.
-    pub async fn withdraw_rewards(
-        &self,
-        path: &Path,
-        wallet: Arc<PlatformWallet>,
-        keys: &key_wallet::Wallet,
-        owner: Identifier,
-        amount: u64,
-        destination: &str,
-        review: Option<evolite_api::RewardReview>,
-    ) -> Result<([u8; 32], RewardWithdrawalOutcome), RewardWithdrawalError> {
-        use dash_sdk::platform::transition::broadcast::BroadcastStateTransition;
-        if !on(Feature::MasternodeWithdraw, crate::network::current()) {
-            return Err(RewardWithdrawalError::NetworkDisabled);
-        }
-        let previous_request = RewardAttempt::last_request(&open_receipts(path)?, owner)?;
-        if RewardAttempt::pending(&open_receipts(path)?, owner)?.is_some() {
-            return Err(RewardWithdrawalError::AlreadyPending);
-        }
-        let wallet_id = wallet.wallet_id();
-        let prepared = self
-            .prepare_reward_withdrawal(path, wallet, keys, owner, amount, destination, review)
-            .await?;
-        let sdk = self
-            .sdk()
-            .await
-            .map_err(|_| RewardWithdrawalError::Unavailable)?;
-        {
-            let mut db = open_receipts(path)?;
-            let tx = db
-                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-                .map_err(|_| RewardWithdrawalError::Persistence)?;
-            bind_reward_owner(&tx, &wallet_id, owner)?;
-            prepared.attempt.reserve(&tx, previous_request)?;
-            tx.commit()
-                .map_err(|_| RewardWithdrawalError::Persistence)?;
-        }
-        let _response = prepared.transition.broadcast(&sdk, None).await;
-        let id = identity_withdrawal_document_id(
-            owner,
-            prepared.attempt.nonce,
-            &prepared.attempt.script,
-        );
-        let outcome = self
-            .check_reward_receipt(path, &prepared.attempt)
-            .await
-            .unwrap_or(RewardWithdrawalOutcome::Unclear);
-        Ok((id.into_buffer(), outcome))
-    }
-
-    /// Reconcile unfinished payouts without constructing or broadcasting another transition.
-    async fn recheck_recorded(
-        &self,
-        path: &Path,
-        owner: Identifier,
-    ) -> Result<(), RewardWithdrawalError> {
-        let unfinished = {
-            let db = open_receipts(path)?;
-            restored::reconcile_recorded(&db, owner)?;
-            let unfinished: Vec<_> = RewardAttempt::history(&db, owner)
-                .map_err(|_| RewardWithdrawalError::Persistence)?
-                .into_iter()
-                .filter(|(_, row)| {
-                    !matches!(
-                        row.status,
-                        Some(
-                            evolite_api::WithdrawalState::Complete
-                                | evolite_api::WithdrawalState::Failed
-                        )
-                    )
-                })
-                .collect();
-            if unfinished.is_empty() {
-                return Ok(());
-            }
-            let refresh = db
-                .execute(
-                    "INSERT INTO reward_receipt_reads(owner,started) VALUES (?1,unixepoch())
-                 ON CONFLICT(owner) DO UPDATE SET started=excluded.started
-                 WHERE started<=excluded.started-120 OR started>excluded.started",
-                    [owner.as_slice()],
-                )
-                .map_err(|_| RewardWithdrawalError::Persistence)?;
-            if refresh == 0 {
-                return Ok(());
-            }
-            unfinished
-        };
-        for (attempt, _) in unfinished {
-            self.check_reward_receipt(path, &attempt).await?;
-        }
-        Ok(())
-    }
-
-    /// Read only this wallet's bound receipts from disk. No SDK lookup or owner listing.
-    pub fn recorded_masternode_withdrawals(
-        path: &Path,
-        wallet: &key_wallet_manager::WalletId,
-        vault_id: &str,
-        network: evolite_api::Network,
-        stored: &[key_wallet::managed_account::transaction_record::TransactionRecord],
-    ) -> Result<Vec<evolite_api::MasternodeWithdrawal>, RewardWithdrawalError> {
-        if !on(Feature::MasternodeWithdraw, network)
-            || !path
-                .try_exists()
-                .map_err(|_| RewardWithdrawalError::Persistence)?
-        {
-            return Ok(Vec::new());
-        }
-        let db = open_wallet_receipts(path, wallet, vault_id)?;
-        Self::recorded_for_wallet(&db, wallet, stored)
-    }
-
-    fn recorded_for_wallet(
-        db: &rusqlite::Connection,
-        wallet: &key_wallet_manager::WalletId,
-        stored: &[key_wallet::managed_account::transaction_record::TransactionRecord],
-    ) -> Result<Vec<evolite_api::MasternodeWithdrawal>, RewardWithdrawalError> {
-        let mut query = db
-            .prepare("SELECT owner FROM reward_wallet_owners WHERE wallet=?1")
-            .map_err(|_| RewardWithdrawalError::Persistence)?;
-        let owners = query
-            .query_map([wallet.as_slice()], |row| row.get::<_, [u8; 32]>(0))
-            .map_err(|_| RewardWithdrawalError::Persistence)?;
-        let mut rows = Vec::new();
-        for owner in owners {
-            let owner = Identifier::new(owner.map_err(|_| RewardWithdrawalError::Persistence)?);
-            restored::reconcile_recorded(db, owner)?;
-            let local = RewardAttempt::history(db, owner)
-                .map_err(|_| RewardWithdrawalError::Persistence)?;
-            rows.extend(restored::merge(db, owner, local, stored.iter())?);
-        }
-        Ok(rows)
-    }
-
-    async fn reward_history(
-        &self,
-        path: &Path,
-        owner: Identifier,
-        wallet: &PlatformWallet,
-    ) -> Result<Vec<evolite_api::MasternodeWithdrawal>, RewardWithdrawalError> {
-        let local = {
-            let db = open_receipts(path)?;
-            restored::reconcile_recorded(&db, owner)?;
-            RewardAttempt::history(&db, owner).map_err(|_| RewardWithdrawalError::Persistence)?
-        };
-        let stored = self.stored_history();
-        let manager = wallet.wallet_manager().read().await;
-        let live = manager
-            .get_wallet_and_info(&wallet.wallet_id())
-            .into_iter()
-            .flat_map(|(_, info)| info.core_wallet.accounts.all_accounts())
-            .flat_map(|account| account.transactions().values());
-        restored::merge(
-            &open_receipts(path)?,
-            owner,
-            local,
-            stored.iter().chain(live),
-        )
-    }
-
-    async fn check_reward_receipt(
-        &self,
-        path: &Path,
-        attempt: &RewardAttempt,
-    ) -> Result<RewardWithdrawalOutcome, RewardWithdrawalError> {
-        let status = self
-            .identity_withdrawal_status(
-                attempt.owner,
-                attempt.nonce,
-                attempt.amount,
-                &attempt.script,
-            )
-            .await
-            // default-ok: an unread status proves nothing; the saved outcome stays Unclear
-            .unwrap_or_default();
-        // A balance proof can include another withdrawal or reward. Only a
-        // transaction-specific fee proof could attribute a charge to this request.
-        let saved = open_receipts(path).and_then(|db| {
-            if let Some((proved, height)) = status {
-                attempt.mark_proved(&db, proved, height)?;
-            }
-            attempt.saved_outcome(&db)
-        });
-        Ok(saved.unwrap_or(RewardWithdrawalOutcome::Unclear))
     }
 }
