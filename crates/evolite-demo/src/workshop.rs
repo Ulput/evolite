@@ -1,4 +1,4 @@
-//! The Workshop's example reading (FEAT-0038 item 2): one collection with one model, a few
+//! The Workshop's example reading: one collection with one model, a few
 //! instances (some for sale) and one sale. Fixed; nothing is asked of a network.
 
 use evolite_api::series::{Credits, SeriesKind, SeriesRefusal};
@@ -9,11 +9,11 @@ use evolite_api::workshop::{
 
 pub const CONTRACT: &str = "FzKL9288ZzoQcXKWvXc6kRwbNciboLpJnX4egZo9iz9P";
 pub const MODEL: &str = "7Yowk46VwwHqmD5yZyyygggh937aP6h2UW7aQWBdWpM5";
-/// BUG-266: a collection of this name is checked «not synced» the first time, as when the sync
+/// A collection of this name is checked «not synced» the first time, as when the sync
 /// ends after the form was opened; the next check answers.
 pub const SYNC_PENDING: &str = "Sync pending";
 pub(crate) const AT: i64 = 1_763_600_000;
-/// BUG-312: the example's numbers add up — 14 issued: 12 held (1–12), no. 13 given to @alice,
+/// The example's numbers add up — 14 issued: 12 held (1–12), no. 13 given to @alice,
 /// no. 14 sold to @alice.
 const ISSUED: u32 = 14;
 /// The copy sold, its purchase and its price (1 DASH; the History line says the same).
@@ -24,7 +24,7 @@ pub(crate) const PRICE: evolite_api::Duffs = 100_000_000;
 pub(crate) const GIFT_FEE: evolite_api::Duffs = 145_000;
 
 /// The example's instances: numbers 1–12, every third for sale at 1 DASH in credits. The demo
-/// core keeps them as its shelf: a price series changes them (W9).
+/// core keeps them as its shelf: a price series changes them.
 pub fn instances() -> Vec<Instance> {
     (1..=12)
         .map(|n| Instance {
@@ -35,7 +35,7 @@ pub fn instances() -> Vec<Instance> {
         .collect()
 }
 
-/// BUG-313: the example collection's instances as the Collection shows them — the same list
+/// The example collection's instances as the Collection shows them — the same list
 /// the Workshop counts ([`instances`]): «you have 12, 4 for sale» on both screens.
 pub fn own_nfts(owner: &str, owner_id: &str) -> Vec<evolite_api::Nft> {
     instances()
@@ -44,7 +44,7 @@ pub fn own_nfts(owner: &str, owner_id: &str) -> Vec<evolite_api::Nft> {
             id: i.id,
             name: "Winter tram".into(),
             description: "A tram in the snow, night".into(),
-            // The model's picture (BUG-312), as the Workshop draws it.
+            // The model's picture, as the Workshop draws it.
             art: crate::demo::art("winter-tram"),
             art_verified: true,
             origin: evolite_api::NftOrigin::Release,
@@ -61,7 +61,7 @@ pub fn own_nfts(owner: &str, owner_id: &str) -> Vec<evolite_api::Nft> {
         .collect()
 }
 
-/// FEAT-0038 W10: another issuer's collection, «Dash Pins», whose model «Orange pin» the wallet
+/// Another issuer's collection, «Dash Pins», whose model «Orange pin» the wallet
 /// holds one copy of — bought, no. 1 of 100, for sale again at 0.5 DASH.
 pub const PIN_CONTRACT: &str = "DashPins5kQ8vH2mXcR7tLw3Nb9YeFj4Ua6Dg1Zs8Kp";
 pub const PIN_MODEL: &str = "Pin7mB4xQ2vN8cK5wR1tY6hJ3fL9dS4aG2eU7pZ5nXo";
@@ -94,7 +94,7 @@ pub fn pin_nft(owner: &str, owner_id: &str, at: i64) -> evolite_api::Nft {
         owner: owner.into(),
         owner_id: owner_id.into(),
         price: copy.price,
-        // A purchase: the person chose it (FEAT-0054 r1).
+        // A purchase: the person chose it.
         chosen: true,
     }
 }
@@ -102,7 +102,7 @@ pub fn pin_nft(owner: &str, owner_id: &str, at: i64) -> evolite_api::Nft {
 /// A model's picture's room in its write, in the demo (the real core measures it).
 pub const ROOM: usize = 19_000;
 
-/// PNG, JPEG, GIF or WebP by the first bytes: what «Make a smaller copy» takes (R-21).
+/// PNG, JPEG, GIF or WebP by the first bytes: what «Make a smaller copy» takes.
 pub fn is_raster(bytes: &[u8]) -> bool {
     bytes.starts_with(b"\x89PNG")
         || bytes.starts_with(&[0xFF, 0xD8, 0xFF])
@@ -110,17 +110,17 @@ pub fn is_raster(bytes: &[u8]) -> bool {
         || (bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"))
 }
 
-/// The id of the demo's `n`-th collection «registered» in this run (W2): base58, 44 letters.
+/// The id of the demo's `n`-th collection «registered» in this run: base58, 44 letters.
 pub fn made_id(n: usize) -> String {
     format!("DemoNewCo{n:0>35}").replace('0', "1")
 }
 
-/// «Belongs to a contract» in the demo (W2): an id of base58 letters, 32–44 of them, is the
+/// «Belongs to a contract» in the demo: an id of base58 letters, 32–44 of them, is the
 /// example game; anything else is not an id.
 pub fn main_contract(id: &str) -> Result<String, evolite_api::contracts::ContractRefusal> {
     let base58 = |c: char| c.is_ascii_alphanumeric() && !"0OIl".contains(c);
     let id = id.trim();
-    // BUG-342: an id the demo «cannot read» — its contract perhaps newer than this evolite.
+    // An id the demo «cannot read» — its contract perhaps newer than this evolite.
     if id.starts_with("Unread") && id.chars().all(base58) {
         return Err(evolite_api::contracts::ContractRefusal::MainContractUnread {
             id: id.to_owned(),
@@ -137,14 +137,14 @@ pub fn main_contract(id: &str) -> Result<String, evolite_api::contracts::Contrac
 }
 
 /// The serials a price series takes from `shelf` and why it cannot go, as the real core picks
-/// them (FEAT-0038 AC-A7): a sale the free ones from the lowest number, a change of price the
+/// them: a sale the free ones from the lowest number, a change of price the
 /// whole group at its price, a take-off from the highest numbers at that price (or any).
 pub fn pick(shelf: &[Instance], kind: &SeriesKind) -> Result<Vec<u32>, SeriesRefusal> {
     let mut serials: Vec<u32> = match kind {
         SeriesKind::Price { price: 0, .. } | SeriesKind::Reprice { price: 0, .. } => {
             return Err(SeriesRefusal::ZeroPrice);
         }
-        // W10: that one copy, on sale or not.
+        // That one copy, on sale or not.
         SeriesKind::Gift {
             copy: Some(serial), ..
         } => shelf
@@ -199,7 +199,7 @@ pub fn pick(shelf: &[Instance], kind: &SeriesKind) -> Result<Vec<u32>, SeriesRef
 }
 
 /// A series written on `serials` of `shelf`: a price set or taken off; a gift takes the copies
-/// away (W10).
+/// away.
 pub fn apply(shelf: &mut Vec<Instance>, kind: &SeriesKind, serials: &[u32]) {
     let price = match kind {
         SeriesKind::Price { price, .. } | SeriesKind::Reprice { price, .. } => Some(duffs(*price)),
@@ -216,7 +216,7 @@ pub fn apply(shelf: &mut Vec<Instance>, kind: &SeriesKind, serials: &[u32]) {
 }
 
 /// Platform's `$price` is in credits: 1 duff = 1 000 credits.
-/// As the window's `credits_of`: `None` for a price that is not one, never 0 (W9 r1).
+/// As the window's `credits_of`: `None` for a price that is not one, never 0.
 fn credits(duffs: evolite_api::Duffs) -> Option<Credits> {
     Credits::try_from(duffs).ok()?.checked_mul(1_000)
 }
@@ -235,7 +235,7 @@ fn prices_of(shelf: &[Instance]) -> Vec<(evolite_api::Duffs, u32)> {
 }
 
 /// The example's reading of `shelf` (its copies and prices, which a price series changes —
-/// W9); `sales_read`: `Sales` was asked (BUG-314) — before it «Sold» is not known, as the real
+/// W9); `sales_read`: `Sales` was asked — before it «Sold» is not known, as the real
 /// core's count of sales is the sales it read.
 pub fn read(
     ask: &WorkshopAsk,
@@ -254,7 +254,7 @@ pub fn read(
                     id: MODEL.into(),
                     name: "Winter tram".into(),
                     description: "A tram in the snow, night".into(),
-                    // BUG-312: the one model of the demo without a picture had none.
+                    // The one model of the demo without a picture had none.
                     art: crate::demo::art("winter-tram"),
                     supply: 100,
                 }],
@@ -283,7 +283,7 @@ pub fn read(
                 }),
                 prices: prices_of(all),
                 sold: sales_read.then_some(1),
-                // BUG-276: the one sale of the demo's History, at its price.
+                // The one sale of the demo's History, at its price.
                 sold_for: sales_read.then_some(PRICE),
                 issued: Some(ISSUED),
                 checked_at: AT,
@@ -333,7 +333,7 @@ pub fn read(
 mod tests {
     use super::*;
 
-    /// BUG-313 (two sources of one number): the demo wallet's Collection holds as many of the
+    /// The demo wallet's Collection holds as many of the
     /// example model's NFTs, and as many for sale, as the Workshop counts.
     #[test]
     fn the_collection_and_the_workshop_count_the_same_nfts() {
@@ -363,7 +363,7 @@ mod tests {
         );
     }
 
-    /// BUG-312: every model of the demo has its picture, in the demo's gallery, and its numbers
+    /// Every model of the demo has its picture, in the demo's gallery, and its numbers
     /// add up — issued = held + given + sold; the sale is in History, so «Recent» has it.
     #[test]
     fn every_demo_model_has_a_picture_and_numbers_that_add_up() {
@@ -451,7 +451,7 @@ mod tests {
                     s.serial
                 );
             }
-            // BUG-307: the gift's series line, one for the gift of no. 13 (R-15).
+            // The gift's series line, one for the gift of no. 13.
             let history = crate::demo::demo_wallet(crate::demo::now()).activity;
             let gifts: Vec<_> = history
                 .iter()
@@ -485,7 +485,7 @@ mod tests {
         instances()
     }
 
-    /// AC-A7: a sale takes the free copies from the lowest number; a take-off the highest at
+    /// A sale takes the free copies from the lowest number; a take-off the highest at
     /// its price; a change of price the whole group.
     #[test]
     fn a_price_series_picks_its_serials_as_the_real_core() {
@@ -520,7 +520,7 @@ mod tests {
         assert_eq!(pick(&all, &zero), Err(SeriesRefusal::ZeroPrice));
     }
 
-    /// W9: the shelf after a sale, a change and a take-off reads back with its new prices.
+    /// The shelf after a sale, a change and a take-off reads back with its new prices.
     #[test]
     fn a_price_series_changes_what_is_read_back() {
         let mut all = shelf();
@@ -552,7 +552,7 @@ mod tests {
     }
 }
 
-/// BUG-314: «Sold» is not known before the sales are asked — the demo hid that nobody asked.
+/// «Sold» is not known before the sales are asked — the demo hid that nobody asked.
 #[test]
 fn sold_is_not_known_before_the_sales_are_read() {
     let counts = |sales_read| {

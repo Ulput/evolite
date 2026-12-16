@@ -3,21 +3,20 @@
 //! the phrase brings it back, so the dialog asks for proof the person has it and for the word
 //! "delete". The balance is shown only when the wallet is open.
 
-use super::txt;
 use crate::components::secret_password;
 use crate::components::{
-    Assets, ButtonKind, CardAmount, FieldKind, Part, button, button_row, checkbox, field_label,
-    notice, text_field,
+    Assets, ButtonKind, CardAmount, FieldKind, Part, button, button_row, checkbox, error_notice,
+    field_label, muted_txt, notice, text_field, text_field_secret,
 };
 use crate::context::Ctx;
 use crate::theme::Weight;
 use egui::{Align, Layout, Ui};
-use evolite_api::{Balances, Command, CoreError, Password};
-use zeroize::{Zeroize, Zeroizing};
+use evolite_api::{Balances, Command, CoreError};
+use zeroize::Zeroize;
 
 /// The word typed to confirm.
 const WORD: &str = tr!("delete");
-/// N16: the payment notes are only here (FEAT-0003).
+/// N16: the payment notes are only here.
 pub const DELETES_NOTES: &str = tr!(
     "Payment notes are kept only on this computer: they are deleted with the wallet and do not come back when you restore from the phrase."
 );
@@ -33,14 +32,14 @@ pub struct DeleteForm {
     /// "Forgot the password?": no password, no balance.
     pub forgot: bool,
     /// Another wallet of this computer (its id and name), deleted by its own password from
-    /// Settings while the open one stays open (R-28, BUG-44); `None`: the open one.
+    /// Settings while the open one stays open (R-28); `None`: the open one.
     pub other: Option<(String, String)>,
     has_phrase: bool,
-    password: Zeroizing<String>,
+    password: crate::secret::Secret<String>,
     word: String,
     waiting: bool,
     result: Option<Result<(), CoreError>>,
-    /// FEAT-0004 B: the wallet's pause, cut as the core cuts it when the clock is set back.
+    /// B: the wallet's pause, cut as the core cuts it when the clock is set back.
     cut: crate::screens::pause::Cut,
 }
 
@@ -77,7 +76,7 @@ impl DeleteForm {
 }
 
 /// Shows the dialog; returns `true` when it should close (cancelled).
-/// BUG-248: DASH locked on Core for an unfinished operation (the analyst's words, r2).
+/// DASH locked on Core for an unfinished operation (the analyst's words).
 const UNFINISHED: &str = tr!(
     "Some DASH are locked for an unfinished operation: an identity creation or top-up, a top-up of the Platform address or a transfer to the pool. Finish it before deleting the wallet: after restoring from the phrase it may not be possible."
 );
@@ -93,7 +92,7 @@ pub fn delete_dialog(
 ) -> bool {
     let p = a.p;
     let now = cx.now;
-    // FEAT-0045 R-15: the automatic copies are the person's files — they stay.
+    // R-15: the automatic copies are the person's files — they stay.
     let auto_copies = form
         .other
         .is_none()
@@ -111,22 +110,16 @@ pub fn delete_dialog(
     } else {
         tr!("Delete the wallet from the computer")
     };
-    let closed = crate::components::dialog_with_summary(
-        ui,
-        a,
-        "delete-wallet",
-        "trash",
-        title,
-        470.0,
-        |ui, a, part| {
+    let shell = crate::components::Dialog::titled("delete-wallet", "trash", title, 470.0).summary();
+    let closed = shell.show(ui, a, |ui, a, part| {
             if part == Part::Footer {
                 return delete_footer(ui, a, cx, form);
             }
-            // BUG-249: what is agreed to, pinned over the fields: DASH still locked for an
+            // What is agreed to, pinned over the fields: DASH still locked for an
             // operation, and the tick the button waits for (the architect's condition 2).
             if part == Part::Summary {
                 if unfinished {
-                    notice(ui, a, "warning", p.danger, UNFINISHED);
+                    error_notice(ui, a, UNFINISHED, None);
                 }
                 let has = if form.forgot {
                     tr!("I have this wallet's recovery phrase")
@@ -136,7 +129,7 @@ pub fn delete_dialog(
                 checkbox(ui, a, &mut form.has_phrase, has);
                 return false;
             }
-            // What the phrase brings back, read before deleting rather than after (BUG-58): the
+            // What the phrase brings back, read before deleting rather than after: the
             // first line, or the second after the password's in «Forgot the password?» (designer,
             // 2026-11-06).
             let stays = crate::screens::settings::STAYS_ON_NETWORK;
@@ -151,10 +144,10 @@ pub fn delete_dialog(
                 &[stays]
             };
             if let Some(balances) = balance.filter(|_| !form.forgot) {
-                // The total counts Core: as sure as Core is (BUG-80), never a 0 not known yet.
+                // The total counts Core: as sure as Core is, never a 0 not known yet.
                 let total = CardAmount::total(balances);
                 ui.horizontal(|ui| {
-                    ui.label(txt(tr!("Balance"), 13.0, Weight::Regular, p.muted));
+                    ui.label(muted_txt(&p, tr!("Balance"), 13.0));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
                             egui::RichText::new(crate::text::core_amount(balances, total, now))
@@ -165,13 +158,13 @@ pub fn delete_dialog(
                 });
             }
             for line in lines {
-                ui.add(crate::components::para(line, 13.0, Weight::Regular, p.text));
+                ui.add(crate::components::text_para(&p, line, 13.0));
             }
-            // The wallet has payment notes: they go with it for good (FEAT-0003, AC-D7).
+            // The wallet has payment notes: they go with it for good (AC-D7).
             if notes {
                 notice(ui, a, "document", p.danger, DELETES_NOTES);
             }
-            // And what it does not (BUG-58).
+            // what it does not.
             crate::components::notice_parts(
                 ui,
                 a,
@@ -183,18 +176,17 @@ pub fn delete_dialog(
                 )],
             );
             if let Some(line) = &auto_copies {
-                crate::components::notice(ui, a, "info", p.muted, line);
+                crate::components::info_notice(ui, a, line);
             }
             false
-        },
-    );
+        });
     if closed {
         form.password.zeroize();
     }
     closed && !form.waiting
 }
 
-/// The dialog's footer (BUG-122): the password, the word, what went wrong and the buttons, always
+/// The dialog's footer: the password, the word, what went wrong and the buttons, always
 /// in the window. Whether it closed.
 fn delete_footer(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut DeleteForm) -> bool {
     let p = a.p;
@@ -210,7 +202,7 @@ fn delete_footer(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut DeleteFor
                 ),
                 None => field_label(ui, &p, tr!("Password")),
             }
-            if text_field(
+            if text_field_secret(
                 ui,
                 &p,
                 "delete-password",
@@ -238,7 +230,7 @@ fn delete_footer(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut DeleteFor
             |_| {},
         );
     });
-    // FEAT-0004 B: the pause of the wallet deleted — the open one, or the other one by its own
+    // B: the pause of the wallet deleted — the open one, or the other one by its own
     // password; «Forgot the password?» asks none, so nothing holds it.
     let gate = if form.forgot {
         secret_password::Gate::default()
@@ -260,12 +252,7 @@ fn delete_footer(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut DeleteFor
     if gate.paused() {
         secret_password::lines(ui, a, &gate, None, cx.now);
     } else if let Some(error) = error {
-        ui.add(crate::components::para(
-            &error,
-            12.0,
-            Weight::Regular,
-            p.danger,
-        ));
+        ui.add(crate::components::danger_para(&p, &error, 12.0));
     }
     button_row(ui, |ui| {
         if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
@@ -280,7 +267,7 @@ fn delete_footer(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut DeleteFor
             .clicked()
         {
             // The password goes to the core and is wiped here at once.
-            let password = (!form.forgot).then(|| Password::new(form.password.to_string()));
+            let password = (!form.forgot).then(|| form.password.to_password());
             form.password.zeroize();
             cx.send(Command::DeleteWallet {
                 password,
@@ -305,7 +292,7 @@ mod tests {
             ..DeleteForm::default()
         };
         assert!(!form.ready(), "from Settings the password is needed");
-        form.password = Zeroizing::new("password".into());
+        form.password = crate::secret::Secret::new("password".into());
         assert!(form.ready());
         form.has_phrase = false;
         assert!(!form.ready(), "and the phrase");

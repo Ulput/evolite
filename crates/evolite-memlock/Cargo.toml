@@ -1,6 +1,6 @@
 [package]
 name = "evolite-memlock"
-description = "The open wallet's phrase and seed in memory locked to RAM (SEC-5): the one crate of the core with unsafe code, a page of its own, nothing else."
+description = "The open wallet's phrase and seed in memory locked to RAM: the one crate of the core with unsafe code, a page of its own, nothing else."
 version.workspace = true
 license.workspace = true
 edition.workspace = true

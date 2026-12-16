@@ -84,7 +84,7 @@ impl Track {
     /// The value at `p` (0…1) of one iteration.
     #[allow(
         clippy::indexing_slicing,
-        reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+        reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
     )]
     fn at(&self, p: f64) -> String {
         let k = &self.keyframes;
@@ -217,7 +217,7 @@ impl Smil {
 /// All animations of the document that this module can play, with their targets.
 #[allow(
     clippy::indexing_slicing,
-    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
 )]
 pub(super) fn collect(text: &str, xml: &Document) -> Smil {
     let mut targets: Vec<Target> = Vec::new();

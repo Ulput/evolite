@@ -1,5 +1,5 @@
 //! App Connect v2 (DIP dashpay/dips#181, "App Connect: Wallet Sign-In and Transition Signing for
-//! Platform Applications"): reading a sign-in request (FEAT-0023, round 1).
+//! Platform Applications"): reading a sign-in request (round 1).
 //!
 //! An app asks to sign in with one body on two carriers:
 //! - `dashpay://connect?v=2&n=<m|t|d>&r=<base64url(body)>[&cb=<https URL>]`;

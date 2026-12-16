@@ -1,4 +1,4 @@
-//! FEAT-0050 UC-1: «What suits you better?» — asked once per app, on its very first run, before
+//! UC-1: «What suits you better?» — asked once per app, on its very first run, before
 //! «Create / Restore»: two cards, Simple chosen; «Continue» keeps the choice for every wallet. An
 //! update from a version without it is not asked (UC-3): its «advanced» switch is the mode.
 
@@ -9,7 +9,7 @@ use crate::screens::welcome::{LOW_TOP, login_logo, low_window};
 use crate::theme::Weight;
 use egui::{Ui, vec2};
 
-/// The cards' column: 440 at most, the window's width less its margins when narrower (BUG-362).
+/// The cards' column: 440 at most, the window's width less its margins when narrower.
 const CARDS_WIDTH: f32 = 440.0;
 const CARDS_MARGIN: f32 = 32.0;
 
@@ -45,7 +45,7 @@ pub fn ask(
                 ui.spacing_mut().item_spacing.y = 20.0;
                 login_logo(ui, a, low, 119.0);
                 ui.label(txt(tr!("What suits you better?"), 20.0, Weight::Medium, p.text));
-                // BUG-362: both cards one width, the column's; their words wrap in it.
+                // Both cards one width, the column's; their words wrap in it.
                 let width = (ui.available_width() - CARDS_MARGIN).min(CARDS_WIDTH);
                 ui.allocate_ui(vec2(width, 0.0), |ui| {
                     ui.spacing_mut().item_spacing.y = 10.0;
@@ -86,7 +86,7 @@ pub fn ask(
                 if button(ui, a, tr!("Continue"), ButtonKind::Primary, Some(320.0)).clicked() {
                     settings.choose_mode(advanced);
                 }
-                // The language and the theme here too, as on the Welcome (BUG-53).
+                // The language and the theme here too, as on the Welcome.
                 ui.add_space(20.0);
                 crate::screens::settings::language_and_theme(ui, a, network, settings);
             });
@@ -100,7 +100,7 @@ mod tests {
     use super::*;
     use crate::screens::settings::Section;
 
-    /// FEAT-0050 A1, A5: asked on the very first run only — not with a wallet here or on another
+    /// A1, A5: asked on the very first run only — not with a wallet here or on another
     /// network, not while adding one, not once answered, not after an update (its switch set,
     /// on or off: that is the mode).
     #[test]

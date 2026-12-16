@@ -1,0 +1,988 @@
+//! On the demo core: «Masternodes» (S1–S5) — registration on testnet, existing nodes on both networks, after «Tokens»; a card per node with what is known and «—» for what
+//! is not; a node found by a voting key without payouts or collateral; each status with its
+//! words; the fade in a low menu; the header in place while the cards scroll.
+
+use super::*;
+use crate::screens::Screen;
+use crate::screens::sidebar::menu_more_below;
+
+/// The app on `preset` at `size`, the wallet's masternodes in the snapshot.
+fn at(preset: &str, lang: &str, size: egui::Vec2) -> (std::sync::MutexGuard<'static, ()>, Kit) {
+    let (turn, mut kit) = demo_app_with_args(preset, lang, &["--network", "testnet"]);
+    kit.set_size(size);
+    wait_for(&mut kit, "the masternodes", |kit| {
+        kit.state()
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.wallet.as_ref())
+            .is_some_and(|w| !w.masternodes.is_empty())
+    });
+    kit.run_steps(4);
+    (turn, kit)
+}
+
+// The demo supplies its own network with each snapshot. Exercise mainnet
+// visibility through the same snapshot override as the sidebar tests.
+fn show_mainnet(kit: &mut Kit) {
+    show_edited(
+        kit,
+        4,
+        "mainnet with no nodes",
+        |app| {
+            app.snapshot.as_mut().expect("wallet snapshot").network = evolite_api::Network::Mainnet
+        },
+        |_| true,
+    );
+}
+
+fn intro(kit: &Kit) -> &'static str {
+    match kit.state().snapshot.as_ref().unwrap().network {
+        evolite_api::Network::Testnet => "Choose “Actions” on a node to change its settings.",
+        evolite_api::Network::Mainnet => {
+            "View only: a node cannot be registered or its keys changed here."
+        }
+    }
+}
+
+/// The menu item named `name`, if it is drawn.
+fn menu_item_at(kit: &Kit, name: &str) -> Option<egui::Rect> {
+    kit.query_all_by(|n| n.role() == Role::Button && n.label().as_deref() == Some(name))
+        .map(|n| n.rect())
+        .min_by(|a, b| a.left().total_cmp(&b.left()))
+}
+
+/// What a node says: a label's words are its value, a named widget's its label.
+fn node_says(n: &egui_kittest::kittest::AccessKitNode<'_>) -> Option<String> {
+    n.label().or_else(|| n.value())
+}
+
+/// How many nodes begin with `part`.
+fn count(kit: &Kit, part: &str) -> usize {
+    kit.query_all_by(|n| node_says(n).is_some_and(|l| l.starts_with(part)))
+        .count()
+}
+
+/// On mainnet, no masternodes, no item; with them the item stands right after «Tokens» and opens
+/// the section. Mutant: the item always pushed — the first assert is red.
+#[test]
+fn mainnet_requires_nodes_and_the_item_follows_tokens() {
+    let (turn, mut kit) = demo_app("overview", "en");
+    kit.set_size(egui::vec2(1280.0, 800.0));
+    show_mainnet(&mut kit);
+    assert!(
+        menu_item_at(&kit, "Masternodes").is_none(),
+        "no masternodes, no item"
+    );
+    drop(kit);
+    drop(turn);
+
+    let (_turn, mut kit) = at("masternodes", "en", egui::vec2(1280.0, 800.0));
+    let tokens = menu_item_at(&kit, "Tokens").expect("Tokens");
+    let nodes = menu_item_at(&kit, "Masternodes").expect("the item");
+    assert!(
+        (nodes.top() - tokens.bottom() - 4.0).abs() < 0.5,
+        "right after «Tokens»: {tokens:?} then {nodes:?}"
+    );
+    kit.get_by_role_and_label(Role::Button, "Overview").click();
+    kit.run_steps(3);
+    kit.get_by_role_and_label(Role::Button, "Masternodes")
+        .click();
+    kit.run_steps(3);
+    assert_eq!(kit.state().screen, Screen::Masternodes);
+}
+
+/// S1: the header with the count and the actions hint; the kinds, the
+/// chips; «—» for a payout not known; the node found by a voting key has no payout, payment or
+/// collateral rows and says why; every node its ProTxHash with «Copy».
+#[test]
+fn the_cards_say_what_is_known_and_a_dash_for_the_rest() {
+    let (_turn, kit) = at("masternodes", "en", egui::vec2(1280.0, 900.0));
+    assert_eq!(kit.state().screen, Screen::Masternodes);
+    assert!(has_words(&kit, intro(&kit)));
+    assert!(has_words(&kit, "Evonode"));
+    assert_eq!(count(&kit, "Working"), 2, "two working");
+    assert_eq!(count(&kit, "PoSe banned"), 1);
+    assert_eq!(
+        count(&kit, "Payout address: "),
+        2,
+        "none for the voting key's node"
+    );
+    assert_eq!(count(&kit, "Collateral: "), 2);
+    assert_eq!(count(&kit, "ProTxHash: "), 3);
+    assert!(
+        has_words(&kit, "Payout address: —"),
+        "the evonode's payout unknown"
+    );
+    assert!(has_words(&kit, "Last payment to this address: —"));
+    // The demo payment is three hours old and can fall on the previous local day.
+    assert!(
+        has_words(&kit, "Last payment to this address: today, ")
+            || has_words(&kit, "Last payment to this address: yesterday · ")
+    );
+    assert!(has_words(&kit, "Found by a voting key of this phrase"));
+    assert!(has_words(
+        &kit,
+        "The checked list counts the node as not working."
+    ));
+    assert_eq!(count(&kit, "Copy: ProTxHash"), 3, "each ProTxHash copied");
+    assert_eq!(
+        count(&kit, "Copy: Payout address"),
+        1,
+        "the known payout address copied"
+    );
+    assert_eq!(count(&kit, "Copy: Collateral"), 2, "each collateral copied");
+}
+
+/// The three-node preset above has three full cards. The fourth switches the screen
+/// to compact rows, each opening its own details, even in a short window.
+#[test]
+fn four_nodes_have_compact_status_rows_with_accessible_details() {
+    let (_turn, mut kit) = at("masternodes-statuses", "en", egui::vec2(800.0, 440.0));
+    assert!(has_words(
+        &kit,
+        "Select a node to see its details and actions."
+    ));
+    assert!(!has_words(
+        &kit,
+        "Choose “Actions” on a node to change its settings."
+    ));
+    assert_eq!(count(&kit, "ProTxHash: "), 0);
+    for (n, chip, explanation) in [
+        (7, "Waiting for the list", "The registration is there;"),
+        (8, "Revoked", "The operator revoked the node."),
+        (9, "Out of the list", "It is no longer in the checked list:"),
+        (10, "List loading", "The masternode list is still loading"),
+    ] {
+        let row = format!("203.0.113.{n}:19999, Masternode, {chip}");
+        kit.get_by_role_and_label(Role::Button, &row).click();
+        kit.run_steps(3);
+        assert!(has_words(&kit, explanation), "{chip}");
+        assert_eq!(count(&kit, "ProTxHash: "), 1);
+        assert!(has_words(&kit, &format!("{n:02x}").repeat(32)));
+        kit.get_by_role_and_label(Role::Button, &row).click();
+        kit.run_steps(3);
+        assert_eq!(count(&kit, "ProTxHash: "), 0);
+    }
+    assert_eq!(count(&kit, "Working"), 0);
+}
+
+/// In 800 × 600 the eleventh item is past the edge — the fade, Tab reaches it; in
+/// 1024 × 768 all fit, no fade.
+#[test]
+fn in_800_by_600_the_menu_fades_and_tab_reaches_the_item() {
+    let (_turn, mut kit) = at("masternodes", "en", egui::vec2(800.0, 600.0));
+    assert_eq!(menu_more_below(&kit.ctx), Some(true), "the fade");
+    tab_to(&mut kit, "Masternodes");
+    kit.run_steps(30);
+    assert_eq!(menu_more_below(&kit.ctx), Some(false), "brought into view");
+    kit.set_size(egui::vec2(1024.0, 768.0));
+    kit.run_steps(4);
+    assert_eq!(
+        menu_more_below(&kit.ctx),
+        Some(false),
+        "no fade at 1024 × 768"
+    );
+}
+
+/// S5: in 800 × 440 the cards scroll under the header, which stays; the last ProTxHash
+/// comes into view.
+#[test]
+fn in_800_by_440_the_cards_scroll_and_the_header_stays() {
+    let (_turn, mut kit) = at("masternodes", "en", egui::vec2(800.0, 440.0));
+    let header = |kit: &Kit| {
+        kit.query_all_by(|n| node_says(n).as_deref() == Some(intro(kit)))
+            .next()
+            .expect("the line")
+            .rect()
+    };
+    let before = header(&kit);
+    let last = |kit: &Kit| {
+        kit.query_all_by(|n| node_says(n).is_some_and(|l| l.starts_with("ProTxHash: ")))
+            .map(|n| n.rect())
+            .max_by(|a, b| a.top().total_cmp(&b.top()))
+            .expect("a ProTxHash")
+    };
+    assert!(last(&kit).bottom() > 440.0, "the last card past the edge");
+    kit.input_mut()
+        .events
+        .push(egui::Event::PointerMoved(egui::pos2(450.0, 300.0)));
+    kit.input_mut().events.push(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -1000.0),
+        modifiers: egui::Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+    });
+    kit.run_steps(30);
+    assert_eq!(header(&kit), before, "the header in its place");
+    assert!(last(&kit).bottom() <= 440.0, "the last ProTxHash in view");
+}
+
+/// In Arabic the section opens and the ids are read as they are, not mirrored.
+#[test]
+fn in_arabic_the_ids_are_as_they_are() {
+    let (_turn, kit) = at("masternodes", "ar", egui::vec2(1280.0, 900.0));
+    assert_eq!(kit.state().screen, Screen::Masternodes);
+    assert!(has_words(&kit, &"07".repeat(32)), "the ProTxHash whole");
+}
+
+/// The item in both modes: Simple and Advanced alike, it is there with masternodes and is not
+/// without them.
+#[test]
+fn the_item_does_not_depend_on_the_mode() {
+    for advanced in [false, true] {
+        let (turn, mut kit) = at("masternodes", "en", egui::vec2(1280.0, 800.0));
+        kit.state_mut().settings.set("advanced", advanced);
+        kit.run_steps(4);
+        assert!(
+            menu_item_at(&kit, "Masternodes").is_some(),
+            "advanced {advanced}: the item with masternodes"
+        );
+        drop(kit);
+        drop(turn);
+
+        let (turn, mut kit) = demo_app("overview", "en");
+        kit.set_size(egui::vec2(1280.0, 800.0));
+        kit.state_mut().settings.set("advanced", advanced);
+        show_mainnet(&mut kit);
+        assert!(
+            menu_item_at(&kit, "Masternodes").is_none(),
+            "advanced {advanced}: no masternodes, no item"
+        );
+        drop(kit);
+        drop(turn);
+    }
+}
+
+/// Hidden amounts: the last payment's sum reads «••••»; when it was stays.
+#[test]
+fn hidden_amounts_hide_the_last_payment() {
+    let (_turn, mut kit) = at("masternodes", "en", egui::vec2(1280.0, 900.0));
+    kit.state_mut().dev.frozen_now = Some(chrono::Local::now());
+    kit.run_steps(2);
+    let line = |kit: &Kit| {
+        kit.query_all_by(|n| {
+            node_says(n).is_some_and(|l| {
+                l.starts_with("Last payment to this address: ") && l.contains(" · ")
+            })
+        })
+        .next()
+        .and_then(|n| node_says(&n.accesskit_node()))
+        .expect("the paid node's line")
+    };
+    let seen = line(&kit);
+    let sum = seen.rsplit(" · ").next().expect("the sum").to_owned();
+    assert!(
+        sum.contains("DASH") && !sum.contains('•'),
+        "seen at first: {seen}"
+    );
+    kit.state_mut().settings.flip_hide_amounts();
+    kit.run_steps(3);
+    let hidden = line(&kit);
+    assert_eq!(
+        seen.split_once(" · ").unwrap().0,
+        hidden.split_once(" · ").unwrap().0
+    );
+    assert!(hidden.contains("•••• DASH"), "«••••» instead: {hidden}");
+    assert!(!hidden.contains(&sum), "the sum is not seen: {hidden}");
+}
+
+/// The mainnet section opened for a wallet without masternodes (another wallet, the node gone) leaves
+/// for Overview, and the menu has no item.
+#[test]
+fn without_masternodes_the_section_leaves_for_overview() {
+    let (_turn, mut kit) = demo_app("overview", "en");
+    kit.set_size(egui::vec2(1280.0, 800.0));
+    wait_for(&mut kit, "the wallet", |kit| {
+        kit.state()
+            .snapshot
+            .as_ref()
+            .is_some_and(|s| s.wallet.is_some())
+    });
+    kit.state_mut().screen = Screen::Masternodes;
+    show_mainnet(&mut kit);
+    assert_eq!(kit.state().screen, Screen::Overview);
+    assert!(menu_item_at(&kit, "Masternodes").is_none(), "no item");
+}
+
+#[test]
+fn the_reward_pilot_reviews_the_core_amount_and_delivers_the_demo_receipt() {
+    let (_turn, mut kit) =
+        demo_app_with_args("masternode-rewards", "en", &["--network", "testnet"]);
+    wait_for(&mut kit, "a reward balance and a payout key", |kit| {
+        kit.query_all_by_role_and_label(Role::Button, "Withdraw rewards")
+            .next()
+            .is_some()
+    });
+    kit.get_by_role_and_label(Role::Button, "Withdraw rewards")
+        .click();
+    kit.run_steps(3);
+    assert!(has_words(&kit, "Receiving address in Dash Core"));
+    kit.query_all_by_role(Role::TextInput)
+        .last()
+        .expect("amount")
+        .click();
+    kit.run_steps(2);
+    kit.query_all_by_role(Role::TextInput)
+        .last()
+        .expect("amount")
+        .type_text("1");
+    kit.run_steps(2);
+    kit.get_by_role_and_label(Role::Button, "Continue").click();
+    kit.run_steps(3);
+    assert!(
+        has_words(&kit, "yLKU4EJxjbv8peagVRM3UykZDJoaUUrXSn"),
+        "the reviewed destination is the wallet's receiving address"
+    );
+    assert!(has_words(&kit, "To receive in Dash Core"));
+    assert!(has_words(&kit, &crate::format::amount(99_999_810)));
+    kit.query_all_by_role(Role::PasswordInput)
+        .next()
+        .expect("password")
+        .click();
+    kit.run_steps(2);
+    kit.query_all_by_role(Role::PasswordInput)
+        .next()
+        .expect("password")
+        .type_text("test password");
+    kit.run_steps(2);
+    kit.query_all_by_role_and_label(Role::Button, "Withdraw rewards")
+        .last()
+        .expect("confirm")
+        .click();
+    wait_for(&mut kit, "proved demo result", |kit| {
+        has_words(kit, "Waiting for the Platform payout")
+    });
+    kit.query_all_by_role_and_label(Role::Button, "Close")
+        .last()
+        .expect("wait dialog footer")
+        .click();
+    kit.run_steps(3);
+    assert!(has_words(
+        &kit,
+        "Request accepted. The Dash Core payout is being processed."
+    ));
+    kit.state_mut().screen = Screen::Activity;
+    wait_for(&mut kit, "the submitted withdrawal in History", |kit| {
+        has_words(kit, "Masternode withdrawal")
+    });
+}
+
+#[test]
+fn actions_use_the_selected_card_and_keep_keys_separate_from_payout() {
+    let (_turn, mut kit) = at("masternodes", "en", egui::vec2(1024., 768.));
+    let buttons = |node: &egui_kittest::kittest::AccessKitNode<'_>| {
+        node.role() == Role::Button && node.label().as_deref() == Some("Actions")
+    };
+    assert_eq!(
+        kit.query_all_by(buttons).count(),
+        2,
+        "the voting-only card has no management actions"
+    );
+    kit.query_all_by(buttons).next().unwrap().click();
+    kit.run_steps(4);
+    kit.get_by_role_and_label(Role::Button, "Change keys and payouts")
+        .click();
+    wait_for(&mut kit, "the keys and payout card", |kit| {
+        has_words(
+            kit,
+            "Changing keys and payout address is not available yet.",
+        )
+    });
+    assert!(has_words(&kit, "Operator key"));
+    assert!(has_words(&kit, "Voting address"));
+    assert!(has_words(&kit, "Payout address"));
+    assert!(has_words(&kit, "203.0.113.7:19999"));
+    assert!(!has_words(&kit, "New operator public key"));
+    assert!(!has_words(&kit, "New payout address"));
+    assert!(
+        kit.query_all_by_role_and_label(Role::Button, "Copy: Operator key")
+            .next()
+            .is_some()
+    );
+    assert!(
+        kit.query_all_by_role_and_label(Role::Button, "Copy: Voting address")
+            .next()
+            .is_some()
+    );
+    assert!(
+        kit.query_all_by_role_and_label(Role::Button, "Copy: Payout address")
+            .next()
+            .is_some()
+    );
+    kit.query_all_by_role_and_label(Role::Button, "Close")
+        .last()
+        .expect("keys dialog footer")
+        .click();
+    kit.run_steps(4);
+    assert!(!has_words(
+        &kit,
+        "Changing keys and payout address is not available yet."
+    ));
+}
+
+#[test]
+fn service_update_or_revoke_explains_the_owner_side_alternatives() {
+    let (_turn, mut kit) = at("masternodes", "en", egui::vec2(1024., 768.));
+    let actions = |kit: &Kit| {
+        kit.query_all_by(|n| n.role() == Role::Button && n.label().as_deref() == Some("Actions"))
+            .map(|n| n.rect())
+            .collect::<Vec<_>>()
+    };
+    // The PoSe-banned evonode has management actions but no operator service or revocation forms.
+    let rows = actions(&kit);
+    assert_eq!(rows.len(), 2);
+    kit.query_all_by_role_and_label(Role::Button, "Actions")
+        .nth(1)
+        .unwrap()
+        .click();
+    kit.run_steps(4);
+    assert!(has_words(&kit, "Change keys and payouts"));
+    assert!(has_words(&kit, "Service update or revoke"));
+    assert!(!has_words(&kit, "Change service"));
+    assert!(!has_words(&kit, "Revoke operator key"));
+    kit.get_by_role_and_label(Role::Button, "Service update or revoke")
+        .click();
+    kit.run_steps(4);
+    assert!(has_words(
+        &kit,
+        "Your operator sends these from the server. This wallet does not sign them: it does not use the operator key."
+    ));
+    assert!(has_words(
+        &kit,
+        "A service update changes the IP address or port and brings a banned node back. A revocation ends the operator's role."
+    ));
+    assert!(has_words(
+        &kit,
+        "Replace the operator: Change keys and payouts gives the masternode a new operator key."
+    ));
+    assert!(has_words(
+        &kit,
+        "End the masternode: spend or move its collateral."
+    ));
+    assert!(!has_words(&kit, "New IP address and port"));
+    assert!(!has_words(&kit, "Reason for revocation"));
+    kit.get_by_role_and_label(Role::Button, "Change keys and payouts")
+        .click();
+    wait_for(&mut kit, "the keys and payout card", |kit| {
+        has_words(
+            kit,
+            "Changing keys and payout address is not available yet.",
+        )
+    });
+    assert!(has_words(&kit, "Operator key"));
+    assert!(has_words(&kit, "Voting address"));
+    assert!(has_words(&kit, "Payout address"));
+    kit.query_all_by_role_and_label(Role::Button, "Close")
+        .last()
+        .expect("keys card footer")
+        .click();
+    kit.run_steps(4);
+    assert!(!has_words(
+        &kit,
+        "Changing keys and payout address is not available yet."
+    ));
+}
+
+#[test]
+fn a_shared_node_has_no_keys_service_or_false_check_action() {
+    let (turn, mut kit) = at("masternodes", "en", egui::vec2(1280., 900.));
+    show_edited(
+        &mut kit,
+        3,
+        "shared nodes",
+        |app| {
+            if let Some(wallet) = app.snapshot.as_mut().and_then(|s| s.wallet.as_mut()) {
+                for node in &mut wallet.masternodes {
+                    node.share = Some(evolite_api::MasternodeShare {
+                        mine: 100_000_000,
+                        total: 400_000_000,
+                        index: 1,
+                        of: 4,
+                        early_until: None,
+                        penalty: 0,
+                        reward_address: Some("ySharedReward".into()),
+                        refund_address: Some("ySharedRefund".into()),
+                        others: vec!["yOtherShare".into()],
+                    });
+                }
+            }
+        },
+        |kit| {
+            kit.query_all_by_role_and_label(Role::Button, "Actions")
+                .next()
+                .is_none()
+        },
+    );
+    assert!(
+        kit.query_all_by_role_and_label(Role::Button, "Actions")
+            .next()
+            .is_none(),
+        "shared nodes have no actions"
+    );
+    assert!(!has_words(&kit, "Change keys and payouts"));
+    assert!(!has_words(&kit, "Service update or revoke"));
+    assert!(!has_words(&kit, "Check masternode"));
+    assert!(!has_words(&kit, "Change service"));
+    assert!(!has_words(&kit, "Revoke operator key"));
+    assert!(has_words(&kit, "ProTxHash: "));
+    drop(kit);
+    drop(turn);
+}
+
+#[test]
+fn active_regular_node_offers_keys_and_the_explanation_only() {
+    let (_turn, mut kit) = at("masternodes", "en", egui::vec2(800., 600.));
+    kit.query_all_by(|n| n.role() == Role::Button && n.label().as_deref() == Some("Actions"))
+        .next()
+        .unwrap()
+        .click();
+    kit.run_steps(4);
+    assert!(has_words(&kit, "Change keys and payouts"));
+    assert!(has_words(&kit, "Service update or revoke"));
+    assert!(!has_words(&kit, "Change service"));
+    assert!(!has_words(&kit, "Revoke operator key"));
+    kit.get_by_role_and_label(Role::Button, "Service update or revoke")
+        .click();
+    kit.run_steps(4);
+    assert!(has_words(&kit, "From this wallet you can:"));
+    assert!(has_words(&kit, "203.0.113.7:19999"));
+    assert!(!has_words(&kit, "New payout address"));
+    kit.query_all_by_role_and_label(Role::Button, "Close")
+        .last()
+        .expect("explanation footer")
+        .click();
+    kit.run_steps(4);
+    assert!(!has_words(&kit, "From this wallet you can:"));
+}
+
+#[test]
+fn rewards_and_node_updates_are_independent_dialogs() {
+    let (_turn, mut kit) =
+        demo_app_with_args("masternode-rewards", "en", &["--network", "testnet"]);
+    kit.set_size(egui::vec2(1280.0, 800.0));
+    kit.run_steps(4);
+    wait_for(&mut kit, "a reward balance and a payout key", |kit| {
+        kit.query_all_by_role_and_label(Role::Button, "Withdraw rewards")
+            .next()
+            .is_some()
+    });
+    kit.get_by_role_and_label(Role::Button, "Withdraw rewards")
+        .click();
+    kit.run_steps(4);
+    assert!(has_words(&kit, "Receiving address in Dash Core"));
+    assert!(!has_words(
+        &kit,
+        "Changing keys and payout address is not available yet."
+    ));
+    kit.state_mut().screen = Screen::Overview;
+    kit.run_steps(4);
+    kit.state_mut().screen = Screen::Masternodes;
+    kit.run_steps(4);
+    assert!(!has_words(&kit, "Receiving address in Dash Core"));
+    kit.query_all_by_role_and_label(Role::Button, "Actions")
+        .next()
+        .unwrap()
+        .click();
+    kit.run_steps(4);
+    kit.get_by_role_and_label(Role::Button, "Change keys and payouts")
+        .click();
+    wait_for(&mut kit, "the fresh keys and payout card", |kit| {
+        has_words(
+            kit,
+            "Changing keys and payout address is not available yet.",
+        )
+    });
+    assert!(!has_words(&kit, "Receiving address in Dash Core"));
+}
+
+#[test]
+fn a_new_wallet_can_start_registration_without_an_update_target() {
+    let (_turn, mut kit) = demo_app_with_args("overview", "en", &["--network", "testnet"]);
+    kit.set_size(egui::vec2(1280., 800.));
+    kit.run_steps(4);
+    wait_for(&mut kit, "the empty wallet", |kit| {
+        menu_item_at(kit, "Masternodes").is_some()
+    });
+    kit.get_by_role_and_label(Role::Button, "Masternodes")
+        .click();
+    kit.run_steps(4);
+    assert!(
+        kit.query_all_by_role_and_label(Role::Button, "Actions")
+            .next()
+            .is_none()
+    );
+    kit.get_by_role_and_label(Role::Button, "Create masternode")
+        .click();
+    kit.run_steps(4);
+    assert!(has_words(
+        &kit,
+        "The wallet registers the node on the network. Set up the server yourself. The collateral stays in your wallet."
+    ));
+    kit.get_by_role_and_label(Role::Button, "Cancel").click();
+    kit.run_steps(4);
+    assert_eq!(kit.state().screen, Screen::Masternodes);
+    assert!(
+        kit.query_all_by_role_and_label(Role::Button, "Cancel")
+            .next()
+            .is_none()
+    );
+}
+
+#[test]
+fn registration_presets_open_their_page_and_lookup_result() {
+    let size = egui::vec2(1024., 768.);
+    for (preset, expected) in [
+        ("masternode-register", "Node type and required collateral"),
+        (
+            "masternode-register-method",
+            "Confirmed receipt of 1 000 DASH",
+        ),
+        (
+            "masternode-register-evonode-method",
+            "No available collateral of 4 000 DASH",
+        ),
+        (
+            "masternode-register-existing",
+            "Available receipt · confirmed",
+        ),
+        (
+            "masternode-register-no-collateral",
+            "No available collateral of 1 000 DASH",
+        ),
+        (
+            "masternode-register-transfer",
+            "After the separate transfer, wait for the collateral to be confirmed before registration.",
+        ),
+        (
+            "masternode-register-internal",
+            "At registration the wallet will create the collateral and protect it from ordinary payments.",
+        ),
+        ("masternode-register-selected", "Masternode · 1 000 DASH"),
+    ] {
+        let (turn, mut kit) = at(preset, "en", size);
+        assert_eq!(kit.state().screen, Screen::Masternodes, "{preset}");
+        wait_for(&mut kit, preset, |kit| has_words(kit, expected));
+        assert!(has_words(&kit, expected), "{preset}");
+        drop(kit);
+        drop(turn);
+    }
+
+    let (turn, mut kit) = at("masternode-register-no-collateral", "en", size);
+    wait_for(&mut kit, "empty collateral list", |kit| {
+        has_words(kit, "No available collateral of 1 000 DASH")
+    });
+    assert!(!has_words(&kit, "Confirmed receipt of 1 000 DASH"));
+    drop(kit);
+    drop(turn);
+
+    let (turn, mut kit) = at("masternode-register-method", "en", size);
+    wait_for(&mut kit, "collateral list", |kit| {
+        has_words(kit, "Confirmed receipt of 1 000 DASH")
+    });
+    assert!(!has_words(&kit, "No available collateral of 1 000 DASH"));
+    drop(kit);
+    drop(turn);
+
+    let (turn, mut kit) = at("masternode-register-existing", "en", size);
+    wait_for(&mut kit, "the existing collateral list", |kit| {
+        has_words(kit, "Collateral · txid:vout")
+    });
+    assert!(
+        kit.query_all_by_role_and_label(Role::Button, "Copy: Collateral · txid:vout")
+            .next()
+            .is_some()
+    );
+    drop(kit);
+    drop(turn);
+
+    let (turn, mut kit) = at("masternode-register-selected", "en", size);
+    wait_for(&mut kit, "the selected collateral", |kit| {
+        has_words(
+            kit,
+            "Prepare the server details and keys. The node has not been registered yet.",
+        )
+    });
+    assert!(has_words(&kit, "Collateral · txid:vout"));
+    assert!(has_words(
+        &kit,
+        "Prepare the server details and keys. The node has not been registered yet."
+    ));
+    drop(kit);
+    drop(turn);
+
+    let (turn, mut kit) = at("masternode-register-evonode", "en", size);
+    assert!(has_words(&kit, "Node type and required collateral"));
+    kit.get_by_role_and_label(Role::Button, "Choose collateral")
+        .click();
+    wait_for(&mut kit, "evonode collateral", |kit| {
+        has_words(kit, "Required collateral: 4 000 DASH.")
+    });
+    assert!(!has_words(&kit, "Required collateral: 1 000 DASH."));
+    drop(kit);
+    drop(turn);
+}
+
+#[test]
+fn update_presets_open_the_named_page_and_keep_other_fields_out() {
+    let size = egui::vec2(1024., 768.);
+    let (turn, mut kit) = at("masternode-actions", "en", size);
+    wait_for(&mut kit, "actions menu", |kit| {
+        has_words(kit, "Change keys and payouts")
+    });
+    assert!(has_words(&kit, "Service update or revoke"));
+    assert!(!has_words(&kit, "Change service"));
+    assert!(!has_words(&kit, "Revoke operator key"));
+    kit.key_press(egui::Key::Escape);
+    kit.run_steps(4);
+    assert!(!has_words(&kit, "Change keys and payouts"));
+    drop(kit);
+    drop(turn);
+
+    for preset in [
+        "masternode-update",
+        "masternode-update-keys",
+        "masternode-update-payout",
+    ] {
+        let (turn, mut kit) = at(preset, "en", size);
+        wait_for(&mut kit, preset, |kit| {
+            has_words(
+                kit,
+                "Changing keys and payout address is not available yet.",
+            )
+        });
+        assert!(has_words(&kit, "Operator key"), "{preset}");
+        assert!(has_words(&kit, "Voting address"), "{preset}");
+        assert!(has_words(&kit, "Payout address"), "{preset}");
+        assert!(!has_words(&kit, "New operator public key"), "{preset}");
+        assert!(!has_words(&kit, "New payout address"), "{preset}");
+        assert!(!has_words(&kit, "Sign and send"), "{preset}");
+        assert!(
+            kit.query_all_by_role_and_label(Role::Button, "Copy: Operator key")
+                .next()
+                .is_some()
+        );
+        assert!(
+            kit.query_all_by_role_and_label(Role::Button, "Copy: Voting address")
+                .next()
+                .is_some()
+        );
+        assert!(
+            kit.query_all_by_role_and_label(Role::Button, "Copy: Payout address")
+                .next()
+                .is_some()
+        );
+        drop(kit);
+        drop(turn);
+    }
+
+    let (turn, mut kit) = at("masternode-update-explain", "en", size);
+    wait_for(&mut kit, "explanation", |kit| {
+        has_words(kit, "From this wallet you can:")
+    });
+    assert!(has_words(&kit, "198.51.100.4:19999"));
+    assert!(has_words(
+        &kit,
+        "End the masternode: spend or move its collateral."
+    ));
+    assert!(!has_words(&kit, "New payout address"));
+    assert!(!has_words(&kit, "New operator public key"));
+    assert!(!has_words(&kit, "Reason for revocation"));
+    drop(kit);
+    drop(turn);
+
+    let (turn, kit) = at("masternode-update-unverified", "en", size);
+    assert!(has_words(&kit, "Masternode check"));
+    assert!(has_words(&kit, "Not confirmed"));
+    assert!(has_words(
+        &kit,
+        "The checked list could not confirm this masternode. Wait for sync and try again."
+    ));
+    assert!(!has_words(&kit, "The masternode could not be verified."));
+    assert!(!has_words(&kit, "New payout address"));
+    assert!(!has_words(&kit, "New operator public key"));
+    assert!(!has_words(&kit, "Checking the masternode…"));
+    assert!(
+        kit.query_all_by_role_and_label(Role::Button, "Check again")
+            .next()
+            .is_some()
+    );
+    drop(kit);
+    drop(turn);
+
+    let (turn, mut kit) = at("masternode-update-unverified", "en", size);
+    kit.get_by_role_and_label(Role::Button, "Check again")
+        .click();
+    wait_for(&mut kit, "the checked node menu", |kit| {
+        has_words(kit, "Change keys and payouts")
+    });
+    assert!(has_words(&kit, "Service update or revoke"));
+    drop(kit);
+    drop(turn);
+}
+
+/// The withdrawal form and its confirmation fit 800×440 with every fee row and the
+/// amount to receive in sight, not under a scroll.
+#[test]
+fn reward_dialogs_show_every_fee_at_800_by_440() {
+    use crate::components::dialog_seen;
+    for lang in ["en", "ru", "de", "ar"] {
+        for preset in ["masternode-rewards-withdraw", "masternode-rewards-confirm"] {
+            let (turn, mut kit) = at(preset, lang, egui::vec2(800.0, 440.0));
+            wait_for(&mut kit, preset, |kit| {
+                dialog_seen(&kit.ctx).is_some_and(|d| d.name == "reward-withdrawal")
+            });
+            kit.run_steps(4);
+            let seen = dialog_seen(&kit.ctx).expect("the reward dialog");
+            assert!(
+                seen.scrolled.is_none() && !seen.one_scroll,
+                "{preset}/{lang}: the dialog scrolls: {seen:?}"
+            );
+            drop(kit);
+            drop(turn);
+        }
+    }
+}
+
+#[test]
+fn reward_presets_open_the_named_withdrawal_state() {
+    let size = egui::vec2(1280., 800.);
+    let (turn, mut kit) = at("masternode-rewards-withdraw", "en", size);
+    wait_for(&mut kit, "withdrawal form", |kit| {
+        has_words(kit, "Receiving address in Dash Core")
+    });
+    assert!(has_words(&kit, "Amount"));
+    assert!(has_words(&kit, "Core fee"));
+    assert!(has_words(&kit, "To receive in Dash Core"));
+    assert!(has_words(&kit, "Platform fee"));
+    assert!(enabled(&kit, "Continue"));
+    assert!(
+        kit.query_all_by_role_and_label(Role::Button, "Copy: Receiving address in Dash Core")
+            .next()
+            .is_some()
+    );
+    assert!(!has_words(&kit, "Review"));
+    assert!(kit.query_all_by_role(Role::PasswordInput).next().is_none());
+    drop(kit);
+    drop(turn);
+
+    let (turn, mut kit) = at("masternode-rewards-confirm", "en", size);
+    wait_for(&mut kit, "confirmation", |kit| {
+        has_words(kit, "To receive in Dash Core")
+    });
+    assert!(has_words(&kit, &crate::format::amount(99_999_810)));
+    assert!(kit.query_all_by_role(Role::PasswordInput).next().is_some());
+    assert!(
+        kit.query_all_by_role_and_label(Role::Button, "Withdraw rewards")
+            .next()
+            .is_some()
+    );
+    assert!(
+        kit.query_all_by_role_and_label(Role::Button, "Review")
+            .next()
+            .is_none()
+    );
+    drop(kit);
+    drop(turn);
+
+    let (turn, mut kit) = at("masternode-rewards-checking", "en", size);
+    wait_for(&mut kit, "unknown outcome", |kit| {
+        has_words(
+            kit,
+            "The outcome is still unknown. Do not send this withdrawal again. You can close this window and check later.",
+        )
+    });
+    assert!(has_words(&kit, "Withdrawal status"));
+    assert!(has_words(&kit, "Check status"));
+    assert!(!has_words(&kit, "Waiting for the Platform payout"));
+    assert!(!has_words(&kit, "Retrying the payout"));
+    assert!(!has_words(&kit, "Back to masternodes"));
+    drop(kit);
+    drop(turn);
+
+    let (turn, mut kit) = at("masternode-rewards-queued", "en", size);
+    wait_for(&mut kit, "queued payout", |kit| {
+        has_words(kit, "Waiting for the Platform payout")
+    });
+    assert!(has_words(
+        &kit,
+        "Request accepted. The Dash Core payout is being processed."
+    ));
+    assert!(has_words(&kit, "Withdrawal status"));
+    assert!(!has_words(&kit, "Checking withdrawal…"));
+    assert!(has_words(&kit, "Check status"));
+    assert!(!has_words(&kit, "Retrying the payout"));
+    assert!(!has_words(&kit, "Paid out"));
+    drop(kit);
+    drop(turn);
+
+    let (turn, mut kit) = at("masternode-rewards-retrying", "en", size);
+    wait_for(&mut kit, "retrying payout", |kit| {
+        has_words(kit, "Retrying the payout")
+    });
+    assert!(has_words(&kit, "Withdrawal status"));
+    assert!(!has_words(&kit, "Checking withdrawal…"));
+    assert!(!has_words(&kit, "Waiting for the Platform payout"));
+    assert!(!has_words(&kit, "Paid out"));
+    drop(kit);
+    drop(turn);
+
+    let (turn, mut kit) = at("masternode-rewards-paid", "en", size);
+    wait_for(&mut kit, "paid payout", |kit| {
+        has_words(kit, "Received in Dash Core")
+    });
+    assert!(has_words(
+        &kit,
+        "This amount already includes the Core fee."
+    ));
+    assert!(has_words(&kit, "Paid out"));
+    assert!(has_words(&kit, "Back to masternodes"));
+    assert!(!has_words(&kit, "Check status"));
+    assert!(!has_words(
+        &kit,
+        "The outcome is still unknown. Do not send this withdrawal again. You can close this window and check later."
+    ));
+    drop(kit);
+    drop(turn);
+
+    let (turn, mut kit) = at("masternode-rewards-failed", "en", size);
+    wait_for(&mut kit, "failed payout", |kit| {
+        has_words(
+            kit,
+            "The network rejected the payout. No funds were sent to the receiving address.",
+        )
+    });
+    assert!(has_words(&kit, "Not paid out"));
+    assert!(has_words(
+        &kit,
+        "Check the details before making a new attempt."
+    ));
+    assert!(has_words(&kit, "Back to masternodes"));
+    assert!(!has_words(&kit, "Received in Dash Core"));
+    assert!(has_words(&kit, "Retry"));
+    kit.get_by_role_and_label(Role::Button, "Retry").click();
+    wait_for(&mut kit, "the withdrawal form again", |kit| {
+        has_words(kit, "Receiving address in Dash Core") && !has_words(kit, "Back to masternodes")
+    });
+    assert!(has_words(&kit, "Amount"));
+    assert!(enabled(&kit, "Continue"));
+    assert!(!has_words(&kit, "Back to masternodes"));
+    drop(kit);
+    drop(turn);
+
+    let (turn, mut kit) = at("masternode-rewards-missing-key", "en", size);
+    wait_for(&mut kit, "missing payout key", |kit| {
+        has_words(kit, "No verified payout key is available for this EvoNode.")
+    });
+    assert!(
+        has_words(&kit, "Payout address: yLQmwB9hninHD8Ceh2UAqLFWCzirppNLik"),
+        "the missing-key preset still shows the node's payout address"
+    );
+    assert!(
+        kit.query_all_by_role_and_label(Role::Button, "Withdraw rewards")
+            .next()
+            .is_some()
+    );
+    assert!(!enabled(&kit, "Withdraw rewards"));
+    drop(kit);
+    drop(turn);
+}

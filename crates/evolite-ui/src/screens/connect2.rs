@@ -1,5 +1,5 @@
-//! App Connect v2 on screen (FEAT-0023 round 4, docs/design/app-connect-v2-2026-11-11.md):
-//! the request (A1, A1b, renewal R2), the refusals (E1–E3), how renewing works (R1) and
+//! App Connect v2 on screen (round 4, docs/design/app-connect-v2-2026-11-11.md):
+//! the request (A1, A1b, renewal), the refusals (E1–E3), how renewing works (R1) and
 //! removing a disconnected app from the list (D2).
 //!
 //! One spending limit and one period for the whole connection: the keys share the limit, so
@@ -9,12 +9,12 @@
 use super::app_requests::{AppRequests, Consent, Pick};
 use super::txt;
 use crate::components::{
-    Assets, ButtonKind, FieldKind, Part, attention_color, button, button_enabled, checkbox,
-    dialog_with_footer, kv_row, notice, segmented, text_field,
+    Assets, ButtonKind, Dialog, FieldKind, Part, attention_color, button, button_enabled, checkbox,
+    info_notice, kv_mono, muted_txt, primary_if, segmented, semibold_txt, text_field,
 };
 use crate::context::Ctx;
 use crate::text;
-use crate::theme::{Weight, mono};
+use crate::theme::Weight;
 use chrono::{DateTime, Local};
 use egui::{Frame, Margin, Stroke, Ui};
 use evolite_api::{
@@ -57,7 +57,7 @@ impl Choice {
             0 => SessionLimits::DEFAULT_BUDGET,
             asked => asked.min(limits.max_budget),
         };
-        // BUG-301: a renewal selects the limit the person chose before, when it is less than
+        // A renewal selects the limit the person chose before, when it is less than
         // what the app asks: more only by their own choice.
         let budget = match renews {
             Some(old) if old.limit > 0 => budget.min(old.limit),
@@ -243,14 +243,7 @@ fn age(seconds: Timestamp) -> String {
     text::plural(minutes, tr!("minute"), tr!("minutes"))
 }
 
-/// A limit with its unit, without trailing zeros (0.5 DASH, as the mockups write it).
-fn dash(d: Duffs) -> String {
-    format!(
-        "{} {}",
-        crate::format::short_number(d),
-        crate::format::unit_name()
-    )
-}
+use crate::format::short_amount as dash;
 
 /// The number alone, for the presets.
 fn number(d: Duffs) -> String {
@@ -296,7 +289,7 @@ fn explanation(
             dash(amount)
         ),
     };
-    // BUG-301: a renewal selected the person's limit before, under what the app asks.
+    // A renewal selected the person's limit before, under what the app asks.
     let asked = match (renews, total) {
         (Some(old), Some(amount)) if old.limit > 0 && old.limit < amount => format!(
             tr!(
@@ -382,11 +375,10 @@ fn permanent(ui: &mut Ui, a: &mut Assets, identity: &str) {
                 ui.add(a.icons.icon("warning", attention_color(&p), &p, 18.0));
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
-                    ui.label(txt(
+                    ui.label(semibold_txt(
+                        &p,
                         &format!(tr!("This is permanent for {}"), identity),
                         14.0,
-                        Weight::SemiBold,
-                        p.text,
                     ));
                     wrapped(
                         ui,
@@ -399,7 +391,7 @@ fn permanent(ui: &mut Ui, a: &mut Assets, identity: &str) {
         });
 }
 
-/// FEAT-0051 r2 (the architect): V1's warning in one amber line, pinned with what is agreed to
+/// (The architect): V1's warning in one amber line, pinned with what is agreed to
 /// — the password gives it; the whole warning ([`permanent`]) stays in the middle.
 fn irreversible_line(ui: &mut Ui, a: &mut Assets, identity: &str) {
     let p = a.p;
@@ -421,7 +413,7 @@ fn irreversible_line(ui: &mut Ui, a: &mut Assets, identity: &str) {
     });
 }
 
-/// FEAT-0051 r3: the footer's one line of consent in a low window — amber, 28 high, 16 icon,
+/// The footer's one line of consent in a low window — amber, 28 high, 16 icon,
 /// 12 Medium. Too long, only the names in it are shortened in their middle, the app's first,
 /// then the @name; what is given and «irreversible» never (the designer). Shortened: whole under
 /// the pointer.
@@ -462,13 +454,10 @@ fn consent_line(
 
 /// The renewal note in place of the warning (R2).
 fn renewal_note(ui: &mut Ui, a: &mut Assets, app: &str, old: &Renewal) {
-    let p = a.p;
     let spent = old.spent.map_or_else(|| "—".to_owned(), dash);
-    notice(
+    info_notice(
         ui,
         a,
-        "info",
-        p.muted,
         &format!(
             "{}\n{}",
             crate::i18n::t(tr!("This is a renewal")),
@@ -478,7 +467,7 @@ fn renewal_note(ui: &mut Ui, a: &mut Assets, app: &str, old: &Renewal) {
                 ),
                 app,
                 spent,
-                // BUG-301 r2: of the connection's limit, not of its first key's budget.
+                // Of the connection's limit, not of its first key's budget.
                 dash(old.limit),
                 text::date_long(old.until)
             ))
@@ -486,11 +475,25 @@ fn renewal_note(ui: &mut Ui, a: &mut Assets, app: &str, old: &Renewal) {
     );
 }
 
-/// The request dialog (A1, A1b; R2 for a renewal). Returns what the person picked.
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
+/// The request's fields as the dialog's parts read them, with the keys the app gets.
+struct Asked<'r> {
+    app: &'r str,
+    app_id: &'r str,
+    owner: &'r str,
+    owner_name: &'r Option<String>,
+    identity: &'r str,
+    sessions: &'r [SessionOffer],
+    limits: &'r SessionLimits,
+    breaks_old_clients: bool,
+    renews: &'r Option<Renewal>,
+    created_at: Timestamp,
+    cost: Duffs,
+    /// The encryption keys whose private key the app gets: said in the middle and the summary.
+    keys: Vec<(&'static str, String, String)>,
+    now: DateTime<Local>,
+}
+
+/// The request dialog (A1, A1b; for a renewal). Returns what the person picked.
 pub fn request(
     ui: &mut Ui,
     a: &mut Assets,
@@ -527,384 +530,459 @@ pub fn request(
         Some(_) => format!(tr!("Renew the {} connection"), app),
         None => tr!("Connect an app").to_string(),
     };
+    let asked = Asked {
+        app,
+        app_id,
+        owner,
+        owner_name,
+        identity,
+        sessions,
+        limits,
+        breaks_old_clients: *breaks_old_clients,
+        renews,
+        created_at: *created_at,
+        cost: *cost,
+        keys,
+        now,
+    };
     let mut pick = None;
     // The dev presets that show the end of the request.
     if state.body_to_end {
         crate::components::dialog_middle_at_end(ui.ctx(), "app-connect-v2");
     }
-    let closed = crate::components::dialog_with_summary(
-        ui,
-        a,
-        "app-connect-v2",
-        "app-connect",
-        &title,
-        560.0,
-        |ui, a, part| {
-            let p = a.p;
+    let cx = &*cx;
+    let closed = crate::components::Dialog::titled("app-connect-v2", "app-connect", &title, 560.0)
+        .summary()
+        .show(ui, a, |ui, a, part| {
             ui.spacing_mut().item_spacing.y = 12.0;
-            // BUG-249 r3 and F1: pinned over the password, a line each — each encryption key the
+            // F1: pinned over the password, a line each — each encryption key the
             // app gets, the limit, the period's end, what adding the keys costs and who pays. The
             // rights with their heading, who the app is and the explanations scroll in the middle
-            // (FEAT-0051, 2026-11-25: the heading no longer parted from its list).
-            // r2 (the architect): over the key lines, V1's «Irreversible» in one amber line, the
+            // (2026-11-25: the heading no longer parted from its list).
+            // (The architect): over the key lines, V1's «Irreversible» in one amber line, the
             // whole warning left in the middle. In a window too low for the summary to stay put
-            // (BUG-249's one scroll) the amounts scroll and one line of consent stays in the
+            // ('s one scroll) the amounts scroll and one line of consent stays in the
             // footer: V1's when there is one, else the keys the app gets.
-            let v1 = renews.is_none() && *breaks_old_clients;
+            let v1 = asked.renews.is_none() && asked.breaks_old_clients;
             let scrolls = crate::components::dialog_summary_scrolls(ui.ctx(), "app-connect-v2");
             if part == Part::Summary {
-                if !scrolls {
-                    // A line over the pinned part, the middle's end apart from it (the designer).
-                    crate::components::divider(ui, &p);
-                    if v1 {
-                        irreversible_line(ui, a, identity);
-                    }
-                }
-                // Out of the scrolled summary when the footer keeps them in sight.
-                let pinned_keys = scrolls && !v1;
-                let keys_here: &[(&'static str, String, String)] =
-                    if pinned_keys { &[] } else { &keys };
-                summary(ui, a, state, limits, keys_here, now.timestamp());
-                kv_row(
-                    ui,
-                    &p,
-                    if renews.is_some() {
-                        tr!("New keys and disabling the old ones")
-                    } else {
-                        tr!("Adding keys")
-                    },
-                    &format!("≈ {}", dash(*cost)),
-                    mono(13.0, Weight::Medium),
-                );
-                kv_row(
-                    ui,
-                    &p,
-                    tr!("Pays"),
-                    &format!(tr!("{} · credits"), identity),
-                    mono(13.0, Weight::Medium),
-                );
-                // FEAT-0057 П3: the credits now and after the keys are added; in BUG-249's one
-                // scroll it scrolls with the amounts (the coordinator, 2026-11-25).
-                crate::components::credits_after(
-                    ui,
-                    a,
-                    identity,
-                    state
-                        .flow
-                        .credits(crate::components::Credits::of(cx.wallet())),
-                    // R-3.3: `fee_of_keys` is an upper bound — «after» at least.
-                    crate::components::Charge::AtMost(*cost),
-                );
-                // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
-                if state.consent == Consent::Asking {
-                    state.flow.password.summary_tick(ui, &p);
-                }
+                request_summary(ui, a, cx, state, &asked, scrolls, v1);
                 return false;
             }
             if part == Part::Footer {
-                // r2: the one line of consent, in sight with the password when the summary
-                // scrolls.
-                if scrolls && state.consent == Consent::Asking {
-                    // r3 (the designer, the architect: F1): one amber line, the key the app gets
-                    // always in it — with V1 too, «irreversible» beside it; only V1, its line.
-                    let t = |s: String| crate::i18n::t(&s).into_owned();
-                    let n = keys.len();
-                    let line = |app: &str, who: &str| -> String {
-                        let mut parts = Vec::new();
-                        if n == 1 {
-                            parts.push(t(format!(
-                                tr!("Gives your private encryption key for {}"),
-                                app
-                            )));
-                        } else if n > 1 {
-                            parts.push(t(text::plural_in(
-                                n as u32,
-                                tr!("Gives your private encryption keys for {} contract"),
-                                tr!("Gives your private encryption keys for {} contracts"),
-                            )));
-                        }
-                        if v1 {
-                            parts.push(t(if n == 0 {
-                                format!(
-                                    tr!("Irreversible: {} will stop opening in older apps"),
-                                    who
-                                )
-                            } else {
-                                format!(tr!("irreversible for {}"), who)
-                            }));
-                        }
-                        parts.join(" · ")
-                    };
-                    let icon = if n == 0 { "warning" } else { "key" };
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 6.0;
-                        crate::components::divider(ui, &p);
-                        if v1 || n > 0 {
-                            consent_line(ui, a, icon, (app, identity), &line);
-                        }
-                    });
-                }
-                // Pinned: the password and the buttons (asked always: this cannot be undone). The
-                // app asks, not the person: Enter in the field never connects (rule b′, BUG-30).
-                if state.consent == Consent::Asking {
-                    state
-                        .flow
-                        .password
-                        .field(ui, &p, "app-request-password", true);
-                }
-                let end = state.choice.end(limits, now.timestamp());
-                let limit = state.choice.limit(limits);
-                let fits =
-                    limit.is_some_and(|l| split(sessions, &state.choice.kept, l, 0).is_some());
-                let ready =
-                    state.flow.password.ready(true) && end.is_some() && limit.is_some() && fits;
-                let yes = if renews.is_some() {
-                    tr!("Renew")
-                } else {
-                    tr!("Connect")
-                };
-                crate::components::button_row_destructive_if(ui, true, |ui| match state.consent {
-                    Consent::Asking => {
-                        if button(ui, a, tr!("Decline"), ButtonKind::Ghost, None).clicked() {
-                            pick = Some(Pick::No);
-                        }
-                        if button_enabled(ui, a, yes, ButtonKind::Primary, None, ready).clicked() {
-                            pick = Some(Pick::Yes);
-                        }
-                    }
-                    Consent::Sending => {
-                        button_enabled(ui, a, tr!("Decline"), ButtonKind::Ghost, None, false);
-                        button_enabled(ui, a, tr!("Sending…"), ButtonKind::Primary, None, false);
-                    }
-                    Consent::Sent | Consent::Failed => {
-                        if button(ui, a, tr!("Close"), ButtonKind::Primary, None).clicked() {
-                            pick = Some(Pick::Close);
-                        }
-                    }
-                });
-                if state.consent == Consent::Asking {
-                    let why = if !state.flow.password.ready(true) {
-                        Some(tr!("Enter the password"))
-                    } else if limit.is_none() {
-                        Some(tr!("Choose a limit of at most 5 DASH"))
-                    } else if end.is_none() {
-                        Some(tr!("Choose a date between an hour and a year from now"))
-                    } else if !fits {
-                        Some(tr!("The limit is less than the app needs"))
-                    } else {
-                        None
-                    };
-                    if let Some(why) = why {
-                        ui.label(txt(why, 12.0, Weight::Regular, p.muted));
-                    }
-                }
-                if let Some(Err(e)) = &state.result
-                    && !state.flow.password.is_wrong()
-                {
-                    crate::components::error_notice(
-                        ui,
-                        a,
-                        &text::failed(tr!("Not connected"), e),
-                        text::error_details(e).as_deref(),
-                    );
+                if let Some(picked) = request_footer(ui, a, state, &asked, scrolls, v1) {
+                    pick = Some(picked);
                 }
                 return false;
             }
-            ui.horizontal(|ui| {
-                crate::components::network_chip(ui, a, cx.snap.network);
-                ui.label(txt(
-                    &format!(
-                        tr!("App Connect v2 · request made {} ago"),
-                        age(now.timestamp() - created_at)
-                    ),
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
-            });
-            // The app: its own words, and who owns its contract (R-8).
-            Frame::new()
-                .stroke(Stroke::new(1.0, p.line))
-                .corner_radius(12)
-                .inner_margin(Margin::same(14))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal_top(|ui| {
-                        let (logo, _) =
-                            ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
-                        crate::components::paint_letter_box(ui, &p, logo, app);
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 2.0;
-                            ui.label(txt(app, 15.0, Weight::SemiBold, p.text));
-                            ui.label(txt(
-                                tr!("what the app calls itself"),
-                                12.0,
-                                Weight::Regular,
-                                p.muted,
-                            ));
-                            // FEAT-0051 UC-4: what the person signs in to, in full, in mono, with
-                            // nothing to copy — the contract and its owner.
-                            ui.label(txt(tr!("contract"), 12.0, Weight::Regular, p.muted));
-                            crate::components::full_id(ui, a, app_id, false);
-                            ui.label(txt(tr!("owner"), 12.0, Weight::Regular, p.muted));
-                            match owner_name {
-                                Some(n) => {
-                                    ui.label(txt(&format!("@{n}"), 13.0, Weight::Medium, p.text));
-                                }
-                                None => crate::components::full_id(ui, a, owner, false),
-                            }
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                            crate::components::chip(
-                                ui,
-                                a,
-                                "confirmed",
-                                tr!("Contract found"),
-                                false,
-                            );
-                        });
-                    });
-                });
-            // BUG-29 (c): a row of text, the identity of «Work as»; with more than one, where
-            // to change it.
-            section(ui, a, tr!("Sign in as"));
-            ui.label(txt(identity, 14.0, Weight::Medium, p.text));
-            if cx.wallet().identities.len() > 1 {
-                ui.add(crate::components::para(
-                    tr!("Signs in with the identity chosen in “Work as”; you can change it there."),
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
-            }
-            section(ui, a, tr!("The app will be able to"));
-            let limit = state.choice.limit(limits).unwrap_or(0);
-            // What each optional key would get now: its ask, or less when the limit is small.
-            let shares = split(sessions, &state.choice.kept, limit, 0);
-            for (i, offer) in sessions.iter().enumerate() {
-                if offer.primary {
-                    can_line(
-                        ui,
-                        a,
-                        "check",
-                        &binding_words(&offer.binding, app),
-                        Some(&format!(
-                            tr!("fees come from the {} credits, within the limit below"),
-                            identity
-                        )),
-                        false,
-                    );
-                } else {
-                    let mut on = state.choice.kept[i];
-                    let up_to = shares
-                        .as_ref()
-                        .and_then(|g| g.keys[i].map(|(b, _)| b))
-                        .unwrap_or(offer.budget);
-                    // The line under it as close as under the primary key, not the body's
-                    // 12 px (the designer's r4 note 3).
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        checkbox(ui, a, &mut on, &binding_words(&offer.binding, app));
-                        ui.horizontal(|ui| {
-                            ui.add_space(32.0);
-                            ui.label(txt(
-                                &format!(
-                                    tr!("up to {} from the same limit · you can leave it off"),
-                                    dash(up_to)
-                                ),
-                                12.0,
-                                Weight::Regular,
-                                p.muted,
-                            ));
-                        });
-                    });
-                    state.choice.kept[i] = on;
-                }
-            }
-            for (icon, title, under) in &keys {
-                can_line(ui, a, icon, title, Some(under.as_str()), false);
-            }
-            can_line(ui, a, "close", tr!("Transfer credits and DASH"), None, true);
-            can_line(
-                ui,
-                a,
-                "close",
-                tr!("See the phrase and other keys"),
-                None,
-                true,
-            );
-            crate::components::divider(ui, &p);
-            section(ui, a, tr!("Spending limit, DASH"));
-            let mut items: Vec<String> = limits.budget_presets.iter().map(|&d| number(d)).collect();
-            items.push(crate::i18n::t(tr!("Your amount")).into_owned());
-            let refs: Vec<&str> = items.iter().map(String::as_str).collect();
-            segmented(ui, &p, &refs, &mut state.choice.budget, false);
-            if state.choice.budget >= limits.budget_presets.len() {
-                crate::a11y::name_next_field(ui, tr!("Your amount"));
-                text_field(
-                    ui,
-                    &p,
-                    "app-connect-amount",
-                    &mut state.choice.amount,
-                    // BUG-341: an example in the chosen unit and format, as the presets beside.
-                    &number(25_000_000),
-                    FieldKind::Amount,
-                    |_| {},
-                );
-                // BUG-161: what is not one amount is said under the field, as under the others.
-                if let Some(hint) = crate::format::amount_hint(&state.choice.amount) {
-                    wrapped(ui, &hint, 12.0, p.danger);
-                }
-            }
-            section(ui, a, tr!("Period"));
-            let mut items: Vec<String> = limits
-                .term_presets_days
-                .iter()
-                .map(|&d| match d {
-                    365 => crate::i18n::t(tr!("1 year")).into_owned(),
-                    d => text::plural(d as u32, tr!("day"), tr!("days")),
-                })
-                .collect();
-            items.push(crate::i18n::t(tr!("Your date")).into_owned());
-            let refs: Vec<&str> = items.iter().map(String::as_str).collect();
-            segmented(ui, &p, &refs, &mut state.choice.term, false);
-            if state.choice.term >= limits.term_presets_days.len() {
-                crate::a11y::name_next_field(ui, tr!("Your date"));
-                text_field(
-                    ui,
-                    &p,
-                    "app-connect-date",
-                    &mut state.choice.date,
-                    tr!("dd.mm.yyyy"),
-                    FieldKind::Text,
-                    |_| {},
-                );
-            }
+            request_heading(ui, a, cx, &asked);
+            app_card(ui, a, &asked);
+            sign_in_as(ui, a, cx, asked.identity);
+            rights(ui, a, state, &asked);
+            limit_choice(ui, a, state, asked.limits);
+            period_choice(ui, a, state, asked.limits);
+            let p = a.p;
             wrapped(
                 ui,
-                &explanation(sessions, renews.as_ref(), now),
+                &explanation(asked.sessions, asked.renews.as_ref(), asked.now),
                 12.0,
                 p.muted,
             );
-            match renews {
-                Some(old) => renewal_note(ui, a, app, old),
-                None if *breaks_old_clients => permanent(ui, a, identity),
+            match asked.renews {
+                Some(old) => renewal_note(ui, a, asked.app, old),
+                None if asked.breaks_old_clients => permanent(ui, a, asked.identity),
                 None => {}
             }
             false
-        },
-    );
+        });
     if closed && pick.is_none() {
         pick = Some(Pick::Close);
     }
     pick
 }
 
-/// BUG-249 and F1: the request's pinned summary — the encryption keys whose private key the app
+/// The request's pinned part (F1): V1's amber line, the keys, the limit and period,
+/// what adding the keys costs, who pays, the credits after and the large-spend tick.
+fn request_summary(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &Ctx,
+    state: &mut AppRequests,
+    asked: &Asked,
+    scrolls: bool,
+    v1: bool,
+) {
+    let p = a.p;
+    if !scrolls {
+        // A line over the pinned part, the middle's end apart from it (the designer).
+        crate::components::divider(ui, &p);
+        if v1 {
+            irreversible_line(ui, a, asked.identity);
+        }
+    }
+    // Out of the scrolled summary when the footer keeps them in sight.
+    let pinned_keys = scrolls && !v1;
+    let keys_here: &[(&'static str, String, String)] = if pinned_keys { &[] } else { &asked.keys };
+    summary(ui, a, state, asked.limits, keys_here, asked.now.timestamp());
+    kv_mono(
+        ui,
+        &p,
+        if asked.renews.is_some() {
+            tr!("New keys and disabling the old ones")
+        } else {
+            tr!("Adding keys")
+        },
+        &format!("≈ {}", dash(asked.cost)),
+    );
+    kv_mono(
+        ui,
+        &p,
+        tr!("Pays"),
+        &format!(tr!("{} · credits"), asked.identity),
+    );
+    // П3: the credits now and after the keys are added; in 's one
+    // scroll it scrolls with the amounts (the coordinator, 2026-11-25).
+    crate::components::credits_after(
+        ui,
+        a,
+        asked.identity,
+        state
+            .flow
+            .credits(crate::components::Credits::of(cx.wallet())),
+        // R-3.3: `fee_of_keys` is an upper bound — «after» at least.
+        crate::components::Charge::AtMost(asked.cost),
+    );
+    // FR-7: the large-spend tick with what it agrees to.
+    if state.consent == Consent::Asking {
+        state.flow.password.summary_tick(ui, &p);
+    }
+}
+
+/// The request's pinned footer: the one line of consent in a low window, the password, the
+/// buttons, why «Connect» is off and a failed connection. Returns what was pressed.
+fn request_footer(
+    ui: &mut Ui,
+    a: &mut Assets,
+    state: &mut AppRequests,
+    asked: &Asked,
+    scrolls: bool,
+    v1: bool,
+) -> Option<Pick> {
+    let p = a.p;
+    // The one line of consent, in sight with the password when the summary
+    // scrolls.
+    if scrolls && state.consent == Consent::Asking {
+        footer_consent_line(ui, a, asked, v1);
+    }
+    // Pinned: the password and the buttons (asked always: this cannot be undone). The
+    // app asks, not the person: Enter in the field never connects (rule b′).
+    if state.consent == Consent::Asking {
+        state
+            .flow
+            .password
+            .field(ui, &p, "app-request-password", true);
+    }
+    let end = state.choice.end(asked.limits, asked.now.timestamp());
+    let limit = state.choice.limit(asked.limits);
+    let fits = limit.is_some_and(|l| split(asked.sessions, &state.choice.kept, l, 0).is_some());
+    let ready = state.flow.password.ready(true) && end.is_some() && limit.is_some() && fits;
+    let yes = if asked.renews.is_some() {
+        tr!("Renew")
+    } else {
+        tr!("Connect")
+    };
+    let pick = request_buttons(ui, a, state.consent, yes, ready);
+    if state.consent == Consent::Asking {
+        let why = if !state.flow.password.ready(true) {
+            Some(tr!("Enter the password"))
+        } else if limit.is_none() {
+            Some(tr!("Choose a limit of at most 5 DASH"))
+        } else if end.is_none() {
+            Some(tr!("Choose a date between an hour and a year from now"))
+        } else if !fits {
+            Some(tr!("The limit is less than the app needs"))
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            ui.label(muted_txt(&p, why, 12.0));
+        }
+    }
+    if let Some(Err(e)) = &state.result
+        && !state.flow.password.is_wrong()
+    {
+        crate::components::error_notice(
+            ui,
+            a,
+            &text::failed(tr!("Not connected"), e),
+            text::error_details(e).as_deref(),
+        );
+    }
+    pick
+}
+
+/// (The designer, the architect: F1): one amber line, the key the app gets
+/// always in it — with V1 too, «irreversible» beside it; only V1, its line.
+fn footer_consent_line(ui: &mut Ui, a: &mut Assets, asked: &Asked, v1: bool) {
+    let p = a.p;
+    let t = |s: String| crate::i18n::t(&s).into_owned();
+    let n = asked.keys.len();
+    let line = |app: &str, who: &str| -> String {
+        let mut parts = Vec::new();
+        if n == 1 {
+            parts.push(t(format!(
+                tr!("Gives your private encryption key for {}"),
+                app
+            )));
+        } else if n > 1 {
+            parts.push(t(text::plural_in(
+                n as u32,
+                tr!("Gives your private encryption keys for {} contract"),
+                tr!("Gives your private encryption keys for {} contracts"),
+            )));
+        }
+        if v1 {
+            parts.push(t(if n == 0 {
+                format!(tr!("Irreversible: {} will stop opening in older apps"), who)
+            } else {
+                format!(tr!("irreversible for {}"), who)
+            }));
+        }
+        parts.join(" · ")
+    };
+    let icon = if n == 0 { "warning" } else { "key" };
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 6.0;
+        crate::components::divider(ui, &p);
+        if v1 || n > 0 {
+            consent_line(ui, a, icon, (asked.app, asked.identity), &line);
+        }
+    });
+}
+
+/// «Decline» and «Connect» («Renew»), «Sending…» while it goes, «Close» once answered.
+fn request_buttons(
+    ui: &mut Ui,
+    a: &mut Assets,
+    consent: Consent,
+    yes: &str,
+    ready: bool,
+) -> Option<Pick> {
+    let mut pick = None;
+    crate::components::button_row_destructive_if(ui, true, |ui| match consent {
+        Consent::Asking => {
+            if button(ui, a, tr!("Decline"), ButtonKind::Ghost, None).clicked() {
+                pick = Some(Pick::No);
+            }
+            if primary_if(ui, a, yes, ready).clicked() {
+                pick = Some(Pick::Yes);
+            }
+        }
+        Consent::Sending => {
+            button_enabled(ui, a, tr!("Decline"), ButtonKind::Ghost, None, false);
+            primary_if(ui, a, tr!("Sending…"), false);
+        }
+        Consent::Sent | Consent::Failed => {
+            if button(ui, a, tr!("Close"), ButtonKind::Primary, None).clicked() {
+                pick = Some(Pick::Close);
+            }
+        }
+    });
+    pick
+}
+
+/// The network and how long ago the app asked.
+fn request_heading(ui: &mut Ui, a: &mut Assets, cx: &Ctx, asked: &Asked) {
+    let p = a.p;
+    ui.horizontal(|ui| {
+        crate::components::network_chip(ui, a, cx.snap.network);
+        ui.label(muted_txt(
+            &p,
+            &format!(
+                tr!("App Connect v2 · request made {} ago"),
+                age(asked.now.timestamp() - asked.created_at)
+            ),
+            12.0,
+        ));
+    });
+}
+
+/// The app: its own words, and who owns its contract (R-8).
+fn app_card(ui: &mut Ui, a: &mut Assets, asked: &Asked) {
+    let p = a.p;
+    let app = asked.app;
+    Frame::new()
+        .stroke(Stroke::new(1.0, p.line))
+        .corner_radius(12)
+        .inner_margin(Margin::same(14))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_top(|ui| {
+                let (logo, _) =
+                    ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::hover());
+                crate::components::paint_letter_box(ui, &p, logo, app);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(semibold_txt(&p, app, 15.0));
+                    ui.label(muted_txt(&p, tr!("what the app calls itself"), 12.0));
+                    // UC-4: what the person signs in to, in full, in mono, with
+                    // nothing to copy — the contract and its owner.
+                    ui.label(muted_txt(&p, tr!("contract"), 12.0));
+                    crate::components::full_id(ui, a, asked.app_id, false);
+                    ui.label(muted_txt(&p, tr!("owner"), 12.0));
+                    match asked.owner_name {
+                        Some(n) => {
+                            ui.label(txt(&format!("@{n}"), 13.0, Weight::Medium, p.text));
+                        }
+                        None => crate::components::full_id(ui, a, asked.owner, false),
+                    }
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                    crate::components::chip(ui, a, "confirmed", tr!("Contract found"), false);
+                });
+            });
+        });
+}
+
+/// (C): a row of text, the identity of «Work as»; with more than one, where
+/// to change it.
+fn sign_in_as(ui: &mut Ui, a: &mut Assets, cx: &Ctx, identity: &str) {
+    let p = a.p;
+    section(ui, a, tr!("Sign in as"));
+    ui.label(txt(identity, 14.0, Weight::Medium, p.text));
+    if cx.wallet().identities.len() > 1 {
+        ui.add(crate::components::muted_para(
+            &p,
+            tr!("Signs in with the identity chosen in “Work as”; you can change it there."),
+            12.0,
+        ));
+    }
+}
+
+/// «The app will be able to»: each key asked (the optional ones with a checkbox), the
+/// encryption keys it gets and what it cannot do.
+fn rights(ui: &mut Ui, a: &mut Assets, state: &mut AppRequests, asked: &Asked) {
+    let p = a.p;
+    let app = asked.app;
+    section(ui, a, tr!("The app will be able to"));
+    let limit = state.choice.limit(asked.limits).unwrap_or(0);
+    // What each optional key would get now: its ask, or less when the limit is small.
+    let shares = split(asked.sessions, &state.choice.kept, limit, 0);
+    for (i, offer) in asked.sessions.iter().enumerate() {
+        if offer.primary {
+            can_line(
+                ui,
+                a,
+                "check",
+                &binding_words(&offer.binding, app),
+                Some(&format!(
+                    tr!("fees come from the {} credits, within the limit below"),
+                    asked.identity
+                )),
+                false,
+            );
+        } else {
+            let mut on = state.choice.kept[i];
+            let up_to = shares
+                .as_ref()
+                .and_then(|g| g.keys[i].map(|(b, _)| b))
+                .unwrap_or(offer.budget);
+            // The line under it as close as under the primary key, not the body's
+            // 12 px (the designer's note 3).
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                checkbox(ui, a, &mut on, &binding_words(&offer.binding, app));
+                ui.horizontal(|ui| {
+                    ui.add_space(32.0);
+                    ui.label(muted_txt(
+                        &p,
+                        &format!(
+                            tr!("up to {} from the same limit · you can leave it off"),
+                            dash(up_to)
+                        ),
+                        12.0,
+                    ));
+                });
+            });
+            state.choice.kept[i] = on;
+        }
+    }
+    for (icon, title, under) in &asked.keys {
+        can_line(ui, a, icon, title, Some(under.as_str()), false);
+    }
+    can_line(ui, a, "close", tr!("Transfer credits and DASH"), None, true);
+    can_line(
+        ui,
+        a,
+        "close",
+        tr!("See the phrase and other keys"),
+        None,
+        true,
+    );
+    crate::components::divider(ui, &p);
+}
+
+/// «Spending limit, DASH»: the presets, or «Your amount» with its field.
+fn limit_choice(ui: &mut Ui, a: &mut Assets, state: &mut AppRequests, limits: &SessionLimits) {
+    let p = a.p;
+    section(ui, a, tr!("Spending limit, DASH"));
+    let mut items: Vec<String> = limits.budget_presets.iter().map(|&d| number(d)).collect();
+    items.push(crate::i18n::t(tr!("Your amount")).into_owned());
+    let refs: Vec<&str> = items.iter().map(String::as_str).collect();
+    segmented(ui, &p, &refs, &mut state.choice.budget, false);
+    if state.choice.budget >= limits.budget_presets.len() {
+        crate::a11y::name_next_field(ui, tr!("Your amount"));
+        text_field(
+            ui,
+            &p,
+            "app-connect-amount",
+            &mut state.choice.amount,
+            // An example in the chosen unit and format, as the presets beside.
+            &number(25_000_000),
+            FieldKind::Amount,
+            |_| {},
+        );
+        // What is not one amount is said under the field, as under the others.
+        if let Some(hint) = crate::format::amount_hint(&state.choice.amount) {
+            wrapped(ui, &hint, 12.0, p.danger);
+        }
+    }
+}
+
+/// «Period»: the presets, or «Your date» with its field.
+fn period_choice(ui: &mut Ui, a: &mut Assets, state: &mut AppRequests, limits: &SessionLimits) {
+    let p = a.p;
+    section(ui, a, tr!("Period"));
+    let mut items: Vec<String> = limits
+        .term_presets_days
+        .iter()
+        .map(|&d| match d {
+            365 => crate::i18n::t(tr!("1 year")).into_owned(),
+            d => text::plural(d as u32, tr!("day"), tr!("days")),
+        })
+        .collect();
+    items.push(crate::i18n::t(tr!("Your date")).into_owned());
+    let refs: Vec<&str> = items.iter().map(String::as_str).collect();
+    segmented(ui, &p, &refs, &mut state.choice.term, false);
+    if state.choice.term >= limits.term_presets_days.len() {
+        crate::a11y::name_next_field(ui, tr!("Your date"));
+        text_field(
+            ui,
+            &p,
+            "app-connect-date",
+            &mut state.choice.date,
+            tr!("dd.mm.yyyy"),
+            FieldKind::Text,
+            |_| {},
+        );
+    }
+}
+
+/// F1: the request's pinned summary — the encryption keys whose private key the app
 /// gets ([`key_words`]: the password is the consent to give them), its limit and its period's
 /// end ("—" while the choice is not one the wallet takes; a limit says nothing without its
 /// term, and a renewal changes the term). The rights as chosen, under their heading, stay in
-/// the middle with their choices (the designer and the architect, FEAT-0051, 2026-11-25).
+/// the middle with their choices (the designer and the architect,, 2026-11-25).
 fn summary(
     ui: &mut Ui,
     a: &mut Assets,
@@ -922,7 +1000,7 @@ fn summary(
             }
         });
     }
-    kv_row(
+    kv_mono(
         ui,
         &p,
         tr!("Limit"),
@@ -930,9 +1008,8 @@ fn summary(
             .choice
             .limit(limits)
             .map_or_else(|| "—".to_owned(), dash),
-        mono(13.0, Weight::Medium),
     );
-    kv_row(
+    kv_mono(
         ui,
         &p,
         tr!("Period"),
@@ -940,7 +1017,6 @@ fn summary(
             .choice
             .end(limits, now)
             .map_or_else(|| "—".to_owned(), text::date_long),
-        mono(13.0, Weight::Medium),
     );
 }
 
@@ -954,12 +1030,22 @@ pub fn grant(request: &AppRequest, choice: &Choice, now: Timestamp) -> Option<Se
     split(sessions, &choice.kept, limit, end)
 }
 
+/// A refused link in words (E1–E3 and the rest). Nothing was spent.
+pub struct RefusalWords {
+    /// The dialog's title.
+    pub title: String,
+    /// What happened.
+    pub body: String,
+    /// What to do.
+    pub hint: String,
+}
+
 /// A refused link in words (E1–E3 and the rest): title, what happened, what to do. Nothing was
 /// spent.
-pub fn refusal_words(why: &AppLinkRefusal, app: &str) -> (String, String, String) {
+pub fn refusal_words(why: &AppLinkRefusal, app: &str) -> RefusalWords {
     let nothing = tr!("Nothing was spent.");
     let t = |s: &str| crate::i18n::t(s).into_owned();
-    match why {
+    let (title, body, hint) = match why {
         AppLinkRefusal::Version { v } => (
             t(tr!("Cannot connect")),
             format!(
@@ -982,7 +1068,7 @@ pub fn refusal_words(why: &AppLinkRefusal, app: &str) -> (String, String, String
                 app
             ),
         ),
-        // TECH-mainnet-all: DIP-0015 keeps the transitional link off mainnet — the app has the
+        // DIP-0015 keeps the transitional link off mainnet — the app has the
         // other one.
         AppLinkRefusal::MainnetCarrier => (
             t(tr!("This link is not for mainnet")),
@@ -1017,7 +1103,7 @@ pub fn refusal_words(why: &AppLinkRefusal, app: &str) -> (String, String, String
                 "Switch evolite to testnet in Settings › Network and nodes, then open the link again. Nothing was spent."
             )),
         ),
-        // BUG-323: Platform answered and the answer was not read — which read, not «the network
+        // Platform answered and the answer was not read — which read, not «the network
         // refused»; a contract perhaps newer than this evolite (the architect).
         AppLinkRefusal::ReadFailed {
             stage,
@@ -1025,14 +1111,14 @@ pub fn refusal_words(why: &AppLinkRefusal, app: &str) -> (String, String, String
             undecoded,
             ..
         } => {
-            // FEAT-0051 R-5: the id whole; the paragraph wraps it.
+            // R-5: the id whole; the paragraph wraps it.
             let short = crate::i18n::own(id);
             let body = match stage {
                 ConnectRead::Group => format!(
                     tr!("Could not read the app's contract group {} from Platform."),
                     short
                 ),
-                // r1 (Should 1): «newer» only when the answer came and was not taken.
+                // (Should 1): «newer» only when the answer came and was not taken.
                 ConnectRead::Contract if *undecoded => format!(
                     tr!(
                         "Could not read the app's contract {}: it may be newer than this version of evolite."
@@ -1081,11 +1167,12 @@ pub fn refusal_words(why: &AppLinkRefusal, app: &str) -> (String, String, String
             };
             (t(tr!("Cannot connect")), reason, t(nothing))
         }
-    }
+    };
+    RefusalWords { title, body, hint }
 }
 
 /// The refusal dialog (E1–E3): «attention» tone, never red. Returns true when closed; with
-/// `again` the person asks to paste another link; with `retry` (BUG-323) to open this one again.
+/// `again` the person asks to paste another link; with `retry` to open this one again.
 pub fn refusal(
     ui: &mut Ui,
     a: &mut Assets,
@@ -1093,25 +1180,19 @@ pub fn refusal(
     again: &mut bool,
     retry: &mut Option<String>,
 ) -> bool {
-    let (title, body, hint) = refusal_words(why, tr!("app"));
-    // BUG-323: a failed read's own text, under «Details», for the person and for QA.
+    let RefusalWords { title, body, hint } = refusal_words(why, tr!("app"));
+    // A failed read's own text, under «Details», for the person and for QA.
     let read_failed = match why {
         AppLinkRefusal::ReadFailed { details, link, .. } => Some((details.clone(), link.clone())),
         _ => None,
     };
     let details_id = ui.id().with("app-link-refused-details");
     let mut shown = ui.data(|d| d.get_temp::<bool>(details_id)).unwrap_or(false);
-    let closed = dialog_with_footer(
-        ui,
-        a,
-        "app-link-refused",
-        "warning",
-        &title,
-        470.0,
-        |ui, a, part| {
+    let closed =
+        Dialog::titled("app-link-refused", "warning", &title, 470.0).show(ui, a, |ui, a, part| {
             let p = a.p;
             if part == Part::Footer {
-                // The footer (BUG-122): always in the window.
+                // The footer: always in the window.
                 let mut close = false;
                 crate::components::button_row(ui, |ui| {
                     if matches!(why, AppLinkRefusal::Stale)
@@ -1142,18 +1223,12 @@ pub fn refusal(
             }
             ui.spacing_mut().item_spacing.y = 14.0;
             wrapped(ui, &body, 14.0, p.text);
-            notice(ui, a, "info", p.muted, &hint);
+            info_notice(ui, a, &hint);
             if let (true, Some((details, _))) = (shown, &read_failed) {
-                ui.add(crate::components::para(
-                    details,
-                    12.0,
-                    Weight::Regular,
-                    p.muted,
-                ));
+                ui.add(crate::components::muted_para(&p, details, 12.0));
             }
             false
-        },
-    );
+        });
     ui.data_mut(|d| d.insert_temp(details_id, shown && !closed));
     closed
 }
@@ -1168,17 +1243,12 @@ pub fn renew_how(
     closed: &mut bool,
 ) -> Option<bool> {
     let mut pick = None;
-    *closed = dialog_with_footer(
-        ui,
-        a,
-        "app-renew",
-        "import",
-        &format!(tr!("Renew the {} connection"), app),
-        470.0,
-        |ui, a, part| {
+    let title = format!(tr!("Renew the {} connection"), app);
+    let shell = Dialog::titled("app-renew", "import", &title, 470.0);
+    *closed = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
             if part == Part::Footer {
-                // The footer (BUG-122): always in the window.
+                // The footer: always in the window.
                 let mut close = false;
                 crate::components::button_row(ui, |ui| {
                     if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
@@ -1215,10 +1285,9 @@ pub fn renew_how(
                 14.0,
                 p.text,
             );
-            kv_row(ui, &p, tr!("Now"), now_line, mono(13.0, Weight::Medium));
+            kv_mono(ui, &p, tr!("Now"), now_line);
             false
-        },
-    );
+        });
     pick
 }
 
@@ -1226,35 +1295,22 @@ pub fn renew_how(
 /// Returns true to remove; `closed` when the dialog goes.
 pub fn remove_dialog(ui: &mut Ui, a: &mut Assets, app: &str, closed: &mut bool) -> bool {
     let mut remove = false;
-    *closed = dialog_with_footer(
-        ui,
-        a,
-        "app-remove",
-        "close",
-        tr!("Remove from the list?"),
-        470.0,
-        |ui, a, part| {
+    let shell = Dialog::titled("app-remove", "close", tr!("Remove from the list?"), 470.0);
+    *closed = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
             if part == Part::Footer {
-                // The footer (BUG-122): always in the window.
+                // The footer: always in the window.
                 let mut close = false;
-                crate::components::button_row(ui, |ui| {
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    if button(
-                        ui,
-                        a,
-                        tr!("Remove from the list"),
-                        ButtonKind::Primary,
-                        None,
-                    )
-                    .clicked()
-                    {
-                        remove = true;
-                        close = true;
-                    }
-                });
+                let pressed =
+                    crate::components::DialogFooter::new(tr!("Cancel"), tr!("Remove from the list"))
+                        .show(ui, a);
+                if pressed == crate::components::Pressed::Cancel {
+                    close = true;
+                }
+                if pressed == crate::components::Pressed::Action {
+                    remove = true;
+                    close = true;
+                }
                 return close;
             }
             ui.spacing_mut().item_spacing.y = 12.0;
@@ -1269,18 +1325,15 @@ pub fn remove_dialog(ui: &mut Ui, a: &mut Assets, app: &str, closed: &mut bool) 
                 14.0,
                 p.text,
             );
-            notice(
+            info_notice(
                 ui,
                 a,
-                "info",
-                p.muted,
                 tr!(
                     "Disabled keys stay on the identity forever: that is how the network works. Nothing is spent, no password is needed."
                 ),
             );
             false
-        },
-    );
+        });
     remove
 }
 

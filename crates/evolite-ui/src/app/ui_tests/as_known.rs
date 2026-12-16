@@ -1,44 +1,10 @@
-//! What the screens say they know (batch 2026-11-07): the private pool before its first read
-//! (BUG-66), the date under the recovery phrase of a restored wallet (BUG-59).
+//! What the screens say they know (-11-07): the private pool before its first read
+//! the date under the recovery phrase of a restored wallet.
 
 use super::*;
-use evolite_api::{Wallet, WalletOrigin};
+use evolite_api::WalletOrigin;
 
-/// A label or value with `text` in it.
-fn shows(kit: &Kit, text: &str) -> bool {
-    kit.query_all_by(|n| {
-        n.label().is_some_and(|l| l.contains(text)) || n.value().is_some_and(|v| v.contains(text))
-    })
-    .next()
-    .is_some()
-}
-
-/// Changes the shown wallet with `change` and draws until `seen` holds on the same frame: the
-/// demo core's own snapshots may come first and put theirs back.
-fn shown_with(
-    kit: &mut Kit,
-    change: impl Fn(&mut evolite_api::Snapshot),
-    what: &str,
-    seen: impl Fn(&Kit) -> bool,
-) {
-    show_edited(
-        kit,
-        1,
-        what,
-        |app| {
-            if let Some(s) = app.snapshot.as_mut() {
-                change(s);
-            }
-        },
-        seen,
-    );
-}
-
-fn wallet(s: &mut evolite_api::Snapshot) -> &mut Wallet {
-    s.wallet.as_mut().expect("a wallet")
-}
-
-/// BUG-66: right after the login the pool is not read yet — its tile says «Ещё не знаем» with
+/// Right after the login the pool is not read yet — its tile says «Ещё не знаем» with
 /// «—», never «0,0000», and «Total» says it does not count the pool; an amount the pool's store
 /// already has is shown dim as not checked. Once read, the tile and «Total» are as before.
 #[test]
@@ -98,7 +64,7 @@ fn the_pool_before_its_first_read_is_not_known_not_zero() {
     );
 }
 
-/// BUG-66, the neighbour: a pool read and empty is a plain 0 — «Ещё не знаем» only before
+/// The neighbour: a pool read and empty is a plain 0 — «Ещё не знаем» only before
 /// the read, and the other tiles keep their amounts all along.
 #[test]
 fn a_read_empty_pool_is_zero_and_the_other_tiles_stay() {
@@ -141,7 +107,7 @@ fn a_read_empty_pool_is_zero_and_the_other_tiles_stay() {
     );
 }
 
-/// BUG-59: Backup of a restored wallet says when it was restored here, not «создана» — the
+/// Backup of a restored wallet says when it was restored here, not «создана» — the
 /// phrase was made before, on a day the wallet cannot know; a wallet made here still says
 /// «создана».
 #[test]
@@ -172,7 +138,7 @@ fn backup_of_a_restored_wallet_says_restored_not_made() {
     });
 }
 
-/// BUG-66 with BUG-77: Core and the pool both unchecked — «Всего» has one line for both, not
+/// With: Core and the pool both unchecked — «Всего» has one line for both, not
 /// two; Core not known at all — «Всего» is «—» with Core's «Ещё не знаем» only.
 #[test]
 fn total_says_core_and_the_pool_in_one_line() {

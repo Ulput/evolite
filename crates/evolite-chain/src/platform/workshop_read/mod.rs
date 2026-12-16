@@ -1,8 +1,8 @@
-//! The Workshop's reading side (FEAT-0038 item 2, FEAT-0031 stage 1): which contracts hold NFTs
+//! The Workshop's reading side: which contracts hold NFTs
 //! as evolite shows them ([`profile`]), how many of a model one has (the countable
 //! `[model, $ownerId]`, AC-T-M5, R-14), one's own instances page by page and those of them for
 //! sale (a local `$price` filter: Platform cannot index `$price`), and what one sold, from
-//! DocumentHistory's `purchase` by `sellerId` (AC-T-W4). Everything here only reads, proved.
+//! DocumentHistory's `purchase` by `sellerId`. Everything here only reads, proved.
 //!
 //! Boundary with the series core (dev3, `platform/nft_series/`, agreed 2026-11-20): models and
 //! collections pass as base58 ids; after a series this side only reads again.
@@ -40,6 +40,14 @@ pub const MAX_PAGES: usize = 5;
 /// schema comes from the network through the contracts cache.
 pub const DOCUMENT_HISTORY: &str = "6voHRaoiPcfmMhbqCA9dixH98xcgPQ9UEcuaXjpVu3LD";
 
+/// Bound each attempt on a slow node while retaining the SDK's retry and ban policy.
+/// The request timeout leaves room for a page and its proof.
+pub(crate) const NFT_READ_SETTINGS: dash_sdk::RequestSettings = dash_sdk::RequestSettings {
+    connect_timeout: Some(std::time::Duration::from_secs(3)),
+    timeout: Some(std::time::Duration::from_secs(5)),
+    ..dash_sdk::RequestSettings::default()
+};
+
 /// What [`pages`] read: the documents kept, where to go on from (`None`: the end), and how
 /// many documents it read to find them.
 #[derive(Debug, Default)]
@@ -51,7 +59,8 @@ pub struct Page {
 
 /// Reads `query` page by page in its own order (each after the last document read), keeping the
 /// documents `keep` says, until it has `want` of them or has read `max_pages` pages. Proved,
-/// as `Document::fetch_many`; a page shorter than [`PAGE`] is the last. Shared with the series
+/// as `Document::fetch_many`, with the NFT timeout. A page shorter than [`PAGE`] is the last.
+/// Shared with the series
 /// core («свободные экземпляры»).
 pub async fn pages(
     sdk: &Sdk,
@@ -67,9 +76,9 @@ pub async fn pages(
             q.start = Some(Start::StartAfter(after.to_buffer().to_vec()));
         }
         async move {
-            Document::fetch_many(sdk, q)
+            Document::fetch_many_with_metadata(sdk, q, Some(NFT_READ_SETTINGS))
                 .await
-                .map(|m| m.into_values().flatten().collect())
+                .map(|(m, _)| m.into_values().flatten().collect())
                 .map_err(|e| format!("{e:?}"))
         }
     })
@@ -136,14 +145,14 @@ pub fn mine_query(
 }
 
 /// A price Platform keeps in credits (`$price`, a `purchase`'s `price`) in duffs, as everything
-/// evolite shows: 1 duff = 1 000 credits (BUG-276 r1: a sale's price was taken as duffs, 1 000
+/// evolite shows: 1 duff = 1 000 credits (a sale's price was taken as duffs, 1 000
 /// times too much in «Sold» and in its History line).
 pub fn duffs_of_credits(credits: u64) -> evolite_api::Duffs {
     evolite_api::Duffs::try_from(credits / evolite_api::address_plan::CREDITS_PER_DUFF)
         .unwrap_or(evolite_api::Duffs::MAX)
 }
 
-/// BUG-327 r1 Should 1: a price as `$price` holds it — credits, 1 000 to a duff. Its own type,
+/// A price as `$price` holds it — credits, 1 000 to a duff. Its own type,
 /// so that it cannot be taken for duffs again; [`Credits::duffs`] for what screens show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Credits(pub u64);
@@ -170,14 +179,14 @@ pub fn is_for_sale(doc: &Document) -> bool {
     price_of(doc).is_some()
 }
 
-/// BUG-327: an instance's price for sale as screens take it — `$price` is in credits, 1 000 to a
+/// An instance's price for sale as screens take it — `$price` is in credits, 1 000 to a
 /// duff; taken as duffs, the model page said 1.0000 DASH for 0.001 and «Change the price» found
 /// no copy at the price it showed.
 pub fn price_duffs(doc: &Document) -> Option<evolite_api::Duffs> {
     price_of(doc).map(Credits::duffs)
 }
 
-/// W7: one of one's copies as the model page reads it — its id, number and price (in duffs).
+/// One of one's copies as the model page reads it — its id, number and price (in duffs).
 pub fn instance_of(doc: &Document) -> Option<evolite_api::workshop::Instance> {
     Some(evolite_api::workshop::Instance {
         id: doc.id().to_string(Encoding::Base58),
@@ -202,7 +211,7 @@ pub fn serial_of(doc: &Document) -> Option<u32> {
         .and_then(|v| v.to_integer::<u32>().ok())
 }
 
-/// How many of `model` `owner` holds: proved, by the countable index (AC-T-M5); a contract
+/// How many of `model` `owner` holds: proved, by the countable index; a contract
 /// without one is counted from its pages by the caller ([`Limit::CountByPages`]).
 pub async fn count_mine(
     sdk: &Sdk,
@@ -223,7 +232,7 @@ pub async fn count_mine(
 /// (`$ownerId`) and the price.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SaleDoc {
-    /// The `purchase` document's id: the key of the History line (AC-T-W4).
+    /// The `purchase` document's id: the key of the History line.
     pub id: String,
     pub contract: String,
     pub instance: String,
@@ -252,7 +261,7 @@ pub fn sale_of(doc: &Document) -> Option<SaleDoc> {
     })
 }
 
-/// BUG-271: the ids a contract of `owner` may have, for its identity nonces `from..=` the one
+/// The ids a contract of `owner` may have, for its identity nonces `from..=` the one
 /// now (`nonce`, its value only: the high bits mark missed revisions) — by DPP's own
 /// derivation, `generate_data_contract_id_v0`, never a hash of our own (byte order).
 pub fn own_contract_ids(owner: Identifier, from: u64, nonce: u64) -> Vec<Identifier> {
@@ -262,7 +271,7 @@ pub fn own_contract_ids(owner: Identifier, from: u64, nonce: u64) -> Vec<Identif
         .collect()
 }
 
-/// BUG-271: `owner`'s contracts for its nonces `from..=nonce`, `fetch`ed 100 ids at a time
+/// `owner`'s contracts for its nonces `from..=nonce`, `fetch`ed 100 ids at a time
 /// (proved: absent ones are not there), each kept in `cache` — so a fresh data folder lists the
 /// identity's own collections. How many of the NFT standard were new there, and the nonce
 /// (its value) read to.
@@ -335,7 +344,7 @@ pub fn transfers_query(
 
 /// A `transfer` as a gift of `contract`'s instance type `instance_type` by `owner`, or `None`:
 /// another collection, another type, one made by someone else (a holder's resale), or one to
-/// `owner` itself — «Take off sale» is a transfer to oneself (FEAT-0038), never a gift.
+/// `owner` itself — «Take off sale» is a transfer to oneself, never a gift.
 pub fn gift_of(
     doc: &Document,
     contract: Identifier,
@@ -418,7 +427,7 @@ pub fn sales_query(
 }
 
 /// The sales in `docs` not read before `cursor`, oldest first, kept where `fits(contract)` says
-/// the contract fits the NFT profile (review r1 Should: a resale of another's collection is a
+/// the contract fits the NFT profile (review Should: a resale of another's collection is a
 /// sale too; the index has no contract field), and the cursor after them. `fits` is `None` for
 /// a contract not read: the cursor stops before that sale, so it is read again next time
 /// instead of being passed over.

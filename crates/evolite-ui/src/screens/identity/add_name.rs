@@ -1,17 +1,51 @@
 //! Registering another name: the dialog and its errors.
 
 use super::*;
-use crate::components::Part;
+use crate::components::{
+    DialogFooter, Part, Pressed, confirmed_notice, info_notice, pending_notice, warning_notice,
+};
+use crate::format::{Precision, amount_as};
+
+/// What «Add a name» is drawn from, worked out before it is drawn.
+struct NameFacts {
+    /// «@name»; empty for an identity without a name.
+    me: String,
+    /// The name as typed: trimmed, without «@», lower case.
+    label: String,
+    /// The core's check of `label`, when it is the one asked.
+    check: Option<Result<NameCheck, CoreError>>,
+    contested: bool,
+    /// The vote's fund (R-3).
+    fund: evolite_api::Duffs,
+    /// What the name wants on the identity up front.
+    needed: evolite_api::Duffs,
+    credits: evolite_api::Duffs,
+    read: bool,
+    /// The credits are short of `needed`.
+    short: bool,
+    /// N3: the claim went through.
+    sent: bool,
+    /// «Register» went through.
+    written: bool,
+    /// The writes shown — a contested name's are its claim's.
+    shown: evolite_api::Duffs,
+}
+
+/// What was clicked in the dialog this frame.
+#[derive(Default)]
+struct NameClicks {
+    register: bool,
+    review: bool,
+    back: bool,
+    open: bool,
+    top_up: bool,
+}
 
 /// "Add a name": one more DPNS name for this identity, checked live like on "Create an
 /// identity" and paid from its credits. A regular name is registered at once; a contested one
-/// (FEAT-0021) goes through «Check the name request» (N2) — the write and the fund on lines of
+/// goes through «Check the name request» (N2) — the write and the fund on lines of
 /// their own, the vote's times, and the fund «not returned» before the password — and is then
 /// in the masternode vote (N3).
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
 pub(super) fn add_name_dialog(
     ui: &mut Ui,
     a: &mut Assets,
@@ -23,8 +57,44 @@ pub(super) fn add_name_dialog(
     let Some(form) = &mut state.adding_name else {
         return;
     };
+    let f = name_facts(form, wallet, id, asked);
+    let title = dialog_title(form, &f);
+    let mut clicks = NameClicks::default();
+    let close = crate::components::Dialog::titled(
+        "add-name",
+        if form.review.is_some() {
+            "vote"
+        } else {
+            "username"
+        },
+        &title,
+        464.0,
+    )
+    .summary()
+    .show(ui, a, |ui, a, part| {
+        if part == Part::Summary {
+            pinned_costs(ui, a, wallet, form, &f);
+            return false;
+        }
+        if part == Part::Footer {
+            return form_footer(ui, a, wallet, form, &f, &mut clicks);
+        }
+        form_body(ui, a, wallet, id, form, &f, &mut clicks);
+        false
+    });
+    after_clicks(state, wallet, id, &f, clicks, close, asked);
+}
+
+/// The name asked of the core once per change (the answer comes back as an event), and what the
+/// dialog is drawn from.
+fn name_facts(
+    form: &mut NameForm,
+    wallet: &Wallet,
+    id: &Identity,
+    asked: &mut Vec<Command>,
+) -> NameFacts {
     // «@name»; empty for an identity without a name, whose sentences are whole of their own
-    // (BUG-270: a Latin «identity» put into «for {}» read «для identity» in ru).
+    // (: a Latin «identity» put into «for {}» read «для identity» in ru).
     let me = id.name().map_or_else(String::new, |n| format!("@{n}"));
     let fee = wallet.fees.name_price(id.names.is_empty());
     // The name goes to the core once per change; the answer comes back as an event.
@@ -44,7 +114,7 @@ pub(super) fn add_name_dialog(
         form.check.clone()
     };
     let contested = matches!(&check, Some(Ok(c)) if c.contested());
-    // BUG-97: what the name wants on the identity up front, not its price; a contested one wants
+    // What the name wants on the identity up front, not its price; a contested one wants
     // the fund too (R-3).
     let fund = form
         .review
@@ -52,14 +122,38 @@ pub(super) fn add_name_dialog(
     let needed = wallet.fees.name_credits_needed() + if contested { fund } else { 0 };
     let credits = wallet.balances.credits;
     let read = wallet.balances.credits_read;
-    // Kept credits not checked in this run claim no lack (BUG-116).
+    // Kept credits not checked in this run claim no lack.
     let short = read && wallet.balances.credits_checked && credits < needed;
     let sent = form.review.is_some() && matches!(form.result, Some(Ok(())));
-    // BUG-274: «Register» went through — the dialog says so and closes with «Done»; the form
+    // «Register» went through — the dialog says so and closes with «Done»; the form
     // (the same name «available», its new price, «Register») is not shown again for a name just
     // bought.
     let written = form.review.is_none() && matches!(form.result, Some(Ok(())));
-    let title = if sent {
+    // A contested name's writes are its claim's, the figure N2t shows.
+    let shown = if contested {
+        wallet.fees.name_claim_writes()
+    } else {
+        fee
+    };
+    NameFacts {
+        me,
+        label,
+        check,
+        contested,
+        fund,
+        needed,
+        credits,
+        read,
+        short,
+        sent,
+        written,
+        shown,
+    }
+}
+
+/// The dialog's title: the request in the vote (N3), the review (N2) or the form.
+fn dialog_title(form: &NameForm, f: &NameFacts) -> String {
+    if f.sent {
         format!(
             tr!("The request for @{label} is in the vote"),
             label = form.asked
@@ -68,183 +162,216 @@ pub(super) fn add_name_dialog(
         tr!("Check the name request").to_string()
     } else {
         tr!("Add a name").to_string()
-    };
-    let mut register = false;
-    let mut review = false;
-    let mut back = false;
-    let mut open = false;
-    let mut top_up = false;
-    // BUG-225: a contested name's writes are its claim's, the figure N2t shows.
-    let shown = if contested {
-        wallet.fees.name_claim_writes()
-    } else {
-        fee
-    };
-    // BUG-249: what the name costs and who pays: the summary when «Register» pays at once, the
-    // form's middle when the review (N2) still comes.
-    let costs = |ui: &mut Ui, p: &crate::theme::Palette| {
-        let value = style(UI.weight(Weight::Medium).mono());
+    }
+}
+
+/// What the name costs and who pays: the summary when «Register» pays at once, the
+/// form's middle when the review (N2) still comes.
+fn costs(ui: &mut Ui, p: &crate::theme::Palette, f: &NameFacts) {
+    let value = style(UI.weight(Weight::Medium).mono());
+    kv_row(
+        ui,
+        p,
+        tr!("Name registration"),
+        &amount_as(f.shown, Precision::About),
+        value.clone(),
+    );
+    if f.contested {
         kv_row(
             ui,
             p,
-            tr!("Name registration"),
-            &format!("≈ {}", dash(shown)),
+            tr!("Fund for the vote"),
+            &dash(f.fund),
             value.clone(),
         );
-        if contested {
-            kv_row(ui, p, tr!("Fund for the vote"), &dash(fund), value.clone());
-        }
-        crate::components::kv_row_fit(
-            ui,
-            p,
-            tr!("Paid by"),
-            &if me.is_empty() {
-                tr!("Identity · credits").to_string()
-            } else {
-                format!(tr!("{me} · credits"), me = me)
-            },
-            value,
-        );
-    };
-    let close = crate::components::dialog_with_summary(
+    }
+    crate::components::kv_row_fit(
         ui,
-        a,
-        "add-name",
-        if form.review.is_some() {
-            "vote"
+        p,
+        tr!("Paid by"),
+        &if f.me.is_empty() {
+            tr!("Identity · credits").to_string()
         } else {
-            "username"
+            format!(tr!("{me} · credits"), me = f.me)
         },
-        &title,
-        464.0,
-        |ui, a, part| {
-            let p = a.p;
-            // BUG-249: what is agreed to, pinned over the password: N2's costs, the total and
-            // the fund «not returned»; the form's costs when «Register» pays at once.
-            if part == Part::Summary {
-                match form.review {
-                    _ if sent || written => {}
-                    Some(r) => {
-                        review_summary(ui, a, wallet, form, r);
-                        // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
-                        form.flow.password.summary_tick(ui, &p);
-                    }
-                    None if !contested => {
-                        costs(ui, &p);
-                        form.flow.password.summary_tick(ui, &p);
-                    }
-                    None => {}
-                }
-                return false;
-            }
-            if part == Part::Footer {
-                // The footer (BUG-122): always in the window.
-                if sent {
-                    let mut close = false;
-                    button_row(ui, |ui| {
-                        if button(ui, a, tr!("Open the request"), ButtonKind::Ghost, None).clicked()
-                        {
-                            open = true;
-                        }
-                        if button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked() {
-                            close = true;
-                        }
-                    });
-                    return close;
-                }
-                if written {
-                    let mut close = false;
-                    button_row(ui, |ui| {
-                        close = button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked();
-                    });
-                    return close;
-                }
-                if form.review.is_some() {
-                    return review_footer(ui, a, form, (&mut register, &mut back));
-                }
-                let ask = wallet.password_each_send && form.result.is_none() && !contested;
-                let entered = form.flow.password.field(ui, &p, "add-name-password", ask);
-                let mut close = false;
-                button_row(ui, |ui| {
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    let claimable = matches!(&check, Some(Ok(c)) if c.claimable());
-                    let ready = claimable
-                        && read
-                        && !short
-                        && !form.flow.waiting()
-                        && form.result.is_none()
-                        && (contested || form.flow.password.ready(ask));
-                    let label = if form.flow.waiting() {
-                        tr!("Writing…")
-                    } else if contested {
-                        tr!("Check the request")
-                    } else {
-                        tr!("Register")
-                    };
-                    if button_enabled(ui, a, label, ButtonKind::Primary, None, ready).clicked()
-                        || (entered && ready && !contested)
-                    {
-                        if contested {
-                            review = true;
-                        } else {
-                            register = true;
-                        }
-                    }
-                });
-                return close;
-            }
-            if sent {
-                sent_body(ui, a, wallet, &me, form);
-                return false;
-            }
-            if written {
-                name_answer(ui, a, form);
-                return false;
-            }
-            if let Some(r) = form.review {
-                review_body(ui, a, wallet, &me, form, r);
-                return false;
-            }
-            ui.add(
-                crate::components::para(
-                        &if me.is_empty() {
-                            tr!("One more DPNS name for your identity: people can find you and pay you by it too.").to_string()
-                        } else {
-                            format!(
-                                tr!("One more DPNS name for {me}: people can find you and pay you by it too."),
-                                me = me
-                            )
-                        }, UI.size, UI.weight, p.muted).line_height(UI.line)
-                    .line_height(20.0),
-            );
-            if name_field(ui, &p, form, &label, &check, (wallet, id)) {
-                open = true;
-            }
-            if contested {
-                costs(ui, &p);
-            }
-            // Not an error before anything was tried (calm states CS-1): what is missing, muted,
-            // and the way to it.
-            credits_state(ui, &p, read, short, needed, credits, &mut top_up);
-            name_answer(ui, a, form);
-            false
-        },
+        value,
     );
+}
+
+/// What is agreed to, pinned over the password: N2's costs, the total and the fund
+/// «not returned»; the form's costs when «Register» pays at once.
+fn pinned_costs(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, form: &mut NameForm, f: &NameFacts) {
+    let p = a.p;
+    match form.review {
+        _ if f.sent || f.written => {}
+        Some(r) => {
+            review_summary(ui, a, wallet, form, r);
+            // FR-7: the large-spend tick with what it agrees to.
+            form.flow.password.summary_tick(ui, &p);
+        }
+        None if !f.contested => {
+            costs(ui, &p, f);
+            form.flow.password.summary_tick(ui, &p);
+        }
+        None => {}
+    }
+}
+
+/// The footer: always in the window. N3's «Open the request» and «Done», «Done» once
+/// written, N2's, or the password with «Cancel» and «Register» / «Check the request». Whether
+/// the dialog closes.
+fn form_footer(
+    ui: &mut Ui,
+    a: &mut Assets,
+    wallet: &Wallet,
+    form: &mut NameForm,
+    f: &NameFacts,
+    clicks: &mut NameClicks,
+) -> bool {
+    let p = a.p;
+    if f.sent {
+        let mut close = false;
+        let pressed = DialogFooter::new(tr!("Open the request"), tr!("Done")).show(ui, a);
+        if pressed == Pressed::Cancel {
+            clicks.open = true;
+        }
+        if pressed == Pressed::Action {
+            close = true;
+        }
+        return close;
+    }
+    if f.written {
+        let mut close = false;
+        button_row(ui, |ui| {
+            close = button(ui, a, tr!("Done"), ButtonKind::Primary, None).clicked();
+        });
+        return close;
+    }
+    if form.review.is_some() {
+        return review_footer(ui, a, form, (&mut clicks.register, &mut clicks.back));
+    }
+    let contested = f.contested;
+    let ask = wallet.password_each_send && form.result.is_none() && !contested;
+    let entered = form.flow.password.field(ui, &p, "add-name-password", ask);
+    let mut close = false;
+    let claimable = matches!(&f.check, Some(Ok(c)) if c.claimable());
+    let ready = claimable
+        && f.read
+        && !f.short
+        && !form.flow.waiting()
+        && form.result.is_none()
+        && (contested || form.flow.password.ready(ask));
+    let label = if contested {
+        tr!("Check the request")
+    } else {
+        tr!("Register")
+    };
+    let pressed = DialogFooter::new(tr!("Cancel"), label)
+        .busy(form.flow.waiting(), tr!("Writing…"))
+        .ready(ready)
+        .entered(entered && !contested)
+        .show(ui, a);
+    if pressed == Pressed::Cancel {
+        close = true;
+    }
+    if pressed == Pressed::Action {
+        if contested {
+            clicks.review = true;
+        } else {
+            clicks.register = true;
+        }
+    }
+    close
+}
+
+/// The dialog's middle: N3, the answer once written, N2, or the form — what the name is for,
+/// the name with DPNS's answer, the costs of a contested one, the credits and the answer.
+fn form_body(
+    ui: &mut Ui,
+    a: &mut Assets,
+    wallet: &Wallet,
+    id: &Identity,
+    form: &mut NameForm,
+    f: &NameFacts,
+    clicks: &mut NameClicks,
+) {
+    let p = a.p;
+    if f.sent {
+        sent_body(ui, a, wallet, &f.me, form);
+        return;
+    }
+    if f.written {
+        name_answer(ui, a, form);
+        return;
+    }
+    if let Some(r) = form.review {
+        review_body(ui, a, wallet, &f.me, form, r);
+        return;
+    }
+    what_a_name_gives(ui, &p, &f.me);
+    if name_field(ui, &p, form, &f.label, &f.check, (wallet, id)) {
+        clicks.open = true;
+    }
+    if f.contested {
+        costs(ui, &p, f);
+    }
+    // Not an error before anything was tried (calm states CS-1): what is missing, muted,
+    // and the way to it.
+    credits_state(
+        ui,
+        &p,
+        f.read,
+        f.short,
+        f.needed,
+        f.credits,
+        &mut clicks.top_up,
+    );
+    name_answer(ui, a, form);
+}
+
+/// What one more name gives: «people can find you and pay you by it too».
+fn what_a_name_gives(ui: &mut Ui, p: &crate::theme::Palette, me: &str) {
+    ui.add(
+        crate::components::para(
+                &if me.is_empty() {
+                    tr!("One more DPNS name for your identity: people can find you and pay you by it too.").to_string()
+                } else {
+                    format!(
+                        tr!("One more DPNS name for {me}: people can find you and pay you by it too."),
+                        me = me
+                    )
+                }, UI.size, UI.weight, p.muted).line_height(UI.line)
+            .line_height(20.0),
+    );
+}
+
+/// What the clicks do once the dialog is drawn: the review (N2) opened, «Back» from it, the name
+/// registered or claimed, the request opened, «Top up ›», or the dialog closed.
+fn after_clicks(
+    state: &mut IdentityState,
+    wallet: &Wallet,
+    id: &Identity,
+    f: &NameFacts,
+    clicks: NameClicks,
+    close: bool,
+    asked: &mut Vec<Command>,
+) {
+    let Some(form) = &mut state.adding_name else {
+        return;
+    };
     // UC-5: opened from «Claim @x ›», the review comes as soon as the name can be claimed.
-    let review = review
+    let review = clicks.review
         || (form.review_asap
             && form.review.is_none()
-            && matches!(&check, Some(Ok(c)) if c.claimable() && c.contested())
-            && read
-            && !short);
+            && matches!(&f.check, Some(Ok(c)) if c.claimable() && c.contested())
+            && f.read
+            && !f.short);
     if review {
         form.review_asap = false;
         let now = chrono::Local::now().timestamp();
         let fees = &wallet.fees;
-        let join_until = match check {
-            Some(Ok(NameCheck::Joinable { join_until, .. })) => join_until,
+        let join_until = match &f.check {
+            Some(Ok(NameCheck::Joinable { join_until, .. })) => *join_until,
             _ => now + fees.name_join_secs as i64,
         };
         form.review = Some(Review {
@@ -254,11 +381,11 @@ pub(super) fn add_name_dialog(
             ends_about: join_until - fees.name_join_secs as i64 + fees.name_vote_secs as i64,
         });
         form.result = None;
-    } else if back && !form.flow.waiting() {
+    } else if clicks.back && !form.flow.waiting() {
         form.review = None;
         form.result = None;
         form.flow.password.forget();
-    } else if register {
+    } else if clicks.register {
         let op = Spend::AddName {
             name: form.asked.clone(),
             contest_fund: form.review.map(|r| r.fund),
@@ -273,11 +400,11 @@ pub(super) fn add_name_dialog(
             asked.push(command);
             form.result = None;
         }
-    } else if open {
+    } else if clicks.open {
         let label = form.asked.clone();
         state.adding_name = None;
         state.open_contest(&id.id, &label);
-    } else if top_up && !form.flow.waiting() {
+    } else if clicks.top_up && !form.flow.waiting() {
         // «Top up ›»: the name waits, the top-up opens (or says why it cannot now).
         state.adding_name = None;
         state.top_up_clicked(wallet);
@@ -287,7 +414,7 @@ pub(super) fn add_name_dialog(
 }
 
 /// N2's body: the name and identity, the optional link (R-5, АРХ-6), and the vote's times; its
-/// costs are in [`review_summary`] (BUG-249).
+/// costs are in [`review_summary`].
 fn review_body(
     ui: &mut Ui,
     a: &mut Assets,
@@ -312,7 +439,7 @@ fn review_body(
         me,
         style(UI.weight(Weight::Medium)),
     );
-    // FEAT-0021 АРХ-6 (AC-T11, AC-T14): the link «where my identity is confirmed», optional, a
+    // АРХ-6 (AC-T11, AC-T14): the link «where my identity is confirmed», optional, a
     // document of its own; its cost on a line of its own in the summary.
     if wallet.identity_links {
         ui.vertical(|ui| {
@@ -347,11 +474,9 @@ fn review_body(
             );
         });
     }
-    notice(
+    info_notice(
         ui,
         a,
-        "info",
-        p.muted,
         &format!(
             tr!(
                 "The masternode vote lasts {span}, result about {end}. Others may join the contest until {until}. The name becomes yours only if the vote is won."
@@ -364,21 +489,21 @@ fn review_body(
     name_answer(ui, a, form);
 }
 
-/// BUG-249: N2's summary, pinned over the password: the write and the fund on lines of their
+/// N2's summary, pinned over the password: the write and the fund on lines of their
 /// own (the fund that rose, was and now, R-2), the link's write, the total and the credits
 /// before and after, and the fund «not returned» above the password in any window (AC-T6).
 fn review_summary(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, form: &NameForm, r: Review) {
     let p = a.p;
     let value = style(UI.weight(Weight::Medium).mono());
-    // BUG-190: a contested domain costs more than a regular name: the bound the credits are
-    // checked by (preorder + domain at its peak), never below what is charged. BUG-225: and
+    // A contested domain costs more than a regular name: the bound the credits are
+    // checked by (preorder + domain at its peak), never below what is charged: and
     // above the claims' writes as metered, the same figure as N2.
     let write = wallet.fees.name_claim_writes();
     kv_row(
         ui,
         &p,
         tr!("Name write"),
-        &format!("≈ {}", dash(write)),
+        &amount_as(write, Precision::About),
         value.clone(),
     );
     kv_row(
@@ -411,7 +536,7 @@ fn review_summary(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, form: &NameForm,
             ui,
             &p,
             tr!("Link for voters"),
-            &format!("≈ {}", dash(link_cost)),
+            &amount_as(link_cost, Precision::About),
             value.clone(),
         );
     }
@@ -421,10 +546,10 @@ fn review_summary(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, form: &NameForm,
         ui,
         &p,
         tr!("Total in credits"),
-        &format!("≈ {}", dash(total)),
+        &amount_as(total, Precision::About),
         style(UI.weight(Weight::SemiBold).mono()),
     );
-    // FEAT-0057 П3 (R-3.1, R-3.4): the one line «Credits @me: now › after», after the total —
+    // П3 (R-3.1, R-3.4): the one line «Credits @me: now › after», after the total —
     // the vote's fund in it.
     crate::components::credits_after(
         ui,
@@ -433,11 +558,9 @@ fn review_summary(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, form: &NameForm,
         form.flow.credits(crate::components::Credits::of(wallet)),
         crate::components::Charge::About(total),
     );
-    notice(
+    warning_notice(
         ui,
         a,
-        "warning",
-        p.accent,
         &format!(
             tr!(
                 "The fund {fund} is not returned — not if the name goes to someone else, nor if the masternodes block it."
@@ -447,7 +570,7 @@ fn review_summary(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, form: &NameForm,
     );
 }
 
-/// The link typed in the review: none when empty, else checked (FEAT-0021 AC-T11).
+/// The link typed in the review: none when empty, else checked (AC-T11).
 fn link_of(form: &NameForm) -> Result<Option<String>, evolite_core::dpns::LinkProblem> {
     if form.link.trim().is_empty() {
         return Ok(None);
@@ -456,7 +579,7 @@ fn link_of(form: &NameForm) -> Result<Option<String>, evolite_core::dpns::LinkPr
 }
 
 /// N2's footer: the password and «Back» / «Sign and send the request»; the fund «not returned»
-/// is in the summary over it (BUG-249).
+/// is in the summary over it.
 fn review_footer(
     ui: &mut Ui,
     a: &mut Assets,
@@ -465,27 +588,23 @@ fn review_footer(
 ) -> bool {
     let p = a.p;
     let entered = form.flow.password.field(ui, &p, "add-name-password", true);
-    button_row(ui, |ui| {
-        if button(ui, a, tr!("Back"), ButtonKind::Ghost, None).clicked() {
-            *back = true;
-        }
-        // A link that does not pass holds the claim back, in words above (AC-T11).
-        let ready = !form.flow.waiting() && form.flow.password.ready(true) && link_of(form).is_ok();
-        let label = if form.flow.waiting() {
-            tr!("Writing…")
-        } else {
-            tr!("Sign and send the request")
-        };
-        if button_enabled(ui, a, label, ButtonKind::Primary, None, ready).clicked()
-            || (entered && ready)
-        {
-            *register = true;
-        }
-    });
+    // A link that does not pass holds the claim back, in words above (AC-T11).
+    let ready = !form.flow.waiting() && form.flow.password.ready(true) && link_of(form).is_ok();
+    let pressed = DialogFooter::new(tr!("Back"), tr!("Sign and send the request"))
+        .busy(form.flow.waiting(), tr!("Writing…"))
+        .ready(ready)
+        .entered(entered)
+        .show(ui, a);
+    if pressed == Pressed::Cancel {
+        *back = true;
+    }
+    if pressed == Pressed::Action {
+        *register = true;
+    }
     false
 }
 
-/// BUG-220: what the newest claim of `label` took from the credits, as its History line says.
+/// What the newest claim of `label` took from the credits, as its History line says.
 fn claim_paid(wallet: &Wallet, label: &str) -> Option<evolite_api::Duffs> {
     wallet
         .activity
@@ -505,7 +624,7 @@ fn sent_body(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, me: &str, form: &Name
     let Some(r) = form.review else {
         return;
     };
-    // BUG-220: what the claim took, from its line in History (the credits before and after),
+    // What the claim took, from its line in History (the credits before and after),
     // else the claim's own estimate with «≈»: never a regular name's price with the fund.
     let total = match claim_paid(wallet, &form.asked) {
         Some(paid) => dash(paid),
@@ -515,8 +634,8 @@ fn sent_body(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, me: &str, form: &Name
             } else {
                 0
             };
-            // BUG-225 (review S): N2t's own total, the claims' writes as metered.
-            format!("≈ {}", dash(wallet.fees.name_claim_total(r.fund, link)))
+            // (Review S): N2t's own total, the claims' writes as metered.
+            amount_as(wallet.fees.name_claim_total(r.fund, link), Precision::About)
         }
     };
     ui.add(
@@ -541,11 +660,9 @@ fn sent_body(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, me: &str, form: &Name
         )
         .line_height(UI.line),
     );
-    notice(
+    info_notice(
         ui,
         a,
-        "info",
-        p.muted,
         tr!(
             "While the vote lasts the name is not yours yet: nobody finds you or pays you by it. Follow it in Identity › “DPNS names”."
         ),
@@ -563,7 +680,7 @@ pub struct Review {
 }
 
 /// The name, and what DPNS says of it. True when «Open the request ›» under «you are already in
-/// the vote» was clicked (FEAT-0021 N1 answer 8, entry 5).
+/// the vote» was clicked (N1 answer 8, entry 5).
 fn name_field(
     ui: &mut Ui,
     p: &crate::theme::Palette,
@@ -601,7 +718,7 @@ fn name_field(
                 p.danger,
             ),
             None => (None, p.muted),
-            // FEAT-0021 N1: every answer of the check, in its tone.
+            // N1: every answer of the check, in its tone.
             Some(Ok(answer)) => {
                 let (line, tone) = super::contest::check_line(
                     label,
@@ -696,22 +813,15 @@ fn credits_state(
 
 /// While the name is written, and Platform's answer.
 fn name_answer(ui: &mut Ui, a: &mut Assets, form: &NameForm) {
-    let p = a.p;
     match &form.result {
-        _ if form.flow.waiting() => notice(
+        _ if form.flow.waiting() => pending_notice(
             ui,
             a,
-            "pending",
-            p.muted,
             tr!("Writing the name to Platform: preorder and domain — usually under a minute."),
         ),
-        Some(Ok(())) => notice(
-            ui,
-            a,
-            "confirmed",
-            p.accent,
-            &format!(tr!("The name @{} is written."), form.asked),
-        ),
+        Some(Ok(())) => {
+            confirmed_notice(ui, a, &format!(tr!("The name @{} is written."), form.asked))
+        }
         Some(Err(e)) => crate::components::error_notice(
             ui,
             a,
@@ -745,13 +855,13 @@ pub struct NameForm {
     /// The label last sent to `CheckName`, and its answer.
     pub asked: String,
     pub check: Option<Result<NameCheck, CoreError>>,
-    /// When [`Self::asked`] went to the core: a long silence is said in words (Д11, BUG-87).
+    /// When [`Self::asked`] went to the core: a long silence is said in words (Д11).
     pub asked_at: Option<std::time::Instant>,
     pub result: Option<Result<(), CoreError>>,
-    /// The name's spend (TECH-spend-flow): sent once, its own answer only, "password for every
+    /// The name's spend: sent once, its own answer only, "password for every
     /// payment" in it — the name is paid from the credits.
     pub flow: crate::components::spend_flow::SpendFlow<()>,
-    /// A contested name under review (FEAT-0021 N2), and after it the request sent (N3).
+    /// A contested name under review (N2), and after it the request sent (N3).
     pub review: Option<Review>,
     /// Opened from Identity's «Claim @x ›» (UC-5): straight to the review once the check says
     /// the name can be claimed.

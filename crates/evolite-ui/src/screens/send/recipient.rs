@@ -24,7 +24,7 @@ pub(super) fn recipient<'a>(form: &'a SendForm) -> Recipient<'a> {
         return Recipient::Address;
     }
     // Д11: a name shorter than DPNS allows is not asked of the core: said here, as «Add a
-    // contact» says it (BUG-39 №4); «@» alone is nothing typed yet.
+    // contact» says it (№4); «@» alone is nothing typed yet.
     match evolite_core::dpns::search_key(input) {
         Some(key) if key.is_empty() => return Recipient::Empty,
         Some(key) if key.len() >= evolite_core::dpns::SEARCH_FROM => {}
@@ -55,7 +55,7 @@ pub(super) fn looks_like_address(to: &str) -> bool {
 
 /// "To" in the summary: "—" until the recipient is one (`known`: a resolved name, an address
 /// the core took), then the name, or the address as `yNBw…Reb4` — never a whole line running
-/// over the label (BUG-32).
+/// over the label.
 pub(super) fn summary_recipient(typed: &str, known: bool) -> String {
     const NAME_SHOWN: usize = 24;
     let typed = typed.trim();
@@ -69,8 +69,8 @@ pub(super) fn summary_recipient(typed: &str, known: bool) -> String {
         let head: String = typed.chars().take(NAME_SHOWN - 1).collect();
         return format!("{head}…");
     }
-    // BUG-32, BUG-39 №5: the summary's line is brief — the address at its least, 4…4, the
-    // whole one in the form above it (FEAT-0051 R-5's one way to shorten).
+    // №5: The summary's line is brief — the address at its least, 4…4, the
+    // whole one in the form above it (R-5's one way to shorten).
     crate::components::fit_id(typed, &|_| false)
 }
 
@@ -81,7 +81,7 @@ pub(super) fn own_address(w: &Wallet, to: &str) -> bool {
 }
 
 /// [`own_address`] from the receive addresses `now` and the history: an address that received,
-/// from someone else or from this wallet itself (a payment to its own address, BUG-68 — the
+/// from someone else or from this wallet itself (a payment to its own address,
 /// receive address has moved on since, as «Earlier addresses» of Receive count it).
 pub(super) fn own_of(now: &[&str], activity: &[Activity], to: &str) -> bool {
     let to = to.trim();
@@ -109,7 +109,7 @@ pub(super) fn book_matches<'a>(book: &'a [SavedAddress], typed: &str) -> Vec<&'a
     book.iter()
         .filter(|e| {
             typed.is_empty()
-                // BUG-268: a label from the start of a word, as a contact's name; an address
+                // A label from the start of a word, as a contact's name; an address
                 // by any part of it (people match addresses by a piece they remember).
                 || crate::components::name_suggest::word_start(&e.label, &typed).is_some()
                 || e.address.to_lowercase().contains(&typed)
@@ -242,7 +242,7 @@ pub(super) fn resolved(
 ) {
     let p = a.p;
     let contact = c.contact == Some(ContactState::Established);
-    // FEAT-0015 R-1а: from the Platform address a name that is not the wallet's own is no
+    // R-1а: from the Platform address a name that is not the wallet's own is no
     // recipient; its card says only whose identity it is, in a plain frame.
     let foreign = from == Source::PlatformAddress;
     let (goes, mark, icon, border) = match (from, contact) {
@@ -259,7 +259,7 @@ pub(super) fn resolved(
             "pending",
             p.line,
         ),
-        // The pool cannot pay a name (BUG-112): the card says who it is, nothing about credits.
+        // The pool cannot pay a name: the card says who it is, nothing about credits.
         (Source::Pool, _) => ("", tr!("Name verified"), "confirmed", p.line),
         _ => (
             tr!("the owner's identity gets the credits"),
@@ -332,7 +332,7 @@ pub(super) fn resolved(
         });
 }
 
-/// BUG-296: while a name is checked, its card's place — the same frame and 36-point row as
+/// While a name is checked, its card's place — the same frame and 36-point row as
 /// [`resolved`], the face an empty circle and `words` in it — so the card that comes takes the
 /// place and the form under it does not move while the person types the amount.
 pub(super) fn checking(ui: &mut Ui, a: &mut Assets, words: &str) {
@@ -370,7 +370,7 @@ mod tests {
     use super::book_matches;
     use evolite_api::SavedAddress;
 
-    /// BUG-268 r1 (the architect's Should): the address book's labels are matched as contacts'
+    /// (The architect's Should): the address book's labels are matched as contacts'
     /// names are — from the start of a word, never by letters inside one; an address by any part.
     #[test]
     fn a_label_is_matched_from_the_start_of_a_word() {

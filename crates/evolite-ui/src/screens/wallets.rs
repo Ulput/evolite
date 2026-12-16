@@ -50,7 +50,7 @@ pub fn place_line(snap: &Snapshot) -> String {
 pub fn menu_line(w: &WalletEntry, snap: &Snapshot, now: DateTime<Local>) -> String {
     if w.open {
         match &snap.wallet {
-            // The total counts Core: «—» while Core is not known yet, not a 0 (BUG-80).
+            // The total counts Core: «—» while Core is not known yet, not a 0.
             Some(wallet) => format!(
                 tr!("open · {}"),
                 crate::components::CardAmount::total(&wallet.balances).balance()
@@ -98,7 +98,7 @@ pub fn settings_line(w: &WalletEntry, snap: &Snapshot, now: DateTime<Local>) -> 
             });
         if let Some(name) = name {
             // One unit on its line: a break inside it left «@name» alone on the next one
-            // (FEAT-0034 item 7). egui never breaks a line at a no-break space.
+            // (item 7). egui never breaks a line at a no-break space.
             parts.push(
                 part(&format!(tr!("identity {}"), format!("@{}", name.label)))
                     .replace(' ', "\u{a0}"),
@@ -177,7 +177,7 @@ pub fn switcher(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, rail: bool, menu: &mu
 /// A wallet's name laid out, cut with "…" to `width` (names are the person's, up to 24
 /// characters). Cut by characters in the order it was typed — a name may be one long word —
 /// and only then put in visual order: laid out as typed, an Arabic name with a number had the
-/// number on the wrong side (BUG-118). A name without Arabic is laid out as it is.
+/// number on the wrong side. A name without Arabic is laid out as it is.
 fn name_galley(
     ui: &Ui,
     name: &str,
@@ -209,7 +209,7 @@ fn name_galley(
 /// wallets" and why the other one asks for its password.
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 fn wallet_menu(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, anchor: Rect, menu: &mut bool) {
     let p = a.p;
@@ -247,16 +247,16 @@ fn wallet_menu(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, anchor: Rect, menu: &m
                         p.muted,
                     );
                     // The app's one «Hide amounts», as an icon with its words in the tooltip
-                    // (FEAT-0007): the open wallet's line below says its balance.
+                    // the open wallet's line below says its balance.
                     // On the header's middle: the toggle takes only its icon's 16 px from the top
-                    // of its place, its 28 px of hover around them (FEAT-0034 r1 Must 1).
+                    // of its place, its 28 px of hover around them.
                     let eye = Rect::from_center_size(
                         pos2(head.right() - 4.0 - 14.0, head.center().y),
                         vec2(28.0, 16.0),
                     );
                     let mut eye_ui = ui.new_child(egui::UiBuilder::new().max_rect(eye));
                     crate::components::amount_toggle(&mut eye_ui, a, true);
-                    // The first wallet keeps 6 px from the eye's hover (designer's r1).
+                    // The first wallet keeps 6 px from the eye's hover (designer's).
                     ui.add_space(2.0);
                     for w in &snap.wallets {
                         let (row, resp) = ui.allocate_exact_size(vec2(302.0, 47.0), Sense::click());
@@ -306,7 +306,7 @@ fn wallet_menu(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, anchor: Rect, menu: &m
                     }
                     let (line, _) = ui.allocate_exact_size(vec2(302.0, 1.0), Sense::hover());
                     ui.painter().rect_filled(line, 0, p.line);
-                    // BUG-331 (the designer): «Lock · Ctrl+L» at any window height — the lock
+                    // (The designer): «Lock · Ctrl+L» at any window height — the lock
                     // one click from the rail where the rail has no room for its own.
                     if super::sidebar::lockable(snap) {
                         let (row, resp) = ui.allocate_exact_size(vec2(302.0, 36.0), Sense::click());
@@ -409,7 +409,7 @@ fn wallet_menu(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, anchor: Rect, menu: &m
         cx.wallets(WalletRequest::Manage);
         *menu = false;
     }
-    // BUG-331: the same command as the lock in the menu's foot and Ctrl+L; no confirmation.
+    // The same command as the lock in the menu's foot and Ctrl+L; no confirmation.
     if lock {
         cx.send(evolite_api::Command::Lock);
         *menu = false;
@@ -452,7 +452,7 @@ mod tests {
         (glyphs, laid.job.text.clone())
     }
 
-    /// BUG-118 (4): an Arabic wallet name with a number reads from the right, the number last
+    /// (4): An Arabic wallet name with a number reads from the right, the number last
     /// (leftmost); cut short, it keeps its start. The name was laid out as it was typed, without
     /// visual order, so the number stood on the right.
     #[test]

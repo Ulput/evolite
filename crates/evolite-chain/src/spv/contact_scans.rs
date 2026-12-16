@@ -1,19 +1,19 @@
 //! The DashPay receiving accounts whose rescan from the wallet's birth has run to its end, kept
 //! in `contact-rescans.json` beside the store (public data: the identity pair of each account).
 //!
-//! BUG-150: a contact's receiving account is built only once Platform is ready, after the
+//! A contact's receiving account is built only once Platform is ready, after the
 //! filters have gone past the blocks of the coins the contact sent: nothing watched its
 //! addresses then, and an account built later only watches new blocks. On a data folder whose
 //! store does not hold such a coin, the coin was never found and the balance was short. Each
 //! account built is rescanned for once from the wallet's birth; noted here only when that
 //! rescan has run to its end, so one cut short is asked again at the next start.
 //!
-//! BUG-221 (live, qa-f27): a rescan in the run that built the account ran to its end and found
+//! A rescan in the run that built the account ran to its end and found
 //! nothing, while the next start's found the contact's coins. One that adds no DashPay coin is
 //! not final: its accounts are kept in `contact-rescans-empty.json` and asked once more after
 //! the next start (never twice in one run); found empty again, they are done.
 //!
-//! BUG-232 review r2: the same rule, in `gap-rescans.json`, for outputs of ours that a rescan
+//! The same rule, in `gap-rescans.json`, for outputs of ours that a rescan
 //! is owed to so they get their coin (keyed by outpoint): one that gets none is not asked on
 //! every start for ever.
 
@@ -24,7 +24,7 @@ use std::sync::Mutex;
 pub struct ContactScans {
     path: PathBuf,
     done: Mutex<Option<BTreeSet<String>>>,
-    /// Accounts whose rescan ran to its end without a coin, once (BUG-221).
+    /// Accounts whose rescan ran to its end without a coin, once.
     empty_path: PathBuf,
     empty: Mutex<Option<BTreeSet<String>>>,
     /// Asked in this run: not again before the next start.
@@ -52,7 +52,7 @@ impl ContactScans {
     }
 
     fn load(path: &std::path::Path) -> BTreeSet<String> {
-        // BUG-235: one that does not read is set aside, not written over.
+        // One that does not read is set aside, not written over.
         // default-ok: a cache: unread means rescan, set aside
         crate::json_file::read_cache(path, |b| serde_json::from_slice(b).ok()).unwrap_or_default()
     }
@@ -71,7 +71,7 @@ impl ContactScans {
 
     /// Notes that the rescan for `accounts` ran to its end (kept in the files): done when it
     /// added a DashPay coin (`found`) or was found empty once before; else asked once more
-    /// after the next start (BUG-221).
+    /// after the next start.
     pub fn finished(&self, accounts: &[String], found: bool) {
         self.this_run
             .lock()
@@ -112,7 +112,7 @@ mod tests {
         dir.join("contact-rescans.json")
     }
 
-    /// BUG-150: each account is owed one rescan until it has run to its end, also across a
+    /// Each account is owed one rescan until it has run to its end, also across a
     /// restart (a new instance on the same file); two accounts of one pair differ by index.
     #[test]
     fn an_account_is_rescanned_for_once_across_restarts() {
@@ -132,7 +132,7 @@ mod tests {
         assert_eq!(again.owed(&[a, b.clone()]), vec![b], "kept in the file");
     }
 
-    /// BUG-221: a rescan that found no coin is not final: not asked again in the same run,
+    /// A rescan that found no coin is not final: not asked again in the same run,
     /// asked once more after the next start, and done when that one is empty too — or at once
     /// when it finds one.
     #[test]
@@ -152,7 +152,7 @@ mod tests {
         assert!(third.owed(&both).is_empty(), "empty twice, or found: done");
     }
 
-    /// BUG-232 review r2: the outputs owed a rescan for their coin keep their own files (the
+    /// The outputs owed a rescan for their coin keep their own files (the
     /// empty one beside it), apart from the contacts': one that got no coin twice is done.
     #[test]
     fn the_gap_rescans_keep_their_own_files() {

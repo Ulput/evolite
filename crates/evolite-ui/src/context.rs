@@ -11,14 +11,14 @@ pub struct Pay {
     pub source: Source,
     pub to: String,
     pub amount: Option<Duffs>,
-    /// FEAT-0056 UC-5: a payment to several made again — every recipient and amount.
+    /// UC-5: a payment to several made again — every recipient and amount.
     pub rows: Vec<(String, Duffs)>,
 }
 
 pub struct Ctx<'a> {
     pub snap: &'a Snapshot,
     pub now: DateTime<Local>,
-    /// The window's width class this frame (responsive spec R2): what screens go by for one
+    /// The window's width class this frame (responsive spec): what screens go by for one
     /// column or two; the app's frame for the rail and the margins.
     pub bp: Breakpoint,
     commands: &'a mut Vec<Command>,
@@ -27,39 +27,39 @@ pub struct Ctx<'a> {
     pay: Option<Pay>,
     /// The Identity screen asked for with "Top up the identity" open.
     top_up: bool,
-    /// FEAT-0057 П2: «Add a name» asked from Contacts.
+    /// П2: «Add a name» asked from Contacts.
     add_name: bool,
-    /// BUG-286, BUG-298: the keys screen asked for with «Add the missing keys» open.
+    /// The keys screen asked for with «Add the missing keys» open.
     add_missing_keys: bool,
-    /// BUG-286, BUG-298: the identities whose missing keys' warning got «Not now» (the wallet's
+    /// The identities whose missing keys' warning got «Not now» (the wallet's
     /// settings, set by `App` each frame), and the one that got it this frame.
     keys_not_now: crate::prefs::NotNow,
     keys_not_now_chosen: Option<(String, std::collections::BTreeSet<String>)>,
-    /// The Identity screen asked for with a claim's contest card open (FEAT-0021 N5): the
+    /// The Identity screen asked for with a claim's contest card open (N5): the
     /// identity that claimed and the label.
     contest: Option<(String, String)>,
     /// W7 «All history ›»: History opened with this in its search.
     history_query: Option<String>,
-    /// FEAT-0015 stage 2 (frame 14): «Check and top up» on Send — the review of a funding of the
+    /// Stage 2 (frame 14): «Check and top up» on Send — the review of a funding of the
     /// Platform address for this amount, over the screen.
     fund: Option<evolite_api::Duffs>,
     /// Something about the wallets of this computer the app does across frames.
     wallets: Option<WalletRequest>,
-    /// BUG-169: where «Cancel», «‹ {place}», Esc and the mouse's «back» on a returning screen
+    /// Where «Cancel», «‹ {place}», Esc and the mouse's «back» on a returning screen
     /// lead — the screen it was entered from, or Overview when there is none to go back to.
     /// Set by `App` each frame.
     pub back: Screen,
     /// [`Self::go_back`] was asked this frame.
     go_back: bool,
-    /// The «Advanced» mode on (FEAT-0050; FEAT-0040…0046): set by `App` each frame.
+    /// The «Advanced» mode on (…0046): set by `App` each frame.
     advanced: bool,
-    /// «Show the Workshop» on (FEAT-0038 W0): set by `App` each frame.
+    /// «Show the Workshop» on (W0): set by `App` each frame.
     workshop: bool,
-    /// FEAT-0040: the wallet's fee choice for a Core payment, set by `App` each frame.
+    /// The wallet's fee choice for a Core payment, set by `App` each frame.
     fee: evolite_api::fee_choice::FeeChoice,
-    /// FEAT-0040: a new fee choice made this frame, for `App` to keep with the wallet.
+    /// A new fee choice made this frame, for `App` to keep with the wallet.
     fee_chosen: Option<evolite_api::fee_choice::FeeChoice>,
-    /// BUG-248: the open wallet has DASH locked on Core for an unfinished operation (an
+    /// The open wallet has DASH locked on Core for an unfinished operation (an
     /// identity, its top-up, a funding of the Platform address, a shielding), as the core says — also while the sync has not read it yet, when [`Self::snap`] holds it
     /// back ([`crate::text::without_unknown_locks`]). Only the deletion's warning reads it: a
     /// needless warning there costs little, a missing one money. Set by `App` each frame.
@@ -83,8 +83,8 @@ pub enum WalletRequest {
     Open(String),
 }
 
-/// The network this app runs on: the one it was launched on (FEAT-0037), known before any
-/// wallet is open. The screens' one way to it (BUG-211): every check of a typed address takes it.
+/// The network this app runs on: the one it was launched on, known before any
+/// wallet is open. The screens' one way to it: every check of a typed address takes it.
 pub fn network() -> evolite_api::Network {
     evolite_core::network::current()
 }
@@ -126,7 +126,7 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// FEAT-0040: the wallet's fee choice (R-12).
+    /// The wallet's fee choice (R-12).
     pub fn fee(&self) -> evolite_api::fee_choice::FeeChoice {
         self.fee
     }
@@ -136,7 +136,7 @@ impl<'a> Ctx<'a> {
         self.fee = fee;
     }
 
-    /// FEAT-0040: the Send form chose another fee; `App` keeps it with the wallet.
+    /// The Send form chose another fee; `App` keeps it with the wallet.
     pub fn choose_fee(&mut self, fee: evolite_api::fee_choice::FeeChoice) {
         self.fee = fee;
         self.fee_chosen = Some(fee);
@@ -147,7 +147,7 @@ impl<'a> Ctx<'a> {
         self.fee_chosen.take()
     }
 
-    /// Whether «Mode» is Advanced (FEAT-0050; FEAT-0040…0046): the one question a screen asks
+    /// Whether «Mode» is Advanced (…0046): the one question a screen asks
     /// before it shows what only that mode shows. Simple by default.
     pub fn advanced(&self) -> bool {
         self.advanced
@@ -158,7 +158,7 @@ impl<'a> Ctx<'a> {
         self.advanced = on;
     }
 
-    /// Whether «Show the Workshop» is on (FEAT-0038 W0, AC-A1): its menu item and screens.
+    /// Whether «Show the Workshop» is on (W0, AC-A1): its menu item and screens.
     /// Its own switch, not [`Self::advanced`]; off by default.
     pub fn workshop(&self) -> bool {
         self.workshop
@@ -169,7 +169,7 @@ impl<'a> Ctx<'a> {
         self.workshop = on;
     }
 
-    /// Back to [`Self::back`] (BUG-169); `App` checks the place is still there, else Overview.
+    /// Back to [`Self::back`]; `App` checks the place is still there, else Overview.
     pub fn go_back(&mut self) {
         self.go_back = true;
     }
@@ -196,7 +196,7 @@ impl<'a> Ctx<'a> {
             .expect("wallet screens open only with a wallet")
     }
 
-    /// BUG-326 r1: the identity chosen this frame, if one was (the forms opened with it are
+    /// The identity chosen this frame, if one was (the forms opened with it are
     /// its own).
     pub fn choosing(&self) -> Option<String> {
         self.commands.iter().rev().find_map(|c| match c {
@@ -248,7 +248,7 @@ impl<'a> Ctx<'a> {
         self.go(Screen::Send);
     }
 
-    /// FEAT-0056 UC-5: «Send again» of a payment to several, from Core.
+    /// UC-5: «Send again» of a payment to several, from Core.
     pub fn pay_again_many(&mut self, rows: Vec<(String, Duffs)>) {
         self.pay = Some(Pay {
             source: Source::Core,
@@ -275,7 +275,7 @@ impl<'a> Ctx<'a> {
         std::mem::take(&mut self.top_up)
     }
 
-    /// FEAT-0057 П2 (UC-2.1): «Add a name» from Contacts' block — the identity's screen with its
+    /// П2 (UC-2.1): «Add a name» from Contacts' block — the identity's screen with its
     /// «Add a name» open.
     pub fn add_name(&mut self) {
         self.add_name = true;
@@ -287,7 +287,7 @@ impl<'a> Ctx<'a> {
         std::mem::take(&mut self.add_name)
     }
 
-    /// BUG-286, BUG-298: opens the identity's keys with «Add the missing keys» (the warning's
+    /// Opens the identity's keys with «Add the missing keys» (the warning's
     /// button on Contacts and Identity).
     pub fn add_missing_keys(&mut self) {
         self.add_missing_keys = true;
@@ -321,7 +321,7 @@ impl<'a> Ctx<'a> {
         self.keys_not_now_chosen.take()
     }
 
-    /// Opens Identity with the contest card of `identity`'s claim on `label` (FEAT-0021): one way
+    /// Opens Identity with the contest card of `identity`'s claim on `label`: one way
     /// in for every entry (AC-T21) — the names, Overview's notice, History, the result's
     /// notification and «Add a name». Another identity claimed it: the wallet acts as that one.
     pub fn open_contest(&mut self, identity: &str, label: &str) {
@@ -335,7 +335,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// Opens «Check the top-up» (22b) of a funding of the Platform address that gets at least
-    /// `amount` (FEAT-0015 stage 2, frame 14).
+    /// `amount` (stage 2, frame 14).
     pub fn fund_address(&mut self, amount: evolite_api::Duffs) {
         self.fund = Some(amount);
     }

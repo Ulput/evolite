@@ -1,8 +1,8 @@
-//! TECH-spend-flow: what a screen forgets, said once. Every state that holds a paid window
+//! What a screen forgets, said once. Every state that holds a paid window
 //! ([`crate::components::spend_flow::SpendFlow`]) or anything typed of one wallet implements
 //! [`ScreenState`], and `App::screen_states` lists them all: the lock, a wallet switch and an
 //! identity switch call [`ScreenState::forget`] through that one list (the two hand-kept lists
-//! of `app.rs` had drifted apart: BUG-214's Platform address top-up was forgotten on a lock
+//! of `app.rs` had drifted apart: 's Platform address top-up was forgotten on a lock
 //! but not on a switch).
 
 /// Why a screen forgets.
@@ -17,7 +17,7 @@ pub enum Why {
     IdentitySwitch,
 }
 
-/// A screen's state that forgets (TECH-spend-flow AC-T2).
+/// A screen's state that forgets (AC-T2).
 pub trait ScreenState {
     fn forget(&mut self, why: Why);
 

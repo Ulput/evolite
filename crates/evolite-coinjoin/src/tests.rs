@@ -1,4 +1,4 @@
-//! The rounds of coins on made-up chains of transactions, by Dash Core's rule (FEAT-0030 AC-T1).
+//! The rounds of coins on made-up chains of transactions, by Dash Core's rule.
 
 use super::*;
 use dashcore::{PubkeyHash, ScriptBuf, TxIn, TxOut};
@@ -224,7 +224,7 @@ fn one_counter_counts_many_coins_once_each() {
     }
 }
 
-/// R-1: the crate depends on no evolite crate — only on `dashcore`.
+/// The crate depends on no evolite crate — only on `dashcore`.
 #[test]
 fn the_crate_depends_on_no_evolite_crate() {
     let manifest = include_str!("../Cargo.toml");
@@ -274,7 +274,7 @@ fn real_mixing() -> Vec<(Txid, Transaction)> {
         .collect()
 }
 
-/// AC-T1 on real bytes: the 4 testnet mixing transactions the research probe caught
+/// Rounds on real bytes: the 4 testnet mixing transactions the research probe caught
 /// (2026-11-13) parse, hash to their txids, have as many inputs as outputs and denominations only
 /// — of 10.0001 DASH, the only one testnet mixed then; the other denominations are covered by
 /// the made-up chains above.
@@ -293,7 +293,7 @@ fn real_testnet_mixing_transactions_have_the_shape() {
     }
 }
 
-/// AC-T1 on real bytes: in a real testnet mixing transaction, an input made the wallet's own (a
+/// Rounds on real bytes: in a real testnet mixing transaction, an input made the wallet's own (a
 /// prepared 0-round coin of the same denomination at that outpoint) and one output on its own
 /// script make it the wallet's mixing transaction, and that output has 1 round.
 #[test]
@@ -336,7 +336,7 @@ fn a_real_mixing_transaction_counts_as_one_round() {
     }
 }
 
-/// BUG-260: a coin whose chain of rounds goes into a transaction the history does not have (in
+/// A coin whose chain of rounds goes into a transaction the history does not have (in
 /// the store, not yet in memory after a restart) — its rounds are not known, never 0; with that
 /// transaction back, they are counted again. A fee with every input known stays 0.
 #[test]

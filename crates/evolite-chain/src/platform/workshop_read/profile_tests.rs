@@ -4,7 +4,7 @@ use super::*;
 use dpp::version::PlatformVersion;
 use serde_json::{Value as Json, json};
 
-/// FEAT-0038's collection schema, as `contract_v1/collection-v1.json` on feature/contract-v1
+/// the collection schema, as `contract_v1/collection-v1.json` on feature/contract-v1
 /// (9507bbd0). Read from there once that branch is in dev.
 const SCHEMA: &str = include_str!("collection-v1.json");
 
@@ -57,7 +57,7 @@ fn changed(change: impl FnOnce(&mut Json)) -> Result<Profile, Vec<Unfit>> {
     profile(&contract(&s, true).expect("DPP takes the changed schema"))
 }
 
-/// PV15: the Workshop's collection decoded at 14 (mainnet's) and at 15 (testnet's) has the same
+/// The Workshop's collection decoded at 14 (mainnet's) and at 15 (testnet's) has the same
 /// profile — its read does not hang on the protocol.
 #[test]
 fn the_workshop_schema_fits_alike_at_14_and_15() {
@@ -73,7 +73,7 @@ fn the_workshop_schema_fits_alike_at_14_and_15() {
     assert!(old.limits.is_empty() && new.limits.is_empty());
 }
 
-/// AC-T-C3 (with FEAT-0038 AC-T-W1): what the Workshop makes fits with no limits, closed.
+/// What the Workshop makes fits with no limits, closed.
 #[test]
 fn the_workshop_schema_fits_without_limits() {
     let p = profile(&contract(&schema(), true).unwrap()).unwrap();
@@ -84,7 +84,7 @@ fn the_workshop_schema_fits_without_limits() {
     assert!(p.limits.is_empty(), "{:?}", p.limits);
 }
 
-/// AC-T-C1: each required point refuses on its own, with its own reason.
+/// Each required point refuses on its own, with its own reason.
 #[test]
 fn each_required_point_refuses_with_its_reason() {
     let refused = |r: Result<Profile, Vec<Unfit>>| r.expect_err("refused");
@@ -142,7 +142,7 @@ fn each_required_point_refuses_with_its_reason() {
     );
 }
 
-/// AC-T-C2: each wanted point lets the contract in, with its limit named.
+/// Each wanted point lets the contract in, with its limit named.
 #[test]
 fn each_wanted_point_is_a_named_limit() {
     let limits = |r: Result<Profile, Vec<Unfit>>| r.expect("fits").limits;

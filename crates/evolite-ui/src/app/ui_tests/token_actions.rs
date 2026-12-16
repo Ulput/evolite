@@ -1,11 +1,7 @@
-//! FEAT-0019 T-2: «Claim» and «Buy» on the demo core — where the buttons are, the refusals
+//! T-2: «Claim» and «Buy» on the demo core — where the buttons are, the refusals
 //! before the password, a price that grew (P2), and the demo never pretending to spend.
 
 use super::*;
-
-fn buttons(kit: &Kit, name: &str) -> usize {
-    kit.query_all_by_role_and_label(Role::Button, name).count()
-}
 
 /// AC-D1, R-15, R-21: «Claim» and «Buy» only on the row that has a proved claim and a price
 /// (the demo's Evo Coffee), and no other.

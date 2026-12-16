@@ -91,7 +91,7 @@ pub fn changes(
                         },
                         amount(a)
                     ),
-                    // FEAT-0051 R-7.
+                    // The body follows the «Advanced» text setting.
                     body: if crate::text::advanced() {
                         format!(
                             tr!("{} · the payment is confirmed and cannot be undone"),
@@ -124,7 +124,7 @@ pub fn app_request(app: &str) -> Note {
     }
 }
 
-/// How a masternode vote on one of the wallet's names ended (FEAT-0021 N6, R-11): the History
+/// How a masternode vote on one of the wallet's names ended (N6, R-11): the History
 /// line's words as the title, what comes next as the text; no amount, no identity id. `None` for
 /// a state that is no result.
 pub fn name_contest(label: &str, result: evolite_api::NameState) -> Option<Note> {
@@ -176,7 +176,7 @@ pub const SUPPORTED: bool = cfg!(windows);
 pub struct Notifier {
     #[cfg(all(windows, not(test)))]
     tray: Option<windows::Tray>,
-    /// The last note's contest, for a click on it (FEAT-0021 AC-T22): the identity and the label.
+    /// The last note's contest, for a click on it (AC-T22): the identity and the label.
     contest: Option<(String, String)>,
 }
 
@@ -205,7 +205,7 @@ impl Notifier {
         }
     }
 
-    /// Shows a vote's result (FEAT-0021 N6): a click on it opens the claim's contest card.
+    /// Shows a vote's result (N6): a click on it opens the claim's contest card.
     pub fn show_contest(&mut self, note: &Note, identity: &str, label: &str) -> bool {
         let shown = self.show(note);
         self.contest = Some((identity.to_owned(), label.to_owned()));
@@ -213,7 +213,7 @@ impl Notifier {
     }
 
     /// The contest of the note just clicked (AC-T22), once. Windows only: elsewhere a note
-    /// takes no click (FEAT-0021 entry 4 is not there).
+    /// takes no click (entry 4 is not there).
     pub fn take_click(&mut self) -> Option<(String, String)> {
         #[cfg(windows)]
         if windows::take_clicked() {
@@ -255,7 +255,7 @@ mod windows {
         IDI_APPLICATION, LoadIconW, SetWindowLongPtrW, WM_APP, WNDPROC,
     };
 
-    /// What the icon sends its window (FEAT-0021 AC-T22): a click on the balloon among them.
+    /// What the icon sends its window (AC-T22): a click on the balloon among them.
     pub(super) const CALLBACK: u32 = WM_APP + 21;
 
     thread_local! {
@@ -345,7 +345,7 @@ mod windows {
             if hwnd.is_null() {
                 return None;
             }
-            // FEAT-0021 AC-T22: the icon's messages come to `proc`, the class's go on after it.
+            // AC-T22: the icon's messages come to `proc`, the class's go on after it.
             // SAFETY: the window is ours and lives on this thread, whose message loop is
             // winit's; `proc` has the signature a window procedure needs.
             let original =
@@ -521,7 +521,7 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_secs(5));
     }
 
-    /// FEAT-0021 AC-T22: the icon window's procedure takes a click on the balloon, once, and
+    /// AC-T22: the icon window's procedure takes a click on the balloon, once, and
     /// nothing else; the note's contest comes back with it, and a note without one gives none.
     #[cfg(windows)]
     #[test]

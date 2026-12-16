@@ -18,7 +18,7 @@ use restore::{found, restore};
 use sync::sync;
 
 use super::txt;
-use crate::components::{Assets, ButtonKind, button, button_enabled, network_chip};
+use crate::components::{Assets, ButtonKind, button, network_chip, primary_if};
 use crate::context::Ctx;
 use crate::icons::Logo;
 use crate::theme::{Palette, Weight, mono, sans};
@@ -58,7 +58,7 @@ pub struct Onboarding {
     pub step: Step,
     long_phrase: bool,
     phrase_hidden: bool,
-    /// SEC-7: «Show the phrase» was pressed in the Linux warning, and the journal heard of
+    /// «Show the phrase» was pressed in the Linux warning, and the journal heard of
     /// it: once for this phrase.
     phrase_warned: bool,
     phrase_warning_told: bool,
@@ -70,20 +70,20 @@ pub struct Onboarding {
     phrases: u32,
     /// Ask the fixed positions of the Figma frame, not random ones (screenshots).
     fixed_check: bool,
-    password: Zeroizing<String>,
-    repeat: Zeroizing<String>,
+    password: crate::secret::Secret<String>,
+    repeat: crate::secret::Secret<String>,
     lock_after: usize,
     /// The auto-lock picked on the password step, for the app to take into Settings once.
     lock_choice: Option<usize>,
     restore_words: Zeroizing<Vec<String>>,
     restore_hidden: bool,
-    /// BUG-228: «read the words to a screen reader», one per step, for one showing.
+    /// «Read the words to a screen reader», one per step, for one showing.
     phrase_reading: crate::secret_words::Reading,
     verify_reading: crate::secret_words::Reading,
     restore_reading: crate::secret_words::Reading,
     focused: Option<usize>,
     paste_error: bool,
-    /// SEC-2 B4: the phrase pasted was taken off the clipboard: said under the fields.
+    /// B4: the phrase pasted was taken off the clipboard: said under the fields.
     paste_wiped: bool,
     /// The new phrase from the core, and how long it was asked to be.
     phrase: Option<Phrase>,
@@ -95,12 +95,12 @@ pub struct Onboarding {
     error: Option<String>,
     /// Press the step's main button on the first frame (screenshots of later steps).
     submit_on_open: bool,
-    /// FEAT-0041: «Have a BIP-39 passphrase?» / «Advanced» is open.
+    /// «Have a BIP-39 passphrase?» / «Advanced» is open.
     bip39_open: bool,
     /// The BIP-39 passphrase typed and its repeat (on «Create»): wiped once the wallet is
     /// asked for — kept until then for the password step's warning.
-    bip39: Zeroizing<String>,
-    bip39_repeat: Zeroizing<String>,
+    bip39: crate::secret::Secret<String>,
+    bip39_repeat: crate::secret::Secret<String>,
 }
 
 impl Onboarding {
@@ -126,8 +126,8 @@ impl Onboarding {
             checks: None,
             phrases: 0,
             fixed_check: false,
-            password: Zeroizing::default(),
-            repeat: Zeroizing::default(),
+            password: crate::secret::Secret::empty(),
+            repeat: crate::secret::Secret::empty(),
             lock_after: 1,
             lock_choice: None,
             restore_words: Zeroizing::new(vec![String::new(); 12]),
@@ -145,8 +145,8 @@ impl Onboarding {
             error: None,
             submit_on_open: false,
             bip39_open: false,
-            bip39: Zeroizing::default(),
-            bip39_repeat: Zeroizing::default(),
+            bip39: crate::secret::Secret::empty(),
+            bip39_repeat: crate::secret::Secret::empty(),
         }
     }
 
@@ -169,8 +169,8 @@ impl Onboarding {
         o.written = true;
         o.fixed_check = true;
         o.answers = [Some(1), Some(0), None];
-        o.password = Zeroizing::new("Correct-horse-7".into());
-        o.repeat = o.password.clone();
+        o.password = crate::secret::Secret::new("Correct-horse-7".into());
+        o.repeat = crate::secret::Secret::new(o.password.expose(String::clone));
         for (i, w) in ["orbit", "canvas", "lunar", "pepper", "alert", "fro"]
             .iter()
             .enumerate()
@@ -193,7 +193,7 @@ impl Onboarding {
         self.phrase.is_some()
     }
 
-    /// Whether the new phrase is hidden by «Hide» (BUG-228 r2's test).
+    /// Whether the new phrase is hidden by «Hide» ('s test).
     #[cfg(all(test, demo_core, feature = "dev-tools"))]
     pub(crate) fn phrase_hidden(&self) -> bool {
         self.phrase_hidden
@@ -206,12 +206,12 @@ impl Onboarding {
         self.focused = Some(i);
     }
 
-    /// A test types the BIP-39 passphrase and its repeat (FEAT-0041): the repeat field is below a
+    /// A test types the BIP-39 passphrase and its repeat: the repeat field is below a
     /// test window's fold.
     #[cfg(all(test, demo_core, feature = "dev-tools"))]
     pub(crate) fn type_bip39(&mut self, passphrase: &str, repeat: &str) {
-        self.bip39 = Zeroizing::new(passphrase.into());
-        self.bip39_repeat = Zeroizing::new(repeat.into());
+        self.bip39 = crate::secret::Secret::new(passphrase.into());
+        self.bip39_repeat = crate::secret::Secret::new(repeat.into());
     }
 
     /// Takes the core's answers that belong to the onboarding.
@@ -237,7 +237,7 @@ impl Onboarding {
                     }
                     // The core's own reason, e.g. "This wallet is already on this computer —
                     // “Main”": the phrase is right, and "did not fit" would send the person to
-                    // check good words (BUG-27).
+                    // check good words.
                     Err(CoreError::NotAvailable(why)) => self.error = Some(why.clone()),
                     Err(_) => {
                         self.error = Some(
@@ -363,7 +363,7 @@ pub fn onboarding(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, o: &mut Onboarding)
                     }
                     match o.step {
                         Step::Phrase => {
-                            // FEAT-0041 r1: only when the core has it on — it takes the
+                            // Only when the core has it on — it takes the
                             // passphrase then (not while adding from a locked wallet's choice).
                             let advanced = cx.advanced() && cx.snap.advanced_features;
                             if let Some(next) = phrase(ui, a, o, crate::is_demo(cx.snap), advanced)
@@ -416,7 +416,7 @@ fn heading(ui: &mut Ui, p: &Palette, title: &str, lead: &str) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
         ui.label(txt(title, 28.0, Weight::Bold, p.text));
-        ui.add(crate::components::para(lead, 15.0, Weight::Regular, p.muted).line_height(22.5));
+        ui.add(crate::components::muted_para(p, lead, 15.0).line_height(22.5));
     });
 }
 
@@ -434,7 +434,7 @@ fn actions(
             out.0 = button(ui, a, label, ButtonKind::Ghost, None).clicked();
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            out.1 = button_enabled(ui, a, primary, ButtonKind::Primary, None, enabled).clicked();
+            out.1 = primary_if(ui, a, primary, enabled).clicked();
         });
     });
     out
@@ -444,7 +444,7 @@ fn actions(
 mod tests {
     use super::*;
 
-    /// BUG-27: a phrase whose wallet is already here is a right phrase — the core's reason is
+    /// A phrase whose wallet is already here is a right phrase — the core's reason is
     /// said, with the wallet's name, not "the phrase did not fit".
     #[test]
     fn a_phrase_already_on_this_computer_says_so() {

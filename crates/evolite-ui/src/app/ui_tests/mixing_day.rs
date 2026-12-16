@@ -1,4 +1,4 @@
-//! FEAT-0052 on the demo core: yesterday's day of mixing (`activity_mixing::example_day`, put in
+//! On the demo core: yesterday's day of mixing (`activity_mixing::example_day`, put in
 //! by the `activity-mixing*` and `overview-mixing` presets) as one line in History and on the
 //! Overview, its card with the list, and an operation's card opened from it with «Back».
 
@@ -25,8 +25,19 @@ fn day_line(kit: &Kit) -> Option<String> {
 /// History on the preset, once the day is in it.
 fn history(preset: &str) -> (std::sync::MutexGuard<'static, ()>, Kit) {
     let (turn, mut kit) = demo_app(preset, "en");
-    wait_for(&mut kit, "the day of mixing", |kit| day_line(kit).is_some());
-    settle(&mut kit);
+    // These seven stable ids arrive together in the preset's wallet snapshot.
+    wait_for_frame(&mut kit, "the example day's history", |k| {
+        k.state()
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.wallet.as_ref())
+            .is_some_and(|w| {
+                [1, 3, 4, 5, 6, 7, 8]
+                    .into_iter()
+                    .all(|n| w.activity.iter().any(|a| a.id == EXAMPLE_IDS + n))
+            })
+    });
+    assert!(day_line(&kit).is_some(), "the day of mixing");
     (turn, kit)
 }
 
@@ -97,10 +108,11 @@ fn the_day_opens_its_list_and_each_its_card_with_back() {
     let (_turn, mut kit) = history("activity-mixing");
     let name = day_line(&kit).expect("the line");
     button(&kit, &name).click();
-    wait_for(&mut kit, "the day's card", |kit| {
-        has_words(kit, "Mixing does not change the balance")
+    wait_for_frame(&mut kit, "the selected day's card", |k| {
+        crate::screens::activity_mixing::day_open(&k.ctx)
+            && crate::components::dialog_seen(&k.ctx).is_some_and(|d| d.name == "mixing-day")
     });
-    settle(&mut kit);
+    assert!(has_words(&kit, "Mixing does not change the balance"));
     for words in ["Mixing rounds", "Coins prepared", "Into mixing", "Fees"] {
         assert!(painted_has(&kit, words), "«{words}»");
     }
@@ -116,7 +128,16 @@ fn the_day_opens_its_list_and_each_its_card_with_back() {
     wait_for(&mut kit, "the preparation's card", |kit| {
         kit.query_by_label("Back").is_some()
     });
-    settle(&mut kit);
+    super::smallest_window::action_frame(&mut kit, "the selected operation from this day", |k| {
+        k.state()
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.wallet.as_ref())
+            .is_some_and(|wallet| {
+                crate::screens::activity_card::card_shown(&k.ctx, wallet)
+                    && crate::screens::activity_mixing::day_open(&k.ctx)
+            })
+    });
     assert!(
         kit.query_by_label("Mixing rounds").is_none() && !painted_has(&kit, "Mixing rounds"),
         "its card in place of the day's"
@@ -163,7 +184,7 @@ fn the_days_list_says_each_kind_whole_and_no_fee() {
         wait_for(&mut kit, "the day's card", |kit| {
             !painted_cut(kit, prep).is_empty()
         });
-        settle(&mut kit);
+        settled_preset(&mut kit, "activity-mixing-day", egui::vec2(1024., 768.));
         assert_eq!(painted_cut(&kit, prep), vec![false], "{lang}: whole");
         assert!(painted_has(&kit, none), "{lang}: «{none}»");
         drop(kit);
@@ -178,7 +199,7 @@ fn the_cross_of_a_card_from_the_day_closes_both() {
     wait_for(&mut kit, "the card with «Back»", |kit| {
         kit.query_by_label("Back").is_some()
     });
-    settle(&mut kit);
+    settled_preset(&mut kit, "activity-mixing-card", egui::vec2(1024., 768.));
     kit.key_press(egui::Key::Escape);
     kit.run_steps(3);
     assert!(kit.query_by_label("Back").is_none());
@@ -236,13 +257,13 @@ fn the_overview_has_the_day_as_one_line() {
         !buttons_starting(&kit, "Sent").is_empty(),
         "the payment its own"
     );
-    // R-11 r2 (AC-A10): no day headings here — the day as the rows beside it say it.
+    // R-11 (AC-A10): no day headings here — the day as the rows beside it say it.
     wait_for(&mut kit, "yesterday's day", |kit| {
         painted_has(kit, "6 operations · yesterday, 10:00–12:05")
     });
     // The same day moved to today.
     let yesterday: std::collections::HashMap<u64, evolite_api::Timestamp> =
-        crate::screens::activity_mixing::example_day(chrono::Local::now())
+        crate::screens::activity_mixing::example_day(chrono::Local::now(), 1_000_000)
             .into_iter()
             .map(|a| (a.id, a.at))
             .collect();
@@ -294,7 +315,7 @@ fn the_days_line_says_its_times_at_both_sizes() {
                     .find(|(t, _)| t.contains("10:00") && t.contains("12:05"))
             };
             wait_for(&mut kit, "the day's line", |kit| line(kit).is_some());
-            settle(&mut kit);
+            settled_preset(&mut kit, "activity-mixing", size);
             let (text, cut) = line(&kit).expect("the line");
             assert!(!cut, "{lang} {size:?}: whole — {text}");
             if let Some(words) = words {

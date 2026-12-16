@@ -1,4 +1,4 @@
-//! What a payment note may hold (FEAT-0003, AC-T2): the same rules for the form that takes it
+//! What a payment note may hold: the same rules for the form that takes it
 //! and for the core that keeps it. A note is one line of 1–140 extended grapheme clusters (what
 //! a person sees as one character: an emoji with its modifiers, an Arabic letter with its
 //! marks) and at most 1024 bytes of UTF-8. Control characters and the characters that override
@@ -10,7 +10,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 /// Embeddings, overrides and isolates (U+202A–U+202E, U+2066–U+2069): they could turn the rest
 /// of a line around. The text is isolated by whoever draws it instead.
-fn turns_direction(c: char) -> bool {
+pub(crate) fn turns_direction(c: char) -> bool {
     matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 

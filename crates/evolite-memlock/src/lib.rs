@@ -1,4 +1,4 @@
-//! SEC-5 (П6, the customer's yes of 2026-11-16; the architect's option B): the open wallet's
+//! The open wallet's
 //! phrase and seed kept out of the page file and the hibernation file. [`Locked`] is a buffer of
 //! `N` bytes in a page of its own — allocated page-aligned and a whole page long, so the locked
 //! page holds secrets only and never moves — locked to RAM (`VirtualLock` on Windows, `mlock` on
@@ -153,7 +153,7 @@ fn page_size() -> usize {
 }
 
 /// Locks `len` bytes at `ptr` to RAM; why not, when not. The error is read right after the
-/// `VirtualLock` that failed (review r1, Should 2): the working set's calls in between would
+/// `VirtualLock` that failed: the working set's calls in between would
 /// overwrite it.
 #[cfg(windows)]
 fn lock(ptr: *mut u8, len: usize) -> Result<(), &'static str> {

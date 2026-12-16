@@ -1,4 +1,4 @@
-//! SEC-10: macOS. While the phrase or a key is shown, the window's sharing type is `None`:
+//! MacOS. While the phrase or a key is shown, the window's sharing type is `None`:
 //! `screencapture`, ⌘⇧3/4/5 and programs that read windows through the older Core Graphics
 //! calls get no picture of it. ScreenCaptureKit (macOS 14 and later: QuickTime's recording,
 //! OBS, newer screen sharing) may still see it, and no public call refuses that, so a warning

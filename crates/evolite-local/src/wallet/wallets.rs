@@ -131,7 +131,7 @@ fn has_wallet(dir: &Path) -> bool {
 
 /// The wallets of network `network` ("testnet", "mainnet") in data folder `data_dir`, counted
 /// without opening or writing anything: the network switch on the sign-in screen says how many
-/// each network has (FEAT-0037).
+/// each network has.
 pub fn count_on(data_dir: &Path, network: &str) -> usize {
     std::fs::read_dir(data_dir.join("wallets").join(network))
         .into_iter()
@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn a_move_cut_short_is_finished_at_the_next_start() {
-        // Cut after step 1: only the .moving folder.
+        // Cut after step 1: only the.moving folder.
         let data = folder("cut1");
         old_layout(&data);
         let dir = network_dir(&data);
@@ -280,7 +280,7 @@ mod tests {
         only_wallet(&data);
         let _ = std::fs::remove_dir_all(&data);
 
-        // Cut after step 2: .moving and an empty wallets/<network>/.
+        // Cut after step 2:.moving and an empty wallets/<network>/.
         let data = folder("cut2");
         old_layout(&data);
         let dir = network_dir(&data);
@@ -375,7 +375,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data);
     }
 
-    /// FEAT-0037: the wallets of a network are counted in its folder without opening or writing
+    /// The wallets of a network are counted in its folder without opening or writing
     /// anything, for the network switch on the sign-in screen.
     #[test]
     fn the_wallets_of_a_network_are_counted_without_writing() {

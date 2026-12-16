@@ -76,7 +76,7 @@ impl Person {
 /// @dash-core-dev made, ours to @kate not answered yet.
 pub fn demo_contacts(now: Timestamp) -> Vec<Contact> {
     let day = 24 * 3600;
-    // FEAT-0057 П5: the two dates — ours first, theirs four days later, as on frame П5 — and the
+    // The two dates — ours first, theirs four days later, as on frame П5 — and the
     // payments each way.
     let contact =
         |i: usize,
@@ -136,7 +136,7 @@ pub fn demo_contacts(now: Timestamp) -> Vec<Contact> {
 /// among `contacts`.
 pub fn resolve(name: &str, contacts: &[Contact]) -> Result<ResolvedName, CoreError> {
     let label = evolite_common::dpns::label(name)?;
-    // The suggestions' other names (FEAT-0039): found as anyone, a profile name at most.
+    // The suggestions' other names: found as anyone, a profile name at most.
     if let Some((written, display, id)) = MORE_NAMES
         .iter()
         .find(|(n, _, _)| n.to_lowercase() == label)
@@ -171,7 +171,7 @@ pub fn resolve(name: &str, contacts: &[Contact]) -> Result<ResolvedName, CoreErr
     })
 }
 
-/// Names the example network has besides [`PEOPLE`], for the suggestions (FEAT-0039): look-alikes
+/// Names the example network has besides [`PEOPLE`], for the suggestions: look-alikes
 /// of the contacts' names (`alice-pay` next to `alice`), longer and shorter ones, and the
 /// wallet's second identity. `(label as written, profile name, identity)`.
 const MORE_NAMES: [(&str, Option<&str>, &str); 9] = [
@@ -255,7 +255,7 @@ pub fn preview(to: &str, contacts: &[Contact]) -> Result<String, CoreError> {
             person.name
         )));
     }
-    // BUG-231: as the real core, a broken channel is refused by name before the password.
+    // As the real core, a broken channel is refused by name before the password.
     if contacts
         .iter()
         .any(|c| c.identity_id == person.identity_id && c.channel_broken)
@@ -273,7 +273,7 @@ pub fn preview(to: &str, contacts: &[Contact]) -> Result<String, CoreError> {
 /// Names the mock treats as taken in DPNS.
 const TAKEN: [&str; 3] = ["satoshi", "alice", "bob"];
 
-/// Contested names the demo answers every way a name check can (FEAT-0021, AC-T8): one in a vote
+/// Contested names the demo answers every way a name check can: one in a vote
 /// that still takes claims, one in a vote closed to claims, one blocked, one this identity asked
 /// for, one another identity of the wallet asked for.
 pub const JOINABLE: &str = "dash";
@@ -304,10 +304,10 @@ pub fn check_name(label: &str) -> Result<NameCheck, CoreError> {
     })
 }
 
-/// Yappr's App Connect v2 request as its profile describes it (FEAT-0023): its contract group
+/// Yappr's App Connect v2 request as its profile describes it: its contract group
 /// at CRITICAL for 0.5 DASH and 90 days, DashPay `profile` at HIGH for 0.01 DASH and 90 days,
 /// and an encryption key of its own contract.
-/// `renews`: a sign-in again with the connection of the demo's Yappr (R2).
+/// `renews`: a sign-in again with the connection of the demo's Yappr.
 fn connect2_example(identity: String, wallet: &Wallet, renews: bool) -> AppRequestKind {
     let day = 24 * 60 * 60;
     let end = evolite_common::now() + 90 * day;
@@ -345,9 +345,9 @@ fn connect2_example(identity: String, wallet: &Wallet, renews: bool) -> AppReque
             added: true,
         }],
         limits: SessionLimits::wallet(),
-        // A renewal: the identity already has keys of the new kind, so no warning (R2).
+        // A renewal: the identity already has keys of the new kind, so no warning.
         breaks_old_clients: !renews,
-        // BUG-301 r2: the connection's limit chosen before (0.01 + 0.005) is less than the
+        // The connection's limit chosen before (0.01 + 0.005) is less than the
         // app asks (0.51), as on Yappr: the renewal selects it.
         renews: renews.then_some(Renewal {
             limit: 1_500_000,
@@ -504,7 +504,7 @@ pub fn app_request(id: u64, text: &str, wallet: &Wallet) -> Result<AppRequest, C
     let text = text.trim();
     let v2 = text.to_ascii_lowercase().starts_with("dashpay://connect")
         || (text.starts_with("dash-key:") && text.split(['?', '&']).any(|p| p == "v=2"));
-    // The refusals as the real core gives them (E2, E3), for the screens' examples.
+    // The refusals as the real core gives them, for the screens' examples.
     if v2 && text.contains("&stale") {
         return Err(CoreError::AppLink(AppLinkRefusal::Stale));
     }
@@ -513,7 +513,7 @@ pub fn app_request(id: u64, text: &str, wallet: &Wallet) -> Result<AppRequest, C
             network: evolite_api::Network::Mainnet,
         }));
     }
-    // BUG-298: as the real core, before the dialog.
+    // As the real core, before the dialog.
     let signs_in = wallet.identity.as_ref().is_some_and(|i| {
         evolite_api::key_plan::has(&i.keys, evolite_api::key_plan::KeyRequest::SignIn)
     });

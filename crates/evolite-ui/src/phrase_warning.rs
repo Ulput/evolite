@@ -1,14 +1,13 @@
-//! SEC-7: on Linux no capture of the window can be refused — any X11 program can take the
+//! On Linux no capture of the window can be refused — any X11 program can take the
 //! screen, and on Wayland a screenshot, a recording or a screen share the person allowed sees
 //! it. So before each showing of the recovery phrase (O1, Settings › Show the phrase) a warning
 //! says so, the text for the session ([`crate::capture::Session`]), with what to do first; the
-//! phrase is drawn only after «Show the phrase». On macOS (SEC-10) the same warning, with its
+//! phrase is drawn only after «Show the phrase». On macOS the same warning, with its
 //! own text: the window is left out of screenshots, but a recording or screen sharing may still
 //! see it. Windows keeps the window out of captures instead ([`crate::capture`]).
 
 use crate::capture::Session;
-use crate::components::{Assets, ButtonKind, Part, button, button_row, dialog_with_footer, para};
-use crate::theme::Weight;
+use crate::components::{Assets, Dialog, DialogFooter, Part, Pressed, text_para};
 use egui::{CornerRadius, Frame, Margin, Ui};
 
 /// What the person chose.
@@ -44,45 +43,41 @@ pub fn dialog(ui: &mut Ui, a: &mut Assets, session: Session, told: &mut bool) ->
     }
     let p = a.p;
     let mut choice = None;
-    let closed = dialog_with_footer(
-        ui,
-        a,
+    let shell = Dialog::titled(
         "phrase-warning",
         "warning",
         tr!("The phrase can be captured from the screen"),
         440.0,
-        |ui, a, part| {
+    );
+    let closed = shell.show(ui, a, |ui, a, part| {
             if part == Part::Footer {
-                button_row(ui, |ui| {
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        choice = Some(Choice::Cancel);
-                    }
-                    if button(ui, a, tr!("Show the phrase"), ButtonKind::Primary, None).clicked() {
-                        choice = Some(Choice::Show);
-                    }
-                });
+                let pressed = DialogFooter::new(tr!("Cancel"), tr!("Show the phrase")).show(ui, a);
+                if pressed == Pressed::Cancel {
+                    choice = Some(Choice::Cancel);
+                }
+                if pressed == Pressed::Action {
+                    choice = Some(Choice::Show);
+                }
                 return choice.is_some();
             }
             ui.spacing_mut().item_spacing.y = 12.0;
-            ui.add(para(text_for(session), 14.0, Weight::Regular, p.text));
+            ui.add(text_para(&p, text_for(session), 14.0));
             Frame::new()
                 .fill(p.raised)
                 .corner_radius(CornerRadius::same(10))
                 .inner_margin(Margin::same(12))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.add(para(
+                    ui.add(text_para(
+                        &p,
                         tr!(
                             "Before you go on, stop screen sharing and recording. Write the phrase down on paper — do not photograph it or save it to a file."
                         ),
                         13.0,
-                        Weight::Regular,
-                        p.text,
                     ));
                 });
             false
-        },
-    );
+        });
     if closed && choice.is_none() {
         choice = Some(Choice::Cancel);
     }

@@ -1,12 +1,12 @@
-//! FEAT-0044: «Sign a message» with an address of this wallet. Behind the advanced switch; the
-//! address is checked before the password (R-11, AC-T-S1); the password every time, counted with
-//! the unlock's (R-13); the signature is platform-wallet's, made with the open keys. The journal
-//! has the command's name and the outcome only (R-7): no address, no text, no signature.
+//! «Sign a message» with an address of this wallet. Behind the advanced switch; the
+//! address is checked before the password; the password every time, counted with
+//! the unlock's; the signature is platform-wallet's, made with the open keys. The journal
+//! has the command's name and the outcome only: no address, no text, no signature.
 
 use crate::real::*;
 use evolite_chain::chain::sign_message::SignError;
 
-/// R-9: the most characters a message may have.
+/// The most characters a message may have.
 pub(in crate::real) const MESSAGE_MAX: usize = 10_000;
 
 impl Real {

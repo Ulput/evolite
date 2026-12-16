@@ -1,6 +1,25 @@
 use super::*;
 
-/// BUG-81 r2 (the designer): a row shows icons on all its cards or on none. At a 152 px
+#[test]
+fn only_unsettled_payments_use_the_pending_message() {
+    let pending = CoreError::NotAvailable(evolite_core::EARLIER_PAYMENT_PENDING.to_owned());
+    for error in [CoreError::Unclear, CoreError::UnclearWhich, pending] {
+        assert!(payment_may_settle(&error));
+        assert_eq!(send_error(&error), crate::text::error_text(&error));
+    }
+    let refused = CoreError::NotAvailable("The keys are not open".to_owned());
+    assert!(!payment_may_settle(&refused));
+    assert_eq!(
+        send_error(&refused),
+        "The keys are not open. The payment went nowhere."
+    );
+    assert_eq!(
+        send_error(&CoreError::NotEnough),
+        "Not enough for the amount and the fee."
+    );
+}
+
+/// (The designer): a row shows icons on all its cards or on none. At a 152 px
 /// column the Credits card holds its icon (150.4) and Core does not (157): none get one;
 /// a wider panel gives them to all; two plus one is decided once too.
 #[test]
@@ -29,7 +48,7 @@ fn every_row_of_sources_shows_icons_on_all_cards_or_on_none() {
     }
 }
 
-/// FEAT-0003 (AC-A1, AC-D1): a note is cut to 140 characters as a person sees them, and
+/// (AC-A1, AC-D1): a note is cut to 140 characters as a person sees them, and
 /// says so until the next change; a family emoji is one character.
 #[test]
 fn a_note_longer_than_it_holds_is_cut_and_says_so() {
@@ -45,7 +64,7 @@ fn a_note_longer_than_it_holds_is_cut_and_says_so() {
     assert_eq!(form.note_to_send(), None);
 }
 
-/// FEAT-0003 (AC-A3): the note leaves the form with the payment; a refusal puts it back
+/// (AC-A3): the note leaves the form with the payment; a refusal puts it back
 /// (nothing was kept), a payment taken keeps it with the core, and a lock wipes it.
 #[test]
 fn a_refused_payment_gives_the_note_back_and_a_lock_wipes_it() {
@@ -72,7 +91,7 @@ fn a_refused_payment_gives_the_note_back_and_a_lock_wipes_it() {
     assert!(form.note.is_empty() && form.signed_note.is_empty() && !form.note_cut);
 }
 
-/// BUG-77: the Core source says how sure its balance is — the last checked one and when, or
+/// The Core source says how sure its balance is — the last checked one and when, or
 /// only «not known yet» (no 0 as if checked); the other sources are as they were.
 #[test]
 fn the_core_source_says_when_its_balance_was_checked() {
@@ -93,7 +112,7 @@ fn the_core_source_says_when_its_balance_was_checked() {
     let core = view(Source::Core);
     assert_eq!(source_detail(&core, None, None), balance);
     // The accessibility name of a «From» card is its title: the words are checked here. Credits
-    // not known are no 0 (BUG-91); kept from an earlier run they are the amount, dimmed (BUG-115).
+    // not known are no 0; kept from an earlier run they are the amount, dimmed.
     assert_eq!(
         source_line(
             &SourceView {
@@ -197,7 +216,7 @@ fn the_amount_line_says_what_is_wrong() {
 }
 
 /// Credits to Core: Platform refuses a balance under the amount + 0.004 DASH and an amount
-/// under 1190 duffs, whatever the last withdrawal cost (BUG-11, review r1).
+/// under 1190 duffs, whatever the last withdrawal cost (review).
 #[test]
 fn a_withdrawal_keeps_the_reserve_and_the_smallest_amount() {
     use crate::format::{Display, NumberStyle, Unit, set_display};
@@ -319,6 +338,8 @@ fn zero_fees() -> evolite_api::Fees {
     evolite_api::Fees {
         core_payment: 0,
         core_unsignable: 0,
+        core_collateral: 0,
+        core_immature: 0,
         lock_coins: Vec::new(),
         lock_inputs_max: 0,
         core_coins: Vec::new(),
@@ -414,8 +435,8 @@ fn a_refused_payment_gives_its_amount_back() {
         signed: "0,25".into(),
         ..SendForm::empty()
     };
-    // Another payment is still out: this answer may be that one's, nothing comes back (BUG-92
-    // r2), and what was signed last stays for its own answer.
+    // Another payment is still out: this answer may be that one's, nothing comes back (
+    // And what was signed last stays for its own answer.
     form.on_sent(1, &Err(CoreError::NotEnough));
     assert_eq!((form.waiting, form.amount.as_str()), (1, ""));
     assert_eq!(form.signed, "0,25");
@@ -441,7 +462,7 @@ fn a_refused_payment_gives_its_amount_back() {
     assert_eq!((form.waiting, form.amount.as_str()), (0, "0,1"));
 }
 
-/// BUG-92 r2: with another payment out, a refusal gives back neither the note nor a «Max»
+/// With another payment out, a refusal gives back neither the note nor a «Max»
 /// amount: the note is kept for the last payment's answer, and «Max» would fill the form again.
 /// An amount typed by hand for the next payment is the person's and stays.
 #[test]
@@ -476,7 +497,7 @@ fn a_refusal_with_another_payment_out_gives_nothing_back() {
     assert_eq!(typed.amount, "0,7");
 }
 
-/// TECH-sent-id: the answer says whose it is, so a refusal of the last payment gives its amount
+/// The answer says whose it is, so a refusal of the last payment gives its amount
 /// and note back even with an earlier one still out.
 #[test]
 fn the_last_payments_refusal_comes_back_with_another_still_out() {
@@ -514,7 +535,7 @@ fn sent() -> Result<SentPayment, CoreError> {
     })
 }
 
-/// R-10 r1 must 1: A taken says nothing of B, which is refused after it.
+/// R-10: A taken says nothing of B, which is refused after it.
 #[test]
 fn an_earlier_payment_taken_leaves_the_last_ones_refusal_its_amount() {
     let mut form = two_out();
@@ -529,7 +550,7 @@ fn an_earlier_payment_taken_leaves_the_last_ones_refusal_its_amount() {
     assert!(matches!(form.result, Some(Err(CoreError::NotEnough))));
 }
 
-/// R-10 r1 must 1: B refused stays said when A is taken after it: B did not go.
+/// R-10: B refused stays said when A is taken after it: B did not go.
 #[test]
 fn an_earlier_payment_taken_does_not_replace_the_last_ones_refusal() {
     let mut form = two_out();
@@ -540,7 +561,7 @@ fn an_earlier_payment_taken_does_not_replace_the_last_ones_refusal() {
     assert_eq!(form.waiting, 0);
 }
 
-/// R-10 r2 must 4: what the person sees is the last payment's own answer, also after an earlier
+/// R-10: what the person sees is the last payment's own answer, also after an earlier
 /// one was refused: a payment that left is never hidden behind another's «not signed».
 #[test]
 fn the_last_payments_own_answer_is_what_is_shown() {
@@ -567,7 +588,7 @@ fn the_last_payments_own_answer_is_what_is_shown() {
     ));
 }
 
-/// R-10 r3 should 4: once the last payment has answered, an earlier payment's answer does not
+/// R-10: once the last payment has answered, an earlier payment's answer does not
 /// touch that line: not «Do not send it again», and not an amount that came back.
 #[test]
 fn a_late_answer_of_an_earlier_payment_leaves_the_last_ones_alone() {
@@ -601,7 +622,7 @@ fn a_late_answer_of_an_earlier_payment_leaves_the_last_ones_alone() {
     }
 }
 
-/// R-10 r1 should 2: A's refusal after B was answered gives nothing back.
+/// R-10: A's refusal after B was answered gives nothing back.
 #[test]
 fn a_late_refusal_of_an_earlier_payment_gives_nothing_back() {
     let mut form = two_out();
@@ -611,7 +632,7 @@ fn a_late_refusal_of_an_earlier_payment_gives_nothing_back() {
     assert_eq!((form.waiting, form.amount.as_str()), (0, ""));
 }
 
-/// R-10 r1 should 1: a number this form never gave is nobody's here.
+/// R-10: a number this form never gave is nobody's here.
 #[test]
 fn an_answer_of_an_unknown_payment_changes_nothing() {
     let mut form = SendForm {
@@ -623,7 +644,7 @@ fn an_answer_of_an_unknown_payment_changes_nothing() {
     assert!(form.signing.is_some() && form.result.is_none());
 }
 
-/// R-10 r1 should 1: only the last payment's answer ends the wait of the dialog.
+/// R-10: only the last payment's answer ends the wait of the dialog.
 #[test]
 fn an_earlier_answer_does_not_end_the_wait_of_the_last_look() {
     let mut form = SendForm {
@@ -635,7 +656,7 @@ fn an_earlier_answer_does_not_end_the_wait_of_the_last_look() {
     assert!(form.signing.is_some() && form.confirming && !form.password_wrong);
 }
 
-/// R-10 r1 must 2: the number outlives a form replaced, or a new payment would take an old one's.
+/// R-10: the number outlives a form replaced, or a new payment would take an old one's.
 #[test]
 fn a_new_form_keeps_the_payment_number() {
     let mut form = SendForm {
@@ -676,7 +697,7 @@ fn a_lock_closes_the_last_look_but_not_a_payment_with_the_network() {
         recipient: "@alice".into(),
         amount: "0,1".into(),
         confirming: true,
-        password: Zeroizing::new("password".into()),
+        password: crate::secret::Secret::new("password".into()),
         ..SendForm::default()
     };
     form.on_lock();
@@ -690,7 +711,7 @@ fn a_lock_closes_the_last_look_but_not_a_payment_with_the_network() {
     assert_eq!(sent.waiting, 1, "the network's answer is still awaited");
 }
 
-/// BUG-92: the answer to the password the last look holds for: wrong keeps the dialog, the
+/// The answer to the password the last look holds for: wrong keeps the dialog, the
 /// amount and the password to correct, and is no result of the form; any other closes it,
 /// wipes the password, and a refusal comes into view. Without the hold it goes as before.
 #[test]
@@ -700,7 +721,7 @@ fn the_last_look_stays_only_for_a_wrong_password() {
         signed: "0,1".into(),
         confirming: true,
         waiting: 1,
-        password: Zeroizing::new("nope".into()),
+        password: crate::secret::Secret::new("nope".into()),
         signing: Some(std::time::Instant::now()),
         ..SendForm::default()
     };
@@ -710,7 +731,11 @@ fn the_last_look_stays_only_for_a_wrong_password() {
     assert!(form.refocus_password && !form.reveal_result);
     assert!(form.result.is_none(), "not said twice");
     assert_eq!(form.amount, "0,1", "the amount is back");
-    assert_eq!(form.password.as_str(), "nope", "to correct, not to retype");
+    assert_eq!(
+        form.password.expose(String::clone),
+        "nope",
+        "to correct, not to retype"
+    );
     assert_eq!(form.waiting, 0);
 
     let mut form = held();
@@ -761,7 +786,7 @@ fn a_new_form_still_awaits_the_payments_with_the_network() {
 
 const ADDRESS: &str = "yNBw8AS5PhKdSm6ytP3uAVEsx5PjCiReb4";
 
-/// BUG-32, BUG-39 №5: the summary's "To" is "—" until the recipient is one, and short.
+/// №5: The summary's "To" is "—" until the recipient is one, and short.
 #[test]
 fn the_summary_names_only_a_recipient_and_briefly() {
     assert_eq!(summary_recipient("", true), "—");
@@ -787,7 +812,7 @@ fn the_summary_names_only_a_recipient_and_briefly() {
     }
 }
 
-/// BUG-39 №9: an address of this wallet is not offered for the address book.
+/// №9: An address of this wallet is not offered for the address book.
 #[test]
 fn knows_the_wallets_own_addresses() {
     let mut came = paid("", 1, 100);
@@ -806,7 +831,7 @@ fn knows_the_wallets_own_addresses() {
     assert!(!own_of(&["", "yNow"], &history, ""), "nothing typed");
 }
 
-/// BUG-68: an address this wallet paid itself to — the receive address moved on after the
+/// An address this wallet paid itself to — the receive address moved on after the
 /// payment — is still its own, typed with spaces around or not.
 #[test]
 fn an_address_the_wallet_paid_itself_to_is_its_own() {
@@ -819,7 +844,7 @@ fn an_address_the_wallet_paid_itself_to_is_its_own() {
     assert!(!own_of(&["yNext"], &history, "yOther"));
 }
 
-/// BUG-39 №6: "Max" follows the source chosen after it; a typed amount stays.
+/// №6: "Max" follows the source chosen after it; a typed amount stays.
 #[test]
 fn max_follows_the_source_until_the_amount_is_typed() {
     let mut form = SendForm {
@@ -846,7 +871,7 @@ fn taken() -> Result<SentPayment, CoreError> {
     })
 }
 
-/// BUG-39 №7: a payment taken clears "To", unless another recipient is typed by then; a
+/// №7: A payment taken clears "To", unless another recipient is typed by then; a
 /// refused one keeps it.
 #[test]
 fn a_payment_taken_clears_the_recipient() {
@@ -878,7 +903,7 @@ fn a_payment_taken_clears_the_recipient() {
     assert_eq!(next.recipient, "@bob", "the next payment typed meanwhile");
 }
 
-/// BUG-39 №7: a lock clears the form — what was typed and the last answer — and keeps
+/// №7: A lock clears the form — what was typed and the last answer — and keeps
 /// awaiting a payment with the network.
 #[test]
 fn a_lock_clears_the_form() {
@@ -903,7 +928,7 @@ fn a_lock_clears_the_form() {
     assert!(form.amount.is_empty());
 }
 
-/// TECH-price-check AC-T2: the price the journal records as promised is the number this form
+/// AC-T2: the price the journal records as promised is the number this form
 /// shows, for each way of paying and each kind of recipient.
 #[test]
 fn the_price_on_record_is_the_one_the_send_form_shows() {
@@ -943,7 +968,7 @@ fn the_price_on_record_is_the_one_the_send_form_shows() {
         note: None,
         rate: None,
     };
-    // On both networks, each with its own addresses (BUG-211: mainnet's `dash1…` was a Core
+    // On both networks, each with its own addresses (: mainnet's `dash1…` was a Core
     // address to the form and the journal alike).
     for network in [evolite_api::Network::Testnet, evolite_api::Network::Mainnet] {
         let hrp = evolite_api::address::hrp(network);
@@ -1036,22 +1061,22 @@ fn the_price_on_record_is_the_one_the_send_form_shows() {
     );
 }
 
-/// BUG-108 r1 must 1: Platform meters credits and has no cap, so their fee is an estimate, said so
-/// on the fee and on the total. A Core fee is known before signing and stays "at most".
 #[test]
 fn only_a_fee_known_before_signing_says_at_most() {
-    let (label, fee, total) = confirm::fee_lines(100_000, 5_000, true);
-    assert_eq!(label, "Fee, about");
-    assert!(fee.starts_with("≈ "), "{fee}");
-    assert!(total.starts_with("≈ "), "{total}");
-    let (label, fee, total) = confirm::fee_lines(100_000, 226, false);
+    for source in [Source::Credits, Source::PlatformAddress, Source::Pool] {
+        let confirm::FeeLines { label, fee, total } = confirm::fee_lines(100_000, 5_000, source);
+        assert_eq!(label, "Fee, about");
+        assert!(fee.starts_with("≈ "), "{fee}");
+        assert!(total.starts_with("≈ "), "{total}");
+    }
+    let confirm::FeeLines { label, fee, total } = confirm::fee_lines(100_000, 226, Source::Core);
     assert_eq!(label, "Fee, at most");
     assert!(!fee.contains('≈') && !total.contains('≈'), "{fee} {total}");
 }
 
 const QR_ADDR: &str = "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f";
 
-/// FEAT-0006 FR-6, FR-7: a `dash:` link in «To» (from a QR or pasted) fills the recipient,
+/// FR-6, FR-7: a `dash:` link in «To» (from a QR or pasted) fills the recipient,
 /// the amount and the note, and says what it filled; a refused link fills in nothing; a
 /// scan of an app link or of no code says why and leaves what was typed.
 #[test]
@@ -1155,7 +1180,7 @@ fn a_new_code_takes_the_last_links_note_but_not_the_persons() {
     assert_eq!(form.note, "Mine");
 }
 
-/// While its answer is awaited the note has left the form (BUG-92): the last look still
+/// While its answer is awaited the note has left the form: the last look still
 /// says it came from the link.
 #[test]
 fn the_last_look_says_from_the_link_while_the_answer_is_awaited() {
@@ -1282,7 +1307,7 @@ fn pool_source(duffs: Duffs, read: bool) -> SourceView {
     }
 }
 
-/// BUG-113: the pool not read yet is no 0 on its card. With nothing kept it is not known; with
+/// The pool not read yet is no 0 on its card. With nothing kept it is not known; with
 /// an amount kept, that amount, dimmed; read, as it is.
 #[test]
 fn an_unread_pool_is_not_a_zero_on_its_card() {
@@ -1300,7 +1325,7 @@ fn an_unread_pool_is_not_a_zero_on_its_card() {
     assert!(!source_dim(&unknown), "nothing to dim");
 }
 
-/// BUG-113: one line under the sources says the pool's amount is the last known one, after
+/// One line under the sources says the pool's amount is the last known one, after
 /// Core's when that is due too; nothing when every amount on the cards is read.
 #[test]
 fn the_caption_says_the_pool_is_the_last_known_balance() {
@@ -1317,7 +1342,7 @@ fn the_caption_says_the_pool_is_the_last_known_balance() {
     );
 }
 
-/// BUG-113: an amount over a balance not read yet is not called too much; read, it is.
+/// An amount over a balance not read yet is not called too much; read, it is.
 #[test]
 fn an_unread_balance_is_no_reason_to_refuse_an_amount() {
     assert_eq!(form_problem("5", &pool_source(0, false), true), None);
@@ -1336,7 +1361,7 @@ fn an_unread_balance_is_no_reason_to_refuse_an_amount() {
     );
 }
 
-/// BUG-113: «Max» of a balance not read yet fills in nothing; read, it follows the balance.
+/// «Max» of a balance not read yet fills in nothing; read, it follows the balance.
 #[test]
 fn max_waits_for_a_balance_to_be_read() {
     let mut form = SendForm::empty();
@@ -1357,7 +1382,7 @@ fn credits_source(duffs: Duffs, read: bool) -> SourceView {
     }
 }
 
-/// BUG-115: credits kept from an earlier run, not checked in this one, are the pool's case: the
+/// Credits kept from an earlier run, not checked in this one, are the pool's case: the
 /// amount dimmed and said under the row, with the pool's in one line when both are.
 #[test]
 fn credits_kept_from_before_are_dim_and_said_under_the_row() {
@@ -1389,7 +1414,7 @@ fn credits_kept_from_before_are_dim_and_said_under_the_row() {
     );
 }
 
-/// FEAT-0015 review r1, Must 1: on mainnet «Platform address» is no source until its payments
+/// On mainnet «Platform address» is no source until its payments
 /// are proven live on testnet; the three others stand as before, in one row.
 #[test]
 fn mainnet_has_no_platform_address_source() {
@@ -1407,7 +1432,7 @@ fn mainnet_has_no_platform_address_source() {
         on(Network::Mainnet),
         [Source::Core, Source::Credits, Source::Pool]
     );
-    // Three cards in one row of equal columns at the form's width, as before FEAT-0015.
+    // Three cards in one row of equal columns at the form's width, as before.
     let card = CardWidths {
         words: 120.0,
         with_icon: 148.0,
@@ -1417,7 +1442,7 @@ fn mainnet_has_no_platform_address_source() {
     assert!(3.0 * columns[0].width + 16.0 <= 474.0, "one row of three");
 }
 
-/// BUG-112: from the pool the line under the form says what the network sees, and that depends on
+/// From the pool the line under the form says what the network sees, and that depends on
 /// the recipient: nothing before one is typed or for an @name (the pool cannot pay one), hidden
 /// only for a private address, the amount seen for a Platform address, a withdrawal for Core.
 #[test]
@@ -1464,7 +1489,7 @@ fn from_the_pool_the_line_says_only_what_the_recipient_keeps_hidden() {
     );
 }
 
-/// QA pass 21 (6): a payment made with «Max» leaves no amount behind — not filled again from
+/// (6): a payment made with «Max» leaves no amount behind — not filled again from
 /// the balance while its answer comes, nor after it; a refusal gives the amount and «Max» back.
 #[test]
 fn a_payment_with_max_leaves_no_amount_behind() {
@@ -1488,7 +1513,7 @@ fn a_payment_with_max_leaves_no_amount_behind() {
     assert!(form.max);
 }
 
-/// BUG-211: on mainnet a `dash1…` address is a Platform address everywhere the form tells
+/// On mainnet a `dash1…` address is a Platform address everywhere the form tells
 /// recipients apart — credits to it are a transfer, not a withdrawal; from the pool it is
 /// unshielded or, when private, paid privately; «Mixed» refuses it as it refuses `tdash1…` on
 /// testnet. The other network's address is no Platform address here: the core refuses it.

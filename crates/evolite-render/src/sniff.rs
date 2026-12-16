@@ -15,7 +15,7 @@ pub enum Format {
 /// unpacked before this is asked ([`crate::render`]).
 #[allow(
     clippy::indexing_slicing,
-    reason = "indexing kept as it was when the rule came in (TECH-quality-stage1); check its bounds when this function next changes"
+    reason = "indexing kept as it was when the rule came in; check its bounds when this function next changes"
 )]
 pub fn sniff(bytes: &[u8]) -> Option<Format> {
     if bytes.starts_with(b"glTF\x02\0\0\0") {

@@ -1,9 +1,9 @@
-//! The wallet's own InstantLocks kept across a restart (BUG-173, the architect): `txid → isdlock`
+//! The wallet's own InstantLocks kept across a restart (the architect): `txid → isdlock`
 //! bytes (hex) of the wallet's transactions not in a ChainLocked block yet, saved once this run
 //! verified the lock. After a restart peers do not send an old transaction's lock again and
 //! dash-spv keeps none, so a payment already shown «Confirmed» fell back to «Pending» until its
 //! block. A kept lock shows it as «Confirmed · checking»; the coin is not final for spending
-//! until the lock is verified again (R-1, part 2 of BUG-173). Nothing kept is trusted unchecked.
+//! until the lock is verified again. Nothing kept is trusted unchecked.
 //!
 //! `instant-locks.json` in the wallet's folder, written whole (`json_file`); at most [`MAX`], the
 //! oldest go first; a file that cannot be read is never written over.
@@ -68,7 +68,7 @@ impl KeptLocks {
         f(&mut state)
     }
 
-    /// How many locks are kept (TECH-finality-journal: said at the unlock).
+    /// How many locks are kept (said at the unlock).
     pub fn count(&self) -> usize {
         self.with(|state| match state {
             State::Read(locks) => locks.len(),
@@ -157,7 +157,7 @@ mod tests {
         dir.join("instant-locks.json")
     }
 
-    /// BUG-173 AC-T1, AC-T4: a kept lock is read back by a new run, byte for byte; dropped once
+    /// A kept lock is read back by a new run, byte for byte; dropped once
     /// its transaction is ChainLocked; never more than 100, the oldest go.
     #[test]
     fn a_lock_is_kept_across_a_restart_until_its_block() {

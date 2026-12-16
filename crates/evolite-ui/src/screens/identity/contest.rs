@@ -1,4 +1,4 @@
-//! The words of contested names (FEAT-0021): the answer of a name check under the field (N1), the
+//! The words of contested names: the answer of a name check under the field (N1), the
 //! line under a name in «DPNS names» (N4), and why a claim was refused. Durations and the fund come
 //! from the core's [`Fees`] (R-5, AC-T5), never from figures here.
 
@@ -235,7 +235,7 @@ pub fn hides_in(result_at: Timestamp, now: Timestamp) -> String {
     }
 }
 
-/// BUG-227: which claim Overview's notice tells of: a vote under way before any result, then
+/// Which claim Overview's notice tells of a vote under way before any result, then
 /// the latest result.
 fn notice_rank(state: NameState) -> (bool, Timestamp) {
     match state {
@@ -245,10 +245,10 @@ fn notice_rank(state: NameState) -> (bool, Timestamp) {
     }
 }
 
-/// Overview's notice of a claim of the shown identity (FEAT-0021 V2, entry 2): while it is in its
+/// Overview's notice of a claim of the shown identity (V2, entry 2): while it is in its
 /// vote, how long, when the result comes and the votes for it; once it has a result, the result.
 /// Both with «Open the vote». «×» closes each until the next: the vote's until the result, kept
-/// across restarts in `name-requests.json` (review r1, Should 1); the result's for good.
+/// across restarts in `name-requests.json` (review); the result's for good.
 pub fn overview_notice(
     ui: &mut egui::Ui,
     a: &mut crate::components::Assets,
@@ -270,7 +270,7 @@ pub fn overview_notice(
             _ => false,
         }
     };
-    // BUG-227: one notice — a vote under way first, else the latest result: not the first
+    // One notice — a vote under way first, else the latest result: not the first
     // name in the list (an older result stayed after a newer name was won).
     let Some(name) = identity
         .names
@@ -363,7 +363,7 @@ mod tests {
         assert_eq!(span(1), "1 minute");
     }
 
-    /// BUG-227: two results, the older first in the list: the notice tells of the latest; a
+    /// Two results, the older first in the list: the notice tells of the latest; a
     /// vote under way comes before any result.
     #[test]
     fn the_notice_tells_of_the_latest_result() {
@@ -390,7 +390,7 @@ mod tests {
         assert!(notice_rank(voting) > notice_rank(newer));
     }
 
-    /// BUG-224: «New identity»'s note on contested names, in Russian, with the network's span
+    /// «New identity»'s note on contested names, in Russian, with the network's span
     /// inside: «длительностью 90 минут», not «90 minutes».
     #[test]
     fn the_contested_note_says_its_span_in_the_language() {
@@ -408,9 +408,9 @@ mod tests {
         assert!(!shown.contains("minutes"), "{shown}");
     }
 
-    /// BUG-218: N5's «Others may join» in Russian is translated whole, the date and the span
+    /// N5's «Others may join» in Russian is translated whole, the date and the span
     /// inside it: not «ещё until 18 ноября…». The date is in Russian already, so it goes in
-    /// marked as own words (BUG-189); the span is English until the catalog translates it at
+    /// marked as own words; the span is English until the catalog translates it at
     /// display, through its own key, so it goes in as it is.
     #[test]
     fn the_join_line_is_translated_whole() {

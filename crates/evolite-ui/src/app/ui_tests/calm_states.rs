@@ -2,40 +2,7 @@
 //! was tried is muted and has its way out; a list that did not refresh says the saved one stays.
 
 use super::*;
-use evolite_api::{NftsStatus, Snapshot, Wallet};
-
-fn wallet(s: &mut Snapshot) -> &mut Wallet {
-    s.wallet.as_mut().expect("a wallet")
-}
-
-/// A label or value with `text` in it.
-fn shows(kit: &Kit, text: &str) -> bool {
-    kit.query_all_by(|n| {
-        n.label().is_some_and(|l| l.contains(text)) || n.value().is_some_and(|v| v.contains(text))
-    })
-    .next()
-    .is_some()
-}
-
-/// Puts `change` on every snapshot and draws until `seen` holds on the same frame.
-fn shown_with(
-    kit: &mut Kit,
-    change: impl Fn(&mut Snapshot),
-    what: &str,
-    seen: impl Fn(&Kit) -> bool,
-) {
-    show_edited(
-        kit,
-        1,
-        what,
-        |app| {
-            if let Some(s) = app.snapshot.as_mut() {
-                change(s);
-            }
-        },
-        seen,
-    );
-}
+use evolite_api::{NftsStatus, Snapshot};
 
 /// CS-1 №5: «Add a name» with too few credits says what is needed and what there is — not the
 /// old red «top up the identity» — and «Top up ›» takes the person to the top-up.
@@ -136,7 +103,7 @@ fn try_again_asks_for_the_nfts_now() {
     );
 }
 
-/// CS-1a r2 should 1: an empty list after a failed load has «Try again» in its card; it asks
+/// CS-1a: an empty list after a failed load has «Try again» in its card; it asks
 /// the core now, and the demo core's answer is the list. The failure is put on the snapshot the
 /// app shows until seen (the demo core sends a new one only when something changed).
 #[test]

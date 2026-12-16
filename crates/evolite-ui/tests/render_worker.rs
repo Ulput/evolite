@@ -5,7 +5,7 @@ use evolite_render::{RenderError, Renderer, Settings, worker};
 
 /// As long as a loaded machine needs to start a sandboxed worker, find its fonts and draw: the
 /// app's 5 s deadline and 3 s budget made these fail under a full check beside other builds
-/// (BUG-144). What they guard is what is drawn, not how fast; the deadline's own behaviour is
+/// What they guard is what is drawn, not how fast; the deadline's own behaviour is
 /// evolite-render's worker tests'.
 fn patient(mut settings: Settings) -> Settings {
     settings.timeout = std::time::Duration::from_secs(60);

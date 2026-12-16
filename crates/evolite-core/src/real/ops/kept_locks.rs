@@ -1,4 +1,4 @@
-//! The wallet's own InstantLocks across a restart (BUG-173 part 1): keep the bytes of a lock this
+//! The wallet's own InstantLocks across a restart: keep the bytes of a lock this
 //! run verified while its transaction waits for a block; after a restart such a transaction reads
 //! «Confirmed · checking», not «Pending». The coin is not final for spending until the lock is
 //! verified again (R-1 unchanged; part 2).
@@ -42,8 +42,7 @@ pub(in crate::real) fn changes<'a>(
     out
 }
 
-/// The wallet's own transactions this unlock has seen waiting for a lock, and when it unlocked
-/// (TECH-finality-journal).
+/// The wallet's own transactions this unlock has seen waiting for a lock, and when it unlocked.
 pub(in crate::real) struct OwnLocks {
     since: std::time::Instant,
     /// Seen without a verified lock in this unlock.
@@ -62,8 +61,7 @@ impl Default for OwnLocks {
 impl OwnLocks {
     /// Of `lines` (txid, proof), those that were waiting in this unlock and now have a verified
     /// InstantLock, as seconds since the unlock (one each, once). A line that had its lock
-    /// already when this unlock first saw it says nothing: verified before, not now (review r1,
-    /// Should 1).
+    /// already when this unlock first saw it says nothing: verified before, not now.
     fn new_ones<'a>(&mut self, lines: impl Iterator<Item = (&'a str, Proof)>) -> Vec<u64> {
         let since = self.since.elapsed().as_secs();
         let mut fresh = Vec::new();
@@ -81,7 +79,7 @@ impl OwnLocks {
 }
 
 impl Real {
-    /// At the unlock (TECH-finality-journal): how many locks were kept from before; the clock of
+    /// At the unlock: how many locks were kept from before; the clock of
     /// `own_islock_verified` starts.
     pub(in crate::real) fn note_unlock_locks(&self) {
         *self.own_locks.lock().unwrap_or_else(|e| e.into_inner()) = OwnLocks::default();
@@ -93,7 +91,7 @@ impl Real {
     /// Keeps the wallet's verified InstantLocks of transactions not in a block, drops those now
     /// ChainLocked, and shows «Confirmed · checking» for a «Pending» line whose lock is kept.
     pub(in crate::real) fn keep_instant_locks(&self, history: &mut [Activity]) {
-        // TECH-finality-journal: an own transaction's lock verified in this run, the first time.
+        // An own transaction's lock verified in this run, the first time.
         let fresh = self
             .own_locks
             .lock()
@@ -143,7 +141,7 @@ impl Real {
 mod tests {
     use super::*;
 
-    /// TECH-finality-journal, review r1 Should 1: a line locked already when this unlock first
+    /// A line locked already when this unlock first
     /// sees it says nothing (a lock and an unlock in one run); one that waited and gets its
     /// verified lock says it once.
     #[test]
@@ -175,7 +173,7 @@ mod tests {
         );
     }
 
-    /// BUG-173 AC-T1, AC-T3, AC-T4: a lock verified in this run is kept while its transaction is
+    /// A lock verified in this run is kept while its transaction is
     /// out of a block; after a restart that «Pending» line reads «Confirmed · checking»; in a
     /// ChainLocked block its lock goes; «In a block» keeps it; a lock not kept says nothing.
     #[test]

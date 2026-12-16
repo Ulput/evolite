@@ -1,4 +1,4 @@
-//! FEAT-0048 R-M1: which fully mixed denominations pay an amount to Platform (an identity
+//! Which fully mixed denominations pay an amount to Platform (an identity
 //! created or topped up, or the pool) without change. First an exact set: denominations whose
 //! nominal amounts add up to the amount itself, so what reaches Platform is round (the
 //! denominations' tails, a hundred-thousandth of each, go with the Core fee). Only when no exact
@@ -42,7 +42,7 @@ impl Pick {
     }
 }
 
-/// FEAT-0048 R-M1: the denominations to pay `amount` (duffs, the nominal amount asked) from
+/// The denominations to pay `amount` (duffs, the nominal amount asked) from
 /// coins worth `available` (one value per coin; only [`DENOMINATIONS`] count, anything else is
 /// left out). An exact set with the fewest coins when one exists; else the smallest nominal sum
 /// above the amount, with the fewest coins among those. `None`: not enough.
@@ -114,7 +114,7 @@ pub fn pick_denominations(amount: u64, available: &[u64]) -> Option<Pick> {
     })
 }
 
-/// FEAT-0048 UC-7/UC-8 «Exactly from denominations: {}»: the largest nominal amount, not above
+/// «Exactly from denominations: {}»: the largest nominal amount, not above
 /// `amount`, that `available`'s denominations make exactly (`None`: not even the smallest).
 /// Each denomination is ten times the next, so taking the largest that still fits, largest
 /// first, is the best: a sum the greedy misses would need ten of a smaller coin where one larger
@@ -161,7 +161,7 @@ mod tests {
         );
     }
 
-    /// A9: 0.03 from 3 × 0.01 — exact, nothing over the amount but the tails.
+    /// 0.03 from 3 × 0.01 — exact, nothing over the amount but the tails.
     #[test]
     fn three_hundredths_pay_three_hundredths_exactly() {
         let pick = pick_denominations(3_000_000, &coins(&[(D001, 3), (D01, 2)])).unwrap();
@@ -187,7 +187,7 @@ mod tests {
         assert!(pick.exact);
     }
 
-    /// A10: only 0.1 for 0.03 — no exact set, the excess is 0.07.
+    /// Only 0.1 for 0.03 — no exact set, the excess is 0.07.
     #[test]
     fn without_an_exact_set_the_least_excess() {
         let pick = pick_denominations(3_000_000, &coins(&[(D01, 2)])).unwrap();
@@ -240,7 +240,7 @@ mod tests {
         assert!(pick.exact);
     }
 
-    /// A13: 0.05 asked with 0.1 and 3 × 0.01 → «Exactly from denominations: 0.03».
+    /// 0.05 asked with 0.1 and 3 × 0.01 → «Exactly from denominations: 0.03».
     #[test]
     fn the_largest_exact_amount_not_above_the_one_asked() {
         let have = coins(&[(D01, 1), (D001, 3)]);

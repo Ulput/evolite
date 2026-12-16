@@ -2,7 +2,7 @@
 //! the work in the background, "Disconnect" takes the app's session keys back. Only App Connect
 //! v2 ([`super::app_connect2`]): v1 (`dash-key:` v1, `dash-st:`) is not supported (the
 //! customer, 2026-11-11), and the v1 sign-ins in older files are neither listed nor touched;
-//! their keys stay on the identity for key management (FEAT-0020).
+//! their keys stay on the identity for key management.
 
 use evolite_api::*;
 use evolite_chain::app_connect_v2;
@@ -10,7 +10,7 @@ use evolite_chain::app_connect_v2;
 use super::app_connect2;
 use super::identity::own_spend;
 use crate::real::connected_apps::App;
-use crate::real::{AppJob, Real, journal, loaded, now};
+use crate::real::{AppJob, Real, journal, loaded, now, sent};
 
 /// A request evolite no longer has.
 fn out_of_date() -> CoreError {
@@ -90,7 +90,7 @@ impl Real {
         self.approve_connect2(*job, grant).map(|()| true)
     }
 
-    /// "Remove from the list" (D2): a disconnected app of the shown identity leaves the list;
+    /// "Remove from the list": a disconnected app of the shown identity leaves the list;
     /// nothing is spent and nothing goes to Platform. `Done { what: DoneWhat::ForgetApp }`.
     pub(in crate::real) fn forget_app(&self, contract: &str) -> Result<(), CoreError> {
         let (wallet_id, _) = self.dashpay_ready()?;
@@ -117,17 +117,17 @@ impl Real {
         Ok(())
     }
 
-    /// "Disconnect" (a spend: it passes the password gate first, BUG-42): the sign-in's live
+    /// "Disconnect" (a spend: it passes the password gate first): the sign-in's live
     /// session keys are disabled in a MASTER-signed update, never its encryption keys, its
     /// response is deleted, and the app leaves the list. `Done { what: DoneWhat::Disconnect }`.
     pub(in crate::real) fn disconnect_app(&self, contract: &str) -> Result<(), CoreError> {
         let (wallet_id, keys) = self.dashpay_ready()?;
-        // One change of the identity's keys at a time (FEAT-0020, the review's Should 1).
+        // One change of the identity's keys at a time (the review's).
         let Some(busy) = self.identity_busy.take() else {
             return Err(super::identity_keys::identity_busy());
         };
         let (chain, apps, refresh) = (self.chain.clone(), self.apps.clone(), self.refresher());
-        let journal = self.journal.clone();
+        let (journal, unclear) = (self.journal.clone(), self.unclear.clone());
         let contract = contract.to_owned();
         self.answer_later("task:disconnect_app", async move {
             let result = async {
@@ -137,23 +137,85 @@ impl Real {
                     .await
                     .map_err(CoreError::NotAvailable)?;
                 let me = app_connect2::base58(&who.id_bytes());
+                // (Review 2026-12-02 M7): a change of this identity's keys not known to
+                // have gone through may still land — signed again now, paid twice.
+                if unclear.keys_on_their_way(&me) {
+                    return Err(CoreError::NotAvailable(
+                        tr!("The earlier change of keys may still go through: wait two minutes, then look at the keys again").into(),
+                    ));
+                }
                 let app = apps
                     .get(&contract, &me)
                     .filter(|a| a.session.is_some())
                     .ok_or(CoreError::NotAvailable(
                         tr!("This app is no longer in the list").into(),
                     ))?;
-                // BUG-145: what disabling the keys cost, from the credits before and after.
+                // What disabling the keys cost, from the credits before and after.
                 let acting = Some(me.clone());
                 let who_id = who.id;
                 let before = chain.identity_credits(&wallet, &who_id, false).await;
-                let done = app_connect2::disconnect(&chain, &wallet, &keys, who, &app, &apps).await;
+                let label = app_connect2::app_label(&app);
+                let kind = journal::Kind::AppDisconnect { app: label };
+                let ids = app_connect2::session_keys(&app, &who);
+                let who = if ids.is_empty() {
+                    who
+                } else {
+                    // (M7): the MASTER-signed change by the one rule
+                    // an error after the send has the identity read
+                    // again — its keys off, done; else not known, kept, a repeat waits.
+                    // Moved into the send's own task: it holds the private halves of the keys.
+                    let send = {
+                        let (chain, wallet, keys) = (chain.clone(), wallet.clone(), keys.clone());
+                        let ids = ids.clone();
+                        async move {
+                            chain
+                                .send_key_update(&wallet, &keys, &who, Vec::new(), ids)
+                                .await
+                        }
+                    };
+                    let outcome = sent::run(
+                        send,
+                        sent::SEND_WAIT,
+                        |e: &String| sent::refused_before(e),
+                        || async { chain.sign_in_identity(&wallet, &keys).await.ok() },
+                        |again: &evolite_chain::app_chain::SignInIdentity| {
+                            app_connect2::all_off(&ids, &again.keys)
+                        },
+                    )
+                    .await;
+                    match outcome {
+                        sent::Outcome::Done(again) | sent::Outcome::Shown(again) => again,
+                        sent::Outcome::Refused(e) => {
+                            return Err(super::dashpay::dashpay_failure(e));
+                        }
+                        sent::Outcome::Unclear { late } => {
+                            let pending = sent::Pending::new(
+                                me.clone(),
+                                sent::Watch::Answer,
+                                Some(kind),
+                                before,
+                                acting,
+                            );
+                            let (chain, wallet, apps) =
+                                (chain.clone(), wallet.clone(), apps.clone());
+                            return Err(unclear.not_known(
+                                pending,
+                                late,
+                                journal.clone(),
+                                move |_, p| async move {
+                                    // Its late success: the app off the list, as a done one.
+                                    let _ = apps.put(app_connect2::disconnected(app, now()));
+                                    sent::line_after(chain, wallet, who_id, None, p).await
+                                },
+                            ));
+                        }
+                    }
+                };
+                let done = app_connect2::finish_disconnect(&chain, &wallet, &who, &app, &apps).await;
                 let after = match done {
                     Ok(()) => chain.identity_credits(&wallet, &who_id, true).await,
                     Err(_) => None,
                 };
-                let label = app_connect2::app_label(&app);
-                let kind = journal::Kind::AppDisconnect { app: label };
                 if let Some(line) = own_spend(&done, kind, before, after, acting) {
                     journal.add(line);
                 }
@@ -177,7 +239,7 @@ mod tests {
     use super::*;
     use crate::real::connected_apps::Session;
 
-    /// FEAT-0023, the customer's 2026-11-11 decision 1a: an older file's v1 entries do not show
+    /// The customer's 2026-11-11 decision 1a: an older file's v1 entries do not show
     /// up among the apps, and they do not disturb the v2 sign-ins of the same identity.
     #[test]
     fn only_v2_sign_ins_of_the_shown_identity_are_listed() {

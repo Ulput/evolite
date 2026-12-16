@@ -1,8 +1,9 @@
-//! BUG-286, BUG-298: the keys other wallets need, on the demo core — the last sign-in key
+//! The keys other wallets need, on the demo core — the last sign-in key
 //! said before the password (and replaced by default), App Connect refused before its dialog
 //! without one, and the warning on Contacts, Identity and the keys screen with «Add the missing
 //! keys» (one update) and «Not now».
 
+use super::smallest_window::startup_frame;
 use super::*;
 use crate::screens::Screen;
 use evolite_api::Command;
@@ -11,9 +12,7 @@ use evolite_api::key_plan::KeyRequest;
 fn keys_screen() -> (std::sync::MutexGuard<'static, ()>, Kit) {
     let (turn, mut kit) = demo_app("identity-keys", "en");
     kit.set_size(egui::vec2(1280.0, 1000.0));
-    settle(&mut kit);
-    wait_for(&mut kit, "K1", |k| k.state().screen == Screen::IdentityKeys);
-    kit.run_steps(3);
+    selected_identity_frame(&mut kit, Screen::IdentityKeys);
     (turn, kit)
 }
 
@@ -64,17 +63,7 @@ fn open_disable_1(kit: &mut Kit) {
     kit.run_steps(3);
 }
 
-fn confirm(kit: &mut Kit, act: &str) {
-    // The button pressed before (the warning's) is gone: the field is clicked, as a person does.
-    kit.get_by_role(Role::PasswordInput).click();
-    kit.run_steps(2);
-    kit.get_by_role(Role::PasswordInput).type_text("demo");
-    kit.run_steps(3);
-    button(kit, act).click();
-    kit.run_steps(2);
-}
-
-/// BUG-298 п. 2: disabling the last sign-in key is said before any password, and «Replace with a
+/// П. 2: disabling the last sign-in key is said before any password, and «Replace with a
 /// new one» (the default) disables it and adds a new one in the same update. Mutant: no warning
 /// (`warns_last_sign_in` false) → the password is asked at once.
 #[test]
@@ -91,13 +80,13 @@ fn the_last_sign_in_key_is_said_and_replaced_by_default() {
     kit.run_steps(3);
     assert!(has_text(&kit, "Replace the sign-in key"));
     assert!(has_words(&kit, "sign-in · HIGH · from the phrase"));
-    confirm(&mut kit, "Replace key");
+    confirm(&mut kit, "demo", "Replace key");
     wait_for(&mut kit, "key 1 replaced", |k| {
         key_1_disabled(k) && new_sign_in(k).is_some()
     });
 }
 
-/// BUG-298 п. 1 and п. 3: «Disable anyway» goes; then App Connect is refused before its dialog
+/// П. 1 and п. 3: «Disable anyway» goes; then App Connect is refused before its dialog
 /// (not after the password and the key's fee), and the keys screen's warning adds the sign-in
 /// key back in one update. Mutant: the demo's (the core's) check of `NoSignInKey` gone → the
 /// request's dialog opens.
@@ -108,7 +97,7 @@ fn without_a_sign_in_key_app_connect_is_refused_and_the_key_is_added_back() {
     button(&kit, "Disable anyway").click();
     kit.run_steps(3);
     assert!(has_words(&kit, "Disabling is for good"));
-    confirm(&mut kit, "Disable key");
+    confirm(&mut kit, "demo", "Disable key");
     wait_for(&mut kit, "key 1 disabled", key_1_disabled);
     wait_for(&mut kit, "the dialog closed", |k| {
         k.state().identity_keys.change.is_none()
@@ -147,7 +136,7 @@ fn without_a_sign_in_key_app_connect_is_refused_and_the_key_is_added_back() {
     kit.run_steps(3);
     assert!(has_text(&kit, "Add the missing keys"));
     assert!(has_words(&kit, "For signing in"));
-    confirm(&mut kit, "Add keys");
+    confirm(&mut kit, "demo", "Add keys");
     wait_for(&mut kit, "the sign-in key added", |k| {
         new_sign_in(k).is_some()
     });
@@ -170,17 +159,16 @@ fn without_decryption(app: &mut crate::app::App) {
 
 const NO_DECRYPTION: &str = "the identity has no DashPay decryption key";
 
-/// BUG-286 п. 2(а), §8d: on Identity, at 1024 and at 800 × 440, the warning and its button are
+/// П. 2(а), §8d: on Identity, at 1024 and at 800 × 440, the warning and its button are
 /// on screen, within the window; with the decryption key, none. «Not now» hides it and is the
 /// wallet's setting, by identity. Mutant: `missing_keys` empty → no warning. (Contacts has
-/// FEAT-0057 П2's block in its place: `contacts_needs`.)
+/// П2's block in its place: `contacts_needs`.)
 #[test]
 fn a_missing_decryption_key_is_said_on_identity() {
     for preset in ["identity"] {
         for size in [egui::vec2(1024.0, 768.0), egui::vec2(800.0, 440.0)] {
             let (_turn, mut kit) = demo_app(preset, "en");
-            kit.set_size(size);
-            settle(&mut kit);
+            settled_preset(&mut kit, preset, size);
             assert!(
                 !has_words(&kit, NO_DECRYPTION),
                 "{preset}: with key 7, none"
@@ -211,13 +199,12 @@ fn a_missing_decryption_key_is_said_on_identity() {
     }
 }
 
-/// BUG-286, BUG-298, FEAT-0057 П2: «Add keys» on Contacts opens the keys screen with one dialog
+/// П2: «Add keys» on Contacts opens the keys screen with one dialog
 /// of what is missing, not K5's choice.
 #[test]
 fn the_missing_keys_open_one_dialog_from_contacts() {
     let (_turn, mut kit) = demo_app("contacts", "en");
-    kit.set_size(egui::vec2(1280.0, 1000.0));
-    settle(&mut kit);
+    startup_frame(&mut kit, "contacts", egui::vec2(1280.0, 1000.0), settle);
     show_edited(&mut kit, 2, "the block", without_decryption, |k| {
         button_starting(k, "Add keys · ≈").is_some()
     });
@@ -242,9 +229,9 @@ fn the_missing_keys_open_one_dialog_from_contacts() {
     assert!(has_words(&kit, "For DashPay decryption"));
 }
 
-/// FEAT-0050 r1, question 3: in Simple mode «Add the missing keys» opens the keys screen with
+/// Question 3: in Simple mode «Add the missing keys» opens the keys screen with
 /// its dialog too — the keys screen is otherwise Advanced only, and without the keys signing in
-/// to apps and NFTs break. Contacts asks it from FEAT-0057 П2's block («Add keys · ≈ fee»),
+/// to apps and NFTs break. Contacts asks it from П2's block («Add keys · ≈ fee»),
 /// Identity from the warning («Add the missing keys»). Mutant: Simple sends every key change
 /// back → red.
 #[test]
@@ -254,9 +241,8 @@ fn in_simple_mode_the_missing_keys_still_open_their_dialog() {
         ("identity", "Add the missing keys"),
     ] {
         let (_turn, mut kit) = demo_app(preset, "en");
-        kit.set_size(egui::vec2(1280.0, 1000.0));
         kit.state_mut().settings.set("advanced", false);
-        settle(&mut kit);
+        startup_frame(&mut kit, preset, egui::vec2(1280.0, 1000.0), settle);
         show_edited(&mut kit, 2, "the button", without_decryption, |k| {
             button_starting(k, add).is_some()
         });
@@ -288,12 +274,12 @@ fn in_simple_mode_the_missing_keys_still_open_their_dialog() {
     }
 }
 
-/// BUG-298 п. 1: without a sign-in key the Workshop says so in place of «Create NFT», not as an
+/// П. 1: without a sign-in key the Workshop says so in place of «Create NFT», not as an
 /// error after the password. Mutant: `no_sign_in_key` none → the button on.
 #[test]
 fn without_a_sign_in_key_the_workshop_says_it_before_creating() {
     let (_turn, mut kit) = demo_app("workshop", "en");
-    settle(&mut kit);
+    startup_frame(&mut kit, "workshop", egui::vec2(1024., 768.), settle);
     assert!(!button(&kit, "Create NFT").accesskit_node().is_disabled());
     let no_sign_in = |app: &mut crate::app::App| {
         if let Some(key) = app
@@ -312,15 +298,14 @@ fn without_a_sign_in_key_the_workshop_says_it_before_creating() {
     assert!(button(&kit, "Create NFT").accesskit_node().is_disabled());
 }
 
-/// BUG-286 r1 Should 1: «Not now» covers what was missing then. The decryption key's warning
+/// «Not now» covers what was missing then. The decryption key's warning
 /// put off, then the sign-in key goes too: the warning is back on Identity, saying it.
-/// (Contacts has FEAT-0057 П2's block, with no «Not now»: R-2.5.)
+/// (Contacts has П2's block, with no «Not now»: R-2.5.)
 /// Mutant: «Not now» by identity alone (`not_now_covers` true for any entry) → it stays hidden.
 #[test]
 fn not_now_for_one_key_does_not_hide_another_missing_later() {
     let (_turn, mut kit) = demo_app("identity", "en");
-    kit.set_size(egui::vec2(1280.0, 1000.0));
-    settle(&mut kit);
+    startup_frame(&mut kit, "identity", egui::vec2(1280.0, 1000.0), settle);
     show_edited(&mut kit, 2, "the warning", without_decryption, |k| {
         has_words(k, NO_DECRYPTION)
     });
@@ -349,14 +334,14 @@ fn not_now_for_one_key_does_not_hide_another_missing_later() {
     );
 }
 
-/// BUG-286 r1 Should 2: the demo core's identity without a sign-in key (key 1 disabled by its
+/// The demo core's identity without a sign-in key (key 1 disabled by its
 /// own update) and a `dash-key:` v2 link: refused with `NoSignInKey` before any dialog, and
 /// nothing is spent — the credits and the keys as they were. Mutant: the demo's check gone →
 /// the request's dialog opens.
 #[test]
 fn a_dash_key_link_without_a_sign_in_key_is_refused_before_anything() {
     let (_turn, mut kit) = demo_app("apps", "en");
-    settle(&mut kit);
+    startup_frame(&mut kit, "apps", egui::vec2(1024., 768.), settle);
     let id = identity(&kit).id;
     kit.state_mut().core.send(Command::Spend {
         op: evolite_api::Spend::UpdateKeys {
@@ -422,15 +407,15 @@ fn read_now(app: &mut crate::app::App) {
     }
 }
 
-/// BUG-338: until the identity is read from Platform in this run, Identity says its revision
+/// Until the identity is read from Platform in this run, Identity says its revision
 /// and keys are «not checked yet», and no key change starts on them — «Add the missing keys»
 /// and the keys screen's «+ Add a key» are off, with why. Read, all is as before.
 #[test]
 fn keys_kept_from_before_are_not_checked_and_wait_for_the_read() {
     let (_turn, mut kit) = demo_app("identity", "en");
-    // The keys' card on Identity is Advanced only (FEAT-0050).
+    // The keys' card on Identity is Advanced only.
     kit.state_mut().settings.set("advanced", true);
-    settle(&mut kit);
+    settled_preset(&mut kit, "identity", egui::vec2(1024., 768.));
     show_edited(&mut kit, 2, "kept from before", kept_from_before, |k| {
         has_words(k, NO_DECRYPTION)
     });
@@ -467,12 +452,12 @@ fn keys_kept_from_before_are_not_checked_and_wait_for_the_read() {
     assert!(add.accesskit_node().is_disabled(), "K1 waits for the read");
 }
 
-/// BUG-338 r1: when the reads of this run failed, the card says so and offers «Try again» —
+/// When the reads of this run failed, the card says so and offers «Try again» —
 /// not «waiting» beside K1's error; while only waiting, no «Try again».
 #[test]
 fn a_failed_read_offers_to_read_again() {
     let (_turn, mut kit) = demo_app("identity", "en");
-    settle(&mut kit);
+    settled_preset(&mut kit, "identity", egui::vec2(1024., 768.));
     show_edited(&mut kit, 2, "waiting", kept_from_before, |k| {
         has_words(k, NO_DECRYPTION)
     });

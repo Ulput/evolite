@@ -8,7 +8,7 @@ description = "Turns untrusted pictures (NFT art) into checked RGBA frames, in a
 
 [dependencies]
 crc32fast = "1.5"
-# «Fit into the record» (FEAT-0038 R-21): a palette for a copy with transparency, and its PNG.
+# «Fit into the record»: a palette for a copy with transparency, and its PNG.
 # Both already under `image`; nothing new is downloaded.
 color_quant = "1"
 # Pure-Rust decoders only: a bug in them is a wrong picture or a refusal, not memory corruption.

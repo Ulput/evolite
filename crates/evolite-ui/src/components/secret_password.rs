@@ -1,4 +1,4 @@
-//! SEC-11 (TECH-duplicates Д7): the password before a secret — unlocking, opening another
+//! (Д7): the password before a secret — unlocking, opening another
 //! wallet, the phrase in Settings (check it, show it) and an identity's private key. The core
 //! counts all of them for a wallet as one ([`evolite_api::WalletEntry::wrong_tries`],
 //! `wait_until`); each form shows the same thing under its field: the error, the warning before
@@ -21,7 +21,7 @@ pub struct Gate {
 }
 
 impl Gate {
-    /// Wallet `w`'s pause for a form (FEAT-0002): its snapshot's end, else the end a refusal
+    /// Wallet `w`'s pause for a form: its snapshot's end, else the end a refusal
     /// gave (`refused`, the answer may come a frame before its snapshot); cut as the core cuts
     /// it when the clock is set back (`cut`, kept by the form).
     pub fn of(
@@ -81,31 +81,26 @@ pub fn under_field(ui: &mut Ui, a: &mut Assets, error: Option<&str>, wrong_tries
 }
 
 /// [`lines`] split around the button, for a dialog whose button must stay put as the lines
-/// come (SEC-11 QA: the key window grew under the pointer). Above the button: the error's line,
+/// come (QA: the key window grew under the pointer). Above the button: the error's line,
 /// its height kept from the start.
 pub fn error_line(ui: &mut Ui, a: &mut Assets, error: Option<&str>) {
     // The error's line is kept from the start, empty, so that «Wrong password» moves nothing
-    // under it when it comes (FEAT-0034 item 8).
+    // under it when it comes (item 8).
     match error {
         Some(error) => {
-            ui.label(txt(error, 12.0, Weight::Regular, a.p.danger));
+            ui.label(danger_txt(&a.p, error, 12.0));
         }
         None => {
             // As tall as the error's own label would be.
-            let line = egui::WidgetText::from(txt(
-                tr!("Wrong password"),
-                12.0,
-                Weight::Regular,
-                a.p.danger,
-            ))
-            .into_galley(
-                ui,
-                Some(egui::TextWrapMode::Extend),
-                f32::INFINITY,
-                egui::TextStyle::Body,
-            )
-            .size()
-            .y;
+            let line = egui::WidgetText::from(danger_txt(&a.p, tr!("Wrong password"), 12.0))
+                .into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Extend),
+                    f32::INFINITY,
+                    egui::TextStyle::Body,
+                )
+                .size()
+                .y;
             ui.allocate_space(egui::vec2(0.0, line));
         }
     }
@@ -132,7 +127,7 @@ pub fn tries_lines(ui: &mut Ui, a: &mut Assets, wrong_tries: u32) {
     }
 }
 
-/// [`tries_lines`] for a field drawn with the palette alone (a spend's password, FEAT-0004): the
+/// [`tries_lines`] for a field drawn with the palette alone (a spend's password): the
 /// same two lines, the one after a pause without its icon — as [`pause::plate_plain`] is the
 /// plate without its picture.
 pub fn tries_lines_plain(ui: &mut Ui, p: &crate::theme::Palette, wrong_tries: u32) {
@@ -140,12 +135,7 @@ pub fn tries_lines_plain(ui: &mut Ui, p: &crate::theme::Palette, wrong_tries: u3
         .into_iter()
         .flatten()
     {
-        ui.add(crate::components::para(
-            &line,
-            12.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        ui.add(crate::components::muted_para(p, &line, 12.0));
     }
 }
 

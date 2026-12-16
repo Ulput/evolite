@@ -1,11 +1,12 @@
-//! FEAT-0038 W0–W4 on the demo core: the Workshop behind its own switch (AC-A1), the main page
+//! W0–W4 on the demo core: the Workshop behind its own switch (AC-A1), the main page
 //! (AC-A2), a new collection checked before the password and made with one (AC-A4), and its
 //! page (W4).
 
+use super::smallest_window::startup_frame;
 use super::*;
 
 /// Types `text` into the field named `label`: focused first, as a person clicks into it.
-fn type_into(kit: &mut Kit, label: &str, text: &str) {
+fn type_text_into(kit: &mut Kit, label: &str, text: &str) {
     kit.get_by_role_and_label(Role::TextInput, label).click();
     kit.run_steps(2);
     kit.get_by_role_and_label(Role::TextInput, label)
@@ -18,7 +19,7 @@ fn workshop_in_menu(kit: &Kit) -> bool {
     kit.query_all_by_label("Workshop").next().is_some()
 }
 
-/// FEAT-0050: in Simple mode neither the Workshop nor its switch, its switch on or not; the
+/// In Simple mode neither the Workshop nor its switch, its switch on or not; the
 /// switch keeps its value, and in Advanced the Workshop is back.
 #[test]
 fn simple_mode_has_no_workshop() {
@@ -54,7 +55,7 @@ fn simple_mode_has_no_workshop() {
 #[test]
 fn the_workshop_is_behind_its_own_switch() {
     let (_turn, mut kit) = demo_app("advanced", "en");
-    // FEAT-0050: the switch is in Advanced mode.
+    // The switch is in Advanced mode.
     kit.state_mut().settings.set("advanced", true);
     wait_for(&mut kit, "W0", |kit| has_text(kit, "Show the “Workshop”"));
     assert!(!kit.state().settings.is_on("workshop"), "off by default");
@@ -107,7 +108,7 @@ fn a_link_in_the_name_stops_the_check() {
     wait_for(&mut kit, "W1", |kit| has_text(kit, "NFT collection"));
     button(&kit, "Create NFT").click();
     wait_for(&mut kit, "W2", |kit| has_text(kit, "New NFT collection"));
-    type_into(&mut kit, "Collection name", "Pins at pins.example.com");
+    type_text_into(&mut kit, "Collection name", "Pins at pins.example.com");
     kit.run_steps(3);
     assert!(
         has_text(
@@ -129,8 +130,8 @@ fn a_collection_is_checked_signed_and_opened() {
     wait_for(&mut kit, "W1", |kit| has_text(kit, "Seasons of the city"));
     button(&kit, "Create NFT").click();
     wait_for(&mut kit, "W2", |kit| has_text(kit, "Collection rules"));
-    type_into(&mut kit, "Collection name", "Dash Pins");
-    type_into(
+    type_text_into(&mut kit, "Collection name", "Dash Pins");
+    type_text_into(
         &mut kit,
         "Belongs to a contract · optional",
         "7Yowk46VwwHqmD5yZyyygggh937aP6h2UW7aQWBdWpM5",
@@ -146,7 +147,7 @@ fn a_collection_is_checked_signed_and_opened() {
     assert!(has_words(&kit, "≈ 0.1950"), "{:?}", painted_texts(&kit));
     button(&kit, "Check").click();
     wait_for(&mut kit, "W3", |kit| has_text(kit, "Check the collection"));
-    // BUG-259 r1: the «About» document's estimate has its margin — «at most».
+    // The «About» document's estimate has its margin — «at most».
     assert!(
         has_words(&kit, "at most ≈ 0.1950"),
         "{:?}",
@@ -220,7 +221,7 @@ fn new_model_with(kit: &mut Kit, name: &str, file: Vec<u8>) {
         .unwrap() = Some((name.into(), file));
     button(kit, "Choose a file").click();
     wait_for(kit, "the file", |kit| has_words(kit, name));
-    type_into(kit, "Model name", "Orange pin");
+    type_text_into(kit, "Model name", "Orange pin");
 }
 
 /// UC-5a, AC-A19 (on the demo's quick copy): a PNG over the record's room gets the offer, not
@@ -277,7 +278,7 @@ fn a_model_file_and_a_wrong_name_are_said() {
 }
 
 /// The `tr!` strings of `source`, as written (escapes kept as they are; none here need them).
-fn marked(source: &str) -> Vec<String> {
+fn tr_marked(source: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = source;
     while let Some(at) = rest.find("tr!(") {
@@ -304,7 +305,7 @@ fn no_workshop_string_promises_a_refund() {
         include_str!("../../screens/workshop/collection_page.rs"),
         include_str!("../../screens/workshop/new_model.rs"),
     ];
-    let keys: Vec<String> = sources.iter().flat_map(|s| marked(s)).collect();
+    let keys: Vec<String> = sources.iter().flat_map(|s| tr_marked(s)).collect();
     assert!(keys.len() > 80, "{} strings found", keys.len());
     let only_negated = |text: &str, word: &str, not: &str| {
         text.match_indices(word)
@@ -340,7 +341,7 @@ fn a_model_page_shows_its_numbers() {
         has_text(kit, "You have") && has_text(kit, "12")
     });
     // W7-4 (the customer's mockup of 2026-11-22): numbers, not «issued» twice.
-    // BUG-312: 14 issued — 12 held, one given, one sold.
+    // 14 Issued — 12 held, one given, one sold.
     assert!(has_words(&kit, "supply 100 · numbers no. 1–14"));
     assert!(has_words(&kit, "issued 14 of 100"));
     // W7-3: the collection's rules; it is closed.
@@ -355,16 +356,16 @@ fn a_model_page_shows_its_numbers() {
     // «Given» from DocumentHistory (the architect, 2026-11-22): the demo's one gift.
     wait_for(&mut kit, "the gifts", |kit| has_words(kit, ", @alice"));
     assert!(has_words(&kit, "last: "));
-    // BUG-314: the counts are read again once the sales answer.
+    // The counts are read again once the sales answer.
     wait_for(&mut kit, "the price group", |kit| has_words(kit, "— 4"));
-    // BUG-276: the copy sold shows its price though History here has no sale (another copy, a
+    // The copy sold shows its price though History here has no sale (another copy, a
     // cleared History): the sum is the core's, of the same sales as the count.
     show_wallet_edited(
         &mut kit,
         3,
         "History without the sale",
         |w| {
-            // The gift's series line (BUG-307) too: «Recent» is empty only without both.
+            // The gift's series line too: «Recent» is empty only without both.
             w.activity.retain(|a| {
                 !matches!(
                     a.kind,
@@ -386,10 +387,10 @@ fn a_model_page_shows_its_numbers() {
     wait_for(&mut kit, "the prices' numbers", |kit| {
         has_words(kit, "4 copies · no. 3, 6, 9, 12")
     });
-    // BUG-312: the demo model has its picture.
+    // The demo model has its picture.
     assert!(!has_words(&kit, "Without a picture"));
     assert!(has_words(&kit, "evolite picks the copy numbers itself"));
-    // W7-7: the contract's id at the advanced level — the Workshop's only one now (FEAT-0050 R-8).
+    // W7-7: the contract's id at the advanced level — the Workshop's only one now (R-8).
     assert!(has_text(&kit, "Contract id"));
     // W7-2: back to the collection by its name.
     assert!(has_words(&kit, "Seasons of the city"));
@@ -437,7 +438,7 @@ fn the_model_page_shows_its_recent_and_leads_to_history() {
             }
         },
         // The sale in «Recent» and the counts read: on a loaded machine the model's counts come
-        // after «Recent» (batch 69's fast run), and «Sold» says «—» until they do.
+        // after «Recent» ('s fast run), and «Sold» says «—» until they do.
         |kit| !has_text(kit, "No events yet") && has_words(kit, "credits to"),
     );
     assert!(has_words(&kit, "credits to"), "{:?}", painted_texts(&kit));
@@ -472,7 +473,7 @@ fn the_model_page_fits_at_1024_and_800() {
     }
 }
 
-/// BUG-259: «How many» starts empty (its hint «1»), so «2» typed is 2, not «12»; the button
+/// «How many» starts empty (its hint «1»), so «2» typed is 2, not «12»; the button
 /// says the number typed at once, before the plan of it comes — not «issue 0» until Tab.
 #[test]
 fn how_many_takes_what_is_typed_at_once() {
@@ -505,7 +506,7 @@ fn how_many_takes_what_is_typed_at_once() {
         kit.query_by_label("Sign and issue 2").is_some(),
         "the number typed, with the field still in focus"
     );
-    // BUG-349: its plan not here yet — the price's rows say so in their place, not nothing
+    // Its plan not here yet — the price's rows say so in their place, not nothing
     // (QA: 12 s without a price, then the rows came and moved the password down).
     assert!(has_words(&kit, "2 records"), "the records typed");
     assert!(has_words(&kit, "Calculating…"), "the fee being counted");
@@ -528,7 +529,7 @@ fn how_many_takes_what_is_typed_at_once() {
     );
 }
 
-/// BUG-353: «How many» left as it opens — empty, its hint «1» — is 1: the plan of one is asked
+/// «How many» left as it opens — empty, its hint «1» — is 1: the plan of one is asked
 /// at once, its estimate comes and the button says 1. It waited for a «1» to be typed (QA: 45 s,
 /// «Sign and issue 0», no «Calculating…»).
 #[test]
@@ -572,7 +573,7 @@ fn giving_copies_is_one_series_with_one_check() {
     kit.key_press(egui::Key::Backspace);
     kit.get_by_role_and_label(Role::TextInput, "How many")
         .type_text("2");
-    type_into(&mut kit, "Recipient", "@alice");
+    type_text_into(&mut kit, "Recipient", "@alice");
     wait_for_plan(&mut kit, "2 records");
     assert!(
         has_words(&kit, "you cannot take a gift back")
@@ -591,9 +592,14 @@ fn giving_copies_is_one_series_with_one_check() {
 #[test]
 fn a_stopped_series_can_be_continued_from_the_model_page() {
     let (_turn, mut kit) = demo_app("workshop-model-page", "en");
-    // What the page asked for when it opened (the sales, BUG-314) has come: a snapshot after the
+    // What the page asked for when it opened (the sales) has come: a snapshot after the
     // edit would take the plate away before «Continue» is pressed.
-    settle(&mut kit);
+    startup_frame(
+        &mut kit,
+        "workshop-model-page",
+        egui::vec2(1024., 768.),
+        settle,
+    );
     show_wallet_edited(
         &mut kit,
         4,
@@ -630,7 +636,7 @@ fn a_stopped_series_can_be_continued_from_the_model_page() {
     assert!(has_words(&kit, "7 records"));
 }
 
-/// Batch 65: the renderer's time ran out before a copy fitted — W5 says it took too long (not
+/// the renderer's time ran out before a copy fitted — W5 says it took too long (not
 /// that the picture cannot fit) and «Make a smaller copy» stays for another try.
 #[test]
 fn a_copy_that_took_too_long_can_be_tried_again() {
@@ -655,7 +661,7 @@ fn a_copy_that_took_too_long_can_be_tried_again() {
     });
 }
 
-/// BUG-266: the core's first check says «wait for the sync to finish» (the sync ends after the
+/// The core's first check says «wait for the sync to finish» (the sync ends after the
 /// form opened); the form asks again by itself — the price comes and the red words go, with no
 /// change to the form.
 #[test]
@@ -665,7 +671,7 @@ fn a_check_said_not_synced_is_asked_again() {
     button(&kit, "Create NFT").click();
     wait_for(&mut kit, "W2", |kit| has_text(kit, "Collection rules"));
     // The demo answers this name «not synced» once.
-    type_into(&mut kit, "Collection name", "Sync pending");
+    type_text_into(&mut kit, "Collection name", "Sync pending");
     wait_for(&mut kit, "the «not synced» answer", |kit| {
         has_words(kit, "wait for the sync to finish")
     });
@@ -684,7 +690,7 @@ fn a_check_said_not_synced_is_asked_again() {
     );
 }
 
-/// BUG-272 (TEAM.md §8d, В3): while the core works the collection's price out, the summary says
+/// (TEAM.md §8d, В3): while the core works the collection's price out, the summary says
 /// «Calculating…», not «—»; then the price.
 #[test]
 fn the_price_says_it_is_being_calculated() {
@@ -692,14 +698,14 @@ fn the_price_says_it_is_being_calculated() {
     wait_for(&mut kit, "W1", |kit| has_text(kit, "Seasons of the city"));
     button(&kit, "Create NFT").click();
     wait_for(&mut kit, "W2", |kit| has_text(kit, "Collection rules"));
-    type_into(&mut kit, "Collection name", "Dash Pins");
+    type_text_into(&mut kit, "Collection name", "Dash Pins");
     // The form rests 0.6 s before it asks: the price is coming, and says so.
     assert!(has_words(&kit, "Calculating…"), "{:?}", painted_texts(&kit));
     wait_for(&mut kit, "the price", |kit| has_words(kit, "≈ 0.19"));
     assert!(!has_words(&kit, "Calculating…"));
 }
 
-/// BUG-271 r1 (TEAM.md §8d-2): while the search for one's own collections on the network is not
+/// (TEAM.md §8d-2): while the search for one's own collections on the network is not
 /// done, «My collections» says so; a failed search says so with «Retry», which reads the list
 /// again (the core starts the search with it).
 #[test]
@@ -727,7 +733,7 @@ fn the_search_for_ones_collections_is_said() {
     });
 }
 
-/// W7 r1 Must (TEAM.md §8d-4): a read of the model's page that failed is said — «Could not read»
+/// W7 Must (TEAM.md §8d-4): a read of the model's page that failed is said — «Could not read»
 /// with «Retry» — not shown as «—» as while reading, and is not asked again every frame: ten
 /// frames later it was asked once; «Retry» asks it again at once.
 #[test]
@@ -743,7 +749,7 @@ fn a_failed_read_of_the_model_page_says_so_and_waits() {
     );
     let asked = |kit: &Kit| kit.state().workshop.given_asked.get(&key).map(|r| r.asked);
     // Answered, not only asked: the demo's answer coming after the failure below would put the
-    // count back over «Could not read» (batch 69's fast run, a loaded machine).
+    // count back over «Could not read» ('s fast run, a loaded machine).
     wait_for(&mut kit, "the gifts answered", |kit| {
         kit.state()
             .workshop
@@ -767,9 +773,8 @@ fn a_failed_read_of_the_model_page_says_so_and_waits() {
     assert_eq!(asked(&kit), Some(2), "«Retry» asks at once");
 }
 
-/// BUG-312: the example model as the demo shows it — its picture drawn, not «Without a
-/// picture»; the sale of no. 14 in «Recent» from History (the gift has no History line yet:
-/// FEAT-0038 R-15).
+/// The example model as the demo shows it — its picture drawn, not «Without a
+/// picture»; the sale of no. 14 in «Recent» from History (the gift has no History line yet).
 #[test]
 fn the_demo_model_has_its_picture_and_its_sale_in_recent() {
     let (_turn, mut kit) = demo_app("workshop-model-page", "en");
@@ -783,7 +788,7 @@ fn the_demo_model_has_its_picture_and_its_sale_in_recent() {
     wait_for(&mut kit, "your numbers", |kit| has_words(kit, "no. 1–12"));
 }
 
-/// BUG-314: the collection's page reads the counts without the sales — «Sold» not known
+/// The collection's page reads the counts without the sales — «Sold» not known
 /// (`None`, «—»), never the demo's 1 before anyone asked; the model's page asks the sales, then
 /// the counts again: «Sold 1 · for 1.0000 DASH», and the sale's History line in «Recent», written
 /// by that read.
@@ -822,7 +827,7 @@ fn sold_comes_from_the_sales_the_page_asks_for() {
     });
 }
 
-/// BUG-314 r1 (the coordinator, 2026-11-25): a visit to the model page reads the sales again,
+/// (The coordinator, 2026-11-25): a visit to the model page reads the sales again,
 /// at most once a minute — back within the minute, or a minute spent on the page, asks
 /// nothing; back after it, they are read again, and a sale that came since has the model
 /// counted again («Sold» from the core's sales: two after a second; the core's
@@ -849,8 +854,22 @@ fn a_visit_after_a_minute_reads_the_sales_again() {
     let read_at = |kit: &Kit| kit.state().workshop.sales_read_at();
     let time = |kit: &Kit| kit.ctx.input(|i| i.time);
     open_model(&mut kit);
-    wait_for(&mut kit, "the sales read", |kit| read_at(kit).is_some());
-    settle(&mut kit);
+    let model_ready = |k: &Kit| {
+        let w = &k.state().workshop;
+        matches!(&w.page, crate::screens::workshop::Page::Model { contract, model }
+            if contract == DEMO_CONTRACT && model == DEMO_MODEL)
+            && w.word_page_ready(
+                k.state()
+                    .snapshot
+                    .as_ref()
+                    .and_then(|s| s.wallet.as_ref())
+                    .and_then(|w| w.identity.as_ref())
+                    .map(|i| i.id.as_str()),
+            )
+    };
+    super::smallest_window::action_frame(&mut kit, "the model's sales and counts", |k| {
+        read_at(k).is_some() && model_ready(k)
+    });
     let first = read_at(&kit);
     back(&mut kit);
     open_model(&mut kit);
@@ -869,8 +888,9 @@ fn a_visit_after_a_minute_reads_the_sales_again() {
     assert_eq!(read_at(&kit), first, "staying on the page reads nothing");
     back(&mut kit);
     open_model(&mut kit);
-    wait_for(&mut kit, "the sales read again", |kit| read_at(kit) > first);
-    settle(&mut kit);
+    super::smallest_window::action_frame(&mut kit, "the reopened model's sales and counts", |k| {
+        read_at(k) > first && model_ready(k)
+    });
     assert_eq!(
         kit.state().workshop.sold_read(DEMO_CONTRACT, DEMO_MODEL),
         Some(Some(1)),
@@ -902,7 +922,7 @@ fn a_visit_after_a_minute_reads_the_sales_again() {
     });
 }
 
-/// BUG-307 (R-15, AC-A15): a series is one History line — the demo's gift of no. 13 reads
+/// (R-15, AC-A15): a series is one History line — the demo's gift of no. 13 reads
 /// «Given 1 “Winter tram” · @alice» with «Platform · series · done 1 of 1» under it, its cost
 /// what it took; and the model's «Recent» has it.
 #[test]
@@ -935,34 +955,6 @@ fn a_gift_series_is_one_line_in_history_and_recent() {
     wait_for(&mut kit, "«Recent»", |kit| {
         has_words(kit, "Given 1 “Winter tram”")
     });
-}
-
-/// Types `text` into the field named `label` in place of what it holds.
-fn retype(kit: &mut Kit, label: &str, text: &str) {
-    kit.get_by_role_and_label(Role::TextInput, label).click();
-    kit.run_steps(2);
-    for _ in 0..12 {
-        kit.key_press(egui::Key::Backspace);
-    }
-    kit.get_by_role_and_label(Role::TextInput, label)
-        .type_text(text);
-    kit.run_steps(2);
-}
-
-/// The password typed and the window's main button pressed.
-fn sign(kit: &mut Kit, label: &str) {
-    // A tall window scrolls at the kit's size: the field brought into view, or the click
-    // misses it and the password is never typed.
-    kit.get_by_role(Role::PasswordInput).scroll_to_me();
-    kit.run_steps(3);
-    kit.get_by_role(Role::PasswordInput).click();
-    kit.run_steps(2);
-    kit.get_by_role(Role::PasswordInput).type_text("demo");
-    kit.run_steps(2);
-    wait_for(kit, "the button", |kit| {
-        !button(kit, label).accesskit_node().is_disabled()
-    });
-    button(kit, label).click();
 }
 
 /// The model page with its numbers and its «Prices» read.
@@ -1006,7 +998,7 @@ fn copies_put_up_for_sale_show_in_prices() {
     wait_for(&mut kit, "S2", |kit| has_text(kit, "Put up for sale"));
     assert!(has_words(&kit, "“Winter tram” · free 8"));
     assert!(
-        // BUG-353: «How many» empty is its hint, 1.
+        // «How many» empty is its hint, 1.
         button(&kit, "Sign and put up 1")
             .accesskit_node()
             .is_disabled(),
@@ -1026,8 +1018,8 @@ fn copies_put_up_for_sale_show_in_prices() {
         "one record's fee: {:?}",
         painted_texts(&kit)
     );
-    // FEAT-0057 П3: the one line «Credits: now › after» in place of W9's own row.
-    // BUG-259: the estimate with its margin — «at least» after it.
+    // П3: the one line «Credits: now › after» in place of W9's own row.
+    // The estimate with its margin — «at least» after it.
     assert!(has_words(&kit, " › at least "), "the credits now and after");
     assert!(
         has_words(&kit, "here no. 1–2, 4"),
@@ -1066,7 +1058,7 @@ fn copies_put_up_for_sale_show_in_prices() {
         .expect("«Close»")
         .click();
     // The window gone: its «Close» with it. The run's result plate stays on the model page
-    // (BUG-337), so its words are no sign of the window.
+    // so its words are no sign of the window.
     wait_for(&mut kit, "the window gone", |kit| closes(kit) < open);
 }
 
@@ -1084,7 +1076,7 @@ fn a_price_is_changed_on_the_same_copies() {
     retype(&mut kit, "New price per copy", "1");
     kit.run_steps(4);
     assert!(has_text(&kit, "The same price"));
-    // BUG-352 r1: before its plan, the row's 4 — not «Sign and change 0».
+    // Before its plan, the row's 4 — not «Sign and change 0».
     assert!(
         button(&kit, "Sign and change 4")
             .accesskit_node()
@@ -1111,7 +1103,7 @@ fn a_price_is_changed_on_the_same_copies() {
     );
 }
 
-/// BUG-352: one copy left at a price — «Change the price» on its row is W10's window of that
+/// One copy left at a price — «Change the price» on its row is W10's window of that
 /// copy: its number, «Will be» alone (no «If all are bought»), no count on the button. It was a
 /// series of one («If all are bought», «Sign and change 1»).
 #[test]
@@ -1220,7 +1212,7 @@ fn a_running_series_holds_the_price_actions() {
 fn a_take_off_opened_before_the_copies_are_read_keeps_its_price() {
     let (_turn, mut kit) = demo_app("workshop-unprice", "en");
     wait_for_plan(&mut kit, "2 records");
-    settle(&mut kit);
+    settled_preset(&mut kit, "workshop-unprice", egui::vec2(1024., 768.));
     assert!(
         kit.query_by_role_and_label(Role::Button, "Sign and take off 2")
             .is_some(),
@@ -1277,7 +1269,7 @@ fn a_take_off_is_not_a_gift() {
     wait_for(&mut kit, "your numbers", |kit| has_words(kit, "no. 1–12"));
 }
 
-/// W9 r1 (the architect): «Put up for sale» with its copies not read does not say «free 0»
+/// W9 (the architect): «Put up for sale» with its copies not read does not say «free 0»
 /// — the model's name alone until they are, then «free 8».
 #[test]
 fn a_sale_window_opened_before_the_copies_are_read_says_no_zero() {
@@ -1299,7 +1291,7 @@ fn a_sale_window_opened_before_the_copies_are_read_says_no_zero() {
     });
 }
 
-/// BUG-342: «Belongs to a contract» that does not read — the registration's estimate stays, and
+/// «Belongs to a contract» that does not read — the registration's estimate stays, and
 /// under «Check» which contract could not be read and why («newer» when Platform's answer was not
 /// taken), with «Details»; never «the network refused».
 #[test]
@@ -1308,8 +1300,8 @@ fn a_main_contract_not_read_keeps_the_fee_and_says_why() {
     wait_for(&mut kit, "W1", |kit| has_text(kit, "Seasons of the city"));
     button(&kit, "Create NFT").click();
     wait_for(&mut kit, "W2", |kit| has_text(kit, "Collection rules"));
-    type_into(&mut kit, "Collection name", "Dash Pins");
-    type_into(
+    type_text_into(&mut kit, "Collection name", "Dash Pins");
+    type_text_into(
         &mut kit,
         "Belongs to a contract · optional",
         "UnreadWHqD5yZyyygggh937aP6h2UW7aQWBdWpM5",
@@ -1331,7 +1323,45 @@ fn a_main_contract_not_read_keeps_the_fee_and_says_why() {
     );
 }
 
-/// BUG-343: a model with no copies issued now — no «0 copies · 0.0000» row and «the model — 1
+#[test]
+fn a_single_copy_supply_needs_no_manual_issue_quantity() {
+    let (_turn, mut kit) = demo_app("workshop-collection", "en");
+    new_model_with(&mut kit, "pin.png", noisy_png(8));
+    retype(
+        &mut kit,
+        "Supply · How many copies there can be in all. Cannot be changed.",
+        "1",
+    );
+    wait_for(&mut kit, "the plan", |kit| {
+        !button(kit, "Check").accesskit_node().is_disabled()
+    });
+    let issue_now = "Issue now · The rest — later.";
+    assert_eq!(
+        kit.get_by_role_and_label(Role::TextInput, issue_now)
+            .accesskit_node()
+            .value(),
+        Some("1".to_owned())
+    );
+    retype(&mut kit, issue_now, "2");
+    wait_for(&mut kit, "over supply", |kit| {
+        has_words(kit, "Issue now takes from 0 to the supply")
+    });
+    assert!(button(&kit, "Check").accesskit_node().is_disabled());
+}
+
+#[test]
+fn issue_now_left_empty_is_its_hint_zero() {
+    let (_turn, mut kit) = demo_app("workshop-collection", "en");
+    new_model_with(&mut kit, "pin.png", noisy_png(8));
+    retype(&mut kit, "Issue now · The rest — later.", "");
+    wait_for(&mut kit, "the plan", |kit| {
+        !button(kit, "Check").accesskit_node().is_disabled()
+    });
+    assert!(!has_words(&kit, "Issue now takes from 0 to the supply"));
+    assert!(has_words(&kit, "the model — 1 record on the network"));
+}
+
+/// A model with no copies issued now — no «0 copies · 0.0000» row and «the model — 1
 /// record»; the review says «at most ≈» as the form does.
 #[test]
 fn a_model_alone_says_no_copies_and_at_most() {

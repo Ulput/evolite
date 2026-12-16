@@ -1,4 +1,4 @@
-//! Registering a contract (FEAT-0038, FEAT-0019 T-4): the checks before the signature, the
+//! Registering a contract: the checks before the signature, the
 //! write, and what a lost answer leaves. The network is a [`Network`], so the order and the
 //! refusals are tested without one (`Chain` is the real one).
 
@@ -32,7 +32,7 @@ pub trait Network {
     async fn create(&self, owner: &Identifier, built: &Built) -> Result<DataContract, String>;
     /// The contracts of `ids` the network has, read with proof.
     async fn fetch(&self, ids: &[Identifier]) -> Result<Vec<DataContract>, String>;
-    /// A contract registered: into the contracts cache and the provider (FEAT-0031 C5), so the
+    /// A contract registered: into the contracts cache and the provider, so the
     /// first document written to it is checked without another read.
     fn keep(&self, contract: Arc<DataContract>);
 }
@@ -49,7 +49,7 @@ pub struct Seen {
 /// Why a registration did not happen or is not known to have.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RegisterError {
-    /// No CRITICAL key of this wallet on the owner (FEAT-0038 AC-T-W6: K5 adds one).
+    /// No CRITICAL key of this wallet on the owner (K5 adds one).
     NoKey,
     /// No proved answer has named the network's protocol yet: nothing is built at a guess.
     VersionUnknown,
@@ -62,7 +62,7 @@ pub enum RegisterError {
     /// Not sent, or sent and refused: nothing was registered.
     Failed(String),
     /// The send ended with an error and the contract is not where the owner's nonce `nonce`
-    /// puts it, read once right after: «not seen» is not «not done» (BUG-243). The core tells
+    /// puts it, read once right after: «not seen» is not «not done». The core tells
     /// a refusal before sending (nothing registered) from the rest (may still land).
     NotFound { nonce: u64, sent: String },
     /// The send ended with an error and the read after it failed too: where the owner's nonce

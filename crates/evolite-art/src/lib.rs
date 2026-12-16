@@ -50,7 +50,7 @@ struct Job {
     stored: Stored,
 }
 
-/// What the art thread is asked: a picture drawn, or a copy made that fits (FEAT-0038 R-21).
+/// What the art thread is asked: a picture drawn, or a copy made that fits.
 enum Work {
     Draw(Job),
     Fit { image: Arc<[u8]>, room: usize },
@@ -151,7 +151,7 @@ impl Artist {
         }));
     }
 
-    /// «Make a smaller copy» (FEAT-0038 R-21): answered with `Event::PictureFitted`; the copy
+    /// «Make a smaller copy»: answered with `Event::PictureFitted`; the copy
     /// is kept as a local picture to draw.
     pub fn fit(&self, image: Arc<[u8]>, room: usize) {
         let _ = self.jobs.send(Work::Fit { image, room });
@@ -428,7 +428,7 @@ mod tests {
         ] {
             send.send(Work::Draw(j)).unwrap();
         }
-        // A copy asked for in between comes apart, before the pictures (R-21).
+        // A copy asked for in between comes apart, before the pictures.
         send.send(Work::Fit {
             image: Arc::from(&b"x"[..]),
             room: 9,
@@ -442,7 +442,7 @@ mod tests {
         assert!(batch[0].urgent && batch[1].urgent && !batch[2].urgent);
     }
 
-    /// Local pictures (W5): the last few kept, by key; one kept again moves to the end.
+    /// Local pictures: the last few kept, by key; one kept again moves to the end.
     #[test]
     fn local_pictures_keep_the_last_few() {
         let mut local = Local::default();

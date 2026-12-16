@@ -23,6 +23,7 @@ mod bugs;
 mod calm_states;
 mod card;
 mod coins;
+pub(super) use coins::HeldCoinReply;
 mod collection_filter;
 mod collection_grid;
 mod contact_card;
@@ -32,9 +33,14 @@ mod contacts_needs;
 mod contacts_privacy;
 mod contested_names;
 mod core_known;
+#[cfg(feature = "real")]
+mod credit_demo;
 mod credits_after;
 mod dialog_keys;
 mod dialog_scroll;
+#[cfg(feature = "real")]
+mod qa_login;
+pub(super) use dialog_scroll::observe_dialog_checkpoint;
 mod dialogs;
 mod earlier_addresses;
 mod fee_choice;
@@ -47,6 +53,8 @@ mod identity_keys;
 mod identity_picker;
 mod identity_pool;
 mod imgur;
+// The helpers the test files share (`use super::*` brings them in with the rest).
+mod kit;
 mod layout;
 mod loading;
 mod lock_coins;
@@ -55,6 +63,9 @@ mod login;
 mod low_login;
 mod low_menu;
 mod many_recipients;
+mod map;
+mod masternode_registration;
+mod masternodes;
 mod message;
 mod missing_keys;
 mod mixed;
@@ -84,12 +95,14 @@ mod receive_label;
 mod resend;
 mod scrolling;
 mod secret_input;
+mod secret_lock;
 mod send;
 mod send_back;
 mod set_aside;
 mod settings_apps;
 mod signed_summaries;
 mod smallest_window;
+pub(in crate::app) use smallest_window::WordReplies;
 mod spend;
 mod spend_flows;
 mod spoken_words;
@@ -118,7 +131,57 @@ use egui_kittest::kittest::{By, NodeT, Queryable};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use kit::*;
+
 pub(super) type Kit = Harness<'static, App>;
+
+/// Passive progress fixtures seed a snapshot without starting a worker operation.
+/// Record actual dispatches from the first frame; never store command contents.
+pub(crate) struct TestCore {
+    inner: evolite_core::Core,
+    wake: std::sync::mpsc::Receiver<()>,
+    started_operation: std::cell::Cell<bool>,
+    unlock_dispatches: std::cell::Cell<u64>,
+    spend_dispatches: std::cell::Cell<u64>,
+}
+
+impl TestCore {
+    pub(super) fn new(inner: evolite_core::Core, wake: std::sync::mpsc::Receiver<()>) -> Self {
+        Self {
+            inner,
+            wake,
+            started_operation: Default::default(),
+            unlock_dispatches: Default::default(),
+            spend_dispatches: Default::default(),
+        }
+    }
+
+    /// One wake permits a frame. Callers still check the actual response and repaint.
+    fn wait_for_event(&self, timeout: Duration) {
+        let _ = self.wake.recv_timeout(timeout);
+    }
+
+    pub(crate) fn events(&self) -> Vec<evolite_api::Event> {
+        self.inner.events()
+    }
+
+    pub(crate) fn send(&self, command: evolite_api::Command) {
+        use evolite_api::Command;
+        if matches!(command, Command::Unlock { .. }) {
+            self.unlock_dispatches.set(self.unlock_dispatches.get() + 1);
+        }
+        if matches!(command, Command::Spend { .. }) {
+            self.spend_dispatches.set(self.spend_dispatches.get() + 1);
+        }
+        if matches!(
+            command,
+            Command::CreateWallet { .. } | Command::Spend { .. }
+        ) {
+            self.started_operation.set(true);
+        }
+        self.inner.send(command);
+    }
+}
 
 /// App tests take turns: the interface language and the capture request are per thread now,
 /// but the network and the core and art threads are one per process.
@@ -126,50 +189,74 @@ static ONE_APP: Mutex<()> = Mutex::new(());
 
 /// The thread that took [`ONE_APP`] last (through [`take_turn`]).
 static TURN_HOLDER: Mutex<Option<std::thread::ThreadId>> = Mutex::new(None);
+static TURN_CHANGED: std::sync::Condvar = std::sync::Condvar::new();
 
 /// This test's turn at the app. A test that still holds its turn and asks for another would
-/// wait for itself forever (BUG-307's test hung three hours): that panics at once, saying so.
+/// wait for itself forever ('s test hung three hours): that panics at once, saying so.
 /// Another test's turn is waited for as long as it takes — a turn ends with its test, which
 /// gives up after [`PATIENCE`] at each wait.
 pub(super) fn take_turn() -> MutexGuard<'static, ()> {
     let me = std::thread::current().id();
-    let mut mine_since: Option<Instant> = None;
-    loop {
-        match ONE_APP.try_lock() {
-            Ok(turn) => return held_by(turn, me),
-            Err(std::sync::TryLockError::Poisoned(e)) => return held_by(e.into_inner(), me),
-            Err(std::sync::TryLockError::WouldBlock) => {}
-        }
-        let holder = *TURN_HOLDER.lock().unwrap_or_else(|e| e.into_inner());
-        // A turn just passed on may not have its holder written yet: «mine» only when it stays.
-        mine_since = match (holder == Some(me), mine_since) {
-            (true, None) => Some(Instant::now()),
-            (true, since) => since,
-            (false, _) => None,
-        };
-        assert!(
-            !mine_since.is_some_and(|t| t.elapsed() > Duration::from_secs(1)),
-            "ONE_APP is still held: drop the previous app (its _turn) before opening another"
-        );
-        std::thread::sleep(Duration::from_millis(10));
+    match ONE_APP.try_lock() {
+        Ok(turn) => return held_by(turn, me),
+        Err(std::sync::TryLockError::Poisoned(e)) => return held_by(e.into_inner(), me),
+        Err(std::sync::TryLockError::WouldBlock) => {}
     }
+    // A previous owner may see its own ID while the new holder is entering held_by.
+    // Listen for that handoff. A genuine recursive acquisition retains its diagnostic.
+    let holder = TURN_HOLDER.lock().unwrap_or_else(|e| e.into_inner());
+    let (holder, _) = TURN_CHANGED
+        .wait_timeout_while(holder, Duration::from_secs(1), |id| *id == Some(me))
+        .unwrap_or_else(|e| e.into_inner());
+    assert_ne!(
+        *holder,
+        Some(me),
+        "ONE_APP is still held: drop the previous app (its _turn) before opening another"
+    );
+    drop(holder);
+    held_by(ONE_APP.lock().unwrap_or_else(|e| e.into_inner()), me)
 }
 
 fn held_by(turn: MutexGuard<'static, ()>, me: std::thread::ThreadId) -> MutexGuard<'static, ()> {
     *TURN_HOLDER.lock().unwrap_or_else(|e| e.into_inner()) = Some(me);
+    TURN_CHANGED.notify_all();
     turn
+}
+
+/// Each fixture builds a fresh context and atlas. Reuse just the immutable font file
+/// data for the current language, separately for its normal and language-picker sets.
+/// Dropping the previous language bounds large CJK files in multilingual tests.
+pub(super) fn install_fixture_fonts(ctx: &egui::Context, lang: crate::i18n::Lang, names: bool) {
+    type Sets = std::collections::HashMap<(crate::i18n::Lang, bool), (egui::FontDefinitions, u8)>;
+    thread_local! { static FONTS: std::cell::RefCell<Sets> = Default::default(); }
+    FONTS.with_borrow_mut(|sets| {
+        sets.retain(|(cached, _), _| *cached == lang);
+        let prepared = sets
+            .entry((lang, names))
+            .or_insert_with(|| crate::theme::definitions(lang, names, true));
+        crate::theme::apply_prepared_fonts(ctx, prepared.clone());
+    });
 }
 
 /// The app as `evolite --screen <preset> --lang <lang>` starts it — the demo core, dark,
 /// 1024×768 — once the core's first snapshot is on screen. Keep the turn to the end of the
 /// test: `let (_turn, mut kit) = …` (not `_`).
 pub(super) fn demo_app(preset: &str, lang: &str) -> (MutexGuard<'static, ()>, Kit) {
+    demo_app_with_args(preset, lang, &[])
+}
+
+pub(super) fn demo_app_with_args(
+    preset: &str,
+    lang: &str,
+    extra: &[&str],
+) -> (MutexGuard<'static, ()>, Kit) {
     let turn = take_turn();
     let args: Vec<String> = ["--screen", preset, "--lang", lang]
         .iter()
+        .chain(extra.iter())
         .map(|s| s.to_string())
         .collect();
-    // This machine's last network chosen is not the test's (FEAT-0037).
+    // This machine's last network chosen is not the test's.
     let launch = Launch::from_args_with(&args, |_| None);
     assert!(
         matches!(launch.core, crate::cli::CoreChoice::Mock),
@@ -188,13 +275,13 @@ pub(super) fn demo_app(preset: &str, lang: &str) -> (MutexGuard<'static, ()>, Ki
 }
 
 /// How long a test waits for the demo core, which answers on its own thread. Generous: a check
-/// with several builds on the machine can keep that thread off the CPU for seconds (BUG-120).
+/// with several builds on the machine can keep that thread off the CPU for seconds.
 /// Waits are bounded by time, never by a count of frames: under load a frame takes longer, and
 /// a frame without load passes before the core has had a turn.
 pub(super) const PATIENCE: Duration = Duration::from_secs(20);
 
 /// A series window's plan is here: its «N records» and its fee («× ≈ …»), which comes after
-/// them (BUG-349: the credits say «calculating…» until then).
+/// them (: the credits say «calculating…» until then).
 pub(super) fn wait_for_plan(kit: &mut Kit, records: &str) {
     wait_for(kit, "the plan", |kit| {
         has_words(kit, records) && has_words(kit, "× ≈")
@@ -207,14 +294,26 @@ pub(super) fn wait_for(kit: &mut Kit, what: &str, done: impl Fn(&Kit) -> bool) {
     let started = Instant::now();
     while !done(kit) {
         assert!(started.elapsed() < PATIENCE, "no {what}");
-        std::thread::sleep(Duration::from_millis(5));
+        kit.state().core.wait_for_event(Duration::from_millis(5));
         kit.step();
     }
 }
 
+/// Wait for the current action to finish, then render from its result. The caller checks
+/// the contents of that frame separately, so a wrong result produces a direct assertion.
+fn wait_for_frame(kit: &mut Kit, what: &str, current: impl Fn(&Kit) -> bool) {
+    wait_for(kit, what, &current);
+    let before = kit.ctx.cumulative_pass_nr();
+    kit.step();
+    assert!(
+        kit.ctx.cumulative_pass_nr() > before && current(kit),
+        "{what}: result changed before the fresh frame"
+    );
+}
+
 /// Frames until the demo core has sent nothing new for half a second (at most [`PATIENCE`]):
 /// what a screen asked for when it opened has come and is drawn. For a test that reads the
-/// screen first and compares it later (BUG-120). Not for the staged first sync, which never
+/// screen first and compares it later. Not for the staged first sync, which never
 /// stops before it is done.
 pub(super) fn settle(kit: &mut Kit) {
     const QUIET: Duration = Duration::from_millis(500);
@@ -237,6 +336,12 @@ pub(super) fn settle(kit: &mut Kit) {
     kit.run_steps(2);
 }
 
+/// Prepare the initial fixture at this viewport, preserving the original observation
+/// for a source, transition or geometry the fixture cannot positively identify.
+pub(super) fn settled_preset(kit: &mut Kit, preset: &str, size: egui::Vec2) {
+    smallest_window::startup_frame(kit, preset, size, settle);
+}
+
 /// Puts `edit` into the app (most often its snapshot) and draws, until `frames` frames in a row
 /// were drawn from the edited snapshot and the last of them shows `seen` (at most
 /// [`PATIENCE`]); `edit` is put in again before each frame.
@@ -244,7 +349,7 @@ pub(super) fn settle(kit: &mut Kit) {
 /// A snapshot from the demo core waiting when a frame starts puts the core's own values back over
 /// the test's. So the answers that came meanwhile are taken first, as a frame takes them, and
 /// only then `edit` is put in: a snapshot can beat it only in the instant between the two, and
-/// then the frame does not count (BUG-120). Checks made after the call see a frame drawn from
+/// then the frame does not count. Checks made after the call see a frame drawn from
 /// the edit.
 pub(super) fn show_edited(
     kit: &mut Kit,
@@ -276,7 +381,6 @@ pub(super) fn show_edited(
 
 /// `frames` frames, each drawn with `edit` put in after the core's answers that came — the
 /// way [`show_edited`] puts it in, for a test that counts its frames or acts between them
-/// (TECH-kittest-snapshot-guard).
 pub(super) fn draw_edited(kit: &mut Kit, frames: usize, edit: impl Fn(&mut App)) {
     for _ in 0..frames {
         let ctx = kit.ctx.clone();
@@ -290,9 +394,9 @@ pub(super) fn draw_edited(kit: &mut Kit, frames: usize, edit: impl Fn(&mut App))
 /// [`show_wallet_edited`] or [`draw_edited`] — `(file, function, why)`. Empty: every edit does.
 const DIRECT_SNAPSHOT_EDITS: &[(&str, &str, &str)] = &[];
 
-/// TECH-kittest-snapshot-guard: a test edits the snapshot only through the helpers above. An
+/// Guard: a test edits the snapshot only through the helpers above. An
 /// edit made once and drawn later is undone by a snapshot the demo core sends meanwhile, and
-/// under a loaded check that failed tests at random (TECH-flaky-kittests, r1 and r2). A new
+/// under a loaded check that failed tests at random (and). A new
 /// direct edit (`kit.state_mut().snapshot…`) fails here with its file and function; one that
 /// must stay goes into [`DIRECT_SNAPSHOT_EDITS`] with its reason, and a listed one gone fails too.
 #[test]
@@ -326,7 +430,7 @@ fn snapshot_edits_go_through_the_helpers() {
         for (k, _) in compact.match_indices(&needle) {
             found.push((name.clone(), place(k)));
         }
-        // Through a binding (review r1 M1): `let app = kit.state_mut();`, then `app.snapshot` in
+        // Through a binding (review M1): `let app = kit.state_mut;`, then `app.snapshot` in
         // the same function.
         for (k, _) in compact.match_indices(&binding) {
             let Some(var) = compact[..k]
@@ -396,131 +500,7 @@ pub(super) fn show_wallet_edited(
     );
 }
 
-/// The words of a label as drawn: a label node whose text is exactly `words`.
-pub(super) fn words<'k>(kit: &'k Kit, words: &'k str) -> egui_kittest::Node<'k> {
-    kit.get(By::new().role(Role::Label).value(words))
-}
-
-/// The button a screen reader calls `name` (`components::named`).
-pub(super) fn button<'k>(kit: &'k Kit, name: &'k str) -> egui_kittest::Node<'k> {
-    kit.get_by_role_and_label(Role::Button, name)
-}
-
-/// Whether some node says `text`: as its name or as a label's words.
-pub(super) fn has_text(kit: &Kit, text: &str) -> bool {
-    kit.query_all_by(|n| n.label().as_deref() == Some(text) || n.value().as_deref() == Some(text))
-        .next()
-        .is_some()
-}
-
-/// The texts painted this frame, nested shapes included: what is on screen, tree or not
-/// (BUG-228: secret words are painted, not put in the tree).
-pub(super) fn painted_texts(kit: &Kit) -> Vec<String> {
-    fn walk(shape: &egui::Shape, out: &mut Vec<String>) {
-        match shape {
-            egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
-            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    for c in &kit.output().shapes {
-        walk(&c.shape, &mut out);
-    }
-    out
-}
-
-/// Whether `part` is painted on screen this frame.
-pub(super) fn painted_has(kit: &Kit, part: &str) -> bool {
-    painted_texts(kit).iter().any(|t| says(t, part))
-}
-
-/// Whether `text` holds `part` as written, or with its no-break spaces read as plain ones:
-/// they keep a part on one line (W9's tiles), the words are the same. A test that asks for the
-/// no-break space itself («Evo\u{a0}Coffee») still finds it.
-fn says(text: &str, part: &str) -> bool {
-    text.contains(part) || (text.contains('\u{a0}') && text.replace('\u{a0}', " ").contains(part))
-}
-
-/// Whether some node says `part` within its words.
-pub(super) fn has_words(kit: &Kit, part: &str) -> bool {
-    kit.query_all_by(|n| {
-        n.label().is_some_and(|l| says(&l, part)) || n.value().is_some_and(|v| says(&v, part))
-    })
-    .next()
-    .is_some()
-}
-
-/// A click on the words of the widget named `name`, not on its centre or its icon: the label
-/// inside it (BUG-17, BUG-18). A row clicked through `a11y::row_click` (BUG-40) has its words
-/// beside it in the tree, not inside: then they are the label that says the same.
-pub(super) fn click_words_of(kit: &mut Kit, name: &str) {
-    let is_label = |n: &egui_kittest::Node<'_>| n.accesskit_node().role() == Role::Label;
-    let label = kit
-        .query_all_by_label(name)
-        .find_map(|node| {
-            if is_label(&node) {
-                Some(node)
-            } else {
-                node.children_recursive().find(is_label)
-            }
-        })
-        .unwrap_or_else(|| panic!("«{name}» has no words of its own"));
-    label.click();
-    kit.run_steps(2);
-}
-
-/// The space between two widgets' rectangles, across or down, whichever they are apart in.
-pub(super) fn gap(a: egui::Rect, b: egui::Rect) -> f32 {
-    [
-        b.left() - a.right(),
-        a.left() - b.right(),
-        b.top() - a.bottom(),
-        a.top() - b.bottom(),
-    ]
-    .into_iter()
-    .fold(f32::MIN, f32::max)
-}
-
-/// The keyboard focus: `None` when no widget has it, else the AccessKit name of the one that
-/// has it (empty for a nameless widget).
-pub(super) fn focused(kit: &Kit) -> Option<String> {
-    kit.ctx.memory(|m| m.focused())?;
-    Some(
-        kit.query_by(|n| n.is_focused())
-            .and_then(|n| n.accesskit_node().label())
-            .unwrap_or_default(),
-    )
-}
-
-/// One press of Tab (Shift+Tab with `back`) and the frames it takes.
-pub(super) fn tab(kit: &mut Kit, back: bool) {
-    if back {
-        kit.key_press_modifiers(egui::Modifiers::SHIFT, Key::Tab);
-    } else {
-        kit.key_press(Key::Tab);
-    }
-    kit.run_steps(2);
-}
-
-/// Presses Tab until the focus is on a widget whose name starts with `name` (at most 80 times).
-pub(super) fn tab_to(kit: &mut Kit, name: &str) {
-    for _ in 0..80 {
-        if focused(kit).is_some_and(|f| f.starts_with(name)) {
-            return;
-        }
-        tab(kit, false);
-    }
-    panic!("Tab never reached «{name}»");
-}
-
-/// Enter, and the frames it takes.
-pub(super) fn enter(kit: &mut Kit) {
-    kit.key_press(Key::Enter);
-    kit.run_steps(2);
-}
-
-/// BUG-307: a test asking for a second turn while it holds the first is told so, not left
+/// A test asking for a second turn while it holds the first is told so, not left
 /// waiting for itself.
 #[test]
 fn a_second_turn_in_one_test_panics_saying_why() {

@@ -1,26 +1,11 @@
-//! BUG-317: a top-up from the pool sent from «Top up the identity» — its progress is that
+//! A top-up from the pool sent from «Top up the identity» — its progress is that
 //! window's, not the pool's: «Shield into the private pool» is never left at «Building the
 //! proof 95 %» with nothing awaited, and its moves stay free.
 
 use super::*;
 use crate::components::dialog_seen;
 
-/// A real click (pointer events) at `at`.
-fn click_at(kit: &mut Kit, at: egui::Pos2) {
-    kit.hover_at(at);
-    kit.run_steps(1);
-    for pressed in [true, false] {
-        kit.event(egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: Default::default(),
-        });
-    }
-    kit.run_steps(2);
-}
-
-fn type_password(kit: &mut Kit) {
+fn type_any_password(kit: &mut Kit) {
     for _ in 0..2 {
         if let Some(field) = kit.query_all_by_role(Role::PasswordInput).next() {
             field.click();
@@ -37,9 +22,15 @@ fn type_password(kit: &mut Kit) {
 #[test]
 fn a_top_up_from_the_pool_leaves_no_progress_on_the_pool() {
     let (_turn, mut kit) = demo_app("top-up-pool", "en");
-    settle(&mut kit);
+    settled_preset(&mut kit, "top-up-pool", egui::vec2(1024., 768.));
     kit.state_mut().identity.top_up.as_mut().unwrap().amount = crate::format::input_text(1_000_000);
-    settle(&mut kit);
+    super::smallest_window::action_frame(&mut kit, "the edited pool top-up", |k| {
+        k.state()
+            .identity
+            .top_up
+            .as_ref()
+            .is_some_and(|f| crate::format::parse_amount(&f.amount) == Some(1_000_000))
+    });
     kit.state_mut().pretend_paid = true;
     kit.state_mut().last_done = None;
     // The top-up's act, then its review's with the password: as a person presses them.
@@ -48,14 +39,14 @@ fn a_top_up_from_the_pool_leaves_no_progress_on_the_pool() {
             break;
         }
         if kit.query_all_by_role(Role::PasswordInput).next().is_some() {
-            type_password(&mut kit);
+            type_any_password(&mut kit);
         }
         let ready = dialog_seen(&kit.ctx).and_then(|d| d.spend_ready);
         let Some(at) = ready else {
             settle(&mut kit);
             continue;
         };
-        click_at(&mut kit, at.center());
+        click_at(&mut kit, at.center(), 2);
         settle(&mut kit);
     }
     assert!(

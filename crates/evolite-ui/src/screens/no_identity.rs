@@ -1,13 +1,12 @@
-//! BUG-262: a screen that needs an identity, in a wallet with none — its empty state, never a
+//! A screen that needs an identity, in a wallet with none — its empty state, never a
 //! button that does nothing (the customer, 2026-11-22). One piece for every such screen (R-1):
 //! the title (a heading, read first), one line on what an identity gives here, and the way to
-//! one — «Create an identity» (FEAT-0048's private creation), «Continue creating» when one was
+//! one — «Create an identity» ('s private creation), «Continue creating» when one was
 //! cut short (R-3), nothing while the phrase's identity is still looked for (R-2).
 
 use crate::components::{Assets, ButtonKind, button};
 use crate::context::Ctx;
 use crate::screens::Screen;
-use crate::theme::Weight;
 use egui::Ui;
 use evolite_api::{IdentitySearch, Wallet};
 
@@ -83,7 +82,7 @@ pub(crate) fn draw(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, needs: Needs, offe
     let p = a.p;
     // R-2: an identity may yet be found — no «Create», or a second one would be made.
     let searching = wallet.identity_search == IdentitySearch::Searching;
-    // R-3: a creation cut short — finished, not started anew (BUG-248, FEAT-0048 UC-3).
+    // R-3: a creation cut short — finished, not started anew (UC-3).
     let unfinished =
         wallet.unfinished_identity.is_some() || wallet.unfinished_pool_identity.is_some();
     let mut create = false;
@@ -96,32 +95,25 @@ pub(crate) fn draw(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, needs: Needs, offe
         } else {
             needs.title()
         };
-        let resp = ui.label(super::txt(title, 20.0, Weight::SemiBold, p.text));
+        let resp = ui.label(crate::components::semibold_txt(&p, title, 20.0));
         // Read first, as the screen's heading.
         ui.ctx().accesskit_node_builder(resp.id, |node| {
             node.set_role(egui::accesskit::Role::Heading);
         });
-        ui.add(crate::components::para(
-            needs.line(),
-            14.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        ui.add(crate::components::muted_para(&p, needs.line(), 14.0));
         if searching || (unfinished && !offer) {
             return;
         }
-        // r1 Should 1 (§8d, the third state): the search failed — an identity may still be
+        // (§8D, the third state): the search failed — an identity may still be
         // there, so no «Create an identity» (the core would refuse it anyway); why, and «Search
         // again». Identity says it above its own empty state (`search_status`).
         if let IdentitySearch::Failed(why) = &wallet.identity_search
             && !unfinished
         {
             if offer {
-                crate::components::notice(
+                crate::components::warning_notice(
                     ui,
                     a,
-                    "warning",
-                    p.accent,
                     &format!(
                         tr!(
                             "Could not ask Platform about this phrase's identities ({why}). evolite will try again by itself."
@@ -138,7 +130,7 @@ pub(crate) fn draw(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, needs: Needs, offe
         } else {
             tr!("Create an identity")
         };
-        // FEAT-0047 step A («I have an invitation») is not in this build: no button for it (R-6).
+        // Step A («I have an invitation») is not in this build: no button for it (R-6).
         create = button(ui, a, label, ButtonKind::Primary, None).clicked();
     });
     if create {

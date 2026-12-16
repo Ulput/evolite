@@ -1,4 +1,4 @@
-//! FEAT-0044: signing a message with an address of this wallet — platform-wallet's
+//! Signing a message with an address of this wallet — platform-wallet's
 //! `CoreWallet::sign_message` (dash-qt's format, compressed key, base64), with the open wallet's
 //! keys. Only an address of BIP44 account 0, receiving or change (R-11, the customer's answer to
 //! analyst-162): a mixed address signed would tie the person to the mixing, a contact's is one

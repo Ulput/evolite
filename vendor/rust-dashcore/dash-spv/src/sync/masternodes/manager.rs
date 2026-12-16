@@ -586,9 +586,12 @@ impl<H: BlockHeaderStorage> MasternodesManager<H> {
         let Some(&height) = engine.masternode_lists.keys().next_back() else {
             return Ok(vec![]);
         };
+        // evolite No. 22: the newest checked coinbase's version, with the list.
+        let coinbase_version = engine.latest_coinbase().map(|c| c.version);
         drop(engine);
 
         self.progress.update_current_height(height);
+        self.progress.update_coinbase_version(coinbase_version);
         tracing::debug!("Incremental MnListDiff complete at height {}", height);
         Ok(vec![SyncEvent::MasternodeStateUpdated {
             height,
@@ -669,6 +672,8 @@ impl<H: BlockHeaderStorage> MasternodesManager<H> {
 
         if let Some(&height) = engine.masternode_lists.keys().next_back() {
             self.progress.update_current_height(height);
+            // evolite No. 22: the newest checked coinbase's version, with the list.
+            self.progress.update_coinbase_version(engine.latest_coinbase().map(|c| c.version));
 
             events.push(SyncEvent::MasternodeStateUpdated {
                 height,
@@ -804,6 +809,22 @@ mod tests {
         } else {
             panic!("Expected SyncManagerProgress::Masternodes");
         }
+    }
+
+    /// evolite No. 22: once a list is complete, the progress carries the version of the
+    /// engine's newest checked coinbase (and `None` while it has none). Mutant: the version not
+    /// passed on → red.
+    #[tokio::test]
+    async fn the_progress_carries_the_checked_coinbase_version() {
+        let (mut manager, _network, _mock) = make_synced_incremental_manager(1_000).await;
+        manager.complete_incremental_pipeline().await.unwrap();
+        assert_eq!(manager.progress.coinbase_version(), None, "none checked yet");
+        let mut coinbase =
+            dashcore::transaction::special_transaction::coinbase::CoinbasePayload::dummy(1_000);
+        coinbase.version = 4;
+        manager.engine.write().await.set_latest_coinbase(Some(coinbase));
+        manager.complete_incremental_pipeline().await.unwrap();
+        assert_eq!(manager.progress.coinbase_version(), Some(4));
     }
 
     fn anchor_hash(n: u8) -> BlockHash {

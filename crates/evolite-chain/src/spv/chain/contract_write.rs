@@ -1,4 +1,4 @@
-//! The chain as the contract module's network (FEAT-0038, FEAT-0019 T-4): a contract checked
+//! The chain as the contract module's network: a contract checked
 //! and registered by the wallet's identity, signed by its CRITICAL key from this phrase.
 
 use super::*;
@@ -57,7 +57,7 @@ impl Network for Writer<'_> {
             .identity_credits(self.wallet, owner, true)
             .await
             .ok_or_else(|| "the identity's credits were not read".to_owned())?;
-        // BUG-266: the protocol is taken right after; learned with a proved read if this run
+        // The protocol is taken right after; learned with a proved read if this run
         // has none yet, not «wait for the sync» while synced.
         self.chain.known_protocol(&self.sdk).await;
         Ok(credits)
@@ -122,8 +122,7 @@ impl Network for Writer<'_> {
 
 impl Chain {
     /// A contract of `owner` registered with a nonce after `nonce`, read with proof; kept in
-    /// the contracts cache and the provider when found (a registration whose answer was lost,
-    /// FEAT-0038 V1 r1 Must 1).
+    /// the contracts cache and the provider when found (a registration whose answer was lost).
     pub async fn registered_after(
         &self,
         owner: &Identifier,

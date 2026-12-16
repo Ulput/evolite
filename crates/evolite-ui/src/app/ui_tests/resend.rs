@@ -1,8 +1,8 @@
-//! FEAT-0046: «Broadcast again» on the card of a payment the network has not confirmed
+//! «Broadcast again» on the card of a payment the network has not confirmed
 //! (`--screen activity-card-stuck`: line 3 of the demo, until it is broadcast again).
 
 use super::*;
-use evolite_api::{Command, Proof};
+use evolite_api::Proof;
 
 fn line3(kit: &Kit) -> evolite_api::Activity {
     kit.state()
@@ -17,19 +17,6 @@ fn line3(kit: &Kit) -> evolite_api::Activity {
         .find(|a| a.id == 3)
         .unwrap()
         .clone()
-}
-
-fn advanced_on(kit: &mut Kit) {
-    kit.state_mut().settings.set("advanced", true);
-    kit.state()
-        .core
-        .send(Command::AdvancedFeatures { on: true });
-    wait_for(kit, "the switch in the core", |kit| {
-        kit.state()
-            .snapshot
-            .as_ref()
-            .is_some_and(|s| s.advanced_features)
-    });
 }
 
 /// UC-4, AC-A9 (the interface's half): with the switch off the card says what it means, with no

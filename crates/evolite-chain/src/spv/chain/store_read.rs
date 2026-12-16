@@ -11,7 +11,7 @@ use super::*;
 /// public). A row that does not decode is left out; a store this does not understand gives no
 /// history, never a wrong one.
 ///
-/// A row is one account's view when the last write was (BUG-86): its outputs to an address of
+/// A row is one account's view when the last write was: its outputs to an address of
 /// another of the wallet's accounts are `Sent` there. They are ours again by the store's own
 /// address pools ([`own_scripts`], `convert::own_outputs`).
 pub fn stored_history(
@@ -29,7 +29,7 @@ pub fn stored_history(
     Ok(records)
 }
 
-/// BUG-232 (QA batch 31): the store's own scripts ([`own_scripts`]) by themselves, for the
+/// The store's own scripts ([`own_scripts`]) by themselves, for the
 /// history's one rule of what is ours, with the live wallet's pools (the store's may be longer).
 pub fn stored_own(
     store: &std::path::Path,
@@ -85,7 +85,7 @@ fn own_scripts(
         .collect()
 }
 
-/// BUG-273: the scripts of the asset-lock funding keys the store recorded used
+/// The scripts of the asset-lock funding keys the store recorded used
 /// (`core_address_pool.used`): identity registration, identity top-up (bound or not), the
 /// Platform address and the pool funding accounts. platform-wallet writes them after each lock
 /// it builds, but its load restores the used state of funds accounts only, so these come back
@@ -138,12 +138,12 @@ pub(crate) fn stored_records(
         .collect())
 }
 
-/// The txids of the asset locks this data folder's store keeps as consumed by Platform (BUG-57
-/// r1). platform-wallet-storage keeps a consumed row for good and never reloads it, so this is
-/// how a finished top-up is known after a restart. Read only, like [`stored_history`]. The
-/// outpoint is the store's own bincode (`blob::encode_outpoint`): the length 32, the txid's 32
-/// bytes, then the vout as a varint — the txid is bytes 2 to 33 (`substr(outpoint, 2, 32)`, as
-/// the store's own test says). A row of any other shape is left out.
+/// The txids of the asset locks this data folder's store keeps as consumed by Platform.
+/// platform-wallet-storage keeps a consumed row for good and never reloads it, so this is how a
+/// finished top-up is known after a restart. Read only, like [`stored_history`]. The outpoint is
+/// the store's own bincode (`blob::encode_outpoint`): the length 32, the txid's 32 bytes, then the
+/// vout as a varint — the txid is bytes 2 to 33 (`substr(outpoint, 2, 32)`, as the store's own test
+/// says). A row of any other shape is left out.
 pub fn consumed_locks(
     store: &std::path::Path,
     wallet: &WalletId,

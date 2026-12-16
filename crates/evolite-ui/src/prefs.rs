@@ -35,19 +35,19 @@ pub struct Prefs {
     pub fiat_currency: Option<usize>,
     /// "Remind me later" on the phrase-check reminder: not before this (unix seconds).
     pub remind_snoozed: Option<i64>,
-    /// FEAT-0041 R-13: the empty restored wallet's banner was closed, or money came: not again.
+    /// R-13: the empty restored wallet's banner was closed, or money came: not again.
     pub empty_hint_closed: Option<bool>,
     /// The interface language (`ru`, `en`, `zh-Hans`…); none: the system's.
     pub lang: Option<String>,
-    /// FEAT-0040: the wallet's fee rate for a Core payment, duffs per kB; none: «Normal» (R-12).
+    /// The wallet's fee rate for a Core payment, duffs per kB; none: «Normal» (R-12).
     pub fee_rate: Option<u64>,
-    /// BUG-286, BUG-298: the identities (base58) whose «keys other wallets need» warning got
-    /// «Not now», with what was missing then (r1 Should 1): the warning is hidden on Contacts
+    /// The identities (base58) whose «keys other wallets need» warning got
+    /// «Not now», with what was missing then (r1): the warning is hidden on Contacts
     /// and Identity while nothing else is missing; the keys screen still says it.
     pub keys_not_now: NotNow,
 }
 
-/// «Not now» on the missing keys' warning (BUG-286 r1): by identity, the names of what was
+/// «Not now» on the missing keys' warning: by identity, the names of what was
 /// missing when it was said (`screens::identity::keys::missing_names`).
 pub type NotNow = BTreeMap<String, BTreeSet<String>>;
 
@@ -89,11 +89,11 @@ pub const APP_TOGGLES: [&str; 8] = [
     "proxy",
     // Р1: the update check is the app's, not a wallet's.
     "update-check",
-    // FEAT-0040…0046 (analyst-149): «an advanced user» is a person, not a wallet.
+    // …0046 (Analyst-149): «an advanced user» is a person, not a wallet.
     "advanced",
-    // FEAT-0038 W0: an author is a person too; the Workshop shows for every wallet.
+    // W0: an author is a person too; the Workshop shows for every wallet.
     "workshop",
-    // FEAT-0050 UC-1: the mode's question is the app's, asked once.
+    // UC-1: the mode's question is the app's, asked once.
     "mode-asked",
 ];
 
@@ -121,7 +121,7 @@ pub fn split(prefs: &Prefs) -> (Prefs, Prefs) {
         identity: prefs.identity.clone(),
         phrase_checked: prefs.phrase_checked,
         remind_snoozed: prefs.remind_snoozed,
-        // FEAT-0040 (R-12): the wallet's, never the app's.
+        // (R-12): the wallet's, never the app's.
         fee_rate: prefs.fee_rate,
         empty_hint_closed: prefs.empty_hint_closed,
         keys_not_now: prefs.keys_not_now.clone(),
@@ -130,7 +130,7 @@ pub fn split(prefs: &Prefs) -> (Prefs, Prefs) {
     (app, wallet)
 }
 
-/// FEAT-0045 (review r1, Must 1): the wallet's half of `from` (a backup's) fills what `now` does
+/// (Review): the wallet's half of `from` (a backup's) fills what `now` does
 /// not have — a setting made here stays, so an old copy never turns a weaker one back on
 /// (`lock_after`, a switch such as the clipboard's). The trusted issuers are both sides', the
 /// phrase's last check the later one; the app's half of `now` is not touched.
@@ -160,14 +160,19 @@ pub fn load_wallet(data_dir: &Path, id: &str, app: &Prefs) -> Option<Prefs> {
     (old != Prefs::default()).then_some(old)
 }
 
-/// The app's settings, from the common folder `common`, the same for both networks (FEAT-0037).
+/// The app's settings, from the common folder `common`, the same for both networks.
 /// With none there yet, the app's part of a network folder's file is taken there once — this
 /// network's (`network_dir`), else the other's (`other_dir`): a first start of this build on
-/// mainnet keeps what testnet had (review r1, Should 2). That file is left as it was, for an
+/// mainnet keeps what testnet had (review). That file is left as it was, for an
 /// older build. With neither, nothing is written: the common file comes with the first change.
 /// With `--data-dir` the common folder is the network's (`common == network_dir`): its file is
 /// read whole, as before.
-pub fn app_prefs(common: &Path, network_dir: &Path, other_dir: Option<&Path>) -> Prefs {
+pub fn app_prefs(
+    common: &Path,
+    network_dir: &Path,
+    other_dir: Option<&Path>,
+    migrate: bool,
+) -> Prefs {
     let file = path(common);
     if common == network_dir || file.exists() {
         return load(&file);
@@ -180,7 +185,7 @@ pub fn app_prefs(common: &Path, network_dir: &Path, other_dir: Option<&Path>) ->
         return Prefs::default();
     };
     let (app, _) = split(&load(&old));
-    if let Err(e) = save(&file, &app) {
+    if migrate && let Err(e) = save(&file, &app) {
         eprintln!("settings not moved to the common folder: {e}");
     }
     app
@@ -250,15 +255,15 @@ mod tests {
         };
         save(&path, &prefs).unwrap();
         assert_eq!(load(&path), prefs);
-        // FEAT-0040 (R-12): the fee rate is the wallet's, never the app's.
+        // (R-12): the fee rate is the wallet's, never the app's.
         let (app, wallet) = split(&prefs);
         assert_eq!((app.fee_rate, wallet.fee_rate), (None, Some(2_000)));
-        // BUG-286, BUG-298: «Not now» is the wallet's, by identity.
+        // «Not now» is the wallet's, by identity.
         assert!(app.keys_not_now.is_empty());
         assert_eq!(wallet.keys_not_now, prefs.keys_not_now);
     }
 
-    /// BUG-286 r1 Should 1: «Not now» covers what was missing then; something new missing
+    /// «Not now» covers what was missing then; something new missing
     /// (the sign-in key after the decryption one) is not covered. Mutant: any entry covers.
     #[test]
     fn not_now_covers_only_what_was_missing_then() {
@@ -334,7 +339,7 @@ mod tests {
         assert_eq!(wallet.toggles, [("new-address".to_owned(), true)].into());
         assert!(wallet.theme.is_none() && wallet.lang.is_none() && wallet.unit.is_none());
         assert_eq!(wallet.phrase_checked, Some(1_793_404_800));
-        // FEAT-0041 R-13: the empty wallet's banner closed is the wallet's.
+        // R-13: the empty wallet's banner closed is the wallet's.
         let (app, wallet) = split(&Prefs {
             empty_hint_closed: Some(true),
             ..Prefs::default()
@@ -362,7 +367,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data);
     }
 
-    /// FEAT-0037 AC-T6д: the app's settings are in the common folder, the same for both networks.
+    /// AC-T6д: the app's settings are in the common folder, the same for both networks.
     /// The first run of this build takes the app's part of the network folder's old file there,
     /// and leaves that file as it was (an older build still reads it).
     #[test]
@@ -382,7 +387,13 @@ mod tests {
         };
         save(&path(&testnet), &old).unwrap();
         let before = std::fs::read(path(&testnet)).unwrap();
-        let app = app_prefs(&common, &testnet, Some(&mainnet));
+        let preview = app_prefs(&common, &testnet, Some(&mainnet), false);
+        assert_eq!(preview.lang.as_deref(), Some("en"));
+        assert!(
+            !path(&common).exists(),
+            "opening a snapshot must not migrate settings"
+        );
+        let app = app_prefs(&common, &testnet, Some(&mainnet), true);
         assert_eq!(
             (app.theme.as_deref(), app.lang.as_deref()),
             (Some("light"), Some("en"))
@@ -404,21 +415,21 @@ mod tests {
         };
         save(&path(&mainnet), &dark).unwrap();
         assert_eq!(
-            app_prefs(&common, &mainnet, Some(&testnet))
+            app_prefs(&common, &mainnet, Some(&testnet), true)
                 .theme
                 .as_deref(),
             Some("light")
         );
         // With --data-dir the common folder is that folder: the file is the one it had.
         assert_eq!(
-            app_prefs(&testnet, &testnet, None).lock_after,
+            app_prefs(&testnet, &testnet, None, true).lock_after,
             Some(5),
             "read whole, as before"
         );
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// Review r1, Should 2: the first start of this build on mainnet, with the settings in the
+    /// The first start of this build on mainnet, with the settings in the
     /// testnet folder only, keeps them (the theme does not go back to the default); with no
     /// settings anywhere nothing is written.
     #[test]
@@ -434,7 +445,7 @@ mod tests {
             root.join("evolite-mainnet"),
         );
         assert_eq!(
-            app_prefs(&common, &mainnet, Some(&testnet)),
+            app_prefs(&common, &mainnet, Some(&testnet), true),
             Prefs::default()
         );
         assert!(!path(&common).exists(), "nothing found: nothing written");
@@ -444,7 +455,7 @@ mod tests {
         };
         save(&path(&testnet), &old).unwrap();
         assert_eq!(
-            app_prefs(&common, &mainnet, Some(&testnet))
+            app_prefs(&common, &mainnet, Some(&testnet), true)
                 .theme
                 .as_deref(),
             Some("light"),
@@ -453,7 +464,7 @@ mod tests {
         assert!(path(&common).exists(), "kept in the common folder");
         let _ = std::fs::remove_dir_all(&root);
     }
-    /// FEAT-0045 review r1, Must 1: a backup's settings fill only what is not set here — one
+    /// A backup's settings fill only what is not set here — one
     /// made here stays (a switch, the lock's time, the fee); in a wallet with none, the file's
     /// come; the trusted issuers are both sides', the phrase's check the later one; the app's
     /// own settings are not taken from a backup.

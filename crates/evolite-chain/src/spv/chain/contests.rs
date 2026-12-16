@@ -1,4 +1,4 @@
-//! Masternode votes on contested DPNS names (FEAT-0021, АРХ-1): whether a name's domain exists,
+//! Masternode votes on contested DPNS names (АРХ-1): whether a name's domain exists,
 //! a contest's proved vote state, and the fund a claim on it pays now. One proved query each; the
 //! vote state is read by the normalized label, as the network keys it.
 
@@ -14,9 +14,95 @@ use evolite_local::name_requests::{Contender, ContestSnapshot, Winner};
 
 use super::Chain;
 
+/// Keep complete contests independently; a missing tally in a full query is an incomplete read.
+fn append_complete_contest(
+    contests: &mut Vec<evolite_api::voting::Contest>,
+    normalized: String,
+    candidates: impl Iterator<Item = (String, Option<String>, Option<u32>)>,
+    locked: Option<u32>,
+    abstained: Option<u32>,
+) -> bool {
+    let (Some(locked), Some(abstained)) = (locked, abstained) else {
+        return false;
+    };
+    let contenders: Option<Vec<_>> = candidates
+        .map(|(identity, label, tally)| {
+            Some(evolite_api::voting::Contender {
+                identity,
+                label: label?,
+                votes: tally?,
+            })
+        })
+        .collect();
+    let Some(contenders) = contenders else {
+        return false;
+    };
+    contests.push(evolite_api::voting::Contest {
+        normalized,
+        contenders,
+        locked,
+        abstained,
+    });
+    true
+}
+
 impl Chain {
+    /// Read all listed contests with proved documents. A failed contest leaves its peers visible.
+    pub async fn voting_contests(
+        &self,
+    ) -> Result<(Vec<evolite_api::voting::Contest>, bool), String> {
+        self.ready()?;
+        let sdk = self.sdk().await?;
+        let labels = sdk
+            .get_contested_dpns_normalized_usernames(None, None)
+            .await
+            .map_err(|e| e.to_string())?;
+        let contract = load_system_data_contract(SystemDataContract::DPNS, sdk.version())
+            .map_err(|e| e.to_string())?;
+        let domain = contract
+            .document_type_cloned_for_name("domain")
+            .map_err(|e| e.to_string())?;
+        let mut contests = Vec::new();
+        let mut partial = false;
+        for normalized in labels {
+            let state = match sdk.get_contested_dpns_vote_state(&normalized, None).await {
+                Ok(state) => state,
+                Err(_) => {
+                    partial = true;
+                    continue;
+                }
+            };
+            if state.winner.is_some() {
+                continue;
+            }
+            let Ok(documents) = state.to_contenders(&domain, sdk.version()) else {
+                partial = true;
+                continue;
+            };
+            let candidates = state.contenders.iter().map(|(id, summary)| {
+                let label = documents
+                    .get(id)
+                    .and_then(|entry| entry.document().as_ref())
+                    .and_then(|doc| doc.properties().get("label"))
+                    .and_then(|label| label.as_text())
+                    .map(str::to_owned);
+                (id.to_string(Encoding::Base58), label, summary.vote_tally())
+            });
+            if !append_complete_contest(
+                &mut contests,
+                normalized,
+                candidates,
+                state.lock_vote_tally,
+                state.abstain_vote_tally,
+            ) {
+                partial = true;
+            }
+        }
+        Ok((contests, partial))
+    }
+
     /// Whether a domain with this label exists (proved). For a contested label «no domain» is not
-    /// «free»: the name may be in a vote or blocked (R-1), which [`Self::contest`] tells.
+    /// «free»: the name may be in a vote or blocked, which [`Self::contest`] tells.
     pub async fn name_awarded(&self, label: &str) -> Result<bool, String> {
         Ok(!self.name_available(label).await?)
     }
@@ -31,10 +117,7 @@ impl Chain {
         self.ready()?;
         let sdk = self.sdk().await?;
         let normalized = evolite_common::dpns::normalized(&label.to_lowercase());
-        let state = sdk
-            .get_contested_dpns_vote_state(&normalized, None)
-            .await
-            .map_err(|e| e.to_string())?;
+        let state = self.contest_contenders(&sdk, &normalized).await?;
         let contract = Arc::new(
             load_system_data_contract(SystemDataContract::DPNS, sdk.version())
                 .map_err(|e| e.to_string())?,
@@ -49,11 +132,25 @@ impl Chain {
         );
         Ok((snapshot, fund.div_ceil(1000) as evolite_api::Duffs))
     }
+
+    async fn contest_contenders(
+        &self,
+        sdk: &dash_sdk::Sdk,
+        label: &str,
+    ) -> Result<Contenders, String> {
+        #[cfg(feature = "credit-demo")]
+        if self.demo.is_some() {
+            return Ok(Contenders::default());
+        }
+        sdk.get_contested_dpns_vote_state(label, None)
+            .await
+            .map_err(|e| e.to_string())
+    }
 }
 
 impl Chain {
-    /// Reads `identity`'s names from Platform into the store again: after a vote it won
-    /// (FEAT-0021 AC-T7), the domain Platform awarded it.
+    /// Reads `identity`'s names from Platform into the store again: after a vote it won, the domain
+    /// Platform awarded it.
     pub async fn sync_names(
         &self,
         wallet: &platform_wallet::PlatformWallet,
@@ -112,7 +209,7 @@ fn snapshot_of(
     }
 }
 
-/// The identity-verify contract by network (FEAT-0021 АРХ-6, AC-T13): where DashPay keeps the
+/// The identity-verify contract by network: where DashPay keeps the
 /// link «where my identity is confirmed» of a name's claim (`identityVerify` documents).
 pub fn identity_verify_contract_id(network: evolite_api::Network) -> &'static str {
     match network {
@@ -122,7 +219,7 @@ pub fn identity_verify_contract_id(network: evolite_api::Network) -> &'static st
 }
 
 impl Chain {
-    /// The identity-verify contract of this network, proved (AC-T13); `None` when the network has
+    /// The identity-verify contract of this network, proved; `None` when the network has
     /// none: the link is then not offered, and the claim works without it.
     pub async fn identity_verify_contract(
         &self,
@@ -142,7 +239,7 @@ impl Chain {
     }
 }
 
-/// The `identityVerify` document's three fields (FEAT-0021 АРХ-6, AC-T10), as the network's
+/// The `identityVerify` document's three fields, as the network's
 /// schema has them: the label in DPNS's normal form (lower case, o → 0, i and l → 1), the domain
 /// `dash`, the link.
 pub fn identity_verify_json(label: &str, url: &str) -> String {
@@ -154,8 +251,17 @@ pub fn identity_verify_json(label: &str, url: &str) -> String {
     .to_string()
 }
 
+/// Prefer the newest document and the smallest document id when timestamps are equal.
+fn link_order(
+    updated_at: Option<u64>,
+    created_at: Option<u64>,
+    id: dpp::prelude::Identifier,
+) -> (Option<u64>, std::cmp::Reverse<dpp::prelude::Identifier>) {
+    (updated_at.or(created_at), std::cmp::Reverse(id))
+}
+
 impl Chain {
-    /// FEAT-0045: the link «where my identity is confirmed» `owner` has on `label`, as Platform
+    /// The link «where my identity is confirmed» `owner` has on `label`, as Platform
     /// keeps it — its URL, or `None` when there is no such document. Reads only: a link restored
     /// from a backup as «not written» is checked with it before a retry is offered.
     pub async fn read_identity_link(
@@ -163,13 +269,25 @@ impl Chain {
         owner: &dpp::prelude::Identifier,
         label: &str,
     ) -> Result<Option<String>, String> {
+        Ok(match self.contender_link(owner, label).await? {
+            evolite_api::ContenderLink::Some(url) => Some(url),
+            _ => None,
+        })
+    }
+
+    pub async fn contender_link(
+        &self,
+        owner: &dpp::prelude::Identifier,
+        label: &str,
+    ) -> Result<evolite_api::ContenderLink, String> {
         use dash_sdk::drive::query::{WhereClause, WhereOperator};
         use dash_sdk::platform::{DocumentQuery, FetchMany};
         use dpp::document::{Document, DocumentV0Getters};
         use dpp::platform_value::Value;
+        use evolite_api::ContenderLink;
 
         let Some(contract) = self.identity_verify_contract().await? else {
-            return Ok(None);
+            return Ok(ContenderLink::NoContract);
         };
         let sdk = self.sdk().await?;
         let normalized = evolite_common::dpns::normalized(&label.to_lowercase());
@@ -190,20 +308,22 @@ impl Chain {
                 operator: WhereOperator::Equal,
                 value: Value::Text(normalized),
             })
-            .with_limit(1);
+            .with_limit(10);
         Ok(Document::fetch_many(&sdk, query)
             .await
             .map_err(|e| e.to_string())?
             .into_values()
             .flatten()
-            .next()
+            .max_by_key(|d| link_order(d.updated_at(), d.created_at(), d.id()))
             .map(|d| {
                 d.properties()
                     .get("url")
                     .and_then(|v| v.as_text())
                     .unwrap_or_default() // default-ok: an optional url field: none is empty
                     .to_owned()
-            }))
+            })
+            .filter(|url| !url.is_empty())
+            .map_or(ContenderLink::None, ContenderLink::Some))
     }
 
     /// Writes, replaces or (`url: None`) deletes the link «where my identity is confirmed» of the
@@ -232,9 +352,9 @@ impl Chain {
             .await?
             .ok_or(tr!("This network has no contract for identity links"))?;
         // Signed as the identity whose claim was checked, even if "Act as" moved on since
-        // (FEAT-0021 r2 Should 3, as BUG-13).
+        // (as every write).
         let (identity, signer) = Self::signing(wallet, keys, as_identity).await?;
-        // PV15 decision 1: the HIGH key found here signs, and only it ([`OneKey`]).
+        // The HIGH key found here signs, and only it ([`OneKey`]).
         let key = identity
             .public_keys()
             .values()
@@ -317,7 +437,53 @@ impl Chain {
 mod tests {
     use super::*;
 
-    /// AC-T10: the document's fields as the schema has them; «Alice», «al1ce» and «AL1CE» are one
+    #[test]
+    fn incomplete_voting_tallies_skip_only_the_affected_contest() {
+        let mut contests = Vec::new();
+        for (index, (choice, lock, abstain)) in [
+            (Some(0), Some(0), Some(0)),
+            (None, Some(0), Some(0)),
+            (Some(0), None, Some(0)),
+            (Some(0), Some(0), None),
+            (Some(2), Some(3), Some(4)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let candidates =
+                std::iter::once(("owner".to_owned(), Some("Alice".to_owned()), choice));
+            let complete = append_complete_contest(
+                &mut contests,
+                index.to_string(),
+                candidates,
+                lock,
+                abstain,
+            );
+            assert_eq!(complete, index == 0 || index == 4);
+        }
+        assert_eq!(contests.len(), 2);
+        let counts =
+            |c: &evolite_api::voting::Contest| (c.contenders[0].votes, c.locked, c.abstained);
+        assert_eq!(counts(&contests[0]), (0, 0, 0));
+        assert_eq!(counts(&contests[1]), (2, 3, 4));
+    }
+
+    #[test]
+    fn contender_link_uses_latest_time_then_smallest_id() {
+        let id = |byte| dpp::prelude::Identifier::new([byte; 32]);
+        let documents = [
+            (None, Some(4), id(1)),
+            (Some(5), Some(1), id(3)),
+            (None, Some(5), id(2)),
+        ];
+        let newest = documents
+            .into_iter()
+            .max_by_key(|(u, c, id)| link_order(*u, *c, *id));
+        assert_eq!(newest.unwrap().2, id(2));
+        assert!(link_order(None, None, id(1)) > link_order(None, None, id(2)));
+    }
+
+    /// The document's fields as the schema has them; «Alice», «al1ce» and «AL1CE» are one
     /// label to DPNS, and so one link document.
     #[test]
     fn an_identity_link_names_the_label_as_dpns_does() {

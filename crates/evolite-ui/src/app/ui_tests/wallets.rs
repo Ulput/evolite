@@ -1,5 +1,5 @@
-//! Branch C: another wallet deleted in place (BUG-44), the screens of one wallet not shown in
-//! another (BUG-45), "Switching…" while the core answers (BUG-39 №15).
+//! Branch C: another wallet deleted in place, the screens of one wallet not shown in
+//! another, "Switching…" while the core answers (№15).
 
 use super::*;
 use crate::app::WalletBusy;
@@ -20,7 +20,7 @@ fn open_wallet(kit: &Kit) -> Option<String> {
 }
 
 /// Clicks a field, so that it takes the typing, and types `text` into it.
-fn type_into(kit: &mut Kit, role: Role, nth_from_end: usize, text: &str) {
+fn type_into_nth_last(kit: &mut Kit, role: Role, nth_from_end: usize, text: &str) {
     kit.query_all_by_role(role)
         .collect::<Vec<_>>()
         .into_iter()
@@ -39,7 +39,7 @@ fn type_into(kit: &mut Kit, role: Role, nth_from_end: usize, text: &str) {
     kit.run_steps(2);
 }
 
-/// BUG-44 (R-28): Settings → Wallets → "…" of a wallet that is not open → "Delete from this
+/// (R-28): Settings → Wallets → "…" of a wallet that is not open → "Delete from this
 /// computer" opens the deletion right there, by that wallet's password; the open wallet stays
 /// open and unlocked, and the other one leaves the list.
 #[test]
@@ -68,13 +68,13 @@ fn another_wallet_is_deleted_in_place_and_the_open_one_stays() {
         "Main stays open"
     );
 
-    type_into(&mut kit, Role::PasswordInput, 0, "savings-password");
-    type_into(&mut kit, Role::TextInput, 0, "delete");
-    // On its box (its words tick it too since BUG-40: `focus::the_words_of_a_checkbox_tick_it`).
+    type_into_nth_last(&mut kit, Role::PasswordInput, 0, "savings-password");
+    type_into_nth_last(&mut kit, Role::TextInput, 0, "delete");
+    // On its box (its words tick it too since: `focus::the_words_of_a_checkbox_tick_it`).
     let rect = kit
         .get_by_role_and_label(Role::CheckBox, "The phrase is written down and checked")
         .rect();
-    click_at(&mut kit, egui::pos2(rect.left() + 10.0, rect.center().y));
+    click_at_frame_by_frame(&mut kit, egui::pos2(rect.left() + 10.0, rect.center().y));
     let words: Vec<String> = kit
         .query_all_by_role(Role::TextInput)
         .map(|n| format!("{:?}", n.accesskit_node().value()))
@@ -109,7 +109,7 @@ fn another_wallet_is_deleted_in_place_and_the_open_one_stays() {
     assert_eq!(kit.state().screen, Screen::Settings);
 }
 
-/// BUG-44: the other wallet's deletion is answered as "delete-other": a wrong password stays
+/// The other wallet's deletion is answered as "delete-other": a wrong password stays
 /// in its dialog, and the open wallet's forms do not take it for their own deletion.
 #[test]
 fn a_wrong_password_for_another_wallet_keeps_its_dialog() {
@@ -136,7 +136,7 @@ fn a_wrong_password_for_another_wallet_keeps_its_dialog() {
     assert_eq!(kit.state().screen, Screen::Settings);
 }
 
-/// BUG-45: Main's "Credits added" and its saved CSV are not shown once Savings is open.
+/// Main's "Credits added" and its saved CSV are not shown once Savings is open.
 #[test]
 fn another_wallet_opens_without_the_first_ones_banners() {
     let (_turn, mut kit) = demo_app("overview", "en");
@@ -171,7 +171,7 @@ fn another_wallet_opens_without_the_first_ones_banners() {
     assert!(kit.state().identity.top_up_result.is_none());
 }
 
-/// BUG-39 №15: "Add wallet" shows "Switching…" from the click until the app has the core's
+/// №15: "Add wallet" shows "Switching…" from the click until the app has the core's
 /// answer, and not for good.
 #[test]
 fn switching_shows_from_add_wallet_until_the_answer() {
@@ -206,7 +206,7 @@ fn switching_shows_from_add_wallet_until_the_answer() {
     assert!(!has_text(&kit, "Switching…"));
 }
 
-/// BUG-39 №15: "‹ Back to “Main”" shows "Switching…" in its place from the click on, until
+/// №15: "‹ Back to “Main”" shows "Switching…" in its place from the click on, until
 /// the core has stopped adding.
 #[test]
 fn switching_shows_from_back_to_until_the_core_is_back() {
@@ -239,7 +239,7 @@ fn switching_shows_from_back_to_until_the_core_is_back() {
 }
 
 /// A click of the pointer at `pos`, as a person makes it.
-fn click_at(kit: &mut Kit, pos: egui::Pos2) {
+fn click_at_frame_by_frame(kit: &mut Kit, pos: egui::Pos2) {
     kit.event(egui::Event::PointerMoved(pos));
     kit.run_steps(1);
     for pressed in [true, false] {
@@ -254,7 +254,7 @@ fn click_at(kit: &mut Kit, pos: egui::Pos2) {
     kit.run_steps(1);
 }
 
-/// FEAT-0009 AC-T9 (AC-A7): a lock takes History's filters and search with it. The demo core
+/// AC-T9 (AC-A7): a lock takes History's filters and search with it. The demo core
 /// does not lock, so the snapshot the app shows is locked here, as a lock's snapshot arrives;
 /// a snapshot from the core may come first, so it is tried for a few frames.
 #[test]
@@ -288,7 +288,7 @@ fn a_lock_starts_history_from_all() {
     assert!(kit.state().history.query.is_empty());
 }
 
-/// FEAT-0009 AC-T9 (AC-A7): History's filters and search are this wallet's; another wallet
+/// AC-T9 (AC-A7): History's filters and search are this wallet's; another wallet
 /// starts from «All». The filters narrow the demo history, and the line says how far.
 #[test]
 fn another_wallet_starts_history_from_all() {
@@ -322,7 +322,7 @@ fn another_wallet_starts_history_from_all() {
     assert!(kit.state().history.query.is_empty());
 }
 
-/// BUG-214 (the review's scenario 10): a wallet switch while a pool move, a new identity and a
+/// (The review's scenario 10): a wallet switch while a pool move, a new identity and a
 /// Platform address top-up wait for their answers — Main's answers, coming late, are shown in
 /// none of Savings' windows, and every one of them is ready again.
 #[test]
@@ -381,7 +381,7 @@ fn a_wallet_switch_mid_spend_shows_none_of_the_first_ones_answers() {
     assert_eq!(app.fund_address.running(), None, "no top-up running");
 }
 
-/// BUG-326: identity A topped up, «Credits added» over its card; «Work as» B — the banner was
+/// Identity A topped up, «Credits added» over its card; «Work as» B — the banner was
 /// A's and goes, not shown over B's card as if B were topped up.
 #[test]
 fn another_identity_is_shown_without_the_last_ones_top_up() {
@@ -422,7 +422,7 @@ fn another_identity_is_shown_without_the_last_ones_top_up() {
     assert!(!has_words(&kit, "Credits added"), "no banner over B's card");
 }
 
-/// BUG-326 r1 (Should): «Edit profile», «Add a name» and «Top up» opened for A, then B shown —
+/// (Should): «Edit profile», «Add a name» and «Top up» opened for A, then B shown —
 /// an identity made in the background is chosen when it is done, whatever is open. The forms
 /// were A's and go: over B's card their «Save» would write from B.
 #[test]
@@ -467,7 +467,7 @@ fn another_identity_is_shown_without_the_last_ones_forms() {
     assert!(id.top_up.is_none(), "A's top-up form");
 }
 
-/// BUG-326 r2 (the architect's Must): the switch in the background is the creation's — A's
+/// (The architect's Must): the switch in the background is the creation's — A's
 /// forms open, «Create» answers (the banner waits for the new one), the snapshot chooses B. The
 /// forms were A's and go; only forms opened while the banner waits are the new one's.
 #[test]
@@ -513,4 +513,34 @@ fn a_made_identity_chosen_closes_the_last_ones_forms() {
     assert!(id.created.is_some(), "the creation's banner");
     assert!(id.editing.is_none(), "A's profile form");
     assert!(id.adding_name.is_none(), "A's name form");
+}
+
+/// Another wallet closes the message window with both its tabs — the address it signed with was
+/// the last wallet's; another identity leaves it open.
+#[test]
+fn another_wallet_closes_the_message_window_another_identity_does_not() {
+    use crate::screen_state::{ScreenState, Why};
+    use crate::screens::message::Tab;
+    let (_turn, mut kit) = demo_app("receive", "en");
+    wait_for(&mut kit, "Main open", |kit| {
+        open_wallet(kit).as_deref() == Some("a1b2c3d4")
+    });
+    let message = &mut kit.state_mut().message;
+    message.open(Tab::Sign, "yAddress");
+    message.type_in(Tab::Sign, (None, Some("hello"), Some("main-wallet-26")));
+    message.type_in(Tab::Check, (Some("yOther"), Some("hi"), Some("sig")));
+    message.forget(Why::IdentitySwitch);
+    assert!(
+        kit.state().message.is_open(),
+        "another identity: still open"
+    );
+    kit.state_mut().core.send(Command::SwitchWallet {
+        id: SAVINGS.into(),
+        password: Some(Password::new("savings-password".into())),
+    });
+    wait_for(&mut kit, "Savings open", |kit| {
+        open_wallet(kit).as_deref() == Some(SAVINGS)
+    });
+    kit.run_steps(2);
+    assert!(!kit.state().message.is_open(), "another wallet: closed");
 }

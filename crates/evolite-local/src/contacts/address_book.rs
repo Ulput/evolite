@@ -17,7 +17,7 @@ pub const LABEL_MAX: usize = 40;
 pub struct AddressBook {
     /// Read once, then kept up to date with what is written. A file that does not read is set
     /// aside (`address-book.json.unreadable-<unix>`) before the next save could write over it:
-    /// the names in it are not lost silently (BUG-212, in place of the `.bak` before).
+    /// the names in it are not lost silently (in place of the `.bak` before).
     store: Store<Entries<Entry>>,
 }
 
@@ -33,7 +33,7 @@ impl AddressBook {
         self.store.read(|e| e.known.clone())
     }
 
-    /// Whether the file read or was set aside (BUG-212).
+    /// Whether the file read or was set aside.
     pub fn state(&self) -> State {
         self.store.state()
     }
@@ -66,7 +66,7 @@ impl AddressBook {
         })
     }
 
-    /// FEAT-0045 R-9: a backup's entries merged in by address, a name here kept; written
+    /// A backup's entries merged in by address, a name here kept; written
     /// once, only when one was added. How many were added.
     pub fn merge(&self, from: &[Entry]) -> Result<usize, String> {
         self.store
@@ -178,7 +178,7 @@ mod tests {
             .collect()
     }
 
-    /// BUG-212: a damaged book is set aside with what it held (in place of the `.bak` before)
+    /// A damaged book is set aside with what it held (in place of the `.bak` before)
     /// and a change is refused until «Start over».
     #[test]
     fn a_damaged_book_is_set_aside_and_not_written_over() {

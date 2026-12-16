@@ -1,4 +1,4 @@
-//! FEAT-0040…0046, FEAT-0050: the shared «Mode» (Simple / Advanced) in Settings › Advanced, on the
+//! …0046,: The shared «Mode» (Simple / Advanced) in Settings › Advanced, on the
 //! demo core: off for a new user; turned on and off with no password and no restart; the core is
 //! told, and told again when it has the switch otherwise (after the lock, which turns it off there).
 
@@ -11,7 +11,7 @@ fn core_has(kit: &Kit, on: bool) -> bool {
         .is_some_and(|s| s.advanced_features == on)
 }
 
-/// AC-A-X1, X2; FEAT-0050 UC-2, A2: «Mode» — Simple for a new user; Advanced and back again
+/// AC-A-X1, X2; UC-2, A2: «Mode» — Simple for a new user; Advanced and back again
 /// at once, with no password, the core told each time.
 #[test]
 fn the_mode_switches_with_no_password() {
@@ -47,7 +47,7 @@ fn the_core_is_told_again_when_it_has_it_off() {
     wait_for(&mut kit, "said again", |kit| core_has(kit, true));
 }
 
-/// BUG-252: while the wallet is locked the app says nothing — the core keeps it off; at the unlock
+/// While the wallet is locked the app says nothing — the core keeps it off; at the unlock
 /// it is said once and the core has it on. (The demo has no lock: the locked snapshot is drawn.)
 #[test]
 fn a_locked_wallet_is_told_nothing_and_the_unlock_tells_it() {

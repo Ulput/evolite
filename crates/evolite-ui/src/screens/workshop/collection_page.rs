@@ -1,13 +1,13 @@
-//! W4 «Collection» (FEAT-0038 UC-4): the collection's name, its kind and id, «About the
+//! W4 «Collection» (UC-4): the collection's name, its kind and id, «About the
 //! collection» and «New model», and its models as tiles on the grid of the Collection
-//! (BUG-188: 164 wide, 12 apart, the picture 148): name, «issued {m} of {n}», «you have {k}».
+//! (: 164 wide, 12 apart, the picture 148): name, «issued {m} of {n}», «you have {k}».
 //! The numbers are the core's proved counts ([`WorkshopAsk::Counts`]), «—» until they come.
 
 use super::*;
-use crate::components::{Part, dialog_with_footer, kv_row_fit};
+use crate::components::{Dialog, Part, kv_row_fit, muted_txt};
 use evolite_api::workshop::{Count, Model};
 
-/// The tile's width and gap, and the picture's side (BUG-188).
+/// The tile's width and gap, and the picture's side.
 const TILE: f32 = 164.0;
 const GAP: f32 = 12.0;
 const PICTURE: f32 = 148.0;
@@ -41,7 +41,7 @@ pub(super) fn page(
             }
             None => tr!("Reading your collections…").into(),
         };
-        ui.label(txt(&words, 13.0, Weight::Regular, p.muted));
+        ui.label(muted_txt(&p, &words, 13.0));
         if state.collections.is_some()
             && button(ui, a, tr!("Refresh"), ButtonKind::Secondary, None).clicked()
         {
@@ -72,32 +72,33 @@ pub(super) fn page(
         return;
     }
     let who = super::super::tokens::shown_name(cx.wallet());
-    // BUG-258: the tags and «id · by» go on to the next line at the medium window.
+    // The tags and «id · by» go on to the next line at the medium window.
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         for tag in kind_tags(&c) {
             tag_chip(ui, &p, tag);
         }
         ui.label(txt("NFT evolite v1", 11.0, Weight::Medium, p.accent));
-        ui.label(txt(
+        ui.label(muted_txt(
+            &p,
             &format!(
                 tr!("id {id} · by {name}"),
                 id = crate::text::whole(&c.contract),
                 name = crate::i18n::own(&who)
             ),
             12.0,
-            Weight::Regular,
-            p.muted,
         ));
     });
     if c.models.is_empty() {
         ui.add_space(8.0);
-        ui.label(txt(
-            tr!("No models yet. A model is a picture with its name and supply; its copies are issued from it."),
-            13.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        crate::components::empty_line(
+            ui,
+            a,
+            tr!(
+                "No models yet. A model is a picture with its name and supply; its copies are issued from it."
+            ),
+            None,
+        );
     } else {
         // Each model's numbers, asked once per visit.
         for m in &c.models {
@@ -189,7 +190,7 @@ fn model_tile(
         );
     } else {
         let mut send = |c: Command| cx.send(c);
-        // BUG-282: the identity's own collection's model.
+        // The identity's own collection's model.
         art.paint(ui, &p, &m.art, picture, crate::art::Consent::Own, &mut send);
     }
     let issued = counts
@@ -230,7 +231,7 @@ fn model_tile(
         );
         y += size + 6.0;
     }
-    // BUG-270: the person's own words, never translated.
+    // The person's own words, never translated.
     crate::components::named(
         &resp,
         egui::WidgetType::Button,
@@ -243,14 +244,13 @@ fn model_tile(
 
 /// «About the collection»: what it is, its id, its rules. Whether it closed.
 fn about_window(ui: &mut Ui, a: &mut Assets, c: &Collection, name: &str) -> bool {
-    dialog_with_footer(
-        ui,
-        a,
+    let shell = Dialog::titled(
         "workshop-about-collection",
         "nft",
         tr!("About the collection"),
         480.0,
-        |ui, a, part| {
+    );
+    shell.show(ui, a, |ui, a, part| {
             let p = a.p;
             if part == Part::Footer {
                 let mut close = false;
@@ -293,6 +293,5 @@ fn about_window(ui: &mut Ui, a: &mut Assets, c: &Collection, name: &str) -> bool
                 None,
             );
             false
-        },
-    )
+        })
 }

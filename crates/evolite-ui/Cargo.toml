@@ -15,12 +15,7 @@ path = "src/main.rs"
 name = "evolite-renderer"
 path = "src/renderer.rs"
 
-# The Windows installer and uninstaller (docs/installer.md).
-[[bin]]
-name = "evolite-setup"
-path = "src/setup/main.rs"
-
-# SEC-10: AppKit wants its windows made on the main thread, which libtest does not give.
+# AppKit wants its windows made on the main thread, which libtest does not give.
 [[test]]
 name = "macos_capture"
 harness = false
@@ -36,7 +31,7 @@ pool = ["real", "evolite-core/pool"]
 # Tools for screenshots and checks, off in the release: `--screen`, `--open`, `--screenshot`,
 # `--window`, `--demo`, `EVOLITE_SHOT_PASSWORD`, the Figma presets and the demo core beside
 # the real one. `cargo run --features dev-tools -- --screen overview`.
-dev-tools = ["evolite-core/demo", "evolite-core/dev-stops", "dep:tracing", "dep:tracing-subscriber"]
+dev-tools = ["evolite-core/demo", "evolite-ui-kit/dev-tools", "evolite-core/dev-stops", "dep:tracing", "dep:tracing-subscriber"]
 
 [dependencies]
 # dev-tools only: dash-spv's peer lines (bans among them) in `logs/spv-network.log` for QA
@@ -46,6 +41,7 @@ tracing-subscriber = { version = "0.3.23", optional = true, default-features = f
 evolite-api = { path = "../evolite-api" }
 evolite-core = { path = "../evolite-core", default-features = false }
 evolite-render = { path = "../evolite-render" }
+evolite-ui-kit = { path = "../evolite-ui-kit" }
 # Same line as Dash Evo Tool (0.36), whose API is known to work with dash-spv. `accesskit`:
 # screen readers (Narrator, NVDA, VoiceOver, Orca) see the buttons and fields. `wgpu`: Direct3D 12,
 # Vulkan, Metal or OpenGL, whichever the system has, and the system's software renderer (WARP on
@@ -56,19 +52,18 @@ egui = "0.36"
 egui_extras = { version = "0.36", features = ["svg"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# PNG for the app icon and NFT art; JPEG and BMP for a QR picture from a file or a drop (FEAT-0006).
+# PNG for the app icon and NFT art; JPEG and BMP for a QR picture from a file or a drop.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
-# QR codes from a picture (FEAT-0006): pure Rust, fed our own grey picture, so without `image`.
+# QR codes from a picture: pure Rust, fed our own grey picture, so without `image`.
 rqrr = { version = "0.11", default-features = false }
 # The "Choose a picture…" dialog: IFileOpenDialog on Windows, NSOpenPanel on macOS; the portal on Linux.
 rfd = { version = "0.17", default-features = false }
 qrcode = { version = "0.14", default-features = false }
-# `image-data`: a QR picture from the clipboard (FEAT-0006); `wayland-data-control`: the same on Wayland.
+# `image-data`: a QR picture from the clipboard; `wayland-data-control`: the same on Wayland.
 arboard = { version = "3", default-features = false, features = ["image-data", "wayland-data-control"] }
 sha2 = { version = "0.10", default-features = false }
 chrono = "0.4.45"
 zeroize = "1"
-unicode-bidi = "0.3"
 # The window's handle from eframe (already in the tree through winit): the phrase kept out of
 # captures (Windows, macOS), the kind of session it is shown in (Linux), a dialog's parent.
 raw-window-handle = "0.6"
@@ -76,38 +71,34 @@ raw-window-handle = "0.6"
 [target.'cfg(windows)'.dependencies]
 # "Show animations in Windows": whether NFT animations play when set to follow the system;
 # the system language; system notifications (Shell_NotifyIconW); the phrase kept out of screen
-# captures (SetWindowDisplayAffinity); a new data folder's own access list. The installer: disks,
-# the «Installed apps» entry, the console of `--pack`, a hung evolite's process, the message box
-# of a start that failed.
+# captures (SetWindowDisplayAffinity); a new data folder's own access list; the message box of a
+# start that failed. (The installer is its own crate since 2026-12-02: crates/evolite-setup.)
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_ErrorReporting", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
-# The installer: shortcuts (IShellLinkW), the folder picker and the user's known folders.
-windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The file dialog through the desktop portal (no GTK, so no system library to install).
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# SEC-10: the window's sharing type while the phrase or a key is shown (the same objc2-app-kit
+# The window's sharing type while the phrase or a key is shown (the same objc2-app-kit
 # as rfd's, already in the tree).
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow"] }
 
-[target.'cfg(unix)'.dependencies]
-# The installer on Linux and macOS: free space of the mounted disks (statvfs, getmntinfo).
-libc = "0.2"
-
 [dev-dependencies]
+# The kit's test hooks: one language per test thread, the clipboard and input scope muted, the
+# marks the app's tests read. Only for tests: a release build never has them.
+evolite-ui-kit = { path = "../evolite-ui-kit", features = ["test-hooks"] }
 # `examples/app_icon.rs`: the app icon's PNG and ICO from its SVG (the same resvg as the renderer).
 resvg = { version = "0.45", default-features = false }
 # Headless UI tests: the app or a widget runs frame by frame with simulated clicks and keys, its
 # widgets found through AccessKit (docs/architecture/kittest.md). No image snapshots: neither the
 # `snapshot` nor the `wgpu` feature.
 egui_kittest = { version = "0.36.2", default-features = false, features = ["eframe"] }
-# SEC-8: egui's memory as eframe writes it to `app.ron` (the same ron as eframe's, already locked).
+# egui's memory as eframe writes it to `app.ron` (the same ron as eframe's, already locked).
 ron = "0.12"
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-# SEC-10: `tests/macos_capture.rs` makes a window of its own (all already in the tree).
+# `tests/macos_capture.rs` makes a window of its own (all already in the tree).
 objc2 = "0.6.5"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSGeometry", "objc2-core-foundation"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSGraphics", "NSResponder", "NSView", "NSWindow"] }

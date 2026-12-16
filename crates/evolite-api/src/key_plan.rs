@@ -1,4 +1,4 @@
-//! FEAT-0020: what one change of an identity's keys does, worked out before the password (АРХ-4,
+//! What one change of an identity's keys does, worked out before the password (АРХ-4,
 //! АРХ-5, R-2, R-3, AC-T2, AC-T3). Pure: the core plans from the identity it just read, the
 //! interface from the snapshot to offer only what can be done; both by the same rules.
 
@@ -14,8 +14,8 @@ pub const MAX_ADD: usize = 6;
 /// At most this many keys disabled in one IdentityUpdate.
 pub const MAX_DISABLE: usize = 10;
 
-/// A key the person asks for: the designer's ready purposes (K5), and the main key's
-/// replacement (K4). Each new key comes from this wallet's phrase (R-1).
+/// A key the person asks for: the designer's ready purposes, and the main key's
+/// replacement. Each new key comes from this wallet's phrase.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyRequest {
     /// AUTHENTICATION CRITICAL: sending and managing tokens.
@@ -26,12 +26,12 @@ pub enum KeyRequest {
     Transfers,
     /// A new AUTHENTICATION MASTER, the acting one disabled in the same update.
     ReplaceMaster,
-    /// BUG-286: one DECRYPTION MEDIUM bound to DashPay's contact requests, for an identity that
+    /// One DECRYPTION MEDIUM bound to DashPay's contact requests, for an identity that
     /// has none (one made by another wallet): other wallets (Dash Desktop Wallet) send contact
     /// requests only to a DECRYPTION key, and see no contacts without it. The ENCRYPTION key
     /// stays, so the identity's ECDH root does not change.
     DashPayDecryption,
-    /// BUG-298: AUTHENTICATION HIGH, unbound: signing in to apps (App Connect), NFTs, and what
+    /// AUTHENTICATION HIGH, unbound: signing in to apps (App Connect), NFTs, and what
     /// other wallets take as «ready for DashPay».
     SignIn,
 }
@@ -55,7 +55,7 @@ impl KeyRequest {
     }
 }
 
-/// What a new key without a contract binding costs, roughly (BUG-183): testnet charged 17 428
+/// What a new key without a contract binding costs, roughly: testnet charged 17 428
 /// and 17 810 duffs for one (2026-11-15), and a third on top, rounded up.
 pub const KEY_ADD_UNBOUND: crate::Duffs = 24_000;
 /// A new key bound to a contract: DashPay's pair cost 59 125 for its two keys (with the old pair
@@ -70,7 +70,7 @@ pub fn fee(add: &[KeyRequest], fees: &crate::Fees) -> crate::Duffs {
     fee_of_keys(bound, all - bound, fees)
 }
 
-/// The fee of an update adding `bound` keys bound to a contract and `unbound` others (BUG-183):
+/// The fee of an update adding `bound` keys bound to a contract and `unbound` others:
 /// App Connect's keys are bound to the app's contract. Only disabling: `Fees::add_key`.
 pub fn fee_of_keys(bound: usize, unbound: usize, fees: &crate::Fees) -> crate::Duffs {
     if bound + unbound == 0 {
@@ -115,7 +115,7 @@ pub enum KeyRefusal {
     TooManyDisabled,
     /// No such key, or it is disabled already.
     NoSuchKey(u32),
-    /// The main key is only replaced, one for one (R-2).
+    /// The main key is only replaced, one for one.
     MasterOnlyReplaced,
     /// The acting main key is another wallet's: only that wallet changes the keys.
     MasterNotThisWallets,
@@ -154,7 +154,7 @@ fn pickable(k: &IdentityKey) -> bool {
         && k.kind == crate::KeyKind::Ecdsa
 }
 
-/// AC-T19: the keys DashPay takes, by platform-wallet's rule (575d961,
+/// The keys DashPay takes, by platform-wallet's rule (575d961,
 /// `contact_requests.rs`), whatever their bounds and owner — the first ENCRYPTION key by
 /// number (this identity's ECDH root), and the one others encrypt to: the first DECRYPTION,
 /// else the first ENCRYPTION.
@@ -181,7 +181,7 @@ pub fn dashpay_works(keys: &[IdentityKey]) -> bool {
     })
 }
 
-/// AC-T19: the acting encryption and decryption keys that are not this wallet's — an app's,
+/// The acting encryption and decryption keys that are not this wallet's — an app's,
 /// another wallet's. DashPay would take one of them before a new pair (that gets max+1), so
 /// «Enable DashPay» disables them in the same update, once the person agrees.
 pub fn foreign_encryption(keys: &[IdentityKey]) -> Vec<u32> {
@@ -202,15 +202,15 @@ pub fn has(keys: &[IdentityKey], request: KeyRequest) -> bool {
         KeyRequest::Transfers => active(keys).any(|k| k.purpose == KeyPurpose::Transfers),
         KeyRequest::DashPay => dashpay_works(keys),
         KeyRequest::ReplaceMaster => false,
-        // BUG-286: any acting DECRYPTION: the one others encrypt to.
+        // Any acting DECRYPTION: the one others encrypt to.
         KeyRequest::DashPayDecryption => keys.iter().any(|k| pickable(k) && k.decrypts),
         KeyRequest::SignIn => signs_in(keys, &[]),
     }
 }
 
-/// BUG-298: an acting AUTHENTICATION HIGH of this wallet, unbound, `leaving` aside (disabled in
+/// An acting AUTHENTICATION HIGH of this wallet, unbound, `leaving` aside (disabled in
 /// the same update). App Connect and NFTs sign with exactly HIGH and no bound key: the same rule
-/// as the chain's `SignInIdentity::can_sign_in` (r1 Should 3).
+/// as the chain's `SignInIdentity::can_sign_in`.
 fn signs_in(keys: &[IdentityKey], leaving: &[u32]) -> bool {
     active(keys).any(|k| {
         k.purpose == KeyPurpose::Documents
@@ -221,7 +221,7 @@ fn signs_in(keys: &[IdentityKey], leaving: &[u32]) -> bool {
     })
 }
 
-/// BUG-286, BUG-298: what the identity lacks to be ready for other wallets (Dash Desktop Wallet
+/// What the identity lacks to be ready for other wallets (Dash Desktop Wallet
 /// shows «Needs keys» otherwise): a sign-in key (AUTH HIGH) of this wallet, and a DECRYPTION
 /// key. One update adds them all («Add the missing keys»). Empty: ready.
 pub fn missing_for_other_wallets(keys: &[IdentityKey]) -> Vec<KeyRequest> {
@@ -231,7 +231,7 @@ pub fn missing_for_other_wallets(keys: &[IdentityKey]) -> Vec<KeyRequest> {
         .collect()
 }
 
-/// FEAT-0057 П2 (UC-2.2): what one update adds for DashPay to work here and for other wallets
+/// What one update adds for DashPay to work here and for other wallets
 /// to take the identity as ready — [`missing_for_other_wallets`], with DashPay's pair in place
 /// of the lone DECRYPTION when DashPay does not work here (K7: the pair brings a DECRYPTION
 /// key too; a DECRYPTION alone would leave it not working). Empty: nothing to add.
@@ -244,9 +244,9 @@ pub fn keys_to_add(keys: &[IdentityKey]) -> Vec<KeyRequest> {
     add
 }
 
-/// FEAT-0057 П1 (R-1.2): what `keys` let this wallet do, by the same rule as
+/// What `keys` let this wallet do, by the same rule as
 /// [`missing_for_other_wallets`] — `None` while whose a key is is not known (no second parse of
-/// the keys: «not known» is not «missing», BUG-243).
+/// the keys: «not known» is not «missing»).
 pub fn ready(keys: &[IdentityKey]) -> Option<crate::IdentityReady> {
     if keys.iter().any(|k| k.owner == KeyOwner::Unknown) {
         return None;
@@ -264,7 +264,7 @@ pub fn ready(keys: &[IdentityKey]) -> Option<crate::IdentityReady> {
     })
 }
 
-/// BUG-298: whether `plan` disables the last acting sign-in key of this wallet and adds none:
+/// Whether `plan` disables the last acting sign-in key of this wallet and adds none:
 /// said before the password, with «Replace with a new one» (not refused: the person decides).
 pub fn disables_last_sign_in(keys: &[IdentityKey], plan: &KeyPlan) -> bool {
     signs_in(keys, &[])
@@ -275,8 +275,8 @@ pub fn disables_last_sign_in(keys: &[IdentityKey], plan: &KeyPlan) -> bool {
             .any(|k| k.purpose == NewPurpose::Authentication && k.level == KeyLevel::High)
 }
 
-/// The keys of one update, numbered from max+1 over every key, the disabled ones too (AC-T3),
-/// or why it cannot be made (AC-T2).
+/// The keys of one update, numbered from max+1 over every key, the disabled ones too,
+/// or why it cannot be made.
 pub fn plan(
     keys: &[IdentityKey],
     add: &[KeyRequest],
@@ -335,8 +335,8 @@ pub fn plan(
                         off.push(k.id);
                     }
                 }
-                // AC-T19: another's encryption keys would be taken before the new pair; they go
-                // too, but only named in `disable` — the person agreed to it (R-4).
+                // Another's encryption keys would be taken before the new pair; they go
+                // too, but only named in `disable` — the person agreed to it.
                 if foreign_encryption(keys).iter().any(|id| !off.contains(id)) {
                     return Err(KeyRefusal::OtherEncryptionKeys);
                 }
@@ -429,7 +429,7 @@ mod tests {
         ]
     }
 
-    /// @ozzieq31's keys (BUG-286): made by another wallet, the phrase's all the same: MASTER,
+    /// @ozzieq31's keys: made by another wallet, the phrase's all the same: MASTER,
     /// HIGH, CRITICAL, TRANSFER and one ENCRYPTION bound to DashPay; no DECRYPTION.
     fn imported() -> Vec<IdentityKey> {
         let mut keys = evolite();
@@ -438,7 +438,7 @@ mod tests {
         keys
     }
 
-    /// BUG-286 (а): no DECRYPTION → one bound DECRYPTION, max+1, the ENCRYPTION kept; one there →
+    /// No DECRYPTION → one bound DECRYPTION, max+1, the ENCRYPTION kept; one there →
     /// «already has»; the root another wallet's → refused, as the pair.
     #[test]
     fn a_missing_decryption_key_is_one_bound_key() {
@@ -474,7 +474,7 @@ mod tests {
         );
     }
 
-    /// BUG-298: the sign-in key: added when none of this wallet acts; «already has» otherwise,
+    /// The sign-in key: added when none of this wallet acts; «already has» otherwise,
     /// unless the one there goes in the same update (the replacement).
     #[test]
     fn a_sign_in_key_is_added_or_replaces_the_last() {
@@ -506,7 +506,7 @@ mod tests {
         );
     }
 
-    /// BUG-298 r1 Should 3: a HIGH bound to a contract (an import may bring one) is no sign-in
+    /// A HIGH bound to a contract (an import may bring one) is no sign-in
     /// key, as App Connect's `can_sign_in` says: missing, and added. Mutant: no `bound_to`
     /// check → «already has».
     #[test]
@@ -521,7 +521,7 @@ mod tests {
         );
     }
 
-    /// FEAT-0057 П1 (R-1.2): the picker's state by the same rule as BUG-286/298 — evolite's own
+    /// The picker's state by the same rule as «ready for other wallets» — evolite's own
     /// six ready; an import without DECRYPTION needs DashPay; without the sign-in key needs it;
     /// another wallet's keys only — none ours; whose a key is not known — not known.
     #[test]
@@ -547,7 +547,7 @@ mod tests {
         assert_eq!(ready(&unknown), None, "not known is not missing");
     }
 
-    /// FEAT-0057 П2 (UC-2.2): what Contacts' «Add keys» adds in one update — nothing for
+    /// What Contacts' «Add keys» adds in one update — nothing for
     /// evolite's six; the lone DECRYPTION when DashPay works; DashPay's pair, not a DECRYPTION
     /// alone, when it does not (the sign-in key too when there is none); the plan takes it.
     #[test]
@@ -575,7 +575,7 @@ mod tests {
         );
     }
 
-    /// BUG-286, BUG-298: what other wallets need, in one update.
+    /// What other wallets need, in one update.
     #[test]
     fn what_other_wallets_need_is_added_in_one_update() {
         assert!(
@@ -602,7 +602,7 @@ mod tests {
         assert_eq!(bound, 1, "the HIGH unbound, the DECRYPTION bound");
     }
 
-    /// BUG-298: disabling the last sign-in key is said before the password; another one acting,
+    /// Disabling the last sign-in key is said before the password; another one acting,
     /// or a new one in the same update, is not.
     #[test]
     fn disabling_the_last_sign_in_key_is_said() {
@@ -628,7 +628,7 @@ mod tests {
         ));
     }
 
-    /// AC-T3: a new key is max+1 over every key, the disabled ones too.
+    /// A new key is max+1 over every key, the disabled ones too.
     #[test]
     fn a_new_key_takes_the_number_after_the_highest() {
         let mut keys = evolite();
@@ -703,7 +703,7 @@ mod tests {
         );
     }
 
-    /// K7: «Enable DashPay» on an identity without encryption keys adds the bound pair.
+    /// «Enable DashPay» on an identity without encryption keys adds the bound pair.
     #[test]
     fn dashpay_is_enabled_where_there_are_no_encryption_keys() {
         let mut ios = evolite();
@@ -719,7 +719,7 @@ mod tests {
         );
     }
 
-    /// AC-T2: what the identity has already, an unknown or disabled key, nothing asked, too
+    /// What the identity has already, an unknown or disabled key, nothing asked, too
     /// many keys — each refused.
     #[test]
     fn refused_before_the_password() {
@@ -749,11 +749,11 @@ mod tests {
         }
         let ids: Vec<u32> = (6..17).collect();
         assert_eq!(plan(&many, &[], &ids), Err(KeyRefusal::TooManyDisabled));
-        // An app's key may go alone (R-8).
+        // An app's key may go alone.
         assert_eq!(plan(&many, &[], &[6]).unwrap().disable, vec![6]);
     }
 
-    /// AC-T19: an unbound encryption key of another wallet is not DashPay's — it is disabled
+    /// An unbound encryption key of another wallet is not DashPay's — it is disabled
     /// alone; one bound to DashPay and this wallet's own are; the picks follow platform-wallet's
     /// rule by number, whoever's the keys are; with another's key first, «Enable DashPay»
     /// disables it in the same update only when it is named (the person agreed).

@@ -1,6 +1,6 @@
-//! FEAT-0045: the backup file — saved from the open wallet's records, restored into them. The
+//! The backup file — saved from the open wallet's records, restored into them. The
 //! file's key and fingerprint come from the seed at the unlock and go with the lock; nothing of
-//! the file — its path, its name, its counts — goes to the journal (R-14).
+//! the file — its path, its name, its counts — goes to the journal.
 
 use crate::real::*;
 use evolite_api::backup::{BackupError, Restored, Section};
@@ -21,7 +21,7 @@ impl Real {
             .ok_or(BackupError::Locked)
     }
 
-    /// What the file holds now (AC-T-B2): the notes with their deletions' marks, the address
+    /// What the file holds now: the notes with their deletions' marks, the address
     /// book, contacts' names, hidden requests, signed-in apps, and the interface's settings as
     /// given. Nothing of the vault, of operations not finished, or of what the network keeps.
     pub(in crate::real) fn backup_contents(
@@ -35,7 +35,7 @@ impl Real {
             .as_ref()
             .map(notes::Notes::records)
             .ok_or(BackupError::Locked)?;
-        // Tokens off (FEAT-0037): none chosen.
+        // Tokens off: none chosen.
         let tokens = self
             .tokens
             .file
@@ -88,9 +88,9 @@ impl Real {
         Ok(name)
     }
 
-    /// `Command::RestoreBackup`: the file read and opened whole before anything is written
-    /// (R-10); then each section merged into its own file, each written atomically. A section
-    /// that fails stops the rest: what was merged stays, and a repeat duplicates nothing (R-9).
+    /// `Command::RestoreBackup`: the file read and opened whole before anything is written; then
+    /// each section merged into its own file, each written atomically. A section that fails stops
+    /// the rest: what was merged stays, and a repeat duplicates nothing.
     pub(in crate::real) async fn restore_backup(
         &self,
         path: PathBuf,
@@ -110,7 +110,7 @@ impl Real {
             done: done.clone(),
             failed,
         };
-        // The notes off the loop's thread: up to 6 MB to encrypt and write (AC-T9 of FEAT-0003).
+        // The notes off the loop's thread: up to 6 MB to encrypt and write.
         let notes = self.notes.clone();
         let from = contents.notes;
         let merged = tokio::task::spawn_blocking(move || {
@@ -168,7 +168,7 @@ impl Real {
                 .merge_backup(&contents.tokens, &contents.hidden_tokens)
                 .map_err(|_| partial(&done, Section::Tokens))?;
         }
-        // FEAT-0054 r1: the collections added by id and the issuers shown, added to what is here.
+        // The collections added by id and the issuers shown, added to what is here.
         if let Some(nft) = &contents.nft {
             let union = |store: &evolite_local::json_file::Store<Vec<String>>, from: &[String]| {
                 store.update(|all| {

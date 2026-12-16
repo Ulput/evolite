@@ -1,8 +1,9 @@
-//! BUG-60, BUG-61: what the sync says while it runs — a number only for a stage the core can
+//! What the sync says while it runs — a number only for a stage the core can
 //! count, and a name for the step after the masternode lists.
 
 use super::{
-    Kit, demo_app, draw_edited, has_text, has_words, settle, show_edited, tab_to, wait_for,
+    Kit, demo_app, draw_edited, has_text, has_words, settled_preset, show_edited, tab_to, wait_for,
+    wait_for_frame,
 };
 use crate::screens::sidebar::RailMark;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -10,9 +11,9 @@ use evolite_api::SyncStage;
 
 /// Puts the sync at `stage`, `progress` into what the app shows, draws, and checks `seen` on that
 /// same frame — again while it does not hold. The staged first sync of the demo core sends a
-/// snapshot every 250 ms tick; under load every frame is longer than a tick (BUG-120): see
+/// snapshot every 250 ms tick; under load every frame is longer than a tick: see
 /// [`show_edited`].
-fn shows(
+fn shows_stage(
     kit: &mut Kit,
     stage: SyncStage,
     progress: Option<f32>,
@@ -51,7 +52,7 @@ fn stopped(kit: &mut Kit, what: &str, seen: impl Fn(&Kit) -> bool) {
 }
 
 /// What the sync card in the sidebar says to a screen reader (a label: its words are its value): all of it, as painted.
-fn card(kit: &Kit) -> String {
+fn sync_card(kit: &Kit) -> String {
     kit.query_all_by(|n| {
         n.value()
             .is_some_and(|l| l.ends_with("Core nodes") || l.ends_with(" Core"))
@@ -61,7 +62,7 @@ fn card(kit: &Kit) -> String {
     .unwrap_or_else(|| panic!("no sync card"))
 }
 
-/// BUG-60: a stage the core counts says how far it is; one it cannot count (the masternode
+/// A stage the core counts says how far it is; one it cannot count (the masternode
 /// lists move only when they are done) says no number — not «0 %», not «100 %».
 #[test]
 fn the_sync_card_gives_a_percent_only_for_what_is_counted() {
@@ -84,27 +85,27 @@ fn the_sync_card_gives_a_percent_only_for_what_is_counted() {
             "Looking for network nodes · 3 Core nodes",
         ),
     ] {
-        shows(&mut kit, stage, progress, said, |k| card(k) == said);
+        shows_stage(&mut kit, stage, progress, said, |k| sync_card(k) == said);
     }
 }
 
-/// BUG-61: after the lists come, the card names the step — the quorums are checked — in the
+/// After the lists come, the card names the step — the quorums are checked — in the
 /// interface language, with no «100 %» standing.
 #[test]
 fn after_the_masternode_lists_the_card_names_the_quorum_check() {
     let (_turn, mut kit) = demo_app("overview", "ru");
     full_menu(&mut kit);
-    shows(
+    shows_stage(
         &mut kit,
         SyncStage::Quorums,
         None,
         "the quorum check",
-        |k| card(k).starts_with("Проверка кворумов мастернод · "),
+        |k| sync_card(k).starts_with("Проверка кворумов мастернод · "),
     );
-    assert!(!card(&kit).contains('%'), "{}", card(&kit));
+    assert!(!sync_card(&kit).contains('%'), "{}", sync_card(&kit));
 }
 
-/// BUG-60 on the first sync (onboarding O6): the same — no number and no bar standing for a
+/// On the first sync (onboarding O6): the same — no number and no bar standing for a
 /// stage with nothing to count, the number for one that has it. The demo core moves this sync
 /// on its own, so each check is made on the frame that shows what the test put in.
 #[test]
@@ -117,7 +118,7 @@ fn the_first_sync_gives_a_percent_only_for_what_is_counted() {
         })
         .any(|_| true)
     };
-    shows(
+    shows_stage(
         &mut kit,
         SyncStage::Quorums,
         None,
@@ -125,7 +126,7 @@ fn the_first_sync_gives_a_percent_only_for_what_is_counted() {
         |k| has_text(k, "Checking masternode quorums"),
     );
     assert!(!percent_on_quorums(&kit), "no percent on the quorum check");
-    shows(
+    shows_stage(
         &mut kit,
         SyncStage::Filters,
         Some(0.25),
@@ -135,7 +136,7 @@ fn the_first_sync_gives_a_percent_only_for_what_is_counted() {
 }
 
 /// A window wide enough for the full menu: the card with its words (the rail has the mark
-/// alone, BUG-75).
+/// alone).
 fn full_menu(kit: &mut Kit) {
     kit.set_size(egui::vec2(1280.0, 800.0));
     kit.run_steps(2);
@@ -159,7 +160,7 @@ fn rail_status(kit: &Kit) -> String {
         .unwrap_or_else(|| panic!("no sync status in the rail"))
 }
 
-/// BUG-75 AC-D1, AC-D2, AC-D5: in the rail (1024 wide) the block moves while sync goes and asks
+/// AC-D1, AC-D2, AC-D5: in the rail (1024 wide) the block moves while sync goes and asks
 /// for frames; the reader hears «stage · percent · …»; once done the full logo, still,
 /// with no more frames.
 #[test]
@@ -179,7 +180,7 @@ fn the_rail_mark_moves_while_it_syncs_and_stands_full_when_done() {
             )
         )
     };
-    shows(
+    shows_stage(
         &mut kit,
         SyncStage::Filters,
         Some(0.64),
@@ -189,7 +190,7 @@ fn the_rail_mark_moves_while_it_syncs_and_stands_full_when_done() {
     assert_eq!(rail_status(&kit), "Block filters · 64 % · 3 Core nodes");
     // A frame of the harness is 0.25 s of the app's time.
     let before = rail_mark(&kit).0;
-    shows(
+    shows_stage(
         &mut kit,
         SyncStage::Filters,
         Some(0.64),
@@ -197,7 +198,7 @@ fn the_rail_mark_moves_while_it_syncs_and_stands_full_when_done() {
         |k| moving(k) && rail_mark(k).0 != before,
     );
     // Done: the block goes home in 400 ms, then the full logo and no frames.
-    shows(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
+    shows_stage(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
     assert!(
         matches!(rail_mark(&kit), (RailMark::Block { dim: false, .. }, true)),
         "on its way home first: {:?}",
@@ -207,20 +208,20 @@ fn the_rail_mark_moves_while_it_syncs_and_stands_full_when_done() {
     while rail_mark(&kit) != (RailMark::Done, false) {
         frames += 1;
         assert!(frames <= 3, "not done in 400 ms: {:?}", rail_mark(&kit));
-        shows(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
+        shows_stage(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
     }
     // Still from now on: no more frames asked for.
-    shows(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
+    shows_stage(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
     assert_eq!(rail_mark(&kit), (RailMark::Done, false));
     assert!(
-        // FEAT-0051 R-7: the block's number is the advanced user's; «Synced» either way.
+        // R-7: the block's number is the advanced user's; «Synced» either way.
         rail_status(&kit).starts_with("Synced"),
         "{}",
         rail_status(&kit)
     );
 }
 
-/// BUG-75 AC-D4: the system's animations off — nothing moves and no frames are asked for: «e»
+/// AC-D4: the system's animations off — nothing moves and no frames are asked for: «e»
 /// at 55 % and the block by the stage's percent; at the end the full logo at once.
 #[test]
 fn with_the_systems_animations_off_the_rail_mark_stands_still() {
@@ -235,19 +236,19 @@ fn with_the_systems_animations_off_the_rail_mark_stands_still() {
         },
         false,
     );
-    shows(
+    shows_stage(
         &mut kit,
         SyncStage::Filters,
         Some(0.64),
         "still at 60 %",
         |k| rail_mark(k) == still,
     );
-    shows(&mut kit, SyncStage::Done, Some(1.0), "done at once", |k| {
+    shows_stage(&mut kit, SyncStage::Done, Some(1.0), "done at once", |k| {
         rail_mark(k) == (RailMark::Done, false)
     });
 }
 
-/// BUG-75 AC-D3: a stop — the danger block halfway, still; the reader hears why.
+/// AC-D3: a stop — the danger block halfway, still; the reader hears why.
 #[test]
 fn a_stopped_sync_shows_in_the_rail() {
     let (_turn, mut kit) = demo_app("overview", "en");
@@ -265,24 +266,24 @@ fn a_stopped_sync_shows_in_the_rail() {
     );
 }
 
-/// BUG-75 AC-D6: the full menu keeps its card with its words. BUG-137 AC-D1: its mark moves as
+/// AC-D6: the full menu keeps its card with its words. AC-D1: its mark moves as
 /// the rail's does (it stood still before).
 #[test]
 fn the_full_menu_keeps_its_sync_card() {
     let (_turn, mut kit) = demo_app("overview", "en");
     system_motion(&mut kit, true);
     full_menu(&mut kit);
-    shows(&mut kit, SyncStage::Filters, Some(0.25), "the card", |k| {
-        card(k) == "Block filters · 25 % · 3 Core nodes"
+    shows_stage(&mut kit, SyncStage::Filters, Some(0.25), "the card", |k| {
+        sync_card(k) == "Block filters · 25 % · 3 Core nodes"
     });
-    shows(
+    shows_stage(
         &mut kit,
         SyncStage::Filters,
         Some(0.25),
         "the mark moving",
         moving,
     );
-    // BUG-155 AC-A4: the wide card is a status, as the rail's (BUG-137 AC-D7 for both).
+    // AC-A4: the wide card is a status, as the rail's (AC-D7 for both).
     assert_eq!(
         kit.query_all_by_role(egui::accesskit::Role::Status).count(),
         1,
@@ -290,7 +291,7 @@ fn the_full_menu_keeps_its_sync_card() {
     );
 }
 
-/// BUG-75 AC-D5: the rail's mark is a Tab stop, and the keyboard's focus shows its words as
+/// AC-D5: the rail's mark is a Tab stop, and the keyboard's focus shows its words as
 /// the pointer does.
 #[test]
 fn the_keyboard_on_the_rail_mark_shows_its_words() {
@@ -317,13 +318,13 @@ fn the_sidebar_asks_for_frames(kit: &Kit) -> bool {
         .any(|c| c.file.ends_with("sidebar.rs"))
 }
 
-/// BUG-75 r1 should 1: the frames themselves, not only the flag — while the block moves the
+/// The frames themselves, not only the flag — while the block moves the
 /// sidebar asks egui for them; once done, home and quiet, it asks for none.
 #[test]
 fn once_done_the_rail_mark_asks_for_no_frames() {
     let (_turn, mut kit) = demo_app("overview", "en");
     system_motion(&mut kit, true);
-    shows(
+    shows_stage(
         &mut kit,
         SyncStage::Filters,
         Some(0.64),
@@ -332,17 +333,17 @@ fn once_done_the_rail_mark_asks_for_no_frames() {
     );
     // Done: 400 ms home, and the status quiet after its second (a frame of the harness is
     // 0.25 s of the app's time).
-    shows(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
+    shows_stage(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
     let mut frames = 0;
     while rail_mark(&kit) != (RailMark::Done, false)
         || rail_live(&kit) != Some(egui::accesskit::Live::Off)
     {
         frames += 1;
         assert!(frames <= 8, "not home and quiet: {:?}", rail_mark(&kit));
-        shows(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
+        shows_stage(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
     }
     for _ in 0..3 {
-        shows(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
+        shows_stage(&mut kit, SyncStage::Done, Some(1.0), "done", |_| true);
         assert!(
             !the_sidebar_asks_for_frames(&kit),
             "frames asked for once done: {:?}",
@@ -351,7 +352,7 @@ fn once_done_the_rail_mark_asks_for_no_frames() {
     }
 }
 
-/// BUG-75 r1 should 2: the status is polite for a second after a new stage, the end and a stop,
+/// The status is polite for a second after a new stage, the end and a stop,
 /// and off after it — the percent moving on is not announced.
 #[test]
 fn the_rail_status_is_polite_for_a_second_after_a_change() {
@@ -362,7 +363,7 @@ fn the_rail_status_is_polite_for_a_second_after_a_change() {
     // Quiet after a second (a frame of the harness is 0.25 s), the percent moving meanwhile.
     let goes_quiet = |kit: &mut Kit, stage: SyncStage, what: &str| {
         for (i, progress) in [0.30, 0.35, 0.40, 0.45, 0.50, 0.55].into_iter().enumerate() {
-            shows(kit, stage, Some(progress), what, |_| true);
+            shows_stage(kit, stage, Some(progress), what, |_| true);
             if rail_live(kit) == Some(Live::Off) {
                 assert!(i >= 2, "{what}: quiet before its second: frame {i}");
                 return;
@@ -370,7 +371,7 @@ fn the_rail_status_is_polite_for_a_second_after_a_change() {
         }
         panic!("{what}: still polite after a second: {:?}", rail_live(kit));
     };
-    shows(
+    shows_stage(
         &mut kit,
         SyncStage::Filters,
         Some(0.25),
@@ -378,7 +379,7 @@ fn the_rail_status_is_polite_for_a_second_after_a_change() {
         |k| polite(k) && rail_status(k).starts_with("Block filters"),
     );
     goes_quiet(&mut kit, SyncStage::Filters, "the stage");
-    shows(
+    shows_stage(
         &mut kit,
         SyncStage::Done,
         Some(1.0),
@@ -405,7 +406,7 @@ fn the_rail_status_is_polite_for_a_second_after_a_change() {
     assert!(frames >= 2, "the stop: quiet before its second");
 }
 
-/// BUG-94: a folder the wallet's database refuses is said in full, in the interface's language,
+/// A folder the wallet's database refuses is said in full, in the interface's language,
 /// and no resync is offered: it would not help.
 #[test]
 fn a_refused_folder_is_said_in_words() {
@@ -465,9 +466,9 @@ fn moving(kit: &Kit) -> bool {
     )
 }
 
-/// BUG-137 AC-D2, AC-T6: Core synced, Platform work of 1 s moves the mark and asks for frames,
+/// AC-D2, AC-T6: Core synced, Platform work of 1 s moves the mark and asks for frames,
 /// in every size: the wide menu, the rail, the low rail without the top logo, the wide low one.
-/// The wide card says «Platform» and what goes (BUG-155 r1: the designer).
+/// The wide card says «Platform» and what goes (: the designer).
 #[test]
 fn platform_work_moves_the_mark_in_every_size() {
     use evolite_api::PlatformWork::{Identities, Tokens};
@@ -504,7 +505,7 @@ fn platform_work_moves_the_mark_in_every_size() {
     }
 }
 
-/// BUG-137 AC-D3, AC-T6: Platform work of 0.3 s does not move the mark nor ask for frames.
+/// AC-D3, AC-T6: Platform work of 0.3 s does not move the mark nor ask for frames.
 #[test]
 fn a_short_platform_work_does_not_move_the_mark() {
     let (_turn, mut kit) = demo_app("overview", "en");
@@ -519,7 +520,7 @@ fn a_short_platform_work_does_not_move_the_mark() {
     }
 }
 
-/// BUG-137 AC-D5, AC-T6: the system's animations off — Platform work asks for no frame; the
+/// AC-D5, AC-T6: the system's animations off — Platform work asks for no frame; the
 /// mark is dim, the block at the bar's start.
 #[test]
 fn with_animations_off_platform_work_leaves_the_mark_dim_and_still() {
@@ -542,7 +543,7 @@ fn with_animations_off_platform_work_leaves_the_mark_dim_and_still() {
     );
 }
 
-/// BUG-137 AC-D7, AC-T7: the reader hears «Sync · Platform» when Platform's turn comes, and a
+/// AC-D7, AC-T7: the reader hears «Sync · Platform» when Platform's turn comes, and a
 /// second Platform work does not change what it hears.
 #[test]
 fn the_reader_hears_platform_once_not_each_work() {
@@ -564,7 +565,7 @@ fn card_now(kit: &Kit) -> crate::screens::sidebar::CardShown {
     crate::screens::sidebar::card_shown(&kit.ctx).expect("the sync card")
 }
 
-/// BUG-155 AC-A7, AC-D2: «syncing → Platform → stopped → synced»: the card, the mark and the
+/// AC-A7, AC-D2: «syncing → Platform → stopped → synced»: the card, the mark and the
 /// words' places stay; only the words and the bar change. In every size of the menu.
 #[test]
 fn nothing_on_the_sync_card_moves_between_its_states() {
@@ -579,7 +580,7 @@ fn nothing_on_the_sync_card_moves_between_its_states() {
         system_motion(&mut kit, false);
         kit.set_size(size);
         kit.run_steps(2);
-        shows(&mut kit, SyncStage::Filters, Some(0.4), "syncing", |k| {
+        shows_stage(&mut kit, SyncStage::Filters, Some(0.4), "syncing", |k| {
             card_now(k).bar == Bar::Part(0.4)
         });
         let syncing = card_now(&kit);
@@ -623,7 +624,7 @@ fn nothing_on_the_sync_card_moves_between_its_states() {
     }
 }
 
-/// BUG-155 AC-A2: a stage's short name fits the card's 156 px whole, never cut, in all 15
+/// AC-A2: a stage's short name fits the card's 156 px whole, never cut, in all 15
 /// languages (13 SemiBold); «Stopped» too.
 #[test]
 fn every_short_stage_name_fits_the_card_in_every_language() {
@@ -664,7 +665,7 @@ fn every_short_stage_name_fits_the_card_in_every_language() {
     assert!(too_long.is_empty(), "wider than 156: {too_long:?}");
 }
 
-/// BUG-155 AC-A2, AC-D1: the longest stop's reason, in de, uk and ar: no letter of the card's
+/// AC-A2, AC-D1: the longest stop's reason, in de, uk and ar: no letter of the card's
 /// words goes past the card (cut with «…»).
 #[test]
 fn a_long_reason_stays_inside_the_card() {
@@ -696,7 +697,7 @@ fn a_long_reason_stays_inside_the_card() {
         }
         let mut texts = Vec::new();
         // The menu's shapes only, by their clip — no wider than the menu: in this test's
-        // right-to-left run the page's words can lie at the card's height and place (FEAT-0050's
+        // right-to-left run the page's words can lie at the card's height and place ('s
         // line of money moved History's down onto it), and they are not the card's.
         for c in
             kit.output().shapes.iter().filter(|c| {
@@ -719,13 +720,13 @@ fn a_long_reason_stays_inside_the_card() {
     }
 }
 
-/// BUG-155 AC-A3, AC-D7: the wide card is a Tab stop too, and the keyboard's focus shows its
+/// AC-A3, AC-D7: the wide card is a Tab stop too, and the keyboard's focus shows its
 /// whole words: the stage's full name with its percent.
 #[test]
 fn the_keyboard_on_the_wide_card_shows_its_whole_words() {
     let (_turn, mut kit) = demo_app("overview", "en");
     full_menu(&mut kit);
-    shows(&mut kit, SyncStage::Quorums, Some(0.45), "quorums", |k| {
+    shows_stage(&mut kit, SyncStage::Quorums, Some(0.45), "quorums", |k| {
         card_now(k).words.title == "Masternode quorums"
     });
     assert!(
@@ -740,7 +741,7 @@ fn the_keyboard_on_the_wide_card_shows_its_whole_words() {
     );
 }
 
-/// BUG-155 AC-A9: synced, the tooltip and the reader say when the tip came; the card does not.
+/// AC-A9: synced, the tooltip and the reader say when the tip came; the card does not.
 #[test]
 fn synced_says_when_the_tip_came_in_the_tooltip_only() {
     let (_turn, mut kit) = demo_app("overview", "en");
@@ -778,14 +779,14 @@ fn o6_card(kit: &Kit) -> egui::Rect {
         .rect()
 }
 
-/// BUG-163 AC-D1, AC-D5: on the first sync the 48 px mark moves while sync goes, as the menu's
-/// (BUG-137), and stands full once done; the card keeps its height in every state (the bar's
+/// AC-D1, AC-D5: on the first sync the 48 px mark moves while sync goes, as the menu's
+/// and stands full once done; the card keeps its height in every state (the bar's
 /// room stays when it goes).
 #[test]
 fn the_first_sync_s_mark_moves_while_it_syncs_and_stands_when_done() {
     let (_turn, mut kit) = demo_app("sync", "en");
     system_motion(&mut kit, true);
-    shows(&mut kit, SyncStage::Filters, Some(0.4), "syncing", moving);
+    shows_stage(&mut kit, SyncStage::Filters, Some(0.4), "syncing", moving);
     let (mark, _) = rail_mark(&kit);
     assert!(
         matches!(mark, RailMark::Block { dim: false, .. }),
@@ -812,7 +813,7 @@ fn the_first_sync_s_mark_moves_while_it_syncs_and_stands_when_done() {
         |k| rail_mark(k) == (RailMark::Done, false),
     );
     // The height and where it starts: its x may move a few pixels as the screen's width settles
-    // (batch 3: 5 px once in 3 runs), which is not what AC-D5 is about.
+    // (: 5 px once in 3 runs), which is not what AC-D5 is about.
     let done = o6_card(&kit);
     assert_eq!(
         (done.top(), done.height()),
@@ -821,29 +822,29 @@ fn the_first_sync_s_mark_moves_while_it_syncs_and_stands_when_done() {
     );
 }
 
-/// BUG-163 AC-D2: the system's animations off — the mark dim and still, no frames asked for.
+/// AC-D2: the system's animations off — the mark dim and still, no frames asked for.
 #[test]
 fn with_animations_off_the_first_sync_s_mark_stands_still() {
     let (_turn, mut kit) = demo_app("sync", "en");
     system_motion(&mut kit, false);
-    shows(&mut kit, SyncStage::Filters, Some(0.4), "syncing", |k| {
+    shows_stage(&mut kit, SyncStage::Filters, Some(0.4), "syncing", |k| {
         crate::screens::sidebar::rail_mark_shown(&k.ctx)
             .is_some_and(|(m, _)| matches!(m, RailMark::Block { dim: true, .. }))
     });
     assert!(!rail_mark(&kit).1, "no frames asked for");
 }
 
-/// BUG-163 AC-D6: «Open the wallet» in the middle of a cycle — the menu's mark goes on with the
+/// AC-D6: «Open the wallet» in the middle of a cycle — the menu's mark goes on with the
 /// same cycle: one clock for both.
 #[test]
 fn the_menu_s_mark_goes_on_with_the_first_sync_s_cycle() {
     let (_turn, mut kit) = demo_app("sync", "en");
     system_motion(&mut kit, true);
-    shows(&mut kit, SyncStage::Filters, Some(0.4), "syncing", moving);
+    shows_stage(&mut kit, SyncStage::Filters, Some(0.4), "syncing", moving);
     let started = crate::screens::sidebar::mark_cycle(&kit.ctx).expect("a cycle runs");
     super::button(&kit, "Open the wallet").click();
     for _ in 0..3 {
-        shows(&mut kit, SyncStage::Filters, Some(0.4), "the menu", |k| {
+        shows_stage(&mut kit, SyncStage::Filters, Some(0.4), "the menu", |k| {
             k.query_all_by_role(egui::accesskit::Role::Status)
                 .next()
                 .is_some()
@@ -878,7 +879,12 @@ fn status_words(kit: &Kit) -> String {
 fn no_new_blocks_is_said_in_place_of_synced() {
     let (_turn, mut kit) = demo_app("sync-stale-30", "ru");
     kit.set_size(egui::vec2(1280.0, 900.0));
-    settle(&mut kit);
+    wait_for_frame(&mut kit, "the stale chain snapshot", |k| {
+        k.state()
+            .snapshot
+            .as_ref()
+            .is_some_and(|s| s.sync.stale_minutes.is_some())
+    });
     wait_for(&mut kit, "34 minutes", |k| {
         status_words(k).contains("Новых блоков нет уже 34 минуты.")
     });
@@ -891,7 +897,12 @@ fn no_new_blocks_is_said_in_place_of_synced() {
     drop(_turn);
     let (_turn, mut kit) = demo_app("sync-stale-60", "ru");
     kit.set_size(egui::vec2(1280.0, 900.0));
-    settle(&mut kit);
+    wait_for_frame(&mut kit, "the stale chain snapshot", |k| {
+        k.state()
+            .snapshot
+            .as_ref()
+            .is_some_and(|s| s.sync.stale_minutes.is_some())
+    });
     wait_for(&mut kit, "over 2 hours", |k| {
         status_words(k).contains("Новых блоков нет больше 2 часов.")
     });
@@ -905,8 +916,7 @@ fn no_new_blocks_is_said_in_place_of_synced() {
 #[test]
 fn a_core_payment_warns_after_an_hour_without_blocks() {
     let (_turn, mut kit) = demo_app("send-confirm", "en");
-    kit.set_size(egui::vec2(1280.0, 1000.0));
-    settle(&mut kit);
+    settled_preset(&mut kit, "send-confirm", egui::vec2(1280.0, 1000.0));
     wait_for(&mut kit, "the review", |k| k.state().send.confirming);
     assert!(!has_words(&kit, "No new blocks for over"));
     show_edited(

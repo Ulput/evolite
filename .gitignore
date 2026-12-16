@@ -1,6 +1,11 @@
 /target
 # Other build folders: target-linux (Docker), target-check (a second build for parallel checks).
 /target-*/
+# CodeGraph, the agents' code index, ignores any directory named vendor by default.
+# The patched rust-dashcore crates live in vendor/, so this negation keeps them in
+# the graph. Git behavior does not change: nothing else ignores vendor/, the files
+# stay tracked, and a negation only re-includes what an earlier rule excluded.
+!/vendor/
 # Test phrases and keys: never in git.
 .env*.local
 # Testnet accounts (recovery phrases, names, identity IDs) for manual and live tests.
@@ -9,6 +14,8 @@
 /docs/screenshots/
 # Claude Code: its working copies of this repository and its notes (skills).
 /.claude/
+# Internal project skills for Codex, same visibility as the Claude skills.
+/.agents/skills/
 # Internal working notes: tasks, test plans and results, reviews, audits.
 /docs/tasks/
 /docs/tasks.md

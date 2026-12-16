@@ -1,11 +1,11 @@
-//! Paying from the wallet's Platform addresses (FEAT-0015 stage 1): the recipient says what it
+//! Paying from the wallet's Platform addresses (stage 1): the recipient says what it
 //! is (UC-1) — a Platform address (a transfer, anyone's), a Core address of this wallet (a
 //! withdrawal, R-3), one of the wallet's identities by its `@name` (a top-up, R-1а). One payment
 //! from the addresses at a time (R-2): each input's nonce goes up with it.
 
 use crate::real::*;
 use evolite_api::address_plan::{AddressMove, AddressPlan, duffs_up, move_for, plan_to};
-use evolite_chain::chain::addresses::{AddressPaid, AddressPayee};
+use evolite_chain::chain::addresses::{AddressPaid, AddressPayee, inputs_sum, plan_inputs};
 
 /// Where a payment from the addresses goes, as read from what was typed.
 #[derive(Debug, PartialEq)]
@@ -64,13 +64,151 @@ fn refusal(why: evolite_api::address_plan::AddressRefusal) -> CoreError {
 }
 
 /// The credits on the addresses, in whole duffs: what the journal's price line says the core
-/// judged a payment by (BUG-141). Rounded down, as a balance that covers is said.
+/// judged a payment by. Rounded down, as a balance that covers is said.
 fn held_duffs(credits: &[u64]) -> Duffs {
     let total: u64 = credits.iter().sum();
     (total / evolite_api::address_plan::CREDITS_PER_DUFF) as Duffs
 }
 
+/// The journal's kind of line for a payment from the addresses to `to`.
+fn address_what(to: &AddressTo) -> journal::What {
+    match to {
+        AddressTo::Platform(to) => journal::What::AddressSent { to: to.clone() },
+        AddressTo::Core(to) => journal::What::AddressWithdrawal { to: to.clone() },
+        AddressTo::Name(label) => journal::What::AddressTopUp {
+            identity: format!("@{label}"),
+        },
+    }
+}
+
+/// Who receives a payment from the addresses of `wallet`: a Platform address, one of the
+/// wallet's own Core addresses, or one of its identities by name; anyone else's Core address or
+/// identity is refused before anything is signed.
+async fn address_payee(
+    chain: &Chain,
+    wallet: &platform_wallet::PlatformWallet,
+    to: &AddressTo,
+) -> Result<AddressPayee, CoreError> {
+    match to {
+        AddressTo::Platform(to) => Ok(AddressPayee::Platform(
+            PlatformAddress::from_bech32m_string(to).map_err(|_| CoreError::BadAddress)?,
+        )),
+        AddressTo::Core(to) => {
+            let address = payee(to)?
+                .require_network(crate::network::dash())
+                .map_err(|_| CoreError::BadAddress)?;
+            // Only to this wallet's own Core addresses (R-3, analyst-22).
+            if !chain.owns_core_address(wallet, &address).await {
+                return Err(CoreError::NotAvailable(
+                    tr!("From a Platform address to Core: only to this wallet's addresses").into(),
+                ));
+            }
+            Ok(AddressPayee::Core(address))
+        }
+        AddressTo::Name(label) => match chain.own_identity_named(wallet, label).await {
+            Some(id) => Ok(AddressPayee::Identity(id)),
+            // Not one of ours (R-1а): the designer's words are to come.
+            None => Err(CoreError::NotAvailable(
+                tr!("From a Platform address, only an identity of this wallet can be topped up")
+                    .into(),
+            )),
+        },
+    }
+}
+
+/// What a payment from the addresses by `plan` moves to its payee, in
+/// duffs.
+fn moved_of(plan: &AddressPlan) -> Duffs {
+    (plan.receives / evolite_api::address_plan::CREDITS_PER_DUFF) as Duffs
+}
+
+/// A payment from the addresses not known to have gone through, kept under the
+/// addresses' payer: its late answer writes its line, and a repeat waits its quiet.
+fn kept_unclear(
+    unclear: &sent::Unclear,
+    journal: &Arc<journal::Journal>,
+    (held, plan): (u64, &AddressPlan),
+    what: journal::What,
+    late: Option<tokio::task::JoinHandle<Result<AddressPaid, String>>>,
+) -> CoreError {
+    let pending = sent::Pending::new(
+        sent::ADDRESSES.to_owned(),
+        sent::Watch::Credits,
+        None,
+        Some(held),
+        None,
+    );
+    let (least, moved) = (plan.spent(), moved_of(plan));
+    unclear.not_known(
+        pending,
+        late,
+        journal.clone(),
+        move |paid: AddressPaid, _| async move {
+            journal::Entry {
+                at: now(),
+                what,
+                spent: duffs_up(paid.before.saturating_sub(paid.after).max(least)),
+                moved,
+                key: paid.document,
+                ..Default::default()
+            }
+        },
+    )
+}
+
+/// A payment from the addresses done: its History line — what left the addresses, the plan's
+/// fee when the read back did not move yet — and the note kept with it. The fee, in duffs.
+async fn paid_line(
+    journal: &Arc<journal::Journal>,
+    (notes, kept): (Arc<std::sync::Mutex<Option<notes::Notes>>>, Kept),
+    what: journal::What,
+    plan: &AddressPlan,
+    paid: AddressPaid,
+) -> Duffs {
+    let spent = duffs_up(paid.before.saturating_sub(paid.after).max(plan.spent()));
+    let moved = moved_of(plan);
+    let line = journal.add(journal::Entry {
+        at: now(),
+        what,
+        spent,
+        moved,
+        key: paid.document,
+        ..Default::default()
+    });
+    if let Some(line) = line.filter(|_| !kept.is_empty()) {
+        let key = format!("platform:{line:016x}");
+        keep_note(notes, move |n| kept.into_notes(n, &key)).await;
+    }
+    spent - moved
+}
+
 impl Real {
+    /// The addresses' turn for one payment, or why not: not on mainnet until proven live on
+    /// testnet (the network matrix); none while an earlier one not known to have gone
+    /// through may still land (: another now could pay twice); one at a time — a second
+    /// is refused, not queued (R-2, AC-T4). The flag is lowered when the turn is dropped, on
+    /// every way out of the task, a panic too (review).
+    fn addresses_turn(&self) -> Result<Busy, CoreError> {
+        if !evolite_api::features::on(
+            evolite_api::features::Feature::PlatformAddressPayments,
+            crate::network::current(),
+        ) {
+            return Err(CoreError::NotAvailable(
+                tr!("Payments from a Platform address are not available on mainnet yet").into(),
+            ));
+        }
+        if self.unclear.credits_on_their_way(sent::ADDRESSES) {
+            return Err(sent::payment_on_its_way());
+        }
+        if self.address_busy.swap(true, Ordering::SeqCst) {
+            return Err(CoreError::NotAvailable(
+                tr!("A payment from the Platform address is on its way: wait for its answer first")
+                    .into(),
+            ));
+        }
+        Ok(Busy(self.address_busy.clone()))
+    }
+
     /// `amount` duffs from the Platform addresses to `to`. Answered with [`Event::Sent`] for
     /// payment `payment`, once Platform has taken it.
     pub(in crate::real) fn send_from_addresses(
@@ -82,7 +220,7 @@ impl Real {
         kept: Kept,
     ) -> Result<(), CoreError> {
         let credits = positive_credits(amount)?;
-        // As typed: a transfer never pays from the address it pays to (BUG-141, QA pass 23).
+        // As typed: a transfer never pays from the address it pays to.
         let typed = to.trim().to_owned();
         let to = address_to(to)?;
         let kind = match &to {
@@ -104,38 +242,15 @@ impl Real {
             .as_ref()
             .and_then(|open| open.keys.clone())
             .ok_or(CoreError::NotAvailable(tr!("The keys are not open").into()))?;
-        // One at a time: a second one is refused, not queued (R-2, AC-T4).
-        // Not on mainnet until it has been proven live on testnet (review r1, Must 1): the
-        // network matrix (FEAT-0037).
-        if !evolite_api::features::on(
-            evolite_api::features::Feature::PlatformAddressPayments,
-            crate::network::current(),
-        ) {
-            return Err(CoreError::NotAvailable(
-                tr!("Payments from a Platform address are not available on mainnet yet").into(),
-            ));
-        }
-        if self.address_busy.swap(true, Ordering::SeqCst) {
-            return Err(CoreError::NotAvailable(
-                tr!("A payment from the Platform address is on its way: wait for its answer first")
-                    .into(),
-            ));
-        }
-        // Lowered on every way out of the task, a panic too (review r1, Should 1).
-        let busy = Busy(self.address_busy.clone());
+        let busy = self.addresses_turn()?;
+        let unclear = self.unclear.clone();
         let chain = self.chain.clone();
         let dirty = self.dirty.clone();
         let journal = self.journal.clone();
         let notes = self.notes.clone();
         let prices = self.prices.clone();
-        // In the history as "being sent" until the journal has its line (BUG-12).
-        let what = match &to {
-            AddressTo::Platform(to) => journal::What::AddressSent { to: to.clone() },
-            AddressTo::Core(to) => journal::What::AddressWithdrawal { to: to.clone() },
-            AddressTo::Name(label) => journal::What::AddressTopUp {
-                identity: format!("@{label}"),
-            },
-        };
+        // In the history as "being sent" until the journal has its line.
+        let what = address_what(&to);
         let sending = self.platform_sending.clone();
         let key = sending.lock().unwrap_or_else(|e| e.into_inner()).start(
             platform_sending::credits_line(&what),
@@ -145,36 +260,7 @@ impl Real {
         self.answer_later("task:send_from_addresses", async move {
             let result = async {
                 let wallet = loaded(&chain, &id).await?;
-                let payee = match &to {
-                    AddressTo::Platform(to) => AddressPayee::Platform(
-                        PlatformAddress::from_bech32m_string(to)
-                            .map_err(|_| CoreError::BadAddress)?,
-                    ),
-                    AddressTo::Core(to) => {
-                        let address = payee(to)?
-                            .require_network(crate::network::dash())
-                            .map_err(|_| CoreError::BadAddress)?;
-                        // Only to this wallet's own Core addresses (R-3, analyst-22).
-                        if !chain.owns_core_address(&wallet, &address).await {
-                            return Err(CoreError::NotAvailable(
-                                tr!("From a Platform address to Core: only to this wallet's addresses")
-                                    .into(),
-                            ));
-                        }
-                        AddressPayee::Core(address)
-                    }
-                    AddressTo::Name(label) => match chain.own_identity_named(&wallet, label).await
-                    {
-                        Some(id) => AddressPayee::Identity(id),
-                        // Not one of ours (R-1а): the designer's words are to come.
-                        None => {
-                            return Err(CoreError::NotAvailable(
-                                tr!("From a Platform address, only an identity of this wallet can be topped up")
-                                    .into(),
-                            ));
-                        }
-                    },
-                };
+                let payee = address_payee(&chain, &wallet, &to).await?;
                 // Balances proved now; the plan from them, as the form makes it.
                 let balances = chain
                     .address_balances_now(&wallet)
@@ -186,7 +272,7 @@ impl Real {
                     .map(|(a, _)| a.to_bech32m_string(crate::network::dash()))
                     .collect();
                 // The journal's price line says what the core judged by, beside what the form
-                // planned with (BUG-141): only the amount.
+                // planned with: only the amount.
                 prices.held(payment, held_duffs(&credits_now));
                 let plan = plan_to(kind, credits, false, &credits_now, &names_now, &typed)
                     .map_err(refusal)?;
@@ -196,30 +282,53 @@ impl Real {
                             .into(),
                     ));
                 }
+                // (Code review 2026-12-02 H1): by the one rule.
+                // An error after the send is not «failed»: the addresses read again, proved,
+                // lower by what the payee receives show it done; else not known — kept, its late
+                // answer writes its line, and a repeat waits its quiet. Only the plan's inputs
+                // are read, before and after: another spend from the wallet's other addresses
+                // must not show this one done.
+                let inputs = plan_inputs(&plan, &balances);
+                let held = inputs_sum(&inputs, &balances);
+                let send = {
+                    let (chain, wallet, keys) = (chain.clone(), wallet.clone(), keys.clone());
+                    let (plan, balances) = (plan.clone(), balances.clone());
+                    async move {
+                        chain
+                            .address_pay(&wallet, &keys, payee, &plan, &balances)
+                            .await
+                    }
+                };
+                let outcome = sent::run(
+                    send,
+                    sent::SEND_WAIT,
+                    |e: &String| sent::refused_before(e),
+                    || async { chain.inputs_credits_proved(&inputs).await.ok() },
+                    |now: &u64| sent::credits_down(Some(held), *now, plan.receives),
+                )
+                .await;
                 let AddressPaid {
                     before,
                     after,
                     document,
-                } = chain
-                    .address_pay(&wallet, &keys, payee, &plan, &balances)
-                    .await
-                    .map_err(dashpay_failure)?;
-                // What left the addresses; the plan's fee when the read back did not move yet.
-                let spent = duffs_up(before.saturating_sub(after).max(plan.spent()));
-                let moved = (plan.receives / evolite_api::address_plan::CREDITS_PER_DUFF) as Duffs;
-                let line = journal.add(journal::Entry {
-                    at: now(),
-                    what,
-                    spent,
-                    moved,
-                    key: document,
-                    ..Default::default()
-                });
-                if let Some(line) = line.filter(|_| !kept.is_empty()) {
-                    let key = format!("platform:{line:016x}");
-                    keep_note(notes, move |n| kept.into_notes(n, &key)).await;
-                }
-                Ok::<Duffs, CoreError>(spent - moved)
+                } = match outcome {
+                    sent::Outcome::Done(paid) => paid,
+                    sent::Outcome::Shown(after) => AddressPaid {
+                        before: held,
+                        after,
+                        document: None,
+                    },
+                    sent::Outcome::Refused(e) => return Err(dashpay_failure(e)),
+                    sent::Outcome::Unclear { late } => {
+                        return Err(kept_unclear(&unclear, &journal, (held, &plan), what, late));
+                    }
+                };
+                let paid = AddressPaid {
+                    before,
+                    after,
+                    document,
+                };
+                Ok::<Duffs, CoreError>(paid_line(&journal, (notes, kept), what, &plan, paid).await)
             }
             .await
             .map(|fee| SentPayment {
@@ -229,10 +338,12 @@ impl Real {
                 relayed: true,
             });
             drop(busy);
-            sending
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .answered(key, result.is_ok(), now());
+            // Not known is maybe taken — «being sent» stays until its line comes.
+            sending.lock().unwrap_or_else(|e| e.into_inner()).answered(
+                key,
+                matches!(result, Ok(_) | Err(CoreError::Unclear)),
+                now(),
+            );
             dirty.store(true, Ordering::Relaxed);
             Event::Sent {
                 id: payment,
@@ -277,7 +388,7 @@ mod tests {
         }
     }
 
-    /// Review r1, Should 1: the flag of a payment on its way is lowered on every way out of its
+    /// The flag of a payment on its way is lowered on every way out of its
     /// task, a panic too; otherwise every later payment from the addresses is refused.
     #[test]
     fn the_busy_flag_is_lowered_even_by_a_panic() {
@@ -313,14 +424,61 @@ mod tests {
 
 #[cfg(test)]
 mod held_tests {
-    use super::held_duffs;
+    use super::*;
 
-    /// BUG-141: the balance in the journal is whole duffs of all the addresses' credits,
+    /// The balance in the journal is whole duffs of all the addresses' credits,
     /// rounded down.
     #[test]
     fn the_held_balance_is_whole_duffs_of_all_the_addresses() {
         assert_eq!(held_duffs(&[]), 0);
         assert_eq!(held_duffs(&[2_875_110_000]), 2_875_110);
         assert_eq!(held_duffs(&[1_999, 1_000]), 2);
+    }
+
+    /// A payment from the addresses is judged by its inputs alone. Its send failed and its
+    /// input holds what it held, while another address of the wallet went down by more than
+    /// the amount (another spend of the wallet): not shown done. Its input down by what the
+    /// payee receives: done. Credits come in on the input meanwhile: not shown. Mutant: the sum
+    /// of all the addresses again — red.
+    #[test]
+    fn a_payment_from_the_addresses_is_judged_by_its_inputs_alone() {
+        let (input, other) = (
+            PlatformAddress::P2pkh([1; 20]),
+            PlatformAddress::P2pkh([2; 20]),
+        );
+        let before = vec![(input, 5_000), (other, 9_000)];
+        let plan = AddressPlan {
+            inputs: vec![(0, 2_000)],
+            fee: 30,
+            fee_payer: Some(0),
+            receives: 2_000,
+        };
+        let inputs = plan_inputs(&plan, &before);
+        assert_eq!(inputs, vec![input]);
+        let held = inputs_sum(&inputs, &before);
+        assert_eq!(held, 5_000, "the input, not all the addresses");
+        let shown = |now: &[(PlatformAddress, u64)]| {
+            sent::credits_down(Some(held), inputs_sum(&inputs, now), plan.receives)
+        };
+        assert!(
+            !shown(&[(input, 5_000), (other, 6_000)]),
+            "another address went down: not this payment"
+        );
+        assert!(shown(&[(input, 2_970), (other, 9_000)]), "the input paid");
+        assert!(
+            !shown(&[(input, 3_500), (other, 9_000)]),
+            "credits came in on the input: not shown"
+        );
+        // The site reads only the inputs back, and holds only what they held.
+        let source = include_str!("addresses.rs").replace("\r\n", "\n");
+        let at = source.find("fn send_from_addresses(").unwrap_or(0);
+        let site = &source[at..source[at..]
+            .find("\n    }\n")
+            .map_or(source.len(), |e| at + e)];
+        assert!(
+            site.contains("let held = inputs_sum(&inputs, &balances);")
+                && site.contains("chain.inputs_credits_proved(&inputs)"),
+            "the site judges by all the addresses"
+        );
     }
 }

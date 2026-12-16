@@ -1,4 +1,4 @@
-//! FEAT-0019 part 4: the tokens screen on the demo core — the menu item, the rows in each state,
+//! Part 4: the tokens screen on the demo core — the menu item, the rows in each state,
 //! the refusals before the password, mainnet's explanation.
 
 use super::*;
@@ -110,7 +110,7 @@ fn the_send_form_refuses_before_the_password() {
     );
 }
 
-/// AC-D1, AC-T6, FEAT-0037: the tokens screen on mainnet is what the network matrix says: the list
+/// AC-D1, AC-T6,: the tokens screen on mainnet is what the network matrix says: the list
 /// and the search where tokens are on (the customer let them into the first mainnet release);
 /// only the explanation, with no search and no adding, where they are off.
 #[test]
@@ -144,7 +144,7 @@ fn on_mainnet_the_tokens_screen_follows_the_matrix() {
     assert!(!has_text(&kit, "Evo Coffee"), "no rows");
 }
 
-/// BUG-345: «Search interrupted: no connection» at «175 of 175» while the network did answer —
+/// «Search interrupted: no connection» at «175 of 175» while the network did answer —
 /// a pass that stopped on an answer it could not read, or of a newer protocol, says that, and
 /// what to do; never «no connection». Mutant: `stopped_title` always «no connection» → red.
 #[test]
@@ -217,7 +217,7 @@ fn the_search_states_as_drawn() {
     assert!(has_text(&kit, "Evo Coffee"), "the list stays");
 }
 
-/// Design review 1 (BUG-42): the review asks the wallet's password whenever every other spend
+/// Design review 1: the review asks the wallet's password whenever every other spend
 /// does, and «Sign and send» waits for it.
 #[test]
 fn the_review_asks_the_password_as_every_spend() {
@@ -288,7 +288,7 @@ fn a_hidden_token_can_be_returned_from_add() {
     wait_for(&mut kit, "the row back", |kit| rows_named(kit) > 0);
 }
 
-/// BUG-129: «Hide amounts» hides what a person holds of a token, as it hides DASH: the row's
+/// «Hide amounts» hides what a person holds of a token, as it hides DASH: the row's
 /// balance, «available» in the form and «Left after» in the review. What they send stays.
 #[test]
 fn hidden_amounts_hide_token_balances() {
@@ -321,7 +321,7 @@ fn hidden_amounts_hide_token_balances() {
     );
 }
 
-/// BUG-130 (R-1, AC-A6): «Backup» says that the token list stays on this computer, and what a
+/// (R-1, AC-A6): «Backup» says that the token list stays on this computer, and what a
 /// restore brings back of it.
 #[test]
 fn backup_says_the_token_list_is_kept_here() {
@@ -337,7 +337,7 @@ fn backup_says_the_token_list_is_kept_here() {
     ));
 }
 
-/// BUG-131: a token added by hand has «Remove» where a found one has «Hide», and after the
+/// A token added by hand has «Remove» where a found one has «Hide», and after the
 /// click its row leaves the list. A found one keeps «Hide».
 #[test]
 fn a_token_added_by_hand_can_be_removed() {
@@ -368,7 +368,7 @@ fn a_token_added_by_hand_can_be_removed() {
     assert_eq!(count(&kit, "Hide"), hides);
 }
 
-/// BUG-132: before the network's count is known, the first search says what it counts.
+/// Before the network's count is known, the first search says what it counts.
 #[test]
 fn the_first_search_says_what_it_counts() {
     let (_turn, mut kit) = demo_app("tokens-first-count", "en");
@@ -377,7 +377,7 @@ fn the_first_search_says_what_it_counts() {
     assert!(has_text(&kit, "1,840 network contracts read"));
 }
 
-/// F and the design review of pass 22: each stage says what it does. The balances say which
+/// F and the design review of each stage says what it does. The balances say which
 /// identity; a repeated search keeps the list and is not called the first; a first search stopped
 /// before the network's count is known makes up no total.
 #[test]
@@ -400,8 +400,8 @@ fn every_stage_of_the_search_says_what_it_does() {
     assert!(!has_words(&kit, "1,840 of 1,840"), "no total made up");
 }
 
-/// BUG-186: sent, the balance after it in the snapshot: «Left after» stays as signed, not
-/// reckoned as another transfer still to come (the pattern of BUG-177 and BUG-179).
+/// Sent, the balance after it in the snapshot: «Left after» stays as signed, not
+/// reckoned as another transfer still to come (the pattern of and).
 #[test]
 fn a_transfer_sent_keeps_left_after_as_signed() {
     let (_turn, mut kit) = demo_app("tokens-review", "en");
@@ -446,7 +446,7 @@ fn a_transfer_sent_keeps_left_after_as_signed() {
     assert!(!has_words(&kit, "115.50"), "not reckoned again");
 }
 
-/// BUG-205: a transfer whose outcome is not known says so — not «Not sent» — and offers only
+/// A transfer whose outcome is not known says so — not «Not sent» — and offers only
 /// «Close»: no «Sign and send» to pay it twice.
 #[test]
 fn a_transfer_not_known_offers_no_repeat() {
@@ -484,7 +484,7 @@ fn a_transfer_not_known_offers_no_repeat() {
     });
 }
 
-/// BUG-205 r2 S1 (review r3 Could): a transfer refused because some write of the token went
+/// S1 (review Could): a transfer refused because some write of the token went
 /// through, not proved which, says that in its own words and offers only «Close»: no «Sign and
 /// send» to pay twice. Mutant: `UnclearWhich` left to the failure arm («Not sent», «Sign»).
 #[test]
@@ -522,7 +522,7 @@ fn a_transfer_after_some_write_went_through_offers_no_repeat() {
     });
 }
 
-/// BUG-238: while the first search runs, the tokens known already stay in the list under it.
+/// While the first search runs, the tokens known already stay in the list under it.
 #[test]
 fn known_tokens_stay_in_sight_while_the_first_search_runs() {
     let (_turn, mut kit) = demo_app("tokens", "en");
@@ -543,7 +543,7 @@ fn known_tokens_stay_in_sight_while_the_first_search_runs() {
     );
 }
 
-/// BUG-238: a token found in «Add a token» that is in the list already opens from there.
+/// A token found in «Add a token» that is in the list already opens from there.
 #[test]
 fn a_token_already_in_the_list_opens_from_add() {
     let (_turn, mut kit) = demo_app("tokens", "en");
@@ -578,7 +578,7 @@ fn hide_coffee(kit: &mut Kit) {
     wait_for(kit, "the row hidden", |kit| coffee_rows(kit) == 0);
 }
 
-/// BUG-230 AC-A1: «Hide» says so, with «Undo»; «Undo» brings the row back and the notice goes.
+/// AC-A1: «Hide» says so, with «Undo»; «Undo» brings the row back and the notice goes.
 #[test]
 fn a_hidden_token_is_said_and_undone() {
     let (_turn, mut kit) = demo_app("tokens", "en");
@@ -591,7 +591,7 @@ fn a_hidden_token_is_said_and_undone() {
     assert!(!has_text(&kit, "The token is hidden"), "the notice gone");
 }
 
-/// BUG-230 AC-A2, AC-A6: «Hidden tokens (1)» under the list, a button that says whether it is
+/// AC-A2, AC-A6: «Hidden tokens (1)» under the list, a button that says whether it is
 /// open; open, «Return to the list» brings the token back and the card goes.
 #[test]
 fn hidden_tokens_open_and_return_one() {
@@ -628,7 +628,7 @@ fn hidden_tokens_open_and_return_one() {
     assert!(coffee_rows(&kit) > 0, "the row back");
 }
 
-/// BUG-230 AC-A3: every token hidden — «No tokens» and «Hidden tokens (N)» under it.
+/// AC-A3: every token hidden — «No tokens» and «Hidden tokens (N)» under it.
 #[test]
 fn all_hidden_shows_the_empty_list_and_the_hidden_ones() {
     let (_turn, mut kit) = demo_app("tokens-all-hidden", "en");

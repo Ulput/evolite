@@ -1,4 +1,4 @@
-//! «Top up the Platform address» from Core (FEAT-0015 stage 2): the form (frame 22), the review
+//! «Top up the Platform address» from Core (stage 2): the form (frame 22), the review
 //! with the password (22b), the steps while it runs (23), the stopped one on the Overview and its
 //! «Continue» (24, 24b), and what it credited (25). The core does the work
 //! (`Spend::FundAddress`, `Spend::ResumeFundAddress`); this keeps what the screens show.
@@ -13,7 +13,7 @@ use crate::components::spend_flow::SpendFlow;
 use evolite_api::{CoreError, Duffs};
 
 /// The form (22) and, once «Review» is pressed, the review (22b).
-/// It opens empty (BUG-172, the designer: no amount is put into what gets signed); «Max» fills
+/// It opens empty (the designer: no amount is put into what gets signed); «Max» fills
 /// it on a click.
 #[derive(Default)]
 pub struct FundForm {
@@ -30,7 +30,7 @@ pub struct FundForm {
 pub struct FundAddressState {
     /// The dialog, open.
     pub form: Option<FundForm>,
-    /// The top-up of the review (22b): the amount asked for is what it signed (TECH-spend-flow).
+    /// The top-up of the review (22b): the amount asked for is what it signed.
     pub flow: SpendFlow<Duffs>,
     /// «Continue the top-up» (24b): what is expected at the address.
     pub resume: SpendFlow<Duffs>,
@@ -40,7 +40,7 @@ pub struct FundAddressState {
     pub steps_open: bool,
     /// «Continue the top-up» (24b) open.
     pub resume_open: bool,
-    /// What the address gained, as the core proved it (BUG-171 AC-T4), until its «Done».
+    /// What the address gained, as the core proved it (AC-T4), until its «Done».
     pub credited: Option<Duffs>,
 }
 
@@ -51,8 +51,8 @@ impl FundAddressState {
     }
 
     /// The core's answer to `FundAddress` or `ResumeFundAddress`, taken only by the flow that
-    /// asked it (`ask`; BUG-214: never another wallet's). «Credited» says what came when the
-    /// core proved it (BUG-171: QA's C2 said «+0.0010» for 0.00097064), else what was planned.
+    /// asked it (`ask`;: never another wallet's). «Credited» says what came when the
+    /// core proved it (: QA's C2 said «+0.0010» for 0.00097064), else what was planned.
     /// A wrong password is said under its field, not as a failed top-up.
     pub fn on_done(&mut self, ask: Option<u64>, result: &Result<(), CoreError>) {
         let credited = self.credited.take();
@@ -96,7 +96,7 @@ impl crate::screen_state::ScreenState for FundAddressState {
     }
 
     fn forget(&mut self, _why: crate::screen_state::Why) {
-        // BUG-214: a top-up's form, password and answer are the wallet's that asked.
+        // A top-up's form, password and answer are the wallet's that asked.
         *self = Self::default();
     }
 }

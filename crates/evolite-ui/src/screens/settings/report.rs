@@ -4,8 +4,9 @@
 //! Nothing private goes in but what the person types — and a phrase is refused even then.
 
 use crate::components::{
-    Assets, ButtonKind, FieldKind, button, button_enabled, button_row, checkbox, dialog,
-    field_label, notice, segmented, text_area, text_field,
+    Assets, ButtonKind, Dialog, DialogFooter, FieldKind, Pressed, button, button_enabled,
+    button_row, checkbox, confirmed_notice, error_notice, field_label, notice, primary_if,
+    segmented, text_area, text_field,
 };
 use crate::context::Ctx;
 use crate::theme::type_scale::{SMALL, UI};
@@ -108,7 +109,7 @@ pub fn system(cx: &Ctx, dark: bool, scale: f32) -> System {
                 (scale * 100.0).round()
             ),
         ),
-        // FEAT-0050 (risks: support): where a button is depends on the mode.
+        // (Risks: support): where a button is depends on the mode.
         (
             tr!("Mode"),
             crate::i18n::t(if cx.advanced() {
@@ -148,7 +149,7 @@ pub fn subject(form: &ReportForm) -> String {
 }
 
 /// The letter's section titles as [`body`] writes them, in capitals: the preview sets them in
-/// SemiBold (FEAT-0033, the designer).
+/// SemiBold (the designer).
 fn section_titles() -> [String; 8] {
     [
         tr!("What happened"),
@@ -222,7 +223,7 @@ fn encode(text: &str) -> String {
     out
 }
 
-/// The whole letter as the preview shows it (BUG-158): «To» and «Subject» in the interface
+/// The whole letter as the preview shows it: «To» and «Subject» in the interface
 /// language; the address, the subject and every line of the body exactly as they are sent,
 /// each marked as written words ([`crate::i18n::own`]). So none of them is translated (a typed
 /// line that happened to be a phrase of the interface came out in Arabic), and in the Arabic
@@ -351,35 +352,26 @@ pub fn report_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut Repor
     let system = system(cx, a.p.dark, scale);
     // The title, the buttons, a notice and the margins take about this much.
     let room = (ui.ctx().content_rect().height() - 230.0).max(140.0);
-    dialog(
-        ui,
-        a,
-        "report",
-        "help",
-        tr!("Report a problem"),
-        560.0,
-        |ui, a| {
-            if form.letter {
-                letter_step(ui, a, form, &system, room)
-            } else {
-                fields_step(ui, a, form, room)
-            }
-        },
-    )
+    Dialog::titled("report", "help", tr!("Report a problem"), 560.0).show_middle(ui, a, |ui, a| {
+        if form.letter {
+            letter_step(ui, a, form, &system, room)
+        } else {
+            fields_step(ui, a, form, room)
+        }
+    })
 }
 
 /// The phrase warning under either step; whether a phrase was found.
 fn phrase_notice(ui: &mut Ui, a: &mut Assets, form: &ReportForm) -> bool {
     let phrase = form.holds_phrase();
     if phrase {
-        notice(
+        error_notice(
             ui,
             a,
-            "warning",
-            a.p.danger,
             tr!(
                 "The text seems to contain words of a recovery phrase. Remove them — such a report cannot be sent."
             ),
+            None,
         );
     }
     phrase
@@ -431,24 +423,16 @@ fn fields_step(ui: &mut Ui, a: &mut Assets, form: &mut ReportForm, room: f32) ->
             });
     let phrase = phrase_notice(ui, a, form);
     let ready = !form.summary.trim().is_empty() && !phrase;
-    button_row(ui, |ui| {
-        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-            close = true;
-        }
-        if button_enabled(
-            ui,
-            a,
-            tr!("Next: review the email"),
-            ButtonKind::Primary,
-            None,
-            ready,
-        )
-        .clicked()
-        {
-            form.letter = true;
-            form.done = None;
-        }
-    });
+    let pressed = DialogFooter::new(tr!("Cancel"), tr!("Next: review the email"))
+        .ready(ready)
+        .show(ui, a);
+    if pressed == Pressed::Cancel {
+        close = true;
+    }
+    if pressed == Pressed::Action {
+        form.letter = true;
+        form.done = None;
+    }
     close
 }
 
@@ -466,7 +450,7 @@ fn letter_step(
         crate::components::para(
             tr!("The whole email, as the recipient will see it. If everything is right, open it in your mail app or save it together with the journal."), UI.size, UI.weight, p.muted).line_height(UI.line),
     );
-    // BUG-250 (B8): the letter is English on purpose — the developers read it.
+    // (B8): the letter is English on purpose — the developers read it.
     ui.add(
         crate::components::para(
             tr!("The email is in English: it goes to evolite's developers."),
@@ -488,7 +472,7 @@ fn letter_step(
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     ui.set_max_width(ui.available_width() - 10.0);
-                    // Words in Inter 12·18, as the designer asked (FEAT-0033 review): the
+                    // Words in Inter 12·18, as the designer asked (review): the
                     // email is read, not a log. Line by line, each a paragraph so Arabic wraps
                     // in reading order; a section's title in SemiBold (the designer, round 2).
                     ui.spacing_mut().item_spacing.y = 0.0;
@@ -512,8 +496,8 @@ fn letter_step(
         });
     let phrase = phrase_notice(ui, a, form);
     match &form.done {
-        Some(Ok(what)) => notice(ui, a, "confirmed", p.accent, what),
-        Some(Err(why)) => notice(ui, a, "warning", p.danger, why),
+        Some(Ok(what)) => confirmed_notice(ui, a, what),
+        Some(Err(why)) => error_notice(ui, a, why, None),
         None => {}
     }
     let ready = !form.summary.trim().is_empty() && !phrase;
@@ -552,16 +536,7 @@ fn letter_step(
                 },
             );
         }
-        if button_enabled(
-            ui,
-            a,
-            tr!("Open in email"),
-            ButtonKind::Primary,
-            None,
-            ready,
-        )
-        .clicked()
-        {
+        if primary_if(ui, a, tr!("Open in email"), ready).clicked() {
             form.done = Some(open(&mailto(&subject, &body)).map(|()| {
                 tr!("The email is open in your mail app: check it and press “Send”.").to_string()
             }));
@@ -574,7 +549,7 @@ fn letter_step(
 mod tests {
     use super::*;
 
-    /// BUG-158: in the Arabic interface the preview's «To» and «Subject» are Arabic, while the
+    /// In the Arabic interface the preview's «To» and «Subject» are Arabic, while the
     /// address, the subject and the body are as sent: not translated (a typed line that is also
     /// a phrase of the interface stayed English), each drawn left to right whole — the address
     /// unbroken, the subject's brackets and a full stop where they were written. The sentence

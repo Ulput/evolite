@@ -3,16 +3,15 @@
 
 use super::txt;
 use crate::components::{
-    Assets, ButtonKind, TxRow, button_enabled, field_label, notice, option_card, page_header,
-    tx_row_clickable,
+    Assets, ButtonKind, TxRow, button_enabled, danger_txt, field_label, muted_txt, notice,
+    option_card, page_header, tx_row_clickable,
 };
 use crate::context::Ctx;
 use crate::format::DUFFS_PER_DASH;
+use crate::screens::message::{MessageWindow, Tab};
 use crate::theme::{Weight, mono};
 use egui::{Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
-use evolite_api::{
-    Activity, ActivityKind, Chain, Coin, Command, CoreError, Duffs, Network, Wallet,
-};
+use evolite_api::{Activity, Coin, Command, CoreError, Duffs, Network, Wallet};
 
 struct Target {
     icon: &'static str,
@@ -87,29 +86,34 @@ fn targets(w: &Wallet, network: Network) -> Vec<Target> {
 pub struct ReceiveForm {
     pub target: usize,
     pub amount: String,
-    /// «Request an amount» in the currency of «Fiat rate» (FEAT-0008, UC-2): the unit is
+    /// «Request an amount» in the currency of «Fiat rate» (UC-2): the unit is
     /// kept for the session; the text typed in it.
     pub in_currency: bool,
     pub fiat: String,
-    /// FEAT-0057 П6: «A label for the request», the link's `label` (R-6.1); not kept (UC-6.3).
+    /// П6: «A label for the request», the link's `label` (R-6.1); not kept (UC-6.3).
     pub label: String,
-    /// «Earlier addresses» show what is left on each, from the wallet's coins (BUG-201): the
+    /// «Earlier addresses» show what is left on each, from the wallet's coins: the
     /// answer to Receive's last `ListCoins`, none until it comes.
     pub coins: Option<Vec<Coin>>,
     coins_ask: u64,
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    last_coins_reply: Option<u64>,
     /// What the coins were last asked for: the history's length, the Core balance, whether it
     /// is checked in this sync, the address shown.
     coins_for: Option<CoinsFor>,
-    /// FEAT-0053 UC-2: the whole list of «Earlier addresses», open over the screen.
+    /// UC-2: the whole list of «Earlier addresses», open over the screen.
     pub earlier: Option<EarlierList>,
-    /// `--screen receive-earlier` (FEAT-0053 step 0): the screen held at its end, the tile and
+    /// `--screen receive-earlier` (step 0): the screen held at its end, the tile and
     /// «Show all (n)» in the window, as `about-end` holds Settings: the offset of the end, from
     /// the last frame's sizes.
     pub scroll_to_end: Option<f32>,
-    /// FEAT-0053: the earlier addresses worked out once a snapshot, not each frame (the tile
+    /// The earlier addresses worked out once a snapshot, not each frame (the tile
     /// and the whole list read the same).
     snapshot: u64,
     past: Option<(PastKey, std::rc::Rc<[PastAddress]>)>,
+    /// «Sign a message» clicked this frame, with the address shown: the message window opens
+    /// with it at the end of the frame.
+    sign_with: Option<String>,
 }
 
 /// What the earlier addresses were worked out from: the snapshot, its lines cheaply (their
@@ -122,7 +126,7 @@ struct PastKey {
     current: String,
 }
 
-/// FEAT-0053 UC-2, UC-3: the whole list — what is typed in its search and how many rows show.
+/// UC-2, UC-3: the whole list — what is typed in its search and how many rows show.
 #[derive(Debug, PartialEq)]
 pub struct EarlierList {
     pub search: String,
@@ -187,13 +191,13 @@ impl ReceiveForm {
     }
 
     /// The person left the screen (App calls it): coming back, "Request an amount" starts
-    /// empty — what was typed (a mistake too) does not wait there (BUG-39 №10).
+    /// empty — what was typed (a mistake too) does not wait there (№10).
     pub fn leave(&mut self) {
         self.amount.clear();
         self.fiat.clear();
         self.earlier = None;
         self.scroll_to_end = None;
-        // FEAT-0057 П6 (UC-6.3): the label goes with the amount.
+        // П6 (UC-6.3): the label goes with the amount.
         self.label.clear();
     }
 
@@ -214,8 +218,17 @@ impl ReceiveForm {
     /// amounts unknown («—»), never a guess.
     pub fn on_coins(&mut self, ask: u64, result: &Result<Vec<Coin>, CoreError>) {
         if ask != 0 && ask == self.coins_ask {
+            #[cfg(all(test, demo_core, feature = "dev-tools"))]
+            {
+                self.last_coins_reply = Some(ask);
+            }
             self.coins = result.as_ref().ok().cloned();
         }
+    }
+
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(crate) fn current_coins_answered(&self) -> bool {
+        self.last_coins_reply == Some(self.coins_ask)
     }
 
     /// Whether «Request an amount» is on screen: a target with a `dash:` link (Core).
@@ -242,7 +255,7 @@ fn copy_id(what: &str) -> egui::Id {
 }
 
 /// BIP21: `dash:<address>?amount=0.25&label=…`, the amount with a dot and without trailing
-/// zeros; the label (FEAT-0057 П6, R-6.1) as a link reads it back ([`payment_uri::clean_note`]),
+/// zeros; the label (П6, R-6.1) as a link reads it back ([`payment_uri::clean_note`]),
 /// percent-encoded; blank — no parameter.
 pub fn payment_uri(address: &str, duffs: Option<i64>, label: &str) -> String {
     let mut query = Vec::new();
@@ -269,7 +282,7 @@ pub fn payment_uri(address: &str, duffs: Option<i64>, label: &str) -> String {
     }
 }
 
-/// FEAT-0057 П6: «A label for the request (optional)» with its count, the example inside and,
+/// П6: «A label for the request (optional)» with its count, the example inside and,
 /// under it, who sees it (R-6.3: the example goes when typing, the warning stays).
 fn label_field(ui: &mut Ui, p: &crate::theme::Palette, label: &mut String) {
     ui.vertical(|ui| {
@@ -277,15 +290,14 @@ fn label_field(ui: &mut Ui, p: &crate::theme::Palette, label: &mut String) {
         ui.horizontal(|ui| {
             field_label(ui, p, tr!("A label for the request (optional)"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(txt(
+                ui.label(muted_txt(
+                    p,
                     &format!(
                         "{} / {}",
                         label.chars().count(),
                         crate::payment_uri::LABEL_CHARS
                     ),
                     12.0,
-                    Weight::Regular,
-                    p.muted,
                 ));
             });
         });
@@ -301,7 +313,7 @@ fn label_field(ui: &mut Ui, p: &crate::theme::Palette, label: &mut String) {
         // R-6.2: what cannot be in a label is not typed into it.
         let typed = crate::payment_uri::label_typed(label);
         if typed != *label {
-            // r1 (the architect): the cursor stays after what was typed — moved back by what
+            // (The architect): the cursor stays after what was typed — moved back by what
             // was dropped before it (a bidi mark in a paste), not left where it was.
             let id = ui.make_persistent_id("receive-label");
             if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), id)
@@ -322,11 +334,10 @@ fn label_field(ui: &mut Ui, p: &crate::theme::Palette, label: &mut String) {
             *label = typed;
         }
         ui.add(
-            crate::components::para(
+            crate::components::muted_para(
+                p,
                 tr!("The payer and anyone with the link or the QR code will see it"),
                 12.0,
-                Weight::Regular,
-                p.muted,
             )
             .line_height(18.0),
         );
@@ -368,12 +379,7 @@ fn request_field(
         return;
     };
     let muted = |ui: &mut Ui, line: &str| {
-        ui.add(crate::components::para(
-            line,
-            12.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        ui.add(crate::components::muted_para(p, line, 12.0));
     };
     if !rate.fresh {
         muted(
@@ -405,13 +411,15 @@ fn request_field(
     }
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
-pub fn receive(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ReceiveForm) {
-    // FEAT-0044: the message window, when «Sign a message» opened it.
-    crate::screens::message::window(ui, a, cx);
+pub fn receive(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    form: &mut ReceiveForm,
+    message: &mut MessageWindow,
+) {
+    // The message window, when «Sign a message» opened it.
+    message.show(ui, a, cx);
     let p = a.p;
     let all = targets(cx.wallet(), cx.snap.network);
     form.target = form.target.min(all.len() - 1);
@@ -421,228 +429,286 @@ pub fn receive(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ReceiveForm
     }
     ui.spacing_mut().item_spacing.y = 24.0;
     page_header(ui, a, tr!("Receive"), None, |_, _| {});
-    // Its own scroll, as the other screens have (BUG-48): «Earlier addresses» goes on under
-    // the bottom edge at 1024×768 (BUG-72).
+    // Its own scroll, as the other screens have: «Earlier addresses» goes on under
+    // the bottom edge at 1024×768.
     let mut scroll = egui::ScrollArea::vertical().auto_shrink(false);
     if let Some(end) = form.scroll_to_end {
         scroll = scroll.vertical_scroll_offset(end);
     }
-    let out = scroll
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 24.0;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                for (i, t) in all.iter().enumerate() {
-                    if option_card(ui, a, t.icon, &t.title, "", i == form.target).clicked() {
-                        form.target = i;
-                    }
-                }
-            });
+    let out = scroll.show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 24.0;
+        target_choice(ui, a, form, &all);
 
-            let t = &all[form.target];
-            let rate = crate::fiat_lines::Rate::now(cx.now.timestamp());
-            let amount = form.requested(rate.as_ref());
-            let uri = payment_uri(&t.value, amount, &form.label);
-            // No address yet (the keys are being read): no QR and nothing to copy — a QR without
-            // its address says nothing of what it holds (BUG-74 №1).
-            let ready = !t.value.trim().is_empty();
-            let qr_payload = if t.uri {
-                uri.as_str()
+        let t = &all[form.target];
+        let rate = crate::fiat_lines::Rate::now(cx.now.timestamp());
+        let amount = form.requested(rate.as_ref());
+        let uri = payment_uri(&t.value, amount, &form.label);
+        // No address yet (the keys are being read): no QR and nothing to copy — a QR without
+        // its address says nothing of what it holds (№1).
+        let ready = !t.value.trim().is_empty();
+        let qr_payload = if t.uri {
+            uri.as_str()
+        } else {
+            t.value.as_str()
+        };
+
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 32.0;
+            if ready {
+                qr_card(ui, &p, qr_payload);
             } else {
-                t.value.as_str()
-            };
-
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 32.0;
-                if ready {
-                    qr_card(ui, &p, qr_payload);
-                } else {
-                    qr_waiting(ui, &p);
-                }
-                ui.vertical(|ui| {
-                    ui.set_width(ui.available_width());
-                    ui.spacing_mut().item_spacing.y = 16.0;
-                    // Its letters, not the air of the font's ascent above them, start at the
-                    // QR's top edge (FEAT-0034 item 4).
-                    let label = egui::WidgetText::from(txt(&t.label, 13.0, Weight::Medium, p.muted))
-                        .into_galley(
-                            ui,
-                            Some(egui::TextWrapMode::Wrap),
-                            ui.available_width(),
-                            egui::TextStyle::Body,
-                        );
-                    ui.add_space(-ink_top(&label));
-                    ui.add(egui::Label::new(label));
-                    if ready {
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(crate::i18n::t(&t.value))
-                                    .font(mono(20.0, Weight::Medium))
-                                    .color(p.text)
-                                    .line_height(Some(28.0)),
-                            )
-                            .wrap(),
-                        );
-                    } else {
-                        ui.add(
-                            crate::components::para(
-                                    tr!(
-                                        "Preparing the address from the wallet keys — no network needed, usually a second."
-                                    ),
-                                    14.0,
-                                    Weight::Regular,
-                                    p.muted,
-                                )
-                                .line_height(20.0),
-                        );
-                    }
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 10.0;
-                        let copy = if t.name {
-                            tr!("Copy name")
-                        } else {
-                            tr!("Copy address")
-                        };
-                        // "Copied" for a moment on the button that copied (what it copies is its id:
-                        // another target or amount is a fresh button).
-                        let ctx = ui.ctx().clone();
-                        let label = |name: &'static str, what: &str| {
-                            if crate::clipboard::just_copied(&ctx, copy_id(what)) {
-                                tr!("Copied")
-                            } else {
-                                name
-                            }
-                        };
-                        if button_enabled(
-                            ui,
-                            a,
-                            label(copy, &t.value),
-                            ButtonKind::Secondary,
-                            None,
-                            ready,
-                        )
-                        .clicked()
-                        {
-                            crate::clipboard::copy_answered(
-                                ui.ctx(),
-                                t.value.clone(),
-                                copy_id(&t.value),
-                            );
-                        }
-                        if t.uri
-                            && button_enabled(
-                                ui,
-                                a,
-                                label(tr!("dash: link"), &uri),
-                                ButtonKind::Secondary,
-                                None,
-                                ready,
-                            )
-                            .on_hover_text(crate::i18n::t(&uri).into_owned())
-                            .clicked()
-                        {
-                            crate::clipboard::copy_answered(ui.ctx(), uri.clone(), copy_id(&uri));
-                        }
-                        // FEAT-0044 (UC-1): signing with the address shown, behind the switch.
-                        if t.uri
-                            && cx.advanced()
-                            && button_enabled(
-                                ui,
-                                a,
-                                tr!("Sign a message"),
-                                ButtonKind::Ghost,
-                                None,
-                                ready,
-                            )
-                            .clicked()
-                        {
-                            crate::screens::message::open(
-                                ui.ctx(),
-                                crate::screens::message::Tab::Sign,
-                                &t.value,
-                            );
-                        }
-                    });
-                    if t.uri {
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 6.0;
-                            field_label(ui, &p, tr!("Request an amount (optional)"));
-                            request_field(ui, &p, form, rate.as_ref(), amount);
-                            let typed = if form.in_currency && rate.as_ref().is_some_and(|r| r.fresh) {
-                                &form.fiat
-                            } else {
-                                &form.amount
-                            };
-                            if !typed.trim().is_empty() && amount.is_none() {
-                                ui.label(txt(
-                                    tr!("Enter an amount, e.g. 0.25"),
-                                    12.0,
-                                    Weight::Regular,
-                                    p.danger,
-                                ));
-                            }
-                        });
-                        label_field(ui, &p, &mut form.label);
-                    }
-                    notice(ui, a, t.note_icon, p.muted, t.note);
-                    ui.add(
-                        crate::components::para(t.footer, 12.0, Weight::Regular, p.muted).line_height(18.0),
-                    );
-                });
-            });
-
-            // "Old addresses keep working": here they are, with what is left on each.
-            let past = if t.uri {
-                form.past(&cx.wallet().activity, &t.value)
-            } else {
-                std::rc::Rc::from([])
-            };
-            if !past.is_empty() {
-                let now = cx.now;
-                // Not checked in this sync: the coins may have moved since (BUG-77).
-                let checked = cx.wallet().balances.core_as_of.is_none();
-                let coins = form.coins.as_deref();
-                let width = ui.available_width();
-                let mut open_all = false;
-                crate::components::list_card_with(
-                    ui,
-                    a,
-                    width,
-                    (tr!("Earlier addresses"), tr!("still receive payments")),
-                    // The app's one «Hide amounts», as an icon (FEAT-0007).
-                    |ui, a| {
-                        crate::components::amount_toggle(ui, a, true);
-                    },
-                    |ui, a| {
-                        // 1 px less than the card's 10: the first row keeps 6 px from the eye's
-                        // hover (designer's r1).
-                        ui.add_space(-1.0);
-                        for old in past.iter().take(PAST_SHOWN) {
-                            past_row(ui, a, old, coins, checked, now);
-                        }
-                        // UC-1: more than the tile holds — the whole list, counted.
-                        if past.len() > PAST_SHOWN {
-                            ui.add_space(4.0);
-                            let label = format!(tr!("Show all ({})"), past.len());
-                            open_all = crate::components::text_action(ui, a, "chevron-down", &label)
-                                .clicked();
-                        }
-                    },
-                );
-                if open_all {
-                    form.earlier = Some(EarlierList::default());
-                }
+                qr_waiting(ui, &p);
             }
+            ui.vertical(|ui| {
+                let column = AddressColumn {
+                    target: t,
+                    uri: &uri,
+                    rate: rate.as_ref(),
+                    amount,
+                    ready,
+                };
+                address_column(ui, a, cx, form, column);
+            });
         });
+
+        earlier_addresses(ui, a, cx, form, t);
+    });
     // Kept at the end next frame: what is there to scroll, from this frame's sizes.
     if form.scroll_to_end.is_some() {
         form.scroll_to_end = Some((out.content_size.y - out.inner_rect.height()).max(0.0));
     }
+    // «Sign a message» clicked: the window opens in this frame, not on a later visit — a lock
+    // in between would have it open by itself after the unlock.
+    if let Some(address) = form.sign_with.take() {
+        message.open(Tab::Sign, &address);
+    }
+}
+
+/// What the column beside the QR shows besides the form.
+#[derive(Clone, Copy)]
+struct AddressColumn<'a> {
+    /// What is received to: the address, the name, …
+    target: &'a Target,
+    /// The `dash:` link with the amount and label asked for.
+    uri: &'a str,
+    rate: Option<&'a crate::fiat_lines::Rate>,
+    /// The amount asked for.
+    amount: Option<Duffs>,
+    /// The address is there: no QR and nothing to copy before.
+    ready: bool,
+}
+
+/// The cards to choose what to receive to (the address, the name, …), side by side.
+fn target_choice(ui: &mut Ui, a: &mut Assets, form: &mut ReceiveForm, all: &[Target]) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        for (i, t) in all.iter().enumerate() {
+            if option_card(ui, a, t.icon, &t.title, "", i == form.target).clicked() {
+                form.target = i;
+            }
+        }
+    });
+}
+
+/// Beside the QR: the address (or a note while it is prepared), the copy buttons, the amount
+/// and label asked for, and the notes under them.
+fn address_column(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    form: &mut ReceiveForm,
+    column: AddressColumn,
+) {
+    let AddressColumn {
+        target: t,
+        uri,
+        rate,
+        amount,
+        ready,
+    } = column;
+    let p = a.p;
+    ui.set_width(ui.available_width());
+    ui.spacing_mut().item_spacing.y = 16.0;
+    // Its letters, not the air of the font's ascent above them, start at the
+    // QR's top edge (item 4).
+    let label = egui::WidgetText::from(txt(&t.label, 13.0, Weight::Medium, p.muted)).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Wrap),
+        ui.available_width(),
+        egui::TextStyle::Body,
+    );
+    ui.add_space(-ink_top(&label));
+    ui.add(egui::Label::new(label));
+    if ready {
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(crate::i18n::t(&t.value))
+                    .font(mono(20.0, Weight::Medium))
+                    .color(p.text)
+                    .line_height(Some(28.0)),
+            )
+            .wrap(),
+        );
+    } else {
+        ui.add(
+            crate::components::muted_para(
+                &p,
+                tr!(
+                    "Preparing the address from the wallet keys — no network needed, usually a second."
+                ),
+                14.0,
+            )
+            .line_height(20.0),
+        );
+    }
+    if ui
+        .horizontal(|ui| copy_buttons(ui, a, cx, t, uri, ready))
+        .inner
+    {
+        form.sign_with = Some(t.value.clone());
+    }
+    if t.uri {
+        ui.vertical(|ui| request_lines(ui, &p, form, rate, amount));
+        label_field(ui, &p, &mut form.label);
+    }
+    notice(ui, a, t.note_icon, p.muted, t.note);
+    ui.add(crate::components::muted_para(&p, t.footer, 12.0).line_height(18.0));
+}
+
+/// «Copy address» (or «Copy name»), «dash: link» and, behind the switch, «Sign a message»;
+/// whether that was clicked.
+fn copy_buttons(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    t: &Target,
+    uri: &str,
+    ready: bool,
+) -> bool {
+    ui.spacing_mut().item_spacing.x = 10.0;
+    let copy = if t.name {
+        tr!("Copy name")
+    } else {
+        tr!("Copy address")
+    };
+    // "Copied" for a moment on the button that copied (what it copies is its id:
+    // another target or amount is a fresh button).
+    let ctx = ui.ctx().clone();
+    let label = |name: &'static str, what: &str| {
+        if crate::clipboard::just_copied(&ctx, copy_id(what)) {
+            tr!("Copied")
+        } else {
+            name
+        }
+    };
+    if button_enabled(
+        ui,
+        a,
+        label(copy, &t.value),
+        ButtonKind::Secondary,
+        None,
+        ready,
+    )
+    .clicked()
+    {
+        crate::clipboard::copy_answered(ui.ctx(), t.value.clone(), copy_id(&t.value));
+    }
+    if t.uri
+        && button_enabled(
+            ui,
+            a,
+            label(tr!("dash: link"), uri),
+            ButtonKind::Secondary,
+            None,
+            ready,
+        )
+        .on_hover_text(crate::i18n::t(uri).into_owned())
+        .clicked()
+    {
+        crate::clipboard::copy_answered(ui.ctx(), uri.to_owned(), copy_id(uri));
+    }
+    // Signing with the address shown, behind the switch.
+    t.uri
+        && cx.advanced()
+        && button_enabled(ui, a, tr!("Sign a message"), ButtonKind::Ghost, None, ready).clicked()
+}
+
+/// «Request an amount (optional)»: its field, and the hint when what is typed is no amount.
+fn request_lines(
+    ui: &mut Ui,
+    p: &crate::theme::Palette,
+    form: &mut ReceiveForm,
+    rate: Option<&crate::fiat_lines::Rate>,
+    amount: Option<Duffs>,
+) {
+    ui.spacing_mut().item_spacing.y = 6.0;
+    field_label(ui, p, tr!("Request an amount (optional)"));
+    request_field(ui, p, form, rate, amount);
+    let typed = if form.in_currency && rate.is_some_and(|r| r.fresh) {
+        &form.fiat
+    } else {
+        &form.amount
+    };
+    if !typed.trim().is_empty() && amount.is_none() {
+        ui.label(danger_txt(p, tr!("Enter an amount, e.g. 0.25"), 12.0));
+    }
+}
+
+/// "Old addresses keep working": here they are, with what is left on each — a few on the card,
+/// «Show all (n)» for the rest.
+fn earlier_addresses(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    form: &mut ReceiveForm,
+    t: &Target,
+) {
+    let past = if t.uri {
+        form.past(&cx.wallet().activity, &t.value)
+    } else {
+        std::rc::Rc::from([])
+    };
+    if !past.is_empty() {
+        let now = cx.now;
+        // Not checked in this sync: the coins may have moved since.
+        let checked = cx.wallet().balances.core_as_of.is_none();
+        let coins = form.coins.as_deref();
+        let width = ui.available_width();
+        let mut open_all = false;
+        crate::components::list_card_with(
+            ui,
+            a,
+            width,
+            (tr!("Earlier addresses"), tr!("still receive payments")),
+            // The app's one «Hide amounts», as an icon.
+            |ui, a| {
+                crate::components::amount_toggle(ui, a, true);
+            },
+            |ui, a| {
+                // 1 px less than the card's 10: the first row keeps 6 px from the eye's
+                // hover (designer's).
+                ui.add_space(-1.0);
+                for old in past.iter().take(PAST_SHOWN) {
+                    past_row(ui, a, old, coins, checked, now);
+                }
+                // UC-1: more than the tile holds — the whole list, counted.
+                if past.len() > PAST_SHOWN {
+                    ui.add_space(4.0);
+                    let label = format!(tr!("Show all ({})"), past.len());
+                    open_all =
+                        crate::components::text_action(ui, a, "chevron-down", &label).clicked();
+                }
+            },
+        );
+        if open_all {
+            form.earlier = Some(EarlierList::default());
+        }
+    }
 }
 
 /// One earlier address in a list: the address (whole when the line has room, else shortened in
-/// its middle — FEAT-0051 R-5, whole under the pointer and in its name), its payments and when
-/// the last came, what is left on it (BUG-201). A click copies it (UC-4).
+/// its middle — R-5, whole under the pointer and in its name), its payments and when
+/// the last came, what is left on it. A click copies it (UC-4).
 fn past_row(
     ui: &mut Ui,
     a: &mut Assets,
@@ -718,14 +784,14 @@ pub(crate) fn searched<'a>(past: &'a [PastAddress], key: &str) -> Vec<&'a PastAd
         .collect()
 }
 
-/// FEAT-0053 UC-2…UC-4, the approved mockup (2026-11-28): «Earlier addresses» whole, a window of
+/// UC-2…UC-4, the approved mockup (2026-11-28): «Earlier addresses» whole, a window of
 /// 536 over the screen. Its header says how many, newest first (one line at a low window); the
 /// search by any part of the address is pinned under it, the rows scroll under the search, 20
 /// at a time with «Show more» at their end; the footer pinned: «Shown X of N» and «Close». A
 /// search that keeps none: «No address matches» and where it looks.
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 fn earlier_window(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ReceiveForm, t: &Target) {
     if form.earlier.is_none() {
@@ -749,158 +815,145 @@ fn earlier_window(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut ReceiveF
     let shown = found.len().min(list.shown);
     // A low window (800 × 440): the title and the count on one line, more room for the rows.
     let low = ui.ctx().content_rect().height() < EARLIER_LOW;
-    let closed = crate::components::dialog_with_header_and_footer(
-        ui,
-        a,
-        "receive-earlier",
-        EARLIER_WIDTH,
-        |ui, a| {
-            let (boxr, _) = ui.allocate_exact_size(egui::vec2(36.0, 36.0), egui::Sense::hover());
-            crate::components::paint_icon_box(ui, a, boxr, 12, "receive", 20.0, p.text);
-            let room = (ui.available_width() - crate::components::CROSS - 10.0).max(0.0);
-            ui.vertical(|ui| {
-                ui.set_max_width(room);
-                ui.spacing_mut().item_spacing.y = 2.0;
-                if low {
-                    let title = format!(
-                        tr!("Earlier addresses · {}"),
-                        crate::format::count(total as u64)
-                    );
-                    ui.add(crate::components::para(&title, 20.0, Weight::Bold, p.text));
-                } else {
-                    ui.add(crate::components::para(
-                        tr!("Earlier addresses"),
-                        20.0,
-                        Weight::Bold,
-                        p.text,
-                    ));
-                    let under = crate::text::plural_in(
-                        total as u32,
-                        tr!("{} address · newest first"),
-                        tr!("{} addresses · newest first"),
-                    );
-                    ui.add(crate::components::para(
-                        &under,
-                        13.0,
-                        Weight::Regular,
-                        p.muted,
-                    ));
-                }
+    let closed = crate::components::Dialog::headed("receive-earlier", EARLIER_WIDTH, |ui, a| {
+        crate::components::icon_tile_here(ui, a, crate::components::Tile::Row, "receive", p.text);
+        let room = (ui.available_width() - crate::components::CROSS - 10.0).max(0.0);
+        ui.vertical(|ui| {
+            ui.set_max_width(room);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            if low {
+                let title = format!(
+                    tr!("Earlier addresses · {}"),
+                    crate::format::count(total as u64)
+                );
+                ui.add(crate::components::para(&title, 20.0, Weight::Bold, p.text));
+            } else {
+                ui.add(crate::components::para(
+                    tr!("Earlier addresses"),
+                    20.0,
+                    Weight::Bold,
+                    p.text,
+                ));
+                let under = crate::text::plural_in(
+                    total as u32,
+                    tr!("{} address · newest first"),
+                    tr!("{} addresses · newest first"),
+                );
+                ui.add(crate::components::muted_para(&p, &under, 13.0));
+            }
+        });
+    })
+    .show(ui, a, |ui, a, part| {
+        if part == crate::components::Part::Footer {
+            let mut close = false;
+            ui.horizontal(|ui| {
+                let counted = format!(
+                    tr!("Shown {} of {}"),
+                    crate::format::count(shown as u64),
+                    crate::format::count(total as u64)
+                );
+                ui.label(muted_txt(&p, &counted, 13.0));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if crate::components::button(ui, a, tr!("Close"), ButtonKind::Ghost, None)
+                        .clicked()
+                    {
+                        close = true;
+                    }
+                });
             });
-        },
-        |ui, a, part| {
-            if part == crate::components::Part::Footer {
-                let mut close = false;
-                ui.horizontal(|ui| {
-                    let counted = format!(
-                        tr!("Shown {} of {}"),
-                        crate::format::count(shown as u64),
-                        crate::format::count(total as u64)
+            return close;
+        }
+        if part != crate::components::Part::Middle {
+            return false;
+        }
+        ui.spacing_mut().item_spacing.y = 8.0;
+        let before = list.search.clone();
+        let mut clear = false;
+        let typed = !list.search.is_empty();
+        // No label above it (the mockup): its hint is its name for a screen reader and Tab.
+        crate::a11y::name_next_field(ui, tr!("Search by address"));
+        crate::components::text_field(
+            ui,
+            &p,
+            "receive-earlier-search",
+            &mut list.search,
+            tr!("Search by address"),
+            crate::components::FieldKind::Text,
+            |ui| {
+                if typed {
+                    let img = a.icons.icon("close", p.muted, &p, 16.0);
+                    let cross = ui
+                        .add(egui::Button::image(img).frame(false))
+                        .on_hover_text(crate::i18n::t(tr!("Clear the search")).into_owned());
+                    crate::components::named(
+                        &cross,
+                        egui::WidgetType::Button,
+                        true,
+                        tr!("Clear the search"),
                     );
-                    ui.label(txt(&counted, 13.0, Weight::Regular, p.muted));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::components::button(ui, a, tr!("Close"), ButtonKind::Ghost, None)
-                            .clicked()
+                    clear = cross.clicked();
+                }
+            },
+        );
+        if clear {
+            list.search.clear();
+        }
+        if list.search != before {
+            list.shown = EARLIER_PAGE;
+        }
+        if found.is_empty() {
+            ui.add_space(24.0);
+            ui.vertical_centered(|ui| {
+                let img = a.icons.icon("search", p.muted, &p, 28.0);
+                ui.add(img);
+                ui.add(crate::components::para(
+                    tr!("No address matches"),
+                    14.0,
+                    Weight::SemiBold,
+                    p.text,
+                ));
+                ui.add(crate::components::muted_para(
+                    &p,
+                    tr!("We search by any part: the start, the end or the middle"),
+                    13.0,
+                ));
+            });
+            ui.add_space(24.0);
+            return false;
+        }
+        // The rows scroll under the search, which stays put (the mockup): no lower than
+        // the window, leaving the footer its room.
+        let screen = ui.ctx().content_rect();
+        let room =
+            (screen.bottom() - ui.cursor().top() - EARLIER_FOOTER_ROOM).max(EARLIER_ROW * 2.0);
+        egui::ScrollArea::vertical()
+            .id_salt("receive-earlier-rows")
+            .max_height(room)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                for old in found.iter().take(list.shown) {
+                    past_row(ui, a, old, coins, checked, now);
+                }
+                if found.len() > list.shown {
+                    ui.add_space(8.0);
+                    ui.vertical_centered(|ui| {
+                        if crate::components::button(
+                            ui,
+                            a,
+                            tr!("Show more"),
+                            ButtonKind::Secondary,
+                            None,
+                        )
+                        .clicked()
                         {
-                            close = true;
+                            list.shown += EARLIER_PAGE;
                         }
                     });
-                });
-                return close;
-            }
-            if part != crate::components::Part::Middle {
-                return false;
-            }
-            ui.spacing_mut().item_spacing.y = 8.0;
-            let before = list.search.clone();
-            let mut clear = false;
-            let typed = !list.search.is_empty();
-            // No label above it (the mockup): its hint is its name for a screen reader and Tab.
-            crate::a11y::name_next_field(ui, tr!("Search by address"));
-            crate::components::text_field(
-                ui,
-                &p,
-                "receive-earlier-search",
-                &mut list.search,
-                tr!("Search by address"),
-                crate::components::FieldKind::Text,
-                |ui| {
-                    if typed {
-                        let img = a.icons.icon("close", p.muted, &p, 16.0);
-                        let cross = ui
-                            .add(egui::Button::image(img).frame(false))
-                            .on_hover_text(crate::i18n::t(tr!("Clear the search")).into_owned());
-                        crate::components::named(
-                            &cross,
-                            egui::WidgetType::Button,
-                            true,
-                            tr!("Clear the search"),
-                        );
-                        clear = cross.clicked();
-                    }
-                },
-            );
-            if clear {
-                list.search.clear();
-            }
-            if list.search != before {
-                list.shown = EARLIER_PAGE;
-            }
-            if found.is_empty() {
-                ui.add_space(24.0);
-                ui.vertical_centered(|ui| {
-                    let img = a.icons.icon("search", p.muted, &p, 28.0);
-                    ui.add(img);
-                    ui.add(crate::components::para(
-                        tr!("No address matches"),
-                        14.0,
-                        Weight::SemiBold,
-                        p.text,
-                    ));
-                    ui.add(crate::components::para(
-                        tr!("We search by any part: the start, the end or the middle"),
-                        13.0,
-                        Weight::Regular,
-                        p.muted,
-                    ));
-                });
-                ui.add_space(24.0);
-                return false;
-            }
-            // The rows scroll under the search, which stays put (the mockup): no lower than
-            // the window, leaving the footer its room.
-            let screen = ui.ctx().content_rect();
-            let room =
-                (screen.bottom() - ui.cursor().top() - EARLIER_FOOTER_ROOM).max(EARLIER_ROW * 2.0);
-            egui::ScrollArea::vertical()
-                .id_salt("receive-earlier-rows")
-                .max_height(room)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    for old in found.iter().take(list.shown) {
-                        past_row(ui, a, old, coins, checked, now);
-                    }
-                    if found.len() > list.shown {
-                        ui.add_space(8.0);
-                        ui.vertical_centered(|ui| {
-                            if crate::components::button(
-                                ui,
-                                a,
-                                tr!("Show more"),
-                                ButtonKind::Secondary,
-                                None,
-                            )
-                            .clicked()
-                            {
-                                list.shown += EARLIER_PAGE;
-                            }
-                        });
-                    }
-                });
-            false
-        },
-    );
+                }
+            });
+        false
+    });
     if closed {
         form.earlier = None;
     }
@@ -916,16 +969,9 @@ const EARLIER_FOOTER_ROOM: f32 = 120.0;
 /// How many earlier addresses "Receive" lists: the latest ones.
 const PAST_SHOWN: usize = 5;
 
-/// An address of ours that received before, from the history.
-#[derive(Debug, PartialEq)]
-pub(crate) struct PastAddress {
-    pub address: String,
-    pub received: i64,
-    pub payments: u32,
-    pub last: evolite_api::Timestamp,
-}
+pub(crate) use evolite_api::receive::{PastAddress, past_addresses};
 
-/// What is left on an earlier address (BUG-201): its unspent coins, not all it ever received.
+/// What is left on an earlier address: its unspent coins, not all it ever received.
 /// `None` while the wallet's coins are not listed yet; 0 for an address with none left, which
 /// still receives.
 pub(crate) fn left_on(address: &str, coins: Option<&[Coin]>) -> Option<Duffs> {
@@ -938,53 +984,8 @@ pub(crate) fn left_on(address: &str, coins: Option<&[Coin]>) -> Option<Duffs> {
     })
 }
 
-/// Our Core addresses that received payments, newest first, without `current` (shown above).
-/// A transfer between our own addresses counts for the address it came to (BUG-33).
-/// FEAT-0053 R-1: never an address of the CoinJoin account — one line saying so is enough.
-pub(crate) fn past_addresses(history: &[Activity], current: &str) -> Vec<PastAddress> {
-    let coinjoin: std::collections::HashSet<&str> = history
-        .iter()
-        .filter(|act| act.detail.as_ref().is_some_and(|d| d.coinjoin_address))
-        .filter_map(|act| act.address.as_deref())
-        .collect();
-    let mut out: Vec<PastAddress> = Vec::new();
-    for act in history {
-        let (Chain::Core, Some(address)) = (act.chain, &act.address) else {
-            continue;
-        };
-        if coinjoin.contains(address.as_str()) {
-            continue;
-        }
-        let amount = match act.kind {
-            ActivityKind::Received { .. } => act.amount,
-            ActivityKind::SelfTransfer { moved } | ActivityKind::IdentityTransfer { moved, .. } => {
-                moved
-            }
-            _ => continue,
-        };
-        if address == current || amount <= 0 {
-            continue;
-        }
-        match out.iter_mut().find(|p| &p.address == address) {
-            Some(p) => {
-                p.received += amount;
-                p.payments += 1;
-                p.last = p.last.max(act.at);
-            }
-            None => out.push(PastAddress {
-                address: address.clone(),
-                received: amount,
-                payments: 1,
-                last: act.at,
-            }),
-        }
-    }
-    out.sort_by_key(|p| std::cmp::Reverse(p.last));
-    out
-}
-
 /// How far below a galley's top its highest letter starts: the font's ascent leaves a few
-/// points of air above the letters, which a top edge next to them shows (FEAT-0034 item 4).
+/// points of air above the letters, which a top edge next to them shows (item 4).
 pub(crate) fn ink_top(galley: &egui::Galley) -> f32 {
     galley
         .rows
@@ -1014,7 +1015,7 @@ fn note_qr_rect(ui: &Ui, rect: Rect) {
     let _ = (ui, rect);
 }
 
-/// Where the QR card stands while there is no address yet: the same size, empty (BUG-74 №1).
+/// Where the QR card stands while there is no address yet: the same size, empty (№1).
 pub(crate) fn qr_waiting(ui: &mut Ui, p: &crate::theme::Palette) {
     let side = 261.0 + 40.0;
     let (rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
@@ -1030,7 +1031,7 @@ pub(crate) fn qr_waiting(ui: &mut Ui, p: &crate::theme::Palette) {
 
 /// QR card: always dark modules on white with a quiet zone, in both themes, so any camera
 /// reads it. 261 px of code inside 20 px of white padding, radius 16.
-/// BUG-249 (A9): the smallest side of a QR code, in points: what a low window leaves it, and
+/// (A9): the smallest side of a QR code, in points: what a low window leaves it, and
 /// still read by our own scanner (`qr_least_side_still_reads`).
 pub(crate) const QR_LEAST: f32 = 120.0;
 /// Its side in a window tall enough.
@@ -1042,10 +1043,10 @@ pub(crate) fn qr_side(height: f32) -> f32 {
     (height - 300.0).clamp(QR_LEAST, QR_MOST)
 }
 
-/// FEAT-0057 П6: the code's quiet zone, in modules each side (the designer, 2026-11-27).
+/// П6: the code's quiet zone, in modules each side (the designer, 2026-11-27).
 const QUIET: usize = 4;
 
-/// FEAT-0057 П6: the fewest physical pixels a module is drawn with — at one a camera (and our
+/// П6: the fewest physical pixels a module is drawn with — at one a camera (and our
 /// own scanner) loses the code.
 const MODULE_LEAST_PX: f32 = 2.0;
 
@@ -1059,7 +1060,7 @@ pub(crate) fn qr_side_for(height: f32, modules: usize, ppp: f32) -> f32 {
 
 pub(crate) fn qr_card(ui: &mut Ui, p: &crate::theme::Palette, payload: &str) {
     let code = qrcode::QrCode::with_error_correction_level(payload, qrcode::EcLevel::M).ok();
-    // FEAT-0057 П6 (the designer): a quiet zone of four modules each side — without it a
+    // П6 (the designer): a quiet zone of four modules each side — without it a
     // scanner may not find the code's edges.
     let quiet = QUIET;
     let ppp = ui.ctx().pixels_per_point();
@@ -1107,7 +1108,7 @@ pub(crate) fn qr_card(ui: &mut Ui, p: &crate::theme::Palette, payload: &str) {
 #[cfg(test)]
 mod tests {
 
-    /// BUG-249 (A9, the architect's condition 6): the code at its smallest side, laid out as
+    /// (A9, the architect's condition 6): the code at its smallest side, laid out as
     /// `qr_card` lays it out on a plain screen (whole pixels per module, a quiet zone of four),
     /// still reads with our own scanner — a long «My QR» link included.
     #[test]
@@ -1116,7 +1117,7 @@ mod tests {
             "yMrDQWqicXKL8xdJg23oYVVqKNtm5AwvXQ",
             "alice-in-the-long-name",
         );
-        // FEAT-0057 П6: the longest request — an amount and a label of 60 four-byte characters,
+        // П6: the longest request — an amount and a label of 60 four-byte characters,
         // and of 60 Cyrillic ones.
         let emoji = super::payment_uri(
             "yMrDQWqicXKL8xdJg23oYVVqKNtm5AwvXQ",
@@ -1138,7 +1139,7 @@ mod tests {
                 qrcode::QrCode::with_error_correction_level(payload, qrcode::EcLevel::M).unwrap();
             let n = code.width();
             let quiet = super::QUIET;
-            // FEAT-0057 П6: the side `qr_card` takes in the lowest window, at a pixel a point —
+            // П6: the side `qr_card` takes in the lowest window, at a pixel a point —
             // larger than QR_LEAST for a dense code, so a module is never under two pixels.
             let side = super::qr_side_for(300.0, n + 2 * quiet, 1.0);
             let module = (side / (n + 2 * quiet) as f32).floor().max(1.0) as u32;
@@ -1197,7 +1198,7 @@ mod tests {
     };
     use evolite_api::{Activity, ActivityKind, Chain, Proof};
 
-    /// FEAT-0008 AC-T10: 25 USD at 30.78 ask for 0.81221572 DASH; the link carries DASH only.
+    /// AC-T10: 25 USD at 30.78 ask for 0.81221572 DASH; the link carries DASH only.
     #[test]
     fn a_request_in_the_currency_links_the_dash_it_buys() {
         crate::format::set_display(crate::format::Display {
@@ -1239,7 +1240,7 @@ mod tests {
         assert_eq!(payment_uri("yX", Some(1), ""), "dash:yX?amount=0.00000001");
     }
 
-    /// FEAT-0053 (review r1): the earlier addresses are worked out once a snapshot — the same
+    /// (Review): the earlier addresses are worked out once a snapshot — the same
     /// list each frame; again for a new snapshot, for lines changed under the same one and for
     /// another address shown. Mutants: worked out each frame, or never again — red.
     #[test]
@@ -1346,7 +1347,7 @@ mod tests {
         );
     }
 
-    /// BUG-33: 0.001 sent to our own address A — A is an earlier address with that payment.
+    /// 0.001 Sent to our own address A — A is an earlier address with that payment.
     #[test]
     fn an_address_paid_from_the_wallet_itself_is_an_earlier_address() {
         let history = [Activity {
@@ -1388,7 +1389,7 @@ mod tests {
         assert!(past_addresses(&[pool], "yNow").is_empty());
     }
 
-    /// BUG-201: an earlier address shows what is left on it, not all it received. Two payments
+    /// An earlier address shows what is left on it, not all it received. Two payments
     /// came to yA (0.001 and 0.0005), the first was spent: 0.0005 is left. yB has nothing left
     /// and still says 0: it still receives. Before the coins are listed nothing is said.
     #[test]
@@ -1409,7 +1410,7 @@ mod tests {
         assert_eq!(left_on("yA", None), None, "the coins not listed yet");
     }
 
-    /// FEAT-0053 R-1: an address of the CoinJoin account is never an earlier address — not even
+    /// R-1: an address of the CoinJoin account is never an earlier address — not even
     /// when another line to it says nothing (one line marking it is enough). Mutant: the mark
     /// not read → red.
     #[test]
@@ -1451,7 +1452,7 @@ mod tests {
         assert_eq!(listed, ["yOld", "yCore"]);
     }
 
-    /// FEAT-0053 UC-3, R-5: a search keeps the addresses with its letters and digits anywhere in
+    /// UC-3, R-5: a search keeps the addresses with its letters and digits anywhere in
     /// them, the case aside, spaces at its ends dropped; an empty one keeps all, newest first.
     /// Mutants: the case kept, or only the start matched → red.
     #[test]

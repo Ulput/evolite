@@ -20,7 +20,7 @@ fn screen_places(kit: &Kit) -> Vec<f32> {
         .collect()
 }
 
-/// The pointer off the tiles the wheel left it over: the «Mixed» tile's tip (FEAT-0030) is no
+/// The pointer off the tiles the wheel left it over: the «Mixed» tile's tip is no
 /// place on the screen.
 fn pointer_away(kit: &mut Kit) {
     kit.hover_at(egui::pos2(MENU + 1.0, 1.0));
@@ -39,14 +39,13 @@ fn wheel_at(kit: &mut Kit, x: f32, by: f32) {
     kit.run_steps(10);
 }
 
-/// R2a: in a window wider than 1528 the margins are as much the screen as its column: the wheel
+/// In a window wider than 1528 the margins are as much the screen as its column: the wheel
 /// over them scrolls it, on every screen, also those that keep their own scroll area.
 #[test]
 fn the_wheel_over_the_side_margins_scrolls_the_screen() {
     for preset in ["overview", "send", "activity", "identity", "shielded"] {
         let (_turn, mut kit) = demo_app(preset, "en");
-        kit.set_size(WIDE);
-        settle(&mut kit);
+        settled_preset(&mut kit, preset, WIDE);
         let top = screen_places(&kit);
         for x in [LEFT_MARGIN, RIGHT_EDGE] {
             wheel_at(&mut kit, x, -120.0);
@@ -61,12 +60,11 @@ fn the_wheel_over_the_side_margins_scrolls_the_screen() {
     }
 }
 
-/// R2a: the margins are the screen's only outside a dialog and outside the menu.
+/// The margins are the screen's only outside a dialog and outside the menu.
 #[test]
 fn the_wheel_elsewhere_leaves_the_screen_where_it_is() {
     let (_turn, mut kit) = demo_app("overview", "en");
-    kit.set_size(WIDE);
-    settle(&mut kit);
+    settled_preset(&mut kit, "overview", WIDE);
     let top = screen_places(&kit);
     wheel_at(&mut kit, 100.0, -120.0);
     assert_eq!(screen_places(&kit), top, "over the menu");
@@ -86,8 +84,7 @@ const LOW: egui::Vec2 = egui::vec2(1024.0, 460.0);
 
 /// Overview scrolled down: where the words now stand are not where they stood.
 fn scroll_overview_down(kit: &mut Kit) {
-    kit.set_size(LOW);
-    settle(kit);
+    settled_preset(kit, "overview", LOW);
     let top = screen_places(kit);
     wheel_at(kit, 500.0, -250.0);
     assert_ne!(screen_places(kit), top, "the Overview did not scroll");
@@ -111,11 +108,11 @@ fn places_in_a_new_app(preset: &str, memory: Option<egui::Memory>) -> Vec<f32> {
     wait_for(&mut kit, "first snapshot", |kit| {
         kit.state().snapshot.is_some()
     });
-    settle(&mut kit);
+    settled_preset(&mut kit, preset, LOW);
     screen_places(&kit)
 }
 
-/// BUG-102: eframe keeps egui's memory, scroll offsets too, in a file between runs, and the
+/// Eframe keeps egui's memory, scroll offsets too, in a file between runs, and the
 /// numbers of the screen visits start over: the first visit of this run met the offset of the
 /// first visit of the last one, whatever screen that was.
 #[test]
@@ -134,14 +131,13 @@ fn a_new_run_opens_every_screen_at_the_top() {
     }
 }
 
-/// BUG-102: locked with the Overview scrolled, it opens at the top again: the lock is the end
+/// Locked with the Overview scrolled, it opens at the top again: the lock is the end
 /// of the visit, though the screen after it is the same one. The demo core does not lock, so
 /// the app's snapshot is locked here; a snapshot from the core may come first.
 #[test]
 fn the_overview_after_a_lock_opens_at_the_top() {
     let (_turn, mut kit) = demo_app("overview", "en");
-    kit.set_size(LOW);
-    settle(&mut kit);
+    settled_preset(&mut kit, "overview", LOW);
     let top = screen_places(&kit);
     scroll_overview_down(&mut kit);
     let wallet = kit.state().snapshot.as_ref().and_then(|s| s.wallet.clone());
@@ -173,7 +169,7 @@ fn the_overview_after_a_lock_opens_at_the_top() {
     assert_eq!(screen_places(&kit), top);
 }
 
-/// BUG-102: another wallet opened over a scrolled Overview opens at the top.
+/// Another wallet opened over a scrolled Overview opens at the top.
 #[test]
 fn another_wallet_opens_at_the_top() {
     let (_turn, mut kit) = demo_app("overview", "en");
@@ -183,8 +179,7 @@ fn another_wallet_opens_at_the_top() {
             .as_ref()
             .is_some_and(|s| s.wallets.iter().any(|w| w.open))
     });
-    kit.set_size(LOW);
-    settle(&mut kit);
+    settled_preset(&mut kit, "overview", LOW);
     let top = screen_places(&kit);
     scroll_overview_down(&mut kit);
     kit.state_mut().core.send(Command::SwitchWallet {

@@ -1,7 +1,7 @@
-//! «Workshop» series of this wallet (FEAT-0038 R-13): each write's state kept before it is sent
+//! «Workshop» series of this wallet: each write's state kept before it is sent
 //! and after, so «Continue» reads again what was sent without an answer and repeats nothing
 //! done; and the highest serial each model ever issued from here, so a deleted one is not
-//! issued again (R-6). Public data only: ids, serials, prices, states.
+//! issued again. Public data only: ids, serials, prices, states.
 //! `nft-series.json` in the wallet's folder.
 
 use std::collections::BTreeMap;
@@ -28,7 +28,7 @@ pub enum State {
     Sending,
     Done,
     Refused,
-    /// Sent and not seen (BUG-243): not repeated until reads show it did not land.
+    /// Sent and not seen: not repeated until reads show it did not land.
     Unclear,
 }
 
@@ -42,11 +42,11 @@ pub struct Item {
     /// Why it was refused, in a few words (for the History card).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
-    /// When its send ended without an answer (unix seconds): the quiet runs from here (BUG-243).
+    /// When its send ended without an answer (unix seconds): the quiet runs from here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent_at: Option<u64>,
     /// When a read past the quiet first showed it did not land (unix seconds): a second, far
-    /// enough after, lets it be sent again (BUG-243 (7)).
+    /// enough after, lets it be sent again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_since: Option<u64>,
 }
@@ -66,11 +66,11 @@ pub struct Series {
     /// The plate's «×»: no longer shown, still in History.
     #[serde(default)]
     pub closed: bool,
-    /// BUG-307: the model's name when the series started, for its History line (none in a
+    /// The model's name when the series started, for its History line (none in a
     /// series kept before it was).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_name: Option<String>,
-    /// BUG-307: a run wrote something and the credits before or after it were not read — `spent`
+    /// A run wrote something and the credits before or after it were not read — `spent`
     /// is not all it took: its History line says the cost is not known, never a sum too small.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cost_unknown: bool,
@@ -193,7 +193,7 @@ impl NftSeries {
         })
     }
 
-    /// BUG-307: a run of series `id` wrote with its cost not read.
+    /// A run of series `id` wrote with its cost not read.
     pub fn cost_unknown(&self, id: u64) -> Result<(), String> {
         self.change(|f| match f.series.iter_mut().find(|s| s.id == id) {
             Some(s) => {
@@ -215,7 +215,7 @@ impl NftSeries {
         })
     }
 
-    /// BUG-337: when evolite opens the wallet, a series with nothing left to send or read again
+    /// When evolite opens the wallet, a series with nothing left to send or read again
     /// is closed — its plate was the last run's news; its line stays in History and «Recent».
     /// One stopped with writes left keeps its plate («Continue»). How many were closed.
     pub fn close_finished(&self) -> Result<usize, String> {
@@ -272,7 +272,7 @@ mod tests {
         }
     }
 
-    /// R-13: each write's state is on the disk before it is sent and after; a new store reads
+    /// Each write's state is on the disk before it is sent and after; a new store reads
     /// it back as it was (evolite stopped in between).
     #[test]
     fn a_write_s_state_survives_a_restart() {
@@ -291,7 +291,7 @@ mod tests {
         assert!(!s.finished());
     }
 
-    /// R-6: a serial counts as issued once it may have landed, and stays after the series is
+    /// A serial counts as issued once it may have landed, and stays after the series is
     /// closed; a refused one does not count.
     #[test]
     fn the_highest_issued_serial_is_kept_past_its_series() {
@@ -308,7 +308,7 @@ mod tests {
         assert_eq!(series.issued("other"), None);
     }
 
-    /// BUG-337: plates of the last run's series did not go after a restart and piled up (4, then
+    /// Plates of the last run's series did not go after a restart and piled up (4, then
     /// 6, the model off the first screen). Opened again: the finished ones are closed, done or
     /// refused; one with writes left stays for «Continue»; the closed stay in the file.
     #[test]

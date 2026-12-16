@@ -1,9 +1,9 @@
 //! O6 · First sync: the core's sync, stage by stage.
 
-use super::txt;
 use super::{Outcome, heading};
 use crate::components::{
-    Assets, ButtonKind, Mark, button, card, check_line, inner, notice, text_action,
+    Assets, ButtonKind, Mark, button, card, check_line, info_notice, inner, semibold_txt,
+    text_action,
 };
 use crate::screens::sidebar;
 use crate::text::group_thousands;
@@ -14,7 +14,7 @@ use evolite_api::{SyncInfo, SyncStage};
 /// O6 · First sync: the core's sync, stage by stage.
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 pub(super) fn sync(ui: &mut Ui, a: &mut Assets, sync: &SyncInfo, demo: bool) -> Option<Outcome> {
     let p = a.p;
@@ -52,8 +52,8 @@ pub(super) fn sync(ui: &mut Ui, a: &mut Assets, sync: &SyncInfo, demo: bool) -> 
     let width = ui.available_width();
     let title = crate::text::sync_title(sync);
     let filtering = sync.stage == SyncStage::Filters;
-    // BUG-163: the 48 px mark moves as the menu's (one clock, BUG-137), in the middle of the
-    // words' height (O7); the bar is the menu's (BUG-155), 4 high, its room kept when it goes.
+    // The 48 px mark moves as the menu's (one clock), in the middle of the
+    // words' height (O7); the bar is the menu's, 4 high, its room kept when it goes.
     let shown = card(&p, Margin::symmetric(32, 28)).show(ui, |ui| {
         ui.set_width(inner(width, 32));
         ui.horizontal(|ui| {
@@ -62,7 +62,7 @@ pub(super) fn sync(ui: &mut Ui, a: &mut Assets, sync: &SyncInfo, demo: bool) -> 
             let (column, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
             let block = ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 10.0;
-                ui.label(txt(&title, 15.0, Weight::SemiBold, p.text));
+                ui.label(semibold_txt(&p, &title, 15.0));
                 let (bar, _) =
                     ui.allocate_exact_size(vec2(ui.available_width(), 4.0), Sense::hover());
                 ui.label(
@@ -111,17 +111,19 @@ pub(super) fn sync(ui: &mut Ui, a: &mut Assets, sync: &SyncInfo, demo: bool) -> 
         .inner
     });
     let (clock, words) = shown.inner;
-    // A polite status at a new stage, a stop and the end, not at each percent (BUG-137 AC-D7);
+    // A polite status at a new stage, a stop and the end, not at each percent (AC-D7);
     // its words stand whole on the card: no tooltip.
     sidebar::card_status(
         ui,
         a,
-        sync,
-        shown.response.rect,
-        egui::Id::new("o6-sync"),
-        &clock,
-        &words,
-        false,
+        sidebar::CardStatus {
+            status: sync,
+            sync: shown.response.rect,
+            id: egui::Id::new("o6-sync"),
+            clock: &clock,
+            words: &words,
+            tooltip: false,
+        },
     );
     let fmt = |n: u32| group_thousands(n as i64);
     let tip = sync.tip_height;
@@ -179,11 +181,9 @@ pub(super) fn sync(ui: &mut Ui, a: &mut Assets, sync: &SyncInfo, demo: bool) -> 
             );
         }
     });
-    notice(
+    info_notice(
         ui,
         a,
-        "info",
-        p.muted,
         tr!(
             "You can open the wallet now: the balance appears once your transactions are verified. Sending becomes available after a ChainLock."
         ),

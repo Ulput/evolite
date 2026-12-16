@@ -1,29 +1,29 @@
-//! FEAT-0020: changing the identity's keys from K1 — disable a key (the designer's K3), DashPay's
+//! Changing the identity's keys from K1 — disable a key (the designer's K3), DashPay's
 //! pair replaced (K3b), the main key replaced (K4), a key added for a ready purpose (K5). What
 //! it does is said before the password; what cannot be done is refused before it, by the same
 //! plan the core makes ([`key_plan::plan`]).
 
 use super::*;
-use crate::components::{Part, button_row_destructive, error_notice};
-use crate::screens::txt;
+use crate::components::{Part, button_row_destructive, error_notice, semibold_txt, warning_notice};
+use crate::format::{Precision, amount_as};
 use evolite_api::key_plan::{self, KeyRequest};
 use evolite_api::{IdentityKey, KeyLevel, KeyOwner, KeyPurpose};
 
 /// Which change the dialog makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChangeKind {
-    /// K3: disable key N.
+        /// Disable the key at this index.
     Disable(u32),
-    /// K4.
+        /// Replace the identity's main key.
     ReplaceMaster,
-    /// K3b: DashPay's encryption keys replaced as a pair.
+        /// Replace DashPay's encryption keys as a pair.
     ReplaceDashPay,
     /// K5: a key for a ready purpose, chosen in the dialog.
     Add,
-    /// BUG-286, BUG-298: «Add the missing keys»: what other wallets need (the list taken when
+    /// «Add the missing keys»: what other wallets need (the list taken when
     /// the dialog opens, [`KeyChange::missing`]), in one update.
     AddMissing,
-    /// BUG-298: the last sign-in key N disabled and a new one added in the same update.
+    /// The last sign-in key N disabled and a new one added in the same update.
     ReplaceSignIn(u32),
 }
 
@@ -35,14 +35,14 @@ pub struct KeyChange {
     /// [`ChangeKind::AddMissing`]'s keys, as they were missing when it opened: the snapshot that
     /// has them after the answer does not make it «nothing to add».
     pub(crate) missing: Vec<KeyRequest>,
-    /// BUG-298: «Disable anyway» chosen over the last sign-in key's warning.
+    /// «Disable anyway» chosen over the last sign-in key's warning.
     pub(crate) anyway: bool,
-    /// The change's spend (TECH-spend-flow): its password, sent once, its own answer only.
+    /// The change's spend: its password, sent once, its own answer only.
     pub(crate) flow: crate::components::spend_flow::SpendFlow<()>,
     /// AC-T19: «I understand: a disabled key cannot be brought back» — asked when DashPay's pair
     /// would also disable another's encryption keys.
     pub(crate) understood: bool,
-    /// This dialog has sent its change once (BUG-184): the plan's refusal is no answer since.
+    /// This dialog has sent its change once: the plan's refusal is no answer since.
     pub(crate) sent_once: bool,
     pub(crate) result: Option<Result<(), CoreError>>,
 }
@@ -68,19 +68,19 @@ impl KeyChange {
         change
     }
 
-    /// FEAT-0050 A2: whether this change is one Simple mode opens the keys screen for — the
+    /// A2: whether this change is one Simple mode opens the keys screen for — the
     /// keys that other apps and wallets need, asked from Contacts or Identity: «Enable DashPay»
-    /// (K1) and «Add the missing keys» (BUG-286, BUG-298: without them signing in to apps and
+    /// (K1) and «Add the missing keys» (: without them signing in to apps and
     /// NFTs break). Every other key change is Advanced only.
     pub(crate) fn in_simple(&self) -> bool {
         matches!(self.kind, ChangeKind::AddMissing)
             || (matches!(self.kind, ChangeKind::Add) && self.chosen == Some(KeyRequest::DashPay))
     }
 
-    /// BUG-286, BUG-298: «Add the missing keys» for an identity with `keys`.
+    /// «Add the missing keys» for an identity with `keys`.
     pub fn add_missing(keys: &[IdentityKey]) -> Self {
         let mut change = Self::new(ChangeKind::AddMissing);
-        // FEAT-0057 П2: with DashPay's pair when DashPay does not work here, in the same update.
+        // П2: with DashPay's pair when DashPay does not work here, in the same update.
         change.missing = key_plan::keys_to_add(keys);
         change
     }
@@ -117,7 +117,7 @@ impl KeyChange {
         true
     }
 
-    /// BUG-200: this dialog sent its change and the core answered — whatever it said, the
+    /// This dialog sent its change and the core answered — whatever it said, the
     /// dialog offers no second change: only «Close» and «View the keys». A plan worked out again
     /// on a snapshot that already has the change (the main key now the new one) would be a
     /// second paid change nobody asked for.
@@ -127,7 +127,7 @@ impl KeyChange {
 }
 
 /// The answer to a change of keys, in words: a failure says the keys did not change; a change
-/// not known to have gone through (TECH-platform-errors, audit Д4) says only that — never
+/// not known to have gone through (audit Д4) says only that — never
 /// «did not change», which it may have.
 fn said(e: &CoreError) -> String {
     match e {
@@ -190,7 +190,7 @@ fn purpose_words(request: KeyRequest) -> (&'static str, &'static str) {
     }
 }
 
-/// BUG-298: whether this dialog stops at the last sign-in key's warning: disabling it, with
+/// Whether this dialog stops at the last sign-in key's warning: disabling it, with
 /// neither «Replace with a new one» nor «Disable anyway» chosen yet.
 fn warns_last_sign_in(
     change: &KeyChange,
@@ -204,12 +204,28 @@ fn warns_last_sign_in(
             .is_ok_and(|plan| key_plan::disables_last_sign_in(keys, plan))
 }
 
+/// What the dialog works out from the snapshot before it is drawn: the keys asked for, the
+/// plan, what is refused or warned about before the password, and the fee.
+struct Planned {
+    add: Vec<KeyRequest>,
+    disable: Vec<u32>,
+    /// AC-T19: another's encryption keys disabled with DashPay's pair.
+    foreign: Vec<u32>,
+    plan: Result<key_plan::KeyPlan, key_plan::KeyRefusal>,
+    /// A refusal said before the password.
+    refusal: Option<key_plan::KeyRefusal>,
+    /// The last sign-in key's warning.
+    last_sign_in: bool,
+    fee: evolite_api::Duffs,
+    /// AC-T4: what the payer has, when it is short of the fee.
+    credits_short: Option<evolite_api::Duffs>,
+    /// The action button's words, and whether it is a dangerous one.
+    act: &'static str,
+    danger: bool,
+}
+
 /// The dialog of the change in `slot`, over K1, for identity `id` named `me`. Closed on
 /// «Cancel» or «Close», on Esc, and when the core says it is done.
-#[allow(
-    clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
-)]
 pub(super) fn change_dialog(
     ui: &mut Ui,
     a: &mut Assets,
@@ -233,7 +249,7 @@ pub(super) fn change_dialog(
         Vec::new()
     };
     let plan = key_plan::plan(&id.keys, &add, &disable);
-    // BUG-184 p. 3: the plan is refused on the snapshot only before this dialog's first send.
+    // P. 3: the plan is refused on the snapshot only before this dialog's first send.
     // After it, a refusal means the snapshot shows the change (the key disabled, the keys there):
     // done, whatever the answer could tell.
     if change.sent_once
@@ -248,10 +264,10 @@ pub(super) fn change_dialog(
         Err(key_plan::KeyRefusal::Nothing) | Ok(_) => None,
         Err(r) => Some(r.clone()),
     };
-    // BUG-298: the last sign-in key: said, and chosen, before the password.
+    // The last sign-in key: said, and chosen, before the password.
     let last_sign_in = warns_last_sign_in(change, &id.keys, &plan);
     let fee = key_plan::fee(&add, &cx.wallet().fees);
-    // BUG-183 AC-T4: credits short of the fee are said before the password (BUG-108's estimate,
+    // AC-T4: credits short of the fee are said before the password ('s estimate,
     // never below what testnet charged).
     let credits = &cx.wallet().balances;
     let payer_credits = change
@@ -259,408 +275,37 @@ pub(super) fn change_dialog(
         .credits(crate::components::Credits::of(cx.wallet()));
     let credits_short = (plan.is_ok() && credits.credits_checked && fee > credits.credits)
         .then_some(credits.credits);
-    let (title, icon, act, danger) = match change.kind {
-        ChangeKind::Disable(n) => (
-            format!(tr!("Disable key {}?"), n),
-            "warning",
-            tr!("Disable key"),
-            true,
-        ),
-        ChangeKind::ReplaceMaster => (
-            tr!("Replace the main key").to_string(),
-            "key",
-            tr!("Replace key"),
-            false,
-        ),
-        ChangeKind::ReplaceDashPay => (
-            tr!("Replace the DashPay pair").to_string(),
-            "key",
-            tr!("Replace the pair"),
-            false,
-        ),
-        ChangeKind::Add => (tr!("Add a key").to_string(), "key", tr!("Add key"), false),
-        ChangeKind::AddMissing => (
-            tr!("Add the missing keys").to_string(),
-            "key",
-            tr!("Add keys"),
-            false,
-        ),
-        ChangeKind::ReplaceSignIn(_) => (
-            tr!("Replace the sign-in key").to_string(),
-            "key",
-            tr!("Replace key"),
-            false,
-        ),
+    let DialogWords {
+        title,
+        icon,
+        act,
+        danger,
+    } = dialog_words(change.kind);
+    let f = Planned {
+        add,
+        disable,
+        foreign,
+        plan,
+        refusal,
+        last_sign_in,
+        fee,
+        credits_short,
+        act,
+        danger,
     };
     let mut switch_to: Option<ChangeKind> = None;
-    let closed = crate::components::dialog_with_summary(
-        ui,
-        a,
-        "key-change",
-        icon,
-        &title,
-        480.0,
-        |ui, a, part| {
-            let p = a.p;
-            // BUG-249: what is agreed to, pinned over the password: the keys added and disabled,
-            // the tick the button waits for (AC-T19) and the fee. Nothing after the answer or a
-            // refusal: nothing is signed then.
+    let closed = crate::components::Dialog::titled("key-change", icon, &title, 480.0)
+        .summary()
+        .show(ui, a, |ui, a, part| {
             if part == Part::Summary {
-                if !change.answered() && refusal.is_none() && !last_sign_in {
-                    ui.spacing_mut().item_spacing.y = 10.0;
-                    summary(
-                        ui,
-                        a,
-                        change,
-                        &plan,
-                        (&foreign, fee, credits_short),
-                        (me, payer_credits),
-                    );
-                    // FEAT-0004 FR-7: the large-spend tick with what it agrees to.
-                    if !change.flow.waiting() {
-                        change.flow.password.summary_tick(ui, &p);
-                    }
-                }
+                pinned_summary(ui, a, change, &f, me, payer_credits);
                 return false;
             }
             if part == Part::Footer {
-                let mut close = false;
-                if change.answered() {
-                    button_row(ui, |ui| {
-                        if button(ui, a, tr!("View the keys"), ButtonKind::Secondary, None)
-                            .clicked()
-                        {
-                            // K1 under the dialog, read from the network again.
-                            cx.send(Command::ReadIdentityKeys {
-                                identity: id.id.clone(),
-                            });
-                            close = true;
-                        }
-                        if button(ui, a, tr!("Close"), ButtonKind::Primary, None).clicked() {
-                            close = true;
-                        }
-                    });
-                    return close;
-                }
-                if refusal.is_some() {
-                    button_row(ui, |ui| {
-                        if matches!(refusal, Some(key_plan::KeyRefusal::DashPayOnlyReplaced))
-                            && button(
-                                ui,
-                                a,
-                                tr!("Replace the DashPay pair…"),
-                                ButtonKind::Secondary,
-                                None,
-                            )
-                            .clicked()
-                        {
-                            switch_to = Some(ChangeKind::ReplaceDashPay);
-                        }
-                        if button(ui, a, tr!("Close"), ButtonKind::Primary, None).clicked() {
-                            close = true;
-                        }
-                    });
-                    return close;
-                }
-                // BUG-298: the replacement first (the architect: the default), then «anyway».
-                if last_sign_in {
-                    let mut anyway = false;
-                    button_row(ui, |ui| {
-                        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                            close = true;
-                        }
-                        anyway = button(ui, a, tr!("Disable anyway"), ButtonKind::Secondary, None)
-                            .clicked();
-                        if button(
-                            ui,
-                            a,
-                            tr!("Replace with a new one"),
-                            ButtonKind::Primary,
-                            None,
-                        )
-                        .clicked()
-                            && let ChangeKind::Disable(n) = change.kind
-                        {
-                            switch_to = Some(ChangeKind::ReplaceSignIn(n));
-                        }
-                    });
-                    // Set on the click only: the footer may be drawn twice in a frame.
-                    if anyway {
-                        change.anyway = true;
-                    }
-                    return close;
-                }
-                // The password is asked for every key change (R-6).
-                if !change.flow.waiting() {
-                    change
-                        .flow
-                        .password
-                        .field(ui, &p, "key-change-password", true);
-                }
-                if let Some(Err(e)) = change
-                    .result
-                    .as_ref()
-                    .filter(|_| !change.flow.password.is_wrong())
-                {
-                    error_notice(ui, a, &said(e), text::error_details(e).as_deref());
-                }
-                let ready = plan.is_ok()
-                    && credits_short.is_none()
-                    && change.flow.password.ready(true)
-                    && !change.flow.waiting()
-                    && (foreign.is_empty() || change.understood);
-                let label = if change.flow.waiting() {
-                    tr!("Changing the keys…")
-                } else {
-                    act
-                };
-                let mut go = false;
-                let mut row = |ui: &mut Ui| {
-                    if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
-                        close = true;
-                    }
-                    let kind = if danger {
-                        ButtonKind::Danger
-                    } else {
-                        ButtonKind::Primary
-                    };
-                    go = button_enabled(ui, a, label, kind, None, ready).clicked();
-                };
-                if danger {
-                    button_row_destructive(ui, row);
-                } else {
-                    button_row(ui, &mut row);
-                }
-                if go {
-                    let op = Spend::UpdateKeys {
-                        identity: id.id.clone(),
-                        add: add.clone(),
-                        disable: disable.clone(),
-                    };
-                    if let Some(command) = change.flow.command(op, true, ()) {
-                        cx.send(command);
-                        change.sent_once = true;
-                        change.result = None;
-                    }
-                }
-                return close;
+                return footer(ui, a, cx, change, id, &f, &mut switch_to);
             }
-            ui.spacing_mut().item_spacing.y = 10.0;
-            // BUG-200: after the answer, the answer alone — no plan, no fee, nothing to sign.
-            if change.answered() {
-                if let Some(Err(e)) = &change.result {
-                    error_notice(ui, a, &said(e), text::error_details(e).as_deref());
-                }
-                return false;
-            }
-            if let Some(r) = &refusal {
-                notice(
-                    ui,
-                    a,
-                    "warning",
-                    p.accent,
-                    &evolite_core::key_refusal::words(r),
-                );
-                return false;
-            }
-            match change.kind {
-                ChangeKind::Disable(n) => {
-                    if let Some(key) = id.keys.iter().find(|k| k.id == n) {
-                        let (purpose, _) = super::keys::key_words(key);
-                        let which = format!(tr!("Key {}"), key.id);
-                        ui.label(text(
-                            &format!(
-                                "{which} · {purpose} · {} · {}",
-                                text::key_level(key.level),
-                                super::keys::owner_words(&key.owner)
-                            ),
-                            BODY,
-                            p.text,
-                        ));
-                        ui.label(txt(
-                            tr!("What stops working"),
-                            13.0,
-                            Weight::SemiBold,
-                            p.text,
-                        ));
-                        ui.add(
-                            crate::components::para(&stops(key), 13.0, Weight::Regular, p.muted)
-                                .line_height(18.0),
-                        );
-                    }
-                    if last_sign_in {
-                        notice(
-                            ui,
-                            a,
-                            "warning",
-                            p.accent,
-                            tr!(
-                                "This is the last sign-in key. Without it, signing in to apps and NFTs will not work, and other wallets (for example Dash Desktop Wallet) will not show your contacts."
-                            ),
-                        );
-                        return false;
-                    }
-                    notice(
-                        ui,
-                        a,
-                        "warning",
-                        p.accent,
-                        tr!(
-                            "Disabling is for good: the key cannot be turned on again. If one is needed again, add a new key — it takes the next number."
-                        ),
-                    );
-                }
-                ChangeKind::ReplaceMaster => {
-                    ui.add(
-                    crate::components::para(
-                    tr!(
-                        "evolite derives the new main key from this wallet's phrase. The old one is disabled in the same update — an identity never has a second main key."
-                    ),
-                        13.0,
-                        Weight::Regular,
-                        p.muted,
-                    )
-                    .line_height(18.0),
-                );
-                    if let Ok(plan) = &plan {
-                        let old = plan.disable.first().copied().unwrap_or_default();
-                        let new = plan.add.first().map_or(0, |k| k.id);
-                        notice(
-                            ui,
-                            a,
-                            "warning",
-                            p.accent,
-                            &format!(
-                                tr!(
-                                    "From now on only the new key {} changes the identity's keys. The old key {} is disabled for good. If someone else has this wallet's phrase, replacing does not help: create a new wallet."
-                                ),
-                                new, old
-                            ),
-                        );
-                    }
-                }
-                ChangeKind::ReplaceDashPay => {
-                    ui.add(
-                    crate::components::para(
-                    tr!(
-                        "DashPay's keys are replaced as a pair: the old ones are disabled and a new pair from this wallet's phrase is added in the same update."
-                    ),
-                        13.0,
-                        Weight::Regular,
-                        p.muted,
-                    )
-                    .line_height(18.0),
-                );
-                    // What changes, as K4 says it (the designer's Must 5), is in the summary.
-                    notice(
-                        ui,
-                        a,
-                        "warning",
-                        p.accent,
-                        tr!(
-                            "You will not be able to pay contacts whose requests point to the old key until they send you a new request."
-                        ),
-                    );
-                    // FEAT-0020-resend R-1–R-3: the requests sent again after it, and their fee.
-                    if plan.is_ok() {
-                        super::resend::before_password(ui, a, cx.wallet(), fee);
-                    }
-                }
-                ChangeKind::AddMissing => {
-                    ui.add(
-                        crate::components::para(
-                            tr!(
-                                "evolite derives the keys from this wallet's phrase and adds them in one update. Other wallets (for example Dash Desktop Wallet) then see the identity as ready, contacts included."
-                            ),
-                            13.0,
-                            Weight::Regular,
-                            p.muted,
-                        )
-                        .line_height(18.0),
-                    );
-                    for request in &change.missing {
-                        let (name, about) = purpose_words(*request);
-                        ui.label(txt(name, 13.0, Weight::SemiBold, p.text));
-                        ui.add(
-                            crate::components::para(about, 12.0, Weight::Regular, p.muted)
-                                .line_height(16.0),
-                        );
-                    }
-                }
-                ChangeKind::ReplaceSignIn(n) => {
-                    ui.add(
-                        crate::components::para(
-                            tr!(
-                                "evolite derives the new sign-in key from this wallet's phrase. The old one is disabled in the same update."
-                            ),
-                            13.0,
-                            Weight::Regular,
-                            p.muted,
-                        )
-                        .line_height(18.0),
-                    );
-                    if let Some(key) = id.keys.iter().find(|k| k.id == n) {
-                        ui.add(
-                            crate::components::para(&stops(key), 13.0, Weight::Regular, p.muted)
-                                .line_height(18.0),
-                        );
-                    }
-                }
-                ChangeKind::Add => {
-                    let next = id.keys.iter().map(|k| k.id + 1).max().unwrap_or(0);
-                    let said = format!(
-                        tr!(
-                            "evolite derives the key from this wallet's phrase with the next number — {}."
-                        ),
-                        next
-                    );
-                    ui.add(
-                        crate::components::para(&said, 13.0, Weight::Regular, p.muted)
-                            .line_height(18.0),
-                    );
-                    for request in [
-                        KeyRequest::Tokens,
-                        KeyRequest::DashPay,
-                        KeyRequest::Transfers,
-                    ] {
-                        let (name, about) = purpose_words(request);
-                        let has = key_plan::has(&id.keys, request);
-                        let chosen = change.chosen == Some(request) && !has;
-                        // A taken one says so on a line of its own under its words (two translated
-                        // pieces glued together would read wrong in Arabic).
-                        let note = has.then_some(tr!("This identity has one already"));
-                        let resp = purpose_row(ui, a, name, about, note, chosen);
-                        if resp.clicked() && !has {
-                            change.chosen = Some(request);
-                            change.result = None;
-                        }
-                    }
-                }
-            }
-            // AC-T19: DashPay takes the lowest-numbered encryption key — another's, now. The pair
-            // goes with those keys disabled, said and agreed to (R-4).
-            if !foreign.is_empty() {
-                let list = foreign
-                    .iter()
-                    .map(u32::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                notice(
-                    ui,
-                    a,
-                    "warning",
-                    p.accent,
-                    &format!(
-                        tr!(
-                            "DashPay takes the encryption key with the lowest number. Now that is key {} of another wallet or an app — contacts would not work here. Enabling DashPay adds this wallet's pair and disables {}. That wallet or app may lose access to its encrypted data."
-                        ),
-                        foreign[0], list
-                    ),
-                );
-            }
-            false
-        },
-    );
+            body(ui, a, cx, change, id, &f)
+        });
     if let Some(kind) = switch_to {
         *slot = Some(KeyChange::new(kind));
     } else if closed {
@@ -670,12 +315,494 @@ pub(super) fn change_dialog(
     false
 }
 
-/// BUG-249: the change's summary, pinned over the password: what is disabled and what is added,
-/// as K4 says it (the designer's Must 5), the tick that agrees to disabling another's keys
-/// (AC-T19, R-4), and the fee with who pays it — or that the credits are short (BUG-183).
+/// The dialog's title, icon, action button and whether that button is a dangerous one.
+fn dialog_words(kind: ChangeKind) -> DialogWords {
+    match kind {
+        ChangeKind::Disable(n) => DialogWords {
+            title: format!(tr!("Disable key {}?"), n),
+            icon: "warning",
+            act: tr!("Disable key"),
+            danger: true,
+        },
+        ChangeKind::ReplaceMaster => DialogWords {
+            title: tr!("Replace the main key").to_string(),
+            icon: "key",
+            act: tr!("Replace key"),
+            danger: false,
+        },
+        ChangeKind::ReplaceDashPay => DialogWords {
+            title: tr!("Replace the DashPay pair").to_string(),
+            icon: "key",
+            act: tr!("Replace the pair"),
+            danger: false,
+        },
+        ChangeKind::Add => DialogWords {
+            title: tr!("Add a key").to_string(),
+            icon: "key",
+            act: tr!("Add key"),
+            danger: false,
+        },
+        ChangeKind::AddMissing => DialogWords {
+            title: tr!("Add the missing keys").to_string(),
+            icon: "key",
+            act: tr!("Add keys"),
+            danger: false,
+        },
+        ChangeKind::ReplaceSignIn(_) => DialogWords {
+            title: tr!("Replace the sign-in key").to_string(),
+            icon: "key",
+            act: tr!("Replace key"),
+            danger: false,
+        },
+    }
+}
+
+/// The words of the key-change dialog, by [`dialog_words`].
+struct DialogWords {
+    title: String,
+    icon: &'static str,
+    /// The action button's words.
+    act: &'static str,
+    /// The action button is a dangerous one.
+    danger: bool,
+}
+
+/// What is agreed to, pinned over the password: the keys added and disabled, the tick
+/// the button waits for (AC-T19) and the fee. Nothing after the answer or a refusal: nothing is
+/// signed then.
+fn pinned_summary(
+    ui: &mut Ui,
+    a: &mut Assets,
+    change: &mut KeyChange,
+    f: &Planned,
+    me: &str,
+    payer_credits: crate::components::Credits,
+) {
+    let p = a.p;
+    if !change.answered() && f.refusal.is_none() && !f.last_sign_in {
+        ui.spacing_mut().item_spacing.y = 10.0;
+        summary(
+            ui,
+            a,
+            change,
+            &f.plan,
+            (&f.foreign, f.fee, f.credits_short),
+            (me, payer_credits),
+        );
+        // FR-7: the large-spend tick with what it agrees to.
+        if !change.flow.waiting() {
+            change.flow.password.summary_tick(ui, &p);
+        }
+    }
+}
+
+/// The dialog's footer: after the answer, on a refusal, at the last sign-in key's warning, or
+/// the password with «Cancel» and the action. Whether the dialog closes.
+fn footer(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    change: &mut KeyChange,
+    id: &Identity,
+    f: &Planned,
+    switch_to: &mut Option<ChangeKind>,
+) -> bool {
+    if change.answered() {
+        return answered_buttons(ui, a, cx, id);
+    }
+    if f.refusal.is_some() {
+        return refusal_buttons(ui, a, &f.refusal, switch_to);
+    }
+    // The replacement first (the architect: the default), then «anyway».
+    if f.last_sign_in {
+        return last_sign_in_buttons(ui, a, change, switch_to);
+    }
+    password_footer(ui, a, cx, change, id, f)
+}
+
+/// After the answer: «View the keys» and «Close». Whether the dialog closes.
+fn answered_buttons(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, id: &Identity) -> bool {
+    let mut close = false;
+    button_row(ui, |ui| {
+        if button(ui, a, tr!("View the keys"), ButtonKind::Secondary, None).clicked() {
+            // K1 under the dialog, read from the network again.
+            cx.send(Command::ReadIdentityKeys {
+                identity: id.id.clone(),
+            });
+            close = true;
+        }
+        if button(ui, a, tr!("Close"), ButtonKind::Primary, None).clicked() {
+            close = true;
+        }
+    });
+    close
+}
+
+/// On a refusal: «Replace the DashPay pair…» when that is the way, and «Close». Whether the
+/// dialog closes.
+fn refusal_buttons(
+    ui: &mut Ui,
+    a: &mut Assets,
+    refusal: &Option<key_plan::KeyRefusal>,
+    switch_to: &mut Option<ChangeKind>,
+) -> bool {
+    let mut close = false;
+    button_row(ui, |ui| {
+        if matches!(refusal, Some(key_plan::KeyRefusal::DashPayOnlyReplaced))
+            && button(
+                ui,
+                a,
+                tr!("Replace the DashPay pair…"),
+                ButtonKind::Secondary,
+                None,
+            )
+            .clicked()
+        {
+            *switch_to = Some(ChangeKind::ReplaceDashPay);
+        }
+        if button(ui, a, tr!("Close"), ButtonKind::Primary, None).clicked() {
+            close = true;
+        }
+    });
+    close
+}
+
+/// At the last sign-in key's warning: «Cancel», «Disable anyway» and «Replace with a
+/// new one». Whether the dialog closes.
+fn last_sign_in_buttons(
+    ui: &mut Ui,
+    a: &mut Assets,
+    change: &mut KeyChange,
+    switch_to: &mut Option<ChangeKind>,
+) -> bool {
+    let mut close = false;
+    let mut anyway = false;
+    button_row(ui, |ui| {
+        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
+            close = true;
+        }
+        anyway = button(ui, a, tr!("Disable anyway"), ButtonKind::Secondary, None).clicked();
+        if button(
+            ui,
+            a,
+            tr!("Replace with a new one"),
+            ButtonKind::Primary,
+            None,
+        )
+        .clicked()
+            && let ChangeKind::Disable(n) = change.kind
+        {
+            *switch_to = Some(ChangeKind::ReplaceSignIn(n));
+        }
+    });
+    // Set on the click only: the footer may be drawn twice in a frame.
+    if anyway {
+        change.anyway = true;
+    }
+    close
+}
+
+/// The password, the last answer's error, and «Cancel» with the action, which sends the change.
+/// Whether the dialog closes.
+fn password_footer(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    change: &mut KeyChange,
+    id: &Identity,
+    f: &Planned,
+) -> bool {
+    let p = a.p;
+    let (act, danger) = (f.act, f.danger);
+    let mut close = false;
+    // The password is asked for every key change (R-6).
+    if !change.flow.waiting() {
+        change
+            .flow
+            .password
+            .field(ui, &p, "key-change-password", true);
+    }
+    if let Some(Err(e)) = change
+        .result
+        .as_ref()
+        .filter(|_| !change.flow.password.is_wrong())
+    {
+        error_notice(ui, a, &said(e), text::error_details(e).as_deref());
+    }
+    let ready = f.plan.is_ok()
+        && f.credits_short.is_none()
+        && change.flow.password.ready(true)
+        && !change.flow.waiting()
+        && (f.foreign.is_empty() || change.understood);
+    let label = if change.flow.waiting() {
+        tr!("Changing the keys…")
+    } else {
+        act
+    };
+    let mut go = false;
+    let mut row = |ui: &mut Ui| {
+        if button(ui, a, tr!("Cancel"), ButtonKind::Ghost, None).clicked() {
+            close = true;
+        }
+        let kind = if danger {
+            ButtonKind::Danger
+        } else {
+            ButtonKind::Primary
+        };
+        go = button_enabled(ui, a, label, kind, None, ready).clicked();
+    };
+    if danger {
+        button_row_destructive(ui, row);
+    } else {
+        button_row(ui, &mut row);
+    }
+    if go {
+        let op = Spend::UpdateKeys {
+            identity: id.id.clone(),
+            add: f.add.clone(),
+            disable: f.disable.clone(),
+        };
+        if let Some(command) = change.flow.command(op, true, ()) {
+            cx.send(command);
+            change.sent_once = true;
+            change.result = None;
+        }
+    }
+    close
+}
+
+/// The dialog's body: the answer alone after it, a refusal, or what the change does, with the
+/// warning about another's encryption keys.
+fn body(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    change: &mut KeyChange,
+    id: &Identity,
+    f: &Planned,
+) -> bool {
+    ui.spacing_mut().item_spacing.y = 10.0;
+    // After the answer, the answer alone — no plan, no fee, nothing to sign.
+    if change.answered() {
+        if let Some(Err(e)) = &change.result {
+            error_notice(ui, a, &said(e), text::error_details(e).as_deref());
+        }
+        return false;
+    }
+    if let Some(r) = &f.refusal {
+        warning_notice(ui, a, &evolite_core::key_refusal::words(r));
+        return false;
+    }
+    match change.kind {
+        ChangeKind::Disable(n) => {
+            if disable_words(ui, a, id, n, f.last_sign_in) {
+                return false;
+            }
+        }
+        ChangeKind::ReplaceMaster => replace_master_words(ui, a, &f.plan),
+        ChangeKind::ReplaceDashPay => replace_dashpay_words(ui, a, cx, f),
+        ChangeKind::AddMissing => add_missing_words(ui, a, &change.missing),
+        ChangeKind::ReplaceSignIn(n) => replace_sign_in_words(ui, a, id, n),
+        ChangeKind::Add => add_choices(ui, a, change, id),
+    }
+    // AC-T19: DashPay takes the lowest-numbered encryption key — another's, now. The pair
+    // goes with those keys disabled, said and agreed to (R-4).
+    if !f.foreign.is_empty() {
+        foreign_warning(ui, a, &f.foreign);
+    }
+    false
+}
+
+/// K3: the key, what stops working, and the warning — the last sign-in key's, after which the
+/// body stops (whether it did), or that disabling is for good.
+fn disable_words(ui: &mut Ui, a: &mut Assets, id: &Identity, n: u32, last_sign_in: bool) -> bool {
+    let p = a.p;
+    if let Some(key) = id.keys.iter().find(|k| k.id == n) {
+        let (purpose, _) = super::keys::key_words(key);
+        let which = format!(tr!("Key {}"), key.id);
+        ui.label(text(
+            &format!(
+                "{which} · {purpose} · {} · {}",
+                text::key_level(key.level),
+                super::keys::owner_words(&key.owner)
+            ),
+            BODY,
+            p.text,
+        ));
+        ui.label(semibold_txt(&p, tr!("What stops working"), 13.0));
+        ui.add(crate::components::muted_para(&p, &stops(key), 13.0).line_height(18.0));
+    }
+    if last_sign_in {
+        warning_notice(
+            ui,
+            a,
+            tr!(
+                "This is the last sign-in key. Without it, signing in to apps and NFTs will not work, and other wallets (for example Dash Desktop Wallet) will not show your contacts."
+            ),
+        );
+        return true;
+    }
+    warning_notice(
+        ui,
+        a,
+        tr!(
+            "Disabling is for good: the key cannot be turned on again. If one is needed again, add a new key — it takes the next number."
+        ),
+    );
+    false
+}
+
+/// K4: how the main key is replaced, and which key changes the keys from now on.
+fn replace_master_words(
+    ui: &mut Ui,
+    a: &mut Assets,
+    plan: &Result<key_plan::KeyPlan, key_plan::KeyRefusal>,
+) {
+    let p = a.p;
+    ui.add(
+        crate::components::muted_para(
+            &p,
+            tr!(
+                "evolite derives the new main key from this wallet's phrase. The old one is disabled in the same update — an identity never has a second main key."
+            ),
+            13.0,
+        )
+        .line_height(18.0),
+    );
+    if let Ok(plan) = plan {
+        let old = plan.disable.first().copied().unwrap_or_default();
+        let new = plan.add.first().map_or(0, |k| k.id);
+        warning_notice(
+            ui,
+            a,
+            &format!(
+                tr!(
+                    "From now on only the new key {} changes the identity's keys. The old key {} is disabled for good. If someone else has this wallet's phrase, replacing does not help: create a new wallet."
+                ),
+                new, old
+            ),
+        );
+    }
+}
+
+/// K3b: how DashPay's pair is replaced, what it means for contacts, and the requests sent again.
+fn replace_dashpay_words(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, f: &Planned) {
+    let p = a.p;
+    ui.add(
+        crate::components::muted_para(
+            &p,
+            tr!(
+                "DashPay's keys are replaced as a pair: the old ones are disabled and a new pair from this wallet's phrase is added in the same update."
+            ),
+            13.0,
+        )
+        .line_height(18.0),
+    );
+    // What changes, as K4 says it (the designer's), is in the summary.
+    warning_notice(
+        ui,
+        a,
+        tr!(
+            "You will not be able to pay contacts whose requests point to the old key until they send you a new request."
+        ),
+    );
+    // R-1–R-3: the requests sent again after it, and their fee.
+    if f.plan.is_ok() {
+        super::resend::before_password(ui, a, cx.wallet(), f.fee);
+    }
+}
+
+/// What «Add the missing keys» does, and each missing purpose.
+fn add_missing_words(ui: &mut Ui, a: &mut Assets, missing: &[KeyRequest]) {
+    let p = a.p;
+    ui.add(
+        crate::components::muted_para(
+            &p,
+            tr!(
+                "evolite derives the keys from this wallet's phrase and adds them in one update. Other wallets (for example Dash Desktop Wallet) then see the identity as ready, contacts included."
+            ),
+            13.0,
+        )
+        .line_height(18.0),
+    );
+    for request in missing {
+        let (name, about) = purpose_words(*request);
+        ui.label(semibold_txt(&p, name, 13.0));
+        ui.add(crate::components::muted_para(&p, about, 12.0).line_height(16.0));
+    }
+}
+
+/// How the sign-in key `n` is replaced, and what stops working with the old one.
+fn replace_sign_in_words(ui: &mut Ui, a: &mut Assets, id: &Identity, n: u32) {
+    let p = a.p;
+    ui.add(
+        crate::components::muted_para(
+            &p,
+            tr!(
+                "evolite derives the new sign-in key from this wallet's phrase. The old one is disabled in the same update."
+            ),
+            13.0,
+        )
+        .line_height(18.0),
+    );
+    if let Some(key) = id.keys.iter().find(|k| k.id == n) {
+        ui.add(crate::components::muted_para(&p, &stops(key), 13.0).line_height(18.0));
+    }
+}
+
+/// K5: the key's next number and the ready purposes to choose from.
+fn add_choices(ui: &mut Ui, a: &mut Assets, change: &mut KeyChange, id: &Identity) {
+    let p = a.p;
+    let next = id.keys.iter().map(|k| k.id + 1).max().unwrap_or(0);
+    let said = format!(
+        tr!("evolite derives the key from this wallet's phrase with the next number — {}."),
+        next
+    );
+    ui.add(crate::components::muted_para(&p, &said, 13.0).line_height(18.0));
+    for request in [
+        KeyRequest::Tokens,
+        KeyRequest::DashPay,
+        KeyRequest::Transfers,
+    ] {
+        let (name, about) = purpose_words(request);
+        let has = key_plan::has(&id.keys, request);
+        let chosen = change.chosen == Some(request) && !has;
+        // A taken one says so on a line of its own under its words (two translated
+        // pieces glued together would read wrong in Arabic).
+        let note = has.then_some(tr!("This identity has one already"));
+        let resp = purpose_row(ui, a, name, about, note, chosen);
+        if resp.clicked() && !has {
+            change.chosen = Some(request);
+            change.result = None;
+        }
+    }
+}
+
+/// AC-T19: DashPay's pair would disable another's encryption keys `foreign`, said.
+fn foreign_warning(ui: &mut Ui, a: &mut Assets, foreign: &[u32]) {
+    let list = foreign
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    warning_notice(
+        ui,
+        a,
+        &format!(
+            tr!(
+                "DashPay takes the encryption key with the lowest number. Now that is key {} of another wallet or an app — contacts would not work here. Enabling DashPay adds this wallet's pair and disables {}. That wallet or app may lose access to its encrypted data."
+            ),
+            foreign[0], list
+        ),
+    );
+}
+
+/// The change's summary, pinned over the password: what is disabled and what is added,
+/// as K4 says it (the designer's), the tick that agrees to disabling another's keys
+/// (AC-T19, R-4), and the fee with who pays it — or that the credits are short.
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 fn summary(
     ui: &mut Ui,
@@ -730,7 +857,7 @@ fn summary(
                 );
             }
             // Each missing purpose with its keys' numbers and level, in order: DashPay's pair is
-            // two keys (FEAT-0057 П2), the others one.
+            // two keys (П2), the others one.
             ChangeKind::AddMissing => {
                 let mut added = plan.add.iter();
                 let keys = change
@@ -811,7 +938,7 @@ fn summary(
             ui,
             &p,
             tr!("Fee, in credits, roughly"),
-            &format!("≈ {}", crate::format::amount(fee)),
+            &amount_as(fee, Precision::About),
             crate::theme::mono(13.0, Weight::Medium),
         );
         kv_row(
@@ -821,7 +948,7 @@ fn summary(
             &format!(tr!("{} · credits"), me),
             style(UI),
         );
-        // FEAT-0057 П3: the credits now and after the change, by the fee above.
+        // П3: the credits now and after the change, by the fee above.
         crate::components::credits_after(
             ui,
             a,
@@ -926,7 +1053,7 @@ mod tests {
     use super::*;
     use evolite_api::KeyKind;
 
-    /// TECH-platform-errors (audit Д4): a change not known to have gone through is not said as
+    /// (Audit Д4): a change not known to have gone through is not said as
     /// «The keys did not change»; a refusal is. Mutant: `text::failed` for every answer.
     #[test]
     fn a_change_not_known_is_not_said_as_not_done() {

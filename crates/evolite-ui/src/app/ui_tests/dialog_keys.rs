@@ -30,7 +30,7 @@ fn type_keys(kit: &mut Kit, text: &str) {
 }
 
 /// The rect of the dialog's own button called `name` (drawn over the page: the last one).
-fn last_button(kit: &Kit, name: &str) -> egui::Rect {
+fn last_button_rect(kit: &Kit, name: &str) -> egui::Rect {
     kit.query_all_by_role_and_label(Role::Button, name)
         .last()
         .map(|b| b.rect())
@@ -109,7 +109,7 @@ fn a_destructive_dialog_without_fields_opens_on_cancel() {
         Some("Cancel"),
         "the focus on opening"
     );
-    let cancel = last_button(&kit, "Cancel");
+    let cancel = last_button_rect(&kit, "Cancel");
     assert!(
         ring_around(&kit, cancel),
         "the ring on «Cancel» without a Tab"
@@ -163,7 +163,7 @@ fn disconnecting_an_app_opens_on_cancel() {
         "the focus on opening"
     );
     assert!(
-        ring_around(&kit, last_button(&kit, "Cancel")),
+        ring_around(&kit, last_button_rect(&kit, "Cancel")),
         "the ring on «Cancel» after a click too"
     );
     enter(&mut kit);
@@ -209,11 +209,10 @@ fn enter_cannot_delete_a_wallet() {
     for _ in 0..3 {
         enter(&mut kit);
     }
-    // The demo core answers a deletion at once ("nothing to delete"): give it the time.
-    for _ in 0..20 {
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        kit.step();
-    }
+    // Enter submits synchronously during its frame. The single demo worker publishes a
+    // deletion result before the next FIFO reply, including the "nothing to delete" error.
+    super::dialog_scroll::finish_commands(&mut kit);
+    kit.step();
     assert!(
         !says_part(&kit, "nothing to delete")
             && kit.query_all_by_label("Deleting…").next().is_none()
@@ -238,12 +237,6 @@ fn enter_cannot_delete_a_wallet() {
     wait_for(&mut kit, "the deletion asked after Tab and Enter", |kit| {
         says_part(kit, "nothing to delete")
     });
-}
-
-/// Whether «Sign and send» went: the form waits for the core's answer, or has it.
-fn sent(kit: &Kit) -> bool {
-    let send = &kit.state().send;
-    send.waiting > 0 || send.result.is_some()
 }
 
 /// Whether the dialog's enabled button `name` is drawn.
@@ -287,7 +280,7 @@ fn a_double_enter_in_check_the_payment_sends_nothing() {
         "the second Enter at once signed"
     );
     assert!(
-        ring_around(&kit, last_button(&kit, "Sign and send")),
+        ring_around(&kit, last_button_rect(&kit, "Sign and send")),
         "the ring on «Sign and send»"
     );
 
@@ -345,7 +338,7 @@ fn check_the_payment_shows_its_ring_and_a_click_signs_at_once() {
         "the focus on opening"
     );
     assert!(
-        ring_around(&kit, last_button(&kit, "Sign and send")),
+        ring_around(&kit, last_button_rect(&kit, "Sign and send")),
         "the ring without a key"
     );
     kit.query_all_by_role_and_label(Role::Button, "Sign and send")
@@ -357,7 +350,7 @@ fn check_the_payment_shows_its_ring_and_a_click_signs_at_once() {
 }
 
 /// A sign-in is asked by a site, not by the person (rule b′): Enter in the password field
-/// never connects, however ready the dialog is; only «Connect» itself does (FEAT-0023 round 4).
+/// never connects, however ready the dialog is; only «Connect» itself does (round 4).
 #[test]
 fn enter_cannot_allow_an_app_to_sign_in() {
     use crate::screens::app_requests::Consent;

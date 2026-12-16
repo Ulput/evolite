@@ -1,4 +1,4 @@
-//! FEAT-0038 «Workshop»: the main page (W1), a new collection (W2, its review W3 and steps) and
+//! «Workshop»: the main page (W1), a new collection (W2, its review W3 and steps) and
 //! a collection's page (W4). Shown only while «Show the Workshop» is on (W0, AC-A1).
 //!
 //! Everything here is on behalf of the identity shown and paid with its credits; the reads are
@@ -13,23 +13,26 @@ pub mod new_model;
 
 use std::collections::HashMap;
 
-use crate::components::{Assets, ButtonKind, button, button_enabled, page_header, section_label};
+use crate::components::{
+    Assets, ButtonKind, button, button_enabled, muted_txt, page_header, section_label, semibold_txt,
+};
 use crate::context::Ctx;
+use crate::format::{Precision, amount_as};
 use crate::screens::txt;
 use crate::theme::Weight;
 use egui::{Align, Layout, Sense, Ui, vec2};
 use evolite_api::workshop::{Collection, ModelCounts, WorkshopAsk, WorkshopRead};
 use evolite_api::{Command, CoreError};
 
-/// BUG-266: the first pause after a «wait for the sync» answer: not a failure, the sync may end
+/// The first pause after a «wait for the sync» answer: not a failure, the sync may end
 /// a moment later; then the shared rule's growing pause (`evolite_api::retry`)…
 const RETRY_NOT_SYNCED: f64 = 3.0;
 
-/// …never longer than this (W7 r2): «not synced» is no failure — a longer pause outlived the
-/// sync by minutes, BUG-266 again.
+/// …never longer than this (W7): «not synced» is no failure — a longer pause outlived the
+/// sync by minutes, again.
 const RETRY_NOT_SYNCED_MOST: f64 = 30.0;
 
-/// W7 r2: whether the sync moved to another stage since this form last looked (`seen`): a
+/// W7: whether the sync moved to another stage since this form last looked (`seen`): a
 /// «not synced» answer is then asked again at once.
 pub(crate) fn sync_moved(
     seen: &mut Option<evolite_api::SyncStage>,
@@ -43,15 +46,15 @@ fn not_synced_rule() -> evolite_api::retry::Retry {
     evolite_api::retry::Retry::with_first(RETRY_NOT_SYNCED).capped(RETRY_NOT_SYNCED_MOST)
 }
 
-/// The answer a form has for what it shows now, as BUG-266 takes it: `None` — none yet (asked,
+/// The answer a form has for what it shows now, as takes it: `None` — none yet (asked,
 /// or about to be); `Some(true)` — «not synced»; `Some(false)` — another answer.
 pub(crate) fn not_synced<T>(answer: Option<&Result<T, CoreError>>) -> Option<bool> {
     answer.map(|a| matches!(a, Err(CoreError::NotSynced)))
 }
 
-/// BUG-266 on the shared rule (TEAM.md §8d-5): a form's check answered «not synced» is asked
+/// On the shared rule (TEAM.md §8d-5): a form's check answered «not synced» is asked
 /// again — after 3 s, then 6, 12… at most 30 s, and at once when the sync moves to another
-/// stage (W7 r2) — the sync or Platform may be ready a moment later, and the form asked only
+/// stage (W7) — the sync or Platform may be ready a moment later, and the form asked only
 /// when it changed, so the error stayed after the sync. Whether to drop the answer and ask anew.
 pub(super) fn retry_not_synced(
     ui: &Ui,
@@ -113,7 +116,7 @@ pub use new_model::ModelForm;
 /// Which page of the Workshop is shown.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum Page {
-    /// W1.
+        /// The Workshop's home page.
     #[default]
     Home,
     /// W2 (W3 over it, then the steps).
@@ -144,10 +147,10 @@ pub struct WorkshopState {
     /// W7 «Given», by (contract, model); asked once a visit.
     given: HashMap<(String, String), evolite_api::workshop::Given>,
     pub(crate) given_asked: HashMap<(String, String), Retry>,
-    /// BUG-324: each gift series seen — whether it was running and how many it had given — so
+    /// Each gift series seen — whether it was running and how many it had given — so
     /// that its model's «Given» is read again once it stops.
     gifts_seen: HashMap<u64, (bool, u32)>,
-    /// BUG-324 r3: the series of the wallet were seen once — one that comes after is of this
+    /// The series of the wallet were seen once — one that comes after is of this
     /// run, from nothing given, even when it is seen first already stopped (a gift of one ends
     /// between two snapshots). Set by the model page's first frame (`on_series` is called only
     /// there), not by a read of the series: the snapshot has no «series read» flag — they come
@@ -155,11 +158,11 @@ pub struct WorkshopState {
     /// has them all. A series started and done before the page's first frame reads as of
     /// before — nothing read again; the page asks «Given» when it opens anyway.
     series_primed: bool,
-    /// BUG-324 r2: «Given» read again after a gift series stopped, with what it must show at
+    /// «Given» read again after a gift series stopped, with what it must show at
     /// least by then: Platform may not give the transfer yet — read again every
     /// [`GIVEN_AGAIN`] seconds until it does, at most [`GIVEN_TRIES`] times.
     given_wait: HashMap<(String, String), GivenWait>,
-    /// BUG-314: the identity's sales (DocumentHistory's `purchase`s), asked once a visit:
+    /// The identity's sales (DocumentHistory's `purchase`s), asked once a visit:
     /// «Sold» and the sales' History lines are the core's reading of them. A model's counts are
     /// asked once they answered, and again after a first good answer.
     sales_asked: Retry,
@@ -167,7 +170,7 @@ pub struct WorkshopState {
     sales_answered: bool,
     /// The sales were read well.
     sales_read: bool,
-    /// BUG-314 r1: when they were last read well (the frame's time): a visit to a model page
+    /// When they were last read well (the frame's time): a visit to a model page
     /// reads them again once [`SALES_AGAIN`] passed since.
     sales_at: Option<f64>,
     /// The pass a model page was last drawn in: one drawn now, not in the pass before, is a
@@ -175,7 +178,7 @@ pub struct WorkshopState {
     model_seen_pass: Option<u64>,
     /// The last frame's time: an answer that failed is timed by it (the reads' pauses).
     now: f64,
-    /// W7 r1: «Retry» pressed: the failed reads go again on the next frame.
+    /// W7: «Retry» pressed: the failed reads go again on the next frame.
     retry_reads: bool,
     pub new: NewCollection,
     /// W5: the new model's form.
@@ -184,18 +187,71 @@ pub struct WorkshopState {
     pub series: Option<SeriesForm>,
     /// W4: «About the collection» open.
     about: bool,
-    /// `--screen workshop-*-actions` (W9 frames at 800): the model page kept scrolled to its
+    /// `--screen workshop-*-actions` (the smallest window): the model page opens scrolled to its
     /// actions, «Prices» under them.
     #[cfg(feature = "dev-tools")]
     pub scroll_to_actions: bool,
+    /// The window size that scroll was last made for, and the frames of it left. Made
+    /// on every frame, it took the wheel away: what is under the actions was never reached.
+    #[cfg(feature = "dev-tools")]
+    scrolled_to_actions: Option<(egui::Vec2, u8)>,
 }
 
-/// BUG-314 r1 (the coordinator, 2026-11-25): the sales are read again on a visit to a model
+/// (The coordinator, 2026-11-25): the sales are read again on a visit to a model
 /// page at most this often (seconds).
 pub(super) const SALES_AGAIN: f64 = 60.0;
 
 impl WorkshopState {
     /// [`evolite_api::Event::Workshop`]: kept when it is for what was asked.
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(crate) fn word_read_pending(&self) -> bool {
+        self.sales_asked.asking
+            || self.counts_asked.values().any(|r| r.asking)
+            || self.given_asked.values().any(|r| r.asking)
+            || self.instances.values().any(|page| page.retry.asking)
+            || match self.page {
+                Page::New => self.new.word_plan_pending(),
+                Page::NewModel(_) => self.model.word_plan_pending(),
+                _ => self.series.as_ref().is_some_and(|s| s.word_plan_pending()),
+            }
+    }
+
+    #[cfg(all(test, demo_core, feature = "dev-tools"))]
+    pub(crate) fn word_page_ready(&self, identity: Option<&str>) -> bool {
+        let Some(Ok(collections)) = &self.collections else {
+            return false;
+        };
+        if self.identity.as_deref() != identity || self.scroll_to_actions {
+            return false;
+        }
+        match &self.page {
+            Page::Home => true,
+            Page::New => self.new.word_plan_ready(),
+            Page::NewModel(_) => !self.model.fitting && self.model.word_plan_ready(),
+            Page::Collection(contract) => collections
+                .iter()
+                .find(|c| &c.contract == contract)
+                .is_some_and(|c| {
+                    c.models
+                        .iter()
+                        .all(|m| self.counts.contains_key(&(contract.clone(), m.id.clone())))
+                }),
+            Page::Model { contract, model } => {
+                let key = (contract.clone(), model.clone());
+                self.sales_answered
+                    && self.counts.contains_key(&key)
+                    && self.given.contains_key(&key)
+                    && !self.given_wait.contains_key(&key)
+                    && [true, false].into_iter().all(|sale| {
+                        self.instances
+                            .get(&(contract.clone(), model.clone(), sale))
+                            .is_some_and(|r| r.done)
+                    })
+                    && self.series.as_ref().is_none_or(|s| s.word_plan_ready())
+            }
+        }
+    }
+
     pub fn on_read(&mut self, ask: &WorkshopAsk, result: &Result<WorkshopRead, CoreError>) {
         match (ask, result) {
             (WorkshopAsk::Collections, Ok(WorkshopRead::Collections(all))) => {
@@ -209,7 +265,7 @@ impl WorkshopState {
                 }
                 self.counts.insert(key, counts.clone());
             }
-            // W7 r1 Must: a failed count says so; asked again on «Retry» or after
+            // W7 Must: a failed count says so; asked again on «Retry» or after
             // [`RETRY_READ`], never every frame.
             (WorkshopAsk::Counts { contract, model }, Err(_)) => {
                 if let Some(r) = self
@@ -251,7 +307,7 @@ impl WorkshopState {
                 if let Some(r) = self.given_asked.get_mut(&key) {
                     r.answered();
                 }
-                // BUG-324 r2: fewer than the gift made — the network does not give it yet.
+                // Fewer than the gift made — the network does not give it yet.
                 // Past the tries it is read no more, and still shown «at least» (r2 Should): an
                 // older answer is never shown as the fresh one.
                 match self.given_wait.get_mut(&key) {
@@ -267,13 +323,13 @@ impl WorkshopState {
                 }
                 self.given.insert(key, given.clone());
             }
-            // W7 r1 Must: as a count.
+            // W7 Must: as a count.
             (WorkshopAsk::Given { contract, model }, Err(_)) => {
                 if let Some(r) = self.given_asked.get_mut(&(contract.clone(), model.clone())) {
                     r.failed(self.now);
                 }
             }
-            // BUG-314: the counts read before the sales (the collection's page, or after a failed
+            // The counts read before the sales (the collection's page, or after a failed
             // read of them) are asked again: «Sold» is known now.
             (WorkshopAsk::Sales, result) if result.is_ok() => {
                 self.sales_asked.answered();
@@ -281,7 +337,7 @@ impl WorkshopState {
                     self.counts.clear();
                     self.counts_asked.clear();
                 } else if let Ok(WorkshopRead::Sales(new)) = result {
-                    // BUG-314 r1: read again on a visit, the core from its cursor — only the
+                    // Read again on a visit, the core from its cursor — only the
                     // sales since; the models they sold are counted again.
                     self.recount_sold(new);
                 }
@@ -297,7 +353,7 @@ impl WorkshopState {
         }
     }
 
-    /// BUG-314 in tests: the model's «Sold» as its counts were read — `None`: no counts yet,
+    /// In tests: the model's «Sold» as its counts were read — `None`: no counts yet,
     /// `Some(None)`: read with «Sold» unknown.
     #[cfg(all(test, demo_core, feature = "dev-tools"))]
     pub(crate) fn sold_read(&self, contract: &str, model: &str) -> Option<Option<u32>> {
@@ -306,7 +362,7 @@ impl WorkshopState {
             .map(|c| c.sold)
     }
 
-    /// BUG-314 r1: the counts of the models `new` sold are read again; a sale whose model is
+    /// The counts of the models `new` sold are read again; a sale whose model is
     /// gone may have been any one's: all are.
     fn recount_sold(&mut self, new: &[evolite_api::workshop::Sale]) {
         if new.iter().any(|s| s.model_id.is_none()) {
@@ -324,7 +380,7 @@ impl WorkshopState {
         }
     }
 
-    /// BUG-314 r1: a model page drawn in pass `pass` at `now`. Entered (not drawn in the pass
+    /// A model page drawn in pass `pass` at `now`. Entered (not drawn in the pass
     /// before) once [`SALES_AGAIN`] passed since the sales were read, they are asked again —
     /// the core reads from its cursor, so only what came since.
     pub(super) fn on_model_page(&mut self, pass: u64, now: f64) {
@@ -336,7 +392,7 @@ impl WorkshopState {
         }
     }
 
-    /// W9 r1 in tests: the models' counts forgotten, as before their first read — asked again
+    /// W9 in tests: the models' counts forgotten, as before their first read — asked again
     /// by the next frame, drawn in it without them.
     #[cfg(all(test, demo_core, feature = "dev-tools"))]
     pub(crate) fn forget_counts(&mut self) {
@@ -344,7 +400,7 @@ impl WorkshopState {
         self.counts_asked.clear();
     }
 
-    /// BUG-324: the gift series as the wallet has them now. One seen running, or seen before
+    /// The gift series as the wallet has them now. One seen running, or seen before
     /// with fewer given, that has stopped: its model's «Given» is read again — it said «1 ·
     /// yesterday» after the gift until a restart. A series seen first already stopped (after a
     /// restart) changes nothing: the page reads «Given» when it opens.
@@ -355,19 +411,19 @@ impl WorkshopState {
             .filter(|s| matches!(s.kind, SeriesKind::Gift { .. }))
         {
             let seen = self.gifts_seen.insert(s.id, (s.running, s.done));
-            // r3: QA's gift of one was seen first already done — nothing was read again.
+            // QA's gift of one was seen first already done — nothing was read again.
             let before = seen.or(self.series_primed.then_some((true, 0)));
             let gave = before.is_some_and(|(running, done)| running || done != s.done);
             if !s.running && gave {
                 let key = (s.target.contract.clone(), s.target.model.clone());
-                // BUG-324 r2: what was shown and what this series gave since — the read again
+                // What was shown and what this series gave since — the read again
                 // must show at least that.
                 let more = before.map_or(0, |(_, done)| s.done.saturating_sub(done));
                 if let Some(old) = self.given.remove(&key)
                     && more > 0
                 {
                     let at_least = given_count(&old.count) + u64::from(more);
-                    // r2 Should: the series' gift is «last» while the network does not show it.
+                    // The series' gift is «last» while the network does not show it.
                     let to = match &s.kind {
                         SeriesKind::Gift { to, .. } => to.clone(),
                         _ => String::new(),
@@ -389,7 +445,7 @@ impl WorkshopState {
         self.series_primed = true;
     }
 
-    /// BUG-324 r2 Should: «Given» as the tile shows it. While the network shows fewer than were
+    /// Should: «Given» as the tile shows it. While the network shows fewer than were
     /// shown plus the series' gifts (or nothing yet): «at least» that many, «last» the series'
     /// gift — not the older answer as the fresh one (§8d-2). Else what the network said.
     pub(super) fn given_shown(
@@ -415,7 +471,7 @@ impl WorkshopState {
         }
     }
 
-    /// BUG-324 r2: «Given» of `key` waits for the network after a gift: when its pause is
+    /// «Given» of `key` waits for the network after a gift: when its pause is
     /// over it is asked again (its read forgotten); the seconds left while it waits, for the
     /// frame to come back then.
     pub(super) fn given_again(&mut self, key: &(String, String), now: f64) -> Option<f64> {
@@ -431,13 +487,13 @@ impl WorkshopState {
         }
     }
 
-    /// BUG-314 r1 in tests: when the sales were last read well.
+    /// In tests: when the sales were last read well.
     #[cfg(all(test, demo_core, feature = "dev-tools"))]
     pub(crate) fn sales_read_at(&self) -> Option<f64> {
         self.sales_at
     }
 
-    /// BUG-314: the sales are asked again (another identity).
+    /// The sales are asked again (another identity).
     fn forget_sales(&mut self) {
         self.sales_asked = Retry::default();
         self.sales_answered = false;
@@ -445,7 +501,7 @@ impl WorkshopState {
         self.sales_at = None;
     }
 
-    /// BUG-314: the identity's sales asked when they are not read (and their pause is over);
+    /// The identity's sales asked when they are not read (and their pause is over);
     /// whether the model's counts may be asked now — after the sales answered.
     pub(super) fn ask_sales(&mut self, cx: &mut Ctx, now: f64, again: bool) -> bool {
         if !self.sales_read {
@@ -554,7 +610,7 @@ pub fn workshop(
             ask: WorkshopAsk::Collections,
         });
     }
-    // BUG-277: the Workshop's pages scroll — on none of them could the end of a long page be
+    // The Workshop's pages scroll — on none of them could the end of a long page be
     // reached («Prices» and «Recent» under the window at 1024 and 800). A scroll of its own a
     // page: each opens at its top.
     let page = state.page.clone();
@@ -603,7 +659,7 @@ fn home(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut WorkshopState) {
             None,
         );
     });
-    // AC-A2, BUG-262: without an identity, only why and the way to one — the empty state of
+    // AC-A2,: without an identity, only why and the way to one — the empty state of
     // every screen that needs one.
     if crate::screens::no_identity::empty_state(
         ui,
@@ -620,36 +676,40 @@ fn home(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut WorkshopState) {
         ui,
         a,
         width,
-        "nft",
-        tr!("NFT collection"),
-        tr!(
-            "A contract by the NFT evolite v1 standard: models with a picture and numbered copies that can be given."
-        ),
-        tr!("Create NFT"),
-        no_sign_in_key(&wallet),
+        CreateCard {
+            icon: "nft",
+            title: tr!("NFT collection"),
+            about: tr!(
+                "A contract by the NFT evolite v1 standard: models with a picture and numbered copies that can be given."
+            ),
+            action: tr!("Create NFT"),
+            later: no_sign_in_key(&wallet),
+        },
     ) {
         state.new.open();
         state.page = Page::New;
     }
-    // FEAT-0019 stage 3 is not built yet: its card stays, its button waits for it.
+    // Stage 3 is not built yet: its card stays, its button waits for it.
     create_card(
         ui,
         a,
         width,
-        "token",
-        tr!("Token"),
-        tr!(
-            "Your own Dash Platform token: its name, how much to issue and who may issue more, burn, freeze. Three ready rule sets or your own."
-        ),
-        tr!("Create a token"),
-        Some(tr!("Creating tokens comes in the next version")),
+        CreateCard {
+            icon: "token",
+            title: tr!("Token"),
+            about: tr!(
+                "Your own Dash Platform token: its name, how much to issue and who may issue more, burn, freeze. Three ready rule sets or your own."
+            ),
+            action: tr!("Create a token"),
+            later: Some(tr!("Creating tokens comes in the next version")),
+        },
     );
     collections(ui, a, cx, state);
 }
 
 /// The identity chips (when there are several) and the shown one's credits on the right.
 fn identity_row(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, wallet: &evolite_api::Wallet) {
-    // BUG-265: the one picker, wrapped within the page, so the buttons below stay in reach.
+    // The one picker, wrapped within the page, so the buttons below stay in reach.
     let credits = credits_line(wallet);
     let picked =
         crate::components::identity_picker(ui, a, wallet, tr!("Identity"), None, Some(&credits));
@@ -658,7 +718,7 @@ fn identity_row(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, wallet: &evolite_api:
     }
 }
 
-/// BUG-298: the Workshop's writes sign with the identity's HIGH key (the instances') —
+/// The Workshop's writes sign with the identity's HIGH key (the instances') —
 /// without one, said in place of the button, not as an error after the password.
 pub(crate) fn no_sign_in_key(wallet: &evolite_api::Wallet) -> Option<&'static str> {
     let id = wallet.identity.as_ref()?;
@@ -667,19 +727,30 @@ pub(crate) fn no_sign_in_key(wallet: &evolite_api::Wallet) -> Option<&'static st
     )
 }
 
-/// A «Create» card: its icon, name, what it is and its button on the right (W1). `later`: the
-/// button is inactive, with this said under it. Whether the button was pressed.
-#[allow(clippy::too_many_arguments)]
-fn create_card(
-    ui: &mut Ui,
-    a: &mut Assets,
-    width: f32,
-    icon: &str,
-    title: &str,
-    about: &str,
-    action: &str,
-    later: Option<&str>,
-) -> bool {
+/// What a «Create» card shows (W1).
+#[derive(Clone, Copy)]
+struct CreateCard<'a> {
+    icon: &'a str,
+    /// Its name.
+    title: &'a str,
+    /// What it is.
+    about: &'a str,
+    /// The button's words.
+    action: &'a str,
+    /// The button is inactive, with this said under it.
+    later: Option<&'a str>,
+}
+
+/// A «Create» card: its icon, name, what it is and its button on the right (W1). Whether the
+/// button was pressed.
+fn create_card(ui: &mut Ui, a: &mut Assets, width: f32, card: CreateCard<'_>) -> bool {
+    let CreateCard {
+        icon,
+        title,
+        about,
+        action,
+        later,
+    } = card;
     let p = a.p;
     let mut pressed = false;
     crate::components::card(&p, egui::Margin::same(20)).show(ui, |ui| {
@@ -698,10 +769,10 @@ fn create_card(
             ui.vertical(|ui| {
                 ui.set_width(text_w);
                 ui.spacing_mut().item_spacing.y = 4.0;
-                ui.label(txt(title, 16.0, Weight::SemiBold, p.text));
+                ui.label(semibold_txt(&p, title, 16.0));
                 super::tokens::para(ui, about, 13.0, p.muted, Some(text_w));
                 if let Some(later) = later {
-                    ui.label(txt(later, 12.0, Weight::Regular, p.muted));
+                    ui.label(muted_txt(&p, later, 12.0));
                 }
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -719,12 +790,7 @@ fn collections(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut WorkshopSt
     match &state.collections {
         None => {
             section_label(ui, &p, tr!("My collections"));
-            ui.label(txt(
-                tr!("Reading your collections…"),
-                13.0,
-                Weight::Regular,
-                p.muted,
-            ));
+            ui.label(muted_txt(&p, tr!("Reading your collections…"), 13.0));
         }
         Some(Err(e)) => {
             section_label(ui, &p, tr!("My collections"));
@@ -769,7 +835,7 @@ fn collections(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut WorkshopSt
     }
 }
 
-/// BUG-271 r1 (TEAM.md §8d-2): while the search for one's own collections on the network is not
+/// (TEAM.md §8d-2): while the search for one's own collections on the network is not
 /// done, the list says so — more may come; a failed search says so with «Retry» (the core tries
 /// it again by itself after a pause).
 fn own_search(
@@ -783,11 +849,10 @@ fn own_search(
     match search {
         OwnSearch::Done => {}
         OwnSearch::Searching => {
-            ui.add(crate::components::para(
+            ui.add(crate::components::muted_para(
+                &p,
                 tr!("Looking for your collections…"),
                 13.0,
-                Weight::Regular,
-                p.muted,
             ));
         }
         OwnSearch::Failed => {
@@ -819,22 +884,17 @@ fn collection_row(ui: &mut Ui, a: &mut Assets, c: &Collection) -> egui::Response
             ui.set_width(crate::components::inner(width, 20));
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    // BUG-258: room for the chevron; a long name and its tags wrap.
+                    // Room for the chevron; a long name and its tags wrap.
                     ui.set_width((ui.available_width() - 30.0).max(120.0));
                     ui.spacing_mut().item_spacing.y = 4.0;
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        ui.label(txt(
-                            &crate::i18n::own(&name),
-                            15.0,
-                            Weight::SemiBold,
-                            p.text,
-                        ));
+                        ui.label(semibold_txt(&p, &crate::i18n::own(&name), 15.0));
                         for tag in kind_tags(c) {
                             tag_chip(ui, &p, tag);
                         }
                     });
-                    ui.label(txt(&models, 12.0, Weight::Regular, p.muted));
+                    ui.label(muted_txt(&p, &models, 12.0));
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add(a.icons.icon("chevron-right", p.muted, &p, 18.0));
@@ -843,7 +903,7 @@ fn collection_row(ui: &mut Ui, a: &mut Assets, c: &Collection) -> egui::Response
         })
         .response;
     let resp = crate::a11y::row_click(ui, &row, &format!("workshop-collection-{}", c.contract));
-    // BUG-270: the person's own words, as drawn — never translated («Seasons of the city» was
+    // The person's own words, as drawn — never translated («Seasons of the city» was
     // read «Seasons из the city»).
     crate::components::named(
         &resp,
@@ -854,18 +914,18 @@ fn collection_row(ui: &mut Ui, a: &mut Assets, c: &Collection) -> egui::Response
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// BUG-272 (TEAM.md §8d, В3): a fee or a sum the core estimates — «≈ 0.1941 DASH»; while its
+/// (TEAM.md §8d, В3): a fee or a sum the core estimates — «≈ 0.1941 DASH»; while its
 /// answer is still coming, «Calculating…» (the check took 20 s after a restart); «—» when
 /// nothing is asked.
 pub(super) fn estimate(sum: Option<evolite_api::Duffs>, counting: bool) -> String {
     match sum {
-        Some(d) => format!("≈ {}", crate::format::amount(d)),
+        Some(d) => amount_as(d, Precision::About),
         None if counting => tr!("Calculating…").to_owned(),
         None => "—".to_owned(),
     }
 }
 
-/// BUG-259 (the architect): an estimate with its margin — «at most ≈ 0.1941 DASH»; while it is
+/// (The architect): an estimate with its margin — «at most ≈ 0.1941 DASH»; while it is
 /// counted, «Calculating…»; «—» with nothing asked.
 pub(super) fn at_most(sum: Option<evolite_api::Duffs>, counting: bool) -> String {
     match sum {
@@ -876,7 +936,7 @@ pub(super) fn at_most(sum: Option<evolite_api::Duffs>, counting: bool) -> String
 
 use evolite_api::retry::Retry;
 
-/// W7 r1 Must (TEAM.md §8d-4, -5): whether the page's read of `key` goes now, by the shared rule
+/// W7 Must (TEAM.md §8d-4, -5): whether the page's read of `key` goes now, by the shared rule
 /// (`evolite_api::retry`): never asked; or failed and its pause over, or `again` («Retry»).
 pub(super) fn ask_now<K: std::hash::Hash + Eq + Clone>(
     asked: &mut HashMap<K, Retry>,
@@ -891,18 +951,18 @@ pub(super) fn ask_now<K: std::hash::Hash + Eq + Clone>(
     r.ask(now)
 }
 
-/// BUG-324 r2: the pause between reads of «Given» while the network does not give a gift yet,
+/// The pause between reads of «Given» while the network does not give a gift yet,
 /// and how many such reads at most (QA: a minute was not enough for one read right away).
 pub(super) const GIVEN_AGAIN: f64 = 5.0;
 pub(super) const GIVEN_TRIES: u32 = 6;
 
-/// BUG-324 r2: what «Given» must show at least after a gift; reads left; when the next goes.
+/// What «Given» must show at least after a gift; reads left; when the next goes.
 #[derive(Clone, Debug, PartialEq)]
 struct GivenWait {
     at_least: u64,
     tries: u32,
     next_at: Option<f64>,
-    /// r2 Should: the series' gift — when it was seen ended, to whom.
+    /// The series' gift — when it was seen ended, to whom.
     last: (evolite_api::Timestamp, String),
     this_computer_only: bool,
 }
@@ -964,7 +1024,7 @@ impl WorkshopState {
         (read.list.clone(), read.done)
     }
 
-    /// W7 r1: some read of the model's page failed and waits for «Retry» or its time.
+    /// W7: some read of the model's page failed and waits for «Retry» or its time.
     fn page_failed(&self, contract: &str, model: &str) -> bool {
         let key = (contract.to_owned(), model.to_owned());
         let failed =
@@ -1024,7 +1084,7 @@ fn tag_chip(ui: &mut Ui, p: &crate::theme::Palette, label: &str) {
 mod retry_tests {
     use super::*;
 
-    /// BUG-266 on the shared rule: «not synced» is asked again 3 s after it came, then 6 s after
+    /// On the shared rule: «not synced» is asked again 3 s after it came, then 6 s after
     /// the next one; never while asking; another answer starts the count again.
     #[test]
     fn a_not_synced_answer_is_asked_again_after_its_time() {
@@ -1041,7 +1101,7 @@ mod retry_tests {
         assert_eq!(r.failures, 0);
     }
 
-    /// W7 r2 (the architect's Should, BUG-266's complaint): «not synced» for minutes — the sync
+    /// W7 (the architect's Should, 's complaint): «not synced» for minutes — the sync
     /// then ends — the price is asked again within 30 s, and at once when the sync's stage
     /// moved.
     #[test]
@@ -1151,7 +1211,7 @@ mod gift_tests {
         );
     }
 
-    /// BUG-324 r2 (QA, dev-895ba2ea): the read right after the gift still said «2» — the network
+    /// (QA, dev-895ba2ea): the read right after the gift still said «2» — the network
     /// did not give the transfer yet. Fewer than shown + given: read again after a pause, until it
     /// shows them or the tries are over; never before the pause.
     #[test]
@@ -1201,7 +1261,7 @@ mod gift_tests {
         );
     }
 
-    /// BUG-324 r2 Should (the architect): while the network does not show the gift, the tile is
+    /// Should (the architect): while the network does not show the gift, the tile is
     /// «at least 3» with the series' gift as «last», not the older «2 · 13:04»; the network's
     /// «3» after.
     #[test]
@@ -1238,7 +1298,7 @@ mod gift_tests {
         assert!(state.given_wait.is_empty());
     }
 
-    /// BUG-324 r3 (QA, dev-8654b3e8): a gift of one was seen first already done — the series of
+    /// (QA, dev-8654b3e8): a gift of one was seen first already done — the series of
     /// the wallet seen before it, it is of this run: «Given» is read again and says «at least 1»
     /// until the network shows it. Seen first in the first look (a restart): nothing.
     #[test]
@@ -1265,7 +1325,7 @@ mod gift_tests {
         assert!(!state.given_asked.contains_key(&key), "asked again");
     }
 
-    /// BUG-324: a gift series that stops — seen running, or with more given than before —
+    /// A gift series that stops — seen running, or with more given than before —
     /// has its model's «Given» read again; one seen first already stopped (after a restart),
     /// running, or stopped again unchanged leaves it.
     #[test]
@@ -1289,7 +1349,7 @@ mod gift_tests {
         assert!(!read_now(&state), "more given");
     }
 
-    /// BUG-325: one number is «no. 2», a run a range, for a gift and for an issue; r1 Should:
+    /// One number is «no. 2», a run a range, for a gift and for an issue; Should:
     /// numbers with gaps (a gift leaves those for sale) a list, never a range over a gap.
     #[test]
     fn one_number_is_no_range() {
@@ -1314,7 +1374,7 @@ mod gift_tests {
         assert_eq!(serials_words(true, &[]), None);
     }
 
-    /// BUG-324: «last: today, 13:04, @bob» in Russian says «сегодня» — the time translated as one
+    /// «Last: today, 13:04, @bob» in Russian says «сегодня» — the time translated as one
     /// piece before it goes into the line.
     #[test]
     fn the_last_gift_is_said_in_the_interface_language() {

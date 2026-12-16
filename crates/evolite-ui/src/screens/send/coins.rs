@@ -1,8 +1,9 @@
-//! «Coins» on Send (FEAT-0013, stage 1, path 2): the person may choose the Core coins a
+//! «Coins» on Send (stage 1, path 2): the person may choose the Core coins a
 //! payment takes from; the wallet takes the largest of them it needs, «Max» all of them. The
 //! choice lives with this form only (R-9) and goes to the core as `Spend::Send.coins`.
 
 use super::*;
+use crate::components::{kv_mono, muted_txt, semibold_txt};
 use evolite_api::{Coin, CoinChoice, CoinState, coin_plan};
 use std::collections::BTreeSet;
 
@@ -53,10 +54,13 @@ pub struct CoinPick {
     pub show_small: bool,
     /// The number of the last `ListCoins`: only its answer is taken.
     pub ask: u64,
+    /// The response accepted by this form. A refresh keeps the previous list on screen.
+    #[cfg(test)]
+    pub answered_ask: Option<u64>,
     /// The core's answer to it.
     pub coins: Option<Result<Vec<Coin>, CoreError>>,
     /// The dialog has just opened: a ticked coin of the group not fully mixed is brought into
-    /// view once (FEAT-0030 CC-M1), as a spent one is put first.
+    /// view once (CC-M1), as a spent one is put first.
     pub reveal_group: bool,
 }
 
@@ -122,6 +126,7 @@ impl CoinPick {
         (!self.chosen.is_empty()).then(|| CoinChoice::Within {
             coins: self.chosen.iter().cloned().collect(),
             all,
+            allowed: Default::default(),
         })
     }
 
@@ -154,6 +159,10 @@ impl SendForm {
     pub fn on_coins(&mut self, ask: u64, result: &Result<Vec<Coin>, CoreError>) {
         if ask == self.coins.ask {
             self.coins.coins = Some(result.clone());
+            #[cfg(test)]
+            {
+                self.coins.answered_ask = Some(ask);
+            }
         }
     }
 }
@@ -175,7 +184,7 @@ fn chosen_line(coins: &[&Coin]) -> String {
 
 /// Where a coin came from: this wallet, or «from @contact», in the interface language (the
 /// line it goes into is not looked up as a whole). A coin not fully mixed says its rounds
-/// (FEAT-0030 CC-M1).
+/// (CC-M1).
 fn whose(coin: &Coin) -> String {
     let words = match (&coin.from_contact, coin.mixing) {
         (_, Some((done, needed))) => {
@@ -193,7 +202,7 @@ fn state_words(state: CoinState) -> (&'static str, &'static str) {
         CoinState::Final => ("lock", tr!("Final")),
         CoinState::Unconfirmed => ("pending", tr!("Pending")),
         CoinState::Reserved => ("lock", tr!("sending")),
-        // BUG-148: a contact's coin waiting for its account (not to tick).
+        // A contact's coin waiting for its account (not to tick).
         CoinState::Unsignable => ("pending", tr!("can't be signed for yet")),
     }
 }
@@ -234,11 +243,11 @@ pub(super) fn coins_row(
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 ui.add(a.icons.icon("filter", p.muted, &p, 16.0));
-                ui.label(txt(tr!("Coins"), 13.0, Weight::Regular, p.muted));
-                ui.label(txt(&value, 13.0, Weight::SemiBold, p.text));
+                ui.label(muted_txt(&p, tr!("Coins"), 13.0));
+                ui.label(semibold_txt(&p, &value, 13.0));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add(a.icons.icon("chevron-right", p.text, &p, 14.0));
-                    ui.label(txt(action, 13.0, Weight::SemiBold, p.text));
+                    ui.label(semibold_txt(&p, action, 13.0));
                 });
             });
         })
@@ -283,12 +292,7 @@ pub(super) fn coins_row(
     };
     if let Some(note) = note {
         ui.add_space(-12.0);
-        ui.add(crate::components::para(
-            note,
-            12.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        ui.add(crate::components::muted_para(&p, note, 12.0));
     }
 }
 
@@ -303,17 +307,16 @@ pub(super) fn coins_dialog(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: 
     let mut apply = false;
     // What the footer says, and whether «Apply» is off, as the middle found.
     let mut foot = Foot::Fine;
-    let closed = crate::components::dialog_with_footer(
-        ui,
-        a,
+    let shell = crate::components::Dialog::titled(
         "send-coins",
         "filter",
         tr!("Coins for the payment"),
         640.0,
-        |ui, a, part| {
+    );
+    let closed = shell.show(ui, a, |ui, a, part| {
             let p = a.p;
             if part == crate::components::Part::Footer {
-                // The footer (BUG-122): always in the window.
+                // The footer: always in the window.
                 let (note, color, icon, off) = match &foot {
                     Foot::Fine => (
                         tr!("The wallet takes only the ticked coins it needs.").to_owned(),
@@ -322,7 +325,7 @@ pub(super) fn coins_dialog(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: 
                         false,
                     ),
                     Foot::Off(reason) => (reason.clone(), p.muted, None, true),
-                    // FEAT-0030 CC-M1, CC-M2.
+                    // CC-M1, CC-M2.
                     Foot::Unfinished => (
                         tr!("You are spending coins that are not fully mixed: part of their history can be traced.")
                             .to_owned(),
@@ -340,18 +343,11 @@ pub(super) fn coins_dialog(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: 
                 };
                 let mut cancel = false;
                 // The buttons first, from the right; the words in what is left, 16 from them, on
-                // two lines if need be (the designer, FEAT-0030 CC-M1: in ru they ran under «Cancel»).
+                // two lines if need be (the designer, CC-M1: in ru they ran under «Cancel»).
                 // In a row: a bare right-to-left layout would take the footer's whole height.
                 ui.horizontal(|ui| {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        apply = crate::components::button_enabled(
-                            ui,
-                            a,
-                            tr!("Apply"),
-                            ButtonKind::Primary,
-                            None,
-                            !off,
-                        )
+                        apply = crate::components::primary_if(ui, a, tr!("Apply"), !off)
                         .clicked();
                         cancel = crate::components::button(
                             ui,
@@ -377,7 +373,7 @@ pub(super) fn coins_dialog(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: 
                         });
                     });
                 });
-                // True closes it, as every dialog's body (BUG-267: inverted here, with the
+                // True closes it, as every dialog's body (: inverted here, with the
                 // result read as «open», «×» and Escape — the dialog's own close — did nothing).
                 return apply || cancel;
             }
@@ -401,20 +397,14 @@ pub(super) fn coins_dialog(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: 
             let mut reason = Foot::Fine;
             if !pick.manual {
                 ui.add(
-                    crate::components::para(
-                        tr!("The wallet picks the coins itself: largest first, as many as the amount and the fee need. This is usually cheaper."),
-                        13.0,
-                        Weight::Regular,
-                        p.muted,
-                    ),
+                    crate::components::muted_para(&p, tr!("The wallet picks the coins itself: largest first, as many as the amount and the fee need. This is usually cheaper."), 13.0),
                 );
             } else {
                 reason = manual_part(ui, a, pick, amount, &fees);
             }
             foot = reason;
             false
-        },
-    );
+        });
     if apply {
         form.coins.chosen = if form.coins.manual {
             std::mem::take(&mut form.coins.ticked)
@@ -436,13 +426,13 @@ enum Foot {
     /// Why «Apply» is off.
     Off(String),
     /// Only coins of the mixing account not fully mixed are ticked: a warning, «Apply» on
-    /// (FEAT-0030 CC-M1).
+    /// (CC-M1).
     Unfinished,
     /// Those with ordinary ones: refused, «Apply» off (CC-M2).
     MixedWithOrdinary,
 }
 
-/// The ticked coins by kind (FEAT-0030 AC-A6): (any ordinary, any not fully mixed).
+/// The ticked coins by kind (AC-A6): (any ordinary, any not fully mixed).
 fn kinds(ticked: &[&Coin]) -> (bool, bool) {
     (
         ticked.iter().any(|c| c.mixing.is_none()),
@@ -451,10 +441,10 @@ fn kinds(ticked: &[&Coin]) -> (bool, bool) {
 }
 
 /// The hand-picked part of the dialog: its bar, what is ticked, the list, and the group of coins
-/// not fully mixed (FEAT-0030 AC-A6). What the footer says.
+/// not fully mixed (AC-A6). What the footer says.
 #[allow(
     clippy::too_many_lines,
-    reason = "kept as one piece when the rule came in (TECH-quality-stage1); split it when it next changes"
+    reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 fn manual_part(
     ui: &mut Ui,
@@ -478,15 +468,14 @@ fn manual_part(
             pick.order = Order::ALL[(at + 1) % Order::ALL.len()];
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(txt(
+            ui.label(muted_txt(
+                &p,
                 &format!(
                     tr!("under {} · {} hidden"),
                     crate::format::amount(SMALL),
                     if pick.show_small { 0 } else { small_hidden }
                 ),
                 12.0,
-                Weight::Regular,
-                p.muted,
             ));
             crate::components::checkbox(ui, a, &mut pick.show_small, tr!("Show small ones"));
         });
@@ -512,7 +501,8 @@ fn manual_part(
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(txt(
+                ui.label(semibold_txt(
+                    &p,
                     &format!(
                         tr!("Chosen {} of {} · {}"),
                         ticked.len(),
@@ -520,8 +510,6 @@ fn manual_part(
                         crate::format::amount(total)
                     ),
                     13.0,
-                    Weight::SemiBold,
-                    p.text,
                 ));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| match &planned {
                     Some(Err(short)) => {
@@ -535,7 +523,7 @@ fn manual_part(
                     _ if !ticked.is_empty() => {
                         // «2 addresses», by the language's plural (CLDR); the payment only
                         // once there is an amount. Coins of the mixing account say where they
-                        // are instead (FEAT-0030 CC-M1, CC-M2).
+                        // are instead (CC-M1, CC-M2).
                         let words = match (ordinary, unfinished) {
                             (true, true) => tr!("ordinary and not fully mixed").to_owned(),
                             (false, true) => tr!("from the mixing account").to_owned(),
@@ -643,7 +631,7 @@ fn manual_part(
     }
 }
 
-/// The heading of the group of coins not fully mixed (FEAT-0030 CC-M1): «Not mixed yet · 3 coins
+/// The heading of the group of coins not fully mixed (CC-M1): «Not mixed yet · 3 coins
 /// · 0.03 DASH» and why they go apart.
 fn unfinished_heading(ui: &mut Ui, a: &mut Assets, group: &[&Coin]) {
     let p = a.p;
@@ -652,7 +640,8 @@ fn unfinished_heading(ui: &mut Ui, a: &mut Assets, group: &[&Coin]) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         ui.add(a.icons.icon("mixed", p.muted, &p, 16.0));
-        ui.label(txt(
+        ui.label(semibold_txt(
+            &p,
             &format!(
                 "{} · {} · {}",
                 tr!("Not mixed yet"),
@@ -660,16 +649,9 @@ fn unfinished_heading(ui: &mut Ui, a: &mut Assets, group: &[&Coin]) {
                 crate::format::amount(total)
             ),
             13.0,
-            Weight::SemiBold,
-            p.text,
         ));
     });
-    ui.add(crate::components::para(
-        tr!("These coins are in the mixing account but have not passed all rounds. Spend them only apart from ordinary coins: together they would show the link."),
-        12.0,
-        Weight::Regular,
-        p.muted,
-    ));
+    ui.add(crate::components::muted_para(&p, tr!("These coins are in the mixing account but have not passed all rounds. Spend them only apart from ordinary coins: together they would show the link."), 12.0));
 }
 
 /// `ab12cd…:1`.
@@ -796,12 +778,11 @@ pub(super) fn confirm_inputs(
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 4.0;
-            kv_row(
+            kv_mono(
                 ui,
                 &p,
                 &format!(tr!("Inputs: {} of {}"), taken.len(), chosen.len()),
                 &crate::format::amount(plan.inputs),
-                mono(13.0, Weight::Medium),
             );
             for coin in taken {
                 input_line(ui, &p, coin, None);
@@ -896,7 +877,8 @@ pub(super) fn spent_banner(ui: &mut Ui, a: &mut Assets, coin: &str) {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 ui.add(a.icons.icon("warning", p.accent, &p, 18.0));
                 ui.add(
-                    crate::components::para(
+                    crate::components::text_para(
+                        &p,
                         &format!(
                             tr!(
                                 "The coin {} is already spent, perhaps by a payment from another device. Untick it and check the selection before you go on."
@@ -904,8 +886,6 @@ pub(super) fn spent_banner(ui: &mut Ui, a: &mut Assets, coin: &str) {
                             coin
                         ),
                         13.0,
-                        Weight::Regular,
-                        p.text,
                     ),
                 );
             });
@@ -918,7 +898,7 @@ pub(super) fn linked_note(coins: &[&Coin]) -> Option<String> {
     let addresses = CoinPick::addresses(coins);
     let mut lines = Vec::new();
     if addresses > 1 {
-        // The count's own plural form (QA pass 21: «7 адресов», not «7 адреса»).
+        // The count's own plural form (: «7 адресов», not «7 адреса»).
         lines.push(crate::text::plural(
             addresses as u32,
             tr!("address will be linked on the network: anyone will see it has one owner."),
@@ -969,7 +949,7 @@ mod tests {
         }
     }
 
-    /// QA pass 21 (5): «Эти 7 адресов», not «7 адреса» — the count's own plural form.
+    /// (5): «Эти 7 адресов», not «7 адреса» — the count's own plural form.
     #[test]
     fn the_linked_addresses_take_the_plural_of_their_count() {
         let coins: Vec<Coin> = (1..=7).map(|n| coin(n, 10, CoinState::Final)).collect();

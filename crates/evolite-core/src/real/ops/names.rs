@@ -6,7 +6,7 @@ use crate::real::*;
 /// for a first sync; the wait is not expected once the lists are in.
 const LISTS_WAIT: Duration = Duration::from_secs(600);
 /// How long one Platform read of a name may take: the answer is a failure in words, not a
-/// screen that says «Checking» for minutes (BUG-87).
+/// screen that says «Checking» for minutes.
 pub(in crate::real) const NAME_WAIT: Duration = Duration::from_secs(60);
 /// How long the profile of a found name may take; the name is good without it.
 const PROFILE_WAIT: Duration = Duration::from_secs(20);
@@ -41,7 +41,7 @@ pub(in crate::real) async fn read_within<T: Send + 'static>(
 }
 
 /// A Platform read inside a paid task, within [`NAME_WAIT`] as the screens' reads
-/// (TECH-read-deadlines, audit Д9): `read` gets its own handle on the chain, so it runs as a
+/// (audit Д9): `read` gets its own handle on the chain, so it runs as a
 /// task of its own ([`read_within`]). Before, these reads had no limit: a proof stuck waiting
 /// for a quorum key held the task — and `identity_busy` with it — until a restart. The caller
 /// says a failure by [`read_failure`].
@@ -55,7 +55,7 @@ where
 }
 
 /// Who holds a name, within [`NAME_WAIT`]. Only Platform's own answer that nobody does is
-/// [`CoreError::NameNotFound`]: a read cut off says nothing about the name (BUG-87).
+/// [`CoreError::NameNotFound`]: a read cut off says nothing about the name.
 async fn name_holder(
     read: impl Future<Output = Result<Option<String>, String>> + Send + 'static,
 ) -> Result<String, CoreError> {
@@ -67,7 +67,7 @@ async fn name_holder(
 }
 
 /// Whether a name is free, within [`NAME_WAIT`]. Only Platform's own answer is
-/// [`NameCheck::Available`] or [`NameCheck::Taken`]: a read cut off is neither (BUG-87).
+/// [`NameCheck::Available`] or [`NameCheck::Taken`]: a read cut off is neither.
 async fn name_standing(
     read: impl Future<Output = Result<bool, String>> + Send + 'static,
 ) -> Result<NameCheck, CoreError> {
@@ -205,8 +205,8 @@ impl Real {
                 label: asked,
                 result: Err(e),
             },
-            // A contested name (FEAT-0021, АРХ-5): its domain, then its proved vote state, then the
-            // answer — «available» alone says nothing of a vote or a block (R-1).
+            // A contested name (АРХ-5): its domain, then its proved vote state, then the
+            // answer — «available» alone says nothing of a vote or a block.
             Ok(label) if dpns::is_contested(&label) => {
                 if !self.chain.platform_ready() {
                     let _ = self.out.send(check_not_synced(asked.clone()));
@@ -236,7 +236,7 @@ impl Real {
                         } else {
                             Some(chain.contest(&label).await?)
                         };
-                        // BUG-204: a claim of the wallet's in the vote whose request the file
+                        // A claim of the wallet's in the vote whose request the file
                         // lacks (set aside, started over) is kept again — nothing is sent or paid.
                         if let Some((contest, fund)) = &contest
                             && let Some(request) = name_requests::restored(
@@ -312,7 +312,7 @@ mod tests {
         }
     }
 
-    /// The masternode lists never come: the lookup says so instead of waiting for ever (BUG-87).
+    /// The masternode lists never come: the lookup says so instead of waiting for ever.
     #[tokio::test(start_paused = true)]
     async fn a_lookup_gives_up_on_the_lists_with_the_answer_it_was_given() {
         let event = tokio::time::timeout(
@@ -342,7 +342,7 @@ mod tests {
         assert_eq!(the_result(event), Ok(NameCheck::Taken));
     }
 
-    /// The name's read never answers: not «no such name», whatever the name is (BUG-87).
+    /// The name's read never answers: not «no such name», whatever the name is.
     #[tokio::test(start_paused = true)]
     async fn a_lookup_cut_off_is_a_failure_and_not_no_such_name() {
         let answer = name_holder(std::future::pending()).await;
@@ -424,7 +424,7 @@ mod tests {
     }
 }
 
-/// Whom a payment, a token or an issuer's action goes to, as typed (BUG-233): `@name` (its
+/// Whom a payment, a token or an issuer's action goes to, as typed: `@name` (its
 /// DPNS label, without «@», lower-cased) or an identity id (Base58, 32 bytes). A bare name
 /// without «@» is neither: `BadAddress`, as a mistyped id.
 #[derive(Debug, PartialEq)]
@@ -463,7 +463,7 @@ mod recipient_tests {
         assert!(matches!(recipient("@a"), Err(CoreError::BadName)));
     }
 
-    /// BUG-233: «@alice» is the label `alice` — never «@alice», which no DPNS name is; a bare
+    /// «@alice» is the label `alice` — never «@alice», which no DPNS name is; a bare
     /// «alice», an id one character short and rubbish are not recipients. Mutant: the label
     /// with its «@» (as `token_manage` had it) fails the first assert.
     #[test]
@@ -479,7 +479,7 @@ mod recipient_tests {
         assert_eq!(recipient("0x!!"), Err(CoreError::BadAddress));
     }
 
-    /// TECH-read-deadlines (audit Д9), guard: a paid task reads a name (who holds it, whether it
+    /// Guard (the audit's Д9): a paid task reads a name (who holds it, whether it
     /// is free, its contest) only within a limit — through [`within`], whose read gets its own
     /// handle `c` on the chain — never straight from `chain`, which waited without one. Mutant:
     /// any of these reads put back as `chain.…(…).await`.
@@ -510,7 +510,7 @@ mod recipient_tests {
         }
     }
 
-    /// BUG-233, guard: an issuer's action resolves its recipient only through [`recipient_id`]
+    /// Guard: an issuer's action resolves its recipient only through [`recipient_id`]
     /// — no copy of its own that hands Platform the «@». Mutant: the old copies.
     #[test]
     fn an_issuers_action_resolves_through_the_one_function() {
@@ -520,7 +520,7 @@ mod recipient_tests {
     }
 }
 
-/// [`recipient`] resolved to an identity id (Base58), for an issuer's action (BUG-233): a name
+/// [`recipient`] resolved to an identity id (Base58), for an issuer's action: a name
 /// by its label, never with its «@».
 pub(in crate::real) async fn recipient_id(
     chain: &Arc<Chain>,

@@ -1,4 +1,4 @@
-//! FEAT-0038 W10 (UC-13) on the demo core: the Collection's card of one copy — «Orange pin»,
+//! W10 (UC-13) on the demo core: the Collection's card of one copy — «Orange pin»,
 //! bought, no. 1 for sale at 0.5 DASH — offers the Workshop's series windows on that copy:
 //! «Give…», «Change the price…», «Take off sale…», or «Sell…» once it is not for sale (AC-A11).
 
@@ -31,40 +31,6 @@ fn open_pin(kit: &mut Kit) {
     wait_for(kit, "the pin's card", |kit| {
         kit.query_all_by_label("Give…").next().is_some() && active(kit, "Give…")
     });
-}
-
-fn retype(kit: &mut Kit, label: &str, text: &str) {
-    kit.get_by_role_and_label(Role::TextInput, label).click();
-    kit.run_steps(2);
-    for _ in 0..12 {
-        kit.key_press(egui::Key::Backspace);
-    }
-    kit.get_by_role_and_label(Role::TextInput, label)
-        .type_text(text);
-    kit.run_steps(2);
-}
-
-/// The password typed and the window's main button pressed.
-fn sign(kit: &mut Kit, label: &str) {
-    // A tall window scrolls at the kit's size: the field brought into view, or the click
-    // misses it and the password is never typed.
-    kit.get_by_role(Role::PasswordInput).scroll_to_me();
-    kit.run_steps(3);
-    kit.get_by_role(Role::PasswordInput).click();
-    kit.run_steps(2);
-    kit.get_by_role(Role::PasswordInput).type_text("demo");
-    kit.run_steps(2);
-    wait_for(kit, "the button", |kit| {
-        !button(kit, label).accesskit_node().is_disabled()
-    });
-    button(kit, label).click();
-}
-
-/// The card's button brought into view (the window scrolls at the kit's size), then clicked.
-fn press(kit: &mut Kit, label: &str) {
-    button(kit, label).scroll_to_me();
-    kit.run_steps(3);
-    button(kit, label).click();
 }
 
 fn active(kit: &Kit, label: &str) -> bool {
@@ -128,7 +94,7 @@ fn the_one_copys_price_is_changed() {
     assert!(has_words(&kit, "for sale · 0.7500 DASH"));
 }
 
-/// BUG-318 (BUG-186's rule for every summary), the one copy's window from the Collection: the
+/// ('S rule for every summary), the one copy's window from the Collection: the
 /// price change is signed with «Credits: now › at least …»; the write runs and the credits drop
 /// meanwhile (a balance pass reads the identity charged) — the line stays what it was signed
 /// with until the core answers. Mutant: `series_dialog`'s `held_credits` the live credits → the
@@ -170,7 +136,7 @@ fn the_one_copys_credits_stay_as_signed_while_the_price_change_runs() {
         .map(|w| w.balances.credits)
         .expect("a wallet");
     let dropped = credits / 2;
-    super::identity_pool::with_wallet(&mut kit, move |w| w.balances.credits = dropped);
+    with_wallet(&mut kit, move |w| w.balances.credits = dropped);
     kit.run_steps(3);
     assert_eq!(
         line(&kit).as_deref(),

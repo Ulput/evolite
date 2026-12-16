@@ -1,4 +1,4 @@
-//! The demo's tokens (FEAT-0019 AC-T7): the example identity's tokens in every state a send is
+//! The demo's tokens: the example identity's tokens in every state a send is
 //! refused for before the password (paused, frozen, not transferable, not known yet, zero), with
 //! and without history, found by the search and added by hand; the example network's tokens to
 //! add by id or keyword; and a staged "Find my tokens". Names are the issuers' words, as on
@@ -176,8 +176,8 @@ pub fn demo_tokens(t: Timestamp) -> Tokens {
             .expect("an example token")
     };
     let rows = vec![
-        // Found by the search, with history, something to claim and a price (FEAT-0019 T-2:
-        // the designer's K1 and P1).
+        // Found by the search, with history, something to claim and a price (the designer's K1 and
+        // P1).
         TokenRow {
             claim: true,
             claims: Some(evolite_api::tokens::Claims {
@@ -234,7 +234,7 @@ pub fn demo_tokens(t: Timestamp) -> Tokens {
     }
 }
 
-/// The demo's token page (FEAT-0019 T-3, the designer's M1): the shown identity owns the token
+/// The demo's token page (the designer's M1): the shown identity owns the token
 /// and takes every action alone but «Destroy frozen», which its group of three takes with two
 /// signatures; the names are locked for good; one balance is frozen.
 pub fn demo_page(token_id: &str, me: &str, t: Timestamp) -> evolite_api::tokens::TokenPage {
@@ -408,7 +408,7 @@ pub fn step(search: &mut TokenSearch, secs: f32, now: Timestamp) -> bool {
     false
 }
 
-/// The demo's answer to «Check» under the frozen balances (BUG-222 QA): the example's frozen
+/// The demo's answer to «Check» under the frozen balances: the example's frozen
 /// identity is frozen, any @name and any other id is not; other text is no identity.
 pub fn demo_check(
     page: &evolite_api::tokens::TokenPage,

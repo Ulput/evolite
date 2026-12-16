@@ -31,7 +31,7 @@ pub fn normalize(input: &str) -> Result<String, String> {
     if s.contains("://") || s.contains('/') {
         return Err(tr!("A node address is needed, e.g. 192.168.1.10, not a link").into());
     }
-    // Words are not a link: "not a node" is told what an address looks like (BUG-39 №11).
+    // Words are not a link: "not a node" is told what an address looks like.
     if s.chars().any(char::is_whitespace) {
         return Err(tr!(
             "A node address is one word without spaces, e.g. 192.168.1.10 or node.example.org"
@@ -142,7 +142,7 @@ mod tests {
         }
     }
 
-    /// BUG-39 №11: only a link is called a link.
+    /// Only a link is called a link.
     #[test]
     fn words_are_not_called_a_link() {
         let words = normalize("not a node").unwrap_err();

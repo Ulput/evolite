@@ -1,4 +1,4 @@
-//! BUG-168: a worker must not outlive the wallet that started it. Three times on 2026-11-14 a
+//! A worker must not outlive the wallet that started it. Three times on 2026-11-14 a
 //! `--render-worker` stayed after its parent was gone, holding `evolite.exe` (the next build
 //! could not replace it). Here a parent — this test binary run again — starts a worker as the
 //! wallet does and is then killed outright; the worker must be gone within seconds.
@@ -70,7 +70,7 @@ fn a_worker_ends_when_its_parent_is_killed() {
         if Instant::now() >= deadline {
             // The test's own orphan goes, or it would hold the executable for the next build.
             end(id);
-            panic!("the worker {id} outlived its killed parent by 10 s (BUG-168)");
+            panic!("the worker {id} outlived its killed parent by 10 s");
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -138,7 +138,7 @@ fn a_worker_ends_when_its_parent_ends_while_starting_it() {
             // The test's own orphan goes, or it would hold the executable for the next build.
             end(id);
             panic!(
-                "the worker {id}, created as its parent ended, is still there 10 s later (BUG-168)"
+                "the worker {id}, created as its parent ended, is still there 10 s later"
             );
         }
         std::thread::sleep(Duration::from_millis(100));

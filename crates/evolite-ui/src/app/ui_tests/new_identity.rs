@@ -1,30 +1,15 @@
-//! FEAT-0014: one more identity — «+ New identity» last in «Work as», why it is off, the form
+//! One more identity — «+ New identity» last in «Work as», why it is off, the form
 //! with no name, «Check the new identity», the banner after it, and the DashPay-on-Android line
 //! (AC-T9, AC-T10, AC-D1–D11).
 
 use super::*;
 use crate::screens::Screen;
-use evolite_api::{CoreError, Wallet};
+use evolite_api::CoreError;
 
 const NEW: &str = "Create a new identity";
 
-/// Changes the wallet the app shows, and draws, three frames in a row: a snapshot of the demo
-/// core in between would undo it.
-fn with_wallet(kit: &mut Kit, change: impl Fn(&mut Wallet)) {
-    show_wallet_edited(kit, 3, "the wallet changed", change, |_| true);
-}
-
-/// A label or a name with `text` in it.
-fn shows(kit: &Kit, text: &str) -> bool {
-    kit.query_all_by(|n| {
-        n.label().is_some_and(|l| l.contains(text)) || n.value().is_some_and(|v| v.contains(text))
-    })
-    .next()
-    .is_some()
-}
-
 /// The button whose name starts with `start`, if on.
-fn on(kit: &Kit, start: &str) -> Option<bool> {
+fn on_starting(kit: &Kit, start: &str) -> Option<bool> {
     kit.query_all_by_role(Role::Button)
         .find(|b| {
             b.accesskit_node()
@@ -39,10 +24,10 @@ fn on(kit: &Kit, start: &str) -> Option<bool> {
 #[test]
 fn the_new_identity_pill_stands_with_one_identity_and_opens_the_form() {
     let (_turn, mut kit) = demo_app("identity", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     with_wallet(&mut kit, |w| w.identities.truncate(1));
     assert!(has_text(&kit, "Work as"), "«Work as» with one identity");
-    assert_eq!(on(&kit, NEW), Some(true), "«{NEW}» on");
+    assert_eq!(on_starting(&kit, NEW), Some(true), "«{NEW}» on");
     button(&kit, NEW).click();
     kit.run_steps(3);
     assert_eq!(kit.state().screen, Screen::CreateIdentity);
@@ -55,9 +40,9 @@ fn the_new_identity_pill_stands_with_one_identity_and_opens_the_form() {
 #[test]
 fn the_pill_is_off_with_its_reason_while_a_creation_is_unfinished() {
     let (_turn, mut kit) = demo_app("identity-unfinished", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     kit.run_steps(3);
-    assert_eq!(on(&kit, NEW), Some(false), "«{NEW}» off");
+    assert_eq!(on_starting(&kit, NEW), Some(false), "«{NEW}» off");
     assert!(has_text(
         &kit,
         "Finish creating the identity first: “Continue” is on its card"
@@ -76,34 +61,42 @@ fn the_pill_is_off_with_its_reason_while_a_creation_is_unfinished() {
 #[test]
 fn the_pill_is_off_while_a_creation_is_under_way() {
     let (_turn, mut kit) = demo_app("identity", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     kit.run_steps(3);
-    assert_eq!(on(&kit, NEW), Some(true), "«{NEW}» on before");
+    assert_eq!(on_starting(&kit, NEW), Some(true), "«{NEW}» on before");
     kit.state_mut().create_identity.set_waiting(true);
     kit.run_steps(2);
-    assert_eq!(on(&kit, NEW), Some(false), "«{NEW}» off while creating");
+    assert_eq!(
+        on_starting(&kit, NEW),
+        Some(false),
+        "«{NEW}» off while creating"
+    );
     assert!(has_text(
         &kit,
         "Creating: asset lock, confirmation, identity and name — about a minute. Do not close evolite."
     ));
     kit.state_mut().create_identity.set_waiting(false);
     kit.run_steps(2);
-    assert_eq!(on(&kit, NEW), Some(true), "«{NEW}» on once answered");
+    assert_eq!(
+        on_starting(&kit, NEW),
+        Some(true),
+        "«{NEW}» on once answered"
+    );
 }
 
-/// R-4 (review r1 must 2): a stopped top-up does not hold a new identity back, and the pill
+/// R-4 (review): a stopped top-up does not hold a new identity back, and the pill
 /// sends nobody to continue it — werner555's stopped 0.5 DASH top-up must not be continued.
 #[test]
 fn a_stopped_top_up_leaves_the_pill_on() {
     let (_turn, mut kit) = demo_app("identity", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     with_wallet(&mut kit, |w| {
         w.unfinished_top_up = Some(evolite_api::UnfinishedTopUp {
             locked: 50_000_000,
             awaiting_chain_lock: false,
         });
     });
-    assert_eq!(on(&kit, NEW), Some(true), "«{NEW}» on");
+    assert_eq!(on_starting(&kit, NEW), Some(true), "«{NEW}» on");
     assert!(
         !has_text(&kit, "First finish the stopped top-up"),
         "no word of the top-up under the pills"
@@ -117,7 +110,7 @@ fn a_stopped_top_up_leaves_the_pill_on() {
 #[test]
 fn arrows_go_along_work_as_to_the_new_identity() {
     let (_turn, mut kit) = demo_app("identity", "en");
-    kit.state_mut().settings.set("advanced", true); // FEAT-0050: Advanced only
+    kit.state_mut().settings.set("advanced", true); // Advanced only
     let first = kit
         .state()
         .snapshot
@@ -150,7 +143,7 @@ fn arrows_go_along_work_as_to_the_new_identity() {
 fn the_form_without_a_name_says_what_it_means_and_creates() {
     let (_turn, mut kit) = demo_app("create-identity-nameless", "en");
     wait_for(&mut kit, "«Create for …» on", |kit| {
-        on(kit, "Create for ") == Some(true)
+        on_starting(kit, "Create for ") == Some(true)
     });
     assert!(has_text(
         &kit,
@@ -167,14 +160,14 @@ fn the_form_without_a_name_says_what_it_means_and_creates() {
     );
 }
 
-/// KICKOFF, review r1 should 6 (mutation B9): the first identity needs a name — only the UI
+/// KICKOFF, review (mutation B9): the first identity needs a name — only the UI
 /// holds this rule, the core takes an empty one. With no identity yet an empty name is not
 /// «no name»: no line saying what that means, nothing at 0 for the name, «Create» off.
 #[test]
 fn the_first_identity_needs_a_name() {
     let (_turn, mut kit) = demo_app("create-identity-nameless", "en");
     wait_for(&mut kit, "«Create for …» on", |kit| {
-        on(kit, "Create for ") == Some(true)
+        on_starting(kit, "Create for ") == Some(true)
     });
     with_wallet(&mut kit, |w| {
         w.identity = None;
@@ -189,17 +182,21 @@ fn the_first_identity_needs_a_name() {
         "Without a name nobody finds it by @name or adds it to DashPay contacts. You can add a name later on the Identity screen."
     ));
     assert!(!has_text(&kit, "Name registration: no name · 0"));
-    assert_eq!(on(&kit, "Create for "), Some(false), "«Create» off");
+    assert_eq!(
+        on_starting(&kit, "Create for "),
+        Some(false),
+        "«Create» off"
+    );
 }
 
-/// Review r1 must 1: without a name the form asks for what the core will take. At testnet's
+/// Without a name the form asks for what the core will take. At testnet's
 /// prices 0.0015 DASH is enough with a name (at least 135 000 duffs) and too little without one
 /// (200 000): the hint says the nameless least and «Create» is off.
 #[test]
 fn a_nameless_identity_asks_for_its_own_least_top_up() {
     let (_turn, mut kit) = demo_app("create-identity-nameless", "en");
     wait_for(&mut kit, "«Create for …» on", |kit| {
-        on(kit, "Create for ") == Some(true)
+        on_starting(kit, "Create for ") == Some(true)
     });
     show_edited(
         &mut kit,
@@ -222,16 +219,20 @@ fn a_nameless_identity_asks_for_its_own_least_top_up() {
             crate::format::amount(66_000)
         )
     ));
-    assert_eq!(on(&kit, "Create for "), Some(false), "«Create» off");
+    assert_eq!(
+        on_starting(&kit, "Create for "),
+        Some(false),
+        "«Create» off"
+    );
 }
 
-/// BUG-93: the form says the amount becomes credits whole and the fees go on top; every fee
+/// The form says the amount becomes credits whole and the fees go on top; every fee
 /// (the name, the creation, the Core fee) is on a row of its own, as an estimate.
 #[test]
 fn the_form_says_fees_are_on_top_of_the_amount() {
     let (_turn, mut kit) = demo_app("create-identity", "en");
     wait_for(&mut kit, "«Create for …» on", |kit| {
-        on(kit, "Create for ") == Some(true)
+        on_starting(kit, "Create for ") == Some(true)
     });
     let fees = kit
         .state()
@@ -257,7 +258,7 @@ fn the_form_says_fees_are_on_top_of_the_amount() {
     with_wallet(&mut kit, |w| w.fees.name_regular = fees.name_regular);
     let total = lock + core_fee;
     assert_eq!(
-        on(
+        on_starting(
             &kit,
             &format!("Create for ≈ {}", crate::format::amount(total))
         ),
@@ -266,7 +267,7 @@ fn the_form_says_fees_are_on_top_of_the_amount() {
     );
 }
 
-/// BUG-93: a top-up from Core: the amount reaches the identity whole, so Platform's fee is on
+/// A top-up from Core: the amount reaches the identity whole, so Platform's fee is on
 /// its own row and in the total from Core; «Max» leaves it, and an amount that does not leave
 /// it is more than there is.
 #[test]
@@ -307,13 +308,13 @@ fn a_top_up_shows_platforms_fee_on_top() {
         "«Max» leaves the fee"
     );
     assert!(!has_text(&kit, "More than there is on Core"));
-    // BUG-93 review must 1: at Platform's least lock the button is on; one duff less, the
+    // At Platform's least lock the button is on; one duff less, the
     // minimum is said and the button off.
     let hint = format!(
         "At least {} — Dash Platform takes no smaller asset lock",
         crate::format::amount(fees.top_up_amount_least())
     );
-    let topped = |kit: &Kit| on(kit, "Top up by ");
+    let topped = |kit: &Kit| on_starting(kit, "Top up by ");
     kit.state_mut().identity.top_up.as_mut().unwrap().amount =
         crate::format::input_text(fees.top_up_amount_least());
     kit.run_steps(3);
@@ -333,13 +334,13 @@ fn a_top_up_shows_platforms_fee_on_top() {
     );
 }
 
-/// AC-D7 (frame 7), BUG-93: «Check the new identity» lists the amount into credits, exactly,
+/// AC-D7 (frame 7),: «Check the new identity» lists the amount into credits, exactly,
 /// every fee on its own row as an estimate, and the total from Core: the amount and the fees.
 #[test]
 fn the_review_lists_what_is_locked_and_its_total() {
     let (_turn, mut kit) = demo_app("create-identity-confirm", "en");
     wait_for(&mut kit, "«Sign and create» on", |kit| {
-        on(kit, "Sign and create") == Some(true)
+        on_starting(kit, "Sign and create") == Some(true)
     });
     let fees = kit
         .state()
@@ -375,7 +376,7 @@ fn the_review_lists_what_is_locked_and_its_total() {
     assert!(shows(&kit, "@evolite-2026"));
 }
 
-/// BUG-93: the name refused for lack of credits, the identity made, says what to do: the
+/// The name refused for lack of credits, the identity made, says what to do: the
 /// credits are short, and it can be finished after a top-up; a lock still waiting does not.
 #[test]
 fn a_name_short_of_credits_says_to_top_up_and_continue() {
@@ -405,7 +406,7 @@ fn a_name_short_of_credits_says_to_top_up_and_continue() {
     assert!(!has_text(&kit, text), "a lock waiting: not this");
 }
 
-/// BUG-93 review should 2: after a failed name the chosen identity is still the old one, and a
+/// After a failed name the chosen identity is still the old one, and a
 /// top-up goes to the chosen one: «Top up» on the card chooses the new one and opens the form.
 #[test]
 fn a_name_short_of_credits_tops_up_the_new_identity() {
@@ -467,9 +468,9 @@ fn a_name_short_of_credits_tops_up_the_new_identity() {
 fn a_new_identity_is_shown_with_its_banner_which_closes() {
     let (_turn, mut kit) = demo_app("create-identity-nameless", "en");
     wait_for(&mut kit, "«Create for …» on", |kit| {
-        on(kit, "Create for ") == Some(true)
+        on_starting(kit, "Create for ") == Some(true)
     });
-    // BUG-93: two more lines on the form; the button is below the fold of the default window.
+    // Two more lines on the form; the button is below the fold of the default window.
     kit.set_size(egui::vec2(1024.0, 1000.0));
     kit.run_steps(2);
     kit.query_all_by_role(Role::Button)
@@ -530,7 +531,7 @@ fn too_little_or_unchecked_core_keeps_create_off() {
     wait_for(&mut kit, "«At least ≈ … is needed»", |kit| {
         shows(kit, "is needed, Core has")
     });
-    assert_eq!(on(&kit, "Create for "), Some(false));
+    assert_eq!(on_starting(&kit, "Create for "), Some(false));
     drop(kit);
     drop(_turn);
     let (_turn, mut kit) = demo_app("create-identity-unchecked", "en");
@@ -540,7 +541,7 @@ fn too_little_or_unchecked_core_keeps_create_off() {
             "The Core balance is still being checked: you can create an identity once the sync is done.",
         )
     });
-    assert_eq!(on(&kit, "Create for "), Some(false));
+    assert_eq!(on_starting(&kit, "Create for "), Some(false));
 }
 
 /// Frame 8 (AC-D9): while the core creates, its steps stand over the form; «Hide» closes the

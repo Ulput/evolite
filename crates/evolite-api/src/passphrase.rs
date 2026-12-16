@@ -1,4 +1,4 @@
-//! FEAT-0041: the BIP-39 passphrase («the 25th word») as BIP-39 salts it, and what the field
+//! The BIP-39 passphrase («the 25th word») as BIP-39 salts it, and what the field
 //! says about it. One place for the core (which refuses) and the screens (which warn and keep
 //! «Continue» off), so both count the same bytes.
 //!
@@ -11,14 +11,14 @@ use std::fmt;
 use unicode_normalization::UnicodeNormalization;
 use zeroize::Zeroizing;
 
-/// The most bytes a passphrase takes after NFKD (R-10): 256 Latin letters, 128 Cyrillic.
+/// The most bytes a passphrase takes after NFKD: 256 Latin letters, 128 Cyrillic.
 pub const PASSPHRASE_BYTES: usize = 256;
 
 /// Over this many characters Trezor does not take it (R-10's note, not a refusal).
 pub const TREZOR_CHARS: usize = 50;
 
 /// A BIP-39 passphrase on its way between the screens and the core. Wiped on drop; `Debug`
-/// says nothing of it, not even whether it is empty (R-14, R-15).
+/// says nothing of it, not even whether it is empty.
 #[derive(Clone, PartialEq, Default)]
 pub struct Passphrase(Zeroizing<String>);
 
@@ -53,22 +53,22 @@ pub fn bytes(text: &str) -> usize {
     text.nfkd().map(char::len_utf8).sum()
 }
 
-/// R-10: within [`PASSPHRASE_BYTES`].
+/// Within [`PASSPHRASE_BYTES`].
 pub fn fits(text: &str) -> bool {
     bytes(text) <= PASSPHRASE_BYTES
 }
 
-/// What the field says under a passphrase (R-8, R-9, R-10); none stops «Continue» but
+/// What the field says under a passphrase; none stops «Continue» but
 /// [`Note::TooLong`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Note {
-    /// R-10: over [`PASSPHRASE_BYTES`] — refused.
+    /// Over [`PASSPHRASE_BYTES`] — refused.
     TooLong,
-    /// R-8: a space at either end or two in a row.
+    /// A space at either end or two in a row.
     Spaces,
-    /// R-9: letters outside ASCII.
+    /// Letters outside ASCII.
     NotLatin,
-    /// R-10: longer than Trezor takes.
+    /// Longer than Trezor takes.
     Trezor,
 }
 
@@ -100,7 +100,7 @@ pub fn notes(text: &str) -> Vec<Note> {
 mod tests {
     use super::*;
 
-    /// AC-A15: 256 Latin letters fit, 257 do not; 129 Cyrillic letters do not (2 bytes each);
+    /// 256 Latin letters fit, 257 do not; 129 Cyrillic letters do not (2 bytes each);
     /// 4-byte characters are counted in bytes, not characters.
     #[test]
     fn the_limit_is_bytes_after_nfkd() {
@@ -116,7 +116,7 @@ mod tests {
         assert_eq!(notes(&"a".repeat(257))[0], Note::TooLong);
     }
 
-    /// AC-A10: «é» typed as one character and as two is one passphrase.
+    /// «é» typed as one character and as two is one passphrase.
     #[test]
     fn nfkd_makes_one_of_two_spellings() {
         assert_eq!(*normalized("caf\u{e9}"), *normalized("cafe\u{301}"));

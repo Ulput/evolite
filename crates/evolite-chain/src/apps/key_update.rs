@@ -1,4 +1,4 @@
-//! FEAT-0020 (АРХ-5): one way to change an identity's keys, for the keys screen and for App
+//! One way to change an identity's keys, for the keys screen and for App
 //! Connect. The identity is read again, the change planned on what Platform has now
 //! ([`evolite_api::key_plan`]), the new keys derived from the phrase at the identity's slot and
 //! sent in one IdentityUpdate signed by its main key ([`Chain::send_key_update`]), and the
@@ -20,7 +20,7 @@ use crate::app_chain::SignInIdentity;
 use crate::app_chain_v2::NewKey;
 use crate::chain::Chain;
 
-/// The planned key `new` of identity slot `slot`, from the phrase (R-1): DIP-13 at its number,
+/// The planned key `new` of identity slot `slot`, from the phrase: DIP-13 at its number,
 /// as every key evolite makes; the DashPay pair bound to DashPay's contact requests.
 pub fn phrase_key(
     keys: &key_wallet::Wallet,
@@ -81,7 +81,7 @@ pub fn shows(who: &SignInIdentity, plan: &KeyPlan) -> bool {
 impl Chain {
     /// Sends `plan` for `who` (read again just before, its numbers planned on that) and reads
     /// the identity again. An error after the send may still have changed the keys: the
-    /// caller reads again before anything else, never sends it twice by itself (R-7, AC-T4).
+    /// caller reads again before anything else, never sends it twice by itself.
     pub async fn update_keys(
         &self,
         wallet: &PlatformWallet,
