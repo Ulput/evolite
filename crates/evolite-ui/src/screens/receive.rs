@@ -1402,6 +1402,7 @@ mod tests {
             state: evolite_api::CoinState::Final,
             at: None,
             mixing: None,
+            collateral: None,
         };
         // The coin of the first payment to yA is spent: only the second one is listed.
         let coins = [coin("t2:0", 50_000, "yA"), coin("t9:1", 7, "yNow")];

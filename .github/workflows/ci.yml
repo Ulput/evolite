@@ -4,7 +4,7 @@
 # is: docs/development.md, "What CI checks".
 #
 # One job per system, so the two feature sets share one `target` and one cache each:
-#   linux   — rustfmt, clippy with dev-tools, tests (default, dev-tools), the demo-only build;
+#   linux   — rustfmt, the comments guard, clippy with dev-tools, tests (default, dev-tools), the demo-only build;
 #   windows — tests (default, dev-tools), clippy without dev-tools (the cfg(windows) code).
 name: ci
 
@@ -82,6 +82,10 @@ jobs:
           echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/evolite-rust/target" >> "$GITHUB_ENV"
       - name: rustfmt
         run: cargo fmt --all --check
+      # Comments do not point at the team's working papers, which are not in the repository
+      # (docs/development.md); the ones from before the rule are counted in the guard's list.
+      - name: no pointers at working papers
+        run: bash scripts/internal-doc-refs.sh
       - name: clippy (dev-tools)
         run: cargo clippy --workspace --all-targets --locked --features evolite-ui/dev-tools -- -D warnings
       # dpp's `validation` feature and its packages are for tests only (the customer,

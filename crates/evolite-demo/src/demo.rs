@@ -1698,6 +1698,7 @@ pub fn demo_coins(t: Timestamp) -> Vec<Coin> {
         state,
         at: ago.map(|ago| t - ago),
         mixing: None,
+        collateral: None,
     };
     let day = 24 * 60 * 60;
     vec![
@@ -1848,6 +1849,7 @@ pub fn many_coins(t: Timestamp) -> Vec<Coin> {
                 at: Some(t - 600 * (n as Timestamp + 1)),
                 mixing: mixing
                     .then_some(((n % MANY_COINS_ROUNDS as usize) as u8, MANY_COINS_ROUNDS)),
+                collateral: None,
             }
         })
         .collect()

@@ -277,3 +277,268 @@ fn a_payment_with_a_contact_among_several_says_what_recipients_see() {
         assert!(!has_words(&kit, PRIVACY), "one contact alone");
     }
 }
+
+/// The collateral of the demo's masternode as the scenario holds it.
+const KNOWN_COLLATERAL: &str = "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0:1";
+
+fn collateral_total(kit: &Kit) -> evolite_api::Duffs {
+    kit.state()
+        .snapshot
+        .as_ref()
+        .unwrap()
+        .wallet
+        .as_ref()
+        .unwrap()
+        .fees
+        .core_collateral
+}
+
+/// A payment-to-several screen in the collateral scenario, the demo coin list in.
+fn collateral_many_screen() -> (std::sync::MutexGuard<'static, ()>, Kit) {
+    let (turn, mut kit) = demo_app("send-collateral", "en");
+    kit.set_size(TALL);
+    kit.state_mut().settings.set("advanced", true);
+    kit.run_steps(3);
+    super::coins::coins_in(&mut kit);
+    button(&kit, "+ Recipient").click();
+    kit.run_steps(3);
+    (turn, kit)
+}
+
+/// Must 1: the automatic choice of rows does not count protected collaterals as spendable:
+/// "All" is the rest of `core_sendable` and a fixed row above it is short, not ready.
+#[test]
+fn many_rows_with_collateral_use_only_core_sendable() {
+    let (_turn, mut kit) = collateral_many_screen();
+    let (sendable, fees) = {
+        let w = kit
+            .state()
+            .snapshot
+            .as_ref()
+            .unwrap()
+            .wallet
+            .as_ref()
+            .unwrap();
+        let sendable = w.fees.core_sendable(w.balances.core);
+        assert!(
+            w.balances.core >= sendable + 200_000_000_000,
+            "the collateral is in the balance"
+        );
+        (sendable, w.fees.clone())
+    };
+
+    set_rows(
+        &mut kit,
+        vec![
+            row(A, "0.1"),
+            Row {
+                to: B.into(),
+                amount: String::new(),
+                all: true,
+            },
+        ],
+    );
+    let fee = fees
+        .core_payment
+        .saturating_add(evolite_api::extra_outputs_fee(1));
+    let rest = sendable - 10_000_000 - fee;
+    assert!(
+        has_words(&kit, &crate::format::amount(rest)),
+        "All is the sendable rest, not the balance with collateral"
+    );
+    wait_for(&mut kit, "the All row ready", ready);
+    assert!(ready(&kit));
+
+    // 100 DASH is above the sendable ordinary coins but below the balance with collateral:
+    // fixed rows are short and cannot be checked.
+    set_rows(&mut kit, vec![row(A, "100"), row(B, "0.1")]);
+    let fixed = 10_000_000_000 + 10_000_000;
+    let fee = fees.core_payment_to(fixed, 2);
+    let short = fixed + fee - sendable;
+    assert!(
+        has_words(&kit, &format!("{} short", crate::format::amount(short))),
+        "fixed rows say how much is short of core_sendable"
+    );
+    assert!(!ready(&kit), "protected collateral is not spendable");
+}
+
+/// Should 2: with a confirmed collateral chosen and an "All" row, the form and the
+/// last look warn and ask for the password; Cancel keeps the choice, a signed payment spends
+/// the collateral and lowers `core_collateral`.
+#[test]
+fn many_payment_spending_a_chosen_collateral_warns_and_signs() {
+    let (_turn, mut kit) = demo_app("coins-collateral", "en");
+    kit.set_size(TALL);
+    super::coins::coins_in(&mut kit);
+    super::coins::marked_tick(&kit, "Masternode collateral").click();
+    kit.run_steps(3);
+    button(&kit, "Choose collateral").click();
+    kit.run_steps(3);
+    button(&kit, "Apply").click();
+    kit.run_steps(3);
+    let before_collateral = collateral_total(&kit);
+    assert_eq!(before_collateral, 200_000_000_000);
+
+    kit.state_mut().settings.set("advanced", true);
+    kit.run_steps(3);
+    button(&kit, "+ Recipient").click();
+    kit.run_steps(3);
+    set_rows(
+        &mut kit,
+        vec![
+            row(A, "0.1"),
+            Row {
+                to: B.into(),
+                amount: String::new(),
+                all: true,
+            },
+        ],
+    );
+    let w = kit
+        .state()
+        .snapshot
+        .as_ref()
+        .unwrap()
+        .wallet
+        .as_ref()
+        .unwrap();
+    let held = 100_000_000_000;
+    let fee = w
+        .fees
+        .core_fee_for_inputs(1)
+        .saturating_add(evolite_api::extra_outputs_fee(1));
+    let rest = held - 10_000_000 - fee;
+    assert!(has_words(&kit, &crate::format::amount(rest)));
+    assert!(has_words(&kit, "Masternode collateral selected by hand"));
+    wait_for(&mut kit, "Check and send ready", ready);
+    press(&mut kit, "Check and send");
+    wait_for(&mut kit, "the recipients checked", |k| {
+        k.state()
+            .send
+            .many
+            .as_ref()
+            .is_some_and(|m| m.previews.len() == 2 && m.previews.values().all(Result::is_ok))
+    });
+    wait_for(&mut kit, "Check the payment", |k| {
+        has_words(k, "Check the payment")
+    });
+    assert!(has_words(&kit, "You are spending a collateral"));
+    assert!(has_words(&kit, "Wallet password"));
+    assert!(
+        button(&kit, "Sign and send to 2 recipients")
+            .accesskit_node()
+            .is_disabled()
+    );
+    kit.query_all_by_role_and_label(Role::Button, "Cancel")
+        .last()
+        .expect("the dialog Cancel")
+        .click();
+    kit.run_steps(3);
+    assert!(
+        kit.state().send.coins.chosen.contains(KNOWN_COLLATERAL)
+            && kit.state().send.coins.allowed.contains(KNOWN_COLLATERAL)
+    );
+    assert_eq!(collateral_total(&kit), before_collateral);
+    wait_for(&mut kit, "the dialog closed", |k| {
+        !has_words(k, "Check the payment")
+    });
+
+    press(&mut kit, "Check and send");
+    wait_for(&mut kit, "the password dialog again", |k| {
+        has_words(k, "Wallet password") && has_words(k, "Check the payment")
+    });
+    kit.query_all_by_role(Role::PasswordInput)
+        .next()
+        .expect("the password field")
+        .focus();
+    kit.run_steps(2);
+    kit.query_all_by_role(Role::PasswordInput)
+        .next()
+        .expect("the password field")
+        .type_text("demo");
+    kit.run_steps(3);
+    if kit
+        .query_by_label("I checked the amount and where it goes")
+        .is_some()
+    {
+        kit.get_by_label("I checked the amount and where it goes")
+            .click();
+        kit.run_steps(2);
+    }
+    wait_for(&mut kit, "sign enabled", |k| {
+        !button(k, "Sign and send to 2 recipients")
+            .accesskit_node()
+            .is_disabled()
+    });
+    button(&kit, "Sign and send to 2 recipients").click();
+    wait_for(&mut kit, "the answer", |k| {
+        matches!(k.state().send.result, Some(Ok(_)))
+    });
+    assert!(kit.state().send.many.is_none());
+    assert!(kit.state().send.coins.chosen.is_empty() && kit.state().send.coins.allowed.is_empty());
+    assert_eq!(collateral_total(&kit), before_collateral - held);
+}
+
+/// Should 1 and 2: a chosen collateral the ordinary coins pay around stays untouched in a
+/// payment to several: no warning, no password, and the demo core accepts the ordinary-only
+/// choice without spending the collateral.
+#[test]
+fn many_payment_pays_around_a_chosen_collateral_without_password() {
+    let (_turn, mut kit) = demo_app("coins-collateral", "en");
+    kit.set_size(TALL);
+    super::coins::coins_in(&mut kit);
+    kit.query_all_by_role(Role::CheckBox)
+        .find(|n| {
+            n.accesskit_node()
+                .label()
+                .is_some_and(|l| l.contains("5.0000 DASH"))
+        })
+        .expect("the ordinary 5 DASH coin")
+        .click();
+    kit.run_steps(3);
+    super::coins::marked_tick(&kit, "Masternode collateral").click();
+    kit.run_steps(3);
+    button(&kit, "Choose collateral").click();
+    kit.run_steps(3);
+    button(&kit, "Apply").click();
+    kit.run_steps(3);
+    assert!(
+        kit.state().send.coins.chosen.contains(KNOWN_COLLATERAL)
+            && kit.state().send.coins.allowed.contains(KNOWN_COLLATERAL)
+    );
+    let before_collateral = collateral_total(&kit);
+
+    kit.state_mut().settings.set("advanced", true);
+    kit.run_steps(3);
+    button(&kit, "+ Recipient").click();
+    kit.run_steps(3);
+    set_rows(&mut kit, vec![row(A, "0.1"), row(B, "0.1")]);
+    assert!(has_words(&kit, "An ordinary coin is selected."));
+    assert!(!has_words(&kit, "Masternode collateral selected by hand"));
+    wait_for(&mut kit, "Check and send ready", ready);
+    press(&mut kit, "Check and send");
+    wait_for(&mut kit, "the recipients checked", |k| {
+        k.state()
+            .send
+            .many
+            .as_ref()
+            .is_some_and(|m| m.previews.len() == 2 && m.previews.values().all(Result::is_ok))
+    });
+    wait_for(&mut kit, "Check the payment", |k| {
+        has_words(k, "Check the payment")
+    });
+    assert!(!has_words(&kit, "Wallet password"));
+    assert!(!has_words(&kit, "You are spending a collateral"));
+    wait_for(&mut kit, "sign enabled without a password", |k| {
+        !button(k, "Sign and send to 2 recipients")
+            .accesskit_node()
+            .is_disabled()
+    });
+    button(&kit, "Sign and send to 2 recipients").click();
+    wait_for(&mut kit, "the answer", |k| {
+        matches!(k.state().send.result, Some(Ok(_)))
+    });
+    assert!(kit.state().send.many.is_none());
+    assert!(kit.state().send.coins.chosen.is_empty() && kit.state().send.coins.allowed.is_empty());
+    assert_eq!(collateral_total(&kit), before_collateral);
+}

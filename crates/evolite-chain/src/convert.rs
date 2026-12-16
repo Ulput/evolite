@@ -1564,6 +1564,22 @@ impl Collateral {
     ) -> bool {
         self.reserved(outpoint) || (!self.allowed.contains(outpoint) && self.holds(outpoint, value))
     }
+
+    /// How a coin is marked in «Coins»: a known collateral of one of the wallet's
+    /// nodes, or a coin whose amount only looks like one.
+    pub fn mark(
+        &self,
+        outpoint: &key_wallet::dashcore::OutPoint,
+        duffs: u64,
+    ) -> Option<evolite_api::CollateralMark> {
+        if self.known.contains(outpoint) {
+            Some(evolite_api::CollateralMark::Known)
+        } else if looks_like_collateral(duffs) {
+            Some(evolite_api::CollateralMark::Likely)
+        } else {
+            None
+        }
+    }
 }
 
 /// Whether a coin of `chosen` (`txid:vout`) holds a node up and was not taken on purpose
@@ -6106,6 +6122,20 @@ mod coinjoin_tests {
             "only what can be signed for"
         );
         assert_eq!(unsignable(&info), 100_000);
+    }
+
+    /// R-4: a known collateral is marked differently from a coin that only looks like one.
+    #[test]
+    fn a_known_collateral_is_told_from_one_that_only_looks_like_it() {
+        use evolite_api::CollateralMark::{Known, Likely};
+        let known = OutPoint::new(Txid::from_byte_array([7; 32]), 1);
+        let other = OutPoint::new(Txid::from_byte_array([8; 32]), 0);
+        let collateral = Collateral::new([known].into());
+        assert_eq!(collateral.mark(&known, 100_000_000_000), Some(Known));
+        assert_eq!(collateral.mark(&known, 123), Some(Known));
+        assert_eq!(collateral.mark(&other, 100_000_000_000), Some(Likely));
+        assert_eq!(collateral.mark(&other, 400_000_000_000), Some(Likely));
+        assert_eq!(collateral.mark(&other, 99_999_000_000), None);
     }
 
     /// AC-T 5: exactly a masternode's (1000 DASH) or an evonode's (4000 DASH) collateral

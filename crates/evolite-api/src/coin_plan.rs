@@ -22,6 +22,8 @@ pub struct CoinPlan {
     pub change: Duffs,
     /// The change was dust and went to the fee.
     pub dust_to_fee: bool,
+    /// The plan spends a coin taken on purpose as a masternode collateral.
+    pub takes_collateral: bool,
 }
 
 impl Fees {
@@ -59,6 +61,7 @@ pub fn coin_plan(
                 fee,
                 change: 0,
                 dust_to_fee: false,
+                takes_collateral: false,
             })
         } else {
             Err(fee - total + 1)
@@ -77,6 +80,7 @@ pub fn coin_plan(
                 fee: if dust { fee + change } else { fee },
                 change: if dust { 0 } else { change },
                 dust_to_fee: dust,
+                takes_collateral: false,
             });
         }
     }
@@ -100,7 +104,9 @@ pub fn coin_plan_apart(
         return Ok(plan);
     }
     let every: Vec<Duffs> = ordinary.iter().chain(collateral).copied().collect();
-    coin_plan(&every, amount, all, fee_of)
+    let mut plan = coin_plan(&every, amount, all, fee_of)?;
+    plan.takes_collateral = !collateral.is_empty();
+    Ok(plan)
 }
 
 /// «Max» of the chosen coins: what they hold less the fee of spending them all (R-7).
@@ -148,16 +154,20 @@ mod tests {
         let (five, node) = ([500_000_000], [100_000_000_000]);
         let plan = coin_plan_apart((&five, &node), 300_000_000, false, fees()).unwrap();
         assert_eq!((plan.taken, plan.inputs), (1, 500_000_000), "the 5 alone");
+        assert!(!plan.takes_collateral);
         let plan = coin_plan_apart((&five, &node), 600_000_000, false, fees()).unwrap();
         assert_eq!(
             (plan.taken, plan.inputs),
             (1, 100_000_000_000),
             "the 5 fall short: the collateral, the largest first"
         );
+        assert!(plan.takes_collateral);
         let plan = coin_plan_apart((&five, &node), 0, true, fees()).unwrap();
         assert_eq!((plan.taken, plan.inputs), (2, 100_500_000_000), "«Max»");
+        assert!(plan.takes_collateral);
         let plan = coin_plan_apart((&[], &node), 300_000_000, false, fees()).unwrap();
         assert_eq!(plan.taken, 1, "the collateral alone, chosen alone");
+        assert!(plan.takes_collateral);
     }
 
     #[test]

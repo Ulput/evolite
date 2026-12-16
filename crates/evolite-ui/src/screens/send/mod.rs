@@ -712,6 +712,11 @@ pub fn send(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut SendForm) {
         }
     }
     view.many = many::view(cx, form, view.source);
+    if let Some(takes_collateral) = view.many.as_ref().map(|mv| mv.takes_collateral) {
+        view.collateral_hint = (view.source.source == Source::Core && !view.fund_own)
+            .then(|| coins::form_hint(form, &view.fees, takes_collateral))
+            .flatten();
+    }
     let mut asked = Asked::default();
 
     // Side by side when the form keeps at least 420 px, otherwise the summary goes below.
@@ -764,6 +769,31 @@ pub fn send(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut SendForm) {
     let signed = form
         .signing
         .and_then(|_| crate::format::parse_amount(&form.signed).filter(|d| *d > 0));
+    confirm_or_many(ui, a, cx, form, &view, signed, ask_password);
+    coins::coins_dialog(ui, a, form, &view, cx.wallet());
+}
+
+/// The last look of one payment or a payment to several, once checked; a payment that spends
+/// a collateral chosen on purpose asks for the password (R-4).
+fn confirm_or_many(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    form: &mut SendForm,
+    view: &FormView<'_>,
+    signed: Option<Duffs>,
+    ask_password: bool,
+) {
+    let takes_collateral = view.many.as_ref().map_or_else(
+        || {
+            view.coin_plan
+                .as_ref()
+                .is_some_and(|plan| plan.as_ref().is_ok_and(|plan| plan.takes_collateral))
+        },
+        |many| many.takes_collateral,
+    );
+    let ask_password =
+        ask_password || form.asks_collateral_password(view.source.source, takes_collateral);
     if let Some(mv) = &view.many {
         if form.confirming {
             many::confirm(ui, a, cx, form, mv, ask_password);
@@ -781,7 +811,6 @@ pub fn send(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, form: &mut SendForm) {
             ask_password,
         );
     }
-    coins::coins_dialog(ui, a, form, &view);
 }
 
 impl crate::screen_state::ScreenState for SendForm {
