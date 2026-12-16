@@ -2811,10 +2811,7 @@ async fn reads() {
     }
     let sdk = chain.sdk().await.expect("the SDK");
     let id = |s: &str| Identifier::from_string(s, Encoding::Base58).expect("an id");
-    println!(
-        "protocol_version_number: {}",
-        sdk.protocol_version_number()
-    );
+    println!("protocol_version_number: {}", sdk.protocol_version_number());
     let group = "DrNB3VwKSv2zz1E7beNKFVMzyavhD2Nn1L6Lhz3K9ivR";
     match ContractGroupInfo::fetch(&sdk, id(group)).await {
         Ok(Some(info)) => println!("group {group}: owner {}", info.owner().owner_id()),
