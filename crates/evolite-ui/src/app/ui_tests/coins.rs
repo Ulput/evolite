@@ -158,10 +158,7 @@ fn a_payment_to_a_name_lets_the_wallet_choose() {
 fn ticked_coins_are_applied_and_dust_is_hidden() {
     let (_turn, mut kit) = demo_app("coins-manual", "en");
     coins_in(&mut kit);
-    assert!(
-        has_words(&kit, "Chosen 2 of 12"),
-        "9 and 3 not fully mixed"
-    );
+    assert!(has_words(&kit, "Chosen 2 of 12"), "9 and 3 not fully mixed");
     assert!(has_words(&kit, "1 hidden"), "the 0.0005 coin");
     button(&kit, "Apply").click();
     kit.run_steps(3);

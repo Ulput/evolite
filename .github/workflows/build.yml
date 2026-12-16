@@ -77,7 +77,11 @@ jobs:
       - name: protoc ${{ env.PROTOC_VERSION }}
         run: |
           curl -sSfL --retry 5 --retry-all-errors --retry-delay 15 -o protoc.zip "https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/protoc-${PROTOC_VERSION}-${{ matrix.protoc }}.zip"
-          mkdir -p tools/protoc && unzip -q protoc.zip -d tools/protoc
+          if [ "$RUNNER_OS" = Windows ]; then
+            mkdir -p tools/protoc && powershell -NoProfile -Command "Expand-Archive -LiteralPath 'protoc.zip' -DestinationPath 'tools/protoc' -Force -ErrorAction Stop"
+          else
+            mkdir -p tools/protoc && unzip -q protoc.zip -d tools/protoc
+          fi
           exe=protoc; [ "$RUNNER_OS" = Windows ] && exe=protoc.exe
           echo "PROTOC=$GITHUB_WORKSPACE/tools/protoc/bin/$exe" >> "$GITHUB_ENV"
 
