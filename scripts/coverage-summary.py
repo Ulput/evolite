@@ -20,7 +20,7 @@ APART = ["evolite-ui"]
 
 
 def crate_of(path):
-    m = re.search(r"[\\/]crates[\\/]([^\\/]+)[\\/]", path)
+    m = re.search(r"(?:^|[\\/])crates[\\/]([^\\/]+)[\\/]", path)
     return m.group(1) if m else None
 
 
@@ -37,20 +37,37 @@ def main(argv):
     if "--modules" in argv:
         modules = int(argv[argv.index("--modules") + 1])
     data = json.load(open(argv[1], encoding="utf-8"))
-    crates = {}
-    files = []
+    # A file may appear in more than one `data[]` export (one per binary or test target):
+    # its lines are the same lines, so merge its counts instead of adding the file twice.
+    merged = {}
     for export in data.get("data", []):
         for f in export.get("files", []):
             crate = crate_of(f["filename"])
             if crate is None:
                 continue
             s = f["summary"]
-            row = crates.setdefault(crate, [0, 0, 0, 0])
-            row[0] += s["lines"]["covered"]
-            row[1] += s["lines"]["count"]
-            row[2] += s["functions"]["covered"]
-            row[3] += s["functions"]["count"]
-            files.append((crate, f["filename"], s["lines"]["covered"], s["lines"]["count"]))
+            lc, ln = s["lines"]["covered"], s["lines"]["count"]
+            fc, fn = s["functions"]["covered"], s["functions"]["count"]
+            old = merged.get(f["filename"])
+            if old is None:
+                merged[f["filename"]] = (crate, lc, ln, fc, fn)
+            else:
+                merged[f["filename"]] = (
+                    crate,
+                    max(old[1], lc),
+                    max(old[2], ln),
+                    max(old[3], fc),
+                    max(old[4], fn),
+                )
+    crates = {}
+    files = []
+    for name, (crate, lc, ln, fc, fn) in merged.items():
+        row = crates.setdefault(crate, [0, 0, 0, 0])
+        row[0] += lc
+        row[1] += ln
+        row[2] += fc
+        row[3] += fn
+        files.append((crate, name, lc, ln))
     order = [c for c in FIRST if c in crates]
     order += sorted(c for c in crates if c not in FIRST and c not in APART)
     order += [c for c in APART if c in crates]
