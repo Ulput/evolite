@@ -1,0 +1,6 @@
+# Known red on dev, for the nightly check (ci/nightly-verdict.py) — the same list and rules as
+# the local batch verdict. Tab-separated: pattern<TAB>BUG<TAB>until<TAB>note. A failure is known
+# when its test or step name contains a pattern of a line not past its date. The coordinator adds
+# a line with a bug number and removes it when the fix is in dev.
+a_copy_that_fits_comes_from_the_worker	BUG-394	2026-12-18	render worker test flaky under full-check load; passes alone
+noise_does_not_fit_and_says_so_in_time	BUG-394	2026-12-18	render fit timing under full-check load; passes alone

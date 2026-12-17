@@ -1,0 +1,33 @@
+# Dependency review on pull requests: fails when the change brings a dependency with a known
+# vulnerability (moderate or higher in the GitHub Advisory Database). Licence policy is
+# cargo-deny's (deny.toml) in ci.yml; this checks the changed dependencies of a pull request.
+# Runs beside ci.yml on pull requests to dev and master.
+name: dependency-review
+
+on:
+  pull_request:
+    branches: [dev, master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: dependency review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0, as ci.yml
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
+          comment-summary-in-pr: on-failure

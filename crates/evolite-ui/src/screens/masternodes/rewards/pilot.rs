@@ -586,7 +586,8 @@ impl Rewards {
             (Step::Confirm, Part::Summary) => {
                 let v = value.unwrap_or_default();
                 ui.scope(|ui| {
-                    ui.spacing_mut().item_spacing.y = 6.0;
+                    // Four keeps every fee row above the password at the smallest window.
+                    ui.spacing_mut().item_spacing.y = 4.0;
                     kv_mono(ui, &p, tr!("Receiving address in Dash Core"), recipient);
                     kv_mono(
                         ui,

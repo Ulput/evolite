@@ -124,8 +124,8 @@ self_test() {
     if ! grep -qxF -- "$want" <<< "$out"; then echo "WRONG: $files: no «$want» in:"; echo "$out" | sed 's/^/  /'; bad=1; fi
     if [ -n "$deny" ] && grep -qF -- "$deny" <<< "$out"; then echo "WRONG: $files: «$deny» in:"; echo "$out" | sed 's/^/  /'; bad=1; fi
   done <<'EOF'
-crates/evolite-ui/src/screens/send/fee.rs|sweep: screens=Activity,Overview,Send langs=*|token_actions
-crates/evolite-ui/src/screens/send/fee.rs|sweep: screens=Activity,Overview,Send langs=*|tests: all
+crates/evolite-ui/src/screens/send/fee.rs|sweep: screens=Activity,Masternodes,Overview,Send langs=*|token_actions
+crates/evolite-ui/src/screens/send/fee.rs|sweep: screens=Activity,Masternodes,Overview,Send langs=*|tests: all
 crates/evolite-ui/src/screens/tokens/actions.rs|sweep: screens=TokenPage,Tokens,Workshop langs=*|
 crates/evolite-setup/src/main.rs|also: evolite-setup|
 crates/evolite-setup/src/main.rs|tests: none|
