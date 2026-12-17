@@ -112,7 +112,7 @@ jobs:
         run: |
           git config --global core.longpaths true
           git config --global core.symlinks true
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: evolite-rust
           ref: ${{ needs.which.outputs.sha }}
@@ -167,7 +167,7 @@ jobs:
         run: >-
           bash ci/nightly-step.sh "tests: the demo-only build's command line"
           cargo test -p evolite-ui --bin evolite --locked --no-default-features -- cli::tests
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: reports-windows
@@ -187,7 +187,7 @@ jobs:
     env:
       NIGHTLY_REPORTS: ${{ github.workspace }}/reports-linux
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: evolite-rust
           ref: ${{ needs.which.outputs.sha }}
@@ -211,7 +211,7 @@ jobs:
               bash ci/nightly-step.sh "guard: $guard" bash "scripts/$guard.sh"
             fi
           done
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: reports-linux
@@ -231,7 +231,7 @@ jobs:
     env:
       NIGHTLY_REPORTS: ${{ github.workspace }}/reports-security
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: evolite-rust
           ref: ${{ needs.which.outputs.sha }}
@@ -258,7 +258,7 @@ jobs:
         run: >-
           bash ci/nightly-step.sh "security: cargo-audit (RustSec advisories)"
           bash -c 'cargo install --locked --quiet cargo-audit --version "$CARGO_AUDIT_VERSION" && bash ci/cargo-audit.sh'
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: reports-security
@@ -276,13 +276,13 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: evolite-rust
           ref: ${{ needs.which.outputs.sha }}
           persist-credentials: false
           sparse-checkout: ci
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: reports-*
           path: reports
@@ -304,7 +304,7 @@ jobs:
           else echo "name=nightly-red-$SHA" >> "$GITHUB_OUTPUT"; fi
           exit "$rc"
       # The green report is also the mark «this commit was green» the next night looks for.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && steps.verdict.outputs.name }}
         with:
           name: ${{ steps.verdict.outputs.name }}
