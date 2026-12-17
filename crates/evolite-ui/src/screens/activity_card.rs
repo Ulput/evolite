@@ -1967,7 +1967,10 @@ fn plain_body(
         tr!("Source")
     };
     kv_row(ui, &p, where_, text::source(act), words.clone());
-    if let Some(status) = text::activity_status(act) {
+    // A withdrawal's own state chip is already the header; not said twice below it.
+    if let Some(status) = text::activity_status(act)
+        && text::activity_chip(act).is_none()
+    {
         kv_row(ui, &p, tr!("Status"), status, words.clone());
     }
     // An asset lock: the chip above is the Core transaction's; whether Platform added
