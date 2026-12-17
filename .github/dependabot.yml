@@ -1,0 +1,23 @@
+# Dependabot: weekly pull requests that move the pinned GitHub actions (their SHA and the
+# version in the comment), and the alerts on vulnerable Cargo dependencies. No weekly version
+# pull requests for Cargo: Platform's crates are pinned by tag and moved by hand, with the rest
+# of the lock file (open-pull-requests-limit 0 keeps only the security updates).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "CI"
+  - package-ecosystem: cargo
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
