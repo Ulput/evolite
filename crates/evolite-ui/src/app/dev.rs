@@ -1371,6 +1371,7 @@ impl App {
                 self.masternode_rewards.preset(name);
             }
         }
+        self.shared_participation.set_preset(dev.open);
     }
 
     /// `apply_presets`: the collection's gift dialog and the «Orange pin» card's windows.

@@ -6,6 +6,8 @@ pub mod rewards;
 pub mod updates;
 
 pub mod exit;
+#[cfg(feature = "dev-tools")]
+pub mod participation;
 use super::txt;
 use crate::components::{
     Assets, card, copy_icon_at, fit_id, page_header, paint_text, para, text_width, word_chip,
@@ -36,12 +38,21 @@ pub fn shown(snap: &evolite_api::Snapshot) -> bool {
 /// What is unknown in a row: «—», never 0 or empty.
 const UNKNOWN: &str = "—";
 
+/// Which shared-masternode screen the card asked for: the exit review or the share tools.
+enum ShareRequest {
+    Exit(String, u16, String),
+    #[cfg(feature = "dev-tools")]
+    Tools(String, u16, String),
+}
+
 /// The header and the list remain visible under each node-specific dialog.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn masternodes(
     ui: &mut Ui,
     a: &mut Assets,
     cx: &mut Ctx,
     flow: &mut exit::Flow,
+    #[cfg(feature = "dev-tools")] participation: &mut participation::Flow,
     rewards: &mut rewards::Rewards,
     updates: &mut updates::Updates,
     registration: &mut registration::Registration,
@@ -49,7 +60,11 @@ pub(crate) fn masternodes(
     if flow.show(ui, a, cx) {
         return;
     }
-    let mut request = None;
+    #[cfg(feature = "dev-tools")]
+    if participation.show(ui, a, cx) {
+        return;
+    }
+    let mut request: Option<ShareRequest> = None;
     let testnet = cx.network() == evolite_api::Network::Testnet;
     let wallet = cx.wallet();
     let enabled = evolite_api::features::on(
@@ -96,6 +111,20 @@ pub(crate) fn masternodes(
         {
             updates.leave();
             registration.open();
+        }
+        #[cfg(feature = "dev-tools")]
+        if testnet
+            && cx.snap.core_v24 == evolite_api::ForkState::Active
+            && crate::components::button(
+                ui,
+                a,
+                tr!("Open proposal"),
+                crate::components::ButtonKind::Secondary,
+                None,
+            )
+            .clicked()
+        {
+            participation.begin_proposal();
         }
     });
     ui.add_space(4.0);
@@ -169,8 +198,13 @@ pub(crate) fn masternodes(
             }
         });
     crate::diagnostics::screen_offset(out.state.offset.y);
-    if let Some((hash, index, service)) = request {
-        flow.begin(hash, index, service);
+    match request {
+        Some(ShareRequest::Exit(hash, index, service)) => flow.begin(hash, index, service),
+        #[cfg(feature = "dev-tools")]
+        Some(ShareRequest::Tools(hash, index, service)) => {
+            participation.begin_tools(hash, index, service)
+        }
+        None => {}
     }
     rewards.dialog(ui, a, cx);
     if enabled {
@@ -188,7 +222,7 @@ fn node_row(
     node: &Masternode,
     now: chrono::DateTime<chrono::Local>,
     testnet: bool,
-    request: &mut Option<(String, u16, String)>,
+    request: &mut Option<ShareRequest>,
     rewards: &mut rewards::Rewards,
     cx: &Ctx,
     actions: &mut updates::Actions,
@@ -357,7 +391,7 @@ fn node_card(
     node: &Masternode,
     now: chrono::DateTime<chrono::Local>,
     testnet: bool,
-    request: &mut Option<(String, u16, String)>,
+    request: &mut Option<ShareRequest>,
     rewards: &mut rewards::Rewards,
     cx: &Ctx,
     actions: &mut updates::Actions,
@@ -383,14 +417,14 @@ fn node_details(
     node: &Masternode,
     now: chrono::DateTime<chrono::Local>,
     testnet: bool,
-    request: &mut Option<(String, u16, String)>,
+    request: &mut Option<ShareRequest>,
     rewards: &mut rewards::Rewards,
     cx: &Ctx,
 ) {
     let p = a.p;
     if let Some(share) = &node.share {
         if testnet {
-            word_chip(ui, &p, "Testnet", p.accent, true);
+            word_chip(ui, &p, tr!("Testnet"), p.accent, true);
         }
         let quantity = format!(
             "{} / {}",
@@ -410,20 +444,49 @@ fn node_details(
                 MasternodeStatus::Active | MasternodeStatus::PoseBanned
             )
             && node.kind == MasternodeKind::Regular
-            && crate::components::button(
-                ui,
-                a,
-                tr!("Your share"),
-                crate::components::ButtonKind::Secondary,
-                None,
-            )
-            .clicked()
         {
-            *request = Some((
-                node.pro_tx.clone(),
-                share.index,
-                node.service.clone().unwrap_or_else(|| node.pro_tx.clone()),
-            ));
+            let service = node
+                .service
+                .clone()
+                .unwrap_or_else(|| node.pro_tx.clone());
+            ui.horizontal_wrapped(|ui| {
+                if crate::components::button(
+                    ui,
+                    a,
+                    tr!("Your share"),
+                    crate::components::ButtonKind::Secondary,
+                    None,
+                )
+                .clicked()
+                {
+                    *request = Some(ShareRequest::Exit(
+                        node.pro_tx.clone(),
+                        share.index,
+                        service.clone(),
+                    ));
+                }
+                #[cfg(feature = "dev-tools")]
+                if cx.snap.core_v24 == evolite_api::ForkState::Active
+                    && share
+                        .refund_address
+                        .as_deref()
+                        .is_some_and(|address| !address.trim().is_empty())
+                    && crate::components::button(
+                        ui,
+                        a,
+                        tr!("Manage share"),
+                        crate::components::ButtonKind::Secondary,
+                        None,
+                    )
+                    .clicked()
+                {
+                    *request = Some(ShareRequest::Tools(
+                        node.pro_tx.clone(),
+                        share.index,
+                        service.clone(),
+                    ));
+                }
+            });
         }
     }
     if !node.voting_only {

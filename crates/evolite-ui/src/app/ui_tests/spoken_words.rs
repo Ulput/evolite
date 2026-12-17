@@ -127,6 +127,12 @@ const DEMO_PHRASES: &[&str] = &[
     "Orange pin",
     "Meetup Ticket",
     "English",
+    // The shared-masternode mockup's example file names (N1-N4).
+    "shared-proposal.json",
+    "shared-proposal-consent-signed.json",
+    "shared-proposal-funding-signed.json",
+    "reward-update.hex",
+    "standby-dissolution.txt",
 ];
 
 /// A label's words depend on its text and catalog. Preserve the preset when reporting each hit.

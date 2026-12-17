@@ -70,8 +70,8 @@ path crates/evolite-ui/src/screens/welcome.rs         Welcome + Onboarding Unloc
 path crates/evolite-ui/src/screens/workshop/*         Workshop + Collection Send
 
 # Other parts of evolite-ui read by a few screens.
-path crates/evolite-ui/src/backup_file.rs             Settings
-path crates/evolite-ui/src/csv_export.rs              Activity + Overview Settings
+path crates/evolite-ui/src/backup_file.rs             Masternodes Settings
+path crates/evolite-ui/src/csv_export.rs              Activity + Masternodes Overview Settings
 path crates/evolite-ui/src/fiat_lines.rs              Overview Send Activity + *
 path crates/evolite-ui/src/payment_uri.rs             Send + Contacts Receive
 path crates/evolite-ui/src/qr_scan*                   Send + *
@@ -82,7 +82,7 @@ path crates/evolite-api/src/lib.rs                    *
 path crates/evolite-api/src/address.rs                Send Shielded Tokens + TokenPage
 path crates/evolite-api/src/address_fund.rs           Send + Overview Settings
 path crates/evolite-api/src/address_plan.rs           Send
-path crates/evolite-api/src/backup.rs                 Settings
+path crates/evolite-api/src/backup.rs                 Masternodes Settings
 path crates/evolite-api/src/coin_plan.rs              Send
 path crates/evolite-api/src/confirm.rs                *
 path crates/evolite-api/src/contracts.rs              Workshop
@@ -193,6 +193,7 @@ test send               Send Settings
 test send_back          Activity Contacts Identity Overview Send Shielded
 test set_aside          Activity Apps Contacts Identity Overview Send Settings
 test settings_apps      Apps Settings
+test shared_participation Masternodes
 test signed_summaries   Contacts Send
 test smallest_window    *
 test spend              Apps Collection Contacts CreateIdentity Identity Send Shielded

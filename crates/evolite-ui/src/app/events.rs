@@ -300,6 +300,10 @@ impl App {
             })
         {
             self.shared_exit = Default::default();
+            #[cfg(feature = "dev-tools")]
+            {
+                self.shared_participation = Default::default();
+            }
         }
         self.follow_open_wallet(snapshot);
         self.follow_wallet_screens(ctx, snapshot);

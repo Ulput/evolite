@@ -102,6 +102,8 @@ pub struct App {
     /// The message window of Receive and Settings: signing with an address, checking a
     /// signature.
     shared_exit: screens::masternodes::exit::Flow,
+    #[cfg(feature = "dev-tools")]
+    shared_participation: screens::masternodes::participation::Flow,
     message: screens::message::MessageWindow,
     identity: screens::identity::IdentityState,
     /// Stage 2: the Platform address funded from Core.
@@ -431,6 +433,8 @@ impl App {
             send,
             receive: Default::default(),
             shared_exit: Default::default(),
+            #[cfg(feature = "dev-tools")]
+            shared_participation: Default::default(),
             message: Default::default(),
             requests: Default::default(),
             identity: Default::default(),
@@ -813,6 +817,10 @@ impl App {
             return;
         }
         self.shared_exit = Default::default();
+        #[cfg(feature = "dev-tools")]
+        {
+            self.shared_participation = Default::default();
+        }
         let before = self.prefs_wallet.take();
         let switched = before.is_some();
         let loaded = match (&self.data_dir, &open) {

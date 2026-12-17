@@ -100,6 +100,7 @@ mod send;
 mod send_back;
 mod set_aside;
 mod settings_apps;
+mod shared_participation;
 mod signed_summaries;
 mod smallest_window;
 pub(in crate::app) use smallest_window::WordReplies;

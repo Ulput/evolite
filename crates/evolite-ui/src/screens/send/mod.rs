@@ -5,7 +5,7 @@
 
 mod coins;
 mod confirm;
-pub(super) mod core_address;
+pub(crate) mod core_address;
 mod currency;
 mod fee;
 mod form;

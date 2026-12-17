@@ -6,6 +6,7 @@ pub mod mixing;
 pub enum State {
     CollateralCoins,
     SharedExit,
+    SharedParticipation,
     Masternodes { statuses: bool },
     MasternodeRewards,
     MasternodeRewardsMissingKey,
@@ -113,6 +114,26 @@ impl Scenario {
                             early_until: Some(1_800_000),
                             penalty: 500_000_000,
                             refund_address: nodes[0].payout.clone(),
+                            reward_address: None,
+                            others: vec![],
+                        });
+                        wallet.masternodes = nodes;
+                    }
+                }
+                State::SharedParticipation => {
+                    snapshot.network = evolite_api::Network::Testnet;
+                    snapshot.core_v24 = evolite_api::ForkState::Active;
+                    if let Some(wallet) = snapshot.wallet.as_mut() {
+                        let mut nodes = demo_masternodes(false, now);
+                        nodes.truncate(1);
+                        nodes[0].share = Some(evolite_api::MasternodeShare {
+                            mine: 25_000_000_000,
+                            total: 100_000_000_000,
+                            index: 0,
+                            of: 2,
+                            early_until: Some(1_800_000),
+                            penalty: 500_000_000,
+                            refund_address: Some(SHARED_REFUND_ADDRESS.into()),
                             reward_address: None,
                             others: vec![],
                         });
@@ -1070,6 +1091,109 @@ fn configure_token_page(w: &mut evolite_api::Wallet, state: TokenState) {
                 *right = evolite_api::tokens::Right::Alone;
             }
         }
+    }
+}
+
+/// The demo's shared-masternode share addresses (testnet, valid base58check), shared by the
+/// presets and the canned proposal review.
+pub const SHARED_REFUND_ADDRESS: &str = "yZmCaT8EFEDoju9wDnzXijwDz5kE1QM3Aw";
+pub const SHARED_REWARD_ADDRESS: &str = "yQKxq1Do8XrLEJrHb2ngo9tWazbFJ48gis";
+pub const SHARED_NEW_REWARD_ADDRESS: &str = "yhgHfx4o231DZ3LAGLShbqy871kBbz78wT";
+pub const SHARED_CHANGE_ADDRESS: &str = "yXjHD8tgFUZgpiggb7xZoJ1JndNkYLQ395";
+const SHARED_OWN_OWNER: &str = "yLuqg3GX11URqXVA4hcMp56v3dcNH57HRY";
+const SHARED_OTHER_OWNER: &str = "yLtV8Zdw5wDViqARGYAo4mbp9Cha8Qs6BK";
+const SHARED_OTHER_REFUND: &str = "yeVKjwJgvVBf9J3fWMcMG13D9usvgte7Yc";
+const SHARED_VOTING_ADDRESS: &str = "ycMdkB21wYGG7CeaUsetUzgj2RG14yteF5";
+
+/// The coordinator's proposal as the demo core summarizes it: two shares (250 of 1 000 DASH,
+/// #1 is this wallet's share), its contribution and fee; `stage` says what comes next.
+pub fn shared_proposal_review(
+    stage: evolite_api::SharedProposalStage,
+) -> evolite_api::SharedProposalReview {
+    use evolite_api::{
+        SharedProposalContribution, SharedProposalReview, SharedProposalShare, SharedProposalTerms,
+    };
+    let own_inputs = vec![
+        format!("{}:0", "11".repeat(32)),
+        format!("{}:1", "22".repeat(32)),
+    ];
+    let frozen = matches!(
+        stage,
+        evolite_api::SharedProposalStage::Frozen
+            | evolite_api::SharedProposalStage::Signing
+            | evolite_api::SharedProposalStage::Combined
+            | evolite_api::SharedProposalStage::FundingSigned
+            | evolite_api::SharedProposalStage::Broadcast
+    );
+    SharedProposalReview {
+        session_id: "ab".repeat(32),
+        session_code: "K7QM-4XRA".into(),
+        revision: 3,
+        stage,
+        network: "testnet".into(),
+        fingerprint: "7c4e-91a2".into(),
+        edited: false,
+        pro_tx: matches!(
+            stage,
+            evolite_api::SharedProposalStage::Combined
+                | evolite_api::SharedProposalStage::FundingSigned
+                | evolite_api::SharedProposalStage::Broadcast
+        )
+        .then(|| "07".repeat(32)),
+        consent_hash: frozen.then(|| "9f".repeat(32)),
+        shares: vec![
+            SharedProposalShare {
+                label: "#1".into(),
+                amount: 25_000_000_000,
+                owner_address: SHARED_OWN_OWNER.into(),
+                refund_address: SHARED_REFUND_ADDRESS.into(),
+                reward_address: SHARED_REWARD_ADDRESS.into(),
+            },
+            SharedProposalShare {
+                label: "#2".into(),
+                amount: 75_000_000_000,
+                owner_address: SHARED_OTHER_OWNER.into(),
+                refund_address: SHARED_OTHER_REFUND.into(),
+                // An empty reward address means the refund address receives the rewards.
+                reward_address: String::new(),
+            },
+        ],
+        terms: SharedProposalTerms {
+            core_p2p_addrs: "203.0.113.24:19999".into(),
+            operator_pub_key: "8f".repeat(48),
+            voting_address: SHARED_VOTING_ADDRESS.into(),
+            operator_reward: 525,
+            early_period_blocks: 50,
+            early_penalty: 500_000_000,
+        },
+        contributions: vec![
+            SharedProposalContribution {
+                label: "#1".into(),
+                inputs: own_inputs.clone(),
+                change_address: Some(SHARED_CHANGE_ADDRESS.into()),
+                change_amount: Some(24_999_999_000),
+            },
+            SharedProposalContribution {
+                label: "#2".into(),
+                inputs: vec![format!("{}:0", "aa".repeat(32))],
+                change_address: Some(SHARED_OTHER_REFUND.into()),
+                change_amount: Some(24_999_999_000),
+            },
+        ],
+        own_share_index: Some(0),
+        own_inputs,
+        own_inputs_value: Some(50_000_000_000),
+        own_fee: Some(1_000),
+        signed_shares: if matches!(
+            stage,
+            evolite_api::SharedProposalStage::Combined
+                | evolite_api::SharedProposalStage::FundingSigned
+                | evolite_api::SharedProposalStage::Broadcast
+        ) {
+            vec![0, 1]
+        } else {
+            Vec::new()
+        },
     }
 }
 

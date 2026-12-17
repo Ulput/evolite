@@ -295,7 +295,7 @@ impl Flow {
         };
         ui.horizontal_wrapped(|ui| {
             ui.add(para(title, 19., Weight::SemiBold, p.text));
-            word_chip(ui, &p, "Testnet", p.accent, true);
+            word_chip(ui, &p, tr!("Testnet"), p.accent, true);
         });
         ui.add_space(12.);
         self.draw_step(ui, a, quantity);

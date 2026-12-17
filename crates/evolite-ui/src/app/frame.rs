@@ -193,6 +193,10 @@ impl App {
         // A lock (by the button, the timer or the core) takes what was typed or shown with it.
         if keys_gone(self.vault, snapshot.vault) {
             self.shared_exit = Default::default();
+            #[cfg(feature = "dev-tools")]
+            {
+                self.shared_participation = Default::default();
+            }
             self.on_keys_gone(ui.ctx());
         }
         self.tell_core(ui.ctx(), snapshot);
@@ -731,15 +735,29 @@ impl App {
                 Screen::Tokens => scrolled(ui, |ui| {
                     screens::tokens::tokens(ui, a, cx, &mut self.tokens)
                 }),
-                Screen::Masternodes => screens::masternodes::masternodes(
-                    ui,
-                    a,
-                    cx,
-                    &mut self.shared_exit,
-                    &mut self.masternode_rewards,
-                    &mut self.masternode_updates,
-                    &mut self.masternode_registration,
-                ),
+                Screen::Masternodes => {
+                    #[cfg(feature = "dev-tools")]
+                    screens::masternodes::masternodes(
+                        ui,
+                        a,
+                        cx,
+                        &mut self.shared_exit,
+                        &mut self.shared_participation,
+                        &mut self.masternode_rewards,
+                        &mut self.masternode_updates,
+                        &mut self.masternode_registration,
+                    );
+                    #[cfg(not(feature = "dev-tools"))]
+                    screens::masternodes::masternodes(
+                        ui,
+                        a,
+                        cx,
+                        &mut self.shared_exit,
+                        &mut self.masternode_rewards,
+                        &mut self.masternode_updates,
+                        &mut self.masternode_registration,
+                    );
+                }
                 Screen::Workshop => screens::workshop::workshop(
                     ui,
                     a,
@@ -1114,6 +1132,10 @@ impl App {
         }
         if self.screen != screen {
             self.shared_exit = Default::default();
+            #[cfg(feature = "dev-tools")]
+            {
+                self.shared_participation = Default::default();
+            }
         }
         self.screen = screen;
     }
