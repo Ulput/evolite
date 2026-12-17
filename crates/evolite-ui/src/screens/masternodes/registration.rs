@@ -192,7 +192,6 @@ impl Registration {
         let (Some(page), Some(kind)) = (self.page, self.kind) else {
             return;
         };
-        let sync_done = sync == SyncStage::Done;
         let now = ui.input(|i| i.time);
         let moved = crate::screens::workshop::sync_moved(&mut self.sync_seen, sync);
         let answer = self.retry_answer();
@@ -215,7 +214,7 @@ impl Registration {
             |ui, a, part| match part {
                 Part::Footer => self.footer(ui, a, page, kind, &mut send),
                 Part::Middle => {
-                    self.middle(ui, a, page, kind, sync_done, &mut send);
+                    self.middle(ui, a, page, kind, sync, &mut send);
                     false
                 }
                 Part::Summary => false,
@@ -284,7 +283,7 @@ impl Registration {
         a: &mut Assets,
         page: Page,
         kind: MasternodeKind,
-        sync_done: bool,
+        sync: SyncStage,
         send: &mut impl FnMut(Command),
     ) {
         let ink = a.p.ink;
@@ -317,7 +316,7 @@ impl Registration {
                     }
                 }
             }
-            Page::Method => self.method_page(ui, a, kind, amount, sync_done, send),
+            Page::Method => self.method_page(ui, a, kind, amount, sync, send),
             Page::Existing => {
                 line(ui, kind_amount);
                 if self.selection_lost {
@@ -327,7 +326,7 @@ impl Registration {
                     );
                 }
                 match self.coins.as_deref() {
-                    None if self.waits_for_sync(sync_done) => line(
+                    None if self.waits_for_sync(sync == SyncStage::Done) => line(
                         ui,
                         tr!("Wait for the wallet and masternode list to sync, then check again."),
                     ),
@@ -411,7 +410,7 @@ impl Registration {
         a: &mut Assets,
         kind: MasternodeKind,
         amount: &str,
-        sync_done: bool,
+        sync: SyncStage,
         send: &mut impl FnMut(Command),
     ) {
         let ink = a.p.ink;
@@ -425,7 +424,7 @@ impl Registration {
                 amount
             ),
         );
-        let checking = self.failure == Some(LookupFailure::Sync) && sync_done;
+        let checking = self.failure == Some(LookupFailure::Sync) && sync == SyncStage::Done;
         let (name, detail) = if self.failure.is_some() && !checking {
             (
                 tr!("Why collateral is unavailable"),
