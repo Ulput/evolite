@@ -793,6 +793,21 @@ fn core_in_the_coins_line_is_its_own_left_to_right_run() {
     assert!(at('3') < at('C'), "3 after «Core», to its left: {whole:?}");
 }
 
+/// A signed amount stays one left-to-right piece in Arabic: the sign comes before its
+/// number, not after the unit.
+#[test]
+fn a_signed_amount_keeps_its_sign_before_the_number_in_arabic() {
+    set(Lang::Ar);
+    for (input, want) in [
+        ("اليوم · +0.4431 DASH", "+0.4431 DASH"),
+        ("اليوم · −1.0000 DASH", "−1.0000 DASH"),
+    ] {
+        let shown = visual(input).into_owned();
+        assert!(shown.contains(want), "{input:?}: {shown:?}");
+    }
+    set(Lang::En);
+}
+
 /// P3 1: the isolate around «Core» in ar's three coins lines is invisible in an
 /// editor and a diff, so the catalog writes it as escapes (U+2068, U+2069); and whatever
 /// writes the catalog next, each of the three keeps it.

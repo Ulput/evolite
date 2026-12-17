@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 /// row's `Ui` again with its hover-only sense under that id and takes the focus back from it, so
 /// Tab lost the focus there (as the settings rows in). Registered after the row's
 /// widgets, it is on top of them: a click on the words is the row's.
-pub fn row_click(ui: &Ui, row: &Response, salt: &str) -> Response {
-    ui.interact(row.rect, row.id.with(salt), Sense::click())
+pub fn row_click(ui: &Ui, row: &Response, tag: &str) -> Response {
+    ui.interact(row.rect, row.id.with(tag), Sense::click())
 }
 
 fn next_field_name_id() -> Id {

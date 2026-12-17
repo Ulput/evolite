@@ -77,15 +77,92 @@ license-files = []
 crate = "tenderdash-proto-compiler"
 expression = "Apache-2.0"
 license-files = []
+# rs-bip37-bloom-filter (git, under dashcore's bloom feature) has LICENSE (MIT) but no `license`
+# field in its manifest.
+[[licenses.clarify]]
+crate = "bip37-bloom-filter"
+expression = "MIT"
+license-files = []
 
 [bans]
-# Platform's tree holds several versions of some crates (prost, tonic, …); seen, not red.
+# Platform's tree holds several versions of some crates (prost, tonic, …); unseen duplicates are
+# still reported. The list below is the reviewed set of semver-incompatible branches carried by
+# the pinned Platform 5.1, egui and rust-dashcore v0.46.1 trees on 2026-12-16; they cannot be
+# unified without upstream changes.
 multiple-versions = "warn"
-# Our crates' path dependencies are fine (allow-wildcard-paths); the vendor copies of dash-spv and
-# key-wallet-manager are not `publish = false`, so cargo-deny takes their path dependencies for
-# crates.io wildcards. Warn, not deny, to keep the vendor manifests as upstream has them.
+# Our crates' path dependencies are fine (allow-wildcard-paths). The vendor copies of dash-spv
+# and key-wallet-manager are `publish = false` (see vendor/rust-dashcore/EVOLITE.md), so cargo-deny
+# also accepts their upstream path and git dependencies.
 wildcards = "warn"
 allow-wildcard-paths = true
+skip = [
+    "accesskit_consumer",
+    "aes",
+    "base64",
+    "bit-set",
+    "bit-vec",
+    "bitcoin_hashes",
+    "bitflags",
+    "block-buffer",
+    "block2",
+    "calloop",
+    "calloop-wayland-source",
+    "cipher",
+    "constant_time_eq",
+    "core-foundation",
+    "cpufeatures",
+    "crypto-common",
+    "curve25519-dalek",
+    "derive_more",
+    "derive_more-impl",
+    "digest",
+    "ed25519",
+    "ed25519-dalek",
+    "ff",
+    "foldhash",
+    "getrandom",
+    "gif",
+    "group",
+    "hashbrown",
+    "hex-conservative",
+    "indexmap",
+    "inout",
+    "itertools",
+    "kurbo",
+    "linux-raw-sys",
+    "lru",
+    "miniz_oxide",
+    "num_enum",
+    "num_enum_derive",
+    "objc2",
+    "objc2-app-kit",
+    "objc2-foundation",
+    "phf",
+    "phf_shared",
+    "png",
+    "pollster",
+    "proc-macro-crate",
+    "rand",
+    "rand_chacha",
+    "rand_core",
+    "rustc-hash",
+    "rustix",
+    "secp256k1",
+    "secp256k1-sys",
+    "sha2",
+    "signature",
+    "smithay-client-toolkit",
+    "syn",
+    "thiserror",
+    "thiserror-impl",
+    "toml_datetime",
+    "toml_edit",
+    "virtue",
+    "windows-sys",
+    "winnow",
+    "zune-core",
+    "zune-jpeg",
+]
 deny = [
     # PV15 (the customer, 2026-11-28; architect FEAT-0038-V1-module-r1.md «PV15»): dpp's JSON Schema
     # validation is for tests, but dash-sdk v5.1 turns it on itself (upstream #5809, DashPay's

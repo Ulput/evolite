@@ -95,6 +95,8 @@ pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -
         enough,
     };
     match op {
+        // The masternode's proved balance is separate from the active identity's credits.
+        Spend::WithdrawRewards { .. } => of("withdraw_rewards", fees.credit_withdrawal, false),
         // At the rate the payment is signed at, not the normal one: a
         // «Higher» payment declared at the normal fee logged `declared:226, actual:452`.
         Spend::Send {
@@ -415,7 +417,7 @@ pub fn reason(error: &CoreError) -> &'static str {
         CoreError::Failed(_) => "refused",
         // Not known to have gone through: not a refusal, and not counted as one.
         CoreError::Unclear | CoreError::UnclearWhich => "unclear",
-        CoreError::NotAvailable(_) => "not_available",
+        CoreError::NotAvailable(_) | CoreError::PaymentOnItsWay => "not_available",
         CoreError::WrongPassword => "wrong_password",
         CoreError::BadAddress
         | CoreError::BadAmount

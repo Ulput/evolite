@@ -1,0 +1,34 @@
+# Pointers at the team's working papers that were in the code on 2026-12-03, a file a line:
+# how many it may hold. Only shrinks (scripts/internal-doc-refs.sh).
+1 .github/workflows/build.yml
+1 Cargo.toml
+1 crates/evolite-api/src/retry.rs
+1 crates/evolite-chain/src/platform/tokens/run.rs
+1 crates/evolite-chain/src/spv/chain/funding_keys.rs
+1 crates/evolite-coinjoin/tests/data/dstx-testnet.txt
+1 crates/evolite-core/src/real/ops/auto_backup.rs
+1 crates/evolite-core/src/real/ops/identity.rs
+1 crates/evolite-core/src/real/tests/backup_tests.rs
+1 crates/evolite-core/src/real/tests/default_guard.rs
+3 crates/evolite-core/src/real/tests/snapshot_tests.rs
+1 crates/evolite-demo/src/demo.rs
+2 crates/evolite-local/src/update.rs
+1 crates/evolite-ui/Cargo.toml
+1 crates/evolite-ui/src/app/ui_tests/app_connect.rs
+1 crates/evolite-ui/src/app/ui_tests/collection_filter.rs
+1 crates/evolite-ui/src/app/ui_tests/contacts_privacy.rs
+2 crates/evolite-ui/src/app/ui_tests/identity_picker.rs
+1 crates/evolite-ui/src/app/ui_tests/mod.rs
+7 crates/evolite-ui/src/app/ui_tests/smallest_window.rs
+1 crates/evolite-ui/src/app/ui_tests/spoken_words.rs
+1 crates/evolite-ui/src/app/ui_tests/sync_ends.rs
+3 crates/evolite-ui/src/app/ui_tests/workshop.rs
+1 crates/evolite-ui-kit/src/art.rs
+1 crates/evolite-ui-kit/src/components/card.rs
+1 crates/evolite-ui/src/diagnostics.rs
+1 crates/evolite-ui-kit/src/i18n/tests.rs
+1 crates/evolite-ui/src/screens/collection.rs
+1 crates/evolite-ui/src/screens/connect2.rs
+1 crates/evolite-ui/src/screens/contacts.rs
+2 crates/evolite-ui/src/screens/tokens/mod.rs
+4 crates/evolite-ui/src/screens/workshop/mod.rs

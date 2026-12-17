@@ -45,6 +45,7 @@ macro_rules! screen_states {
     ($app:expr) => {
         [
             &mut $app.fund_address as &mut dyn crate::screen_state::ScreenState,
+            &mut $app.masternode_rewards,
             &mut $app.identity,
             &mut $app.pool,
             &mut $app.collection,
@@ -53,6 +54,7 @@ macro_rules! screen_states {
             &mut $app.create_identity,
             &mut $app.requests,
             &mut $app.tokens,
+            &mut $app.masternode_updates,
             &mut $app.workshop,
             &mut $app.identity_keys,
             &mut $app.send,
@@ -103,6 +105,7 @@ pub struct App {
     identity: screens::identity::IdentityState,
     /// Stage 2: the Platform address funded from Core.
     fund_address: screens::fund_address::FundAddressState,
+    masternode_rewards: screens::masternodes::rewards::Rewards,
     contacts: screens::contacts::ContactsState,
     pool: screens::shielded::PoolState,
     requests: screens::app_requests::AppRequests,
@@ -110,6 +113,7 @@ pub struct App {
     pub(crate) masternode_registration: screens::masternodes::registration::Registration,
     /// The tokens screen, its dialogs and their answers.
     tokens: screens::tokens::TokensState,
+    masternode_updates: screens::masternodes::updates::Updates,
     /// The Workshop's pages (W1–W4) and the new collection's form.
     workshop: screens::workshop::WorkshopState,
     settings: screens::settings::SettingsState,
@@ -429,11 +433,13 @@ impl App {
             requests: Default::default(),
             identity: Default::default(),
             fund_address: Default::default(),
+            masternode_rewards: Default::default(),
             contacts: Default::default(),
             pool: Default::default(),
             collection: Default::default(),
             masternode_registration: Default::default(),
             tokens: Default::default(),
+            masternode_updates: Default::default(),
             workshop: Default::default(),
             settings: screens::settings::SettingsState::new(launch.dark, Section::Network, false),
             create_identity: Default::default(),
@@ -555,6 +561,10 @@ impl App {
         ));
         #[cfg(feature = "dev-tools")]
         app.unlock_for_shot();
+        #[cfg(any(qa_login, all(test, feature = "dev-tools", feature = "real")))]
+        if let Some(password) = launch.qa_password.take() {
+            app.core.send(evolite_api::Command::Unlock { password });
+        }
         Ok(app)
     }
 
@@ -1045,7 +1055,11 @@ fn wallet_busy_indicator(
 fn start_again(ctx: &egui::Context) {
     // 2026-11-22: through relaunch, so a test (a resync done in the demo) never starts the test
     // binary again beside the person's windows.
-    match crate::relaunch::start(std::env::args_os().skip(1).collect()) {
+    // A resync restarts locked. The one-time input has already been consumed.
+    let args = std::env::args_os()
+        .skip(1)
+        .filter(|arg| arg != "--qa-login");
+    match crate::relaunch::start(args.collect()) {
         Ok(_) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
         Err(e) => eprintln!("evolite did not start again: {e}"),
     }

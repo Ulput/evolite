@@ -105,6 +105,55 @@ fn credit_address(wallet: &mut Wallet, duffs: Duffs) {
     wallet.balances.platform_address = (all / 1_000) as Duffs;
 }
 
+/// The demo collateral coins a chosen set actually spends, by the same ordinary-first
+/// plan as the wallet, so `core_collateral` and `core_sendable` stay in step after a payment.
+fn demo_collateral_spent(
+    fees: &Fees,
+    listed: &[Coin],
+    protected: &[Coin],
+    choice: &CoinChoice,
+    total: Duffs,
+    recipients: usize,
+    fee_rate: Option<u64>,
+) -> Duffs {
+    let chosen: Vec<&Coin> = listed
+        .iter()
+        .chain(protected)
+        .filter(|coin| choice.outpoints().contains(&coin.outpoint))
+        .collect();
+    let ordinary: Vec<Duffs> = chosen
+        .iter()
+        .filter(|coin| coin.collateral.is_none())
+        .map(|coin| coin.value)
+        .collect();
+    let collateral: Vec<Duffs> = chosen
+        .iter()
+        .filter(|coin| coin.collateral.is_some())
+        .map(|coin| coin.value)
+        .collect();
+    let extra = evolite_api::extra_outputs_fee(recipients.saturating_sub(1));
+    let extra = fee_rate.map_or(extra, |rate| evolite_api::fee_choice::at_rate(extra, rate));
+    let Ok(plan) = evolite_api::coin_plan::coin_plan_apart(
+        (&ordinary, &collateral),
+        total,
+        choice.all(),
+        |k| fees.core_fee_for_inputs(k).saturating_add(extra),
+    ) else {
+        return 0;
+    };
+    if !plan.takes_collateral {
+        return 0;
+    }
+    let mut ordered = chosen;
+    ordered.sort_by_key(|coin| std::cmp::Reverse(coin.value));
+    ordered
+        .into_iter()
+        .take(plan.taken)
+        .filter(|coin| coin.collateral.is_some())
+        .map(|coin| coin.value)
+        .sum()
+}
+
 /// The demo's "Check the phrase": word number, choices, the right one's place.
 const DEMO_CHECK: [(usize, [&str; 3], usize); 4] = [
     (2, ["canvas", "cactus", "camera"], 0),
@@ -134,6 +183,7 @@ struct Mock {
     platform_finish: Option<Instant>,
     scenario: scenario::Scenario,
     snapshot: Snapshot,
+    reward_history: std::collections::BTreeMap<String, Vec<(MasternodeWithdrawal, Duffs)>>,
     /// The phrase between "new phrase / use phrase" and "create wallet".
     pending: Option<Phrase>,
     /// When the staged first sync started.
@@ -356,6 +406,28 @@ impl Mock {
                 Event::PaymentPreview { to, result }
             }
             // The example's coins in every state: without a wallet, none.
+            Command::ReadMasternodeRewards { ask, pro_tx, .. } => {
+                let result = self.masternode_rewards(&pro_tx);
+                Event::MasternodeRewards {
+                    ask,
+                    pro_tx,
+                    result,
+                }
+            }
+            Command::ListRegistrationCollateral { ask, .. }
+                if !evolite_api::features::on(
+                    evolite_api::features::Feature::MasternodeRegistration,
+                    self.snapshot.network,
+                ) =>
+            {
+                Event::RegistrationCollateral {
+                    ask,
+                    result: Err(CoreError::NotAvailable(
+                        tr!("View only: a node cannot be registered or its keys changed here.")
+                            .into(),
+                    )),
+                }
+            }
             Command::ListRegistrationCollateral { ask, kind } => Event::RegistrationCollateral {
                 ask,
                 result: self
@@ -661,12 +733,37 @@ impl Mock {
                     partial: false,
                 }
             }
+            Command::ReadMasternodeUpdate { ask, pro_tx } => {
+                let result = self.snapshot.wallet.as_ref().and_then(|wallet| {
+                    let node = evolite_api::masternode_update::selected(
+                        self.snapshot.network,
+                        &wallet.masternodes,
+                        &pro_tx,
+                    )?;
+                    let operator = scenario::demo_operator(node);
+                    Some(evolite_api::masternode_update::Current {
+                        kind: node.kind,
+                        service: node.service.clone(),
+                        operator,
+                        voting: node.voting_key,
+                    })
+                });
+                Event::MasternodeUpdateRead {
+                    ask,
+                    pro_tx,
+                    result,
+                }
+            }
             Command::ReadNodeVotes { ask, nodes } => {
-                let selected: Vec<_> = self
-                    .snapshot
-                    .wallet
+                let Some(wallet) = self.snapshot.wallet.as_ref() else {
+                    return false;
+                };
+                if self.snapshot.vault != VaultState::Unlocked {
+                    return false;
+                }
+                let selected: Vec<_> = wallet
+                    .masternodes
                     .iter()
-                    .flat_map(|w| &w.masternodes)
                     .filter(|n| {
                         (n.can_vote != VotingKeySource::No
                             || self.demo_votes.contains_key(&n.pro_tx))
@@ -1106,7 +1203,11 @@ impl Mock {
             } => {
                 self.spend_ask = ask;
                 // FR-7 (AC-T8): the real core's threshold, before the password.
-                let gate = if self.large_refused(&op, large_confirmed) {
+                let gate = if !op.enabled_on(self.snapshot.network) {
+                    Err(CoreError::NotAvailable(
+                        tr!("Reward withdrawals are unavailable on this network.").into(),
+                    ))
+                } else if self.large_refused(&op, large_confirmed) {
                     Err(CoreError::LargeSpendNotConfirmed)
                 } else {
                     self.spend_gate(password.as_ref(), op.asks_password_always())
@@ -1154,10 +1255,12 @@ impl Mock {
                     }
                     Ok(()) => {
                         let event = self.spend(op);
-                        // A new identity or a v2 sign-in changes the wallet.
                         changed |= matches!(
                             event,
-                            Event::Done {
+                            Event::RewardWithdrawalResult {
+                                document_id: Some(_),
+                                ..
+                            } | Event::Done {
                                 what: DoneWhat::Identity
                                     | DoneWhat::App
                                     | DoneWhat::Disconnect
@@ -1915,6 +2018,123 @@ impl Mock {
         clippy::too_many_lines,
         reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
+    fn masternode_rewards(
+        &self,
+        pro_tx: &str,
+    ) -> Result<evolite_api::MasternodeRewards, CoreError> {
+        use evolite_api::features::{Feature, on};
+        if !on(Feature::MasternodeWithdraw, self.snapshot.network) {
+            return Err(CoreError::NotAvailable(
+                tr!("Reward withdrawals are unavailable on this network.").into(),
+            ));
+        }
+        let wallet = self
+            .snapshot
+            .wallet
+            .as_ref()
+            .ok_or(CoreError::NotAvailable(NO_WALLET.into()))?;
+        let node = wallet
+            .masternodes
+            .iter()
+            .find(|node| node.pro_tx == pro_tx && node.kind == evolite_api::MasternodeKind::Evonode)
+            .ok_or(CoreError::NotSynced)?;
+        let rows = self.reward_history.get(pro_tx).into_iter().flatten();
+        let balance = rows.clone().fold(250_000_000_i64, |left, (entry, fee)| {
+            left - entry.amount - fee
+        });
+        let core_fee = dashcore::transaction::special_transaction::asset_unlock::qualified_asset_unlock::ASSET_UNLOCK_TX_SIZE as Duffs;
+        Ok(evolite_api::MasternodeRewards {
+            access: if self
+                .scenario
+                .state
+                .contains(&scenario::State::MasternodeRewards)
+                && node.payout.as_deref() == Some(scenario::REWARD_PAYOUT)
+                && !node.voting_only
+            {
+                evolite_api::RewardAccess::Ready(evolite_api::RewardReview {
+                    owner: dashcore::hashes::sha256::Hash::hash(pro_tx.as_bytes()).to_byte_array(),
+                    block_hash: [1; 32],
+                    core_height: 1,
+                    transfer_key_id: 1,
+                    payout_hash: [1; 20],
+                    balance_credits: balance as u64 * 1000,
+                })
+            } else {
+                evolite_api::RewardAccess::MissingKey
+            },
+            balance_credits: balance as u64 * 1000,
+            core_fee_duffs: core_fee,
+            minimum_duffs: evolite_api::address_plan::MIN_WITHDRAWAL.div_ceil(1000) as Duffs
+                + core_fee,
+            maximum_duffs: (balance - wallet.fees.credit_withdrawal_reserve).max(0),
+            pending: false,
+            history: rows.rev().map(|(entry, _)| entry.clone()).collect(),
+            history_complete: true,
+        })
+    }
+
+    fn withdraw_rewards(
+        &mut self,
+        pro_tx: &str,
+        amount: Duffs,
+        to: &str,
+    ) -> Result<[u8; 32], CoreError> {
+        let quote = self.masternode_rewards(pro_tx)?;
+        if quote.access.review().is_none() {
+            return Err(CoreError::NotAvailable(
+                tr!("No verified payout key is available for this EvoNode.").into(),
+            ));
+        }
+        let network = match self.snapshot.network {
+            Network::Testnet => dashcore::Network::Testnet,
+            Network::Mainnet => dashcore::Network::Mainnet,
+        };
+        to.parse::<dashcore::Address<dashcore::address::NetworkUnchecked>>()
+            .map_err(|_| CoreError::BadAddress)?
+            .require_network(network)
+            .map_err(|_| CoreError::BadAddress)?;
+        if amount < quote.minimum_duffs {
+            return Err(CoreError::BadAmount);
+        }
+        if amount > quote.maximum_duffs {
+            return Err(CoreError::NotEnough);
+        }
+        let wallet = self
+            .snapshot
+            .wallet
+            .as_ref()
+            .ok_or(CoreError::NotAvailable(NO_WALLET.into()))?;
+        let sequence: usize = self.reward_history.values().map(Vec::len).sum();
+        let entries = self.reward_history.entry(pro_tx.to_owned()).or_default();
+        let document_id = dashcore::hashes::sha256::Hash::hash(
+            format!("demo-reward:{pro_tx}:{sequence}").as_bytes(),
+        )
+        .to_byte_array();
+        entries.push((
+            MasternodeWithdrawal {
+                document_id,
+                at: now(),
+                fee_credits: Some(wallet.fees.credit_withdrawal as u64 * 1000),
+                net_duffs: amount.checked_sub(quote.core_fee_duffs),
+                payout_txid: None,
+                to: to.to_owned(),
+                amount,
+                status: Some(WithdrawalState::Queued),
+            },
+            wallet.fees.credit_withdrawal,
+        ));
+        let row = entries
+            .last()
+            .expect("just inserted")
+            .0
+            .activity(wallet.core_address == to);
+        if let Some(wallet) = self.snapshot.wallet.as_mut() {
+            wallet.activity.insert(0, row);
+        }
+        Ok(document_id)
+    }
+
+    #[allow(clippy::too_many_lines, reason = "one match over spend kinds")]
     fn spend(&mut self, op: Spend) -> Event {
         let bad_amount = match &op {
             Spend::Shield { amount, .. }
@@ -1973,11 +2193,12 @@ impl Mock {
             id,
             recipients,
             rate,
+            coins,
             fee_rate,
             ..
         } = &op
         {
-            let result = self.pay_many(recipients, *fee_rate);
+            let result = self.pay_many(recipients, coins.as_ref(), *fee_rate);
             if result.is_ok()
                 && let Some(line) = self
                     .snapshot
@@ -1997,6 +2218,24 @@ impl Mock {
             return op.refused(CoreError::Unclear);
         }
         let why = match op {
+            Spend::WithdrawRewards {
+                pro_tx,
+                amount,
+                to,
+                review,
+            } => {
+                let result = self.masternode_rewards(&pro_tx).and_then(|quote| {
+                    if quote.access.review() != review || review.is_none() {
+                        return Err(CoreError::NotSynced);
+                    }
+                    self.withdraw_rewards(&pro_tx, amount, &to)
+                });
+                return Event::RewardWithdrawalResult {
+                    document_id: result.as_ref().ok().copied(),
+                    result: result.map(|_| WithdrawalState::Queued),
+                    ask: Some(self.spend_ask),
+                };
+            }
             Spend::Shield { .. } => {
                 self.shield_started = Some(Instant::now());
                 self.shield_ask = self.spend_ask;
@@ -2511,8 +2750,21 @@ impl Mock {
     fn pay_many(
         &mut self,
         recipients: &[evolite_api::SendTo],
+        coins: Option<&evolite_api::CoinChoice>,
         fee_rate: Option<u64>,
     ) -> Result<SentPayment, CoreError> {
+        let (protected, listed) = if self
+            .scenario
+            .state
+            .contains(&scenario::State::CollateralCoins)
+        {
+            (
+                scenario::collateral_coins(now()).to_vec(),
+                crate::demo::demo_coins(now()),
+            )
+        } else {
+            (Vec::new(), Vec::new())
+        };
         let wallet = self
             .snapshot
             .wallet
@@ -2559,10 +2811,37 @@ impl Mock {
         let total: Duffs = recipients.iter().map(|r| r.amount).sum();
         let fee = wallet.fees.core_payment_to(total, recipients.len());
         let fee = fee_rate.map_or(fee, |rate| evolite_api::fee_choice::at_rate(fee, rate));
-        if wallet.fees.core_sendable(wallet.balances.core) < total.saturating_add(fee) {
+        let chosen_protected: Duffs = coins.map_or(0, |choice| {
+            protected
+                .iter()
+                .filter(|coin| {
+                    choice.outpoints().contains(&coin.outpoint)
+                        && choice.allowed().contains(&coin.outpoint)
+                })
+                .map(|coin| coin.value)
+                .sum()
+        });
+        if wallet
+            .fees
+            .core_sendable(wallet.balances.core)
+            .saturating_add(chosen_protected)
+            < total.saturating_add(fee)
+        {
             return Err(CoreError::NotEnough);
         }
+        let spent_collateral = coins.map_or(0, |choice| {
+            demo_collateral_spent(
+                &wallet.fees,
+                &listed,
+                &protected,
+                choice,
+                total,
+                recipients.len(),
+                fee_rate,
+            )
+        });
         wallet.balances.core -= total + fee;
+        wallet.fees.core_collateral = (wallet.fees.core_collateral - spent_collateral).max(0);
         let line = wallet.activity.iter().map(|a| a.id).max().unwrap_or(0) + 1;
         let kind = ActivityKind::Sent {
             to: recipients[0].to.trim().to_owned(),
@@ -3104,6 +3383,7 @@ pub fn run(
         )
         .then(|| Instant::now() + Duration::from_millis(300)),
         snapshot: scenario.snapshot(now()),
+        reward_history: Default::default(),
         pending: None,
         sync_started: None,
         shield_started: None,
@@ -3160,10 +3440,146 @@ mod tests {
     use super::*;
     use std::sync::mpsc::channel;
 
+    #[test]
+    fn reward_withdrawal_uses_node_balance_and_the_current_network() {
+        let (mut model, tx, rx) = mock();
+        model.scenario = scenario::Scenario {
+            state: &[scenario::State::MasternodeRewards],
+            ..Default::default()
+        };
+        model.snapshot = model.scenario.snapshot(0);
+        model.snapshot.network = Network::Testnet;
+        let wallet = model.snapshot.wallet.as_ref().unwrap();
+        let index = wallet
+            .masternodes
+            .iter()
+            .position(|node| node.kind == evolite_api::MasternodeKind::Evonode)
+            .unwrap();
+        let node = &wallet.masternodes[index];
+        assert_eq!(wallet.masternodes.len(), 3);
+        assert_eq!(node.status, evolite_api::MasternodeStatus::PoseBanned);
+        assert_ne!(node.payout.as_deref(), Some(wallet.core_address.as_str()));
+        let pro_tx = node.pro_tx.clone();
+        let to = wallet.core_address.clone();
+        let fees = wallet.fees.credit_withdrawal;
+        let quote = model.masternode_rewards(&pro_tx).unwrap();
+        let balance = quote.balance_credits;
+        {
+            let wallet = model.snapshot.wallet.as_mut().unwrap();
+            wallet.masternodes[index].voting_only = true;
+        }
+        let voting = model.masternode_rewards(&pro_tx).unwrap();
+        assert_eq!(voting.balance_credits, balance);
+        assert_eq!(voting.access, evolite_api::RewardAccess::MissingKey);
+        assert!(voting.history.is_empty());
+        assert!(model.withdraw_rewards(&pro_tx, 100_000_000, &to).is_err());
+        model.snapshot.wallet.as_mut().unwrap().masternodes[index].voting_only = false;
+        assert_eq!(100_000_000 - quote.core_fee_duffs, 99_999_810);
+        assert_eq!(
+            model.withdraw_rewards(&pro_tx, 100_000_000, "bad"),
+            Err(CoreError::BadAddress)
+        );
+        model.withdraw_rewards(&pro_tx, 100_000_000, &to).unwrap();
+        assert_eq!(
+            model.masternode_rewards(&pro_tx).unwrap().balance_credits,
+            balance - (100_000_000 + fees as u64) * 1000
+        );
+        model.snapshot.wallet.as_mut().unwrap().masternodes[index].payout =
+            Some("yM9DkiJ1tKexyy6rEBjm3jbg4pLbpkRNKe".to_owned());
+        assert!(matches!(
+            model.withdraw_rewards(&pro_tx, 100_000_000, &to),
+            Err(CoreError::NotAvailable(_))
+        ));
+        model.snapshot.network = Network::Mainnet;
+        let before = model.snapshot.wallets[0].wrong_tries;
+        model.handle(
+            Command::Spend {
+                op: Spend::WithdrawRewards {
+                    review: None,
+                    pro_tx,
+                    to,
+                    amount: 100_000_000,
+                },
+                password: Some(Password::new(WRONG_PASSWORD.into())),
+                ask: 73,
+                large_confirmed: true,
+            },
+            &tx,
+        );
+        assert!(rx.try_iter().any(|e|matches!(e,Event::RewardWithdrawalResult {ask:Some(73),result:Err(CoreError::NotAvailable(ref reason)),..}
+            if reason == "Reward withdrawals are unavailable on this network.")));
+        assert_eq!(model.snapshot.wallets[0].wrong_tries, before);
+    }
+
+    #[test]
+    fn collateral_coins_are_marked_and_need_consent_and_password() {
+        use evolite_api::{CoinChoice, CollateralMark};
+        let (mut model, tx, rx) = mock();
+        model.scenario = scenario::Scenario {
+            state: &[scenario::State::CollateralCoins],
+            ..Default::default()
+        };
+        model.snapshot = model.scenario.snapshot(0);
+        model.handle(Command::ListCoins { ask: 1 }, &tx);
+        let coins = rx
+            .try_iter()
+            .find_map(|event| match event {
+                Event::Coins {
+                    ask: 1,
+                    result: Ok(coins),
+                } => Some(coins),
+                _ => None,
+            })
+            .expect("the coins");
+        let known = coins
+            .iter()
+            .find(|c| c.collateral == Some(CollateralMark::Known))
+            .expect("the node's collateral");
+        let likely = coins
+            .iter()
+            .find(|c| c.collateral == Some(CollateralMark::Likely))
+            .expect("only looks like one");
+        assert_ne!(known.outpoint, likely.outpoint);
+        let send = |allowed: std::collections::BTreeSet<String>| Spend::Send {
+            id: 1,
+            from: Source::Core,
+            to: "yXk3Tq9mD8vJw2RfL6pN4sB7cH1eZ5aG9f2c".into(),
+            amount: 5_000_000,
+            note: None,
+            rate: None,
+            coins: Some(CoinChoice::Within {
+                coins: vec![known.outpoint.clone()],
+                all: false,
+                allowed,
+            }),
+            fee_rate: None,
+            fee_shown: None,
+        };
+        let without = send(Default::default());
+        assert!(!without.asks_password_always());
+        assert!(matches!(
+            model.spend(without),
+            Event::Sent {
+                result: Err(CoreError::CollateralChosen),
+                ..
+            }
+        ));
+        let with = send([known.outpoint.clone()].into_iter().collect());
+        assert!(with.asks_password_always());
+        assert!(!matches!(
+            model.spend(with),
+            Event::Sent {
+                result: Err(CoreError::CollateralChosen),
+                ..
+            }
+        ));
+    }
+
     fn mock() -> (Mock, Sender<Event>, Receiver<Event>) {
         let (tx, rx) = channel();
         let m = Mock {
             scenario: Default::default(),
+            reward_history: Default::default(),
             platform_finish: None,
             snapshot: Snapshot {
                 network: evolite_common::network::current(),
@@ -3206,6 +3622,20 @@ mod tests {
             not_synced_said: false,
         };
         (m, tx, rx)
+    }
+
+    #[test]
+    fn demo_voting_history_skips_the_locked_wallet() {
+        let (mut model, out, events) = mock();
+        model.snapshot.vault = VaultState::Locked;
+        model.handle(
+            Command::ReadNodeVotes {
+                ask: 1,
+                nodes: None,
+            },
+            &out,
+        );
+        assert!(events.try_recv().is_err());
     }
 
     #[test]

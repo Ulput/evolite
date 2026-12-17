@@ -28,6 +28,10 @@ pub const FILE: &str = "voting.enc";
 pub const MAX_KEYS: usize = 100;
 
 /// The voting store's key of a wallet: from its seed, never from the password.
+#[allow(
+    clippy::expect_used,
+    reason = "a 32-byte output is within the fixed HKDF-SHA256 limit"
+)]
 pub fn key_of(seed: &[u8], wallet_id: &str) -> Zeroizing<[u8; 32]> {
     let mut key = Zeroizing::new([0u8; 32]);
     hkdf::Hkdf::<sha2::Sha256>::new(Some(wallet_id.as_bytes()), seed)
@@ -241,18 +245,23 @@ impl VotingKeys {
         serde_json::from_slice(&plain).ok()
     }
 
-    fn encrypt(&self, all: &[Entry], pending: &[PendingVote], receipts: &[VoteReceipt]) -> Vec<u8> {
+    fn encrypt(
+        &self,
+        all: &[Entry],
+        pending: &[PendingVote],
+        receipts: &[VoteReceipt],
+    ) -> Result<Vec<u8>, VotingError> {
         let mut nonce = [0u8; 12];
-        getrandom::fill(&mut nonce).expect("the OS random generator is available");
+        getrandom::fill(&mut nonce).map_err(|_| VotingError::Write("randomness"))?;
         let plain = Zeroizing::new(
             serde_json::to_vec(&Journal {
                 keys: all,
                 pending,
                 receipts,
             })
-            .expect("keys and pending votes serialize"),
+            .map_err(|_| VotingError::Write("serialization"))?,
         );
-        let cipher = Aes256Gcm::new_from_slice(self.key.as_ref()).expect("a 32-byte key");
+        let cipher = Aes256Gcm::new((&*self.key).into());
         let ciphertext = cipher
             .encrypt(
                 Nonce::from_slice(&nonce),
@@ -261,20 +270,20 @@ impl VotingKeys {
                     aad: &associated_data(&self.wallet_id),
                 },
             )
-            .expect("AES-GCM encrypts any length the file can hold");
+            .map_err(|_| VotingError::Write("encryption"))?;
         serde_json::to_vec(&Envelope {
             format: FORMAT.into(),
             nonce: hex(&nonce),
             ciphertext: hex(&ciphertext),
         })
-        .expect("the envelope serializes")
+        .map_err(|_| VotingError::Write("serialization"))
     }
 
     fn write(&mut self, all: Vec<Entry>) -> Result<(), VotingError> {
         if self.not_read || self.unreadable {
             return Err(VotingError::NotRead);
         }
-        let bytes = self.encrypt(&all, &self.pending, &self.receipts);
+        let bytes = self.encrypt(&all, &self.pending, &self.receipts)?;
         crate::json_file::write(&self.path, &bytes)
             .map_err(|e| VotingError::Write(evolite_common::diag::io_error_kind(&e)))?;
         self.all = all;
@@ -434,7 +443,7 @@ impl VotingKeys {
         if self.not_read || self.unreadable {
             return Err(VotingError::NotRead);
         }
-        let bytes = self.encrypt(&self.all, &pending, &receipts);
+        let bytes = self.encrypt(&self.all, &pending, &receipts)?;
         crate::json_file::write(&self.path, &bytes)
             .map_err(|e| VotingError::Write(evolite_common::diag::io_error_kind(&e)))?;
         self.pending = pending;

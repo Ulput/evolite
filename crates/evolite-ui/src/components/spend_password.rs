@@ -331,7 +331,9 @@ impl SpendPassword {
 /// so that every language can agree its words. `what`: [`Spend::what`]; none — the setting.
 pub fn wrong_text(what: Option<DoneWhat>) -> &'static str {
     match what {
-        Some(DoneWhat::Send) => tr!("Wrong password — the payment was not sent."),
+        Some(DoneWhat::Send | DoneWhat::WithdrawRewards) => {
+            tr!("Wrong password — the payment was not sent.")
+        }
         Some(DoneWhat::TopUp) => tr!("Wrong password — the top-up did not happen."),
         Some(DoneWhat::FundAddress) => {
             tr!("Wrong password — the Platform address was not topped up.")

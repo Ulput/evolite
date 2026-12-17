@@ -43,7 +43,7 @@ pub fn status_of(a: &Activity) -> Status {
         return Status::Pending;
     }
     match a.proof {
-        Proof::Mempool | Proof::Sending | Proof::Unconfirmed => Status::Pending,
+        Proof::Mempool | Proof::Sending | Proof::Unconfirmed | Proof::NotChecked => Status::Pending,
         Proof::InstantLock | Proof::InstantLockChecking | Proof::InBlock => Status::Confirmed,
         Proof::ChainLock | Proof::Proved => Status::Final,
     }

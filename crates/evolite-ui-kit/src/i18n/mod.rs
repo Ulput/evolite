@@ -457,13 +457,16 @@ fn isolate_amounts(line: &str) -> Cow<'_, str> {
         let c = chars[i];
         let fresh = i == 0 || !(chars[i - 1].is_ascii_digit() || separator(chars[i - 1]));
         let isolated = i > 0 && chars[i - 1] == OWN_START;
-        if !(c.is_ascii_digit() && fresh && !isolated) {
+        let sign = matches!(c, '+' | '-' | '\u{2212}')
+            && chars.get(i + 1).is_some_and(char::is_ascii_digit);
+        if !((c.is_ascii_digit() || (sign && fresh)) && fresh && !isolated) {
             out.push(c);
             i += 1;
             continue;
         }
-        // The number: digits, with separators between digits.
-        let mut end = i + 1;
+        // The number: an optional sign, digits, with separators between digits.
+        let digits = i + usize::from(sign);
+        let mut end = digits + 1;
         while end < chars.len()
             && (chars[end].is_ascii_digit()
                 || (separator(chars[end]) && chars.get(end + 1).is_some_and(char::is_ascii_digit)))

@@ -78,12 +78,26 @@ impl App {
             Event::AddressFunded { .. } => {
                 self.last_done = Some(("FundAddress".into(), true));
             }
+            Event::RewardWithdrawalResult { result, .. } => {
+                self.last_done = Some((
+                    format!("WithdrawRewards {:?}", result.as_ref().err()),
+                    result.is_ok(),
+                ));
+            }
             _ => {}
         }
     }
 
     fn hand_over(&mut self, ctx: &egui::Context, event: &Event) {
         match event {
+            Event::MasternodeUpdateRead {
+                ask,
+                pro_tx,
+                result,
+            } => {
+                self.masternode_updates
+                    .on_read(*ask, pro_tx, result.as_ref());
+            }
             // The voting forms subscribe to these requests in the UI stage.
             Event::VoteOutcome { .. }
             | Event::VotingContestsRead { .. }
@@ -105,7 +119,20 @@ impl App {
                 self.tokens.on_resolved(name, result);
             }
             Event::Sent { id, result } => self.send.on_sent(*id, result),
+            Event::Settled { id, outcome } => self.send.on_settled(*id, *outcome),
             Event::PaymentPreview { to, result } => self.send.on_preview(to, result),
+            Event::MasternodeRewards {
+                ask,
+                pro_tx,
+                result,
+            } => self.masternode_rewards.on_read(*ask, pro_tx, result),
+            Event::RewardWithdrawalResult {
+                ask,
+                result,
+                document_id,
+            } => self
+                .masternode_rewards
+                .on_result(*ask, *document_id, result),
             Event::RegistrationCollateral { ask, result } => {
                 self.masternode_registration.on_collateral(*ask, result);
             }
@@ -354,6 +381,7 @@ impl App {
             | DoneWhat::Lock
             | DoneWhat::Rescan
             | DoneWhat::Send
+            | DoneWhat::WithdrawRewards
             // The new snapshot shows what was read (its card is round 4's).
             | DoneWhat::AppBudgets
             | DoneWhat::ForgetApp => {}

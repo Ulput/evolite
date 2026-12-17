@@ -395,8 +395,9 @@ pub fn shielded(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolState
                                 amount: &amount,
                                 alert: None,
                                 quiet: false,
- core_chip: false,
- neutral: None,
+                                core_chip: false,
+                                state: None,
+                                neutral: None,
                                 note: op.note.as_deref(),
                                 fiat: None,
                                 dim_amount: false,
@@ -1295,9 +1296,9 @@ fn unshield_dialog(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut PoolSt
             unshield_amount_lines(ui, &p, state, balance, fee, busy, left);
         });
         // A spend of more than two notes can cost more than the displayed fee.
-        left_text = left
-            .filter(|l| *l >= 0)
-            .map_or("—".to_string(), |l| format!("≈ {}", crate::format::balance(l)));
+        left_text = left.filter(|l| *l >= 0).map_or("—".to_string(), |l| {
+            format!("≈ {}", crate::format::balance(l))
+        });
         unshield_notes(ui, a, state, to);
         planned = Some((left.is_some_and(|l| l >= 0), amount));
         false

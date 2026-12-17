@@ -280,6 +280,15 @@ pub fn input_text(duffs: i64) -> String {
     write(duffs, d.unit, d.style, false, false)
 }
 
+/// A field denominated in DASH even when the wallet displays another unit.
+pub fn dash_field_text(duffs: i64) -> String {
+    write(duffs, Unit::Dash, display().style, false, false)
+}
+
+pub fn parse_dash_field(input: &str) -> Option<i64> {
+    parse_typed(input, Unit::Dash.decimals())
+}
+
 /// A pill's label: the amount in the chosen unit and format, without trailing zeros — "0.1",
 /// "0,5", "1", "100" (mDASH). Thousands are set apart by a no-break space, never by a comma or a
 /// point: «1 000» mDASH typed back reads as 1000, where «1,000» would read as 1. (The
@@ -965,10 +974,7 @@ mod tests {
     fn too_many_decimals_are_told_apart_from_a_wrong_amount() {
         with(Unit::Dash, NumberStyle::CommaDot);
         assert!(too_precise("0.000000018"));
-        assert!(
-            too_precise("0,000000018"),
-            "a comma is a decimal mark too"
-        );
+        assert!(too_precise("0,000000018"), "a comma is a decimal mark too");
         assert!(
             !too_precise("1,234.123456789"),
             "two marks: not one number at all"

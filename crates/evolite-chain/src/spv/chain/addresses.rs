@@ -89,7 +89,88 @@ pub fn withdrawal_document_id(first: &PlatformAddress, nonce: u32, script: &[u8]
     .to_string(Encoding::Base58)
 }
 
+/// The identity withdrawal document is owned by the identity. Its nonce occupies eight bytes.
+pub fn identity_withdrawal_document_id(
+    owner: Identifier,
+    nonce: u64,
+    output_script: &[u8],
+) -> Identifier {
+    use dpp::data_contracts::withdrawals_contract;
+    use dpp::data_contracts::withdrawals_contract::v1::document_types::withdrawal;
+    let mut entropy = nonce.to_be_bytes().to_vec();
+    entropy.extend_from_slice(output_script);
+    dpp::document::Document::generate_document_id_v0(
+        &withdrawals_contract::ID,
+        &owner,
+        withdrawal::NAME,
+        &entropy,
+    )
+}
+
+fn checked_withdrawal_status(
+    doc: &dpp::document::Document,
+    owner: Identifier,
+    id: Identifier,
+    amount_credits: u64,
+    output_script: &[u8],
+) -> Result<crate::journal::WithdrawalStatus, String> {
+    use dpp::data_contracts::withdrawals_contract::v1::document_types::withdrawal;
+    use dpp::document::DocumentV0Getters;
+    use dpp::platform_value::btreemap_extensions::BTreeValueMapHelper;
+
+    let payment = crate::pool_payout::withdrawal_of(doc)
+        .ok_or_else(|| String::from("withdrawal document is missing payout data"))?;
+    if payment.owner != owner
+        || payment.id != id
+        || payment.script != output_script
+        || payment.amount != amount_credits
+    {
+        return Err(String::from(
+            "withdrawal document differs from the signed payout",
+        ));
+    }
+    let status: u64 = doc
+        .properties()
+        .get_integer(withdrawal::properties::STATUS)
+        .map_err(|e| e.to_string())?;
+    crate::journal::WithdrawalStatus::of(status)
+        .ok_or_else(|| String::from("unknown withdrawal status"))
+}
+
 impl Chain {
+    /// Fetch the payout status for the signed nonce and effective script. A terminal document
+    /// can be deleted, so absence alone cannot release an outstanding withdrawal for retry.
+    pub async fn identity_withdrawal_status(
+        &self,
+        owner: Identifier,
+        nonce: u64,
+        amount_credits: u64,
+        output_script: &[u8],
+    ) -> Result<Option<(crate::journal::WithdrawalStatus, u64)>, String> {
+        use dash_sdk::platform::{DocumentQuery, Fetch};
+        use dpp::data_contracts::withdrawals_contract::v1::document_types::withdrawal;
+        use dpp::document::Document;
+        use dpp::system_data_contracts::{SystemDataContract, load_system_data_contract};
+
+        self.ready()?;
+        let sdk = self.sdk().await?;
+        let contract = load_system_data_contract(SystemDataContract::Withdrawals, sdk.version())
+            .map_err(|e| e.to_string())?;
+        let id = identity_withdrawal_document_id(owner, nonce, output_script);
+        let query = DocumentQuery::new(contract, withdrawal::NAME)
+            .map_err(|e| e.to_string())?
+            .with_document_id(&id);
+        let (document, metadata) = Document::fetch_with_metadata(&sdk, query, None)
+            .await
+            .map_err(|e| e.to_string())?;
+        document
+            .map(|doc| {
+                checked_withdrawal_status(&doc, owner, id, amount_credits, output_script)
+                    .map(|status| (status, metadata.height))
+            })
+            .transpose()
+    }
+
     /// Each of the wallet's Platform addresses (bech32m) with its credits, in their own order,
     /// as of the last sync: what the form plans with (a transfer leaves its recipient out).
     pub async fn address_inputs(&self, wallet: &PlatformWallet) -> Vec<(String, u64)> {
@@ -175,14 +256,24 @@ impl Chain {
     /// them (`0` for an address Platform holds nothing on). What a payment is judged by: it
     /// spends from its inputs only, so the wallet's other addresses are not read.
     pub async fn inputs_credits_proved(&self, inputs: &[PlatformAddress]) -> Result<u64, String> {
+        self.inputs_credits_at_height(inputs)
+            .await
+            .map(|(_, credits)| credits)
+    }
+
+    /// The common proof height and total credits of the signed inputs.
+    pub(crate) async fn inputs_credits_at_height(
+        &self,
+        inputs: &[PlatformAddress],
+    ) -> Result<(u64, u64), String> {
         use dash_sdk::platform::FetchMany;
         use dash_sdk::query_types::{AddressInfo, AddressInfos};
         if inputs.is_empty() {
-            return Ok(0);
+            return Ok((0, 0));
         }
         let asked: std::collections::BTreeSet<PlatformAddress> = inputs.iter().copied().collect();
         let sdk = self.sdk().await?;
-        let (proved, _): (AddressInfos, _) =
+        let (proved, metadata): (AddressInfos, _) =
             AddressInfo::fetch_many_with_metadata(sdk.as_ref(), asked, None)
                 .await
                 .map_err(|e| e.to_string())?;
@@ -190,7 +281,7 @@ impl Chain {
             .into_iter()
             .map(|(address, info)| (address, info.map_or(0, |i| i.balance)))
             .collect();
-        Ok(inputs_sum(inputs, &now))
+        Ok((metadata.height, inputs_sum(inputs, &now)))
     }
 
     /// Pays from the addresses as `plan` says. `balances`: those the plan was made from
@@ -266,6 +357,125 @@ impl Chain {
             after,
             document,
         })
+    }
+
+    /// A payment from the addresses as `plan` says, signed by evolite
+    /// and kept, not sent — as platform-wallet and rs-sdk build it: the inputs' nonces read with
+    /// proof now, each one up by one, then `try_from_inputs_with_signer`. With what the inputs
+    /// held before it (for the proofs to judge it by). Sent with
+    /// [`Chain::broadcast_held`](crate::chain::Chain::broadcast_held): sent again, the very same
+    /// bytes.
+    pub async fn sign_address_payment(
+        &self,
+        wallet: &PlatformWallet,
+        keys: &key_wallet::Wallet,
+        to: AddressPayee,
+        plan: &AddressPlan,
+        balances: &[(PlatformAddress, u64)],
+    ) -> Result<(crate::outcome::Held, u64), String> {
+        use crate::outcome::{Effect, Held, Payer};
+        use dash_sdk::platform::{Fetch, FetchMany};
+        use dash_sdk::query_types::{AddressInfo, AddressInfos};
+        use dpp::state_transition::address_credit_withdrawal_transition::AddressCreditWithdrawalTransition;
+        use dpp::state_transition::address_credit_withdrawal_transition::methods::AddressCreditWithdrawalTransitionMethodsV0;
+        use dpp::state_transition::address_funds_transfer_transition::AddressFundsTransferTransition;
+        use dpp::state_transition::address_funds_transfer_transition::methods::AddressFundsTransferTransitionMethodsV0;
+        use dpp::state_transition::identity_topup_from_addresses_transition::IdentityTopUpFromAddressesTransition;
+        use dpp::state_transition::identity_topup_from_addresses_transition::methods::IdentityTopUpFromAddressesTransitionMethodsV0;
+        self.ready()?;
+        let Transition { inputs, payer_at } = transition(plan, balances);
+        let spends: Vec<_> = inputs.keys().copied().collect();
+        let before = inputs_sum(&spends, balances);
+        let signer = address_signer(wallet, keys).await?;
+        let sdk = self.sdk().await?;
+        let pv = sdk.version();
+        let asked: std::collections::BTreeSet<PlatformAddress> = inputs.keys().copied().collect();
+        let infos: AddressInfos = AddressInfo::fetch_many(sdk.as_ref(), asked)
+            .await
+            .map_err(|e| e.to_string())?;
+        // rs-sdk's `fetch_inputs_with_nonce` + `nonce_inc`: an address the proof does not know
+        // has none yet.
+        let with_nonce: BTreeMap<PlatformAddress, (dpp::prelude::AddressNonce, u64)> = inputs
+            .iter()
+            .map(|(address, credits)| {
+                let nonce = infos
+                    .get(address)
+                    .and_then(|i| i.as_ref())
+                    .map_or(0, |i| i.nonce);
+                (*address, (nonce + 1, *credits))
+            })
+            .collect();
+        let payer = Payer::Addresses(spends);
+        let given: u64 = inputs.values().sum();
+        let (transition, effect, tops_up) = match to {
+            AddressPayee::Platform(to) => {
+                let (outputs, strategy) = transfer_outputs(&inputs, payer_at, to);
+                (
+                    AddressFundsTransferTransition::try_from_inputs_with_signer(
+                        with_nonce, outputs, strategy, &signer, 0, pv,
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?,
+                    Effect::Transfer,
+                    None,
+                )
+            }
+            AddressPayee::Core(to) => {
+                let script = to.script_pubkey();
+                let at = payer_at.ok_or("A withdrawal pays its fee from an input")?;
+                let (first, (nonce, _)) = with_nonce
+                    .iter()
+                    .next()
+                    .ok_or("A withdrawal takes at least one input")?;
+                let document = Identifier::from_string(
+                    &withdrawal_document_id(first, *nonce, script.as_bytes()),
+                    Encoding::Base58,
+                )
+                .map_err(|e| e.to_string())?;
+                (
+                    AddressCreditWithdrawalTransition::try_from_inputs_with_signer(
+                        with_nonce,
+                        None,
+                        vec![AddressFundsFeeStrategyStep::DeductFromInput(at as u16)],
+                        CORE_FEE_PER_BYTE,
+                        dpp::withdrawal::Pooling::Never,
+                        CoreScript::new(script),
+                        &signer,
+                        0,
+                        pv,
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?,
+                    Effect::Withdrawal { document },
+                    None,
+                )
+            }
+            AddressPayee::Identity(id) => {
+                let identity = dpp::identity::Identity::fetch(&sdk, id)
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .ok_or(tr!("The wallet has no identity"))?;
+                (
+                    IdentityTopUpFromAddressesTransition::try_from_inputs_with_signer(
+                        &identity, with_nonce, &signer, 0, pv, None,
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?,
+                    Effect::Transfer,
+                    Some(id),
+                )
+            }
+        };
+        Ok((
+            Held {
+                transition: std::sync::Arc::new(transition),
+                payer,
+                amount: given,
+                effect,
+                tops_up,
+            },
+            before,
+        ))
     }
 
     /// Gives the open wallet the refusal account (DIP-17 account 1, key class 0)
@@ -642,6 +852,51 @@ pub(super) mod tests {
         let (outputs, strategy) = transfer_outputs(&inputs, payer_at, to);
         assert_eq!((outputs.len(), outputs[&to]), (1, 120_000_000));
         assert_eq!(strategy, vec![AddressFundsFeeStrategyStep::ReduceOutput(0)]);
+    }
+
+    #[test]
+    fn identity_withdrawal_document_id_matches_drive() {
+        let owner = Identifier::new([7; 32]);
+        let expected = Identifier::new([
+            109, 98, 191, 38, 72, 180, 86, 150, 139, 148, 219, 20, 123, 207, 99, 59, 238, 211, 206,
+            169, 241, 139, 189, 6, 65, 174, 245, 192, 27, 228, 192, 160,
+        ]);
+        assert_eq!(
+            identity_withdrawal_document_id(owner, 259, &[0x76, 0xa9]),
+            expected
+        );
+    }
+
+    #[test]
+    fn identity_withdrawal_status_requires_the_same_payout() {
+        use dpp::document::{Document, DocumentV0};
+        use dpp::platform_value::Value;
+        let owner = Identifier::new([7; 32]);
+        let script = vec![0x76, 0xa9];
+        let id = identity_withdrawal_document_id(owner, 259, &script);
+        let document = |status| {
+            Document::V0(DocumentV0 {
+                id,
+                owner_id: owner,
+                properties: [
+                    ("amount".into(), Value::U64(2_000_000)),
+                    ("outputScript".into(), Value::Bytes(script.clone())),
+                    ("status".into(), Value::U8(status)),
+                ]
+                .into(),
+                ..Default::default()
+            })
+        };
+        let proved = document(3);
+        assert_eq!(
+            checked_withdrawal_status(&proved, owner, id, 2_000_000, &script),
+            Ok(crate::journal::WithdrawalStatus::Complete)
+        );
+        assert!(checked_withdrawal_status(&proved, id, id, 2_000_000, &script).is_err());
+        assert!(checked_withdrawal_status(&proved, owner, owner, 2_000_000, &script).is_err());
+        assert!(checked_withdrawal_status(&proved, owner, id, 2_001_000, &script).is_err());
+        assert!(checked_withdrawal_status(&proved, owner, id, 2_000_000, &[0x51]).is_err());
+        assert!(checked_withdrawal_status(&document(6), owner, id, 2_000_000, &script).is_err());
     }
 
     /// The document id is Drive's: the contract's owner, the first input's nonce and address,

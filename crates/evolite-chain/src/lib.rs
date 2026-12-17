@@ -22,6 +22,7 @@ pub mod mixed_pay;
 pub use evolite_coinjoin as coinjoin;
 pub mod network;
 mod platform;
+pub mod protx;
 pub mod read_failure;
 pub mod registration;
 mod spv;
@@ -30,7 +31,7 @@ pub mod store;
 pub use apps::{app_chain, app_chain_v2, app_connect_v2, key_update};
 pub use platform::{
     contract_v1, contracts, dashpay, fund_intents, identity, lock_status, nft_series, nfts,
-    platform_history, pool, pool_payout, token_history, tokens, voting, workshop_read,
+    outcome, platform_history, pool, pool_payout, token_history, tokens, voting, workshop_read,
 };
 pub use spv::{chain, contact_scans, mined, provider, sync, turn};
 pub use store::store_refusal;

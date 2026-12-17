@@ -5,6 +5,14 @@ impl Real {
         &self,
         kind: evolite_api::MasternodeKind,
     ) -> Result<Vec<String>, CoreError> {
+        if !evolite_api::features::on(
+            evolite_api::features::Feature::MasternodeRegistration,
+            crate::network::current(),
+        ) {
+            return Err(CoreError::NotAvailable(
+                tr!("View only: a node cannot be registered or its keys changed here.").into(),
+            ));
+        }
         let active = self.unlocked.as_ref().ok_or(CoreError::NotSynced)?;
         let wallet = loaded(&self.chain, &active.id).await?;
         self.chain

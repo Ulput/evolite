@@ -378,11 +378,7 @@ fn the_line_says_its_times_and_the_card_its_date() {
         "2 operations · 10:00",
         "one minute"
     );
-    assert_eq!(
-        detail(&of(&[0, 0]), None),
-        "2 operations",
-        "no time"
-    );
+    assert_eq!(detail(&of(&[0, 0]), None), "2 operations", "no time");
     // On the Overview the day as the rows beside it say it (R-11).
     let day = of(&[at(12, 5, 0), at(10, 0, 0)]);
     let on = |d: u32, h: u32| {

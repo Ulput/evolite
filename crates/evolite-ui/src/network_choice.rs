@@ -62,6 +62,10 @@ pub fn set_mainnet_known(known: bool) {
 /// Whether `to` may be opened from here: not mainnet while [`MAINNET_LOCKED`], unless mainnet
 /// was used on this computer already ([`MAINNET_KNOWN`]).
 pub fn can_open(to: Network) -> bool {
+    #[cfg(qa_login)]
+    if to == Network::Mainnet && std::env::args_os().any(|arg| arg == "--qa-login") {
+        return false;
+    }
     allowed(to, MAINNET_KNOWN.load(std::sync::atomic::Ordering::Relaxed))
 }
 

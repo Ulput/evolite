@@ -2,8 +2,9 @@
 
 use crate::real::*;
 
-mod credit_intent;
+pub(in crate::real) mod credit_intent;
 use credit_intent::CreditIntent;
+pub(in crate::real) mod credit_request;
 
 /// Where credits go, before a name is resolved: a name, or a payee known already.
 enum CreditsTo {
@@ -55,46 +56,29 @@ async fn credits_payee(chain: &Arc<Chain>, to: CreditsTo) -> Result<CreditPayee,
     }
 }
 
-/// The identity paying credits, and its credits before.
-struct CreditsPayer {
-    chain: Arc<Chain>,
-    wallet: Arc<platform_wallet::PlatformWallet>,
-    me: Identifier,
-    acting: String,
+/// What is kept of a payment of credits not known to have gone through: under its identity,
+/// with its credits before it and what its line will say.
+fn held_credits(
+    acting: &str,
     before: Option<u64>,
-}
-
-/// A payment of credits not known to have gone through, kept under its identity: its
-/// late answer writes its line (what left the credits, read again), and a repeat waits its
-/// quiet.
-fn kept_unclear_credits(
-    unclear: &sent::Unclear,
-    journal: &Arc<journal::Journal>,
-    payer: CreditsPayer,
     (what, amount): (journal::What, Duffs),
-    late: Option<tokio::task::JoinHandle<Result<(), chain::CreditSendError>>>,
-) -> CoreError {
-    let pending = sent::Pending::new(
-        payer.acting.clone(),
-        sent::Watch::Credits,
-        None,
-        payer.before,
-        Some(payer.acting.clone()),
-    );
-    let CreditsPayer {
-        chain, wallet, me, ..
-    } = payer;
-    unclear.not_known(pending, late, journal.clone(), move |(), p| async move {
-        let after = chain.identity_credits(&wallet, &me, true).await;
-        journal::Entry {
-            at: now(),
-            what,
-            spent: spent_credits(p.before, after).unwrap_or(amount),
-            moved: amount,
-            identity: p.acting,
-            ..Default::default()
-        }
-    })
+    on_disk: evolite_chain::outcome::KeptHeld,
+) -> held::Record {
+    held::Record {
+        intent: None,
+        key: held::line_key(),
+        payer: acting.to_owned(),
+        acting: Some(acting.to_owned()),
+        before,
+        inputs_only: false,
+        at: now(),
+        what,
+        moved: amount,
+        least: 0,
+        refused: false,
+        done_key: None,
+        held: on_disk,
+    }
 }
 
 impl Real {
@@ -815,80 +799,84 @@ impl Real {
         // and signs as it even if the choice moves while it runs, and refuses if it is gone.
         let pinned = self.shown_now(id);
         let unclear = self.unclear.clone();
-        let journal_path = self.paths.journal.clone();
+        let out = self.out.clone();
+        let held_file = self.held_file.clone();
         self.answer_later("task:send_credits", async move {
-            let result = async {
-                let wallet = loaded(&chain, &id).await?;
-                let (acting, me) =
-                    pinned_acting(&wallet, pinned)
-                        .await
-                        .ok_or(CoreError::NotAvailable(
-                            tr!("The wallet has no identity").into(),
-                        ))?;
-                // An earlier payment of this identity not known to have gone through
-                // may still land: another now, signed with the next nonce, could pay twice.
-                if unclear.credits_on_their_way(&acting) {
-                    return Err(sent::payment_on_its_way());
-                }
-                let before = chain.identity_credits(&wallet, &me, false).await;
-                let payee = credits_payee(&chain, to).await?;
-                let intent = CreditIntent::reserve(&journal_path, &me, &payee, credits)?;
-                let send = {
-                    let (chain, wallet, keys) = (chain.clone(), wallet.clone(), keys.clone());
-                    async move {
-                        let result = chain
-                            .send_credits(&wallet, &keys, &me, payee, credits)
-                            .await;
-                        intent.answered(&result);
-                        result
+            let result =
+                async {
+                    let wallet = loaded(&chain, &id).await?;
+                    let (acting, me) =
+                        pinned_acting(&wallet, pinned)
+                            .await
+                            .ok_or(CoreError::NotAvailable(
+                                tr!("The wallet has no identity").into(),
+                            ))?;
+                    // an earlier payment of this identity not known to have gone through
+                    // may still land: another now, signed with the next nonce, could pay twice.
+                    if unclear.credits_on_their_way(&acting) {
+                        return Err(sent::payment_on_its_way());
                     }
-                };
-                match sent::own_answer(send, sent::SEND_WAIT, chain::CreditSendError::refused).await
-                {
-                    Ok(()) => {}
-                    Err(sent::NoAnswer::Refused(e)) => return Err(dashpay_failure(e.reason)),
-                    Err(sent::NoAnswer::Unclear(late)) => {
-                        let payer = CreditsPayer {
-                            chain: chain.clone(),
-                            wallet: wallet.clone(),
-                            me,
-                            acting: acting.clone(),
-                            before,
+                    let before = chain.identity_credits(&wallet, &me, false).await;
+                    let payee = credits_payee(&chain, to).await?;
+                    let intent = CreditIntent::new(&me, &payee, credits);
+                    let request = credit_request::CreditRequest {
+                        file: &held_file,
+                        unclear: &unclear,
+                        journal: &journal,
+                        wait: sent::SEND_WAIT,
+                    };
+                    let credit_request::Attempt { signed, record, flight, answer } = request.submit(
+                    intent,
+                    async {
+                        chain.sign_credits(&wallet, &keys, &me, payee, credits)
+                            .await.map_err(dashpay_failure)
+                    },
+                    |signed| held_credits(&acting, before, (what.clone(), amount), signed),
+                    |signed| {
+                        let (chain, wallet) = (chain.clone(), wallet.clone());
+                        async move { chain.broadcast_credit_attempt(&wallet, &signed).await }
+                    },
+                ).await?;
+                    if let credit_request::Answer::Unknown(late) = answer {
+                        let hold = held::Hold {
+                            chain,
+                            wallet,
+                            unclear: unclear.clone(),
+                            journal,
+                            out,
+                            file: held_file,
+                            payment,
                         };
-                        return Err(kept_unclear_credits(
-                            &unclear,
-                            &journal,
-                            payer,
-                            (what.clone(), amount),
-                            late,
-                        ));
+                        return Err(held::hold_credit(hold, record, signed, late));
                     }
+                    // `send_credits` read the balance back: the difference is the amount and fee.
+                    let after = chain.identity_credits(&wallet, &me, false).await;
+                    flight
+                        .paid(
+                            &journal,
+                            &record,
+                            &signed,
+                            journal::Entry {
+                                at: now(),
+                                what,
+                                spent: spent_credits(before, after).unwrap_or(amount),
+                                moved: amount,
+                                identity: Some(acting),
+                                ..Default::default()
+                            },
+                            move |line| kept.save_for_line(notes, line),
+                        )
+                        .await;
+                    Ok::<(), CoreError>(())
                 }
-                // `send_credits` read the balance back: the difference is the amount and fee.
-                let after = chain.identity_credits(&wallet, &me, false).await;
-                let line = journal.add(journal::Entry {
-                    at: now(),
-                    what,
-                    spent: spent_credits(before, after).unwrap_or(amount),
-                    moved: amount,
-                    identity: Some(acting),
-                    ..Default::default()
+                .await
+                .map(|()| SentPayment {
+                    txid: String::new(),
+                    amount,
+                    fee: 0,
+                    relayed: true,
                 });
-                // The journal's line is the transfer's for good: its note goes there (AC-T3).
-                if let Some(line) = line.filter(|_| !kept.is_empty()) {
-                    let key = format!("platform:{line:016x}");
-                    keep_note(notes, move |n| kept.into_notes(n, &key)).await;
-                }
-                Ok::<(), CoreError>(())
-            }
-            .await
-            .map(|()| SentPayment {
-                txid: String::new(),
-                amount,
-                fee: 0,
-                relayed: true,
-            });
-            // Not known is maybe taken — «being sent» stays until its line comes.
+            // not known is maybe taken — «being sent» stays until its line comes.
             sending.lock().unwrap_or_else(|e| e.into_inner()).answered(
                 key,
                 matches!(result, Ok(_) | Err(CoreError::Unclear)),

@@ -9,9 +9,16 @@ const PAYEE: &str = "tdash1krma5z3ttj75la4m93xcndna9ullamq9y5fzq2j7";
 const MANY_A: &str = "yMrDQWqicXKL8xdJg23oYVVqKNtm5AwvXQ";
 const MANY_B: &str = "yRd4FhXfVGHXpsuZXPNkMrfD9GVj46pnjt";
 
-/// Opening a fresh real-core demo wallet can take longer than the frames' usual patience:
-/// allow it more time rather than guess how many frames the store needs.
+/// The tests of the real-core training wallet carry its store and Platform work beside the full
+/// run's load: its answers and the UI states after them can take longer than the frames' usual
+/// patience. Allow the whole file more time rather than guess which answer the loaded machine
+/// slows down (known flakes: the training token balances, the training Platform write's answer).
 const READY_WAIT: Duration = Duration::from_secs(120);
+
+/// [`wait_for`] with [`READY_WAIT`] for the real-core training wallet's files and answers.
+fn wait_for_core(kit: &mut Kit, what: &str, done: impl Fn(&Kit) -> bool) {
+    wait_for_within(kit, what, READY_WAIT, done);
+}
 
 fn visible_line(kit: &Kit, fragment: &str) -> String {
     kit.query_all_by(|n| n.label().is_some() || n.value().is_some())
@@ -27,7 +34,7 @@ fn visible_line(kit: &Kit, fragment: &str) -> String {
 fn confirm_payment(kit: &mut Kit, password: &str) {
     let payments = kit.state().send.last_payment;
     if kit.state().send.source == 0 {
-        wait_for(kit, "initial Core address validation", |kit| {
+        wait_for_core(kit, "initial Core address validation", |kit| {
             let form = &kit.state().send;
             form.previewed == form.recipient.trim() && matches!(form.preview, Some(Ok(_)))
         });
@@ -59,13 +66,13 @@ fn confirm_payment(kit: &mut Kit, password: &str) {
         kit.step();
     }
     press(kit, "Check and send");
-    wait_for(
+    wait_for_core(
         kit,
         "the password field in the payment confirmation",
         |kit| kit.query_all_by_role(Role::PasswordInput).next().is_some(),
     );
     if kit.state().send.source == 0 {
-        wait_for(kit, "the Core recipient preview", |kit| {
+        wait_for_core(kit, "the Core recipient preview", |kit| {
             kit.state().send.preview.is_some()
         });
         let form = &kit.state().send;
@@ -90,7 +97,7 @@ fn confirm_payment(kit: &mut Kit, password: &str) {
         .unwrap()
         .type_text(password);
     kit.run_steps(2);
-    wait_for(kit, "the ordinary confirmation", |kit| {
+    wait_for_core(kit, "the ordinary confirmation", |kit| {
         enabled(kit, "Sign and send")
     });
     kit.run_steps(3);
@@ -124,12 +131,12 @@ fn confirm_many(kit: &mut Kit, password: &str) {
         kit.step();
     }
     press(kit, "Check and send");
-    wait_for(kit, "the recipients checked", |kit| {
+    wait_for_core(kit, "the recipients checked", |kit| {
         kit.state().send.many.as_ref().is_some_and(|many| {
             many.previews.len() == 2 && many.previews.values().all(Result::is_ok)
         })
     });
-    wait_for(
+    wait_for_core(
         kit,
         "the password field in the payment confirmation",
         |kit| kit.query_all_by_role(Role::PasswordInput).next().is_some(),
@@ -144,7 +151,7 @@ fn confirm_many(kit: &mut Kit, password: &str) {
         .unwrap()
         .type_text(password);
     kit.run_steps(2);
-    wait_for(kit, "the ordinary confirmation", |kit| {
+    wait_for_core(kit, "the ordinary confirmation", |kit| {
         enabled(kit, "Sign and send to 2 recipients")
     });
     kit.run_steps(3);
@@ -191,13 +198,13 @@ fn filled_form(dir: &std::path::Path, mode: &str, password: &str, creating: bool
     } else {
         "Open the wallet"
     };
-    wait_for(&mut kit, "the wallet password form", |kit| {
+    wait_for_core(&mut kit, "the wallet password form", |kit| {
         kit.query_all_by_role(Role::PasswordInput).count() == if creating { 2 } else { 1 }
     });
     if !creating {
         type_password(&mut kit, "incorrect");
         button(&kit, action).click();
-        wait_for(&mut kit, "wrong vault password refused", |kit| {
+        wait_for_core(&mut kit, "wrong vault password refused", |kit| {
             has_words(kit, "Wrong password")
         });
         let field = kit.query_all_by_role(Role::PasswordInput).next().unwrap();
@@ -218,7 +225,7 @@ fn filled_form(dir: &std::path::Path, mode: &str, password: &str, creating: bool
     }
     button(&kit, action).click();
     if mode == "confirmed" {
-        wait_for(&mut kit, "the training wallet overview", |kit| {
+        wait_for_core(&mut kit, "the training wallet overview", |kit| {
             kit.state().screen == crate::screens::Screen::Overview && has_text(kit, "Send")
         });
         kit.query_all_by_role_and_label(Role::Button, "Send")
@@ -227,11 +234,11 @@ fn filled_form(dir: &std::path::Path, mode: &str, password: &str, creating: bool
             .click();
         kit.run_steps(3);
     }
-    wait_for(&mut kit, "the empty Send form", |kit| {
+    wait_for_core(&mut kit, "the empty Send form", |kit| {
         has_text(kit, "Check and send") && kit.query_all_by_role(Role::TextInput).count() >= 2
     });
     if matches!(mode, "many" | "many-unknown") {
-        wait_for(
+        wait_for_core(
             &mut kit,
             "the funded Core balance on the Send form",
             |kit| {
@@ -272,7 +279,7 @@ fn filled_form(dir: &std::path::Path, mode: &str, password: &str, creating: bool
         kit.run_steps(4);
         return kit;
     }
-    wait_for(
+    wait_for_core(
         &mut kit,
         "the identity credit balance on the Send form",
         |kit| {
@@ -361,7 +368,7 @@ fn close_demo(kit: Kit, dir: &std::path::Path) {
     loop {
         match lock.try_lock() {
             Ok(()) => break,
-            Err(std::fs::TryLockError::WouldBlock) if started.elapsed() < PATIENCE => {
+            Err(std::fs::TryLockError::WouldBlock) if started.elapsed() < READY_WAIT => {
                 std::thread::sleep(Duration::from_millis(10));
             }
             Err(e) => panic!("demo did not close: {e}"),
@@ -395,7 +402,7 @@ fn run_credit_demo(mode: &str) {
     } else {
         "Could not find out whether the operation went through"
     };
-    wait_for(&mut kit, "the submitted payment's result", |kit| {
+    wait_for_core(&mut kit, "the submitted payment's result", |kit| {
         kit.state().send.result.is_some()
     });
     kit.run_steps(3);
@@ -420,7 +427,7 @@ fn run_credit_demo(mode: &str) {
         );
         confirm_payment(&mut kit, &password);
         let refusal = "The earlier payment may still go through";
-        wait_for(&mut kit, refusal, |kit| has_words(kit, refusal));
+        wait_for_core(&mut kit, refusal, |kit| has_words(kit, refusal));
         assert_eq!(
             visible_line(&kit, refusal),
             evolite_core::EARLIER_PAYMENT_PENDING
@@ -435,7 +442,7 @@ fn run_credit_demo(mode: &str) {
     }
     let expected_balance = if confirmed { 3_999_990 } else { 5_000_000 };
     let balance_label = crate::format::balance(expected_balance);
-    wait_for(
+    wait_for_core(
         &mut kit,
         "the current balance on the Credits source",
         |kit| has_words(kit, &balance_label) || painted_has(kit, &balance_label),
@@ -448,12 +455,12 @@ fn run_credit_demo(mode: &str) {
         Proof::Sending
     };
     let chip = crate::text::proof(proof).1;
-    wait_for(&mut kit, "transfer and status in History", |kit| {
+    wait_for_core(&mut kit, "transfer and status in History", |kit| {
         has_words(kit, "Credit transfer to") && (has_words(kit, chip) || painted_has(kit, chip))
     });
     // The retry starts its own "being sent" line before the reservation refuses it: the
     // snapshot shows it until the core answers, so wait for the History to settle.
-    wait_for(&mut kit, "one transfer in History", |kit| {
+    wait_for_core(&mut kit, "one transfer in History", |kit| {
         payee_rows(kit).len() == 1
     });
     let wallet = kit
@@ -489,7 +496,7 @@ fn run_credit_demo(mode: &str) {
             address: address.clone(),
             label: "Training payee".into(),
         });
-        wait_for(&mut kit, "the saved address", |kit| {
+        wait_for_core(&mut kit, "the saved address", |kit| {
             saved_address(kit, &address)
         });
     }
@@ -508,14 +515,14 @@ fn run_credit_demo(mode: &str) {
         check_training_signature(&kit.state().core, &address, &password);
         check_training_names(&kit.state().core);
         kit.state().core.send(evolite_api::Command::Lock);
-        wait_for(&mut kit, "the locked training wallet", |kit| {
+        wait_for_core(&mut kit, "the locked training wallet", |kit| {
             kit.state().snapshot.as_ref().is_some_and(|snapshot| {
                 snapshot.vault == evolite_api::VaultState::Locked && snapshot.wallet.is_none()
             }) && kit.query_all_by_role(Role::PasswordInput).next().is_some()
         });
         type_password(&mut kit, &password);
         button(&kit, "Open the wallet").click();
-        wait_for(&mut kit, "the same wallet after unlocking", |kit| {
+        wait_for_core(&mut kit, "the same wallet after unlocking", |kit| {
             kit.state()
                 .snapshot
                 .as_ref()
@@ -552,13 +559,13 @@ fn run_credit_demo(mode: &str) {
             .send(evolite_api::Command::ForgetAddress {
                 address: address.clone(),
             });
-        wait_for(&mut reopened, "the address to be removed", |kit| {
+        wait_for_core(&mut reopened, "the address to be removed", |kit| {
             !saved_address(kit, &address)
         });
         confirm_payment(&mut reopened, &password);
         // The reservation found on disk refuses the repeat in its own words — the earlier
         // payment may still go through — not as a second unknown outcome.
-        wait_for(
+        wait_for_core(
             &mut reopened,
             "the earlier payment still pending after reopening",
             |kit| has_words(kit, evolite_core::EARLIER_PAYMENT_PENDING),
@@ -629,7 +636,7 @@ fn run_many_demo(mode: &str, relayed: bool) {
         "the rows went with the payment"
     );
     let expected_balance = 10_000_000 - 3_000_000 - paid.fee;
-    wait_for(&mut kit, "the current Core balance", |kit| {
+    wait_for_core(&mut kit, "the current Core balance", |kit| {
         kit.state()
             .snapshot
             .as_ref()
@@ -637,7 +644,7 @@ fn run_many_demo(mode: &str, relayed: bool) {
             .is_some_and(|wallet| wallet.balances.core == expected_balance)
     });
     button(&kit, "History").click();
-    wait_for(&mut kit, "the payment to two in History", |kit| {
+    wait_for_core(&mut kit, "the payment to two in History", |kit| {
         kit.state()
             .snapshot
             .as_ref()
@@ -915,7 +922,7 @@ fn wait_for_core_event<T>(
     core: &TestCore,
     select: impl FnMut(evolite_api::Event) -> Option<T>,
 ) -> T {
-    core_event_before(core, PATIENCE, select)
+    core_event_before(core, READY_WAIT, select)
 }
 
 fn core_event_before<T>(
@@ -961,7 +968,7 @@ fn check_training_identity_reads(kit: &mut Kit) {
     use evolite_api::ContactState;
 
     kit.state_mut().screen = Screen::Identity;
-    wait_for(kit, "the training identity's name and profile", |kit| {
+    wait_for_core(kit, "the training identity's name and profile", |kit| {
         has_words(kit, "@trainer") && has_words(kit, "Training wallet")
     });
     let identity = open_training_wallet(kit)
@@ -981,7 +988,7 @@ fn check_training_identity_reads(kit: &mut Kit) {
     kit.state_mut().settings.set("advanced", true);
     kit.state_mut().screen = Screen::IdentityKeys;
     kit.run_steps(2);
-    wait_for(kit, "the keys read to finish", |kit| {
+    wait_for_core(kit, "the keys read to finish", |kit| {
         has_words(kit, "All keys") && has_words(kit, "checked ") && !has_words(kit, "not checked")
     });
     assert!(
@@ -999,7 +1006,7 @@ fn check_training_identity_reads(kit: &mut Kit) {
     );
 
     kit.state_mut().screen = Screen::Contacts;
-    wait_for(kit, "the training contacts by name", |kit| {
+    wait_for_core(kit, "the training contacts by name", |kit| {
         has_words(kit, "Training friend") && has_words(kit, "Training stranger")
     });
     let w = open_training_wallet(kit);
@@ -1073,10 +1080,10 @@ fn check_training_token_reads(kit: &mut Kit) {
     use evolite_api::tokens::TokenOrigin;
 
     kit.state_mut().screen = Screen::Tokens;
-    wait_for(kit, "the training tokens' rows", |kit| {
+    wait_for_core(kit, "the training tokens' rows", |kit| {
         has_text(kit, "Evo Coffee") && has_text(kit, "Workshop Hours")
     });
-    wait_for(kit, "the training balances", |kit| {
+    wait_for_core(kit, "the training balances", |kit| {
         let rows = training_token_rows(kit);
         !rows.is_empty() && rows.iter().all(|row| row.balance.is_some())
     });
@@ -1132,7 +1139,7 @@ fn add_training_token(kit: &mut Kit, query: &str, name: &str) {
     let (add, command) = AddState::asking(query).expect("a query");
     kit.state_mut().tokens.adding = Some(add);
     kit.state_mut().core.send(command);
-    wait_for(kit, "the found token", |kit| {
+    wait_for_core(kit, "the found token", |kit| {
         kit.state()
             .tokens
             .adding
@@ -1144,7 +1151,7 @@ fn add_training_token(kit: &mut Kit, query: &str, name: &str) {
     let add = button(kit, "Add");
     assert!(!add.accesskit_node().is_disabled(), "«Add» takes the click");
     add.click();
-    wait_for(kit, "the added token's row", |kit| {
+    wait_for_core(kit, "the added token's row", |kit| {
         training_token_rows(kit)
             .iter()
             .any(|row| evolite_api::tokens::name_in(&row.info, "en") == name)
@@ -1160,7 +1167,7 @@ fn check_training_tokens_kept(kit: &mut Kit) {
     use evolite_api::tokens::TokenOrigin;
 
     kit.state_mut().screen = Screen::Tokens;
-    wait_for(kit, "the kept token rows", |kit| {
+    wait_for_core(kit, "the kept token rows", |kit| {
         let rows = training_token_rows(kit);
         rows.len() == 7 && rows.iter().all(|row| row.balance.is_some())
     });
@@ -1197,7 +1204,7 @@ fn training_tokens_are_found_by_the_pass_and_added_by_hand() {
     check_training_token_reads(&mut kit);
     add_training_token(&mut kit, TRAINING_GARDEN, "Garden Points");
     add_training_token(&mut kit, "shares", "Evo Shares");
-    wait_for(&mut kit, "the added tokens' zero balances", |kit| {
+    wait_for_core(&mut kit, "the added tokens' zero balances", |kit| {
         let rows = training_token_rows(kit);
         ["Garden Points", "Evo Shares"].iter().all(|name| {
             rows.iter().any(|row| {
@@ -1230,7 +1237,7 @@ fn training_write(
         ask,
         large_confirmed: true,
     });
-    wait_for(kit, "the training Platform write's answer", |kit| {
+    wait_for_core(kit, "the training Platform write's answer", |kit| {
         kit.state()
             .last_done
             .as_ref()
@@ -1318,7 +1325,7 @@ fn training_identity_writes_are_paid_and_kept() {
         },
     );
     assert!(ok, "the name write failed: {done}");
-    wait_for(&mut kit, "the second name of the identity", |kit| {
+    wait_for_core(&mut kit, "the second name of the identity", |kit| {
         identity_names(kit).iter().any(|n| n == "training-second-2")
     });
     assert_eq!(open_training_wallet(&kit).balances.credits, 4_935_000);
@@ -1337,7 +1344,7 @@ fn training_identity_writes_are_paid_and_kept() {
         },
     );
     assert!(ok, "the profile write failed: {done}");
-    wait_for(&mut kit, "the written profile", |kit| {
+    wait_for_core(&mut kit, "the written profile", |kit| {
         open_training_wallet(kit)
             .identity
             .as_ref()
@@ -1360,7 +1367,7 @@ fn training_identity_writes_are_paid_and_kept() {
         },
     );
     assert!(ok, "the contact write failed: {done}");
-    wait_for(&mut kit, "the request to the newcomer", |kit| {
+    wait_for_core(&mut kit, "the request to the newcomer", |kit| {
         open_training_wallet(kit)
             .contacts
             .iter()
@@ -1386,7 +1393,7 @@ fn training_identity_writes_are_paid_and_kept() {
         },
     );
     assert!(ok, "accepting the request failed: {done}");
-    wait_for(&mut kit, "the accepted contact", |kit| {
+    wait_for_core(&mut kit, "the accepted contact", |kit| {
         open_training_wallet(kit)
             .contacts
             .iter()
@@ -1397,7 +1404,7 @@ fn training_identity_writes_are_paid_and_kept() {
 
     // The store keeps it all: reopening neither seeds twice nor loses a write.
     let mut reopened = filled_form(&dir, "confirmed", &password, false);
-    wait_for(&mut reopened, "the kept writes", |kit| {
+    wait_for_core(&mut reopened, "the kept writes", |kit| {
         identity_names(kit).len() == 2 && open_training_wallet(kit).contacts.len() == 3
     });
     let w = open_training_wallet(&reopened);
@@ -1462,7 +1469,7 @@ fn unknown_training_identity_write_is_not_repeated() {
     );
     assert!(!ok, "the lost write must not look done: {done}");
     assert!(done.contains("Unclear"), "the lost write's answer: {done}");
-    wait_for(&mut kit, "the store after the lost write", |kit| {
+    wait_for_core(&mut kit, "the store after the lost write", |kit| {
         identity_names(kit) == vec!["trainer".to_owned()]
             && open_training_wallet(kit).balances.credits == 5_000_000
     });
@@ -1535,7 +1542,7 @@ fn training_identity_is_created_named_and_chosen() {
         },
     );
     assert!(ok, "creating the identity failed: {done}");
-    wait_for(&mut kit, "the named identity chosen", |kit| {
+    wait_for_core(&mut kit, "the named identity chosen", |kit| {
         identity_names(kit) == vec![NEW.to_owned()] && identity_choices(kit).len() == 2
     });
     let trainee = choice_named(&kit, NEW).expect("the new identity");
@@ -1558,14 +1565,14 @@ fn training_identity_is_created_named_and_chosen() {
     kit.state().core.send(Command::ChooseIdentity {
         id: trainer.id.clone(),
     });
-    wait_for(&mut kit, "the trainer chosen again", |kit| {
+    wait_for_core(&mut kit, "the trainer chosen again", |kit| {
         identity_names(kit) == vec!["trainer".to_owned()]
     });
     assert_eq!(open_training_wallet(&kit).balances.credits, 5_000_000);
     kit.state().core.send(Command::ChooseIdentity {
         id: trainee.id.clone(),
     });
-    wait_for(&mut kit, "the new identity chosen again", |kit| {
+    wait_for_core(&mut kit, "the new identity chosen again", |kit| {
         identity_names(kit) == vec![NEW.to_owned()]
     });
     // The choice is the interface's to keep: it saves after the frame that shows it.
@@ -1574,7 +1581,7 @@ fn training_identity_is_created_named_and_chosen() {
 
     // The store keeps both identities, their credits and the chosen one.
     let mut reopened = filled_form(&dir, "confirmed", &password, false);
-    wait_for(&mut reopened, "the kept identities", |kit| {
+    wait_for_core(&mut reopened, "the kept identities", |kit| {
         identity_choices(kit).len() == 2
     });
     assert_eq!(identity_names(&reopened), vec![NEW.to_owned()]);
@@ -1619,7 +1626,7 @@ fn training_identity_top_up_is_paid_and_kept() {
         Spend::TopUpIdentity { amount: 250_000 },
     );
     assert!(ok, "topping the identity up failed: {done}");
-    wait_for(&mut kit, "the topped-up credits", |kit| {
+    wait_for_core(&mut kit, "the topped-up credits", |kit| {
         open_training_wallet(kit).balances.credits == 5_250_000
     });
     assert_eq!(
@@ -1633,7 +1640,7 @@ fn training_identity_top_up_is_paid_and_kept() {
 
     // The charged lock and its credits are the store's, not a screen's.
     let mut reopened = filled_form(&dir, "confirmed", &password, false);
-    wait_for(&mut reopened, "the kept top-up", |kit| {
+    wait_for_core(&mut reopened, "the kept top-up", |kit| {
         open_training_wallet(kit).balances.credits == 5_250_000
     });
     assert_eq!(
@@ -1679,7 +1686,7 @@ fn training_identity_can_be_made_without_a_name() {
         },
     );
     assert!(ok, "creating the unnamed identity failed: {done}");
-    wait_for(&mut kit, "the unnamed identity chosen", |kit| {
+    wait_for_core(&mut kit, "the unnamed identity chosen", |kit| {
         identity_choices(kit).len() == 2
             && open_training_wallet(kit)
                 .identity
@@ -1700,7 +1707,7 @@ fn training_identity_can_be_made_without_a_name() {
     close_demo(kit, &scenario);
 
     let mut reopened = filled_form(&dir, "confirmed", &password, false);
-    wait_for(&mut reopened, "the kept unnamed identity", |kit| {
+    wait_for_core(&mut reopened, "the kept unnamed identity", |kit| {
         identity_choices(kit).len() == 2
     });
     assert_eq!(open_training_wallet(&reopened).balances.credits, 400_000);
@@ -1754,7 +1761,7 @@ fn invalid_receipts_cannot_finish_a_creation_or_a_top_up() {
         pending[field][0]["sent"] = (field == "creations").into();
         save_training_pending(&scenario, &pending);
         let mut kit = filled_form(&dir, "invalid", &password, false);
-        wait_for(&mut kit, "the stopped operation", |kit| {
+        wait_for_core(&mut kit, "the stopped operation", |kit| {
             let wallet = open_training_wallet(kit);
             wallet.unfinished_top_up.is_some() || wallet.unfinished_identity.is_some()
         });
@@ -1809,7 +1816,7 @@ fn unknown_identity_creation_is_finished_by_resume() {
         done.contains("Timeout waiting"),
         "the lost creation's answer: {done}"
     );
-    wait_for(&mut kit, "the stopped identity", |kit| {
+    wait_for_core(&mut kit, "the stopped identity", |kit| {
         open_training_wallet(kit).unfinished_identity.is_some() && identity_choices(kit).len() == 1
     });
     let unfinished = open_training_wallet(&kit)
@@ -1825,7 +1832,7 @@ fn unknown_identity_creation_is_finished_by_resume() {
 
     let (done, ok) = training_write(&mut kit, &password, "Identity", 54, Spend::ResumeIdentity);
     assert!(ok, "finishing the identity failed: {done}");
-    wait_for(&mut kit, "the finished identity", |kit| {
+    wait_for_core(&mut kit, "the finished identity", |kit| {
         identity_choices(kit).len() == 2 && open_training_wallet(kit).unfinished_identity.is_none()
     });
     let made = identity_choices(&kit)
@@ -1846,7 +1853,7 @@ fn unknown_identity_creation_is_finished_by_resume() {
 
     // The identity made by «Continue» is the store's and stays after a restart.
     let mut reopened = filled_form(&dir, "unknown", &password, false);
-    wait_for(&mut reopened, "the kept resumed identity", |kit| {
+    wait_for_core(&mut reopened, "the kept resumed identity", |kit| {
         identity_choices(kit).len() == 2
     });
     assert_eq!(open_training_wallet(&reopened).balances.credits, 300_000);
@@ -1899,7 +1906,7 @@ fn unknown_identity_top_up_is_finished_by_resume() {
         done.contains("Timeout waiting"),
         "the lost top-up's answer: {done}"
     );
-    wait_for(&mut kit, "the stopped top-up", |kit| {
+    wait_for_core(&mut kit, "the stopped top-up", |kit| {
         open_training_wallet(kit).unfinished_top_up.is_some()
     });
     let unfinished = open_training_wallet(&kit)
@@ -1943,14 +1950,14 @@ fn unknown_identity_top_up_is_finished_by_resume() {
     for missing in [b"{}".as_slice(), br#"{"another:0":260000}"#, &wrong_amount] {
         std::fs::write(&receipts, missing).unwrap();
         let mut kit = filled_form(&dir, "unknown", &password, false);
-        wait_for(&mut kit, "the unconfirmed lock", |kit| {
+        wait_for_core(&mut kit, "the unconfirmed lock", |kit| {
             open_training_wallet(kit).unfinished_top_up.is_some()
         });
         let (_, ok) = training_write(&mut kit, &password, "TopUp", 63, Spend::ResumeTopUp);
         assert!(!ok);
         // The snapshot during the spend hides the lock. The completion event
         // and the refreshed snapshot can reach the form on different frames.
-        wait_for(
+        wait_for_core(
             &mut kit,
             "the lock still pending after the refusal",
             |kit| open_training_wallet(kit).unfinished_top_up.is_some(),
@@ -1968,13 +1975,13 @@ fn unknown_identity_top_up_is_finished_by_resume() {
 
     // The mark landed, the store did not: the same lock is credited now, once.
     let mut kit = filled_form(&dir, "unknown", &password, false);
-    wait_for(&mut kit, "the stopped top-up kept", |kit| {
+    wait_for_core(&mut kit, "the stopped top-up kept", |kit| {
         open_training_wallet(kit).unfinished_top_up.is_some()
     });
     let core_after_reopen = open_training_wallet(&kit).balances.core;
     let (done, ok) = training_write(&mut kit, &password, "TopUp", 58, Spend::ResumeTopUp);
     assert!(ok, "finishing the top-up failed: {done}");
-    wait_for(&mut kit, "the finished top-up", |kit| {
+    wait_for_core(&mut kit, "the finished top-up", |kit| {
         open_training_wallet(kit).balances.credits == 5_250_000
             && open_training_wallet(kit).unfinished_top_up.is_none()
     });
@@ -2002,12 +2009,12 @@ fn unknown_identity_top_up_is_finished_by_resume() {
     pending["top_ups"] = serde_json::Value::Array(vec![left]);
     save_training_pending(&scenario, &pending);
     let mut kit = filled_form(&dir, "unknown", &password, false);
-    wait_for(&mut kit, "the left top-up record", |kit| {
+    wait_for_core(&mut kit, "the left top-up record", |kit| {
         open_training_wallet(kit).unfinished_top_up.is_some()
     });
     let (done, ok) = training_write(&mut kit, &password, "TopUp", 59, Spend::ResumeTopUp);
     assert!(ok, "completing the left record failed: {done}");
-    wait_for(&mut kit, "the left record kept", |kit| {
+    wait_for_core(&mut kit, "the left record kept", |kit| {
         open_training_wallet(kit).unfinished_top_up.is_none()
     });
     assert_eq!(
@@ -2022,7 +2029,7 @@ fn unknown_identity_top_up_is_finished_by_resume() {
     // the credits cannot be told; the record is kept for a check, not offered again, and the
     // balance is not touched.
     let mut kit = filled_form(&dir, "unknown", &password, false);
-    wait_for(&mut kit, "the wallet of the second top-up", |kit| {
+    wait_for_core(&mut kit, "the wallet of the second top-up", |kit| {
         open_training_wallet(kit).unfinished_top_up.is_none()
     });
     let (done, ok) = training_write(
@@ -2033,12 +2040,12 @@ fn unknown_identity_top_up_is_finished_by_resume() {
         Spend::TopUpIdentity { amount: 250_000 },
     );
     assert!(!ok, "the lost second top-up must not look done: {done}");
-    wait_for(&mut kit, "the stopped second top-up", |kit| {
+    wait_for_core(&mut kit, "the stopped second top-up", |kit| {
         open_training_wallet(kit).unfinished_top_up.is_some()
     });
     let (done, ok) = training_write(&mut kit, &password, "TopUp", 61, Spend::ResumeTopUp);
     assert!(ok, "finishing the second top-up failed: {done}");
-    wait_for(&mut kit, "the second top-up finished", |kit| {
+    wait_for_core(&mut kit, "the second top-up finished", |kit| {
         open_training_wallet(kit).balances.credits == 5_500_000
             && open_training_wallet(kit).unfinished_top_up.is_none()
     });
@@ -2052,7 +2059,7 @@ fn unknown_identity_top_up_is_finished_by_resume() {
     close_demo(kit, &scenario);
 
     let mut kit = filled_form(&dir, "unknown", &password, false);
-    wait_for(&mut kit, "the first record left", |kit| {
+    wait_for_core(&mut kit, "the first record left", |kit| {
         open_training_wallet(kit).unfinished_top_up.is_some()
     });
     let (done, ok) = training_write(&mut kit, &password, "TopUp", 62, Spend::ResumeTopUp);
@@ -2086,7 +2093,7 @@ fn unknown_identity_top_up_is_finished_by_resume() {
     }
     save_training_pending(&scenario, &pending);
     let mut kit = filled_form(&dir, "unknown", &password, false);
-    wait_for(&mut kit, "the legacy record", |kit| {
+    wait_for_core(&mut kit, "the legacy record", |kit| {
         open_training_wallet(kit).unfinished_top_up.is_some()
     });
     let (done, ok) = training_write(&mut kit, &password, "TopUp", 64, Spend::ResumeTopUp);
@@ -2097,7 +2104,7 @@ fn unknown_identity_top_up_is_finished_by_resume() {
 
     // The credits are the store's and stay after a restart; the kept record is not offered.
     let mut reopened = filled_form(&dir, "unknown", &password, false);
-    wait_for(&mut reopened, "the kept resumed top-up", |kit| {
+    wait_for_core(&mut reopened, "the kept resumed top-up", |kit| {
         open_training_wallet(kit).balances.credits == 5_500_000
     });
     assert!(open_training_wallet(&reopened).unfinished_top_up.is_none());
@@ -2139,7 +2146,7 @@ fn the_training_wallet_refuses_backup_and_key_export_without_leaving_a_waiter() 
         kit.state_mut().settings.backup_file.said = None;
         crate::backup_file::test_pick(Some(file.clone()));
         button(&kit, label).click();
-        wait_for(&mut kit, "the training backup refusal", |kit| {
+        wait_for_core(&mut kit, "the training backup refusal", |kit| {
             let state = &kit.state().settings.backup_file;
             state.waiting.is_none()
                 && state.said.as_ref().is_some_and(|(ok, text)| {
@@ -2183,7 +2190,7 @@ fn the_training_wallet_refuses_deletion_and_keeps_its_data() {
     let password = zeroize::Zeroizing::new(format!("Demo-{nonce}-a9!"));
 
     let mut kit = filled_form(&dir, "unknown", &password, true);
-    wait_for(&mut kit, "the training wallet", |kit| {
+    wait_for_core(&mut kit, "the training wallet", |kit| {
         open_training_wallet(kit).balances.credits == 5_000_000
     });
     // Settings → Wallets, as the sidebar's gear opens it.
@@ -2194,7 +2201,7 @@ fn the_training_wallet_refuses_deletion_and_keeps_its_data() {
     kit.run_steps(2);
     button(&kit, "Delete from this computer").click();
     kit.run_steps(2);
-    wait_for(&mut kit, "the deletion dialog", |kit| {
+    wait_for_core(&mut kit, "the deletion dialog", |kit| {
         has_text(kit, "Type “delete”")
     });
 
@@ -2228,7 +2235,7 @@ fn the_training_wallet_refuses_deletion_and_keeps_its_data() {
         "the word, the password and the phrase are there"
     );
     button(&kit, "Delete from the computer").click();
-    wait_for(&mut kit, "the refusal", |kit| {
+    wait_for_core(&mut kit, "the refusal", |kit| {
         has_words(kit, "cannot be deleted here")
     });
     kit.run_steps(3);

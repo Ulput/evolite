@@ -173,6 +173,12 @@ fn a_withdrawal_not_paid_waits_and_opens_nothing() {
     wait_for(&mut kit, "waiting", |kit| {
         any_starts(kit, "Waiting for the Platform payout")
     });
+    assert_eq!(
+        dialog_say_rects(&kit, "In the queue").len(),
+        1,
+        "the card's own state chip, not said twice"
+    );
+    assert!(!dialog_has_words(&kit, "Completed"), "not paid out yet");
     shown_rect(
         &mut kit,
         &format!("Withdrawn: {}", format::amount(1_000_000)),
@@ -188,6 +194,45 @@ fn a_withdrawal_not_paid_waits_and_opens_nothing() {
         .is_none(),
         "not a button"
     );
+}
+
+#[test]
+fn an_open_reward_history_card_distinguishes_an_unknown_attempt_from_a_proved_queue() {
+    let (_turn, mut kit) = demo_app("activity-card-withdrawal-waiting", "en");
+    wait_for(&mut kit, "the withdrawal card", |kit| {
+        any_starts(kit, "Waiting for the Platform payout")
+    });
+    for status in [None, Some(evolite_api::WithdrawalState::Queued)] {
+        draw_edited(&mut kit, 4, |app| {
+            if let Some(wallet) = app.snapshot.as_mut().and_then(|s| s.wallet.as_mut()) {
+                for act in &mut wallet.activity {
+                    if let evolite_api::ActivityKind::Withdrawal { to, .. } = &act.kind {
+                        let receipt = evolite_api::MasternodeWithdrawal {
+                            document_id: [3; 32],
+                            at: act.at,
+                            to: to.clone(),
+                            amount: 1_000_000,
+                            fee_credits: None,
+                            net_duffs: None,
+                            payout_txid: None,
+                            status,
+                        };
+                        let id = act.id;
+                        *act = receipt.activity(false);
+                        act.id = id;
+                    }
+                }
+            }
+        });
+        assert_eq!(
+            any_starts(&kit, "Waiting for the Platform payout"),
+            status.is_some()
+        );
+        assert_eq!(
+            any_starts(&kit, "Withdrawal status · The outcome is still unknown"),
+            status.is_none()
+        );
+    }
 }
 
 /// How the payout's card names its withdrawal; the row behind the card has no amount in its name.

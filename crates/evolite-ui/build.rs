@@ -60,6 +60,20 @@ fn watch_revision() {
 }
 
 fn main() {
+    // PROFILE reports "release" for both qa and release. OUT_DIR ends in
+    // <profile>/build/<package-hash>/out, including cross-compilation.
+    println!("cargo:rustc-check-cfg=cfg(qa_login)");
+    if std::env::var_os("CARGO_FEATURE_DEV_TOOLS").is_some()
+        && std::env::var_os("CARGO_FEATURE_REAL").is_some()
+        && let Some(out) = std::env::var_os("OUT_DIR")
+        && std::path::Path::new(&out)
+            .ancestors()
+            .nth(3)
+            .and_then(|p| p.file_name())
+            == Some("qa".as_ref())
+    {
+        println!("cargo:rustc-cfg=qa_login");
+    }
     println!("cargo:rustc-check-cfg=cfg(demo_core)");
     if std::env::var_os("CARGO_FEATURE_DEV_TOOLS").is_some()
         || std::env::var_os("CARGO_FEATURE_REAL").is_none()

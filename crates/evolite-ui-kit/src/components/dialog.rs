@@ -581,7 +581,9 @@ fn middle(
         let alone = ui.min_rect().bottom() - top;
         let mut summary_height = None;
         if one {
-            ui.add_space(GAP);
+            if alone > 0.0 {
+                ui.add_space(GAP);
+            }
             if summary {
                 let top = ui.cursor().top();
                 close |= body(ui, a, Part::Summary);

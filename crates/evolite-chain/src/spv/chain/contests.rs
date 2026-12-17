@@ -14,6 +14,38 @@ use evolite_local::name_requests::{Contender, ContestSnapshot, Winner};
 
 use super::Chain;
 
+/// Keep complete contests independently; a missing tally in a full query is an incomplete read.
+fn append_complete_contest(
+    contests: &mut Vec<evolite_api::voting::Contest>,
+    normalized: String,
+    candidates: impl Iterator<Item = (String, Option<String>, Option<u32>)>,
+    locked: Option<u32>,
+    abstained: Option<u32>,
+) -> bool {
+    let (Some(locked), Some(abstained)) = (locked, abstained) else {
+        return false;
+    };
+    let contenders: Option<Vec<_>> = candidates
+        .map(|(identity, label, tally)| {
+            Some(evolite_api::voting::Contender {
+                identity,
+                label: label?,
+                votes: tally?,
+            })
+        })
+        .collect();
+    let Some(contenders) = contenders else {
+        return false;
+    };
+    contests.push(evolite_api::voting::Contest {
+        normalized,
+        contenders,
+        locked,
+        abstained,
+    });
+    true
+}
+
 impl Chain {
     /// Read all listed contests with proved documents. A failed contest leaves its peers visible.
     pub async fn voting_contests(
@@ -47,29 +79,24 @@ impl Chain {
                 partial = true;
                 continue;
             };
-            let contenders: Option<Vec<_>> = state
-                .contenders
-                .iter()
-                .map(|(id, summary)| {
-                    let doc = documents.get(id)?.document().as_ref()?;
-                    let label = doc.properties().get("label")?.as_text()?.to_owned();
-                    Some(evolite_api::voting::Contender {
-                        identity: id.to_string(Encoding::Base58),
-                        label,
-                        votes: summary.vote_tally().unwrap_or(0),
-                    })
-                })
-                .collect();
-            let Some(contenders) = contenders else {
-                partial = true;
-                continue;
-            };
-            contests.push(evolite_api::voting::Contest {
-                normalized,
-                contenders,
-                locked: state.lock_vote_tally.unwrap_or(0),
-                abstained: state.abstain_vote_tally.unwrap_or(0),
+            let candidates = state.contenders.iter().map(|(id, summary)| {
+                let label = documents
+                    .get(id)
+                    .and_then(|entry| entry.document().as_ref())
+                    .and_then(|doc| doc.properties().get("label"))
+                    .and_then(|label| label.as_text())
+                    .map(str::to_owned);
+                (id.to_string(Encoding::Base58), label, summary.vote_tally())
             });
+            if !append_complete_contest(
+                &mut contests,
+                normalized,
+                candidates,
+                state.lock_vote_tally,
+                state.abstain_vote_tally,
+            ) {
+                partial = true;
+            }
         }
         Ok((contests, partial))
     }
@@ -409,6 +436,37 @@ impl Chain {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incomplete_voting_tallies_skip_only_the_affected_contest() {
+        let mut contests = Vec::new();
+        for (index, (choice, lock, abstain)) in [
+            (Some(0), Some(0), Some(0)),
+            (None, Some(0), Some(0)),
+            (Some(0), None, Some(0)),
+            (Some(0), Some(0), None),
+            (Some(2), Some(3), Some(4)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let candidates =
+                std::iter::once(("owner".to_owned(), Some("Alice".to_owned()), choice));
+            let complete = append_complete_contest(
+                &mut contests,
+                index.to_string(),
+                candidates,
+                lock,
+                abstain,
+            );
+            assert_eq!(complete, index == 0 || index == 4);
+        }
+        assert_eq!(contests.len(), 2);
+        let counts =
+            |c: &evolite_api::voting::Contest| (c.contenders[0].votes, c.locked, c.abstained);
+        assert_eq!(counts(&contests[0]), (0, 0, 0));
+        assert_eq!(counts(&contests[1]), (2, 3, 4));
+    }
 
     #[test]
     fn contender_link_uses_latest_time_then_smallest_id() {

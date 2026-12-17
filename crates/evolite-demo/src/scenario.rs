@@ -6,6 +6,8 @@ pub mod mixing;
 pub enum State {
     CollateralCoins,
     Masternodes { statuses: bool },
+    MasternodeRewards,
+    MasternodeRewardsMissingKey,
     UnknownProfileFee,
     MixingDay(bool),
     EarlierAddresses,
@@ -84,6 +86,7 @@ impl Scenario {
         })
     }
 
+    #[allow(clippy::too_many_lines, reason = "one match over named states")]
     pub fn apply(self, snapshot: &mut Snapshot, now: i64) {
         let now = self.frozen_now.unwrap_or(now);
         if let Some(stall) = self.stall {
@@ -99,6 +102,32 @@ impl Scenario {
                 State::Masternodes { statuses } => {
                     if let Some(wallet) = snapshot.wallet.as_mut() {
                         wallet.masternodes = demo_masternodes(statuses, now);
+                    }
+                }
+                State::MasternodeRewards => {
+                    if let Some(wallet) = snapshot.wallet.as_mut() {
+                        wallet.masternodes = demo_masternodes(false, now);
+                        if let Some(evonode) = wallet
+                            .masternodes
+                            .iter_mut()
+                            .find(|node| node.kind == evolite_api::MasternodeKind::Evonode)
+                        {
+                            evonode.payout = Some(REWARD_PAYOUT.into());
+                        }
+                        wallet.core_address = REWARD_RECIPIENT.into();
+                    }
+                }
+                State::MasternodeRewardsMissingKey => {
+                    if let Some(wallet) = snapshot.wallet.as_mut() {
+                        wallet.masternodes = demo_masternodes(false, now);
+                        if let Some(evonode) = wallet
+                            .masternodes
+                            .iter_mut()
+                            .find(|node| node.kind == evolite_api::MasternodeKind::Evonode)
+                        {
+                            evonode.payout = Some(REWARD_PAYOUT.into());
+                        }
+                        wallet.core_address = REWARD_RECIPIENT.into();
                     }
                 }
                 State::UnknownProfileFee => unknown_profile_fee_state(snapshot),
@@ -1031,7 +1060,7 @@ const DEMO_COLLATERAL: &str = "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c
 /// no registration of the wallet names — it only looks like a collateral.
 pub(super) fn collateral_coins(t: evolite_api::Timestamp) -> [evolite_api::Coin; 2] {
     let day = 24 * 60 * 60;
-    let coin = |outpoint: &str, address: &str, ago| evolite_api::Coin {
+    let coin = |outpoint: &str, address: &str, ago, collateral| evolite_api::Coin {
         outpoint: outpoint.into(),
         value: 100_000_000_000,
         address: address.into(),
@@ -1039,22 +1068,28 @@ pub(super) fn collateral_coins(t: evolite_api::Timestamp) -> [evolite_api::Coin;
         state: evolite_api::CoinState::Final,
         at: Some(t - ago),
         mixing: None,
+        collateral: Some(collateral),
     };
     [
         coin(
             DEMO_COLLATERAL,
             "yMnK4rT8vQ2wX6pB9cJ3hL7sD5fG1aZ8eM",
             400 * day,
+            evolite_api::CollateralMark::Known,
         ),
         coin(
             "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1:0",
             "yLk7Pq2Ws5Ed8Rf1Tg4Yh6Uj9Ik3Ol0Zax",
             30 * day,
+            evolite_api::CollateralMark::Likely,
         ),
     ]
 }
 
 /// The demo's masternode, an active one, whose collateral is [`DEMO_COLLATERAL`].
+pub(super) const REWARD_PAYOUT: &str = "yLQmwB9hninHD8Ceh2UAqLFWCzirppNLik";
+const REWARD_RECIPIENT: &str = "yLKU4EJxjbv8peagVRM3UykZDJoaUUrXSn";
+
 fn demo_masternode(t: evolite_api::Timestamp) -> evolite_api::Masternode {
     evolite_api::Masternode {
         pro_tx: "5b3e".repeat(16),
@@ -1105,6 +1140,7 @@ fn demo_masternodes(statuses: bool, t: evolite_api::Timestamp) -> Vec<evolite_ap
     vec![
         evolite_api::Masternode {
             last_reward: Some((t - 3 * 60 * 60, 44_310_000)),
+            voting_key: Some([0x33; 20]),
             ..node(7, Regular, Active)
         },
         evolite_api::Masternode {
@@ -1119,6 +1155,23 @@ fn demo_masternodes(statuses: bool, t: evolite_api::Timestamp) -> Vec<evolite_ap
             ..node(22, Regular, Active)
         },
     ]
+}
+
+/// Public BLS12-381 generator used by the regular node in the management demo.
+/// Other demo rows have no operator key in the wallet.
+pub(crate) fn demo_operator(node: &evolite_api::Masternode) -> Option<[u8; 48]> {
+    const PUBLIC: [u8; 48] = [
+        0x97, 0xf1, 0xd3, 0xa7, 0x31, 0x97, 0xd7, 0x94, 0x26, 0x95, 0x63, 0x8c, 0x4f, 0xa9, 0xac,
+        0x0f, 0xc3, 0x68, 0x8c, 0x4f, 0x97, 0x74, 0xb9, 0x05, 0xa1, 0x4e, 0x3a, 0x3f, 0x17, 0x1b,
+        0xac, 0x58, 0x6c, 0x55, 0xe8, 0x3f, 0xf9, 0x7a, 0x1a, 0xef, 0xfb, 0x3a, 0xf0, 0x0a, 0xdb,
+        0x22, 0xc6, 0xbb,
+    ];
+    (node.pro_tx == "07".repeat(32)
+        && node.kind == evolite_api::MasternodeKind::Regular
+        && node.status == evolite_api::MasternodeStatus::Active
+        && !node.voting_only
+        && node.share.is_none())
+    .then_some(PUBLIC)
 }
 
 /// The wallet with the collateral coins: in its Core balance, its masternode listed.

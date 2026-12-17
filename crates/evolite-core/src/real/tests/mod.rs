@@ -323,6 +323,12 @@ fn every_spend() -> Vec<Spend> {
         },
         // An IdentityUpdate the identity pays for, so behind the password.
         Spend::DisconnectApp { id: "app".into() },
+        Spend::WithdrawRewards {
+            review: None,
+            pro_tx: "node".into(),
+            to: "recipient".into(),
+            amount: 10_000,
+        },
         // From the pool, and a refused one's money back into it.
         Spend::CreateIdentityFromPool {
             name: None,

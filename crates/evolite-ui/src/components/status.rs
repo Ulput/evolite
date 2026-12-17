@@ -182,6 +182,19 @@ pub fn status_words(proof: Proof, core: bool) -> String {
     }
 }
 
+/// The chip of an operation whose own state is what it says (a withdrawal not paid out yet):
+/// the same pill as a proof's chip, its words instead of the proof's.
+pub fn activity_state_chip(
+    ui: &mut Ui,
+    a: &mut Assets,
+    state: crate::text::ActivityChip,
+) -> Response {
+    let resp = chip(ui, a, state.icon, state.label, state.verified);
+    let label = crate::i18n::own(&crate::i18n::spoken(state.label));
+    named(&resp, egui::WidgetType::Label, true, &label);
+    resp
+}
+
 /// [`status_chip`] that can say it is only the Core transaction's.
 pub fn status_chip_of(ui: &mut Ui, a: &mut Assets, proof: Proof, core: bool) -> Response {
     let (icon, _) = crate::text::proof(proof);
@@ -193,7 +206,10 @@ pub fn status_chip_of(ui: &mut Ui, a: &mut Assets, proof: Proof, core: bool) -> 
         a,
         icon,
         label,
-        !matches!(proof, Proof::Mempool | Proof::Sending | Proof::Unconfirmed),
+        !matches!(
+            proof,
+            Proof::Mempool | Proof::Sending | Proof::Unconfirmed | Proof::NotChecked
+        ),
     );
     let both = format!(
         "{} · {}",

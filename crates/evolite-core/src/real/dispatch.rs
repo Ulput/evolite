@@ -34,6 +34,19 @@ impl Real {
     )]
     async fn spend(&mut self, op: Spend) -> (Option<Event>, bool) {
         let event = match op {
+            Spend::WithdrawRewards {
+                pro_tx,
+                amount,
+                to,
+                review,
+            } => match self.withdraw_rewards(pro_tx, amount, to, review) {
+                Ok(()) => return (None, false),
+                Err(error) => Event::RewardWithdrawalResult {
+                    document_id: None,
+                    result: Err(error),
+                    ask: self.spend_ask,
+                },
+            },
             Spend::Send {
                 id,
                 from,
@@ -468,6 +481,14 @@ impl Real {
         password: Option<Password>,
         large_confirmed: bool,
     ) -> (Option<Event>, bool) {
+        if !op.enabled_on(crate::network::current()) {
+            return (
+                Some(op.refused(CoreError::NotAvailable(
+                    tr!("Reward withdrawals are unavailable on this network.").into(),
+                ))),
+                false,
+            );
+        }
         // On mainnet, more than the threshold without the tick is
         // refused first — no password looked at, nothing counted, nothing locked.
         if !large_confirmed && self.large_unconfirmed(&op).await {
@@ -670,6 +691,14 @@ impl Real {
                 });
                 return (None, false);
             }
+            Command::ReadMasternodeUpdate { ask, pro_tx } => {
+                let result = self.read_masternode_update(&pro_tx).await;
+                Event::MasternodeUpdateRead {
+                    ask,
+                    pro_tx,
+                    result,
+                }
+            }
             Command::ReadNodeVotes { ask, nodes } => {
                 self.read_node_votes(ask, nodes);
                 return (None, false);
@@ -738,6 +767,15 @@ impl Real {
                         ask: None,
                     },
                 }
+            }
+            Command::ReadMasternodeRewards {
+                cancelled,
+                ask,
+                pro_tx,
+                retry_failed_scan,
+            } => {
+                self.read_masternode_rewards(ask, pro_tx, retry_failed_scan, cancelled);
+                return (None, false);
             }
             Command::ListRegistrationCollateral { ask, kind } => Event::RegistrationCollateral {
                 ask,
@@ -1088,7 +1126,7 @@ impl Real {
                 return (None, false);
             }
             Command::ReadTokenPrices => {
-                ops::tokens::make_due(&self.tokens.facts_handle());
+                ops::tokens::make_due(&self.tokens.facts_handle(), &self.tokens.reading_handle());
                 return (None, true);
             }
         };

@@ -1,5 +1,54 @@
 use super::*;
 
+#[tokio::test]
+async fn unavailable_mainnet_rewards_are_refused_before_a_password_attempt() {
+    const CHILD: &str = "EVOLITE_TEST_REWARD_NETWORK_GATE";
+    if std::env::var_os(CHILD).is_none() {
+        let name = concat!(
+            module_path!(),
+            "::unavailable_mainnet_rewards_are_refused_before_a_password_attempt"
+        );
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name.split_once("::").unwrap().1])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}"
+        );
+        return;
+    }
+    // Network selection lasts for the process. This branch runs alone in the test binary.
+    assert!(evolite_common::network::choose(
+        evolite_api::Network::Mainnet
+    ));
+    let dir = fresh_dir("reward-network-gate");
+    let id = "aaaa0001";
+    seal_wallet(&dir, id);
+    let mut core = core_at(&dir, id);
+    let before = entry(&mut core, id).wrong_tries;
+    let (result, _) = core
+        .handle(Command::Spend {
+            op: Spend::WithdrawRewards {
+                review: None,
+                pro_tx: "node".into(),
+                to: "recipient".into(),
+                amount: 100_000_000,
+            },
+            password: Some(pw("wrong")),
+            ask: 73,
+            large_confirmed: true,
+        })
+        .await;
+    assert!(
+        matches!(result,Some(Event::RewardWithdrawalResult {ask:Some(73),result:Err(CoreError::NotAvailable(ref reason)),..})
+        if reason == "Reward withdrawals are unavailable on this network.")
+    );
+    assert_eq!(entry(&mut core, id).wrong_tries, before);
+}
+
 #[test]
 fn a_resync_clears_the_chain_and_the_store_and_keeps_the_rest() {
     let dir = std::env::temp_dir().join(format!("evolite-resync-{}", std::process::id()));

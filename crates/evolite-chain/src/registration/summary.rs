@@ -32,6 +32,7 @@ pub(crate) struct RegistryFields {
     has_extended_net_info: bool,
     operator_public_key: [u8; 48],
     operator_scheme: Option<BlsScheme>,
+    voting_key_id: [u8; 20],
     platform_node_id: Option<[u8; 20]>,
 }
 
@@ -42,6 +43,7 @@ impl From<MasternodeListSummary> for RegistryFields {
             has_extended_net_info: node.has_extended_net_info,
             operator_public_key: node.operator_public_key,
             operator_scheme: None,
+            voting_key_id: node.voting_key_id,
             platform_node_id: node.platform_node_id,
         }
     }
@@ -99,6 +101,7 @@ pub enum RegistrationSummaryError {
     Lookup(CollateralLookupError),
     Fields(RegistrationError),
     OwnerInUse,
+    VotingKeyInUse,
     OperatorInUse,
     /// A listed key matches under a possible encoding; the SML adapter omits its version.
     OperatorEncodingConflict,
@@ -171,6 +174,7 @@ impl RegistrationCandidates {
                 } else {
                     BlsScheme::Modern
                 }),
+                voting_key_id: payload.voting_key_hash.to_byte_array(),
                 platform_node_id: payload.platform_node_id.map(|id| id.to_byte_array()),
             });
         }
@@ -200,6 +204,7 @@ impl RegistrationCandidates {
         if self.owners.contains(&keys.owner) {
             return Err(RegistrationSummaryError::OwnerInUse);
         }
+        let voting_key_id = keys.voting.to_byte_array();
         let platform_id = keys.platform_node_id().map(|id| id.to_byte_array());
         let basic = keys.operator.to_bytes();
         let legacy = BLSPublicKey::from(
@@ -224,6 +229,9 @@ impl RegistrationCandidates {
                     return Err(RegistrationSummaryError::OperatorEncodingConflict);
                 }
                 _ => {}
+            }
+            if node.voting_key_id == voting_key_id {
+                return Err(RegistrationSummaryError::VotingKeyInUse);
             }
             if node.service_address.is_some_and(|addr| {
                 addr.port() == input.service.port()

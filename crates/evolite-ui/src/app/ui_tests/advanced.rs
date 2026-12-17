@@ -54,19 +54,26 @@ fn a_locked_wallet_is_told_nothing_and_the_unlock_tells_it() {
     let (_turn, mut kit) = demo_app("advanced", "en");
     kit.state_mut().settings.set("advanced", true);
     wait_for(&mut kit, "the core told", |kit| core_has(kit, true));
-    // The lock turns it off in the core.
-    kit.state_mut()
-        .core
-        .send(evolite_api::Command::AdvancedFeatures { on: false });
+    // Let the start-up's answers come before the drawn lock: a snapshot arriving late would
+    // put the open wallet's values back.
+    settle(&mut kit);
+    // The demo's lock drops the open wallet and needs its password to open it again; the
+    // locked snapshot is drawn instead: locked, the switch not allowed, and off in the core.
     let locked = |app: &mut App| {
         if let Some(s) = app.snapshot.as_mut() {
             s.vault = evolite_api::VaultState::Locked;
             s.advanced_allowed = false;
+            s.advanced_features = false;
         }
     };
+    show_edited(&mut kit, 1, "the locked snapshot", locked, |kit| {
+        core_has(kit, false)
+    });
+    // Frames from the locked snapshot alone: nothing may send «on» to the core (its answer
+    // would put the open wallet's snapshot and the switch on back).
     let started = Instant::now();
     while started.elapsed() < Duration::from_millis(1500) {
-        draw_edited(&mut kit, 1, locked);
+        kit.step();
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(core_has(&kit, false), "nothing said while locked");

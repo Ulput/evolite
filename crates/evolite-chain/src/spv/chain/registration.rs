@@ -51,7 +51,7 @@ fn discard_claimed<T>(
     (candidates.is_empty() || missing.is_empty()).then_some(())
 }
 
-fn registration_claim(
+pub(super) fn registration_claim(
     tx: &key_wallet::dashcore::Transaction,
 ) -> Result<Option<([u8; 32], key_wallet::dashcore::OutPoint)>, CollateralLookupError> {
     use key_wallet::dashcore::consensus::Encodable;

@@ -348,7 +348,10 @@ mod tests {
         assert!((MIN_SIDE..START_SIDE).contains(&copy.width));
         assert_eq!(copy.width, copy.height);
         let decoded = image::load_from_memory_with_format(&copy.bytes, ImageFormat::Jpeg).unwrap();
-        assert_eq!((decoded.width(), decoded.height()), (copy.width, copy.height));
+        assert_eq!(
+            (decoded.width(), decoded.height()),
+            (copy.width, copy.height)
+        );
     }
 
     /// 16 × 16 blocks retain detail even at the smallest size the search tries.
@@ -375,7 +378,10 @@ mod tests {
         let error = answer.err();
         eprintln!("Noise search returned {error:?} after {elapsed:?}");
         assert!(
-            matches!(error, Some(RenderError::Limit("does not fit" | OUT_OF_TIME))),
+            matches!(
+                error,
+                Some(RenderError::Limit("does not fit" | OUT_OF_TIME))
+            ),
             "{error:?}"
         );
         assert!(elapsed < DEADLINE + Duration::from_secs(2), "{elapsed:?}");

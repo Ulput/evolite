@@ -312,6 +312,7 @@ impl App {
         self.preset_tokens_add(dev);
         self.preset_network(dev);
         self.preset_identity_keys(dev);
+        self.preset_masternodes(dev);
         self.preset_collection(dev);
         let report = dev.opens(Open::Report) || dev.opens(Open::ReportLetter);
         self.preset_settings_section(dev, report);
@@ -1100,11 +1101,7 @@ impl App {
                     }
                     plan
                 },
-                from: if dev.opens(Open::ShieldCore) {
-                    2
-                } else {
-                    0
-                },
+                from: if dev.opens(Open::ShieldCore) { 2 } else { 0 },
                 // An example amount only in `--screen shield-core`: the dialog opens empty.
                 amount: if dev.opens(Open::ShieldCore) && !real_shot {
                     crate::format::input_text(50_000_000)
@@ -1324,6 +1321,55 @@ impl App {
                 .is_some_and(|c| c.in_simple())
         {
             self.settings.set("advanced", true);
+        }
+    }
+
+    /// `apply_presets`: the masternodes' registration, node actions/updates and reward
+    /// withdrawals.
+    fn preset_masternodes(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
+        for name in [
+            "masternode-register",
+            "masternode-register-evonode",
+            "masternode-register-method",
+            "masternode-register-evonode-method",
+            "masternode-register-existing",
+            "masternode-register-no-collateral",
+            "masternode-register-transfer",
+            "masternode-register-internal",
+            "masternode-register-selected",
+        ] {
+            if preset(name)
+                && let Some(command) = self.masternode_registration.preset(name)
+            {
+                self.core.send(command);
+            }
+        }
+        for name in [
+            "masternode-actions",
+            "masternode-update",
+            "masternode-update-keys",
+            "masternode-update-payout",
+            "masternode-update-explain",
+            "masternode-update-unverified",
+        ] {
+            if preset(name) {
+                self.masternode_updates.preset(name);
+            }
+        }
+        for name in [
+            "masternode-rewards-withdraw",
+            "masternode-rewards-confirm",
+            "masternode-rewards-checking",
+            "masternode-rewards-queued",
+            "masternode-rewards-retrying",
+            "masternode-rewards-paid",
+            "masternode-rewards-failed",
+            "masternode-rewards-missing-key",
+        ] {
+            if preset(name) {
+                self.masternode_rewards.preset(name);
+            }
         }
     }
 

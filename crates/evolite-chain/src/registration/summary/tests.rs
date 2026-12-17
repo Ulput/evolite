@@ -217,6 +217,51 @@ fn registration_summary_rejects_pending_service_platform_and_operator_from_histo
 }
 
 #[test]
+fn registration_summary_rejects_a_voting_key_used_by_a_listed_or_pending_node() {
+    let (mut c, input, keys) = fixture(MasternodeKind::Regular);
+    c.nodes.push(
+        MasternodeListSummary {
+            voting_key_id: keys.voting.to_byte_array(),
+            ..node()
+        }
+        .into(),
+    );
+    assert_eq!(
+        c.review(input, keys).unwrap_err(),
+        RegistrationSummaryError::VotingKeyInUse
+    );
+
+    let (mut c, input, keys) = fixture(MasternodeKind::Regular);
+    let mut reg = mined_registration();
+    reg.voting_key_hash = keys.voting;
+    c.record_registration(&reg, true);
+    assert_eq!(
+        c.review(input, keys).unwrap_err(),
+        RegistrationSummaryError::VotingKeyInUse
+    );
+}
+
+#[test]
+fn registration_summary_accepts_a_distinct_voting_key() {
+    let (mut c, input, keys) = fixture(MasternodeKind::Regular);
+    c.nodes.push(
+        MasternodeListSummary {
+            voting_key_id: [0x42; 20],
+            ..node()
+        }
+        .into(),
+    );
+    assert!(c.review(input.clone(), keys.clone()).is_ok());
+
+    let (mut c, input, keys) = fixture(MasternodeKind::Evonode);
+    let mut reg = mined_registration();
+    reg.voting_key_hash = PubkeyHash::from_byte_array([0x42; 20]);
+    reg.platform_node_id = None;
+    c.record_registration(&reg, true);
+    assert!(c.review(input, keys).is_ok());
+}
+
+#[test]
 fn registration_summary_detects_a_basic_operator_key_in_a_legacy_list_entry() {
     let (mut c, input, keys) = fixture(MasternodeKind::Regular);
     let legacy = BLSPublicKey::from(

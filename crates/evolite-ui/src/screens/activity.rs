@@ -891,14 +891,16 @@ fn operation_row(ui: &mut Ui, a: &mut Assets, cx: &Ctx, act: &Activity, day: &mu
     let wallet = cx.wallet();
     day_heading(ui, &p, act.at, cx.now, day);
     let mut detail = text::row_detail(act, cx.now);
+    let state = text::activity_chip(act);
     // How a withdrawal or a request to us stands, and which identity of ours it
-    // came to.
-    for part in [
-        text::activity_for(act),
-        text::activity_status(act).map(str::to_owned),
-    ]
-    .into_iter()
-    .flatten()
+    // came to. A withdrawal whose chip says its own state is not said twice.
+    let status = match state {
+        None => text::activity_status(act),
+        Some(_) => None,
+    };
+    for part in [text::activity_for(act), status.map(str::to_owned)]
+        .into_iter()
+        .flatten()
     {
         detail.push_str(" · ");
         // In reading order: the row turns the whole line to visual order once.
@@ -916,6 +918,7 @@ fn operation_row(ui: &mut Ui, a: &mut Assets, cx: &Ctx, act: &Activity, day: &mu
             alert: text::activity_alert(act),
             quiet: text::credits_quiet(act),
             core_chip: text::core_chip(act),
+            state,
             neutral: matches!(act.kind, evolite_api::ActivityKind::TokenBalance { .. })
                 .then_some(tr!("from network data")),
             note: act.note.as_deref(),

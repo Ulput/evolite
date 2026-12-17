@@ -16,6 +16,9 @@ pub const LARGE_SPEND_DEFAULT: Duffs = 100_000_000;
 /// Exhaustive, no `_`: a new kind of spend does not build until it is placed here.
 pub fn outgoing(op: &Spend, fees: &Fees) -> Option<Duffs> {
     match op {
+        Spend::WithdrawRewards { amount, .. } => {
+            Some(amount.saturating_add(fees.credit_withdrawal))
+        }
         // With what the fee takes at its rate («Custom» up to 1 000 000 duffs per kB
         // makes a big payment's fee count; the architect's 11-14 AC: «amount and fee»).
         Spend::Send {
@@ -166,7 +169,7 @@ mod tests {
             pool_identity_create: 0,
             pool_identity_create_floor: 0,
             pool_identity_exits: Vec::new(),
-            credit_withdrawal: 0,
+            credit_withdrawal: 400_000,
             credit_withdrawal_reserve: 0,
         };
         fees.identity_create = 1_000_000;
@@ -181,6 +184,14 @@ mod tests {
     )]
     fn every_spend_says_what_it_takes_in_dash() {
         let f = fees();
+        let reward = Spend::WithdrawRewards {
+            review: None,
+            pro_tx: "node".into(),
+            amount: 100_000_000,
+            to: "recipient".into(),
+        };
+        assert!(asks_tick(&reward, &f, Some(100_000_000)));
+        assert!(!asks_tick(&reward, &f, Some(100_400_000)));
         let send = Spend::Send {
             id: 1,
             from: Source::Core,
@@ -193,6 +204,15 @@ mod tests {
             fee_shown: None,
         };
         let cases: Vec<(Spend, Option<Duffs>)> = vec![
+            (
+                Spend::WithdrawRewards {
+                    review: None,
+                    pro_tx: "node".into(),
+                    amount: 100_000_000,
+                    to: "recipient".into(),
+                },
+                Some(100_000_000 + f.credit_withdrawal),
+            ),
             (
                 send.clone(),
                 Some(150_000_000 + f.core_payment_for(150_000_000)),

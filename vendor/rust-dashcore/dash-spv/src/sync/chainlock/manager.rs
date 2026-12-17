@@ -135,8 +135,7 @@ impl<H: BlockHeaderStorage, M: MetadataStorage> ChainLockManager<H, M> {
             return None;
         }
         if validated {
-            self.progress.add_valid(1);
-            self.progress.update_best_validated_height(pending.block_height);
+            self.progress.record_verified(pending.block_height, pending.block_hash);
             self.best_chainlock = Some(pending.clone());
             self.save_best_chainlock().await;
             return Some(pending);
@@ -229,8 +228,7 @@ impl<H: BlockHeaderStorage, M: MetadataStorage> ChainLockManager<H, M> {
         let accepted = validated && header == HeaderMatch::Matches;
 
         if accepted {
-            self.progress.add_valid(1);
-            self.progress.update_best_validated_height(height);
+            self.progress.record_verified(height, chainlock.block_hash);
 
             // Update best ChainLock and persist to storage
             self.best_chainlock = Some(chainlock.clone());
@@ -606,6 +604,8 @@ mod tests {
         assert!(manager.best_chainlock.as_ref().is_none());
         assert!(manager.pending_validation.is_some());
 
+        assert_eq!(manager.progress.live_chainlock(), None);
+
         if forged {
             // Signed by no quorum, above the newest masternode list.
             let forged = create_test_chainlock(chain_lock.block_height + 10_000);
@@ -635,11 +635,30 @@ mod tests {
                 }]
             ));
             assert_eq!(manager.best_chainlock.as_ref(), Some(&chain_lock));
+            assert_eq!(
+                manager.progress.live_chainlock(),
+                Some((chain_lock.block_height, chain_lock.block_hash))
+            );
         } else {
             assert!(events.is_empty());
+            assert_eq!(manager.progress.live_chainlock(), None);
             assert!(manager.best_chainlock.as_ref().is_none());
             assert_eq!(manager.progress.invalid(), 1);
         }
+    }
+
+    #[tokio::test]
+    async fn validated_chainlock_exposes_exact_live_anchor() {
+        let storage = DiskStorageManager::with_temp_dir().await.unwrap();
+        let mut engine = TestEngine::mainnet_fixture();
+        let [lock, _] = ChainLock::mainnet_fixture_pair();
+        engine.feed_block_height(lock.block_height, lock.block_hash);
+        let headers = engine.headers();
+        let engine = Arc::new(RwLock::new(engine));
+        let mut manager = ChainLockManager::new(headers, storage.metadata(), engine).await;
+        let _ = manager.on_masternode_ready().await;
+        manager.process_chainlock(&lock).await.unwrap();
+        assert_eq!(manager.progress.live_chainlock(), Some((lock.block_height, lock.block_hash)));
     }
 
     #[tokio::test]
@@ -710,6 +729,7 @@ mod tests {
         {
             let manager = create_test_manager_with_storage(&storage).await;
 
+            assert_eq!(manager.progress.live_chainlock(), None);
             let restored = manager.best_chainlock.as_ref().expect("chainlock should be restored");
             assert_eq!(restored.block_height, 42000);
             assert_eq!(restored.block_hash, chainlock.block_hash);
@@ -784,6 +804,7 @@ mod tests {
             let mut manager = create_test_manager_with_storage(&storage).await;
             manager.load_best_chainlock().await;
 
+            assert_eq!(manager.progress.live_chainlock(), None);
             let restored = manager.best_chainlock.as_ref().expect("chainlock should be restored");
             assert_eq!(restored.block_height, 200);
         }

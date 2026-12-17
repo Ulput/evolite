@@ -16,6 +16,9 @@ use platform_wallet::masternode::{
 };
 
 use super::Chain;
+mod rewards;
+pub(super) use rewards::PayoutCache;
+pub use rewards::{RewardWithdrawalError, RewardWithdrawalOutcome};
 
 /// A provider transaction, keyed by txid: `(height, position in its block, transaction)`.
 type ProviderTxs = BTreeMap<dashcore::Txid, (u32, u32, Transaction)>;
@@ -566,10 +569,10 @@ pub fn wallet_masternodes(
 
 /// The key hash of a P2PKH script.
 fn key_hash(script: &[u8]) -> Option<[u8; 20]> {
-    // OP_DUP OP_HASH160 <20> … OP_EQUALVERIFY OP_CHECKSIG
-    (script.len() == 25 && script[..3] == [0x76, 0xa9, 0x14])
-        .then(|| script[3..23].try_into().ok())
-        .flatten()
+    dashcore::Script::from_bytes(script)
+        .p2pkh_public_key_hash_bytes()?
+        .try_into()
+        .ok()
 }
 
 #[cfg(test)]
@@ -599,6 +602,33 @@ mod tests {
             is_evonode: false,
             has_extended_net_info: false,
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn masternode_withdrawal_owner_hint_is_verified_after_restore() {
+        use super::super::addresses::tests::{open_on, store_paths};
+        use dashcore::hashes::hash160;
+        use platform_wallet::wallet::ProviderKeyKind;
+
+        let paths = store_paths("masternode-owner-lookup", true);
+        let (chain, wallet, _) = open_on(&paths).await;
+        tokio::task::spawn_blocking(move || {
+            let owner = wallet
+                .derive_provider_key_at_index(ProviderKeyKind::Owner, 3, None, false)
+                .expect("restored wallet has a provider-owner account");
+            let hash = hash160::Hash::hash(&owner.public_key_bytes).to_byte_array();
+            let found = wallet
+                .masternode_withdrawal_keys(Some(&hash), None, Some(2))
+                .unwrap();
+            assert_eq!(found.owner_key.map(|(index, _)| index), Some(3));
+            let foreign = wallet
+                .masternode_withdrawal_keys(Some(&[0x55; 20]), None, Some(3))
+                .unwrap();
+            assert!(!foreign.can_withdraw());
+        })
+        .await
+        .unwrap();
+        chain.stop().await;
     }
 
     fn txs_of(tx: &Transaction) -> ProviderTxs {
@@ -728,7 +758,7 @@ mod tests {
     }
 
     /// The registration `tx` with `change` made to its payload: another transaction, another node.
-    fn registration(
+    pub(super) fn registration(
         change: impl FnOnce(
             &mut dashcore::blockdata::transaction::special_transaction::provider_registration::ProviderRegistrationPayload,
         ),
@@ -1001,6 +1031,8 @@ mod tests {
         script.extend([5u8; 20]);
         script.extend([0x88, 0xac]);
         assert_eq!(key_hash(&script), Some([5; 20]));
+        script[24] = 0x51;
+        assert_eq!(key_hash(&script), None);
         assert_eq!(key_hash(&[0xa9, 0x14]), None);
     }
 
@@ -1024,7 +1056,7 @@ mod tests {
 
     /// The devnet ProRegTx made a shared one: three shares of 250, 250 and 500 DASH, an early
     /// period of 1000 blocks; share 1's reward goes to `reward`, its refund to `refund`.
-    fn shared(reward: dashcore::ScriptBuf, refund: dashcore::ScriptBuf) -> Transaction {
+    pub(super) fn shared(reward: dashcore::ScriptBuf, refund: dashcore::ScriptBuf) -> Transaction {
         use dashcore::blockdata::transaction::special_transaction::provider_registration::{
             CollateralShare, SharedCollateral,
         };

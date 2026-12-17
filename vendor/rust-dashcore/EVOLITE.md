@@ -7,6 +7,8 @@ Platform 5.1 (`v5.1.0`, 3dce832) pins rust-dashcore at tag **v0.46.1** (3905d948
 
 Every other rust-dashcore crate (dashcore, key-wallet, hashes, …) comes from the tag (this workspace's `[workspace.dependencies]`). The copies are 3905d948's files with evolite's patches on top; each patch below says why, its tests and mutants, and when to remove it.
 
+Two manifest-only edits keep `cargo deny --all-features --locked check` clean without weakening the checks. Both copies carry `publish = false` (evolite never publishes them; cargo-deny then accepts their upstream path and git dependencies as private-crate wildcards instead of warnings). `dash-spv/Cargo.toml` spells out `dashcore_hashes`, `dash-network-seeds`, `git-state` (same git/tag as the vendored workspace) and `key-wallet-manager` (`path = "../key-wallet-manager"`) because cargo-deny 0.22.2 reports `unresolved-workspace-dependency` bugs for those four inherited entries when the copy is read through the root `[patch]`. The resolved dependency graph is unchanged.
+
 ## Patches
 
 | No. | Patch | Crate | State |
@@ -151,6 +153,11 @@ All the state and limits of evolite's header-sync patches are in `dash-spv/src/s
 - **Tests** (`evolite-chain` `store::tests`, `evolite-core` `snapshot_tests`): the rescan's coin kept and there after a restart; a close before the write, the coin back after the restart; no coin when a stored record spends it or the record is not final; a failed write stays owed; a rescan settles only its own wallet's. **Mutants**, each red: the coins found by `Sent` again; let go before the store took them; the spent check off; the finality check off.
 - **On each platform-wallet upgrade** (architect, review of `d4738fb8`): `record_coins` reads every record at every store open and counts a spent coin as spent by its `core_utxos` row; check that the new storage still keeps those rows (a purge of spent rows would let a spent coin be written back).
 - **On each SDK upgrade** (architect, PV15 batch r1): `newer_protocol_tests` copies by hand the `Config` text of `into_exhausted_error` (private to rs-sdk); check it word for word against the new `rs-sdk/src/error.rs`.
+- **On each platform-wallet / SDK upgrade** (architect, FEAT-0066 r1): evolite signs payments of credits and from Platform addresses itself (`evolite-chain/src/platform/outcome.rs`, `spv/chain/addresses.rs::sign_address_payment`), copying what platform-wallet and rs-sdk do:
+  - check `credit_key` against `credit_signing_key` (`rs-platform-wallet/.../identity/network/signing_key.rs`, private);
+  - check what is done after the answer against `transfer.rs`, `withdrawal.rs` and `platform_addresses/*` (`refresh_identity`, `persist_confirmed_balance`, `reconcile_address_infos` at the proof's height);
+  - check the nonce steps against `rs-sdk/.../transition/address_inputs.rs` (`fetch_inputs_with_nonce`, `nonce_inc`);
+  - check which `generate_document_id` version Drive's withdrawal transformers use (`identity_credit_withdrawal` and `address_credit_withdrawal`, v0 in both now): `withdrawal_document_id` must make the same id.
 
 ## No. 22: the version of the newest checked coinbase (FEAT-0071, v24 gate)
 

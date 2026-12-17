@@ -2044,17 +2044,45 @@ async fn identity_verify_contract_read() {
     for field in ["normalizedLabel", "normalizedParentDomainName", "url"] {
         assert!(required.iter().any(|r| r == field), "{field} required");
     }
-    let props = kind.properties();
-    let url = props.get("url").expect("url");
-    println!("url: {url:#?}");
-    let text = format!("{url:?}");
-    assert!(text.contains("128"), "url at most 128: {text}");
-    assert!(text.contains("https?://"), "url pattern: {text}");
+    let properties = schema.get_value("properties").expect("schema properties");
+    assert!(identity_link_url_schema_matches(
+        properties.get_value("url").expect("url schema")
+    ));
+    assert!(kind.documents_mutable());
+    for name in ["$createdAt", "$updatedAt"] {
+        assert!(!required.iter().any(|field| field == name));
+        assert!(
+            properties
+                .get_optional_value(name)
+                .expect("properties map")
+                .is_none()
+        );
+    }
     println!(
         "documents mutable: {}, can be deleted: {}",
         kind.documents_mutable(),
         kind.documents_can_be_deleted()
     );
+}
+
+fn identity_link_url_schema_matches(url: &dpp::platform_value::Value) -> bool {
+    matches!(url.get_str("type"), Ok("string"))
+        && matches!(url.get_integer::<u64>("maxLength"), Ok(128))
+        && matches!(url.get_str("pattern"), Ok("^https?://.*"))
+}
+
+#[test]
+fn identity_link_schema_checks_the_actual_constraints() {
+    use dpp::platform_value::platform_value;
+    let valid = platform_value!({"type": "string", "maxLength": 128, "pattern": "^https?://.*"});
+    assert!(identity_link_url_schema_matches(&valid));
+    for invalid in [
+        platform_value!({"type": "string", "maxLength": 128, "description": "^https?://.*"}),
+        platform_value!({"type": "string", "maxLength": "128", "pattern": "^https?://.*"}),
+        platform_value!({"type": "integer", "maxLength": 128, "pattern": "^https?://.*"}),
+    ] {
+        assert!(!identity_link_url_schema_matches(&invalid));
+    }
 }
 
 /// SPV item 3, review: a coin frozen for a build is thawed however the build ends —
@@ -2783,10 +2811,7 @@ async fn reads() {
     }
     let sdk = chain.sdk().await.expect("the SDK");
     let id = |s: &str| Identifier::from_string(s, Encoding::Base58).expect("an id");
-    println!(
-        "protocol_version_number: {}",
-        sdk.protocol_version_number()
-    );
+    println!("protocol_version_number: {}", sdk.protocol_version_number());
     let group = "DrNB3VwKSv2zz1E7beNKFVMzyavhD2Nn1L6Lhz3K9ivR";
     match ContractGroupInfo::fetch(&sdk, id(group)).await {
         Ok(Some(info)) => println!("group {group}: owner {}", info.owner().owner_id()),
