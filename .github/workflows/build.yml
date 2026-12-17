@@ -11,6 +11,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
   PROTOC_VERSION: "32.0"
   TENDERDASH_VERSION: "v1.8.0"
