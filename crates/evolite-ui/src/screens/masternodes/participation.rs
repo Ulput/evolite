@@ -8,13 +8,13 @@
 
 use crate::components::{
     Assets, ButtonKind, FieldKind, button, button_enabled, button_row, card, danger_warning,
-    divider, field_label, full_id, info_notice, kv_row_fit, notice, page_header, para, text_field,
-    text_field_secret, word_chip,
+    divider, field_label, full_id, info_notice, kv_row_fit, kv_row_fit_in, notice,
+    notice_with_action, page_header, para, text_action, text_field, text_field_secret, word_chip,
 };
 use crate::context::Ctx;
 use crate::screens::send::core_address::{CoreAddress, check};
 use crate::secret::Secret;
-use crate::theme::{Palette, Weight, mono};
+use crate::theme::{Palette, Weight, mono, sans};
 use egui::{Margin, Ui};
 use evolite_api::{
     ForkState, Masternode, MasternodeKind, MasternodeShare, MasternodeStatus, Network,
@@ -47,15 +47,23 @@ enum Msg {
 fn msg_text(m: Msg) -> &'static str {
     match m {
         Msg::WrongPassword => tr!("Wrong password"),
-        Msg::Changed => tr!("The shared proposal has changed. Open the new copy again."),
-        Msg::FeeChanged => tr!("The shared proposal's fee has changed. Open the copy again."),
+        Msg::Changed => tr!("The shared proposal has changed. Open the new copy."),
+        Msg::FeeChanged => tr!("The shared proposal's fee has changed. Open the new copy."),
         Msg::CoinMissing => tr!("A contribution coin is not available in this wallet."),
         Msg::ProposalRead => {
             tr!("The proposal file could not be read. Check the file and choose it again.")
         }
-        Msg::FileSave => tr!("The file could not be saved."),
+        Msg::FileSave => {
+            tr!(
+                "The file could not be saved. Choose another folder or enter the password and try again."
+            )
+        }
         Msg::NotCover => tr!("The share amount does not cover the penalty and the fee."),
     }
+}
+
+fn is_blocking(msg: Msg) -> bool {
+    matches!(msg, Msg::Changed | Msg::FeeChanged | Msg::CoinMissing)
 }
 
 /// A waiting line: the spinner and its words, and one focusable reading stop so Tab never
@@ -92,6 +100,7 @@ enum ShareVariant {
     Normal,
     AfterEarly,
     ZeroPenalty,
+    NotCover,
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
@@ -132,6 +141,11 @@ pub struct Flow {
     reward_address: String,
     password: Secret<String>,
     error: Option<Msg>,
+    /// A blocking change stays set when a step goes back, until another file is loaded.
+    stale: Option<Msg>,
+    show_details: bool,
+    /// A preset that shows the bottom of a long scrolling review.
+    scroll_to_end: bool,
     focus_password: bool,
     destination: Option<String>,
     /// When set, a preview waiting/loading step advances after [`WAIT`].
@@ -169,9 +183,7 @@ impl Flow {
             | View::RewardSaved
             | View::StandbySaved => self.close(),
             View::Consent | View::Funding => {
-                self.view = View::Proposal;
-                self.error = None;
-                self.clear_password();
+                self.return_to_proposal();
             }
             View::RewardInput | View::StandbyReview => {
                 self.view = View::Tools;
@@ -214,11 +226,34 @@ impl Flow {
         };
     }
 
+    /// «Back» / Escape from a signing step: a blocking change stays marked until a new file.
+    fn return_to_proposal(&mut self) {
+        if self.stale.is_none()
+            && let Some(error) = self.error
+            && is_blocking(error)
+        {
+            self.stale = Some(error);
+        }
+        self.view = View::Proposal;
+        self.error = None;
+        self.show_details = false;
+        self.clear_password();
+    }
+
+    /// The blocking change shown on a proposal or a signing step, if any.
+    fn blocked(&self) -> Option<Msg> {
+        self.stale
+            .or_else(|| self.error.filter(|error| is_blocking(*error)))
+    }
+
     /// Starts the preview check of the demo session file.
     fn start_loading(&mut self) {
         self.view = View::ProposalLoading;
         self.review = None;
         self.error = None;
+        self.stale = None;
+        self.show_details = false;
+        self.scroll_to_end = false;
         self.destination = Some("shared-proposal.json".into());
         self.auto_started = Some(Instant::now());
         self.clear_password();
@@ -227,6 +262,7 @@ impl Flow {
     fn start_waiting(&mut self, view: View, name: &str) {
         self.view = view;
         self.error = None;
+        self.show_details = false;
         self.destination = Some(name.into());
         self.auto_started = Some(Instant::now());
         self.clear_password();
@@ -293,6 +329,9 @@ impl Flow {
                     | crate::presets::Open::SharedProposalEdited
                     | crate::presets::Open::SharedProposalZeroPenalty
                     | crate::presets::Open::SharedProposalError
+                    | crate::presets::Open::SharedProposalStale
+                    | crate::presets::Open::SharedProposalFeeStale
+                    | crate::presets::Open::SharedProposalFrozenHidden
                     | crate::presets::Open::SharedProposalConsentPassword
                     | crate::presets::Open::SharedProposalConsentWaiting
                     | crate::presets::Open::SharedProposalConsentSaved
@@ -303,9 +342,13 @@ impl Flow {
                     | crate::presets::Open::SharedProposalFundingWaiting
                     | crate::presets::Open::SharedProposalFundingSaved
                     | crate::presets::Open::SharedProposalFundingError
+                    | crate::presets::Open::SharedProposalFundingZeroPenalty
+                    | crate::presets::Open::SharedProposalFundingWrongPassword
                     | crate::presets::Open::SharedTools
                     | crate::presets::Open::SharedRewardInput
                     | crate::presets::Open::SharedRewardInvalid
+                    | crate::presets::Open::SharedRewardCurrent
+                    | crate::presets::Open::SharedRewardVoting
                     | crate::presets::Open::SharedRewardReview
                     | crate::presets::Open::SharedRewardPassword
                     | crate::presets::Open::SharedRewardWaiting
@@ -313,8 +356,11 @@ impl Flow {
                     | crate::presets::Open::SharedRewardWrongPassword
                     | crate::presets::Open::SharedRewardError
                     | crate::presets::Open::SharedStandbyReview
+                    | crate::presets::Open::SharedStandbyReviewHidden
+                    | crate::presets::Open::SharedStandbyReviewBottom
                     | crate::presets::Open::SharedStandbyAfterEarly
                     | crate::presets::Open::SharedStandbyZeroPenalty
+                    | crate::presets::Open::SharedStandbyNotCover
                     | crate::presets::Open::SharedStandbyPassword
                     | crate::presets::Open::SharedStandbyWaiting
                     | crate::presets::Open::SharedStandbySaved
@@ -356,9 +402,19 @@ impl Flow {
                 self.view = View::Proposal;
                 self.review = Some(review(SharedProposalStage::Draft));
             }
-            Open::SharedProposalFrozen => {
+            Open::SharedProposalFrozen | Open::SharedProposalFrozenHidden => {
                 self.view = View::Proposal;
                 self.review = Some(review(SharedProposalStage::Frozen));
+            }
+            Open::SharedProposalStale => {
+                self.view = View::Proposal;
+                self.review = Some(review(SharedProposalStage::Frozen));
+                self.stale = Some(Msg::Changed);
+            }
+            Open::SharedProposalFeeStale => {
+                self.view = View::Proposal;
+                self.review = Some(review(SharedProposalStage::Frozen));
+                self.stale = Some(Msg::FeeChanged);
             }
             Open::SharedProposalSigned => {
                 let mut r = review(SharedProposalStage::Signing);
@@ -451,6 +507,18 @@ impl Flow {
                 self.review = Some(review(SharedProposalStage::Combined));
                 self.error = Some(Msg::FeeChanged);
             }
+            Open::SharedProposalFundingZeroPenalty => {
+                let mut r = review(SharedProposalStage::Combined);
+                r.terms.early_penalty = 0;
+                self.view = View::Funding;
+                self.review = Some(r);
+            }
+            Open::SharedProposalFundingWrongPassword => {
+                self.view = View::Funding;
+                self.review = Some(review(SharedProposalStage::Combined));
+                self.error = Some(Msg::WrongPassword);
+                self.focus_password = true;
+            }
             Open::SharedTools => {
                 self.view = View::Tools;
                 self.review = Some(review(SharedProposalStage::Frozen));
@@ -462,6 +530,16 @@ impl Flow {
             Open::SharedRewardInvalid => {
                 self.view = View::RewardInput;
                 self.reward_address = "not-a-dash-address".into();
+                self.review = Some(review(SharedProposalStage::Frozen));
+            }
+            Open::SharedRewardCurrent => {
+                self.view = View::RewardInput;
+                self.reward_address = evolite_core::scenario::SHARED_REFUND_ADDRESS.into();
+                self.review = Some(review(SharedProposalStage::Frozen));
+            }
+            Open::SharedRewardVoting => {
+                self.view = View::RewardInput;
+                self.reward_address = evolite_core::scenario::SHARED_VOTING_ADDRESS.into();
                 self.review = Some(review(SharedProposalStage::Frozen));
             }
             Open::SharedRewardReview => {
@@ -492,15 +570,22 @@ impl Flow {
                 self.error = Some(Msg::WrongPassword);
                 self.review = Some(review(SharedProposalStage::Frozen));
                 self.focus_password = true;
+                self.scroll_to_end = true;
             }
             Open::SharedRewardError => {
                 self.view = View::RewardPassword;
                 self.reward_address = new_reward();
                 self.error = Some(Msg::FileSave);
                 self.review = Some(review(SharedProposalStage::Frozen));
+                self.scroll_to_end = true;
             }
-            Open::SharedStandbyReview => {
+            Open::SharedStandbyReview | Open::SharedStandbyReviewHidden => {
                 self.view = View::StandbyReview;
+                self.review = Some(review(SharedProposalStage::Frozen));
+            }
+            Open::SharedStandbyReviewBottom => {
+                self.view = View::StandbyReview;
+                self.scroll_to_end = true;
                 self.review = Some(review(SharedProposalStage::Frozen));
             }
             Open::SharedStandbyAfterEarly => {
@@ -511,6 +596,11 @@ impl Flow {
             Open::SharedStandbyZeroPenalty => {
                 self.view = View::StandbyReview;
                 self.share_variant = ShareVariant::ZeroPenalty;
+                self.review = Some(review(SharedProposalStage::Frozen));
+            }
+            Open::SharedStandbyNotCover => {
+                self.view = View::StandbyReview;
+                self.share_variant = ShareVariant::NotCover;
                 self.review = Some(review(SharedProposalStage::Frozen));
             }
             Open::SharedStandbyPassword => {
@@ -532,11 +622,13 @@ impl Flow {
                 self.error = Some(Msg::WrongPassword);
                 self.review = Some(review(SharedProposalStage::Frozen));
                 self.focus_password = true;
+                self.scroll_to_end = true;
             }
             Open::SharedStandbyError => {
                 self.view = View::StandbyPassword;
                 self.error = Some(Msg::FileSave);
                 self.review = Some(review(SharedProposalStage::Frozen));
+                self.scroll_to_end = true;
             }
             _ => {}
         }
@@ -593,7 +685,12 @@ impl Flow {
         );
         ui.add_space(8.0);
         let p = a.p;
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        let scroll_to_end = self.scroll_to_end;
+        let mut scroll = egui::ScrollArea::vertical();
+        if scroll_to_end {
+            scroll = scroll.stick_to_bottom(true);
+        }
+        scroll.show(ui, |ui| {
             card(&p, Margin::same(20)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 self.draw_card(ui, a, cx, share.as_ref());
@@ -629,6 +726,14 @@ impl Flow {
                 share.early_until = Some(cx.snap.sync.tip_height.saturating_sub(100));
             }
             ShareVariant::ZeroPenalty => share.penalty = 0,
+            ShareVariant::NotCover => {
+                // A small share whose penalty and fee do not fit: the full variant alone would
+                // leave the fee uncovered, so neither variant can be offered.
+                share.mine = 500_000_000;
+                share.total = 500_000_000;
+                share.penalty = 500_000_000;
+                share.of = 1;
+            }
         }
         Some(share)
     }
@@ -663,11 +768,32 @@ impl Flow {
         share: Option<&MasternodeShare>,
     ) {
         let p = a.p;
-        ui.horizontal_wrapped(|ui| {
+        let compact = matches!(
+            self.view,
+            View::Consent | View::ConsentWaiting | View::Funding | View::FundingWaiting
+        );
+        let signing = matches!(self.view, View::Consent | View::Funding);
+        let mut toggle_details = false;
+        ui.horizontal(|ui| {
             ui.add(para(self.title(), 19., Weight::SemiBold, p.text));
             word_chip(ui, &p, tr!("Testnet"), p.accent, true);
+            if signing {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let (icon, label) = if self.show_details {
+                        ("chevron-right", tr!("Hide details"))
+                    } else {
+                        ("chevron-down", tr!("Details"))
+                    };
+                    if text_action(ui, a, icon, label).clicked() {
+                        toggle_details = true;
+                    }
+                });
+            }
         });
-        ui.add_space(12.);
+        if toggle_details {
+            self.show_details = !self.show_details;
+        }
+        ui.add_space(if compact { 8. } else { 12. });
         self.draw_step(ui, a, cx, share);
         // Views with a field show their own error next to it; the others show it here.
         let local_error = matches!(
@@ -683,7 +809,8 @@ impl Flow {
             ui.add_space(8.);
             crate::components::error_notice(ui, a, msg_text(error), None);
         }
-        ui.add_space(12.);
+        let gap = if compact { 8. } else { 12. };
+        ui.add_space(gap);
         divider(ui, &p);
         self.draw_buttons(ui, a, cx, share);
     }
@@ -723,11 +850,7 @@ impl Flow {
             }
             View::Proposal => self.draw_proposal(ui, a),
             View::Consent => self.draw_consent(ui, a),
-            View::ConsentWaiting => {
-                self.draw_consent_summary(ui, a);
-                ui.add_space(8.);
-                wait_row(ui, &p, tr!("Signing…"));
-            }
+            View::ConsentWaiting => self.draw_signing_waiting(ui, a, false),
             View::ConsentSaved => {
                 ui.add(para(
                     tr!("The consent is signed. The file is updated on this computer. Send the file back to the coordinator. Nothing was sent to the network."),
@@ -741,11 +864,7 @@ impl Flow {
                 }
             }
             View::Funding => self.draw_funding(ui, a),
-            View::FundingWaiting => {
-                self.draw_funding_summary(ui, a);
-                ui.add_space(8.);
-                wait_row(ui, &p, tr!("Signing…"));
-            }
+            View::FundingWaiting => self.draw_signing_waiting(ui, a, true),
             View::FundingSaved => {
                 ui.add(para(
                     tr!("The funding signature is added. The file is updated on this computer. Send the file back to the coordinator. Nothing was sent to the network."),
@@ -835,7 +954,12 @@ impl Flow {
 
     fn draw_terms(&self, ui: &mut Ui, a: &mut Assets, review: &SharedProposalReview) {
         let p = a.p;
-        ui.add(para(tr!("Conditions"), 14., Weight::SemiBold, p.text));
+        let title = if review.stage == SharedProposalStage::Draft {
+            format!("{} \u{00b7} {}", tr!("Conditions"), tr!("Draft"))
+        } else {
+            tr!("Conditions").to_owned()
+        };
+        ui.add(para(&title, 14., Weight::SemiBold, p.text));
         full_row(
             ui,
             a,
@@ -895,7 +1019,12 @@ impl Flow {
         own: &evolite_api::SharedProposalShare,
     ) {
         let p = a.p;
-        ui.add(para(tr!("Contributions"), 14., Weight::SemiBold, p.text));
+        let title = if review.stage == SharedProposalStage::Draft {
+            format!("{} \u{00b7} {}", tr!("Contributions"), tr!("Draft"))
+        } else {
+            tr!("Contributions").to_owned()
+        };
+        ui.add(para(&title, 14., Weight::SemiBold, p.text));
         if review.own_inputs.is_empty() {
             kv_row_fit(
                 ui,
@@ -952,12 +1081,15 @@ impl Flow {
         kv_row_fit(ui, &p, tr!("Network fee"), &fee, mono(14., Weight::Medium));
     }
 
+    fn zero_penalty(&self) -> bool {
+        self.review.as_ref().is_some_and(|review| {
+            review.terms.early_period_blocks > 0 && review.terms.early_penalty == 0
+        })
+    }
+
     fn draw_zero_penalty_warning(&self, ui: &mut Ui, a: &mut Assets) {
         let p = a.p;
-        if let Some(review) = &self.review
-            && review.terms.early_period_blocks > 0
-            && review.terms.early_penalty == 0
-        {
+        if self.zero_penalty() {
             notice(
                 ui,
                 a,
@@ -975,8 +1107,31 @@ impl Flow {
         let Some(review) = self.review.clone() else {
             return;
         };
-        if review.edited {
+        if review.stage == SharedProposalStage::Draft {
             notice(
+                ui,
+                a,
+                "warning",
+                p.accent,
+                tr!("The conditions are not fixed yet. Signing is not available yet."),
+            );
+            ui.add_space(8.);
+        }
+        if let Some(error) = self.blocked() {
+            if notice_with_action(
+                ui,
+                a,
+                "warning",
+                p.danger,
+                msg_text(error),
+                tr!("Open another file"),
+            ) {
+                self.start_loading();
+                return;
+            }
+            ui.add_space(8.);
+        } else if review.edited {
+            if notice_with_action(
                 ui,
                 a,
                 "warning",
@@ -984,11 +1139,15 @@ impl Flow {
                 tr!(
                     "This proposal was edited after it was copied. Ask the coordinator for a new copy."
                 ),
-            );
+                tr!("Open another file"),
+            ) {
+                self.start_loading();
+                return;
+            }
             ui.add_space(8.);
         }
         self.draw_zero_penalty_warning(ui, a);
-        if review.terms.early_period_blocks > 0 && review.terms.early_penalty == 0 {
+        if self.zero_penalty() {
             ui.add_space(8.);
         }
         let own = review
@@ -1033,6 +1192,19 @@ impl Flow {
                 ui.add_space(8.);
             }
         }
+        if own_signed_consent(&review) {
+            ui.add_space(4.);
+            notice(
+                ui,
+                a,
+                "confirmed",
+                p.accent,
+                tr!(
+                    "You already signed the consent for this proposal. Send the file back to the coordinator."
+                ),
+            );
+            ui.add_space(4.);
+        }
         self.draw_identity(ui, a, &review);
         kv_row_fit(
             ui,
@@ -1041,16 +1213,24 @@ impl Flow {
             stage_name(review.stage),
             mono(13., Weight::Medium),
         );
-        ui.add_space(4.);
-        ui.add(para(
-            stage_notice(review.stage),
-            13.,
-            Weight::Regular,
-            p.muted,
-        ));
+        if review.stage != SharedProposalStage::Draft {
+            ui.add_space(4.);
+            ui.add(para(
+                stage_notice(review.stage),
+                13.,
+                Weight::Regular,
+                p.muted,
+            ));
+        }
         ui.add_space(8.);
 
-        ui.add(para(tr!("Shares"), 14., Weight::SemiBold, p.text));
+        let draft = review.stage == SharedProposalStage::Draft;
+        let shares_title = if draft {
+            format!("{} \u{00b7} {}", tr!("Shares"), tr!("Draft"))
+        } else {
+            tr!("Shares").to_owned()
+        };
+        ui.add(para(&shares_title, 14., Weight::SemiBold, p.text));
         let total: i64 = review.shares.iter().map(|share| share.amount).sum();
         for (index, share) in review.shares.iter().enumerate() {
             let is_own = review.own_share_index == Some(index as u16);
@@ -1089,12 +1269,14 @@ impl Flow {
                 mono(12., Weight::Medium),
             );
             if share.reward_address.trim().is_empty() {
-                ui.add(para(
+                kv_row_fit_in(
+                    ui,
+                    &p,
+                    tr!("Reward address"),
                     tr!("Rewards go to the refund address."),
-                    13.,
-                    Weight::Regular,
-                    p.text,
-                ));
+                    sans(13., Weight::Regular),
+                    p.muted,
+                );
             } else {
                 kv_row_fit(
                     ui,
@@ -1142,21 +1324,6 @@ impl Flow {
             &signed,
             mono(13., Weight::Medium),
         );
-        if matches!(
-            review.stage,
-            SharedProposalStage::Frozen | SharedProposalStage::Signing
-        ) && review
-            .own_share_index
-            .is_some_and(|index| review.signed_shares.contains(&index))
-        {
-            ui.add_space(4.);
-            ui.add(para(
-                tr!("You already signed the consent for this proposal. Send the file back to the coordinator."),
-                13.,
-                Weight::Regular,
-                p.muted,
-            ));
-        }
     }
 
     fn draw_share_summary(&self, ui: &mut Ui, a: &mut Assets, review: &SharedProposalReview) {
@@ -1217,14 +1384,106 @@ impl Flow {
         }
     }
 
-    fn draw_password_field(&mut self, ui: &mut Ui, p: &Palette) -> egui::Response {
-        ui.add(para(
-            tr!("Confirm the signature with your wallet password."),
-            14.,
-            Weight::Regular,
-            p.text,
-        ));
-        ui.add_space(4.);
+    fn draw_compact_summary(
+        &self,
+        ui: &mut Ui,
+        p: &Palette,
+        review: &SharedProposalReview,
+        funding: bool,
+    ) {
+        let Some((own, total)) = own_share(review) else {
+            return;
+        };
+        let session = format!(
+            "{} \u{00b7} {} \u{00b7} {}",
+            review.session_code, review.revision, review.fingerprint
+        );
+        kv_row_fit(
+            ui,
+            p,
+            tr!("Session"),
+            &crate::i18n::own(&session),
+            mono(12., Weight::Medium),
+        );
+        kv_row_fit(
+            ui,
+            p,
+            tr!("Your share"),
+            &format!(
+                "{} \u{00b7} {}",
+                crate::format::balance(own.amount),
+                percent(own.amount, total)
+            ),
+            mono(12., Weight::Medium),
+        );
+        if funding {
+            let contribution = review
+                .own_inputs_value
+                .map(crate::format::balance)
+                .unwrap_or_else(|| UNKNOWN.into());
+            kv_row_fit(
+                ui,
+                p,
+                tr!("Your contribution"),
+                &contribution,
+                mono(12., Weight::Medium),
+            );
+            let fee = review
+                .own_fee
+                .map(crate::format::balance)
+                .unwrap_or_else(|| UNKNOWN.into());
+            kv_row_fit(ui, p, tr!("Network fee"), &fee, mono(12., Weight::Medium));
+        } else {
+            kv_row_fit(
+                ui,
+                p,
+                tr!("Early exit penalty"),
+                &crate::format::balance(review.terms.early_penalty),
+                mono(12., Weight::Medium),
+            );
+        }
+    }
+
+    fn draw_compact_columns(
+        &mut self,
+        ui: &mut Ui,
+        a: &mut Assets,
+        review: &SharedProposalReview,
+        funding: bool,
+    ) {
+        let p = a.p;
+        ui.columns(2, |cols| {
+            cols[0].spacing_mut().item_spacing.y = 2.0;
+            if self.zero_penalty() {
+                self.draw_zero_penalty_warning(&mut cols[0], a);
+                cols[0].add_space(2.0);
+            }
+            self.draw_compact_summary(&mut cols[0], &p, review, funding);
+            let gap = Margin {
+                left: 14,
+                right: 0,
+                top: 0,
+                bottom: 0,
+            };
+            egui::Frame::new()
+                .inner_margin(gap)
+                .show(&mut cols[1], |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    let consequence = if funding {
+                        tr!("Signing the funding signs only your own inputs.")
+                    } else {
+                        tr!("Signing the consent confirms the conditions with your owner key.")
+                    };
+                    ui.add(para(consequence, 13., Weight::Regular, p.text));
+                    ui.add_space(2.0);
+                    self.draw_password_entry(ui, &p);
+                    self.draw_password_status(ui, &p);
+                });
+        });
+    }
+
+    fn draw_password_entry(&mut self, ui: &mut Ui, p: &Palette) -> egui::Response {
         field_label(ui, p, tr!("Wallet password"));
         let resp = text_field_secret(
             ui,
@@ -1240,6 +1499,17 @@ impl Flow {
             self.focus_password = false;
         }
         resp
+    }
+
+    fn draw_password_field(&mut self, ui: &mut Ui, p: &Palette) -> egui::Response {
+        ui.add(para(
+            tr!("Confirm the signature with your wallet password."),
+            14.,
+            Weight::Regular,
+            p.text,
+        ));
+        ui.add_space(4.);
+        self.draw_password_entry(ui, p)
     }
 
     fn draw_password_status(&self, ui: &mut Ui, p: &Palette) {
@@ -1260,85 +1530,72 @@ impl Flow {
 
     fn draw_consent(&mut self, ui: &mut Ui, a: &mut Assets) {
         let p = a.p;
-        let changed = matches!(self.error, Some(Msg::Changed));
-        self.draw_consent_summary(ui, a);
-        ui.add_space(8.);
-        ui.add(para(
-            tr!("Signing the consent confirms the conditions with your owner key. The conditions cannot be changed after signing. Your contribution coins are reserved until the registration finishes."),
-            13.,
-            Weight::Regular,
-            p.text,
-        ));
-        if self
-            .review
-            .as_ref()
-            .is_some_and(|r| r.terms.early_period_blocks > 0 && r.terms.early_penalty == 0)
-        {
+        if let Some(error) = self.blocked() {
+            crate::components::error_notice(ui, a, msg_text(error), None);
             ui.add_space(8.);
-            notice(
-                ui,
-                a,
-                "warning",
-                p.accent,
-                tr!(
-                    "There is no early exit penalty: any participant can exit early for free, and the other participants carry the risk."
-                ),
-            );
-        }
-        if changed {
-            ui.add_space(8.);
-            crate::components::error_notice(ui, a, msg_text(Msg::Changed), None);
+            if let Some(review) = self.review.clone() {
+                self.draw_compact_summary(ui, &p, &review, false);
+            }
             return;
         }
-        ui.add_space(8.);
-        self.draw_password_field(ui, &p);
-        self.draw_password_status(ui, &p);
+        let Some(review) = self.review.clone() else {
+            return;
+        };
+        self.draw_compact_columns(ui, a, &review, false);
+        if self.show_details {
+            ui.add_space(8.);
+            divider(ui, &p);
+            ui.add_space(8.);
+            self.draw_consent_summary(ui, a);
+            ui.add_space(8.);
+            ui.add(para(
+                tr!("Signing the consent confirms the conditions with your owner key. The conditions cannot be changed after signing. Your contribution coins are reserved until the registration finishes."),
+                13.,
+                Weight::Regular,
+                p.text,
+            ));
+        }
     }
 
     fn draw_funding(&mut self, ui: &mut Ui, a: &mut Assets) {
         let p = a.p;
-        let blocked = matches!(
-            self.error,
-            Some(Msg::FeeChanged | Msg::CoinMissing | Msg::Changed)
-        );
-        self.draw_funding_summary(ui, a);
-        ui.add_space(8.);
-        ui.add(para(
-            tr!("Signing the funding signs only your own inputs. Other participants' inputs are not signed or spent by your key. Your coins are reserved, and nothing is sent to the network."),
-            13.,
-            Weight::Regular,
-            p.text,
-        ));
-        if self
-            .review
-            .as_ref()
-            .is_some_and(|r| r.terms.early_period_blocks > 0 && r.terms.early_penalty == 0)
-        {
-            ui.add_space(8.);
-            notice(
-                ui,
-                a,
-                "warning",
-                p.accent,
-                tr!(
-                    "There is no early exit penalty: any participant can exit early for free, and the other participants carry the risk."
-                ),
-            );
-        }
-        if blocked && let Some(error) = self.error {
-            ui.add_space(8.);
+        if let Some(error) = self.blocked() {
             crate::components::error_notice(ui, a, msg_text(error), None);
+            ui.add_space(8.);
+            if let Some(review) = self.review.clone() {
+                self.draw_compact_summary(ui, &p, &review, true);
+            }
+            return;
         }
-        ui.add_space(8.);
-        self.draw_password_field(ui, &p);
-        if matches!(self.error, Some(Msg::WrongPassword)) {
-            self.draw_password_status(ui, &p);
-        } else if self.password.is_empty() {
-            ui.label(crate::components::muted_txt(
-                &p,
-                tr!("Enter your wallet password to sign."),
-                12.0,
+        let Some(review) = self.review.clone() else {
+            return;
+        };
+        self.draw_compact_columns(ui, a, &review, true);
+        if self.show_details {
+            ui.add_space(8.);
+            divider(ui, &p);
+            ui.add_space(8.);
+            self.draw_funding_summary(ui, a);
+            ui.add_space(8.);
+            ui.add(para(
+                tr!("Signing the funding signs only your own inputs. Other participants' inputs are not signed or spent by your key. Your coins are reserved, and nothing is sent to the network."),
+                13.,
+                Weight::Regular,
+                p.text,
             ));
+        }
+    }
+
+    fn draw_signing_waiting(&self, ui: &mut Ui, a: &mut Assets, funding: bool) {
+        let p = a.p;
+        if self.zero_penalty() {
+            self.draw_zero_penalty_warning(ui, a);
+            ui.add_space(8.);
+        }
+        wait_row(ui, &p, tr!("Signing…"));
+        ui.add_space(8.);
+        if let Some(review) = self.review.clone() {
+            self.draw_compact_summary(ui, &p, &review, funding);
         }
     }
 
@@ -1764,7 +2021,7 @@ impl Flow {
         let early_active = Self::early_active(share, cx);
         if share.early_until.is_none() {
             ui.add(para(tr!("No early period."), 13., Weight::Regular, p.text));
-        } else {
+        } else if early_active {
             if let Some(until) = share.early_until {
                 kv_row_fit(
                     ui,
@@ -1778,20 +2035,24 @@ impl Flow {
                     mono(13., Weight::Medium),
                 );
             }
-            if !early_active {
-                ui.add(para(
-                    tr!("The early period has passed."),
-                    13.,
-                    Weight::Regular,
-                    p.text,
-                ));
-            }
+        } else if let Some(until) = share.early_until {
+            ui.add(para(
+                &format!(tr!("The early period has passed (block {})."), until),
+                13.,
+                Weight::Medium,
+                p.text,
+            ));
         }
+        let penalty = if early_active {
+            crate::format::balance(share.penalty)
+        } else {
+            tr!("Not applied").to_owned()
+        };
         kv_row_fit(
             ui,
             &p,
             tr!("Early exit penalty"),
-            &crate::format::balance(share.penalty),
+            &penalty,
             mono(14., Weight::Medium),
         );
         kv_row_fit(
@@ -2007,12 +2268,9 @@ impl Flow {
                 let own = review.own_share_index;
                 // In `Combined` the consent signatures are already collected; only the
                 // consent step is blocked by an own signature in `signed_shares`.
-                let own_signed_consent = matches!(
-                    review.stage,
-                    SharedProposalStage::Frozen | SharedProposalStage::Signing
-                ) && own
-                    .is_some_and(|index| review.signed_shares.contains(&index));
-                let action = if review.edited || own.is_none() || own_signed_consent {
+                let own_signed = own_signed_consent(&review);
+                let blocked = self.blocked().is_some();
+                let action = if review.edited || own.is_none() || own_signed || blocked {
                     None
                 } else {
                     match review.stage {
@@ -2021,7 +2279,7 @@ impl Flow {
                         _ => None,
                     }
                 };
-                let other = review.edited || own_signed_consent;
+                let other = own_signed;
                 let mut back = false;
                 let mut consent = false;
                 let mut funding = false;
@@ -2062,24 +2320,31 @@ impl Flow {
             View::Consent => {
                 let mut back = false;
                 let mut go = false;
-                let blocked = matches!(self.error, Some(Msg::Changed));
+                let mut another = false;
+                let blocked = self.blocked().is_some();
                 let ready = !self.password.is_empty() && !blocked;
                 button_row(ui, |ui| {
                     back = button(ui, a, tr!("Back"), ButtonKind::Ghost, None).clicked();
-                    go = button_enabled(
-                        ui,
-                        a,
-                        tr!("Sign consent"),
-                        ButtonKind::Primary,
-                        None,
-                        ready,
-                    )
-                    .clicked();
+                    if blocked {
+                        another =
+                            button(ui, a, tr!("Open another file"), ButtonKind::Secondary, None)
+                                .clicked();
+                    } else {
+                        go = button_enabled(
+                            ui,
+                            a,
+                            tr!("Sign consent"),
+                            ButtonKind::Primary,
+                            None,
+                            ready,
+                        )
+                        .clicked();
+                    }
                 });
                 if back {
-                    self.view = View::Proposal;
-                    self.error = None;
-                    self.clear_password();
+                    self.return_to_proposal();
+                } else if another {
+                    self.start_loading();
                 } else if go {
                     self.takes_password(
                         View::ConsentWaiting,
@@ -2102,29 +2367,33 @@ impl Flow {
                 }
             }
             View::Funding => {
-                let blocked = matches!(
-                    self.error,
-                    Some(Msg::FeeChanged | Msg::CoinMissing | Msg::Changed)
-                );
+                let blocked = self.blocked().is_some();
                 let ready = !self.password.is_empty() && !blocked;
                 let mut back = false;
                 let mut go = false;
+                let mut another = false;
                 button_row(ui, |ui| {
                     back = button(ui, a, tr!("Back"), ButtonKind::Ghost, None).clicked();
-                    go = button_enabled(
-                        ui,
-                        a,
-                        tr!("Sign funding"),
-                        ButtonKind::Primary,
-                        None,
-                        ready,
-                    )
-                    .clicked();
+                    if blocked {
+                        another =
+                            button(ui, a, tr!("Open another file"), ButtonKind::Secondary, None)
+                                .clicked();
+                    } else {
+                        go = button_enabled(
+                            ui,
+                            a,
+                            tr!("Sign funding"),
+                            ButtonKind::Primary,
+                            None,
+                            ready,
+                        )
+                        .clicked();
+                    }
                 });
                 if back {
-                    self.view = View::Proposal;
-                    self.error = None;
-                    self.clear_password();
+                    self.return_to_proposal();
+                } else if another {
+                    self.start_loading();
                 } else if go {
                     self.takes_password(
                         View::FundingWaiting,
@@ -2309,6 +2578,15 @@ fn has_reward(share: &MasternodeShare) -> bool {
         .reward_address
         .as_deref()
         .is_some_and(|address| !address.trim().is_empty())
+}
+
+fn own_signed_consent(review: &SharedProposalReview) -> bool {
+    matches!(
+        review.stage,
+        SharedProposalStage::Frozen | SharedProposalStage::Signing
+    ) && review
+        .own_share_index
+        .is_some_and(|index| review.signed_shares.contains(&index))
 }
 
 fn stage_name(stage: SharedProposalStage) -> &'static str {

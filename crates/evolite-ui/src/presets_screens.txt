@@ -346,6 +346,9 @@ proposal-stranger	Masternodes
 proposal-edited	Masternodes
 proposal-zero-penalty	Masternodes
 proposal-error	Masternodes
+proposal-stale	Masternodes
+proposal-fee-stale	Masternodes
+proposal-frozen-hidden	Masternodes
 proposal-consent-password	Masternodes
 proposal-consent-waiting	Masternodes
 proposal-consent-saved	Masternodes
@@ -356,9 +359,13 @@ proposal-funding-password	Masternodes
 proposal-funding-waiting	Masternodes
 proposal-funding-saved	Masternodes
 proposal-funding-error	Masternodes
+proposal-funding-zero-penalty	Masternodes
+proposal-funding-wrong-password	Masternodes
 shared-tools	Masternodes
 shared-reward-input	Masternodes
 shared-reward-invalid	Masternodes
+shared-reward-current	Masternodes
+shared-reward-voting	Masternodes
 shared-reward-review	Masternodes
 shared-reward-password	Masternodes
 shared-reward-waiting	Masternodes
@@ -366,8 +373,11 @@ shared-reward-saved	Masternodes
 shared-reward-wrong-password	Masternodes
 shared-reward-error	Masternodes
 shared-standby-review	Masternodes
+shared-standby-review-hidden	Masternodes
+shared-standby-review-bottom	Masternodes
 shared-standby-after-early	Masternodes
 shared-standby-zero-penalty	Masternodes
+shared-standby-not-cover	Masternodes
 shared-standby-password	Masternodes
 shared-standby-waiting	Masternodes
 shared-standby-saved	Masternodes

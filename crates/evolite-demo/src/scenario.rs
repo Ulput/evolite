@@ -1103,7 +1103,7 @@ pub const SHARED_CHANGE_ADDRESS: &str = "yXjHD8tgFUZgpiggb7xZoJ1JndNkYLQ395";
 const SHARED_OWN_OWNER: &str = "yLuqg3GX11URqXVA4hcMp56v3dcNH57HRY";
 const SHARED_OTHER_OWNER: &str = "yLtV8Zdw5wDViqARGYAo4mbp9Cha8Qs6BK";
 const SHARED_OTHER_REFUND: &str = "yeVKjwJgvVBf9J3fWMcMG13D9usvgte7Yc";
-const SHARED_VOTING_ADDRESS: &str = "ycMdkB21wYGG7CeaUsetUzgj2RG14yteF5";
+pub const SHARED_VOTING_ADDRESS: &str = "ycMdkB21wYGG7CeaUsetUzgj2RG14yteF5";
 
 /// The coordinator's proposal as the demo core summarizes it: two shares (250 of 1 000 DASH,
 /// #1 is this wallet's share), its contribution and fee; `stage` says what comes next.

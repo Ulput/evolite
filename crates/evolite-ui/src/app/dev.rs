@@ -1737,7 +1737,10 @@ impl App {
     /// amounts, another unit and format with the rate, the language picker, the own-node form,
     /// the node lists.
     pub(super) fn apply_settings_presets(&mut self, dev: &DevLaunch) {
-        if dev.opens(Open::Hidden) {
+        if dev.opens(Open::Hidden)
+            || dev.opens(Open::SharedProposalFrozenHidden)
+            || dev.opens(Open::SharedStandbyReviewHidden)
+        {
             self.settings.set("hide-amounts", true);
         }
         // `--screen language`: Appearance with the language picker open.

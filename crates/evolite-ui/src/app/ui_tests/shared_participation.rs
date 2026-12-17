@@ -275,7 +275,7 @@ fn n2_separates_consent_from_funding_and_guards_the_password() {
     let (_turn, kit) = demo_app("proposal-consent-changed", "en");
     assert!(has_words(
         &kit,
-        "The shared proposal has changed. Open the new copy again."
+        "The shared proposal has changed. Open the new copy."
     ));
     assert!(!enabled(&kit, "Sign consent"));
     drop(kit);
@@ -284,7 +284,7 @@ fn n2_separates_consent_from_funding_and_guards_the_password() {
     let (_turn, kit) = demo_app("proposal-funding-error", "en");
     assert!(has_words(
         &kit,
-        "The shared proposal's fee has changed. Open the copy again."
+        "The shared proposal's fee has changed. Open the new copy."
     ));
     assert!(!enabled(&kit, "Sign funding"));
     drop(kit);
@@ -517,7 +517,15 @@ fn n4_prepares_standby_variants_with_the_file_warning() {
     drop(_turn);
 
     let (_turn, kit) = demo_app("shared-standby-after-early", "en");
-    assert!(has_words(&kit, "The early period has passed."));
+    assert!(has_words(
+        &kit,
+        "The early period has passed (block 1284012)."
+    ));
+    assert!(has_words(&kit, "Not applied"));
+    assert!(
+        !has_words(&kit, "Until block"),
+        "no future-facing block line"
+    );
     assert!(has_words(&kit, "Available now"));
     assert!(has_words(&kit, "Full refund"));
     assert!(!has_words(&kit, "Immediate exit with penalty"));
@@ -604,6 +612,9 @@ fn back_escape_and_the_constant_banner_hold_in_every_preset() {
         "proposal-edited",
         "proposal-zero-penalty",
         "proposal-error",
+        "proposal-stale",
+        "proposal-fee-stale",
+        "proposal-frozen-hidden",
         "proposal-consent-password",
         "proposal-consent-waiting",
         "proposal-consent-saved",
@@ -614,9 +625,13 @@ fn back_escape_and_the_constant_banner_hold_in_every_preset() {
         "proposal-funding-waiting",
         "proposal-funding-saved",
         "proposal-funding-error",
+        "proposal-funding-zero-penalty",
+        "proposal-funding-wrong-password",
         "shared-tools",
         "shared-reward-input",
         "shared-reward-invalid",
+        "shared-reward-current",
+        "shared-reward-voting",
         "shared-reward-review",
         "shared-reward-password",
         "shared-reward-waiting",
@@ -624,8 +639,11 @@ fn back_escape_and_the_constant_banner_hold_in_every_preset() {
         "shared-reward-wrong-password",
         "shared-reward-error",
         "shared-standby-review",
+        "shared-standby-review-hidden",
+        "shared-standby-review-bottom",
         "shared-standby-after-early",
         "shared-standby-zero-penalty",
+        "shared-standby-not-cover",
         "shared-standby-password",
         "shared-standby-waiting",
         "shared-standby-saved",
@@ -692,6 +710,352 @@ fn hidden_amounts_mask_the_participation_sums() {
     assert!(!has_words(&kit, &crate::format::amount(24_999_999_000)));
     drop(kit);
     drop(_turn);
+}
+
+fn node_rect(kit: &Kit, node: &egui_kittest::Node<'_>) -> Option<egui::Rect> {
+    let ppp = kit.ctx.pixels_per_point();
+    let b = node.accesskit_node().bounding_box()?;
+    Some(egui::Rect::from_min_max(
+        egui::pos2(b.x0 as f32 / ppp, b.y0 as f32 / ppp),
+        egui::pos2(b.x1 as f32 / ppp, b.y1 as f32 / ppp),
+    ))
+}
+
+fn visible_rect(kit: &Kit, r: egui::Rect) -> bool {
+    r.width() > 0.5 && r.height() > 0.5 && kit.ctx.content_rect().expand(1.0).contains_rect(r)
+}
+
+fn text_rect(kit: &Kit, part: &str) -> Option<egui::Rect> {
+    kit.query_all_by(|n| {
+        n.label().is_some_and(|l| says(&l, part)) || n.value().is_some_and(|v| says(&v, part))
+    })
+    .filter_map(|n| node_rect(kit, &n))
+    .find(|r| r.width() > 0.5 && r.height() > 0.5)
+}
+
+fn visible_text(kit: &Kit, part: &str) -> bool {
+    text_rect(kit, part).is_some_and(|r| visible_rect(kit, r))
+}
+
+fn visible_role(kit: &Kit, role: Role, name: Option<&str>) -> bool {
+    kit.query_all_by(|n| {
+        n.role() == role
+            && match name {
+                Some(name) => n.label().as_deref() == Some(name),
+                None => true,
+            }
+    })
+    .filter_map(|n| node_rect(kit, &n))
+    .any(|r| visible_rect(kit, r))
+}
+
+fn visible_button(kit: &Kit, name: &str) -> bool {
+    visible_role(kit, Role::Button, Some(name))
+}
+
+fn set_window(kit: &mut Kit, width: f32, height: f32) {
+    kit.set_size(egui::vec2(width, height));
+    kit.run_steps(3);
+}
+
+const SIZES: [(f32, f32); 3] = [(800.0, 440.0), (1024.0, 768.0), (1280.0, 800.0)];
+
+/// M-1/M-2: on every window size the password field, its status or error, the sign button and
+/// the zero-penalty warning (when present) are in the window at once, not only in the tree.
+#[test]
+fn n2_signing_controls_and_warnings_are_visible_without_scrolling() {
+    for (preset, action) in [
+        ("proposal-consent-password", "Sign consent"),
+        ("proposal-funding-password", "Sign funding"),
+        ("proposal-consent-wrong-password", "Sign consent"),
+        ("proposal-funding-wrong-password", "Sign funding"),
+        ("proposal-consent-zero-penalty", "Sign consent"),
+        ("proposal-funding-zero-penalty", "Sign funding"),
+    ] {
+        for (width, height) in SIZES {
+            let (_turn, mut kit) = demo_app(preset, "en");
+            set_window(&mut kit, width, height);
+            let case = format!("{preset} at {width}x{height}");
+            assert!(
+                visible_role(&kit, Role::PasswordInput, None),
+                "{case}: the password field is in the window"
+            );
+            assert!(
+                visible_button(&kit, action),
+                "{case}: «{action}» is in the window"
+            );
+            if preset.contains("wrong-password") {
+                assert!(
+                    visible_text(&kit, "Wrong password"),
+                    "{case}: the error is under the field in the window"
+                );
+            } else {
+                assert!(
+                    visible_text(&kit, "Enter your wallet password to sign."),
+                    "{case}: the reason is in the window"
+                );
+            }
+            if preset.contains("zero-penalty") {
+                assert!(
+                    visible_text(&kit, "There is no early exit penalty"),
+                    "{case}: the warning is in the window with the field"
+                );
+            }
+            drop(kit);
+            drop(_turn);
+        }
+    }
+
+    for preset in ["proposal-consent-waiting", "proposal-funding-waiting"] {
+        for (width, height) in SIZES {
+            let (_turn, mut kit) = demo_app(preset, "en");
+            set_window(&mut kit, width, height);
+            assert!(
+                visible_text(&kit, "Signing…"),
+                "{preset} at {width}x{height}: the waiting status is in the window"
+            );
+            drop(kit);
+            drop(_turn);
+        }
+    }
+
+    for (preset, message) in [
+        (
+            "proposal-consent-changed",
+            "The shared proposal has changed. Open the new copy.",
+        ),
+        (
+            "proposal-funding-error",
+            "The shared proposal's fee has changed. Open the new copy.",
+        ),
+    ] {
+        for (width, height) in SIZES {
+            let (_turn, mut kit) = demo_app(preset, "en");
+            set_window(&mut kit, width, height);
+            let case = format!("{preset} at {width}x{height}");
+            assert!(
+                visible_text(&kit, message),
+                "{case}: the error is in the window"
+            );
+            assert!(
+                visible_button(&kit, "Open another file"),
+                "{case}: «Open another file» is in the window"
+            );
+            assert!(
+                !has_words(&kit, "Wallet password"),
+                "{case}: no password field"
+            );
+            drop(kit);
+            drop(_turn);
+        }
+    }
+
+    // The full details stay reachable from the compact summary.
+    let (_turn, mut kit) = demo_app("proposal-consent-password", "en");
+    shared_click(&mut kit, "Details");
+    assert!(has_words(&kit, "Session ID"));
+    assert!(has_words(&kit, "Hide details"));
+    shared_click(&mut kit, "Hide details");
+    assert!(!has_words(&kit, "Session ID"));
+    drop(kit);
+    drop(_turn);
+}
+
+/// M-3: a changed proposal or fee stays blocked after «Back» or Escape until another file is
+/// loaded, and the blocked review offers «Open another file» instead of signing.
+#[test]
+fn stale_proposal_stays_blocked_until_another_file_is_loaded() {
+    for (preset, message) in [
+        (
+            "proposal-consent-changed",
+            "The shared proposal has changed. Open the new copy.",
+        ),
+        (
+            "proposal-funding-error",
+            "The shared proposal's fee has changed. Open the new copy.",
+        ),
+    ] {
+        let (_turn, mut kit) = demo_app(preset, "en");
+        shared_click(&mut kit, "Back");
+        assert!(has_words(&kit, "Proposal conditions"), "{preset}");
+        assert!(has_words(&kit, message), "{preset}: stale notice on N1");
+        assert_eq!(buttons(&kit, "Sign consent"), 0, "{preset}: consent locked");
+        assert_eq!(buttons(&kit, "Sign funding"), 0, "{preset}: funding locked");
+        assert!(enabled(&kit, "Open another file"), "{preset}");
+        shared_click(&mut kit, "Open another file");
+        wait_for(&mut kit, "a new file unlocks signing", |kit| {
+            enabled(kit, "Sign consent") && !has_words(kit, message)
+        });
+        drop(kit);
+        drop(_turn);
+    }
+
+    let (_turn, mut kit) = demo_app("proposal-consent-changed", "en");
+    kit.key_press(Key::Escape);
+    kit.run_steps(3);
+    assert!(has_words(&kit, "Proposal conditions"));
+    assert!(has_words(
+        &kit,
+        "The shared proposal has changed. Open the new copy."
+    ));
+    assert_eq!(buttons(&kit, "Sign consent"), 0);
+    assert_eq!(buttons(&kit, "Sign funding"), 0);
+    drop(kit);
+    drop(_turn);
+
+    for (preset, message) in [
+        (
+            "proposal-stale",
+            "The shared proposal has changed. Open the new copy.",
+        ),
+        (
+            "proposal-fee-stale",
+            "The shared proposal's fee has changed. Open the new copy.",
+        ),
+    ] {
+        let (_turn, kit) = demo_app(preset, "en");
+        assert!(has_words(&kit, message), "{preset}");
+        assert_eq!(buttons(&kit, "Sign consent"), 0, "{preset}");
+        assert_eq!(buttons(&kit, "Sign funding"), 0, "{preset}");
+        assert!(enabled(&kit, "Open another file"), "{preset}");
+        drop(kit);
+        drop(_turn);
+    }
+}
+
+/// M-5: a draft marks its shares/terms as draft and warns at the top; an already signed share
+/// says so in the upper part of the review before the general details.
+#[test]
+fn draft_and_signed_warnings_are_in_the_first_screen() {
+    let (_turn, mut kit) = demo_app("proposal-draft", "en");
+    set_window(&mut kit, 800.0, 440.0);
+    assert!(visible_text(&kit, "The conditions are not fixed yet."));
+    assert!(has_words(&kit, "Shares · Draft"));
+    assert!(has_words(&kit, "Conditions · Draft"));
+    assert!(has_words(&kit, "Contributions · Draft"));
+    drop(kit);
+    drop(_turn);
+
+    let (_turn, mut kit) = demo_app("proposal-signed", "en");
+    set_window(&mut kit, 800.0, 440.0);
+    let signed = text_rect(
+        &kit,
+        "You already signed the consent for this proposal. Send the file back to the coordinator.",
+    )
+    .expect("the signed status");
+    assert!(
+        visible_rect(&kit, signed),
+        "the signed status is in the first screen: {signed:?}"
+    );
+    let details = text_rect(&kit, "Session ID").expect("the identity details");
+    assert!(
+        signed.top() < details.top(),
+        "the signed status stands above the details: {signed:?} vs {details:?}"
+    );
+    assert_eq!(buttons(&kit, "Sign consent"), 0);
+    drop(kit);
+    drop(_turn);
+}
+
+/// M-6 and S-3: save errors name the next step, and the added states (funding zero penalty and
+/// wrong password, reward validation, standby not-cover, hidden amounts, scrolled action) work.
+#[test]
+fn added_states_and_save_error_next_steps_are_covered() {
+    let (_turn, kit) = demo_app("shared-reward-error", "en");
+    assert!(has_words(
+        &kit,
+        "The file could not be saved. Choose another folder or enter the password and try again."
+    ));
+    drop(kit);
+    drop(_turn);
+
+    let (_turn, kit) = demo_app("shared-standby-error", "en");
+    assert!(has_words(
+        &kit,
+        "The file could not be saved. Choose another folder or enter the password and try again."
+    ));
+    drop(kit);
+    drop(_turn);
+
+    for lang in ["de", "fr", "ar"] {
+        {
+            let (_turn, mut kit) = demo_app("shared-reward-error", lang);
+            set_window(&mut kit, 800.0, 440.0);
+            let line = crate::i18n::t(
+                "The file could not be saved. Choose another folder or enter the password and try again.",
+            )
+            .into_owned();
+            assert!(has_words(&kit, &line), "{lang}: the localized next step");
+        }
+        {
+            let (_turn, mut kit) = demo_app("shared-standby-error", lang);
+            set_window(&mut kit, 800.0, 440.0);
+            let line = crate::i18n::t(
+                "The file could not be saved. Choose another folder or enter the password and try again.",
+            )
+            .into_owned();
+            assert!(has_words(&kit, &line), "{lang}: the localized next step");
+        }
+    }
+
+    let (_turn, kit) = demo_app("proposal-funding-zero-penalty", "en");
+    assert!(has_words(&kit, "There is no early exit penalty"));
+    assert!(has_words(&kit, "Wallet password"));
+    drop(kit);
+    drop(_turn);
+
+    let (_turn, kit) = demo_app("proposal-funding-wrong-password", "en");
+    assert!(has_words(&kit, "Wrong password"));
+    assert_eq!(focused(&kit).as_deref(), Some("Wallet password"));
+    drop(kit);
+    drop(_turn);
+
+    let (_turn, kit) = demo_app("shared-reward-current", "en");
+    assert!(has_words(&kit, "This is already the reward address."));
+    assert!(!enabled(&kit, "Continue"));
+    drop(kit);
+    drop(_turn);
+
+    let (_turn, kit) = demo_app("shared-reward-voting", "en");
+    assert!(has_words(
+        &kit,
+        "The reward address must differ from the voting address and every owner address."
+    ));
+    assert!(!enabled(&kit, "Continue"));
+    drop(kit);
+    drop(_turn);
+
+    let (_turn, kit) = demo_app("shared-standby-not-cover", "en");
+    assert!(has_words(
+        &kit,
+        "The share amount does not cover the penalty and the fee."
+    ));
+    assert!(!enabled(&kit, "Prepare standby exit"));
+    drop(kit);
+    drop(_turn);
+
+    let (_turn, mut kit) = demo_app("shared-standby-review-bottom", "en");
+    set_window(&mut kit, 800.0, 440.0);
+    assert!(
+        visible_button(&kit, "Prepare standby exit"),
+        "the scrolled review shows its action"
+    );
+    drop(kit);
+    drop(_turn);
+
+    for (preset, amount) in [
+        ("proposal-frozen-hidden", 25_000_000_000_i64),
+        ("shared-standby-review-hidden", 24_999_999_000_i64),
+    ] {
+        let (_turn, kit) = demo_app(preset, "en");
+        assert!(has_words(&kit, "•••• DASH"), "{preset}");
+        assert!(
+            !has_words(&kit, &crate::format::amount(amount)),
+            "{preset}: the amount is hidden"
+        );
+        drop(kit);
+        drop(_turn);
+    }
 }
 
 /// Waiting states keep one named Tab stop (the waiting status), with no action button to
