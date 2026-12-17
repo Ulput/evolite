@@ -86,7 +86,7 @@ and by hand (`workflow_dispatch`). Each check is a command you can run here as i
 release is the one in `rust-toolchain.toml` (rustup picks it up), so a new stable release does not
 change what CI says. Live tests (`#[ignore]`) never run in CI.
 
-Four checks, each running its commands in this order:
+Checks, each running its commands in this order:
 
 | Check | Commands |
 |---|---|
@@ -108,6 +108,18 @@ Four checks, each running its commands in this order:
 | | `umask 0002 && cargo test --workspace --locked private_folders` |
 | | `cargo clippy --workspace --all-targets --locked -- -D warnings` (the code under `cfg(target_os = "macos")`) |
 | `coverage` | on pushes to `dev` and by hand only, beside the others: `cargo llvm-cov --workspace --locked --features evolite-ui/dev-tools --no-report --no-fail-fast`, then the report — see "Test coverage" |
+
+Security checks, besides `cargo deny` and `cargo machete` in `linux`:
+
+| Workflow | What it checks |
+|---|---|
+| `nightly.yml`, job `security` | `cargo deny --all-features --locked check` and `cargo audit` (the advisory exceptions are read from `deny.toml` for both) against the current `Cargo.lock` nightly; a new RustSec advisory is caught without waiting for a push |
+| `codeql.yml` | GitHub Code Scanning (CodeQL for Rust, `security-and-quality` queries) on pushes to `dev`/`master`, pull requests, nightly schedule (analyzes `dev`) and by hand; alerts go to Security → Code scanning and pull requests |
+| `dependency-review.yml` | on pull requests to `dev`/`master`: fails on added dependencies with a known vulnerability of moderate severity or higher and comments the summary |
+| `scorecard.yml` | OpenSSF Scorecard weekly on the default branch (and on pushes to `master`): supply-chain and CI/CD practices; SARIF goes to code scanning |
+| `ci.yml` job `workflows` (`zizmor`), `build.yml` (`ci/binary-deps.py`, `scripts/check-windows-imports.ps1`) | workflow security (injections, permissions, unpinned actions), the system DLL allowlist and the static Windows runtime |
+
+GitHub's own Dependabot alerts and security updates, secret scanning and push protection are repository settings (Security → Code security), not workflow files; they must be kept enabled there.
 
 The lints are set once for the workspace (`[workspace.lints]` in `Cargo.toml`, thresholds in
 `clippy.toml`): clippy's default set plus a few rules of ours, each with its reason in

@@ -7,6 +7,9 @@
 #             languages), clippy for the real core without the pool and for the demo core only,
 #             the demo-only build's command line;
 #   linux   — the translation keys, duplicate keys in the catalogs, the repository's guards;
+#   security — RustSec advisories, licences, sources and bans against the current Cargo.lock
+#             (cargo-deny and cargo-audit with deny.toml's exceptions), so a new advisory is
+#             caught at night without waiting for a push; CodeQL runs nightly in codeql.yml;
 #   verdict — GREEN / GREEN-KNOWN / RED with ci/known-red.txt (ci/nightly-verdict.py), the
 #             report as an artifact, the failures in the run's summary.
 # A commit already green is not checked again: the green report is the artifact
@@ -47,6 +50,9 @@ env:
   PROTOC_VERSION: "32.0"
   TENDERDASH_VERSION: "v1.8.0"
   NEXTEST_VERSION: "0.9.152"
+  CARGO_DENY_VERSION: "0.22.2"
+  CARGO_DENY_SHA256: "9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf"
+  CARGO_AUDIT_VERSION: "0.22.2"
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
 
@@ -115,7 +121,7 @@ jobs:
         working-directory: .
         run: |
           curl -sSfL --retry 5 --retry-all-errors --retry-delay 15 -o protoc.zip "https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/protoc-${PROTOC_VERSION}-win64.zip"
-          mkdir -p tools/protoc && unzip -q protoc.zip -d tools/protoc
+          mkdir -p tools/protoc && powershell -NoProfile -Command "Expand-Archive -LiteralPath 'protoc.zip' -DestinationPath 'tools/protoc' -Force -ErrorAction Stop"
           echo "PROTOC=$GITHUB_WORKSPACE/tools/protoc/bin/protoc.exe" >> "$GITHUB_ENV"
       - name: Rust
         run: |
@@ -212,9 +218,56 @@ jobs:
           path: reports-linux
           retention-days: 14
 
+  security:
+    name: security (advisories, licences, sources, bans)
+    needs: which
+    if: needs.which.outputs.skip != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: evolite-rust
+    env:
+      NIGHTLY_REPORTS: ${{ github.workspace }}/reports-security
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          path: evolite-rust
+          ref: ${{ needs.which.outputs.sha }}
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup --version
+          rustup toolchain install
+          rustc --version
+      # The binary from the project's release, checked against its SHA-256, as ci.yml.
+      - name: cargo-deny ${{ env.CARGO_DENY_VERSION }}
+        working-directory: .
+        run: |
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 15 -o deny.tar.gz "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          echo "${CARGO_DENY_SHA256}  deny.tar.gz" | sha256sum -c -
+          mkdir -p tools/deny && tar -xzf deny.tar.gz -C tools/deny --strip-components=1
+          echo "$GITHUB_WORKSPACE/tools/deny" >> "$GITHUB_PATH"
+      - name: "security: cargo-deny (RustSec advisories, licences, sources, bans)"
+        run: >-
+          bash ci/nightly-step.sh "security: cargo-deny (RustSec advisories, licences, sources, bans)"
+          cargo deny --all-features --locked check
+      # The platform's daily RustSec audit: cargo-audit 0.22.2, exceptions read from deny.toml.
+      - name: "security: cargo-audit (RustSec advisories)"
+        run: >-
+          bash ci/nightly-step.sh "security: cargo-audit (RustSec advisories)"
+          bash -c 'cargo install --locked --quiet cargo-audit --version "$CARGO_AUDIT_VERSION" && bash ci/cargo-audit.sh'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: reports-security
+          path: reports-security
+          retention-days: 14
+
   verdict:
     name: verdict
-    needs: [which, windows, linux]
+    needs: [which, windows, linux, security]
     if: ${{ !cancelled() && needs.which.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04
     # Waits up to 90 minutes for ci.yml's run of the same commit.
@@ -244,7 +297,7 @@ jobs:
           mkdir -p out
           set +e
           python3 evolite-rust/ci/nightly-verdict.py --sha "$SHA" --out "out/nightly-${SHA:0:8}.txt" "$READ_CI" \
-            reports/reports-windows reports/reports-linux
+            reports/reports-windows reports/reports-linux reports/reports-security
           rc=$?
           set -e
           if [ "$rc" = 0 ]; then echo "name=nightly-green-$SHA" >> "$GITHUB_OUTPUT"
