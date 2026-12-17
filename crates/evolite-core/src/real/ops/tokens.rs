@@ -47,15 +47,22 @@ pub(in crate::real) struct FactsReading {
 }
 
 impl FactsReading {
-    /// Take the slot for a read; false when one is running, asking for it to run again.
+    /// Take the slot for a read; false when one is running. Snapshots that only poll while it
+    /// runs ask for nothing more.
     fn begin(&mut self) -> bool {
         if self.reading {
+            return false;
+        }
+        self.reading = true;
+        self.again = false;
+        true
+    }
+
+    /// Ask for another read after the one under way: the facts changed while it ran. With no
+    /// read under way the caller has already made the facts due.
+    fn ask(&mut self) {
+        if self.reading {
             self.again = true;
-            false
-        } else {
-            self.reading = true;
-            self.again = false;
-            true
         }
     }
 
@@ -207,6 +214,11 @@ impl TokenState {
         self.facts.clone()
     }
 
+    /// The refresh state, for a task that makes the facts due ([`make_due`]).
+    pub(in crate::real) fn reading_handle(&self) -> Arc<Mutex<FactsReading>> {
+        self.reading.clone()
+    }
+
     pub(in crate::real) fn identities(&self) -> Vec<String> {
         self.identities
             .lock()
@@ -286,12 +298,14 @@ impl Real {
         }
         let tracked = file.all();
         let infos = self.tokens.infos(file, &tracked);
-        let asked_again = self
-            .tokens
-            .reading
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .again;
+        let (asked_again, reading) = {
+            let state = self
+                .tokens
+                .reading
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            (state.again, state.reading)
+        };
         let (rows, due) = {
             let facts = self.tokens.facts.lock().unwrap_or_else(|e| e.into_inner());
             let current = facts
@@ -308,6 +322,7 @@ impl Real {
         };
         if let Some(id) = identity
             && due
+            && !reading
             && !tracked.is_empty()
             && self.chain.platform_ready()
         {
@@ -526,7 +541,7 @@ impl Real {
         let changed = result.is_ok();
         if changed {
             // A token just added is read with the next snapshot, not a minute later.
-            make_due(&self.tokens.facts);
+            make_due(&self.tokens.facts, &self.tokens.reading);
         }
         (
             Some(Event::Done {
@@ -955,7 +970,11 @@ impl Real {
         else {
             return refused(CoreError::NotAvailable(tr!("The keys are not open").into()));
         };
-        let (chain, facts) = (self.chain.clone(), self.tokens.facts.clone());
+        let (chain, facts, reading) = (
+            self.chain.clone(),
+            self.tokens.facts.clone(),
+            self.tokens.reading.clone(),
+        );
         let (journal, unclear) = (self.journal.clone(), self.unclear.clone());
         let refresh = self.refresher();
         let known = facts.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -1069,12 +1088,13 @@ impl Real {
                     }
                 };
                 let balance = balance_after(proved, checked, amount);
-                after_sent(
-                    &mut facts.lock().unwrap_or_else(|e| e.into_inner()),
-                    &me,
-                    &token.token_id,
-                    balance,
-                );
+                let stale = {
+                    let mut facts = facts.lock().unwrap_or_else(|e| e.into_inner());
+                    after_sent(&mut facts, &me, &token.token_id, balance)
+                };
+                if stale {
+                    ask_again(&reading);
+                }
                 let after = chain.identity_credits(&wallet, &me_id, true).await;
                 journal.add(own_line(kind, before, after, Some(me)));
                 // A snapshot now: it shows the balance, or starts the read of it.
@@ -1415,20 +1435,24 @@ fn balance_after(proved: Option<u64>, before: Option<u64>, amount: u64) -> Optio
 /// signing less the amount) is not proved: the regular read within [`FACTS_EVERY`] checks it,
 /// e.g. against a transfer that came in meanwhile (review, P3 1–2). Facts of another identity
 /// are not touched.
-fn after_sent(facts: &mut KnownFacts, sender: &str, token_id: &str, balance: Option<u64>) {
+fn after_sent(facts: &mut KnownFacts, sender: &str, token_id: &str, balance: Option<u64>) -> bool {
     let Some((who, at, f)) = facts.as_mut() else {
-        return;
+        return false;
     };
     if who.as_str() != sender {
-        return;
+        return false;
     }
     match balance {
         Some(balance) => {
             f.balances.insert(token_id.to_owned(), balance);
+            false
         }
         None => {
             if let Some(earlier) = at.checked_sub(FACTS_EVERY) {
                 *at = earlier;
+                true
+            } else {
+                false
             }
         }
     }
@@ -1456,7 +1480,7 @@ mod after_sent_tests {
     #[test]
     fn without_a_balance_in_the_answer_the_facts_are_read_again() {
         let mut facts = known("ME", 1_000_000);
-        after_sent(&mut facts, "ME", "T", None);
+        assert!(after_sent(&mut facts, "ME", "T", None));
         assert!(due(&facts), "read again with the next snapshot");
     }
 
@@ -1465,7 +1489,7 @@ mod after_sent_tests {
     #[test]
     fn the_balance_in_the_answer_is_shown_at_once() {
         let mut facts = known("ME", 1_000_000);
-        after_sent(&mut facts, "ME", "T", Some(998_766));
+        assert!(!after_sent(&mut facts, "ME", "T", Some(998_766)));
         let (_, _, f) = facts.as_ref().unwrap();
         assert_eq!(f.balances.get("T"), Some(&998_766));
         assert!(!due(&facts), "not read again before its time");
@@ -1487,7 +1511,7 @@ mod after_sent_tests {
     #[test]
     fn another_identity_s_facts_are_not_touched() {
         let mut facts = known("OTHER", 5);
-        after_sent(&mut facts, "ME", "T", Some(998_766));
+        assert!(!after_sent(&mut facts, "ME", "T", Some(998_766)));
         let (_, _, f) = facts.as_ref().unwrap();
         assert_eq!(f.balances.get("T"), Some(&5));
     }
@@ -1513,15 +1537,19 @@ fn untrack(file: &WalletTokens, token_id: &str, identities: &[String]) -> Result
 mod facts_reading_tests {
     use super::*;
 
-    /// A request that arrives while a facts read is running is kept, and tokens followed
-    /// during it make the next snapshot read again instead of waiting FACTS_EVERY.
+    /// A request that arrives while a facts read is running is kept for the next snapshot; a
+    /// snapshot that only polls during the read asks for nothing, and tokens followed during
+    /// it make the next snapshot read again instead of waiting FACTS_EVERY.
     #[test]
     fn a_request_during_a_read_asks_for_another_one() {
         let mut state = FactsReading::default();
         assert!(state.begin(), "idle");
         assert!(!state.begin(), "one read at a time");
+        assert!(!state.again, "polling during the read asks for nothing");
+        state.ask();
+        assert!(state.again, "a request during the read is kept");
         state.finish(false);
-        assert!(!state.reading && state.again, "the request is kept");
+        assert!(!state.reading && state.again, "the ask outlasts the read");
         assert!(state.begin(), "the next snapshot takes it");
         assert!(!state.again, "the ask is cleared when the next read starts");
         state.finish(false);
@@ -1529,6 +1557,9 @@ mod facts_reading_tests {
         assert!(state.begin(), "a new read");
         state.finish(true);
         assert!(state.again, "tokens missed by the read ask for another one");
+        let mut idle = FactsReading::default();
+        idle.ask();
+        assert!(!idle.again, "no read under way: nothing to repeat");
     }
 }
 
@@ -1563,13 +1594,24 @@ mod untrack_tests {
 /// The last proved facts the core keeps: of which identity, when read, and what.
 pub(in crate::real) type KnownFacts = Option<(String, std::time::Instant, chain::TokenFacts)>;
 
-/// The facts are read again with the next snapshot, not after [`FACTS_EVERY`].
-pub(in crate::real) fn make_due(facts: &Mutex<KnownFacts>) {
-    if let Some((_, at, _)) = facts.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
-        && let Some(earlier) = at.checked_sub(FACTS_EVERY)
+/// The facts are read again with the next snapshot, not after [`FACTS_EVERY`]; a read already
+/// under way is followed by another one.
+pub(in crate::real) fn make_due(facts: &Mutex<KnownFacts>, reading: &Mutex<FactsReading>) {
     {
-        *at = earlier;
+        let mut facts = facts.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, at, _)) = facts.as_mut()
+            && let Some(earlier) = at.checked_sub(FACTS_EVERY)
+        {
+            *at = earlier;
+        }
     }
+    ask_again(reading);
+}
+
+/// Ask for another facts read after the one under way; with none running, the caller has
+/// already made the facts due.
+pub(in crate::real) fn ask_again(reading: &Mutex<FactsReading>) {
+    reading.lock().unwrap_or_else(|e| e.into_inner()).ask();
 }
 
 /// Before signing, what the core already knows about `info` on

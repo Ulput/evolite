@@ -558,9 +558,10 @@ impl Real {
         else {
             return refused(CoreError::NotAvailable(tr!("The keys are not open").into()));
         };
-        let (chain, facts, journal, page) = (
+        let (chain, facts, reading, journal, page) = (
             self.chain.clone(),
             self.tokens.facts_handle(),
+            self.tokens.reading_handle(),
             self.journal.clone(),
             self.tokens.page_handle(),
         );
@@ -719,7 +720,7 @@ impl Real {
                     |state| n0.is_some_and(|n0| state.shows(n0, shows)),
                 )
                 .await;
-                make_due(&facts);
+                make_due(&facts, &reading);
                 *page.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 let done = match outcome.landed() {
                     Ok(sent::Landed::Answer(done)) => done,

@@ -1126,7 +1126,7 @@ impl Real {
                 return (None, false);
             }
             Command::ReadTokenPrices => {
-                ops::tokens::make_due(&self.tokens.facts_handle());
+                ops::tokens::make_due(&self.tokens.facts_handle(), &self.tokens.reading_handle());
                 return (None, true);
             }
         };

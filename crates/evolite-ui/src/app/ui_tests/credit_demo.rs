@@ -9,13 +9,13 @@ const PAYEE: &str = "tdash1krma5z3ttj75la4m93xcndna9ullamq9y5fzq2j7";
 const MANY_A: &str = "yMrDQWqicXKL8xdJg23oYVVqKNtm5AwvXQ";
 const MANY_B: &str = "yRd4FhXfVGHXpsuZXPNkMrfD9GVj46pnjt";
 
-/// A real-core training wallet answers slower than the mock under the full run's load: opening
-/// its store and its Platform writes can take longer than the frames' usual patience. Allow
-/// it more time rather than guess how many frames each answer needs (known flakes: the training
-/// token balances, the training Platform write's answer).
+/// The tests of the real-core training wallet carry its store and Platform work beside the full
+/// run's load: its answers and the UI states after them can take longer than the frames' usual
+/// patience. Allow the whole file more time rather than guess which answer the loaded machine
+/// slows down (known flakes: the training token balances, the training Platform write's answer).
 const READY_WAIT: Duration = Duration::from_secs(120);
 
-/// [`wait_for`] with [`READY_WAIT`] for the training core's answers.
+/// [`wait_for`] with [`READY_WAIT`] for the real-core training wallet's files and answers.
 fn wait_for_core(kit: &mut Kit, what: &str, done: impl Fn(&Kit) -> bool) {
     wait_for_within(kit, what, READY_WAIT, done);
 }

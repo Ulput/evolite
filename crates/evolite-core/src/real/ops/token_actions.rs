@@ -54,9 +54,10 @@ impl Real {
                 };
             }
         };
-        let (chain, facts, journal) = (
+        let (chain, facts, reading, journal) = (
             self.chain.clone(),
             self.tokens.facts_handle(),
+            self.tokens.reading_handle(),
             self.journal.clone(),
         );
         let unclear = self.unclear.clone();
@@ -120,7 +121,7 @@ impl Real {
                     |state| n0.is_some_and(|n0| state.shows(n0, shows)),
                 )
                 .await;
-                make_due(&facts);
+                make_due(&facts, &reading);
                 let label = token_label(&info);
                 let decimals = info.decimals;
                 let doc = match outcome.landed() {
@@ -200,9 +201,10 @@ impl Real {
             Ok(found) => found,
             Err(e) => return refused(e),
         };
-        let (chain, facts, journal) = (
+        let (chain, facts, reading, journal) = (
             self.chain.clone(),
             self.tokens.facts_handle(),
+            self.tokens.reading_handle(),
             self.journal.clone(),
         );
         let unclear = self.unclear.clone();
@@ -273,7 +275,7 @@ impl Real {
                 .await;
                 // Either way the balance and the price are read again: the row shows the new
                 // price after a refusal, the new balance after a purchase.
-                make_due(&facts);
+                make_due(&facts, &reading);
                 let label = token_label(&info);
                 let decimals = info.decimals;
                 let bought = match outcome.landed() {

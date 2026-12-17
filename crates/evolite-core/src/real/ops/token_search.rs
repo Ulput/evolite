@@ -256,6 +256,7 @@ struct Balances {
     /// The wallet's identities as of the last snapshot (C): read at each request.
     identities: Arc<Mutex<Vec<String>>>,
     facts: Arc<Mutex<super::tokens::KnownFacts>>,
+    reading: Arc<Mutex<super::tokens::FactsReading>>,
     refresh: Arc<dyn Fn() + Send + Sync>,
     /// The contracts the pass proved, by token id, until their tokens are asked (dev2-4).
     contracts: HashMap<String, (TokenInfo, Vec<u8>)>,
@@ -414,7 +415,7 @@ impl Balances {
     /// A token just followed: its row is read with the next snapshot, built now (B), as after
     /// "Add a token".
     fn show(&self) {
-        super::tokens::make_due(&self.facts);
+        super::tokens::make_due(&self.facts, &self.reading);
         (self.refresh)();
     }
 }
@@ -462,6 +463,7 @@ impl Real {
             file,
             identities: self.tokens.identities_handle(),
             facts: self.tokens.facts_handle(),
+            reading: self.tokens.reading_handle(),
             refresh: Arc::new(refresh.clone()),
             contracts: HashMap::new(),
             asked: HashMap::new(),
@@ -742,6 +744,7 @@ impl Real {
             file,
             identities: self.tokens.identities_handle(),
             facts: self.tokens.facts_handle(),
+            reading: self.tokens.reading_handle(),
             refresh: Arc::new(self.refresher()),
             contracts: HashMap::new(),
             asked: HashMap::new(),
@@ -1071,6 +1074,7 @@ mod tests {
             file: Arc::new(WalletTokens::new(dir.join("tokens.json"))),
             identities: Arc::default(),
             facts: Arc::default(),
+            reading: Arc::default(),
             refresh: Arc::new(|| {}),
             contracts: HashMap::new(),
             asked: HashMap::new(),
