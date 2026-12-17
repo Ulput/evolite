@@ -58,12 +58,10 @@ impl FactsReading {
         true
     }
 
-    /// Ask for another read after the one under way: the facts changed while it ran. With no
-    /// read under way the caller has already made the facts due.
+    /// Ask for another read: the facts changed. The next read clears the ask when it starts,
+    /// so a request that lands as a read finishes is not lost.
     fn ask(&mut self) {
-        if self.reading {
-            self.again = true;
-        }
+        self.again = true;
     }
 
     /// Release the slot; `missed` is whether tokens appeared that the finished read did not ask.
@@ -459,10 +457,7 @@ impl Real {
             }
             // Tokens followed while this read ran were not asked: read again on the next
             // snapshot instead of waiting a whole FACTS_EVERY for their balances.
-            let missed = file
-                .all()
-                .iter()
-                .any(|t| !requested.iter().any(|id| *id == t.token_id));
+            let missed = file.all().iter().any(|t| !requested.contains(&t.token_id));
             reading
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -1093,6 +1088,7 @@ impl Real {
                     after_sent(&mut facts, &me, &token.token_id, balance)
                 };
                 if stale {
+                    // The read may finish between the facts update and the ask.
                     ask_again(&reading);
                 }
                 let after = chain.identity_credits(&wallet, &me_id, true).await;
@@ -1450,10 +1446,8 @@ fn after_sent(facts: &mut KnownFacts, sender: &str, token_id: &str, balance: Opt
         None => {
             if let Some(earlier) = at.checked_sub(FACTS_EVERY) {
                 *at = earlier;
-                true
-            } else {
-                false
             }
+            true
         }
     }
 }
@@ -1557,9 +1551,12 @@ mod facts_reading_tests {
         assert!(state.begin(), "a new read");
         state.finish(true);
         assert!(state.again, "tokens missed by the read ask for another one");
+        // A request that lands as the read finishes must not be lost: the next snapshot takes it.
         let mut idle = FactsReading::default();
         idle.ask();
-        assert!(!idle.again, "no read under way: nothing to repeat");
+        assert!(idle.again, "a request with no read under way is kept too");
+        assert!(idle.begin(), "the next snapshot takes it");
+        assert!(!idle.again, "the ask is cleared when the read starts");
     }
 }
 
@@ -1608,8 +1605,7 @@ pub(in crate::real) fn make_due(facts: &Mutex<KnownFacts>, reading: &Mutex<Facts
     ask_again(reading);
 }
 
-/// Ask for another facts read after the one under way; with none running, the caller has
-/// already made the facts due.
+/// Ask for another facts read: the next snapshot starts it, after the one under way if any.
 pub(in crate::real) fn ask_again(reading: &Mutex<FactsReading>) {
     reading.lock().unwrap_or_else(|e| e.into_inner()).ask();
 }
