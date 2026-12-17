@@ -64,8 +64,13 @@ pub struct SendForm {
     /// The number of the last payment handed to the core: its answer ([`Event::Sent`]) is told
     /// from an earlier one's by it (ids only grow, also across a form replaced).
     pub last_payment: u64,
+    /// A signed identity-to-name payment; an unknown outcome closes the old payment form.
+    pub(crate) signed_identity_payment: Option<u64>,
     /// The last payment whose own answer has come: after it an earlier one's changes nothing.
     pub last_answered: u64,
+    pub(crate) outstanding_credit: std::collections::BTreeMap<u64, (String, Duffs, Option<String>)>,
+    pub(crate) credit_message_owner: Option<u64>,
+    pub(crate) settled_credit: Option<(u64, String, evolite_api::Settled)>,
     /// The amount as typed for the last payment signed: cleared from the form at once, put back
     /// if the core refuses it.
     pub signed: String,
@@ -193,6 +198,8 @@ impl SendForm {
             waiting,
             last_payment,
             last_answered,
+            credit_message_owner: self.credit_message_owner,
+            outstanding_credit: std::mem::take(&mut self.outstanding_credit),
             sent_to,
             in_currency,
             ..next
@@ -212,6 +219,8 @@ impl SendForm {
         if let Some(note) = &mut self.link_note {
             note.zeroize();
         }
+        self.outstanding_credit.clear();
+        self.credit_message_owner = None;
         self.contact_flow.forget();
         self.replace(SendForm::empty());
     }
@@ -228,9 +237,48 @@ impl SendForm {
         }
     }
 
+    fn track_credit(&mut self, to: String, amount: Duffs, payer: Option<String>) {
+        let payment = (to, amount, payer);
+        self.credit_message_owner = self
+            .outstanding_credit
+            .iter()
+            .find(|(_, older)| *older == &payment)
+            .map(|(id, _)| *id);
+        self.outstanding_credit.insert(self.last_payment, payment);
+    }
+
+    pub fn on_settled(&mut self, id: u64, outcome: evolite_api::Settled) {
+        if outcome == evolite_api::Settled::NotKnown {
+            return;
+        }
+        if let Some((to, _, _)) = self.outstanding_credit.remove(&id) {
+            self.settled_credit = Some((id, to, outcome));
+            if self.credit_message_owner == Some(id) {
+                self.result = None;
+            }
+            self.reveal_result = true;
+        }
+    }
+
     pub fn on_sent(&mut self, id: u64, result: &Result<SentPayment, CoreError>) {
+        if id == self.last_payment {
+            self.credit_message_owner = match result {
+                Err(CoreError::Unclear) => Some(id),
+                Err(CoreError::PaymentOnItsWay) => self.credit_message_owner,
+                _ => None,
+            };
+        }
+        if !matches!(result, Err(CoreError::Unclear)) {
+            self.outstanding_credit.remove(&id);
+        }
         // A number this form never gave.
         if id > self.last_payment {
+            return;
+        }
+        // A later verdict belongs to the closed confirmation. Preserve the new draft.
+        if self.signed_identity_payment == Some(id) && self.last_answered == id {
+            self.result = Some(result.clone());
+            self.reveal_result = result.is_err();
             return;
         }
         self.waiting = self.waiting.saturating_sub(1);
@@ -261,19 +309,26 @@ impl SendForm {
             }
         }
         if last {
+            let unknown_payment = self.signed_identity_payment == Some(id)
+                && matches!(result, Err(CoreError::Unclear | CoreError::PaymentOnItsWay));
+            let finished_form = result.is_ok() || unknown_payment;
+            if unknown_payment {
+                self.confirming = false;
+                self.password.zeroize();
+            }
             // Not sent: the form has it again (AC-A3); sent: the core keeps the note with it.
-            if result.is_err() && self.amount.is_empty() {
+            if !finished_form && self.amount.is_empty() {
                 self.amount = std::mem::take(&mut self.signed);
                 self.max = self.signed_max;
             }
             self.signed_max = false;
-            if result.is_err() && self.note.is_empty() {
+            if !finished_form && self.note.is_empty() {
                 self.note = std::mem::take(&mut self.signed_note);
             } else {
                 self.signed_note.zeroize();
             }
             // Gone: "To" is cleared for the next payment, unless the person already typed another.
-            if result.is_ok() && self.recipient.trim() == self.sent_to.trim() {
+            if finished_form && self.recipient.trim() == self.sent_to.trim() {
                 self.recipient.clear();
                 self.naming = None;
                 self.book_error = None;
@@ -323,8 +378,18 @@ impl SendForm {
             return;
         }
         // Under the buttons, which may be below the window's edge at 1024×768.
-        self.reveal_result = result.is_err();
-        self.result = Some(result.clone());
+        // The observer can deliver its verdict before the original timeout reaches the UI.
+        if self
+            .settled_credit
+            .as_ref()
+            .is_some_and(|(owner, _, _)| Some(*owner) == self.credit_message_owner)
+        {
+            self.result = None;
+            self.reveal_result = true;
+        } else {
+            self.reveal_result = result.is_err();
+            self.result = Some(result.clone());
+        }
     }
 
     pub fn on_book_done(&mut self, result: &Result<(), CoreError>) {
@@ -560,7 +625,11 @@ impl Default for SendForm {
             confirming: false,
             waiting: 0,
             last_payment: 0,
+            signed_identity_payment: None,
             last_answered: 0,
+            outstanding_credit: Default::default(),
+            credit_message_owner: None,
+            settled_credit: None,
             signed: String::new(),
             sent_to: String::new(),
             naming: None,

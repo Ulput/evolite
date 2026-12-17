@@ -892,6 +892,18 @@ fn sign_and_send(
     form.sent_to = to.clone();
     // The password goes to the core and is wiped here at once.
     form.last_payment += 1;
+    form.signed_identity_payment =
+        (from == Source::Credits && to.starts_with('@')).then_some(form.last_payment);
+    form.settled_credit = None;
+    form.credit_message_owner = None;
+    if form.signed_identity_payment.is_some() {
+        let payer = cx
+            .wallet()
+            .identity
+            .as_ref()
+            .map(|identity| identity.id.clone());
+        form.track_credit(to.clone(), amount, payer);
+    }
     cx.send(Command::Spend {
         op: Spend::Send {
             // The coins chosen, «Max» spending them all; none: the wallet chooses. A collateral

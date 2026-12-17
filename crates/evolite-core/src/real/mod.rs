@@ -21,8 +21,11 @@ mod busy;
 #[cfg(feature = "demo")]
 pub(crate) mod credit_demo;
 mod dispatch;
+mod held;
 mod lifecycle;
 mod ops;
+#[cfg(feature = "credit-test-transport")]
+pub use ops::identity::credit_request::tests::OfflineCreditTransport;
 mod prices;
 mod run;
 mod sent;
@@ -285,6 +288,8 @@ pub struct Paths {
     pub journal: PathBuf,
     /// Signed reward attempts and proof-backed history for this installation.
     pub masternode_rewards: PathBuf,
+    /// The held payments of credits ([`held`]).
+    pub held: PathBuf,
     /// How far Platform was read back into the journal ([`platform_history::Marks`]).
     pub platform_sync: PathBuf,
     /// What Platform proved about the wallet's asset locks.
@@ -372,6 +377,7 @@ impl Paths {
             name_requests: wallets.join("name-requests.json"),
             journal: wallets.join("platform-history.json"),
             masternode_rewards: wallets.join("masternode-rewards.sqlite"),
+            held: wallets.join("held-payments.json"),
             platform_sync: wallets.join("platform-sync.json"),
             lock_status: wallets.join("lock-status.json"),
             token_history: wallets.join("token-history.json"),
@@ -644,6 +650,11 @@ struct Real {
     /// Paid writes whose outcome is not known yet: each
     /// line waits for a read that shows it.
     unclear: sent::Unclear,
+    /// Ends this wallet opening's background proof reads when its core is dropped.
+    _poll_lifetime: Arc<()>,
+    /// The held payments of credits kept on the disk ([`held`]): judged again, their repeat
+    /// refused, after a restart.
+    held_file: Arc<held::File>,
     /// A payment from the Platform addresses is on its way: one at a time.
     address_busy: Arc<AtomicBool>,
     /// Each Platform address (bech32m) with its credits as the last snapshot showed them: the plan the

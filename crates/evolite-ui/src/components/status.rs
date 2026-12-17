@@ -206,7 +206,10 @@ pub fn status_chip_of(ui: &mut Ui, a: &mut Assets, proof: Proof, core: bool) -> 
         a,
         icon,
         label,
-        !matches!(proof, Proof::Mempool | Proof::Sending | Proof::Unconfirmed),
+        !matches!(
+            proof,
+            Proof::Mempool | Proof::Sending | Proof::Unconfirmed | Proof::NotChecked
+        ),
     );
     let both = format!(
         "{} · {}",

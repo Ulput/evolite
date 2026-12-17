@@ -107,6 +107,7 @@ path Cargo.toml                                       *
 path Cargo.lock                                       *
 
 # Test files.
+test credit_retry Send
 test add_collection     Settings
 test add_name           CreateIdentity Identity
 test address_solid      Send

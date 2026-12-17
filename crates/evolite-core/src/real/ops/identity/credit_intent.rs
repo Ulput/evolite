@@ -1,19 +1,16 @@
-//! A payment whose outcome is unknown must survive closing the wallet. Reserve its
-//! canonical recipient and amount before the SDK can submit it.
+//! The canonical payer, recipient and amount reserved by an unresolved payment.
 use super::*;
+use crate::real::held;
 use sha2::{Digest, Sha256};
-use std::io;
-use std::path::Path;
 
-pub(super) struct CreditIntent(PathBuf);
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(in crate::real) struct CreditIntent {
+    payer: String,
+    digest: String,
+}
 
 impl CreditIntent {
-    pub(super) fn reserve(
-        journal_path: &Path,
-        payer: &Identifier,
-        payee: &CreditPayee,
-        credits: u64,
-    ) -> Result<Self, CoreError> {
+    pub(in crate::real) fn new(payer: &Identifier, payee: &CreditPayee, credits: u64) -> Self {
         let network = evolite_chain::network::dash();
         let destination = match payee {
             CreditPayee::Identity(id) => format!("identity:{}", id.to_string(Encoding::Base58)),
@@ -27,101 +24,190 @@ impl CreditIntent {
             "{network}:{}:{credits}:{destination}",
             payer.to_string(Encoding::Base58)
         ));
-        let name = format!("credit-payment-{:x}.pending", digest.finalize());
-        let path = journal_path.with_file_name(name);
-        let create = || -> io::Result<()> {
-            let file = std::fs::File::create_new(&path)?;
-            file.sync_all()?;
-            #[cfg(unix)]
-            if let Some(dir) = path.parent() {
-                std::fs::File::open(dir)?.sync_all()?;
-            }
-            Ok(())
-        };
-        match create() {
-            Ok(()) => Ok(Self(path)),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(sent::payment_on_its_way()),
-            Err(e) => {
-                evolite_common::diag::storage_failed(&path, "reserve", &e);
-                Err(CoreError::Failed(e.kind().to_string()))
-            }
+        Self {
+            payer: payer.to_string(Encoding::Base58),
+            digest: format!("{:x}", digest.finalize()),
         }
     }
 
-    pub(super) fn answered(self, result: &Result<(), chain::CreditSendError>) {
-        if (result.is_ok() || result.as_ref().is_err_and(chain::CreditSendError::refused))
-            && let Err(e) = std::fs::remove_file(&self.0)
-        {
-            evolite_common::diag::storage_failed(&self.0, "release", &e);
+    /// Check before signing. An older wallet used a separate empty marker without
+    /// signed bytes; a reopening cannot establish what happened to that attempt.
+    pub(in crate::real) fn ensure_available(&self, file: &held::File) -> Result<(), CoreError> {
+        if !file.path().parent().is_some_and(|dir| dir.is_dir()) {
+            return Err(held::write_refused());
         }
+        let marker = file
+            .path()
+            .with_file_name(format!("credit-payment-{}.pending", self.digest));
+        match marker.try_exists() {
+            Ok(false) => {}
+            Ok(true) => return Err(sent::payment_on_its_way()),
+            Err(error) => {
+                evolite_common::diag::storage_failed(&marker, "read", &error);
+                return Err(CoreError::Failed(error.kind().to_string()));
+            }
+        }
+        let blocked = file
+            .update(|records| (self.is_reserved_in(records), false))
+            .map_err(|_| held::write_refused())?;
+        if blocked {
+            Err(sent::payment_on_its_way())
+        } else {
+            Ok(())
+        }
+    }
+
+    pub(in crate::real) fn is_reserved_in(&self, records: &[held::Record]) -> bool {
+        records.iter().any(|r| match &r.intent {
+            Some(intent)
+                if intent.payer == r.payer
+                    && intent.digest.len() == 64
+                    && intent.digest.bytes().all(|b| b.is_ascii_hexdigit()) =>
+            {
+                intent == self
+            }
+            // A legacy or damaged record cannot identify the original recipient.
+            _ => r.payer == self.payer || r.intent.as_ref().is_some_and(|i| i.payer == self.payer),
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
+
+    fn intent(amount: u64) -> CreditIntent {
+        CreditIntent::new(
+            &Identifier::new([1; 32]),
+            &CreditPayee::Identity(Identifier::new([2; 32])),
+            amount,
+        )
+    }
+
+    fn wallet(test: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("evolite-credit-{test}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn open(dir: &Path) -> Arc<held::File> {
+        Arc::new(held::File::new(dir.join("held-payments.json")))
+    }
+
+    fn start(
+        file: &Arc<held::File>,
+        intent: CreditIntent,
+    ) -> Result<(held::Flight, held::Record), CoreError> {
+        let mut record = held::tests::record("new");
+        record.payer = intent.payer.clone();
+        let flight =
+            held::Flight::start_credit(file, &sent::Unclear::default(), &mut record, intent)?;
+        Ok((flight, record))
+    }
 
     #[test]
     fn an_untyped_balance_error_keeps_the_payment_reserved_after_reopening() {
-        let root =
-            std::env::temp_dir().join(format!("evolite-credit-balance-{}", std::process::id()));
-        std::fs::create_dir(&root).unwrap();
-        let journal = root.join("journal.json");
-        let sender = Identifier::new([1; 32]);
-        let payee = CreditPayee::Identity(Identifier::new([2; 32]));
-        let reserve = || CreditIntent::reserve(&journal, &sender, &payee, 10);
-        let intent = reserve().unwrap();
-        let marker = intent.0.clone();
+        let dir = wallet("unknown");
+        let file = open(&dir);
+        let (flight, record) = start(&file, intent(10)).unwrap();
         let error = platform_wallet::PlatformWalletError::InvalidIdentityData(
             "Failed to transfer credits: Identity has insufficient balance".into(),
         );
-        intent.answered(&Err(error.into()));
-        assert!(matches!(reserve(), Err(CoreError::NotAvailable(_))));
-        std::fs::remove_file(marker).unwrap();
-        std::fs::remove_dir(root).unwrap();
+        assert!(!chain::CreditSendError::from(error).refused());
+        drop(flight);
+        drop(file);
+        let reopened = open(&dir);
+        assert!(held::kept(&reopened, &record.key));
+        assert!(matches!(
+            intent(10).ensure_available(&reopened),
+            Err(CoreError::PaymentOnItsWay)
+        ));
+        assert!(intent(11).ensure_available(&reopened).is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn only_a_definitive_answer_releases_the_same_credit_payment() {
-        let root =
-            std::env::temp_dir().join(format!("evolite-credit-reserve-{}", std::process::id()));
-        let journal = root.join("journal.json");
-        let sender = Identifier::new([1; 32]);
-        let destination = CreditPayee::Identity(Identifier::new([2; 32]));
-        let reserve = |amount| CreditIntent::reserve(&journal, &sender, &destination, amount);
-        assert!(matches!(reserve(10), Err(CoreError::Failed(_))));
-        std::fs::create_dir(&root).unwrap();
+        let dir = wallet("settled");
+        let file = open(&dir);
+        let journal = journal::Journal::new(dir.join("history.json"));
+        let (first, original) = start(&file, intent(10)).unwrap();
+        assert!(start(&file, intent(10)).is_err());
+        let other = CreditIntent::new(
+            &Identifier::new([1; 32]),
+            &CreditPayee::Identity(Identifier::new([3; 32])),
+            10,
+        );
+        let (_other, other_record) = start(&file, other).unwrap();
+        first.answered(&journal);
+        let (_later, later_record) = start(&file, intent(10)).unwrap();
+        assert_ne!(original.key, later_record.key);
+        first.answered(&journal);
+        assert!(held::kept(&file, &later_record.key));
+        assert!(held::kept(&file, &other_record.key));
+        assert!(start(&file, intent(10)).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
-        let in_flight = reserve(10).unwrap();
-        assert!(matches!(reserve(10), Err(CoreError::NotAvailable(_))));
-        let newer = chain::newer_protocol_error_text(16, 15);
-        let unreadable = platform_wallet::PlatformWalletError::InvalidIdentityData(newer);
-        in_flight.answered(&Err(unreadable.into()));
-        // Reopening reconstructs the intent from disk without a previous handle or timer.
-        assert!(matches!(reserve(10), Err(CoreError::NotAvailable(_))));
+    #[test]
+    fn an_empty_legacy_marker_still_guards_exactly_its_canonical_payment() {
+        let dir = wallet("legacy-marker");
+        let network = evolite_chain::network::dash();
+        let payer = Identifier::new([1; 32]).to_string(Encoding::Base58);
+        let payee = Identifier::new([2; 32]).to_string(Encoding::Base58);
+        let hash = Sha256::digest(format!("{network}:{payer}:10:identity:{payee}"));
+        let marker = dir.join(format!("credit-payment-{hash:x}.pending"));
+        std::fs::write(&marker, []).unwrap();
+        let file = open(&dir);
+        assert!(intent(10).ensure_available(&file).is_err());
+        assert!(start(&file, intent(10)).is_err());
+        assert!(start(&file, intent(11)).is_ok());
+        assert!(marker.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
-        reserve(11).unwrap().answered(&Ok(()));
-        reserve(11).unwrap().answered(&Err(
-            platform_wallet::PlatformWalletError::InsufficientIdentityCredits {
-                identity_id: sender,
-                required: 11,
-                available: 10,
-            }
-            .into(),
-        ));
-        reserve(11).unwrap().answered(&Ok(()));
-        let other = CreditPayee::Identity(Identifier::new([3; 32]));
-        CreditIntent::reserve(&journal, &sender, &other, 10)
-            .unwrap()
-            .answered(&Ok(()));
-        CreditIntent::reserve(&journal, &Identifier::new([4; 32]), &destination, 10)
-            .unwrap()
-            .answered(&Ok(()));
-        assert!(matches!(reserve(10), Err(CoreError::NotAvailable(_))));
-        // Exactly the permanently unknown reservation remains in this temporary wallet.
-        let mut files = std::fs::read_dir(&root).unwrap();
-        std::fs::remove_file(files.next().unwrap().unwrap().path()).unwrap();
-        assert!(files.next().is_none());
-        std::fs::remove_dir(root).unwrap();
+    #[test]
+    fn a_legacy_record_with_unreadable_signed_bytes_still_guards_its_payer() {
+        let dir = wallet("damaged-bytes");
+        let request = intent(10);
+        let mut record = held::tests::record("held:legacy");
+        record.payer = request.payer.clone();
+        let mut legacy = serde_json::to_value(record).unwrap();
+        legacy.as_object_mut().unwrap().remove("intent");
+        legacy["held"]["transition"] = serde_json::json!([]);
+        std::fs::write(
+            dir.join("held-payments.json"),
+            serde_json::to_vec(&vec![legacy]).unwrap(),
+        )
+        .unwrap();
+        let file = open(&dir);
+        let journal = journal::Journal::new(dir.join("history.json"));
+        assert!(held::hold_back(&sent::Unclear::default(), &file, &journal).is_empty());
+        assert!(held::kept(&file, "held:legacy"));
+        assert!(request.ensure_available(&file).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn concurrent_confirmations_reserve_the_request_once() {
+        let dir = wallet("concurrent");
+        let file = open(&dir);
+        let gate = std::sync::Barrier::new(2);
+        let winners = std::thread::scope(|scope| {
+            let start_once = || {
+                let request = intent(10);
+                request.ensure_available(&file).unwrap();
+                gate.wait();
+                start(&file, request).is_ok()
+            };
+            let first = scope.spawn(start_once);
+            let second = scope.spawn(start_once);
+            usize::from(first.join().unwrap()) + usize::from(second.join().unwrap())
+        });
+        assert_eq!(winners, 1);
+        assert_eq!(file.read(|all| all.len()), 1);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

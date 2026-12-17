@@ -170,6 +170,11 @@ pub const FOLDER_FILES: &[(&str, bool, &str)] = &[
         "when this computer first saw each unconfirmed spend held: its own mempool expiry",
     ),
     ("address-book.json", true, "address_book"),
+    (
+        "held-payments.json",
+        false,
+        "payments this computer sent and is still checking: their History lines go with the journal",
+    ),
     ("collections.json", true, "nft, the collections added by id"),
     (
         "own-contracts.json",

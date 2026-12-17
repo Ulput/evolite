@@ -487,6 +487,7 @@ impl Real {
         // History from before this run: the store has it, the wallet in memory does not.
         self.history_read = None;
         self.discover_identities();
+        self.hold_back_payments(id);
         // "opened yesterday" in the switcher, and this one opens first next time.
         if let Some(record) = self.index.get_mut(&self.wallet) {
             record.last_opened = Some(now());

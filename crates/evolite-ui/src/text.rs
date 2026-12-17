@@ -1303,6 +1303,8 @@ pub fn proof(p: Proof) -> (&'static str, &'static str) {
         Proof::Mempool => ("pending", tr!("Pending")),
         Proof::Sending => ("pending", tr!("Being sent")),
         Proof::Unconfirmed => ("warning", tr!("Not confirmed by the network")),
+        // Muted, as «Pending».
+        Proof::NotChecked => ("pending", tr!("Could not check")),
     }
 }
 
@@ -1386,6 +1388,7 @@ pub fn proof_hint(p: Proof) -> &'static str {
         Proof::Sending => tr!("The payment was handed to the network; its answer is awaited."),
         // R-3: not «do not send it again» — the card offers to broadcast it again.
         Proof::Unconfirmed => crate::screens::activity_resend::LONG_UNCONFIRMED,
+        Proof::NotChecked => tr!("Look at the balance before paying again."),
     }
 }
 
@@ -1506,7 +1509,11 @@ pub fn error_text(e: &CoreError) -> String {
             "Could not find out whether the operation went through — look again before repeating it"
         )
         .into(),
-        // S1: something went through, not proved which.
+        CoreError::PaymentOnItsWay => tr!(
+            "The earlier payment may still go through: wait, then look at the History before paying again"
+        )
+        .into(),
+        // Something went through, not proved which.
         CoreError::UnclearWhich => tr!(
             "An operation with this token went through, but it is not clear which — check History and the balance before repeating"
         )

@@ -54,6 +54,8 @@ mod identity_picker;
 mod identity_pool;
 mod imgur;
 // The helpers the test files share (`use super::*` brings them in with the rest).
+#[cfg(feature = "credit-test-transport")]
+mod credit_retry;
 mod kit;
 mod layout;
 mod loading;
@@ -143,6 +145,8 @@ pub(crate) struct TestCore {
     started_operation: std::cell::Cell<bool>,
     unlock_dispatches: std::cell::Cell<u64>,
     spend_dispatches: std::cell::Cell<u64>,
+    #[cfg(feature = "credit-test-transport")]
+    credit_transport: std::cell::RefCell<Option<evolite_core::OfflineCreditTransport>>,
 }
 
 impl TestCore {
@@ -153,6 +157,8 @@ impl TestCore {
             started_operation: Default::default(),
             unlock_dispatches: Default::default(),
             spend_dispatches: Default::default(),
+            #[cfg(feature = "credit-test-transport")]
+            credit_transport: Default::default(),
         }
     }
 
@@ -162,6 +168,12 @@ impl TestCore {
     }
 
     pub(crate) fn events(&self) -> Vec<evolite_api::Event> {
+        #[cfg(feature = "credit-test-transport")]
+        if let Some(transport) = self.credit_transport.borrow_mut().as_mut() {
+            let mut events = self.inner.events();
+            events.extend(transport.events());
+            return events;
+        }
         self.inner.events()
     }
 
@@ -178,6 +190,23 @@ impl TestCore {
             Command::CreateWallet { .. } | Command::Spend { .. }
         ) {
             self.started_operation.set(true);
+        }
+        #[cfg(feature = "credit-test-transport")]
+        if let Command::Spend {
+            op:
+                evolite_api::Spend::Send {
+                    id,
+                    from: evolite_api::Source::Credits,
+                    to,
+                    amount,
+                    ..
+                },
+            ..
+        } = &command
+            && let Some(transport) = self.credit_transport.borrow_mut().as_mut()
+        {
+            transport.confirm(*id, to, *amount);
+            return;
         }
         self.inner.send(command);
     }

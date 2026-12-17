@@ -175,6 +175,7 @@ pub fn error_kind(error: &CoreError) -> &'static str {
         CoreError::NotSynced => "not_synced",
         CoreError::Failed(_) => "failed",
         CoreError::Unclear | CoreError::UnclearWhich => "unclear",
+        CoreError::PaymentOnItsWay => "payment_on_its_way",
         CoreError::BadLink => "bad_link",
         CoreError::TooManyTries { .. } => "too_many_tries",
         CoreError::LargeSpendNotConfirmed => "large_spend_not_confirmed",
@@ -300,6 +301,15 @@ pub fn answer(event: &Event) -> Option<Record> {
                     "absent"
                 }
                 _ => "unread",
+            },
+        ),
+        // Only the outcome, nothing of the payment.
+        Event::Settled { outcome: o, .. } => (
+            "settled",
+            match o {
+                evolite_api::Settled::Done => "done",
+                evolite_api::Settled::NotDone => "not_done",
+                evolite_api::Settled::NotKnown => "not_known",
             },
         ),
         Event::NameChecked { result, .. } => ("name_checked", outcome(result)),

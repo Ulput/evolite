@@ -119,6 +119,7 @@ impl App {
                 self.tokens.on_resolved(name, result);
             }
             Event::Sent { id, result } => self.send.on_sent(*id, result),
+            Event::Settled { id, outcome } => self.send.on_settled(*id, *outcome),
             Event::PaymentPreview { to, result } => self.send.on_preview(to, result),
             Event::MasternodeRewards {
                 ask,

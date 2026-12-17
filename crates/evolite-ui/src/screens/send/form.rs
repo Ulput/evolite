@@ -1183,7 +1183,15 @@ fn payment_answer(ui: &mut Ui, a: &mut Assets, form: &SendForm, v: &FormView) {
     let source = v.source;
     let sent_to = &v.sent_to;
     let reveal = v.reveal;
-    let answer = ui.scope(|ui| match &form.result {
+    let answer = ui.scope(|ui| {
+        if let Some((_, to, outcome)) = &form.settled_credit {
+            match outcome {
+                evolite_api::Settled::Done => confirmed_notice(ui, a, &format!("{} · {}", tr!("Credits sent."), to)),
+                evolite_api::Settled::NotDone => info_notice(ui, a, &format!("{} · {}", tr!("Not sent"), to)),
+                evolite_api::Settled::NotKnown => {}
+            }
+        }
+        match &form.result {
                 // No clear answer from the network: the payment may have gone.
                 Some(Ok(sent)) if !sent.relayed => pending_notice(
                     ui,
@@ -1248,7 +1256,8 @@ fn payment_answer(ui: &mut Ui, a: &mut Assets, form: &SendForm, v: &FormView) {
                 }
                 Some(Err(e)) => crate::components::error_notice(ui, a, &send_error(e), crate::text::error_details(e).as_deref()),
                 None => {}
-            });
+        }
+    });
     if reveal {
         crate::diagnostics::ask_scroll(ui.ctx());
         answer.response.scroll_to_me(Some(Align::Center));
