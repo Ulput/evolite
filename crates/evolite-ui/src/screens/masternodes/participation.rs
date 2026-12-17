@@ -58,6 +58,34 @@ fn msg_text(m: Msg) -> &'static str {
     }
 }
 
+/// A waiting line: the spinner and its words, and one focusable reading stop so Tab never
+/// lands on nothing while the preview waits; it takes no click and runs no command.
+fn wait_row(ui: &mut Ui, p: &Palette, text: &str) {
+    let row = ui.horizontal(|ui| {
+        ui.spinner();
+        ui.add(para(text, 14., Weight::Regular, p.text));
+    });
+    let rect = row.response.rect;
+    let resp = ui.interact(
+        rect,
+        ui.id().with(("participation-wait", text)),
+        egui::Sense::focusable_noninteractive(),
+    );
+    crate::components::named(&resp, egui::WidgetType::Label, true, text);
+    let name = crate::i18n::spoken(text);
+    ui.ctx().accesskit_node_builder(resp.id, |node| {
+        node.set_label(name.clone());
+    });
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect.expand(4.0),
+            egui::CornerRadius::same(8),
+            egui::Stroke::new(1.0, p.accent),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
 enum ShareVariant {
     #[default]
@@ -682,15 +710,7 @@ impl Flow {
                     ui.label(crate::i18n::own(name));
                 }
                 ui.add_space(8.);
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.add(para(
-                        tr!("Checking the proposal…"),
-                        14.,
-                        Weight::Regular,
-                        p.text,
-                    ));
-                });
+                wait_row(ui, &p, tr!("Checking the proposal…"));
             }
             View::ProposalError => {
                 if let Some(name) = &self.destination {
@@ -706,10 +726,7 @@ impl Flow {
             View::ConsentWaiting => {
                 self.draw_consent_summary(ui, a);
                 ui.add_space(8.);
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.add(para(tr!("Signing…"), 14., Weight::Regular, p.text));
-                });
+                wait_row(ui, &p, tr!("Signing…"));
             }
             View::ConsentSaved => {
                 ui.add(para(
@@ -727,10 +744,7 @@ impl Flow {
             View::FundingWaiting => {
                 self.draw_funding_summary(ui, a);
                 ui.add_space(8.);
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.add(para(tr!("Signing…"), 14., Weight::Regular, p.text));
-                });
+                wait_row(ui, &p, tr!("Signing…"));
             }
             View::FundingSaved => {
                 ui.add(para(
@@ -759,15 +773,7 @@ impl Flow {
                         mono(12., Weight::Medium),
                     );
                     ui.add_space(8.);
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.add(para(
-                            tr!("Preparing the update…"),
-                            14.,
-                            Weight::Regular,
-                            p.text,
-                        ));
-                    });
+                    wait_row(ui, &p, tr!("Preparing the update…"));
                 }
             }
             View::RewardSaved => {
@@ -780,15 +786,7 @@ impl Flow {
                 ui.add_space(8.);
                 self.draw_standby_warning(ui, a);
                 ui.add_space(8.);
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.add(para(
-                        tr!("Preparing the standby exit…"),
-                        14.,
-                        Weight::Regular,
-                        p.text,
-                    ));
-                });
+                wait_row(ui, &p, tr!("Preparing the standby exit…"));
             }
             View::StandbySaved => {
                 self.draw_standby_saved(ui, a);

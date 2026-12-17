@@ -638,3 +638,91 @@ fn back_escape_and_the_constant_banner_hold_in_every_preset() {
         drop(_turn);
     }
 }
+
+/// RTL (Arabic), light theme and 800×440: each representative screen keeps its localized
+/// example banner and main action, and draws no cut or overlapping words.
+#[test]
+fn representative_screens_fit_800x440_in_arabic_light_theme() {
+    for (preset, action) in [
+        ("proposal-frozen", "Sign consent"),
+        ("proposal-consent-password", "Sign consent"),
+        ("proposal-funding-password", "Sign funding"),
+        ("shared-reward-review", "Continue"),
+        ("shared-standby-review", "Prepare standby exit"),
+    ] {
+        let (_turn, mut kit) = demo_app_with_args(preset, "ar", &["--theme", "light"]);
+        kit.set_size(egui::vec2(800.0, 440.0));
+        kit.run_steps(3);
+        assert_eq!(crate::i18n::current().code(), "ar");
+        assert!(crate::i18n::rtl());
+        let banner = crate::i18n::t(BANNER).into_owned();
+        let action = crate::i18n::spoken(action);
+        assert!(
+            has_words(&kit, &banner),
+            "{preset}: the Arabic example banner is visible"
+        );
+        assert!(has_words(&kit, &action), "{preset}: «{action}»");
+        let trouble = super::smallest_window::text_trouble(&kit);
+        assert!(
+            trouble.is_empty(),
+            "{preset} in Arabic, light, 800×440: {trouble:#?}"
+        );
+        drop(kit);
+        drop(_turn);
+    }
+}
+
+/// «Hide amounts» masks the participation sums and percentages like the rest of the wallet.
+#[test]
+fn hidden_amounts_mask_the_participation_sums() {
+    let (_turn, mut kit) = demo_app("proposal-frozen", "en");
+    kit.state_mut().settings.set("hide-amounts", true);
+    kit.run_steps(3);
+    assert!(has_words(&kit, "•••• DASH"));
+    assert!(!has_words(&kit, &crate::format::amount(25_000_000_000)));
+    assert!(has_words(&kit, "Share 1 of 2 · ••••"));
+    assert!(!has_words(&kit, "Share 1 of 2 · 25%"));
+    drop(kit);
+    drop(_turn);
+
+    let (_turn, mut kit) = demo_app("shared-standby-review", "en");
+    kit.state_mut().settings.set("hide-amounts", true);
+    kit.run_steps(3);
+    assert!(has_words(&kit, "•••• DASH"));
+    assert!(!has_words(&kit, &crate::format::amount(24_999_999_000)));
+    drop(kit);
+    drop(_turn);
+}
+
+/// Waiting states keep one named Tab stop (the waiting status), with no action button to
+/// repeat the command or leave the step.
+#[test]
+fn waiting_states_keep_a_named_tab_stop() {
+    for (preset, status) in [
+        ("proposal-open-loading", "Checking the proposal…"),
+        ("proposal-consent-waiting", "Signing…"),
+        ("proposal-funding-waiting", "Signing…"),
+        ("shared-reward-waiting", "Preparing the update…"),
+        ("shared-standby-waiting", "Preparing the standby exit…"),
+    ] {
+        let (_turn, mut kit) = demo_app(preset, "en");
+        tab(&mut kit, false);
+        kit.run_steps(2);
+        assert_eq!(
+            focused(&kit).as_deref(),
+            Some(status),
+            "{preset}: the waiting status is the Tab stop"
+        );
+        enter(&mut kit);
+        kit.run_steps(2);
+        assert!(
+            has_words(&kit, status),
+            "{preset} stays waiting after Enter"
+        );
+        assert_eq!(buttons(&kit, "Sign consent"), 0, "{preset}");
+        assert_eq!(buttons(&kit, "Sign funding"), 0, "{preset}");
+        assert_eq!(buttons(&kit, "Sign and save…"), 0, "{preset}");
+        drop(kit);
+        drop(_turn);
+    }
+}
