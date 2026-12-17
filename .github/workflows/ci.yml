@@ -182,7 +182,7 @@ jobs:
         working-directory: .
         run: |
           curl -sSfL --retry 5 --retry-all-errors --retry-delay 15 -o protoc.zip "https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/protoc-${PROTOC_VERSION}-win64.zip"
-          mkdir -p tools/protoc && unzip -q protoc.zip -d tools/protoc
+          mkdir -p tools/protoc && powershell -NoProfile -Command "Expand-Archive -LiteralPath 'protoc.zip' -DestinationPath 'tools/protoc' -Force -ErrorAction Stop"
           echo "PROTOC=$GITHUB_WORKSPACE/tools/protoc/bin/protoc.exe" >> "$GITHUB_ENV"
       - name: Rust
         run: |
