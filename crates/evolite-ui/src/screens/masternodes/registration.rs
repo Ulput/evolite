@@ -1,4 +1,5 @@
 //! Masternode registration through local collateral selection.
+mod r6;
 use crate::components::{
     Assets, ButtonKind, Dialog, Part, button, button_enabled, button_row, copy_icon_at, full_id,
     named_choice, para,
