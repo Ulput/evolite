@@ -288,15 +288,26 @@ pub(super) fn wait_for_plan(kit: &mut Kit, records: &str) {
     });
 }
 
-/// Frames, without any input, until `done` (at most [`PATIENCE`]): the core answers on its own
+/// Frames, without any input, until `done` (at most `patience`): the core answers on its own
 /// thread.
-pub(super) fn wait_for(kit: &mut Kit, what: &str, done: impl Fn(&Kit) -> bool) {
+pub(super) fn wait_for_within(
+    kit: &mut Kit,
+    what: &str,
+    patience: Duration,
+    done: impl Fn(&Kit) -> bool,
+) {
     let started = Instant::now();
     while !done(kit) {
-        assert!(started.elapsed() < PATIENCE, "no {what}");
+        assert!(started.elapsed() < patience, "no {what}");
         kit.state().core.wait_for_event(Duration::from_millis(5));
         kit.step();
     }
+}
+
+/// Frames, without any input, until `done` (at most [`PATIENCE`]): the core answers on its own
+/// thread.
+pub(super) fn wait_for(kit: &mut Kit, what: &str, done: impl Fn(&Kit) -> bool) {
+    wait_for_within(kit, what, PATIENCE, done);
 }
 
 /// Wait for the current action to finish, then render from its result. The caller checks

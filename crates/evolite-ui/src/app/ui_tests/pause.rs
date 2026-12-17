@@ -201,8 +201,10 @@ fn the_countdown_reads_left_to_right_in_arabic() {
 /// turn go while the first was still alive.
 #[test]
 fn show_the_phrase_says_the_pause() {
-    let until = chrono::Utc::now().timestamp() + 30;
     let (_turn, mut kit) = demo_app("phrase", "en");
+    // The turn waits behind the suite's other apps; take the pause's end once the app is ours,
+    // or a slow run lets it run out before the refusal is put in. Same in the next test.
+    let until = chrono::Utc::now().timestamp() + 30;
     kit.state_mut()
         .settings
         .on_revealed(Err(evolite_api::CoreError::TooManyTries { until }));
@@ -216,7 +218,6 @@ fn show_the_phrase_says_the_pause() {
 /// The same in «Check the phrase», not «The vault did not open».
 #[test]
 fn check_the_phrase_says_the_pause() {
-    let until = chrono::Utc::now().timestamp() + 30;
     let (_turn, mut kit) = demo_app("check-phrase", "en");
     // The preset asks the core on opening: its answer first, or it would come after the refusal
     // put in and take its place (the race the batch's run showed).
@@ -231,6 +232,7 @@ fn check_the_phrase_says_the_pause() {
     if let Some(form) = kit.state_mut().settings.check.as_mut() {
         form.questions = None;
     }
+    let until = chrono::Utc::now().timestamp() + 30;
     kit.state_mut()
         .settings
         .on_phrase_questions(&Err(evolite_api::CoreError::TooManyTries { until }));

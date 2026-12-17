@@ -64,6 +64,14 @@ fn a_locked_wallet_is_told_nothing_and_the_unlock_tells_it() {
             s.advanced_allowed = false;
         }
     };
+    // The answer can come late under load: wait for it while the app sees the locked wallet,
+    // so it has nothing to tell back, rather than a fixed period that may end first.
+    let started = Instant::now();
+    while !core_has(&kit, false) {
+        draw_edited(&mut kit, 1, locked);
+        assert!(started.elapsed() < PATIENCE, "the core took the lock");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let started = Instant::now();
     while started.elapsed() < Duration::from_millis(1500) {
         draw_edited(&mut kit, 1, locked);

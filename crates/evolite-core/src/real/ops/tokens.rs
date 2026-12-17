@@ -39,14 +39,44 @@ struct Seen {
     contracts: HashMap<String, Vec<u8>>,
 }
 
+/// One facts read at a time; a request that arrives while it runs is kept for the next snapshot.
+#[derive(Default)]
+pub(in crate::real) struct FactsReading {
+    reading: bool,
+    again: bool,
+}
+
+impl FactsReading {
+    /// Take the slot for a read; false when one is running, asking for it to run again.
+    fn begin(&mut self) -> bool {
+        if self.reading {
+            self.again = true;
+            false
+        } else {
+            self.reading = true;
+            self.again = false;
+            true
+        }
+    }
+
+    /// Release the slot; `missed` is whether tokens appeared that the finished read did not ask.
+    fn finish(&mut self, missed: bool) {
+        self.reading = false;
+        if missed {
+            self.again = true;
+        }
+    }
+}
+
 pub(in crate::real) struct TokenState {
     seen: Arc<Mutex<Seen>>,
     /// `tokens.json`; `None` where the network matrix turns tokens off, where it is never opened.
     pub(in crate::real) file: Option<Arc<WalletTokens>>,
     /// The last proved facts: of which identity, when read, and what.
     facts: Arc<Mutex<Option<(String, std::time::Instant, chain::TokenFacts)>>>,
-    /// A refresh of the facts is under way.
-    reading: Arc<AtomicBool>,
+    /// Whether a refresh of the facts is under way, and whether another one was asked for
+    /// while it ran (a token followed meanwhile was not in the running read).
+    reading: Arc<Mutex<FactsReading>>,
     /// A page of the tokens' history is being read.
     history_reading: Arc<AtomicBool>,
     /// When each token's issuer actions were last read, for which identity (T-3.10 review).
@@ -256,12 +286,18 @@ impl Real {
         }
         let tracked = file.all();
         let infos = self.tokens.infos(file, &tracked);
+        let asked_again = self
+            .tokens
+            .reading
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .again;
         let (rows, due) = {
             let facts = self.tokens.facts.lock().unwrap_or_else(|e| e.into_inner());
             let current = facts
                 .as_ref()
                 .filter(|(who, _, _)| Some(who.as_str()) == identity);
-            let due = current.is_none_or(|(_, at, _)| at.elapsed() >= FACTS_EVERY);
+            let due = asked_again || current.is_none_or(|(_, at, _)| at.elapsed() >= FACTS_EVERY);
             let rows = match identity {
                 Some(id) => rows(&tracked, &infos, current.map(|(_, _, f)| f), id, |token| {
                     file.is_hidden(token, id)
@@ -335,11 +371,18 @@ impl Real {
         metas: Vec<super::token_history::TokenMeta>,
         extras: Vec<(String, Vec<u8>, u16)>,
     ) {
-        if self.tokens.reading.swap(true, Ordering::AcqRel) {
+        if !self
+            .tokens
+            .reading
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .begin()
+        {
             return;
         }
         let (chain, refresh) = (self.chain.clone(), self.refresher());
         let (facts, reading) = (self.tokens.facts.clone(), self.tokens.reading.clone());
+        let requested = tokens.clone();
         let kept_registered = self.tokens.kept_registered.clone();
         let (journal, history_path) = (self.journal.clone(), self.paths.token_history.clone());
         let working = self.work(PlatformWork::Tokens);
@@ -399,7 +442,16 @@ impl Real {
                     },
                 }
             }
-            reading.store(false, Ordering::Release);
+            // Tokens followed while this read ran were not asked: read again on the next
+            // snapshot instead of waiting a whole FACTS_EVERY for their balances.
+            let missed = file
+                .all()
+                .iter()
+                .any(|t| !requested.iter().any(|id| *id == t.token_id));
+            reading
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .finish(missed);
             refresh();
         });
     }
@@ -1454,6 +1506,29 @@ fn untrack(file: &WalletTokens, token_id: &str, identities: &[String]) -> Result
             Ok(())
         }
         _ => file.untrack(token_id).map_err(failed),
+    }
+}
+
+#[cfg(test)]
+mod facts_reading_tests {
+    use super::*;
+
+    /// A request that arrives while a facts read is running is kept, and tokens followed
+    /// during it make the next snapshot read again instead of waiting FACTS_EVERY.
+    #[test]
+    fn a_request_during_a_read_asks_for_another_one() {
+        let mut state = FactsReading::default();
+        assert!(state.begin(), "idle");
+        assert!(!state.begin(), "one read at a time");
+        state.finish(false);
+        assert!(!state.reading && state.again, "the request is kept");
+        assert!(state.begin(), "the next snapshot takes it");
+        assert!(!state.again, "the ask is cleared when the next read starts");
+        state.finish(false);
+        assert!(!state.again, "nothing more was asked");
+        assert!(state.begin(), "a new read");
+        state.finish(true);
+        assert!(state.again, "tokens missed by the read ask for another one");
     }
 }
 
