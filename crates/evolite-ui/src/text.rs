@@ -999,6 +999,54 @@ pub fn activity_title(a: &Activity) -> String {
     }
 }
 
+/// A chip that replaces the proof's when an operation's own state is what a person must see:
+/// a withdrawal Platform has accepted but not paid out yet, or gave up on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActivityChip {
+    pub icon: &'static str,
+    pub label: &'static str,
+    pub verified: bool,
+}
+
+/// The chip of a withdrawal that is not paid out yet; `None` for a paid one, whose chip is
+/// the proof's «Completed», and for everything else.
+pub fn activity_chip(a: &Activity) -> Option<ActivityChip> {
+    let status = match &a.kind {
+        ActivityKind::Withdrawal {
+            status: Some(status),
+            ..
+        }
+        | ActivityKind::AddressWithdrawal {
+            status: Some(status),
+            ..
+        } => *status,
+        _ => return None,
+    };
+    Some(match status {
+        WithdrawalState::Queued | WithdrawalState::Pooled => ActivityChip {
+            icon: "pending",
+            label: tr!("In the queue"),
+            verified: false,
+        },
+        WithdrawalState::Broadcasted => ActivityChip {
+            icon: "pending",
+            label: tr!("Being paid out"),
+            verified: false,
+        },
+        WithdrawalState::Expired => ActivityChip {
+            icon: "pending",
+            label: tr!("Retrying the payout"),
+            verified: false,
+        },
+        WithdrawalState::Failed => ActivityChip {
+            icon: "warning",
+            label: tr!("Not paid out"),
+            verified: false,
+        },
+        WithdrawalState::Complete => return None,
+    })
+}
+
 /// How a withdrawal or a contact request to us stands, for its row and card; `None`
 /// for other operations and before Platform was read.
 pub fn activity_status(a: &Activity) -> Option<&'static str> {
@@ -1678,6 +1726,58 @@ mod tests {
             "Sent to @alice · from mixed coins"
         );
         assert_eq!(activity_title(&sent(layer::CORE)), "Sent @alice");
+    }
+
+    #[test]
+    fn an_unpaid_withdrawal_chip_follows_its_platform_state() {
+        use evolite_api::{Activity, ActivityKind, Chain, Flow, Proof};
+        let withdrawal = |status| Activity {
+            id: 1,
+            kind: ActivityKind::Withdrawal {
+                to: "yWithdrawalAddress1234567890".into(),
+                status,
+            },
+            chain: Chain::Platform,
+            at: 1_800_000_000,
+            amount: -1_000_000,
+            proof: Proof::Proved,
+            txid: None,
+            fee: None,
+            block: None,
+            address: None,
+            layers: 0,
+            flow: Flow::Out,
+            key: String::new(),
+            detail: None,
+            note: None,
+            rate: None,
+            tax_transfer: false,
+        };
+        for (status, icon, label) in [
+            (WithdrawalState::Queued, "pending", "In the queue"),
+            (WithdrawalState::Pooled, "pending", "In the queue"),
+            (WithdrawalState::Broadcasted, "pending", "Being paid out"),
+            (WithdrawalState::Expired, "pending", "Retrying the payout"),
+            (WithdrawalState::Failed, "warning", "Not paid out"),
+        ] {
+            let act = withdrawal(Some(status));
+            let chip = activity_chip(&act).expect("an unpaid withdrawal has its own chip");
+            assert_eq!((chip.icon, chip.label, chip.verified), (icon, label, false));
+            assert_eq!(activity_status(&act), Some(label));
+        }
+        assert!(activity_chip(&withdrawal(Some(WithdrawalState::Complete))).is_none());
+        assert!(activity_chip(&withdrawal(None)).is_none());
+        let address = Activity {
+            kind: ActivityKind::AddressWithdrawal {
+                to: "yWithdrawalAddress1234567890".into(),
+                status: Some(WithdrawalState::Queued),
+            },
+            ..withdrawal(None)
+        };
+        assert_eq!(
+            activity_chip(&address).map(|chip| chip.label),
+            Some("In the queue")
+        );
     }
 
     #[test]

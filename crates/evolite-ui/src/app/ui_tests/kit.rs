@@ -110,6 +110,35 @@ pub(super) fn has_words(kit: &Kit, part: &str) -> bool {
     .is_some()
 }
 
+/// The boxes of the nodes inside the open dialog that say `part` within their words.
+pub(super) fn dialog_say_rects(kit: &Kit, part: &str) -> Vec<egui::Rect> {
+    let Some(dialog) = crate::components::dialog_seen(&kit.ctx) else {
+        return Vec::new();
+    };
+    kit.query_all_by(|n| {
+        let says_it =
+            n.label().is_some_and(|l| says(&l, part)) || n.value().is_some_and(|v| says(&v, part));
+        if !says_it {
+            return false;
+        }
+        let mut parent = n.parent();
+        while let Some(ancestor) = parent {
+            if dialog.nodes.contains(&ancestor.locate().0.0) {
+                return true;
+            }
+            parent = ancestor.parent();
+        }
+        false
+    })
+    .map(|n| n.rect())
+    .collect()
+}
+
+/// Whether some node inside the open dialog says `part` within its words.
+pub(super) fn dialog_has_words(kit: &Kit, part: &str) -> bool {
+    !dialog_say_rects(kit, part).is_empty()
+}
+
 /// Whether some node's name or label value holds `text` as written (no-break spaces are not
 /// read as plain ones: [`has_words`] does that).
 pub(super) fn shows(kit: &Kit, text: &str) -> bool {

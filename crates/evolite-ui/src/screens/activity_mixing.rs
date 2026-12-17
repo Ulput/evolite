@@ -292,6 +292,7 @@ pub fn day_row(
             alert: None,
             quiet: false,
             core_chip: false,
+            state: None,
             neutral: None,
             note: None,
             fiat: None,

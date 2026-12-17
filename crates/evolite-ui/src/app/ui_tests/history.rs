@@ -216,6 +216,50 @@ fn platform_op(id: u64, kind: ActivityKind, amount: i64) -> Activity {
     }
 }
 
+/// A withdrawal Platform has not paid yet shows its own state in History, Overview and its
+/// card, never the proof's «Completed».
+#[test]
+fn an_unpaid_withdrawal_shows_its_platform_state() {
+    use evolite_api::WithdrawalState;
+    let queued = platform_op(
+        0x5858_0009,
+        ActivityKind::Withdrawal {
+            to: "yQueuedWithdrawal1234567890".into(),
+            status: Some(WithdrawalState::Queued),
+        },
+        -5_000_000,
+    );
+    for preset in ["activity", "overview"] {
+        let (_turn, mut kit) = demo_app(preset, "en");
+        show_wallet_edited(
+            &mut kit,
+            3,
+            "one queued withdrawal",
+            |wallet| wallet.activity = vec![queued.clone()],
+            |_| true,
+        );
+        wait_for(&mut kit, "the queued withdrawal", |kit| {
+            painted_has(kit, "In the queue")
+        });
+        assert!(has_words(&kit, "In the queue"), "{preset}: its state");
+        assert!(!has_text(&kit, "Completed"), "{preset}: not completed");
+        if preset == "activity" {
+            crate::screens::open_card(&kit.ctx, queued.id);
+            wait_for(&mut kit, "the queued withdrawal card", |kit| {
+                crate::components::dialog_seen(&kit.ctx).is_some()
+            });
+            assert!(
+                dialog_has_words(&kit, "In the queue"),
+                "the card's state chip"
+            );
+            assert!(
+                !dialog_has_words(&kit, "Completed"),
+                "the card is not completed"
+            );
+        }
+    }
+}
+
 /// Part 2: a contact request to us is a line of the History with how it stands and the
 /// identity of ours it came to; its card opens Contacts, where it is answered. Ours that
 /// answered theirs says so, and a withdrawal says how far it got.

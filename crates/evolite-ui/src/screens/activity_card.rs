@@ -1718,7 +1718,11 @@ fn card(ui: &mut Ui, a: &mut Assets, act: &Activity, around: &Around) -> CardAns
                 ui.add_space(8.0 - ui.spacing().item_spacing.x);
                 crate::components::amount_toggle(ui, a, true);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    crate::components::status_chip_of(ui, a, act.proof, text::core_chip(act));
+                    if let Some(state) = text::activity_chip(act) {
+                        crate::components::activity_state_chip(ui, a, state);
+                    } else {
+                        crate::components::status_chip_of(ui, a, act.proof, text::core_chip(act));
+                    }
                     // R-2: the seal left of the chip, as in the line.
                     crate::components::proof_seal(ui, a, act.proof);
                 });

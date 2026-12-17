@@ -173,6 +173,11 @@ fn a_withdrawal_not_paid_waits_and_opens_nothing() {
     wait_for(&mut kit, "waiting", |kit| {
         any_starts(kit, "Waiting for the Platform payout")
     });
+    assert!(
+        dialog_has_words(&kit, "In the queue"),
+        "the card's own state chip"
+    );
+    assert!(!dialog_has_words(&kit, "Completed"), "not paid out yet");
     shown_rect(
         &mut kit,
         &format!("Withdrawn: {}", format::amount(1_000_000)),
