@@ -1,0 +1,52 @@
+# OpenSSF Scorecard: supply-chain and CI/CD security practices of the repository (pinned
+# actions, token permissions, branch protection, dangerous workflows, dependency update tools).
+# Weekly on the default branch, on branch protection changes and on pushes to master; the SARIF
+# report goes to Security -> Code scanning and to the Scorecard API (the public badge).
+name: scorecard
+
+on:
+  branch_protection_rule:
+  schedule:
+    - cron: "15 14 * * 0"
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: scorecard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analysis:
+    name: Scorecard analysis
+    # Scorecard only supports the default branch (master).
+    if: ${{ github.event.repository.default_branch == github.ref_name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0, as ci.yml
+        with:
+          persist-credentials: false
+      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
+          fail_on_publish_error: true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() }}
+        with:
+          name: scorecard-results
+          path: results.sarif
+          retention-days: 14
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: ${{ always() }}
+        with:
+          sarif_file: results.sarif
