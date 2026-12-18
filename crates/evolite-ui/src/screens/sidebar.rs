@@ -226,11 +226,14 @@ pub fn sidebar(
     ui.data_mut(|d| d.insert_temp(more_id(), fade));
     #[cfg(not(test))]
     let _ = fade;
+    // The rail's items and Settings share the scroll area's content axis: a shown scroll
+    // bar reserves width, so the panel's own centre is not the icons' axis.
+    let rail_axis = shown.inner_rect.center().x;
     if rail_lock {
         // The lock above Settings, 36 × 36 each, 8 apart, in the rail's middle; for
         // Tab the lock first, as read from the top.
         let settings_at = egui::Rect::from_center_size(
-            egui::pos2(area.center().x, footer.center().y),
+            egui::pos2(rail_axis, footer.center().y),
             vec2(KEY, KEY),
         );
         let lock_at = settings_at.translate(vec2(0.0, -(KEY + KEY_GAP)));
@@ -263,12 +266,15 @@ pub fn sidebar(
                     settings_button(ui, a, cx, active, Some(settings_at));
                     return;
                 }
-                let layout = if rail {
-                    Layout::bottom_up(Align::Center)
-                } else {
-                    Layout::right_to_left(Align::Center)
-                };
-                ui.with_layout(layout, |ui| {
+                if rail {
+                    let settings_at = egui::Rect::from_center_size(
+                        egui::pos2(rail_axis, footer.center().y),
+                        vec2(40.0, 40.0),
+                    );
+                    settings_button(ui, a, cx, active, Some(settings_at));
+                    return;
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
                     settings_button(ui, a, cx, active, None);
                 });
