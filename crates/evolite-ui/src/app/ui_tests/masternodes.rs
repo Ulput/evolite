@@ -822,17 +822,25 @@ fn update_presets_open_the_named_page_and_keep_other_fields_out() {
 
 /// The withdrawal form and its confirmation fit 800×440 with every fee row and the
 /// amount to receive in sight, not under a scroll. The confirmation keeps all of them in
-/// sight in the window's content area too, with the title bar's height taken out.
+/// sight in the window's content area too, with the title bar's height taken out (and a
+/// further 8 px of height as margin for the real window's font metrics), and inside the clip
+/// the summary is drawn through (the scroll viewport when it scrolls as one).
 #[test]
 fn reward_dialogs_show_every_fee_at_800_by_440() {
     use crate::components::dialog_seen;
     for lang in ["en", "ru", "de", "ar"] {
-        for (preset, heights) in [
-            ("masternode-rewards-withdraw", &[440.0_f32][..]),
-            ("masternode-rewards-confirm", &[440.0, 408.0][..]),
+        for (preset, sizes) in [
+            (
+                "masternode-rewards-withdraw",
+                &[(800.0_f32, 440.0_f32)][..],
+            ),
+            (
+                "masternode-rewards-confirm",
+                &[(800.0, 440.0), (800.0, 408.0), (800.0, 400.0), (1024.0, 768.0)][..],
+            ),
         ] {
-            for height in heights {
-                let size = egui::vec2(800.0, *height);
+            for (width, height) in sizes {
+                let size = egui::vec2(*width, *height);
                 let (turn, mut kit) = at(preset, lang, size);
                 wait_for(&mut kit, preset, |kit| {
                     dialog_seen(&kit.ctx).is_some_and(|d| d.name == "reward-withdrawal")
@@ -841,34 +849,55 @@ fn reward_dialogs_show_every_fee_at_800_by_440() {
                 let seen = dialog_seen(&kit.ctx).expect("the reward dialog");
                 assert!(
                     seen.scrolled.is_none() && !seen.one_scroll,
-                    "{preset}/{lang}/{height}: the dialog scrolls: {seen:?}"
+                    "{preset}/{lang}/{width}x{height}: the dialog scrolls: {seen:?}"
                 );
                 if preset == "masternode-rewards-confirm" {
                     let window = kit.ctx.content_rect();
                     let (summary, in_sight) = seen.summary.expect("its summary");
+                    let clip = seen.summary_clip.expect("its clip");
                     assert!(
-                        in_sight && window.contains_rect(summary),
-                        "{lang}/{height}: the summary is in sight: {summary:?} in {window:?}"
+                        in_sight
+                            && window.contains_rect(summary)
+                            && clip.contains_rect(summary),
+                        "{lang}/{width}x{height}: the summary {summary:?} is in sight in {clip:?} of {window:?}"
                     );
                     let fee = crate::i18n::spoken(tr!("Platform fee"));
                     let left = crate::i18n::spoken(tr!("Estimated reward balance"));
                     let password = crate::i18n::spoken(tr!("Wallet password"));
-                    let password_top = dialog_say_rects(&kit, &password)
+                    let password_rects = dialog_say_rects(&kit, &password);
+                    let password_top = password_rects
                         .iter()
                         .map(|r| r.top())
                         .fold(f32::INFINITY, f32::min);
-                    assert!(password_top.is_finite(), "{lang}/{height}: the password");
+                    assert!(password_top.is_finite(), "{lang}/{width}x{height}: the password");
+                    for rect in &password_rects {
+                        assert!(
+                            window.contains_rect(*rect),
+                            "{lang}/{width}x{height}: the password {rect:?} outside {window:?}"
+                        );
+                        assert!(
+                            rect.top() >= summary.bottom() - 0.5,
+                            "{lang}/{width}x{height}: the password {rect:?} over the summary {summary:?}"
+                        );
+                    }
                     for (name, part) in [("Platform fee", fee), ("Estimated balance", left)] {
                         let rects = dialog_say_rects(&kit, &part);
-                        assert!(!rects.is_empty(), "{lang}/{height}: {name} is drawn");
+                        assert!(
+                            !rects.is_empty(),
+                            "{lang}/{width}x{height}: {name} is drawn"
+                        );
                         for rect in rects {
                             assert!(
                                 window.contains_rect(rect),
-                                "{lang}/{height}: {name} {rect:?} outside {window:?}"
+                                "{lang}/{width}x{height}: {name} {rect:?} outside {window:?}"
+                            );
+                            assert!(
+                                clip.contains_rect(rect),
+                                "{lang}/{width}x{height}: {name} {rect:?} clipped by {clip:?}"
                             );
                             assert!(
                                 rect.bottom() <= password_top + 0.5,
-                                "{lang}/{height}: {name} {rect:?} under the password at {password_top}"
+                                "{lang}/{width}x{height}: {name} {rect:?} under the password at {password_top}"
                             );
                         }
                     }

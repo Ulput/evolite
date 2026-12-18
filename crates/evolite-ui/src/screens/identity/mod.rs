@@ -456,22 +456,6 @@ fn profile(
     cell.card(ui, card(&p, Margin::same(24)), |ui| {
         ui.set_width(inner(width, 24));
         ui.spacing_mut().item_spacing.y = 14.0;
-        // A text action in the card's top right corner, on its right margin (design review
-        // №15); the name below gets the whole width beside the picture.
-        ui.horizontal(|ui| {
-            let label = if id.profile.is_some() {
-                tr!("Edit profile")
-            } else {
-                tr!("Create a profile")
-            };
-            // Icon 16 + gap 6 + the words, as `text_action` draws them.
-            let w = 22.0 + crate::components::text_width(ui, label, style(UI.weight(Weight::Medium)));
-            ui.add_space((ui.available_width() - w).max(0.0));
-            if text_action(ui, a, "edit", label).clicked() {
-                state.editing = Some(ProfileForm::from(id.profile.as_ref()));
-            }
-        });
-        ui.add_space(-8.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
             let (face, _) = ui.allocate_exact_size(vec2(72.0, 72.0), Sense::hover());
@@ -507,6 +491,15 @@ fn profile(
                     // the id copies as one on the icon does.
                     let what = ui.id().with("copy-identity-id");
                     crate::components::id_row(ui, a, &id.id, style(UI.mono()), what);
+                    ui.add_space(4.0);
+                    let action = if id.profile.is_some() {
+                        tr!("Edit profile")
+                    } else {
+                        tr!("Create a profile")
+                    };
+                    if text_action(ui, a, "edit", action).clicked() {
+                        state.editing = Some(ProfileForm::from(id.profile.as_ref()));
+                    }
                 },
             );
         });
