@@ -1371,13 +1371,13 @@ impl Real {
         })?;
         let wallet = loaded(&self.chain, &id).await?;
         let provider_index = self.registration.draft_provider_index()?;
-        let _ = {
+        {
             let session = &mut self.registration.session;
             session
                 .prepare(&self.chain, &wallet, &keys, kind, provider_index)
                 .await
                 .map_err(map_registration)?;
-        };
+        }
         if self.registration.separate_operator == Some(true) {
             return Err(CoreError::NotAvailable(
                 tr!("The operator secret belongs to a separate operator.").into(),
