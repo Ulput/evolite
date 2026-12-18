@@ -548,11 +548,226 @@ impl Real {
         (event, changed)
     }
 
+    /// Shared-masternode participation commands answer with an event; every other command is
+    /// returned unchanged to [`Self::handle`].
+    #[allow(
+        clippy::too_many_lines,
+        clippy::result_large_err,
+        reason = "one match keeps the shared participation routes in command order beside their events; the unhandled command passes unchanged to handle"
+    )]
+    async fn shared_command(&mut self, command: Command) -> Result<Event, Command> {
+        Ok(match command {
+            Command::ReviewSharedExit {
+                ask,
+                pro_tx,
+                share_index,
+                fee,
+            } => Event::SharedExitReviewed(
+                ask,
+                async {
+                    let id = self.unlocked.as_ref().ok_or_else(locked)?.id;
+                    let wallet = loaded(&self.chain, &id).await?;
+                    self.chain
+                        .review_shared_exit(&wallet, &pro_tx, share_index, fee)
+                        .await
+                        .map_err(CoreError::Failed)
+                }
+                .await,
+            ),
+            Command::PrepareSharedExit {
+                ask,
+                approved,
+                password,
+            } => Event::SharedExitPrepared(
+                ask,
+                async {
+                    let id = self.unlocked.as_ref().ok_or_else(locked)?.id;
+                    self.checked_vault(&password).await?;
+                    let wallet = loaded(&self.chain, &id).await?;
+                    let keys = self
+                        .unlocked
+                        .as_ref()
+                        .and_then(|u| u.keys.as_ref())
+                        .ok_or_else(locked)?;
+                    self.chain
+                        .prepare_shared_exit(&wallet, keys, &approved)
+                        .await
+                        .map_err(CoreError::Failed)
+                }
+                .await,
+            ),
+            Command::OpenSharedProposal { ask, path } => Event::SharedProposalOpened(
+                ask,
+                async {
+                    let id = self.unlocked.as_ref().ok_or_else(locked)?.id;
+                    let wallet = loaded(&self.chain, &id).await?;
+                    self.chain
+                        .open_shared_proposal(&wallet, &path)
+                        .await
+                        .map_err(CoreError::Failed)
+                }
+                .await,
+            ),
+            Command::SignSharedConsent {
+                ask,
+                path,
+                approved,
+                password,
+            } => Event::SharedProposalConsentSigned(
+                ask,
+                async {
+                    let id = self.unlocked.as_ref().ok_or_else(locked)?.id;
+                    self.checked_vault(&password).await?;
+                    let wallet = loaded(&self.chain, &id).await?;
+                    let keys = self
+                        .unlocked
+                        .as_ref()
+                        .and_then(|u| u.keys.as_ref())
+                        .ok_or_else(locked)?;
+                    self.chain
+                        .sign_shared_consent(&wallet, keys, &path, &approved)
+                        .await
+                        .map_err(CoreError::Failed)
+                }
+                .await,
+            ),
+            Command::SignSharedFunding {
+                ask,
+                path,
+                approved,
+                password,
+            } => Event::SharedProposalFundingSigned(
+                ask,
+                async {
+                    let id = self.unlocked.as_ref().ok_or_else(locked)?.id;
+                    self.checked_vault(&password).await?;
+                    let wallet = loaded(&self.chain, &id).await?;
+                    let keys = self
+                        .unlocked
+                        .as_ref()
+                        .and_then(|u| u.keys.as_ref())
+                        .ok_or_else(locked)?;
+                    self.chain
+                        .sign_shared_funding(&wallet, keys, &path, &approved)
+                        .await
+                        .map_err(CoreError::Failed)
+                }
+                .await,
+            ),
+            Command::PrepareSharedStandby {
+                ask,
+                pro_tx,
+                share_index,
+                fee,
+                password,
+            } => Event::SharedStandbyPrepared(
+                ask,
+                async {
+                    let id = self.unlocked.as_ref().ok_or_else(locked)?.id;
+                    self.checked_vault(&password).await?;
+                    let wallet = loaded(&self.chain, &id).await?;
+                    let keys = self
+                        .unlocked
+                        .as_ref()
+                        .and_then(|u| u.keys.as_ref())
+                        .ok_or_else(locked)?;
+                    self.chain
+                        .prepare_shared_standby(&wallet, keys, &pro_tx, share_index, fee)
+                        .await
+                        .map_err(CoreError::Failed)
+                }
+                .await,
+            ),
+            Command::PrepareSharedReward {
+                ask,
+                pro_tx,
+                share_index,
+                reward_address,
+                password,
+            } => Event::SharedRewardPrepared(
+                ask,
+                async {
+                    let id = self.unlocked.as_ref().ok_or_else(locked)?.id;
+                    self.checked_vault(&password).await?;
+                    let wallet = loaded(&self.chain, &id).await?;
+                    let keys = self
+                        .unlocked
+                        .as_ref()
+                        .and_then(|u| u.keys.as_ref())
+                        .ok_or_else(locked)?;
+                    self.chain
+                        .prepare_shared_reward(&wallet, keys, &pro_tx, share_index, &reward_address)
+                        .await
+                        .map_err(CoreError::Failed)
+                }
+                .await,
+            ),
+            Command::DeclineSharedCoins {
+                ask,
+                coins,
+                password,
+            } => Event::SharedCoinsDeclined(
+                ask,
+                async {
+                    let id = self.unlocked.as_ref().ok_or_else(locked)?.id;
+                    self.checked_vault(&password).await?;
+                    let wallet = loaded(&self.chain, &id).await?;
+                    let keys = self
+                        .unlocked
+                        .as_ref()
+                        .and_then(|u| u.keys.as_ref())
+                        .ok_or_else(locked)?;
+                    let mut set = std::collections::BTreeSet::new();
+                    for coin in &coins {
+                        let outpoint = coin
+                            .parse::<key_wallet::dashcore::OutPoint>()
+                            .map_err(|_| CoreError::Failed("Invalid coin outpoint".into()))?;
+                        set.insert(outpoint);
+                    }
+                    self.chain
+                        .decline_shared_reserved(&wallet, keys, &set, (None, None))
+                        .await
+                        .map(|_| ())
+                        .map_err(CoreError::Failed)
+                }
+                .await,
+            ),
+            other => return Err(other),
+        })
+    }
+
+    async fn reveal_phrase(&mut self, password: Password, wallet: Option<String>) -> Event {
+        // Counted as the unlock is, for the wallet whose phrase it is: no
+        // guessing another wallet's password from an open one without the pause. Only
+        // from an open wallet (r1 note).
+        let opened = match wallet.filter(|id| *id != self.wallet) {
+            _ if self.unlocked.is_none() => Err(locked()),
+            Some(id) => self.open_other_counted(&id, &password).await,
+            None => self.open_vault_counted(&password).await,
+        };
+        // With its BIP-39 passphrase (empty: none, and no line for it).
+        let result = opened.map(|(_, secret)| {
+            Phrase::with_passphrase(
+                secret
+                    .phrase
+                    .split_whitespace()
+                    .map(str::to_owned)
+                    .collect(),
+                passphrase::Passphrase::new(secret.passphrase.to_string()),
+            )
+        });
+        Event::PhraseRevealed(result)
+    }
+
     #[allow(
         clippy::too_many_lines,
         reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     pub(super) async fn handle(&mut self, command: Command) -> (Option<Event>, bool) {
+        let command = match self.shared_command(command).await {
+            Ok(event) => return (Some(event), true),
+            Err(command) => command,
+        };
         let event = match command {
             Command::NewPhrase { words } => return self.new_phrase(words),
             Command::UsePhrase { phrase, dashpay } => {
@@ -611,26 +826,7 @@ impl Real {
                 ask: None,
             },
             Command::RevealPhrase { password, wallet } => {
-                // Counted as the unlock is, for the wallet whose phrase it is: no
-                // guessing another wallet's password from an open one without the pause. Only
-                // from an open wallet (r1 note).
-                let opened = match wallet.filter(|id| *id != self.wallet) {
-                    _ if self.unlocked.is_none() => Err(locked()),
-                    Some(id) => self.open_other_counted(&id, &password).await,
-                    None => self.open_vault_counted(&password).await,
-                };
-                // With its BIP-39 passphrase (empty: none, and no line for it).
-                let result = opened.map(|(_, secret)| {
-                    Phrase::with_passphrase(
-                        secret
-                            .phrase
-                            .split_whitespace()
-                            .map(str::to_owned)
-                            .collect(),
-                        passphrase::Passphrase::new(secret.passphrase.to_string()),
-                    )
-                });
-                Event::PhraseRevealed(result)
+                self.reveal_phrase(password, wallet).await
             }
             Command::SignMessage {
                 address,
@@ -1128,6 +1324,18 @@ impl Real {
             Command::ReadTokenPrices => {
                 ops::tokens::make_due(&self.tokens.facts_handle(), &self.tokens.reading_handle());
                 return (None, true);
+            }
+            // Every command above is handled without reaching these arms; they stay named so
+            // the match is exhaustive and a new command cannot fall through at runtime.
+            Command::ReviewSharedExit { .. }
+            | Command::PrepareSharedExit { .. }
+            | Command::OpenSharedProposal { .. }
+            | Command::SignSharedConsent { .. }
+            | Command::SignSharedFunding { .. }
+            | Command::PrepareSharedStandby { .. }
+            | Command::PrepareSharedReward { .. }
+            | Command::DeclineSharedCoins { .. } => {
+                unreachable!("shared commands are answered before this match")
             }
         };
         (Some(event), true)

@@ -17,6 +17,7 @@ mod contracts;
 mod credit_demo;
 mod funding_keys;
 mod held_spends;
+pub mod shared_reserve;
 pub use held_spends::unconfirmed_txids;
 mod identities;
 mod masternodes;
@@ -26,6 +27,7 @@ pub mod rebroadcast;
 mod registration;
 pub(crate) use registration::PendingAddressWrite;
 mod registration_claims;
+mod shared_flow;
 pub mod sign_message;
 mod store_read;
 mod token_actions;
@@ -151,6 +153,13 @@ pub struct Chain {
         Arc<std::sync::RwLock<std::collections::BTreeSet<key_wallet::dashcore::OutPoint>>>,
     /// Verified ProRegTx claims for every SML entry, from history, the local cache or DAPI.
     registration_claims: Arc<registration_claims::RegistrationClaims>,
+    /// The coins held for shared registrations not yet sent, with when
+    /// ([`shared_reserve`]); read from its file when the store opens.
+    shared_reserve: Mutex<Option<Arc<shared_reserve::Reserve>>>,
+    /// A masternode list supplied by an offline test instead of the SPV client.
+    #[cfg(test)]
+    test_masternode_list:
+        std::sync::Mutex<Option<Vec<platform_wallet::masternode::MasternodeListSummary>>>,
     /// The network's contracts kept on this computer (C5), opened with the store.
     contracts: Mutex<Option<Arc<crate::platform::contracts::ContractCache>>>,
     /// W7 «Given»: which model a Workshop copy is of — read once, kept (it never changes).
@@ -249,6 +258,9 @@ impl Default for Chain {
             frozen: Default::default(),
             collateral_outpoints: Default::default(),
             registration_claims: Arc::new(Default::default()),
+            shared_reserve: Default::default(),
+            #[cfg(test)]
+            test_masternode_list: Default::default(),
             contracts: Mutex::new(None),
             instance_models: Mutex::new(std::collections::HashMap::new()),
             workshop_pictures: Mutex::new(Vec::new()),
@@ -844,6 +856,9 @@ impl Chain {
         &self,
         records: Arc<Vec<key_wallet::managed_account::transaction_record::TransactionRecord>>,
     ) {
+        if let Err(error) = self.reconcile_shared(&records) {
+            crate::diag::platform_failed("shared_reserve", &error);
+        }
         *self
             .stored_history
             .lock()
@@ -1013,6 +1028,7 @@ impl Chain {
             .as_ref()
             .err()
             .and_then(crate::store_refusal::refused);
+        self.load_shared_reserve(&paths.held_since)?;
         let persister = Arc::new(crate::store::Store::new(
             opened.map_err(|e| e.to_string())?,
             store.to_path_buf(),
@@ -1228,6 +1244,36 @@ impl Chain {
             .await
             .clone()
             .ok_or_else(|| "the chain is not started".to_owned())
+    }
+
+    /// The checked masternode list summaries, or a test's injected list when offline.
+    pub(super) async fn masternode_list_summaries(
+        &self,
+    ) -> Option<Vec<platform_wallet::masternode::MasternodeListSummary>> {
+        #[cfg(test)]
+        if let Some(list) = self
+            .test_masternode_list
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
+            return Some(list);
+        }
+        match self.manager().await {
+            Ok(manager) => manager.spv().masternode_list_summaries().await,
+            Err(_) => None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_test_masternode_list(
+        &self,
+        list: Vec<platform_wallet::masternode::MasternodeListSummary>,
+    ) {
+        *self
+            .test_masternode_list
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(list);
     }
 
     /// The public key of BIP44 account 0 of Core of wallet `id`, as platform-wallet
@@ -1495,14 +1541,16 @@ impl Chain {
             .unwrap_or_else(|e| e.into_inner()) = outpoints;
     }
 
-    /// R-4: what a payment leaves alone ([`crate::convert::Collateral`]).
+    /// R-4: what a payment leaves alone ([`crate::convert::Collateral`]) — the
+    /// collaterals of the wallet's nodes and the coins held for a shared
+    /// registration ([`shared_reserve`]).
     pub fn collateral(&self) -> crate::convert::Collateral {
-        crate::convert::Collateral::new(
-            self.collateral_outpoints
-                .read()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone(),
-        )
+        let collateral = self
+            .collateral_outpoints
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        crate::convert::Collateral::new(collateral).with_reserve(self.shared_reserved())
     }
 
     /// Where a withdrawal to the wallet's own Core balance goes — the next
@@ -1631,10 +1679,30 @@ impl Chain {
         chosen: Option<&evolite_api::CoinChoice>,
         fee_rate: Option<u64>,
     ) -> Result<platform_wallet::SignedCoreTransaction, String> {
+        self.fund_with_collateral(
+            wallet,
+            keys,
+            recipients,
+            chosen,
+            fee_rate,
+            self.collateral(),
+        )
+        .await
+    }
+
+    async fn fund_with_collateral(
+        &self,
+        wallet: &PlatformWallet,
+        keys: &key_wallet::Wallet,
+        recipients: &[Recipient],
+        chosen: Option<&evolite_api::CoinChoice>,
+        fee_rate: Option<u64>,
+        collateral: crate::convert::Collateral,
+    ) -> Result<platform_wallet::SignedCoreTransaction, String> {
         use key_wallet::wallet::managed_wallet_info::coin_selection::SelectionStrategy;
         // The candidates are ours to give, and the accounts only keep the books (`true`): left to
         // itself the builder takes any coin marked locked, verified or not.
-        let collateral = crate::convert::collateral_for(self.collateral(), chosen);
+        let collateral = crate::convert::collateral_for(collateral, chosen);
         let coins = crate::convert::payable_coins(
             &wallet.state().await.core_wallet,
             |txid| self.instant_lock_verified(txid),
@@ -1655,7 +1723,8 @@ impl Chain {
                     .into_iter()
                     .map(|(u, _)| u)
                     .filter(|u| {
-                        !u.is_locked
+                        !collateral.guards(u)
+                            && !u.is_locked
                             && crate::convert::coin_is_final(
                                 u,
                                 |txid: &key_wallet::dashcore::Txid| {
@@ -1772,6 +1841,17 @@ impl Chain {
         let signed = self
             .funded_many(wallet, keys, recipients, chosen, fee_rate)
             .await?;
+        self.relay_payment(wallet, recipients, signed, fee_shown)
+            .await
+    }
+
+    async fn relay_payment(
+        &self,
+        wallet: &PlatformWallet,
+        recipients: &[Recipient],
+        signed: platform_wallet::SignedCoreTransaction,
+        fee_shown: Option<u64>,
+    ) -> Result<Paid, String> {
         // R-7 (AC-T-F4): the coins moved since the last look and the fee grew past
         // what it showed — not sent, the coins it reserved back at once.
         if fee_grew(signed.fee(), fee_shown) {
@@ -1817,6 +1897,10 @@ impl Chain {
         plan: &crate::mixed_pay::MixedPlan,
     ) -> Result<Paid, String> {
         use key_wallet::wallet::managed_wallet_info::transaction_building::AccountTypePreference;
+        let collateral = self.collateral();
+        if plan.coins.iter().any(|coin| collateral.guards(coin)) {
+            return Err("The selected coins are reserved".into());
+        }
         let rate = crate::mixed_pay::burning_rate(to, amount, plan)?;
         let builder = crate::mixed_pay::mixed_builder(to, amount, &plan.coins, rate);
         let signed = wallet

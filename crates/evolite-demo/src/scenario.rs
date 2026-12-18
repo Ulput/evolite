@@ -5,6 +5,7 @@ pub mod mixing;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum State {
     CollateralCoins,
+    SharedExit,
     Masternodes { statuses: bool },
     MasternodeRewards,
     MasternodeRewardsMissingKey,
@@ -97,6 +98,25 @@ impl Scenario {
                 State::CollateralCoins => {
                     if let Some(wallet) = snapshot.wallet.as_mut() {
                         collateral_wallet(wallet, now);
+                    }
+                }
+                State::SharedExit => {
+                    snapshot.network = evolite_api::Network::Testnet;
+                    if let Some(wallet) = snapshot.wallet.as_mut() {
+                        let mut nodes = demo_masternodes(false, now);
+                        nodes.truncate(1);
+                        nodes[0].share = Some(evolite_api::MasternodeShare {
+                            mine: 25_000_000_000,
+                            total: 100_000_000_000,
+                            index: 0,
+                            of: 2,
+                            early_until: Some(1_800_000),
+                            penalty: 500_000_000,
+                            refund_address: nodes[0].payout.clone(),
+                            reward_address: None,
+                            others: vec![],
+                        });
+                        wallet.masternodes = nodes;
                     }
                 }
                 State::Masternodes { statuses } => {

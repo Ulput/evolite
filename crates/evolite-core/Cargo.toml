@@ -37,6 +37,7 @@ demo = ["evolite-chain?/credit-demo"]
 dev-stops = ["evolite-chain?/dev-stops"]
 
 [dependencies]
+tempfile = "3.27"
 evolite-api = { path = "../evolite-api" }
 evolite-art = { path = "../evolite-art" }
 evolite-chain = { path = "../evolite-chain", optional = true }

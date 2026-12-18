@@ -192,6 +192,7 @@ impl App {
         self.follow_vault(snapshot);
         // A lock (by the button, the timer or the core) takes what was typed or shown with it.
         if keys_gone(self.vault, snapshot.vault) {
+            self.shared_exit = Default::default();
             self.on_keys_gone(ui.ctx());
         }
         self.tell_core(ui.ctx(), snapshot);
@@ -734,6 +735,7 @@ impl App {
                     ui,
                     a,
                     cx,
+                    &mut self.shared_exit,
                     &mut self.masternode_rewards,
                     &mut self.masternode_updates,
                     &mut self.masternode_registration,
@@ -1109,6 +1111,9 @@ impl App {
         if !matches!(screen, Screen::Onboarding(_)) {
             // Leaving the onboarding forgets what was typed there.
             self.onboarding = None;
+        }
+        if self.screen != screen {
+            self.shared_exit = Default::default();
         }
         self.screen = screen;
     }

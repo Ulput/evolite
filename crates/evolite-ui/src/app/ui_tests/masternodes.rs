@@ -305,6 +305,27 @@ fn without_masternodes_the_section_leaves_for_overview() {
 }
 
 #[test]
+fn shared_exit_reviews_the_refund_before_asking_for_a_password() {
+    let (_turn, mut kit) = at("masternode-share", "en", egui::vec2(1280.0, 900.0));
+    kit.get_by_role_and_label(Role::Button, "Your share")
+        .click();
+    kit.run_steps(3);
+    kit.get_by_role_and_label(Role::Button, "Prepare exit")
+        .click();
+    wait_for(&mut kit, "reviewed terms", |kit| {
+        has_words(kit, "Share refund address")
+    });
+    assert!(has_words(&kit, "Early exit penalty"));
+    assert!(has_words(&kit, "Amount to return"));
+    kit.get_by_role_and_label(Role::Button, "Continue").click();
+    kit.run_steps(3);
+    assert!(has_words(&kit, "Wallet password"));
+    kit.get_by_role_and_label(Role::Button, "Back").click();
+    kit.run_steps(3);
+    assert!(has_words(&kit, "Share refund address"));
+}
+
+#[test]
 fn the_reward_pilot_reviews_the_core_amount_and_delivers_the_demo_receipt() {
     let (_turn, mut kit) =
         demo_app_with_args("masternode-rewards", "en", &["--network", "testnet"]);

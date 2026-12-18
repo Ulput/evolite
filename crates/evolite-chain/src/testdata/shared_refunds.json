@@ -1,0 +1,129 @@
+{
+  "nodes": {
+    "ca7e0994c2b230abd3f4b89e87b47273bc6b5fa3d8c297774aa902df26d34a56:3": {
+      "registered": 604,
+      "period": 20,
+      "penalty": 100000000,
+      "shares": [
+        [
+          40000000000,
+          "76a914b7a47d0428908f57f875b8395320d2d80ffb65b988ac",
+          "76a914b7a47d0428908f57f875b8395320d2d80ffb65b988ac",
+          "6e5f819e5da6c97b49331e8a5917bb37b497cc0d"
+        ],
+        [
+          30000000000,
+          "a9143d27bbcfc68853f616475789e0404167a101fa6487",
+          "76a914dc29ca011eef3b113611976f3b7b4c3b69437b9c88ac",
+          "18ce5fc48c5600c557d0ca2b76561ea3e42c9c10"
+        ],
+        [
+          30000000000,
+          "76a914c14c9dc1a8259d7c95cb64df4c52d3a249773a9188ac",
+          "76a914c14c9dc1a8259d7c95cb64df4c52d3a249773a9188ac",
+          "31e8f1c3a519de540ee574e87edb7c402d39eea4"
+        ]
+      ]
+    },
+    "cb85f3b81ed92b7d7a5e38ff9dad8c668e6df908b624dcac15890912c99eee59:2": {
+      "registered": 607,
+      "period": 0,
+      "penalty": 0,
+      "shares": [
+        [
+          50000000000,
+          "76a91436352f26df1d3dfe2550a30fa03333ef9910aff788ac",
+          "76a91436352f26df1d3dfe2550a30fa03333ef9910aff788ac",
+          "8825d29a9bc09a6c0aceb55f9354b5e545bb7a13"
+        ],
+        [
+          50000000000,
+          "76a91468d1358479a5441102f1bb9d97b8329885770fe688ac",
+          "76a91468d1358479a5441102f1bb9d97b8329885770fe688ac",
+          "22016d545508b6b2be5dfb653bcb1ce674ab86f9"
+        ]
+      ]
+    },
+    "0fd11bed900f7046e93364881f6c1e3dd80d2815b5dc75a05ef2c5c78e135aa6:3": {
+      "registered": 604,
+      "period": 20,
+      "penalty": 29999950000,
+      "shares": [
+        [
+          40000000000,
+          "76a914e19c2e24b99a0dd8ab053d5a5f25382c7dc1982d88ac",
+          "76a91491f1b94530e6126eeb387bd2e2dd67ee057aa49a88ac",
+          "0f7122f7fc1010093f63aa06b13cb320e567d204"
+        ],
+        [
+          30000000000,
+          "76a9144b8b3513dff0ee6ece5c755e9be7cc11d3e30a0688ac",
+          "76a914c824ce99b29e8744dc82145e1177e12b330f441588ac",
+          "255a16a4ba0107875e1b94d2d07c5c5317f447a6"
+        ],
+        [
+          30000000000,
+          "76a9149513ffe9ea6bac0eba7bd462f6fcee46bb21b7fd88ac",
+          "76a9147e3847be4136d630cdde377c73c9a4d1a9dbda4488ac",
+          "1d58aed5a0ddc828631d2a8b13061360d10a304b"
+        ]
+      ]
+    }
+  },
+  "cases": [
+    {
+      "name": "standby_penalty_early",
+      "collateral": "ca7e0994c2b230abd3f4b89e87b47273bc6b5fa3d8c297774aa902df26d34a56:3",
+      "tip": 607,
+      "refusal": null
+    },
+    {
+      "name": "standby_no_penalty_early",
+      "collateral": "ca7e0994c2b230abd3f4b89e87b47273bc6b5fa3d8c297774aa902df26d34a56:3",
+      "tip": 607,
+      "refusal": "bad-prodis-penalty-floor"
+    },
+    {
+      "name": "unanimous_early",
+      "collateral": "ca7e0994c2b230abd3f4b89e87b47273bc6b5fa3d8c297774aa902df26d34a56:3",
+      "tip": 607,
+      "refusal": null
+    },
+    {
+      "name": "standby_no_penalty_late",
+      "collateral": "ca7e0994c2b230abd3f4b89e87b47273bc6b5fa3d8c297774aa902df26d34a56:3",
+      "tip": 623,
+      "refusal": null
+    },
+    {
+      "name": "standby_no_early",
+      "collateral": "cb85f3b81ed92b7d7a5e38ff9dad8c668e6df908b624dcac15890912c99eee59:2",
+      "tip": 624,
+      "refusal": null
+    },
+    {
+      "name": "last_actor_penalty",
+      "collateral": "0fd11bed900f7046e93364881f6c1e3dd80d2815b5dc75a05ef2c5c78e135aa6:3",
+      "tip": 604,
+      "refusal": null
+    },
+    {
+      "name": "last_actor_omitted",
+      "collateral": "0fd11bed900f7046e93364881f6c1e3dd80d2815b5dc75a05ef2c5c78e135aa6:3",
+      "tip": 604,
+      "refusal": null
+    },
+    {
+      "name": "middle_actor_omitted",
+      "collateral": "0fd11bed900f7046e93364881f6c1e3dd80d2815b5dc75a05ef2c5c78e135aa6:3",
+      "tip": 604,
+      "refusal": null
+    },
+    {
+      "name": "last_actor_dust",
+      "collateral": "0fd11bed900f7046e93364881f6c1e3dd80d2815b5dc75a05ef2c5c78e135aa6:3",
+      "tip": 604,
+      "refusal": "dust"
+    }
+  ]
+}
