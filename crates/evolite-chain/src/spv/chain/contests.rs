@@ -2,17 +2,49 @@
 //! a contest's proved vote state, and the fund a claim on it pays now. One proved query each; the
 //! vote state is read by the normalized label, as the network keys it.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use dash_sdk::query_types::Contenders;
 use dpp::data_contract::accessors::v0::DataContractV0Getters;
 use dpp::document::DocumentV0Getters;
 use dpp::platform_value::string_encoding::Encoding;
+use dpp::prelude::TimestampMillis;
 use dpp::system_data_contracts::{SystemDataContract, load_system_data_contract};
 use dpp::voting::vote_info_storage::contested_document_vote_poll_winner_info::ContestedDocumentVotePollWinnerInfo;
 use evolite_local::name_requests::{Contender, ContestSnapshot, Winner};
 
 use super::Chain;
+
+/// Platform reports deadlines in milliseconds; the API keeps Unix seconds.
+fn deadline_seconds(ms: TimestampMillis) -> evolite_api::Timestamp {
+    (ms / 1000).min(evolite_api::Timestamp::MAX as u64) as evolite_api::Timestamp
+}
+
+/// A failed deadline read fails the whole contest list instead of falling back to name order.
+fn read_deadlines(
+    result: Result<BTreeMap<String, TimestampMillis>, String>,
+) -> Result<BTreeMap<String, evolite_api::Timestamp>, String> {
+    result.map(|deadlines| {
+        deadlines
+            .into_iter()
+            .map(|(name, ms)| (name, deadline_seconds(ms)))
+            .collect()
+    })
+}
+
+/// A live contest with no deadline in the map is a partial read, not an undated entry.
+fn contest_ends_at(
+    deadlines: &BTreeMap<String, evolite_api::Timestamp>,
+    normalized: &str,
+    partial: &mut bool,
+) -> Option<evolite_api::Timestamp> {
+    let ends_at = deadlines.get(normalized).copied();
+    if ends_at.is_none() {
+        *partial = true;
+    }
+    ends_at
+}
 
 /// Keep complete contests independently; a missing tally in a full query is an incomplete read.
 fn append_complete_contest(
@@ -21,6 +53,7 @@ fn append_complete_contest(
     candidates: impl Iterator<Item = (String, Option<String>, Option<u32>)>,
     locked: Option<u32>,
     abstained: Option<u32>,
+    ends_at: Option<evolite_api::Timestamp>,
 ) -> bool {
     let (Some(locked), Some(abstained)) = (locked, abstained) else {
         return false;
@@ -42,6 +75,7 @@ fn append_complete_contest(
         contenders,
         locked,
         abstained,
+        ends_at,
     });
     true
 }
@@ -57,6 +91,11 @@ impl Chain {
             .get_contested_dpns_normalized_usernames(None, None)
             .await
             .map_err(|e| e.to_string())?;
+        let deadlines = read_deadlines(
+            sdk.get_current_dpns_contests(None, None, None)
+                .await
+                .map_err(|e| e.to_string()),
+        )?;
         let contract = load_system_data_contract(SystemDataContract::DPNS, sdk.version())
             .map_err(|e| e.to_string())?;
         let domain = contract
@@ -75,6 +114,7 @@ impl Chain {
             if state.winner.is_some() {
                 continue;
             }
+            let ends_at = contest_ends_at(&deadlines, &normalized, &mut partial);
             let Ok(documents) = state.to_contenders(&domain, sdk.version()) else {
                 partial = true;
                 continue;
@@ -94,6 +134,7 @@ impl Chain {
                 candidates,
                 state.lock_vote_tally,
                 state.abstain_vote_tally,
+                ends_at,
             ) {
                 partial = true;
             }
@@ -452,12 +493,14 @@ mod tests {
         {
             let candidates =
                 std::iter::once(("owner".to_owned(), Some("Alice".to_owned()), choice));
+            let ends_at = (index == 4).then_some(1_700_000_000);
             let complete = append_complete_contest(
                 &mut contests,
                 index.to_string(),
                 candidates,
                 lock,
                 abstain,
+                ends_at,
             );
             assert_eq!(complete, index == 0 || index == 4);
         }
@@ -466,6 +509,35 @@ mod tests {
             |c: &evolite_api::voting::Contest| (c.contenders[0].votes, c.locked, c.abstained);
         assert_eq!(counts(&contests[0]), (0, 0, 0));
         assert_eq!(counts(&contests[1]), (2, 3, 4));
+        assert_eq!(contests[0].ends_at, None);
+        assert_eq!(contests[1].ends_at, Some(1_700_000_000));
+    }
+
+    #[test]
+    fn a_contest_deadline_is_read_from_milliseconds() {
+        assert_eq!(deadline_seconds(1_700_000_000_999), 1_700_000_000);
+        assert_eq!(deadline_seconds(999), 0);
+    }
+
+    #[test]
+    fn a_failed_deadline_read_fails_the_contest_list() {
+        let failed: Result<BTreeMap<String, TimestampMillis>, String> = Err("network".into());
+        let error = read_deadlines(failed).unwrap_err();
+        assert_eq!(error, "network");
+    }
+
+    #[test]
+    fn a_live_contest_missing_from_the_deadlines_is_partial() {
+        let deadlines =
+            read_deadlines(Ok(BTreeMap::from([("b0b".to_owned(), 1_700_000_000_000)]))).unwrap();
+        let mut partial = false;
+        assert_eq!(
+            contest_ends_at(&deadlines, "b0b", &mut partial),
+            Some(1_700_000_000)
+        );
+        assert!(!partial);
+        assert_eq!(contest_ends_at(&deadlines, "a11ce", &mut partial), None);
+        assert!(partial);
     }
 
     #[test]

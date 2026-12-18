@@ -3403,5 +3403,111 @@
   "Operator reward": "Imbalan operator",
   "Platform node ID": "ID node Platform",
   "Platform ports (P2P / HTTP)": "Port Platform (P2P / HTTP)",
-  "The collateral transfer was started earlier; wait for it to appear in the history.": "Transfer jaminan sudah dimulai sebelumnya; tunggu hingga muncul di riwayat."
+  "The collateral transfer was started earlier; wait for it to appear in the history.": "Transfer jaminan sudah dimulai sebelumnya; tunggu hingga muncul di riwayat.",
+  "A vote by several nodes at once shows that one person owns them.": "Jika beberapa node Anda memilih sekaligus, jaringan akan melihat satu pemilik.",
+  "Abstain": "Abstain",
+  "All ready": "Semua siap",
+  "All ready: {} node|All ready: {} nodes": {
+    "other": "Semua siap: {} node"
+  },
+  "All your nodes have voted": "Semua node Anda sudah memilih",
+  "All {} node is unavailable:|All {} nodes are unavailable:": {
+    "other": "Semua {} node tidak tersedia:"
+  },
+  "Block the name": "Blokir nama",
+  "Cast vote": "Beri suara",
+  "Cast vote · {} node|Cast vote · {} nodes": {
+    "other": "Beri suara · {} node"
+  },
+  "Checking a node with its last vote spends it: after that the node cannot vote in this contest.": "Mencentang node dengan suara terakhirnya akan menghabiskannya: setelah itu node ini tidak bisa memilih di kontes ini.",
+  "Choose an option — evolite will count and mark all ready nodes.": "Pilih opsi — evolite akan menghitung dan menandai semua node yang siap.",
+  "Choose another contest in the list.": "Pilih kontes lain di daftar.",
+  "Choose nodes": "Pilih node",
+  "Clear all": "Hapus semua",
+  "Could not read contests": "Tidak bisa membaca kontes",
+  "Counted": "Terhitung",
+  "Give the name to a contender (identity id)": "Berikan nama kepada pesaing (id identitas)",
+  "Give the name to a contender (spelling · identity id)": "Berikan nama kepada pesaing (ejaan · id identitas)",
+  "Hide nodes": "Sembunyikan node",
+  "IP": "IP",
+  "If the wallet locks, these votes will not be sent.": "Jika dompet terkunci, suara ini tidak akan dikirim.",
+  "Marked {} of {} · weight {}": "Ditandai {} dari {} · bobot {}",
+  "Names in dispute are decided by masternode votes. Voting is free. Soonest first.": "Nama yang disengketakan diputuskan oleh suara masternode. Memilih gratis. Yang berakhir lebih cepat lebih dulu.",
+  "No answer from the network. Your votes have not changed.": "Tidak ada jawaban dari jaringan. Suara Anda tidak berubah.",
+  "No node can vote": "Tidak ada node yang bisa memilih",
+  "Not all contests were read": "Tidak semua kontes terbaca",
+  "Processed {} of {}": "Diproses {} dari {}",
+  "Queued": "Dalam antrean",
+  "Reading contests...": "Membaca kontes...",
+  "Rejected": "Ditolak",
+  "Sending continues if you close the window.": "Pengiriman berlanjut jika Anda menutup jendela.",
+  "Show all contests": "Tampilkan semua kontes",
+  "Show nodes": "Tampilkan node",
+  "The contest ended": "Kontes berakhir",
+  "The masternode list is still loading": "Daftar masternode masih dimuat",
+  "The network rejected the vote (code {}).": "Jaringan menolak suara (kode {}).",
+  "The network rejected the vote: such a vote already exists (code 40304).": "Jaringan menolak suara: suara seperti itu sudah ada (kode 40304).",
+  "The network's answers are checked by proof, it takes up to a minute.": "Jawaban jaringan diperiksa dengan bukti, butuh hingga satu menit.",
+  "The vote could have passed. The check runs after a restart and by “Check again” on the result screen.": "Suara mungkin sudah lolos. Pemeriksaan berjalan setelah mulai ulang dan lewat «Periksa lagi» di layar hasil.",
+  "There are no open contests left where your nodes have not voted yet.": "Tidak ada lagi kontes terbuka di mana node Anda belum memilih.",
+  "There are no open name contests now": "Saat ini tidak ada kontes nama terbuka",
+  "This contest ended while the window was open. No vote was sent; your votes have not changed.": "Kontes ini berakhir saat jendela terbuka. Tidak ada suara yang dikirim; suara Anda tidak berubah.",
+  "Unavailable {}: {}": "Tidak tersedia {}: {}",
+  "Unavailable: {}": "Tidak tersedia: {}",
+  "Unclear": "Belum pasti",
+  "Unsent": "Tidak terkirim",
+  "Vote for abstaining": "Pilih untuk abstain",
+  "Vote for blocking": "Pilih untuk memblokir",
+  "Vote for the contender": "Pilih pesaing",
+  "Votes could have passed. evolite will check the network after a restart and by “Check again”; for now these nodes cannot vote in this contest.": "Suara mungkin sudah lolos. evolite akan memeriksa jaringan setelah mulai ulang dan lewat «Periksa lagi»; untuk sekarang node ini tidak bisa memilih di kontes ini.",
+  "Voting for names": "Pemungutan suara nama",
+  "Weight: an evonode gives 4 votes, a masternode — 1.": "Bobot: evonode memberi 4 suara, masternode — 1.",
+  "Where not everyone voted": "Di mana belum semua memilih",
+  "Which nodes": "Node mana",
+  "abstain": "abstain",
+  "already votes so": "sudah memilih begitu",
+  "already voting so": "sudah memilih begitu",
+  "another vote batch is already being sent": "kumpulan suara lain sedang dikirim",
+  "block": "blokir",
+  "currently: {}": "saat ini: {}",
+  "key refused by the network, possibly changed": "kunci ditolak jaringan, mungkin sudah diganti",
+  "last vote": "suara terakhir",
+  "last vote not confirmed": "suara terakhir belum dikonfirmasi",
+  "leader: {} vote|leader: {} votes": {
+    "other": "terdepan: {} suara"
+  },
+  "lock: {} vote|lock: {} votes": {
+    "other": "blokir: {} suara"
+  },
+  "no votes left": "suara habis",
+  "no votes yet": "belum ada suara",
+  "no voting key": "tidak ada kunci suara",
+  "node not found in the masternode list": "node tidak ditemukan di daftar masternode",
+  "nodes: differently": "node: berbeda",
+  "not ready": "belum siap",
+  "not voted": "belum memilih",
+  "option is no longer available": "opsi tidak lagi tersedia",
+  "previous vote not confirmed": "suara sebelumnya belum dikonfirmasi",
+  "previous vote was not read": "suara sebelumnya belum terbaca",
+  "remaining votes: {}": "sisa suara: {}",
+  "the vote could not be prepared": "suara tidak bisa disiapkan",
+  "the vote could not be saved": "suara tidak bisa disimpan",
+  "tie: {} vote each|tie: {} votes each": {
+    "other": "seri: {} suara masing-masing"
+  },
+  "voted {} of {}": "{} dari {} sudah memilih",
+  "votes": "suara",
+  "wallet was locked": "dompet terkunci",
+  "weight {}": "bobot {}",
+  "{} node did not reach the network: {}. The vote was not spent. To try again, reopen voting for this contest.|{} nodes did not reach the network: {}. The vote was not spent. To try again, reopen voting for this contest.": {
+    "other": "{0} node tidak mencapai jaringan: {1}. Suara tidak terpakai. Untuk mencoba lagi, buka pemungutan suara untuk kontes ini lagi."
+  },
+  "{} not marked: its last vote|{} not marked: their last vote": {
+    "other": "{} tidak ditandai: suara terakhirnya"
+  },
+  "{} of {}: abstained": "{} dari {}: abstain",
+  "{} vote not confirmed|{} votes not confirmed": {
+    "other": "{} suara belum dikonfirmasi"
+  },
+  "result ≈ {}": "hasil ≈ {}"
 }

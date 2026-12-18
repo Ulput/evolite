@@ -3403,5 +3403,111 @@
   "Operator reward": "운영자 보상",
   "Platform node ID": "Platform 노드 ID",
   "Platform ports (P2P / HTTP)": "Platform 포트 (P2P / HTTP)",
-  "The collateral transfer was started earlier; wait for it to appear in the history.": "담보 전송이 이전에 시작되었습니다. 기록에 나타날 때까지 기다려 주세요."
+  "The collateral transfer was started earlier; wait for it to appear in the history.": "담보 전송이 이전에 시작되었습니다. 기록에 나타날 때까지 기다려 주세요.",
+  "A vote by several nodes at once shows that one person owns them.": "여러 노드가 동시에 투표하면 네트워크는 한 소유자로 봅니다.",
+  "Abstain": "기권",
+  "All ready": "준비된 노드 모두",
+  "All ready: {} node|All ready: {} nodes": {
+    "other": "준비된 노드 모두: {}개 노드"
+  },
+  "All your nodes have voted": "모든 노드가 투표했습니다",
+  "All {} node is unavailable:|All {} nodes are unavailable:": {
+    "other": "{}개 노드를 모두 사용할 수 없습니다:"
+  },
+  "Block the name": "이름 차단",
+  "Cast vote": "투표하기",
+  "Cast vote · {} node|Cast vote · {} nodes": {
+    "other": "투표하기 · {}개 노드"
+  },
+  "Checking a node with its last vote spends it: after that the node cannot vote in this contest.": "마지막 투표가 남은 노드를 선택하면 그 투표를 사용합니다. 이후 이 노드는 이 경쟁에서 투표할 수 없습니다.",
+  "Choose an option — evolite will count and mark all ready nodes.": "옵션을 선택하세요 — evolite가 준비된 노드를 모두 세고 선택합니다.",
+  "Choose another contest in the list.": "목록에서 다른 경쟁을 선택하세요.",
+  "Choose nodes": "노드 선택",
+  "Clear all": "모두 해제",
+  "Could not read contests": "경쟁을 읽지 못했습니다",
+  "Counted": "집계됨",
+  "Give the name to a contender (identity id)": "이름을 후보에게 넘기기 (아이덴티티 ID)",
+  "Give the name to a contender (spelling · identity id)": "이름을 후보에게 넘기기 (표기 · 아이덴티티 ID)",
+  "Hide nodes": "노드 숨기기",
+  "IP": "IP",
+  "If the wallet locks, these votes will not be sent.": "지갑이 잠기면 이 투표는 보내지지 않습니다.",
+  "Marked {} of {} · weight {}": "{} / {} 선택 · 가중치 {}",
+  "Names in dispute are decided by masternode votes. Voting is free. Soonest first.": "분쟁 중인 이름은 마스터노드 투표로 결정됩니다. 투표는 무료입니다. 곧 끝나는 것부터 표시합니다.",
+  "No answer from the network. Your votes have not changed.": "네트워크 응답이 없습니다. 투표는 바뀌지 않았습니다.",
+  "No node can vote": "투표할 수 있는 노드가 없습니다",
+  "Not all contests were read": "모든 경쟁을 읽지 못했습니다",
+  "Processed {} of {}": "{} / {} 처리됨",
+  "Queued": "대기 중",
+  "Reading contests...": "경쟁 읽는 중...",
+  "Rejected": "거부됨",
+  "Sending continues if you close the window.": "창을 닫아도 전송은 계속됩니다.",
+  "Show all contests": "모든 경쟁 보기",
+  "Show nodes": "노드 보기",
+  "The contest ended": "경쟁이 끝났습니다",
+  "The masternode list is still loading": "마스터노드 목록을 아직 불러오는 중입니다",
+  "The network rejected the vote (code {}).": "네트워크가 투표를 거부했습니다 (코드 {}).",
+  "The network rejected the vote: such a vote already exists (code 40304).": "네트워크가 투표를 거부했습니다: 그런 투표가 이미 있습니다 (코드 40304).",
+  "The network's answers are checked by proof, it takes up to a minute.": "네트워크 응답은 증명으로 검증되며 최대 1분 걸립니다.",
+  "The vote could have passed. The check runs after a restart and by “Check again” on the result screen.": "투표가 통과되었을 수 있습니다. 확인은 재시작 후와 결과 화면의 «다시 확인»으로 이루어집니다.",
+  "There are no open contests left where your nodes have not voted yet.": "노드가 아직 투표하지 않은 열린 경쟁이 없습니다.",
+  "There are no open name contests now": "지금 열린 이름 경쟁이 없습니다",
+  "This contest ended while the window was open. No vote was sent; your votes have not changed.": "창이 열린 동안 이 경쟁이 끝났습니다. 투표는 전송되지 않았고 투표는 바뀌지 않았습니다.",
+  "Unavailable {}: {}": "사용 불가 {}: {}",
+  "Unavailable: {}": "사용 불가: {}",
+  "Unclear": "불확실",
+  "Unsent": "보내지 못함",
+  "Vote for abstaining": "기권에 투표",
+  "Vote for blocking": "차단에 투표",
+  "Vote for the contender": "후보에게 투표",
+  "Votes could have passed. evolite will check the network after a restart and by “Check again”; for now these nodes cannot vote in this contest.": "투표가 통과되었을 수 있습니다. evolite는 재시작 후와 «다시 확인»으로 네트워크를 확인합니다. 그때까지 이 노드들은 이 경쟁에서 투표할 수 없습니다.",
+  "Voting for names": "이름 투표",
+  "Weight: an evonode gives 4 votes, a masternode — 1.": "가중치: 에보노드는 4표, 마스터노드는 1표.",
+  "Where not everyone voted": "모두가 투표하지 않은 곳",
+  "Which nodes": "노드 선택",
+  "abstain": "기권",
+  "already votes so": "이미 그렇게 투표함",
+  "already voting so": "이미 그렇게 투표함",
+  "another vote batch is already being sent": "다른 투표 묶음을 이미 보내는 중입니다",
+  "block": "차단",
+  "currently: {}": "현재: {}",
+  "key refused by the network, possibly changed": "키가 네트워크에 거부됨, 변경되었을 수 있음",
+  "last vote": "마지막 투표",
+  "last vote not confirmed": "마지막 투표 미확인",
+  "leader: {} vote|leader: {} votes": {
+    "other": "선두: {}표"
+  },
+  "lock: {} vote|lock: {} votes": {
+    "other": "차단: {}표"
+  },
+  "no votes left": "남은 투표 없음",
+  "no votes yet": "아직 투표 없음",
+  "no voting key": "투표 키 없음",
+  "node not found in the masternode list": "마스터노드 목록에서 노드를 찾을 수 없음",
+  "nodes: differently": "노드: 서로 다름",
+  "not ready": "준비되지 않음",
+  "not voted": "투표하지 않음",
+  "option is no longer available": "옵션을 더 이상 사용할 수 없음",
+  "previous vote not confirmed": "이전 투표 미확인",
+  "previous vote was not read": "이전 투표를 읽지 못함",
+  "remaining votes: {}": "남은 투표: {}",
+  "the vote could not be prepared": "투표를 준비하지 못했습니다",
+  "the vote could not be saved": "투표를 저장하지 못했습니다",
+  "tie: {} vote each|tie: {} votes each": {
+    "other": "동률: 각 {}표"
+  },
+  "voted {} of {}": "{} / {} 투표함",
+  "votes": "표",
+  "wallet was locked": "지갑이 잠겨 있었음",
+  "weight {}": "가중치 {}",
+  "{} node did not reach the network: {}. The vote was not spent. To try again, reopen voting for this contest.|{} nodes did not reach the network: {}. The vote was not spent. To try again, reopen voting for this contest.": {
+    "other": "{0}개 노드가 네트워크에 닿지 못했습니다: {1}. 투표는 쓰이지 않았습니다. 다시 시도하려면 이 경쟁의 투표를 다시 여세요."
+  },
+  "{} not marked: its last vote|{} not marked: their last vote": {
+    "other": "{} 선택 안 함: 마지막 투표"
+  },
+  "{} of {}: abstained": "{} / {}: 기권",
+  "{} vote not confirmed|{} votes not confirmed": {
+    "other": "{}표 미확인"
+  },
+  "result ≈ {}": "결과 ≈ {}"
 }

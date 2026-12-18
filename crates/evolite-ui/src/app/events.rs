@@ -139,12 +139,31 @@ impl App {
                 self.masternode_updates
                     .on_read(*ask, pro_tx, result.as_ref());
             }
-            // The voting forms subscribe to these requests in the UI stage.
-            Event::VoteOutcome { .. }
-            | Event::VotingContestsRead { .. }
-            | Event::NodeVotesRead { .. }
-            | Event::VotingKeyChanged(_)
-            | Event::ContenderLinkRead { .. } => {}
+            Event::VoteOutcome {
+                ask,
+                node,
+                outcome,
+            } => {
+                self.voting.on_vote_outcome(*ask, node, outcome);
+            }
+            Event::VotingContestsRead {
+                ask,
+                contests,
+                partial,
+            } => {
+                self.voting.on_contests_read(*ask, contests, *partial);
+            }
+            Event::NodeVotesRead {
+                ask,
+                node,
+                votes,
+                read,
+                total,
+            } => {
+                self.voting
+                    .on_node_votes_read(*ask, node.as_deref(), votes, *read, *total);
+            }
+            Event::VotingKeyChanged(_) | Event::ContenderLinkRead { .. } => {}
             Event::Snapshot(snapshot) => self.on_snapshot(ctx, snapshot),
             Event::Done { what, result, ask } => self.on_done(ctx, *what, result, *ask),
             Event::Progress { what, fraction } => self.on_progress(what, *fraction),

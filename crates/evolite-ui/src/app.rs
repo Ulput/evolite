@@ -50,6 +50,7 @@ macro_rules! screen_states {
             &mut $app.pool,
             &mut $app.collection,
             &mut $app.masternode_registration,
+            &mut $app.voting,
             &mut $app.contacts,
             &mut $app.create_identity,
             &mut $app.requests,
@@ -107,6 +108,7 @@ pub struct App {
     /// Stage 2: the Platform address funded from Core.
     fund_address: screens::fund_address::FundAddressState,
     masternode_rewards: screens::masternodes::rewards::Rewards,
+    voting: screens::voting::Voting,
     contacts: screens::contacts::ContactsState,
     pool: screens::shielded::PoolState,
     requests: screens::app_requests::AppRequests,
@@ -436,6 +438,7 @@ impl App {
             identity: Default::default(),
             fund_address: Default::default(),
             masternode_rewards: Default::default(),
+            voting: Default::default(),
             contacts: Default::default(),
             pool: Default::default(),
             collection: Default::default(),

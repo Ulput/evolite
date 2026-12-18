@@ -69,6 +69,8 @@ pub struct Contest {
     pub contenders: Vec<Contender>,
     pub locked: u32,
     pub abstained: u32,
+    /// Unix seconds when the vote ends; `None` when the deadline was not read.
+    pub ends_at: Option<crate::Timestamp>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

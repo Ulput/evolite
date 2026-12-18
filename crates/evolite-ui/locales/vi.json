@@ -3403,5 +3403,111 @@
   "Operator reward": "Phần thưởng nhà vận hành",
   "Platform node ID": "ID nút Platform",
   "Platform ports (P2P / HTTP)": "Cổng Platform (P2P / HTTP)",
-  "The collateral transfer was started earlier; wait for it to appear in the history.": "Giao dịch chuyển tài sản thế chấp đã được bắt đầu trước đó; hãy đợi nó xuất hiện trong lịch sử."
+  "The collateral transfer was started earlier; wait for it to appear in the history.": "Giao dịch chuyển tài sản thế chấp đã được bắt đầu trước đó; hãy đợi nó xuất hiện trong lịch sử.",
+  "A vote by several nodes at once shows that one person owns them.": "Nếu nhiều node của bạn cùng bỏ phiếu, mạng sẽ thấy một chủ sở hữu duy nhất.",
+  "Abstain": "Bỏ phiếu trắng",
+  "All ready": "Tất cả sẵn sàng",
+  "All ready: {} node|All ready: {} nodes": {
+    "other": "Tất cả sẵn sàng: {} node"
+  },
+  "All your nodes have voted": "Tất cả node của bạn đã bỏ phiếu",
+  "All {} node is unavailable:|All {} nodes are unavailable:": {
+    "other": "Tất cả {} node không khả dụng:"
+  },
+  "Block the name": "Khóa tên",
+  "Cast vote": "Bỏ phiếu",
+  "Cast vote · {} node|Cast vote · {} nodes": {
+    "other": "Bỏ phiếu · {} node"
+  },
+  "Checking a node with its last vote spends it: after that the node cannot vote in this contest.": "Tích vào node có phiếu cuối sẽ dùng hết phiếu đó: sau đó node này không thể bỏ phiếu trong cuộc tranh chấp này nữa.",
+  "Choose an option — evolite will count and mark all ready nodes.": "Chọn một tùy chọn — evolite sẽ đếm và đánh dấu tất cả node sẵn sàng.",
+  "Choose another contest in the list.": "Chọn một cuộc tranh chấp khác trong danh sách.",
+  "Choose nodes": "Chọn node",
+  "Clear all": "Bỏ chọn tất cả",
+  "Could not read contests": "Không đọc được các cuộc tranh chấp",
+  "Counted": "Đã đếm",
+  "Give the name to a contender (identity id)": "Trao tên cho ứng viên (id danh tính)",
+  "Give the name to a contender (spelling · identity id)": "Trao tên cho ứng viên (cách viết · id danh tính)",
+  "Hide nodes": "Ẩn node",
+  "IP": "IP",
+  "If the wallet locks, these votes will not be sent.": "Nếu ví khóa, các phiếu này sẽ không được gửi.",
+  "Marked {} of {} · weight {}": "Đã đánh dấu {} trên {} · trọng số {}",
+  "Names in dispute are decided by masternode votes. Voting is free. Soonest first.": "Tên tranh chấp do phiếu của các masternode quyết định. Bỏ phiếu miễn phí. Ưu tiên cái sắp kết thúc trước.",
+  "No answer from the network. Your votes have not changed.": "Không có phản hồi từ mạng. Phiếu của bạn không thay đổi.",
+  "No node can vote": "Không node nào có thể bỏ phiếu",
+  "Not all contests were read": "Không đọc được hết các cuộc tranh chấp",
+  "Processed {} of {}": "Đã xử lý {} trên {}",
+  "Queued": "Đang chờ",
+  "Reading contests...": "Đang đọc các cuộc tranh chấp...",
+  "Rejected": "Bị từ chối",
+  "Sending continues if you close the window.": "Việc gửi vẫn tiếp tục nếu bạn đóng cửa sổ.",
+  "Show all contests": "Hiện tất cả cuộc tranh chấp",
+  "Show nodes": "Hiện node",
+  "The contest ended": "Cuộc tranh chấp đã kết thúc",
+  "The masternode list is still loading": "Danh sách masternode vẫn đang tải",
+  "The network rejected the vote (code {}).": "Mạng đã từ chối phiếu (mã {}).",
+  "The network rejected the vote: such a vote already exists (code 40304).": "Mạng đã từ chối phiếu: phiếu như vậy đã tồn tại (mã 40304).",
+  "The network's answers are checked by proof, it takes up to a minute.": "Câu trả lời của mạng được kiểm chứng bằng bằng chứng, mất tối đa một phút.",
+  "The vote could have passed. The check runs after a restart and by “Check again” on the result screen.": "Phiếu có thể đã qua. Việc kiểm tra chạy sau khi khởi động lại và qua «Kiểm tra lại» trên màn hình kết quả.",
+  "There are no open contests left where your nodes have not voted yet.": "Không còn cuộc tranh chấp mở nào mà node của bạn chưa bỏ phiếu.",
+  "There are no open name contests now": "Hiện không có cuộc tranh chấp tên nào đang mở",
+  "This contest ended while the window was open. No vote was sent; your votes have not changed.": "Cuộc tranh chấp này kết thúc khi cửa sổ đang mở. Không có phiếu nào được gửi; phiếu của bạn không thay đổi.",
+  "Unavailable {}: {}": "Không khả dụng {}: {}",
+  "Unavailable: {}": "Không khả dụng: {}",
+  "Unclear": "Chưa rõ",
+  "Unsent": "Chưa gửi",
+  "Vote for abstaining": "Bỏ phiếu trắng",
+  "Vote for blocking": "Bỏ phiếu khóa tên",
+  "Vote for the contender": "Bỏ phiếu cho ứng viên",
+  "Votes could have passed. evolite will check the network after a restart and by “Check again”; for now these nodes cannot vote in this contest.": "Phiếu có thể đã qua. evolite sẽ kiểm tra mạng sau khi khởi động lại và qua «Kiểm tra lại»; hiện tại các node này không thể bỏ phiếu trong cuộc tranh chấp này.",
+  "Voting for names": "Bỏ phiếu cho tên",
+  "Weight: an evonode gives 4 votes, a masternode — 1.": "Trọng số: evonode cho 4 phiếu, masternode — 1.",
+  "Where not everyone voted": "Nơi chưa phải tất cả đã bỏ phiếu",
+  "Which nodes": "Chọn node nào",
+  "abstain": "bỏ phiếu trắng",
+  "already votes so": "đã bỏ phiếu như vậy",
+  "already voting so": "đã bỏ phiếu như vậy",
+  "another vote batch is already being sent": "một lô phiếu khác đang được gửi",
+  "block": "khóa",
+  "currently: {}": "hiện tại: {}",
+  "key refused by the network, possibly changed": "khóa bị mạng từ chối, có thể đã đổi",
+  "last vote": "phiếu cuối",
+  "last vote not confirmed": "phiếu cuối chưa được xác nhận",
+  "leader: {} vote|leader: {} votes": {
+    "other": "dẫn đầu: {} phiếu"
+  },
+  "lock: {} vote|lock: {} votes": {
+    "other": "khóa: {} phiếu"
+  },
+  "no votes left": "hết phiếu",
+  "no votes yet": "chưa có phiếu",
+  "no voting key": "không có khóa bỏ phiếu",
+  "node not found in the masternode list": "không tìm thấy node trong danh sách masternode",
+  "nodes: differently": "node: khác nhau",
+  "not ready": "chưa sẵn sàng",
+  "not voted": "chưa bỏ phiếu",
+  "option is no longer available": "tùy chọn không còn khả dụng",
+  "previous vote not confirmed": "phiếu trước chưa được xác nhận",
+  "previous vote was not read": "phiếu trước chưa được đọc",
+  "remaining votes: {}": "số phiếu còn lại: {}",
+  "the vote could not be prepared": "không thể chuẩn bị phiếu",
+  "the vote could not be saved": "không thể lưu phiếu",
+  "tie: {} vote each|tie: {} votes each": {
+    "other": "hòa: mỗi bên {} phiếu"
+  },
+  "voted {} of {}": "{} trên {} đã bỏ phiếu",
+  "votes": "phiếu",
+  "wallet was locked": "ví đã bị khóa",
+  "weight {}": "trọng số {}",
+  "{} node did not reach the network: {}. The vote was not spent. To try again, reopen voting for this contest.|{} nodes did not reach the network: {}. The vote was not spent. To try again, reopen voting for this contest.": {
+    "other": "{0} node không đến được mạng: {1}. Phiếu không bị dùng. Để thử lại, mở lại việc bỏ phiếu cho cuộc tranh chấp này."
+  },
+  "{} not marked: its last vote|{} not marked: their last vote": {
+    "other": "{} chưa được đánh dấu: phiếu cuối của nó"
+  },
+  "{} of {}: abstained": "{} trên {}: bỏ phiếu trắng",
+  "{} vote not confirmed|{} votes not confirmed": {
+    "other": "{} phiếu chưa được xác nhận"
+  },
+  "result ≈ {}": "kết quả ≈ {}"
 }

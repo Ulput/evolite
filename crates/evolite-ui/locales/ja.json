@@ -3403,5 +3403,111 @@
   "Operator reward": "オペレーター報酬",
   "Platform node ID": "Platform ノード ID",
   "Platform ports (P2P / HTTP)": "Platform ポート (P2P / HTTP)",
-  "The collateral transfer was started earlier; wait for it to appear in the history.": "担保の送金は以前に開始されています。履歴に表示されるまでお待ちください。"
+  "The collateral transfer was started earlier; wait for it to appear in the history.": "担保の送金は以前に開始されています。履歴に表示されるまでお待ちください。",
+  "A vote by several nodes at once shows that one person owns them.": "複数のノードが同時に投票すると、ネットワークは同じ所有者だと見なします。",
+  "Abstain": "棄権",
+  "All ready": "すべて準備完了",
+  "All ready: {} node|All ready: {} nodes": {
+    "other": "すべて準備完了: {} ノード"
+  },
+  "All your nodes have voted": "すべてのノードが投票しました",
+  "All {} node is unavailable:|All {} nodes are unavailable:": {
+    "other": "{} ノードはすべて利用できません:"
+  },
+  "Block the name": "名前をブロック",
+  "Cast vote": "投票する",
+  "Cast vote · {} node|Cast vote · {} nodes": {
+    "other": "投票する · {} ノード"
+  },
+  "Checking a node with its last vote spends it: after that the node cannot vote in this contest.": "最後の投票があるノードにチェックを入れると、その投票を使い切ります。その後このノードはこの争いで投票できなくなります。",
+  "Choose an option — evolite will count and mark all ready nodes.": "オプションを選んでください — evolite が準備完了のノードをすべて数えてチェックします。",
+  "Choose another contest in the list.": "リストから別の争いを選んでください。",
+  "Choose nodes": "ノードを選ぶ",
+  "Clear all": "すべて外す",
+  "Could not read contests": "争いを読み込めませんでした",
+  "Counted": "集計済み",
+  "Give the name to a contender (identity id)": "名前を候補者に譲る（アイデンティティ ID）",
+  "Give the name to a contender (spelling · identity id)": "名前を候補者に譲る（表記 · アイデンティティ ID）",
+  "Hide nodes": "ノードを隠す",
+  "IP": "IP",
+  "If the wallet locks, these votes will not be sent.": "ウォレットがロックされると、これらの投票は送信されません。",
+  "Marked {} of {} · weight {}": "{} / {} を選択 · 重み {}",
+  "Names in dispute are decided by masternode votes. Voting is free. Soonest first.": "争いのある名前はマスターノードの投票で決まります。投票は無料です。終了が早いものから表示します。",
+  "No answer from the network. Your votes have not changed.": "ネットワークから応答がありません。投票は変わっていません。",
+  "No node can vote": "投票できるノードがありません",
+  "Not all contests were read": "一部の争いを読み込めませんでした",
+  "Processed {} of {}": "{} / {} を処理",
+  "Queued": "待機中",
+  "Reading contests...": "争いを読み込んでいます...",
+  "Rejected": "拒否されました",
+  "Sending continues if you close the window.": "ウィンドウを閉じても送信は続きます。",
+  "Show all contests": "すべての争いを表示",
+  "Show nodes": "ノードを表示",
+  "The contest ended": "争いが終了しました",
+  "The masternode list is still loading": "マスターノードのリストを読み込み中です",
+  "The network rejected the vote (code {}).": "ネットワークが投票を拒否しました（コード {}）。",
+  "The network rejected the vote: such a vote already exists (code 40304).": "ネットワークが投票を拒否しました：そのような投票はすでにあります（コード 40304）。",
+  "The network's answers are checked by proof, it takes up to a minute.": "ネットワークの応答は証明で検証されます。最大 1 分かかります。",
+  "The vote could have passed. The check runs after a restart and by “Check again” on the result screen.": "投票が通った可能性があります。確認は再起動後と結果画面の「もう一度確認」で行われます。",
+  "There are no open contests left where your nodes have not voted yet.": "ノードがまだ投票していないオープンな争いはありません。",
+  "There are no open name contests now": "現在、オープンな名前の争いはありません",
+  "This contest ended while the window was open. No vote was sent; your votes have not changed.": "ウィンドウが開いている間にこの争いは終了しました。投票は送信されず、投票は変わっていません。",
+  "Unavailable {}: {}": "利用不可 {}: {}",
+  "Unavailable: {}": "利用不可: {}",
+  "Unclear": "不明",
+  "Unsent": "未送信",
+  "Vote for abstaining": "棄権に投票",
+  "Vote for blocking": "ブロックに投票",
+  "Vote for the contender": "候補者に投票",
+  "Votes could have passed. evolite will check the network after a restart and by “Check again”; for now these nodes cannot vote in this contest.": "投票が通った可能性があります。evolite は再起動後と「もう一度確認」でネットワークを確認します。それまでこれらのノードはこの争いで投票できません。",
+  "Voting for names": "名前への投票",
+  "Weight: an evonode gives 4 votes, a masternode — 1.": "重み：エボノードは 4 票、マスターノードは 1 票。",
+  "Where not everyone voted": "全員が投票していないところ",
+  "Which nodes": "ノードの選択",
+  "abstain": "棄権",
+  "already votes so": "すでにそのように投票",
+  "already voting so": "すでにそのように投票",
+  "another vote batch is already being sent": "別の投票バッチを送信中です",
+  "block": "ブロック",
+  "currently: {}": "現在: {}",
+  "key refused by the network, possibly changed": "鍵がネットワークに拒否されました。変更された可能性があります",
+  "last vote": "最後の投票",
+  "last vote not confirmed": "最後の投票は未確認",
+  "leader: {} vote|leader: {} votes": {
+    "other": "首位: {} 票"
+  },
+  "lock: {} vote|lock: {} votes": {
+    "other": "ブロック: {} 票"
+  },
+  "no votes left": "残りの投票はありません",
+  "no votes yet": "まだ投票はありません",
+  "no voting key": "投票鍵がありません",
+  "node not found in the masternode list": "マスターノードのリストにノードが見つかりません",
+  "nodes: differently": "ノード: 異なる",
+  "not ready": "準備ができていません",
+  "not voted": "未投票",
+  "option is no longer available": "オプションは利用できなくなりました",
+  "previous vote not confirmed": "前回の投票は未確認",
+  "previous vote was not read": "前回の投票は未読込",
+  "remaining votes: {}": "残りの投票: {}",
+  "the vote could not be prepared": "投票を準備できませんでした",
+  "the vote could not be saved": "投票を保存できませんでした",
+  "tie: {} vote each|tie: {} votes each": {
+    "other": "同票: 各 {} 票"
+  },
+  "voted {} of {}": "{} / {} が投票",
+  "votes": "票",
+  "wallet was locked": "ウォレットがロックされていました",
+  "weight {}": "重み {}",
+  "{} node did not reach the network: {}. The vote was not spent. To try again, reopen voting for this contest.|{} nodes did not reach the network: {}. The vote was not spent. To try again, reopen voting for this contest.": {
+    "other": "{0} ノードがネットワークに届きませんでした: {1}。投票は使われていません。再試行するには、この争いの投票を開き直してください。"
+  },
+  "{} not marked: its last vote|{} not marked: their last vote": {
+    "other": "{} は未選択: 最後の投票"
+  },
+  "{} of {}: abstained": "{} / {}: 棄権",
+  "{} vote not confirmed|{} votes not confirmed": {
+    "other": "{} 票が未確認"
+  },
+  "result ≈ {}": "結果 ≈ {}"
 }

@@ -28,7 +28,9 @@ impl Startup {
     }
 }
 
-use evolite_core::scenario::{Pause, PoolState, Scenario, Stall, State, TokenState};
+use evolite_core::scenario::{
+    Pause, PoolState, Scenario, Stall, State, TokenState, VotingFixture,
+};
 
 pub struct Preset {
     pub training_reply: Option<evolite_api::TrainingReply>,
@@ -422,6 +424,21 @@ presets! {
     MasternodeRewardsPaid "masternode-rewards-paid", "Withdraw rewards: paid out" => Screen::Masternodes => [State::MasternodeRewards],
     MasternodeRewardsFailed "masternode-rewards-failed", "Withdraw rewards: not paid out" => Screen::Masternodes => [State::MasternodeRewards],
     MasternodeRewardsMissingKey "masternode-rewards-missing-key", "EvoNode without a verified payout key" => Screen::Masternodes => [State::MasternodeRewardsMissingKey],
+    VotingContests "voting-contests", "Open contested names" => Screen::Masternodes => [State::Voting(VotingFixture::Contests)],
+    VotingContestsLoading "voting-contests-loading", "Contested names still reading" => Screen::Masternodes => [State::Voting(VotingFixture::Contests)],
+    VotingContestsPartial "voting-contests-partial", "Contested names read in part" => Screen::Masternodes => [State::Voting(VotingFixture::ContestsPartial)],
+    VotingContestsError "voting-contests-error", "Contested names could not be read" => Screen::Masternodes => [State::Voting(VotingFixture::ContestsError)],
+    VotingContestsEmpty "voting-contests-empty", "No open contested names" => Screen::Masternodes => [State::Voting(VotingFixture::EmptyContests)],
+    VotingContestsNodesLoading "voting-contests-nodes-loading", "Contested names while the nodes load" => Screen::Masternodes => [State::Voting(VotingFixture::NodesLoading)],
+    VotingAllVoted "voting-all-voted", "All nodes have voted in the contests" => Screen::Masternodes => [State::Voting(VotingFixture::AllVoted)],
+    VotingVote "voting-vote", "Vote on a contested name" => Screen::Masternodes => [State::Voting(VotingFixture::VoteFlow)],
+    VotingVoteSelected "voting-vote-selected", "Vote on a contested name, option chosen" => Screen::Masternodes => [State::Voting(VotingFixture::VoteFlow)],
+    VotingVoteFive "voting-vote-five", "Vote with five contenders" => Screen::Masternodes => [State::Voting(VotingFixture::Contests)],
+    VotingVoteNodes "voting-vote-nodes", "Choose the voting nodes" => Screen::Masternodes => [State::Voting(VotingFixture::VoteFlow)],
+    VotingVoteSending "voting-vote-sending", "Votes are being sent" => Screen::Masternodes => [State::Voting(VotingFixture::VoteFlow)],
+    VotingVoteResult "voting-vote-result", "Voting result by outcome" => Screen::Masternodes => [State::Voting(VotingFixture::OutcomesMixed)],
+    VotingVoteEnded "voting-vote-ended", "The contest ended while open" => Screen::Masternodes => [State::Voting(VotingFixture::ContestEnded)],
+    VotingVoteNoNodes "voting-vote-no-nodes", "No node can vote in this contest" => Screen::Masternodes => [State::Voting(VotingFixture::NoNodes)],
 
     @training
     SendCredits "send-credits", "Pay from identity credits" => Delivered,

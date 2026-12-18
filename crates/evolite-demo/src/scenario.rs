@@ -7,6 +7,7 @@ pub enum State {
     CollateralCoins,
     SharedExit,
     Masternodes { statuses: bool },
+    Voting(VotingFixture),
     MasternodeRewards,
     MasternodeRewardsMissingKey,
     UnknownProfileFee,
@@ -37,6 +38,23 @@ pub enum State {
     UnsignableCoins,
     PasswordEachSend,
     ManyCoins,
+}
+
+/// Data states of the names voting screens.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum VotingFixture {
+    /// The original single-contest mock.
+    Off,
+    Contests,
+    ContestsPartial,
+    ContestsError,
+    AllVoted,
+    EmptyContests,
+    NodesLoading,
+    VoteFlow,
+    NoNodes,
+    OutcomesMixed,
+    ContestEnded,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -124,6 +142,7 @@ impl Scenario {
                         wallet.masternodes = demo_masternodes(statuses, now);
                     }
                 }
+                State::Voting(fixture) => voting_state(snapshot, fixture),
                 State::MasternodeRewards => {
                     if let Some(wallet) = snapshot.wallet.as_mut() {
                         wallet.masternodes = demo_masternodes(false, now);
@@ -1210,4 +1229,278 @@ fn collateral_wallet(w: &mut evolite_api::Wallet, now: i64) {
         w.fees.core_collateral += held;
         w.masternodes.push(demo_masternode(now));
     }
+}
+
+const VOTING_NODES: usize = 37;
+const VOTING_EVONODES: usize = 9;
+
+fn voting_state(snapshot: &mut Snapshot, fixture: VotingFixture) {
+    if fixture == VotingFixture::Off {
+        return;
+    }
+    if let Some(wallet) = snapshot.wallet.as_mut() {
+        wallet.masternodes = demo_voting_nodes(fixture == VotingFixture::NodesLoading);
+    }
+}
+
+/// The ProTxHash of the `index`-th fixture node.
+fn voting_pro_tx(index: usize) -> String {
+    format!("{:02x}", 0xa0 + index as u8).repeat(32)
+}
+
+/// The index of a fixture node from its ProTxHash.
+pub fn voting_node_index(pro_tx: &str) -> Option<usize> {
+    let first = u8::from_str_radix(pro_tx.get(..2)?, 16).ok()?;
+    let index = usize::from(first.checked_sub(0xa0)?);
+    (index < VOTING_NODES).then_some(index)
+}
+
+fn demo_voting_nodes(loading: bool) -> Vec<evolite_api::Masternode> {
+    use evolite_api::{MasternodeKind::*, MasternodeStatus::*};
+    (0..VOTING_NODES)
+        .map(|i| evolite_api::Masternode {
+            pro_tx: voting_pro_tx(i),
+            kind: if i < VOTING_EVONODES {
+                Evonode
+            } else {
+                Regular
+            },
+            service: Some(format!("198.51.100.{}:19999", i + 1)),
+            status: if loading { Unknown } else { Active },
+            payout: Some("yPq8RkT2vW6nX4mB9cJ3hL7sD5fG1aZ8e4k".into()),
+            collateral: Some(format!("{}:1", format!("{:02x}", i + 0x40).repeat(32))),
+            last_reward: evolite_api::LastReward::NoPayments,
+            voting_key: Some([(i + 1) as u8; 20]),
+            can_vote: evolite_api::VotingKeySource::FromPhrase { index: (i % 20) as u32 },
+            voting_only: false,
+            share: None,
+        })
+        .collect()
+}
+
+/// The fixture of the voting screens in `scenario`.
+pub fn voting_fixture(scenario: &Scenario) -> VotingFixture {
+    scenario
+        .state
+        .iter()
+        .find_map(|state| match state {
+            State::Voting(fixture) => Some(*fixture),
+            _ => None,
+        })
+        .unwrap_or(VotingFixture::Off)
+}
+
+fn contest_identity(seed: u8) -> String {
+    format!("8rd3Ux7pQFZ2cW9yLmT4aB6nE1sK5gH3dR7VxV2mJ{seed:02}")
+}
+
+fn contender(seed: u8, label: &str, votes: u32) -> evolite_api::voting::Contender {
+    evolite_api::voting::Contender {
+        identity: contest_identity(seed),
+        label: label.into(),
+        votes,
+    }
+}
+
+fn design_contests(now: evolite_api::Timestamp) -> Vec<evolite_api::voting::Contest> {
+    use evolite_api::voting::Contest;
+    const HOUR: i64 = 3_600;
+    const DAY: i64 = 86_400;
+    // A margin keeps the displayed countdown on the designed day while the demo answers.
+    const MARGIN: i64 = 10 * 60;
+    let ends = |offset: i64| Some(now + offset + MARGIN);
+    // Ordered neither by name nor by deadline: the screen has to sort by the deadline.
+    vec![
+        Contest {
+            normalized: "a11ce".into(),
+            contenders: vec![contender(40, "alice", 2), contender(41, "Alice", 2)],
+            locked: 0,
+            abstained: 0,
+            ends_at: ends(11 * DAY),
+        },
+        Contest {
+            normalized: "car0l".into(),
+            contenders: vec![contender(30, "carol", 0), contender(31, "Carol", 0)],
+            locked: 0,
+            abstained: 0,
+            ends_at: ends(12 * DAY),
+        },
+        Contest {
+            normalized: "b0b".into(),
+            contenders: vec![
+                contender(10, "bob", 5),
+                contender(11, "Bob", 4),
+                contender(12, "b0b", 2),
+                contender(13, "BOB", 1),
+                contender(14, "BoB", 1),
+            ],
+            locked: 30,
+            abstained: 1,
+            ends_at: ends(20 * HOUR),
+        },
+        Contest {
+            normalized: "sat0sh1".into(),
+            contenders: vec![
+                contender(50, "satoshi", 7),
+                contender(51, "Satoshi", 5),
+                contender(52, "satoshi1", 2),
+            ],
+            locked: 1,
+            abstained: 64,
+            ends_at: ends(13 * DAY),
+        },
+        Contest {
+            normalized: "dash".into(),
+            contenders: vec![contender(20, "dash", 41), contender(21, "Dash", 12)],
+            locked: 2,
+            abstained: 0,
+            ends_at: ends(3 * DAY),
+        },
+        Contest {
+            normalized: "nakam0t0-dev".into(),
+            contenders: vec![
+                contender(1, "nakamoto-dev", 12),
+                contender(2, "nakamoto-dev", 9),
+            ],
+            locked: 3,
+            abstained: 1,
+            ends_at: ends(8 * DAY),
+        },
+    ]
+}
+
+/// The contests shown by the fixture.
+pub fn fixture_contests(
+    fixture: VotingFixture,
+    now: evolite_api::Timestamp,
+) -> Vec<evolite_api::voting::Contest> {
+    match fixture {
+        VotingFixture::Off | VotingFixture::ContestsError | VotingFixture::EmptyContests => {
+            Vec::new()
+        }
+        VotingFixture::ContestsPartial => {
+            let mut contests = design_contests(now);
+            if let Some(undated) = contests.iter_mut().find(|c| c.normalized == "sat0sh1") {
+                undated.ends_at = None;
+            }
+            contests
+        }
+        VotingFixture::Contests
+        | VotingFixture::NodesLoading
+        | VotingFixture::AllVoted
+        | VotingFixture::VoteFlow
+        | VotingFixture::OutcomesMixed
+        | VotingFixture::ContestEnded
+        | VotingFixture::NoNodes => design_contests(now),
+    }
+}
+
+/// The fixture votes of one node.
+pub fn fixture_votes(
+    fixture: VotingFixture,
+    index: usize,
+) -> Option<evolite_api::voting::VotesByNode> {
+    use evolite_api::voting::{Choice, VotesByNode};
+    if fixture == VotingFixture::Off || index >= VOTING_NODES {
+        return None;
+    }
+    let mut votes = VotesByNode {
+        has_key: true,
+        allowed: 5,
+        read: true,
+        ..Default::default()
+    };
+    match fixture {
+        VotingFixture::Off => return None,
+        VotingFixture::Contests
+        | VotingFixture::ContestsPartial
+        | VotingFixture::NodesLoading => {
+            if index < 31 {
+                votes
+                    .votes
+                    .insert("b0b".into(), (Choice::For(contest_identity(10)), 1));
+            }
+            if index < 2 {
+                votes.unresolved.insert("a11ce".into());
+            }
+            let choice = if index < 20 {
+                Choice::For(contest_identity(30))
+            } else {
+                Choice::Lock
+            };
+            votes.votes.insert("car0l".into(), (choice, 1));
+            votes
+                .votes
+                .insert("sat0sh1".into(), (Choice::Abstain, 1));
+        }
+        VotingFixture::AllVoted => {
+            for label in ["b0b", "dash", "nakam0t0-dev", "a11ce", "car0l", "sat0sh1"] {
+                votes
+                    .votes
+                    .insert(label.into(), (Choice::For(contest_identity(1)), 1));
+            }
+        }
+        VotingFixture::EmptyContests | VotingFixture::ContestsError => {}
+        VotingFixture::VoteFlow | VotingFixture::OutcomesMixed | VotingFixture::ContestEnded => {
+            if index == 1 {
+                votes
+                    .votes
+                    .insert("nakam0t0-dev".into(), (Choice::Abstain, 2));
+            } else if index == 2 {
+                votes.votes.insert("nakam0t0-dev".into(), (Choice::Lock, 3));
+            } else if index == 3 {
+                votes.votes.insert(
+                    "nakam0t0-dev".into(),
+                    (Choice::For(contest_identity(1)), 1),
+                );
+            } else if index == 6 {
+                votes.votes.insert(
+                    "nakam0t0-dev".into(),
+                    (Choice::For(contest_identity(2)), 1),
+                );
+            } else if index == 7 {
+                votes.unresolved.insert("nakam0t0-dev".into());
+            } else if index == 8 {
+                votes.key_refused = true;
+            } else if index >= 34 {
+                votes.votes.insert(
+                    "nakam0t0-dev".into(),
+                    (Choice::For(contest_identity(1)), 4),
+                );
+            }
+        }
+        VotingFixture::NoNodes => {
+            if index <= 30 {
+                votes.votes.insert(
+                    "nakam0t0-dev".into(),
+                    (Choice::For(contest_identity(1)), 1),
+                );
+            } else if index <= 32 {
+                votes.unresolved.insert("nakam0t0-dev".into());
+            } else {
+                votes.key_refused = true;
+            }
+        }
+    }
+    Some(votes)
+}
+
+/// The planned outcome of one node in the mixed-outcome fixture.
+pub fn fixture_outcome(
+    fixture: VotingFixture,
+    index: Option<usize>,
+) -> Option<evolite_api::voting::Outcome> {
+    use evolite_api::voting::{NotSent, Outcome, Readiness};
+    if fixture != VotingFixture::OutcomesMixed {
+        return None;
+    }
+    let index = index?;
+    Some(match index {
+        0..=5 | 9..=28 => Outcome::Counted,
+        29 | 30 => Outcome::Unclear,
+        31 => Outcome::NotSent(NotSent::Readiness(Readiness::SameChoice)),
+        32 => Outcome::NotSent(NotSent::Readiness(Readiness::NoVotesLeft)),
+        33 => Outcome::Rejected { code: 40304 },
+        _ => return None,
+    })
 }

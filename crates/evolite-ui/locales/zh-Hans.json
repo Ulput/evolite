@@ -3403,5 +3403,111 @@
   "Operator reward": "运营者奖励",
   "Platform node ID": "Platform 节点 ID",
   "Platform ports (P2P / HTTP)": "Platform 端口 (P2P / HTTP)",
-  "The collateral transfer was started earlier; wait for it to appear in the history.": "抵押品转账此前已启动；请等待它出现在历史记录中。"
+  "The collateral transfer was started earlier; wait for it to appear in the history.": "抵押品转账此前已启动；请等待它出现在历史记录中。",
+  "A vote by several nodes at once shows that one person owns them.": "如果您同时用多个节点投票，网络会看到同一个所有者。",
+  "Abstain": "弃权",
+  "All ready": "全部就绪",
+  "All ready: {} node|All ready: {} nodes": {
+    "other": "全部就绪：{} 个节点"
+  },
+  "All your nodes have voted": "您的所有节点都已投票",
+  "All {} node is unavailable:|All {} nodes are unavailable:": {
+    "other": "全部 {} 个节点均不可用："
+  },
+  "Block the name": "封禁名称",
+  "Cast vote": "投票",
+  "Cast vote · {} node|Cast vote · {} nodes": {
+    "other": "投票 · {} 个节点"
+  },
+  "Checking a node with its last vote spends it: after that the node cannot vote in this contest.": "勾选只剩最后一次投票的节点会耗掉它：之后该节点无法在此争议中投票。",
+  "Choose an option — evolite will count and mark all ready nodes.": "请选择一个选项 — evolite 会统计并勾选所有就绪节点。",
+  "Choose another contest in the list.": "请在列表中选择另一个争议。",
+  "Choose nodes": "选择节点",
+  "Clear all": "全部取消",
+  "Could not read contests": "无法读取争议",
+  "Counted": "已计入",
+  "Give the name to a contender (identity id)": "把名称给竞争者（身份 ID）",
+  "Give the name to a contender (spelling · identity id)": "把名称给竞争者（拼写 · 身份 ID）",
+  "Hide nodes": "隐藏节点",
+  "IP": "IP",
+  "If the wallet locks, these votes will not be sent.": "如果钱包锁定，这些投票将不会发送。",
+  "Marked {} of {} · weight {}": "已勾选 {} / {} · 权重 {}",
+  "Names in dispute are decided by masternode votes. Voting is free. Soonest first.": "争议名称由主节点投票决定。投票免费。即将结束的排在前面。",
+  "No answer from the network. Your votes have not changed.": "网络没有回应。您的投票没有变化。",
+  "No node can vote": "没有节点可以投票",
+  "Not all contests were read": "未读取全部争议",
+  "Processed {} of {}": "已处理 {} / {}",
+  "Queued": "排队中",
+  "Reading contests...": "正在读取争议...",
+  "Rejected": "已拒绝",
+  "Sending continues if you close the window.": "关闭窗口后发送仍会继续。",
+  "Show all contests": "显示所有争议",
+  "Show nodes": "显示节点",
+  "The contest ended": "争议已结束",
+  "The masternode list is still loading": "主节点列表仍在加载",
+  "The network rejected the vote (code {}).": "网络拒绝了投票（代码 {}）。",
+  "The network rejected the vote: such a vote already exists (code 40304).": "网络拒绝了投票：这样的投票已经存在（代码 40304）。",
+  "The network's answers are checked by proof, it takes up to a minute.": "网络的回答以证明校验，最多需要一分钟。",
+  "The vote could have passed. The check runs after a restart and by “Check again” on the result screen.": "投票可能已通过。检查会在重启后以及结果屏幕上的«再次检查»时进行。",
+  "There are no open contests left where your nodes have not voted yet.": "没有您节点尚未投票的开放争议了。",
+  "There are no open name contests now": "目前没有开放的名称争议",
+  "This contest ended while the window was open. No vote was sent; your votes have not changed.": "窗口打开期间此争议已结束。未发送投票；您的投票没有变化。",
+  "Unavailable {}: {}": "不可用 {} 个：{}",
+  "Unavailable: {}": "不可用：{}",
+  "Unclear": "不确定",
+  "Unsent": "未发送",
+  "Vote for abstaining": "投票弃权",
+  "Vote for blocking": "投票封禁",
+  "Vote for the contender": "投票给竞争者",
+  "Votes could have passed. evolite will check the network after a restart and by “Check again”; for now these nodes cannot vote in this contest.": "投票可能已通过。evolite 会在重启后以及«再次检查»时检查网络；在此之前这些节点无法在此争议中投票。",
+  "Voting for names": "名称投票",
+  "Weight: an evonode gives 4 votes, a masternode — 1.": "权重：Evo 节点给 4 票，主节点 — 1 票。",
+  "Where not everyone voted": "并非所有人都投过票的地方",
+  "Which nodes": "选择节点",
+  "abstain": "弃权",
+  "already votes so": "已经这样投票",
+  "already voting so": "已经这样投票",
+  "another vote batch is already being sent": "另一批投票正在发送",
+  "block": "封禁",
+  "currently: {}": "当前：{}",
+  "key refused by the network, possibly changed": "密钥被网络拒绝，可能已更换",
+  "last vote": "最后一次投票",
+  "last vote not confirmed": "最后一次投票未确认",
+  "leader: {} vote|leader: {} votes": {
+    "other": "领先：{} 票"
+  },
+  "lock: {} vote|lock: {} votes": {
+    "other": "封禁：{} 票"
+  },
+  "no votes left": "没有剩余投票",
+  "no votes yet": "尚无投票",
+  "no voting key": "没有投票密钥",
+  "node not found in the masternode list": "在主节点列表中找不到该节点",
+  "nodes: differently": "节点：各不相同",
+  "not ready": "未就绪",
+  "not voted": "未投票",
+  "option is no longer available": "该选项已不可用",
+  "previous vote not confirmed": "上次投票未确认",
+  "previous vote was not read": "上次投票未读取",
+  "remaining votes: {}": "剩余票数：{}",
+  "the vote could not be prepared": "无法准备投票",
+  "the vote could not be saved": "无法保存投票",
+  "tie: {} vote each|tie: {} votes each": {
+    "other": "平票：各 {} 票"
+  },
+  "voted {} of {}": "{} / {} 已投票",
+  "votes": "票",
+  "wallet was locked": "钱包曾被锁定",
+  "weight {}": "权重 {}",
+  "{} node did not reach the network: {}. The vote was not spent. To try again, reopen voting for this contest.|{} nodes did not reach the network: {}. The vote was not spent. To try again, reopen voting for this contest.": {
+    "other": "{0} 个节点未到达网络：{1}。投票未被消耗。要重试，请重新打开此争议的投票。"
+  },
+  "{} not marked: its last vote|{} not marked: their last vote": {
+    "other": "{} 个未勾选：最后一次投票"
+  },
+  "{} of {}: abstained": "{} / {}：弃权",
+  "{} vote not confirmed|{} votes not confirmed": {
+    "other": "{} 票未确认"
+  },
+  "result ≈ {}": "结果 ≈ {}"
 }

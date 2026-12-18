@@ -45,7 +45,11 @@ pub(crate) fn masternodes(
     rewards: &mut rewards::Rewards,
     updates: &mut updates::Updates,
     registration: &mut registration::Registration,
+    voting: &mut super::voting::Voting,
 ) {
+    if voting.show(ui, a, cx) {
+        return;
+    }
     if flow.show(ui, a, cx) {
         return;
     }
@@ -83,6 +87,7 @@ pub(crate) fn masternodes(
         }
     }
     let count = wallet.masternodes.len().to_string();
+    let show_voting = !wallet.masternodes.is_empty();
     page_header(ui, a, tr!("Masternodes"), Some(&count), |ui, a| {
         if creation
             && crate::components::button(
@@ -96,6 +101,18 @@ pub(crate) fn masternodes(
         {
             updates.leave();
             registration.open();
+        }
+        if show_voting
+            && crate::components::button(
+                ui,
+                a,
+                super::voting::header_title(),
+                crate::components::ButtonKind::Secondary,
+                None,
+            )
+            .clicked()
+        {
+            voting.open(cx);
         }
     });
     ui.add_space(4.0);

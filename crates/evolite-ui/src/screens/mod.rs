@@ -11,6 +11,7 @@ pub mod delete_wallet;
 pub mod fund_address;
 pub mod identity;
 pub mod masternodes;
+pub(crate) mod voting;
 pub mod message;
 pub mod mixed_lock;
 pub mod no_identity;

@@ -698,6 +698,7 @@ impl App {
                 self.masternode_rewards.leave();
                 self.masternode_updates.leave();
                 self.masternode_registration.leave();
+                self.voting.leave();
             }
             if self.drawn == Screen::Receive {
                 self.receive.leave();
@@ -739,6 +740,7 @@ impl App {
                     &mut self.masternode_rewards,
                     &mut self.masternode_updates,
                     &mut self.masternode_registration,
+                    &mut self.voting,
                 ),
                 Screen::Workshop => screens::workshop::workshop(
                     ui,

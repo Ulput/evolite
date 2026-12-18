@@ -313,6 +313,7 @@ impl App {
         self.preset_network(dev);
         self.preset_identity_keys(dev);
         self.preset_masternodes(dev);
+        self.preset_voting(dev);
         self.preset_collection(dev);
         let report = dev.opens(Open::Report) || dev.opens(Open::ReportLetter);
         self.preset_settings_section(dev, report);
@@ -1369,6 +1370,32 @@ impl App {
         ] {
             if preset(name) {
                 self.masternode_rewards.preset(name);
+            }
+        }
+    }
+
+    /// `apply_presets`: the names voting list, vote windows and results.
+    fn preset_voting(&mut self, dev: &DevLaunch) {
+        let preset = |name: &str| dev.preset(name);
+        for name in [
+            "voting-contests",
+            "voting-contests-loading",
+            "voting-contests-partial",
+            "voting-contests-error",
+            "voting-contests-empty",
+            "voting-contests-nodes-loading",
+            "voting-all-voted",
+            "voting-vote",
+            "voting-vote-selected",
+            "voting-vote-five",
+            "voting-vote-nodes",
+            "voting-vote-sending",
+            "voting-vote-result",
+            "voting-vote-ended",
+            "voting-vote-no-nodes",
+        ] {
+            if preset(name) {
+                self.voting.preset(name);
             }
         }
     }
