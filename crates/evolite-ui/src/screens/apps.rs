@@ -53,13 +53,17 @@ fn budgets_due(asked: Option<f64>, time: f64) -> bool {
 }
 
 /// «Spent X of Y · until Z» of a key; until Platform was asked in this run, «checking» instead
-/// of X: never a 0 that is not one.
+/// of X: never a 0 that is not one. With «Hide amounts» the sums read «••••».
 fn spent_line(key: &SessionKey, now: chrono::DateTime<chrono::Local>) -> String {
-    let limit = format!(
-        "{} {}",
-        crate::format::short_number(key.budget),
-        crate::format::unit_name()
-    );
+    let short = |duffs: i64| {
+        let shown = crate::format::short_number(duffs);
+        if crate::format::display().hide {
+            crate::format::mask(&shown)
+        } else {
+            shown
+        }
+    };
+    let limit = format!("{} {}", short(key.budget), crate::format::unit_name());
     // Already in the language: kept whole (`own`), or a date with words of its own («18 de feb
     // de 2027») takes the line apart and leaves it half English (B3).
     let limit = crate::i18n::own(&limit);
@@ -67,9 +71,7 @@ fn spent_line(key: &SessionKey, now: chrono::DateTime<chrono::Local>) -> String 
     // After a renewal what the earlier keys spent stays on the card, apart from this
     // key's limit.
     // Not known (the read before the renewal failed): said so, never as 0 (§8d).
-    let spent = key
-        .remaining
-        .map(|left| crate::format::short_number(key.budget - left));
+    let spent = key.remaining.map(|left| short(key.budget - left));
     match (spent, key.spent_before) {
         (Some(spent), Some(0)) => format!(tr!("Spent {} of {} · until {}"), spent, limit, until),
         (Some(spent), Some(earlier)) => format!(
@@ -77,7 +79,7 @@ fn spent_line(key: &SessionKey, now: chrono::DateTime<chrono::Local>) -> String 
             spent,
             limit,
             until,
-            crate::format::short_number(earlier)
+            short(earlier)
         ),
         (Some(spent), None) => format!(
             tr!("Spent {} of {} · until {} · by the earlier keys: not known"),
@@ -88,7 +90,7 @@ fn spent_line(key: &SessionKey, now: chrono::DateTime<chrono::Local>) -> String 
             tr!("Spent: checking… of {} · until {} · {} by the earlier keys"),
             limit,
             until,
-            crate::format::short_number(earlier)
+            short(earlier)
         ),
         (None, None) => format!(
             tr!("Spent: checking… of {} · until {} · by the earlier keys: not known"),

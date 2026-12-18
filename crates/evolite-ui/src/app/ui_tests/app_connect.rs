@@ -227,6 +227,57 @@ fn renewing_explains_the_new_sign_in() {
     assert!(kit.state().requests.pasting, "the paste dialog opens");
 }
 
+/// The spent lines on «Apps» as a screen reader hears them, without the duplicate text run.
+fn spent_lines(kit: &Kit) -> Vec<String> {
+    kit.query_all_by(|n| {
+        n.role() != Role::TextRun
+            && (n.label().is_some_and(|l| l.contains("Spent"))
+                || n.value().is_some_and(|v| v.contains("Spent")))
+    })
+    .filter_map(|n| {
+        let node = n.accesskit_node();
+        node.label().or_else(|| node.value()).map(|s| s.to_string())
+    })
+    .collect()
+}
+
+/// AC-A7: with «Hide amounts», the budget lines on «Apps» mask both what was spent and the
+/// limit («••••» and «•••• DASH») and keep the date; «Show the amounts» brings them back.
+#[test]
+fn hidden_amounts_mask_the_apps_limits_and_spending() {
+    let (_turn, mut kit) = demo_app("apps", "en");
+    wait_for(&mut kit, "the apps' budgets", |kit| {
+        has_words(kit, "Spent 0.02 of 0.5 DASH")
+    });
+    let seen = spent_lines(&kit);
+    assert!(
+        seen.iter().any(|l| l.starts_with("Spent 0.02 of 0.5 DASH")),
+        "{seen:?}"
+    );
+    kit.state_mut().settings.flip_hide_amounts();
+    kit.run_steps(3);
+    let hidden = spent_lines(&kit);
+    assert_eq!(hidden.len(), seen.len(), "the same lines stay");
+    for line in &hidden {
+        assert!(
+            line.starts_with("Spent •••• of •••• DASH · until "),
+            "masked: {line}"
+        );
+    }
+    assert!(
+        !hidden.iter().any(|l| l.contains("0.02")
+            || l.contains("0.5")
+            || l.contains("0.01")
+            || l.contains("0.1")
+            || l.contains("0.03")
+            || l.contains("0.47")),
+        "{hidden:?}"
+    );
+    kit.state_mut().settings.flip_hide_amounts();
+    kit.run_steps(3);
+    assert_eq!(spent_lines(&kit), seen, "the exact lines are back");
+}
+
 /// E1: a v1 link is refused in its own dialog, with its version and that nothing was spent.
 #[test]
 fn a_v1_link_is_refused_with_its_version() {

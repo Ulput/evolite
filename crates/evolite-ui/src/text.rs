@@ -384,7 +384,7 @@ pub fn row_place(act: &Activity) -> String {
     match act.kind {
         ActivityKind::Mixing { fee } if fee > 0 => format!(
             tr!("A mixing round: {amount} went to the fee"),
-            amount = crate::format::amount(fee)
+            amount = hidden_or(crate::format::amount(fee))
         ),
         ActivityKind::Mixing { .. } => tr!("A mixing round: the balance did not change").into(),
         ActivityKind::IntoMixing => tr!("Between your own: coins split into denominations").into(),
@@ -437,13 +437,13 @@ fn series_title(act: &evolite_api::series::SeriesAct, model: Option<&str>, done:
             tr!("Put up for sale {} “{}” at {}"),
             done,
             model,
-            crate::format::amount(*price)
+            hidden_or(crate::format::amount(*price))
         ),
         SeriesAct::Reprice { price } => format!(
             tr!("Price changed for {} “{}” to {}"),
             done,
             model,
-            crate::format::amount(*price)
+            hidden_or(crate::format::amount(*price))
         ),
         SeriesAct::Gift { to } => {
             let to = if to.starts_with('@') {
@@ -461,7 +461,7 @@ fn series_title(act: &evolite_api::series::SeriesAct, model: Option<&str>, done:
 /// An issuer action's line in History (T-3.10, the analyst's strings).
 fn issuer_title(token: &str, act: &evolite_api::tokens::TokenAct) -> String {
     use evolite_api::tokens::TokenAct;
-    let written = crate::screens::tokens::state::plain_written;
+    let written = hidden_token_amount;
     match act {
         TokenAct::Minted { amount } => format!(
             tr!("Minted {amount} {token}"),
@@ -496,12 +496,17 @@ fn issuer_title(token: &str, act: &evolite_api::tokens::TokenAct) -> String {
 }
 
 /// `text` masked when amounts are hidden (AC-A7).
-fn hidden_or(text: String) -> String {
+pub(crate) fn hidden_or(text: String) -> String {
     if crate::format::display().hide {
         crate::format::mask(&text)
     } else {
         text
     }
+}
+
+/// A token amount in a title, masked when amounts are hidden; its token name stays.
+fn hidden_token_amount(amount: &str) -> String {
+    hidden_or(crate::screens::tokens::state::plain_written(amount))
 }
 
 /// The amount on the right of a line's row: a token sent shows the token's amount, never as DASH
@@ -876,7 +881,7 @@ pub fn activity_title(a: &Activity) -> String {
             from,
         } => format!(
             tr!("Received {amount} {token} from {from}"),
-            amount = crate::screens::tokens::state::plain_written(amount),
+            amount = hidden_token_amount(amount),
             token = token,
             from = from.to_string()
         ),
@@ -887,18 +892,18 @@ pub fn activity_title(a: &Activity) -> String {
         } => format!(
             tr!("{token} balance went up by {amount}"),
             token = token,
-            amount = crate::screens::tokens::state::plain_written(amount)
+            amount = hidden_token_amount(amount)
         ),
         ActivityKind::TokenBalance { token, amount, .. } => format!(
             tr!("{token} balance went down by {amount}"),
             token = token,
-            amount = crate::screens::tokens::state::plain_written(amount)
+            amount = hidden_token_amount(amount)
         ),
         ActivityKind::AppSpent { app } => format!(tr!("{app} spent from its limit"), app = app),
         // T-2 (the analyst's strings).
         ActivityKind::TokenClaimed { token, amount } => format!(
             tr!("Received {amount} {token}: distribution"),
-            amount = crate::screens::tokens::state::plain_written(amount),
+            amount = hidden_token_amount(amount),
             token = token
         ),
         ActivityKind::TokenIssuer { token, act } => issuer_title(token, act),
@@ -914,7 +919,7 @@ pub fn activity_title(a: &Activity) -> String {
         ),
         ActivityKind::TokenBought { token, amount } => format!(
             tr!("Bought {amount} {token}"),
-            amount = crate::screens::tokens::state::plain_written(amount),
+            amount = hidden_token_amount(amount),
             token = token
         ),
         ActivityKind::CreditTransfer { to } => {
@@ -1159,7 +1164,7 @@ pub fn credits_explained(a: &Activity) -> Option<String> {
             tr!(
                 "Platform has proved that only part of these DASH was used: {} is left. It does not record which identity got the credits."
             ),
-            crate::format::amount(*left)
+            hidden_or(crate::format::amount(*left))
         ),
         Credits::NotReceived => tr!(
             "Platform has proved that these DASH have not reached it. They left Core for good. There is no unfinished top-up here to continue."
@@ -1179,7 +1184,10 @@ pub fn activity_credits(a: &Activity) -> Option<(String, Tone)> {
             Credits::Unknown => Some((tr!("no record").into(), Tone::Quiet)),
             Credits::Used => Some((tr!("used in Platform").into(), Tone::Quiet)),
             Credits::UsedPartly { left } => Some((
-                format!(tr!("partly used, {} left"), crate::format::amount(*left)),
+                format!(
+                    tr!("partly used, {} left"),
+                    hidden_or(crate::format::amount(*left))
+                ),
                 Tone::Quiet,
             )),
             Credits::NotReceived => Some((
@@ -1204,13 +1212,13 @@ pub fn activity_for(a: &Activity) -> Option<String> {
             .detail
             .as_ref()
             .and_then(|d| d.credits_added)
-            .map(|added| format!(tr!("credits +{}"), crate::format::amount(added))),
+            .map(|added| format!(tr!("credits +{}"), hidden_or(crate::format::amount(added)))),
         // Who paid whom, and what moved (the analyst; words, not an arrow).
         ActivityKind::IdentityTransfer { from, to, moved } => Some(format!(
             tr!("from {} to {} · {}"),
             crate::i18n::own(&identity_in_line(from)),
             crate::i18n::own(&identity_in_line(to)),
-            crate::format::amount(*moved)
+            hidden_or(crate::format::amount(*moved))
         )),
         ActivityKind::ContactRequestIn {
             ours: Some(ours), ..

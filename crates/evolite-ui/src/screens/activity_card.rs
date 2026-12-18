@@ -673,9 +673,9 @@ fn sides(act: &Activity, detail: &Detail, book: &[SavedAddress]) -> (Vec<Side>, 
                             Some(name) => format!(
                                 "{} · {}",
                                 crate::i18n::own(name),
-                                crate::format::amount(r.amount)
+                                text::hidden_or(crate::format::amount(r.amount))
                             ),
-                            None => crate::format::amount(r.amount),
+                            None => text::hidden_or(crate::format::amount(r.amount)),
                         }),
                         copy: Some(r.address.clone()),
                     })
@@ -960,7 +960,10 @@ fn related_row(
 
 /// «Amount · when» of the operation a related line points at.
 fn amount_and_when(act: &Activity, now: DateTime<Local>) -> String {
-    text::with_date(&text::signed_amount(act.amount), &text::when(act.at, now))
+    text::with_date(
+        &text::hidden_or(text::signed_amount(act.amount)),
+        &text::when(act.at, now),
+    )
 }
 
 /// Draws [`Related`]: the identifier of the card to open, or that the Identity screen was asked.
@@ -1356,7 +1359,11 @@ fn detail_body(
         && act.fee.is_none()
     {
         let label = match reward.fee_credits {
-            Some(credits) => format!("{credits} {}", tr!("credits")),
+            Some(credits) => format!(
+                "{} {}",
+                text::hidden_or(credits.to_string()),
+                tr!("credits")
+            ),
             None => tr!("no record").into(),
         };
         kv_row(ui, &p, tr!("Platform fee"), &label, value.clone());
@@ -1364,7 +1371,13 @@ fn detail_body(
         // The fee of a write found on the network is not known here.
         kv_row(ui, &p, tr!("Fee"), tr!("no record"), value.clone());
     } else if let Some((label, part)) = amount_part(act) {
-        kv_row(ui, &p, label, &crate::format::amount(part), value.clone());
+        kv_row(
+            ui,
+            &p,
+            label,
+            &text::hidden_or(crate::format::amount(part)),
+            value.clone(),
+        );
     }
     if let Some(fee) = act.fee {
         // Already inside the amount above: shown as a size, not a second debit. A claim's fee
@@ -1373,7 +1386,13 @@ fn detail_body(
             ActivityKind::NameClaimed { .. } => tr!("Writes to Platform"),
             _ => tr!("Fee"),
         };
-        kv_row(ui, &p, label, &crate::format::amount(fee), value.clone());
+        kv_row(
+            ui,
+            &p,
+            label,
+            &text::hidden_or(crate::format::amount(fee)),
+            value.clone(),
+        );
     }
     fiat_block(ui, &p, act, now);
     // An asset lock: the Core transaction's proof is the chip; the credits are apart, red when
@@ -1528,7 +1547,10 @@ fn credits_lines(ui: &mut Ui, a: &mut Assets, act: &Activity, added: Option<Duff
         text::Tone::Bad => p.danger,
     };
     let said = match added.filter(|_| tone == text::Tone::Plain) {
-        Some(added) => format!(tr!("{} were added"), crate::format::amount(added)),
+        Some(added) => format!(
+            tr!("{} were added"),
+            text::hidden_or(crate::format::amount(added))
+        ),
         None => credits,
     };
     let words = sans(13.0, Weight::Medium);
@@ -1982,7 +2004,7 @@ fn plain_body(
             &p,
             tr!("Fee"),
             // Already inside the amount above: shown as a size, not a second debit.
-            &crate::format::amount(fee),
+            &text::hidden_or(crate::format::amount(fee)),
             value.clone(),
         );
     }

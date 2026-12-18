@@ -1117,6 +1117,45 @@ fn hidden_amounts_hide_the_tokens_received() {
     assert!(!has_words(&kit, "+120.00"), "the amount hidden");
 }
 
+/// AC-A7: with «Hide amounts», the token quantities in History titles and the card title
+/// read «••••» while token names and the words stay; «Show the amounts» brings them back.
+#[test]
+fn hidden_amounts_hide_the_token_quantities_in_titles() {
+    let (_turn, mut kit) = demo_app("activity", "en");
+    tokens_layer(&mut kit);
+    kit.state_mut().settings.flip_hide_amounts();
+    kit.run_steps(3);
+    for words in [
+        "Received •••• Evo Coffee from",
+        "evoliteQA balance went up by ••••",
+        "evoliteQA balance went down by ••••",
+    ] {
+        assert!(has_words(&kit, words), "«{words}»");
+    }
+    for number in ["120.00", "40.00", "5.00"] {
+        assert!(!has_words(&kit, number), "«{number}» hidden");
+    }
+    crate::screens::open_card(&kit.ctx, 35);
+    kit.run_steps(3);
+    assert!(
+        has_text(&kit, "evoliteQA balance went up by ••••"),
+        "the card's title"
+    );
+    assert!(
+        !has_text(&kit, "evoliteQA balance went up by 40.00"),
+        "the card's title hidden"
+    );
+    kit.state_mut().settings.flip_hide_amounts();
+    kit.run_steps(3);
+    for words in [
+        "Received 120.00 Evo Coffee from",
+        "evoliteQA balance went up by 40.00",
+        "evoliteQA balance went down by 5.00",
+    ] {
+        assert!(has_words(&kit, words), "«{words}» back");
+    }
+}
+
 /// The designer's H1: «Token: …» shows one token's lines.
 #[test]
 fn a_token_chosen_shows_only_its_lines() {
@@ -1237,6 +1276,59 @@ fn a_top_ups_line_says_the_credits_it_added() {
             .any(|_| true),
         "not known: not said"
     );
+}
+
+/// AC-A7: with «Hide amounts», the credits a top-up added in its History line are masked
+/// with the unit; «Show the amounts» brings the exact amount back.
+#[test]
+fn hidden_amounts_hide_the_credits_a_top_up_added() {
+    let (_turn, mut kit) = demo_app("activity", "en");
+    with_the_demos_first_lines(&mut kit);
+    let shown = format!(" · credits +{}", crate::format::amount(49_990_000));
+    assert!(shows(&kit, &shown));
+    kit.state_mut().settings.flip_hide_amounts();
+    kit.run_steps(3);
+    assert!(shows(&kit, " · credits +•••• DASH"));
+    assert!(!shows(&kit, &shown), "the added credits hidden");
+    kit.state_mut().settings.flip_hide_amounts();
+    kit.run_steps(3);
+    assert!(shows(&kit, &shown), "the exact amount back");
+}
+
+/// AC-A7: with «Hide amounts», what moved between two of the wallet's identities is masked in
+/// the row's second line, and «Show the amounts» brings the exact amount back.
+#[test]
+fn hidden_amounts_hide_the_moved_sum_of_an_identity_transfer() {
+    let (_turn, mut kit) = demo_app("activity", "en");
+    let op = platform_op(
+        0x5858_0010,
+        ActivityKind::IdentityTransfer {
+            from: "@alice".into(),
+            to: "@bob".into(),
+            moved: 100_000_000,
+        },
+        -1_000_000,
+    );
+    show_wallet_edited(
+        &mut kit,
+        3,
+        "one identity transfer",
+        |wallet| wallet.activity = vec![op.clone()],
+        |_| true,
+    );
+    let shown = format!(
+        "from @alice to @bob · {}",
+        crate::format::amount(100_000_000)
+    );
+    assert!(shows(&kit, "Transfer between your identities"));
+    assert!(shows(&kit, &shown), "the moved sum, shown");
+    kit.state_mut().settings.flip_hide_amounts();
+    kit.run_steps(3);
+    assert!(shows(&kit, "from @alice to @bob · •••• DASH"));
+    assert!(!shows(&kit, &shown), "the moved sum hidden");
+    kit.state_mut().settings.flip_hide_amounts();
+    kit.run_steps(3);
+    assert!(shows(&kit, &shown), "the exact sum back");
 }
 
 /// A change of keys made in another app, read from Platform, is a line of History —

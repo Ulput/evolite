@@ -383,6 +383,16 @@ fn a_top_up_says_how_much_was_added() {
         &format!("Credits: {} were added", format::amount(49_990_000)),
     );
     assert!(!any_starts(&kit, "Part of the details"));
+    kit.state_mut().settings.flip_hide_amounts();
+    kit.run_steps(3);
+    shown_rect(
+        &mut kit,
+        &format!(
+            "Credits: {} were added",
+            format::mask(&format::amount(49_990_000))
+        ),
+    );
+    assert!(!any_starts(&kit, "Credits: 0.4999"), "the credits hidden");
 }
 
 /// Mockup 08, AC-A6: an old entry draws no empty rows and says so once.
