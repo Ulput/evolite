@@ -343,6 +343,33 @@ impl Drop for LoaderGuard {
     }
 }
 
+/// Releases the start latch if setting up the task is cancelled or fails before spawn.
+struct StartGuard<'a> {
+    latch: &'a AtomicBool,
+    armed: bool,
+}
+
+impl<'a> StartGuard<'a> {
+    fn new(latch: &'a AtomicBool) -> Self {
+        Self {
+            latch,
+            armed: false,
+        }
+    }
+
+    fn arm(&mut self) {
+        self.armed = true;
+    }
+}
+
+impl Drop for StartGuard<'_> {
+    fn drop(&mut self) {
+        if !self.armed {
+            self.latch.store(false, Ordering::SeqCst);
+        }
+    }
+}
+
 async fn run_loader(
     claims: Arc<RegistrationClaims>,
     manager: Arc<Manager>,
@@ -406,23 +433,15 @@ impl Chain {
         if self.registration_claims.loader_started.swap(true, Ordering::SeqCst) {
             return;
         }
+        let mut guard = StartGuard::new(&self.registration_claims.loader_started);
         let Ok(manager) = self.manager().await else {
-            self.registration_claims
-                .loader_started
-                .store(false, Ordering::SeqCst);
             return;
         };
         let sdk = manager.sdk_arc();
         let claims = self.registration_claims.clone();
-        match tokio::runtime::Handle::try_current() {
-            Ok(runtime) => {
-                runtime.spawn(run_loader(claims, manager, sdk));
-            }
-            Err(_) => {
-                self.registration_claims
-                    .loader_started
-                    .store(false, Ordering::SeqCst);
-            }
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(run_loader(claims, manager, sdk));
+            guard.arm();
         }
     }
 }
@@ -512,6 +531,43 @@ mod tests {
             evolite_api::MasternodeKind::Evonode,
         );
         assert!(verify_claim(hash_of(&tx), &tx).is_ok());
+    }
+
+    #[test]
+    fn verify_claim_rejects_an_invalid_mode_or_operator_reward() {
+        let mut wrong_mode = registration_vector();
+        let Some(TransactionPayload::ProviderRegistrationPayloadType(payload)) =
+            &mut wrong_mode.special_transaction_payload
+        else {
+            panic!("expected a registration");
+        };
+        payload.masternode_mode = 1;
+        assert!(verify_claim(hash_of(&wrong_mode), &wrong_mode).is_err());
+
+        let mut wrong_reward = registration_vector();
+        let Some(TransactionPayload::ProviderRegistrationPayloadType(payload)) =
+            &mut wrong_reward.special_transaction_payload
+        else {
+            panic!("expected a registration");
+        };
+        payload.operator_reward = 10_001;
+        assert!(verify_claim(hash_of(&wrong_reward), &wrong_reward).is_err());
+    }
+
+    #[test]
+    fn loader_start_guard_releases_the_latch_when_not_armed() {
+        let claims = RegistrationClaims::default();
+        assert!(!claims.loader_started.swap(true, Ordering::SeqCst));
+        {
+            let _guard = StartGuard::new(&claims.loader_started);
+        }
+        assert!(!claims.loader_started.load(Ordering::SeqCst));
+        assert!(!claims.loader_started.swap(true, Ordering::SeqCst));
+        {
+            let mut guard = StartGuard::new(&claims.loader_started);
+            guard.arm();
+        }
+        assert!(claims.loader_started.load(Ordering::SeqCst));
     }
 
     #[test]
