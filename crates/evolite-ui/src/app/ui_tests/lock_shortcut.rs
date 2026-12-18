@@ -117,7 +117,7 @@ fn in_a_tall_rail_the_lock_stands_above_settings() {
 
 #[test]
 fn short_rail_centers_settings_with_the_navigation_items() {
-    for lang in ["ru", "ar"] {
+    for lang in ["en", "ru", "ar"] {
         let (_turn, mut kit) = demo_app("overview", lang);
         for width in [800.0, 1024.0] {
             kit.set_size(egui::vec2(width, 600.0));
