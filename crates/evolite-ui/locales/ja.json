@@ -3345,5 +3345,9 @@
   "Step 4 of 5": "ステップ 4 / 5",
   "Step 5 of 5": "ステップ 5 / 5",
   "Step 5 of 5 · Waiting for the network": "ステップ 5 / 5 · ネットワークを待機中",
-  "Step 5 of 5 · No answer from the network": "ステップ 5 / 5 · ネットワークから応答なし"
+  "Step 5 of 5 · No answer from the network": "ステップ 5 / 5 · ネットワークから応答なし",
+  "Operator reward": "オペレーター報酬",
+  "Platform node ID": "Platform ノード ID",
+  "Platform ports (P2P / HTTP)": "Platform ポート (P2P / HTTP)",
+  "The collateral transfer was started earlier; wait for it to appear in the history.": "担保の送金は以前に開始されています。履歴に表示されるまでお待ちください。"
 }

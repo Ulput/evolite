@@ -104,7 +104,7 @@ impl RegistrationFields {
         )
     }
 
-    #[allow(clippy::too_many_arguments, reason = "one explicit payload field per argument")]
+    #[allow(clippy::too_many_arguments, reason = "one argument per field")]
     pub(super) fn from_keys_with_operator(
         wallet_id: [u8; 32],
         collateral_script: ScriptBuf,

@@ -633,7 +633,10 @@ fn registration_presets_open_their_page_and_lookup_result() {
     let size = egui::vec2(1024., 768.);
     for (preset, expected) in [
         ("masternode-register", "Node type and required collateral"),
-        ("masternode-register-method", "Required collateral: 1 000 DASH"),
+        (
+            "masternode-register-method",
+            "Required collateral: 1 000 DASH",
+        ),
         (
             "masternode-register-evonode-method",
             "There are no confirmed free receipts of this amount yet.",
@@ -669,7 +672,10 @@ fn registration_presets_open_their_page_and_lookup_result() {
 
     let (turn, mut kit) = at("masternode-register-no-collateral", "en", size);
     wait_for(&mut kit, "empty collateral list", |kit| {
-        has_words(kit, "There are no confirmed free receipts of this amount yet.")
+        has_words(
+            kit,
+            "There are no confirmed free receipts of this amount yet.",
+        )
     });
     assert!(!has_words(&kit, "Available receipt · confirmed"));
     drop(kit);
@@ -833,13 +839,15 @@ fn reward_dialogs_show_every_fee_at_800_by_440() {
     use crate::components::dialog_seen;
     for lang in ["en", "ru", "de", "ar"] {
         for (preset, sizes) in [
-            (
-                "masternode-rewards-withdraw",
-                &[(800.0_f32, 440.0_f32)][..],
-            ),
+            ("masternode-rewards-withdraw", &[(800.0_f32, 440.0_f32)][..]),
             (
                 "masternode-rewards-confirm",
-                &[(800.0, 440.0), (800.0, 408.0), (800.0, 400.0), (1024.0, 768.0)][..],
+                &[
+                    (800.0, 440.0),
+                    (800.0, 408.0),
+                    (800.0, 400.0),
+                    (1024.0, 768.0),
+                ][..],
             ),
         ] {
             for (width, height) in sizes {
@@ -859,9 +867,7 @@ fn reward_dialogs_show_every_fee_at_800_by_440() {
                     let (summary, in_sight) = seen.summary.expect("its summary");
                     let clip = seen.summary_clip.expect("its clip");
                     assert!(
-                        in_sight
-                            && window.contains_rect(summary)
-                            && clip.contains_rect(summary),
+                        in_sight && window.contains_rect(summary) && clip.contains_rect(summary),
                         "{lang}/{width}x{height}: the summary {summary:?} is in sight in {clip:?} of {window:?}"
                     );
                     let fee = crate::i18n::spoken(tr!("Platform fee"));
@@ -872,7 +878,10 @@ fn reward_dialogs_show_every_fee_at_800_by_440() {
                         .iter()
                         .map(|r| r.top())
                         .fold(f32::INFINITY, f32::min);
-                    assert!(password_top.is_finite(), "{lang}/{width}x{height}: the password");
+                    assert!(
+                        password_top.is_finite(),
+                        "{lang}/{width}x{height}: the password"
+                    );
                     for rect in &password_rects {
                         assert!(
                             window.contains_rect(*rect),

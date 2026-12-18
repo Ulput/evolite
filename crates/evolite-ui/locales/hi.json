@@ -3394,5 +3394,9 @@
   "Step 4 of 5": "चरण 4 / 5",
   "Step 5 of 5": "चरण 5 / 5",
   "Step 5 of 5 · Waiting for the network": "चरण 5 / 5 · नेटवर्क की प्रतीक्षा",
-  "Step 5 of 5 · No answer from the network": "चरण 5 / 5 · नेटवर्क से कोई उत्तर नहीं"
+  "Step 5 of 5 · No answer from the network": "चरण 5 / 5 · नेटवर्क से कोई उत्तर नहीं",
+  "Operator reward": "ऑपरेटर पुरस्कार",
+  "Platform node ID": "Platform नोड ID",
+  "Platform ports (P2P / HTTP)": "Platform पोर्ट (P2P / HTTP)",
+  "The collateral transfer was started earlier; wait for it to appear in the history.": "संपार्श्विक हस्तांतरण पहले शुरू किया गया था; इतिहास में इसके दिखने की प्रतीक्षा करें।"
 }

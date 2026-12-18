@@ -3492,5 +3492,9 @@
   "Step 4 of 5": "Крок 4 із 5",
   "Step 5 of 5": "Крок 5 із 5",
   "Step 5 of 5 · Waiting for the network": "Крок 5 із 5 · Чекаємо мережу",
-  "Step 5 of 5 · No answer from the network": "Крок 5 із 5 · Немає відповіді від мережі"
+  "Step 5 of 5 · No answer from the network": "Крок 5 із 5 · Немає відповіді від мережі",
+  "Operator reward": "Винагорода оператора",
+  "Platform node ID": "ID вузла Platform",
+  "Platform ports (P2P / HTTP)": "Порти Platform (P2P / HTTP)",
+  "The collateral transfer was started earlier; wait for it to appear in the history.": "Переказ застави було розпочато раніше; дочекайтеся його появи в історії."
 }

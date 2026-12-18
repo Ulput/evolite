@@ -138,17 +138,11 @@ impl RegistrationDraft {
         service: std::net::SocketAddrV4,
         platform_ports: Option<(u16, u16)>,
     ) -> Result<RegistrationFields, RegistrationError> {
-        self.fields_with_operator(
-            payout,
-            operator_reward,
-            service,
-            platform_ports,
-            None,
-        )
+        self.fields_with_operator(payout, operator_reward, service, platform_ports, None)
     }
 
     /// [`Self::fields`] with a separate public operator key instead of the phrase's key.
-    #[allow(clippy::too_many_arguments, reason = "one explicit payload field per argument")]
+    #[allow(clippy::too_many_arguments, reason = "one argument per field")]
     pub fn fields_with_operator(
         &self,
         payout: Address,

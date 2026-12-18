@@ -219,15 +219,19 @@ impl Chain {
         &self,
         id: &str,
     ) -> Result<Option<(evolite_api::MasternodeKind, Option<String>)>, CollateralLookupError> {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(listed) = self
+            .registration_listed_for_test
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
+            return Ok(listed);
+        }
         let sync = self.status();
-        let tip = sync
-            .headers
-            .ok_or(CollateralLookupError::NotSynced)?
-            .height;
+        let tip = sync.headers.ok_or(CollateralLookupError::NotSynced)?.height;
         if !crate::convert::coins_known(&sync, true)
-            || !sync
-                .masternodes
-                .is_some_and(|s| s.done && s.height == tip)
+            || !sync.masternodes.is_some_and(|s| s.done && s.height == tip)
         {
             return Err(CollateralLookupError::NotSynced);
         }
@@ -261,11 +265,7 @@ impl Chain {
         signed: &platform_wallet::SignedCoreTransaction,
     ) -> crate::registration::RegistrationSend {
         self.mark_own(signed.transaction().txid());
-        match wallet
-            .core()
-            .broadcast_finalized_transaction(signed)
-            .await
-        {
+        match wallet.core().broadcast_finalized_transaction(signed).await {
             Ok(_) => crate::registration::RegistrationSend::Sent,
             Err(platform_wallet::PlatformWalletError::TransactionBroadcastUnconfirmed(_)) => {
                 crate::registration::RegistrationSend::Unknown

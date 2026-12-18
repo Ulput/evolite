@@ -3190,5 +3190,9 @@
   "≈ {} by the rate {} · updated {}",
   "≈ {} by the rate {} · updated {}. The amount is sent in DASH",
   "≈ {} in credits",
-  "≈ {} of credits needed"
+  "≈ {} of credits needed",
+  "Operator reward",
+  "Platform node ID",
+  "Platform ports (P2P / HTTP)",
+  "The collateral transfer was started earlier; wait for it to appear in the history."
 ]

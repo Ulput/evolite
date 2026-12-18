@@ -358,7 +358,9 @@ pub fn answer(event: &Event) -> Option<Record> {
             "registration_submitted",
             match result {
                 Ok(evolite_api::registration::RegistrationSubmitResult::Sent { .. }) => "sent",
-                Ok(evolite_api::registration::RegistrationSubmitResult::Unknown { .. }) => "unknown",
+                Ok(evolite_api::registration::RegistrationSubmitResult::Unknown { .. }) => {
+                    "unknown"
+                }
                 Ok(evolite_api::registration::RegistrationSubmitResult::Rejected { .. }) => {
                     "rejected"
                 }
@@ -519,8 +521,8 @@ mod tests {
         use evolite_api::MasternodeKind;
         use evolite_api::registration::{
             OperatorSecret, RegistrationCollateralMethod, RegistrationDraft, RegistrationPreview,
-            RegistrationStatus, RegistrationSubmitResult, RegistrationTerms,
-            RegistrationTransfer, RegistrationTransferState,
+            RegistrationStatus, RegistrationSubmitResult, RegistrationTerms, RegistrationTransfer,
+            RegistrationTransferState,
         };
         let id = "ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12";
         let outpoint = "12ef34ab56cd78ef90ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef:0";

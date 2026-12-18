@@ -3394,5 +3394,9 @@
   "Step 4 of 5": "Schritt 4 von 5",
   "Step 5 of 5": "Schritt 5 von 5",
   "Step 5 of 5 · Waiting for the network": "Schritt 5 von 5 · Warten auf das Netzwerk",
-  "Step 5 of 5 · No answer from the network": "Schritt 5 von 5 · Keine Antwort vom Netzwerk"
+  "Step 5 of 5 · No answer from the network": "Schritt 5 von 5 · Keine Antwort vom Netzwerk",
+  "Operator reward": "Operator-Prämie",
+  "Platform node ID": "Platform-Knoten-ID",
+  "Platform ports (P2P / HTTP)": "Platform-Ports (P2P / HTTP)",
+  "The collateral transfer was started earlier; wait for it to appear in the history.": "Die Sicherheitenüberweisung wurde bereits früher gestartet; warten Sie, bis sie in der Historie erscheint."
 }

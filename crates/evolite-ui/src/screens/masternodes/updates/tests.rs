@@ -100,10 +100,7 @@ fn a_new_service_or_kind_requires_a_new_selection() {
 fn rewards_do_not_reset_an_editor_but_changed_authority_does() {
     let a = node(1);
     let mut b = a.clone();
-    b.last_reward = evolite_api::LastReward::Known {
-        at: 1,
-        amount: 1,
-    };
+    b.last_reward = evolite_api::LastReward::Known { at: 1, amount: 1 };
     assert!(same_target(&a, &b));
     b.voting_key = Some([1; 20]);
     assert!(!same_target(&a, &b));

@@ -5150,20 +5150,16 @@ mod tests {
 
         let (mut model, tx, rx) = mock();
         model.snapshot.network = Network::Testnet;
-        let nodes_before = model
-            .snapshot
-            .wallet
-            .as_ref()
-            .unwrap()
-            .masternodes
-            .len();
-        assert!(model
-            .snapshot
-            .wallet
-            .as_ref()
-            .unwrap()
-            .pending_registrations
-            .is_empty());
+        let nodes_before = model.snapshot.wallet.as_ref().unwrap().masternodes.len();
+        assert!(
+            model
+                .snapshot
+                .wallet
+                .as_ref()
+                .unwrap()
+                .pending_registrations
+                .is_empty()
+        );
 
         model.handle(
             Command::PrepareRegistration {
@@ -5334,11 +5330,7 @@ mod tests {
         let status = rx
             .try_iter()
             .find_map(|event| match event {
-                Event::RegistrationStatus {
-                    ask: 9,
-                    result,
-                    ..
-                } => Some(result),
+                Event::RegistrationStatus { ask: 9, result, .. } => Some(result),
                 _ => None,
             })
             .expect("an answer");
@@ -5348,22 +5340,18 @@ mod tests {
             "the demo never confirms a registration"
         );
         assert_eq!(
+            model.snapshot.wallet.as_ref().unwrap().masternodes.len(),
+            nodes_before
+        );
+        assert!(
             model
                 .snapshot
                 .wallet
                 .as_ref()
                 .unwrap()
-                .masternodes
-                .len(),
-            nodes_before
+                .pending_registrations
+                .is_empty()
         );
-        assert!(model
-            .snapshot
-            .wallet
-            .as_ref()
-            .unwrap()
-            .pending_registrations
-            .is_empty());
         let changed = model.handle(
             Command::CancelRegistrationPreview {
                 ticket: preview.ticket,

@@ -8,7 +8,9 @@ use evolite_api::registration::{
     RegistrationStatus, RegistrationSubmitResult, RegistrationTerms, RegistrationTransfer,
     RegistrationTransferState,
 };
-use evolite_chain::protx::{PlanError, PlanState, PreparedPlan, Target};
+use evolite_chain::protx::{
+    PlanError, PlanSigner, PlanState, PreparedPlan, Target, UnsignedSigner,
+};
 use evolite_chain::registration::{
     CollateralLookupError, PreparedCollateral, RegistrationError, RegistrationFields,
     RegistrationSend, RegistrationSession,
@@ -86,16 +88,31 @@ struct StoredPending {
 
 #[derive(Clone, Serialize, Deserialize)]
 struct StoredTransfer {
+    /// Empty while the payment intent is saved but its txid is not yet known.
+    #[serde(default)]
     txid: String,
     address: String,
     kind: StoredKind,
     amount: u64,
+    /// Wallet the payment was started for; the draft address changes on lock or restart.
+    #[serde(default)]
+    wallet_id: String,
+}
+
+impl StoredTransfer {
+    fn matches(&self, wallet_id: &str, kind: MasternodeKind) -> bool {
+        self.kind == StoredKind::of(kind)
+            && (self.wallet_id.is_empty() || self.wallet_id == wallet_id)
+    }
 }
 
 #[derive(Default, Serialize, Deserialize)]
 struct StoredFile {
     pending: Vec<StoredPending>,
     transfer: Option<StoredTransfer>,
+    /// Next DIP-9 index for provider keys, so every new wizard gets a fresh registration.
+    #[serde(default)]
+    next_provider: u32,
 }
 
 /// A viewed registration plan held under its one-time ticket. Never persisted.
@@ -115,6 +132,8 @@ pub(in crate::real) struct RegistrationState {
     path: PathBuf,
     pub(in crate::real) session: RegistrationSession,
     kind: Option<MasternodeKind>,
+    provider_index: Option<u32>,
+    next_provider: u32,
     previews: HashMap<[u8; 16], Previewed>,
     pending: Vec<StoredPending>,
     transfer: Option<StoredTransfer>,
@@ -134,6 +153,8 @@ impl RegistrationState {
             path,
             session: RegistrationSession::default(),
             kind: None,
+            provider_index: None,
+            next_provider: file.next_provider,
             previews: HashMap::new(),
             pending: file.pending,
             transfer: file.transfer,
@@ -146,7 +167,13 @@ impl RegistrationState {
         self.session.cancel();
         self.previews.clear();
         self.kind = None;
+        self.provider_index = None;
         self.separate_operator = None;
+    }
+
+    fn draft_provider_index(&self) -> Result<u32, CoreError> {
+        self.provider_index
+            .ok_or_else(|| CoreError::NotAvailable(tr!("Check the registration details.").into()))
     }
 
     pub(in crate::real) fn pending_view(&self) -> Vec<PendingRegistration> {
@@ -166,6 +193,7 @@ impl RegistrationState {
         let file = StoredFile {
             pending: self.pending.clone(),
             transfer: self.transfer.clone(),
+            next_provider: self.next_provider,
         };
         evolite_local::json_file::save(&self.path, &file).map_err(CoreError::Failed)
     }
@@ -185,6 +213,40 @@ impl RegistrationState {
         let before = self.pending.len();
         self.pending.retain(|r| r.id != id);
         before != self.pending.len()
+    }
+
+    fn finish_send(
+        &mut self,
+        id: &str,
+        send: RegistrationSend,
+    ) -> Result<RegistrationSubmitResult, CoreError> {
+        match send {
+            RegistrationSend::Sent => {
+                self.set_state(id, StoredState::Pending);
+                self.persist()?;
+                Ok(RegistrationSubmitResult::Sent { id: id.to_owned() })
+            }
+            RegistrationSend::Unknown => {
+                self.set_state(id, StoredState::Unknown);
+                self.persist()?;
+                Ok(RegistrationSubmitResult::Unknown { id: id.to_owned() })
+            }
+            RegistrationSend::Rejected(reason) => {
+                self.remove(id);
+                self.persist()?;
+                Ok(RegistrationSubmitResult::Rejected { reason })
+            }
+        }
+    }
+
+    fn finish_submit(
+        &mut self,
+        id: &str,
+        send: RegistrationSend,
+    ) -> Result<RegistrationSubmitResult, CoreError> {
+        let result = self.finish_send(id, send)?;
+        self.clear_volatile();
+        Ok(result)
     }
 }
 
@@ -240,6 +302,39 @@ fn map_plan(error: PlanError) -> CoreError {
         ),
         other => CoreError::Failed(format!("{other:?}")),
     }
+}
+
+fn map_finalize(error: platform_wallet::PlatformWalletError) -> CoreError {
+    match error {
+        platform_wallet::PlatformWalletError::CoreInsufficientFunds { .. } => CoreError::NotEnough,
+        other => CoreError::Failed(other.to_string()),
+    }
+}
+
+fn pending_collateral(
+    internal: bool,
+    previewed: Option<String>,
+    transaction: &Transaction,
+    prepared: OutPoint,
+) -> Option<String> {
+    match previewed {
+        Some(outpoint) => Some(outpoint),
+        None if internal => Some(OutPoint::new(transaction.txid(), prepared.vout).to_string()),
+        None => None,
+    }
+}
+
+/// How the fee inputs of a rebuilt registration are signed.
+enum BuildAuth<'a> {
+    /// Preview builds the unsigned transaction and never signs its inputs.
+    Unsigned,
+    /// Submission signs only after the rebuilt transaction matches the consumed preview plan.
+    Signed {
+        keys: &'a key_wallet::Wallet,
+        plan: PreparedPlan,
+        wallet_id: [u8; 32],
+        collateral: OutPoint,
+    },
 }
 
 fn resend_allowed(state: StoredState) -> bool {
@@ -340,15 +435,16 @@ async fn collateral_signer(
 
 /// Builds the registration transaction through the common Core builder, with the collateral
 /// fields frozen in the payload. `signer` attaches the collateral compact signature before the
-/// inputs are signed. Returns the signed transaction, its unsigned form (signatures stripped),
-/// the collateral actually used and the coins the plan checked.
+/// inputs are signed; `auth` decides whether fee inputs are signed and verifies the preview plan
+/// before signing. Returns the transaction, its unsigned form (signatures stripped), the
+/// collateral actually used and the coins the plan checked.
 async fn build_registration(
     chain: &evolite_chain::chain::Chain,
     wallet: &PlatformWallet,
-    keys: &key_wallet::Wallet,
     fields: &RegistrationFields,
     target: BuildCollateral,
     signer: Option<&key_wallet::dashcore::ecdsa::EcdsaSecretKey>,
+    auth: BuildAuth<'_>,
 ) -> Result<
     (
         platform_wallet::SignedCoreTransaction,
@@ -385,7 +481,10 @@ async fn build_registration(
             script,
             address,
         } => {
-            builder = builder.add_output(address, evolite_chain::registration::collateral_amount(*kind));
+            builder = builder.add_output(
+                address,
+                evolite_chain::registration::collateral_amount(*kind),
+            );
             PreparedCollateral::internal(*wallet_id, *kind, script.clone(), 0)
         }
     };
@@ -436,14 +535,12 @@ async fn build_registration(
                         .iter()
                         .position(|out| {
                             out.script_pubkey == *script
-                                && out.value == evolite_chain::registration::collateral_amount(*kind)
+                                && out.value
+                                    == evolite_chain::registration::collateral_amount(*kind)
                         })
-                        .ok_or_else(|| {
-                            BuilderError::InvalidData("no collateral output".into())
-                        })?;
-                    let vout = u32::try_from(index).map_err(|_| {
-                        BuilderError::InvalidData("collateral output index".into())
-                    })?;
+                        .ok_or_else(|| BuilderError::InvalidData("no collateral output".into()))?;
+                    let vout = u32::try_from(index)
+                        .map_err(|_| BuilderError::InvalidData("collateral output index".into()))?;
                     PreparedCollateral::internal(*wallet_id, *kind, script.clone(), vout)
                 }
             };
@@ -462,22 +559,63 @@ async fn build_registration(
             }
             Ok(TransactionPayload::ProviderRegistrationPayloadType(payload))
         });
-    let signed = wallet
-        .core()
-        .finalize_transaction_with_options(
-            builder,
-            &platform_wallet::SEND_FUNDING_SOURCES,
-            0,
+    let finalized = match auth {
+        BuildAuth::Unsigned => {
+            let signer = UnsignedSigner;
+            wallet
+                .core()
+                .finalize_transaction_with_options(
+                    builder,
+                    &platform_wallet::SEND_FUNDING_SOURCES,
+                    0,
+                    &signer,
+                    true,
+                )
+                .await
+                .map_err(map_finalize)
+        }
+        BuildAuth::Signed {
             keys,
-            true,
-        )
-        .await
-        .map_err(|error| match error {
-            platform_wallet::PlatformWalletError::CoreInsufficientFunds { .. } => {
-                CoreError::NotEnough
+            plan,
+            wallet_id,
+            collateral,
+        } => {
+            let signer = PlanSigner::new(
+                keys,
+                plan,
+                PlanState {
+                    network: Network::Testnet,
+                    wallet_id,
+                    available: &available,
+                    protected: &protected,
+                    target: Some(Target::Registration { collateral }),
+                },
+            );
+            let result = wallet
+                .core()
+                .finalize_transaction_with_options(
+                    builder,
+                    &platform_wallet::SEND_FUNDING_SOURCES,
+                    0,
+                    &signer,
+                    true,
+                )
+                .await;
+            if let Some(error) = signer.error() {
+                return Err(map_plan(error));
             }
-            other => CoreError::Failed(other.to_string()),
-        })?;
+            if result.is_ok() && !signer.consumed() {
+                if let Ok(signed) = &result {
+                    wallet.core().abandon_transaction(signed).await;
+                }
+                return Err(CoreError::Failed(
+                    "registration was not confirmed before signing".into(),
+                ));
+            }
+            result.map_err(map_finalize)
+        }
+    };
+    let signed = finalized?;
     let built = signed.transaction().clone();
     let prepared = match &target {
         BuildCollateral::External(prepared) => prepared.clone(),
@@ -495,9 +633,8 @@ async fn build_registration(
                         && out.value == evolite_chain::registration::collateral_amount(*kind)
                 })
                 .ok_or_else(|| CoreError::Failed("no collateral output".into()))?;
-            let vout = u32::try_from(index).map_err(|_| {
-                CoreError::Failed("collateral output index".into())
-            })?;
+            let vout = u32::try_from(index)
+                .map_err(|_| CoreError::Failed("collateral output index".into()))?;
             PreparedCollateral::internal(*wallet_id, *kind, script.clone(), vout)
         }
     };
@@ -574,10 +711,13 @@ impl Real {
     ) -> Result<ApiRegistrationDraft, CoreError> {
         let (id, keys) = self.registration_open()?;
         let wallet = loaded(&self.chain, &id).await?;
+        // A new wizard always starts a fresh draft: new provider keys and a fresh address.
+        self.registration.clear_volatile();
+        let provider_index = self.registration.next_provider;
         let api = {
             let session = &mut self.registration.session;
             let draft = session
-                .prepare(&self.chain, &wallet, &keys, kind, 0)
+                .prepare(&self.chain, &wallet, &keys, kind, provider_index)
                 .await
                 .map_err(map_registration)?;
             let head = draft.keys();
@@ -593,9 +733,17 @@ impl Real {
                 collateral_address: draft.destination().to_string(),
             }
         };
-        self.registration.previews.clear();
-        self.registration.separate_operator = None;
+        self.registration.provider_index = Some(provider_index);
         self.registration.kind = Some(kind);
+        let next = provider_index
+            .checked_add(1)
+            .ok_or_else(|| CoreError::Failed("provider index".into()))?;
+        self.registration.next_provider = next;
+        if let Err(error) = self.registration.persist() {
+            self.registration.next_provider = provider_index;
+            self.registration.clear_volatile();
+            return Err(error);
+        }
         Ok(api)
     }
 
@@ -622,10 +770,20 @@ impl Real {
             MasternodeKind::Regular => None,
             MasternodeKind::Evonode => Some(DEFAULT_PLATFORM_PORTS),
         };
-        let (payout, fields, destination, wallet_id, owner, voting, platform_node_id, draft_operator) = {
+        let provider_index = self.registration.draft_provider_index()?;
+        let (
+            payout,
+            fields,
+            destination,
+            wallet_id,
+            owner,
+            voting,
+            platform_node_id,
+            draft_operator,
+        ) = {
             let session = &mut self.registration.session;
             let draft = session
-                .prepare(&self.chain, &wallet, &keys, terms.kind, 0)
+                .prepare(&self.chain, &wallet, &keys, terms.kind, provider_index)
                 .await
                 .map_err(map_registration)?;
             let payout = match &terms.payout_address {
@@ -649,69 +807,79 @@ impl Real {
                 draft.wallet_id(),
                 head.owner.to_byte_array(),
                 head.voting.to_byte_array(),
-                head.platform_node_id().map(|node| hex(&node.to_byte_array())),
+                head.platform_node_id()
+                    .map(|node| hex(&node.to_byte_array())),
                 head.operator,
             )
         };
-        let target = match terms.method {
-            RegistrationCollateralMethod::Existing => {
-                let text = terms
-                    .collateral
-                    .as_deref()
-                    .ok_or_else(|| CoreError::Failed("collateral outpoint".into()))?;
-                let outpoint = parse_outpoint(text)?;
-                let prepared = self
-                    .chain
-                    .registration_prepared_collateral(&wallet, terms.kind, outpoint)
-                    .await
-                    .map_err(map_lookup)?;
-                BuildCollateral::External(prepared)
-            }
-            RegistrationCollateralMethod::Transfer => {
-                let text = terms
-                    .collateral
-                    .as_deref()
-                    .ok_or_else(|| CoreError::Failed("transfer txid".into()))?;
-                let txid = Txid::from_str(text)
-                    .map_err(|_| CoreError::Failed("transfer txid".into()))?;
-                let Some((payment, confirmed)) =
-                    self.registration_transaction(&wallet, txid).await
-                else {
-                    return Err(CoreError::NotAvailable(
-                        tr!("Wait for the collateral transfer to be confirmed before registration.")
-                            .into(),
-                    ));
-                };
-                if !confirmed {
-                    return Err(CoreError::NotAvailable(
-                        tr!("Wait for the collateral transfer to be confirmed before registration.")
-                            .into(),
-                    ));
+        let target =
+            match terms.method {
+                RegistrationCollateralMethod::Existing => {
+                    let text = terms
+                        .collateral
+                        .as_deref()
+                        .ok_or_else(|| CoreError::Failed("collateral outpoint".into()))?;
+                    let outpoint = parse_outpoint(text)?;
+                    let prepared = self
+                        .chain
+                        .registration_prepared_collateral(&wallet, terms.kind, outpoint)
+                        .await
+                        .map_err(map_lookup)?;
+                    BuildCollateral::External(prepared)
                 }
-                let session = &mut self.registration.session;
-                let draft = session
-                    .prepare(&self.chain, &wallet, &keys, terms.kind, 0)
-                    .await
-                    .map_err(map_registration)?;
-                let prepared = draft
-                    .collateral_from_payment(&wallet, &payment)
-                    .map_err(|_| {
-                        CoreError::NotAvailable(
+                RegistrationCollateralMethod::Transfer => {
+                    let text = terms
+                        .collateral
+                        .as_deref()
+                        .ok_or_else(|| CoreError::Failed("transfer txid".into()))?;
+                    let txid = Txid::from_str(text)
+                        .map_err(|_| CoreError::Failed("transfer txid".into()))?;
+                    let Some((payment, confirmed)) =
+                        self.registration_transaction(&wallet, txid).await
+                    else {
+                        return Err(CoreError::NotAvailable(
+                        tr!("Wait for the collateral transfer to be confirmed before registration.")
+                            .into(),
+                    ));
+                    };
+                    if !confirmed {
+                        return Err(CoreError::NotAvailable(
+                        tr!("Wait for the collateral transfer to be confirmed before registration.")
+                            .into(),
+                    ));
+                    }
+                    let session = &mut self.registration.session;
+                    let draft = session
+                        .prepare(&self.chain, &wallet, &keys, terms.kind, provider_index)
+                        .await
+                        .map_err(map_registration)?;
+                    let prepared =
+                        draft
+                            .collateral_from_payment(&wallet, &payment)
+                            .map_err(|_| {
+                                CoreError::NotAvailable(
                             tr!("The selected collateral is no longer available. Choose again.")
                                 .into(),
                         )
-                    })?;
-                BuildCollateral::External(prepared)
-            }
-            RegistrationCollateralMethod::Internal => BuildCollateral::Internal {
-                wallet_id,
-                kind: terms.kind,
-                script: destination.script_pubkey(),
-                address: destination.clone(),
-            },
-        };
-        let (signed, unsigned, prepared, available, protected) =
-            build_registration(&self.chain, &wallet, &keys, &fields, target, None).await?;
+                            })?;
+                    BuildCollateral::External(prepared)
+                }
+                RegistrationCollateralMethod::Internal => BuildCollateral::Internal {
+                    wallet_id,
+                    kind: terms.kind,
+                    script: destination.script_pubkey(),
+                    address: destination.clone(),
+                },
+            };
+        let (signed, unsigned, prepared, available, protected) = build_registration(
+            &self.chain,
+            &wallet,
+            &fields,
+            target,
+            None,
+            BuildAuth::Unsigned,
+        )
+        .await?;
         wallet.core().abandon_transaction(&signed).await;
         let plan_state = PlanState {
             network: Network::Testnet,
@@ -775,36 +943,67 @@ impl Real {
         password: &Password,
     ) -> Result<RegistrationTransfer, CoreError> {
         let (id, keys) = self.registration_open()?;
-        let kind = self
-            .registration
-            .kind
-            .ok_or_else(|| CoreError::NotAvailable(tr!("Check the registration details.").into()))?;
+        let kind = self.registration.kind.ok_or_else(|| {
+            CoreError::NotAvailable(tr!("Check the registration details.").into())
+        })?;
+        let provider_index = self.registration.draft_provider_index()?;
         let wallet = loaded(&self.chain, &id).await?;
         let destination = {
             let session = &mut self.registration.session;
             let draft = session
-                .prepare(&self.chain, &wallet, &keys, kind, 0)
+                .prepare(&self.chain, &wallet, &keys, kind, provider_index)
                 .await
                 .map_err(map_registration)?;
             draft.destination().clone()
         };
         self.open_vault_counted(password).await?;
         let amount = evolite_chain::registration::collateral_amount(kind);
-        let address = destination.to_string();
-        if let Some(existing) = self
+        let wallet_key = hex(&id);
+        let existing = self
             .registration
             .transfer
             .as_ref()
-            .filter(|t| t.address == address && t.kind == StoredKind::of(kind))
-        {
+            .filter(|t| t.matches(&wallet_key, kind))
+            .cloned();
+        if let Some(existing) = existing {
+            let address = parse_address(&existing.address)?;
+            if existing.txid.is_empty() {
+                let Some(txid) = self.transfer_txid(&wallet, &address, existing.amount).await
+                else {
+                    return Err(CoreError::NotAvailable(
+                        tr!(
+                            "The collateral transfer was started earlier; wait for it to appear in the history."
+                        )
+                        .into(),
+                    ));
+                };
+                if let Some(stored) = self.registration.transfer.as_mut() {
+                    stored.txid = txid.clone();
+                }
+                self.registration.persist()?;
+                let outpoint = match Txid::from_str(&txid) {
+                    Ok(parsed) => {
+                        self.transfer_outpoint(
+                            &wallet,
+                            parsed,
+                            &address.script_pubkey(),
+                            existing.amount,
+                        )
+                        .await
+                    }
+                    Err(_) => None,
+                };
+                return Ok(RegistrationTransfer { txid, outpoint });
+            }
             let outpoint = match Txid::from_str(&existing.txid) {
-                Ok(txid) => self
-                    .transfer_outpoint(&wallet, txid, &destination.script_pubkey(), amount)
-                    .await,
+                Ok(txid) => {
+                    self.transfer_outpoint(&wallet, txid, &address.script_pubkey(), existing.amount)
+                        .await
+                }
                 Err(_) => None,
             };
             return Ok(RegistrationTransfer {
-                txid: existing.txid.clone(),
+                txid: existing.txid,
                 outpoint,
             });
         }
@@ -812,28 +1011,78 @@ impl Real {
         if !convert::coins_known(&status, true) || status.phase == Phase::Error {
             return Err(CoreError::NotSynced);
         }
-        let paid = self
+        let address = destination.to_string();
+        // Save the intent before sending so a restart or a failed write after `pay` never
+        // sends a second collateral transfer.
+        self.registration.transfer = Some(StoredTransfer {
+            txid: String::new(),
+            address: address.clone(),
+            kind: StoredKind::of(kind),
+            amount,
+            wallet_id: wallet_key.clone(),
+        });
+        self.registration.persist()?;
+        let paid = match self
             .chain
             .pay(&wallet, &keys, &destination, amount, None, (None, None))
             .await
-            .map_err(CoreError::Failed)?;
+        {
+            Ok(paid) => paid,
+            Err(error) => {
+                self.registration.transfer = None;
+                let _ = self.registration.persist();
+                return Err(CoreError::Failed(error));
+            }
+        };
         self.registration.transfer = Some(StoredTransfer {
             txid: paid.txid.clone(),
             address: address.clone(),
             kind: StoredKind::of(kind),
             amount,
+            wallet_id: wallet_key,
         });
         self.registration.persist()?;
         let outpoint = match Txid::from_str(&paid.txid) {
-            Ok(txid) => self
-                .transfer_outpoint(&wallet, txid, &destination.script_pubkey(), amount)
-                .await,
+            Ok(txid) => {
+                self.transfer_outpoint(&wallet, txid, &destination.script_pubkey(), amount)
+                    .await
+            }
             Err(_) => None,
         };
         Ok(RegistrationTransfer {
             txid: paid.txid,
             outpoint,
         })
+    }
+
+    async fn transfer_txid(
+        &self,
+        wallet: &PlatformWallet,
+        address: &Address,
+        amount: u64,
+    ) -> Option<String> {
+        use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
+        let script = address.script_pubkey();
+        let pays = |transaction: &Transaction| {
+            transaction
+                .output
+                .iter()
+                .any(|out| out.script_pubkey == script && out.value == amount)
+        };
+        let state = wallet.state().await;
+        if let Some(record) = state
+            .core_wallet
+            .transaction_history()
+            .into_iter()
+            .find(|record| pays(&record.transaction))
+        {
+            return Some(record.txid.to_string());
+        }
+        drop(state);
+        self.stored_history
+            .iter()
+            .find(|record| pays(&record.transaction))
+            .map(|record| record.txid.to_string())
     }
 
     async fn transfer_outpoint(
@@ -865,16 +1114,14 @@ impl Real {
             .as_ref()
             .ok_or_else(|| CoreError::NotAvailable(tr!("The wallet is locked").into()))?;
         let wallet = loaded(&self.chain, &open.id).await?;
-        let parsed = Txid::from_str(txid)
-            .map_err(|_| CoreError::Failed("transfer txid".into()))?;
+        let parsed = Txid::from_str(txid).map_err(|_| CoreError::Failed("transfer txid".into()))?;
         let stored = self
             .registration
             .transfer
             .as_ref()
             .filter(|t| t.txid == txid)
             .cloned();
-        let Some((transaction, confirmed)) =
-            self.registration_transaction(&wallet, parsed).await
+        let Some((transaction, confirmed)) = self.registration_transaction(&wallet, parsed).await
         else {
             return Ok(if stored.is_some() {
                 RegistrationTransferState::Pending
@@ -896,9 +1143,10 @@ impl Real {
                 .keys
                 .clone()
                 .ok_or_else(|| CoreError::NotAvailable(tr!("The keys are not open").into()))?;
+            let provider_index = self.registration.draft_provider_index()?;
             let session = &mut self.registration.session;
             let draft = session
-                .prepare(&self.chain, &wallet, &keys, kind, 0)
+                .prepare(&self.chain, &wallet, &keys, kind, provider_index)
                 .await
                 .map_err(map_registration)?;
             (
@@ -943,56 +1191,59 @@ impl Real {
                 tr!("The registration no longer matches the preview — check it again.").into(),
             ));
         }
-        let signer = collateral_signer(&wallet, &keys, viewed.prepared.script()).await?;
-        let target = if viewed.internal {
-            let address = Address::from_script(viewed.prepared.script(), Network::Testnet)
+        let Previewed {
+            wallet_id,
+            kind,
+            prepared: previewed_prepared,
+            internal,
+            fields,
+            plan,
+            preview,
+            ..
+        } = viewed;
+        let signer = collateral_signer(&wallet, &keys, previewed_prepared.script()).await?;
+        let target = if internal {
+            let address = Address::from_script(previewed_prepared.script(), Network::Testnet)
                 .map_err(|_| CoreError::Failed("collateral address".into()))?;
             BuildCollateral::Internal {
-                wallet_id: viewed.wallet_id,
-                kind: viewed.kind,
-                script: viewed.prepared.script().clone(),
+                wallet_id,
+                kind,
+                script: previewed_prepared.script().clone(),
                 address,
             }
         } else {
-            BuildCollateral::External(viewed.prepared.clone())
+            BuildCollateral::External(previewed_prepared.clone())
         };
-        let (signed, unsigned, prepared, available, protected) = match build_registration(
+        let (signed, _unsigned, prepared, _available, _protected) = match build_registration(
             &self.chain,
             &wallet,
-            &keys,
-            &viewed.fields,
+            &fields,
             target,
             Some(&signer),
+            BuildAuth::Signed {
+                keys: &keys,
+                plan,
+                wallet_id,
+                collateral: previewed_prepared.outpoint(),
+            },
         )
         .await
         {
             Ok(built) => built,
             Err(error) => return Err(error),
         };
-        let state = PlanState {
-            network: Network::Testnet,
-            wallet_id: viewed.wallet_id,
-            available: &available,
-            protected: &protected,
-            target: Some(Target::Registration {
-                collateral: prepared.outpoint(),
-            }),
-        };
-        if let Err(error) = viewed.plan.confirm(unsigned, &state) {
-            wallet.core().abandon_transaction(&signed).await;
-            return Err(map_plan(error));
-        }
         let txid = signed.transaction().txid().to_string();
         let bytes = key_wallet::dashcore::consensus::encode::serialize(signed.transaction());
-        let service = viewed.preview.service.clone();
-        let collateral = viewed
-            .preview
-            .collateral_outpoint
-            .clone()
-            .or_else(|| Some(prepared.outpoint().to_string()));
+        let service = preview.service.clone();
+        let collateral = pending_collateral(
+            internal,
+            preview.collateral_outpoint.clone(),
+            signed.transaction(),
+            prepared.outpoint(),
+        );
         let row = StoredPending {
             id: txid.clone(),
-            kind: StoredKind::of(viewed.kind),
+            kind: StoredKind::of(kind),
             state: StoredState::Unknown,
             service: Some(service),
             collateral,
@@ -1000,26 +1251,14 @@ impl Real {
         };
         self.registration.pending.retain(|r| r.id != txid);
         self.registration.pending.push(row);
-        self.registration.persist()?;
+        // The collateral was used by this signed attempt; a later registration transfers anew.
+        let previous_transfer = self.registration.transfer.take();
+        if let Err(error) = self.registration.persist() {
+            self.registration.transfer = previous_transfer;
+            return Err(error);
+        }
         let send = self.chain.send_registration(&wallet, &signed).await;
-        let result = match send {
-            RegistrationSend::Sent => {
-                self.registration.set_state(&txid, StoredState::Pending);
-                self.registration.persist()?;
-                RegistrationSubmitResult::Sent { id: txid }
-            }
-            RegistrationSend::Unknown => {
-                self.registration.set_state(&txid, StoredState::Unknown);
-                self.registration.persist()?;
-                RegistrationSubmitResult::Unknown { id: txid }
-            }
-            RegistrationSend::Rejected(reason) => {
-                self.registration.remove(&txid);
-                self.registration.persist()?;
-                RegistrationSubmitResult::Rejected { reason }
-            }
-        };
-        Ok(result)
+        self.registration.finish_submit(&txid, send)
     }
 
     pub(in crate::real) async fn registration_resend(
@@ -1049,25 +1288,11 @@ impl Real {
         let transaction = saved_attempt(&signed_hex, id)?;
         self.registration.set_state(id, StoredState::Unknown);
         self.registration.persist()?;
-        let send = self.chain.send_registration_raw(&wallet, &transaction).await;
-        let result = match send {
-            RegistrationSend::Sent => {
-                self.registration.set_state(id, StoredState::Pending);
-                self.registration.persist()?;
-                RegistrationSubmitResult::Sent { id: id.to_owned() }
-            }
-            RegistrationSend::Unknown => {
-                self.registration.set_state(id, StoredState::Unknown);
-                self.registration.persist()?;
-                RegistrationSubmitResult::Unknown { id: id.to_owned() }
-            }
-            RegistrationSend::Rejected(reason) => {
-                self.registration.remove(id);
-                self.registration.persist()?;
-                RegistrationSubmitResult::Rejected { reason }
-            }
-        };
-        Ok(result)
+        let send = self
+            .chain
+            .send_registration_raw(&wallet, &transaction)
+            .await;
+        self.registration.finish_send(id, send)
     }
 
     pub(in crate::real) async fn registration_status(
@@ -1103,7 +1328,11 @@ impl Real {
             }
             return Ok(RegistrationStatus::Pending);
         }
-        if self.registration_transaction(&wallet, parsed).await.is_some() {
+        if self
+            .registration_transaction(&wallet, parsed)
+            .await
+            .is_some()
+        {
             if self.registration.set_state(id, StoredState::Pending) {
                 self.registration.persist()?;
             }
@@ -1120,18 +1349,17 @@ impl Real {
         password: &Password,
     ) -> Result<OperatorSecret, CoreError> {
         let (id, keys) = self.registration_open()?;
-        let kind = self
-            .registration
-            .kind
-            .ok_or_else(|| CoreError::NotAvailable(tr!("Check the registration details.").into()))?;
+        let kind = self.registration.kind.ok_or_else(|| {
+            CoreError::NotAvailable(tr!("Check the registration details.").into())
+        })?;
         let wallet = loaded(&self.chain, &id).await?;
-        let provider_index = {
+        let provider_index = self.registration.draft_provider_index()?;
+        let _ = {
             let session = &mut self.registration.session;
-            let draft = session
-                .prepare(&self.chain, &wallet, &keys, kind, 0)
+            session
+                .prepare(&self.chain, &wallet, &keys, kind, provider_index)
                 .await
                 .map_err(map_registration)?;
-            draft.provider_index()
         };
         if self.registration.separate_operator == Some(true) {
             return Err(CoreError::NotAvailable(
@@ -1173,10 +1401,7 @@ impl Real {
             if !masternodes.iter().any(|node| node.pro_tx == id) {
                 continue;
             }
-            if matches!(
-                self.chain.registration_listed(&id).await,
-                Ok(Some(_))
-            ) {
+            if matches!(self.chain.registration_listed(&id).await, Ok(Some(_))) {
                 changed |= self.registration.remove(&id);
             }
         }
@@ -1218,6 +1443,7 @@ mod tests {
             address: "yAddr".into(),
             kind: StoredKind::Regular,
             amount: 100_000_000_000,
+            wallet_id: "12".repeat(32),
         });
         state.persist().unwrap();
 
@@ -1235,12 +1461,11 @@ mod tests {
         );
 
         restarted.clear_volatile();
-        assert_eq!(
-            restarted.pending_view().len(),
-            1,
-            "lock keeps pending rows"
+        assert_eq!(restarted.pending_view().len(), 1, "lock keeps pending rows");
+        assert!(
+            restarted.transfer.is_some(),
+            "a transfer attempt is kept too"
         );
-        assert!(restarted.transfer.is_some(), "a transfer attempt is kept too");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
@@ -1272,6 +1497,309 @@ mod tests {
         assert_eq!(restored.txid().to_string(), id);
         assert!(saved_attempt(&hexed, &"00".repeat(32)).is_err());
         assert!(saved_attempt("zz", &id).is_err());
+    }
+
+    const TEST_PHRASE: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+
+    fn make_vault(dir: &std::path::Path, wallet: &str) {
+        let paths = Paths::new(dir.to_owned(), wallet);
+        let meta = VaultMeta {
+            network: network().into(),
+            wallet_id: "ab".repeat(32),
+            birth_height: 1_000,
+            word_count: 12,
+            created_at: 1_793_000_000,
+        };
+        let cheap = KdfParams {
+            memory_kib: 256,
+            iterations: 1,
+            parallelism: 1,
+        };
+        let file = vault::seal(&vault::Secret::new(TEST_PHRASE, ""), "pw", meta, cheap).unwrap();
+        vault::save(&paths.vault, &file).unwrap();
+    }
+
+    fn pw(text: &str) -> Password {
+        Password::new(text.into())
+    }
+
+    async fn open_running_core(dir: &std::path::Path, wallet: &str) -> Real {
+        let (out, _) = std::sync::mpsc::channel();
+        let mut core = Real::new(dir.to_owned(), wallet.into(), out, Arc::new(|| {}));
+        assert_eq!(core.unlock(&pw("pw")).await, Ok(()));
+        core.chain
+            .open_store_only(&core.paths.chain)
+            .await
+            .expect("the store opens");
+        assert_eq!(core.attach_wallet().await, Ok(()));
+        core.chain.mark_running_for_test();
+        core
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "evolite-registration-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn internal_collateral_pending_row_uses_the_signed_txid() {
+        let tx = Transaction {
+            version: 3,
+            lock_time: 0,
+            input: vec![key_wallet::dashcore::TxIn {
+                previous_output: OutPoint::new(Txid::from_byte_array([0x11; 32]), 0),
+                ..Default::default()
+            }],
+            output: vec![key_wallet::dashcore::TxOut {
+                value: 1,
+                script_pubkey: ScriptBuf::new(),
+            }],
+            special_transaction_payload: None,
+        };
+        let prepared = OutPoint::new(Txid::all_zeros(), 2);
+        let internal = pending_collateral(true, None, &tx, prepared).unwrap();
+        assert_eq!(internal, OutPoint::new(tx.txid(), 2).to_string());
+        assert_ne!(internal, prepared.to_string(), "no all-zero txid");
+        let external = OutPoint::new(Txid::from_byte_array([1; 32]), 1).to_string();
+        assert_eq!(
+            pending_collateral(false, Some(external.clone()), &tx, prepared),
+            Some(external)
+        );
+    }
+
+    #[test]
+    fn stored_transfer_matches_by_wallet_and_kind_not_by_a_changed_address() {
+        let old: StoredTransfer =
+            serde_json::from_str(r#"{"txid":"aa","address":"yOld","kind":"regular","amount":5}"#)
+                .unwrap();
+        assert!(old.wallet_id.is_empty());
+        assert!(old.matches("12", MasternodeKind::Regular));
+        assert!(!old.matches("12", MasternodeKind::Evonode));
+        let current = StoredTransfer {
+            txid: "bb".repeat(32),
+            address: "yNew".into(),
+            kind: StoredKind::Regular,
+            amount: 5,
+            wallet_id: "34".repeat(32),
+        };
+        assert!(current.matches(&"34".repeat(32), MasternodeKind::Regular));
+        assert!(!current.matches(&"56".repeat(32), MasternodeKind::Regular));
+    }
+
+    #[test]
+    fn unknown_rows_survive_and_synchronous_refusal_removes_the_row_and_draft() {
+        let path = temp_path("send-outcomes");
+        let id = "ab".repeat(32);
+        let mut state = RegistrationState::new(path.clone());
+        state.pending.push(StoredPending {
+            id: id.clone(),
+            kind: StoredKind::Regular,
+            state: StoredState::Unknown,
+            service: Some("203.0.113.7:19999".into()),
+            collateral: None,
+            signed_hex: "0102".into(),
+        });
+        state.next_provider = 3;
+        state.kind = Some(MasternodeKind::Regular);
+        state.provider_index = Some(2);
+        state.persist().unwrap();
+        let unknown = state.finish_submit(&id, RegistrationSend::Unknown).unwrap();
+        assert!(matches!(unknown, RegistrationSubmitResult::Unknown { .. }));
+        assert_eq!(state.pending_view()[0].state, ApiState::Unknown);
+        assert!(!resend_allowed(state.pending[0].state));
+        assert!(state.kind.is_none() && state.provider_index.is_none());
+        let rejected = state
+            .finish_submit(&id, RegistrationSend::Rejected("bad".into()))
+            .unwrap();
+        assert!(matches!(
+            rejected,
+            RegistrationSubmitResult::Rejected { .. }
+        ));
+        assert!(state.pending_view().is_empty());
+        let restarted = RegistrationState::new(path.clone());
+        assert_eq!(
+            restarted.next_provider, 3,
+            "provider index survives restart"
+        );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_new_wizard_gets_a_fresh_draft_and_a_transfer_survives_lock_and_restart() {
+        let dir = temp_dir("draft-fresh");
+        make_vault(&dir, "0000beef");
+        let mut core = open_running_core(&dir, "0000beef").await;
+        let first = core
+            .registration_prepare(MasternodeKind::Regular)
+            .await
+            .unwrap();
+        let wallet_id = hex(&core.unlocked.as_ref().unwrap().id);
+        core.registration.transfer = Some(StoredTransfer {
+            txid: "ab".repeat(32),
+            address: first.collateral_address.clone(),
+            kind: StoredKind::Regular,
+            amount: evolite_chain::registration::collateral_amount(MasternodeKind::Regular),
+            wallet_id: wallet_id.clone(),
+        });
+        core.registration.persist().unwrap();
+        core.registration.clear_volatile();
+        let second = core
+            .registration_prepare(MasternodeKind::Regular)
+            .await
+            .unwrap();
+        assert_ne!(second.owner, first.owner);
+        assert_ne!(second.voting, first.voting);
+        assert_ne!(second.operator, first.operator);
+        assert_ne!(second.collateral_address, first.collateral_address);
+        let transfer = core.registration_transfer(&pw("pw")).await.unwrap();
+        assert_eq!(transfer.txid, "ab".repeat(32), "no second payment");
+        assert!(transfer.outpoint.is_none());
+        core.chain.stop().await;
+        drop(core);
+
+        let again = open_running_core(&dir, "0000beef").await;
+        let stored = again
+            .registration
+            .transfer
+            .as_ref()
+            .expect("transfer saved");
+        assert!(stored.matches(&wallet_id, MasternodeKind::Regular));
+        assert_eq!(stored.address, first.collateral_address);
+        assert_eq!(again.registration.next_provider, 2);
+        again.chain.stop().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn wrong_password_and_unknown_ticket_are_refused_before_paying_or_signing() {
+        let dir = temp_dir("password-gate");
+        make_vault(&dir, "0000beef");
+        let mut core = open_running_core(&dir, "0000beef").await;
+        core.registration_prepare(MasternodeKind::Regular)
+            .await
+            .unwrap();
+        assert_eq!(
+            core.registration_transfer(&pw("wrong")).await,
+            Err(CoreError::WrongPassword)
+        );
+        assert!(core.registration.transfer.is_none());
+        core.registration_cancel_preview([3; 16]);
+        assert!(matches!(
+            core.registration_submit([3; 16], &pw("wrong")).await,
+            Err(CoreError::NotAvailable(ref text)) if text.contains("no longer matches the preview")
+        ));
+        core.chain.stop().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn missing_attempt_is_not_found_unknown_keeps_row_and_rejected_removes_it() {
+        let dir = temp_dir("status");
+        make_vault(&dir, "0000beef");
+        let mut core = open_running_core(&dir, "0000beef").await;
+        let id = "cd".repeat(32);
+        core.registration.pending.push(StoredPending {
+            id: id.clone(),
+            kind: StoredKind::Regular,
+            state: StoredState::Unknown,
+            service: Some("203.0.113.7:19999".into()),
+            collateral: None,
+            signed_hex: "00".into(),
+        });
+        core.registration.persist().unwrap();
+        assert!(matches!(
+            core.registration_resend(&id, &pw("pw")).await,
+            Err(CoreError::NotAvailable(_))
+        ));
+        assert_eq!(core.registration.pending_view()[0].state, ApiState::Unknown);
+        core.chain.set_registration_listed_for_test(None);
+        assert_eq!(
+            core.registration_status(&id).await.unwrap(),
+            RegistrationStatus::NotFound
+        );
+        assert_eq!(
+            core.registration.pending_view()[0].state,
+            ApiState::NotFound
+        );
+        assert_eq!(
+            core.registration_resend(&id, &pw("wrong")).await,
+            Err(CoreError::WrongPassword)
+        );
+        assert_eq!(
+            core.registration.pending_view()[0].state,
+            ApiState::NotFound
+        );
+        core.chain.set_registration_listed_for_test(Some((
+            MasternodeKind::Regular,
+            Some("203.0.113.7:19999".into()),
+        )));
+        assert_eq!(
+            core.registration_status(&id).await.unwrap(),
+            RegistrationStatus::Pending
+        );
+        assert_eq!(
+            core.registration.pending_view().len(),
+            1,
+            "listed in SML but absent from the wallet list is not confirmed"
+        );
+        let refused = core
+            .registration
+            .finish_submit(
+                &id,
+                RegistrationSend::Rejected("bad-protx-collateral".into()),
+            )
+            .unwrap();
+        assert!(matches!(refused, RegistrationSubmitResult::Rejected { .. }));
+        assert!(core.registration.pending_view().is_empty());
+        core.chain.stop().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pending_registration_survives_a_real_restart_without_signed_bytes_in_the_snapshot() {
+        let dir = temp_dir("pending-restart");
+        make_vault(&dir, "0000beef");
+        let mut core = open_running_core(&dir, "0000beef").await;
+        let signed = Transaction {
+            version: 3,
+            lock_time: 0,
+            input: vec![key_wallet::dashcore::TxIn {
+                previous_output: OutPoint::new(Txid::from_byte_array([0x11; 32]), 0),
+                ..Default::default()
+            }],
+            output: Vec::new(),
+            special_transaction_payload: None,
+        };
+        let id = signed.txid().to_string();
+        let signed_hex = hex(&key_wallet::dashcore::consensus::encode::serialize(&signed));
+        core.registration.pending.push(StoredPending {
+            id: id.clone(),
+            kind: StoredKind::Regular,
+            state: StoredState::Pending,
+            service: Some("203.0.113.7:19999".into()),
+            collateral: Some(format!("{}:0", "ab".repeat(32))),
+            signed_hex: signed_hex.clone(),
+        });
+        core.registration.persist().unwrap();
+        let shown = format!("{:?}", core.snapshot().await);
+        assert!(shown.contains(&id));
+        assert!(!shown.contains(&signed_hex));
+        core.chain.stop().await;
+        drop(core);
+
+        let again = open_running_core(&dir, "0000beef").await;
+        let rows = again.registration.pending_view();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, id);
+        assert_eq!(rows[0].state, ApiState::Pending);
+        assert_eq!(again.registration.pending[0].signed_hex, signed_hex);
+        again.chain.stop().await;
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

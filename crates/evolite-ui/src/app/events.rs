@@ -145,11 +145,7 @@ impl App {
             Event::RegistrationTransfer { ask, result } => {
                 self.masternode_registration.on_transfer(*ask, result);
             }
-            Event::RegistrationTransferChecked {
-                ask,
-                txid,
-                result,
-            } => self
+            Event::RegistrationTransferChecked { ask, txid, result } => self
                 .masternode_registration
                 .on_transfer_checked(*ask, txid, result),
             Event::RegistrationSubmitted { ask, result } => {

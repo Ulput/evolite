@@ -3345,5 +3345,9 @@
   "Step 4 of 5": "Bước 4 / 5",
   "Step 5 of 5": "Bước 5 / 5",
   "Step 5 of 5 · Waiting for the network": "Bước 5 / 5 · Đang chờ mạng",
-  "Step 5 of 5 · No answer from the network": "Bước 5 / 5 · Không có phản hồi từ mạng"
+  "Step 5 of 5 · No answer from the network": "Bước 5 / 5 · Không có phản hồi từ mạng",
+  "Operator reward": "Phần thưởng nhà vận hành",
+  "Platform node ID": "ID nút Platform",
+  "Platform ports (P2P / HTTP)": "Cổng Platform (P2P / HTTP)",
+  "The collateral transfer was started earlier; wait for it to appear in the history.": "Giao dịch chuyển tài sản thế chấp đã được bắt đầu trước đó; hãy đợi nó xuất hiện trong lịch sử."
 }

@@ -3436,5 +3436,9 @@
   "Step 4 of 5": "Paso 4 de 5",
   "Step 5 of 5": "Paso 5 de 5",
   "Step 5 of 5 · Waiting for the network": "Paso 5 de 5 · Esperando a la red",
-  "Step 5 of 5 · No answer from the network": "Paso 5 de 5 · Sin respuesta de la red"
+  "Step 5 of 5 · No answer from the network": "Paso 5 de 5 · Sin respuesta de la red",
+  "Operator reward": "Recompensa del operador",
+  "Platform node ID": "ID del nodo de Platform",
+  "Platform ports (P2P / HTTP)": "Puertos de Platform (P2P / HTTP)",
+  "The collateral transfer was started earlier; wait for it to appear in the history.": "La transferencia de la garantía se inició antes; espere a que aparezca en el historial."
 }

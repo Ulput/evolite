@@ -3434,5 +3434,9 @@
   "Step 4 of 5": "Étape 4 sur 5",
   "Step 5 of 5": "Étape 5 sur 5",
   "Step 5 of 5 · Waiting for the network": "Étape 5 sur 5 · En attente du réseau",
-  "Step 5 of 5 · No answer from the network": "Étape 5 sur 5 · Aucune réponse du réseau"
+  "Step 5 of 5 · No answer from the network": "Étape 5 sur 5 · Aucune réponse du réseau",
+  "Operator reward": "Récompense de l’opérateur",
+  "Platform node ID": "ID du nœud Platform",
+  "Platform ports (P2P / HTTP)": "Ports Platform (P2P / HTTP)",
+  "The collateral transfer was started earlier; wait for it to appear in the history.": "Le transfert de la caution a été lancé plus tôt ; attendez qu’il apparaisse dans l’historique."
 }

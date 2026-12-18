@@ -147,8 +147,9 @@ impl BlsReveal {
 
     /// The countdown label: time left until the secret hides, or zero once it has.
     pub(crate) fn left(&self, now: Instant) -> Duration {
-        self.revealed_at
-            .map_or(Duration::ZERO, |at| SHOWN_FOR.saturating_sub(now.saturating_duration_since(at)))
+        self.revealed_at.map_or(Duration::ZERO, |at| {
+            SHOWN_FOR.saturating_sub(now.saturating_duration_since(at))
+        })
     }
 
     /// Called on every frame: hides the secret at the end of the 60-second window.
@@ -193,7 +194,10 @@ mod tests {
         assert_eq!(r.secret(), Some("secret"));
         assert!(!r.tick(start + Duration::from_secs(59)));
         assert!(r.visible());
-        assert_eq!(r.left(start + Duration::from_secs(59)), Duration::from_secs(1));
+        assert_eq!(
+            r.left(start + Duration::from_secs(59)),
+            Duration::from_secs(1)
+        );
         assert!(r.tick(start + SHOWN_FOR));
         assert!(!r.visible());
         assert_eq!(r.secret(), None, "the secret is dropped");

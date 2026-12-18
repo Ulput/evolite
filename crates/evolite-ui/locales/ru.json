@@ -3453,5 +3453,9 @@
   "Step 4 of 5": "Шаг 4 из 5",
   "Step 5 of 5": "Шаг 5 из 5",
   "Step 5 of 5 · Waiting for the network": "Шаг 5 из 5 · Ждём сеть",
-  "Step 5 of 5 · No answer from the network": "Шаг 5 из 5 · Нет ответа от сети"
+  "Step 5 of 5 · No answer from the network": "Шаг 5 из 5 · Нет ответа от сети",
+  "Operator reward": "Вознаграждение оператора",
+  "Platform node ID": "ID узла Platform",
+  "Platform ports (P2P / HTTP)": "Порты Platform (P2P / HTTP)",
+  "The collateral transfer was started earlier; wait for it to appear in the history.": "Перевод залога уже был начат ранее; дождитесь его появления в истории."
 }

@@ -3590,5 +3590,9 @@
   "Step 4 of 5": "الخطوة 4 من 5",
   "Step 5 of 5": "الخطوة 5 من 5",
   "Step 5 of 5 · Waiting for the network": "الخطوة 5 من 5 · بانتظار الشبكة",
-  "Step 5 of 5 · No answer from the network": "الخطوة 5 من 5 · لا رد من الشبكة"
+  "Step 5 of 5 · No answer from the network": "الخطوة 5 من 5 · لا رد من الشبكة",
+  "Operator reward": "مكافأة المشغّل",
+  "Platform node ID": "معرّف عقدة Platform",
+  "Platform ports (P2P / HTTP)": "منافذ Platform (P2P / HTTP)",
+  "The collateral transfer was started earlier; wait for it to appear in the history.": "بدأ تحويل الضمان مسبقًا؛ انتظر ظهوره في السجل."
 }

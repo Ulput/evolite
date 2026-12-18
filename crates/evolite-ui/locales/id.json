@@ -3345,5 +3345,9 @@
   "Step 4 of 5": "Langkah 4 dari 5",
   "Step 5 of 5": "Langkah 5 dari 5",
   "Step 5 of 5 · Waiting for the network": "Langkah 5 dari 5 · Menunggu jaringan",
-  "Step 5 of 5 · No answer from the network": "Langkah 5 dari 5 · Tidak ada jawaban dari jaringan"
+  "Step 5 of 5 · No answer from the network": "Langkah 5 dari 5 · Tidak ada jawaban dari jaringan",
+  "Operator reward": "Imbalan operator",
+  "Platform node ID": "ID node Platform",
+  "Platform ports (P2P / HTTP)": "Port Platform (P2P / HTTP)",
+  "The collateral transfer was started earlier; wait for it to appear in the history.": "Transfer jaminan sudah dimulai sebelumnya; tunggu hingga muncul di riwayat."
 }

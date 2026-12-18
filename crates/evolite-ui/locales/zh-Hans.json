@@ -3345,5 +3345,9 @@
   "Step 4 of 5": "第 4 步，共 5 步",
   "Step 5 of 5": "第 5 步，共 5 步",
   "Step 5 of 5 · Waiting for the network": "第 5 步，共 5 步 · 等待网络",
-  "Step 5 of 5 · No answer from the network": "第 5 步，共 5 步 · 网络无响应"
+  "Step 5 of 5 · No answer from the network": "第 5 步，共 5 步 · 网络无响应",
+  "Operator reward": "运营者奖励",
+  "Platform node ID": "Platform 节点 ID",
+  "Platform ports (P2P / HTTP)": "Platform 端口 (P2P / HTTP)",
+  "The collateral transfer was started earlier; wait for it to appear in the history.": "抵押品转账此前已启动；请等待它出现在历史记录中。"
 }

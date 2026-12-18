@@ -3345,5 +3345,9 @@
   "Step 4 of 5": "4단계 / 5",
   "Step 5 of 5": "5단계 / 5",
   "Step 5 of 5 · Waiting for the network": "5단계 / 5 · 네트워크 대기 중",
-  "Step 5 of 5 · No answer from the network": "5단계 / 5 · 네트워크 응답 없음"
+  "Step 5 of 5 · No answer from the network": "5단계 / 5 · 네트워크 응답 없음",
+  "Operator reward": "운영자 보상",
+  "Platform node ID": "Platform 노드 ID",
+  "Platform ports (P2P / HTTP)": "Platform 포트 (P2P / HTTP)",
+  "The collateral transfer was started earlier; wait for it to appear in the history.": "담보 전송이 이전에 시작되었습니다. 기록에 나타날 때까지 기다려 주세요."
 }

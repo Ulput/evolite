@@ -3394,5 +3394,9 @@
   "Step 4 of 5": "Adım 4 / 5",
   "Step 5 of 5": "Adım 5 / 5",
   "Step 5 of 5 · Waiting for the network": "Adım 5 / 5 · Ağ bekleniyor",
-  "Step 5 of 5 · No answer from the network": "Adım 5 / 5 · Ağdan yanıt yok"
+  "Step 5 of 5 · No answer from the network": "Adım 5 / 5 · Ağdan yanıt yok",
+  "Operator reward": "Operatör ödülü",
+  "Platform node ID": "Platform düğüm kimliği",
+  "Platform ports (P2P / HTTP)": "Platform bağlantı noktaları (P2P / HTTP)",
+  "The collateral transfer was started earlier; wait for it to appear in the history.": "Teminat transferi daha önce başlatıldı; geçmişte görünmesini bekleyin."
 }
