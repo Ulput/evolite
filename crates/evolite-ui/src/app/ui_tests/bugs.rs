@@ -292,6 +292,80 @@ fn the_total_counts_every_identitys_credits() {
     assert!(has_text(&kit, &crate::format::number(150_000_000, false)));
 }
 
+/// The credits card's subtitle stays on one line in Japanese at the window sizes and in
+/// both themes: the count is not split, leaving no lone kana on a second line.
+#[test]
+fn the_japanese_credits_subtitle_stays_on_one_line() {
+    for (size, light) in [
+        (egui::vec2(800.0, 440.0), false),
+        (egui::vec2(1024.0, 768.0), false),
+        (egui::vec2(1024.0, 768.0), true),
+        (egui::vec2(1280.0, 800.0), false),
+    ] {
+        let (_turn, mut kit) = if light {
+            demo_app_with_args("overview", "ja", &["--theme", "light"])
+        } else {
+            demo_app("overview", "ja")
+        };
+        kit.set_size(size);
+        kit.run_steps(3);
+        let want = crate::i18n::t_in(crate::i18n::Lang::Ja, "DASH · 2 identities").into_owned();
+        let mut galley = painted_galleys(&kit)
+            .into_iter()
+            .find(|g| g.text() == want.as_str());
+        if galley.is_none() {
+            // In the smallest window the credits card is below the first row of tiles.
+            kit.hover_at(egui::pos2(size.x / 2.0, size.y / 2.0));
+            kit.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -360.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: Default::default(),
+            });
+            kit.run_steps(8);
+            galley = painted_galleys(&kit)
+                .into_iter()
+                .find(|g| g.text() == want.as_str());
+        }
+        let galley = galley.unwrap_or_else(|| {
+            let painted: Vec<String> = painted_galleys(&kit)
+                .iter()
+                .map(|g| g.text().to_owned())
+                .filter(|t| t.contains("DASH"))
+                .collect();
+            panic!("{size:?} light={light}: no credits subtitle «{want}»; drawn: {painted:?}")
+        });
+        assert_eq!(
+            galley.rows.len(),
+            1,
+            "{size:?} light={light}: the credits subtitle wraps: {:?}",
+            galley.text()
+        );
+    }
+}
+
+/// Every language's credits card subtitle is painted on one line in the default window.
+#[test]
+fn the_credits_subtitle_is_one_line_in_every_language() {
+    for lang in crate::i18n::Lang::ALL {
+        let (_turn, mut kit) = demo_app("overview", lang.code());
+        kit.run_steps(2);
+        let want = crate::i18n::t_in(lang, "DASH · 2 identities").into_owned();
+        let count = want.rsplit(" · ").next().unwrap_or(&want);
+        let galley = painted_galleys(&kit)
+            .into_iter()
+            .find(|g| g.text().contains("DASH") && g.text().contains(count))
+            .unwrap_or_else(|| panic!("{}: no credits subtitle «{want}»", lang.code()));
+        assert_eq!(
+            galley.rows.len(),
+            1,
+            "{}: the credits subtitle wraps: {:?}",
+            lang.code(),
+            galley.text()
+        );
+    }
+}
+
 /// «Accept the request» says what the identity needs for the network to take the write,
 /// only while it has less; the price alone led to refusals.
 #[test]

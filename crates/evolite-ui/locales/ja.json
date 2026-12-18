@@ -1948,7 +1948,7 @@
   "{} contacts · DIP-15": "連絡先 {} 件 · DIP-15",
   "{} credits\n≈ {} operations": "{} クレジット\n≈ {} 回の操作",
   "{} identity|{} identities": {
-    "other": "{} 件のアイデンティティ"
+    "other": "{} 件の ID"
   },
   "{} in Platform credits": "Platform クレジットの {}",
   "{} input|{} inputs": {
