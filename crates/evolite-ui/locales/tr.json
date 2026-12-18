@@ -474,8 +474,8 @@
   "disabled {}": "devre dışı {}",
   "evolite cannot sign with it": "evolite bununla imzalayamaz",
   "this wallet's": "bu cüzdanın",
-  "{} · active": "{} · etkin",
-  "{} · evolite does not sign with them": "{} · evolite bunlarla imzalamaz",
+  "keys are active": "etkin",
+  "evolite does not sign with them": "evolite bunlarla imzalamaz",
   "No new blocks": "Yeni blok yok",
   "{} min ago": "{} dk önce",
   "No new blocks for {} minute. The nodes evolite is connected to may have fallen behind the network: a block usually comes every 2–3 minutes.|No new blocks for {} minutes. The nodes evolite is connected to may have fallen behind the network: a block usually comes every 2–3 minutes.": {

@@ -481,8 +481,8 @@
   "disabled {}": "desativada {}",
   "evolite cannot sign with it": "o evolite não pode assinar com ela",
   "this wallet's": "desta carteira",
-  "{} · active": "{} · ativas",
-  "{} · evolite does not sign with them": "{} · o evolite não assina com elas",
+  "keys are active": "ativas",
+  "evolite does not sign with them": "o evolite não assina com elas",
   "No new blocks": "Sem blocos novos",
   "{} min ago": "há {} min",
   "No new blocks for {} minute. The nodes evolite is connected to may have fallen behind the network: a block usually comes every 2–3 minutes.|No new blocks for {} minutes. The nodes evolite is connected to may have fallen behind the network: a block usually comes every 2–3 minutes.": {

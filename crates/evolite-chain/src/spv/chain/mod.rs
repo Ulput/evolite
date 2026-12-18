@@ -26,6 +26,7 @@ mod nft_series;
 pub mod rebroadcast;
 mod registration;
 pub(crate) use registration::PendingAddressWrite;
+mod registration_claims;
 mod shared_flow;
 pub mod sign_message;
 mod store_read;
@@ -150,6 +151,8 @@ pub struct Chain {
     /// list last showed them ([`Self::set_collateral_outpoints`]); none until it is read.
     collateral_outpoints:
         Arc<std::sync::RwLock<std::collections::BTreeSet<key_wallet::dashcore::OutPoint>>>,
+    /// Verified ProRegTx claims for every SML entry, from history, the local cache or DAPI.
+    registration_claims: Arc<registration_claims::RegistrationClaims>,
     /// The coins held for shared registrations not yet sent, with when
     /// ([`shared_reserve`]); read from its file when the store opens.
     shared_reserve: Mutex<Option<Arc<shared_reserve::Reserve>>>,
@@ -254,6 +257,7 @@ impl Default for Chain {
             persister: Mutex::new(None),
             frozen: Default::default(),
             collateral_outpoints: Default::default(),
+            registration_claims: Arc::new(Default::default()),
             shared_reserve: Default::default(),
             #[cfg(test)]
             test_masternode_list: Default::default(),
@@ -1031,7 +1035,9 @@ impl Chain {
         ));
         *self.persister.lock().unwrap_or_else(|e| e.into_inner()) = Some(persister.clone());
         *self.held_since.lock().unwrap_or_else(|e| e.into_inner()) = Some(paths.held_since.clone());
-
+        if let Some(dir) = store.parent() {
+            self.set_registration_claims_path(dir.join("registration-claims.json"));
+        }
         let manager = Arc::new(PlatformWalletManager::new(
             Arc::new(sdk),
             persister,

@@ -502,8 +502,8 @@
   "disabled {}": "معطّل {}",
   "evolite cannot sign with it": "لا يستطيع evolite التوقيع به",
   "this wallet's": "لهذه المحفظة",
-  "{} · active": "{} · فعّالة",
-  "{} · evolite does not sign with them": "{} · لا يوقّع evolite بها",
+  "keys are active": "فعّالة",
+  "evolite does not sign with them": "لا يوقّع evolite بها",
   "No new blocks": "لا كتل جديدة",
   "{} min ago": "قبل {} د",
   "No new blocks for {} minute. The nodes evolite is connected to may have fallen behind the network: a block usually comes every 2–3 minutes.|No new blocks for {} minutes. The nodes evolite is connected to may have fallen behind the network: a block usually comes every 2–3 minutes.": {

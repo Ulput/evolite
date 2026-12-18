@@ -77,6 +77,63 @@ fn every_key_has_a_row_and_the_disabled_one_comes_last() {
     );
 }
 
+/// Distinct apps stay in wallet order; disabled keys count toward the total only once.
+#[test]
+fn key_summary_groups_distinct_apps_and_preserves_complete_ids() {
+    let first = "Z".repeat(44);
+    let second = "A".repeat(55);
+    for lang in ["ru", "ar"] {
+        let (_turn, mut kit) = demo_app("identity", lang);
+        kit.state_mut().settings.set("advanced", true);
+        for size in [
+            egui::vec2(800.0, 440.0),
+            egui::vec2(1024.0, 768.0),
+            egui::vec2(1280.0, 800.0),
+        ] {
+            kit.set_size(size);
+            with_identity(&mut kit, "nonadjacent duplicate apps", |identity| {
+                identity.read = false;
+                identity.keys.truncate(4);
+                for (i, key) in identity.keys.iter_mut().enumerate() {
+                    let app = if i == 1 { &second } else { &first };
+                    key.owner = evolite_api::KeyOwner::App(app.clone());
+                    key.disabled_at = (i == 3).then_some(1);
+                }
+            });
+            let app_label = crate::i18n::t("Apps");
+            let first_id = words(&kit, &first).rect();
+            let second_id = words(&kit, &second).rect();
+            let group = kit
+                .query_all(By::new().role(Role::Label).value(app_label.as_ref()))
+                .map(|n| n.rect())
+                .filter(|r| r.bottom() <= first_id.top())
+                .max_by(|a, b| a.top().total_cmp(&b.top()))
+                .expect("apps group above its IDs");
+            assert!(
+                second_id.top() >= first_id.bottom(),
+                "{lang} {size:?}: distinct app order"
+            );
+            assert!(
+                kit.query_all(By::new().role(Role::Label).value("2"))
+                    .any(|n| (n.rect().center().y - group.center().y).abs() <= 4.0),
+                "{lang} {size:?}: two distinct apps beside the group label"
+            );
+            let total = crate::i18n::t("4 · not checked yet");
+            assert!(
+                has_text(&kit, &total),
+                "{lang} {size:?}: unchecked total includes disabled key"
+            );
+            assert_eq!(
+                kit.query_all(By::new().role(Role::Label).value(&first))
+                    .count(),
+                1
+            );
+            assert!(has_text(&kit, &crate::i18n::t("Disabled")));
+            assert!(!has_text(&kit, &crate::i18n::t("This wallet's")));
+        }
+    }
+}
+
 /// Identity's card «Manage keys ›» opens K1; its «‹ Identity» and Esc go back (AC-T17).
 #[test]
 fn identitys_manage_keys_opens_k1_and_goes_back() {
