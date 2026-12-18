@@ -25,6 +25,14 @@ mod platform;
 pub mod protx;
 pub mod read_failure;
 pub mod registration;
+pub mod shared_collateral;
+pub mod shared_consent;
+pub mod shared_dissolve;
+mod shared_exit;
+pub mod shared_inputs;
+pub mod shared_session;
+pub mod shared_terms;
+pub mod shared_update;
 mod spv;
 pub mod store;
 
@@ -74,6 +82,9 @@ pub fn keys_of(phrase: &str) -> Result<key_wallet::Wallet, CoreError> {
 
 #[cfg(test)]
 mod seed_tests;
+
+#[cfg(test)]
+mod shared_oracle_tests;
 
 #[cfg(test)]
 use evolite_common::hex;

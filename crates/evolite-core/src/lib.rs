@@ -4455,3 +4455,99 @@ mod tests {
         last
     }
 }
+
+/// Save a signed transaction locally as consensus hex. The atomic writer preserves an
+/// existing file on failure. This operation does not use a network client.
+fn write_shared_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let dir = path
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    tmp.write_all(bytes)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path)?;
+    Ok(())
+}
+
+pub fn export_shared_exit(
+    path: &std::path::Path,
+    tx: &evolite_api::SharedExitFile,
+) -> std::io::Result<()> {
+    write_shared_file(path, evolite_common::hex(&tx.0).as_bytes())
+}
+
+/// Save an updated shared-masternode session envelope as dash-qt JSON text.
+pub fn export_shared_proposal(
+    path: &std::path::Path,
+    file: &evolite_api::SharedProposalFile,
+) -> std::io::Result<()> {
+    write_shared_file(path, file.0.as_bytes())
+}
+
+/// Save a signed standby dissolution text file locally. Never broadcast by this operation.
+pub fn export_shared_standby(
+    path: &std::path::Path,
+    file: &evolite_api::SharedStandbyFile,
+) -> std::io::Result<()> {
+    write_shared_file(path, file.0.as_bytes())
+}
+
+/// Save a signed ProUpShareTx as consensus hex locally.
+pub fn export_shared_reward(
+    path: &std::path::Path,
+    file: &evolite_api::SharedRewardUpdateFile,
+) -> std::io::Result<()> {
+    write_shared_file(path, evolite_common::hex(&file.0).as_bytes())
+}
+
+#[cfg(test)]
+mod shared_exit_export_tests {
+    #[test]
+    fn shared_exit_replaces_only_the_chosen_path_even_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("exit.hex");
+        let neighbor = dir.path().join("exit.hex.tmp");
+        std::fs::write(&path, "old").unwrap();
+        std::fs::write(&neighbor, "keep me").unwrap();
+        let bytes = evolite_api::SharedExitFile(vec![0xaf, 0x01]);
+        super::export_shared_exit(&path, &bytes).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "af01");
+        assert_eq!(std::fs::read_to_string(&neighbor).unwrap(), "keep me");
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(super::export_shared_exit(&path, &bytes).is_err());
+        assert_eq!(std::fs::read_to_string(&neighbor).unwrap(), "keep me");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn shared_proposal_and_standby_texts_are_saved_as_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let proposal = dir.path().join("proposal.json");
+        let standby = dir.path().join("standby.txt");
+        let reward = dir.path().join("reward.hex");
+        super::export_shared_proposal(
+            &proposal,
+            &evolite_api::SharedProposalFile("{\"type\":\"dash-shared-mn-session\"}".into()),
+        )
+        .unwrap();
+        super::export_shared_standby(
+            &standby,
+            &evolite_api::SharedStandbyFile("FULL\nab\n".into()),
+        )
+        .unwrap();
+        super::export_shared_reward(
+            &reward,
+            &evolite_api::SharedRewardUpdateFile(vec![0xaf, 0x01]),
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&proposal).unwrap(),
+            "{\"type\":\"dash-shared-mn-session\"}"
+        );
+        assert_eq!(std::fs::read_to_string(&standby).unwrap(), "FULL\nab\n");
+        assert_eq!(std::fs::read_to_string(&reward).unwrap(), "af01");
+    }
+}

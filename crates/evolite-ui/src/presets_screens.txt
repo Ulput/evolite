@@ -333,6 +333,7 @@ wallet-switch-wait	Overview
 coins-collateral	Send
 send-collateral	Send
 masternodes	Masternodes
+masternode-share	Masternodes
 masternodes-statuses	Masternodes
 masternode-rewards	Masternodes
 masternode-actions	Masternodes

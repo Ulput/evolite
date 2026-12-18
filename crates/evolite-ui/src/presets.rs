@@ -396,6 +396,7 @@ presets! {
     CoinsCollateral "coins-collateral", "Collateral and a matching-value coin" => Screen::Send => [State::CollateralCoins],
     SendCollateral "send-collateral", "Payment with registered collateral in wallet" => Screen::Send => [State::CollateralCoins],
     Masternodes "masternodes", "Working, PoSe-banned and voting-only nodes" => Screen::Masternodes => [State::Masternodes { statuses: false }],
+    SharedExit "masternode-share", "Shared masternode exit review" => Screen::Masternodes => [State::SharedExit],
     MasternodesStatuses "masternodes-statuses", "Pending, revoked, retired and unknown nodes" => Screen::Masternodes => [State::Masternodes { statuses: true }],
     MasternodeRewards "masternode-rewards", "EvoNode with a payout key and reward credits" => Screen::Masternodes => [State::MasternodeRewards],
     MasternodeActions "masternode-actions", "Node actions menu" => Screen::Masternodes => [State::Masternodes { statuses: false }],

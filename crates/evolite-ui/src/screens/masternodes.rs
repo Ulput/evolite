@@ -5,6 +5,7 @@ pub(crate) mod registration;
 pub mod rewards;
 pub mod updates;
 
+pub mod exit;
 use super::txt;
 use crate::components::{
     Assets, card, copy_icon_at, fit_id, page_header, paint_text, para, text_width, word_chip,
@@ -40,10 +41,16 @@ pub(crate) fn masternodes(
     ui: &mut Ui,
     a: &mut Assets,
     cx: &mut Ctx,
+    flow: &mut exit::Flow,
     rewards: &mut rewards::Rewards,
     updates: &mut updates::Updates,
     registration: &mut registration::Registration,
 ) {
+    if flow.show(ui, a, cx) {
+        return;
+    }
+    let mut request = None;
+    let testnet = cx.network() == evolite_api::Network::Testnet;
     let wallet = cx.wallet();
     let enabled = evolite_api::features::on(
         evolite_api::features::Feature::MasternodeUpdate,
@@ -130,7 +137,17 @@ pub(crate) fn masternodes(
             if wallet.masternodes.len() <= 3 {
                 for node in &wallet.masternodes {
                     ui.push_id(&node.pro_tx, |ui| {
-                        node_card(ui, a, node, now, rewards, cx, &mut actions)
+                        node_card(
+                            ui,
+                            a,
+                            node,
+                            now,
+                            testnet,
+                            &mut request,
+                            rewards,
+                            cx,
+                            &mut actions,
+                        )
                     });
                     ui.add_space(12.0);
                 }
@@ -142,13 +159,27 @@ pub(crate) fn masternodes(
                             crate::components::divider(ui, &p);
                         }
                         ui.push_id(&node.pro_tx, |ui| {
-                            node_row(ui, a, node, now, rewards, cx, &mut actions, i == 0)
+                            node_row(
+                                ui,
+                                a,
+                                node,
+                                now,
+                                testnet,
+                                &mut request,
+                                rewards,
+                                cx,
+                                &mut actions,
+                                i == 0,
+                            )
                         });
                     }
                 });
             }
         });
     crate::diagnostics::screen_offset(out.state.offset.y);
+    if let Some((hash, index, service)) = request {
+        flow.begin(hash, index, service);
+    }
     rewards.dialog(ui, a, cx);
     if enabled {
         updates.show(ui, a, cx, actions);
@@ -164,6 +195,8 @@ fn node_row(
     a: &mut Assets,
     node: &Masternode,
     now: chrono::DateTime<chrono::Local>,
+    testnet: bool,
+    request: &mut Option<(String, u16, String)>,
     rewards: &mut rewards::Rewards,
     cx: &Ctx,
     actions: &mut updates::Actions,
@@ -257,7 +290,7 @@ fn node_row(
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 8.0;
-                node_details(ui, a, node, now, rewards, cx);
+                node_details(ui, a, node, now, testnet, request, rewards, cx);
             });
     }
 }
@@ -399,11 +432,14 @@ pub fn last_reward(
 
 /// One node: its kind, service and chip; the payout, last payment and collateral rows (none for
 /// a node found only by a voting key); its ProTxHash to copy; what its status means.
+#[allow(clippy::too_many_arguments)]
 fn node_card(
     ui: &mut Ui,
     a: &mut Assets,
     node: &Masternode,
     now: chrono::DateTime<chrono::Local>,
+    testnet: bool,
+    request: &mut Option<(String, u16, String)>,
     rewards: &mut rewards::Rewards,
     cx: &Ctx,
     actions: &mut updates::Actions,
@@ -414,20 +450,64 @@ fn node_card(
         ui.spacing_mut().item_spacing.y = 8.0;
         head(ui, a, node, actions);
         ui.add_space(4.0);
-        node_details(ui, a, node, now, rewards, cx);
+        node_details(ui, a, node, now, testnet, request, rewards, cx);
     });
 }
 
 /// What a node card says under its head: payout, last payment, collateral, ProTxHash and status.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one row builder beside node_card; both receive the card's node, theme and screen state"
+)]
 fn node_details(
     ui: &mut Ui,
     a: &mut Assets,
     node: &Masternode,
     now: chrono::DateTime<chrono::Local>,
+    testnet: bool,
+    request: &mut Option<(String, u16, String)>,
     rewards: &mut rewards::Rewards,
     cx: &Ctx,
 ) {
     let p = a.p;
+    if let Some(share) = &node.share {
+        if testnet {
+            word_chip(ui, &p, "Testnet", p.accent, true);
+        }
+        let quantity = format!(
+            "{} / {}",
+            crate::format::balance(share.mine),
+            crate::format::balance(share.total)
+        );
+        crate::components::kv_row_fit(
+            ui,
+            &p,
+            tr!("Your share"),
+            &quantity,
+            mono(14.0, Weight::Medium),
+        );
+        if testnet
+            && matches!(
+                node.status,
+                MasternodeStatus::Active | MasternodeStatus::PoseBanned
+            )
+            && node.kind == MasternodeKind::Regular
+            && crate::components::button(
+                ui,
+                a,
+                tr!("Your share"),
+                crate::components::ButtonKind::Secondary,
+                None,
+            )
+            .clicked()
+        {
+            *request = Some((
+                node.pro_tx.clone(),
+                share.index,
+                node.service.clone().unwrap_or_else(|| node.pro_tx.clone()),
+            ));
+        }
+    }
     if !node.voting_only {
         id_row(ui, a, tr!("Payout address"), node.payout.as_deref(), true);
         let reward = last_reward(node.last_reward, now);
