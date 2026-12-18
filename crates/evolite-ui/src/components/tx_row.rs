@@ -17,6 +17,8 @@ pub struct TxRow<'a> {
     pub quiet: bool,
     /// The chip names the Core transaction: the credits are not known to have arrived.
     pub core_chip: bool,
+    /// A chip for the operation's own state instead of the proof's (a withdrawal not paid yet).
+    pub state: Option<crate::text::ActivityChip>,
     /// A neutral chip with these words instead of the proof's (T-1: a token's balance
     /// changed between two reads — read with a proof, but no operation: «from network data»).
     pub neutral: Option<&'a str>,
@@ -71,6 +73,10 @@ fn tx_row_sensed(ui: &mut Ui, a: &mut Assets, row: &TxRow, sense: Sense) -> egui
     parts.push(spoken(row.detail));
     if let Some(alert) = row.alert {
         parts.push(spoken(alert));
+    }
+    // The state chip's words are what the operation is now: the reader hears them too.
+    if let Some(state) = row.state {
+        parts.push(spoken(state.label));
     }
     // The neutral chip's words are what the line is (T-1): the reader hears them too.
     if let Some(neutral) = row.neutral {
@@ -154,6 +160,22 @@ fn tx_row_sensed(ui: &mut Ui, a: &mut Assets, row: &TxRow, sense: Sense) -> egui
             p.muted,
         );
         text_right = chip_rect.left();
+    } else if let Some(state) = row.state {
+        let chip_w =
+            8.0 + 14.0 + 6.0 + text_width(ui, state.label, sans(12.0, Weight::SemiBold)) + 10.0;
+        let chip_rect = Rect::from_min_size(
+            pos2(amount_right - 150.0 - 14.0 - chip_w, cy - 12.5),
+            vec2(chip_w, 25.0),
+        );
+        let mut chip_ui = ui.new_child(egui::UiBuilder::new().max_rect(chip_rect));
+        activity_state_chip(&mut chip_ui, a, state);
+        text_right = chip_rect.left();
+        // R-2: the seal left of the chip, 8 apart; the chip keeps its place.
+        if let Some(proof) = row.proof
+            && let Some(seal) = proof_seal_at(ui, a, proof, pos2(chip_rect.left() - 8.0 - 8.0, cy))
+        {
+            text_right = seal.left();
+        }
     } else if let Some(proof) = row.proof {
         let label = status_words(proof, row.core_chip);
         let chip_w = 8.0 + 14.0 + 6.0 + text_width(ui, &label, sans(12.0, Weight::SemiBold)) + 10.0;

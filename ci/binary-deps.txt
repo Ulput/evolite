@@ -1,0 +1,40 @@
+# What a built file may need from the system (ci/binary-deps.py): «system<TAB>pattern», a shell
+# pattern, case ignored. Only what every supported system has: Windows 10 and later, a desktop
+# Linux with glibc, macOS. The C and C++ runtimes of the compiler are not on it: they are built
+# into the file (Windows: +crt-static in build.yml), a person never installs them for evolite.
+windows	kernel32.dll
+windows	ntdll.dll
+windows	user32.dll
+windows	gdi32.dll
+windows	advapi32.dll
+windows	shell32.dll
+windows	ole32.dll
+windows	oleaut32.dll
+windows	combase.dll
+windows	wer.dll
+windows	opengl32.dll
+windows	dxgi.dll
+windows	dwmapi.dll
+windows	uxtheme.dll
+windows	imm32.dll
+windows	setupapi.dll
+windows	uiautomationcore.dll
+windows	ws2_32.dll
+windows	bcrypt.dll
+windows	bcryptprimitives.dll
+windows	crypt32.dll
+windows	userenv.dll
+windows	api-ms-win-core-*.dll	# API sets of Windows itself
+linux	libc.so.6
+linux	libm.so.6
+linux	libgcc_s.so.1	# unwinding: part of every glibc system
+linux	libdl.so.2
+linux	libpthread.so.0
+linux	librt.so.1
+linux	ld-linux-*.so.*
+macos	/usr/lib/libSystem.B.dylib
+macos	/usr/lib/libobjc.A.dylib
+macos	/usr/lib/libiconv.2.dylib
+macos	/usr/lib/libc++.1.dylib
+macos	/usr/lib/libresolv.9.dylib
+macos	/System/Library/Frameworks/*

@@ -380,6 +380,14 @@ pub enum Kind {
     },
     /// A model written — «Model “{name}” created», keyed `model:{id}`.
     ModelCreated { name: String },
+    /// A payment of credits sent with no clear answer, its outcome judged by the network's
+    /// proofs: «being checked»; given up by them (`not_known`): «could not be checked». `what`
+    /// names the payee, `spent` the amount (its fee not known). Its line becomes the payment's
+    /// once it is shown done, and goes when it is proved not done.
+    Unsettled {
+        #[serde(default)]
+        not_known: bool,
+    },
 }
 
 /// What an issuer action did ([`Kind::TokenIssuer`]).
@@ -416,6 +424,7 @@ impl Kind {
             Kind::ContactsResent { .. } => "contacts".into(),
             Kind::CollectionCreated { name, .. } | Kind::ModelCreated { name } => name.clone(),
             Kind::NftSeries { model, .. } => model.clone().unwrap_or_else(|| "series".into()),
+            Kind::Unsettled { .. } => "payment".into(),
         }
     }
 }
@@ -937,6 +946,108 @@ impl Journal {
         }
     }
 
+    /// Write a confirmed payment before the caller releases its recovery record.
+    /// Repeating the write preserves its line number and any note attached to it.
+    pub fn save_payment(&self, pending_key: &str, mut entry: Entry) -> Option<u64> {
+        if !self.folder_there() {
+            return None;
+        }
+        let done_key = entry
+            .key
+            .get_or_insert_with(|| pending_key.to_owned())
+            .clone();
+        self.write_payment(pending_key, &done_key, entry)
+            .map(|(_, line)| line)
+    }
+
+    /// Store the terminal refusal and its fee (or unknown fee) under the original attempt.
+    pub fn save_credit_refusal(&self, key: &str, mut entry: Entry) -> bool {
+        if !self.folder_there() {
+            return false;
+        }
+        entry.key = Some(key.to_owned());
+        self.write_payment(key, key, entry).is_some()
+    }
+
+    /// Restore a pending line unless a concurrent confirmation already reached disk.
+    /// Return false only for a durable final line. A failed write still needs recovery.
+    pub fn restore_pending_payment(
+        &self,
+        pending_key: &str,
+        done_key: Option<&str>,
+        entry: Entry,
+    ) -> bool {
+        !self.folder_there()
+            || !self
+                .write_payment(pending_key, done_key.unwrap_or(pending_key), entry)
+                .is_some_and(|(done, _)| done)
+    }
+
+    fn write_payment(
+        &self,
+        pending_key: &str,
+        done_key: &str,
+        mut entry: Entry,
+    ) -> Option<(bool, u64)> {
+        self.store
+            .update(|history| {
+                let final_row = history.known.iter().find(|line| {
+                    (line.kind.is_none() || matches!(line.kind, Some(Kind::NotDone { .. })))
+                        && line
+                            .key
+                            .as_deref()
+                            .is_some_and(|key| key == done_key || key == pending_key)
+                });
+                if let Some(line) = final_row {
+                    let is_pending = matches!(entry.kind, Some(Kind::Unsettled { .. }));
+                    if !is_pending && line.kind.is_none() != entry.kind.is_none() {
+                        return (None, false);
+                    }
+                    return (line.line.map(|n| (true, n)), false);
+                }
+                let done = entry.kind.is_none() || matches!(entry.kind, Some(Kind::NotDone { .. }));
+                if let Some(line) = history
+                    .known
+                    .iter_mut()
+                    .find(|line| line.key.as_deref() == Some(pending_key))
+                {
+                    if same_line(line, &entry) {
+                        return (line.line.map(|n| (done, n)), false);
+                    }
+                    entry.line = line.line;
+                    *line = entry;
+                    return (line.line.map(|n| (done, n)), true);
+                }
+                history.known.push(entry);
+                give_lines(&mut history.known);
+                (
+                    history
+                        .known
+                        .last()
+                        .and_then(|line| line.line)
+                        .map(|n| (done, n)),
+                    true,
+                )
+            })
+            .ok()
+            .flatten()
+    }
+
+    /// Whether a confirmed line is on disk, including any previously deferred write.
+    pub fn payment_saved(&self, key: &str) -> bool {
+        self.store
+            .update(|history| {
+                (
+                    history
+                        .known
+                        .iter()
+                        .any(|line| line.key.as_deref() == Some(key) && line.kind.is_none()),
+                    false,
+                )
+            })
+            .unwrap_or(false)
+    }
+
     /// `entry` in place of the one of its key, or added when there is none — a series'
     /// line written again as it goes stays one line, its number in History (notes) kept.
     /// Whether the file changed.
@@ -1097,7 +1208,7 @@ fn line_id(entry: &Entry) -> u64 {
     reason = "kept as one piece when the rule came in; split it when it next changes"
 )]
 pub fn activity(entry: &Entry) -> Activity {
-    let kind = match (&entry.kind, &entry.what) {
+    let kind = match (entry.kind.as_ref(), &entry.what) {
         (Some(Kind::AppConnect { app, renewal }), _) if *renewal => {
             ActivityKind::AppRenewed { app: app.clone() }
         }
@@ -1223,7 +1334,8 @@ pub fn activity(entry: &Entry) -> Activity {
             of: *of,
             left: *left,
         },
-        (None, what) => match what {
+        // A payment being checked is shown as the payment its `what` says.
+        (None | Some(Kind::Unsettled { .. }), what) => match what {
             What::Credits { to } => ActivityKind::CreditTransfer { to: to.clone() },
             What::Withdrawal { to } => ActivityKind::Withdrawal {
                 to: to.clone(),
@@ -1291,14 +1403,13 @@ pub fn activity(entry: &Entry) -> Activity {
         chain: Chain::Platform,
         at: entry.at,
         amount: -entry.spent,
-        // A registration sent without an answer, not seen yet, is «in transit».
-        proof: if matches!(
-            entry.kind,
+        // A registration sent without an answer, not seen yet, is «in transit»; so
+        // is a payment being checked. One the proofs gave up on could not be checked.
+        proof: match entry.kind {
             Some(Kind::CollectionCreated { sending: true, .. })
-        ) {
-            Proof::Sending
-        } else {
-            Proof::Proved
+            | Some(Kind::Unsettled { not_known: false }) => Proof::Sending,
+            Some(Kind::Unsettled { not_known: true }) => Proof::NotChecked,
+            _ => Proof::Proved,
         },
         txid: None,
         fee: fee_of(entry),

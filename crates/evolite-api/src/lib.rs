@@ -115,6 +115,9 @@ pub enum Proof {
     /// Core: out of a block for many blocks after it was seen — the network may have
     /// dropped or replaced it. Never resent.
     Unconfirmed,
+    /// Platform: a payment of credits sent with no clear answer that the network's proofs
+    /// could not decide — it may or may not have gone through. Not final; never resent.
+    NotChecked,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -3989,6 +3992,10 @@ pub enum CoreError {
     /// (S1): an earlier one not known, or another device's. No repeat, as
     /// [`CoreError::Unclear`]; the person checks History and the balance first.
     UnclearWhich,
+    /// An earlier payment of credits of the same payer, not known to have gone through, may
+    /// still go through: another one now could pay twice. Refused before the signature; the
+    /// words are the interface's.
+    PaymentOnItsWay,
     /// Not an app request the wallet knows.
     BadLink,
     /// Too many wrong passwords in a row: the next one is taken after `until` (Unix seconds);
@@ -4032,6 +4039,18 @@ pub enum PicturesOff {
     NoMemoryCap,
     /// The system would not set up the sandbox.
     NoSandbox,
+}
+
+/// what the proofs show of a payment whose answer was lost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Settled {
+    /// It went through: as a payment answered done.
+    Done,
+    /// It did not and never will: it may be asked again (a new one, with the password).
+    NotDone,
+    /// Not decided by the proofs (credits came in at the same time, a kind the network does not
+    /// judge): still «not known», and not repeated while it may land.
+    NotKnown,
 }
 
 /// Which operation an [`Event::Done`] answers. The screens match on it without a catch-all: a new
@@ -4283,6 +4302,12 @@ pub enum Event {
     Sent {
         id: u64,
         result: Result<SentPayment, CoreError>,
+    },
+    /// the proved outcome of payment `id`, answered [`CoreError::Unclear`] before:
+    /// the core judged it by the network's proofs (stage A: a payment of credits).
+    Settled {
+        id: u64,
+        outcome: Settled,
     },
     /// The answer to `DrawArt`. `partial`: the first frame of an animation, the whole of it
     /// comes in a later `Art`.

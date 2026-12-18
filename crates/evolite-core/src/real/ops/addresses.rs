@@ -5,7 +5,7 @@
 
 use crate::real::*;
 use evolite_api::address_plan::{AddressMove, AddressPlan, duffs_up, move_for, plan_to};
-use evolite_chain::chain::addresses::{AddressPaid, AddressPayee, inputs_sum, plan_inputs};
+use evolite_chain::chain::addresses::{AddressPaid, AddressPayee};
 
 /// Where a payment from the addresses goes, as read from what was typed.
 #[derive(Debug, PartialEq)]
@@ -122,64 +122,41 @@ fn moved_of(plan: &AddressPlan) -> Duffs {
     (plan.receives / evolite_api::address_plan::CREDITS_PER_DUFF) as Duffs
 }
 
-/// A payment from the addresses not known to have gone through, kept under the
-/// addresses' payer: its late answer writes its line, and a repeat waits its quiet.
-fn kept_unclear(
-    unclear: &sent::Unclear,
-    journal: &Arc<journal::Journal>,
+/// What is kept of a payment from the addresses not known to have gone through: under the
+/// addresses' payer, with what they held before it and what its line will say.
+fn held_record(
     (held, plan): (u64, &AddressPlan),
     what: journal::What,
-    late: Option<tokio::task::JoinHandle<Result<AddressPaid, String>>>,
-) -> CoreError {
-    let pending = sent::Pending::new(
-        sent::ADDRESSES.to_owned(),
-        sent::Watch::Credits,
-        None,
-        Some(held),
-        None,
-    );
-    let (least, moved) = (plan.spent(), moved_of(plan));
-    unclear.not_known(
-        pending,
-        late,
-        journal.clone(),
-        move |paid: AddressPaid, _| async move {
-            journal::Entry {
-                at: now(),
-                what,
-                spent: duffs_up(paid.before.saturating_sub(paid.after).max(least)),
-                moved,
-                key: paid.document,
-                ..Default::default()
-            }
-        },
-    )
-}
-
-/// A payment from the addresses done: its History line — what left the addresses, the plan's
-/// fee when the read back did not move yet — and the note kept with it. The fee, in duffs.
-async fn paid_line(
-    journal: &Arc<journal::Journal>,
-    (notes, kept): (Arc<std::sync::Mutex<Option<notes::Notes>>>, Kept),
-    what: journal::What,
-    plan: &AddressPlan,
-    paid: AddressPaid,
-) -> Duffs {
-    let spent = duffs_up(paid.before.saturating_sub(paid.after).max(plan.spent()));
-    let moved = moved_of(plan);
-    let line = journal.add(journal::Entry {
+    document: Option<String>,
+    on_disk: evolite_chain::outcome::KeptHeld,
+) -> held::Record {
+    held::Record {
+        intent: None,
+        key: held::line_key(),
+        payer: sent::ADDRESSES.to_owned(),
+        acting: None,
+        before: Some(held),
+        inputs_only: true,
         at: now(),
         what,
-        spent,
-        moved,
+        moved: moved_of(plan),
+        least: plan.spent(),
+        refused: false,
+        done_key: document,
+        held: on_disk,
+    }
+}
+
+/// The history entry for the confirmed payment, using its plan's fee if the read is stale.
+fn paid_line(what: journal::What, plan: &AddressPlan, paid: AddressPaid) -> journal::Entry {
+    journal::Entry {
+        at: now(),
+        what,
+        spent: duffs_up(paid.before.saturating_sub(paid.after).max(plan.spent())),
+        moved: moved_of(plan),
         key: paid.document,
         ..Default::default()
-    });
-    if let Some(line) = line.filter(|_| !kept.is_empty()) {
-        let key = format!("platform:{line:016x}");
-        keep_note(notes, move |n| kept.into_notes(n, &key)).await;
     }
-    spent - moved
 }
 
 impl Real {
@@ -244,6 +221,8 @@ impl Real {
             .ok_or(CoreError::NotAvailable(tr!("The keys are not open").into()))?;
         let busy = self.addresses_turn()?;
         let unclear = self.unclear.clone();
+        let out = self.out.clone();
+        let held_file = self.held_file.clone();
         let chain = self.chain.clone();
         let dirty = self.dirty.clone();
         let journal = self.journal.clone();
@@ -285,50 +264,84 @@ impl Real {
                 // (Code review 2026-12-02 H1): by the one rule.
                 // An error after the send is not «failed»: the addresses read again, proved,
                 // lower by what the payee receives show it done; else not known — kept, its late
-                // answer writes its line, and a repeat waits its quiet. Only the plan's inputs
-                // are read, before and after: another spend from the wallet's other addresses
-                // must not show this one done.
-                let inputs = plan_inputs(&plan, &balances);
-                let held = inputs_sum(&inputs, &balances);
+                // answer writes its line, and a repeat waits its quiet.
+
+                // signed here and kept, not inside platform-wallet: sent again
+                // it is these very bytes, the inputs' nonces the same — at most one lands. A
+                // failure to sign is a refusal before anything went out.
+                let (signed, held) = chain
+                    .sign_address_payment(&wallet, &keys, payee, &plan, &balances)
+                    .await
+                    .map_err(dashpay_failure)?;
+                let signed = Arc::new(signed);
+                let evolite_chain::outcome::Payer::Addresses(inputs) = &signed.payer else {
+                    return Err(CoreError::Failed("invalid address payment payer".into()));
+                };
+                // What is kept of it on the disk if its answer is lost: before it goes out.
+                let on_disk = signed.kept().map_err(CoreError::Failed)?;
+                let document = match &signed.effect {
+                    evolite_chain::outcome::Effect::Withdrawal { document } => Some(format!(
+                        "wd:{}",
+                        document.to_string(dpp::platform_value::string_encoding::Encoding::Base58)
+                    )),
+                    evolite_chain::outcome::Effect::Transfer => None,
+                };
+                let record = held_record((held, &plan), what.clone(), document.clone(), on_disk);
+                let flight = held::Flight::start(&held_file, &unclear, &record)?;
                 let send = {
-                    let (chain, wallet, keys) = (chain.clone(), wallet.clone(), keys.clone());
-                    let (plan, balances) = (plan.clone(), balances.clone());
-                    async move {
-                        chain
-                            .address_pay(&wallet, &keys, payee, &plan, &balances)
-                            .await
-                    }
+                    let (chain, wallet, signed) = (chain.clone(), wallet.clone(), signed.clone());
+                    async move { chain.broadcast_held(&wallet, &signed).await }
                 };
                 let outcome = sent::run(
                     send,
                     sent::SEND_WAIT,
                     |e: &String| sent::refused_before(e),
-                    || async { chain.inputs_credits_proved(&inputs).await.ok() },
+                    || async { chain.inputs_credits_proved(inputs).await.ok() },
                     |now: &u64| sent::credits_down(Some(held), *now, plan.receives),
                 )
                 .await;
-                let AddressPaid {
-                    before,
-                    after,
-                    document,
-                } = match outcome {
-                    sent::Outcome::Done(paid) => paid,
+                let paid = match outcome {
+                    sent::Outcome::Done(()) => AddressPaid {
+                        before: held,
+                        after: chain
+                            .inputs_credits_proved(inputs)
+                            .await
+                            // default-ok: not read again — the plan's fee stands for what left
+                            .unwrap_or(held),
+                        document,
+                    },
                     sent::Outcome::Shown(after) => AddressPaid {
                         before: held,
                         after,
-                        document: None,
+                        document,
                     },
-                    sent::Outcome::Refused(e) => return Err(dashpay_failure(e)),
+                    sent::Outcome::Refused(e) => {
+                        flight.answered(&journal);
+                        return Err(dashpay_failure(e));
+                    }
                     sent::Outcome::Unclear { late } => {
-                        return Err(kept_unclear(&unclear, &journal, (held, &plan), what, late));
+                        // Its record stays; «being checked» in History, judged by the network's
+                        // proofs from now; its line, once, by its late answer or them.
+                        let hold = held::Hold {
+                            chain: chain.clone(),
+                            wallet: wallet.clone(),
+                            unclear: unclear.clone(),
+                            journal: journal.clone(),
+                            out,
+                            file: held_file,
+                            payment,
+                        };
+                        return Err(held::hold(hold, record, signed.clone(), late));
                     }
                 };
-                let paid = AddressPaid {
-                    before,
-                    after,
-                    document,
-                };
-                Ok::<Duffs, CoreError>(paid_line(&journal, (notes, kept), what, &plan, paid).await)
+                let entry = paid_line(what, &plan, paid);
+                let fee = entry.spent - entry.moved;
+                flight
+                    .paid(&journal, &record, &signed, entry, move |line| {
+                        kept.save_for_line(notes, line)
+                    })
+                    .await;
+                Ok::<Duffs, CoreError>(fee)
             }
             .await
             .map(|fee| SentPayment {
@@ -442,6 +455,7 @@ mod held_tests {
     /// of all the addresses again — red.
     #[test]
     fn a_payment_from_the_addresses_is_judged_by_its_inputs_alone() {
+        use evolite_chain::chain::addresses::{inputs_sum, plan_inputs};
         let (input, other) = (
             PlatformAddress::P2pkh([1; 20]),
             PlatformAddress::P2pkh([2; 20]),
@@ -476,8 +490,8 @@ mod held_tests {
             .find("\n    }\n")
             .map_or(source.len(), |e| at + e)];
         assert!(
-            site.contains("let held = inputs_sum(&inputs, &balances);")
-                && site.contains("chain.inputs_credits_proved(&inputs)"),
+            site.contains("let (signed, held) = chain")
+                && site.contains("chain.inputs_credits_proved(inputs)"),
             "the site judges by all the addresses"
         );
     }

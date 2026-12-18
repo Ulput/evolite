@@ -150,7 +150,10 @@ pub fn tax_category(a: &Activity, own: &Own) -> Option<TaxCategory> {
 /// The line of `a`, if it is one.
 fn line(a: &Activity, own: &Own) -> Option<Line> {
     // Not final: the network may still drop it.
-    if matches!(a.proof, Proof::Sending | Proof::Unconfirmed) {
+    if matches!(
+        a.proof,
+        Proof::Sending | Proof::Unconfirmed | Proof::NotChecked
+    ) {
         return None;
     }
     // No time of its own (a note the pool's scan found: neither its time nor its block can be

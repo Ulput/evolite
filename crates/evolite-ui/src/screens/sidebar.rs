@@ -333,11 +333,11 @@ const KEY: f32 = 36.0;
 const KEY_GAP: f32 = 8.0;
 
 /// A square key of the menu's foot: 40 px where `at` is `None`, else at `at` (the rail's row).
-fn key_at(ui: &mut Ui, at: Option<egui::Rect>, salt: &str) -> (egui::Rect, egui::Response) {
+fn key_at(ui: &mut Ui, at: Option<egui::Rect>, tag: &str) -> (egui::Rect, egui::Response) {
     match at {
         Some(rect) => (
             rect,
-            ui.interact(rect, ui.id().with(salt), egui::Sense::click()),
+            ui.interact(rect, ui.id().with(tag), egui::Sense::click()),
         ),
         None => ui.allocate_exact_size(vec2(40.0, 40.0), egui::Sense::click()),
     }

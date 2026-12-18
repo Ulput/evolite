@@ -277,6 +277,9 @@ pub struct DialogSeen {
     /// Where its summary was drawn, when it has one, and whether it has been in sight
     /// since the dialog opened.
     pub summary: Option<(Rect, bool)>,
+    /// The clip rect the summary was drawn through: the scroll viewport in the one scroll,
+    /// else the dialog's own clip.
+    pub summary_clip: Option<Rect>,
     /// The visible part of its middle, when the middle had more than it showed.
     pub scrolled: Option<Rect>,
     /// How far its middle is scrolled down.
@@ -428,12 +431,14 @@ fn header_dialog(
             close |= body(ui, a, Part::Summary);
             // Pinned: in sight as soon as it is drawn (the measuring pass is not shown).
             let shown = Rect::from_min_max(pos2(ui.min_rect().left(), top), ui.min_rect().max);
+            let clip = ui.clip_rect();
             let sizing = ui.is_sizing_pass();
             ui.data_mut(|d| {
                 if !sizing {
                     d.insert_temp(id.with("summary-seen"), true);
                 }
                 d.insert_temp(id.with("summary-rect"), shown);
+                d.insert_temp(id.with("summary-clip"), clip);
             });
         }
         // (QA in the real app at 800×440): the footer — the password and the row of
@@ -498,6 +503,9 @@ fn header_dialog(
                             ))
                         })
                     })
+                    .flatten(),
+                summary_clip: summary
+                    .then(|| ui.data(|d| d.get_temp::<Rect>(id.with("summary-clip"))))
                     .flatten(),
                 scrolled: ui
                     .data(|d| d.get_temp::<Option<Rect>>(id.with("middle-rect")))
@@ -581,7 +589,9 @@ fn middle(
         let alone = ui.min_rect().bottom() - top;
         let mut summary_height = None;
         if one {
-            ui.add_space(GAP);
+            if alone > 0.0 {
+                ui.add_space(GAP);
+            }
             if summary {
                 let top = ui.cursor().top();
                 close |= body(ui, a, Part::Summary);
@@ -609,6 +619,7 @@ fn middle(
                 ui.data_mut(|d| {
                     d.insert_temp(id.with("summary-seen"), seen);
                     d.insert_temp(id.with("summary-rect"), shown);
+                    d.insert_temp(id.with("summary-clip"), clip);
                 });
                 // As measured when it is pinned, for the next frame's choice — or the choice
                 // would flip every frame.

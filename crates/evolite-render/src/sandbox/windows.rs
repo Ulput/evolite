@@ -198,12 +198,12 @@ impl SessionLock {
                 return None;
             }
             // WAIT_ABANDONED (0x80): a process that held it ended; the mutex is ours now.
-            match WaitForSingleObject(handle, 30_000) {
-                WAIT_OBJECT_0 | 0x80 => Some(Self(handle)),
-                _ => {
-                    CloseHandle(handle);
-                    None
-                }
+            let waited = WaitForSingleObject(handle, 30_000);
+            if waited == WAIT_OBJECT_0 || waited == 0x80 {
+                Some(Self(handle))
+            } else {
+                CloseHandle(handle);
+                None
             }
         }
     }

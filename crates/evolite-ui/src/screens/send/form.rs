@@ -30,6 +30,9 @@ pub(super) struct FormView<'a> {
     pub(super) amount: Option<Duffs>,
     pub(super) left: Option<Duffs>,
     pub(super) synced: bool,
+    /// Why the selected source cannot pay yet while the wallet itself is synced: its own
+    /// balance is still being checked.
+    pub(super) source_wait: String,
     pub(super) problem: Option<AmountProblem>,
     pub(super) unavailable: Option<String>,
     /// From the pool to an @name, which it cannot pay: said once, under the recipient.
@@ -168,6 +171,16 @@ impl<'a> FormView<'a> {
             typed_address,
             address_problem,
         } = address_preview(cx, form, source, &typed);
+        let source_wait = match source.source {
+            Source::Pool => view::pool_wait_line(cx),
+            Source::Core | Source::Mixed | Source::Credits => {
+                tr!("The balance is not checked yet — you can send after the check.").to_owned()
+            }
+            Source::PlatformAddress => tr!(
+                "The Platform address balance is not checked yet. You can spend from it after the check, usually a few seconds after the sync."
+            )
+            .to_owned(),
+        };
         let amount = crate::format::parse_amount(&form.amount).filter(|d| *d > 0);
         let MixedTerms {
             mixed_quote,
@@ -269,6 +282,7 @@ impl<'a> FormView<'a> {
             amount,
             left,
             synced,
+            source_wait,
             problem,
             unavailable: unavailable.or(fee_problem.map(str::to_owned)),
             pool_to_name,
@@ -1059,9 +1073,8 @@ fn send_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView, aske
     let p = a.p;
     let source = v.source;
     let (amount, problem, unavailable) = (v.amount, v.problem, v.unavailable.as_deref());
-    let (target_known, synced, checking) = (v.target_known, v.synced, v.checking);
-    // A balance not read yet waits like the sync: the pool is read after it.
-    let synced = synced && source.read;
+    let (target_known, synced, source_read, checking) =
+        (v.target_known, v.synced, source.read, v.checking);
     // From «Mixed» the core's plan for this amount comes first: its excess is shown
     // before the password, and one too large is refused.
     let mixed_waiting = source.source == Source::Mixed
@@ -1075,6 +1088,7 @@ fn send_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView, aske
         && unavailable.is_none()
         && target_known
         && synced
+        && source_read
         && mixed_ok;
     // From the pool to a name the button is outlined and says what to change.
     let kind = if v.pool_to_name {
@@ -1099,6 +1113,8 @@ fn send_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView, aske
         Some(tr!("Change the source or the recipient"))
     } else if !synced {
         Some(crate::text::WAIT_FOR_SYNC)
+    } else if !source_read {
+        Some(v.source_wait.as_str())
     } else if form.recipient.trim().is_empty() {
         Some(tr!("Enter whom to pay"))
     } else if form.amount.trim().is_empty() {
@@ -1115,7 +1131,7 @@ fn send_row(ui: &mut Ui, a: &mut Assets, form: &mut SendForm, v: &FormView, aske
     // Stage 2 (frame 14): to the wallet's own Platform address, the funding's review
     // (22b) with this amount, over this screen; the core checks it all again before the lock.
     if v.fund_own {
-        let ready = amount.is_some() && problem.is_none() && synced;
+        let ready = amount.is_some() && problem.is_none() && synced && source_read;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
             if button_enabled(ui, a, tr!("Check and top up"), kind, None, ready).clicked() {
@@ -1183,7 +1199,15 @@ fn payment_answer(ui: &mut Ui, a: &mut Assets, form: &SendForm, v: &FormView) {
     let source = v.source;
     let sent_to = &v.sent_to;
     let reveal = v.reveal;
-    let answer = ui.scope(|ui| match &form.result {
+    let answer = ui.scope(|ui| {
+        if let Some((_, to, outcome)) = &form.settled_credit {
+            match outcome {
+                evolite_api::Settled::Done => confirmed_notice(ui, a, &format!("{} · {}", tr!("Credits sent."), to)),
+                evolite_api::Settled::NotDone => info_notice(ui, a, &format!("{} · {}", tr!("Not sent"), to)),
+                evolite_api::Settled::NotKnown => {}
+            }
+        }
+        match &form.result {
                 // No clear answer from the network: the payment may have gone.
                 Some(Ok(sent)) if !sent.relayed => pending_notice(
                     ui,
@@ -1248,7 +1272,8 @@ fn payment_answer(ui: &mut Ui, a: &mut Assets, form: &SendForm, v: &FormView) {
                 }
                 Some(Err(e)) => crate::components::error_notice(ui, a, &send_error(e), crate::text::error_details(e).as_deref()),
                 None => {}
-            });
+        }
+    });
     if reveal {
         crate::diagnostics::ask_scroll(ui.ctx());
         answer.response.scroll_to_me(Some(Align::Center));

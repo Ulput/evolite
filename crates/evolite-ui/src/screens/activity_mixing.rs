@@ -106,7 +106,7 @@ pub struct Summary {
 fn sureness(p: Proof) -> u8 {
     match p {
         Proof::Unconfirmed => 0,
-        Proof::Mempool | Proof::Sending => 1,
+        Proof::Mempool | Proof::Sending | Proof::NotChecked => 1,
         _ if text::checked(p) => 3,
         _ => 2,
     }
@@ -292,6 +292,7 @@ pub fn day_row(
             alert: None,
             quiet: false,
             core_chip: false,
+            state: None,
             neutral: None,
             note: None,
             fiat: None,

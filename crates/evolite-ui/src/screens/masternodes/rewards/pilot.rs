@@ -586,7 +586,9 @@ impl Rewards {
             (Step::Confirm, Part::Summary) => {
                 let v = value.unwrap_or_default();
                 ui.scope(|ui| {
-                    ui.spacing_mut().item_spacing.y = 6.0;
+                    // Two keeps every fee row, the wrapped address included, above the password
+                    // at the smallest window with room to spare.
+                    ui.spacing_mut().item_spacing.y = 2.0;
                     kv_mono(ui, &p, tr!("Receiving address in Dash Core"), recipient);
                     kv_mono(
                         ui,

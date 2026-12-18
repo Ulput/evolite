@@ -7,7 +7,7 @@ use crate::context::Ctx;
 use crate::screen_state::{ScreenState, Why};
 use crate::theme::{Weight, mono};
 use egui::{CornerRadius, Margin, Rect, Sense, Stroke, StrokeKind, Ui, vec2};
-use evolite_api::{Command, CoreError, MasternodeKind};
+use evolite_api::{Command, CoreError, MasternodeKind, SyncStage};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Page {
@@ -36,6 +36,11 @@ pub(crate) struct Registration {
     requested_selection: Option<String>,
     failure: Option<LookupFailure>,
     selection_lost: bool,
+    /// The sync stage last seen while the dialog was drawn: a «not synced» answer is asked
+    /// again at once when it moves.
+    sync_seen: Option<SyncStage>,
+    /// The rule of asking a «not synced» collateral lookup again.
+    retry: evolite_api::retry::Retry,
 }
 
 impl Registration {
@@ -158,13 +163,41 @@ impl Registration {
             self.leave();
             return;
         }
-        self.view(ui, a, |command| cx.send(command));
+        let sync = cx.snap.sync.stage;
+        self.view(ui, a, sync, |command| cx.send(command));
     }
 
-    pub(crate) fn view(&mut self, ui: &mut Ui, a: &mut Assets, mut send: impl FnMut(Command)) {
+    /// Whether the screen shows the wait-for-sync line: the lookup said «not synced» and
+    /// the wallet has not shown its sync as done yet. Once it says done, a «not synced» answer
+    /// keeps the screen checking and is asked again, never shown as a sync request.
+    fn waits_for_sync(&self, sync_done: bool) -> bool {
+        self.failure == Some(LookupFailure::Sync) && !sync_done
+    }
+
+    fn retry_answer(&self) -> Option<bool> {
+        if self.request.is_some() {
+            None
+        } else {
+            Some(self.failure == Some(LookupFailure::Sync))
+        }
+    }
+
+    pub(crate) fn view(
+        &mut self,
+        ui: &mut Ui,
+        a: &mut Assets,
+        sync: SyncStage,
+        mut send: impl FnMut(Command),
+    ) {
         let (Some(page), Some(kind)) = (self.page, self.kind) else {
             return;
         };
+        let now = ui.input(|i| i.time);
+        let moved = crate::screens::workshop::sync_moved(&mut self.sync_seen, sync);
+        let answer = self.retry_answer();
+        if crate::screens::workshop::retry_not_synced(ui, now, answer, moved, &mut self.retry) {
+            send(self.query(kind, false));
+        }
         let regular = kind == MasternodeKind::Regular;
         let title = match page {
             Page::Type => tr!("Create masternode"),
@@ -181,7 +214,7 @@ impl Registration {
             |ui, a, part| match part {
                 Part::Footer => self.footer(ui, a, page, kind, &mut send),
                 Part::Middle => {
-                    self.middle(ui, a, page, kind, &mut send);
+                    self.middle(ui, a, page, kind, sync, &mut send);
                     false
                 }
                 Part::Summary => false,
@@ -250,6 +283,7 @@ impl Registration {
         a: &mut Assets,
         page: Page,
         kind: MasternodeKind,
+        sync: SyncStage,
         send: &mut impl FnMut(Command),
     ) {
         let ink = a.p.ink;
@@ -282,7 +316,7 @@ impl Registration {
                     }
                 }
             }
-            Page::Method => self.method_page(ui, a, kind, amount, send),
+            Page::Method => self.method_page(ui, a, kind, amount, sync, send),
             Page::Existing => {
                 line(ui, kind_amount);
                 if self.selection_lost {
@@ -292,7 +326,7 @@ impl Registration {
                     );
                 }
                 match self.coins.as_deref() {
-                    None if self.failure == Some(LookupFailure::Sync) => line(
+                    None if self.waits_for_sync(sync == SyncStage::Done) => line(
                         ui,
                         tr!("Wait for the wallet and masternode list to sync, then check again."),
                     ),
@@ -376,6 +410,7 @@ impl Registration {
         a: &mut Assets,
         kind: MasternodeKind,
         amount: &str,
+        sync: SyncStage,
         send: &mut impl FnMut(Command),
     ) {
         let ink = a.p.ink;
@@ -389,10 +424,16 @@ impl Registration {
                 amount
             ),
         );
-        let (name, detail) = if self.failure.is_some() {
+        let checking = self.failure == Some(LookupFailure::Sync) && sync == SyncStage::Done;
+        let (name, detail) = if self.failure.is_some() && !checking {
             (
                 tr!("Why collateral is unavailable"),
                 tr!("Availability could not be verified.").to_owned(),
+            )
+        } else if checking {
+            (
+                tr!("Choose existing collateral"),
+                tr!("Checking collateral…").to_owned(),
             )
         } else if self.coins.as_ref().is_some_and(Vec::is_empty) {
             (
@@ -643,6 +684,31 @@ mod tests {
         assert_eq!(state.failure, None);
         assert_eq!(state.coins, Some(Vec::new()));
     }
+    #[test]
+    fn registration_shows_no_sync_wait_once_done_and_retries_a_not_synced_lookup() {
+        let mut state = Registration::default();
+        state.open();
+        state.page = Some(Page::Existing);
+        let kind = state.kind.unwrap();
+        state.query(kind, false);
+        assert!(state.retry_answer().is_none());
+        state.on_collateral(state.serial, &Err(CoreError::NotSynced));
+        assert_eq!(state.retry_answer(), Some(true));
+        assert!(state.waits_for_sync(false), "the sync is not done: wait");
+        assert!(
+            !state.waits_for_sync(true),
+            "the sync is done: keep checking, not a sync wait"
+        );
+        state.query(kind, false);
+        assert!(state.retry_answer().is_none(), "asked, not answered yet");
+        state.on_collateral(
+            state.serial,
+            &Err(CoreError::NotAvailable("local proof".into())),
+        );
+        assert_eq!(state.retry_answer(), Some(false));
+        assert!(!state.waits_for_sync(false));
+    }
+
     #[test]
     fn registration_rechecks_exact_selection_and_drops_stale_wallet_responses() {
         let mut state = Registration::default();

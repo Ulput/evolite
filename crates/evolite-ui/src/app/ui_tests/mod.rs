@@ -54,6 +54,8 @@ mod identity_picker;
 mod identity_pool;
 mod imgur;
 // The helpers the test files share (`use super::*` brings them in with the rest).
+#[cfg(feature = "credit-test-transport")]
+mod credit_retry;
 mod kit;
 mod layout;
 mod loading;
@@ -143,6 +145,8 @@ pub(crate) struct TestCore {
     started_operation: std::cell::Cell<bool>,
     unlock_dispatches: std::cell::Cell<u64>,
     spend_dispatches: std::cell::Cell<u64>,
+    #[cfg(feature = "credit-test-transport")]
+    credit_transport: std::cell::RefCell<Option<evolite_core::OfflineCreditTransport>>,
 }
 
 impl TestCore {
@@ -153,6 +157,8 @@ impl TestCore {
             started_operation: Default::default(),
             unlock_dispatches: Default::default(),
             spend_dispatches: Default::default(),
+            #[cfg(feature = "credit-test-transport")]
+            credit_transport: Default::default(),
         }
     }
 
@@ -162,6 +168,12 @@ impl TestCore {
     }
 
     pub(crate) fn events(&self) -> Vec<evolite_api::Event> {
+        #[cfg(feature = "credit-test-transport")]
+        if let Some(transport) = self.credit_transport.borrow_mut().as_mut() {
+            let mut events = self.inner.events();
+            events.extend(transport.events());
+            return events;
+        }
         self.inner.events()
     }
 
@@ -178,6 +190,23 @@ impl TestCore {
             Command::CreateWallet { .. } | Command::Spend { .. }
         ) {
             self.started_operation.set(true);
+        }
+        #[cfg(feature = "credit-test-transport")]
+        if let Command::Spend {
+            op:
+                evolite_api::Spend::Send {
+                    id,
+                    from: evolite_api::Source::Credits,
+                    to,
+                    amount,
+                    ..
+                },
+            ..
+        } = &command
+            && let Some(transport) = self.credit_transport.borrow_mut().as_mut()
+        {
+            transport.confirm(*id, to, *amount);
+            return;
         }
         self.inner.send(command);
     }
@@ -288,15 +317,26 @@ pub(super) fn wait_for_plan(kit: &mut Kit, records: &str) {
     });
 }
 
-/// Frames, without any input, until `done` (at most [`PATIENCE`]): the core answers on its own
+/// Frames, without any input, until `done` (at most `patience`): the core answers on its own
 /// thread.
-pub(super) fn wait_for(kit: &mut Kit, what: &str, done: impl Fn(&Kit) -> bool) {
+pub(super) fn wait_for_within(
+    kit: &mut Kit,
+    what: &str,
+    patience: Duration,
+    done: impl Fn(&Kit) -> bool,
+) {
     let started = Instant::now();
     while !done(kit) {
-        assert!(started.elapsed() < PATIENCE, "no {what}");
+        assert!(started.elapsed() < patience, "no {what}");
         kit.state().core.wait_for_event(Duration::from_millis(5));
         kit.step();
     }
+}
+
+/// Frames, without any input, until `done` (at most [`PATIENCE`]): the core answers on its own
+/// thread.
+pub(super) fn wait_for(kit: &mut Kit, what: &str, done: impl Fn(&Kit) -> bool) {
+    wait_for_within(kit, what, PATIENCE, done);
 }
 
 /// Wait for the current action to finish, then render from its result. The caller checks

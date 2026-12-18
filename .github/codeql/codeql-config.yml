@@ -1,0 +1,9 @@
+# CodeQL configuration: the security-and-quality queries, without vendored copies and test
+# fixtures. Test words, nonces and passwords are fixtures, not secrets or keys.
+paths-ignore:
+  - vendor/**
+  - crates/**/tests/**
+  - crates/**/tests.rs
+  - crates/**/*_tests.rs
+  - crates/**/ui_tests/**
+  - crates/**/examples/**
