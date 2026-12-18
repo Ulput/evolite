@@ -541,9 +541,11 @@ fn contact_dates_share_the_actions_axis_at_medium_width() {
                 }
             },
             |kit| {
-                kit.query_all_by_role(Role::Button).any(|n| {
-                    n.label().is_some_and(|s| s.contains("@bob")) && n.rect().height() == 84.0
+                kit.query_all_by(|n| {
+                    n.role() == Role::Button && n.label().is_some_and(|s| s.contains("@bob"))
                 })
+                .map(|n| n.rect())
+                .any(|r| r.height() == 84.0)
             },
         );
         for (handle, label) in [
@@ -552,12 +554,12 @@ fn contact_dates_share_the_actions_axis_at_medium_width() {
             ("@dash-core-dev", "in contacts"),
         ] {
             let row = kit
-                .query_all_by_role(Role::Button)
-                .find(|n| {
-                    n.label().is_some_and(|s| s.contains(handle)) && n.rect().height() == 84.0
+                .query_all_by(|n| {
+                    n.role() == Role::Button && n.label().is_some_and(|s| s.contains(handle))
                 })
-                .expect("contact row")
-                .rect();
+                .map(|n| n.rect())
+                .find(|r| r.height() == 84.0)
+                .expect("contact row");
             // The AccessKit row and painted words share y even in a mirrored frame.
             let band = egui::Rect::from_x_y_ranges(0.0..=1024.0, row.y_range());
             let words = painted_text_in(&kit, &crate::i18n::t(label), band).expect("date label");
