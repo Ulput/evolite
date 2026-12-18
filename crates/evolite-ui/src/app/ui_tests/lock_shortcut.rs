@@ -115,6 +115,28 @@ fn in_a_tall_rail_the_lock_stands_above_settings() {
     }
 }
 
+#[test]
+fn short_rail_centers_settings_with_the_navigation_items() {
+    for lang in ["en", "ru", "ar"] {
+        let (_turn, mut kit) = demo_app("overview", lang);
+        for width in [800.0, 1024.0] {
+            kit.set_size(egui::vec2(width, 600.0));
+            for screen in [Screen::Overview, Screen::Settings] {
+                kit.state_mut().screen = screen;
+                kit.run_steps(4);
+                let name = crate::i18n::spoken(tr!("Overview"));
+                let nav = kit.get_by_role_and_label(Role::Button, &name).rect();
+                let settings = crate::i18n::spoken(tr!("Settings"));
+                let button = kit.get_by_role_and_label(Role::Button, &settings).rect();
+                assert!(
+                    (button.center().x - nav.center().x).abs() <= 1.0,
+                    "{lang} {width} {screen:?}: Settings {button:?}, Overview {nav:?}"
+                );
+            }
+        }
+    }
+}
+
 /// In 800 × 600 the rail has no room for the lock — none there, on testnet with eleven
 /// items the menu fades (AC-T2) — and the wallet menu's «Lock · Ctrl+L» locks; Ctrl+L too.
 #[test]
