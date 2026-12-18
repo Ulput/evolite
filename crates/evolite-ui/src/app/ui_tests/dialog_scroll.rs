@@ -56,7 +56,7 @@ fn footer_buttons(kit: &Kit, footer: egui::Rect) -> Vec<egui::Rect> {
 /// Everything AC-T1 asks of a dialog that is up: its footer, the buttons in it and every
 /// password field are wholly in the window, and no password field is in the scrolled middle.
 /// What is wrong, else nothing.
-fn kept(kit: &Kit) -> Vec<String> {
+pub(super) fn kept(kit: &Kit) -> Vec<String> {
     let window = window(kit);
     let dialog = seen(kit);
     let mut wrong = Vec::new();

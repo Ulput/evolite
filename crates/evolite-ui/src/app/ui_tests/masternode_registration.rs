@@ -113,6 +113,54 @@ fn registration_wizard_walks_to_review_and_cancels_in_russian_and_arabic() {
 }
 
 #[test]
+fn registration_password_steps_keep_their_footer_at_the_smallest_window() {
+    let (turn, mut kit) = open("masternode-register-method", "en");
+    click(&mut kit, "Choose existing collateral");
+    wait_for(&mut kit, "the existing collateral step", |kit| {
+        button_present(kit, "Back to collateral methods")
+    });
+    click(&mut kit, "Continue");
+    wait_for(&mut kit, "the keys step", at_keys_step);
+    click(&mut kit, "Continue");
+    wait_for(&mut kit, "the service step", |kit| {
+        button_present(kit, "Show secret")
+    });
+    click(&mut kit, "Show secret");
+    let password = crate::i18n::spoken("Wallet password");
+    wait_for(&mut kit, "the reveal password field", |kit| {
+        kit.query_all_by_role_and_label(Role::PasswordInput, password.as_str())
+            .next()
+            .is_some()
+    });
+    kit.set_size(egui::vec2(800.0, 440.0));
+    kit.run_steps(4);
+    let wrong = super::dialog_scroll::kept(&kit);
+    assert!(wrong.is_empty(), "BLS password at 800×440: {wrong:?}");
+    assert_eq!(kit.query_all_by_role(Role::PasswordInput).count(), 1);
+    kit.set_size(egui::vec2(1024.0, 768.0));
+    kit.run_steps(4);
+    click(&mut kit, "Back");
+    let service_label = crate::i18n::spoken("Server address · IP:port");
+    kit.get_by_role_and_label(Role::TextInput, service_label.as_str())
+        .click();
+    kit.run_steps(2);
+    kit.get_by_role_and_label(Role::TextInput, service_label.as_str())
+        .type_text("203.0.113.7:19999");
+    kit.run_steps(3);
+    click(&mut kit, "Continue");
+    wait_for(&mut kit, "the review step", |kit| {
+        button_present(kit, "Register")
+    });
+    kit.set_size(egui::vec2(800.0, 440.0));
+    kit.run_steps(4);
+    let wrong = super::dialog_scroll::kept(&kit);
+    assert!(wrong.is_empty(), "review password at 800×440: {wrong:?}");
+    assert_eq!(kit.query_all_by_role(Role::PasswordInput).count(), 1);
+    drop(kit);
+    drop(turn);
+}
+
+#[test]
 fn registration_presets_show_transfer_and_evonode_steps() {
     let (turn, kit) = open("masternode-register-transfer", "en");
     assert!(has_words(

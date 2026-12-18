@@ -977,7 +977,7 @@ impl Registration {
                 }
             }
             Step::Keys => self.keys_page(ui, a),
-            Step::Service => self.service_page(ui, a, cx),
+            Step::Service => self.service_page(ui, a),
             Step::Review => self.review_page(ui, a, cx, kind),
             Step::Waiting => self.waiting_page(ui, a, kind),
             Step::Unknown => self.unknown_page(ui, a, kind),
@@ -1224,23 +1224,6 @@ impl Registration {
             ui.add_space(4.0);
             line(ui, tr!("After signing, the transfer cannot be cancelled."));
             ui.add_space(6.0);
-            let now = cx.now;
-            let refused = self.transfer_password.refused;
-            let gate = secret_password::Gate::of(
-                cx.snap.wallets.iter().find(|w| w.open),
-                refused,
-                &mut self.cut,
-                now.timestamp(),
-            );
-            password_block(
-                ui,
-                a,
-                "registration-transfer-password",
-                &mut self.transfer_password,
-                &gate,
-                tr!("Wrong password"),
-                now,
-            );
             if let Some(error) = self.transfer_error.clone() {
                 ui.add(danger_para(&p, &crate::text::error_text(&error), 12.0));
             }
@@ -1352,7 +1335,7 @@ impl Registration {
         }
     }
 
-    fn service_page(&mut self, ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
+    fn service_page(&mut self, ui: &mut Ui, a: &mut Assets) {
         let p = a.p;
         let line = |ui: &mut Ui, text: &str| {
             ui.add(para(text, 14.0, Weight::Regular, p.ink));
@@ -1416,7 +1399,7 @@ impl Registration {
         ui.add_space(6.0);
         if !self.separate {
             field_label(ui, &p, tr!("Operator secret (BLS) · only for your server"));
-            self.bls_section(ui, a, cx);
+            self.bls_section(ui, a);
         } else {
             field_label(ui, &p, tr!("Operator public key (BLS)"));
             let changed = text_field(
@@ -1465,7 +1448,7 @@ impl Registration {
         }
     }
 
-    fn bls_section(&mut self, ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
+    fn bls_section(&mut self, ui: &mut Ui, a: &mut Assets) {
         let p = a.p;
         let line = |ui: &mut Ui, text: &str| {
             ui.add(para(text, 13.0, Weight::Regular, p.muted).line_height(18.0));
@@ -1486,40 +1469,10 @@ impl Registration {
                 });
             }
             r6::Phase::AskPassword | r6::Phase::Waiting => {
-                let now = cx.now;
-                let refused = secret_password::refused(self.bls.refused());
-                let gate = secret_password::Gate::of(
-                    cx.snap.wallets.iter().find(|w| w.open),
-                    refused,
-                    &mut self.cut,
-                    now.timestamp(),
-                );
                 line(
                     ui,
                     tr!("Enter the wallet password to show the operator secret (BLS)."),
                 );
-                field_label(ui, &p, tr!("Wallet password"));
-                if text_field_secret(
-                    ui,
-                    &p,
-                    "registration-secret-password",
-                    self.bls.password(),
-                    "",
-                    FieldKind::Password,
-                    |_| {},
-                )
-                .changed()
-                {
-                    self.bls.password_changed();
-                }
-                let error = match self.bls.refused() {
-                    Some(CoreError::WrongPassword) => {
-                        Some(tr!("Wrong password. Try again.").to_string())
-                    }
-                    Some(CoreError::TooManyTries { .. }) | None => None,
-                    Some(error) => Some(crate::text::error_text(error)),
-                };
-                secret_password::lines(ui, a, &gate, error.as_deref(), now);
             }
             r6::Phase::Shown => {
                 crate::capture::keep_out();
@@ -1775,29 +1728,12 @@ impl Registration {
             ),
         );
         ui.add_space(6.0);
-        let now = cx.now;
-        let refused = self.review_password.refused;
-        let gate = secret_password::Gate::of(
-            cx.snap.wallets.iter().find(|w| w.open),
-            refused,
-            &mut self.cut,
-            now.timestamp(),
-        );
         ui.add(para(
             tr!("The password is needed only to sign the registration. If the wallet is locked, unlock it first."),
             12.0,
             Weight::Regular,
             p.muted,
         ));
-        password_block(
-            ui,
-            a,
-            "registration-review-password",
-            &mut self.review_password,
-            &gate,
-            tr!("Wrong password. The summary is kept — enter the password again."),
-            now,
-        );
         if let Some(error) = self.submit_error.clone() {
             ui.add(danger_para(&p, &crate::text::error_text(&error), 12.0));
         }
@@ -2005,6 +1941,92 @@ impl Registration {
         kind: MasternodeKind,
     ) -> bool {
         let mut close = false;
+        let mut transfer_gate = None;
+        let mut service_gate = None;
+        let mut review_gate = None;
+        match step {
+            Step::Transfer => {
+                let now = cx.now;
+                let refused = self.transfer_password.refused;
+                let gate = secret_password::Gate::of(
+                    cx.snap.wallets.iter().find(|w| w.open),
+                    refused,
+                    &mut self.cut,
+                    now.timestamp(),
+                );
+                if self.draft.is_some() {
+                    password_block(
+                        ui,
+                        a,
+                        "registration-transfer-password",
+                        &mut self.transfer_password,
+                        &gate,
+                        tr!("Wrong password"),
+                        now,
+                    );
+                }
+                transfer_gate = Some(gate);
+            }
+            Step::Service
+                if matches!(
+                    self.bls.phase(),
+                    r6::Phase::AskPassword | r6::Phase::Waiting
+                ) =>
+            {
+                let now = cx.now;
+                let refused = secret_password::refused(self.bls.refused());
+                let gate = secret_password::Gate::of(
+                    cx.snap.wallets.iter().find(|w| w.open),
+                    refused,
+                    &mut self.cut,
+                    now.timestamp(),
+                );
+                field_label(ui, &a.p, tr!("Wallet password"));
+                if text_field_secret(
+                    ui,
+                    &a.p,
+                    "registration-secret-password",
+                    self.bls.password(),
+                    "",
+                    FieldKind::Password,
+                    |_| {},
+                )
+                .changed()
+                {
+                    self.bls.password_changed();
+                }
+                let error = match self.bls.refused() {
+                    Some(CoreError::WrongPassword) => {
+                        Some(tr!("Wrong password. Try again.").to_string())
+                    }
+                    Some(CoreError::TooManyTries { .. }) | None => None,
+                    Some(error) => Some(crate::text::error_text(error)),
+                };
+                secret_password::lines(ui, a, &gate, error.as_deref(), now);
+                service_gate = Some(gate);
+            }
+            Step::Review => {
+                let now = cx.now;
+                let refused = self.review_password.refused;
+                let gate = secret_password::Gate::of(
+                    cx.snap.wallets.iter().find(|w| w.open),
+                    refused,
+                    &mut self.cut,
+                    now.timestamp(),
+                );
+                password_block(
+                    ui,
+                    a,
+                    "registration-review-password",
+                    &mut self.review_password,
+                    &gate,
+                    tr!("Wrong password. The summary is kept — enter the password again."),
+                    now,
+                );
+                review_gate = Some(gate);
+            }
+            _ => {}
+        }
         button_row(ui, |ui| match step {
             Step::Type => {
                 if button(ui, a, tr!("Cancel"), ButtonKind::Secondary, None).clicked() {
@@ -2065,14 +2087,9 @@ impl Registration {
                     self.transfer_error = None;
                     self.transfer_password.forget();
                 }
-                let now = cx.now;
-                let refused = self.transfer_password.refused;
-                let gate = secret_password::Gate::of(
-                    cx.snap.wallets.iter().find(|w| w.open),
-                    refused,
-                    &mut self.cut,
-                    now.timestamp(),
-                );
+                let Some(gate) = transfer_gate else {
+                    return;
+                };
                 let ready = self.draft.is_some()
                     && !self.transfer_password.password.is_empty()
                     && !gate.paused()
@@ -2168,14 +2185,9 @@ impl Registration {
                     {
                         self.bls.back();
                     }
-                    let now = cx.now;
-                    let refused = secret_password::refused(self.bls.refused());
-                    let gate = secret_password::Gate::of(
-                        cx.snap.wallets.iter().find(|w| w.open),
-                        refused,
-                        &mut self.cut,
-                        now.timestamp(),
-                    );
+                    let Some(gate) = service_gate else {
+                        return;
+                    };
                     let ready = self.bls.can_submit() && !gate.paused();
                     if self.bls.waiting() {
                         ui.add(egui::Spinner::new().size(14.0).color(a.p.muted));
@@ -2248,14 +2260,9 @@ impl Registration {
                 if button(ui, a, tr!("Cancel"), ButtonKind::Secondary, None).clicked() {
                     close = true;
                 }
-                let now = cx.now;
-                let refused = self.review_password.refused;
-                let gate = secret_password::Gate::of(
-                    cx.snap.wallets.iter().find(|w| w.open),
-                    refused,
-                    &mut self.cut,
-                    now.timestamp(),
-                );
+                let Some(gate) = review_gate else {
+                    return;
+                };
                 let can_submit = self.preview.is_some() || self.resending;
                 let ready = can_submit
                     && !self.review_password.password.is_empty()
