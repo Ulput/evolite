@@ -56,7 +56,7 @@ mod tests {
             status: MasternodeStatus::Active,
             payout: None,
             collateral: None,
-            last_reward: None,
+            last_reward: crate::LastReward::Unknown,
             voting_only: false,
             voting_key: None,
             can_vote: VotingKeySource::No,

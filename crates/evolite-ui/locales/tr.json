@@ -3288,5 +3288,6 @@
   "Not confirmed": "Onaylanmadı",
   "Changing keys and payout address is not available yet.": "Anahtarları ve ödeme adresini değiştirmek henüz kullanılamıyor.",
   "Operator key": "Operatör anahtarı",
-  "Voting address": "Oylama adresi"
+  "Voting address": "Oylama adresi",
+  "No payments": "Ödeme yok"
 }

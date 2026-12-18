@@ -3386,5 +3386,6 @@
   "Not confirmed": "Не підтверджена",
   "Changing keys and payout address is not available yet.": "Зміна ключів і адреси виплат поки недоступна.",
   "Operator key": "Ключ оператора",
-  "Voting address": "Адреса голосування"
+  "Voting address": "Адреса голосування",
+  "No payments": "Немає виплат"
 }

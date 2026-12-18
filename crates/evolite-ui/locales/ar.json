@@ -3484,5 +3484,6 @@
   "Not confirmed": "غير مؤكدة",
   "Changing keys and payout address is not available yet.": "تغيير المفاتيح وعنوان المدفوعات غير متاح بعد.",
   "Operator key": "مفتاح المشغّل",
-  "Voting address": "عنوان التصويت"
+  "Voting address": "عنوان التصويت",
+  "No payments": "لا دفعات"
 }

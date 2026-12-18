@@ -3239,5 +3239,6 @@
   "Not confirmed": "Chưa được xác nhận",
   "Changing keys and payout address is not available yet.": "Thay đổi khóa và địa chỉ nhận tiền vẫn chưa khả dụng.",
   "Operator key": "Khóa nhà vận hành",
-  "Voting address": "Địa chỉ bỏ phiếu"
+  "Voting address": "Địa chỉ bỏ phiếu",
+  "No payments": "Không có khoản thanh toán"
 }

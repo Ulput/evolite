@@ -3239,5 +3239,6 @@
   "Not confirmed": "Belum terkonfirmasi",
   "Changing keys and payout address is not available yet.": "Mengubah kunci dan alamat pembayaran belum tersedia.",
   "Operator key": "Kunci operator",
-  "Voting address": "Alamat voting"
+  "Voting address": "Alamat voting",
+  "No payments": "Tidak ada pembayaran"
 }

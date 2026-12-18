@@ -113,7 +113,7 @@ fn the_cards_say_what_is_known_and_a_dash_for_the_rest() {
         has_words(&kit, "Payout address: —"),
         "the evonode's payout unknown"
     );
-    assert!(has_words(&kit, "Last payment to this address: —"));
+    assert!(has_words(&kit, "Last payment to this address: unknown"));
     // The demo payment is three hours old and can fall on the previous local day.
     assert!(
         has_words(&kit, "Last payment to this address: today, ")

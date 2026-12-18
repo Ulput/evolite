@@ -3239,5 +3239,6 @@
   "Not confirmed": "未確認",
   "Changing keys and payout address is not available yet.": "鍵と受取アドレスの変更はまだ利用できません。",
   "Operator key": "オペレーターキー",
-  "Voting address": "投票アドレス"
+  "Voting address": "投票アドレス",
+  "No payments": "支払いなし"
 }

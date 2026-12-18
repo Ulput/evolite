@@ -42,7 +42,7 @@ fn node(status: MasternodeStatus, share: Option<MasternodeShare>) -> Masternode 
         status,
         payout: None,
         collateral: None,
-        last_reward: None,
+        last_reward: evolite_api::LastReward::Unknown,
         voting_key: None,
         can_vote: evolite_api::VotingKeySource::No,
         voting_only: false,

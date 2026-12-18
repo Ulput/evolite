@@ -3288,5 +3288,6 @@
   "Not confirmed": "पुष्टि नहीं हुई",
   "Changing keys and payout address is not available yet.": "कुंजियाँ और भुगतान पता बदलना अभी उपलब्ध नहीं है।",
   "Operator key": "ऑपरेटर कुंजी",
-  "Voting address": "मतदान पता"
+  "Voting address": "मतदान पता",
+  "No payments": "कोई भुगतान नहीं"
 }

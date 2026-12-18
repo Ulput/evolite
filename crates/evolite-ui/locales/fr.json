@@ -3328,5 +3328,6 @@
   "Not confirmed": "Non confirmée",
   "Changing keys and payout address is not available yet.": "La modification des clés et de l’adresse de paiement n’est pas encore disponible.",
   "Operator key": "Clé de l’opérateur",
-  "Voting address": "Adresse de vote"
+  "Voting address": "Adresse de vote",
+  "No payments": "Aucun paiement"
 }

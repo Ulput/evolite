@@ -12,7 +12,7 @@ use crate::components::{
 use crate::context::Ctx;
 use crate::theme::{Palette, Weight, mono, sans};
 use egui::{Align2, CornerRadius, Layout, Margin, Rect, Sense, Ui, UiBuilder, vec2};
-use evolite_api::{Masternode, MasternodeKind, MasternodeStatus, Timestamp};
+use evolite_api::{Masternode, MasternodeKind, MasternodeStatus};
 
 /// The menu's item: after «Tokens», before the Workshop's line.
 pub const ITEM: (super::Screen, &str, &str) =
@@ -297,21 +297,23 @@ pub fn status_line(status: MasternodeStatus) -> Option<&'static str> {
     }
 }
 
-/// «Last payment to this address»: when and how much, or «—».
+/// «Last payment to this address»: when and how much; «unknown» when it cannot be attributed,
+/// «no payments» for a new node whose known payout address has no reward in the history.
 pub fn last_reward(
-    reward: Option<(Timestamp, evolite_api::Duffs)>,
+    reward: evolite_api::LastReward,
     now: chrono::DateTime<chrono::Local>,
 ) -> String {
     match reward {
-        Some((at, duffs)) => {
+        evolite_api::LastReward::Known { at, amount } => {
             let when = crate::i18n::t(&crate::text::when(at, now)).into_owned();
             format!(
                 "{} · {}",
                 crate::i18n::own(&when),
-                crate::format::signed_balance(duffs)
+                crate::format::signed_balance(amount)
             )
         }
-        None => UNKNOWN.into(),
+        evolite_api::LastReward::Unknown => tr!("unknown").into(),
+        evolite_api::LastReward::NoPayments => tr!("No payments").into(),
     }
 }
 

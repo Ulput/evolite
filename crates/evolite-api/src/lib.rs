@@ -1993,6 +1993,19 @@ pub struct SetAside {
     pub path: String,
 }
 
+/// What is known about the last coinbase reward to a node's payout address.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LastReward {
+    /// A coinbase reward paid to the node's payout address: block time and amount in duffs.
+    Known { at: Timestamp, amount: Duffs },
+    /// Cannot attribute a payout: voting-only node, no registration/payout record, or a payout
+    /// address shared by two or more wallet nodes.
+    Unknown,
+    /// The payout address is known and unique for this node; the wallet history has no coinbase
+    /// reward for it.
+    NoPayments,
+}
+
 /// One of the wallet's masternodes, as the checked masternode list and the wallet's
 /// own provider transactions show it. View only (R-6).
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -2008,8 +2021,8 @@ pub struct Masternode {
     pub payout: Option<String>,
     /// The collateral (`txid:vout`), from the registration.
     pub collateral: Option<String>,
-    /// The last reward to the payout address in this wallet's history: when, and how much.
-    pub last_reward: Option<(Timestamp, Duffs)>,
+    /// The last reward to the payout address in this wallet's history.
+    pub last_reward: LastReward,
     /// Found only by a voting key of this wallet (no registration of ours): 's vote.
     pub voting_only: bool,
     pub voting_key: Option<[u8; 20]>,

@@ -140,7 +140,7 @@ mod tests {
             status: evolite_api::MasternodeStatus::Active,
             payout: Some("registered".into()),
             collateral: None,
-            last_reward: None,
+            last_reward: evolite_api::LastReward::Unknown,
             voting_only: false,
             voting_key: None,
             can_vote: evolite_api::VotingKeySource::No,

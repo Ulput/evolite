@@ -7526,7 +7526,7 @@ mod reward_tests {
             status: evolite_api::MasternodeStatus::Active,
             payout: Some(payout.to_string()),
             collateral: None,
-            last_reward: None,
+            last_reward: evolite_api::LastReward::Unknown,
             voting_key: None,
             can_vote: evolite_api::VotingKeySource::No,
             voting_only: false,
