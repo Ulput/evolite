@@ -105,6 +105,56 @@ fn the_node_and_a_new_sync_are_advanced() {
     assert!(has_text(&kit, "Core nodes"), "the network itself shown");
 }
 
+/// With «Hide amounts», the Platform address's balance in the Simple line reads «•••• DASH»,
+/// and «Show the amounts» brings the exact amount back.
+#[test]
+fn the_platform_address_balance_in_simple_follows_hidden_amounts() {
+    for lang in [
+        crate::i18n::Lang::En,
+        crate::i18n::Lang::Ru,
+        crate::i18n::Lang::Ar,
+    ] {
+        let code = lang.code();
+        let (_turn, mut kit) = demo_app("hidden", code);
+        mode(&mut kit, false);
+        let value = kit
+            .state()
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.wallet.as_ref())
+            .expect("the demo wallet")
+            .balances
+            .platform_address;
+        assert!(value > 0, "{code}: the demo wallet has a Platform balance");
+        let shown = crate::format::amount(value);
+        let masked = crate::format::mask(&shown);
+        let line = |amount: &str| {
+            let said = format!(
+                tr!("The Platform address holds {} — you can manage it in Advanced mode."),
+                amount
+            );
+            crate::i18n::t(&said).into_owned()
+        };
+        wait_for(&mut kit, "the Platform address line, hidden", |kit| {
+            has_words(kit, &line(&masked))
+        });
+        assert!(
+            !has_words(&kit, &line(&shown)),
+            "{code}: the balance is shown in the line: {shown}"
+        );
+        let show = crate::i18n::spoken(tr!("Show the amounts"));
+        kit.get_by_role_and_label(Role::Button, &show).click();
+        kit.run_steps(3);
+        wait_for(&mut kit, "the Platform address line, shown", |kit| {
+            has_words(kit, &line(&shown))
+        });
+        assert!(
+            !has_words(&kit, &line(&masked)),
+            "{code}: the balance is still hidden"
+        );
+    }
+}
+
 /// The problem report says the mode (support: where a button is depends on it).
 #[test]
 fn the_report_says_the_mode() {

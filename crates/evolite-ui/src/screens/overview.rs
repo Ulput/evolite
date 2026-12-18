@@ -233,7 +233,7 @@ fn hidden_in_simple(ui: &mut Ui, a: &mut Assets, cx: &Ctx, wallet: &evolite_api:
     if b.platform_address_read && b.platform_address > 0 {
         lines.push(format!(
             tr!("The Platform address holds {} — you can manage it in Advanced mode."),
-            crate::format::amount(b.platform_address)
+            crate::format::balance(b.platform_address)
         ));
     }
     if let Some(series) = wallet.series.first() {
@@ -361,7 +361,9 @@ fn balance_cards(ui: &mut Ui, a: &mut Assets, view: CardsView) -> bool {
             // Rounds not known yet — not «not mixed yet».
             CardAmount::Now(_) if m.checking > 0 => {
                 let (number, exact) = crate::format::rounded_number(m.checking, 4);
-                let number = if exact {
+                let number = if crate::format::display().hide {
+                    crate::format::mask(&number)
+                } else if exact {
                     number
                 } else {
                     format!("≈ {number}")

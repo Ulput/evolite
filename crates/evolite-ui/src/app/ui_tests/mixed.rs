@@ -356,6 +356,37 @@ fn the_mixed_tile_shows_four_decimals() {
     assert!(has_words(&kit, "not mixed yet ≈ 0.0300"));
 }
 
+/// With «Hide amounts», the balance being checked under the Mixed tile is masked too.
+#[test]
+fn hidden_amounts_mask_the_mixed_balance_being_checked() {
+    let (_turn, mut kit) = demo_app("overview-mixed", "en");
+    kit.state_mut().settings.set("hide-amounts", true);
+    wait_for(&mut kit, "the tile", |kit| has_text(kit, "Mixed"));
+    let checking = 123_456_000;
+    show_edited(
+        &mut kit,
+        2,
+        "the mixed balance being checked",
+        |app| {
+            let mixed = app
+                .snapshot
+                .as_mut()
+                .and_then(|s| s.wallet.as_mut())
+                .and_then(|w| w.balances.mixed.as_mut())
+                .expect("the demo's mixed coins");
+            mixed.checking = checking;
+        },
+        |kit| has_words(kit, "being checked"),
+    );
+    let number = crate::format::rounded_number(checking, 4).0;
+    let masked = crate::format::mask(&number);
+    assert!(has_words(&kit, &format!("being checked {masked}")));
+    assert!(
+        !has_words(&kit, &format!("being checked {number}")),
+        "the checked balance is shown: {number}"
+    );
+}
+
 /// The designer's review, item 5 (O1S): at 800 × 600 the tile's tip opened under Core and onto
 /// the rail. It stands under its own tile, no wider.
 #[test]
