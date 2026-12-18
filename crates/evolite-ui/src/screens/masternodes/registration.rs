@@ -1039,6 +1039,8 @@ impl Registration {
             self.failure = None;
             self.request = None;
             self.selection_lost = false;
+            self.resolving_retries = 0;
+            self.retry_at = None;
             if let Some(kind) = self.kind {
                 let command = self.query(kind, false);
                 cx.send(command);

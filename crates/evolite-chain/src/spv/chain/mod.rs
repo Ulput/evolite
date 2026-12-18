@@ -155,6 +155,9 @@ pub struct Chain {
     #[cfg(any(test, feature = "test-support"))]
     registration_listed_for_test:
         Mutex<Option<Option<(evolite_api::MasternodeKind, Option<String>)>>>,
+    /// Headless tests: the prepared collateral `registration_prepared_collateral` returns.
+    #[cfg(any(test, feature = "test-support"))]
+    registration_prepared_for_test: Mutex<Option<crate::registration::PreparedCollateral>>,
     /// The network's contracts kept on this computer (C5), opened with the store.
     contracts: Mutex<Option<Arc<crate::platform::contracts::ContractCache>>>,
     /// W7 «Given»: which model a Workshop copy is of — read once, kept (it never changes).
@@ -255,6 +258,8 @@ impl Default for Chain {
             registration_claims: Arc::new(Default::default()),
             #[cfg(any(test, feature = "test-support"))]
             registration_listed_for_test: Mutex::new(None),
+            #[cfg(any(test, feature = "test-support"))]
+            registration_prepared_for_test: Mutex::new(None),
             contracts: Mutex::new(None),
             instance_models: Mutex::new(std::collections::HashMap::new()),
             workshop_pictures: Mutex::new(Vec::new()),
@@ -1232,6 +1237,19 @@ impl Chain {
             .registration_listed_for_test
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = Some(listed);
+    }
+
+    /// Makes [`Chain::registration_prepared_collateral`] return `prepared` for its outpoint (tests
+    /// only).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_registration_prepared_for_test(
+        &self,
+        prepared: Option<crate::registration::PreparedCollateral>,
+    ) {
+        *self
+            .registration_prepared_for_test
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = prepared;
     }
 
     /// A start is coming (off the core's loop): the status says so at once, and no longer

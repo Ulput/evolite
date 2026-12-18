@@ -138,6 +138,22 @@ pub(crate) fn owned_collateral_candidates(
 }
 
 impl PreparedCollateral {
+    /// A prepared collateral with explicit fields for headless tests.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn for_test(
+        wallet_id: [u8; 32],
+        kind: MasternodeKind,
+        outpoint: OutPoint,
+        script: ScriptBuf,
+    ) -> Self {
+        Self {
+            wallet_id,
+            outpoint,
+            script,
+            amount: collateral_amount(kind),
+        }
+    }
+
     /// The collateral held by the registration transaction's own output at `vout`.
     pub fn internal(
         wallet_id: [u8; 32],

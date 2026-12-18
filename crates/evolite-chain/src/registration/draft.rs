@@ -151,9 +151,31 @@ impl RegistrationDraft {
         platform_ports: Option<(u16, u16)>,
         operator: Option<key_wallet::dashcore::bls_sig_utils::BLSPublicKey>,
     ) -> Result<RegistrationFields, RegistrationError> {
+        self.fields_with_operator_and_collateral(
+            self.destination.script_pubkey(),
+            payout,
+            operator_reward,
+            service,
+            platform_ports,
+            operator,
+        )
+    }
+
+    /// [`Self::fields_with_operator`] with the collateral script chosen by the caller (an
+    /// existing coin or a transfer address saved before a lock, restart or new draft).
+    #[allow(clippy::too_many_arguments, reason = "one argument per field")]
+    pub fn fields_with_operator_and_collateral(
+        &self,
+        collateral_script: key_wallet::dashcore::ScriptBuf,
+        payout: Address,
+        operator_reward: u16,
+        service: std::net::SocketAddrV4,
+        platform_ports: Option<(u16, u16)>,
+        operator: Option<key_wallet::dashcore::bls_sig_utils::BLSPublicKey>,
+    ) -> Result<RegistrationFields, RegistrationError> {
         RegistrationFields::from_keys_with_operator(
             self.wallet_id,
-            self.destination.script_pubkey(),
+            collateral_script,
             &self.keys,
             payout,
             operator_reward,
@@ -181,6 +203,19 @@ impl RegistrationDraft {
     ) -> Result<PreparedCollateral, CollateralError> {
         let (destination, _) = self
             .funding_target(wallet)
+            .map_err(|_| CollateralError::WrongWallet)?;
+        PreparedCollateral::from_payment(self.wallet_id, self.kind, destination, payment)
+    }
+
+    /// Locate the payment output at `destination`, for a transfer whose address was saved before
+    /// a lock, restart or new draft.
+    pub fn collateral_from_payment_at(
+        &self,
+        wallet: &PlatformWallet,
+        destination: &Address,
+        payment: &Transaction,
+    ) -> Result<PreparedCollateral, CollateralError> {
+        self.funding_target(wallet)
             .map_err(|_| CollateralError::WrongWallet)?;
         PreparedCollateral::from_payment(self.wallet_id, self.kind, destination, payment)
     }

@@ -771,16 +771,7 @@ impl Real {
             MasternodeKind::Evonode => Some(DEFAULT_PLATFORM_PORTS),
         };
         let provider_index = self.registration.draft_provider_index()?;
-        let (
-            payout,
-            fields,
-            destination,
-            wallet_id,
-            owner,
-            voting,
-            platform_node_id,
-            draft_operator,
-        ) = {
+        let (payout, destination, wallet_id, owner, voting, platform_node_id, draft_operator) = {
             let session = &mut self.registration.session;
             let draft = session
                 .prepare(&self.chain, &wallet, &keys, terms.kind, provider_index)
@@ -790,19 +781,9 @@ impl Real {
                 Some(text) => parse_address(text)?,
                 None => draft.payout().clone(),
             };
-            let fields = draft
-                .fields_with_operator(
-                    payout.clone(),
-                    terms.operator_reward,
-                    service,
-                    platform_ports,
-                    operator,
-                )
-                .map_err(map_registration)?;
             let head = draft.keys();
             (
                 payout,
-                fields,
                 draft.destination().clone(),
                 draft.wallet_id(),
                 head.owner.to_byte_array(),
@@ -812,65 +793,101 @@ impl Real {
                 head.operator,
             )
         };
-        let target =
-            match terms.method {
-                RegistrationCollateralMethod::Existing => {
-                    let text = terms
-                        .collateral
-                        .as_deref()
-                        .ok_or_else(|| CoreError::Failed("collateral outpoint".into()))?;
-                    let outpoint = parse_outpoint(text)?;
-                    let prepared = self
-                        .chain
-                        .registration_prepared_collateral(&wallet, terms.kind, outpoint)
-                        .await
-                        .map_err(map_lookup)?;
-                    BuildCollateral::External(prepared)
-                }
-                RegistrationCollateralMethod::Transfer => {
-                    let text = terms
-                        .collateral
-                        .as_deref()
-                        .ok_or_else(|| CoreError::Failed("transfer txid".into()))?;
-                    let txid = Txid::from_str(text)
-                        .map_err(|_| CoreError::Failed("transfer txid".into()))?;
-                    let Some((payment, confirmed)) =
-                        self.registration_transaction(&wallet, txid).await
-                    else {
-                        return Err(CoreError::NotAvailable(
-                        tr!("Wait for the collateral transfer to be confirmed before registration.")
-                            .into(),
-                    ));
-                    };
-                    if !confirmed {
-                        return Err(CoreError::NotAvailable(
-                        tr!("Wait for the collateral transfer to be confirmed before registration.")
-                            .into(),
-                    ));
-                    }
-                    let session = &mut self.registration.session;
-                    let draft = session
-                        .prepare(&self.chain, &wallet, &keys, terms.kind, provider_index)
-                        .await
-                        .map_err(map_registration)?;
-                    let prepared =
-                        draft
-                            .collateral_from_payment(&wallet, &payment)
-                            .map_err(|_| {
-                                CoreError::NotAvailable(
-                            tr!("The selected collateral is no longer available. Choose again.")
-                                .into(),
+        let (target, collateral_script) = match terms.method {
+            RegistrationCollateralMethod::Existing => {
+                let text = terms
+                    .collateral
+                    .as_deref()
+                    .ok_or_else(|| CoreError::Failed("collateral outpoint".into()))?;
+                let outpoint = parse_outpoint(text)?;
+                let prepared = self
+                    .chain
+                    .registration_prepared_collateral(&wallet, terms.kind, outpoint)
+                    .await
+                    .map_err(map_lookup)?;
+                let script = prepared.script().clone();
+                (BuildCollateral::External(prepared), script)
+            }
+            RegistrationCollateralMethod::Transfer => {
+                let text = terms
+                    .collateral
+                    .as_deref()
+                    .ok_or_else(|| CoreError::Failed("transfer txid".into()))?;
+                let txid =
+                    Txid::from_str(text).map_err(|_| CoreError::Failed("transfer txid".into()))?;
+                let Some((payment, confirmed)) = self.registration_transaction(&wallet, txid).await
+                else {
+                    return Err(CoreError::NotAvailable(
+                        tr!(
+                            "Wait for the collateral transfer to be confirmed before registration."
                         )
-                            })?;
-                    BuildCollateral::External(prepared)
+                        .into(),
+                    ));
+                };
+                if !confirmed {
+                    return Err(CoreError::NotAvailable(
+                        tr!(
+                            "Wait for the collateral transfer to be confirmed before registration."
+                        )
+                        .into(),
+                    ));
                 }
-                RegistrationCollateralMethod::Internal => BuildCollateral::Internal {
+                let wallet_key = hex(&id);
+                let saved_destination = self
+                    .registration
+                    .transfer
+                    .as_ref()
+                    .filter(|t| {
+                        t.matches(&wallet_key, terms.kind) && (t.txid.is_empty() || t.txid == text)
+                    })
+                    .map(|t| parse_address(&t.address))
+                    .transpose()?;
+                let session = &mut self.registration.session;
+                let draft = session
+                    .prepare(&self.chain, &wallet, &keys, terms.kind, provider_index)
+                    .await
+                    .map_err(map_registration)?;
+                let prepared = match saved_destination {
+                    Some(destination) => {
+                        draft.collateral_from_payment_at(&wallet, &destination, &payment)
+                    }
+                    None => draft.collateral_from_payment(&wallet, &payment),
+                }
+                .map_err(|_| {
+                    CoreError::NotAvailable(
+                        tr!("The selected collateral is no longer available. Choose again.").into(),
+                    )
+                })?;
+                let script = prepared.script().clone();
+                (BuildCollateral::External(prepared), script)
+            }
+            RegistrationCollateralMethod::Internal => (
+                BuildCollateral::Internal {
                     wallet_id,
                     kind: terms.kind,
                     script: destination.script_pubkey(),
                     address: destination.clone(),
                 },
-            };
+                destination.script_pubkey(),
+            ),
+        };
+        let fields = {
+            let session = &mut self.registration.session;
+            let draft = session
+                .prepare(&self.chain, &wallet, &keys, terms.kind, provider_index)
+                .await
+                .map_err(map_registration)?;
+            draft
+                .fields_with_operator_and_collateral(
+                    collateral_script,
+                    payout.clone(),
+                    terms.operator_reward,
+                    service,
+                    platform_ports,
+                    operator,
+                )
+                .map_err(map_registration)?
+        };
         let (signed, unsigned, prepared, available, protected) = build_registration(
             &self.chain,
             &wallet,
@@ -1799,6 +1816,224 @@ mod tests {
         assert_eq!(rows[0].state, ApiState::Pending);
         assert_eq!(again.registration.pending[0].signed_hex, signed_hex);
         again.chain.stop().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    async fn add_confirmed_coin(core: &Real, byte: u8, value: u64) -> (OutPoint, Address) {
+        use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
+        use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
+        let id = core.unlocked.as_ref().unwrap().id;
+        let wallet = loaded(&core.chain, &id).await.unwrap();
+        let mut manager = wallet.wallet_manager().write().await;
+        let (_, info) = manager
+            .get_wallet_and_info_mut(&wallet.wallet_id())
+            .unwrap();
+        let account = info
+            .accounts_mut()
+            .standard_bip44_accounts
+            .get_mut(&0)
+            .unwrap();
+        let address = account.keys().managed_account_type().all_addresses()[0].clone();
+        let outpoint = OutPoint::new(Txid::from_byte_array([byte; 32]), 0);
+        let mut coin = key_wallet::Utxo::new(
+            outpoint,
+            key_wallet::dashcore::TxOut {
+                value,
+                script_pubkey: address.script_pubkey(),
+            },
+            address.clone(),
+            50,
+            false,
+        );
+        coin.is_confirmed = true;
+        account.utxos.insert(outpoint, coin);
+        info.update_balance();
+        (outpoint, address)
+    }
+
+    fn confirmed_record(
+        transaction: Transaction,
+    ) -> key_wallet::managed_account::transaction_record::TransactionRecord {
+        use key_wallet::account::{AccountType, StandardAccountType};
+        use key_wallet::dashcore::BlockHash;
+        use key_wallet::managed_account::transaction_record::{
+            TransactionDirection, TransactionRecord,
+        };
+        use key_wallet::transaction_checking::{BlockInfo, TransactionContext, TransactionType};
+        TransactionRecord::new(
+            transaction,
+            AccountType::Standard {
+                index: 0,
+                standard_account_type: StandardAccountType::BIP44Account,
+            },
+            TransactionContext::InChainLockedBlock(BlockInfo::new(50, BlockHash::from([9; 32]), 1)),
+            TransactionType::Standard,
+            TransactionDirection::Internal,
+            Vec::new(),
+            Vec::new(),
+            0,
+        )
+    }
+
+    fn transfer_payment(address: &Address, amount: u64) -> Transaction {
+        Transaction {
+            version: 2,
+            lock_time: 0,
+            input: vec![key_wallet::dashcore::TxIn {
+                previous_output: OutPoint::new(Txid::from_byte_array([0x77; 32]), 0),
+                ..Default::default()
+            }],
+            output: vec![key_wallet::dashcore::TxOut {
+                value: amount,
+                script_pubkey: address.script_pubkey(),
+            }],
+            special_transaction_payload: None,
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn preview_uses_the_selected_existing_collateral_script() {
+        let dir = temp_dir("existing-preview");
+        make_vault(&dir, "0000beef");
+        let mut core = open_running_core(&dir, "0000beef").await;
+        let (outpoint, address) = add_confirmed_coin(
+            &core,
+            2,
+            evolite_chain::registration::collateral_amount(MasternodeKind::Regular),
+        )
+        .await;
+        let _ = add_confirmed_coin(&core, 4, 5_000_000).await;
+        let draft = core
+            .registration_prepare(MasternodeKind::Regular)
+            .await
+            .unwrap();
+        assert_ne!(address.to_string(), draft.collateral_address);
+        let wallet_id = {
+            let wallet = loaded(&core.chain, &core.unlocked.as_ref().unwrap().id)
+                .await
+                .unwrap();
+            wallet.wallet_id()
+        };
+        let prepared = PreparedCollateral::for_test(
+            wallet_id,
+            MasternodeKind::Regular,
+            outpoint,
+            address.script_pubkey(),
+        );
+        core.chain
+            .set_registration_prepared_for_test(Some(prepared));
+        let preview = core
+            .registration_preview(RegistrationTerms {
+                kind: MasternodeKind::Regular,
+                method: RegistrationCollateralMethod::Existing,
+                collateral: Some(outpoint.to_string()),
+                service: "8.8.8.8:19999".into(),
+                payout_address: None,
+                operator: None,
+                operator_reward: 0,
+            })
+            .await
+            .unwrap();
+        assert_eq!(preview.method, RegistrationCollateralMethod::Existing);
+        assert_eq!(preview.collateral_outpoint, Some(outpoint.to_string()));
+        core.chain.stop().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn saved_transfer_preview_survives_lock_restart_without_a_second_payment() {
+        let dir = temp_dir("transfer-preview");
+        make_vault(&dir, "0000beef");
+        let mut core = open_running_core(&dir, "0000beef").await;
+        let first = core
+            .registration_prepare(MasternodeKind::Regular)
+            .await
+            .unwrap();
+        let wallet_id = hex(&core.unlocked.as_ref().unwrap().id);
+        let destination = parse_address(&first.collateral_address).unwrap();
+        let amount = evolite_chain::registration::collateral_amount(MasternodeKind::Regular);
+        let payment = transfer_payment(&destination, amount);
+        let txid = payment.txid().to_string();
+        core.stored_history.push(confirmed_record(payment.clone()));
+        core.registration.transfer = Some(StoredTransfer {
+            txid: txid.clone(),
+            address: first.collateral_address.clone(),
+            kind: StoredKind::Regular,
+            amount,
+            wallet_id: wallet_id.clone(),
+        });
+        core.registration.persist().unwrap();
+        core.chain.stop().await;
+        drop(core);
+
+        let mut again = open_running_core(&dir, "0000beef").await;
+        again.stored_history.push(confirmed_record(payment));
+        let _ = add_confirmed_coin(&again, 1, 500_000_000).await;
+        let next = again
+            .registration_prepare(MasternodeKind::Regular)
+            .await
+            .unwrap();
+        assert_ne!(next.collateral_address, first.collateral_address);
+        let transfer = again.registration_transfer(&pw("pw")).await.unwrap();
+        assert_eq!(
+            transfer.txid, txid,
+            "the saved payment is returned, no second pay"
+        );
+        assert_eq!(transfer.outpoint, Some(format!("{txid}:0")));
+        let preview = again
+            .registration_preview(RegistrationTerms {
+                kind: MasternodeKind::Regular,
+                method: RegistrationCollateralMethod::Transfer,
+                collateral: Some(txid.clone()),
+                service: "8.8.8.8:19999".into(),
+                payout_address: None,
+                operator: None,
+                operator_reward: 0,
+            })
+            .await
+            .unwrap();
+        assert_eq!(preview.method, RegistrationCollateralMethod::Transfer);
+        assert_eq!(preview.collateral_outpoint, Some(format!("{txid}:0")));
+        again.chain.stop().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn password_pause_applies_to_registration_and_a_new_preview_replaces_old_ticket() {
+        let dir = temp_dir("registration-pause");
+        make_vault(&dir, "0000beef");
+        let mut core = open_running_core(&dir, "0000beef").await;
+        let _ = add_confirmed_coin(&core, 3, 150_000_000_000).await;
+        core.registration_prepare(MasternodeKind::Regular)
+            .await
+            .unwrap();
+        let terms = || RegistrationTerms {
+            kind: MasternodeKind::Regular,
+            method: RegistrationCollateralMethod::Internal,
+            collateral: None,
+            service: "8.8.8.8:19999".into(),
+            payout_address: None,
+            operator: None,
+            operator_reward: 0,
+        };
+        let first = core.registration_preview(terms()).await.unwrap();
+        let second = core.registration_preview(terms()).await.unwrap();
+        assert_ne!(first.ticket, second.ticket);
+        assert!(matches!(
+            core.registration_submit(first.ticket, &pw("pw")).await,
+            Err(CoreError::NotAvailable(_))
+        ));
+        for _ in 0..5 {
+            assert_eq!(
+                core.registration_submit(second.ticket, &pw("wrong")).await,
+                Err(CoreError::WrongPassword)
+            );
+        }
+        assert!(matches!(
+            core.registration_submit(second.ticket, &pw("pw")).await,
+            Err(CoreError::TooManyTries { .. })
+        ));
+        core.chain.stop().await;
         let _ = std::fs::remove_dir_all(&dir);
     }
 

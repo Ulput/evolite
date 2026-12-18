@@ -106,9 +106,11 @@ impl TransactionSigner for PlanSigner<'_> {
 
     async fn sig_and_pubkey(
         &self,
-        sighash: LegacySighash,
-        path: DerivationPath,
+        _sighash: LegacySighash,
+        _path: DerivationPath,
     ) -> Result<(EcdsaSignature, EcdsaPublicKey), BuilderError> {
-        <Wallet as TransactionSigner>::sig_and_pubkey(self.keys, sighash, path).await
+        Err(BuilderError::SigningFailed(
+            "signing is allowed only through the reviewed plan".into(),
+        ))
     }
 }

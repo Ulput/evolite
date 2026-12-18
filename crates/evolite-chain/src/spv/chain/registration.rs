@@ -207,6 +207,19 @@ impl Chain {
         kind: evolite_api::MasternodeKind,
         outpoint: OutPoint,
     ) -> Result<crate::registration::PreparedCollateral, CollateralLookupError> {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(prepared) = self
+            .registration_prepared_for_test
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
+            return if prepared.outpoint() == outpoint {
+                Ok(prepared)
+            } else {
+                Err(CollateralLookupError::IncompleteHistory)
+            };
+        }
         let mut candidates = self.registration_candidates(wallet, kind).await?.outputs;
         candidates
             .remove(&outpoint)
