@@ -153,6 +153,13 @@ pub struct Chain {
         Arc<std::sync::RwLock<std::collections::BTreeSet<key_wallet::dashcore::OutPoint>>>,
     /// Verified ProRegTx claims for every SML entry, from history, the local cache or DAPI.
     registration_claims: Arc<registration_claims::RegistrationClaims>,
+    /// Headless tests: the checked-list answer `registration_listed` returns instead of SPV.
+    #[cfg(any(test, feature = "test-support"))]
+    registration_listed_for_test:
+        Mutex<Option<Option<(evolite_api::MasternodeKind, Option<String>)>>>,
+    /// Headless tests: the prepared collateral `registration_prepared_collateral` returns.
+    #[cfg(any(test, feature = "test-support"))]
+    registration_prepared_for_test: Mutex<Option<crate::registration::PreparedCollateral>>,
     /// The coins held for shared registrations not yet sent, with when
     /// ([`shared_reserve`]); read from its file when the store opens.
     shared_reserve: Mutex<Option<Arc<shared_reserve::Reserve>>>,
@@ -258,6 +265,10 @@ impl Default for Chain {
             frozen: Default::default(),
             collateral_outpoints: Default::default(),
             registration_claims: Arc::new(Default::default()),
+            #[cfg(any(test, feature = "test-support"))]
+            registration_listed_for_test: Mutex::new(None),
+            #[cfg(any(test, feature = "test-support"))]
+            registration_prepared_for_test: Mutex::new(None),
             shared_reserve: Default::default(),
             #[cfg(test)]
             test_masternode_list: Default::default(),
@@ -1224,6 +1235,37 @@ impl Chain {
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_status(&self, change: impl FnOnce(&mut SyncStatus)) {
         change(&mut self.status.lock().unwrap_or_else(|e| e.into_inner()));
+    }
+
+    /// Marks the wallet store as running for headless tests that start no SPV client.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn mark_running_for_test(&self) {
+        self.running.store(true, Ordering::Relaxed);
+    }
+
+    /// Makes [`Chain::registration_listed`] answer as the checked list would (tests only).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_registration_listed_for_test(
+        &self,
+        listed: Option<(evolite_api::MasternodeKind, Option<String>)>,
+    ) {
+        *self
+            .registration_listed_for_test
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(listed);
+    }
+
+    /// Makes [`Chain::registration_prepared_collateral`] return `prepared` for its outpoint (tests
+    /// only).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_registration_prepared_for_test(
+        &self,
+        prepared: Option<crate::registration::PreparedCollateral>,
+    ) {
+        *self
+            .registration_prepared_for_test
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = prepared;
     }
 
     /// A start is coming (off the core's loop): the status says so at once, and no longer

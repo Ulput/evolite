@@ -1,7 +1,9 @@
 //! Core-only ProTx confirmation. No secrets or UI-supplied serialized plans.
 
+mod plan_signer;
 mod sign;
 mod update;
+pub use plan_signer::{PlanSigner, UnsignedSigner};
 pub use sign::{SigningError, SigningKey};
 pub use update::{RegistrarUpdate, listed_node};
 

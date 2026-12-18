@@ -845,10 +845,18 @@ impl Real {
             count_checked(balance.is_some(), &status_before, &self.chain.status()),
             now(),
         );
-        let masternodes = self.shown_masternodes(&id).await;
+        let mut masternodes = self.shown_masternodes(&id).await;
+        self.confirm_pending_registrations(&masternodes).await;
+        let pending_registrations = self.registration.pending_view();
+        masternodes.retain(|node| {
+            !pending_registrations
+                .iter()
+                .any(|row| row.id == node.pro_tx)
+        });
         let mut shown_wallet = Wallet {
             voting_keys: self.voting_rows(&masternodes),
             masternodes,
+            pending_registrations,
             auto_backup: self.auto_backup_view(),
             bip39_passphrase: self.unlocked.as_ref().is_some_and(|u| u.passphrase),
             password_each_send: self.password_each_send,

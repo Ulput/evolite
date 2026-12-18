@@ -113,7 +113,7 @@ fn the_cards_say_what_is_known_and_a_dash_for_the_rest() {
         has_words(&kit, "Payout address: —"),
         "the evonode's payout unknown"
     );
-    assert!(has_words(&kit, "Last payment to this address: —"));
+    assert!(has_words(&kit, "Last payment to this address: unknown"));
     // The demo payment is three hours old and can fall on the previous local day.
     assert!(
         has_words(&kit, "Last payment to this address: today, ")
@@ -656,11 +656,11 @@ fn registration_presets_open_their_page_and_lookup_result() {
         ("masternode-register", "Node type and required collateral"),
         (
             "masternode-register-method",
-            "Confirmed receipt of 1 000 DASH",
+            "Required collateral: 1 000 DASH",
         ),
         (
             "masternode-register-evonode-method",
-            "No available collateral of 4 000 DASH",
+            "There are no confirmed free receipts of this amount yet.",
         ),
         (
             "masternode-register-existing",
@@ -668,17 +668,20 @@ fn registration_presets_open_their_page_and_lookup_result() {
         ),
         (
             "masternode-register-no-collateral",
-            "No available collateral of 1 000 DASH",
+            "There are no confirmed free receipts of this amount yet.",
         ),
         (
             "masternode-register-transfer",
-            "After the separate transfer, wait for the collateral to be confirmed before registration.",
+            "The wallet will send exactly 1 000 DASH from your balance to a fresh collateral address.",
         ),
         (
             "masternode-register-internal",
             "At registration the wallet will create the collateral and protect it from ordinary payments.",
         ),
-        ("masternode-register-selected", "Masternode · 1 000 DASH"),
+        (
+            "masternode-register-selected",
+            "Prepare the server details and keys. The node has not been registered yet.",
+        ),
     ] {
         let (turn, mut kit) = at(preset, "en", size);
         assert_eq!(kit.state().screen, Screen::Masternodes, "{preset}");
@@ -690,17 +693,24 @@ fn registration_presets_open_their_page_and_lookup_result() {
 
     let (turn, mut kit) = at("masternode-register-no-collateral", "en", size);
     wait_for(&mut kit, "empty collateral list", |kit| {
-        has_words(kit, "No available collateral of 1 000 DASH")
+        has_words(
+            kit,
+            "There are no confirmed free receipts of this amount yet.",
+        )
     });
-    assert!(!has_words(&kit, "Confirmed receipt of 1 000 DASH"));
+    assert!(!has_words(&kit, "Available receipt · confirmed"));
     drop(kit);
     drop(turn);
 
     let (turn, mut kit) = at("masternode-register-method", "en", size);
-    wait_for(&mut kit, "collateral list", |kit| {
-        has_words(kit, "Confirmed receipt of 1 000 DASH")
+    wait_for(&mut kit, "collateral methods", |kit| {
+        has_words(kit, "Required collateral: 1 000 DASH")
     });
-    assert!(!has_words(&kit, "No available collateral of 1 000 DASH"));
+    assert!(has_words(&kit, "Choose existing collateral"));
+    assert!(!has_words(
+        &kit,
+        "There are no confirmed free receipts of this amount yet."
+    ));
     drop(kit);
     drop(turn);
 
@@ -723,7 +733,7 @@ fn registration_presets_open_their_page_and_lookup_result() {
             "Prepare the server details and keys. The node has not been registered yet.",
         )
     });
-    assert!(has_words(&kit, "Collateral · txid:vout"));
+    assert!(has_words(&kit, "Owner public key"));
     assert!(has_words(
         &kit,
         "Prepare the server details and keys. The node has not been registered yet."
@@ -733,8 +743,7 @@ fn registration_presets_open_their_page_and_lookup_result() {
 
     let (turn, mut kit) = at("masternode-register-evonode", "en", size);
     assert!(has_words(&kit, "Node type and required collateral"));
-    kit.get_by_role_and_label(Role::Button, "Choose collateral")
-        .click();
+    kit.get_by_role_and_label(Role::Button, "Continue").click();
     wait_for(&mut kit, "evonode collateral", |kit| {
         has_words(kit, "Required collateral: 4 000 DASH.")
     });
@@ -851,13 +860,15 @@ fn reward_dialogs_show_every_fee_at_800_by_440() {
     use crate::components::dialog_seen;
     for lang in ["en", "ru", "de", "ar"] {
         for (preset, sizes) in [
-            (
-                "masternode-rewards-withdraw",
-                &[(800.0_f32, 440.0_f32)][..],
-            ),
+            ("masternode-rewards-withdraw", &[(800.0_f32, 440.0_f32)][..]),
             (
                 "masternode-rewards-confirm",
-                &[(800.0, 440.0), (800.0, 408.0), (800.0, 400.0), (1024.0, 768.0)][..],
+                &[
+                    (800.0, 440.0),
+                    (800.0, 408.0),
+                    (800.0, 400.0),
+                    (1024.0, 768.0),
+                ][..],
             ),
         ] {
             for (width, height) in sizes {
@@ -877,9 +888,7 @@ fn reward_dialogs_show_every_fee_at_800_by_440() {
                     let (summary, in_sight) = seen.summary.expect("its summary");
                     let clip = seen.summary_clip.expect("its clip");
                     assert!(
-                        in_sight
-                            && window.contains_rect(summary)
-                            && clip.contains_rect(summary),
+                        in_sight && window.contains_rect(summary) && clip.contains_rect(summary),
                         "{lang}/{width}x{height}: the summary {summary:?} is in sight in {clip:?} of {window:?}"
                     );
                     let fee = crate::i18n::spoken(tr!("Platform fee"));
@@ -890,7 +899,10 @@ fn reward_dialogs_show_every_fee_at_800_by_440() {
                         .iter()
                         .map(|r| r.top())
                         .fold(f32::INFINITY, f32::min);
-                    assert!(password_top.is_finite(), "{lang}/{width}x{height}: the password");
+                    assert!(
+                        password_top.is_finite(),
+                        "{lang}/{width}x{height}: the password"
+                    );
                     for rect in &password_rects {
                         assert!(
                             window.contains_rect(*rect),

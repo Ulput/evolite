@@ -31,6 +31,7 @@ mod masternode_withdrawal;
 pub mod message;
 pub mod passphrase;
 pub mod receive;
+pub mod registration;
 pub mod retry;
 pub mod series;
 pub mod snapshot;
@@ -1993,6 +1994,19 @@ pub struct SetAside {
     pub path: String,
 }
 
+/// What is known about the last coinbase reward to a node's payout address.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LastReward {
+    /// A coinbase reward paid to the node's payout address: block time and amount in duffs.
+    Known { at: Timestamp, amount: Duffs },
+    /// Cannot attribute a payout: voting-only node, no registration/payout record, or a payout
+    /// address shared by two or more wallet nodes.
+    Unknown,
+    /// The payout address is known and unique for this node; the wallet history has no coinbase
+    /// reward for it.
+    NoPayments,
+}
+
 /// One of the wallet's masternodes, as the checked masternode list and the wallet's
 /// own provider transactions show it. View only (R-6).
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -2008,8 +2022,8 @@ pub struct Masternode {
     pub payout: Option<String>,
     /// The collateral (`txid:vout`), from the registration.
     pub collateral: Option<String>,
-    /// The last reward to the payout address in this wallet's history: when, and how much.
-    pub last_reward: Option<(Timestamp, Duffs)>,
+    /// The last reward to the payout address in this wallet's history.
+    pub last_reward: LastReward,
     /// Found only by a voting key of this wallet (no registration of ours): 's vote.
     pub voting_only: bool,
     pub voting_key: Option<[u8; 20]>,
@@ -2255,6 +2269,9 @@ pub struct Wallet {
     /// The wallet's masternodes (by its provider transactions, or its voting keys in
     /// the checked masternode list). Empty: no «Masternodes» section (R-2).
     pub masternodes: Vec<Masternode>,
+    /// Registrations signed by this wallet and not confirmed or rejected yet. Kept across
+    /// restarts; they are not part of [`Self::masternodes`] until the network confirms them.
+    pub pending_registrations: Vec<registration::PendingRegistration>,
     pub voting_keys: Vec<VotingKeyRow>,
     pub balances: Balances,
     /// Newest first.
@@ -3268,6 +3285,59 @@ pub enum Command {
         ask: u64,
         kind: MasternodeKind,
     },
+    /// Build the public registration draft (roles and fresh addresses) for `kind`.
+    /// Answered with [`Event::RegistrationDraft`].
+    PrepareRegistration {
+        ask: u64,
+        kind: MasternodeKind,
+    },
+    /// Build an unsigned registration transaction for `terms` and keep its plan under its
+    /// one-time ticket. Answered with [`Event::RegistrationPreview`].
+    PreviewRegistration {
+        ask: u64,
+        terms: registration::RegistrationTerms,
+    },
+    /// Drop the viewed plan `ticket`; no answer.
+    CancelRegistrationPreview {
+        ticket: [u8; 16],
+    },
+    /// Transfer the collateral amount to the draft's fresh address after the password.
+    /// Answered with [`Event::RegistrationTransfer`].
+    TransferRegistrationCollateral {
+        ask: u64,
+        password: Password,
+    },
+    /// Check the collateral transfer `txid`. Answered with [`Event::RegistrationTransferChecked`].
+    CheckRegistrationTransfer {
+        ask: u64,
+        txid: String,
+    },
+    /// Sign the viewed plan `ticket` with the password and send it.
+    /// Answered with [`Event::RegistrationSubmitted`].
+    SubmitRegistration {
+        ask: u64,
+        ticket: [u8; 16],
+        password: Password,
+    },
+    /// Send the same saved signed bytes of a registration whose stored state is `NotFound`.
+    /// Answered with [`Event::RegistrationSubmitted`].
+    ResendRegistration {
+        ask: u64,
+        id: String,
+        password: Password,
+    },
+    /// Check a pending registration by its ProRegTx txid.
+    /// Answered with [`Event::RegistrationStatus`].
+    CheckRegistrationStatus {
+        ask: u64,
+        id: String,
+    },
+    /// Show the operator BLS secret of this draft after the password.
+    /// Answered with [`Event::RegistrationSecret`].
+    RevealRegistrationSecret {
+        ask: u64,
+        password: Password,
+    },
     /// The open wallet's Core coins for «Coins» on Send: read from the wallet, no
     /// network (R-14). Answered with [`Event::Coins`] carrying the same `ask`: the form keeps
     /// only the answer to its last ask (a wallet switch, a lock, a dialog opened again).
@@ -3981,6 +4051,8 @@ pub enum CoreError {
     KeysChanged,
     /// Wait for the first sync: the wallet does not know its coins yet.
     NotSynced,
+    /// The chain is still resolving the stored provider transactions: ask again shortly.
+    CollateralResolving,
     /// The network refused or the build failed; the text is for the details line.
     Failed(String),
     /// A paid write went to the network and whether it went through is not known (
@@ -4347,6 +4419,43 @@ pub enum Event {
     RegistrationCollateral {
         ask: u64,
         result: Result<Vec<String>, CoreError>,
+    },
+    /// The answer to [`Command::PrepareRegistration`].
+    RegistrationDraft {
+        ask: u64,
+        result: Result<registration::RegistrationDraft, CoreError>,
+    },
+    /// The answer to [`Command::PreviewRegistration`].
+    RegistrationPreview {
+        ask: u64,
+        result: Result<registration::RegistrationPreview, CoreError>,
+    },
+    /// The answer to [`Command::TransferRegistrationCollateral`].
+    RegistrationTransfer {
+        ask: u64,
+        result: Result<registration::RegistrationTransfer, CoreError>,
+    },
+    /// The answer to [`Command::CheckRegistrationTransfer`], carrying its `txid` back.
+    RegistrationTransferChecked {
+        ask: u64,
+        txid: String,
+        result: Result<registration::RegistrationTransferState, CoreError>,
+    },
+    /// The answer to [`Command::SubmitRegistration`] and [`Command::ResendRegistration`].
+    RegistrationSubmitted {
+        ask: u64,
+        result: Result<registration::RegistrationSubmitResult, CoreError>,
+    },
+    /// The answer to [`Command::CheckRegistrationStatus`], carrying its `id` back.
+    RegistrationStatus {
+        ask: u64,
+        id: String,
+        result: Result<registration::RegistrationStatus, CoreError>,
+    },
+    /// The answer to [`Command::RevealRegistrationSecret`].
+    RegistrationSecret {
+        ask: u64,
+        result: Result<registration::OperatorSecret, CoreError>,
     },
     /// The answer to `ListCoins`: the coins a Core payment may be made of.
     Coins {

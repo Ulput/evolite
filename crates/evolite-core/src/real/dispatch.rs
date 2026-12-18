@@ -977,6 +977,48 @@ impl Real {
                 ask,
                 result: self.registration_collateral(kind).await,
             },
+            Command::PrepareRegistration { ask, kind } => Event::RegistrationDraft {
+                ask,
+                result: self.registration_prepare(kind).await,
+            },
+            Command::PreviewRegistration { ask, terms } => Event::RegistrationPreview {
+                ask,
+                result: self.registration_preview(terms).await,
+            },
+            Command::CancelRegistrationPreview { ticket } => {
+                self.registration_cancel_preview(ticket);
+                return (None, false);
+            }
+            Command::TransferRegistrationCollateral { ask, password } => {
+                Event::RegistrationTransfer {
+                    ask,
+                    result: self.registration_transfer(&password).await,
+                }
+            }
+            Command::CheckRegistrationTransfer { ask, txid } => {
+                let result = self.registration_transfer_check(&txid).await;
+                Event::RegistrationTransferChecked { ask, txid, result }
+            }
+            Command::SubmitRegistration {
+                ask,
+                ticket,
+                password,
+            } => Event::RegistrationSubmitted {
+                ask,
+                result: self.registration_submit(ticket, &password).await,
+            },
+            Command::ResendRegistration { ask, id, password } => Event::RegistrationSubmitted {
+                ask,
+                result: self.registration_resend(&id, &password).await,
+            },
+            Command::CheckRegistrationStatus { ask, id } => {
+                let result = self.registration_status(&id).await;
+                Event::RegistrationStatus { ask, id, result }
+            }
+            Command::RevealRegistrationSecret { ask, password } => Event::RegistrationSecret {
+                ask,
+                result: self.registration_reveal(&password).await,
+            },
             Command::ListCoins { ask } => Event::Coins {
                 ask,
                 result: self.list_coins().await,

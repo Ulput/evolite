@@ -60,6 +60,15 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::HideRequest { .. } => "hide_request",
         Command::PreviewPayment { .. } => "preview_payment",
         Command::ListRegistrationCollateral { .. } => "list_registration_collateral",
+        Command::PrepareRegistration { .. } => "prepare_registration",
+        Command::PreviewRegistration { .. } => "preview_registration",
+        Command::CancelRegistrationPreview { .. } => "cancel_registration_preview",
+        Command::TransferRegistrationCollateral { .. } => "transfer_registration_collateral",
+        Command::CheckRegistrationTransfer { .. } => "check_registration_transfer",
+        Command::SubmitRegistration { .. } => "submit_registration",
+        Command::ResendRegistration { .. } => "resend_registration",
+        Command::CheckRegistrationStatus { .. } => "check_registration_status",
+        Command::RevealRegistrationSecret { .. } => "reveal_registration_secret",
         Command::ListCoins { .. } => "list_coins",
         Command::ReadMasternodeRewards { .. } => "read_masternode_rewards",
         // Amount and address stay out.
@@ -181,6 +190,7 @@ pub fn error_kind(error: &CoreError) -> &'static str {
         CoreError::TokenPriceGrew => "token_price_grew",
         CoreError::KeysChanged => "keys_changed",
         CoreError::NotSynced => "not_synced",
+        CoreError::CollateralResolving => "collateral_resolving",
         CoreError::Failed(_) => "failed",
         CoreError::Unclear | CoreError::UnclearWhich => "unclear",
         CoreError::PaymentOnItsWay => "payment_on_its_way",
@@ -345,6 +355,45 @@ pub fn answer(event: &Event) -> Option<Record> {
         Event::RegistrationCollateral { result, .. } => {
             ("registration_collateral", outcome(result))
         }
+        // Only how the registration operation ended: no id, outpoint, key, secret, reason or sum.
+        Event::RegistrationDraft { result, .. } => ("registration_draft", outcome(result)),
+        Event::RegistrationPreview { result, .. } => ("registration_preview", outcome(result)),
+        Event::RegistrationTransfer { result, .. } => ("registration_transfer", outcome(result)),
+        Event::RegistrationTransferChecked { result, .. } => (
+            "registration_transfer_checked",
+            match result {
+                Ok(evolite_api::registration::RegistrationTransferState::Pending) => "pending",
+                Ok(evolite_api::registration::RegistrationTransferState::Confirmed { .. }) => {
+                    "confirmed"
+                }
+                Ok(evolite_api::registration::RegistrationTransferState::NotFound) => "not_found",
+                Err(_) => outcome(result),
+            },
+        ),
+        Event::RegistrationSubmitted { result, .. } => (
+            "registration_submitted",
+            match result {
+                Ok(evolite_api::registration::RegistrationSubmitResult::Sent { .. }) => "sent",
+                Ok(evolite_api::registration::RegistrationSubmitResult::Unknown { .. }) => {
+                    "unknown"
+                }
+                Ok(evolite_api::registration::RegistrationSubmitResult::Rejected { .. }) => {
+                    "rejected"
+                }
+                Err(_) => outcome(result),
+            },
+        ),
+        Event::RegistrationStatus { result, .. } => (
+            "registration_status",
+            match result {
+                Ok(evolite_api::registration::RegistrationStatus::Pending) => "pending",
+                Ok(evolite_api::registration::RegistrationStatus::Confirmed) => "confirmed",
+                Ok(evolite_api::registration::RegistrationStatus::NotFound) => "not_found",
+                Ok(evolite_api::registration::RegistrationStatus::Rejected { .. }) => "rejected",
+                Err(_) => outcome(result),
+            },
+        ),
+        Event::RegistrationSecret { result, .. } => ("registration_secret", outcome(result)),
         Event::Coins { result, .. } => ("coins", outcome(result)),
         Event::MasternodeRewards { result, .. } => ("masternode_rewards", outcome(result)),
         Event::RewardWithdrawalResult { result, .. } => (
@@ -478,6 +527,188 @@ mod tests {
         ] {
             assert!(!line.contains(secret));
             assert!(!asked.line(std::time::UNIX_EPOCH).contains(secret));
+        }
+    }
+
+    /// Registration commands and answers keep only the kind and outcome: no txid, id,
+    /// outpoint, service, address, key, secret, reason, amount or password.
+    #[test]
+    fn registration_diagnostics_include_only_the_operation_and_outcome() {
+        use evolite_api::MasternodeKind;
+        use evolite_api::registration::{
+            OperatorSecret, RegistrationCollateralMethod, RegistrationDraft, RegistrationPreview,
+            RegistrationStatus, RegistrationSubmitResult, RegistrationTerms, RegistrationTransfer,
+            RegistrationTransferState,
+        };
+        let id = "ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12";
+        let outpoint = "12ef34ab56cd78ef90ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef:0";
+        let address = "yMrDQWqicXKL8xdJg23oYVVqKNtm5AwvXQ";
+        let service = "203.0.113.41:19999";
+        let key = "8a".repeat(48);
+        let secret = "cSecretRegistrationPhraseQZ";
+        let reason = "bad-protx-collateral-QZ";
+        let password = "hunter2QZ";
+        let terms = RegistrationTerms {
+            kind: MasternodeKind::Regular,
+            method: RegistrationCollateralMethod::Existing,
+            collateral: Some(outpoint.into()),
+            service: service.into(),
+            payout_address: Some(address.into()),
+            operator: Some(key.clone()),
+            operator_reward: 123,
+        };
+        let mut records: Vec<Record> = vec![
+            command(&Command::PrepareRegistration {
+                ask: 1,
+                kind: MasternodeKind::Regular,
+            }),
+            command(&Command::PreviewRegistration {
+                ask: 2,
+                terms: terms.clone(),
+            }),
+            command(&Command::CancelRegistrationPreview { ticket: [7; 16] }),
+            command(&Command::TransferRegistrationCollateral {
+                ask: 3,
+                password: Password::new(password.into()),
+            }),
+            command(&Command::CheckRegistrationTransfer {
+                ask: 4,
+                txid: id.into(),
+            }),
+            command(&Command::SubmitRegistration {
+                ask: 5,
+                ticket: [7; 16],
+                password: Password::new(password.into()),
+            }),
+            command(&Command::ResendRegistration {
+                ask: 6,
+                id: id.into(),
+                password: Password::new(password.into()),
+            }),
+            command(&Command::CheckRegistrationStatus {
+                ask: 7,
+                id: id.into(),
+            }),
+            command(&Command::RevealRegistrationSecret {
+                ask: 8,
+                password: Password::new(password.into()),
+            }),
+        ];
+        records.extend([
+            answer(&Event::RegistrationDraft {
+                ask: 1,
+                result: Ok(RegistrationDraft {
+                    kind: MasternodeKind::Regular,
+                    owner: key.clone(),
+                    voting: key.clone(),
+                    operator: key.clone(),
+                    platform_node_id: Some(key.clone()),
+                    payout_address: address.into(),
+                    collateral_address: address.into(),
+                }),
+            })
+            .unwrap(),
+            answer(&Event::RegistrationPreview {
+                ask: 2,
+                result: Ok(RegistrationPreview {
+                    ticket: [7; 16],
+                    kind: MasternodeKind::Regular,
+                    method: RegistrationCollateralMethod::Existing,
+                    collateral_outpoint: Some(outpoint.into()),
+                    owner: [1; 20],
+                    voting: [2; 20],
+                    operator: key.clone(),
+                    service: service.into(),
+                    payout_address: address.into(),
+                    operator_reward: 123,
+                    fee_duffs: 4_321,
+                    platform_node_id: None,
+                    platform_ports: None,
+                }),
+            })
+            .unwrap(),
+            answer(&Event::RegistrationTransfer {
+                ask: 3,
+                result: Ok(RegistrationTransfer {
+                    txid: id.into(),
+                    outpoint: Some(outpoint.into()),
+                }),
+            })
+            .unwrap(),
+            answer(&Event::RegistrationTransferChecked {
+                ask: 4,
+                txid: id.into(),
+                result: Ok(RegistrationTransferState::Confirmed {
+                    outpoint: outpoint.into(),
+                }),
+            })
+            .unwrap(),
+            answer(&Event::RegistrationSubmitted {
+                ask: 5,
+                result: Ok(RegistrationSubmitResult::Sent { id: id.into() }),
+            })
+            .unwrap(),
+            answer(&Event::RegistrationSubmitted {
+                ask: 6,
+                result: Ok(RegistrationSubmitResult::Unknown { id: id.into() }),
+            })
+            .unwrap(),
+            answer(&Event::RegistrationSubmitted {
+                ask: 7,
+                result: Ok(RegistrationSubmitResult::Rejected {
+                    reason: reason.into(),
+                }),
+            })
+            .unwrap(),
+            answer(&Event::RegistrationStatus {
+                ask: 8,
+                id: id.into(),
+                result: Ok(RegistrationStatus::Rejected {
+                    reason: reason.into(),
+                }),
+            })
+            .unwrap(),
+            answer(&Event::RegistrationSecret {
+                ask: 9,
+                result: Ok(OperatorSecret::new(evolite_api::Zeroizing::new(
+                    secret.into(),
+                ))),
+            })
+            .unwrap(),
+        ]);
+        let names = [
+            "prepare_registration",
+            "preview_registration",
+            "cancel_registration_preview",
+            "transfer_registration_collateral",
+            "check_registration_transfer",
+            "submit_registration",
+            "resend_registration",
+            "check_registration_status",
+            "reveal_registration_secret",
+            "registration_draft",
+            "registration_preview",
+            "registration_transfer",
+            "registration_transfer_checked",
+            "registration_submitted",
+            "registration_secret",
+            "sent",
+            "unknown",
+            "rejected",
+        ];
+        let mut lines = Vec::new();
+        for record in records {
+            let line = record.line(std::time::UNIX_EPOCH);
+            assert!(!line.contains("123") && !line.contains("4321"), "{line}");
+            for needle in [
+                id, outpoint, address, service, "8a8a", secret, reason, password,
+            ] {
+                assert!(!line.contains(needle), "{line}");
+            }
+            lines.push(line);
+        }
+        for name in names {
+            assert!(lines.iter().any(|l| l.contains(name)), "missing {name}");
         }
     }
 

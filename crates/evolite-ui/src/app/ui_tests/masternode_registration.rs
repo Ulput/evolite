@@ -1,193 +1,159 @@
-use super::*;
-use crate::components::Assets;
-use crate::screens::masternodes::registration::Registration;
-use evolite_api::{Command, MasternodeKind};
+//! Registration wizard on the demo core: the five steps, collateral lookup, service validation,
+//! R-6 password prompt, review and cancel in Russian and Arabic.
 
-struct Fixture {
-    form: Registration,
-    assets: Assets,
-    fonts: bool,
-    kind: MasternodeKind,
-    available: bool,
+use super::*;
+use crate::screens::Screen;
+
+fn open(preset: &str, lang: &str) -> (std::sync::MutexGuard<'static, ()>, Kit) {
+    let (turn, mut kit) = demo_app_with_args(preset, lang, &["--network", "testnet"]);
+    kit.set_size(egui::vec2(1024.0, 768.0));
+    wait_for(&mut kit, "the wallet snapshot", |kit| {
+        kit.state()
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.wallet.as_ref())
+            .is_some()
+    });
+    kit.run_steps(4);
+    (turn, kit)
 }
 
-fn registration_flow(lang: crate::i18n::Lang, kind: MasternodeKind, available: bool) {
-    crate::i18n::set(lang);
-    let mut form = Registration::default();
-    form.open();
-    let mut kit = Harness::builder()
-        .with_size(egui::vec2(800.0, 600.0))
-        .build_ui_state(
-            move |ui, fixture: &mut Fixture| {
-                if !fixture.fonts {
-                    install_fixture_fonts(ui.ctx(), lang, false);
-                    fixture.fonts = true;
-                    return;
-                }
-                ui.label("Original wallet and node list");
-                let mut request = None;
-                fixture.form.view(
-                    ui,
-                    &mut fixture.assets,
-                    evolite_api::SyncStage::Done,
-                    |command| request = Some(command),
-                );
-                if let Some(command) = request {
-                    let Command::ListRegistrationCollateral { ask, kind } = command else {
-                        panic!("unexpected registration command")
-                    };
-                    assert_eq!(kind, fixture.kind);
-                    let outpoints = if fixture.available {
-                        vec!["8686:0".to_owned()]
-                    } else {
-                        vec![]
-                    };
-                    fixture.form.on_collateral(ask, &Ok(outpoints));
-                }
-            },
-            Fixture {
-                form,
-                assets: Assets {
-                    p: crate::theme::DARK,
-                    icons: crate::icons::Icons::load(),
-                    avatars: Default::default(),
-                },
-                fonts: false,
-                kind,
-                available,
-            },
-        );
+fn click(kit: &mut Kit, text: &str) {
+    let label = crate::i18n::spoken(text);
+    kit.get_by_role_and_label(Role::Button, label.as_str())
+        .click();
     kit.run_steps(4);
-    let choose = |kit: &mut Harness<'_, Fixture>, role, text: &str| {
-        kit.get_by_role_and_label(role, crate::i18n::spoken(text).as_str())
-            .click();
-        kit.run_steps(3);
-    };
-    let click = |kit: &mut Harness<'_, Fixture>, text: &str| choose(kit, Role::Button, text);
-    if kind == MasternodeKind::Evonode {
-        choose(&mut kit, Role::RadioButton, "Evonode · 4 000 DASH");
-    }
-    click(&mut kit, "Choose collateral");
-    click(&mut kit, "Transfer to myself");
-    click(&mut kit, "Back to collateral methods");
-    click(&mut kit, "Include collateral in registration");
-    click(&mut kit, "Back to collateral methods");
-    if available {
-        click(&mut kit, "Choose existing collateral");
-        click(&mut kit, "Select collateral");
-        click(&mut kit, "Change selection");
-    } else {
-        click(&mut kit, "Why collateral is unavailable");
-        assert!(
-            kit.query_all_by_role_and_label(
-                Role::Button,
-                crate::i18n::spoken("Select collateral").as_str()
-            )
-            .next()
-            .is_none()
-        );
-        click(&mut kit, "Back to collateral methods");
-    }
-    click(&mut kit, "Back");
-    click(&mut kit, "Cancel");
-    assert!(
-        kit.query_all_by_role_and_label(
-            Role::Button,
-            crate::i18n::spoken("Choose collateral").as_str()
-        )
+}
+
+fn type_into(kit: &mut Kit, label: &str, text: &str) {
+    let name = crate::i18n::spoken(label);
+    kit.get_by_role_and_label(Role::TextInput, name.as_str())
+        .click();
+    kit.run_steps(2);
+    kit.get_by_role_and_label(Role::TextInput, name.as_str())
+        .type_text(text);
+    kit.run_steps(3);
+}
+
+fn button_present(kit: &Kit, text: &str) -> bool {
+    let label = crate::i18n::spoken(text);
+    kit.query_all_by_role_and_label(Role::Button, label.as_str())
         .next()
-        .is_none()
-    );
+        .is_some()
+}
+
+fn at_keys_step(kit: &Kit) -> bool {
+    button_present(kit, "Continue") && !button_present(kit, "Back to collateral methods")
+}
+
+fn registration_flow(lang: &str) {
+    let (turn, mut kit) = open("masternode-register-method", lang);
+    assert_eq!(kit.state().screen, Screen::Masternodes);
+    click(&mut kit, "Choose existing collateral");
+    wait_for(&mut kit, "the existing collateral step", |kit| {
+        button_present(kit, "Back to collateral methods")
+    });
+    click(&mut kit, "Continue");
+    wait_for(&mut kit, "the keys step", at_keys_step);
+    click(&mut kit, "Continue");
+
+    let service_label = crate::i18n::spoken("Server address · IP:port");
+    wait_for(&mut kit, "the service step", |kit| {
+        kit.query_all_by_role_and_label(Role::TextInput, service_label.as_str())
+            .next()
+            .is_some()
+    });
+    assert!(button_present(&kit, "Show secret"));
+    click(&mut kit, "Show secret");
+    let password = crate::i18n::spoken("Wallet password");
+    wait_for(&mut kit, "the reveal password field", |kit| {
+        kit.query_all_by_role_and_label(Role::PasswordInput, password.as_str())
+            .next()
+            .is_some()
+    });
+    click(&mut kit, "Back");
+    assert!(button_present(&kit, "Show secret"));
+
+    type_into(&mut kit, "Server address · IP:port", "203.0.113.7");
+    click(&mut kit, "Continue");
+    assert!(button_present(&kit, "Show secret"));
+    assert!(!button_present(&kit, "Register"));
+
+    drop(kit);
+    drop(turn);
+
+    let (turn, mut kit) = open("masternode-register-method", lang);
+    click(&mut kit, "Include collateral in registration");
+    click(&mut kit, "Continue");
+    wait_for(&mut kit, "the keys step", at_keys_step);
+    click(&mut kit, "Continue");
+    let text_input = crate::i18n::spoken("Server address · IP:port");
+    wait_for(&mut kit, "the service step", |kit| {
+        kit.query_all_by_role_and_label(Role::TextInput, text_input.as_str())
+            .next()
+            .is_some()
+    });
+    type_into(&mut kit, "Server address · IP:port", "203.0.113.7:19999");
+    click(&mut kit, "Continue");
+    wait_for(&mut kit, "the review step", |kit| {
+        button_present(kit, "Register")
+    });
+    click(&mut kit, "Cancel");
+    assert_eq!(kit.state().screen, Screen::Masternodes);
+    assert!(!button_present(&kit, "Register"));
+    drop(kit);
+    drop(turn);
+}
+
+#[test]
+fn registration_wizard_walks_to_review_and_cancels_in_russian_and_arabic() {
+    for lang in ["ru", "ar"] {
+        registration_flow(lang);
+    }
+}
+
+#[test]
+fn registration_presets_show_transfer_and_evonode_steps() {
+    let (turn, kit) = open("masternode-register-transfer", "en");
+    assert!(has_words(
+        &kit,
+        "The wallet will send exactly 1 000 DASH from your balance to a fresh collateral address."
+    ));
+    assert!(has_words(&kit, "yR2aBcDeFgHiJkLmNoPqRsTuVwXyZ12345"));
     assert!(
-        kit.query_all_by_label("Original wallet and node list")
+        kit.query_all_by_role_and_label(Role::PasswordInput, "Wallet password")
             .next()
             .is_some()
     );
-}
+    assert!(button_present(&kit, "Sign and send"));
+    drop(kit);
+    drop(turn);
 
-#[test]
-fn registration_choices_return_to_the_same_wallet_in_russian_and_arabic() {
-    let _turn = take_turn();
-    for lang in [crate::i18n::Lang::Ru, crate::i18n::Lang::Ar] {
-        registration_flow(lang, MasternodeKind::Regular, true);
-        registration_flow(lang, MasternodeKind::Evonode, false);
-    }
-}
+    let (turn, mut kit) = open("masternode-register-evonode", "en");
+    assert!(has_words(&kit, "Node type and required collateral"));
+    kit.get_by_role_and_label(Role::RadioButton, "Evonode · 4 000 DASH")
+        .click();
+    kit.run_steps(3);
+    click(&mut kit, "Continue");
+    wait_for(&mut kit, "the evonode collateral methods", |kit| {
+        has_words(kit, "Required collateral: 4 000 DASH")
+    });
+    assert!(!has_words(&kit, "Required collateral: 1 000 DASH"));
+    drop(kit);
+    drop(turn);
 
-struct RetryFixture {
-    form: Registration,
-    assets: Assets,
-    fonts: bool,
-    asks: u32,
-}
-
-/// When the wallet shows its sync as done, a collateral lookup answered «not synced» keeps
-/// the screen checking instead of asking to wait for the sync, and asks again after its pause.
-#[test]
-fn registration_after_done_checks_not_synced_again_without_a_sync_wait() {
-    let _turn = take_turn();
-    crate::i18n::set(crate::i18n::Lang::En);
-    let mut form = Registration::default();
-    let Some(Command::ListRegistrationCollateral { ask, .. }) =
-        form.preset("masternode-register-existing")
-    else {
-        panic!("the existing-collateral preset asks for collateral")
-    };
-    form.on_collateral(ask, &Err(evolite_api::CoreError::NotSynced));
-    let fixture = RetryFixture {
-        form,
-        assets: Assets {
-            p: crate::theme::DARK,
-            icons: crate::icons::Icons::load(),
-            avatars: Default::default(),
-        },
-        fonts: false,
-        asks: 0,
-    };
-    let mut kit = Harness::builder()
-        .with_size(egui::vec2(800.0, 600.0))
-        .build_ui_state(
-            move |ui, fixture: &mut RetryFixture| {
-                if !fixture.fonts {
-                    install_fixture_fonts(ui.ctx(), crate::i18n::Lang::En, false);
-                    fixture.fonts = true;
-                    return;
-                }
-                let mut request = None;
-                fixture.form.view(
-                    ui,
-                    &mut fixture.assets,
-                    evolite_api::SyncStage::Done,
-                    |command| request = Some(command),
-                );
-                if let Some(Command::ListRegistrationCollateral { ask, .. }) = request {
-                    fixture.asks += 1;
-                    fixture
-                        .form
-                        .on_collateral(ask, &Ok(vec!["8686:0".to_owned()]));
-                }
-            },
-            fixture,
-        );
-    let says = |kit: &Harness<'_, RetryFixture>, text: &str| {
-        kit.query_all_by(|n| {
-            n.label().as_deref() == Some(text) || n.value().as_deref() == Some(text)
-        })
-        .next()
-        .is_some()
-    };
-    kit.run_steps(4);
-    assert!(says(&kit, "Checking collateral…"));
-    assert!(
-        !says(
-            &kit,
-            "Wait for the wallet and masternode list to sync, then check again."
-        ),
-        "the sync is shown as done: no wait-for-sync line"
-    );
-    assert_eq!(kit.state().asks, 0, "not asked again before the pause");
-    kit.run_steps(14);
-    assert_eq!(kit.state().asks, 1, "asked again after the pause");
-    assert!(says(&kit, "Available receipt · confirmed"));
-    assert!(!says(&kit, "Checking collateral…"));
+    let (turn, mut kit) = open("masternode-register-internal", "en");
+    assert!(has_words(
+        &kit,
+        "At registration the wallet will create the collateral and protect it from ordinary payments."
+    ));
+    click(&mut kit, "Continue");
+    wait_for(&mut kit, "the keys step", |kit| {
+        has_words(
+            kit,
+            "Prepare the server details and keys. The node has not been registered yet.",
+        )
+    });
+    drop(kit);
+    drop(turn);
 }

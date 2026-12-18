@@ -4,7 +4,7 @@
 //!
 //! A [`Problem`] names the rule only — no amounts and no ids — so it can go to the journal.
 
-use crate::{Duffs, IdentitySearch, MasternodeStatus, Snapshot, SyncStage, Wallet};
+use crate::{Duffs, IdentitySearch, LastReward, MasternodeStatus, Snapshot, SyncStage, Wallet};
 
 /// A rule a snapshot breaks.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -221,7 +221,9 @@ fn amounts(w: &Wallet, found: &mut Vec<Problem>) {
     }
     named.extend(held.into_iter().filter_map(|(name, a)| Some((name, a?))));
     for node in &w.masternodes {
-        named.extend(node.last_reward.map(|(_, a)| ("masternode_reward", a)));
+        if let LastReward::Known { amount, .. } = node.last_reward {
+            named.push(("masternode_reward", amount));
+        }
         if let Some(share) = &node.share {
             named.extend([
                 ("share_mine", share.mine),

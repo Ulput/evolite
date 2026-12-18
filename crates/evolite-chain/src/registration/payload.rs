@@ -16,6 +16,7 @@ use std::{collections::BTreeSet, net::SocketAddrV4};
 #[cfg(test)]
 mod tests;
 
+#[derive(Clone)]
 pub(super) struct EvoService {
     pub node_id: PlatformNodeId,
     pub p2p_port: u16,
@@ -23,6 +24,7 @@ pub(super) struct EvoService {
 }
 
 /// Public fields of a single-payout IPv4 registration. The wallet derives the keys separately.
+#[derive(Clone)]
 pub struct RegistrationFields {
     pub(super) wallet_id: [u8; 32],
     pub(super) collateral_script: ScriptBuf,
@@ -90,6 +92,29 @@ impl RegistrationFields {
         service: SocketAddrV4,
         platform_ports: Option<(u16, u16)>,
     ) -> Result<Self, RegistrationError> {
+        Self::from_keys_with_operator(
+            wallet_id,
+            collateral_script,
+            keys,
+            payout,
+            operator_reward,
+            service,
+            platform_ports,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments, reason = "one argument per field")]
+    pub(super) fn from_keys_with_operator(
+        wallet_id: [u8; 32],
+        collateral_script: ScriptBuf,
+        keys: &super::RegistrationKeys,
+        payout: Address,
+        operator_reward: u16,
+        service: SocketAddrV4,
+        platform_ports: Option<(u16, u16)>,
+        operator: Option<BLSPublicKey>,
+    ) -> Result<Self, RegistrationError> {
         let platform = match (keys.platform_node_id(), platform_ports) {
             (Some(node_id), Some((p2p_port, http_port))) => Some(EvoService {
                 node_id,
@@ -104,12 +129,31 @@ impl RegistrationFields {
             collateral_script,
             owner: keys.owner,
             voting: keys.voting,
-            operator: keys.operator,
+            operator: operator.unwrap_or(keys.operator),
             payout,
             operator_reward,
             service,
             platform,
         })
+    }
+
+    /// Build the payload for a transaction whose inputs are already frozen in `fee_plan`.
+    /// The caller has checked the collateral and the registry before.
+    pub fn payload_for_plan(
+        &self,
+        prepared: &PreparedCollateral,
+        fee_plan: &Transaction,
+    ) -> Result<ProviderRegistrationPayload, RegistrationError> {
+        self.payload(prepared, fee_plan)
+    }
+
+    /// The payload of an internal collateral output of `fee_plan`.
+    pub fn internal_payload_for_plan(
+        &self,
+        prepared: &PreparedCollateral,
+        fee_plan: &Transaction,
+    ) -> Result<ProviderRegistrationPayload, RegistrationError> {
+        self.payload(prepared, fee_plan)
     }
 
     /// Rebuild the external-collateral payload from the current wallet and the frozen fee plan.

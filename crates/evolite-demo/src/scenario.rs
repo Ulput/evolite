@@ -1118,7 +1118,10 @@ fn demo_masternode(t: evolite_api::Timestamp) -> evolite_api::Masternode {
         status: evolite_api::MasternodeStatus::Active,
         payout: Some("yMnK4rT8vQ2wX6pB9cJ3hL7sD5fG1aZ8eM".into()),
         collateral: Some(DEMO_COLLATERAL.into()),
-        last_reward: Some((t - 6 * 24 * 60 * 60, 1_270_000_000)),
+        last_reward: evolite_api::LastReward::Known {
+            at: t - 6 * 24 * 60 * 60,
+            amount: 1_270_000_000,
+        },
         voting_key: evolite_common::voting_key::typed_address(
             crate::DEMO_KEY_WIF,
             evolite_api::Network::Testnet,
@@ -1143,7 +1146,7 @@ fn demo_masternodes(statuses: bool, t: evolite_api::Timestamp) -> Vec<evolite_ap
         status,
         payout: Some("yPq8RkT2vW6nX4mB9cJ3hL7sD5fG1aZ8e4k".into()),
         collateral: Some(format!("{}:1", format!("{:02x}", n + 0x40).repeat(32))),
-        last_reward: None,
+        last_reward: evolite_api::LastReward::NoPayments,
         voting_key: None,
         can_vote: evolite_api::VotingKeySource::No,
         voting_only: false,
@@ -1159,19 +1162,24 @@ fn demo_masternodes(statuses: bool, t: evolite_api::Timestamp) -> Vec<evolite_ap
     }
     vec![
         evolite_api::Masternode {
-            last_reward: Some((t - 3 * 60 * 60, 44_310_000)),
+            last_reward: evolite_api::LastReward::Known {
+                at: t - 3 * 60 * 60,
+                amount: 44_310_000,
+            },
             voting_key: Some([0x33; 20]),
             ..node(7, Regular, Active)
         },
         evolite_api::Masternode {
             service: Some("198.51.100.4:19999".into()),
             payout: None,
+            last_reward: evolite_api::LastReward::Unknown,
             ..node(4, Evonode, PoseBanned)
         },
         evolite_api::Masternode {
             payout: None,
             collateral: None,
             voting_only: true,
+            last_reward: evolite_api::LastReward::Unknown,
             ..node(22, Regular, Active)
         },
     ]

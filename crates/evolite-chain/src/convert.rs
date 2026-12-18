@@ -1552,6 +1552,11 @@ impl Collateral {
         self.reserved(outpoint) || self.known.contains(outpoint) || looks_like_collateral(duffs)
     }
 
+    /// The collateral outpoints of the wallet's own nodes known to the chain.
+    pub fn outpoints(&self) -> &std::collections::BTreeSet<key_wallet::dashcore::OutPoint> {
+        &self.known
+    }
+
     /// Whether a payment must leave `utxo` alone: it holds a node up and was not chosen on purpose.
     pub fn guards(&self, utxo: &key_wallet::Utxo) -> bool {
         self.guards_outpoint(&utxo.outpoint, utxo.value())
@@ -7573,7 +7578,7 @@ mod reward_tests {
             status: evolite_api::MasternodeStatus::Active,
             payout: Some(payout.to_string()),
             collateral: None,
-            last_reward: None,
+            last_reward: evolite_api::LastReward::Unknown,
             voting_key: None,
             can_vote: evolite_api::VotingKeySource::No,
             voting_only: false,

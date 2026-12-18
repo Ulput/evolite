@@ -274,9 +274,14 @@ pub fn masternodes_of(
                 }),
                 collateral: collateral_of(r)
                     .map(|(txid, vout)| format!("{}:{vout}", display_hex(&txid))),
-                last_reward: payout
-                    .filter(|script| !shared_payout(script))
-                    .and_then(|script| last_reward(history.iter().copied(), script)),
+                last_reward: match payout {
+                    None => evolite_api::LastReward::Unknown,
+                    Some(script) if shared_payout(script) => evolite_api::LastReward::Unknown,
+                    Some(script) => match last_reward(history.iter().copied(), script) {
+                        Some((at, amount)) => evolite_api::LastReward::Known { at, amount },
+                        None => evolite_api::LastReward::NoPayments,
+                    },
+                },
                 voting_only: only_votes(r, mine),
                 voting_key: list
                     .and_then(|rows| rows.iter().find(|row| row.pro_tx_hash == r.pro_tx_hash))
@@ -311,7 +316,7 @@ pub fn masternodes_of(
                 },
                 payout: None,
                 collateral: None,
-                last_reward: None,
+                last_reward: evolite_api::LastReward::Unknown,
                 voting_only: true,
                 voting_key: Some(s.voting_key_id),
                 can_vote: evolite_api::VotingKeySource::No,
@@ -1079,7 +1084,23 @@ mod tests {
             &history,
             dashcore::Network::Testnet,
         );
-        assert_eq!(alone[0].last_reward, Some((1_700_000_500, 175_000_000)));
+        assert_eq!(
+            alone[0].last_reward,
+            evolite_api::LastReward::Known {
+                at: 1_700_000_500,
+                amount: 175_000_000,
+            }
+        );
+        // A unique payout address with no coinbase reward in the history: «no payments».
+        let none = masternodes_of(
+            &txs_of(&one),
+            None,
+            None,
+            &nobody(),
+            &[],
+            dashcore::Network::Testnet,
+        );
+        assert_eq!(none[0].last_reward, evolite_api::LastReward::NoPayments);
         // Another node of ours with the same payout address.
         let other = registration(|p| p.collateral_outpoint.vout += 1);
         let mut both = txs_of(&one);
@@ -1093,7 +1114,12 @@ mod tests {
             dashcore::Network::Testnet,
         );
         assert_eq!(shared.len(), 2);
-        assert!(shared.iter().all(|m| m.last_reward.is_none()), "{shared:?}");
+        assert!(
+            shared
+                .iter()
+                .all(|m| m.last_reward == evolite_api::LastReward::Unknown),
+            "{shared:?}"
+        );
     }
 
     /// A node whose stored registration names one of our voting keys, and neither an owner key

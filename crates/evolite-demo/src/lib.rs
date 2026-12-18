@@ -462,6 +462,109 @@ impl Mock {
                     })
                     .ok_or(CoreError::NotSynced),
             },
+            Command::PrepareRegistration { ask, .. }
+                if !evolite_api::features::on(
+                    evolite_api::features::Feature::MasternodeRegistration,
+                    self.snapshot.network,
+                ) =>
+            {
+                Event::RegistrationDraft {
+                    ask,
+                    result: Err(CoreError::NotAvailable(
+                        tr!("View only: a node cannot be registered or its keys changed here.")
+                            .into(),
+                    )),
+                }
+            }
+            Command::PrepareRegistration { ask, kind } => Event::RegistrationDraft {
+                ask,
+                result: match &self.snapshot.wallet {
+                    Some(_) => Ok(demo::demo_registration_draft(kind)),
+                    None => Err(CoreError::NotSynced),
+                },
+            },
+            Command::PreviewRegistration { ask, .. }
+                if !evolite_api::features::on(
+                    evolite_api::features::Feature::MasternodeRegistration,
+                    self.snapshot.network,
+                ) =>
+            {
+                Event::RegistrationPreview {
+                    ask,
+                    result: Err(CoreError::NotAvailable(
+                        tr!("View only: a node cannot be registered or its keys changed here.")
+                            .into(),
+                    )),
+                }
+            }
+            Command::PreviewRegistration { ask, terms } => Event::RegistrationPreview {
+                ask,
+                result: match &self.snapshot.wallet {
+                    Some(_) => Ok(demo::demo_registration_preview(terms)),
+                    None => Err(CoreError::NotSynced),
+                },
+            },
+            Command::CancelRegistrationPreview { .. } => return changed,
+            Command::TransferRegistrationCollateral { ask, .. } => Event::RegistrationTransfer {
+                ask,
+                result: Err(CoreError::NotAvailable(
+                    tr!("View only: a node cannot be registered or its keys changed here.").into(),
+                )),
+            },
+            Command::CheckRegistrationTransfer { ask, txid } => {
+                if !evolite_api::features::on(
+                    evolite_api::features::Feature::MasternodeRegistration,
+                    self.snapshot.network,
+                ) {
+                    Event::RegistrationTransferChecked {
+                        ask,
+                        txid,
+                        result: Err(CoreError::NotAvailable(
+                            tr!("View only: a node cannot be registered or its keys changed here.")
+                                .into(),
+                        )),
+                    }
+                } else {
+                    Event::RegistrationTransferChecked {
+                        ask,
+                        txid,
+                        result: Ok(evolite_api::registration::RegistrationTransferState::NotFound),
+                    }
+                }
+            }
+            Command::SubmitRegistration { ask, .. } => Event::RegistrationSubmitted {
+                ask,
+                result: Err(CoreError::NotAvailable(
+                    tr!("View only: a node cannot be registered or its keys changed here.").into(),
+                )),
+            },
+            Command::ResendRegistration { ask, .. } => Event::RegistrationSubmitted {
+                ask,
+                result: Err(CoreError::NotAvailable(
+                    tr!("View only: a node cannot be registered or its keys changed here.").into(),
+                )),
+            },
+            Command::CheckRegistrationStatus { ask, id } => Event::RegistrationStatus {
+                ask,
+                id,
+                result: if evolite_api::features::on(
+                    evolite_api::features::Feature::MasternodeRegistration,
+                    self.snapshot.network,
+                ) {
+                    Ok(evolite_api::registration::RegistrationStatus::NotFound)
+                } else {
+                    Err(CoreError::NotAvailable(
+                        tr!("View only: a node cannot be registered or its keys changed here.")
+                            .into(),
+                    ))
+                },
+            },
+            Command::RevealRegistrationSecret { ask, .. } => Event::RegistrationSecret {
+                ask,
+                result: Err(CoreError::NotAvailable(
+                    tr!("View only: a node cannot be registered or its keys changed here.").into(),
+                )),
+            },
             Command::ListCoins { ask } => Event::Coins {
                 ask,
                 result: match &self.snapshot.wallet {
@@ -5054,5 +5157,320 @@ mod tests {
         let done = staged_sync(60.0);
         assert_eq!(done.stage, SyncStage::Done);
         assert!(done.chainlocked);
+    }
+
+    #[test]
+    fn demo_registration_never_pretends_a_sent_or_confirmed_registration() {
+        use evolite_api::registration::{
+            DEFAULT_OPERATOR_REWARD, DEFAULT_PLATFORM_PORTS, RegistrationCollateralMethod,
+            RegistrationTerms,
+        };
+
+        fn registration_not_available(event: Event) -> Option<String> {
+            match event {
+                Event::RegistrationCollateral {
+                    result: Err(CoreError::NotAvailable(reason)),
+                    ..
+                }
+                | Event::RegistrationDraft {
+                    result: Err(CoreError::NotAvailable(reason)),
+                    ..
+                }
+                | Event::RegistrationPreview {
+                    result: Err(CoreError::NotAvailable(reason)),
+                    ..
+                }
+                | Event::RegistrationTransfer {
+                    result: Err(CoreError::NotAvailable(reason)),
+                    ..
+                }
+                | Event::RegistrationTransferChecked {
+                    result: Err(CoreError::NotAvailable(reason)),
+                    ..
+                }
+                | Event::RegistrationSubmitted {
+                    result: Err(CoreError::NotAvailable(reason)),
+                    ..
+                }
+                | Event::RegistrationStatus {
+                    result: Err(CoreError::NotAvailable(reason)),
+                    ..
+                }
+                | Event::RegistrationSecret {
+                    result: Err(CoreError::NotAvailable(reason)),
+                    ..
+                } => Some(reason),
+                _ => None,
+            }
+        }
+
+        let (mut model, tx, rx) = mock();
+        model.snapshot.network = Network::Testnet;
+        let nodes_before = model.snapshot.wallet.as_ref().unwrap().masternodes.len();
+        assert!(
+            model
+                .snapshot
+                .wallet
+                .as_ref()
+                .unwrap()
+                .pending_registrations
+                .is_empty()
+        );
+
+        model.handle(
+            Command::PrepareRegistration {
+                ask: 1,
+                kind: MasternodeKind::Regular,
+            },
+            &tx,
+        );
+        let draft = rx
+            .try_iter()
+            .find_map(|event| match event {
+                Event::RegistrationDraft {
+                    ask: 1,
+                    result: Ok(draft),
+                } => Some(draft),
+                _ => None,
+            })
+            .expect("a deterministic public draft");
+        assert_eq!(draft.kind, MasternodeKind::Regular);
+        assert_eq!(draft.owner.len(), 40);
+        assert_eq!(draft.voting.len(), 40);
+        assert_eq!(draft.operator.len(), 96);
+        assert!(draft.platform_node_id.is_none());
+        assert!(!draft.collateral_address.is_empty());
+
+        let terms = RegistrationTerms {
+            kind: MasternodeKind::Regular,
+            method: RegistrationCollateralMethod::Internal,
+            collateral: None,
+            service: "203.0.113.7:19999".into(),
+            operator: None,
+            payout_address: None,
+            operator_reward: DEFAULT_OPERATOR_REWARD,
+        };
+        model.handle(
+            Command::PreviewRegistration {
+                ask: 2,
+                terms: terms.clone(),
+            },
+            &tx,
+        );
+        let preview = rx
+            .try_iter()
+            .find_map(|event| match event {
+                Event::RegistrationPreview {
+                    ask: 2,
+                    result: Ok(preview),
+                } => Some(preview),
+                _ => None,
+            })
+            .expect("a deterministic public preview");
+        assert_eq!(preview.ticket, [1; 16]);
+        assert_eq!(preview.collateral_outpoint, None);
+        assert_eq!(preview.operator, draft.operator);
+        assert_eq!(preview.operator_reward, DEFAULT_OPERATOR_REWARD);
+        assert!(preview.fee_duffs > 0);
+        assert_eq!(preview.platform_ports, None);
+
+        let mut evonode = terms.clone();
+        evonode.kind = MasternodeKind::Evonode;
+        evonode.method = RegistrationCollateralMethod::Existing;
+        evonode.collateral = Some("aa:0".into());
+        evonode.operator = Some("cd".repeat(48));
+        evonode.payout_address = Some("yOtherPayout".into());
+        model.handle(
+            Command::PreviewRegistration {
+                ask: 3,
+                terms: evonode,
+            },
+            &tx,
+        );
+        let evo = rx
+            .try_iter()
+            .find_map(|event| match event {
+                Event::RegistrationPreview {
+                    ask: 3,
+                    result: Ok(preview),
+                } => Some(preview),
+                _ => None,
+            })
+            .expect("an evonode preview");
+        assert_eq!(evo.platform_ports, Some(DEFAULT_PLATFORM_PORTS));
+        assert_eq!(evo.collateral_outpoint.as_deref(), Some("aa:0"));
+        assert_eq!(evo.operator, "cd".repeat(48));
+        assert_eq!(evo.payout_address, "yOtherPayout");
+        assert!(evo.platform_node_id.is_some());
+
+        model.handle(
+            Command::SubmitRegistration {
+                ask: 4,
+                ticket: preview.ticket,
+                password: Password::new("demo".into()),
+            },
+            &tx,
+        );
+        assert!(rx.try_iter().any(|event| matches!(
+            event,
+            Event::RegistrationSubmitted {
+                ask: 4,
+                result: Err(CoreError::NotAvailable(_))
+            }
+        )));
+        model.handle(
+            Command::ResendRegistration {
+                ask: 5,
+                id: "aa".repeat(32),
+                password: Password::new("demo".into()),
+            },
+            &tx,
+        );
+        assert!(rx.try_iter().any(|event| matches!(
+            event,
+            Event::RegistrationSubmitted {
+                ask: 5,
+                result: Err(CoreError::NotAvailable(_))
+            }
+        )));
+        model.handle(
+            Command::TransferRegistrationCollateral {
+                ask: 6,
+                password: Password::new("demo".into()),
+            },
+            &tx,
+        );
+        assert!(rx.try_iter().any(|event| matches!(
+            event,
+            Event::RegistrationTransfer {
+                ask: 6,
+                result: Err(CoreError::NotAvailable(_))
+            }
+        )));
+        model.handle(
+            Command::CheckRegistrationTransfer {
+                ask: 7,
+                txid: "aa".repeat(32),
+            },
+            &tx,
+        );
+        assert!(rx.try_iter().any(|event| matches!(
+            event,
+            Event::RegistrationTransferChecked {
+                ask: 7,
+                result: Ok(evolite_api::registration::RegistrationTransferState::NotFound),
+                ..
+            }
+        )));
+        model.handle(
+            Command::RevealRegistrationSecret {
+                ask: 8,
+                password: Password::new("demo".into()),
+            },
+            &tx,
+        );
+        assert!(rx.try_iter().any(|event| matches!(
+            event,
+            Event::RegistrationSecret {
+                ask: 8,
+                result: Err(CoreError::NotAvailable(_))
+            }
+        )));
+        model.handle(
+            Command::CheckRegistrationStatus {
+                ask: 9,
+                id: "aa".repeat(32),
+            },
+            &tx,
+        );
+        let status = rx
+            .try_iter()
+            .find_map(|event| match event {
+                Event::RegistrationStatus { ask: 9, result, .. } => Some(result),
+                _ => None,
+            })
+            .expect("an answer");
+        assert_eq!(
+            status,
+            Ok(evolite_api::registration::RegistrationStatus::NotFound),
+            "the demo never confirms a registration"
+        );
+        assert_eq!(
+            model.snapshot.wallet.as_ref().unwrap().masternodes.len(),
+            nodes_before
+        );
+        assert!(
+            model
+                .snapshot
+                .wallet
+                .as_ref()
+                .unwrap()
+                .pending_registrations
+                .is_empty()
+        );
+        let changed = model.handle(
+            Command::CancelRegistrationPreview {
+                ticket: preview.ticket,
+            },
+            &tx,
+        );
+        assert!(!changed, "cancelling changes nothing in the demo");
+
+        // With the feature off (mainnet) every registration command says the same refusal.
+        model.snapshot.network = Network::Mainnet;
+        model.handle(
+            Command::ListRegistrationCollateral {
+                ask: 10,
+                kind: MasternodeKind::Regular,
+            },
+            &tx,
+        );
+        let refusal = rx
+            .try_iter()
+            .find_map(registration_not_available)
+            .expect("list refused");
+        for command in [
+            Command::PrepareRegistration {
+                ask: 11,
+                kind: MasternodeKind::Regular,
+            },
+            Command::PreviewRegistration {
+                ask: 12,
+                terms: terms.clone(),
+            },
+            Command::TransferRegistrationCollateral {
+                ask: 13,
+                password: Password::new("demo".into()),
+            },
+            Command::CheckRegistrationTransfer {
+                ask: 14,
+                txid: "aa".repeat(32),
+            },
+            Command::SubmitRegistration {
+                ask: 15,
+                ticket: preview.ticket,
+                password: Password::new("demo".into()),
+            },
+            Command::ResendRegistration {
+                ask: 16,
+                id: "aa".repeat(32),
+                password: Password::new("demo".into()),
+            },
+            Command::CheckRegistrationStatus {
+                ask: 17,
+                id: "aa".repeat(32),
+            },
+            Command::RevealRegistrationSecret {
+                ask: 18,
+                password: Password::new("demo".into()),
+            },
+        ] {
+            model.handle(command, &tx);
+            let text = rx
+                .try_iter()
+                .find_map(registration_not_available)
+                .expect("refused on mainnet");
+            assert_eq!(text, refusal);
+        }
     }
 }

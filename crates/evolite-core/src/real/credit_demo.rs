@@ -137,6 +137,15 @@ fn offline_command(command: &Command) -> bool {
             | Command::SaveAddress { .. }
             | Command::ForgetAddress { .. }
             | Command::ListRegistrationCollateral { .. }
+            | Command::PrepareRegistration { .. }
+            | Command::PreviewRegistration { .. }
+            | Command::CancelRegistrationPreview { .. }
+            | Command::TransferRegistrationCollateral { .. }
+            | Command::CheckRegistrationTransfer { .. }
+            | Command::SubmitRegistration { .. }
+            | Command::ResendRegistration { .. }
+            | Command::CheckRegistrationStatus { .. }
+            | Command::RevealRegistrationSecret { .. }
             | Command::ListCoins { .. }
             | Command::PreviewPayment { .. }
             | Command::SetNote { .. }
