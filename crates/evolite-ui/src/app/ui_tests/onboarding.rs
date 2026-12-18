@@ -161,20 +161,31 @@ fn the_first_run_asks_the_mode_once() {
 /// «24 слова», never «12 words». Mutant: the raw key as the name → red.
 #[test]
 fn the_phrase_length_is_named_in_the_interface_language() {
-    for preset in ["create", "restore"] {
-        let (_turn, mut kit) = demo_app(preset, "ru");
-        kit.run_steps(3);
-        let names: Vec<String> = kit
-            .query_all_by_role(Role::RadioButton)
-            .filter_map(|n| n.accesskit_node().label())
-            .collect();
-        assert!(
-            names.iter().any(|n| n == "12 слов") && names.iter().any(|n| n == "24 слова"),
-            "{preset}: {names:?}"
-        );
-        assert!(
-            !names.iter().any(|n| n.contains("words")),
-            "{preset}: {names:?}"
-        );
+    for lang in crate::i18n::Lang::ALL {
+        let code = lang.code();
+        let expected = [
+            crate::i18n::t_in(lang, "12 words").into_owned(),
+            crate::i18n::t_in(lang, "24 words").into_owned(),
+        ];
+        for preset in ["create", "restore"] {
+            let (_turn, mut kit) = demo_app(preset, code);
+            kit.run_steps(3);
+            let names: Vec<String> = kit
+                .query_all_by_role(Role::RadioButton)
+                .filter_map(|n| n.accesskit_node().label())
+                .collect();
+            for want in &expected {
+                assert!(
+                    names.iter().any(|n| n == want),
+                    "{code} {preset}: {names:?}, want {expected:?}"
+                );
+            }
+            if code != "en" {
+                assert!(
+                    !names.iter().any(|n| n == "12 words" || n == "24 words"),
+                    "{code} {preset}: raw English names in {names:?}"
+                );
+            }
+        }
     }
 }
