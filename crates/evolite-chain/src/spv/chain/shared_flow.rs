@@ -263,6 +263,10 @@ fn summarize(
     })
 }
 
+fn session_owner(session: &Session) -> String {
+    format!("{}:{}", session.session_id, session.consent_hash)
+}
+
 fn stale(approved: &SharedProposalReview, received: &ReceivedSession) -> Result<(), String> {
     let session = &received.session;
     if approved.session_id != session.session_id
@@ -368,21 +372,53 @@ impl Chain {
             );
         }
         let mut coins = BTreeSet::new();
+        let mut brought = 0u64;
         for input in &contribution.inputs {
             let outpoint = parse_outpoint(&format!("{}:{}", input.txid, input.vout))
                 .ok_or("Contribution has a malformed input")?;
-            if crate::shared_inputs::own_coin_value(&info.core_wallet, &outpoint).is_none() {
-                return Err("A contribution coin is not available in this wallet".into());
-            }
+            let value = crate::shared_inputs::own_coin_value(&info.core_wallet, &outpoint)
+                .ok_or("A contribution coin is not available in this wallet")?;
+            brought = brought
+                .checked_add(value)
+                .ok_or("Contribution total is out of range")?;
             if !coins.insert(outpoint) {
                 return Err("Contribution spends the same coin twice".into());
             }
+        }
+        let change_amount = match &contribution.change {
+            Some(change) => {
+                u64::try_from(change.amount).map_err(|_| "Invalid change amount".to_string())?
+            }
+            None => 0,
+        };
+        let kept = u64::try_from(share.amount)
+            .map_err(|_| "Invalid share amount".to_string())?
+            .checked_add(change_amount)
+            .ok_or("Our share and change are out of range")?;
+        let fee = brought
+            .checked_sub(kept)
+            .ok_or("Our coins do not cover this share")?;
+        let expected_value = i64::try_from(brought).ok();
+        let expected_fee = i64::try_from(fee).ok();
+        if approved.own_inputs_value != expected_value || approved.own_fee != expected_fee {
+            return Err("The shared proposal's fee has changed. Open the copy again.".into());
+        }
+        if fee > MAX_SHARED_FUNDING_FEE {
+            return Err(format!(
+                "The offer is not as agreed: {:?}",
+                crate::shared_inputs::OfferRefused::FeeAbove {
+                    fee,
+                    max: MAX_SHARED_FUNDING_FEE,
+                }
+            ));
         }
         let owner = p2pkh_hash(&share.owner_address, received.session.network)
             .ok_or("Share owner address is not P2PKH")?;
         let owner_path = owner_path(held, &info.core_wallet, owner)
             .ok_or("This wallet does not own the share owner key")?;
+        let reservation = session_owner(&received.session);
         drop(manager);
+        self.check_shared_owner(&reservation, &coins)?;
         let sig =
             crate::shared_consent::sign_consent(keys, &owner_path, &tx, &payload, share_index)?;
         let sig_b64 = key_wallet::dashcore::sign_message::to_base64(sig);
@@ -392,7 +428,7 @@ impl Chain {
             .add_signature(share_index, &sig_b64)
             .map_err(|e| e.to_string())?;
         session.verify_signatures().map_err(|e| e.to_string())?;
-        self.reserve_shared(&coins)?;
+        self.reserve_shared(&reservation, &coins)?;
         Ok(SharedProposalFile(session.to_text()))
     }
 
@@ -525,7 +561,9 @@ impl Chain {
         let checked = crate::shared_inputs::check_offer(&tx, &info.core_wallet, &agreed)
             .map_err(|e| format!("The offer is not as agreed: {e:?}"))?;
         let coins: BTreeSet<OutPoint> = agreed.coins.iter().copied().collect();
+        let reservation = session_owner(&received.session);
         drop(manager);
+        self.check_shared_owner(&reservation, &coins)?;
         let signed = crate::shared_inputs::sign_own_inputs(checked, keys)
             .await
             .map_err(|e| e.to_string())?;
@@ -533,7 +571,7 @@ impl Chain {
         let mut session = received.session;
         session.replace_protx(&hex).map_err(|e| e.to_string())?;
         session.verify_signatures().map_err(|e| e.to_string())?;
-        self.reserve_shared(&coins)?;
+        self.reserve_shared(&reservation, &coins)?;
         Ok(SharedProposalFile(session.to_text()))
     }
 
@@ -1399,6 +1437,108 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn consent_refuses_high_fee_without_signing_or_reserving() {
+        let fixture = build_fixture("flow-consent-high-fee", Case::HighFee).await;
+        let path = fixture.session_path(&fixture.frozen);
+        let before = std::fs::read(&fixture.path).unwrap();
+        let review = fixture
+            .chain
+            .open_shared_proposal(&fixture.wallet, &path)
+            .await
+            .unwrap();
+        assert_eq!(review.own_fee, Some(2_000_000));
+        let refusal = fixture
+            .chain
+            .sign_shared_consent(&fixture.wallet, &fixture.keys, &path, &review)
+            .await
+            .unwrap_err();
+        assert!(refusal.contains("FeeAbove"), "{refusal}");
+        assert_eq!(std::fs::read(&fixture.path).unwrap(), before);
+        assert_eq!(fixture.chain.shared_reserved(), Some(BTreeSet::new()));
+        fixture.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_foreign_proposal_with_the_same_coins_is_refused_before_signing() {
+        let fixture = build_fixture("flow-foreign", Case::Base).await;
+        let path = fixture.session_path(&fixture.frozen);
+        let review = fixture
+            .chain
+            .open_shared_proposal(&fixture.wallet, &path)
+            .await
+            .unwrap();
+        fixture
+            .chain
+            .sign_shared_consent(&fixture.wallet, &fixture.keys, &path, &review)
+            .await
+            .unwrap();
+        let reserved: BTreeSet<OutPoint> = fixture.coins.iter().copied().collect();
+        assert_eq!(fixture.chain.shared_reserved(), Some(reserved.clone()));
+
+        // The same session may continue to funding with its own reserved coins.
+        let combined_path = fixture.session_path(&fixture.combined);
+        let combined_review = fixture
+            .chain
+            .open_shared_proposal(&fixture.wallet, &combined_path)
+            .await
+            .unwrap();
+        fixture
+            .chain
+            .sign_shared_funding(
+                &fixture.wallet,
+                &fixture.keys,
+                &combined_path,
+                &combined_review,
+            )
+            .await
+            .unwrap();
+        assert_eq!(fixture.chain.shared_reserved(), Some(reserved.clone()));
+
+        // Another proposal cannot claim or sign the same coins, in either stage.
+        let mut other = fixture.frozen.clone();
+        other.session_id = "cd".repeat(32);
+        let other_path = fixture.dir.join("other-session.json");
+        std::fs::write(&other_path, other.to_text()).unwrap();
+        let other_path = other_path.to_string_lossy().into_owned();
+        let other_review = fixture
+            .chain
+            .open_shared_proposal(&fixture.wallet, &other_path)
+            .await
+            .unwrap();
+        let refusal = fixture
+            .chain
+            .sign_shared_consent(&fixture.wallet, &fixture.keys, &other_path, &other_review)
+            .await
+            .unwrap_err();
+        assert!(refusal.contains("another shared proposal"), "{refusal}");
+        assert_eq!(fixture.chain.shared_reserved(), Some(reserved.clone()));
+
+        let mut other_combined = fixture.combined.clone();
+        other_combined.session_id = other.session_id;
+        let other_combined_path = fixture.dir.join("other-combined.json");
+        std::fs::write(&other_combined_path, other_combined.to_text()).unwrap();
+        let other_combined_path = other_combined_path.to_string_lossy().into_owned();
+        let other_combined_review = fixture
+            .chain
+            .open_shared_proposal(&fixture.wallet, &other_combined_path)
+            .await
+            .unwrap();
+        let refusal = fixture
+            .chain
+            .sign_shared_funding(
+                &fixture.wallet,
+                &fixture.keys,
+                &other_combined_path,
+                &other_combined_review,
+            )
+            .await
+            .unwrap_err();
+        assert!(refusal.contains("another shared proposal"), "{refusal}");
+        assert_eq!(fixture.chain.shared_reserved(), Some(reserved));
+        fixture.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn funding_signs_only_own_inputs_and_refuses_wrong_fee_or_address() {
         let fixture = build_fixture("flow-funding", Case::Base).await;
         let path = fixture.session_path(&fixture.combined);
@@ -1494,7 +1634,10 @@ mod tests {
     async fn decline_shared_reserved_refuses_foreign_sets_and_returns_exact_inputs() {
         let fixture = build_fixture("flow-decline", Case::Base).await;
         let reserved: BTreeSet<OutPoint> = fixture.coins.iter().copied().collect();
-        fixture.chain.reserve_shared(&reserved).unwrap();
+        fixture
+            .chain
+            .reserve_shared("proposal-a", &reserved)
+            .unwrap();
         let foreign = BTreeSet::from([
             fixture.coins[0],
             OutPoint::new(Txid::from_byte_array([0xEE; 32]), 0),

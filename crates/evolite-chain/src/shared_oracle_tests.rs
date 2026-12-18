@@ -61,6 +61,138 @@ fn shared_hashes_match_dashd_rpc() {
     }
 }
 
+#[derive(Deserialize)]
+struct UpdateDoc {
+    #[allow(dead_code)]
+    source: String,
+    cases: Vec<UpdateCase>,
+}
+
+#[derive(Deserialize)]
+struct UpdateCase {
+    name: String,
+    share_index: u16,
+    pro_tx_hash: String,
+    voting_key: String,
+    shares: Vec<UpdateShare>,
+    tx: String,
+    digest: String,
+    inputs_hash: String,
+    reward_script: String,
+    mutations: Vec<UpdateMutation>,
+}
+
+#[derive(Deserialize)]
+struct UpdateShare {
+    amount: i64,
+    refund_script: String,
+    reward_script: String,
+    owner_key: String,
+}
+
+#[derive(Deserialize)]
+struct UpdateMutation {
+    name: String,
+    tx: String,
+    refusal: String,
+}
+
+#[test]
+fn shared_reward_updates_match_dashd_rpc() {
+    use crate::shared_update::{SharedNode, check_update_share};
+    use key_wallet::dashcore::blockdata::transaction::special_transaction::{
+        SpecialTransactionBasePayloadEncodable, provider_registration::CollateralShare,
+    };
+    use key_wallet::dashcore::{ScriptBuf, Txid};
+    use std::str::FromStr;
+
+    let doc: UpdateDoc = serde_json::from_str(include_str!("testdata/shared_update.json")).unwrap();
+    assert_eq!(doc.cases.len(), 2);
+    for case in doc.cases {
+        let shares: Vec<_> = case
+            .shares
+            .iter()
+            .map(|share| CollateralShare {
+                amount: share.amount,
+                script_refund: ScriptBuf::from_bytes(bytes(&share.refund_script)),
+                script_reward: ScriptBuf::from_bytes(bytes(&share.reward_script)),
+                owner_key_hash: PubkeyHash::from_byte_array(
+                    bytes(&share.owner_key).try_into().unwrap(),
+                ),
+            })
+            .collect();
+        let node = SharedNode {
+            pro_tx_hash: Txid::from_str(&case.pro_tx_hash).unwrap(),
+            voting_key_hash: PubkeyHash::from_byte_array(
+                bytes(&case.voting_key).try_into().unwrap(),
+            ),
+            shares: &shares,
+        };
+        let wire = bytes(&case.tx);
+        let tx: Transaction = deserialize(&wire).unwrap_or_else(|e| panic!("{}: {e}", case.name));
+        assert_eq!(serialize(&tx), wire, "wire: {}", case.name);
+        let Some(TransactionPayload::ProviderUpdateSharePayloadType(payload)) =
+            tx.special_transaction_payload.as_ref()
+        else {
+            panic!("{}: a ProUpShareTx", case.name);
+        };
+        assert_eq!(
+            payload.version,
+            key_wallet::dashcore::blockdata::transaction::special_transaction::provider_update_share::ProviderUpdateSharePayload::CURRENT_VERSION
+        );
+        assert_eq!(payload.pro_tx_hash, node.pro_tx_hash, "{}", case.name);
+        assert_eq!(payload.share_index, case.share_index, "{}", case.name);
+        assert_eq!(
+            payload.script_reward,
+            ScriptBuf::from_bytes(bytes(&case.reward_script)),
+            "{}",
+            case.name
+        );
+        assert_eq!(
+            payload.base_payload_hash().to_string(),
+            case.digest,
+            "base payload hash: {}",
+            case.name
+        );
+        assert_eq!(
+            payload.inputs_hash,
+            tx.hash_inputs(),
+            "inputs hash field: {}",
+            case.name
+        );
+        assert_eq!(
+            payload.inputs_hash.to_string(),
+            case.inputs_hash,
+            "inputs hash: {}",
+            case.name
+        );
+        assert_eq!(
+            check_update_share(&tx, payload, &node, true),
+            None,
+            "valid: {}",
+            case.name
+        );
+        for mutation in &case.mutations {
+            let wire = bytes(&mutation.tx);
+            let mutated: Transaction = deserialize(&wire)
+                .unwrap_or_else(|e| panic!("{} {}: {e}", case.name, mutation.name));
+            assert_eq!(serialize(&mutated), wire, "wire: {}", mutation.name);
+            let Some(TransactionPayload::ProviderUpdateSharePayloadType(payload)) =
+                mutated.special_transaction_payload.as_ref()
+            else {
+                panic!("{} {}: a ProUpShareTx", case.name, mutation.name);
+            };
+            assert_eq!(
+                check_update_share(&mutated, payload, &node, true),
+                Some(mutation.refusal.as_str()),
+                "{} {}",
+                case.name,
+                mutation.name
+            );
+        }
+    }
+}
+
 #[test]
 fn shared_refund_outputs_match_dashd_admission() {
     use crate::shared_dissolve::{RegisteredShares, check_refund_outputs};

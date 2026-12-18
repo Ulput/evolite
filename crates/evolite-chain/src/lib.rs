@@ -30,8 +30,6 @@ pub mod shared_consent;
 pub mod shared_dissolve;
 mod shared_exit;
 pub mod shared_inputs;
-#[cfg(test)]
-mod shared_oracle_tests;
 pub mod shared_session;
 pub mod shared_terms;
 pub mod shared_update;
@@ -84,6 +82,9 @@ pub fn keys_of(phrase: &str) -> Result<key_wallet::Wallet, CoreError> {
 
 #[cfg(test)]
 mod seed_tests;
+
+#[cfg(test)]
+mod shared_oracle_tests;
 
 #[cfg(test)]
 use evolite_common::hex;

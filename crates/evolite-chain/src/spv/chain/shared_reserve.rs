@@ -3,6 +3,7 @@
 
 use super::*;
 use key_wallet::dashcore::OutPoint;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The file, beside `held-since.json`.
@@ -15,7 +16,24 @@ fn now_secs() -> u64 {
         .unwrap_or_default() // default-ok: a clock before 1970 only stamps the reservation 0
 }
 
-type Reservations = BTreeMap<OutPoint, u64>;
+/// One reserved coin and the shared proposal it belongs to. A legacy entry has no session
+/// and therefore cannot be claimed by a new proposal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Hold {
+    since: u64,
+    session: String,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Stored {
+    Legacy(u64),
+    Held(Hold),
+}
+
+type Reservations = BTreeMap<OutPoint, Hold>;
+
+const FOREIGN_RESERVATION: &str = "A contribution coin is reserved for another shared proposal. Decline the reserved coins first.";
 
 pub(super) struct Reserve {
     path: PathBuf,
@@ -41,7 +59,20 @@ fn read(path: &std::path::Path) -> Result<Reservations, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
         Err(_) => return Err(bad()),
     };
-    serde_json::from_slice::<BTreeMap<OutPoint, u64>>(&bytes).map_err(|_| bad())
+    let stored: BTreeMap<OutPoint, Stored> = serde_json::from_slice(&bytes).map_err(|_| bad())?;
+    Ok(stored
+        .into_iter()
+        .map(|(outpoint, entry)| {
+            let hold = match entry {
+                Stored::Legacy(since) => Hold {
+                    since,
+                    session: String::new(),
+                },
+                Stored::Held(hold) => hold,
+            };
+            (outpoint, hold)
+        })
+        .collect())
 }
 
 impl Reserve {
@@ -78,13 +109,16 @@ impl Reserve {
         }
     }
 
-    fn change(&self, apply: impl FnOnce(&mut Reservations)) -> Result<(), String> {
+    fn change(
+        &self,
+        apply: impl FnOnce(&mut Reservations) -> Result<(), String>,
+    ) -> Result<(), String> {
         let mut lock = self.coins.lock().unwrap_or_else(|e| e.into_inner());
         let current = lock
             .as_mut()
             .ok_or("Shared registration reservations unavailable")?;
         let mut next = current.clone();
-        apply(&mut next);
+        apply(&mut next)?;
         if *current != next {
             save(&self.path, &next)?;
             *current = next;
@@ -93,10 +127,10 @@ impl Reserve {
     }
 }
 
-fn save(path: &std::path::Path, reserved: &BTreeMap<OutPoint, u64>) -> Result<(), String> {
-    let text: BTreeMap<String, u64> = reserved
+fn save(path: &std::path::Path, reserved: &BTreeMap<OutPoint, Hold>) -> Result<(), String> {
+    let text: BTreeMap<String, Hold> = reserved
         .iter()
-        .map(|(outpoint, since)| (outpoint.to_string(), *since))
+        .map(|(outpoint, hold)| (outpoint.to_string(), hold.clone()))
         .collect();
     evolite_local::json_file::save(path, &text)
 }
@@ -151,14 +185,56 @@ impl Chain {
             .clone()
     }
 
-    pub fn reserve_shared(&self, coins: &BTreeSet<OutPoint>) -> Result<(), String> {
+    /// Check that no coin is already held by another proposal's session before signing.
+    pub(super) fn check_shared_owner(
+        &self,
+        session: &str,
+        coins: &BTreeSet<OutPoint>,
+    ) -> Result<(), String> {
+        if session.is_empty() {
+            return Err("Shared proposal session is missing".into());
+        }
+        let Some(file) = self.reserve_file() else {
+            return Ok(());
+        };
+        let lock = file.coins.lock().unwrap_or_else(|e| e.into_inner());
+        let reserved = lock
+            .as_ref()
+            .ok_or("Shared registration reservations unavailable")?;
+        if coins.iter().any(|coin| {
+            reserved
+                .get(coin)
+                .is_some_and(|hold| hold.session != session)
+        }) {
+            return Err(FOREIGN_RESERVATION.into());
+        }
+        Ok(())
+    }
+
+    /// Reserve `coins` for the proposal identified by `session`. Coins already held by another
+    /// proposal are refused without reserving any of the new set.
+    pub fn reserve_shared(&self, session: &str, coins: &BTreeSet<OutPoint>) -> Result<(), String> {
+        if session.is_empty() {
+            return Err("Shared proposal session is missing".into());
+        }
         self.reserve_file()
             .ok_or("No wallet store open")?
             .change(|reserved| {
+                if coins.iter().any(|coin| {
+                    reserved
+                        .get(coin)
+                        .is_some_and(|hold| hold.session != session)
+                }) {
+                    return Err(FOREIGN_RESERVATION.into());
+                }
                 let now = now_secs();
                 for coin in coins {
-                    reserved.entry(*coin).or_insert(now);
+                    reserved.entry(*coin).or_insert_with(|| Hold {
+                        since: now,
+                        session: session.to_owned(),
+                    });
                 }
+                Ok(())
             })
     }
 
@@ -187,13 +263,14 @@ impl Chain {
         };
         file.change(|reserved| {
             if reserved.is_empty() {
-                return;
+                return Ok(());
             }
             for record in records.iter().filter(|r| r.context.is_chain_locked()) {
                 for input in &record.transaction.input {
                     reserved.remove(&input.previous_output);
                 }
             }
+            Ok(())
         })
     }
 
@@ -344,7 +421,7 @@ mod tests {
     fn a_coin_reserved_for_a_shared_masternode_is_held_across_a_restart() {
         let (chain, dir) = chain_in("hold");
         let coins = BTreeSet::from([coin(1), coin(2)]);
-        chain.reserve_shared(&coins).unwrap();
+        chain.reserve_shared("proposal-a", &coins).unwrap();
         let held = |c: &Chain, o: &OutPoint| c.collateral().holds(o, 1);
         assert!(held(&chain, &coin(1)) && held(&chain, &coin(2)));
         assert!(!held(&chain, &coin(3)));
@@ -408,19 +485,73 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// A coin held by one shared proposal cannot be claimed by another; a legacy reservation
+    /// without a session is treated as another proposal's hold.
+    #[test]
+    fn a_coin_reserved_for_one_proposal_is_refused_to_another() {
+        let (chain, dir) = chain_in("foreign");
+        let coins = BTreeSet::from([coin(1), coin(2)]);
+        chain.reserve_shared("proposal-a", &coins).unwrap();
+        chain
+            .reserve_shared("proposal-a", &BTreeSet::from([coin(2)]))
+            .unwrap();
+        let err = chain
+            .reserve_shared("proposal-b", &BTreeSet::from([coin(2), coin(3)]))
+            .unwrap_err();
+        assert!(err.contains("another shared proposal"), "{err}");
+        assert_eq!(chain.shared_reserved(), Some(coins.clone()));
+        assert!(chain.check_shared_owner("proposal-a", &coins).is_ok());
+        assert!(
+            chain
+                .check_shared_owner("proposal-b", &BTreeSet::from([coin(1)]))
+                .is_err()
+        );
+        assert!(
+            chain
+                .check_shared_owner("proposal-b", &BTreeSet::from([coin(3)]))
+                .is_ok()
+        );
+
+        let primary = dir.join(FILE);
+        let legacy = format!(r#"{{"{}":123}}"#, coin(4));
+        std::fs::write(&primary, legacy).unwrap();
+        let reopened = Chain::default();
+        reopened
+            .load_shared_reserve(&dir.join("held-since.json"))
+            .unwrap();
+        assert_eq!(reopened.shared_reserved(), Some(BTreeSet::from([coin(4)])));
+        assert!(
+            reopened
+                .reserve_shared("proposal-a", &BTreeSet::from([coin(4)]))
+                .is_err()
+        );
+        assert!(
+            reopened
+                .check_shared_owner("proposal-a", &BTreeSet::from([coin(4)]))
+                .is_err()
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// A reservation that cannot be saved is refused and holds nothing: lost at a restart, it
-    /// would let the coins go. Mutant: memory changed before the save — red.
+    /// would let the coins go. Mutant: memory changed before the save - red.
     #[test]
     fn a_reservation_not_saved_is_refused() {
         let chain = Chain::default();
         assert!(
-            chain.reserve_shared(&BTreeSet::from([coin(1)])).is_err(),
+            chain
+                .reserve_shared("proposal-a", &BTreeSet::from([coin(1)]))
+                .is_err(),
             "no store"
         );
         let (chain, dir) = chain_in("refused");
         // The file's place taken by a folder: the save fails.
         std::fs::create_dir_all(dir.join(FILE)).unwrap();
-        assert!(chain.reserve_shared(&BTreeSet::from([coin(1)])).is_err());
+        assert!(
+            chain
+                .reserve_shared("proposal-a", &BTreeSet::from([coin(1)]))
+                .is_err()
+        );
         assert_eq!(chain.shared_reserved(), Some(BTreeSet::new()));
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -491,7 +622,11 @@ mod tests {
             std::fs::write(&primary, bad).unwrap();
             let reopened = Chain::default();
             assert!(reopened.load_shared_reserve(&held).is_err());
-            assert!(reopened.reserve_shared(&BTreeSet::from([coin(1)])).is_err());
+            assert!(
+                reopened
+                    .reserve_shared("proposal-a", &BTreeSet::from([coin(1)]))
+                    .is_err()
+            );
             for view in [&chain, &reopened] {
                 assert!(
                     view.collateral()

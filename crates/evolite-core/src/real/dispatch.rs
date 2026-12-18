@@ -1325,7 +1325,18 @@ impl Real {
                 ops::tokens::make_due(&self.tokens.facts_handle(), &self.tokens.reading_handle());
                 return (None, true);
             }
-            _ => unreachable!("shared commands are answered before this match"),
+            // Every command above is handled without reaching these arms; they stay named so
+            // the match is exhaustive and a new command cannot fall through at runtime.
+            Command::ReviewSharedExit { .. }
+            | Command::PrepareSharedExit { .. }
+            | Command::OpenSharedProposal { .. }
+            | Command::SignSharedConsent { .. }
+            | Command::SignSharedFunding { .. }
+            | Command::PrepareSharedStandby { .. }
+            | Command::PrepareSharedReward { .. }
+            | Command::DeclineSharedCoins { .. } => {
+                unreachable!("shared commands are answered before this match")
+            }
         };
         (Some(event), true)
     }
