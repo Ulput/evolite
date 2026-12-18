@@ -7,4 +7,8 @@ linker = "rust-lld.exe"
 # the shared dependencies and rebuilds most of the Platform stack, and back again. A single
 # test is picked by name: `cargo t live_restart -- --ignored --nocapture`.
 [alias]
-t = "test --workspace"
+t = "test --workspace --offline --locked"
+
+# One configuration per target. The UI-only build
+# (`-p evolite-ui --no-default-features --features dev-tools`) is a separate configuration:
+# run it only with a dedicated `--target-dir target-<role>-ui`.
