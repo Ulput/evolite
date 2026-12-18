@@ -77,6 +77,44 @@ fn a_claim_says_what_it_pays_and_the_demo_does_not_pretend() {
     });
 }
 
+/// AC-A7: «Hide amounts» masks what a claim pays and its fee in K1 while the distribution's
+/// words and status stay; «Show amounts» brings the exact numbers back.
+#[test]
+fn hidden_amounts_hide_the_claim_dialog_payout_and_fee() {
+    let (_turn, mut kit) = demo_app("tokens", "en");
+    kit.run_steps(3);
+    kit.state_mut().settings.flip_hide_amounts();
+    kit.run_steps(3);
+    button(&kit, "Claim").click();
+    wait_for(&mut kit, "K1", |kit| {
+        has_text(kit, "Claim the distribution · Evo Coffee")
+    });
+    assert!(has_words(&kit, "Distribution: perpetual · every 24 hours"));
+    assert!(
+        has_words(&kit, "Accrued: at least ••••"),
+        "{:?}",
+        painted_texts(&kit)
+    );
+    assert!(!has_words(&kit, "24.00"), "the payout hidden");
+    assert!(
+        has_words(&kit, "Fee, in credits of @satoshi: •••• DASH"),
+        "{:?}",
+        painted_texts(&kit)
+    );
+    assert!(!has_words(&kit, "≈ 0."), "the fee hidden");
+    kit.state_mut().settings.flip_hide_amounts();
+    wait_for(&mut kit, "the payout back", |kit| {
+        has_words(kit, "Accrued: at least 24.00")
+    });
+    assert!(
+        has_words(&kit, "Fee, in credits of @satoshi: ≈ "),
+        "{:?}",
+        painted_texts(&kit)
+    );
+    drop(kit);
+    drop(_turn);
+}
+
 /// K1u: a claim whose amount cannot be counted before says so.
 #[test]
 fn a_claim_that_cannot_be_counted_says_so() {

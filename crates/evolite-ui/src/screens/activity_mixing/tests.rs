@@ -218,6 +218,39 @@ fn the_day_says_its_fees_rounds_and_coins_prepared() {
     assert!(summary(&[]).is_none());
 }
 
+/// AC-A7: «Hide amounts» masks the day's fees and what went into mixing, and «no fees» turns
+/// into dots too instead of telling that nothing left.
+#[test]
+fn hidden_amounts_mask_the_days_fees_and_into_mixing() {
+    crate::i18n::set(crate::i18n::Lang::En);
+    crate::format::set_display(crate::format::Display::default());
+    let mut prep = line(1, ActivityKind::IntoMixing, DAY, -374, Proof::ChainLock);
+    prep.detail = Some(Box::new(Detail {
+        own_to: vec![("a".into(), 10_000_100), ("b".into(), 10_000_100)],
+        ..Detail::default()
+    }));
+    let round = line(
+        2,
+        ActivityKind::Mixing { fee: 10_000 },
+        DAY + 1,
+        -10_000,
+        Proof::ChainLock,
+    );
+    let s = summary(&[&round, &prep]).expect("a day");
+    let shown = amount(&s);
+    assert!(
+        shown.starts_with('−') && shown.ends_with(" DASH"),
+        "{shown}"
+    );
+    let mut d = crate::format::Display::default();
+    d.hide = true;
+    crate::format::set_display(d);
+    assert_eq!(amount(&s), "•••• DASH");
+    let no_fee = summary(&[&line(3, ROUND, DAY + 2, 0, Proof::ChainLock)]).expect("a day");
+    assert_eq!(amount(&no_fee), "••••");
+    crate::format::set_display(crate::format::Display::default());
+}
+
 /// The designer (2026-11-26): a round that took nothing says «no fee», not «0.0000 DASH»; one
 /// that took a collateral and the preparation say what they took.
 #[test]

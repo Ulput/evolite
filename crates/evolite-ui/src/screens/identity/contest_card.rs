@@ -230,7 +230,7 @@ fn card_body(
         tr!("Fund"),
         &format!(
             tr!("{fund} · paid, not returned"),
-            fund = dash(contest.fund)
+            fund = crate::text::hidden_or(dash(contest.fund))
         ),
         value.clone(),
     );

@@ -395,6 +395,120 @@ fn a_top_up_says_how_much_was_added() {
     assert!(!any_starts(&kit, "Credits: 0.4999"), "the credits hidden");
 }
 
+/// AC-A7: «Hide amounts» masks the fees, the parts of the sum, the related sums and the
+/// mixing day's own rows on every operation card; «Show amounts» brings the numbers back.
+#[test]
+fn hidden_amounts_hide_the_cards_fees_and_sums() {
+    let cards: &[(&str, &[&str])] = &[
+        ("activity-card", &["Fee: •••• DASH"]),
+        ("activity-card-stuck", &["Fee: •••• DASH"]),
+        ("activity-card-tax-transfer", &["Fee: •••• DASH"]),
+        ("activity-card-long-title", &["Fee: •••• DASH"]),
+        (
+            "activity-mixing-card",
+            &[
+                "A mixing round: •••• DASH went to the fee",
+                "Fee: •••• DASH",
+            ],
+        ),
+        (
+            "activity-card-shield",
+            &["Into the pool: •••• DASH", "Fee: •••• DASH"],
+        ),
+        (
+            "activity-card-withdrawal-paid",
+            &["Withdrawn: •••• DASH", "Fee: •••• DASH", "Received"],
+        ),
+        (
+            "activity-card-withdrawal-waiting",
+            &["Withdrawn: •••• DASH", "Fee: •••• DASH"],
+        ),
+        ("activity-card-top-up", &["Credits: •••• DASH were added"]),
+        ("activity-card-lock-not-added", &["Fee: •••• DASH"]),
+        ("activity-card-lock-used", &["Fee: •••• DASH"]),
+        (
+            "activity-card-lock-partly",
+            &["Fee: •••• DASH", "Credits: partly used, •••• DASH left"],
+        ),
+        ("activity-card-old", &["Fee: •••• DASH"]),
+        ("activity-card-note", &["Fee: •••• DASH"]),
+        ("activity-card-note-edit", &["Fee: •••• DASH"]),
+        ("activity-card-note-error", &["Fee: •••• DASH"]),
+        ("activity-card-tax-explainer", &["Fee: •••• DASH"]),
+        ("activity-card-tax-error", &["Fee: •••• DASH"]),
+        ("activity-card-fiat-old", &["Fee: •••• DASH"]),
+        (
+            "activity-mixing-day",
+            &["Into mixing: •••• DASH", "Fees: •••• DASH"],
+        ),
+    ];
+    let leaked = |kit: &Kit| -> Vec<String> {
+        painted_texts(kit)
+            .into_iter()
+            .filter(|t| {
+                let words: Vec<&str> = t.split_whitespace().collect();
+                words.windows(2).any(|w| {
+                    w[1].trim_matches(|c: char| !c.is_ascii_alphabetic()) == "DASH"
+                        && w[0].chars().any(|c| c.is_ascii_digit())
+                })
+            })
+            .collect()
+    };
+    for (preset, masked) in cards {
+        let (turn, mut kit) = demo_app(preset, "en");
+        kit.state_mut().settings.flip_hide_amounts();
+        kit.run_steps(3);
+        wait_for(&mut kit, preset, |k| {
+            painted_texts(k).iter().any(|t| t.contains("••••"))
+        });
+        for text in *masked {
+            assert!(
+                has_words(&kit, text),
+                "{preset}: «{text}» in {:?}",
+                painted_texts(&kit)
+            );
+        }
+        assert!(
+            leaked(&kit).is_empty(),
+            "{preset}: sums shown while hidden: {:?}",
+            leaked(&kit)
+        );
+        drop(kit);
+        drop(turn);
+    }
+    for (preset, lang) in [
+        ("activity-card-shield", "ru"),
+        ("activity-card-withdrawal-paid", "ar"),
+        ("activity-card-withdrawal-waiting", "ru"),
+        ("activity-card-lock-partly", "ru"),
+        ("activity-mixing-day", "ru"),
+    ] {
+        let (turn, mut kit) = demo_app(preset, lang);
+        kit.state_mut().settings.flip_hide_amounts();
+        kit.run_steps(3);
+        wait_for(&mut kit, preset, |k| {
+            painted_texts(k).iter().any(|t| t.contains("••••"))
+        });
+        assert!(
+            leaked(&kit).is_empty(),
+            "{preset}/{lang}: sums shown while hidden: {:?}",
+            leaked(&kit)
+        );
+        drop(kit);
+        drop(turn);
+    }
+    let (turn, mut kit) = demo_app("activity-card-top-up", "en");
+    kit.state_mut().settings.flip_hide_amounts();
+    kit.run_steps(3);
+    assert!(has_words(&kit, "Credits: •••• DASH were added"));
+    kit.state_mut().settings.flip_hide_amounts();
+    wait_for(&mut kit, "the credits back", |k| {
+        has_words(k, "DASH were added") && !has_words(k, "Credits: ••••")
+    });
+    drop(kit);
+    drop(turn);
+}
+
 /// Mockup 08, AC-A6: an old entry draws no empty rows and says so once.
 #[test]
 fn an_old_entry_has_no_empty_rows_and_one_line() {

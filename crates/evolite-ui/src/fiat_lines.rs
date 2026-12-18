@@ -277,7 +277,26 @@ mod tests {
         set_display(d);
         let act = paid(-81_221_798, Some(226), Some(then(3_078_000_000)));
         assert_eq!(row(&act).as_deref(), Some("≈ •••• USD"));
-        assert_eq!(card(&act, Local::now()).unwrap().value, "≈ •••• USD");
+        let card = card(&act, Local::now()).unwrap();
+        assert_eq!(card.value, "≈ •••• USD");
+        assert!(
+            card.lines.iter().any(|l| l.contains("Now ≈ •••• USD")),
+            "{:?}",
+            card.lines
+        );
+        assert!(
+            card.lines.iter().any(|l| l.contains("Fee ≈ •••• USD")),
+            "{:?}",
+            card.lines
+        );
+        assert!(
+            !card
+                .lines
+                .iter()
+                .any(|l| l.contains("25.") || l.contains("0.01")),
+            "{:?}",
+            card.lines
+        );
         set_display(Display::default());
     }
 }

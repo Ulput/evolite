@@ -173,7 +173,7 @@ fn costs(ui: &mut Ui, p: &crate::theme::Palette, f: &NameFacts) {
         ui,
         p,
         tr!("Name registration"),
-        &amount_as(f.shown, Precision::About),
+        &crate::text::hidden_or(amount_as(f.shown, Precision::About)),
         value.clone(),
     );
     if f.contested {
@@ -181,7 +181,7 @@ fn costs(ui: &mut Ui, p: &crate::theme::Palette, f: &NameFacts) {
             ui,
             p,
             tr!("Fund for the vote"),
-            &dash(f.fund),
+            &crate::text::hidden_or(dash(f.fund)),
             value.clone(),
         );
     }
@@ -503,14 +503,14 @@ fn review_summary(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, form: &NameForm,
         ui,
         &p,
         tr!("Name write"),
-        &amount_as(write, Precision::About),
+        &crate::text::hidden_or(amount_as(write, Precision::About)),
         value.clone(),
     );
     kv_row(
         ui,
         &p,
         tr!("Fund for the vote"),
-        &dash(r.fund),
+        &crate::text::hidden_or(dash(r.fund)),
         value.clone(),
     );
     if let Some(was) = r.was {
@@ -518,8 +518,8 @@ fn review_summary(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, form: &NameForm,
             crate::components::para(
                 &format!(
                     tr!("The fund rose: it was {was}, now {now}"),
-                    was = dash(was),
-                    now = dash(r.fund)
+                    was = crate::text::hidden_or(dash(was)),
+                    now = crate::text::hidden_or(dash(r.fund))
                 ),
                 SMALL.size,
                 SMALL.weight,
@@ -536,7 +536,7 @@ fn review_summary(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, form: &NameForm,
             ui,
             &p,
             tr!("Link for voters"),
-            &amount_as(link_cost, Precision::About),
+            &crate::text::hidden_or(amount_as(link_cost, Precision::About)),
             value.clone(),
         );
     }
@@ -546,7 +546,7 @@ fn review_summary(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, form: &NameForm,
         ui,
         &p,
         tr!("Total in credits"),
-        &amount_as(total, Precision::About),
+        &crate::text::hidden_or(amount_as(total, Precision::About)),
         style(UI.weight(Weight::SemiBold).mono()),
     );
     // П3 (R-3.1, R-3.4): the one line «Credits @me: now › after», after the total —
@@ -565,7 +565,7 @@ fn review_summary(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, form: &NameForm,
             tr!(
                 "The fund {fund} is not returned — not if the name goes to someone else, nor if the masternodes block it."
             ),
-            fund = dash(r.fund)
+            fund = crate::text::hidden_or(dash(r.fund))
         ),
     );
 }
@@ -627,7 +627,7 @@ fn sent_body(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, me: &str, form: &Name
     // What the claim took, from its line in History (the credits before and after),
     // else the claim's own estimate with «≈»: never a regular name's price with the fund.
     let total = match claim_paid(wallet, &form.asked) {
-        Some(paid) => dash(paid),
+        Some(paid) => crate::text::hidden_or(dash(paid)),
         None => {
             let link = if matches!(link_of(form), Ok(Some(_))) {
                 wallet.fees.document_write
@@ -635,7 +635,10 @@ fn sent_body(ui: &mut Ui, a: &mut Assets, wallet: &Wallet, me: &str, form: &Name
                 0
             };
             // (Review S): N2t's own total, the claims' writes as metered.
-            amount_as(wallet.fees.name_claim_total(r.fund, link), Precision::About)
+            crate::text::hidden_or(amount_as(
+                wallet.fees.name_claim_total(r.fund, link),
+                Precision::About,
+            ))
         }
     };
     ui.add(
@@ -794,7 +797,7 @@ fn credits_state(
             ui.label(text(
                 &format!(
                     tr!("Not enough credits for the name: ≈ {} needed, the identity has {}."),
-                    dash(needed),
+                    crate::text::hidden_or(dash(needed)),
                     crate::format::balance(credits)
                 ),
                 SMALL,

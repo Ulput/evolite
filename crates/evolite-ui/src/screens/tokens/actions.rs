@@ -415,13 +415,13 @@ fn claim_kind(
                 None => tr!("on a schedule").into(),
             };
             let amount = s.due.map(|(_, amount)| amount).unwrap_or(0);
-            (next, Some(state::written(amount, row.info.decimals)))
+            (next, Some(state::held_amount(amount, row.info.decimals)))
         }
         (_, _, Some(perpetual)) => (
             format!(tr!("perpetual · every {}"), every_text(perpetual.every)),
             perpetual
                 .at_least
-                .map(|n| format!(tr!("at least {}"), state::written(n, row.info.decimals))),
+                .map(|n| format!(tr!("at least {}"), state::held_amount(n, row.info.decimals))),
         ),
         _ => (String::new(), None),
     }
@@ -459,7 +459,7 @@ fn claim_summary(
             ui,
             &p,
             &format!(tr!("Fee, in credits of {}"), crate::i18n::own(from)),
-            &amount_as(fee as i64, Precision::About),
+            &crate::text::hidden_or(amount_as(fee as i64, Precision::About)),
         );
         // П3: the credits now and after this write.
         crate::components::credits_after(
@@ -1283,6 +1283,50 @@ mod tests {
         assert!(form.result.is_none() && !form.flow.waiting());
         form.on_answer(Some(0), &Ok(()), None);
         assert!(form.result.is_none(), "not waited for: not taken");
+    }
+
+    /// AC-A7: a claim's payout and fee are masked under «Hide amounts»; «Show amounts» brings
+    /// the exact numbers back, and the distribution's words and dates stay.
+    #[test]
+    fn hidden_claim_masks_the_payout_and_the_fee() {
+        crate::i18n::set(crate::i18n::Lang::En);
+        crate::format::set_display(crate::format::Display::default());
+        let r = row(false, false);
+        let perpetual = Claims {
+            perpetual: Some(Perpetual {
+                every: Every::Millis(86_400_000),
+                at_least: Some(2_400),
+                capped: None,
+            }),
+            scheduled: None,
+        };
+        let due = Claims {
+            perpetual: None,
+            scheduled: Some(Scheduled {
+                due: Some((1, 2_400)),
+                more_due: 0,
+                next_at: None,
+            }),
+        };
+        let now = chrono::Local::now();
+        let (kind, accrued) = claim_kind(&r, &perpetual, false, now);
+        assert_eq!(kind, "perpetual · every 24 hours");
+        assert_eq!(accrued.as_deref(), Some("at least 24.00"));
+        let (kind, accrued) = claim_kind(&r, &due, true, now);
+        assert_eq!(kind, "on a schedule");
+        assert_eq!(accrued.as_deref(), Some("24.00"));
+        let mut d = crate::format::Display::default();
+        d.hide = true;
+        crate::format::set_display(d);
+        let (kind, accrued) = claim_kind(&r, &perpetual, false, now);
+        assert_eq!(kind, "perpetual · every 24 hours", "the words stay");
+        assert_eq!(accrued.as_deref(), Some("at least ••••"));
+        let (kind, accrued) = claim_kind(&r, &due, true, now);
+        assert_eq!(kind, "on a schedule", "the status stays");
+        assert_eq!(accrued.as_deref(), Some("••••"));
+        let fee = crate::text::hidden_or(amount_as(1_000, Precision::About));
+        assert_eq!(fee, "•••• DASH");
+        crate::format::set_display(crate::format::Display::default());
     }
 
     /// The architect's pause regression (T-3): on a proved pause a transfer and a purchase

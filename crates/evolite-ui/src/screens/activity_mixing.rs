@@ -213,12 +213,17 @@ pub fn dated(s: &Summary, now: DateTime<Local>) -> String {
     .replacen("{}", &date, 1)
 }
 
-/// R-4: the fees, with their minus; «no fees» when none left.
+/// R-4: the fees, with their minus; «no fees» when none left; masked under «Hide amounts».
 pub fn amount(s: &Summary) -> String {
+    let hidden = crate::format::display().hide;
     if s.change == 0 {
-        tr!("no fees").into()
+        if hidden {
+            "••••".into()
+        } else {
+            tr!("no fees").into()
+        }
     } else {
-        text::signed_amount(s.change)
+        text::hidden_or(text::signed_amount(s.change))
     }
 }
 
@@ -420,7 +425,7 @@ fn day_body(
     );
     // Unknown is a dash, never 0 (a preparation whose details were not kept).
     let (coins, into) = match s.prepared {
-        Some((coins, into)) => (count(coins), crate::format::amount(into)),
+        Some((coins, into)) => (count(coins), text::hidden_or(crate::format::amount(into))),
         None => ("—".to_owned(), "—".to_owned()),
     };
     kv_row(ui, &p, tr!("Coins prepared"), &coins, value.clone());

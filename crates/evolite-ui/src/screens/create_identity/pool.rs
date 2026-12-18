@@ -1213,7 +1213,7 @@ fn review(
                         "@{label} is not part of this: masternodes award it by vote. Right after, Identity offers its claim — the fund {fund}, not returned, and a password of its own."
                     ),
                     label = label,
-                    fund = dash(cx.wallet().fees.name_contest_fund)
+                    fund = crate::text::hidden_or(dash(cx.wallet().fees.name_contest_fund))
                 ),
                 (None, None) => tr!("Without a name nobody finds it by @name or adds it to DashPay contacts. You can add a name later on the Identity screen.").into(),
             };

@@ -696,7 +696,7 @@ fn name_section(ui: &mut Ui, a: &mut Assets, form: &mut CreateIdentityForm, v: &
                     Some(format!(
                         tr!("@{label} is a contested name: its claim right after needs ≈ {needed} on the identity for the write and the fund. Make the top-up at least that."),
                         label = label,
-                        needed = crate::format::amount(wallet.fees.name_credits_needed() + wallet.fees.name_contest_fund)
+                        needed = crate::text::hidden_or(crate::format::amount(wallet.fees.name_credits_needed() + wallet.fees.name_contest_fund))
                     )),
                     p.danger,
                 ),
@@ -704,7 +704,7 @@ fn name_section(ui: &mut Ui, a: &mut Assets, form: &mut CreateIdentityForm, v: &
                     Some(format!(
                         tr!("@{label} is a contested name: masternodes award it by vote. The identity is made now without it; you claim it (fund {fund}) right after, with a button on Identity."),
                         label = label,
-                        fund = crate::format::amount(wallet.fees.name_contest_fund)
+                        fund = crate::text::hidden_or(crate::format::amount(wallet.fees.name_contest_fund))
                     )),
                     p.text,
                 ),
@@ -986,7 +986,7 @@ impl Steps {
                     Some(fund) => format!(
                         tr!("You claim {name} right after (fund {fund})"),
                         name = crate::i18n::own(shown_name),
-                        fund = dash(fund)
+                        fund = crate::text::hidden_or(dash(fund))
                     ),
                     None => tr!("written to DPNS").to_string(),
                 },
@@ -1206,7 +1206,7 @@ fn check_new_identity(
                             "@{label} is not part of this: masternodes award it by vote. Right after, Identity offers its claim — the fund {fund}, not returned, and a password of its own."
                         ),
                         label = label,
-                        fund = crate::format::amount(fees.name_contest_fund)
+                        fund = crate::text::hidden_or(crate::format::amount(fees.name_contest_fund))
                     ),
                 );
             }

@@ -273,6 +273,132 @@ fn a_claims_card_names_the_fund_and_the_writes() {
     assert!(!has_words(&kit, "Fee: "), "the fund is no fee");
 }
 
+/// AC-A7: «Hide amounts» masks the unreturned contest fund in «DPNS names», the contest card
+/// and the name check and review, keeping the states and dates; «Show amounts» brings it back.
+#[test]
+fn hidden_amounts_hide_the_unreturned_fund() {
+    let (turn, mut kit) = demo_app("names-contested", "en");
+    wait_for(&mut kit, "the names", |k| has_text(k, "@nakamoto-dev"));
+    let fund = kit
+        .state()
+        .snapshot
+        .as_ref()
+        .and_then(|s| s.wallet.as_ref())
+        .map(|w| w.fees.name_contest_fund)
+        .expect("the wallet");
+    let fund = crate::format::amount(fund);
+    kit.state_mut().settings.flip_hide_amounts();
+    kit.run_steps(3);
+    for line in [
+        "went to another identity · the fund •••• DASH was not returned",
+        "blocked by the masternodes · the fund •••• DASH was not returned",
+        "leaves the list in ",
+    ] {
+        assert!(has_words(&kit, line), "«{line}»");
+    }
+    assert!(
+        !has_words(&kit, &format!("the fund {fund} was not returned")),
+        "the fund hidden"
+    );
+    kit.state_mut().settings.flip_hide_amounts();
+    wait_for(&mut kit, "the fund back", |k| {
+        has_words(k, &format!("the fund {fund} was not returned"))
+    });
+    drop(kit);
+    drop(turn);
+
+    let (turn, mut kit) = demo_app("contest-lost", "en");
+    wait_for(&mut kit, "the card", |k| {
+        has_text(k, "@bob — result of the vote")
+    });
+    kit.state_mut().settings.flip_hide_amounts();
+    kit.run_steps(3);
+    assert!(
+        has_words(&kit, "Fund: •••• DASH · paid, not returned"),
+        "{:?}",
+        painted_texts(&kit)
+    );
+    assert!(
+        !has_words(&kit, &format!("Fund: {fund}")),
+        "the card's fund hidden"
+    );
+    assert!(has_words(&kit, "Result: "), "the result's date stays");
+    drop(kit);
+    drop(turn);
+
+    let (turn, mut kit) = demo_app("add-name-contested", "en");
+    wait_for(&mut kit, "the contested answer", |k| {
+        has_words(k, "@sam is a contested name:")
+    });
+    kit.state_mut().settings.flip_hide_amounts();
+    kit.run_steps(3);
+    assert!(
+        has_words(&kit, "Fund •••• DASH, result in about"),
+        "{:?}",
+        painted_texts(&kit)
+    );
+    assert!(has_words(&kit, "Name registration: •••• DASH"));
+    assert!(has_words(&kit, "Fund for the vote: •••• DASH"));
+    assert!(!has_words(&kit, &fund), "the name's sums hidden");
+    kit.state_mut().settings.flip_hide_amounts();
+    wait_for(&mut kit, "the check's fund back", |k| {
+        has_words(k, &format!("Fund {fund}, result in about"))
+    });
+    drop(kit);
+    drop(turn);
+
+    let (turn, mut kit) = demo_app("add-name-review", "en");
+    wait_for(&mut kit, "the review", |k| {
+        has_text(k, "Check the name request")
+    });
+    kit.state_mut().settings.flip_hide_amounts();
+    kit.run_steps(3);
+    for line in [
+        "Fund for the vote: •••• DASH",
+        "The fund •••• DASH is not returned",
+    ] {
+        assert!(has_words(&kit, line), "«{line}»");
+    }
+    assert!(
+        !has_words(&kit, &format!("Fund for the vote: {fund}")),
+        "the review's fund hidden"
+    );
+    assert!(
+        !has_words(&kit, &format!("The fund {fund} is not returned")),
+        "the review's warning hidden"
+    );
+    drop(kit);
+    drop(turn);
+
+    let (turn, mut kit) = demo_app("create-identity-nameless", "en");
+    kit.set_size(egui::vec2(1024.0, 1000.0));
+    kit.state_mut().create_identity.name = "sam".into();
+    wait_for(&mut kit, "the contested answer", |k| {
+        has_words(k, "@sam is a contested name: masternodes award it by vote.")
+    });
+    kit.state_mut().settings.flip_hide_amounts();
+    kit.run_steps(3);
+    assert!(
+        has_words(&kit, "You claim @sam right after (fund •••• DASH)"),
+        "{:?}",
+        painted_texts(&kit)
+    );
+    assert!(
+        has_words(
+            &kit,
+            "The identity is made now without it; you claim it (fund •••• DASH)"
+        ),
+        "{:?}",
+        painted_texts(&kit)
+    );
+    assert!(
+        !has_words(&kit, &format!("(fund {fund})")),
+        "the creation's fund hidden"
+    );
+    drop(kit);
+    drop(turn);
+}
+
 /// AC-T21, entry 2: Overview has the notice of a name in its vote, and «Open the vote» opens its
 /// card on Identity; «×» takes the notice away.
 #[test]

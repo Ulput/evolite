@@ -579,7 +579,7 @@ fn identity_choice(
                     "The identity is made. @{label} goes to a masternode vote: its review shows the write, the fund {fund} and when the result comes."
                 ),
                 label = label,
-                fund = crate::format::amount(wallet.fees.name_contest_fund)
+                fund = crate::text::hidden_or(crate::format::amount(wallet.fees.name_contest_fund))
             ),
             Some(("chevron-right", tr!("Check the request"))),
         );

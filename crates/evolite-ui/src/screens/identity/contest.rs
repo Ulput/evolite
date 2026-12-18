@@ -54,7 +54,7 @@ pub fn check_line(
     identities: &[IdentityChoice],
     now: chrono::DateTime<chrono::Local>,
 ) -> (String, Tone) {
-    let fund = crate::format::amount(fees.name_contest_fund);
+    let fund = text::hidden_or(crate::format::amount(fees.name_contest_fund));
     let end_of = |join_until: Timestamp| {
         join_until - fees.name_join_secs as i64 + fees.name_vote_secs as i64
     };
@@ -172,7 +172,7 @@ pub fn check_line(
 /// The line under a name in «DPNS names» (N4): registered, in the vote and for how long, waiting
 /// for the result, or how it ended — with the fund that was not returned (R-12, AC-T20).
 pub fn state_line(name: &DpnsName, fees: &Fees, now: Timestamp) -> String {
-    let fund = crate::format::amount(fees.name_contest_fund);
+    let fund = text::hidden_or(crate::format::amount(fees.name_contest_fund));
     match name.state {
         NameState::Registered | NameState::Won { .. } if name.primary => {
             tr!("main · verified").into()
@@ -346,7 +346,7 @@ pub fn unavailable(check: NameCheck) -> &'static str {
 pub fn fund_changed(fund: evolite_api::Duffs) -> String {
     format!(
         tr!("the vote's fund is now {fund}: check the name again"),
-        fund = crate::format::amount(fund)
+        fund = text::hidden_or(crate::format::amount(fund))
     )
 }
 
@@ -406,6 +406,24 @@ mod tests {
         crate::i18n::set(Lang::En);
         assert!(shown.contains("90 минут"), "{shown}");
         assert!(!shown.contains("minutes"), "{shown}");
+    }
+
+    /// AC-A7: the notice of a changed fund hides the sum under «Hide amounts» and shows it
+    /// again when the amounts are shown.
+    #[test]
+    fn a_hidden_fund_change_keeps_its_words_without_the_sum() {
+        crate::i18n::set(crate::i18n::Lang::En);
+        crate::format::set_display(crate::format::Display::default());
+        let shown = fund_changed(10_000_000);
+        assert!(shown.contains("0.1000 DASH"), "{shown}");
+        let mut d = crate::format::Display::default();
+        d.hide = true;
+        crate::format::set_display(d);
+        let hidden = fund_changed(10_000_000);
+        assert!(hidden.contains("•••• DASH"), "{hidden}");
+        assert!(!hidden.contains("0.1"), "{hidden}");
+        assert!(hidden.contains("check the name again"), "{hidden}");
+        crate::format::set_display(crate::format::Display::default());
     }
 
     /// N5's «Others may join» in Russian is translated whole, the date and the span
