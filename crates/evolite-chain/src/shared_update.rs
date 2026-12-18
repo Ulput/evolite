@@ -28,37 +28,76 @@ fn pays_key(script: &ScriptBuf, key: &PubkeyHash) -> bool {
         .is_some_and(|bytes| bytes == &key.as_byte_array()[..])
 }
 
-/// `CProUpShareTx::IsTriviallyValid` followed by `CheckProUpShareTx`'s context checks. Returns
-/// Core's reject reason (`bad-proupshare-*`, `bad-protx-inputs-hash`) or `None` when valid.
-pub fn check_update_share(
+/// Why a reward update transaction does not pass Core's checks, without message text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateRefusal {
+    Type,
+    Version,
+    SigSize,
+    Payee,
+    Hash,
+    NotShared,
+    Index,
+    PayeeReuse,
+    InputsHash,
+    Sig,
+}
+
+impl UpdateRefusal {
+    /// Core's reject reason, word for word.
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::Type => "bad-proupshare-type",
+            Self::Version => "bad-proupshare-version",
+            Self::SigSize => "bad-proupshare-sig-size",
+            Self::Payee => "bad-proupshare-payee",
+            Self::Hash => "bad-proupshare-hash",
+            Self::NotShared => "bad-proupshare-not-shared",
+            Self::Index => "bad-proupshare-index",
+            Self::PayeeReuse => "bad-proupshare-payee-reuse",
+            Self::InputsHash => "bad-protx-inputs-hash",
+            Self::Sig => "bad-proupshare-sig",
+        }
+    }
+}
+
+impl From<UpdateRefusal> for evolite_api::SharedError {
+    fn from(_: UpdateRefusal) -> Self {
+        evolite_api::SharedError::RewardUpdateInvalid
+    }
+}
+
+/// Core's `CProUpShareTx::IsTriviallyValid` followed by `CheckProUpShareTx`'s context checks.
+/// Returns a typed refusal or `None` when valid.
+pub fn check_update_share_typed(
     tx: &Transaction,
     payload: &ProviderUpdateSharePayload,
     node: &SharedNode<'_>,
     check_signature: bool,
-) -> Option<&'static str> {
+) -> Option<UpdateRefusal> {
     if !matches!(
         tx.special_transaction_payload,
         Some(TransactionPayload::ProviderUpdateSharePayloadType(_))
     ) {
-        return Some("bad-proupshare-type");
+        return Some(UpdateRefusal::Type);
     }
     if payload.version == 0 || payload.version > ProviderUpdateSharePayload::CURRENT_VERSION {
-        return Some("bad-proupshare-version");
+        return Some(UpdateRefusal::Version);
     }
     if payload.payload_sig.len() != 65 {
-        return Some("bad-proupshare-sig-size");
+        return Some(UpdateRefusal::SigSize);
     }
     if !valid_payout_script(&payload.script_reward) {
-        return Some("bad-proupshare-payee");
+        return Some(UpdateRefusal::Payee);
     }
     if payload.pro_tx_hash != node.pro_tx_hash {
-        return Some("bad-proupshare-hash");
+        return Some(UpdateRefusal::Hash);
     }
     if node.shares.is_empty() {
-        return Some("bad-proupshare-not-shared");
+        return Some(UpdateRefusal::NotShared);
     }
     let Some(share) = node.shares.get(usize::from(payload.share_index)) else {
-        return Some("bad-proupshare-index");
+        return Some(UpdateRefusal::Index);
     };
     if pays_key(&payload.script_reward, &node.voting_key_hash)
         || node
@@ -66,22 +105,33 @@ pub fn check_update_share(
             .iter()
             .any(|row| pays_key(&payload.script_reward, &row.owner_key_hash))
     {
-        return Some("bad-proupshare-payee-reuse");
+        return Some(UpdateRefusal::PayeeReuse);
     }
     if payload.inputs_hash != tx.hash_inputs() {
-        return Some("bad-protx-inputs-hash");
+        return Some(UpdateRefusal::InputsHash);
     }
     if check_signature {
         let digest = sha256d::Hash::from_byte_array(payload.base_payload_hash().to_byte_array());
         let Ok(sig_bytes) = <[u8; 65]>::try_from(payload.payload_sig.as_slice()) else {
-            return Some("bad-proupshare-sig-size");
+            return Some(UpdateRefusal::SigSize);
         };
         let sig = EcdsaRecSignature::from(sig_bytes);
         if !crate::shared_consent::verify_consent_signature(digest, &sig, share.owner_key_hash) {
-            return Some("bad-proupshare-sig");
+            return Some(UpdateRefusal::Sig);
         }
     }
     None
+}
+
+/// `check_update_share_typed` with Core's reject reason as text (used by the published RPC
+/// vectors).
+pub fn check_update_share(
+    tx: &Transaction,
+    payload: &ProviderUpdateSharePayload,
+    node: &SharedNode<'_>,
+    check_signature: bool,
+) -> Option<&'static str> {
+    check_update_share_typed(tx, payload, node, check_signature).map(UpdateRefusal::reason)
 }
 
 /// Fill `inputs_hash` from `tx` and sign the payload's base hash with `owner_key`. The signature
@@ -91,14 +141,14 @@ pub fn sign_update_payload(
     template: &ProviderUpdateSharePayload,
     owner_key: &dashcore::crypto::ecdsa::EcdsaSecretKey,
     owner: PubkeyHash,
-) -> Result<ProviderUpdateSharePayload, String> {
+) -> Result<ProviderUpdateSharePayload, evolite_api::SharedError> {
     let mut payload = template.clone();
     payload.payload_sig = vec![0u8; 65];
     payload.inputs_hash = tx.hash_inputs();
     let digest = sha256d::Hash::from_byte_array(payload.base_payload_hash().to_byte_array());
     let sig = owner_key.sign_recoverable(digest.as_byte_array());
     if !crate::shared_consent::verify_consent_signature(digest, &sig, owner) {
-        return Err("Not the share owner".into());
+        return Err(evolite_api::SharedError::NotShareOwner);
     }
     let bytes: &[u8] = sig.as_ref();
     payload.payload_sig = bytes.to_vec();

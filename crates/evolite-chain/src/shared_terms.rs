@@ -57,6 +57,55 @@ impl Refusal {
     }
 }
 
+impl From<Refusal> for evolite_api::SharedSharesProblem {
+    fn from(refusal: Refusal) -> Self {
+        use evolite_api::SharedSharesProblem as Problem;
+        match refusal {
+            Refusal::Count => Problem::Count,
+            Refusal::Amount => Problem::Amount,
+            Refusal::AmountSum => Problem::AmountSum,
+            Refusal::EarlyPeriod => Problem::EarlyPeriod,
+            Refusal::KeyNull => Problem::KeyNull,
+            Refusal::DupKey => Problem::DupKey,
+            Refusal::DupRefund => Problem::DupRefund,
+            Refusal::Payee => Problem::Payee,
+            Refusal::PayeeReuse => Problem::PayeeReuse,
+            Refusal::Penalty => Problem::Penalty,
+        }
+    }
+}
+
+impl From<RegRefusal> for evolite_api::SharedRegistrationProblem {
+    fn from(refusal: RegRefusal) -> Self {
+        use evolite_api::SharedRegistrationProblem as Problem;
+        match refusal {
+            RegRefusal::Version => Problem::Version,
+            RegRefusal::NotRegular => Problem::NotRegular,
+            RegRefusal::Mode => Problem::Mode,
+            RegRefusal::NotShared => Problem::NotShared,
+            RegRefusal::External => Problem::ExternalCollateral,
+            RegRefusal::OwnerKey => Problem::OwnerKey,
+            RegRefusal::Payouts => Problem::Payouts,
+            RegRefusal::KeyNull => Problem::KeyNull,
+            RegRefusal::Shares(refusal) => Problem::Shares(refusal.into()),
+        }
+    }
+}
+
+impl From<RegRefusal> for evolite_api::SharedError {
+    fn from(refusal: RegRefusal) -> Self {
+        evolite_api::SharedError::RegistrationInvalid(refusal.into())
+    }
+}
+
+impl From<Refusal> for evolite_api::SharedError {
+    fn from(refusal: Refusal) -> Self {
+        evolite_api::SharedError::RegistrationInvalid(
+            evolite_api::SharedRegistrationProblem::Shares(refusal.into()),
+        )
+    }
+}
+
 /// `AreShareAmountsValid`: 2–8 shares, each from 100 DASH to the collateral, summing to it.
 fn amounts_valid(shares: &[CollateralShare], collateral: i64) -> Result<(), Refusal> {
     if !(MIN_SHARES..=MAX_SHARES).contains(&shares.len()) {

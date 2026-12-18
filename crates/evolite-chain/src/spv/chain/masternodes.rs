@@ -589,17 +589,17 @@ fn key_hash(script: &[u8]) -> Option<[u8; 20]> {
 pub(super) fn registration_transaction<'a>(
     records: impl Iterator<Item = &'a TransactionRecord>,
     hash: dashcore::Txid,
-) -> Result<&'a Transaction, String> {
+) -> Result<&'a Transaction, evolite_api::SharedError> {
     let found: Vec<&TransactionRecord> = records.filter(|r| r.txid == hash).collect();
     if found.is_empty() || found.iter().any(|r| r.transaction.txid() != hash) {
-        return Err("Registration transaction unavailable".into());
+        return Err(evolite_api::SharedError::RegistrationUnavailable);
     }
     found
         .iter()
         .find(|r| r.context.is_chain_locked())
         .or_else(|| found.first())
         .map(|r| &r.transaction)
-        .ok_or_else(|| "Registration transaction unavailable".into())
+        .ok_or(evolite_api::SharedError::RegistrationUnavailable)
 }
 
 /// The registration height determines the early-exit penalty. A chainlocked copy supersedes
@@ -607,20 +607,20 @@ pub(super) fn registration_transaction<'a>(
 pub(super) fn confirmed_registration<'a>(
     records: impl Iterator<Item = &'a TransactionRecord>,
     hash: dashcore::Txid,
-) -> Result<(&'a Transaction, u32), String> {
+) -> Result<(&'a Transaction, u32), evolite_api::SharedError> {
     let mut strongest = records
         .filter(|r| r.txid == hash && r.context.is_chain_locked())
         .filter_map(|r| r.context.block_info().map(|b| (r, b)));
     let (record, block) = strongest
         .next()
-        .ok_or("Confirmed registration unavailable")?;
+        .ok_or(evolite_api::SharedError::RegistrationNotConfirmed)?;
     if record.transaction.txid() != hash
         || strongest.any(|(r, b)| {
             r.transaction.txid() != hash
                 || (b.height(), b.block_hash()) != (block.height(), block.block_hash())
         })
     {
-        return Err("Conflicting registration blocks".into());
+        return Err(evolite_api::SharedError::RegistrationConflicting);
     }
     Ok((&record.transaction, block.height()))
 }
@@ -634,39 +634,44 @@ impl Chain {
         pro_tx: &str,
         actor: u16,
         fee: u64,
-    ) -> Result<crate::shared_exit::Exit, String> {
+    ) -> Result<crate::shared_exit::Exit, evolite_api::SharedError> {
+        use evolite_api::SharedError;
         use key_wallet::dashcore::blockdata::transaction::special_transaction::TransactionPayload;
         use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
         if crate::network::dash() != dashcore::Network::Testnet {
-            return Err("Shared exits require testnet".into());
+            return Err(SharedError::NotTestnet);
         }
-        let hash: dashcore::Txid = pro_tx.parse().map_err(|_| "Invalid registration ID")?;
+        let hash: dashcore::Txid = pro_tx
+            .parse()
+            .map_err(|_| SharedError::InvalidRegistrationId)?;
         let sync = self.status();
         let tip = sync
             .headers
             .filter(|s| s.done)
-            .ok_or("Headers are not synchronized")?
+            .ok_or(SharedError::HeadersNotSynced)?
             .height;
         if sync.phase != crate::spv::sync::Phase::Synced
             || !sync.masternodes.is_some_and(|s| s.done)
         {
-            return Err("Masternode list is not synchronized".into());
+            return Err(SharedError::MasternodeListNotSynced);
         }
         let list = self
             .masternode_list_summaries()
             .await
-            .ok_or("Masternode list unavailable")?;
-        if !fork_v24(sync.masternodes_coinbase, list_has_v3(&list))
-            || !list
-                .iter()
-                .any(|entry| entry.pro_tx_hash == hash.to_byte_array() && !entry.is_evonode)
+            .ok_or(SharedError::MasternodeListUnavailable)?;
+        if !fork_v24(sync.masternodes_coinbase, list_has_v3(&list)) {
+            return Err(SharedError::V24Inactive);
+        }
+        if !list
+            .iter()
+            .any(|entry| entry.pro_tx_hash == hash.to_byte_array() && !entry.is_evonode)
         {
-            return Err("Shared registration is not in the active list".into());
+            return Err(SharedError::RegistrationNotInActiveList);
         }
         let manager = wallet.wallet_manager().read().await;
         let (held, info) = manager
             .get_wallet_and_info(&wallet.wallet_id())
-            .ok_or("Wallet not open")?;
+            .ok_or(SharedError::WalletNotReady)?;
         let stored = self.stored_history();
         let accounts = info.core_wallet.accounts.all_accounts();
         let (registration, height) = confirmed_registration(
@@ -679,20 +684,19 @@ impl Chain {
         let Some(TransactionPayload::ProviderRegistrationPayloadType(p)) =
             registration.special_transaction_payload.as_ref()
         else {
-            return Err("Not a provider registration".into());
+            return Err(SharedError::NotSharedRegistration);
         };
-        let terms = crate::shared_terms::check_shared_registration(p)
-            .map_err(|e| e.reason().to_string())?;
+        let terms = crate::shared_terms::check_shared_registration(p)?;
         let owner = terms
             .shares
             .get(usize::from(actor))
-            .ok_or("Unknown share")?
+            .ok_or(SharedError::UnknownShare)?
             .owner_key_hash;
         let owner_address = dashcore::Address::from_script(
             &dashcore::ScriptBuf::new_p2pkh(&owner),
             dashcore::Network::Testnet,
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(|_| SharedError::MalformedAddress("owner"))?;
         let known = info
             .core_wallet
             .accounts
@@ -706,8 +710,10 @@ impl Chain {
                     .accounts
                     .provider_owner_keys
                     .as_ref()
-                    .ok_or("No share owner account")?;
-                let parent = account.derivation_path().map_err(|e| e.to_string())?;
+                    .ok_or(SharedError::OwnerKeyUnavailable)?;
+                let parent = account
+                    .derivation_path()
+                    .map_err(|_| SharedError::Internal)?;
                 let index = (0..PHRASE_VOTING_KEYS)
                     .find_map(|index| {
                         let child = key_wallet::bip32::ChildNumber::from_normal_idx(index).ok()?;
@@ -715,14 +721,14 @@ impl Chain {
                         (dashcore::PublicKey::new(key.public_key).pubkey_hash() == owner)
                             .then_some(child)
                     })
-                    .ok_or("This wallet does not own the share")?;
+                    .ok_or(SharedError::NotShareOwner)?;
                 parent.child(index)
             }
         };
         crate::shared_exit::Exit::build(
             registration,
             height,
-            tip.checked_add(1).ok_or("Invalid height")?,
+            tip.checked_add(1).ok_or(SharedError::InvalidHeight)?,
             actor,
             fee,
             path,
@@ -735,7 +741,7 @@ impl Chain {
         pro_tx: &str,
         actor: u16,
         fee: u64,
-    ) -> Result<evolite_api::SharedExitReview, String> {
+    ) -> Result<evolite_api::SharedExitReview, evolite_api::SharedError> {
         Ok(self.shared_exit(wallet, pro_tx, actor, fee).await?.review)
     }
 
@@ -744,12 +750,15 @@ impl Chain {
         wallet: &PlatformWallet,
         keys: &key_wallet::Wallet,
         approved: &evolite_api::SharedExitReview,
-    ) -> Result<evolite_api::SharedExitFile, String> {
+    ) -> Result<evolite_api::SharedExitFile, evolite_api::SharedError> {
         self.shared_exit(
             wallet,
             &approved.pro_tx,
             approved.share_index,
-            approved.fee.try_into().map_err(|_| "Invalid fee")?,
+            approved
+                .fee
+                .try_into()
+                .map_err(|_| evolite_api::SharedError::InvalidDissolutionFee)?,
         )
         .await?
         .sign(keys, approved)

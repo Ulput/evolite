@@ -131,6 +131,34 @@ impl std::fmt::Display for SessionError {
     }
 }
 
+impl From<SessionError> for evolite_api::SharedError {
+    fn from(error: SessionError) -> Self {
+        use evolite_api::SharedError as Shared;
+        match error {
+            SessionError::NotSession => Shared::NotSession,
+            SessionError::TooLarge => Shared::FileTooLarge,
+            SessionError::InvalidJson => Shared::InvalidJson,
+            SessionError::UnsupportedVersion => Shared::UnsupportedVersion,
+            SessionError::WrongNetwork { .. } => Shared::WrongNetwork,
+            SessionError::Malformed(field) => Shared::MalformedField(field),
+            SessionError::Labels => Shared::Labels,
+            SessionError::BadSignature { share } => Shared::BadSignature { share },
+            SessionError::OtherSession => Shared::OtherSession,
+            SessionError::Older => Shared::OlderRevision,
+            SessionError::Conflict => Shared::Conflict,
+            SessionError::RowChanged => Shared::RowChanged,
+            SessionError::ContributionChanged => Shared::ContributionChanged,
+            SessionError::NotEditable => Shared::NotEditable,
+            SessionError::NotFrozen => Shared::NotFrozen,
+            SessionError::MissingInput => Shared::MissingFundingInput,
+            SessionError::InvalidProtX => Shared::InvalidProtX,
+            SessionError::ConsentHash => Shared::ConsentHash,
+            SessionError::FundingMismatch => Shared::FundingMismatch,
+            SessionError::Transaction(_) => Shared::InvalidSessionTransaction,
+        }
+    }
+}
+
 /// `MnShareSession::Stage`, in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Stage {

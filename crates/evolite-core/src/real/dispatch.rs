@@ -570,7 +570,7 @@ impl Real {
                     self.chain
                         .review_shared_exit(&wallet, &pro_tx, share_index, fee)
                         .await
-                        .map_err(CoreError::Failed)
+                        .map_err(CoreError::Shared)
                 }
                 .await,
             ),
@@ -592,7 +592,7 @@ impl Real {
                     self.chain
                         .prepare_shared_exit(&wallet, keys, &approved)
                         .await
-                        .map_err(CoreError::Failed)
+                        .map_err(CoreError::Shared)
                 }
                 .await,
             ),
@@ -604,7 +604,7 @@ impl Real {
                     self.chain
                         .open_shared_proposal(&wallet, &path)
                         .await
-                        .map_err(CoreError::Failed)
+                        .map_err(CoreError::Shared)
                 }
                 .await,
             ),
@@ -627,7 +627,7 @@ impl Real {
                     self.chain
                         .sign_shared_consent(&wallet, keys, &path, &approved)
                         .await
-                        .map_err(CoreError::Failed)
+                        .map_err(CoreError::Shared)
                 }
                 .await,
             ),
@@ -650,7 +650,7 @@ impl Real {
                     self.chain
                         .sign_shared_funding(&wallet, keys, &path, &approved)
                         .await
-                        .map_err(CoreError::Failed)
+                        .map_err(CoreError::Shared)
                 }
                 .await,
             ),
@@ -674,15 +674,30 @@ impl Real {
                     self.chain
                         .prepare_shared_standby(&wallet, keys, &pro_tx, share_index, fee)
                         .await
-                        .map_err(CoreError::Failed)
+                        .map_err(CoreError::Shared)
+                }
+                .await,
+            ),
+            Command::ReviewSharedReward {
+                ask,
+                pro_tx,
+                share_index,
+                reward_address,
+            } => Event::SharedRewardReviewed(
+                ask,
+                async {
+                    let id = self.unlocked.as_ref().ok_or_else(locked)?.id;
+                    let wallet = loaded(&self.chain, &id).await?;
+                    self.chain
+                        .review_shared_reward(&wallet, &pro_tx, share_index, &reward_address)
+                        .await
+                        .map_err(CoreError::Shared)
                 }
                 .await,
             ),
             Command::PrepareSharedReward {
                 ask,
-                pro_tx,
-                share_index,
-                reward_address,
+                approved,
                 password,
             } => Event::SharedRewardPrepared(
                 ask,
@@ -696,9 +711,9 @@ impl Real {
                         .and_then(|u| u.keys.as_ref())
                         .ok_or_else(locked)?;
                     self.chain
-                        .prepare_shared_reward(&wallet, keys, &pro_tx, share_index, &reward_address)
+                        .prepare_shared_reward(&wallet, keys, &approved)
                         .await
-                        .map_err(CoreError::Failed)
+                        .map_err(CoreError::Shared)
                 }
                 .await,
             ),
@@ -719,16 +734,18 @@ impl Real {
                         .ok_or_else(locked)?;
                     let mut set = std::collections::BTreeSet::new();
                     for coin in &coins {
-                        let outpoint = coin
-                            .parse::<key_wallet::dashcore::OutPoint>()
-                            .map_err(|_| CoreError::Failed("Invalid coin outpoint".into()))?;
+                        let outpoint =
+                            coin.parse::<key_wallet::dashcore::OutPoint>()
+                                .map_err(|_| {
+                                    CoreError::Shared(evolite_api::SharedError::InvalidCoinOutpoint)
+                                })?;
                         set.insert(outpoint);
                     }
                     self.chain
                         .decline_shared_reserved(&wallet, keys, &set, (None, None))
                         .await
                         .map(|_| ())
-                        .map_err(CoreError::Failed)
+                        .map_err(CoreError::Shared)
                 }
                 .await,
             ),
@@ -1371,6 +1388,7 @@ impl Real {
             // the match is exhaustive and a new command cannot fall through at runtime.
             Command::ReviewSharedExit { .. }
             | Command::PrepareSharedExit { .. }
+            | Command::ReviewSharedReward { .. }
             | Command::OpenSharedProposal { .. }
             | Command::SignSharedConsent { .. }
             | Command::SignSharedFunding { .. }

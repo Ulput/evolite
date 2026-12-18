@@ -2,6 +2,7 @@
 //! A self-return voids the old signatures only when the exact inputs are known spent in a ChainLocked block.
 
 use super::*;
+use evolite_api::SharedError;
 use key_wallet::dashcore::OutPoint;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,15 +34,13 @@ enum Stored {
 
 type Reservations = BTreeMap<OutPoint, Hold>;
 
-const FOREIGN_RESERVATION: &str = "A contribution coin is reserved for another shared proposal. Decline the reserved coins first.";
-
 pub(super) struct Reserve {
     path: PathBuf,
     coins: Mutex<Option<Reservations>>,
 }
 
-fn read(path: &std::path::Path) -> Result<Reservations, String> {
-    let bad = || "The shared registration reservations could not be read".to_string();
+fn read(path: &std::path::Path) -> Result<Reservations, SharedError> {
+    let bad = || SharedError::ReservationUnavailable;
     // A previous version could save an incomplete replacement after moving the damaged
     // file aside. Both must be reconciled before the replacement can be trusted.
     for entry in std::fs::read_dir(path.parent().ok_or_else(bad)?).map_err(|_| bad())? {
@@ -95,7 +94,7 @@ impl Reserve {
         reserve
     }
 
-    fn reload(&self) -> Result<(), String> {
+    fn reload(&self) -> Result<(), SharedError> {
         let mut coins = self.coins.lock().unwrap_or_else(|e| e.into_inner());
         match read(&self.path) {
             Ok(restored) => {
@@ -111,12 +110,10 @@ impl Reserve {
 
     fn change(
         &self,
-        apply: impl FnOnce(&mut Reservations) -> Result<(), String>,
-    ) -> Result<(), String> {
+        apply: impl FnOnce(&mut Reservations) -> Result<(), SharedError>,
+    ) -> Result<(), SharedError> {
         let mut lock = self.coins.lock().unwrap_or_else(|e| e.into_inner());
-        let current = lock
-            .as_mut()
-            .ok_or("Shared registration reservations unavailable")?;
+        let current = lock.as_mut().ok_or(SharedError::ReservationUnavailable)?;
         let mut next = current.clone();
         apply(&mut next)?;
         if *current != next {
@@ -127,12 +124,12 @@ impl Reserve {
     }
 }
 
-fn save(path: &std::path::Path, reserved: &BTreeMap<OutPoint, Hold>) -> Result<(), String> {
+fn save(path: &std::path::Path, reserved: &BTreeMap<OutPoint, Hold>) -> Result<(), SharedError> {
     let text: BTreeMap<String, Hold> = reserved
         .iter()
         .map(|(outpoint, hold)| (outpoint.to_string(), hold.clone()))
         .collect();
-    evolite_local::json_file::save(path, &text)
+    evolite_local::json_file::save(path, &text).map_err(|_| SharedError::ReservationUnavailable)
 }
 
 /// The coin choice that declines: every reserved coin, all of it, to the wallet itself — a
@@ -168,7 +165,10 @@ fn exact_return(
 }
 
 impl Chain {
-    pub(super) fn load_shared_reserve(&self, held_since: &std::path::Path) -> Result<(), String> {
+    pub(super) fn load_shared_reserve(
+        &self,
+        held_since: &std::path::Path,
+    ) -> Result<(), SharedError> {
         let file = Reserve::at(held_since.with_file_name(FILE));
         let result = file.reload();
         *self
@@ -190,42 +190,44 @@ impl Chain {
         &self,
         session: &str,
         coins: &BTreeSet<OutPoint>,
-    ) -> Result<(), String> {
+    ) -> Result<(), SharedError> {
         if session.is_empty() {
-            return Err("Shared proposal session is missing".into());
+            return Err(SharedError::SessionMissing);
         }
         let Some(file) = self.reserve_file() else {
             return Ok(());
         };
         let lock = file.coins.lock().unwrap_or_else(|e| e.into_inner());
-        let reserved = lock
-            .as_ref()
-            .ok_or("Shared registration reservations unavailable")?;
+        let reserved = lock.as_ref().ok_or(SharedError::ReservationUnavailable)?;
         if coins.iter().any(|coin| {
             reserved
                 .get(coin)
                 .is_some_and(|hold| hold.session != session)
         }) {
-            return Err(FOREIGN_RESERVATION.into());
+            return Err(SharedError::CoinReservedElsewhere);
         }
         Ok(())
     }
 
     /// Reserve `coins` for the proposal identified by `session`. Coins already held by another
     /// proposal are refused without reserving any of the new set.
-    pub fn reserve_shared(&self, session: &str, coins: &BTreeSet<OutPoint>) -> Result<(), String> {
+    pub fn reserve_shared(
+        &self,
+        session: &str,
+        coins: &BTreeSet<OutPoint>,
+    ) -> Result<(), SharedError> {
         if session.is_empty() {
-            return Err("Shared proposal session is missing".into());
+            return Err(SharedError::SessionMissing);
         }
         self.reserve_file()
-            .ok_or("No wallet store open")?
+            .ok_or(SharedError::WalletNotReady)?
             .change(|reserved| {
                 if coins.iter().any(|coin| {
                     reserved
                         .get(coin)
                         .is_some_and(|hold| hold.session != session)
                 }) {
-                    return Err(FOREIGN_RESERVATION.into());
+                    return Err(SharedError::CoinReservedElsewhere);
                 }
                 let now = now_secs();
                 for coin in coins {
@@ -257,7 +259,7 @@ impl Chain {
     pub(super) fn reconcile_shared(
         &self,
         records: &[key_wallet::managed_account::transaction_record::TransactionRecord],
-    ) -> Result<(), String> {
+    ) -> Result<(), SharedError> {
         let Some(file) = self.reserve_file() else {
             return Ok(());
         };
@@ -283,12 +285,13 @@ impl Chain {
         keys: &key_wallet::Wallet,
         coins: &BTreeSet<OutPoint>,
         fees: (Option<u64>, Option<u64>),
-    ) -> Result<Paid, String> {
+    ) -> Result<Paid, SharedError> {
         let (signed, recipient) = self
             .decline_shared_reserved_checked(wallet, keys, coins, fees)
             .await?;
         self.relay_payment(wallet, &[recipient], signed, fees.1)
             .await
+            .map_err(|_| SharedError::Internal)
     }
 
     /// Check and build the self-return of the reserved coins, before anything is relayed.
@@ -298,22 +301,21 @@ impl Chain {
         keys: &key_wallet::Wallet,
         coins: &BTreeSet<OutPoint>,
         fees: (Option<u64>, Option<u64>),
-    ) -> Result<(platform_wallet::SignedCoreTransaction, Recipient), String> {
+    ) -> Result<(platform_wallet::SignedCoreTransaction, Recipient), SharedError> {
         if coins.is_empty() {
-            return Err("No reserved coins to return".into());
+            return Err(SharedError::NoReservedCoins);
         }
         let reserved = self
             .shared_reserved()
-            .ok_or("Shared registration reservations unavailable")?;
+            .ok_or(SharedError::ReservationUnavailable)?;
         if !coins.is_subset(&reserved) {
-            return Err("The coins are not reserved for a shared registration".into());
+            return Err(SharedError::CoinsNotReserved);
         }
         let state = wallet.state().await;
         let total = coins.iter().try_fold(0u64, |sum, outpoint| {
             let value = crate::shared_inputs::own_coin_value(&state.core_wallet, outpoint)
-                .ok_or("A reserved coin is not available in this wallet")?;
-            sum.checked_add(value)
-                .ok_or("The reserved coins total is out of range")
+                .ok_or(SharedError::ReservedCoinUnavailable)?;
+            sum.checked_add(value).ok_or(SharedError::AmountOutOfRange)
         })?;
         drop(state);
         use key_wallet::wallet::managed_wallet_info::fee::{FeeRate, estimate_tx_size};
@@ -321,7 +323,7 @@ impl Chain {
         let fee = rate.calculate_fee(estimate_tx_size(coins.len(), 1, false));
         let amount = total
             .checked_sub(fee)
-            .ok_or("The reserved coins do not cover the return fee")?;
+            .ok_or(SharedError::InsufficientCoins)?;
         let decline = Decline {
             coins: coins.clone(),
             amount,
@@ -338,12 +340,13 @@ impl Chain {
         keys: &key_wallet::Wallet,
         decline: &Decline,
         fees: (Option<u64>, Option<u64>),
-    ) -> Result<Paid, String> {
+    ) -> Result<Paid, SharedError> {
         let (signed, recipient) = self
             .decline_shared_checked(wallet, keys, decline, fees)
             .await?;
         self.relay_payment(wallet, &[recipient], signed, fees.1)
             .await
+            .map_err(|_| SharedError::Internal)
     }
 
     /// Build and sign the self-return transaction, checking that it spends exactly the reserved
@@ -354,15 +357,19 @@ impl Chain {
         keys: &key_wallet::Wallet,
         decline: &Decline,
         fees: (Option<u64>, Option<u64>),
-    ) -> Result<(platform_wallet::SignedCoreTransaction, Recipient), String> {
-        let collateral = self.collateral().for_self_return(&decline.coins)?;
+    ) -> Result<(platform_wallet::SignedCoreTransaction, Recipient), SharedError> {
+        let collateral = self
+            .collateral()
+            .for_self_return(&decline.coins)
+            .map_err(|_| SharedError::CoinsNotReserved)?;
         let to = self
             .own_change_address(wallet)
-            .await?
+            .await
+            .map_err(|_| SharedError::BuildFailed)?
             .parse::<key_wallet::dashcore::Address<key_wallet::dashcore::address::NetworkUnchecked>>()
-            .map_err(|e| e.to_string())?
+            .map_err(|_| SharedError::MalformedAddress("change"))?
             .require_network(crate::network::dash())
-            .map_err(|e| e.to_string())?;
+            .map_err(|_| SharedError::WrongNetwork)?;
         let recipient = Recipient {
             to,
             amount: decline.amount,
@@ -378,14 +385,15 @@ impl Chain {
                 fees.0,
                 collateral,
             )
-            .await?;
+            .await
+            .map_err(|_| SharedError::BuildFailed)?;
         if !exact_return(
             signed.transaction(),
             &decline.coins,
             &recipient.to.script_pubkey(),
         ) {
             wallet.core().abandon_transaction(&signed).await;
-            return Err("The shared registration return changed".into());
+            return Err(SharedError::DeclineFailed);
         }
         Ok((signed, recipient))
     }
@@ -498,7 +506,7 @@ mod tests {
         let err = chain
             .reserve_shared("proposal-b", &BTreeSet::from([coin(2), coin(3)]))
             .unwrap_err();
-        assert!(err.contains("another shared proposal"), "{err}");
+        assert_eq!(err, SharedError::CoinReservedElsewhere);
         assert_eq!(chain.shared_reserved(), Some(coins.clone()));
         assert!(chain.check_shared_owner("proposal-a", &coins).is_ok());
         assert!(

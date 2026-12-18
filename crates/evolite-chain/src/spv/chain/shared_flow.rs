@@ -5,12 +5,15 @@
 use super::*;
 use crate::shared_session::{ReceivedSession, Session, Stage};
 use evolite_api::{
-    SharedProposalContribution, SharedProposalFile, SharedProposalReview, SharedProposalShare,
-    SharedProposalStage, SharedProposalTerms, SharedRewardUpdateFile, SharedStandbyFile,
+    SharedError, SharedProposalContribution, SharedProposalFile, SharedProposalReview,
+    SharedProposalShare, SharedProposalStage, SharedProposalTerms, SharedRewardInput,
+    SharedRewardReview, SharedRewardUpdateFile, SharedStandbyFile,
 };
 use key_wallet::dashcore::address::{NetworkUnchecked, Payload};
 use key_wallet::dashcore::blockdata::transaction::special_transaction::TransactionPayload;
-use key_wallet::dashcore::blockdata::transaction::special_transaction::provider_registration::CollateralShare;
+use key_wallet::dashcore::blockdata::transaction::special_transaction::provider_registration::{
+    CollateralShare, ProviderRegistrationPayload,
+};
 use key_wallet::dashcore::blockdata::transaction::special_transaction::provider_update_share::ProviderUpdateSharePayload;
 use key_wallet::dashcore::consensus::serialize;
 use key_wallet::dashcore::hash_types::InputsHash;
@@ -24,6 +27,7 @@ use key_wallet::wallet::managed_wallet_info::transaction_builder::{
 };
 use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
 use platform_wallet::PlatformWallet;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashMap};
 use std::str::FromStr;
 
@@ -31,21 +35,24 @@ use std::str::FromStr;
 /// (0.01 DASH, the same ceiling as Core's shared dissolution fee).
 pub const MAX_SHARED_FUNDING_FEE: u64 = 1_000_000;
 
-fn testnet() -> Result<(), String> {
+/// The fixed network fee rate of a reward-address update: 1 duff per byte, the same as
+/// `crate::convert::fee_rate()`.
+const SHARED_REWARD_FEE_RATE: u64 = 1;
+
+fn testnet() -> Result<(), SharedError> {
     if crate::network::dash() != Network::Testnet {
-        return Err("Shared masternodes require testnet".into());
+        return Err(SharedError::NotTestnet);
     }
     Ok(())
 }
 
-fn read_session(path: &str) -> Result<ReceivedSession, String> {
-    let bytes =
-        std::fs::read(path).map_err(|e| format!("The session file could not be read: {e}"))?;
+fn read_session(path: &str) -> Result<ReceivedSession, SharedError> {
+    let bytes = std::fs::read(path).map_err(|_| SharedError::FileUnreadable)?;
     if bytes.len() > crate::shared_session::MAX_ENVELOPE_BYTES {
-        return Err(crate::shared_session::SessionError::TooLarge.to_string());
+        return Err(SharedError::FileTooLarge);
     }
-    let text = String::from_utf8(bytes).map_err(|_| "The session file is not UTF-8".to_string())?;
-    Session::parse(&text, crate::network::dash()).map_err(|e| e.to_string())
+    let text = String::from_utf8(bytes).map_err(|_| SharedError::NotUtf8)?;
+    Session::parse(&text, crate::network::dash()).map_err(SharedError::from)
 }
 
 fn p2pkh_hash(address: &str, network: Network) -> Option<PubkeyHash> {
@@ -69,6 +76,13 @@ fn address_script(address: &str, network: Network) -> Option<ScriptBuf> {
         Payload::PubkeyHash(_) | Payload::ScriptHash(_)
     )
     .then(|| parsed.script_pubkey())
+}
+
+fn testnet_address(address: &str) -> Option<Address> {
+    Address::<NetworkUnchecked>::from_str(address.trim())
+        .ok()?
+        .require_network(Network::Testnet)
+        .ok()
 }
 
 fn parse_outpoint(text: &str) -> Option<OutPoint> {
@@ -162,20 +176,14 @@ fn summarize(
     received: &ReceivedSession,
     own_index: Option<usize>,
     own_totals: (Option<i64>, Option<i64>),
-) -> Result<SharedProposalReview, String> {
+) -> Result<SharedProposalReview, SharedError> {
     let session = &received.session;
-    let pro_tx = if session.protx.is_empty() {
+    let frozen = if session.protx.is_empty() {
         None
     } else {
-        Some(
-            session
-                .frozen()
-                .map_err(|e| e.to_string())?
-                .0
-                .txid()
-                .to_string(),
-        )
+        Some(session.frozen()?)
     };
+    let pro_tx = frozen.as_ref().map(|(tx, _)| tx.txid().to_string());
     let shares = session
         .shares
         .iter()
@@ -192,7 +200,7 @@ fn summarize(
         operator_pub_key: session.terms.operator_pub_key.clone(),
         voting_address: session.terms.voting_address.clone(),
         operator_reward: u16::try_from(session.terms.operator_reward)
-            .map_err(|_| "Invalid operator reward".to_string())?,
+            .map_err(|_| SharedError::MalformedField("terms"))?,
         early_period_blocks: session.terms.early_period_blocks,
         early_penalty: session.terms.early_penalty,
     };
@@ -213,14 +221,14 @@ fn summarize(
             change_amount: contribution.change.as_ref().map(|change| change.amount),
         })
         .collect();
-    let own_inputs = own_index
-        .and_then(|index| {
-            let label = &session.shares.get(index)?.label;
-            session
-                .contributions
-                .iter()
-                .find(|contribution| contribution.label == *label)
-        })
+    let own_contribution = own_index.and_then(|index| {
+        let label = &session.shares.get(index)?.label;
+        session
+            .contributions
+            .iter()
+            .find(|contribution| contribution.label == *label)
+    });
+    let own_inputs: Vec<String> = own_contribution
         .map(|contribution| {
             contribution
                 .inputs
@@ -229,6 +237,29 @@ fn summarize(
                 .collect()
         })
         .unwrap_or_default();
+    let own_funding_signed = matches!(
+        session.stage,
+        Stage::Combined | Stage::FundingSigned | Stage::Broadcast
+    ) && !own_inputs.is_empty()
+        && own_contribution.is_some_and(|contribution| {
+            let Some((tx, _)) = frozen.as_ref() else {
+                return false;
+            };
+            let signed: HashSet<OutPoint> = tx
+                .input
+                .iter()
+                .filter(|input| !input.script_sig.is_empty())
+                .map(|input| input.previous_output)
+                .collect();
+            let own_outpoints: Option<Vec<OutPoint>> = contribution
+                .inputs
+                .iter()
+                .map(|input| parse_outpoint(&format!("{}:{}", input.txid, input.vout)))
+                .collect();
+            own_outpoints.is_some_and(|outpoints| {
+                !outpoints.is_empty() && outpoints.iter().all(|op| signed.contains(op))
+            })
+        });
     let mut signed_shares: Vec<u16> = session
         .sigs
         .iter()
@@ -260,6 +291,7 @@ fn summarize(
         own_inputs_value: own_totals.0,
         own_fee: own_totals.1,
         signed_shares,
+        own_funding_signed,
     })
 }
 
@@ -267,19 +299,201 @@ fn session_owner(session: &Session) -> String {
     format!("{}:{}", session.session_id, session.consent_hash)
 }
 
-fn stale(approved: &SharedProposalReview, received: &ReceivedSession) -> Result<(), String> {
+fn stale(approved: &SharedProposalReview, received: &ReceivedSession) -> Result<(), SharedError> {
     let session = &received.session;
     if approved.session_id != session.session_id
         || approved.revision != session.revision
         || approved.fingerprint != received.fingerprint
         || approved.stage.as_str() != session.stage.key()
     {
-        return Err("The shared proposal has changed. Open the new copy again.".into());
+        return Err(SharedError::ProposalChanged);
     }
     if approved.edited || received.edited {
-        return Err("This proposal was edited after it was copied.".into());
+        return Err(SharedError::Edited);
     }
     Ok(())
+}
+
+struct RewardPlanBase {
+    registration_txid: Txid,
+    registration_payload: ProviderRegistrationPayload,
+    shares: Vec<CollateralShare>,
+    share_index: u16,
+    share: CollateralShare,
+    old_reward_address: String,
+    reward_address: String,
+    reward_script: ScriptBuf,
+    owner_path: DerivationPath,
+    height: u32,
+    coins: Vec<key_wallet::Utxo>,
+    paths: HashMap<Address, DerivationPath>,
+}
+
+fn builder_error(error: BuilderError) -> SharedError {
+    match error {
+        BuilderError::NoInputs => SharedError::NoSpendableCoins,
+        BuilderError::InsufficientFunds { .. } | BuilderError::CoinSelection(_) => {
+            SharedError::InsufficientCoins
+        }
+        BuilderError::SigningFailed(_) => SharedError::SigningFailed,
+        BuilderError::WatchOnlyWallet => SharedError::OwnerKeyUnavailable,
+        BuilderError::FundsAwaitingFinality { .. } => SharedError::NoSpendableCoins,
+        BuilderError::NoOutputs
+        | BuilderError::NoChangeAddress
+        | BuilderError::AccountNotFound(_)
+        | BuilderError::InvalidAmount(_)
+        | BuilderError::InvalidData(_)
+        | BuilderError::TooManyInputs { .. }
+        | BuilderError::OpReturnDataTooLarge { .. } => SharedError::BuildFailed,
+    }
+}
+
+fn duffs(value: u64) -> Result<i64, SharedError> {
+    i64::try_from(value).map_err(|_| SharedError::AmountOutOfRange)
+}
+
+fn reward_placeholder(
+    registration_txid: Txid,
+    share_index: u16,
+    reward_script: ScriptBuf,
+) -> ProviderUpdateSharePayload {
+    ProviderUpdateSharePayload {
+        version: ProviderUpdateSharePayload::CURRENT_VERSION,
+        pro_tx_hash: registration_txid,
+        share_index,
+        script_reward: reward_script,
+        inputs_hash: InputsHash::all_zeros(),
+        payload_sig: vec![0u8; 65],
+    }
+}
+
+fn update_digest_part(hasher: &mut Sha256, bytes: &[u8]) {
+    hasher.update((bytes.len() as u64).to_le_bytes());
+    hasher.update(bytes);
+}
+
+fn reward_digest(review: &SharedRewardReview) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"evolite-shared-reward-review-v1");
+    update_digest_part(&mut hasher, review.pro_tx.as_bytes());
+    hasher.update(review.share_index.to_le_bytes());
+    update_digest_part(&mut hasher, review.old_reward_address.as_bytes());
+    update_digest_part(&mut hasher, review.reward_address.as_bytes());
+    for input in &review.inputs {
+        update_digest_part(&mut hasher, input.outpoint.as_bytes());
+        hasher.update(input.amount.to_le_bytes());
+    }
+    hasher.update(review.input_total.to_le_bytes());
+    match &review.change_address {
+        Some(address) => {
+            hasher.update([1u8]);
+            update_digest_part(&mut hasher, address.as_bytes());
+        }
+        None => hasher.update([0u8]),
+    }
+    hasher.update(review.change_amount.to_le_bytes());
+    hasher.update(review.fee.to_le_bytes());
+    hasher.update(review.fee_rate.to_le_bytes());
+    evolite_common::hex(&hasher.finalize())
+}
+
+impl RewardPlanBase {
+    fn builder(
+        &self,
+        sign_payload: Option<key_wallet::dashcore::crypto::ecdsa::EcdsaSecretKey>,
+    ) -> TransactionBuilder {
+        let template = reward_placeholder(
+            self.registration_txid,
+            self.share_index,
+            self.reward_script.clone(),
+        );
+        let node = self.registration_txid;
+        let share_index = self.share_index;
+        let reward_script = self.reward_script.clone();
+        let owner = self.share.owner_key_hash;
+        TransactionBuilder::new()
+            .require_final_inputs()
+            .set_current_height(self.height)
+            .add_inputs(self.coins.clone())
+            .set_fee_rate(crate::convert::fee_rate())
+            .change_to_first_input()
+            .set_special_payload(TransactionPayload::ProviderUpdateSharePayloadType(template))
+            .set_payload_finalizer(move |unsigned| {
+                let template = reward_placeholder(node, share_index, reward_script.clone());
+                let payload = match sign_payload {
+                    Some(owner_key) => crate::shared_update::sign_update_payload(
+                        unsigned, &template, &owner_key, owner,
+                    )
+                    .map_err(|_| BuilderError::SigningFailed(String::from("share owner key")))?,
+                    None => template,
+                };
+                Ok(TransactionPayload::ProviderUpdateSharePayloadType(payload))
+            })
+    }
+}
+
+fn derive_reward_review(
+    base: &RewardPlanBase,
+    tx: &Transaction,
+) -> Result<SharedRewardReview, SharedError> {
+    let mut inputs = Vec::with_capacity(tx.input.len());
+    let mut input_total = 0u64;
+    for input in &tx.input {
+        let coin = base
+            .coins
+            .iter()
+            .find(|coin| coin.outpoint == input.previous_output)
+            .ok_or(SharedError::Internal)?;
+        let value = coin.txout.value;
+        input_total = input_total
+            .checked_add(value)
+            .ok_or(SharedError::AmountOutOfRange)?;
+        inputs.push(SharedRewardInput {
+            outpoint: input.previous_output.to_string(),
+            amount: duffs(value)?,
+        });
+    }
+    let (change_address, change_amount) = match tx.output.as_slice() {
+        [] => (None, 0),
+        [change] => {
+            let first = tx.input.first().ok_or(SharedError::Internal)?;
+            let coin = base
+                .coins
+                .iter()
+                .find(|coin| coin.outpoint == first.previous_output)
+                .ok_or(SharedError::Internal)?;
+            if change.script_pubkey != coin.address.script_pubkey() {
+                return Err(SharedError::Internal);
+            }
+            (Some(coin.address.to_string()), duffs(change.value)?)
+        }
+        _ => return Err(SharedError::Internal),
+    };
+    let output_total = tx
+        .output
+        .iter()
+        .try_fold(0u64, |sum, output| sum.checked_add(output.value))
+        .ok_or(SharedError::AmountOutOfRange)?;
+    let fee = input_total
+        .checked_sub(output_total)
+        .ok_or(SharedError::AmountOutOfRange)?;
+    let input_total = duffs(input_total)?;
+    let fee = duffs(fee)?;
+    let mut review = SharedRewardReview {
+        pro_tx: base.registration_txid.to_string(),
+        share_index: base.share_index,
+        old_reward_address: base.old_reward_address.clone(),
+        reward_address: base.reward_address.clone(),
+        inputs,
+        input_total,
+        change_address,
+        change_amount,
+        fee,
+        fee_rate: SHARED_REWARD_FEE_RATE,
+        digest: String::new(),
+    };
+    review.digest = reward_digest(&review);
+    Ok(review)
 }
 
 /// Read a coordinator's session file and summarize it for this wallet.
@@ -288,21 +502,18 @@ impl Chain {
         &self,
         wallet: &PlatformWallet,
         path: &str,
-    ) -> Result<SharedProposalReview, String> {
+    ) -> Result<SharedProposalReview, SharedError> {
         testnet()?;
         let received = read_session(path)?;
         let manager = wallet.wallet_manager().read().await;
         let (held, info) = manager
             .get_wallet_and_info(&wallet.wallet_id())
-            .ok_or("Wallet not open")?;
+            .ok_or(SharedError::WalletNotReady)?;
         let own = own_share_index(held, &info.core_wallet, &received.session);
         let totals = own_contribution_totals(&info.core_wallet, &received.session, own);
         drop(manager);
         if received.session.stage != Stage::Draft {
-            received
-                .session
-                .verify_signatures()
-                .map_err(|e| e.to_string())?;
+            received.session.verify_signatures()?;
         }
         summarize(&received, own, totals)
     }
@@ -315,47 +526,43 @@ impl Chain {
         keys: &key_wallet::Wallet,
         path: &str,
         approved: &SharedProposalReview,
-    ) -> Result<SharedProposalFile, String> {
+    ) -> Result<SharedProposalFile, SharedError> {
         testnet()?;
         let received = read_session(path)?;
         stale(approved, &received)?;
         if !matches!(received.session.stage, Stage::Frozen | Stage::Signing) {
-            return Err("The proposal is not waiting for consent signatures".into());
+            return Err(SharedError::ProposalNotAwaitingConsent);
         }
-        let (tx, payload) = received.session.frozen().map_err(|e| e.to_string())?;
-        crate::shared_terms::check_shared_registration(&payload)
-            .map_err(|e| e.reason().to_string())?;
-        received
-            .session
-            .verify_signatures()
-            .map_err(|e| e.to_string())?;
+        let (tx, payload) = received.session.frozen()?;
+        crate::shared_terms::check_shared_registration(&payload)?;
+        received.session.verify_signatures()?;
         let manager = wallet.wallet_manager().read().await;
         let (held, info) = manager
             .get_wallet_and_info(&wallet.wallet_id())
-            .ok_or("Wallet not open")?;
+            .ok_or(SharedError::WalletNotReady)?;
         let share_index = own_share_index(held, &info.core_wallet, &received.session)
-            .ok_or("This wallet does not own a share of this proposal")?;
+            .ok_or(SharedError::NoOwnShare)?;
         let share = received
             .session
             .shares
             .get(share_index)
-            .ok_or("Unknown share")?;
+            .ok_or(SharedError::UnknownShare)?;
         let contribution = received
             .session
             .contributions
             .iter()
             .find(|contribution| contribution.label == share.label)
-            .ok_or("This proposal has no contribution for this wallet")?;
+            .ok_or(SharedError::NoOwnContribution)?;
         if contribution.inputs.is_empty() {
-            return Err("This proposal's contribution has no inputs".into());
+            return Err(SharedError::NoContributionInputs);
         }
         let refund_script = address_script(&share.refund_address, received.session.network)
-            .ok_or("Invalid refund address")?;
+            .ok_or(SharedError::MalformedAddress("refund"))?;
         let reward_script = if share.reward_address.is_empty() {
             refund_script.clone()
         } else {
             address_script(&share.reward_address, received.session.network)
-                .ok_or("Invalid reward address")?
+                .ok_or(SharedError::MalformedAddress("reward"))?
         };
         let change_ours = contribution.change.as_ref().is_none_or(|change| {
             address_script(&change.address, received.session.network).is_some_and(|script| {
@@ -366,56 +573,50 @@ impl Chain {
             || !crate::shared_inputs::wallet_pays_script(&info.core_wallet, &reward_script)
             || !change_ours
         {
-            return Err(
-                "This proposal pays this share's refund, reward or change to an address not in this wallet"
-                    .into(),
-            );
+            return Err(SharedError::AddressNotInWallet);
         }
         let mut coins = BTreeSet::new();
         let mut brought = 0u64;
         for input in &contribution.inputs {
             let outpoint = parse_outpoint(&format!("{}:{}", input.txid, input.vout))
-                .ok_or("Contribution has a malformed input")?;
+                .ok_or(SharedError::MalformedContributionInput)?;
             let value = crate::shared_inputs::own_coin_value(&info.core_wallet, &outpoint)
-                .ok_or("A contribution coin is not available in this wallet")?;
+                .ok_or(SharedError::CoinUnavailable)?;
             brought = brought
                 .checked_add(value)
-                .ok_or("Contribution total is out of range")?;
+                .ok_or(SharedError::AmountOutOfRange)?;
             if !coins.insert(outpoint) {
-                return Err("Contribution spends the same coin twice".into());
+                return Err(SharedError::DuplicateCoin);
             }
         }
         let change_amount = match &contribution.change {
             Some(change) => {
-                u64::try_from(change.amount).map_err(|_| "Invalid change amount".to_string())?
+                u64::try_from(change.amount).map_err(|_| SharedError::InvalidAmount("change"))?
             }
             None => 0,
         };
         let kept = u64::try_from(share.amount)
-            .map_err(|_| "Invalid share amount".to_string())?
+            .map_err(|_| SharedError::InvalidAmount("share"))?
             .checked_add(change_amount)
-            .ok_or("Our share and change are out of range")?;
+            .ok_or(SharedError::AmountOutOfRange)?;
         let fee = brought
             .checked_sub(kept)
-            .ok_or("Our coins do not cover this share")?;
+            .ok_or(SharedError::InsufficientCoins)?;
         let expected_value = i64::try_from(brought).ok();
         let expected_fee = i64::try_from(fee).ok();
         if approved.own_inputs_value != expected_value || approved.own_fee != expected_fee {
-            return Err("The shared proposal's fee has changed. Open the copy again.".into());
+            return Err(SharedError::ProposalFeeChanged);
         }
         if fee > MAX_SHARED_FUNDING_FEE {
-            return Err(format!(
-                "The offer is not as agreed: {:?}",
-                crate::shared_inputs::OfferRefused::FeeAbove {
-                    fee,
-                    max: MAX_SHARED_FUNDING_FEE,
-                }
-            ));
+            return Err(SharedError::FeeAbove {
+                fee: i64::try_from(fee).unwrap_or(i64::MAX),
+                max: i64::try_from(MAX_SHARED_FUNDING_FEE).unwrap_or(i64::MAX),
+            });
         }
         let owner = p2pkh_hash(&share.owner_address, received.session.network)
-            .ok_or("Share owner address is not P2PKH")?;
-        let owner_path = owner_path(held, &info.core_wallet, owner)
-            .ok_or("This wallet does not own the share owner key")?;
+            .ok_or(SharedError::MalformedAddress("owner"))?;
+        let owner_path =
+            owner_path(held, &info.core_wallet, owner).ok_or(SharedError::NotShareOwner)?;
         let reservation = session_owner(&received.session);
         drop(manager);
         self.check_shared_owner(&reservation, &coins)?;
@@ -423,11 +624,9 @@ impl Chain {
             crate::shared_consent::sign_consent(keys, &owner_path, &tx, &payload, share_index)?;
         let sig_b64 = key_wallet::dashcore::sign_message::to_base64(sig);
         let mut session = received.session;
-        let share_index = u16::try_from(share_index).map_err(|_| "Unknown share".to_string())?;
-        session
-            .add_signature(share_index, &sig_b64)
-            .map_err(|e| e.to_string())?;
-        session.verify_signatures().map_err(|e| e.to_string())?;
+        let share_index = u16::try_from(share_index).map_err(|_| SharedError::UnknownShare)?;
+        session.add_signature(share_index, &sig_b64)?;
+        session.verify_signatures()?;
         self.reserve_shared(&reservation, &coins)?;
         Ok(SharedProposalFile(session.to_text()))
     }
@@ -440,86 +639,83 @@ impl Chain {
         keys: &key_wallet::Wallet,
         path: &str,
         approved: &SharedProposalReview,
-    ) -> Result<SharedProposalFile, String> {
+    ) -> Result<SharedProposalFile, SharedError> {
         testnet()?;
         let received = read_session(path)?;
         stale(approved, &received)?;
         if received.session.stage < Stage::Combined {
-            return Err("The proposal is not combined yet".into());
+            return Err(SharedError::ProposalNotCombined);
         }
-        received
-            .session
-            .verify_signatures()
-            .map_err(|e| e.to_string())?;
-        let (tx, payload) = received.session.frozen().map_err(|e| e.to_string())?;
+        received.session.verify_signatures()?;
+        let (tx, payload) = received.session.frozen()?;
         let terms = payload
             .shared_collateral
             .as_ref()
-            .ok_or("Not a shared registration")?;
+            .ok_or(SharedError::NotSharedRegistration)?;
         let height = self
             .status()
             .headers
             .filter(|headers| headers.done)
             .map(|headers| headers.height)
-            .ok_or("Headers are not synchronized")?;
+            .ok_or(SharedError::HeadersNotSynced)?;
         let manager = wallet.wallet_manager().read().await;
         let (held, info) = manager
             .get_wallet_and_info(&wallet.wallet_id())
-            .ok_or("Wallet not open")?;
+            .ok_or(SharedError::WalletNotReady)?;
         let share_index = own_share_index(held, &info.core_wallet, &received.session)
-            .ok_or("This wallet does not own a share of this proposal")?;
+            .ok_or(SharedError::NoOwnShare)?;
         let share = received
             .session
             .shares
             .get(share_index)
-            .ok_or("Unknown share")?;
+            .ok_or(SharedError::UnknownShare)?;
         let contribution = received
             .session
             .contributions
             .iter()
             .find(|contribution| contribution.label == share.label)
-            .ok_or("This proposal has no contribution for this wallet")?;
+            .ok_or(SharedError::NoOwnContribution)?;
         if contribution.inputs.is_empty() {
-            return Err("This proposal's contribution has no inputs".into());
+            return Err(SharedError::NoContributionInputs);
         }
         let mut coins = Vec::with_capacity(contribution.inputs.len());
         let mut seen = BTreeSet::new();
         let mut brought = 0u64;
         for input in &contribution.inputs {
             let outpoint = parse_outpoint(&format!("{}:{}", input.txid, input.vout))
-                .ok_or("Contribution has a malformed input")?;
+                .ok_or(SharedError::MalformedContributionInput)?;
             if !seen.insert(outpoint) {
-                return Err("Contribution spends the same coin twice".into());
+                return Err(SharedError::DuplicateCoin);
             }
             let value = crate::shared_inputs::own_coin_value(&info.core_wallet, &outpoint)
-                .ok_or("A contribution coin is not available in this wallet")?;
+                .ok_or(SharedError::CoinUnavailable)?;
             brought = brought
                 .checked_add(value)
-                .ok_or("Contribution total is out of range")?;
+                .ok_or(SharedError::AmountOutOfRange)?;
             coins.push(outpoint);
         }
         let own_share = CollateralShare {
             amount: share.amount,
             script_refund: address_script(&share.refund_address, received.session.network)
-                .ok_or("Invalid refund address")?,
+                .ok_or(SharedError::MalformedAddress("refund"))?,
             script_reward: if share.reward_address.is_empty() {
                 ScriptBuf::new()
             } else {
                 address_script(&share.reward_address, received.session.network)
-                    .ok_or("Invalid reward address")?
+                    .ok_or(SharedError::MalformedAddress("reward"))?
             },
             owner_key_hash: p2pkh_hash(&share.owner_address, received.session.network)
-                .ok_or("Invalid owner address")?,
+                .ok_or(SharedError::MalformedAddress("owner"))?,
         };
         if terms.shares.get(share_index) != Some(&own_share) {
-            return Err("The share does not match the prepared registration".into());
+            return Err(SharedError::ShareNotAsAgreed);
         }
         let change = match &contribution.change {
             Some(change) => Some(TxOut {
                 value: u64::try_from(change.amount)
-                    .map_err(|_| "Invalid change amount".to_string())?,
+                    .map_err(|_| SharedError::InvalidAmount("change"))?,
                 script_pubkey: address_script(&change.address, received.session.network)
-                    .ok_or("Invalid change address")?,
+                    .ok_or(SharedError::MalformedAddress("change"))?,
             }),
             None => None,
         };
@@ -531,23 +727,23 @@ impl Chain {
             if let Some(change) = &other.change {
                 others.push(TxOut {
                     value: u64::try_from(change.amount)
-                        .map_err(|_| "Invalid change amount".to_string())?,
+                        .map_err(|_| SharedError::InvalidAmount("change"))?,
                     script_pubkey: address_script(&change.address, received.session.network)
-                        .ok_or("Invalid change address")?,
+                        .ok_or(SharedError::MalformedAddress("change"))?,
                 });
             }
         }
         let kept = u64::try_from(own_share.amount)
-            .map_err(|_| "Invalid share amount".to_string())?
+            .map_err(|_| SharedError::InvalidAmount("share"))?
             .checked_add(change.as_ref().map_or(0, |change| change.value))
-            .ok_or("Our share and change are out of range")?;
+            .ok_or(SharedError::AmountOutOfRange)?;
         let fee = brought
             .checked_sub(kept)
-            .ok_or("Our coins do not cover this share")?;
+            .ok_or(SharedError::InsufficientCoins)?;
         let expected_value = i64::try_from(brought).ok();
         let expected_fee = i64::try_from(fee).ok();
         if approved.own_inputs_value != expected_value || approved.own_fee != expected_fee {
-            return Err("The shared proposal's fee has changed. Open the copy again.".into());
+            return Err(SharedError::ProposalFeeChanged);
         }
         let agreed = crate::shared_inputs::Agreed {
             coins,
@@ -558,63 +754,65 @@ impl Chain {
             max_fee: MAX_SHARED_FUNDING_FEE,
             height,
         };
-        let checked = crate::shared_inputs::check_offer(&tx, &info.core_wallet, &agreed)
-            .map_err(|e| format!("The offer is not as agreed: {e:?}"))?;
+        let checked = crate::shared_inputs::check_offer(&tx, &info.core_wallet, &agreed)?;
         let coins: BTreeSet<OutPoint> = agreed.coins.iter().copied().collect();
         let reservation = session_owner(&received.session);
         drop(manager);
         self.check_shared_owner(&reservation, &coins)?;
-        let signed = crate::shared_inputs::sign_own_inputs(checked, keys)
-            .await
-            .map_err(|e| e.to_string())?;
+        let signed = crate::shared_inputs::sign_own_inputs(checked, keys).await?;
         let hex = evolite_common::hex(&serialize(&signed));
         let mut session = received.session;
-        session.replace_protx(&hex).map_err(|e| e.to_string())?;
-        session.verify_signatures().map_err(|e| e.to_string())?;
+        session.replace_protx(&hex)?;
+        session.verify_signatures()?;
         self.reserve_shared(&reservation, &coins)?;
         Ok(SharedProposalFile(session.to_text()))
     }
 
-    async fn check_shared_node_list(&self, pro_tx: &str) -> Result<(Txid, u32), String> {
+    async fn check_shared_node_list(&self, pro_tx: &str) -> Result<(Txid, u32), SharedError> {
         testnet()?;
-        let hash: Txid = pro_tx.parse().map_err(|_| "Invalid registration ID")?;
+        let hash: Txid = pro_tx
+            .parse()
+            .map_err(|_| SharedError::InvalidRegistrationId)?;
         let sync = self.status();
         let tip = sync
             .headers
             .filter(|headers| headers.done)
-            .ok_or("Headers are not synchronized")?
+            .ok_or(SharedError::HeadersNotSynced)?
             .height;
         if sync.phase != crate::spv::sync::Phase::Synced
             || !sync.masternodes.is_some_and(|stage| stage.done)
         {
-            return Err("Masternode list is not synchronized".into());
+            return Err(SharedError::MasternodeListNotSynced);
         }
         let list = self
             .masternode_list_summaries()
             .await
-            .ok_or("Masternode list unavailable")?;
+            .ok_or(SharedError::MasternodeListUnavailable)?;
         if !super::masternodes::fork_v24(
             sync.masternodes_coinbase,
             super::masternodes::list_has_v3(&list),
-        ) || !list
+        ) {
+            return Err(SharedError::V24Inactive);
+        }
+        if !list
             .iter()
             .any(|entry| entry.pro_tx_hash == hash.to_byte_array() && !entry.is_evonode)
         {
-            return Err("Shared registration is not in the active list".into());
+            return Err(SharedError::RegistrationNotInActiveList);
         }
-        Ok((hash, tip.checked_add(1).ok_or("Invalid height")?))
+        Ok((hash, tip.checked_add(1).ok_or(SharedError::InvalidHeight)?))
     }
 
     async fn load_shared_node(
         &self,
         wallet: &PlatformWallet,
         pro_tx: &str,
-    ) -> Result<(Transaction, u32, u32), String> {
+    ) -> Result<(Transaction, u32, u32), SharedError> {
         let (hash, next_height) = self.check_shared_node_list(pro_tx).await?;
         let manager = wallet.wallet_manager().read().await;
         let (_held, info) = manager
             .get_wallet_and_info(&wallet.wallet_id())
-            .ok_or("Wallet not open")?;
+            .ok_or(SharedError::WalletNotReady)?;
         let stored = self.stored_history();
         let accounts = info.core_wallet.accounts.all_accounts();
         let (registration, registered) = super::masternodes::confirmed_registration(
@@ -631,12 +829,12 @@ impl Chain {
         &self,
         wallet: &PlatformWallet,
         pro_tx: &str,
-    ) -> Result<Transaction, String> {
+    ) -> Result<Transaction, SharedError> {
         let (hash, _next_height) = self.check_shared_node_list(pro_tx).await?;
         let manager = wallet.wallet_manager().read().await;
         let (_held, info) = manager
             .get_wallet_and_info(&wallet.wallet_id())
-            .ok_or("Wallet not open")?;
+            .ok_or(SharedError::WalletNotReady)?;
         let stored = self.stored_history();
         let accounts = info.core_wallet.accounts.all_accounts();
         let registration = super::masternodes::registration_transaction(
@@ -654,25 +852,23 @@ impl Chain {
         wallet: &PlatformWallet,
         registration: &Transaction,
         actor: u16,
-    ) -> Result<DerivationPath, String> {
+    ) -> Result<DerivationPath, SharedError> {
         let Some(TransactionPayload::ProviderRegistrationPayloadType(payload)) =
             registration.special_transaction_payload.as_ref()
         else {
-            return Err("Not a provider registration".into());
+            return Err(SharedError::NotSharedRegistration);
         };
-        let terms = crate::shared_terms::check_shared_registration(payload)
-            .map_err(|e| e.reason().to_string())?;
+        let terms = crate::shared_terms::check_shared_registration(payload)?;
         let owner = terms
             .shares
             .get(usize::from(actor))
-            .ok_or("Unknown share")?
+            .ok_or(SharedError::UnknownShare)?
             .owner_key_hash;
         let manager = wallet.wallet_manager().read().await;
         let (held, info) = manager
             .get_wallet_and_info(&wallet.wallet_id())
-            .ok_or("Wallet not open")?;
-        owner_path(held, &info.core_wallet, owner)
-            .ok_or_else(|| "This wallet does not own the share".to_string())
+            .ok_or(SharedError::WalletNotReady)?;
+        owner_path(held, &info.core_wallet, owner).ok_or(SharedError::NotShareOwner)
     }
 
     /// Sign both standby dissolution variants (full principal and immediate penalty) into a
@@ -684,7 +880,7 @@ impl Chain {
         pro_tx: &str,
         actor: u16,
         fee: u64,
-    ) -> Result<SharedStandbyFile, String> {
+    ) -> Result<SharedStandbyFile, SharedError> {
         let (registration, registered, _next_height) =
             self.load_shared_node(wallet, pro_tx).await?;
         let share_count = match registration.special_transaction_payload.as_ref() {
@@ -728,33 +924,30 @@ impl Chain {
         Ok(SharedStandbyFile(lines.join("\n")))
     }
 
-    /// Build and sign a ProUpShareTx changing one share's reward address, funded from this
-    /// wallet's ordinary coins. Nothing is broadcast.
-    pub async fn prepare_shared_reward(
+    async fn reward_plan_base(
         &self,
         wallet: &PlatformWallet,
-        keys: &key_wallet::Wallet,
         pro_tx: &str,
         share_index: u16,
         reward_address: &str,
-    ) -> Result<SharedRewardUpdateFile, String> {
+    ) -> Result<RewardPlanBase, SharedError> {
         let registration = self
             .load_shared_registration_for_update(wallet, pro_tx)
             .await?;
-        let path = self
+        let owner_path = self
             .owner_path_for_node(wallet, &registration, share_index)
             .await?;
         let Some(TransactionPayload::ProviderRegistrationPayloadType(registration_payload)) =
             registration.special_transaction_payload.as_ref()
         else {
-            return Err("Not a provider registration".into());
+            return Err(SharedError::NotSharedRegistration);
         };
-        let terms = crate::shared_terms::check_shared_registration(registration_payload)
-            .map_err(|e| e.reason().to_string())?;
-        let reward_script = address_script(reward_address, Network::Testnet)
-            .ok_or("The reward address is not a valid testnet Dash address")?;
+        let terms = crate::shared_terms::check_shared_registration(registration_payload)?;
+        let parsed_reward =
+            testnet_address(reward_address).ok_or(SharedError::RewardAddressInvalid)?;
+        let reward_script = parsed_reward.script_pubkey();
         if !crate::shared_update::valid_payout_script(&reward_script) {
-            return Err("The reward address must be P2PKH or P2SH".into());
+            return Err(SharedError::RewardAddressNotP2pkhP2sh);
         }
         let parse_key = |script: &ScriptBuf| {
             script
@@ -767,18 +960,25 @@ impl Chain {
                 .iter()
                 .any(|share| parse_key(&reward_script) == Some(share.owner_key_hash))
         {
-            return Err(
-                "The reward address must differ from the voting address and every owner address"
-                    .into(),
-            );
+            return Err(SharedError::RewardAddressReused);
         }
         let share = terms
             .shares
             .get(usize::from(share_index))
-            .ok_or("Unknown share")?;
-        let owner_key = keys
-            .derive_private_key(&path)
-            .map_err(|_| "Share owner key unavailable".to_string())?;
+            .ok_or(SharedError::UnknownShare)?
+            .clone();
+        let old_script = if share.script_reward.is_empty() {
+            share.script_refund.clone()
+        } else {
+            share.script_reward.clone()
+        };
+        if reward_script == old_script {
+            return Err(SharedError::RewardAddressUnchanged);
+        }
+        let old_reward_address = Address::from_script(&old_script, Network::Testnet)
+            .map_err(|_| SharedError::MalformedAddress("reward"))?
+            .to_string();
+        let reward_address = parsed_reward.to_string();
         let state = wallet.state().await;
         let height = state.core_wallet.last_processed_height();
         let coins = crate::convert::payable_coins(
@@ -798,57 +998,87 @@ impl Chain {
         }
         drop(state);
         if coins.is_empty() {
-            return Err("No spendable coins to pay the update fee".into());
+            return Err(SharedError::NoSpendableCoins);
         }
-        let template = ProviderUpdateSharePayload {
-            version: ProviderUpdateSharePayload::CURRENT_VERSION,
-            pro_tx_hash: registration.txid(),
+        Ok(RewardPlanBase {
+            registration_txid: registration.txid(),
+            registration_payload: registration_payload.clone(),
+            shares: terms.shares.clone(),
             share_index,
-            script_reward: reward_script.clone(),
-            inputs_hash: InputsHash::all_zeros(),
-            payload_sig: vec![0u8; 65],
-        };
-        let owner = share.owner_key_hash;
-        let node = registration.txid();
-        let builder = TransactionBuilder::new()
-            .require_final_inputs()
-            .set_current_height(height)
-            .add_inputs(coins)
-            .change_to_first_input()
-            .set_special_payload(TransactionPayload::ProviderUpdateSharePayloadType(template))
-            .set_payload_finalizer(move |unsigned| {
-                let template = ProviderUpdateSharePayload {
-                    version: ProviderUpdateSharePayload::CURRENT_VERSION,
-                    pro_tx_hash: node,
-                    share_index,
-                    script_reward: reward_script.clone(),
-                    inputs_hash: InputsHash::all_zeros(),
-                    payload_sig: vec![0u8; 65],
-                };
-                let payload = crate::shared_update::sign_update_payload(
-                    unsigned, &template, &owner_key, owner,
-                )
-                .map_err(BuilderError::SigningFailed)?;
-                Ok(TransactionPayload::ProviderUpdateSharePayloadType(payload))
-            });
-        let (signed, _fee) = builder
+            share,
+            old_reward_address,
+            reward_address,
+            reward_script,
+            owner_path,
+            height,
+            coins,
+            paths,
+        })
+    }
+
+    /// Review the exact ProUpShareTx plan and fee for the current wallet snapshot and height,
+    /// without signing anything and without a password.
+    pub async fn review_shared_reward(
+        &self,
+        wallet: &PlatformWallet,
+        pro_tx: &str,
+        share_index: u16,
+        reward_address: &str,
+    ) -> Result<SharedRewardReview, SharedError> {
+        let base = self
+            .reward_plan_base(wallet, pro_tx, share_index, reward_address)
+            .await?;
+        let (unsigned, _fee, _reservation) = base
+            .builder(None)
+            .build_unsigned_reserved()
+            .map_err(builder_error)?;
+        derive_reward_review(&base, &unsigned)
+    }
+
+    /// Build and sign a ProUpShareTx for the reviewed plan, funded from this wallet's ordinary
+    /// coins. Refuses with a stale-review error if the rebuilt plan differs from `approved`.
+    /// Nothing is broadcast.
+    pub async fn prepare_shared_reward(
+        &self,
+        wallet: &PlatformWallet,
+        keys: &key_wallet::Wallet,
+        approved: &SharedRewardReview,
+    ) -> Result<SharedRewardUpdateFile, SharedError> {
+        let base = self
+            .reward_plan_base(
+                wallet,
+                &approved.pro_tx,
+                approved.share_index,
+                &approved.reward_address,
+            )
+            .await?;
+        let owner_key = keys
+            .derive_private_key(&base.owner_path)
+            .map_err(|_| SharedError::OwnerKeyUnavailable)?;
+        let paths = base.paths.clone();
+        let (signed, _fee) = base
+            .builder(Some(owner_key))
             .build_signed(keys, move |address| paths.get(&address).cloned())
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(builder_error)?;
         let Some(TransactionPayload::ProviderUpdateSharePayloadType(update_payload)) =
             signed.special_transaction_payload.as_ref()
         else {
-            return Err("The signed transaction lost its update payload".into());
+            return Err(SharedError::Internal);
         };
         let node = crate::shared_update::SharedNode {
-            pro_tx_hash: registration.txid(),
-            voting_key_hash: registration_payload.voting_key_hash,
-            shares: &terms.shares,
+            pro_tx_hash: base.registration_txid,
+            voting_key_hash: base.registration_payload.voting_key_hash,
+            shares: &base.shares,
         };
-        if let Some(reason) =
-            crate::shared_update::check_update_share(&signed, update_payload, &node, true)
+        if let Some(refusal) =
+            crate::shared_update::check_update_share_typed(&signed, update_payload, &node, true)
         {
-            return Err(format!("The signed reward update is invalid: {reason}"));
+            return Err(refusal.into());
+        }
+        let derived = derive_reward_review(&base, &signed)?;
+        if derived != *approved {
+            return Err(SharedError::RewardReviewStale);
         }
         Ok(SharedRewardUpdateFile(serialize(&signed)))
     }
@@ -1329,6 +1559,7 @@ mod tests {
         assert_eq!(review.own_inputs.len(), 2);
         assert_eq!(review.own_inputs_value, Some(400 * COIN));
         assert_eq!(review.own_fee, Some(1_000));
+        assert!(!review.own_funding_signed);
         assert!(review.fingerprint.contains('-'));
 
         let file = fixture
@@ -1364,10 +1595,7 @@ mod tests {
             .sign_shared_consent(&fixture.wallet, &fixture.keys, &path, &review)
             .await
             .unwrap_err();
-        assert!(
-            stale.contains("changed. Open the new copy again"),
-            "{stale}"
-        );
+        assert_eq!(stale, SharedError::ProposalChanged);
         assert_eq!(fixture.chain.shared_reserved(), Some(BTreeSet::new()));
 
         let mut removed: serde_json::Value =
@@ -1385,7 +1613,7 @@ mod tests {
             .sign_shared_consent(&fixture.wallet, &fixture.keys, &edited, &review)
             .await
             .unwrap_err();
-        assert!(refusal.contains("edited after it was copied"), "{refusal}");
+        assert_eq!(refusal, SharedError::Edited);
         assert_eq!(fixture.chain.shared_reserved(), Some(BTreeSet::new()));
 
         // A signing failure leaves the coins unreserved because reserving happens after signing.
@@ -1409,7 +1637,7 @@ mod tests {
             )
             .await
             .unwrap_err();
-        assert!(refusal.contains("Not the share owner"), "{refusal}");
+        assert_eq!(refusal, SharedError::NotShareOwner);
         assert_eq!(fixture.chain.shared_reserved(), Some(BTreeSet::new()));
         fixture.finish().await;
 
@@ -1430,7 +1658,7 @@ mod tests {
                 .sign_shared_consent(&fixture.wallet, &fixture.keys, &path, &review)
                 .await
                 .unwrap_err();
-            assert!(refusal.contains("not in this wallet"), "{name}: {refusal}");
+            assert_eq!(refusal, SharedError::AddressNotInWallet, "{name}");
             assert_eq!(fixture.chain.shared_reserved(), Some(BTreeSet::new()));
             fixture.finish().await;
         }
@@ -1452,7 +1680,13 @@ mod tests {
             .sign_shared_consent(&fixture.wallet, &fixture.keys, &path, &review)
             .await
             .unwrap_err();
-        assert!(refusal.contains("FeeAbove"), "{refusal}");
+        assert_eq!(
+            refusal,
+            SharedError::FeeAbove {
+                fee: 2_000_000,
+                max: 1_000_000,
+            }
+        );
         assert_eq!(std::fs::read(&fixture.path).unwrap(), before);
         assert_eq!(fixture.chain.shared_reserved(), Some(BTreeSet::new()));
         fixture.finish().await;
@@ -1510,7 +1744,7 @@ mod tests {
             .sign_shared_consent(&fixture.wallet, &fixture.keys, &other_path, &other_review)
             .await
             .unwrap_err();
-        assert!(refusal.contains("another shared proposal"), "{refusal}");
+        assert_eq!(refusal, SharedError::CoinReservedElsewhere);
         assert_eq!(fixture.chain.shared_reserved(), Some(reserved.clone()));
 
         let mut other_combined = fixture.combined.clone();
@@ -1533,7 +1767,7 @@ mod tests {
             )
             .await
             .unwrap_err();
-        assert!(refusal.contains("another shared proposal"), "{refusal}");
+        assert_eq!(refusal, SharedError::CoinReservedElsewhere);
         assert_eq!(fixture.chain.shared_reserved(), Some(reserved));
         fixture.finish().await;
     }
@@ -1550,15 +1784,16 @@ mod tests {
         assert_eq!(review.stage, SharedProposalStage::Combined);
         assert_eq!(review.own_inputs_value, Some(400 * COIN));
         assert_eq!(review.own_fee, Some(1_000));
+        assert!(!review.own_funding_signed);
         let mut wrong_fee = review.clone();
         wrong_fee.own_fee = Some(999);
-        assert!(
+        assert_eq!(
             fixture
                 .chain
                 .sign_shared_funding(&fixture.wallet, &fixture.keys, &path, &wrong_fee)
                 .await
-                .unwrap_err()
-                .contains("fee has changed")
+                .unwrap_err(),
+            SharedError::ProposalFeeChanged
         );
         assert_eq!(fixture.chain.shared_reserved(), Some(BTreeSet::new()));
 
@@ -1576,6 +1811,29 @@ mod tests {
         assert_eq!(
             fixture.chain.shared_reserved(),
             Some(fixture.coins.iter().copied().collect())
+        );
+        // The signed copy reports this wallet's inputs as signed while the shared stage
+        // stays `Combined` until the other participant signs; a second signature is refused.
+        let updated_path = fixture.write_text(&file.0);
+        let updated_review = fixture
+            .chain
+            .open_shared_proposal(&fixture.wallet, &updated_path)
+            .await
+            .unwrap();
+        assert_eq!(updated_review.stage, SharedProposalStage::Combined);
+        assert!(updated_review.own_funding_signed);
+        assert_eq!(
+            fixture
+                .chain
+                .sign_shared_funding(
+                    &fixture.wallet,
+                    &fixture.keys,
+                    &updated_path,
+                    &updated_review,
+                )
+                .await
+                .unwrap_err(),
+            SharedError::CoinAlreadySigned
         );
 
         let old_hex = fixture.combined.protx.clone();
@@ -1609,7 +1867,13 @@ mod tests {
             .sign_shared_funding(&fixture.wallet, &fixture.keys, &path, &review)
             .await
             .unwrap_err();
-        assert!(refusal.contains("FeeAbove"), "{refusal}");
+        assert_eq!(
+            refusal,
+            SharedError::FeeAbove {
+                fee: 2_000_000,
+                max: 1_000_000,
+            }
+        );
         assert_eq!(fixture.chain.shared_reserved(), Some(BTreeSet::new()));
         fixture.finish().await;
 
@@ -1625,7 +1889,7 @@ mod tests {
             .sign_shared_funding(&fixture.wallet, &fixture.keys, &path, &review)
             .await
             .unwrap_err();
-        assert!(refusal.contains("NotOurAddress"), "{refusal}");
+        assert_eq!(refusal, SharedError::AddressNotInWallet);
         assert_eq!(fixture.chain.shared_reserved(), Some(BTreeSet::new()));
         fixture.finish().await;
     }
@@ -1642,16 +1906,16 @@ mod tests {
             fixture.coins[0],
             OutPoint::new(Txid::from_byte_array([0xEE; 32]), 0),
         ]);
-        assert!(
+        assert_eq!(
             fixture
                 .chain
                 .decline_shared_reserved(&fixture.wallet, &fixture.keys, &foreign, (None, None))
                 .await
                 .err()
-                .expect("foreign coins are refused")
-                .contains("not reserved")
+                .expect("foreign coins are refused"),
+            SharedError::CoinsNotReserved
         );
-        assert!(
+        assert_eq!(
             fixture
                 .chain
                 .decline_shared_reserved(
@@ -1662,8 +1926,8 @@ mod tests {
                 )
                 .await
                 .err()
-                .expect("no coins are refused")
-                .contains("No reserved coins")
+                .expect("no coins are refused"),
+            SharedError::NoReservedCoins
         );
 
         let total = 2 * 200 * COIN as u64;
@@ -1697,6 +1961,70 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn own_funding_signed_follows_own_inputs_and_stage() {
+        let fixture = build_fixture("flow-own-signed", Case::Base).await;
+        let received = |session: Session| ReceivedSession {
+            session,
+            fingerprint: "0000-0000".into(),
+            edited: false,
+        };
+        let review = |session: Session, own: Option<usize>| {
+            summarize(&received(session), own, (None, None)).unwrap()
+        };
+
+        let combined = fixture.combined.clone();
+        let original = review(combined.clone(), Some(1));
+        assert_eq!(original.stage, SharedProposalStage::Combined);
+        assert!(!original.own_funding_signed);
+
+        // One of our two inputs signed while the file stays Combined is still partial.
+        let mut tx: Transaction = deserialize(&hex_bytes(&combined.protx)).unwrap();
+        tx.input[1].script_sig = ScriptBuf::from_bytes(vec![1]);
+        let mut partial = combined.clone();
+        partial.protx = evolite_common::hex(&serialize(&tx));
+        assert!(!review(partial, Some(1)).own_funding_signed);
+
+        // All own inputs signed in Combined is true even though the other share is unsigned.
+        tx.input[2].script_sig = ScriptBuf::from_bytes(vec![2]);
+        let mut all_own = combined.clone();
+        all_own.protx = evolite_common::hex(&serialize(&tx));
+        let signed = review(all_own.clone(), Some(1));
+        assert_eq!(signed.stage, SharedProposalStage::Combined);
+        assert!(signed.own_funding_signed);
+        // The other share's own input is still unsigned: its own field is false.
+        assert!(!review(all_own.clone(), Some(0)).own_funding_signed);
+        // Our own contribution has no inputs: false even with signatures in the transaction.
+        let mut no_inputs = all_own.clone();
+        no_inputs.contributions[1].inputs.clear();
+        assert!(!review(no_inputs, Some(1)).own_funding_signed);
+        // No own share or no matching contribution: false.
+        assert!(!review(all_own.clone(), None).own_funding_signed);
+        assert!(!review(all_own.clone(), Some(9)).own_funding_signed);
+
+        // Draft/Frozen/Signing never report funding signatures, even if the file carries some.
+        let mut draft = all_own.clone();
+        draft.stage = Stage::Draft;
+        draft.protx.clear();
+        draft.consent_hash.clear();
+        assert!(!review(draft, Some(1)).own_funding_signed);
+        for stage in [Stage::Frozen, Stage::Signing] {
+            let mut file = all_own.clone();
+            file.stage = stage;
+            assert!(!review(file, Some(1)).own_funding_signed);
+        }
+        for stage in [Stage::FundingSigned, Stage::Broadcast] {
+            let mut file = all_own.clone();
+            file.stage = stage;
+            assert!(review(file, Some(1)).own_funding_signed);
+        }
+        fixture.finish().await;
+    }
+
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one reward test keeps the plan, stale refusal and invalid-address rules together"
+    )]
+    #[tokio::test(flavor = "multi_thread")]
     async fn reward_update_is_built_without_chainlock_and_refuses_bad_addresses() {
         let fixture = build_fixture("flow-reward", Case::Base).await;
         let pro_tx = fixture.tx.txid().to_string();
@@ -1710,15 +2038,54 @@ mod tests {
             TransactionContext::InBlock(block),
         )]));
         let reward = p2pkh_address([0x88; 20]);
+        let review = fixture
+            .chain
+            .review_shared_reward(&fixture.wallet, &pro_tx, 1, &reward.to_string())
+            .await
+            .unwrap();
+        let expected_old = Address::from_script(&terms.shares[1].script_refund, Network::Testnet)
+            .unwrap()
+            .to_string();
+        assert_eq!(review.pro_tx, pro_tx);
+        assert_eq!(review.share_index, 1);
+        assert_eq!(review.old_reward_address, expected_old);
+        assert_eq!(review.reward_address, reward.to_string());
+        assert_eq!(review.fee_rate, SHARED_REWARD_FEE_RATE);
+        assert_eq!(review.fee_rate, 1);
+        assert!(!review.inputs.is_empty());
+        assert_eq!(
+            review.inputs.iter().map(|input| input.amount).sum::<i64>(),
+            review.input_total
+        );
+        assert_eq!(review.input_total, review.fee + review.change_amount);
+        assert!(review.fee > 0);
+        assert_eq!(review.digest.len(), 64);
+
+        // A stale approval never yields a signed file.
+        let mut stale = review.clone();
+        stale.fee += 1;
+        assert_eq!(
+            fixture
+                .chain
+                .prepare_shared_reward(&fixture.wallet, &fixture.keys, &stale)
+                .await
+                .unwrap_err(),
+            SharedError::RewardReviewStale
+        );
+        let mut moved = review.clone();
+        moved.reward_address = p2pkh_address([0x89; 20]).to_string();
+        assert_eq!(
+            fixture
+                .chain
+                .prepare_shared_reward(&fixture.wallet, &fixture.keys, &moved)
+                .await
+                .unwrap_err(),
+            SharedError::RewardReviewStale
+        );
+
         let bytes = fixture
             .chain
-            .prepare_shared_reward(
-                &fixture.wallet,
-                &fixture.keys,
-                &pro_tx,
-                1,
-                &reward.to_string(),
-            )
+            .prepare_shared_reward(&fixture.wallet, &fixture.keys, &review)
             .await
             .unwrap();
         let tx: Transaction = deserialize(&bytes.0).unwrap();
@@ -1730,36 +2097,157 @@ mod tests {
         assert_eq!(payload.pro_tx_hash, fixture.tx.txid());
         assert_eq!(payload.share_index, 1);
         assert_eq!(payload.script_reward, reward.script_pubkey());
+        let outputs: u64 = tx.output.iter().map(|out| out.value).sum();
+        assert_eq!(
+            tx.input
+                .iter()
+                .map(|input| {
+                    review
+                        .inputs
+                        .iter()
+                        .find(|item| item.outpoint == input.previous_output.to_string())
+                        .map(|item| item.amount as u64)
+                        .unwrap()
+                })
+                .sum::<u64>()
+                - outputs,
+            review.fee as u64
+        );
         let update_node = crate::shared_update::SharedNode {
             pro_tx_hash: fixture.tx.txid(),
             voting_key_hash: fixture.payload.voting_key_hash,
             shares: &terms.shares,
         };
         assert_eq!(
-            crate::shared_update::check_update_share(&tx, payload, &update_node, true),
+            crate::shared_update::check_update_share_typed(&tx, payload, &update_node, true),
             None
         );
+
+        // P2SH is accepted when it is not the current reward, voting or an owner address.
+        let p2sh_script = ScriptBuf::new_p2sh(&key_wallet::dashcore::ScriptHash::from_byte_array(
+            [0x66; 20],
+        ));
+        let p2sh = Address::from_script(&p2sh_script, Network::Testnet).unwrap();
+        let p2sh_review = fixture
+            .chain
+            .review_shared_reward(&fixture.wallet, &pro_tx, 1, &p2sh.to_string())
+            .await
+            .unwrap();
+        assert_eq!(p2sh_review.reward_address, p2sh.to_string());
+
         let voting_address = p2pkh_address([0x99; 20]).to_string();
-        assert!(
+        assert_eq!(
             fixture
                 .chain
-                .prepare_shared_reward(&fixture.wallet, &fixture.keys, &pro_tx, 1, &voting_address,)
+                .review_shared_reward(&fixture.wallet, &pro_tx, 1, &voting_address)
                 .await
-                .is_err()
+                .unwrap_err(),
+            SharedError::RewardAddressReused
         );
-        assert!(
+        let owner_address =
+            p2pkh_address(terms.shares[1].owner_key_hash.to_byte_array()).to_string();
+        assert_eq!(
             fixture
                 .chain
-                .prepare_shared_reward(
-                    &fixture.wallet,
-                    &fixture.keys,
-                    &pro_tx,
-                    2,
-                    &reward.to_string(),
-                )
+                .review_shared_reward(&fixture.wallet, &pro_tx, 1, &owner_address)
                 .await
-                .is_err()
+                .unwrap_err(),
+            SharedError::RewardAddressReused
         );
+        assert_eq!(
+            fixture
+                .chain
+                .review_shared_reward(&fixture.wallet, &pro_tx, 1, &review.old_reward_address,)
+                .await
+                .unwrap_err(),
+            SharedError::RewardAddressUnchanged
+        );
+        assert_eq!(
+            fixture
+                .chain
+                .review_shared_reward(&fixture.wallet, &pro_tx, 1, "not-an-address")
+                .await
+                .unwrap_err(),
+            SharedError::RewardAddressInvalid
+        );
+        let mainnet_reward = Address::from_script(&reward.script_pubkey(), Network::Mainnet)
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            fixture
+                .chain
+                .review_shared_reward(&fixture.wallet, &pro_tx, 1, &mainnet_reward)
+                .await
+                .unwrap_err(),
+            SharedError::RewardAddressInvalid
+        );
+        assert_eq!(
+            fixture
+                .chain
+                .review_shared_reward(&fixture.wallet, &pro_tx, 2, &reward.to_string())
+                .await
+                .unwrap_err(),
+            SharedError::UnknownShare
+        );
+        // A changed wallet snapshot after review makes the approved plan stale.
+        {
+            let mut state = fixture.wallet.state_mut().await;
+            state
+                .core_wallet
+                .accounts
+                .funds_account_mut(&AccountType::Standard {
+                    index: 0,
+                    standard_account_type: StandardAccountType::BIP44Account,
+                })
+                .unwrap()
+                .utxos
+                .remove(&fixture.coins[0]);
+        }
+        assert_eq!(
+            fixture
+                .chain
+                .prepare_shared_reward(&fixture.wallet, &fixture.keys, &review)
+                .await
+                .unwrap_err(),
+            SharedError::RewardReviewStale
+        );
+        fixture.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn reward_update_with_explicit_reward_allows_refund_address() {
+        // With an explicit reward address, the current effective reward is that address and
+        // moving to this share's different refund address is allowed.
+        let fixture = build_fixture("flow-reward-explicit", Case::StrangerReward).await;
+        let pro_tx = fixture.tx.txid().to_string();
+        let terms = fixture.payload.shared_collateral.clone().unwrap();
+        let explicit_reward =
+            Address::from_script(&terms.shares[1].script_reward, Network::Testnet)
+                .unwrap()
+                .to_string();
+        let refund = Address::from_script(&terms.shares[1].script_refund, Network::Testnet)
+            .unwrap()
+            .to_string();
+        assert_ne!(explicit_reward, refund);
+        let review = fixture
+            .chain
+            .review_shared_reward(&fixture.wallet, &pro_tx, 1, &refund)
+            .await
+            .unwrap();
+        assert_eq!(review.old_reward_address, explicit_reward);
+        assert_eq!(review.reward_address, refund);
+        let bytes = fixture
+            .chain
+            .prepare_shared_reward(&fixture.wallet, &fixture.keys, &review)
+            .await
+            .unwrap();
+        let tx: Transaction = deserialize(&bytes.0).unwrap();
+        let Some(TransactionPayload::ProviderUpdateSharePayloadType(payload)) =
+            tx.special_transaction_payload.as_ref()
+        else {
+            panic!("a ProUpShareTx");
+        };
+        assert_eq!(payload.script_reward, terms.shares[1].script_refund);
         fixture.finish().await;
     }
 
@@ -1858,7 +2346,7 @@ mod tests {
             .prepare_shared_standby(&fixture.wallet, &fixture.keys, &pro_tx, 1, 100_000)
             .await
             .unwrap_err();
-        assert!(err.contains("not in the active list"), "{err}");
+        assert_eq!(err, SharedError::RegistrationNotInActiveList);
         fixture.chain.set_status(|status| {
             status.phase = crate::spv::sync::Phase::Syncing;
         });
@@ -1873,7 +2361,7 @@ mod tests {
             )
             .await
             .unwrap_err();
-        assert!(err.contains("not synchronized"), "{err}");
+        assert_eq!(err, SharedError::MasternodeListNotSynced);
         fixture.finish().await;
     }
 }

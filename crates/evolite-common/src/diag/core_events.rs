@@ -3,7 +3,10 @@
 //! command's contents (amounts, addresses, names, passwords), never an answer's.
 
 use super::Record;
-use evolite_api::{Command, CoreError, Event, Spend, SyncStage, VaultState};
+use evolite_api::{
+    Command, CoreError, Event, SharedError, SharedRegistrationProblem, SharedSharesProblem, Spend,
+    SyncStage, VaultState,
+};
 
 /// A command by name only.
 pub fn command(command: &Command) -> Record {
@@ -52,6 +55,7 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::SignSharedConsent { .. } => "sign_shared_consent",
         Command::SignSharedFunding { .. } => "sign_shared_funding",
         Command::PrepareSharedStandby { .. } => "prepare_shared_standby",
+        Command::ReviewSharedReward { .. } => "review_shared_reward",
         Command::PrepareSharedReward { .. } => "prepare_shared_reward",
         Command::DeclineSharedCoins { .. } => "decline_shared_coins",
         Command::SignMessage { .. } => "sign_message",
@@ -192,6 +196,7 @@ pub fn error_kind(error: &CoreError) -> &'static str {
         CoreError::NotSynced => "not_synced",
         CoreError::CollateralResolving => "collateral_resolving",
         CoreError::Failed(_) => "failed",
+        CoreError::Shared(error) => shared_error_kind(error),
         CoreError::Unclear | CoreError::UnclearWhich => "unclear",
         CoreError::PaymentOnItsWay => "payment_on_its_way",
         CoreError::BadLink => "bad_link",
@@ -210,6 +215,132 @@ pub fn error_kind(error: &CoreError) -> &'static str {
         CoreError::ContestFundChanged { .. } => "contest_fund_changed",
         CoreError::CollateralChosen => "collateral_chosen",
         CoreError::NameUnavailable(_) => "name_unavailable",
+    }
+}
+
+fn shared_error_kind(error: &SharedError) -> &'static str {
+    use SharedError as E;
+    match error {
+        E::FileUnreadable => "shared_file_unreadable",
+        E::FileTooLarge => "shared_file_too_large",
+        E::NotUtf8 => "shared_file_not_utf8",
+        E::InvalidJson => "shared_file_invalid_json",
+        E::NotSession => "shared_not_session",
+        E::UnsupportedVersion => "shared_unsupported_version",
+        E::WrongNetwork => "shared_wrong_network",
+        E::MalformedField(_) => "shared_malformed_field",
+        E::Labels => "shared_labels",
+        E::BadSignature { .. } => "shared_bad_signature",
+        E::SessionMissing => "shared_session_missing",
+        E::InvalidRegistrationId => "shared_invalid_registration_id",
+        E::InvalidHeight => "shared_invalid_height",
+        E::OtherSession => "shared_other_session",
+        E::OlderRevision => "shared_older_revision",
+        E::Conflict => "shared_conflict",
+        E::RowChanged => "shared_row_changed",
+        E::ContributionChanged => "shared_contribution_changed",
+        E::NotEditable => "shared_not_editable",
+        E::NotFrozen => "shared_not_frozen",
+        E::MissingFundingInput => "shared_missing_funding_input",
+        E::InvalidProtX => "shared_invalid_protx",
+        E::ConsentHash => "shared_consent_hash",
+        E::FundingMismatch => "shared_funding_mismatch",
+        E::InvalidSessionTransaction => "shared_invalid_session_transaction",
+        E::Edited => "shared_edited",
+        E::ProposalChanged => "shared_proposal_changed",
+        E::ProposalNotAwaitingConsent => "shared_proposal_not_awaiting_consent",
+        E::ProposalNotCombined => "shared_proposal_not_combined",
+        E::ProposalFeeChanged => "shared_proposal_fee_changed",
+        E::RegistrationInvalid(problem) => shared_registration_problem_kind(problem),
+        E::NotSharedRegistration => "shared_not_shared_registration",
+        E::WalletNotReady => "shared_wallet_not_ready",
+        E::NoOwnShare => "shared_no_own_share",
+        E::NoOwnContribution => "shared_no_own_contribution",
+        E::NoContributionInputs => "shared_no_contribution_inputs",
+        E::UnknownShare => "shared_unknown_share",
+        E::OwnerKeyUnavailable => "shared_owner_key_unavailable",
+        E::NotShareOwner => "shared_not_share_owner",
+        E::MalformedAddress(_) => "shared_malformed_address",
+        E::AddressNotInWallet => "shared_address_not_in_wallet",
+        E::MalformedContributionInput => "shared_malformed_contribution_input",
+        E::CoinUnavailable => "shared_coin_unavailable",
+        E::DuplicateCoin => "shared_duplicate_coin",
+        E::AmountOutOfRange => "shared_amount_out_of_range",
+        E::InvalidAmount(_) => "shared_invalid_amount",
+        E::InsufficientCoins => "shared_insufficient_coins",
+        E::FeeAbove { .. } => "shared_fee_above",
+        E::ShareNotAsAgreed => "shared_share_not_as_agreed",
+        E::UnexpectedOutput { .. } => "shared_unexpected_output",
+        E::MissingOutput => "shared_missing_output",
+        E::ConsentIncomplete => "shared_consent_incomplete",
+        E::InvalidConsent => "shared_invalid_consent",
+        E::OfferTimeLocked => "shared_offer_time_locked",
+        E::NoCoinsChosen => "shared_no_coins_chosen",
+        E::CoinNotOurs => "shared_coin_not_ours",
+        E::CoinNoKeyPath => "shared_coin_no_key_path",
+        E::CoinNotSpent => "shared_coin_not_spent",
+        E::CoinSpentTwice => "shared_coin_spent_twice",
+        E::CoinAlreadySigned => "shared_coin_already_signed",
+        E::CoinNotChosen => "shared_coin_not_chosen",
+        E::SigningFailed => "shared_signing_failed",
+        E::RewardAddressInvalid => "shared_reward_address_invalid",
+        E::RewardAddressNotP2pkhP2sh => "shared_reward_address_type",
+        E::RewardAddressUnchanged => "shared_reward_address_unchanged",
+        E::RewardAddressReused => "shared_reward_address_reused",
+        E::RewardReviewStale => "shared_reward_review_stale",
+        E::NoSpendableCoins => "shared_no_spendable_coins",
+        E::RewardUpdateInvalid => "shared_reward_update_invalid",
+        E::InvalidDissolutionFee => "shared_invalid_dissolution_fee",
+        E::ShareDoesNotCoverPenaltyAndFee => "shared_share_short",
+        E::MissingCollateral => "shared_missing_collateral",
+        E::CollateralMismatch => "shared_collateral_mismatch",
+        E::InvalidEarlyPeriod => "shared_invalid_early_period",
+        E::InvalidDissolution => "shared_invalid_dissolution",
+        E::DissolutionTermsChanged => "shared_dissolution_terms_changed",
+        E::CoinReservedElsewhere => "shared_coin_reserved_elsewhere",
+        E::ReservationUnavailable => "shared_reservation_unavailable",
+        E::NoReservedCoins => "shared_no_reserved_coins",
+        E::CoinsNotReserved => "shared_coins_not_reserved",
+        E::ReservedCoinUnavailable => "shared_reserved_coin_unavailable",
+        E::InvalidCoinOutpoint => "shared_invalid_coin_outpoint",
+        E::DeclineFailed => "shared_decline_failed",
+        E::NotTestnet => "shared_not_testnet",
+        E::V24Inactive => "shared_v24_inactive",
+        E::HeadersNotSynced => "shared_headers_not_synced",
+        E::MasternodeListNotSynced => "shared_masternode_list_not_synced",
+        E::MasternodeListUnavailable => "shared_masternode_list_unavailable",
+        E::RegistrationNotInActiveList => "shared_registration_not_active",
+        E::RegistrationUnavailable => "shared_registration_unavailable",
+        E::RegistrationNotConfirmed => "shared_registration_not_confirmed",
+        E::RegistrationConflicting => "shared_registration_conflicting",
+        E::BuildFailed => "shared_build_failed",
+        E::Internal => "shared_internal",
+    }
+}
+
+fn shared_registration_problem_kind(problem: &SharedRegistrationProblem) -> &'static str {
+    use SharedRegistrationProblem as P;
+    match problem {
+        P::Version => "shared_registration_version",
+        P::NotRegular => "shared_registration_not_regular",
+        P::Mode => "shared_registration_mode",
+        P::NotShared => "shared_registration_not_shared",
+        P::ExternalCollateral => "shared_registration_external_collateral",
+        P::OwnerKey => "shared_registration_owner_key",
+        P::Payouts => "shared_registration_payouts",
+        P::KeyNull => "shared_registration_key_null",
+        P::Shares(problem) => match problem {
+            SharedSharesProblem::Count => "shared_shares_count",
+            SharedSharesProblem::Amount => "shared_shares_amount",
+            SharedSharesProblem::AmountSum => "shared_shares_amount_sum",
+            SharedSharesProblem::EarlyPeriod => "shared_shares_early_period",
+            SharedSharesProblem::KeyNull => "shared_shares_key_null",
+            SharedSharesProblem::DupKey => "shared_shares_dup_key",
+            SharedSharesProblem::DupRefund => "shared_shares_dup_refund",
+            SharedSharesProblem::Payee => "shared_shares_payee",
+            SharedSharesProblem::PayeeReuse => "shared_shares_payee_reuse",
+            SharedSharesProblem::Penalty => "shared_shares_penalty",
+        },
     }
 }
 
@@ -282,6 +413,7 @@ pub fn answer(event: &Event) -> Option<Record> {
         Event::SharedProposalConsentSigned(_, r) => ("shared_proposal_consent_signed", outcome(r)),
         Event::SharedProposalFundingSigned(_, r) => ("shared_proposal_funding_signed", outcome(r)),
         Event::SharedStandbyPrepared(_, r) => ("shared_standby_prepared", outcome(r)),
+        Event::SharedRewardReviewed(_, r) => ("shared_reward_reviewed", outcome(r)),
         Event::SharedRewardPrepared(_, r) => ("shared_reward_prepared", outcome(r)),
         Event::SharedCoinsDeclined(_, r) => ("shared_coins_declined", outcome(r)),
         Event::MessageSigned(r) => ("message_signed", outcome(r)),
@@ -957,6 +1089,228 @@ mod tests {
         .expect("an answer");
         for line in [send, preview, quoted].map(|r| r.line(std::time::UNIX_EPOCH)) {
             for secret in ["yMrDQ", "25000000", "41999", "374", "hunter2", "ZQX"] {
+                assert!(!line.contains(secret), "{line}");
+            }
+        }
+    }
+
+    /// Every structured shared refusal has its own stable safe code, with no parameters.
+    #[test]
+    fn every_shared_refusal_has_a_safe_code() {
+        use SharedError as E;
+        use SharedRegistrationProblem as R;
+        use SharedSharesProblem as S;
+        let every = vec![
+            E::FileUnreadable,
+            E::FileTooLarge,
+            E::NotUtf8,
+            E::InvalidJson,
+            E::NotSession,
+            E::UnsupportedVersion,
+            E::WrongNetwork,
+            E::MalformedField("field-secret"),
+            E::Labels,
+            E::BadSignature { share: 77 },
+            E::SessionMissing,
+            E::InvalidRegistrationId,
+            E::InvalidHeight,
+            E::OtherSession,
+            E::OlderRevision,
+            E::Conflict,
+            E::RowChanged,
+            E::ContributionChanged,
+            E::NotEditable,
+            E::NotFrozen,
+            E::MissingFundingInput,
+            E::InvalidProtX,
+            E::ConsentHash,
+            E::FundingMismatch,
+            E::InvalidSessionTransaction,
+            E::Edited,
+            E::ProposalChanged,
+            E::ProposalNotAwaitingConsent,
+            E::ProposalNotCombined,
+            E::ProposalFeeChanged,
+            E::RegistrationInvalid(R::Version),
+            E::RegistrationInvalid(R::NotRegular),
+            E::RegistrationInvalid(R::Mode),
+            E::RegistrationInvalid(R::NotShared),
+            E::RegistrationInvalid(R::ExternalCollateral),
+            E::RegistrationInvalid(R::OwnerKey),
+            E::RegistrationInvalid(R::Payouts),
+            E::RegistrationInvalid(R::KeyNull),
+            E::RegistrationInvalid(R::Shares(S::Count)),
+            E::RegistrationInvalid(R::Shares(S::Amount)),
+            E::RegistrationInvalid(R::Shares(S::AmountSum)),
+            E::RegistrationInvalid(R::Shares(S::EarlyPeriod)),
+            E::RegistrationInvalid(R::Shares(S::KeyNull)),
+            E::RegistrationInvalid(R::Shares(S::DupKey)),
+            E::RegistrationInvalid(R::Shares(S::DupRefund)),
+            E::RegistrationInvalid(R::Shares(S::Payee)),
+            E::RegistrationInvalid(R::Shares(S::PayeeReuse)),
+            E::RegistrationInvalid(R::Shares(S::Penalty)),
+            E::NotSharedRegistration,
+            E::WalletNotReady,
+            E::NoOwnShare,
+            E::NoOwnContribution,
+            E::NoContributionInputs,
+            E::UnknownShare,
+            E::OwnerKeyUnavailable,
+            E::NotShareOwner,
+            E::MalformedAddress("address-secret"),
+            E::AddressNotInWallet,
+            E::MalformedContributionInput,
+            E::CoinUnavailable,
+            E::DuplicateCoin,
+            E::AmountOutOfRange,
+            E::InvalidAmount("amount-secret"),
+            E::InsufficientCoins,
+            E::FeeAbove {
+                fee: 987654321,
+                max: 12345,
+            },
+            E::ShareNotAsAgreed,
+            E::UnexpectedOutput { index: 4321 },
+            E::MissingOutput,
+            E::ConsentIncomplete,
+            E::InvalidConsent,
+            E::OfferTimeLocked,
+            E::NoCoinsChosen,
+            E::CoinNotOurs,
+            E::CoinNoKeyPath,
+            E::CoinNotSpent,
+            E::CoinSpentTwice,
+            E::CoinAlreadySigned,
+            E::CoinNotChosen,
+            E::SigningFailed,
+            E::RewardAddressInvalid,
+            E::RewardAddressNotP2pkhP2sh,
+            E::RewardAddressUnchanged,
+            E::RewardAddressReused,
+            E::RewardReviewStale,
+            E::NoSpendableCoins,
+            E::RewardUpdateInvalid,
+            E::InvalidDissolutionFee,
+            E::ShareDoesNotCoverPenaltyAndFee,
+            E::MissingCollateral,
+            E::CollateralMismatch,
+            E::InvalidEarlyPeriod,
+            E::InvalidDissolution,
+            E::DissolutionTermsChanged,
+            E::CoinReservedElsewhere,
+            E::ReservationUnavailable,
+            E::NoReservedCoins,
+            E::CoinsNotReserved,
+            E::ReservedCoinUnavailable,
+            E::InvalidCoinOutpoint,
+            E::DeclineFailed,
+            E::NotTestnet,
+            E::V24Inactive,
+            E::HeadersNotSynced,
+            E::MasternodeListNotSynced,
+            E::MasternodeListUnavailable,
+            E::RegistrationNotInActiveList,
+            E::RegistrationUnavailable,
+            E::RegistrationNotConfirmed,
+            E::RegistrationConflicting,
+            E::BuildFailed,
+            E::Internal,
+        ];
+        let mut seen = std::collections::BTreeSet::new();
+        for error in every {
+            let code = error_kind(&CoreError::Shared(error.clone()));
+            assert!(code.starts_with("shared_"), "{error:?} -> {code}");
+            assert!(seen.insert(code), "duplicate code {code} for {error:?}");
+            for secret in [
+                "field-secret",
+                "address-secret",
+                "amount-secret",
+                "987654321",
+                "4321",
+                "77",
+            ] {
+                assert!(!code.contains(secret), "{code}");
+            }
+        }
+    }
+
+    /// Shared commands and answers are journalled by name and safe code only: no review
+    /// fields, password, amount, address or transaction id.
+    #[test]
+    fn shared_commands_and_answers_keep_their_contents_out_of_diagnostics() {
+        let review = evolite_api::SharedRewardReview {
+            pro_tx: "secret-txid".into(),
+            share_index: 3,
+            old_reward_address: "secret-old-address".into(),
+            reward_address: "secret-new-address".into(),
+            inputs: vec![evolite_api::SharedRewardInput {
+                outpoint: "secret-outpoint".into(),
+                amount: 55_555_555,
+            }],
+            input_total: 55_555_555,
+            change_address: Some("secret-change".into()),
+            change_amount: 44_444_444,
+            fee: 123_456,
+            fee_rate: 1,
+            digest: "secret-digest".into(),
+        };
+        let prepared = command(&Command::PrepareSharedReward {
+            ask: 88,
+            approved: review,
+            password: Password::new("hunter2".into()),
+        });
+        let reviewed = command(&Command::ReviewSharedReward {
+            ask: 89,
+            pro_tx: "secret-txid".into(),
+            share_index: 3,
+            reward_address: "secret-new-address".into(),
+        });
+        for (record, name) in [
+            (prepared, "prepare_shared_reward"),
+            (reviewed, "review_shared_reward"),
+        ] {
+            assert_eq!(record, Record::Command { name });
+            let line = record.line(std::time::UNIX_EPOCH);
+            for secret in [
+                "secret-", "55555555", "44444444", "123456", "hunter2", "88", "89",
+            ] {
+                assert!(!line.contains(secret), "{line}");
+            }
+        }
+        let refused = answer(&Event::SharedRewardPrepared(
+            88,
+            Err(CoreError::Shared(SharedError::FeeAbove {
+                fee: 123_456,
+                max: 1_000,
+            })),
+        ))
+        .unwrap();
+        assert_eq!(
+            refused,
+            Record::Answer {
+                what: "shared_reward_prepared",
+                outcome: "shared_fee_above"
+            }
+        );
+        let reviewed = answer(&Event::SharedRewardReviewed(
+            89,
+            Err(CoreError::Shared(SharedError::MalformedAddress(
+                "secret-address-secret",
+            ))),
+        ))
+        .unwrap();
+        assert_eq!(
+            reviewed,
+            Record::Answer {
+                what: "shared_reward_reviewed",
+                outcome: "shared_malformed_address"
+            }
+        );
+        for line in [
+            refused.line(std::time::UNIX_EPOCH),
+            reviewed.line(std::time::UNIX_EPOCH),
+        ] {
+            for secret in ["secret-", "123456", "1000", "88", "89"] {
                 assert!(!line.contains(secret), "{line}");
             }
         }

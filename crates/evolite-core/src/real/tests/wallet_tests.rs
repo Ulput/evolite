@@ -1659,6 +1659,20 @@ async fn shared_participation_commands_require_unlock_and_password() {
         own_inputs_value: None,
         own_fee: None,
         signed_shares: vec![],
+        own_funding_signed: false,
+    };
+    let reward_review = evolite_api::SharedRewardReview {
+        pro_tx: "aa".repeat(32),
+        share_index: 0,
+        old_reward_address: String::new(),
+        reward_address: String::new(),
+        inputs: vec![],
+        input_total: 0,
+        change_address: None,
+        change_amount: 0,
+        fee: 0,
+        fee_rate: 1,
+        digest: "cc".repeat(32),
     };
     let ask = |password| Command::SignSharedConsent {
         ask: 1,
@@ -1670,7 +1684,20 @@ async fn shared_participation_commands_require_unlock_and_password() {
         Some(Event::SharedProposalConsentSigned(1, Err(err))) => err,
         _ => panic!("expected a refusal without a signed envelope"),
     };
+    let reward_ask = |password| Command::PrepareSharedReward {
+        ask: 4,
+        approved: reward_review.clone(),
+        password: pw(password),
+    };
+    let reward_answer = |e| match e {
+        Some(Event::SharedRewardPrepared(4, Err(err))) => err,
+        _ => panic!("expected a refusal without a signed file"),
+    };
     assert_eq!(answer(core.handle(ask("right")).await.0), locked());
+    assert_eq!(
+        reward_answer(core.handle(reward_ask("right")).await.0),
+        locked()
+    );
     core.unlock(&pw("right")).await.unwrap();
     assert_eq!(
         answer(core.handle(ask("wrong")).await.0),
@@ -1678,7 +1705,16 @@ async fn shared_participation_commands_require_unlock_and_password() {
     );
     assert_eq!(entry(&mut core, &id).wrong_tries, 1);
     assert_eq!(
+        reward_answer(core.handle(reward_ask("wrong")).await.0),
+        CoreError::WrongPassword
+    );
+    assert_eq!(entry(&mut core, &id).wrong_tries, 2);
+    assert_eq!(
         answer(core.handle(ask("right")).await.0),
+        CoreError::NotSynced
+    );
+    assert_eq!(
+        reward_answer(core.handle(reward_ask("right")).await.0),
         CoreError::NotSynced
     );
     let opened = core
@@ -1706,19 +1742,18 @@ async fn shared_participation_commands_require_unlock_and_password() {
         standby,
         Some(Event::SharedStandbyPrepared(3, Err(CoreError::NotSynced)))
     ));
-    let reward = core
-        .handle(Command::PrepareSharedReward {
-            ask: 4,
+    let review = core
+        .handle(Command::ReviewSharedReward {
+            ask: 6,
             pro_tx: "aa".repeat(32),
             share_index: 0,
             reward_address: String::new(),
-            password: pw("right"),
         })
         .await
         .0;
     assert!(matches!(
-        reward,
-        Some(Event::SharedRewardPrepared(4, Err(CoreError::NotSynced)))
+        review,
+        Some(Event::SharedRewardReviewed(6, Err(CoreError::NotSynced)))
     ));
     let declined = core
         .handle(Command::DeclineSharedCoins {
@@ -1731,5 +1766,28 @@ async fn shared_participation_commands_require_unlock_and_password() {
     assert!(matches!(
         declined,
         Some(Event::SharedCoinsDeclined(5, Err(CoreError::NotSynced)))
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn review_shared_reward_needs_an_unlocked_wallet_but_no_password() {
+    let mut core = core_with_vault("shared-reward-review-auth", "right");
+    let ask = || Command::ReviewSharedReward {
+        ask: 1,
+        pro_tx: "aa".repeat(32),
+        share_index: 0,
+        reward_address: "bb".repeat(20),
+    };
+    assert!(matches!(
+        core.handle(ask()).await.0,
+        Some(Event::SharedRewardReviewed(
+            1,
+            Err(CoreError::NotAvailable(_))
+        ))
+    ));
+    core.unlock(&pw("right")).await.unwrap();
+    assert!(matches!(
+        core.handle(ask()).await.0,
+        Some(Event::SharedRewardReviewed(1, Err(CoreError::NotSynced)))
     ));
 }

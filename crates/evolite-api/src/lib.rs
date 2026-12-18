@@ -2158,6 +2158,11 @@ pub struct SharedProposalReview {
     /// The fee this wallet's contribution implies (inputs less its share and change).
     pub own_fee: Option<Duffs>,
     pub signed_shares: Vec<u16>,
+    /// Every one of this wallet's contribution inputs in the prepared transaction already
+    /// carries a non-empty `script_sig`. `false` without an own share, without own inputs or
+    /// before the funding signatures are present; partial signatures in `Combined` are
+    /// computed from the transaction rather than from the stage alone.
+    pub own_funding_signed: bool,
 }
 
 /// Updated session envelope text (never printed in diagnostics).
@@ -2182,6 +2187,172 @@ impl fmt::Debug for SharedRewardUpdateFile {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("SharedRewardUpdateFile(redacted)")
     }
+}
+
+/// One coin of a reviewed ProUpShareTx plan.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SharedRewardInput {
+    /// Outpoint (`txid:vout`) spent by the update transaction.
+    pub outpoint: String,
+    pub amount: Duffs,
+}
+
+/// The exact unsigned plan of a reward-address update for the current wallet snapshot and
+/// height, at the fixed 1 duff/byte network rate. Nothing is signed or sent by reviewing it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SharedRewardReview {
+    pub pro_tx: String,
+    pub share_index: u16,
+    /// The share's current effective reward address (its refund address when reward is empty).
+    pub old_reward_address: String,
+    pub reward_address: String,
+    pub inputs: Vec<SharedRewardInput>,
+    pub input_total: Duffs,
+    pub change_address: Option<String>,
+    pub change_amount: Duffs,
+    /// The actual fee (`inputs - outputs`) of this plan.
+    pub fee: Duffs,
+    /// The fee rate used, in duffs per byte (1).
+    pub fee_rate: u64,
+    /// Digest binding the reviewed plan (pro_tx, share, addresses, inputs, change, fee).
+    pub digest: String,
+}
+
+/// Detailed share-table refusal of a shared registration, kept separate from message text.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SharedSharesProblem {
+    Count,
+    Amount,
+    AmountSum,
+    EarlyPeriod,
+    KeyNull,
+    DupKey,
+    DupRefund,
+    Payee,
+    PayeeReuse,
+    Penalty,
+}
+
+/// Detailed registration-shape refusal of a shared registration.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SharedRegistrationProblem {
+    Version,
+    NotRegular,
+    Mode,
+    NotShared,
+    ExternalCollateral,
+    OwnerKey,
+    Payouts,
+    KeyNull,
+    Shares(SharedSharesProblem),
+}
+
+/// A structured, localizable reason a shared-masternode operation was refused. Parameters
+/// are safe metadata only (a share number, a fee/maximum or a static field category), never
+/// keys, phrases, addresses, transaction IDs or coin amounts for diagnostics.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum SharedError {
+    // File and session
+    FileUnreadable,
+    FileTooLarge,
+    NotUtf8,
+    InvalidJson,
+    NotSession,
+    UnsupportedVersion,
+    WrongNetwork,
+    MalformedField(&'static str),
+    Labels,
+    BadSignature { share: u16 },
+    SessionMissing,
+    InvalidRegistrationId,
+    InvalidHeight,
+    OtherSession,
+    OlderRevision,
+    Conflict,
+    RowChanged,
+    ContributionChanged,
+    NotEditable,
+    NotFrozen,
+    MissingFundingInput,
+    InvalidProtX,
+    ConsentHash,
+    FundingMismatch,
+    InvalidSessionTransaction,
+    Edited,
+    ProposalChanged,
+    ProposalNotAwaitingConsent,
+    ProposalNotCombined,
+    ProposalFeeChanged,
+    RegistrationInvalid(SharedRegistrationProblem),
+    NotSharedRegistration,
+    // Wallet, share and inputs
+    WalletNotReady,
+    NoOwnShare,
+    NoOwnContribution,
+    NoContributionInputs,
+    UnknownShare,
+    OwnerKeyUnavailable,
+    NotShareOwner,
+    MalformedAddress(&'static str),
+    AddressNotInWallet,
+    MalformedContributionInput,
+    CoinUnavailable,
+    DuplicateCoin,
+    AmountOutOfRange,
+    InvalidAmount(&'static str),
+    InsufficientCoins,
+    FeeAbove { fee: Duffs, max: Duffs },
+    ShareNotAsAgreed,
+    UnexpectedOutput { index: usize },
+    MissingOutput,
+    ConsentIncomplete,
+    InvalidConsent,
+    OfferTimeLocked,
+    NoCoinsChosen,
+    CoinNotOurs,
+    CoinNoKeyPath,
+    CoinNotSpent,
+    CoinSpentTwice,
+    CoinAlreadySigned,
+    CoinNotChosen,
+    SigningFailed,
+    // Reward-address update
+    RewardAddressInvalid,
+    RewardAddressNotP2pkhP2sh,
+    RewardAddressUnchanged,
+    RewardAddressReused,
+    RewardReviewStale,
+    NoSpendableCoins,
+    RewardUpdateInvalid,
+    // Dissolution and standby exit
+    InvalidDissolutionFee,
+    ShareDoesNotCoverPenaltyAndFee,
+    MissingCollateral,
+    CollateralMismatch,
+    InvalidEarlyPeriod,
+    InvalidDissolution,
+    DissolutionTermsChanged,
+    // Reservations and decline
+    CoinReservedElsewhere,
+    ReservationUnavailable,
+    NoReservedCoins,
+    CoinsNotReserved,
+    ReservedCoinUnavailable,
+    InvalidCoinOutpoint,
+    DeclineFailed,
+    // Network and readiness
+    NotTestnet,
+    V24Inactive,
+    HeadersNotSynced,
+    MasternodeListNotSynced,
+    MasternodeListUnavailable,
+    RegistrationNotInActiveList,
+    RegistrationUnavailable,
+    RegistrationNotConfirmed,
+    RegistrationConflicting,
+    // Generic build/validation fallback
+    BuildFailed,
+    Internal,
 }
 
 /// Whether Dash Core v24 (shared masternodes) is active on the network, as checked
@@ -3048,12 +3219,18 @@ pub enum Command {
         fee: u64,
         password: Password,
     },
-    /// Authenticate and build the signed ProUpShareTx changing one share's reward address.
-    PrepareSharedReward {
+    /// Review the exact plan and fee of a ProUpShareTx changing one share's reward address,
+    /// without a password and without signing anything.
+    ReviewSharedReward {
         ask: u64,
         pro_tx: String,
         share_index: u16,
         reward_address: String,
+    },
+    /// Authenticate, build and sign the reviewed ProUpShareTx; refuse if the plan changed.
+    PrepareSharedReward {
+        ask: u64,
+        approved: SharedRewardReview,
         password: Password,
     },
     /// Authenticate and return the reserved coins of this shared registration to the wallet.
@@ -4055,6 +4232,8 @@ pub enum CoreError {
     CollateralResolving,
     /// The network refused or the build failed; the text is for the details line.
     Failed(String),
+    /// A shared-masternode operation was refused for a structured, localizable reason.
+    Shared(SharedError),
     /// A paid write went to the network and whether it went through is not known (
     /// Outcome): not a failure. The window offers no repeat; the person looks
     /// first. Its History line is written once a read of it or its late answer shows it. The
@@ -4260,6 +4439,7 @@ pub enum Event {
     SharedProposalConsentSigned(u64, Result<SharedProposalFile, CoreError>),
     SharedProposalFundingSigned(u64, Result<SharedProposalFile, CoreError>),
     SharedStandbyPrepared(u64, Result<SharedStandbyFile, CoreError>),
+    SharedRewardReviewed(u64, Result<SharedRewardReview, CoreError>),
     SharedRewardPrepared(u64, Result<SharedRewardUpdateFile, CoreError>),
     SharedCoinsDeclined(u64, Result<(), CoreError>),
     RewardWithdrawalResult {

@@ -1911,6 +1911,9 @@ impl Mock {
             Command::PrepareSharedStandby { ask, .. } => {
                 Event::SharedStandbyPrepared(ask, Err(CoreError::NotAvailable(NO_WALLET.into())))
             }
+            Command::ReviewSharedReward { ask, .. } => {
+                Event::SharedRewardReviewed(ask, Err(CoreError::NotAvailable(NO_WALLET.into())))
+            }
             Command::PrepareSharedReward { ask, .. } => {
                 Event::SharedRewardPrepared(ask, Err(CoreError::NotAvailable(NO_WALLET.into())))
             }

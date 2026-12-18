@@ -65,6 +65,63 @@ pub struct RegisteredShares<'a> {
 /// Consensus ceiling on the ProDisTx fee (`CProDisTx::MAX_FEE`).
 pub const MAX_FEE: u64 = 1_000_000;
 
+/// Why a dissolution transaction does not pass Core's checks, without message text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DissolveRefusal {
+    Type,
+    TxVersion,
+    LockTime,
+    Version,
+    Hash,
+    NotShared,
+    Input,
+    Actor,
+    SigCount,
+    ActorOutputZero,
+    Dust,
+    PayeeCount,
+    Height,
+    Payee,
+    PenaltyFloor,
+    PenaltySum,
+    Fee,
+    Bonus,
+    Sig,
+}
+
+impl From<DissolveRefusal> for evolite_api::SharedError {
+    fn from(_: DissolveRefusal) -> Self {
+        evolite_api::SharedError::InvalidDissolution
+    }
+}
+
+impl DissolveRefusal {
+    /// Core's reject reason, word for word.
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::Type => "bad-prodis-type",
+            Self::TxVersion => "bad-prodis-tx-version",
+            Self::LockTime => "bad-prodis-locktime",
+            Self::Version => "bad-prodis-version",
+            Self::Hash => "bad-prodis-hash",
+            Self::NotShared => "bad-prodis-not-shared",
+            Self::Input => "bad-prodis-input",
+            Self::Actor => "bad-prodis-actor",
+            Self::SigCount => "bad-prodis-sig-count",
+            Self::ActorOutputZero => "bad-prodis-actor-output-zero",
+            Self::Dust => "dust",
+            Self::PayeeCount => "bad-prodis-payee-count",
+            Self::Height => "bad-prodis-height",
+            Self::Payee => "bad-prodis-payee",
+            Self::PenaltyFloor => "bad-prodis-penalty-floor",
+            Self::PenaltySum => "bad-prodis-penalty-sum",
+            Self::Fee => "bad-prodis-fee",
+            Self::Bonus => "bad-prodis-bonus",
+            Self::Sig => "bad-prodis-sig",
+        }
+    }
+}
+
 /// Check the payees, penalty distribution, fee and standard dust policy for a dissolution at its
 /// prospective block height. Signatures are checked only when `check_signatures` is set: the
 /// output-only oracle uses false.
@@ -74,7 +131,7 @@ pub fn check_prodis(
     spend_height: u32,
     check_signatures: bool,
 ) -> Result<(), &'static str> {
-    check_outputs(tx, node, spend_height, None, check_signatures)
+    check_outputs(tx, node, spend_height, None, check_signatures).map_err(DissolveRefusal::reason)
 }
 
 /// Check the refund outputs only, without signatures (used by the published RPC vectors).
@@ -83,7 +140,7 @@ pub fn check_refund_outputs(
     node: &RegisteredShares<'_>,
     spend_height: u32,
 ) -> Result<(), &'static str> {
-    check_outputs(tx, node, spend_height, None, false)
+    check_outputs(tx, node, spend_height, None, false).map_err(DissolveRefusal::reason)
 }
 
 pub(crate) fn check_outputs(
@@ -92,46 +149,46 @@ pub(crate) fn check_outputs(
     spend_height: u32,
     expected_sig_count: Option<usize>,
     check_signatures: bool,
-) -> Result<(), &'static str> {
+) -> Result<(), DissolveRefusal> {
     use key_wallet::dashcore::blockdata::transaction::special_transaction::TransactionPayload;
     let Some(TransactionPayload::ProviderDissolvePayloadType(p)) =
         tx.special_transaction_payload.as_ref()
     else {
-        return Err("bad-prodis-type");
+        return Err(DissolveRefusal::Type);
     };
     if tx.version != 3 {
-        return Err("bad-prodis-tx-version");
+        return Err(DissolveRefusal::TxVersion);
     }
     if tx.lock_time != 0 {
-        return Err("bad-prodis-locktime");
+        return Err(DissolveRefusal::LockTime);
     }
     if p.version == 0 || p.version > ProviderDissolvePayload::CURRENT_VERSION {
-        return Err("bad-prodis-version");
+        return Err(DissolveRefusal::Version);
     }
     if p.pro_tx_hash != node.collateral.txid {
-        return Err("bad-prodis-hash");
+        return Err(DissolveRefusal::Hash);
     }
     let shared = (crate::shared_terms::MIN_SHARES..=crate::shared_terms::MAX_SHARES)
         .contains(&node.shares.len())
         && node.shares.iter().all(|s| s.amount > 0);
     if !shared {
-        return Err("bad-prodis-not-shared");
+        return Err(DissolveRefusal::NotShared);
     }
     if tx.input.len() != 1
         || tx.input[0].previous_output != node.collateral
         || !tx.input[0].script_sig.is_empty()
     {
-        return Err("bad-prodis-input");
+        return Err(DissolveRefusal::Input);
     }
     let actor_index = usize::from(p.actor_index);
-    let actor = node.shares.get(actor_index).ok_or("bad-prodis-actor")?;
+    let actor = node.shares.get(actor_index).ok_or(DissolveRefusal::Actor)?;
     let signature_count = expected_sig_count.unwrap_or(p.signatures.len());
     if signature_count == 0 || signature_count > crate::shared_terms::MAX_SHARES {
-        return Err("bad-prodis-sig-count");
+        return Err(DissolveRefusal::SigCount);
     }
     let unanimous = signature_count == node.shares.len();
     if signature_count != 1 && !unanimous {
-        return Err("bad-prodis-sig-count");
+        return Err(DissolveRefusal::SigCount);
     }
     let other_count = node.shares.len() - 1;
     // The zero-valued actor output is refused by consensus even when the relay dust check
@@ -142,7 +199,7 @@ pub(crate) fn check_outputs(
             .last()
             .is_some_and(|last| last.script_pubkey == actor.script_refund && last.value == 0)
     {
-        return Err("bad-prodis-actor-output-zero");
+        return Err(DissolveRefusal::ActorOutputZero);
     }
     // Standard relay checks dust before the special transaction rules are applied.
     if tx
@@ -150,10 +207,10 @@ pub(crate) fn check_outputs(
         .iter()
         .any(|o| o.value < o.script_pubkey.dust_value().to_sat())
     {
-        return Err("dust");
+        return Err(DissolveRefusal::Dust);
     }
     if !(other_count..=node.shares.len()).contains(&tx.output.len()) {
-        return Err("bad-prodis-payee-count");
+        return Err(DissolveRefusal::PayeeCount);
     }
     let others = || {
         node.shares
@@ -165,7 +222,7 @@ pub(crate) fn check_outputs(
     let weight: i128 = others().map(|s| i128::from(s.amount)).sum();
     let age = spend_height
         .checked_sub(node.registered_height)
-        .ok_or("bad-prodis-height")?;
+        .ok_or(DissolveRefusal::Height)?;
     let required = if !unanimous && age < node.early_period_blocks {
         i128::from(node.early_penalty)
     } else {
@@ -174,36 +231,36 @@ pub(crate) fn check_outputs(
     let mut bonus = 0i128;
     for (out, share) in tx.output.iter().zip(others()) {
         if out.script_pubkey != share.script_refund {
-            return Err("bad-prodis-payee");
+            return Err(DissolveRefusal::Payee);
         }
         let received = i128::from(out.value) - i128::from(share.amount);
         if received < required * i128::from(share.amount) / weight {
-            return Err("bad-prodis-penalty-floor");
+            return Err(DissolveRefusal::PenaltyFloor);
         }
         bonus += received;
     }
     if let Some(actor_out) = tx.output.get(other_count) {
         if actor_out.script_pubkey != actor.script_refund {
-            return Err("bad-prodis-payee");
+            return Err(DissolveRefusal::Payee);
         }
         if actor_out.value == 0 {
-            return Err("bad-prodis-actor-output-zero");
+            return Err(DissolveRefusal::ActorOutputZero);
         }
     }
     if bonus < required {
-        return Err("bad-prodis-penalty-sum");
+        return Err(DissolveRefusal::PenaltySum);
     }
     let out_total: i128 = tx.output.iter().map(|o| i128::from(o.value)).sum();
     let total: i128 = node.shares.iter().map(|s| i128::from(s.amount)).sum();
     let fee = total - out_total;
     if fee < 0 || fee > i128::from(MAX_FEE) {
-        return Err("bad-prodis-fee");
+        return Err(DissolveRefusal::Fee);
     }
     if !unanimous && bonus > i128::from(node.early_penalty) {
-        return Err("bad-prodis-bonus");
+        return Err(DissolveRefusal::Bonus);
     }
     if check_signatures {
-        let count = u8::try_from(signature_count).map_err(|_| "bad-prodis-sig-count")?;
+        let count = u8::try_from(signature_count).map_err(|_| DissolveRefusal::SigCount)?;
         let hash = dissolve_sighash(tx, p, count);
         let valid = if unanimous {
             p.signatures.len() == node.shares.len()
@@ -215,7 +272,7 @@ pub(crate) fn check_outputs(
                 && crate::shared_consent::signed_by(hash, &p.signatures[0], actor.owner_key_hash)
         };
         if !valid {
-            return Err("bad-prodis-sig");
+            return Err(DissolveRefusal::Sig);
         }
     }
     Ok(())

@@ -75,6 +75,45 @@ impl std::fmt::Display for Refused {
     }
 }
 
+impl From<Refused> for evolite_api::SharedError {
+    fn from(refused: Refused) -> Self {
+        use evolite_api::SharedError as Shared;
+        match refused {
+            Refused::NothingChosen => Shared::NoCoinsChosen,
+            Refused::NotOurs(_) => Shared::CoinUnavailable,
+            Refused::NoKeyPath(_) => Shared::CoinNoKeyPath,
+            Refused::NotSpent(_) => Shared::CoinNotSpent,
+            Refused::SpentTwice(_) => Shared::CoinSpentTwice,
+            Refused::AlreadySigned(_) => Shared::CoinAlreadySigned,
+            Refused::NotChosen(_) => Shared::CoinNotChosen,
+            Refused::Signing(_) => Shared::SigningFailed,
+        }
+    }
+}
+
+impl From<OfferRefused> for evolite_api::SharedError {
+    fn from(refused: OfferRefused) -> Self {
+        use evolite_api::SharedError as Shared;
+        match refused {
+            OfferRefused::NotRegistration => Shared::NotSharedRegistration,
+            OfferRefused::Registration(refusal) => Shared::RegistrationInvalid(refusal.into()),
+            OfferRefused::ShareNotAsAgreed => Shared::ShareNotAsAgreed,
+            OfferRefused::NotOurAddress => Shared::AddressNotInWallet,
+            OfferRefused::ExtraOutput(index) => Shared::UnexpectedOutput { index },
+            OfferRefused::MissingOutput => Shared::MissingOutput,
+            OfferRefused::ConsentIncomplete => Shared::ConsentIncomplete,
+            OfferRefused::InvalidConsent => Shared::InvalidConsent,
+            OfferRefused::Short => Shared::InsufficientCoins,
+            OfferRefused::FeeAbove { fee, max } => Shared::FeeAbove {
+                fee: i64::try_from(fee).unwrap_or(i64::MAX),
+                max: i64::try_from(max).unwrap_or(i64::MAX),
+            },
+            OfferRefused::TimeLocked => Shared::OfferTimeLocked,
+            OfferRefused::Inputs(refused) => refused.into(),
+        }
+    }
+}
+
 /// One input to sign: where it is in the transaction, the script it spends and its key's path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OwnInput {

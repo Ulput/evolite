@@ -1,7 +1,7 @@
 //! Prepare a unilateral dissolution of an existing shared masternode. This module has no
 //! network or relay interface. Its only output after approval is a signed local file.
 use crate::shared_dissolve::{RegisteredShares, dissolve_sighash};
-use evolite_api::{SharedExitFile, SharedExitReview};
+use evolite_api::{SharedError, SharedExitFile, SharedExitReview};
 use key_wallet::dashcore::blockdata::transaction::special_transaction::{
     TransactionPayload, provider_dissolve::ProviderDissolvePayload,
 };
@@ -32,7 +32,7 @@ pub(crate) struct SignedStandby {
 }
 
 impl StandbyPair {
-    pub(crate) fn sign(self, keys: &key_wallet::Wallet) -> Result<SignedStandby, String> {
+    pub(crate) fn sign(self, keys: &key_wallet::Wallet) -> Result<SignedStandby, SharedError> {
         let full_review = self.full.review.clone();
         let full = self.full.sign(keys, &full_review)?;
         let immediate = match self.immediate {
@@ -59,17 +59,16 @@ impl Exit {
         actor: u16,
         fee: u64,
         path: key_wallet::DerivationPath,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, SharedError> {
         use TransactionPayload::*;
         let Some(ProviderRegistrationPayloadType(p)) = &registration.special_transaction_payload
         else {
-            return Err("Not a provider registration".into());
+            return Err(SharedError::NotSharedRegistration);
         };
-        let terms = crate::shared_terms::check_shared_registration(p)
-            .map_err(|why| why.reason().to_string())?;
+        let terms = crate::shared_terms::check_shared_registration(p)?;
         let age = next_height
             .checked_sub(registered)
-            .ok_or("Unknown registration height")?;
+            .ok_or(SharedError::InvalidHeight)?;
         let penalty = if age < terms.early_period_blocks {
             terms.early_penalty as u64
         } else {
@@ -94,17 +93,16 @@ impl Exit {
         actor: u16,
         fee: u64,
         path: key_wallet::DerivationPath,
-    ) -> Result<StandbyPair, String> {
+    ) -> Result<StandbyPair, SharedError> {
         use TransactionPayload::*;
         let Some(ProviderRegistrationPayloadType(p)) = &registration.special_transaction_payload
         else {
-            return Err("Not a provider registration".into());
+            return Err(SharedError::NotSharedRegistration);
         };
-        let terms = crate::shared_terms::check_shared_registration(p)
-            .map_err(|why| why.reason().to_string())?;
+        let terms = crate::shared_terms::check_shared_registration(p)?;
         let penalty_free = registered
             .checked_add(terms.early_period_blocks)
-            .ok_or("Invalid early period")?;
+            .ok_or(SharedError::InvalidEarlyPeriod)?;
         let full = Self::build_at(
             registration,
             registered,
@@ -138,36 +136,35 @@ impl Exit {
         penalty: u64,
         check_height: u32,
         path: key_wallet::DerivationPath,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, SharedError> {
         use TransactionPayload::*;
         let Some(ProviderRegistrationPayloadType(p)) = &registration.special_transaction_payload
         else {
-            return Err("Not a provider registration".into());
+            return Err(SharedError::NotSharedRegistration);
         };
-        let terms = crate::shared_terms::check_shared_registration(p)
-            .map_err(|why| why.reason().to_string())?;
+        let terms = crate::shared_terms::check_shared_registration(p)?;
         let collateral = OutPoint::new(registration.txid(), p.collateral_outpoint.vout);
         let source = registration
             .output
             .get(collateral.vout as usize)
-            .ok_or("Missing collateral")?;
+            .ok_or(SharedError::MissingCollateral)?;
         let total: u64 = terms.shares.iter().map(|s| s.amount as u64).sum();
         if source.value != total
             || !crate::shared_collateral::is_shared_collateral(&source.script_pubkey)
         {
-            return Err("Registration collateral does not match the shares".into());
+            return Err(SharedError::CollateralMismatch);
         }
         let share = terms
             .shares
             .get(usize::from(actor))
-            .ok_or("Unknown share")?;
+            .ok_or(SharedError::UnknownShare)?;
         // Dash Core's maximum fee for ProDisTx is 0.01 DASH.
         if !(1..=1_000_000).contains(&fee) {
-            return Err("Invalid shared dissolution fee".into());
+            return Err(SharedError::InvalidDissolutionFee);
         }
         let refund = (share.amount as u64)
             .checked_sub(penalty + fee)
-            .ok_or("Share does not cover the penalty and fee")?;
+            .ok_or(SharedError::ShareDoesNotCoverPenaltyAndFee)?;
         let others: Vec<_> = terms
             .shares
             .iter()
@@ -224,13 +221,13 @@ impl Exit {
             fee: fee as i64,
             refund: refund as i64,
             refund_address: Address::from_script(&share.script_refund, Network::Testnet)
-                .map_err(|e| e.to_string())?
+                .map_err(|_| SharedError::MalformedAddress("refund"))?
                 .to_string(),
             early_until: if terms.early_period_blocks > 0 {
                 Some(
                     registered
                         .checked_add(terms.early_period_blocks)
-                        .ok_or("Invalid early period")?,
+                        .ok_or(SharedError::InvalidEarlyPeriod)?,
                 )
             } else {
                 None
@@ -250,21 +247,21 @@ impl Exit {
         mut self,
         keys: &key_wallet::Wallet,
         approved: &SharedExitReview,
-    ) -> Result<SharedExitFile, String> {
+    ) -> Result<SharedExitFile, SharedError> {
         if self.review != *approved {
-            return Err("The shared dissolution terms have changed".into());
+            return Err(SharedError::DissolutionTermsChanged);
         }
         let key = keys
             .derive_private_key(&self.path)
-            .map_err(|_| "Share owner key unavailable")?;
+            .map_err(|_| SharedError::OwnerKeyUnavailable)?;
         let sig = key.sign_recoverable(self.hash.as_byte_array());
         if !crate::shared_consent::signed_by(self.hash, &sig, self.owner) {
-            return Err("Not the share owner".into());
+            return Err(SharedError::NotShareOwner);
         }
         let Some(TransactionPayload::ProviderDissolvePayloadType(p)) =
             self.tx.special_transaction_payload.as_mut()
         else {
-            return Err("Not a dissolution".into());
+            return Err(SharedError::InvalidDissolution);
         };
         p.signatures.push(sig);
         Ok(SharedExitFile(serialize(&self.tx)))

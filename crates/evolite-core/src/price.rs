@@ -435,6 +435,7 @@ pub fn reason(error: &CoreError) -> &'static str {
         | CoreError::ContestFundChanged { .. }
         | CoreError::CollateralChosen
         | CoreError::NameUnavailable(_)
+        | CoreError::Shared(_)
         | CoreError::TokenPriceGrew => "refused",
     }
 }

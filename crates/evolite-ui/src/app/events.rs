@@ -99,6 +99,7 @@ impl App {
             | Event::SharedProposalConsentSigned(_, _)
             | Event::SharedProposalFundingSigned(_, _)
             | Event::SharedStandbyPrepared(_, _)
+            | Event::SharedRewardReviewed(_, _)
             | Event::SharedRewardPrepared(_, _)
             | Event::SharedCoinsDeclined(_, _) => {}
             _ => return false,
@@ -302,6 +303,7 @@ impl App {
             | Event::SharedProposalConsentSigned(_, _)
             | Event::SharedProposalFundingSigned(_, _)
             | Event::SharedStandbyPrepared(_, _)
+            | Event::SharedRewardReviewed(_, _)
             | Event::SharedRewardPrepared(_, _)
             | Event::SharedCoinsDeclined(_, _) => {}
         }

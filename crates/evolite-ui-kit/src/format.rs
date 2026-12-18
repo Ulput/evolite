@@ -1143,6 +1143,16 @@ mod tests {
                 1,
                 "writes an amount, does not read one",
             ),
+            (
+                "evolite-ui/src/screens/masternodes/exit.rs",
+                1,
+                "a test decoding the fixture signed transaction's hex bytes, not an amount",
+            ),
+            (
+                "evolite-ui/src/screens/masternodes/registration.rs",
+                2,
+                "the registration service's IPv4 address and port fields, not amounts",
+            ),
             ("evolite-setup/src/plan.rs", 1, "the installed version"),
             ("evolite-setup/src/system.rs", 1, "a process id"),
             (

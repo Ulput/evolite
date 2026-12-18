@@ -1505,6 +1505,7 @@ pub fn error_text(e: &CoreError) -> String {
             crate::screens::identity::contest::unavailable(*check).into()
         }
         CoreError::Failed(why) => failure(why).into(),
+        CoreError::Shared(error) => shared_error_text(error),
         // Not «failed» — it may have gone through.
         CoreError::Unclear => tr!(
             "Could not find out whether the operation went through — look again before repeating it"
@@ -1519,6 +1520,163 @@ pub fn error_text(e: &CoreError) -> String {
             "An operation with this token went through, but it is not clear which — check History and the balance before repeating"
         )
         .into(),
+    }
+}
+
+/// A structured refusal of a shared-masternode operation in words a person reads.
+#[allow(clippy::too_many_lines, reason = "one mapping of shared refusals")]
+fn shared_error_text(error: &evolite_api::SharedError) -> String {
+    use evolite_api::SharedError as E;
+    match error {
+        E::FileUnreadable | E::NotUtf8 | E::InvalidJson => tr!(
+            "The proposal file could not be read. Check that you chose the .json file the coordinator sent."
+        )
+        .into(),
+        E::FileTooLarge
+        | E::NotSession
+        | E::MalformedField(_)
+        | E::Labels
+        | E::InvalidSessionTransaction => {
+            tr!("The proposal file is not a shared masternode proposal or is damaged.").into()
+        }
+        E::UnsupportedVersion => {
+            tr!("This proposal file needs a newer version of evolite.").into()
+        }
+        E::WrongNetwork => {
+            tr!("This proposal file is for another network. Only testnet is supported.").into()
+        }
+        E::BadSignature { .. }
+        | E::InvalidProtX
+        | E::ConsentHash
+        | E::FundingMismatch
+        | E::MissingFundingInput => {
+            tr!("The proposal file does not match its signatures or conditions.").into()
+        }
+        E::SessionMissing
+        | E::OtherSession
+        | E::OlderRevision
+        | E::Conflict
+        | E::RowChanged
+        | E::ContributionChanged
+        | E::NotEditable
+        | E::NotFrozen => {
+            tr!("The proposal file conflicts with the current proposal. Open the current copy.").into()
+        }
+        E::InvalidRegistrationId | E::InvalidHeight => {
+            tr!("The proposal file or network data is not valid.").into()
+        }
+        E::Edited => {
+            tr!("This proposal was edited after it was copied. Ask the coordinator for a new copy.")
+                .into()
+        }
+        E::ProposalChanged => tr!("The shared proposal has changed. Open another file.").into(),
+        E::ProposalFeeChanged => {
+            tr!("The shared proposal's fee has changed. Open another file.").into()
+        }
+        E::ProposalNotAwaitingConsent | E::ProposalNotCombined => {
+            tr!("The proposal is not at the stage this action needs.").into()
+        }
+        E::RegistrationInvalid(_) | E::NotSharedRegistration => {
+            tr!("The registration is not a valid shared masternode registration.").into()
+        }
+        E::WalletNotReady => tr!("the wallet is not ready yet — wait for the sync").into(),
+        E::NoOwnShare => tr!("This wallet does not own a share of this proposal.").into(),
+        E::NoOwnContribution | E::NoContributionInputs => {
+            tr!("This proposal has no contribution for this wallet.").into()
+        }
+        E::UnknownShare | E::OwnerKeyUnavailable | E::NotShareOwner => {
+            tr!("This wallet does not own the share key of this proposal.").into()
+        }
+        E::MalformedAddress(_)
+        | E::AddressNotInWallet
+        | E::MalformedContributionInput
+        | E::AmountOutOfRange
+        | E::InvalidAmount(_) => {
+            tr!("An address or amount in the proposal is not valid for this wallet.").into()
+        }
+        E::CoinUnavailable => {
+            tr!("A contribution coin is not available in this wallet.").into()
+        }
+        E::DuplicateCoin
+        | E::InsufficientCoins
+        | E::NoCoinsChosen
+        | E::CoinNotOurs
+        | E::CoinNoKeyPath
+        | E::CoinNotSpent
+        | E::CoinSpentTwice
+        | E::CoinNotChosen
+        | E::NoSpendableCoins
+        | E::ReservedCoinUnavailable => {
+            tr!("The coins are not available or do not cover the amount and the fee.").into()
+        }
+        E::FeeAbove { .. } => tr!("The fee is above the agreed limit.").into(),
+        E::ShareNotAsAgreed | E::UnexpectedOutput { .. } | E::MissingOutput | E::OfferTimeLocked => {
+            tr!("The transaction does not match the approved proposal.").into()
+        }
+        E::ConsentIncomplete | E::InvalidConsent => {
+            tr!("The consent signatures are incomplete or invalid.").into()
+        }
+        E::CoinAlreadySigned => tr!(
+            "The funding signature is already added. Send the updated file to the coordinator. Nothing was sent to the network."
+        )
+        .into(),
+        E::RewardAddressInvalid => {
+            tr!("This is not a Dash testnet address: check it.").into()
+        }
+        E::RewardAddressNotP2pkhP2sh => {
+            tr!("Enter a Dash testnet P2PKH or P2SH address.").into()
+        }
+        E::RewardAddressUnchanged => tr!("This is already the reward address.").into(),
+        E::RewardAddressReused => {
+            tr!("The reward address must differ from the voting address and every owner address.")
+                .into()
+        }
+        E::RewardReviewStale => {
+            tr!("The network conditions have changed. Check the network fee again.").into()
+        }
+        E::RewardUpdateInvalid => {
+            tr!("The reward update could not be verified. Nothing was sent to the network.").into()
+        }
+        E::InvalidDissolutionFee => {
+            tr!("The exit fee must be from 1 to 1,000,000 duffs.").into()
+        }
+        E::ShareDoesNotCoverPenaltyAndFee => {
+            tr!("The share amount does not cover the penalty and the fee.").into()
+        }
+        E::MissingCollateral
+        | E::CollateralMismatch
+        | E::InvalidEarlyPeriod
+        | E::InvalidDissolution
+        | E::DissolutionTermsChanged => {
+            tr!("The shared exit terms are not valid or have changed.").into()
+        }
+        E::CoinReservedElsewhere => {
+            tr!("A contribution coin is reserved for another shared proposal. Decline the reserved coins first.")
+                .into()
+        }
+        E::ReservationUnavailable
+        | E::NoReservedCoins
+        | E::CoinsNotReserved
+        | E::InvalidCoinOutpoint
+        | E::DeclineFailed => tr!("The reserved coins could not be returned.").into(),
+        E::SigningFailed | E::BuildFailed | E::Internal => tr!(
+            "The operation could not be completed. Nothing was sent to the network."
+        )
+        .into(),
+        E::NotTestnet => tr!("Shared masternodes require testnet.").into(),
+        E::V24Inactive => {
+            tr!("Shared masternodes are not active on this network yet.").into()
+        }
+        E::HeadersNotSynced | E::MasternodeListNotSynced | E::MasternodeListUnavailable => tr!(
+            "Wait for the network and masternode list to finish synchronizing."
+        )
+        .into(),
+        E::RegistrationNotInActiveList
+        | E::RegistrationUnavailable
+        | E::RegistrationNotConfirmed
+        | E::RegistrationConflicting => {
+            tr!("The shared registration is not confirmed in the active masternode list.").into()
+        }
     }
 }
 
@@ -2323,5 +2481,146 @@ mod lock_tests {
                 .starts_with("ChainLock:")
         );
         super::set_advanced(false);
+    }
+
+    /// Every structured shared refusal becomes its own words, with no debug form, raw
+    /// parameter or internal text on the line.
+    #[test]
+    fn every_shared_refusal_is_readable_without_debug_parts() {
+        use evolite_api::SharedError as E;
+        use evolite_api::SharedRegistrationProblem as R;
+        use evolite_api::SharedSharesProblem as S;
+        let every = vec![
+            E::FileUnreadable,
+            E::FileTooLarge,
+            E::NotUtf8,
+            E::InvalidJson,
+            E::NotSession,
+            E::UnsupportedVersion,
+            E::WrongNetwork,
+            E::MalformedField("field-secret"),
+            E::Labels,
+            E::BadSignature { share: 77 },
+            E::SessionMissing,
+            E::InvalidRegistrationId,
+            E::InvalidHeight,
+            E::OtherSession,
+            E::OlderRevision,
+            E::Conflict,
+            E::RowChanged,
+            E::ContributionChanged,
+            E::NotEditable,
+            E::NotFrozen,
+            E::MissingFundingInput,
+            E::InvalidProtX,
+            E::ConsentHash,
+            E::FundingMismatch,
+            E::InvalidSessionTransaction,
+            E::Edited,
+            E::ProposalChanged,
+            E::ProposalNotAwaitingConsent,
+            E::ProposalNotCombined,
+            E::ProposalFeeChanged,
+            E::RegistrationInvalid(R::Version),
+            E::RegistrationInvalid(R::NotRegular),
+            E::RegistrationInvalid(R::Mode),
+            E::RegistrationInvalid(R::NotShared),
+            E::RegistrationInvalid(R::ExternalCollateral),
+            E::RegistrationInvalid(R::OwnerKey),
+            E::RegistrationInvalid(R::Payouts),
+            E::RegistrationInvalid(R::KeyNull),
+            E::RegistrationInvalid(R::Shares(S::Count)),
+            E::RegistrationInvalid(R::Shares(S::Amount)),
+            E::RegistrationInvalid(R::Shares(S::AmountSum)),
+            E::RegistrationInvalid(R::Shares(S::EarlyPeriod)),
+            E::RegistrationInvalid(R::Shares(S::KeyNull)),
+            E::RegistrationInvalid(R::Shares(S::DupKey)),
+            E::RegistrationInvalid(R::Shares(S::DupRefund)),
+            E::RegistrationInvalid(R::Shares(S::Payee)),
+            E::RegistrationInvalid(R::Shares(S::PayeeReuse)),
+            E::RegistrationInvalid(R::Shares(S::Penalty)),
+            E::NotSharedRegistration,
+            E::WalletNotReady,
+            E::NoOwnShare,
+            E::NoOwnContribution,
+            E::NoContributionInputs,
+            E::UnknownShare,
+            E::OwnerKeyUnavailable,
+            E::NotShareOwner,
+            E::MalformedAddress("address-secret"),
+            E::AddressNotInWallet,
+            E::MalformedContributionInput,
+            E::CoinUnavailable,
+            E::DuplicateCoin,
+            E::AmountOutOfRange,
+            E::InvalidAmount("amount-secret"),
+            E::InsufficientCoins,
+            E::FeeAbove {
+                fee: 987654321,
+                max: 12345,
+            },
+            E::ShareNotAsAgreed,
+            E::UnexpectedOutput { index: 4321 },
+            E::MissingOutput,
+            E::ConsentIncomplete,
+            E::InvalidConsent,
+            E::OfferTimeLocked,
+            E::NoCoinsChosen,
+            E::CoinNotOurs,
+            E::CoinNoKeyPath,
+            E::CoinNotSpent,
+            E::CoinSpentTwice,
+            E::CoinAlreadySigned,
+            E::CoinNotChosen,
+            E::SigningFailed,
+            E::RewardAddressInvalid,
+            E::RewardAddressNotP2pkhP2sh,
+            E::RewardAddressUnchanged,
+            E::RewardAddressReused,
+            E::RewardReviewStale,
+            E::NoSpendableCoins,
+            E::RewardUpdateInvalid,
+            E::InvalidDissolutionFee,
+            E::ShareDoesNotCoverPenaltyAndFee,
+            E::MissingCollateral,
+            E::CollateralMismatch,
+            E::InvalidEarlyPeriod,
+            E::InvalidDissolution,
+            E::DissolutionTermsChanged,
+            E::CoinReservedElsewhere,
+            E::ReservationUnavailable,
+            E::NoReservedCoins,
+            E::CoinsNotReserved,
+            E::ReservedCoinUnavailable,
+            E::InvalidCoinOutpoint,
+            E::DeclineFailed,
+            E::NotTestnet,
+            E::V24Inactive,
+            E::HeadersNotSynced,
+            E::MasternodeListNotSynced,
+            E::MasternodeListUnavailable,
+            E::RegistrationNotInActiveList,
+            E::RegistrationUnavailable,
+            E::RegistrationNotConfirmed,
+            E::RegistrationConflicting,
+            E::BuildFailed,
+            E::Internal,
+        ];
+        for error in every {
+            let line = error_text(&CoreError::Shared(error.clone()));
+            assert!(!line.is_empty(), "{error:?}");
+            assert!(!line.contains("SharedError"), "{error:?} -> {line}");
+            assert!(!line.contains(&format!("{error:?}")), "{error:?} -> {line}");
+            for secret in [
+                "field-secret",
+                "address-secret",
+                "amount-secret",
+                "987654321",
+                "4321",
+                "77",
+            ] {
+                assert!(!line.contains(secret), "{error:?} -> {line}");
+            }
+        }
     }
 }

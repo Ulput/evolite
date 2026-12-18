@@ -123,6 +123,41 @@ pub fn verify_consent_signature(
     signed_by(hash, sig, owner)
 }
 
+/// Why a consent hash could not be signed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignError {
+    OwnerKeyUnavailable,
+    NotOwner,
+    NotShared,
+    UnknownShare,
+    NoConsentHash,
+}
+
+impl std::fmt::Display for SignError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::OwnerKeyUnavailable => write!(f, "Share owner key unavailable"),
+            Self::NotOwner => write!(f, "Not the share owner"),
+            Self::NotShared => write!(f, "Not a shared registration"),
+            Self::UnknownShare => write!(f, "Unknown share"),
+            Self::NoConsentHash => write!(f, "No consent hash"),
+        }
+    }
+}
+
+impl From<SignError> for evolite_api::SharedError {
+    fn from(error: SignError) -> Self {
+        use evolite_api::SharedError as Shared;
+        match error {
+            SignError::OwnerKeyUnavailable => Shared::OwnerKeyUnavailable,
+            SignError::NotOwner => Shared::NotShareOwner,
+            SignError::NotShared => Shared::NotSharedRegistration,
+            SignError::UnknownShare => Shared::UnknownShare,
+            SignError::NoConsentHash => Shared::InvalidConsent,
+        }
+    }
+}
+
 /// Sign `hash` with the wallet key at `path`, requiring the result to recover to `owner`.
 /// The key is derived and dropped inside this call; only the compact signature leaves it.
 pub fn sign_hash(
@@ -130,13 +165,13 @@ pub fn sign_hash(
     path: &key_wallet::DerivationPath,
     hash: sha256d::Hash,
     owner: key_wallet::dashcore::PubkeyHash,
-) -> Result<key_wallet::dashcore::ecdsa::EcdsaRecSignature, String> {
+) -> Result<key_wallet::dashcore::ecdsa::EcdsaRecSignature, SignError> {
     let key = keys
         .derive_private_key(path)
-        .map_err(|_| "Share owner key unavailable".to_string())?;
+        .map_err(|_| SignError::OwnerKeyUnavailable)?;
     let sig = key.sign_recoverable(hash.as_byte_array());
     if !signed_by(hash, &sig, owner) {
-        return Err("Not the share owner".into());
+        return Err(SignError::NotOwner);
     }
     Ok(sig)
 }
@@ -149,13 +184,16 @@ pub fn sign_consent(
     tx: &Transaction,
     payload: &ProviderRegistrationPayload,
     share_index: usize,
-) -> Result<key_wallet::dashcore::ecdsa::EcdsaRecSignature, String> {
+) -> Result<key_wallet::dashcore::ecdsa::EcdsaRecSignature, SignError> {
     let terms = payload
         .shared_collateral
         .as_ref()
-        .ok_or_else(|| "Not a shared registration".to_string())?;
-    let share = terms.shares.get(share_index).ok_or("Unknown share")?;
-    let hash = consent_hash(tx, payload).map_err(|_| "No consent hash".to_string())?;
+        .ok_or(SignError::NotShared)?;
+    let share = terms
+        .shares
+        .get(share_index)
+        .ok_or(SignError::UnknownShare)?;
+    let hash = consent_hash(tx, payload).map_err(|_| SignError::NoConsentHash)?;
     sign_hash(keys, path, hash, share.owner_key_hash)
 }
 

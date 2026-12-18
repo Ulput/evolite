@@ -868,7 +868,7 @@ impl Chain {
         records: Arc<Vec<key_wallet::managed_account::transaction_record::TransactionRecord>>,
     ) {
         if let Err(error) = self.reconcile_shared(&records) {
-            crate::diag::platform_failed("shared_reserve", &error);
+            crate::diag::platform_failed("shared_reserve", &format!("{error:?}"));
         }
         *self
             .stored_history
@@ -1039,7 +1039,8 @@ impl Chain {
             .as_ref()
             .err()
             .and_then(crate::store_refusal::refused);
-        self.load_shared_reserve(&paths.held_since)?;
+        self.load_shared_reserve(&paths.held_since)
+            .map_err(|_| "Shared registration reservations unavailable".to_string())?;
         let persister = Arc::new(crate::store::Store::new(
             opened.map_err(|e| e.to_string())?,
             store.to_path_buf(),
