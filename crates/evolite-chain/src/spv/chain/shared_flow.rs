@@ -236,6 +236,7 @@ fn summarize(
                 .map(|input| format!("{}:{}", input.txid, input.vout))
                 .collect()
         })
+        // default-ok: no own contribution yet: no own inputs
         .unwrap_or_default();
     let own_funding_signed = matches!(
         session.stage,

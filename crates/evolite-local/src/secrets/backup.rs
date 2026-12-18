@@ -230,6 +230,11 @@ pub const FOLDER_FILES: &[(&str, bool, &str)] = &[
         false,
         "an operation not finished: the network goes on with it",
     ),
+    (
+        "registration.json",
+        false,
+        "signed registration attempts and an unfinished operation: the network goes on with it",
+    ),
     ("platform-wallet.db", false, "a cache of the network"),
     ("shielded-pool.db", false, "a cache of the network"),
     (

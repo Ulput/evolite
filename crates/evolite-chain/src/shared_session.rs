@@ -561,6 +561,7 @@ impl Session {
         let mut parsed = Session::new(network, session_id);
         parsed.revision = revision;
         parsed.stage = stage;
+        // default-ok: informational field: absent reads empty
         parsed.funding_tx = opt_text(map, "fundingTx").unwrap_or_default();
 
         if let Some(shares) = map.get("shares").and_then(Value::as_array) {
@@ -573,8 +574,11 @@ impl Session {
         }
         if let Some(terms) = map.get("terms").and_then(Value::as_object) {
             let t = &mut parsed.terms;
+            // default-ok: optional while draft; each term is checked when frozen
             t.core_p2p_addrs = opt_text(terms, "coreP2PAddrs").unwrap_or_default();
+            // default-ok: optional while draft; each term is checked when frozen
             t.operator_pub_key = opt_text(terms, "operatorPubKey").unwrap_or_default();
+            // default-ok: optional while draft; each term is checked when frozen
             t.voting_address = opt_text(terms, "votingAddress").unwrap_or_default();
             if let Some(r) = int_field(terms, "operatorReward") {
                 t.operator_reward = i32::try_from(r.ok_or(SessionError::Malformed("terms"))?)
@@ -601,6 +605,7 @@ impl Session {
                 parsed.contributions.push(read_contribution(entry)?);
             }
         }
+        // default-ok: empty until frozen; frozen() rejects an empty protx
         parsed.protx = opt_text(map, "protx").unwrap_or_default();
         if let Some(hash) = opt_text(map, "consentHash") {
             if !hash.is_empty()
@@ -638,8 +643,11 @@ impl Session {
                 });
             }
         }
+        // default-ok: optional coordination metadata: absent reads empty
         parsed.prepare_wallet = opt_text(map, "prepareWallet").unwrap_or_default();
+        // default-ok: optional coordination metadata: absent reads empty
         parsed.operator_secret_holder = opt_text(map, "operatorSecretHolder").unwrap_or_default();
+        // default-ok: optional coordination metadata: absent reads empty
         parsed.coordinator_label = opt_text(map, "coordinatorLabel").unwrap_or_default();
 
         parsed.check_labels()?;
@@ -1295,10 +1303,12 @@ fn read_share(entry: &Value) -> Result<Share, SessionError> {
         .ok_or(SessionError::Malformed("shares"))?
         .to_owned();
     Ok(Share {
+        // default-ok: an empty label is rejected by check_labels
         label: opt_text(map, "label").unwrap_or_default(),
         amount,
         owner_address: owner,
         refund_address: refund,
+        // default-ok: optional reward address: empty means no separate reward script
         reward_address: opt_text(map, "rewardAddress").unwrap_or_default(),
     })
 }

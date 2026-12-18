@@ -1519,6 +1519,7 @@ impl Collateral {
         reserved: Option<std::collections::BTreeSet<key_wallet::dashcore::OutPoint>>,
     ) -> Self {
         self.reserve_unreadable = reserved.is_none();
+        // default-ok: reserve_unreadable flags an unread reserve and stays fail-closed
         self.reserved = reserved.unwrap_or_default();
         self
     }
