@@ -39,6 +39,17 @@ fn established_name(kit: &Kit) -> String {
     format!("@{}", c.name.as_deref().unwrap())
 }
 
+fn add_recipient(kit: &mut Kit) {
+    press(kit, "+ Recipient");
+    wait_for(kit, "the second recipient row", |k| {
+        k.state()
+            .send
+            .many
+            .as_ref()
+            .is_some_and(|m| m.rows.len() == 2)
+    });
+}
+
 fn set_rows(kit: &mut Kit, rows: Vec<Row>) {
     kit.state_mut().send.many.as_mut().expect("rows").rows = rows;
     kit.run_steps(4);
@@ -91,8 +102,7 @@ fn another_recipient_is_offered_only_to_advanced_users() {
 #[test]
 fn three_recipients_are_one_payment_and_one_line() {
     let (_turn, mut kit) = send_screen(true, TALL);
-    button(&kit, "+ Recipient").click();
-    kit.run_steps(3);
+    add_recipient(&mut kit);
     let name = established_name(&kit);
     set_rows(
         &mut kit,
@@ -151,8 +161,7 @@ fn three_recipients_are_one_payment_and_one_line() {
 #[test]
 fn all_goes_to_one_recipient_only() {
     let (_turn, mut kit) = send_screen(true, TALL);
-    button(&kit, "+ Recipient").click();
-    kit.run_steps(3);
+    add_recipient(&mut kit);
     let mut second = row(B, "");
     second.all = true;
     set_rows(&mut kit, vec![row(A, "0.1"), second]);
@@ -186,8 +195,7 @@ fn all_goes_to_one_recipient_only() {
 #[test]
 fn a_pasted_list_adds_rows_and_fifty_is_the_limit() {
     let (_turn, mut kit) = send_screen(true, TALL);
-    button(&kit, "+ Recipient").click();
-    kit.run_steps(3);
+    add_recipient(&mut kit);
     set_rows(&mut kit, vec![row(A, "0.1"), row("", "")]);
     button(&kit, "Paste a list").click();
     kit.run_steps(3);
@@ -300,8 +308,7 @@ fn collateral_many_screen() -> (std::sync::MutexGuard<'static, ()>, Kit) {
     kit.state_mut().settings.set("advanced", true);
     kit.run_steps(3);
     super::coins::coins_in(&mut kit);
-    button(&kit, "+ Recipient").click();
-    kit.run_steps(3);
+    add_recipient(&mut kit);
     (turn, kit)
 }
 
@@ -381,8 +388,7 @@ fn many_payment_spending_a_chosen_collateral_warns_and_signs() {
 
     kit.state_mut().settings.set("advanced", true);
     kit.run_steps(3);
-    button(&kit, "+ Recipient").click();
-    kit.run_steps(3);
+    add_recipient(&mut kit);
     set_rows(
         &mut kit,
         vec![
@@ -510,8 +516,7 @@ fn many_payment_pays_around_a_chosen_collateral_without_password() {
 
     kit.state_mut().settings.set("advanced", true);
     kit.run_steps(3);
-    button(&kit, "+ Recipient").click();
-    kit.run_steps(3);
+    add_recipient(&mut kit);
     set_rows(&mut kit, vec![row(A, "0.1"), row(B, "0.1")]);
     assert!(has_words(&kit, "An ordinary coin is selected."));
     assert!(!has_words(&kit, "Masternode collateral selected by hand"));

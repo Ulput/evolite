@@ -38,7 +38,7 @@ fn fill_and_confirm(kit: &mut Kit) {
     });
 }
 
-fn counts(kit: &Kit) -> (u64, u64, u64) {
+fn credit_transport_counts(kit: &Kit) -> (u64, u64, u64) {
     kit.state()
         .core
         .credit_transport
@@ -81,7 +81,7 @@ fn check_late_credit(paid: bool) {
         kit.state().send.result,
         Some(Err(CoreError::Unclear))
     ));
-    assert_eq!(counts(&kit), (1, 1, u64::from(paid)));
+    assert_eq!(credit_transport_counts(&kit), (1, 1, u64::from(paid)));
     kit.state()
         .core
         .credit_transport
@@ -90,7 +90,7 @@ fn check_late_credit(paid: bool) {
         .unwrap()
         .top_up();
     kit.run_steps(3);
-    assert_eq!(counts(&kit), (1, 1, u64::from(paid)));
+    assert_eq!(credit_transport_counts(&kit), (1, 1, u64::from(paid)));
 
     // Close the Send page and use the same Identity action as a user to open a new form.
     press(&mut kit, "Cancel");
@@ -100,7 +100,7 @@ fn check_late_credit(paid: bool) {
         kit.state().send.result,
         Some(Err(CoreError::PaymentOnItsWay))
     ));
-    assert_eq!(counts(&kit), (1, 1, u64::from(paid)));
+    assert_eq!(credit_transport_counts(&kit), (1, 1, u64::from(paid)));
     {
         let form = &mut kit.state_mut().send;
         form.recipient = "@bob".into();
@@ -127,7 +127,7 @@ fn check_late_credit(paid: bool) {
     assert_eq!(form.amount, "0.00000021");
     assert_eq!(form.note, "separate draft");
     assert!(on(&kit, "Sign and send") != Some(true));
-    assert_eq!(counts(&kit), (1, 1, u64::from(paid)));
+    assert_eq!(credit_transport_counts(&kit), (1, 1, u64::from(paid)));
     assert_eq!(
         kit.state()
             .core
@@ -141,5 +141,5 @@ fn check_late_credit(paid: bool) {
     press(&mut kit, "Cancel");
     open_identity_send(&mut kit);
     fill_and_confirm(&mut kit);
-    assert_eq!(counts(&kit), (2, 2, 1 + u64::from(paid)));
+    assert_eq!(credit_transport_counts(&kit), (2, 2, 1 + u64::from(paid)));
 }

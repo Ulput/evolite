@@ -416,8 +416,10 @@ mod tests {
         crate::format::set_display(crate::format::Display::default());
         let shown = fund_changed(10_000_000);
         assert!(shown.contains("0.1000 DASH"), "{shown}");
-        let mut d = crate::format::Display::default();
-        d.hide = true;
+        let d = crate::format::Display {
+            hide: true,
+            ..crate::format::Display::default()
+        };
         crate::format::set_display(d);
         let hidden = fund_changed(10_000_000);
         assert!(hidden.contains("•••• DASH"), "{hidden}");

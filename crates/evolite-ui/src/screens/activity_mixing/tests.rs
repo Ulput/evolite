@@ -242,8 +242,10 @@ fn hidden_amounts_mask_the_days_fees_and_into_mixing() {
         shown.starts_with('−') && shown.ends_with(" DASH"),
         "{shown}"
     );
-    let mut d = crate::format::Display::default();
-    d.hide = true;
+    let d = crate::format::Display {
+        hide: true,
+        ..crate::format::Display::default()
+    };
     crate::format::set_display(d);
     assert_eq!(amount(&s), "•••• DASH");
     let no_fee = summary(&[&line(3, ROUND, DAY + 2, 0, Proof::ChainLock)]).expect("a day");

@@ -126,10 +126,8 @@ impl RegistrationClaims {
         *self.path.lock().unwrap_or_else(|e| e.into_inner()) = Some(path.clone());
         // An unread cache is empty; read_cache sets the bad file aside.
         let saved: BTreeMap<String, String> =
-            match crate::json_file::read_cache(&path, |bytes| serde_json::from_slice(bytes).ok()) {
-                Some(saved) => saved,
-                None => BTreeMap::new(),
-            };
+            crate::json_file::read_cache(&path, |bytes| serde_json::from_slice(bytes).ok())
+                .unwrap_or_else(BTreeMap::new);
         let mut loaded = BTreeMap::new();
         for (key, tx_hex) in &saved {
             let Some(hash) = hash_from_hex(key) else {
@@ -247,7 +245,7 @@ impl RegistrationClaims {
 }
 
 fn decode_hex(text: &str) -> Option<Vec<u8>> {
-    if text.len() % 2 != 0 {
+    if !text.len().is_multiple_of(2) {
         return None;
     }
     let mut out = Vec::with_capacity(text.len() / 2);

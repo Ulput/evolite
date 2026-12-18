@@ -3,7 +3,7 @@
 use super::*;
 use evolite_api::{Command, NoteText};
 
-fn click(kit: &mut Kit, name: &str) {
+fn click_named(kit: &mut Kit, name: &str) {
     kit.query_all_by_role_and_label(Role::Button, name)
         .next()
         .unwrap_or_else(|| panic!("no «{name}»"))
@@ -121,14 +121,14 @@ fn a_saved_file_brings_back_a_deleted_note() {
     });
     // Cancelled: nothing said, nothing waited for.
     crate::backup_file::test_pick(None);
-    click(&mut kit, "Save a backup file…");
+    click_named(&mut kit, "Save a backup file…");
     kit.run_steps(3);
     assert!(kit.state().settings.backup_file.waiting.is_none());
     assert!(kit.state().settings.backup_file.said.is_none());
 
     let file = path("circle");
     crate::backup_file::test_pick(Some(file.clone()));
-    click(&mut kit, "Save a backup file…");
+    click_named(&mut kit, "Save a backup file…");
     let saved = format!("Saved: {}", file.file_name().unwrap().to_string_lossy());
     wait_for(&mut kit, "«Saved»", |kit| has_text(kit, &saved));
 
@@ -137,14 +137,14 @@ fn a_saved_file_brings_back_a_deleted_note() {
         first_line(kit).1.is_none()
     });
     crate::backup_file::test_pick(Some(file.clone()));
-    click(&mut kit, "Restore from a file…");
+    click_named(&mut kit, "Restore from a file…");
     wait_for(&mut kit, "«Restored»", |kit| {
         has_text(kit, "Restored from the file: 1 note")
     });
     assert_eq!(first_line(&kit).1.as_deref(), Some("Rent for May"));
 
     crate::backup_file::test_pick(Some(file));
-    click(&mut kit, "Restore from a file…");
+    click_named(&mut kit, "Restore from a file…");
     wait_for(&mut kit, "«nothing new»", |kit| {
         has_text(kit, "Restored from the file: nothing new")
     });
@@ -159,7 +159,7 @@ fn a_file_that_does_not_open_says_why() {
     kit.set_size(egui::vec2(1024.0, 1600.0));
     kit.run_steps(2);
     crate::backup_file::test_pick(Some(path("never-saved")));
-    click(&mut kit, "Restore from a file…");
+    click_named(&mut kit, "Restore from a file…");
     wait_for(&mut kit, "the refusal", |kit| {
         has_text(kit, "The file is damaged or changed")
     });

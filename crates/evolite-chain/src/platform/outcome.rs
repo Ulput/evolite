@@ -287,10 +287,22 @@ impl crate::chain::Chain {
         let withdrawal = matches!(to, crate::chain::CreditPayee::Core(_));
         let key = credit_key(&identity, &signer, withdrawal)?;
         let one = crate::key_signer::OneKey::new(&signer, key.id());
-        let nonce = sdk
-            .get_identity_nonce(id, true, None)
-            .await
-            .map_err(|e| e.to_string())?;
+        let nonce = {
+            #[cfg(feature = "credit-demo")]
+            if let Some(nonce) = self.training_credit_nonce(&identity) {
+                nonce
+            } else {
+                sdk.get_identity_nonce(id, true, None)
+                    .await
+                    .map_err(|e| e.to_string())?
+            }
+            #[cfg(not(feature = "credit-demo"))]
+            {
+                sdk.get_identity_nonce(id, true, None)
+                    .await
+                    .map_err(|e| e.to_string())?
+            }
+        };
         let pv = sdk.version();
         let (transition, effect) = match to {
             crate::chain::CreditPayee::Identity(to) => (
@@ -383,6 +395,10 @@ impl crate::chain::Chain {
         use dash_sdk::platform::transition::broadcast::BroadcastStateTransition;
         use dpp::state_transition::proof_result::StateTransitionProofResult;
         self.ready().map_err(CreditSendError::before_submission)?;
+        #[cfg(feature = "credit-demo")]
+        if let Some(answer) = self.training_submit_credit(wallet, held).await {
+            return answer;
+        }
         let sdk = self
             .sdk()
             .await
@@ -422,6 +438,10 @@ impl crate::chain::Chain {
     pub async fn judge(&self, held: &Held, before: Option<u64>) -> Judged {
         use dash_sdk::platform::Fetch;
         use dpp::serialization::PlatformSerializable;
+        #[cfg(feature = "credit-demo")]
+        if self.has_training_peer() {
+            return Judged::Checking;
+        }
         if held.poll_only() {
             let Ok(bytes) = held.transition.serialize_to_bytes() else {
                 return Judged::Checking;

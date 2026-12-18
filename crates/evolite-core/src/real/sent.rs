@@ -972,11 +972,11 @@ impl Unclear {
                 }
                 let settled = match judged {
                     Judged::Done => {
-                        if let Some(entry) = line(pending.clone()).await {
-                            if !persist_done(&journal, &pending, entry).await {
-                                unclear.take(ticket);
-                                return;
-                            }
+                        if let Some(entry) = line(pending.clone()).await
+                            && !persist_done(&journal, &pending, entry).await
+                        {
+                            unclear.take(ticket);
+                            return;
                         }
                         unclear.complete_payment(ticket, evolite_api::Settled::Done);
                         return;
@@ -1032,32 +1032,18 @@ impl Unclear {
                     return;
                 }
             }
-            let Some(pending) = unclear.pending_ticket(ticket) else {
-                left();
-                return;
-            };
-            let _settling = pending.settlement.lock().await;
-            if !unclear.waits_ticket(ticket) {
-                left();
-                return;
-            }
-            if !unclear.wallet_open() {
-                return;
-            }
-            if protected {
-                unclear.park_payment(ticket);
-            } else {
-                if !mine() {
-                    left();
-                    return;
-                }
-                unclear.unhold(ticket);
-            }
-            not_checked(&journal, key.as_deref());
-            let _ = out.send(Event::Settled {
-                id: payment,
-                outcome: evolite_api::Settled::NotKnown,
-            });
+            finish_undecided(
+                &unclear,
+                ticket,
+                payment,
+                &journal,
+                key.as_deref(),
+                out,
+                protected,
+                &left,
+                &mine,
+            )
+            .await;
         });
     }
 
@@ -1138,6 +1124,48 @@ impl Unclear {
             }
         });
     }
+}
+
+/// The outcome of a held payment the proofs could not decide in their rounds: keep it for
+/// later when it guards credit, else let it go and report «not known».
+#[allow(clippy::too_many_arguments, reason = "judge loop state")]
+async fn finish_undecided(
+    unclear: &Unclear,
+    ticket: u64,
+    payment: u64,
+    journal: &journal::Journal,
+    key: Option<&str>,
+    out: std::sync::mpsc::Sender<Event>,
+    protected: bool,
+    left: &(impl Fn() + Sync),
+    mine: &(impl Fn() -> bool + Sync),
+) {
+    let Some(pending) = unclear.pending_ticket(ticket) else {
+        left();
+        return;
+    };
+    let _settling = pending.settlement.lock().await;
+    if !unclear.waits_ticket(ticket) {
+        left();
+        return;
+    }
+    if !unclear.wallet_open() {
+        return;
+    }
+    if protected {
+        unclear.park_payment(ticket);
+    } else {
+        if !mine() {
+            left();
+            return;
+        }
+        unclear.unhold(ticket);
+    }
+    not_checked(journal, key);
+    let _ = out.send(Event::Settled {
+        id: payment,
+        outcome: evolite_api::Settled::NotKnown,
+    });
 }
 
 /// Keep the recovery record and ticket until the confirmed history entry is on disk.

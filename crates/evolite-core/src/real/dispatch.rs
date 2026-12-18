@@ -778,6 +778,7 @@ impl Real {
 
     #[allow(
         clippy::too_many_lines,
+        clippy::cognitive_complexity,
         reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
     pub(super) async fn handle(&mut self, command: Command) -> (Option<Event>, bool) {

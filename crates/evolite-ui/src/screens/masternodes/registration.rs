@@ -356,21 +356,18 @@ impl Registration {
         }
         self.request = None;
         let requested = self.requested_selection.take();
-        match result {
-            Err(CoreError::CollateralResolving) => {
-                if self.resolving_retries >= 5 {
-                    self.failure = Some(LookupFailure::Unverified);
-                    self.retry_at = None;
-                } else {
-                    self.failure = Some(LookupFailure::Resolving);
-                    self.retry_at = Some(Instant::now() + Duration::from_secs(1));
-                }
-                self.coins = None;
-                self.selected = None;
-                self.selection_lost = false;
-                return;
+        if let Err(CoreError::CollateralResolving) = result {
+            if self.resolving_retries >= 5 {
+                self.failure = Some(LookupFailure::Unverified);
+                self.retry_at = None;
+            } else {
+                self.failure = Some(LookupFailure::Resolving);
+                self.retry_at = Some(Instant::now() + Duration::from_secs(1));
             }
-            _ => {}
+            self.coins = None;
+            self.selected = None;
+            self.selection_lost = false;
+            return;
         }
         self.resolving_retries = 0;
         self.retry_at = None;
@@ -737,7 +734,7 @@ impl Registration {
             crate::capture::keep_out();
             ctx.request_repaint_after(Duration::from_secs(1));
         }
-        let outbox: Vec<Command> = self.outbox.drain(..).collect();
+        let outbox = std::mem::take(&mut self.outbox);
         for command in outbox {
             cx.send(command);
         }
@@ -1553,6 +1550,7 @@ impl Registration {
         ui.spacing_mut().item_spacing.y = 4.0;
     }
 
+    #[allow(clippy::too_many_lines, reason = "one review step layout")]
     fn review_page(&mut self, ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, kind: MasternodeKind) {
         let p = a.p;
         let mut go_edit: Option<Step> = None;
@@ -1932,6 +1930,8 @@ impl Registration {
         self.pending_id_row(ui, a);
     }
 
+    #[allow(clippy::too_many_lines, reason = "one footer layout")]
+    #[allow(clippy::cognitive_complexity, reason = "one footer layout")]
     fn footer(
         &mut self,
         ui: &mut Ui,
@@ -2823,8 +2823,10 @@ mod tests {
 
     #[test]
     fn a_wrong_password_clears_the_field_and_keeps_the_summary() {
-        let mut state = Registration::default();
-        state.step = Some(Step::Review);
+        let mut state = Registration {
+            step: Some(Step::Review),
+            ..Registration::default()
+        };
         state.review_password.password = crate::secret::Secret::new("wrong".into());
         let ask = state.ask();
         state.submit_ask = Some(ask);

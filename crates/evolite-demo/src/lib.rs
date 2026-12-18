@@ -5163,6 +5163,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines, reason = "one registration scenario")]
     fn demo_registration_never_pretends_a_sent_or_confirmed_registration() {
         use evolite_api::registration::{
             DEFAULT_OPERATOR_REWARD, DEFAULT_PLATFORM_PORTS, RegistrationCollateralMethod,

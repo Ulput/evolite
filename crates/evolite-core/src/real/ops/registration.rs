@@ -143,10 +143,9 @@ pub(in crate::real) struct RegistrationState {
 impl RegistrationState {
     pub(in crate::real) fn new(path: PathBuf) -> Self {
         let file = match evolite_local::json_file::read(&path) {
-            Ok(bytes) => match serde_json::from_slice::<StoredFile>(&bytes) {
-                Ok(file) => file,
-                Err(_) => StoredFile::default(),
-            },
+            // An unread or damaged registration file is empty.
+            Ok(bytes) => serde_json::from_slice::<StoredFile>(&bytes)
+                .unwrap_or_else(|_| StoredFile::default()),
             Err(_) => StoredFile::default(),
         };
         Self {
@@ -326,6 +325,7 @@ fn pending_collateral(
 }
 
 /// How the fee inputs of a rebuilt registration are signed.
+#[allow(clippy::large_enum_variant, reason = "signed variant holds the plan")]
 enum BuildAuth<'a> {
     /// Preview builds the unsigned transaction and never signs its inputs.
     Unsigned,
@@ -439,6 +439,7 @@ async fn collateral_signer(
 /// inputs are signed; `auth` decides whether fee inputs are signed and verifies the preview plan
 /// before signing. Returns the transaction, its unsigned form (signatures stripped), the
 /// collateral actually used and the coins the plan checked.
+#[allow(clippy::too_many_lines, reason = "one registration build flow")]
 async fn build_registration(
     chain: &evolite_chain::chain::Chain,
     wallet: &PlatformWallet,
@@ -748,6 +749,7 @@ impl Real {
         Ok(api)
     }
 
+    #[allow(clippy::too_many_lines, reason = "one registration preview flow")]
     pub(in crate::real) async fn registration_preview(
         &mut self,
         terms: RegistrationTerms,

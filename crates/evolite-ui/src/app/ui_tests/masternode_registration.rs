@@ -18,14 +18,14 @@ fn open(preset: &str, lang: &str) -> (std::sync::MutexGuard<'static, ()>, Kit) {
     (turn, kit)
 }
 
-fn click(kit: &mut Kit, text: &str) {
+fn click_spoken(kit: &mut Kit, text: &str) {
     let label = crate::i18n::spoken(text);
     kit.get_by_role_and_label(Role::Button, label.as_str())
         .click();
     kit.run_steps(4);
 }
 
-fn type_into(kit: &mut Kit, label: &str, text: &str) {
+fn type_into_spoken(kit: &mut Kit, label: &str, text: &str) {
     let name = crate::i18n::spoken(label);
     kit.get_by_role_and_label(Role::TextInput, name.as_str())
         .click();
@@ -49,13 +49,13 @@ fn at_keys_step(kit: &Kit) -> bool {
 fn registration_flow(lang: &str) {
     let (turn, mut kit) = open("masternode-register-method", lang);
     assert_eq!(kit.state().screen, Screen::Masternodes);
-    click(&mut kit, "Choose existing collateral");
+    click_spoken(&mut kit, "Choose existing collateral");
     wait_for(&mut kit, "the existing collateral step", |kit| {
         button_present(kit, "Back to collateral methods")
     });
-    click(&mut kit, "Continue");
+    click_spoken(&mut kit, "Continue");
     wait_for(&mut kit, "the keys step", at_keys_step);
-    click(&mut kit, "Continue");
+    click_spoken(&mut kit, "Continue");
 
     let service_label = crate::i18n::spoken("Server address · IP:port");
     wait_for(&mut kit, "the service step", |kit| {
@@ -64,18 +64,18 @@ fn registration_flow(lang: &str) {
             .is_some()
     });
     assert!(button_present(&kit, "Show secret"));
-    click(&mut kit, "Show secret");
+    click_spoken(&mut kit, "Show secret");
     let password = crate::i18n::spoken("Wallet password");
     wait_for(&mut kit, "the reveal password field", |kit| {
         kit.query_all_by_role_and_label(Role::PasswordInput, password.as_str())
             .next()
             .is_some()
     });
-    click(&mut kit, "Back");
+    click_spoken(&mut kit, "Back");
     assert!(button_present(&kit, "Show secret"));
 
-    type_into(&mut kit, "Server address · IP:port", "203.0.113.7");
-    click(&mut kit, "Continue");
+    type_into_spoken(&mut kit, "Server address · IP:port", "203.0.113.7");
+    click_spoken(&mut kit, "Continue");
     assert!(button_present(&kit, "Show secret"));
     assert!(!button_present(&kit, "Register"));
 
@@ -83,22 +83,22 @@ fn registration_flow(lang: &str) {
     drop(turn);
 
     let (turn, mut kit) = open("masternode-register-method", lang);
-    click(&mut kit, "Include collateral in registration");
-    click(&mut kit, "Continue");
+    click_spoken(&mut kit, "Include collateral in registration");
+    click_spoken(&mut kit, "Continue");
     wait_for(&mut kit, "the keys step", at_keys_step);
-    click(&mut kit, "Continue");
+    click_spoken(&mut kit, "Continue");
     let text_input = crate::i18n::spoken("Server address · IP:port");
     wait_for(&mut kit, "the service step", |kit| {
         kit.query_all_by_role_and_label(Role::TextInput, text_input.as_str())
             .next()
             .is_some()
     });
-    type_into(&mut kit, "Server address · IP:port", "203.0.113.7:19999");
-    click(&mut kit, "Continue");
+    type_into_spoken(&mut kit, "Server address · IP:port", "203.0.113.7:19999");
+    click_spoken(&mut kit, "Continue");
     wait_for(&mut kit, "the review step", |kit| {
         button_present(kit, "Register")
     });
-    click(&mut kit, "Cancel");
+    click_spoken(&mut kit, "Cancel");
     assert_eq!(kit.state().screen, Screen::Masternodes);
     assert!(!button_present(&kit, "Register"));
     drop(kit);
@@ -115,17 +115,17 @@ fn registration_wizard_walks_to_review_and_cancels_in_russian_and_arabic() {
 #[test]
 fn registration_password_steps_keep_their_footer_at_the_smallest_window() {
     let (turn, mut kit) = open("masternode-register-method", "en");
-    click(&mut kit, "Choose existing collateral");
+    click_spoken(&mut kit, "Choose existing collateral");
     wait_for(&mut kit, "the existing collateral step", |kit| {
         button_present(kit, "Back to collateral methods")
     });
-    click(&mut kit, "Continue");
+    click_spoken(&mut kit, "Continue");
     wait_for(&mut kit, "the keys step", at_keys_step);
-    click(&mut kit, "Continue");
+    click_spoken(&mut kit, "Continue");
     wait_for(&mut kit, "the service step", |kit| {
         button_present(kit, "Show secret")
     });
-    click(&mut kit, "Show secret");
+    click_spoken(&mut kit, "Show secret");
     let password = crate::i18n::spoken("Wallet password");
     wait_for(&mut kit, "the reveal password field", |kit| {
         kit.query_all_by_role_and_label(Role::PasswordInput, password.as_str())
@@ -139,7 +139,7 @@ fn registration_password_steps_keep_their_footer_at_the_smallest_window() {
     assert_eq!(kit.query_all_by_role(Role::PasswordInput).count(), 1);
     kit.set_size(egui::vec2(1024.0, 768.0));
     kit.run_steps(4);
-    click(&mut kit, "Back");
+    click_spoken(&mut kit, "Back");
     let service_label = crate::i18n::spoken("Server address · IP:port");
     kit.get_by_role_and_label(Role::TextInput, service_label.as_str())
         .click();
@@ -147,7 +147,7 @@ fn registration_password_steps_keep_their_footer_at_the_smallest_window() {
     kit.get_by_role_and_label(Role::TextInput, service_label.as_str())
         .type_text("203.0.113.7:19999");
     kit.run_steps(3);
-    click(&mut kit, "Continue");
+    click_spoken(&mut kit, "Continue");
     wait_for(&mut kit, "the review step", |kit| {
         button_present(kit, "Register")
     });
@@ -182,7 +182,7 @@ fn registration_presets_show_transfer_and_evonode_steps() {
     kit.get_by_role_and_label(Role::RadioButton, "Evonode · 4 000 DASH")
         .click();
     kit.run_steps(3);
-    click(&mut kit, "Continue");
+    click_spoken(&mut kit, "Continue");
     wait_for(&mut kit, "the evonode collateral methods", |kit| {
         has_words(kit, "Required collateral: 4 000 DASH")
     });
@@ -195,7 +195,7 @@ fn registration_presets_show_transfer_and_evonode_steps() {
         &kit,
         "At registration the wallet will create the collateral and protect it from ordinary payments."
     ));
-    click(&mut kit, "Continue");
+    click_spoken(&mut kit, "Continue");
     wait_for(&mut kit, "the keys step", |kit| {
         has_words(
             kit,

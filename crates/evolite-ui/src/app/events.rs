@@ -125,6 +125,7 @@ impl App {
         self.settings.backup_file.said = Some(crate::backup_file::said_restored(result));
     }
 
+    #[allow(clippy::too_many_lines, reason = "one pass over core events")]
     fn hand_over(&mut self, ctx: &egui::Context, event: &Event) {
         if self.shared_event(event) {
             return;

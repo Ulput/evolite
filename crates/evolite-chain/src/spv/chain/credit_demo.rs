@@ -3,6 +3,7 @@ use super::*;
 use dpp::identity::accessors::IdentitySettersV0;
 use dpp::identity::{Identity, Purpose};
 use dpp::serialization::PlatformSerializable;
+use dpp::state_transition::StateTransition;
 use dpp::state_transition::identity_credit_transfer_to_addresses_transition::{
     IdentityCreditTransferToAddressesTransition,
     methods::IdentityCreditTransferToAddressesTransitionMethodsV0,
@@ -258,6 +259,21 @@ impl Chain {
 
     pub fn has_training_peer(&self) -> bool {
         self.demo.is_some()
+    }
+
+    /// The training Platform's current nonce for `identity`: its stored revision.
+    pub(crate) fn training_credit_nonce(&self, identity: &Identity) -> Option<u64> {
+        self.demo.as_ref().map(|_| identity.revision())
+    }
+
+    /// The training Platform's answer to a signed credit transfer (`None` without the demo).
+    pub(crate) async fn training_submit_credit(
+        &self,
+        wallet: &PlatformWallet,
+        held: &crate::outcome::Held,
+    ) -> Option<Result<(), CreditSendError>> {
+        let demo = self.demo.as_ref()?;
+        Some(demo.submit_held(wallet, held).await)
     }
 
     pub async fn open_training_store(&self, paths: &ChainPaths) -> Result<(), String> {
@@ -1302,6 +1318,43 @@ impl Demo {
         )
         .await
         .map_err(|e| CreditSendError::before_submission(e.to_string()))?;
+        self.submit_transition(
+            wallet,
+            &from.id(),
+            Some((from.balance(), from.revision())),
+            credits,
+            &transition,
+        )
+        .await
+    }
+
+    pub(super) async fn submit_held(
+        &self,
+        wallet: &PlatformWallet,
+        held: &crate::outcome::Held,
+    ) -> Result<(), CreditSendError> {
+        let StateTransition::IdentityCreditTransferToAddresses(_) = held.transition.as_ref() else {
+            return Err(CreditSendError::before_submission(
+                "unsupported demo destination".into(),
+            ));
+        };
+        let crate::outcome::Payer::Identity(payer) = &held.payer else {
+            return Err(CreditSendError::before_submission(
+                "unsupported demo destination".into(),
+            ));
+        };
+        self.submit_transition(wallet, payer, None, held.amount, held.transition.as_ref())
+            .await
+    }
+
+    async fn submit_transition(
+        &self,
+        wallet: &PlatformWallet,
+        payer: &Identifier,
+        expected: Option<(u64, u64)>,
+        credits: u64,
+        transition: &StateTransition,
+    ) -> Result<(), CreditSendError> {
         let hash = transition
             .transaction_id()
             .map_err(|e| CreditSendError::before_submission(e.to_string()))?;
@@ -1325,10 +1378,12 @@ impl Demo {
         let mut state = wallet.state_mut().await;
         let managed = state
             .identity_manager
-            .managed_identity_mut(&from.id())
+            .managed_identity_mut(payer)
             .ok_or_else(|| CreditSendError::after_submission("demo identity missing".into()))?;
-        if managed.identity.balance() != from.balance()
-            || managed.identity.revision() != from.revision()
+        let balance = managed.identity.balance();
+        let revision = managed.identity.revision();
+        if let Some((expected_balance, expected_revision)) = expected
+            && (balance != expected_balance || revision != expected_revision)
         {
             return Err(CreditSendError::after_submission(
                 "The training identity changed".into(),
@@ -1346,14 +1401,13 @@ impl Demo {
                 "Unconfirmed response for submitted transition: {e}"
             ))
         })?;
-        let balance = from
-            .balance()
+        let after = balance
             .checked_sub(credits)
             .and_then(|b| b.checked_sub(receipt.fee))
             .ok_or_else(|| CreditSendError::after_submission("insufficient credits".into()))?;
-        let mut fetched = from.clone();
-        fetched.set_balance(balance);
-        fetched.set_revision(from.revision() + 1);
+        let mut fetched = managed.identity.clone();
+        fetched.set_balance(after);
+        fetched.set_revision(revision + 1);
         persist_balance(
             managed,
             &fetched,

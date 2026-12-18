@@ -79,6 +79,11 @@ use crate::provider::{NotYet, SpvContextProvider};
 use crate::sync::{Phase, Reporter, SyncStatus, VerifiedLocks};
 use crate::{dashpay, identity};
 
+/// Headless tests: the checked-list answer `registration_listed` returns instead of SPV.
+#[cfg(any(test, feature = "test-support"))]
+type RegistrationListedForTest =
+    Mutex<Option<Option<(evolite_api::MasternodeKind, Option<String>)>>>;
+
 /// The SQLite store with the DashPay backfill record and the spent-coin claims it does not keep
 /// ([`crate::store`]).
 type Manager = PlatformWalletManager<crate::store::Store<SqlitePersister>>;
@@ -155,8 +160,7 @@ pub struct Chain {
     registration_claims: Arc<registration_claims::RegistrationClaims>,
     /// Headless tests: the checked-list answer `registration_listed` returns instead of SPV.
     #[cfg(any(test, feature = "test-support"))]
-    registration_listed_for_test:
-        Mutex<Option<Option<(evolite_api::MasternodeKind, Option<String>)>>>,
+    registration_listed_for_test: RegistrationListedForTest,
     /// Headless tests: the prepared collateral `registration_prepared_collateral` returns.
     #[cfg(any(test, feature = "test-support"))]
     registration_prepared_for_test: Mutex<Option<crate::registration::PreparedCollateral>>,

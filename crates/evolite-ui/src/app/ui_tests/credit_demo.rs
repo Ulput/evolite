@@ -427,11 +427,10 @@ fn run_credit_demo(mode: &str) {
         );
         confirm_payment(&mut kit, &password);
         let refusal = "The earlier payment may still go through";
+        let refused_line =
+            crate::text::failed(tr!("Not sent"), &evolite_api::CoreError::PaymentOnItsWay);
         wait_for_core(&mut kit, refusal, |kit| has_words(kit, refusal));
-        assert_eq!(
-            visible_line(&kit, refusal),
-            evolite_core::EARLIER_PAYMENT_PENDING
-        );
+        assert_eq!(visible_line(&kit, refusal), refused_line);
         let retried = submissions(&scenario);
         assert_eq!(retried, sent);
         println!(
@@ -565,21 +564,23 @@ fn run_credit_demo(mode: &str) {
         confirm_payment(&mut reopened, &password);
         // The reservation found on disk refuses the repeat in its own words — the earlier
         // payment may still go through — not as a second unknown outcome.
+        let refused_line =
+            crate::text::failed(tr!("Not sent"), &evolite_api::CoreError::PaymentOnItsWay);
         wait_for_core(
             &mut reopened,
             "the earlier payment still pending after reopening",
-            |kit| has_words(kit, evolite_core::EARLIER_PAYMENT_PENDING),
+            |kit| has_words(kit, &refused_line),
         );
         assert!(!has_words(&reopened, "Credits sent"));
         assert_eq!(
-            visible_line(&reopened, evolite_core::EARLIER_PAYMENT_PENDING),
-            evolite_core::EARLIER_PAYMENT_PENDING
+            visible_line(&reopened, "The earlier payment may still go through"),
+            refused_line
         );
         let retried = submissions(&scenario);
         assert_eq!(retried, sent);
         println!(
             "reopened {mode} retry: {}; submissions={}",
-            visible_line(&reopened, evolite_core::EARLIER_PAYMENT_PENDING),
+            visible_line(&reopened, "The earlier payment may still go through"),
             retried.len()
         );
         check_core_funds(&mut reopened, &address, &password, false);

@@ -384,6 +384,7 @@ fn art_reason(error: &CoreError) -> &'static str {
 
 /// What an answer was and how it ended; snapshots, progress and drawn pictures are not
 /// answers (snapshots go through [`Watch`]).
+#[allow(clippy::too_many_lines, reason = "one mapping of core answers")]
 pub fn answer(event: &Event) -> Option<Record> {
     let (what, outcome) = match event {
         // A funding's amount is in its own line (`Record::AddressFund`), not here.
@@ -665,6 +666,7 @@ mod tests {
     /// Registration commands and answers keep only the kind and outcome: no txid, id,
     /// outpoint, service, address, key, secret, reason, amount or password.
     #[test]
+    #[allow(clippy::too_many_lines, reason = "one diagnostics scenario")]
     fn registration_diagnostics_include_only_the_operation_and_outcome() {
         use evolite_api::MasternodeKind;
         use evolite_api::registration::{

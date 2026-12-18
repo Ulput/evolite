@@ -1315,8 +1315,10 @@ mod tests {
         let (kind, accrued) = claim_kind(&r, &due, true, now);
         assert_eq!(kind, "on a schedule");
         assert_eq!(accrued.as_deref(), Some("24.00"));
-        let mut d = crate::format::Display::default();
-        d.hide = true;
+        let d = crate::format::Display {
+            hide: true,
+            ..crate::format::Display::default()
+        };
         crate::format::set_display(d);
         let (kind, accrued) = claim_kind(&r, &perpetual, false, now);
         assert_eq!(kind, "perpetual · every 24 hours", "the words stay");

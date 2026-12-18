@@ -67,10 +67,10 @@ path crates/evolite-ui/src/screens/tokens/state.rs    Tokens TokenPage + *
 path crates/evolite-ui/src/screens/tokens/*           Tokens TokenPage + Workshop
 path crates/evolite-ui/src/screens/unlock.rs          Unlock
 path crates/evolite-ui/src/screens/welcome.rs         Welcome + Onboarding Unlock
-path crates/evolite-ui/src/screens/workshop/*         Workshop + Collection Send
+path crates/evolite-ui/src/screens/workshop/*         Workshop + Collection Send Masternodes
 
 # Other parts of evolite-ui read by a few screens.
-path crates/evolite-ui/src/backup_file.rs             Settings
+path crates/evolite-ui/src/backup_file.rs             Settings + Masternodes
 path crates/evolite-ui/src/csv_export.rs              Activity + Overview Settings
 path crates/evolite-ui/src/fiat_lines.rs              Overview Send Activity + *
 path crates/evolite-ui/src/payment_uri.rs             Send + Contacts Receive
@@ -93,7 +93,7 @@ path crates/evolite-api/src/key_plan.rs               Contacts Identity Identity
 path crates/evolite-api/src/lock_coins.rs             CreateIdentity Identity Send
 path crates/evolite-api/src/message.rs                Receive
 path crates/evolite-api/src/passphrase.rs             Onboarding Settings
-path crates/evolite-api/src/retry.rs                  Send Workshop
+path crates/evolite-api/src/retry.rs                  Send Workshop Masternodes
 path crates/evolite-api/src/series.rs                 Collection Workshop + *
 path crates/evolite-api/src/tokens.rs                 Activity Tokens TokenPage + *
 path crates/evolite-api/src/workshop.rs               Collection Workshop
@@ -107,7 +107,7 @@ path Cargo.toml                                       *
 path Cargo.lock                                       *
 
 # Test files.
-test credit_retry Send
+test credit_retry Identity Send
 test add_collection     Settings
 test add_name           CreateIdentity Identity
 test address_solid      Send
