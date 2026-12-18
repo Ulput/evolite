@@ -27,9 +27,9 @@ fn can_register(snap: &evolite_api::Snapshot) -> bool {
 
 /// Viewing existing nodes stays available on either network.
 pub fn shown(snap: &evolite_api::Snapshot) -> bool {
-    snap.wallet
-        .as_ref()
-        .is_some_and(|w| !w.masternodes.is_empty() || can_register(snap))
+    snap.wallet.as_ref().is_some_and(|w| {
+        !w.masternodes.is_empty() || !w.pending_registrations.is_empty() || can_register(snap)
+    })
 }
 
 /// What is unknown in a row: «—», never 0 or empty.
@@ -54,7 +54,7 @@ pub(crate) fn masternodes(
     }
     let mut actions = updates::Actions::new(enabled);
     let creation = can_register(cx.snap);
-    if wallet.masternodes.is_empty() && !creation {
+    if wallet.masternodes.is_empty() && wallet.pending_registrations.is_empty() && !creation {
         registration.leave();
         rewards.leave();
         cx.go(super::Screen::Overview);
@@ -119,6 +119,14 @@ pub(crate) fn masternodes(
     let out = egui::ScrollArea::vertical()
         .auto_shrink(false)
         .show(ui, |ui| {
+            for pending in &wallet.pending_registrations {
+                ui.push_id(&pending.id, |ui| {
+                    if pending_row(ui, a, pending) {
+                        registration.open_pending(pending, cx);
+                    }
+                });
+                ui.add_space(12.0);
+            }
             if wallet.masternodes.len() <= 3 {
                 for node in &wallet.masternodes {
                     ui.push_id(&node.pro_tx, |ui| {
@@ -255,7 +263,11 @@ fn node_row(
 }
 
 fn node_kind(node: &Masternode) -> &'static str {
-    match node.kind {
+    kind_label(node.kind)
+}
+
+fn kind_label(kind: MasternodeKind) -> &'static str {
+    match kind {
         MasternodeKind::Regular => tr!("Masternode"),
         MasternodeKind::Evonode => tr!("Evonode"),
     }
@@ -264,7 +276,7 @@ fn node_kind(node: &Masternode) -> &'static str {
 /// A node's chip: its words, their colour and whether it has a border (S1, S2).
 pub fn status_chip(p: &Palette, status: MasternodeStatus) -> (&'static str, egui::Color32, bool) {
     match status {
-        MasternodeStatus::Active => (tr!("Working"), p.accent, true),
+        MasternodeStatus::Active => (tr!("Working"), p.text, true),
         MasternodeStatus::PoseBanned => (tr!("PoSe banned"), p.danger, true),
         MasternodeStatus::Revoked => (tr!("Revoked"), p.muted, false),
         MasternodeStatus::Pending => (tr!("Waiting for the list"), p.muted, false),
@@ -272,6 +284,74 @@ pub fn status_chip(p: &Palette, status: MasternodeStatus) -> (&'static str, egui
         MasternodeStatus::Dissolved => (tr!("Dissolved"), p.muted, false),
         MasternodeStatus::Unknown => (tr!("List loading"), p.muted, false),
     }
+}
+
+/// A chip for a registration waiting for its network outcome.
+fn pending_chip(
+    p: &Palette,
+    state: evolite_api::registration::RegistrationState,
+) -> (&'static str, egui::Color32, bool) {
+    match state {
+        evolite_api::registration::RegistrationState::Pending => {
+            (tr!("Sent · waiting for confirmation"), p.muted, false)
+        }
+        evolite_api::registration::RegistrationState::Unknown => {
+            (tr!("Outcome unknown"), p.muted, true)
+        }
+        evolite_api::registration::RegistrationState::NotFound => {
+            (tr!("Transaction not found"), p.muted, false)
+        }
+    }
+}
+
+/// A signed registration whose network outcome is not confirmed yet. It is not a masternode
+/// until the checked list contains it; opening the row shows its status.
+fn pending_row(
+    ui: &mut Ui,
+    a: &mut Assets,
+    pending: &evolite_api::registration::PendingRegistration,
+) -> bool {
+    let p = a.p;
+    let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), 60.0), Sense::click());
+    if response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(row, 4, p.raised);
+    }
+    let kind = kind_label(pending.kind);
+    let (status, color, bordered) = pending_chip(&p, pending.state);
+    let detail = pending.service.as_deref().unwrap_or(&pending.id);
+    let name = format!(
+        "{detail}, {}, {}",
+        crate::i18n::spoken(kind),
+        crate::i18n::spoken(status)
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
+    let header = row.shrink2(vec2(16.0, 0.0));
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .max_rect(header)
+            .layout(Layout::left_to_right(egui::Align::Center)),
+    );
+    child.spacing_mut().item_spacing.x = 12.0;
+    let (tile, _) = child.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
+    child.painter().rect_filled(tile, 10, p.raised);
+    a.icons.icon("masternode", p.text, &p, 20.0).paint_at(
+        &child,
+        Rect::from_center_size(tile.center(), vec2(20.0, 20.0)),
+    );
+    child.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.label(txt(kind, 15.0, Weight::SemiBold, p.text));
+        ui.label(
+            egui::RichText::new(detail)
+                .font(mono(12.0, Weight::Regular))
+                .color(p.muted),
+        );
+    });
+    child.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.add(a.icons.icon("chevron-right", p.muted, &p, 16.0));
+        word_chip(ui, &p, status, color, bordered);
+    });
+    response.clicked()
 }
 
 /// What a status says under the rows; «Working» says nothing more.

@@ -633,13 +633,10 @@ fn registration_presets_open_their_page_and_lookup_result() {
     let size = egui::vec2(1024., 768.);
     for (preset, expected) in [
         ("masternode-register", "Node type and required collateral"),
-        (
-            "masternode-register-method",
-            "Confirmed receipt of 1 000 DASH",
-        ),
+        ("masternode-register-method", "Required collateral: 1 000 DASH"),
         (
             "masternode-register-evonode-method",
-            "No available collateral of 4 000 DASH",
+            "There are no confirmed free receipts of this amount yet.",
         ),
         (
             "masternode-register-existing",
@@ -647,17 +644,20 @@ fn registration_presets_open_their_page_and_lookup_result() {
         ),
         (
             "masternode-register-no-collateral",
-            "No available collateral of 1 000 DASH",
+            "There are no confirmed free receipts of this amount yet.",
         ),
         (
             "masternode-register-transfer",
-            "After the separate transfer, wait for the collateral to be confirmed before registration.",
+            "The wallet will send exactly 1 000 DASH from your balance to a fresh collateral address.",
         ),
         (
             "masternode-register-internal",
             "At registration the wallet will create the collateral and protect it from ordinary payments.",
         ),
-        ("masternode-register-selected", "Masternode · 1 000 DASH"),
+        (
+            "masternode-register-selected",
+            "Prepare the server details and keys. The node has not been registered yet.",
+        ),
     ] {
         let (turn, mut kit) = at(preset, "en", size);
         assert_eq!(kit.state().screen, Screen::Masternodes, "{preset}");
@@ -669,17 +669,21 @@ fn registration_presets_open_their_page_and_lookup_result() {
 
     let (turn, mut kit) = at("masternode-register-no-collateral", "en", size);
     wait_for(&mut kit, "empty collateral list", |kit| {
-        has_words(kit, "No available collateral of 1 000 DASH")
+        has_words(kit, "There are no confirmed free receipts of this amount yet.")
     });
-    assert!(!has_words(&kit, "Confirmed receipt of 1 000 DASH"));
+    assert!(!has_words(&kit, "Available receipt · confirmed"));
     drop(kit);
     drop(turn);
 
     let (turn, mut kit) = at("masternode-register-method", "en", size);
-    wait_for(&mut kit, "collateral list", |kit| {
-        has_words(kit, "Confirmed receipt of 1 000 DASH")
+    wait_for(&mut kit, "collateral methods", |kit| {
+        has_words(kit, "Required collateral: 1 000 DASH")
     });
-    assert!(!has_words(&kit, "No available collateral of 1 000 DASH"));
+    assert!(has_words(&kit, "Choose existing collateral"));
+    assert!(!has_words(
+        &kit,
+        "There are no confirmed free receipts of this amount yet."
+    ));
     drop(kit);
     drop(turn);
 
@@ -702,7 +706,7 @@ fn registration_presets_open_their_page_and_lookup_result() {
             "Prepare the server details and keys. The node has not been registered yet.",
         )
     });
-    assert!(has_words(&kit, "Collateral · txid:vout"));
+    assert!(has_words(&kit, "Owner public key"));
     assert!(has_words(
         &kit,
         "Prepare the server details and keys. The node has not been registered yet."
@@ -712,8 +716,7 @@ fn registration_presets_open_their_page_and_lookup_result() {
 
     let (turn, mut kit) = at("masternode-register-evonode", "en", size);
     assert!(has_words(&kit, "Node type and required collateral"));
-    kit.get_by_role_and_label(Role::Button, "Choose collateral")
-        .click();
+    kit.get_by_role_and_label(Role::Button, "Continue").click();
     wait_for(&mut kit, "evonode collateral", |kit| {
         has_words(kit, "Required collateral: 4 000 DASH.")
     });

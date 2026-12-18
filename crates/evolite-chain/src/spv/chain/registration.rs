@@ -162,22 +162,23 @@ impl Chain {
     pub(crate) async fn issue_registration_address(
         &self,
         wallet: &PlatformWallet,
-    ) -> Result<(Address, u32, PendingAddressWrite), RegistrationError> {
+    ) -> Result<(Address, Address, u32, PendingAddressWrite), RegistrationError> {
         let store = self
             .persister
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
             .ok_or(RegistrationError::AddressNotSaved)?;
-        let (address, index, row) = {
+        let (address, payout, index, row) = {
             let mut manager = wallet.wallet_manager().write().await;
             let (held, info) = manager
                 .get_wallet_and_info_mut(&wallet.wallet_id())
                 .ok_or(RegistrationError::WrongWallet)?;
-            issue(held, &mut info.core_wallet)?
+            issue_with_payout(held, &mut info.core_wallet)?
         };
         Ok((
             address,
+            payout,
             index,
             PendingAddressWrite {
                 store,
@@ -185,6 +186,97 @@ impl Chain {
                 row,
             },
         ))
+    }
+
+    /// Resolve a confirmed free collateral output to the prepared payment, rechecking the
+    /// active wallet and the checked list as at selection.
+    pub async fn registration_prepared_collateral(
+        &self,
+        wallet: &PlatformWallet,
+        kind: evolite_api::MasternodeKind,
+        outpoint: OutPoint,
+    ) -> Result<crate::registration::PreparedCollateral, CollateralLookupError> {
+        let mut candidates = self.registration_candidates(wallet, kind).await?.outputs;
+        candidates
+            .remove(&outpoint)
+            .ok_or(CollateralLookupError::IncompleteHistory)
+    }
+
+    /// Whether the checked masternode list has `id` (a ProRegTx txid string), with its kind
+    /// and service address. No wallet is touched.
+    pub async fn registration_listed(
+        &self,
+        id: &str,
+    ) -> Result<Option<(evolite_api::MasternodeKind, Option<String>)>, CollateralLookupError> {
+        let sync = self.status();
+        let tip = sync
+            .headers
+            .ok_or(CollateralLookupError::NotSynced)?
+            .height;
+        if !crate::convert::coins_known(&sync, true)
+            || !sync
+                .masternodes
+                .is_some_and(|s| s.done && s.height == tip)
+        {
+            return Err(CollateralLookupError::NotSynced);
+        }
+        let list = self
+            .manager()
+            .await
+            .map_err(|_| CollateralLookupError::NotSynced)?
+            .spv()
+            .masternode_list_summaries()
+            .await
+            .ok_or(CollateralLookupError::NotSynced)?;
+        Ok(list
+            .into_iter()
+            .find(|s| crate::voting::pro_tx_of(s.pro_tx_hash).to_string() == id)
+            .map(|s| {
+                (
+                    if s.is_evonode {
+                        evolite_api::MasternodeKind::Evonode
+                    } else {
+                        evolite_api::MasternodeKind::Regular
+                    },
+                    s.service_address.map(|a| a.to_string()),
+                )
+            }))
+    }
+
+    /// Broadcasts a freshly signed registration on the common Core send path.
+    pub async fn send_registration(
+        &self,
+        wallet: &PlatformWallet,
+        signed: &platform_wallet::SignedCoreTransaction,
+    ) -> crate::registration::RegistrationSend {
+        self.mark_own(signed.transaction().txid());
+        match wallet
+            .core()
+            .broadcast_finalized_transaction(signed)
+            .await
+        {
+            Ok(_) => crate::registration::RegistrationSend::Sent,
+            Err(platform_wallet::PlatformWalletError::TransactionBroadcastUnconfirmed(_)) => {
+                crate::registration::RegistrationSend::Unknown
+            }
+            Err(error) => crate::registration::RegistrationSend::Rejected(error.to_string()),
+        }
+    }
+
+    /// Broadcasts the same saved signed bytes again (a resend): same txid, no new inputs.
+    pub async fn send_registration_raw(
+        &self,
+        wallet: &PlatformWallet,
+        transaction: &key_wallet::dashcore::Transaction,
+    ) -> crate::registration::RegistrationSend {
+        self.mark_own(transaction.txid());
+        match wallet.core().broadcast_transaction(transaction).await {
+            Ok(_) => crate::registration::RegistrationSend::Sent,
+            Err(platform_wallet::PlatformWalletError::TransactionBroadcastUnconfirmed(_)) => {
+                crate::registration::RegistrationSend::Unknown
+            }
+            Err(error) => crate::registration::RegistrationSend::Rejected(error.to_string()),
+        }
     }
 }
 
@@ -203,10 +295,19 @@ impl PendingAddressWrite {
     }
 }
 
+#[cfg(test)]
 fn issue(
     wallet: &Wallet,
     info: &mut ManagedWalletInfo,
 ) -> Result<(Address, u32, AccountAddressPoolEntry), RegistrationError> {
+    let (address, _, index, row) = issue_with_payout(wallet, info)?;
+    Ok((address, index, row))
+}
+
+fn issue_with_payout(
+    wallet: &Wallet,
+    info: &mut ManagedWalletInfo,
+) -> Result<(Address, Address, u32, AccountAddressPoolEntry), RegistrationError> {
     if wallet.network != Network::Testnet || info.network() != Network::Testnet {
         return Err(RegistrationError::WrongNetwork);
     }
@@ -264,11 +365,12 @@ fn issue(
         return Err(RegistrationError::NoFreshAddress);
     };
     // The usual receive screen may already have handed out the first available address.
-    let (_, entry) = pool
-        .next_unused_multiple_with_info(2, &KeySource::Public(xpub), true)
-        .into_iter()
-        .nth(1)
-        .ok_or(RegistrationError::NoFreshAddress)?;
+    let mut next = pool.next_unused_multiple_with_info(2, &KeySource::Public(xpub), true);
+    if next.len() < 2 {
+        return Err(RegistrationError::NoFreshAddress);
+    }
+    let (payout, _) = next.remove(0);
+    let (_, entry) = next.remove(0);
     if entry.index >= limit || !pool.mark_index_used(entry.index) {
         return Err(RegistrationError::NoFreshAddress);
     }
@@ -282,7 +384,7 @@ fn issue(
         addresses: vec![used],
     };
     keys.bump_monitor_revision();
-    Ok((entry.address, entry.index, row))
+    Ok((entry.address, payout, entry.index, row))
 }
 
 #[cfg(test)]

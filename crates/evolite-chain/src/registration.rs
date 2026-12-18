@@ -34,6 +34,17 @@ pub struct PreparedCollateral {
     amount: u64,
 }
 
+/// What a signed registration's broadcast came to, on the common Core send path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegistrationSend {
+    /// Accepted for sending.
+    Sent,
+    /// The network did not give a clear answer; the transaction may be on the wire.
+    Unknown,
+    /// Provably refused before reaching the network; the text is a technical detail.
+    Rejected(String),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CollateralError {
     InvalidDestination,
@@ -127,6 +138,41 @@ pub(crate) fn owned_collateral_candidates(
 }
 
 impl PreparedCollateral {
+    /// The collateral held by the registration transaction's own output at `vout`.
+    pub fn internal(
+        wallet_id: [u8; 32],
+        kind: MasternodeKind,
+        script: ScriptBuf,
+        vout: u32,
+    ) -> Self {
+        Self {
+            wallet_id,
+            outpoint: OutPoint::new(key_wallet::dashcore::Txid::all_zeros(), vout),
+            script,
+            amount: collateral_amount(kind),
+        }
+    }
+
+    pub fn wallet_id(&self) -> [u8; 32] {
+        self.wallet_id
+    }
+
+    pub fn outpoint(&self) -> OutPoint {
+        self.outpoint
+    }
+
+    pub fn script(&self) -> &ScriptBuf {
+        &self.script
+    }
+
+    pub fn amount(&self) -> u64 {
+        self.amount
+    }
+
+    pub fn is_internal(&self) -> bool {
+        self.outpoint.txid == key_wallet::dashcore::Txid::all_zeros()
+    }
+
     /// Locate the exact payment to the fresh wallet address in the signed funding transaction.
     fn from_payment(
         wallet_id: [u8; 32],

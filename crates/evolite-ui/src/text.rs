@@ -1481,6 +1481,7 @@ pub fn error_text(e: &CoreError) -> String {
                 .into()
         }
         CoreError::NotSynced => tr!("wait for the sync to finish").into(),
+        CoreError::CollateralResolving => tr!("Checking collateral…").into(),
         CoreError::BadLink => tr!("this is not an app link evolite knows").into(),
         CoreError::TooManyTries { .. } => tr!("too many wrong passwords").into(),
         CoreError::LargeSpendNotConfirmed => {

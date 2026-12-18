@@ -300,6 +300,8 @@ pub struct Paths {
     pub fund_intents: PathBuf,
     /// The wallet's own InstantLocks kept across a restart.
     pub kept_locks: PathBuf,
+    /// Signed registration attempts and pending rows (public rows shown in the snapshot).
+    pub registration: PathBuf,
     /// Addresses of contacts' keys already paid ([`contact_addresses::ContactAddresses`]).
     pub contact_addresses: PathBuf,
     /// Senders whose contact requests were hidden ([`hidden_requests::HiddenRequests`]).
@@ -383,6 +385,7 @@ impl Paths {
             token_history: wallets.join("token-history.json"),
             fund_intents: wallets.join("fund-intents.json"),
             kept_locks: wallets.join("instant-locks.json"),
+            registration: wallets.join("registration.json"),
             contact_addresses: wallets.join("contact-addresses.json"),
             hidden_requests: wallets.join("hidden-requests.json"),
             contact_resend: wallets.join("contact-resend.json"),
@@ -591,6 +594,8 @@ struct Real {
     /// The wallet's masternodes, read again when the masternode list's height or the
     /// stored history moves (`(list height, stored records)`).
     masternodes: Option<(MasternodesKey, Vec<evolite_api::Masternode>)>,
+    /// Masternode registration: the draft, viewed plans and pending outcomes.
+    registration: ops::registration::RegistrationState,
     voting_list_loaded: bool,
     /// Dash Core v24 seen active by checked data this run.
     core_v24: bool,

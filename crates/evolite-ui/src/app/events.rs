@@ -136,6 +136,31 @@ impl App {
             Event::RegistrationCollateral { ask, result } => {
                 self.masternode_registration.on_collateral(*ask, result);
             }
+            Event::RegistrationDraft { ask, result } => {
+                self.masternode_registration.on_draft(*ask, result);
+            }
+            Event::RegistrationPreview { ask, result } => {
+                self.masternode_registration.on_preview(*ask, result);
+            }
+            Event::RegistrationTransfer { ask, result } => {
+                self.masternode_registration.on_transfer(*ask, result);
+            }
+            Event::RegistrationTransferChecked {
+                ask,
+                txid,
+                result,
+            } => self
+                .masternode_registration
+                .on_transfer_checked(*ask, txid, result),
+            Event::RegistrationSubmitted { ask, result } => {
+                self.masternode_registration.on_submitted(*ask, result);
+            }
+            Event::RegistrationStatus { ask, id, result } => {
+                self.masternode_registration.on_status(*ask, id, result);
+            }
+            Event::RegistrationSecret { ask, result } => {
+                self.masternode_registration.on_secret(*ask, result);
+            }
             Event::Coins { ask, result } => {
                 // Each takes only the answer to its own ask.
                 self.send.on_coins(*ask, result);

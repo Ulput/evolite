@@ -291,6 +291,7 @@ impl Real {
     /// again shows the history at once.
     pub(in crate::real) async fn lock(&mut self) -> Result<(), CoreError> {
         self.vote_lock.send_replace(());
+        self.registration.clear_volatile();
         self.masternodes = None;
         self.voting_list_loaded = false;
         // Off until the app says it again after the unlock.

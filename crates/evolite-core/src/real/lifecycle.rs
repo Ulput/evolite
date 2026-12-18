@@ -78,6 +78,7 @@ impl Real {
             attempts::Attempts::read(&paths.root, index.wallets.iter().map(|r| r.id.as_str()));
         let tokens = ops::tokens::TokenState::new(&paths.tokens, &paths.root);
         let (unclear, poll_lifetime) = sent::Unclear::for_wallet();
+        let registration = ops::registration::RegistrationState::new(paths.registration.clone());
         Self {
             wallet,
             index,
@@ -173,6 +174,7 @@ impl Real {
             disk: None,
             nodes: None,
             masternodes: None,
+            registration,
             voting_list_loaded: false,
             core_v24: false,
             // The settings' default until the interface sends its own.

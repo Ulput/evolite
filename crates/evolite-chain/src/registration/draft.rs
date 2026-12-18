@@ -23,6 +23,7 @@ pub struct RegistrationDraft {
     kind: MasternodeKind,
     provider_index: u32,
     destination: Address,
+    payout: Address,
     receive_index: u32,
     keys: RegistrationKeys,
 }
@@ -64,7 +65,7 @@ impl RegistrationSession {
         }) {
             self.cancel();
             let keys = RegistrationKeys::from_wallet(unlocked, kind, provider_index)?;
-            let (destination, receive_index, pending) =
+            let (destination, payout, receive_index, pending) =
                 chain.issue_registration_address(wallet).await?;
             self.pending = Some(pending);
             self.draft = Some(RegistrationDraft {
@@ -73,6 +74,7 @@ impl RegistrationSession {
                 kind,
                 provider_index,
                 destination,
+                payout,
                 receive_index,
                 keys,
             });
@@ -107,6 +109,27 @@ impl RegistrationDraft {
         self.receive_index
     }
 
+    pub fn kind(&self) -> MasternodeKind {
+        self.kind
+    }
+
+    pub fn destination(&self) -> &Address {
+        &self.destination
+    }
+
+    pub fn payout(&self) -> &Address {
+        &self.payout
+    }
+
+    pub fn wallet_id(&self) -> [u8; 32] {
+        self.wallet_id
+    }
+
+    /// Whether `wallet` is still the one this draft was made for.
+    pub fn belongs_to(&self, wallet: &PlatformWallet) -> bool {
+        self.matches_wallet(wallet)
+    }
+
     /// Combine the user-entered service and payout with this draft's wallet roles.
     pub fn fields(
         &self,
@@ -115,7 +138,26 @@ impl RegistrationDraft {
         service: std::net::SocketAddrV4,
         platform_ports: Option<(u16, u16)>,
     ) -> Result<RegistrationFields, RegistrationError> {
-        RegistrationFields::from_keys(
+        self.fields_with_operator(
+            payout,
+            operator_reward,
+            service,
+            platform_ports,
+            None,
+        )
+    }
+
+    /// [`Self::fields`] with a separate public operator key instead of the phrase's key.
+    #[allow(clippy::too_many_arguments, reason = "one explicit payload field per argument")]
+    pub fn fields_with_operator(
+        &self,
+        payout: Address,
+        operator_reward: u16,
+        service: std::net::SocketAddrV4,
+        platform_ports: Option<(u16, u16)>,
+        operator: Option<key_wallet::dashcore::bls_sig_utils::BLSPublicKey>,
+    ) -> Result<RegistrationFields, RegistrationError> {
+        RegistrationFields::from_keys_with_operator(
             self.wallet_id,
             self.destination.script_pubkey(),
             &self.keys,
@@ -123,6 +165,7 @@ impl RegistrationDraft {
             operator_reward,
             service,
             platform_ports,
+            operator,
         )
     }
 

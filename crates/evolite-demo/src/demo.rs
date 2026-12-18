@@ -400,6 +400,7 @@ pub fn demo_wallet(t: Timestamp) -> Wallet {
         auto_backup: None,
         // The demo's masternodes come with the UI step (preset `masternodes`).
         masternodes: Vec::new(),
+        pending_registrations: Vec::new(),
         voting_keys: Vec::new(),
         balances: Balances {
             core: 841_200_000,
@@ -1909,4 +1910,67 @@ pub fn mixed_quote(amount: Duffs) -> Result<MixedQuote, CoreError> {
         coins: n as u32,
         suggested: (rule == MixedExcess::Refuse).then_some(sum - fee(n)),
     })
+}
+
+const DEMO_REGISTRATION_OWNER: [u8; 20] = [0x11; 20];
+const DEMO_REGISTRATION_VOTING: [u8; 20] = [0x22; 20];
+const DEMO_REGISTRATION_PAYOUT: &str = "yPq8RkT2vW6nX4mB9cJ3hL7sD5fG1aZ8e4k";
+const DEMO_REGISTRATION_COLLATERAL: &str = "yR2aBcDeFgHiJkLmNoPqRsTuVwXyZ12345";
+const DEMO_REGISTRATION_FEE: Duffs = 6_000;
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn demo_operator() -> String {
+    "8a".repeat(48)
+}
+
+fn demo_platform_node_id() -> String {
+    "20".repeat(20)
+}
+
+/// Deterministic public registration roles for the example wizard: no secret material.
+pub fn demo_registration_draft(kind: MasternodeKind) -> registration::RegistrationDraft {
+    registration::RegistrationDraft {
+        kind,
+        owner: hex(&DEMO_REGISTRATION_OWNER),
+        voting: hex(&DEMO_REGISTRATION_VOTING),
+        operator: demo_operator(),
+        platform_node_id: (kind == MasternodeKind::Evonode).then(demo_platform_node_id),
+        payout_address: DEMO_REGISTRATION_PAYOUT.into(),
+        collateral_address: DEMO_REGISTRATION_COLLATERAL.into(),
+    }
+}
+
+/// Deterministic public preview for the example wizard: nothing is signed or held.
+pub fn demo_registration_preview(
+    terms: registration::RegistrationTerms,
+) -> registration::RegistrationPreview {
+    let ticket_byte = match terms.kind {
+        MasternodeKind::Regular => 1,
+        MasternodeKind::Evonode => 2,
+    };
+    let evonode = terms.kind == MasternodeKind::Evonode;
+    registration::RegistrationPreview {
+        ticket: [ticket_byte; 16],
+        kind: terms.kind,
+        method: terms.method,
+        collateral_outpoint: match terms.method {
+            registration::RegistrationCollateralMethod::Existing => terms.collateral,
+            registration::RegistrationCollateralMethod::Transfer
+            | registration::RegistrationCollateralMethod::Internal => None,
+        },
+        owner: DEMO_REGISTRATION_OWNER,
+        voting: DEMO_REGISTRATION_VOTING,
+        operator: terms.operator.unwrap_or_else(demo_operator),
+        service: terms.service,
+        payout_address: terms
+            .payout_address
+            .unwrap_or_else(|| DEMO_REGISTRATION_PAYOUT.into()),
+        operator_reward: terms.operator_reward,
+        fee_duffs: DEMO_REGISTRATION_FEE,
+        platform_node_id: evonode.then(demo_platform_node_id),
+        platform_ports: evonode.then_some(registration::DEFAULT_PLATFORM_PORTS),
+    }
 }

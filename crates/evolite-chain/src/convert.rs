@@ -1526,6 +1526,11 @@ impl Collateral {
         self.known.contains(outpoint) || looks_like_collateral(duffs)
     }
 
+    /// The collateral outpoints of the wallet's own nodes known to the chain.
+    pub fn outpoints(&self) -> &std::collections::BTreeSet<key_wallet::dashcore::OutPoint> {
+        &self.known
+    }
+
     /// Whether a payment must leave `utxo` alone: it holds a node up and was not chosen on purpose.
     pub fn guards(&self, utxo: &key_wallet::Utxo) -> bool {
         !self.allowed.contains(&utxo.outpoint) && self.holds(&utxo.outpoint, utxo.value())
