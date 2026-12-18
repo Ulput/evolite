@@ -171,8 +171,8 @@ lints ask for.
 
 How much of the code the tests run, by crate — a baseline: nothing fails on the numbers. CI's
 `coverage` check measures every push to `dev`; the run's page has the lines by crate, and the
-artifact `coverage` the whole report: `coverage-summary.txt`, `coverage.json`, `coverage-html/`
-(open `coverage-html/html/index.html`). Locally, with
+artifact `coverage` the whole report: `coverage-summary.txt`, `coverage-production.txt`,
+`coverage.json`, `coverage-html/` (open `coverage-html/html/index.html`). Locally, with
 [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) 0.9.2 and the toolchain's
 `llvm-tools-preview` component (installing either asks the customer first):
 
@@ -189,6 +189,27 @@ coverage job also skips the known timing flake `credit_demo::training_identity_c
 `evolite-ui`'s line is apart — its code is mostly drawn, and kittest runs it on the demo core.
 `--modules N` lists the N least covered files of the core and the chain with 50 lines or more:
 where untested paths are likely.
+
+The all-lines baseline keeps its format for history. A derived production-only view is written
+to `coverage-production.txt` in the same artifact and can be printed locally with:
+
+```sh
+python3 scripts/coverage-summary.py coverage.json --production --source-root . --sha "$(git rev-parse HEAD)" --modules 20
+```
+
+`--production` rescans the checkout at `--source-root` (the measured revision), excludes inline
+`#[cfg(test)]` modules and items (including `all(test, ...)` forms) and test-only
+`#[cfg(test)] mod ...;` module files from both lines and functions, and lists `#[ignore]` tests
+separately; ignored live tests are never run. The report is derived by recalculating lines and functions from
+llvm-cov JSON function regions with the excluded lines removed, so it is not an arithmetically
+subtracted variant of `coverage-summary.txt`; it records the SHA, artifact path, source root,
+ignored tests and excluded ranges. The scan fails if a covered source file is missing or the
+JSON lacks function regions.
+
+CI runs on Ubuntu 24.04, so Windows-only blocks (`#[cfg(windows)]` in setup, render and
+memlock) and Unix-only blocks differ from a local Windows run; compare runs from the same
+platform and feature set. `scripts/test_coverage_summary.py` checks the script in the coverage
+job.
 
 ### Comments and task ids
 
