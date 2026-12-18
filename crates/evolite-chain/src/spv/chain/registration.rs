@@ -106,7 +106,10 @@ impl Chain {
             .masternode_list_summaries()
             .await
             .ok_or(NotSynced)?;
-        let mut missing: BTreeSet<_> = list.iter().map(|node| node.pro_tx_hash).collect();
+        let sml: BTreeSet<_> = list.iter().map(|node| node.pro_tx_hash).collect();
+        self.registration_claims.retain(&sml);
+        self.start_registration_claims().await;
+        let mut missing = sml;
         let stored = self.stored_history();
         let manager = wallet.wallet_manager().read().await;
         let (_, info) = manager
@@ -145,6 +148,14 @@ impl Chain {
                     candidates.record_registration(payload, pending && !missing.contains(&hash));
                 }
                 registrations.push((hash, outpoint, pending));
+            }
+        }
+        // Entries absent from history are resolved from the verified cache when present; the
+        // background task fills the rest, and an unresolved entry keeps availability unverified.
+        for hash in missing.iter().copied().collect::<Vec<_>>() {
+            if let Some(claim) = self.registration_claims.claim(hash) {
+                candidates.record_registration(&claim.payload, false);
+                registrations.push((hash, claim.outpoint, false));
             }
         }
         discard_claimed(&mut candidates.outputs, &mut missing, registrations)

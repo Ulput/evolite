@@ -450,8 +450,8 @@
   "disabled {}": "已停用 {}",
   "evolite cannot sign with it": "evolite 无法用它签名",
   "this wallet's": "此钱包的",
-  "{} · active": "{} · 有效",
-  "{} · evolite does not sign with them": "{} · evolite 不用它们签名",
+  "keys are active": "有效",
+  "evolite does not sign with them": "evolite 不用它们签名",
   "No new blocks": "没有新区块",
   "{} min ago": "{} 分钟前",
   "No new blocks for {} minute. The nodes evolite is connected to may have fallen behind the network: a block usually comes every 2–3 minutes.|No new blocks for {} minutes. The nodes evolite is connected to may have fallen behind the network: a block usually comes every 2–3 minutes.": {

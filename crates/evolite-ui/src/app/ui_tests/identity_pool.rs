@@ -138,23 +138,84 @@ fn work_as_wraps_under_the_first_pill() {
     assert!(row_start > label.right(), "not under «Work as»");
 }
 
-/// №15: «Edit profile» is a text action in the card's top right corner: its words end at the
-/// card's right margin, above the name.
+/// The profile action sits directly beneath the copyable identity on the name axis.
 #[test]
-fn edit_profile_stands_in_the_cards_corner() {
-    let (_turn, kit) = demo_app("identity", "en");
-    let name = profile_name(&kit);
-    let credits = words(&kit, "Platform credits").rect().left() - TITLE_AFTER_ICON;
-    // The words stand beside the action's own click area (`a11y::row_click`).
-    let words = kit
-        .query_by_role_and_label(Role::Label, "Edit profile")
-        .or_else(|| kit.query_by_role_and_label(Role::Label, "Create a profile"))
-        .expect("the profile action's words")
-        .rect();
-    // The profile card ends 20 before the credits card; its words end 24 + 1 inside it.
-    eprintln!("words {words:?}, name {name:?}, credits card from {credits}");
-    close(words.right(), credits - 20.0 - 25.0, "the right margin");
-    assert!(words.bottom() <= name.top(), "above the name");
+fn profile_action_follows_the_copyable_identity() {
+    for lang in ["ru", "ar"] {
+        let (_turn, mut kit) = demo_app("identity", lang);
+        for size in [
+            egui::vec2(800.0, 440.0),
+            egui::vec2(1024.0, 768.0),
+            egui::vec2(1280.0, 800.0),
+        ] {
+            kit.set_size(size);
+            kit.run_steps(3);
+            let identity = kit
+                .state()
+                .snapshot
+                .as_ref()
+                .unwrap()
+                .wallet
+                .as_ref()
+                .unwrap()
+                .identity
+                .as_ref()
+                .unwrap();
+            let copy = format!("{} · {}", spoken("Copy"), identity.id);
+            let copy = button(&kit, &copy).rect();
+            let label = if identity.profile.is_some() {
+                "Edit profile"
+            } else {
+                "Create a profile"
+            };
+            let action = button(&kit, &spoken(label)).rect();
+            assert!(
+                action.top() >= copy.bottom() && action.top() <= copy.bottom() + 14.0,
+                "{lang} {size:?}: action {action:?} below copy {copy:?}"
+            );
+            let aligned = (copy.left() - action.left())
+                .abs()
+                .min((copy.right() - action.right()).abs());
+            assert!(
+                aligned <= 1.0,
+                "{lang} {size:?}: action {action:?} on copy axis {copy:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn profile_with_no_record_still_copies_the_full_id_and_opens_creation() {
+    let (_turn, mut kit) = demo_app("identity", "en");
+    kit.set_size(egui::vec2(1024.0, 768.0));
+    with_wallet(&mut kit, |wallet| {
+        wallet.identity.as_mut().expect("demo identity").profile = None;
+    });
+    let identity_id = kit
+        .state()
+        .snapshot
+        .as_ref()
+        .unwrap()
+        .wallet
+        .as_ref()
+        .unwrap()
+        .identity
+        .as_ref()
+        .unwrap()
+        .id
+        .clone();
+    let copy = format!("Copy · {identity_id}");
+    button(&kit, &copy).click();
+    let copied = (0..4).any(|_| {
+        kit.step();
+        kit.output().platform_output.commands.iter().any(|command| {
+            matches!(command, egui::OutputCommand::CopyText(text) if text == &identity_id)
+        })
+    });
+    assert!(copied, "the demo identity's full ID is copied");
+    button(&kit, "Create a profile").click();
+    kit.run_steps(3);
+    assert!(kit.state().identity.editing.is_some());
 }
 
 /// №16: «Save» in «DashPay profile» is off until something is typed or changed — a write costs

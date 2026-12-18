@@ -4,9 +4,9 @@ mod r6;
 
 use crate::components::{
     Assets, ButtonKind, Dialog, FieldKind, Part, button, button_enabled, button_row,
-    confirmed_notice, copy_icon_at, danger_para, field_label, full_id, info_notice,
-    kv_row_fit, muted_para, named_choice, para, secret_password, text_action, text_field,
-    text_field_secret, warning_notice,
+    confirmed_notice, copy_icon_at, danger_para, field_label, full_id, info_notice, kv_row_fit,
+    muted_para, named_choice, para, secret_password, text_action, text_field, text_field_secret,
+    warning_notice,
 };
 use crate::context::Ctx;
 use crate::screen_state::{ScreenState, Why};
@@ -18,7 +18,7 @@ use evolite_api::registration::{
     RegistrationPreview, RegistrationState, RegistrationStatus, RegistrationSubmitResult,
     RegistrationTerms, RegistrationTransfer, RegistrationTransferState,
 };
-use evolite_api::{Command, CoreError, MasternodeKind, Timestamp};
+use evolite_api::{Command, CoreError, MasternodeKind, SyncStage, Timestamp};
 use std::net::SocketAddrV4;
 use std::str::FromStr;
 use std::time::{Duration, Instant};
@@ -102,6 +102,11 @@ pub(crate) struct Registration {
     selected: Option<String>,
     failure: Option<LookupFailure>,
     selection_lost: bool,
+    /// The sync stage last seen while the dialog was drawn: a «not synced» answer is asked
+    /// again at once when it moves.
+    sync_seen: Option<SyncStage>,
+    /// The rule of asking a «not synced» collateral lookup again.
+    retry: evolite_api::retry::Retry,
     after_recheck: Option<Step>,
     resolving_retries: u32,
     retry_at: Option<Instant>,
@@ -173,6 +178,16 @@ fn amount_text(kind: MasternodeKind) -> &'static str {
     match kind {
         MasternodeKind::Regular => tr!("1 000 DASH"),
         MasternodeKind::Evonode => tr!("4 000 DASH"),
+    }
+}
+
+fn operator_reward_text(reward: u16) -> String {
+    let whole = reward / 100;
+    let frac = reward % 100;
+    match frac {
+        0 => format!("{whole}%"),
+        f if f % 10 == 0 => format!("{whole}.{}%", f / 10),
+        f => format!("{whole}.{f:02}%"),
     }
 }
 
@@ -462,7 +477,11 @@ impl Registration {
         }
     }
 
-    pub(crate) fn on_transfer(&mut self, ask: u64, result: &Result<RegistrationTransfer, CoreError>) {
+    pub(crate) fn on_transfer(
+        &mut self,
+        ask: u64,
+        result: &Result<RegistrationTransfer, CoreError>,
+    ) {
         if self.transfer_ask != Some(ask) {
             return;
         }
@@ -512,9 +531,8 @@ impl Registration {
                 self.step = Some(Step::TransferConfirmed);
             }
             Ok(RegistrationTransferState::NotFound) => {
-                self.transfer_error = Some(CoreError::NotAvailable(
-                    tr!("Transaction not found").into(),
-                ));
+                self.transfer_error =
+                    Some(CoreError::NotAvailable(tr!("Transaction not found").into()));
             }
             Err(error) => {
                 self.transfer_error = Some(error.clone());
@@ -641,10 +659,8 @@ impl Registration {
         self.secret_ask = None;
         match result {
             Ok(secret) => {
-                self.bls.on_revealed(
-                    Zeroizing::new(secret.expose().to_owned()),
-                    Instant::now(),
-                );
+                self.bls
+                    .on_revealed(Zeroizing::new(secret.expose().to_owned()), Instant::now());
             }
             Err(error) => {
                 self.bls.on_refused(error.clone());
@@ -759,6 +775,16 @@ impl Registration {
             let command = self.query(kind, false);
             cx.send(command);
         }
+        let sync = cx.snap.sync.stage;
+        let moved = crate::screens::workshop::sync_moved(&mut self.sync_seen, sync);
+        let answer = self.retry_answer();
+        let frame_now = ui.input(|i| i.time);
+        if crate::screens::workshop::retry_not_synced(ui, frame_now, answer, moved, &mut self.retry)
+            && let Some(kind) = self.kind
+        {
+            let command = self.query(kind, false);
+            cx.send(command);
+        }
         if self.failure == Some(LookupFailure::Resolving)
             && self.request.is_none()
             && let Some(kind) = self.kind
@@ -802,24 +828,48 @@ impl Registration {
         self.view(ui, a, cx);
     }
 
+    /// Whether the screen shows the wait-for-sync line: the lookup said «not synced» and
+    /// the wallet has not shown its sync as done yet. Once it says done, a «not synced» answer
+    /// keeps the screen checking and is asked again, never shown as a sync request.
+    fn waits_for_sync(&self, sync_done: bool) -> bool {
+        self.failure == Some(LookupFailure::Sync) && !sync_done
+    }
+
+    fn retry_answer(&self) -> Option<bool> {
+        if self.request.is_some() || self.step != Some(Step::Existing) {
+            None
+        } else {
+            Some(self.failure == Some(LookupFailure::Sync))
+        }
+    }
+
     pub(crate) fn view(&mut self, ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
         self.tick(ui, cx);
         let Some(step) = self.step else {
             return;
         };
-        let kind = self.kind.or(self.pending_kind).unwrap_or(MasternodeKind::Regular);
+        let kind = self
+            .kind
+            .or(self.pending_kind)
+            .unwrap_or(MasternodeKind::Regular);
         let (title, sub) = match step {
             Step::Type => (tr!("Node type"), tr!("Step 1 of 5")),
             Step::Collateral => (tr!("Collateral method"), tr!("Step 2 of 5")),
             Step::Existing => (tr!("Confirmed collateral"), tr!("Step 2 of 5")),
             Step::Transfer => (tr!("Transfer to my address"), tr!("Step 2 of 5")),
-            Step::TransferPending => (tr!("Waiting for collateral confirmation"), tr!("Step 2 of 5")),
+            Step::TransferPending => (
+                tr!("Waiting for collateral confirmation"),
+                tr!("Step 2 of 5"),
+            ),
             Step::TransferConfirmed => (tr!("Collateral confirmed"), tr!("Step 2 of 5")),
             Step::Internal => (tr!("Collateral at registration"), tr!("Step 2 of 5")),
             Step::Keys => (tr!("Keys"), tr!("Step 3 of 5")),
             Step::Service => (tr!("Operator service"), tr!("Step 4 of 5")),
             Step::Review => (tr!("Review before signing"), tr!("Step 5 of 5")),
-            Step::Waiting => (tr!("Sending registration"), tr!("Step 5 of 5 · Waiting for the network")),
+            Step::Waiting => (
+                tr!("Sending registration"),
+                tr!("Step 5 of 5 · Waiting for the network"),
+            ),
             Step::Unknown => (
                 tr!("Outcome unknown"),
                 tr!("Step 5 of 5 · No answer from the network"),
@@ -885,7 +935,8 @@ impl Registration {
                         tr!("Node for the Dash and Platform network"),
                     ),
                 ] {
-                    if choice_row(ui, a, "masternode", label, detail, Some(kind == choice)).clicked()
+                    if choice_row(ui, a, "masternode", label, detail, Some(kind == choice))
+                        .clicked()
                     {
                         self.kind = Some(choice);
                     }
@@ -906,7 +957,9 @@ impl Registration {
                 );
                 line(
                     ui,
-                    tr!("No funds have been spent. Registration and server setup are separate steps."),
+                    tr!(
+                        "No funds have been spent. Registration and server setup are separate steps."
+                    ),
                 );
                 if self.draft.is_none() && self.draft_error.is_none() {
                     self.preparing_line(ui, a);
@@ -927,7 +980,12 @@ impl Registration {
         let p = a.p;
         ui.horizontal(|ui| {
             ui.add(egui::Spinner::new().size(14.0).color(p.muted));
-            ui.add(para(tr!("Preparing the registration…"), 13.0, Weight::Regular, p.muted));
+            ui.add(para(
+                tr!("Preparing the registration…"),
+                13.0,
+                Weight::Regular,
+                p.muted,
+            ));
         });
     }
 
@@ -981,8 +1039,6 @@ impl Registration {
             self.failure = None;
             self.request = None;
             self.selection_lost = false;
-            self.resolving_retries = 0;
-            self.retry_at = None;
             if let Some(kind) = self.kind {
                 let command = self.query(kind, false);
                 cx.send(command);
@@ -1030,6 +1086,7 @@ impl Registration {
             ui.add(para(text, 14.0, Weight::Regular, p.ink));
         };
         line(ui, kind_amount(kind));
+        let sync_done = cx.snap.sync.stage == SyncStage::Done;
         self.draft_failure(ui, a, cx);
         if self.selection_lost {
             line(
@@ -1037,61 +1094,62 @@ impl Registration {
                 tr!("The selected collateral is no longer available. Choose again."),
             );
         }
-        match self.failure {
-            Some(LookupFailure::Sync) => line(
+        match self.coins.as_deref() {
+            None if self.waits_for_sync(sync_done) => line(
                 ui,
                 tr!("Wait for the wallet and masternode list to sync, then check again."),
             ),
-            Some(LookupFailure::Unverified) => line(
+            None if self.failure == Some(LookupFailure::Unverified) => line(
                 ui,
                 tr!("The wallet has insufficient data to verify collateral availability."),
             ),
-            Some(LookupFailure::Resolving) | None if self.coins.is_none() => {
+            None => {
                 ui.horizontal(|ui| {
                     ui.add(egui::Spinner::new().size(14.0).color(p.muted));
-                    ui.add(para(tr!("Checking collateral…"), 14.0, Weight::Regular, p.ink));
+                    ui.add(para(
+                        tr!("Checking collateral…"),
+                        14.0,
+                        Weight::Regular,
+                        p.ink,
+                    ));
                 });
             }
-            None => match self.coins.as_deref() {
-                Some([]) => {
-                    line(
-                        ui,
-                        tr!("There are no confirmed free receipts of this amount yet."),
-                    );
-                    line(ui, tr!("Choose another method or check the list later."));
-                }
-                Some(ids) => {
-                    line(
-                        ui,
-                        &format!(
-                            tr!("Choose a confirmed collateral. The amount must be exactly {}."),
-                            amount
-                        ),
-                    );
-                    line(ui, tr!("Available receipt · confirmed"));
-                    line(
-                        ui,
-                        tr!(
-                            "After registration the collateral will be protected from ordinary payments."
-                        ),
-                    );
-                    for id in ids {
-                        let selected = self.selected.as_ref() == Some(id);
-                        if ui
-                            .add_enabled_ui(
-                                self.request.is_none() && self.after_recheck.is_none(),
-                                |ui| outpoint_card(ui, a, id, selected, kind),
-                            )
-                            .inner
-                            .clicked()
-                        {
-                            self.selected = Some(id.clone());
-                        }
+            Some([]) => {
+                line(
+                    ui,
+                    tr!("There are no confirmed free receipts of this amount yet."),
+                );
+                line(ui, tr!("Choose another method or check the list later."));
+            }
+            Some(ids) => {
+                line(
+                    ui,
+                    &format!(
+                        tr!("Choose a confirmed collateral. The amount must be exactly {}."),
+                        amount
+                    ),
+                );
+                line(ui, tr!("Available receipt · confirmed"));
+                line(
+                    ui,
+                    tr!(
+                        "After registration the collateral will be protected from ordinary payments."
+                    ),
+                );
+                for id in ids {
+                    let selected = self.selected.as_ref() == Some(id);
+                    if ui
+                        .add_enabled_ui(
+                            self.request.is_none() && self.after_recheck.is_none(),
+                            |ui| outpoint_card(ui, a, id, selected, kind),
+                        )
+                        .inner
+                        .clicked()
+                    {
+                        self.selected = Some(id.clone());
                     }
                 }
-                None => {}
-            },
-            _ => {}
+            }
         }
     }
 
@@ -1120,7 +1178,12 @@ impl Registration {
         self.draft_failure(ui, a, cx);
         if let Some(draft) = self.draft.clone() {
             ui.add_space(6.0);
-            id_block(ui, a, tr!("New collateral address"), &draft.collateral_address);
+            id_block(
+                ui,
+                a,
+                tr!("New collateral address"),
+                &draft.collateral_address,
+            );
             ui.add(
                 para(
                     tr!("Created automatically for this collateral. Click the icon to copy the address."),
@@ -1143,9 +1206,7 @@ impl Registration {
             ui.add_space(4.0);
             line(
                 ui,
-                tr!(
-                    "After registration the collateral will be protected from ordinary payments."
-                ),
+                tr!("After registration the collateral will be protected from ordinary payments."),
             );
             ui.add_space(4.0);
             line(ui, tr!("After signing, the transfer cannot be cancelled."));
@@ -1242,9 +1303,7 @@ impl Registration {
         };
         line(
             ui,
-            tr!(
-                "Prepare the server details and keys. The node has not been registered yet."
-            ),
+            tr!("Prepare the server details and keys. The node has not been registered yet."),
         );
         line(
             ui,
@@ -1273,7 +1332,9 @@ impl Registration {
         if self.advanced_keys {
             line(
                 ui,
-                tr!("By default the keys and the payout address come from the phrase, one index per key."),
+                tr!(
+                    "By default the keys and the payout address come from the phrase, one index per key."
+                ),
             );
         }
     }
@@ -1294,7 +1355,9 @@ impl Registration {
             a,
             "masternode",
             tr!("I start the server myself"),
-            tr!("The wallet will show the operator secret (BLS) for your server after the password."),
+            tr!(
+                "The wallet will show the operator secret (BLS) for your server after the password."
+            ),
             Some(!self.separate),
         )
         .clicked();
@@ -1396,7 +1459,10 @@ impl Registration {
         };
         match self.bls.phase() {
             r6::Phase::Hidden => {
-                line(ui, tr!("Showing and copying only with the wallet password."));
+                line(
+                    ui,
+                    tr!("Showing and copying only with the wallet password."),
+                );
                 ui.horizontal(|ui| {
                     let (rect, _) = ui.allocate_exact_size(vec2(120.0, 32.0), Sense::hover());
                     let _ = rect;
@@ -1467,7 +1533,9 @@ impl Registration {
                 ui.add(
                     para(
                         &format!(
-                            tr!("The secret will hide in {} · the clipboard will be cleared with it"),
+                            tr!(
+                                "The secret will hide in {} · the clipboard will be cleared with it"
+                            ),
                             crate::format::countdown(secs)
                         ),
                         13.0,
@@ -1493,9 +1561,7 @@ impl Registration {
                 });
                 line(
                     ui,
-                    tr!(
-                        "The full secret is copied. Do not paste it into chats or forward it."
-                    ),
+                    tr!("The full secret is copied. Do not paste it into chats or forward it."),
                 );
             }
         }
@@ -1521,13 +1587,7 @@ impl Registration {
         ui.spacing_mut().item_spacing.y = 4.0;
     }
 
-    fn review_page(
-        &mut self,
-        ui: &mut Ui,
-        a: &mut Assets,
-        cx: &mut Ctx,
-        kind: MasternodeKind,
-    ) {
+    fn review_page(&mut self, ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, kind: MasternodeKind) {
         let p = a.p;
         let mut go_edit: Option<Step> = None;
         if self.resending {
@@ -1548,13 +1608,7 @@ impl Registration {
                 mono(13.0, Weight::Medium),
             );
             if let Some(service) = self.pending_service.clone() {
-                kv_row_fit(
-                    ui,
-                    &p,
-                    tr!("Service"),
-                    &service,
-                    mono(13.0, Weight::Medium),
-                );
+                kv_row_fit(ui, &p, tr!("Service"), &service, mono(13.0, Weight::Medium));
             }
             if let Some(collateral) = self.pending_collateral.clone() {
                 kv_row_fit(
@@ -1625,6 +1679,15 @@ impl Registration {
                 &preview.payout_address,
                 mono(12.0, Weight::Medium),
             );
+            if let Some(node) = &preview.platform_node_id {
+                kv_row_fit(
+                    ui,
+                    &p,
+                    tr!("Platform node ID"),
+                    node,
+                    mono(12.0, Weight::Medium),
+                );
+            }
             ui.add_space(6.0);
             self.summary_section(ui, a, tr!("Operator key"), Step::Service, &mut go_edit);
             let separate = self.separate || preview.operator != self.draft_operator();
@@ -1645,6 +1708,13 @@ impl Registration {
                     mono(13.0, Weight::Medium),
                 );
             }
+            kv_row_fit(
+                ui,
+                &p,
+                tr!("Operator reward"),
+                &operator_reward_text(preview.operator_reward),
+                mono(13.0, Weight::Medium),
+            );
             ui.add_space(6.0);
             self.summary_section(ui, a, tr!("Service"), Step::Service, &mut go_edit);
             kv_row_fit(
@@ -1654,6 +1724,15 @@ impl Registration {
                 &preview.service,
                 mono(13.0, Weight::Medium),
             );
+            if let Some((p2p, http)) = preview.platform_ports {
+                kv_row_fit(
+                    ui,
+                    &p,
+                    tr!("Platform ports (P2P / HTTP)"),
+                    &format!("{p2p} / {http}"),
+                    mono(13.0, Weight::Medium),
+                );
+            }
             ui.add_space(6.0);
             kv_row_fit(
                 ui,
@@ -1950,15 +2029,8 @@ impl Registration {
                     && self.request.is_none()
                     && self.after_recheck.is_none()
                     && self.draft.is_some();
-                if button_enabled(
-                    ui,
-                    a,
-                    tr!("Continue"),
-                    ButtonKind::Primary,
-                    None,
-                    ready,
-                )
-                .clicked()
+                if button_enabled(ui, a, tr!("Continue"), ButtonKind::Primary, None, ready)
+                    .clicked()
                     && let Some(kind) = self.kind
                 {
                     self.after_recheck = Some(Step::Keys);
@@ -2025,15 +2097,7 @@ impl Registration {
                 }
             }
             Step::TransferConfirmed => {
-                if button(
-                    ui,
-                    a,
-                    tr!("Minimize to list"),
-                    ButtonKind::Secondary,
-                    None,
-                )
-                .clicked()
-                {
+                if button(ui, a, tr!("Minimize to list"), ButtonKind::Secondary, None).clicked() {
                     close = true;
                 }
                 if button(
@@ -2513,8 +2577,7 @@ mod tests {
     }
 
     #[test]
-    fn registration_binds_confirmation_to_the_requested_output_and_distinguishes_lookup_failure()
-    {
+    fn registration_binds_confirmation_to_the_requested_output_and_distinguishes_lookup_failure() {
         let mut state = Registration::default();
         state.open();
         state.step = Some(Step::Existing);
@@ -2549,6 +2612,31 @@ mod tests {
         state.on_collateral(state.serial, &Ok(Vec::new()));
         assert_eq!(state.failure, None);
         assert_eq!(state.coins, Some(Vec::new()));
+    }
+
+    #[test]
+    fn registration_shows_no_sync_wait_once_done_and_retries_a_not_synced_lookup() {
+        let mut state = Registration::default();
+        state.open();
+        state.step = Some(Step::Existing);
+        let kind = state.kind.unwrap();
+        state.query(kind, false);
+        assert!(state.retry_answer().is_none());
+        state.on_collateral(state.serial, &Err(CoreError::NotSynced));
+        assert_eq!(state.retry_answer(), Some(true));
+        assert!(state.waits_for_sync(false), "the sync is not done: wait");
+        assert!(
+            !state.waits_for_sync(true),
+            "the sync is done: keep checking, not a sync wait"
+        );
+        state.query(kind, false);
+        assert!(state.retry_answer().is_none(), "asked, not answered yet");
+        state.on_collateral(
+            state.serial,
+            &Err(CoreError::NotAvailable("local proof".into())),
+        );
+        assert_eq!(state.retry_answer(), Some(false));
+        assert!(!state.waits_for_sync(false));
     }
 
     #[test]
@@ -2599,6 +2687,15 @@ mod tests {
         state.on_collateral(state.serial, &Err(CoreError::CollateralResolving));
         assert_eq!(state.failure, Some(LookupFailure::Unverified));
         assert!(state.retry_at.is_none());
+    }
+
+    #[test]
+    fn operator_reward_shows_as_percent_without_losing_hundredths() {
+        assert_eq!(operator_reward_text(0), "0%");
+        assert_eq!(operator_reward_text(1), "0.01%");
+        assert_eq!(operator_reward_text(10), "0.1%");
+        assert_eq!(operator_reward_text(250), "2.5%");
+        assert_eq!(operator_reward_text(10_000), "100%");
     }
 
     #[test]
@@ -2657,11 +2754,7 @@ mod tests {
 
         let ask = state.ask();
         state.status_ask = Some(ask);
-        state.on_status(
-            ask,
-            &"aa".repeat(32),
-            &Ok(RegistrationStatus::NotFound),
-        );
+        state.on_status(ask, &"aa".repeat(32), &Ok(RegistrationStatus::NotFound));
         assert_eq!(state.step, Some(Step::NotFound));
         assert!(!state.resending);
 
@@ -2745,7 +2838,10 @@ mod tests {
         state.on_secret(ask, &Ok(secret));
         assert!(state.bls.visible());
         assert_eq!(state.bls.secret(), Some("cSecretScreenValue"));
-        assert!(state.bls.hide(), "hiding reports that the clipboard must be wiped");
+        assert!(
+            state.bls.hide(),
+            "hiding reports that the clipboard must be wiped"
+        );
         assert_eq!(state.bls.secret(), None);
     }
 }

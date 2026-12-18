@@ -20,7 +20,8 @@ fn open(preset: &str, lang: &str) -> (std::sync::MutexGuard<'static, ()>, Kit) {
 
 fn click(kit: &mut Kit, text: &str) {
     let label = crate::i18n::spoken(text);
-    kit.get_by_role_and_label(Role::Button, label.as_str()).click();
+    kit.get_by_role_and_label(Role::Button, label.as_str())
+        .click();
     kit.run_steps(4);
 }
 
@@ -119,10 +120,11 @@ fn registration_presets_show_transfer_and_evonode_steps() {
         "The wallet will send exactly 1 000 DASH from your balance to a fresh collateral address."
     ));
     assert!(has_words(&kit, "yR2aBcDeFgHiJkLmNoPqRsTuVwXyZ12345"));
-    assert!(kit
-        .query_all_by_role_and_label(Role::PasswordInput, "Wallet password")
-        .next()
-        .is_some());
+    assert!(
+        kit.query_all_by_role_and_label(Role::PasswordInput, "Wallet password")
+            .next()
+            .is_some()
+    );
     assert!(button_present(&kit, "Sign and send"));
     drop(kit);
     drop(turn);

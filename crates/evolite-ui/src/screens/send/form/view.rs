@@ -229,6 +229,26 @@ pub(super) struct AmountTerms {
     pub(super) problem: Option<AmountProblem>,
 }
 
+/// Why the private pool is not ready to pay yet, in step with the Shielded screen: while the
+/// wallet is still syncing, after the pool connects, or while its notes are read on Platform.
+pub(super) fn pool_wait_line(cx: &Ctx) -> String {
+    let pool = &cx.wallet().pool;
+    if !crate::text::coins_known(cx.snap.sync.stage) {
+        return tr!("The private pool connects after syncing with Platform — usually a minute.")
+            .to_owned();
+    }
+    if pool.address.is_some() {
+        return tr!("Reading the pool on Platform — the first time takes a few minutes").to_owned();
+    }
+    if pool.connecting {
+        return tr!(
+            "Connecting the pool: preparing keys and reading notes — the first time up to a few minutes"
+        )
+        .to_owned();
+    }
+    tr!("The private pool is not connected yet").to_owned()
+}
+
 /// Why the source cannot pay this recipient at all (it says why, not "more than there is");
 /// and whether it is a funding of the wallet's own Platform address from Core.
 pub(super) fn source_refusal(
@@ -259,40 +279,43 @@ pub(super) fn source_refusal(
         cx.snap.network,
     );
     let fund_own = own_from_core && top_up_here;
-    let unavailable = match source.source {
-        Source::Mixed => mixed_refusal.as_deref(),
-        Source::Core if fund_own => None,
-        Source::Core if own_from_core => Some(tr!(
-            "Topping up the Platform address from Core is not available on mainnet yet"
-        )),
-        Source::Credits if cx.wallet().identity.is_none() => Some(tr!(
-            "Only an identity has credits, and the wallet has none yet: make one on the “Identity” screen."
-        )),
-        Source::Pool if cx.wallet().pool.address.is_none() => Some(tr!(
-            "The private pool connects after syncing with Platform — usually a minute."
-        )),
-        // A private address in a DashPay profile is an open question. The wallet's own
-        // Platform address is not «someone else's»: bech32m in capitals is the same
-        // address, as in the notice from the Platform address (QA21 P3 1).
-        Source::Core
-            if platform_typed
-                && typed
-                    .trim()
-                    .eq_ignore_ascii_case(cx.wallet().platform_address.trim()) =>
-        {
-            Some(tr!(
-                "This wallet's Platform address: you can't send to it from Core directly"
-            ))
+    let unavailable = if source.source == Source::Pool && cx.wallet().pool.address.is_none() {
+        Some(pool_wait_line(cx))
+    } else {
+        match source.source {
+            Source::Mixed => mixed_refusal.as_deref(),
+            Source::Core if fund_own => None,
+            Source::Core if own_from_core => Some(tr!(
+                "Topping up the Platform address from Core is not available on mainnet yet"
+            )),
+            Source::Credits if cx.wallet().identity.is_none() => Some(tr!(
+                "Only an identity has credits, and the wallet has none yet: make one on the “Identity” screen."
+            )),
+            Source::Pool if typed.starts_with('@') => Some(tr!(
+                "You can't send from the pool to an @name. Enter an evolite private address, a Platform address or a Core address, or choose another source."
+            )),
+            // The pool's own state is reported above.
+            Source::Pool => None,
+            // A private address in a DashPay profile is an open question. The wallet's own
+            // Platform address is not «someone else's»: bech32m in capitals is the same
+            // address, as in the notice from the Platform address (QA21 P3 1).
+            Source::Core
+                if platform_typed
+                    && typed
+                        .trim()
+                        .eq_ignore_ascii_case(cx.wallet().platform_address.trim()) =>
+            {
+                Some(tr!(
+                    "This wallet's Platform address: you can't send to it from Core directly"
+                ))
+            }
+            Source::Core if platform_typed => Some(tr!(
+                "Someone else's Platform address: you can't send to it from Core directly"
+            )),
+            _ => None,
         }
-        Source::Core if platform_typed => Some(tr!(
-            "Someone else's Platform address: you can't send to it from Core directly"
-        )),
-        Source::Pool if typed.starts_with('@') => Some(tr!(
-            "You can't send from the pool to an @name. Enter an evolite private address, a Platform address or a Core address, or choose another source."
-        )),
-        _ => None,
-    }
-    .map(str::to_owned);
+        .map(str::to_owned)
+    };
     (fund_own, unavailable)
 }
 

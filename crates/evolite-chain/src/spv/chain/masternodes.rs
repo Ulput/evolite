@@ -380,6 +380,9 @@ impl Chain {
             Ok(manager) => manager.spv().masternode_list_summaries().await,
             Err(_) => None,
         };
+        if list.is_some() {
+            self.start_registration_claims().await;
+        }
         let mine = Mine {
             voting: &voting,
             scripts: &scripts,

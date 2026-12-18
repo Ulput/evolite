@@ -25,6 +25,7 @@ mod nft_series;
 pub mod rebroadcast;
 mod registration;
 pub(crate) use registration::PendingAddressWrite;
+mod registration_claims;
 pub mod sign_message;
 mod store_read;
 mod token_actions;
@@ -148,6 +149,8 @@ pub struct Chain {
     /// list last showed them ([`Self::set_collateral_outpoints`]); none until it is read.
     collateral_outpoints:
         Arc<std::sync::RwLock<std::collections::BTreeSet<key_wallet::dashcore::OutPoint>>>,
+    /// Verified ProRegTx claims for every SML entry, from history, the local cache or DAPI.
+    registration_claims: Arc<registration_claims::RegistrationClaims>,
     /// The network's contracts kept on this computer (C5), opened with the store.
     contracts: Mutex<Option<Arc<crate::platform::contracts::ContractCache>>>,
     /// W7 «Given»: which model a Workshop copy is of — read once, kept (it never changes).
@@ -245,6 +248,7 @@ impl Default for Chain {
             persister: Mutex::new(None),
             frozen: Default::default(),
             collateral_outpoints: Default::default(),
+            registration_claims: Arc::new(Default::default()),
             contracts: Mutex::new(None),
             instance_models: Mutex::new(std::collections::HashMap::new()),
             workshop_pictures: Mutex::new(Vec::new()),
@@ -1015,6 +1019,9 @@ impl Chain {
         ));
         *self.persister.lock().unwrap_or_else(|e| e.into_inner()) = Some(persister.clone());
         *self.held_since.lock().unwrap_or_else(|e| e.into_inner()) = Some(paths.held_since.clone());
+        if let Some(dir) = store.parent() {
+            self.set_registration_claims_path(dir.join("registration-claims.json"));
+        }
         let manager = Arc::new(PlatformWalletManager::new(
             Arc::new(sdk),
             persister,
