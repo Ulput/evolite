@@ -787,22 +787,33 @@ impl Registration {
         }
         if self.failure == Some(LookupFailure::Resolving)
             && self.request.is_none()
-            && let Some(kind) = self.kind
+            && self.kind.is_some()
         {
-            let due = self.retry_at.is_none_or(|at| now >= at);
-            if due {
-                if self.resolving_retries >= 5 {
-                    self.failure = Some(LookupFailure::Unverified);
-                    self.retry_at = None;
-                } else {
-                    self.resolving_retries += 1;
-                    let command = self.query(kind, false);
-                    cx.send(command);
+            match self.resolving_retry(now) {
+                Some(command) => cx.send(command),
+                None if self.failure == Some(LookupFailure::Resolving) => {
+                    ctx.request_repaint_after(Duration::from_secs(1));
                 }
-            } else {
-                ctx.request_repaint_after(Duration::from_secs(1));
+                None => {}
             }
         }
+    }
+
+    fn resolving_retry(&mut self, now: Instant) -> Option<Command> {
+        if self.failure != Some(LookupFailure::Resolving) || self.request.is_some() {
+            return None;
+        }
+        let kind = self.kind?;
+        if self.retry_at.is_some_and(|at| now < at) {
+            return None;
+        }
+        if self.resolving_retries >= 5 {
+            self.failure = Some(LookupFailure::Unverified);
+            self.retry_at = None;
+            return None;
+        }
+        self.resolving_retries += 1;
+        Some(self.query(kind, false))
     }
 
     pub(crate) fn dialog(&mut self, ui: &mut Ui, a: &mut Assets, cx: &mut Ctx) {
@@ -2683,9 +2694,29 @@ mod tests {
         state.query(kind, false);
         state.on_collateral(state.serial, &Err(CoreError::CollateralResolving));
         assert_eq!(state.failure, Some(LookupFailure::Resolving));
-        assert!(state.retry_at.is_some());
-        state.query(kind, false);
-        state.resolving_retries = 5;
+        let retry_at = state.retry_at.expect("retry delay");
+        assert!(
+            state
+                .resolving_retry(retry_at - Duration::from_millis(1))
+                .is_none()
+        );
+        assert_eq!(state.failure, Some(LookupFailure::Resolving));
+        assert!(matches!(
+            state.resolving_retry(retry_at),
+            Some(Command::ListRegistrationCollateral { kind: requested, .. }) if requested == kind
+        ));
+        assert_eq!(state.resolving_retries, 1);
+        assert!(state.request.is_some());
+        for retry in 2..=5 {
+            state.on_collateral(state.serial, &Err(CoreError::CollateralResolving));
+            assert_eq!(state.failure, Some(LookupFailure::Resolving));
+            let due = state.retry_at.expect("retry delay");
+            assert!(matches!(
+                state.resolving_retry(due),
+                Some(Command::ListRegistrationCollateral { kind: requested, .. }) if requested == kind
+            ));
+            assert_eq!(state.resolving_retries, retry);
+        }
         state.on_collateral(state.serial, &Err(CoreError::CollateralResolving));
         assert_eq!(state.failure, Some(LookupFailure::Unverified));
         assert!(state.retry_at.is_none());

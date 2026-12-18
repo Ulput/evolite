@@ -63,10 +63,7 @@ impl Default for RegistrationClaims {
 }
 
 /// Verify that `tx` is the ProRegTx committed to by `expected` and derive its collateral.
-pub(super) fn verify_claim(
-    expected: [u8; 32],
-    tx: &Transaction,
-) -> Result<VerifiedClaim, ()> {
+pub(super) fn verify_claim(expected: [u8; 32], tx: &Transaction) -> Result<VerifiedClaim, ()> {
     use key_wallet::dashcore::consensus::Encodable;
 
     let Some(TransactionPayload::ProviderRegistrationPayloadType(payload)) =
@@ -76,7 +73,9 @@ pub(super) fn verify_claim(
     };
     // A stored record is decoded by serde; only a payload that encodes as Core's wire format
     // counts as a registration. Checked before txid(), which assumes the same encoding.
-    payload.consensus_encode(&mut std::io::sink()).map_err(|_| ())?;
+    payload
+        .consensus_encode(&mut std::io::sink())
+        .map_err(|_| ())?;
     if tx.txid().to_byte_array() != expected {
         return Err(());
     }
@@ -182,11 +181,7 @@ impl RegistrationClaims {
     }
 
     fn save(&self) {
-        let path = self
-            .path
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let path = self.path.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let Some(path) = path else {
             return;
         };
@@ -244,7 +239,10 @@ impl RegistrationClaims {
 
     #[cfg(test)]
     fn session_requests(&self) -> usize {
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).requests
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .requests
     }
 }
 
@@ -430,7 +428,11 @@ impl Chain {
         {
             return;
         }
-        if self.registration_claims.loader_started.swap(true, Ordering::SeqCst) {
+        if self
+            .registration_claims
+            .loader_started
+            .swap(true, Ordering::SeqCst)
+        {
             return;
         }
         let mut guard = StartGuard::new(&self.registration_claims.loader_started);
@@ -527,9 +529,8 @@ mod tests {
         };
         payload.masternode_type = ProviderMasternodeType::HighPerformance;
         assert!(verify_claim(hash_of(&tx), &tx).is_err());
-        tx.output[0].value = crate::registration::collateral_amount(
-            evolite_api::MasternodeKind::Evonode,
-        );
+        tx.output[0].value =
+            crate::registration::collateral_amount(evolite_api::MasternodeKind::Evonode);
         assert!(verify_claim(hash_of(&tx), &tx).is_ok());
     }
 
@@ -581,10 +582,8 @@ mod tests {
         claims.save();
 
         // A broken entry is dropped on read and the file pruned.
-        let mut saved: BTreeMap<String, String> = crate::json_file::read_cache(&path, |b| {
-            serde_json::from_slice(b).ok()
-        })
-        .expect("saved");
+        let mut saved: BTreeMap<String, String> =
+            crate::json_file::read_cache(&path, |b| serde_json::from_slice(b).ok()).expect("saved");
         saved.insert(key_hex(&[9; 32]), "00".into());
         crate::json_file::save(&path, &saved).expect("write");
         let again = RegistrationClaims::default();
@@ -595,10 +594,8 @@ mod tests {
         // Entries gone from the SML are removed and the cache stays public data only.
         again.retain(&BTreeSet::new());
         assert!(again.claim(hash).is_none());
-        let saved: BTreeMap<String, String> = crate::json_file::read_cache(&path, |b| {
-            serde_json::from_slice(b).ok()
-        })
-        .expect("saved");
+        let saved: BTreeMap<String, String> =
+            crate::json_file::read_cache(&path, |b| serde_json::from_slice(b).ok()).expect("saved");
         assert!(saved.is_empty());
         let _ = std::fs::remove_dir_all(path.parent().expect("dir"));
     }
@@ -617,6 +614,43 @@ mod tests {
         assert!(!claims.can_attempt([1; 32]));
         assert!(!claims.start_attempt([1; 32]));
         let _ = std::fs::remove_dir_all(path.parent().expect("dir"));
+    }
+
+    #[test]
+    fn unresolved_claims_are_resolving_until_attempts_are_exhausted() {
+        let claims = RegistrationClaims::default();
+        let first = [9u8; 32];
+        let second = [10u8; 32];
+        let mut missing = BTreeSet::from([first, second]);
+        assert_eq!(
+            super::super::registration::unresolved_error(&claims, &missing),
+            crate::registration::CollateralLookupError::Resolving
+        );
+        for _ in 0..MISS_LIMIT_PER_ENTRY {
+            claims.record_miss(first);
+        }
+        assert_eq!(
+            super::super::registration::unresolved_error(&claims, &missing),
+            crate::registration::CollateralLookupError::Resolving
+        );
+        for _ in 0..MISS_LIMIT_PER_ENTRY {
+            claims.record_miss(second);
+        }
+        assert_eq!(
+            super::super::registration::unresolved_error(&claims, &missing),
+            crate::registration::CollateralLookupError::IncompleteHistory
+        );
+        claims
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .requests = SESSION_REQUEST_LIMIT;
+        missing.clear();
+        missing.insert([11u8; 32]);
+        assert_eq!(
+            super::super::registration::unresolved_error(&claims, &missing),
+            crate::registration::CollateralLookupError::IncompleteHistory
+        );
     }
 
     #[tokio::test]
@@ -648,13 +682,7 @@ mod tests {
         let bad = [42u8; 32];
         let fetch = Arc::new(move |hash: [u8; 32]| {
             let tx = tx.clone();
-            async move {
-                if hash == good {
-                    Ok(tx)
-                } else {
-                    Err(())
-                }
-            }
+            async move { if hash == good { Ok(tx) } else { Err(()) } }
         });
         let result = fetch_claims(claims.clone(), vec![good, bad], fetch.clone()).await;
         assert_eq!(result.verified, 1);

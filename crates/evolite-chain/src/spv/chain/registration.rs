@@ -1,3 +1,4 @@
+use super::registration_claims::RegistrationClaims;
 use super::{Chain, SqlitePersister};
 use crate::registration::RegistrationCandidates;
 use crate::registration::{CollateralLookupError, RegistrationError};
@@ -51,6 +52,17 @@ fn discard_claimed<T>(
     (candidates.is_empty() || missing.is_empty()).then_some(())
 }
 
+pub(super) fn unresolved_error(
+    claims: &RegistrationClaims,
+    missing: &BTreeSet<[u8; 32]>,
+) -> CollateralLookupError {
+    if missing.iter().any(|hash| claims.can_attempt(*hash)) {
+        CollateralLookupError::Resolving
+    } else {
+        CollateralLookupError::IncompleteHistory
+    }
+}
+
 pub(super) fn registration_claim(
     tx: &key_wallet::dashcore::Transaction,
 ) -> Result<Option<([u8; 32], key_wallet::dashcore::OutPoint)>, CollateralLookupError> {
@@ -89,7 +101,7 @@ impl Chain {
         wallet: &PlatformWallet,
         kind: evolite_api::MasternodeKind,
     ) -> Result<RegistrationCandidates, CollateralLookupError> {
-        use crate::registration::CollateralLookupError::{IncompleteHistory, NotSynced};
+        use crate::registration::CollateralLookupError::NotSynced;
         let sync = self.status();
         let tip = sync.headers.ok_or(NotSynced)?.height;
         if wallet.network() != Network::Testnet
@@ -158,8 +170,9 @@ impl Chain {
                 registrations.push((hash, claim.outpoint, false));
             }
         }
-        discard_claimed(&mut candidates.outputs, &mut missing, registrations)
-            .ok_or(IncompleteHistory)?;
+        if discard_claimed(&mut candidates.outputs, &mut missing, registrations).is_none() {
+            return Err(unresolved_error(&self.registration_claims, &missing));
+        }
         let after = self.status();
         if !crate::convert::coins_known(&after, true)
             || after.headers.ok_or(NotSynced)?.height != tip

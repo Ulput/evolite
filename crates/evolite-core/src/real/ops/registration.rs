@@ -275,6 +275,7 @@ fn feature_on() -> Result<(), CoreError> {
 fn map_lookup(error: CollateralLookupError) -> CoreError {
     match error {
         CollateralLookupError::NotSynced => CoreError::NotSynced,
+        CollateralLookupError::Resolving => CoreError::CollateralResolving,
         CollateralLookupError::IncompleteHistory => CoreError::NotAvailable(
             tr!("The wallet has insufficient data to verify collateral availability.").into(),
         ),
@@ -2042,6 +2043,10 @@ mod tests {
         assert!(matches!(
             map_lookup(CollateralLookupError::NotSynced),
             CoreError::NotSynced
+        ));
+        assert!(matches!(
+            map_lookup(CollateralLookupError::Resolving),
+            CoreError::CollateralResolving
         ));
         assert!(matches!(
             map_lookup(CollateralLookupError::IncompleteHistory),

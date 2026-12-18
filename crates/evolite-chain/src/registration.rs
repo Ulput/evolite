@@ -59,6 +59,7 @@ pub enum CollateralError {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CollateralLookupError {
     NotSynced,
+    Resolving,
     IncompleteHistory,
 }
 
