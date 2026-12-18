@@ -380,7 +380,8 @@ fn add_to_contacts_on_the_send_form_warns_below_the_balance_the_network_wants() 
 }
 
 /// From the pool not read yet «Left» is «—», not 0, an amount over it is not called too
-/// much, and the button waits for the sync with its reason. «Max»: `max_waits_for_a_balance_to_be_read`.
+/// much, and the button waits for the pool's own check with its reason, never for the
+/// already-finished wallet sync. «Max»: `max_waits_for_a_balance_to_be_read`.
 #[test]
 fn the_pool_not_read_yet_leaves_nothing_and_waits() {
     let (_turn, mut kit) = demo_app("send", "en");
@@ -403,7 +404,42 @@ fn the_pool_not_read_yet_leaves_nothing_and_waits() {
     unread(&mut kit);
     assert!(!has_text(&kit, "More than there is in this balance"));
     assert!(has_words(&kit, "Left: —"), "«Left» is not known");
-    assert!(has_words(&kit, crate::text::WAIT_FOR_SYNC));
+    assert!(
+        has_words(
+            &kit,
+            "Reading the pool on Platform — the first time takes a few minutes"
+        ),
+        "the pool balance check is still running"
+    );
+    assert!(
+        !has_words(&kit, crate::text::WAIT_FOR_SYNC),
+        "the wallet itself is synced"
+    );
+    show_wallet_edited(
+        &mut kit,
+        3,
+        "the pool connecting",
+        |w| {
+            w.pool.checked_at = None;
+            w.pool.address = None;
+            w.pool.connecting = true;
+            w.balances.shielded = 0;
+        },
+        |k| {
+            has_words(
+                k,
+                "Connecting the pool: preparing keys and reading notes — the first time up to a few minutes",
+            )
+        },
+    );
+    assert!(
+        !has_words(
+            &kit,
+            "The private pool connects after syncing with Platform — usually a minute."
+        ),
+        "the sync is done: the hint names the pool's own connection"
+    );
+    assert!(!has_words(&kit, crate::text::WAIT_FOR_SYNC));
 }
 
 /// The coordinator's check: only the source chosen waits for its balance. From Core,
