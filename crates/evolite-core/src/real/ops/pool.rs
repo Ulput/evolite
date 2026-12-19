@@ -515,3 +515,486 @@ mod shield_tests {
         assert_eq!(stopped_shield_first(None, 10_000_000), Ok(()));
     }
 }
+
+#[cfg(all(test, feature = "pool"))]
+mod offline_pool_tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
+    use super::*;
+
+    const PHRASE: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+    const CORE_ADDRESS: &str = "yMrDQWqicXKL8xdJg23oYVVqKNtm5AwvXQ";
+
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("evolite-pool-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn unlocked(
+        keys: Option<key_wallet::Wallet>,
+        seed: Option<Arc<evolite_memlock::Locked<64>>>,
+    ) -> Unlocked {
+        Unlocked {
+            id: [0u8; 32],
+            meta: VaultMeta {
+                network: network().into(),
+                wallet_id: "ab".repeat(32),
+                birth_height: 0,
+                word_count: 12,
+                created_at: 0,
+            },
+            keys,
+            seed,
+            passphrase: false,
+        }
+    }
+
+    fn core_with_events(name: &str) -> (Real, Receiver<Event>) {
+        let dir = temp_dir(name);
+        let (out, rx) = std::sync::mpsc::channel();
+        let core = Real::new(dir, "0000beef".into(), out, Arc::new(|| {}));
+        (core, rx)
+    }
+
+    /// A core whose wallet is open in a store and whose chain reports running, still offline
+    /// (no SPV client and no connected pool).
+    async fn running_core(name: &str) -> (Real, Receiver<Event>) {
+        let dir = temp_dir(name);
+        let paths = Paths::new(dir.clone(), "0000beef");
+        let meta = VaultMeta {
+            network: network().into(),
+            wallet_id: "ab".repeat(32),
+            birth_height: 1_000,
+            word_count: 12,
+            created_at: 1_793_000_000,
+        };
+        let cheap = KdfParams {
+            memory_kib: 256,
+            iterations: 1,
+            parallelism: 1,
+        };
+        let file = vault::seal(&vault::Secret::new(PHRASE, ""), "pw", meta, cheap).unwrap();
+        vault::save(&paths.vault, &file).unwrap();
+        let (out, rx) = std::sync::mpsc::channel();
+        let mut core = Real::new(dir, "0000beef".into(), out, Arc::new(|| {}));
+        assert_eq!(core.unlock(&Password::new("pw".into())).await, Ok(()));
+        core.chain
+            .open_store_only(&core.paths.chain)
+            .await
+            .expect("the store opens");
+        assert_eq!(core.attach_wallet().await, Ok(()));
+        core.chain.mark_running_for_test();
+        (core, rx)
+    }
+
+    fn lists_in(chain: &Chain) {
+        chain.set_status(|s| {
+            s.masternodes = Some(sync::Stage {
+                height: 1,
+                target: 1,
+                done: true,
+            });
+        });
+    }
+
+    fn coins_known_and_lists_in(core: &Real) {
+        core.chain.set_status(|s| {
+            s.phase = sync::Phase::Synced;
+            s.headers = Some(sync::Stage {
+                height: 1,
+                target: 1,
+                done: true,
+            });
+            s.masternodes = Some(sync::Stage {
+                height: 1,
+                target: 1,
+                done: true,
+            });
+            s.wallet_synced = Some(1);
+            s.wallet_at_tip = Some(1);
+        });
+    }
+
+    fn mark_pool_connected(core: &Real) {
+        let id = core.unlocked.as_ref().unwrap().id;
+        *core.pool_wallet.lock().unwrap() = Some(id);
+    }
+
+    fn not_available<T>(result: Result<T, CoreError>, needle: &str) {
+        match result {
+            Err(CoreError::NotAvailable(text)) => assert!(text.contains(needle), "{text}"),
+            Err(other) => panic!("{other:?}"),
+            Ok(_) => panic!("unexpected success"),
+        }
+    }
+
+    fn failed<T>(result: Result<T, CoreError>, needle: &str) {
+        match result {
+            Err(CoreError::Failed(text)) => assert!(text.contains(needle), "{text}"),
+            Err(other) => panic!("{other:?}"),
+            Ok(_) => panic!("unexpected success"),
+        }
+    }
+
+    fn platform_address() -> String {
+        PlatformAddress::P2pkh([7; 20]).to_bech32m_string(crate::network::dash())
+    }
+
+    fn private_address() -> String {
+        (0u8..=255)
+            .find_map(|seed| {
+                let raw = std::array::from_fn(|i| seed.wrapping_add(i as u8).wrapping_mul(31));
+                dpp::address_funds::OrchardAddress::from_raw_bytes(&raw).ok()
+            })
+            .expect("an Orchard address")
+            .to_bech32m_string(crate::network::dash())
+    }
+
+    async fn next_event(rx: &Receiver<Event>) -> Event {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            match rx.try_recv() {
+                Ok(event) => return event,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    assert!(
+                        tokio::time::Instant::now() < deadline,
+                        "no event from the background job"
+                    );
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                Err(e) => panic!("the events channel ended: {e:?}"),
+            }
+        }
+    }
+
+    async fn done_event(rx: &Receiver<Event>) -> (DoneWhat, Result<(), CoreError>) {
+        loop {
+            match next_event(rx).await {
+                Event::Progress { what, fraction } => {
+                    assert!((0.0..=1.0).contains(&fraction), "{what}: {fraction}");
+                }
+                Event::Done { what, result, ask } => {
+                    assert_eq!(ask, None);
+                    return (what, result);
+                }
+                other => panic!("unexpected event: {other:?}"),
+            }
+        }
+    }
+
+    async fn sent_event(rx: &Receiver<Event>) -> (u64, Result<SentPayment, CoreError>) {
+        loop {
+            match next_event(rx).await {
+                Event::Progress { .. } => {}
+                Event::Sent { id, result } => return (id, result),
+                other => panic!("unexpected event: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn pool_amounts_must_be_positive_credits() {
+        assert_eq!(positive_credits(0), Err(CoreError::BadAmount));
+        assert_eq!(positive_credits(-5), Err(CoreError::BadAmount));
+        assert_eq!(positive_credits(7), Ok(7_000));
+        assert_eq!(positive_credits(i64::MAX), Err(CoreError::BadAmount));
+        assert_eq!(positive_duffs(0), Err(CoreError::BadAmount));
+        assert_eq!(positive_duffs(5), Ok(5));
+    }
+
+    #[test]
+    fn a_pool_error_keeps_unconfirmed_and_maps_the_rest() {
+        match pool_error(pool::PoolError::Unconfirmed) {
+            CoreError::Failed(text) => assert!(text.contains("do not repeat it"), "{text}"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            pool_error(pool::PoolError::Failed("insufficient funds".into())),
+            CoreError::NotEnough
+        );
+        assert_eq!(
+            pool_error(pool::PoolError::Failed(
+                tr!("The wallet has no identity").to_owned()
+            )),
+            CoreError::NotAvailable(tr!("Make an identity first").into())
+        );
+        assert_eq!(
+            pool_error(pool::PoolError::Failed("boom".into())),
+            CoreError::Failed("boom".into())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pool_move_checks_the_wallet_sync_connection_and_busy_state() {
+        let (mut core, _rx) = core_with_events("move-checks");
+        not_available(core.pool_move(), "The wallet is locked");
+        core.unlocked = Some(unlocked(None, None));
+        not_available(core.pool_move(), "The keys are not open");
+        let keys = keys_of(PHRASE).unwrap();
+        let seed = seed_of(&vault::Secret::new(PHRASE, "")).unwrap();
+        core.unlocked = Some(unlocked(Some(keys), Some(seed.clone())));
+        assert!(matches!(core.pool_move(), Err(CoreError::NotSynced)));
+        lists_in(&core.chain);
+        not_available(core.pool_move(), "still connecting");
+        *core.pool_wallet.lock().unwrap() = Some([0u8; 32]);
+        core.pool_busy.store(true, Ordering::Relaxed);
+        not_available(core.pool_move(), "already running");
+        assert!(core.pool_busy.load(Ordering::Relaxed));
+        core.pool_busy.store(false, Ordering::Relaxed);
+        let (id, _, returned) = core.pool_move().expect("every condition holds");
+        assert_eq!(id, [0u8; 32]);
+        assert!(Arc::ptr_eq(&seed, &returned));
+        assert!(core.pool_busy.load(Ordering::Relaxed));
+    }
+
+    #[tokio::test]
+    async fn connecting_the_pool_skips_locked_and_keyless_wallets() {
+        let (mut core, _rx) = core_with_events("connect-skip");
+        core.connect_pool();
+        assert!(core.pool_wallet.lock().unwrap().is_none());
+        core.unlocked = Some(unlocked(None, None));
+        core.connect_pool();
+        assert!(core.pool_wallet.lock().unwrap().is_none());
+        let keys = keys_of(PHRASE).unwrap();
+        core.unlocked = Some(unlocked(Some(keys), None));
+        core.connect_pool();
+        assert!(core.pool_wallet.lock().unwrap().is_none());
+        assert!(core.keyed_tasks.clone().cut().is_empty(), "no task started");
+        let seed = seed_of(&vault::Secret::new(PHRASE, "")).unwrap();
+        core.unlocked = Some(unlocked(None, Some(seed)));
+        *core.pool_wallet.lock().unwrap() = Some([0u8; 32]);
+        core.connect_pool();
+        tokio::task::yield_now().await;
+        assert!(
+            core.keyed_tasks.clone().cut().is_empty(),
+            "an already connected wallet starts no second task"
+        );
+        assert_eq!(*core.pool_wallet.lock().unwrap(), Some([0u8; 32]));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_pool_connection_is_forgotten_for_a_retry() {
+        let (mut core, _rx) = core_with_events("connect-retry");
+        core.dirty.store(false, Ordering::Relaxed);
+        let seed = seed_of(&vault::Secret::new(PHRASE, "")).unwrap();
+        core.unlocked = Some(unlocked(None, Some(seed)));
+        core.connect_pool();
+        assert_eq!(*core.pool_wallet.lock().unwrap(), Some([0u8; 32]));
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+            if core.pool_wallet.lock().unwrap().is_none() {
+                break;
+            }
+            tokio::time::advance(Duration::from_secs(61)).await;
+        }
+        assert!(
+            core.pool_wallet.lock().unwrap().is_none(),
+            "a failed connection is cleared after its retry wait"
+        );
+        assert!(
+            core.works.now().is_empty(),
+            "the failed connection's work guard is gone"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pool_job_reports_progress_and_clears_the_busy_mark() {
+        let (core, rx) = core_with_events("job");
+        core.dirty.store(false, Ordering::Relaxed);
+        core.pool_busy.store(true, Ordering::Relaxed);
+        let (release, wait) = tokio::sync::oneshot::channel::<()>();
+        core.pool_job(
+            "test",
+            async move {
+                let _ = wait.await;
+                Ok::<u8, CoreError>(5)
+            },
+            |result| Event::Done {
+                what: DoneWhat::Shield,
+                result: result.map(|_| ()),
+                ask: None,
+            },
+        );
+        match next_event(&rx).await {
+            Event::Progress { what, fraction } => {
+                assert_eq!(what, "test");
+                assert!((0.0..=1.0).contains(&fraction));
+            }
+            other => panic!("expected progress first: {other:?}"),
+        }
+        release.send(()).unwrap();
+        let (what, result) = done_event(&rx).await;
+        assert!(matches!(what, DoneWhat::Shield));
+        assert_eq!(result, Ok(()));
+        assert!(!core.pool_busy.load(Ordering::Relaxed));
+        assert!(core.dirty.load(Ordering::Relaxed));
+    }
+
+    #[tokio::test]
+    async fn a_shield_checks_its_source_before_the_pool() {
+        let (core, _rx) = core_with_events("shield-source");
+        assert_eq!(
+            core.shield(ShieldSource::Core, 0),
+            Err(CoreError::BadAmount)
+        );
+        not_available(core.shield(ShieldSource::Credits, 100_000), "locked");
+        assert_eq!(
+            core.shield(ShieldSource::Core, 100_000),
+            Err(CoreError::NotSynced)
+        );
+        coins_known_and_lists_in(&core);
+        core.chain.set_status(|s| s.phase = sync::Phase::Error);
+        assert_eq!(
+            core.shield(ShieldSource::Core, 100_000),
+            Err(CoreError::NotSynced)
+        );
+        coins_known_and_lists_in(&core);
+        not_available(core.shield(ShieldSource::Core, 100_000), "locked");
+        not_available(
+            core.shield(ShieldSource::PlatformAddress, 100_000),
+            "locked",
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_shield_from_credits_without_an_identity_is_refused() {
+        let (mut core, rx) = running_core("shield-credits").await;
+        coins_known_and_lists_in(&core);
+        mark_pool_connected(&core);
+        assert_eq!(core.shield(ShieldSource::Credits, 100_000), Ok(()));
+        let (what, result) = done_event(&rx).await;
+        assert!(matches!(what, DoneWhat::Shield));
+        not_available(result, "The wallet has no identity");
+        assert!(!core.pool_busy.load(Ordering::Relaxed));
+        let id = core.unlocked.as_ref().unwrap().id;
+        core.shown_now = Some((id, Identifier::from([7; 32])));
+        assert_eq!(core.shield(ShieldSource::Credits, 100_000), Ok(()));
+        let (what, result) = done_event(&rx).await;
+        assert!(matches!(what, DoneWhat::Shield));
+        not_available(result, "The wallet has no identity");
+        let dir = core.paths.root.clone();
+        core.chain.stop().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pool_moves_reach_the_wallet_then_report_the_disconnected_pool() {
+        let (core, rx) = running_core("moves").await;
+        coins_known_and_lists_in(&core);
+        mark_pool_connected(&core);
+        let id = core.unlocked.as_ref().unwrap().id;
+
+        assert_eq!(core.shield(ShieldSource::PlatformAddress, 100_000), Ok(()));
+        let (what, result) = done_event(&rx).await;
+        assert!(matches!(what, DoneWhat::Shield));
+        failed(result, "The private pool is not connected yet");
+
+        assert_eq!(core.shield(ShieldSource::Core, 100_000), Ok(()));
+        let (what, result) = done_event(&rx).await;
+        assert!(matches!(what, DoneWhat::Shield));
+        failed(result, "The private pool is not connected yet");
+
+        assert_eq!(core.unshield(100_000), Ok(()));
+        let (what, result) = done_event(&rx).await;
+        assert!(matches!(what, DoneWhat::Unshield));
+        failed(result, "The private pool is not connected yet");
+
+        assert_eq!(core.top_up_from_pool(100_000), Ok(()));
+        let (what, result) = done_event(&rx).await;
+        assert!(matches!(what, DoneWhat::PoolTopUp));
+        not_available(result, "The wallet has no identity");
+
+        let wallet = core.chain.wallet(&id).await.expect("the wallet is open");
+        let expected = core
+            .chain
+            .own_change_address(&wallet)
+            .await
+            .expect("a change address");
+        core.chain.release_change_address(&wallet, &expected).await;
+        assert_eq!(core.unshield_to_core(100_000), Ok(()));
+        let (what, result) = done_event(&rx).await;
+        assert!(matches!(what, DoneWhat::Unshield));
+        failed(result, "The private pool is not connected yet");
+        let after = core
+            .chain
+            .own_change_address(&wallet)
+            .await
+            .expect("a change address");
+        assert_eq!(
+            after, expected,
+            "a refused withdrawal frees its change address"
+        );
+        core.chain.release_change_address(&wallet, &after).await;
+        assert!(
+            core.platform_sending
+                .lock()
+                .unwrap()
+                .apply(Vec::new(), 0)
+                .is_empty()
+        );
+        assert!(!core.pool_busy.load(Ordering::Relaxed));
+
+        let dir = core.paths.root.clone();
+        core.chain.stop().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sending_from_the_pool_checks_the_payee_before_locking_the_pool() {
+        let (core, _rx) = core_with_events("send-payee");
+        let bad_platform = format!("{}1broken", platform_hrp());
+        let other_network =
+            PlatformAddress::P2pkh([7; 20]).to_bech32m_string(key_wallet::Network::Mainnet);
+        let platform = platform_address();
+        let private = private_address();
+        assert_eq!(
+            core.send_from_pool(1, &bad_platform, 0, Kept::default()),
+            Err(CoreError::BadAmount)
+        );
+        assert_eq!(
+            core.send_from_pool(1, &bad_platform, 1_000, Kept::default()),
+            Err(CoreError::BadAddress)
+        );
+        assert_eq!(
+            core.send_from_pool(1, "not-an-address", 1_000, Kept::default()),
+            Err(CoreError::BadAddress)
+        );
+        assert_eq!(
+            core.send_from_pool(1, &other_network, 1_000, Kept::default()),
+            Err(CoreError::BadAddress)
+        );
+        for to in [platform.as_str(), private.as_str(), CORE_ADDRESS] {
+            not_available(core.send_from_pool(1, to, 1_000, Kept::default()), "locked");
+        }
+        drop(core);
+
+        let (core, rx) = running_core("send-pool").await;
+        coins_known_and_lists_in(&core);
+        mark_pool_connected(&core);
+        for (payment, to) in [
+            (5u64, platform.as_str()),
+            (6, private.as_str()),
+            (7, CORE_ADDRESS),
+        ] {
+            assert_eq!(
+                core.send_from_pool(payment, to, 1_500, Kept::default()),
+                Ok(())
+            );
+            let (id, result) = sent_event(&rx).await;
+            assert_eq!(id, payment);
+            failed(result, "The private pool is not connected yet");
+            assert!(
+                core.platform_sending
+                    .lock()
+                    .unwrap()
+                    .apply(Vec::new(), 0)
+                    .is_empty()
+            );
+        }
+        assert!(!core.pool_busy.load(Ordering::Relaxed));
+        let dir = core.paths.root.clone();
+        core.chain.stop().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

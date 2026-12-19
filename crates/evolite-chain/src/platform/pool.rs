@@ -1262,6 +1262,50 @@ mod pool_record_tests {
             "either threshold"
         );
     }
+
+    /// The remaining ledger and source names: unbound, restored, and no history.
+    #[test]
+    fn a_pool_read_names_unbound_restored_and_no_history() {
+        let unbound = ShieldedLocalBalanceState::Unbound;
+        assert!(matches!(
+            pool_record(Ok(&unbound), None),
+            crate::diag::Record::PoolRead {
+                ledger: "unbound",
+                has_account: false,
+                notes: "cache",
+                ..
+            }
+        ));
+        let ready = |source| {
+            ShieldedLocalBalanceState::Ready(ShieldedLocalBalanceSnapshot {
+                accounts: [(
+                    0,
+                    ShieldedLocalAccountBalance {
+                        spendable_credits: 7,
+                        last_scanned_index: None,
+                        source,
+                    },
+                )]
+                .into(),
+            })
+        };
+        assert!(matches!(
+            pool_record(Ok(&ready(ShieldedBalanceSource::Restored)), Some((2, 3))),
+            crate::diag::Record::PoolRead {
+                source: "restored",
+                notes: "fresh",
+                ..
+            }
+        ));
+        assert!(matches!(
+            pool_record(Ok(&ready(ShieldedBalanceSource::NoHistory)), None),
+            crate::diag::Record::PoolRead {
+                source: "none",
+                notes: "cache",
+                ..
+            }
+        ));
+    }
 }
 
 #[cfg(all(test, feature = "pool"))]
@@ -2051,5 +2095,883 @@ mod to_identity_tests {
             topped[0].layers,
             evolite_api::layer::POOL | evolite_api::layer::IDENTITY
         );
+    }
+}
+
+#[cfg(all(test, feature = "pool"))]
+mod offline_pool_tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
+    use super::imp::operations;
+    use super::*;
+    use dpp::address_funds::{OrchardAddress, PlatformAddress};
+    use dpp::prelude::Identifier;
+    use evolite_api::{ActivityKind, Chain as Layer, Flow, Proof};
+    use key_wallet::dashcore::{OutPoint, ScriptBuf, Txid};
+    use platform_wallet::PlatformWalletError;
+    use platform_wallet::wallet::shielded::{
+        ShieldedActivityEntry, ShieldedActivityKind, ShieldedActivityStatus, ShieldedDirection,
+        ShieldedNote, ShieldedStore, SubwalletId,
+    };
+    use platform_wallet_storage::sqlite::SqlitePersister;
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    const PHRASE: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+    const OTHER_PHRASE: &str =
+        "legal winner thank year wave sausage worth useful legal winner thank yellow";
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "evolite-pool-offline-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn paths_under(dir: &Path) -> crate::chain::ChainPaths {
+        crate::chain::ChainPaths {
+            spv: dir.join("spv").join("testnet"),
+            store: dir
+                .join("wallets")
+                .join("testnet")
+                .join("platform-wallet.db"),
+            core_node: dir.join("core-node.txt"),
+            held_since: dir.join("held-since.json"),
+        }
+    }
+
+    fn notes_for(n: u8) -> ShieldedNote {
+        ShieldedNote {
+            position: u64::from(n),
+            cmx: [n; 32],
+            nullifier: [n; 32],
+            block_height: 10,
+            is_spent: false,
+            value: 1_000_000,
+            note_data: Vec::new(),
+        }
+    }
+
+    fn activity(
+        id: [u8; 32],
+        kind: ShieldedActivityKind,
+        status: ShieldedActivityStatus,
+        created_at_ms: u64,
+    ) -> ShieldedActivityEntry {
+        ShieldedActivityEntry {
+            id,
+            kind,
+            direction: ShieldedDirection::In,
+            amount: 1_500_000,
+            fee: None,
+            counterparty: None,
+            memo: None,
+            block_height: Some(5),
+            status,
+            created_at_ms,
+            min_note_position: None,
+            note_cmxs: vec![[1; 32]],
+            spent_nullifiers: vec![[7; 32]],
+        }
+    }
+
+    fn row(
+        kind: ShieldedActivityKind,
+        direction: ShieldedDirection,
+        status: ShieldedActivityStatus,
+        amount: u64,
+        fee: Option<u64>,
+    ) -> ShieldedActivityEntry {
+        ShieldedActivityEntry {
+            id: [3; 32],
+            kind,
+            direction,
+            amount,
+            fee,
+            counterparty: None,
+            memo: None,
+            block_height: Some(42),
+            status,
+            created_at_ms: 1_700_000_000_123,
+            min_note_position: None,
+            note_cmxs: Vec::new(),
+            spent_nullifiers: Vec::new(),
+        }
+    }
+
+    fn orchard_address() -> String {
+        (0u8..=255)
+            .find_map(|seed| {
+                let raw = std::array::from_fn(|i| seed.wrapping_add(i as u8).wrapping_mul(31));
+                OrchardAddress::from_raw_bytes(&raw).ok()
+            })
+            .expect("an Orchard address")
+            .to_bech32m_string(crate::network::dash())
+    }
+
+    fn refused<T>(result: Result<T, PoolError>, needle: Option<&str>) {
+        match result {
+            Err(PoolError::Failed(text)) => {
+                if let Some(needle) = needle {
+                    assert!(text.contains(needle), "{text}");
+                } else {
+                    assert!(!text.is_empty(), "a refusal says why");
+                }
+            }
+            Err(PoolError::Unconfirmed) => panic!("unexpected unconfirmed"),
+            Ok(_) => panic!("unexpected success"),
+        }
+    }
+
+    async fn open_chain(name: &str) -> (Chain, Arc<PlatformWallet>, PathBuf) {
+        let dir = temp_dir(name);
+        let paths = paths_under(&dir);
+        let chain = Chain::default();
+        chain.open_store_only(&paths).await.expect("store opens");
+        let seed = crate::seed_from(PHRASE, "").unwrap();
+        let (_, wallet) = chain.open_wallet(&seed, 0).await.expect("wallet opens");
+        (chain, wallet, dir)
+    }
+
+    async fn bound_pool(
+        name: &str,
+    ) -> (
+        Chain,
+        Arc<PlatformWallet>,
+        key_wallet::Wallet,
+        zeroize::Zeroizing<[u8; 64]>,
+        PathBuf,
+    ) {
+        let dir = temp_dir(name);
+        let paths = paths_under(&dir);
+        let chain = Chain::default();
+        chain.open_store_only(&paths).await.expect("store opens");
+        let seed = crate::seed_from(PHRASE, "").unwrap();
+        let raw: &[u8; 64] = &seed;
+        let (_id, wallet) = chain.open_wallet(raw, 0).await.expect("wallet opens");
+        let manager = chain.manager().await.expect("manager");
+        let db = dir.join("shielded-pool.db");
+        manager
+            .configure_shielded(&db)
+            .await
+            .expect("shielded store");
+        let coordinator = manager.shielded_coordinator().await.expect("coordinator");
+        wallet
+            .bind_shielded(raw, &[0], &coordinator)
+            .await
+            .expect("shielded bind");
+        drop(coordinator);
+        drop(manager);
+        let keys = crate::keys_of(PHRASE).unwrap();
+        (chain, wallet, keys, seed, dir)
+    }
+
+    async fn started_sync(
+        chain: &Chain,
+    ) -> (
+        Arc<platform_wallet::PlatformWalletManager<crate::store::Store<SqlitePersister>>>,
+        Arc<platform_wallet::manager::shielded_sync::ShieldedSyncManager>,
+    ) {
+        let manager = chain.manager().await.expect("manager");
+        let sync = manager.shielded_sync_arc();
+        sync.set_interval(Duration::from_secs(3600));
+        Arc::clone(&sync).start();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while sync.last_sync_unix_seconds().is_none() {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the empty sync loop reports a completed pass"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        (manager, sync)
+    }
+
+    #[test]
+    fn a_pool_error_names_the_sdk_failure_or_unconfirmed() {
+        let unconfirmed = PoolError::of(PlatformWalletError::ShieldedSpendUnconfirmed {
+            operation: "shield",
+            reason: "timeout".into(),
+        });
+        assert!(matches!(unconfirmed, PoolError::Unconfirmed));
+        let built = PoolError::of(PlatformWalletError::ShieldedBuildError("bad build".into()));
+        assert!(
+            matches!(&built, PoolError::Failed(text) if text.contains("bad build")),
+            "{built:?}"
+        );
+        let from_str = PoolError::from("text");
+        assert!(
+            matches!(&from_str, PoolError::Failed(text) if text == "text"),
+            "{from_str:?}"
+        );
+        let from_owned = PoolError::from("owned".to_owned());
+        assert!(
+            matches!(&from_owned, PoolError::Failed(text) if text == "owned"),
+            "{from_owned:?}"
+        );
+    }
+
+    #[test]
+    fn pool_operations_keep_received_and_shield_proof_states() {
+        let id = u64::from_le_bytes([3; 8]);
+        let key = format!("pool:{id:016x}");
+        let received = operations(vec![row(
+            ShieldedActivityKind::Received,
+            ShieldedDirection::In,
+            ShieldedActivityStatus::Confirmed,
+            2_500_000,
+            Some(100_000),
+        )])
+        .remove(0);
+        assert_eq!(received.id, id);
+        assert_eq!(received.key, key);
+        assert_eq!(received.kind, ActivityKind::PoolReceived);
+        assert_eq!(received.amount, 2_500);
+        assert_eq!(received.fee, Some(100));
+        assert_eq!(received.at, 1_700_000_000);
+        assert_eq!(received.block, Some(42));
+        assert_eq!(received.chain, Layer::Platform);
+        assert_eq!(received.proof, Proof::Proved);
+        assert_eq!(
+            (received.layers, received.flow),
+            (evolite_api::layer::POOL, Flow::In)
+        );
+
+        let pending = operations(vec![row(
+            ShieldedActivityKind::Received,
+            ShieldedDirection::In,
+            ShieldedActivityStatus::Pending,
+            1_000,
+            None,
+        )]);
+        assert_eq!(pending[0].proof, Proof::Sending);
+        assert!(
+            operations(vec![row(
+                ShieldedActivityKind::Received,
+                ShieldedDirection::In,
+                ShieldedActivityStatus::Failed,
+                1_000,
+                None,
+            )])
+            .is_empty()
+        );
+        assert!(
+            operations(vec![row(
+                ShieldedActivityKind::Received,
+                ShieldedDirection::In,
+                ShieldedActivityStatus::Unknown,
+                1_000,
+                None,
+            )])
+            .is_empty()
+        );
+
+        for (kind, layer) in [
+            (
+                ShieldedActivityKind::Shield,
+                evolite_api::layer::PLATFORM_ADDRESS,
+            ),
+            (
+                ShieldedActivityKind::ShieldFromAssetLock,
+                evolite_api::layer::CORE,
+            ),
+            (
+                ShieldedActivityKind::ShieldFromIdentity {
+                    identity_id: [4; 32],
+                },
+                evolite_api::layer::IDENTITY,
+            ),
+        ] {
+            let shield = operations(vec![row(
+                kind,
+                ShieldedDirection::In,
+                ShieldedActivityStatus::Confirmed,
+                1_000_000,
+                None,
+            )])
+            .remove(0);
+            assert_eq!(shield.kind, ActivityKind::Shielded { from: None });
+            assert_eq!(shield.amount, 1_000);
+            assert_eq!(shield.layers, evolite_api::layer::POOL | layer);
+            assert_eq!(shield.flow, Flow::Between);
+        }
+    }
+
+    #[test]
+    fn pool_operations_keep_sent_self_transfer_top_up_and_withdrawal() {
+        let sent = operations(vec![row(
+            ShieldedActivityKind::Sent,
+            ShieldedDirection::Out,
+            ShieldedActivityStatus::Confirmed,
+            2_000_000,
+            Some(250_000),
+        )])
+        .remove(0);
+        assert_eq!(sent.kind, ActivityKind::PoolSent);
+        assert_eq!(sent.amount, -2_250);
+        assert_eq!(
+            (sent.layers, sent.flow),
+            (evolite_api::layer::POOL, Flow::Out)
+        );
+
+        let own = operations(vec![row(
+            ShieldedActivityKind::ShieldedSpend,
+            ShieldedDirection::SelfTransfer,
+            ShieldedActivityStatus::Confirmed,
+            2_000_000,
+            Some(250_000),
+        )])
+        .remove(0);
+        assert_eq!(own.kind, ActivityKind::SelfTransfer { moved: 0 });
+        assert_eq!(own.amount, -250);
+        assert_eq!(own.flow, Flow::Between);
+        let bare = operations(vec![row(
+            ShieldedActivityKind::ShieldedSpend,
+            ShieldedDirection::SelfTransfer,
+            ShieldedActivityStatus::Confirmed,
+            2_000_000,
+            None,
+        )])
+        .remove(0);
+        assert_eq!(bare.amount, 0);
+
+        let identity = [9u8; 32];
+        let top_up = operations(vec![row(
+            ShieldedActivityKind::IdentityTopUp {
+                identity_id: identity,
+            },
+            ShieldedDirection::Out,
+            ShieldedActivityStatus::Confirmed,
+            3_000_000,
+            Some(200_000),
+        )])
+        .remove(0);
+        assert_eq!(
+            top_up.kind,
+            ActivityKind::PoolToIdentity {
+                identity: Identifier::from(identity)
+                    .to_string(dpp::platform_value::string_encoding::Encoding::Base58),
+                creates: false,
+            }
+        );
+        assert_eq!(top_up.amount, -3_200);
+        assert_eq!(
+            top_up.layers,
+            evolite_api::layer::POOL | evolite_api::layer::IDENTITY
+        );
+
+        let hash = [7u8; 20];
+        let mut script = vec![0x76, 0xa9, 0x14];
+        script.extend_from_slice(&hash);
+        script.extend_from_slice(&[0x88, 0xac]);
+        let expected = key_wallet::dashcore::Address::from_script(
+            &ScriptBuf::from_bytes(script.clone()),
+            crate::network::dash(),
+        )
+        .expect("a P2PKH address")
+        .to_string();
+        let mut withdrawal = row(
+            ShieldedActivityKind::Withdrawal,
+            ShieldedDirection::Out,
+            ShieldedActivityStatus::Confirmed,
+            1_000_000,
+            None,
+        );
+        withdrawal.counterparty = Some(script);
+        let paid = operations(vec![withdrawal]).remove(0);
+        assert_eq!(paid.kind, ActivityKind::PoolSent);
+        assert_eq!(paid.address.as_deref(), Some(expected.as_str()));
+        assert_eq!(paid.flow, Flow::Out);
+        let mut bad_withdrawal = row(
+            ShieldedActivityKind::Withdrawal,
+            ShieldedDirection::Out,
+            ShieldedActivityStatus::Confirmed,
+            1_000_000,
+            None,
+        );
+        bad_withdrawal.counterparty = Some(vec![0x6a]);
+        assert_eq!(operations(vec![bad_withdrawal]).remove(0).address, None);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn reads_need_a_started_manager_and_an_unbound_wallet_has_no_view() {
+        let (chain, wallet, dir) = open_chain("no-view").await;
+        assert!(chain.pool_view(&wallet).await.is_none());
+        chain.read_pool_now().await;
+        Chain::default().read_pool_now().await;
+        let manager = chain.manager().await.expect("manager");
+        manager
+            .configure_shielded(dir.join("shielded-pool.db"))
+            .await
+            .expect("shielded store");
+        assert!(
+            chain.pool_view(&wallet).await.is_none(),
+            "an unbound wallet has no default address"
+        );
+        drop(manager);
+        chain.let_store_go().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn connect_pool_refuses_an_unstarted_chain_and_a_repointed_store() {
+        let dir = temp_dir("connect-refusals");
+        let paths = paths_under(&dir);
+        let chain = Chain::default();
+        chain.open_store_only(&paths).await.expect("store opens");
+        let seed = crate::seed_from(PHRASE, "").unwrap();
+        let raw: &[u8; 64] = &seed;
+        let (_, wallet) = chain.open_wallet(raw, 0).await.expect("wallet opens");
+        let db = dir.join("shielded-pool.db");
+        assert_eq!(
+            Chain::default()
+                .connect_pool(&wallet, raw, &db)
+                .await
+                .expect_err("not started"),
+            "the chain is not started"
+        );
+        let manager = chain.manager().await.expect("manager");
+        manager.configure_shielded(&db).await.expect("first store");
+        let other = dir.join("other-pool.db");
+        let Err(err) = chain.connect_pool(&wallet, raw, &other).await else {
+            panic!("a second path is refused");
+        };
+        assert!(err.contains("refusing to repoint at"), "{err}");
+        drop(wallet);
+        drop(manager);
+        chain.let_store_go().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn connect_pool_binds_by_seed_then_by_persisted_keys_and_reads_the_view() {
+        let dir = temp_dir("connect-success");
+        let paths = paths_under(&dir);
+        let db = dir.join("shielded-pool.db");
+        let seed = crate::seed_from(PHRASE, "").unwrap();
+        let raw: &[u8; 64] = &seed;
+        let chain = Chain::default();
+        chain.open_store_only(&paths).await.expect("store opens");
+        let (wallet_id, wallet) = chain.open_wallet(raw, 0).await.expect("wallet opens");
+        let (manager, sync) = started_sync(&chain).await;
+        chain
+            .connect_pool(&wallet, raw, &db)
+            .await
+            .expect("first connection");
+        chain
+            .connect_pool(&wallet, raw, &db)
+            .await
+            .expect("idempotent second connection");
+        assert!(wallet.shielded_default_address(0).await.is_some());
+        let view = chain.pool_view(&wallet).await.expect("a connected view");
+        assert!(view.keyed, "the tag key is kept with the seed");
+        assert!(view.tags.is_empty());
+        assert!(!view.complete, "no successful pass is stamped");
+        assert_eq!(view.credits, 0);
+        assert!(view.checked_at.is_none());
+
+        let tag = evolite_local::pool_history::tag_key(raw);
+        assert_eq!(*tag, *evolite_local::pool_history::tag_key(raw));
+        sync.stop();
+        drop(sync);
+        drop(wallet);
+        drop(manager);
+        chain.let_store_go().await;
+
+        let again = Chain::default();
+        again.open_store_only(&paths).await.expect("store reopens");
+        let (same_id, reopened) = again.open_wallet(raw, 0).await.expect("wallet reopens");
+        assert_eq!(same_id, wallet_id);
+        let (manager2, sync2) = started_sync(&again).await;
+        again
+            .connect_pool(&reopened, raw, &db)
+            .await
+            .expect("rebind from persisted viewing keys");
+        again
+            .connect_pool(&reopened, raw, &db)
+            .await
+            .expect("idempotent after persisted rebind");
+        assert!(
+            reopened.shielded_default_address(0).await.is_some(),
+            "bound without the seed"
+        );
+        sync2.stop();
+        drop(sync2);
+        drop(reopened);
+        drop(manager2);
+        again.let_store_go().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pool_view_reads_the_seeded_notes_activity_tags_and_failure() {
+        let dir = temp_dir("view-seeded");
+        let paths = paths_under(&dir);
+        let db = dir.join("shielded-pool.db");
+        let seed = crate::seed_from(PHRASE, "").unwrap();
+        let raw: &[u8; 64] = &seed;
+        let chain = Chain::default();
+        chain.open_store_only(&paths).await.expect("store opens");
+        let (wallet_id, wallet) = chain.open_wallet(raw, 0).await.expect("wallet opens");
+        let (manager, sync) = started_sync(&chain).await;
+        chain
+            .connect_pool(&wallet, raw, &db)
+            .await
+            .expect("connection");
+        let coordinator = manager.shielded_coordinator().await.expect("coordinator");
+        let entry_id = [0xABu8; 32];
+        let entry = activity(
+            entry_id,
+            ShieldedActivityKind::Received,
+            ShieldedActivityStatus::Confirmed,
+            1_500_000,
+        );
+        {
+            let store = coordinator.store();
+            let mut store = store.write().await;
+            let sub = SubwalletId::new(wallet_id, 0);
+            let mut first = notes_for(21);
+            first.value = 1_000_000;
+            store.save_note(sub, &first).unwrap();
+            let mut second = notes_for(22);
+            second.value = 2_000_000;
+            store.save_note(sub, &second).unwrap();
+            store.save_note(sub, &notes_for(23)).unwrap();
+            assert!(store.mark_spent(sub, &[23; 32]).unwrap());
+            store.save_activity(sub, &entry).unwrap();
+        }
+        coordinator.mark_hydrated(wallet_id, true).await;
+        chain.set_status(|s| {
+            s.pool_passed.insert(wallet_id, 1_700_000_000);
+            s.pool_failed.insert(wallet_id, (3, "timeout"));
+        });
+        let view = chain.pool_view(&wallet).await.expect("a view");
+        assert_eq!(view.credits, 3_000_000);
+        assert_eq!(view.notes, 2);
+        assert_eq!(view.checked_at, Some(1_700_000_000));
+        assert_eq!(view.failing, Some("timeout"));
+        assert_eq!(view.spent, vec![[23; 32]]);
+        let op_id = u64::from_le_bytes([
+            entry_id[0],
+            entry_id[1],
+            entry_id[2],
+            entry_id[3],
+            entry_id[4],
+            entry_id[5],
+            entry_id[6],
+            entry_id[7],
+        ]);
+        assert_eq!(view.spent_by_operation.get(&op_id), Some(&vec![[7; 32]]));
+        assert!(view.keyed);
+        assert!(view.complete);
+        let tag_key = *evolite_local::pool_history::tag_key(raw);
+        assert_eq!(
+            view.tags.get(&op_id),
+            Some(&vec![evolite_local::pool_history::tag(&tag_key, &[1; 32])])
+        );
+        assert!(view.operations.iter().any(|a| a.id == op_id));
+        assert!(view.address.starts_with(crate::network::platform_hrp()));
+
+        let store = coordinator.store();
+        let mut store = store.write().await;
+        let sub = SubwalletId::new(wallet_id, 0);
+        store.mark_spent(sub, &[21; 32]).unwrap();
+        drop(store);
+        let fewer = chain.pool_view(&wallet).await.expect("a view");
+        assert_eq!(fewer.credits, 2_000_000);
+        assert_eq!(fewer.notes, 1);
+
+        chain.forget_pool_tags();
+        let plain = chain.pool_view(&wallet).await.expect("a view");
+        assert!(!plain.keyed);
+        assert!(plain.tags.is_empty());
+        assert!(!plain.complete);
+
+        drop(coordinator);
+        sync.stop();
+        drop(sync);
+        drop(wallet);
+        drop(manager);
+        chain.let_store_go().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pending_creations_name_the_newest_row_and_its_reserved_notes() {
+        let (chain, wallet, dir) = open_chain("pending-create").await;
+        assert!(chain.pending_identity_create(&wallet).await.is_none());
+        let pending = PendingCreate {
+            identity_id: [0x55; 32],
+            activity: [0x31; 32],
+            anchor: [0xAA; 32],
+            nullifiers: vec![[0x61; 32], [0x62; 32]],
+        };
+        assert!(
+            chain
+                .pending_create_notes(&wallet, &pending)
+                .await
+                .is_none()
+        );
+        let manager = chain.manager().await.expect("manager");
+        manager
+            .configure_shielded(dir.join("shielded-pool.db"))
+            .await
+            .expect("shielded store");
+        let coordinator = manager.shielded_coordinator().await.expect("coordinator");
+        let sub = SubwalletId::new(wallet.wallet_id(), 0);
+        {
+            let store = coordinator.store();
+            let mut store = store.write().await;
+            store.save_note(sub, &notes_for(0x61)).unwrap();
+            store.save_note(sub, &notes_for(0x62)).unwrap();
+            store
+                .save_activity(
+                    sub,
+                    &activity(
+                        [0x30; 32],
+                        ShieldedActivityKind::IdentityCreate {
+                            identity_id: [0x54; 32],
+                        },
+                        ShieldedActivityStatus::Pending,
+                        1_000,
+                    ),
+                )
+                .unwrap();
+        }
+        assert!(
+            chain.pending_identity_create(&wallet).await.is_none(),
+            "a pending row with no anchored reservation is not armed"
+        );
+        {
+            let store = coordinator.store();
+            let mut store = store.write().await;
+            store
+                .save_activity(
+                    sub,
+                    &activity(
+                        [0x31; 32],
+                        ShieldedActivityKind::IdentityCreate {
+                            identity_id: [0x55; 32],
+                        },
+                        ShieldedActivityStatus::Pending,
+                        2_000,
+                    ),
+                )
+                .unwrap();
+            store
+                .save_activity(
+                    sub,
+                    &activity(
+                        [0x32; 32],
+                        ShieldedActivityKind::Received,
+                        ShieldedActivityStatus::Pending,
+                        3_000,
+                    ),
+                )
+                .unwrap();
+            store
+                .save_activity(
+                    sub,
+                    &activity(
+                        [0x33; 32],
+                        ShieldedActivityKind::IdentityCreate {
+                            identity_id: [0x56; 32],
+                        },
+                        ShieldedActivityStatus::Confirmed,
+                        4_000,
+                    ),
+                )
+                .unwrap();
+            for n in [0x61u8, 0x62] {
+                assert!(store.mark_pending(sub, &[n; 32]).unwrap());
+                store
+                    .set_pending_spend(sub, &[n; 32], [0xAA; 32], [0x31; 32], Some(100))
+                    .unwrap();
+            }
+            assert!(store.mark_pending(sub, &[0x63; 32]).unwrap());
+            store
+                .set_pending_spend(sub, &[0x63; 32], [0xAA; 32], [0x30; 32], Some(100))
+                .unwrap();
+        }
+        let found = chain
+            .pending_identity_create(&wallet)
+            .await
+            .expect("a pending creation");
+        assert_eq!(found.identity_id, [0x55; 32]);
+        assert_eq!(found.activity, [0x31; 32]);
+        assert_eq!(found.anchor, [0xAA; 32]);
+        assert_eq!(found.nullifiers.len(), 2);
+        assert!(found.nullifiers.contains(&[0x61; 32]));
+        assert!(found.nullifiers.contains(&[0x62; 32]));
+        assert_eq!(
+            chain.pending_create_notes(&wallet, &found).await,
+            Some(CreateNotes::Armed)
+        );
+        {
+            let store = coordinator.store();
+            let mut store = store.write().await;
+            for n in [0x61u8, 0x62] {
+                store.mark_spent(sub, &[n; 32]).unwrap();
+            }
+        }
+        assert_eq!(
+            chain.pending_create_notes(&wallet, &found).await,
+            Some(CreateNotes::Spent)
+        );
+        drop(coordinator);
+        drop(wallet);
+        drop(manager);
+        chain.let_store_go().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn every_pool_move_refuses_an_unconnected_or_unstarted_chain() {
+        let (chain, wallet, dir) = open_chain("moves-unconnected").await;
+        assert!(chain.unfinished_pool_shield(&wallet).await.is_none());
+        assert!(chain.pool_locks(&wallet).await.is_empty());
+        assert!(
+            Chain::default()
+                .unfinished_pool_shield(&wallet)
+                .await
+                .is_none()
+        );
+        assert!(Chain::default().pool_locks(&wallet).await.is_empty());
+        let seed = crate::seed_from(PHRASE, "").unwrap();
+        let raw: &[u8; 64] = &seed;
+        let keys = crate::keys_of(PHRASE).unwrap();
+        let id = Identifier::from([5u8; 32]);
+        let platform = PlatformAddress::P2pkh([7; 20]).to_bech32m_string(crate::network::dash());
+        let orchard = orchard_address();
+        let refusal = PlatformAddress::P2pkh([8; 20]);
+        let outpoint = OutPoint::new(Txid::from_byte_array([9; 32]), 0);
+        let not_connected = Some("The private pool is not connected yet");
+        refused(
+            chain.shield_from_identity(&wallet, &keys, &id, 1_000).await,
+            not_connected,
+        );
+        refused(
+            chain
+                .shield_from_platform_address(&wallet, &keys, 1_000)
+                .await,
+            not_connected,
+        );
+        refused(chain.shield_refund(&wallet, &keys).await, not_connected);
+        refused(
+            chain.unshield(&wallet, raw, &platform, 1_000).await,
+            not_connected,
+        );
+        refused(
+            chain.pool_transfer(&wallet, raw, &orchard, 1_000).await,
+            not_connected,
+        );
+        refused(
+            chain
+                .pool_withdraw(&wallet, raw, "yMrDQWqicXKL8xdJg23oYVVqKNtm5AwvXQ", 1_000)
+                .await,
+            not_connected,
+        );
+        refused(
+            chain.shield_from_core(&wallet, &keys, 1_000).await,
+            not_connected,
+        );
+        refused(
+            chain.shield_from_lock(&wallet, &keys, outpoint).await,
+            not_connected,
+        );
+        refused(
+            chain.top_up_from_pool(&wallet, raw, &id, 1_000).await,
+            not_connected,
+        );
+        refused(
+            chain
+                .create_identity_from_pool(&wallet, raw, &keys, 0, 1_000_000, refusal)
+                .await,
+            not_connected,
+        );
+
+        let unstarted = Chain::default();
+        refused(
+            unstarted.unshield(&wallet, raw, &platform, 1_000).await,
+            Some("the chain is not started"),
+        );
+        let manager = chain.manager().await.expect("manager");
+        let db = dir.join("shielded-pool.db");
+        manager.configure_shielded(&db).await.expect("coordinator");
+        refused(
+            chain.shield_from_core(&wallet, &keys, 1_000).await,
+            not_connected,
+        );
+        refused(
+            chain.shield_from_lock(&wallet, &keys, outpoint).await,
+            not_connected,
+        );
+        drop(manager);
+        drop(wallet);
+        chain.let_store_go().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn bound_moves_refuse_early_before_building_a_proof() {
+        let (chain, wallet, keys, seed, dir) = bound_pool("moves-bound").await;
+        let raw: &[u8; 64] = &seed;
+        let other = crate::seed_from(OTHER_PHRASE, "").unwrap();
+        let wrong: &[u8; 64] = &other;
+        let id = Identifier::from([5u8; 32]);
+        let orchard = orchard_address();
+        let refusal = PlatformAddress::P2pkh([8; 20]);
+        let outpoint = OutPoint::new(Txid::from_byte_array([9; 32]), 0);
+
+        refused(
+            chain.shield_from_identity(&wallet, &keys, &id, 1_000).await,
+            Some("The wallet has no identity"),
+        );
+        refused(
+            chain.shield_from_platform_address(&wallet, &keys, 0).await,
+            None,
+        );
+        refused(chain.shield_refund(&wallet, &keys).await, None);
+        refused(
+            chain
+                .unshield(&wallet, raw, "not-a-platform-address", 1_000)
+                .await,
+            None,
+        );
+        refused(
+            chain
+                .pool_transfer(&wallet, raw, "not-an-orchard-address", 1_000)
+                .await,
+            None,
+        );
+        refused(
+            chain.pool_transfer(&wallet, wrong, &orchard, 1_000).await,
+            None,
+        );
+        refused(
+            chain
+                .pool_withdraw(&wallet, raw, "not-an-address", 1_000)
+                .await,
+            None,
+        );
+        refused(chain.top_up_from_pool(&wallet, raw, &id, 0).await, None);
+        refused(
+            chain.top_up_from_pool(&wallet, wrong, &id, 1_000).await,
+            None,
+        );
+        refused(
+            chain
+                .create_identity_from_pool(&wallet, wrong, &keys, 0, 1_000_000, refusal)
+                .await,
+            None,
+        );
+        refused(chain.shield_from_core(&wallet, &keys, 1).await, None);
+        refused(chain.shield_from_lock(&wallet, &keys, outpoint).await, None);
+        drop(wallet);
+        chain.let_store_go().await;
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

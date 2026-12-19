@@ -172,6 +172,8 @@ impl crate::chain::Chain {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dash_sdk::drive::query::OrderClause;
+    use dpp::document::DocumentV0;
 
     fn doc(owner: Identifier, id: Identifier, script: &[u8]) -> WithdrawalDoc {
         WithdrawalDoc {
@@ -237,5 +239,235 @@ mod tests {
             of_payout(std::slice::from_ref(&pooled), &script),
             Some(pooled)
         );
+    }
+
+    #[test]
+    fn the_withdrawal_query_uses_the_transaction_index() {
+        let contract = dpp::system_data_contracts::load_system_data_contract(
+            dpp::system_data_contracts::SystemDataContract::Withdrawals,
+            crate::network::version_known(evolite_api::Network::Testnet),
+        )
+        .expect("the withdrawals contract");
+        let query = by_index(Arc::new(contract), 3, 42).expect("the query");
+        assert_eq!(query.document_type_name, "withdrawal");
+        assert_eq!(
+            query.where_clauses,
+            vec![
+                WhereClause {
+                    field: "status".into(),
+                    operator: WhereOperator::Equal,
+                    value: Value::U8(3),
+                },
+                WhereClause {
+                    field: "transactionIndex".into(),
+                    operator: WhereOperator::In,
+                    value: Value::Array(vec![Value::U64(42)]),
+                },
+            ]
+        );
+        assert_eq!(
+            query.order_by_clauses,
+            vec![OrderClause {
+                field: "transactionIndex".into(),
+                ascending: true,
+            }]
+        );
+        assert_eq!(query.limit, 10);
+    }
+
+    #[test]
+    fn a_withdrawal_document_yields_its_fields_or_none() {
+        let id = Identifier::from([1u8; 32]);
+        let owner = Identifier::from([2u8; 32]);
+        let script = vec![0x76, 0xa9, 0x14, 7];
+        let make = |amount: Option<Value>, output: Option<Value>, created_at: Option<u64>| {
+            let mut properties = std::collections::BTreeMap::new();
+            if let Some(amount) = amount {
+                properties.insert("amount".to_owned(), amount);
+            }
+            if let Some(output) = output {
+                properties.insert("outputScript".to_owned(), output);
+            }
+            Document::V0(DocumentV0 {
+                id,
+                owner_id: owner,
+                properties,
+                created_at,
+                ..Default::default()
+            })
+        };
+        assert_eq!(
+            withdrawal_of(&make(
+                Some(Value::U64(5)),
+                Some(Value::Bytes(script.clone())),
+                Some(7)
+            )),
+            Some(WithdrawalDoc {
+                id,
+                owner,
+                amount: 5,
+                created_ms: Some(7),
+                script: script.clone(),
+            })
+        );
+        assert_eq!(
+            withdrawal_of(&make(
+                Some(Value::U64(6)),
+                Some(Value::Text("AQID".into())),
+                None
+            )),
+            Some(WithdrawalDoc {
+                id,
+                owner,
+                amount: 6,
+                created_ms: None,
+                script: vec![1, 2, 3],
+            }),
+            "a base64 output script is bytes too"
+        );
+        assert_eq!(
+            withdrawal_of(&make(None, Some(Value::Bytes(script.clone())), None)),
+            None,
+            "no amount"
+        );
+        assert_eq!(
+            withdrawal_of(&make(Some(Value::U64(5)), None, None)),
+            None,
+            "no output script"
+        );
+        assert_eq!(
+            withdrawal_of(&make(
+                Some(Value::Text("5".into())),
+                Some(Value::Bytes(script.clone())),
+                None
+            )),
+            None,
+            "amount is not an integer"
+        );
+        assert_eq!(
+            withdrawal_of(&make(Some(Value::U64(5)), Some(Value::U64(9)), None)),
+            None,
+            "output script is not bytes"
+        );
+    }
+
+    #[test]
+    fn a_payout_matches_its_script_and_classify_checks_the_owner() {
+        let script = vec![0x76, 0xa9, 0x14, 1];
+        let other_script = vec![0x76, 0xa9, 0x14, 2];
+        let first = doc(
+            Identifier::from([1u8; 32]),
+            Identifier::from([2u8; 32]),
+            &script,
+        );
+        let second = doc(
+            Identifier::from([3u8; 32]),
+            Identifier::from([4u8; 32]),
+            &other_script,
+        );
+        assert_eq!(of_payout(&[], &script), None);
+        assert_eq!(
+            of_payout(&[first.clone(), second.clone()], &other_script),
+            Some(second),
+            "the other payout's script does not match"
+        );
+        let ours = [[5u8; 32]];
+        let pool_script = [0x51];
+        let pool_id = pool_withdrawal_id(&ours[0], &pool_script);
+        let stranger = doc(Identifier::from([9u8; 32]), pool_id, &pool_script);
+        assert_eq!(
+            classify(&stranger, &[], &ours),
+            Origin::Platform,
+            "a pool id under another owner is not the pool's"
+        );
+        let me = Identifier::from([9u8; 32]);
+        let identity = doc(me, pool_id, &pool_script);
+        assert_eq!(
+            classify(&identity, &[me], &ours),
+            Origin::Identity(me),
+            "our identity is named even by a pool-shaped id"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_payout_document_checks_readiness_and_address_before_asking() {
+        use key_wallet::dashcore::address::Payload;
+        use key_wallet::dashcore::{Address, Network as CoreNetwork, PubkeyHash};
+        use std::sync::atomic::Ordering;
+
+        let chain = crate::chain::Chain::default();
+        assert_eq!(
+            chain.payout_document(7, "yA").await.expect_err("not ready"),
+            crate::chain::NOT_READY
+        );
+        assert_eq!(chain.proof_reads.load(Ordering::Relaxed), 0);
+
+        chain.set_status(|s| {
+            s.masternodes = Some(crate::sync::Stage {
+                height: 1,
+                target: 1,
+                done: true,
+            });
+        });
+        assert_eq!(
+            chain
+                .payout_document(7, "yA")
+                .await
+                .expect_err("no manager"),
+            "the chain is not started"
+        );
+        assert_eq!(chain.proof_reads.load(Ordering::Relaxed), 1);
+
+        let dir = std::env::temp_dir().join(format!("evolite-payout-doc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let paths = crate::chain::ChainPaths {
+            spv: dir.join("spv").join("testnet"),
+            store: dir
+                .join("wallets")
+                .join("testnet")
+                .join("platform-wallet.db"),
+            core_node: dir.join("core-node.txt"),
+            held_since: dir.join("held-since.json"),
+        };
+        let chain = crate::chain::Chain::default();
+        chain.open_store_only(&paths).await.expect("store opens");
+        chain.set_status(|s| {
+            s.masternodes = Some(crate::sync::Stage {
+                height: 1,
+                target: 1,
+                done: true,
+            });
+        });
+
+        let before = chain.proof_reads.load(Ordering::Relaxed);
+        let err = chain
+            .payout_document(7, "not an address")
+            .await
+            .expect_err("unparseable");
+        assert!(!err.is_empty());
+        assert_eq!(
+            chain.proof_reads.load(Ordering::Relaxed),
+            before + 1,
+            "ready with a manager counts the read attempt"
+        );
+
+        let (_, other) = match crate::network::current() {
+            evolite_api::Network::Testnet => (CoreNetwork::Testnet, CoreNetwork::Mainnet),
+            evolite_api::Network::Mainnet => (CoreNetwork::Mainnet, CoreNetwork::Testnet),
+        };
+        let wrong = Address::new(
+            other,
+            Payload::PubkeyHash(PubkeyHash::from_byte_array([7; 20])),
+        )
+        .to_string();
+        let err = chain
+            .payout_document(7, &wrong)
+            .await
+            .expect_err("other network");
+        assert!(err.contains("not valid for the required network"), "{err}");
+        assert_eq!(chain.proof_reads.load(Ordering::Relaxed), before + 2);
+
+        chain.let_store_go().await;
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

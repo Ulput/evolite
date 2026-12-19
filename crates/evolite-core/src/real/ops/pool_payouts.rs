@@ -535,4 +535,433 @@ mod tests {
         };
         assert_eq!(StoredDoc::of(&doc).doc(), Some(doc));
     }
+
+    #[test]
+    fn a_read_outcome_is_named_for_the_journal() {
+        let doc = WithdrawalDoc {
+            id: Identifier::from([1u8; 32]),
+            owner: withdrawals_contract::OWNER_ID,
+            amount: 5,
+            created_ms: None,
+            script: vec![1],
+        };
+        assert_eq!(outcome(&Ok(Some(doc))), "found");
+        assert_eq!(outcome(&Ok(None)), "not_found");
+        assert_eq!(outcome(&Err("the read timed out".into())), "timeout");
+        assert_eq!(outcome(&Err("no answer from the node".into())), "timeout");
+        assert_eq!(outcome(&Err("proof check failed".into())), "failed");
+    }
+
+    #[test]
+    fn hex_round_trips_and_rejects_bad_input() {
+        assert_eq!(hex(&[]), "");
+        assert_eq!(hex(&[0, 0x0f, 0xa5, 0xff]), "000fa5ff");
+        assert_eq!(unhex("000fa5ff"), Some(vec![0, 0x0f, 0xa5, 0xff]));
+        assert_eq!(unhex(""), Some(vec![]), "an empty script");
+        assert_eq!(unhex("abc"), None, "an odd nibble count");
+        assert_eq!(unhex("zz"), None, "not hex");
+    }
+
+    #[test]
+    fn a_malformed_kept_document_does_not_read_back() {
+        let valid_id = Identifier::from([1u8; 32]).to_string(Encoding::Base58);
+        let valid_owner = Identifier::from([2u8; 32]).to_string(Encoding::Base58);
+        let base = StoredDoc {
+            id: valid_id,
+            owner: valid_owner,
+            amount: 5,
+            created_ms: None,
+            script: String::new(),
+        };
+        assert_eq!(base.doc().map(|d| d.script), Some(vec![]));
+        assert_eq!(
+            StoredDoc {
+                id: "not base58!".into(),
+                ..base.clone()
+            }
+            .doc(),
+            None,
+            "bad id"
+        );
+        assert_eq!(
+            StoredDoc {
+                owner: "not base58!".into(),
+                ..base.clone()
+            }
+            .doc(),
+            None,
+            "bad owner"
+        );
+        assert_eq!(
+            StoredDoc {
+                script: "zz".into(),
+                ..base.clone()
+            }
+            .doc(),
+            None,
+            "bad script hex"
+        );
+    }
+
+    #[test]
+    fn candidates_are_the_payouts_with_a_txid_index_and_address() {
+        let mut history = vec![
+            payout(1, "tx-one", "yOne"),
+            line(
+                2,
+                ActivityKind::Received {
+                    from: Some(tr!("withdrawal from the pool").into()),
+                },
+                Chain::Core,
+                Some("tx-two"),
+                Some("yTwo"),
+            ),
+            line(
+                3,
+                ActivityKind::Received {
+                    from: Some("someone".into()),
+                },
+                Chain::Core,
+                Some("tx-other"),
+                Some("yOther"),
+            ),
+            line(
+                4,
+                ActivityKind::Sent {
+                    to: "someone".into(),
+                },
+                Chain::Core,
+                Some("tx-sent"),
+                Some("ySent"),
+            ),
+            payout(5, "tx-missing-unlock", "yFive"),
+            payout(6, "tx-no-address", "ySix"),
+            payout(7, "tx-no-txid", "ySeven"),
+        ];
+        history[5].address = None;
+        history[6].txid = None;
+        let unlocks: HashMap<String, u64> = [
+            ("tx-one".to_owned(), 3),
+            ("tx-two".to_owned(), 4),
+            ("tx-other".to_owned(), 5),
+            ("tx-no-address".to_owned(), 6),
+        ]
+        .into();
+        assert_eq!(
+            candidates(&history, &unlocks),
+            vec![
+                Candidate {
+                    txid: "tx-one".into(),
+                    index: 3,
+                    address: "yOne".into(),
+                },
+                Candidate {
+                    txid: "tx-two".into(),
+                    index: 4,
+                    address: "yTwo".into(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn apply_skips_unknown_docs_and_updates_only_platform_rows() {
+        let nf = [8u8; 32];
+        let script = vec![0x76, 0xa9, 0x14, 2];
+        let doc = WithdrawalDoc {
+            id: pool_withdrawal_id(&nf, &script),
+            owner: withdrawals_contract::OWNER_ID,
+            amount: 3_000,
+            created_ms: Some(1_900),
+            script,
+        };
+        let mut docs: BTreeMap<String, StoredDoc> = [
+            ("unlock".to_owned(), StoredDoc::of(&doc)),
+            (
+                "bad".to_owned(),
+                StoredDoc {
+                    id: "not base58!".into(),
+                    owner: String::new(),
+                    amount: 1,
+                    created_ms: None,
+                    script: String::new(),
+                },
+            ),
+        ]
+        .into();
+        let mut history = vec![
+            payout(10, "missing", "yMissing"),
+            payout(11, "bad", "yBad"),
+            line(
+                12,
+                ActivityKind::PoolSent,
+                Chain::Platform,
+                None,
+                Some("old"),
+            ),
+            payout(13, "unlock", "yUnlock"),
+            line(14, ActivityKind::PoolSent, Chain::Core, None, Some("core")),
+        ];
+        let spent_by_operation: HashMap<u64, Vec<[u8; 32]>> = [(12, vec![nf])].into();
+        apply(&mut history, &docs, &[nf], &[], &spent_by_operation);
+        assert_eq!(
+            history[0].kind,
+            ActivityKind::Received {
+                from: Some(tr!("withdrawal from Platform").into())
+            },
+            "no document: unchanged"
+        );
+        assert_eq!(
+            history[1].kind,
+            ActivityKind::Received {
+                from: Some(tr!("withdrawal from Platform").into())
+            },
+            "a malformed kept document is ignored"
+        );
+        assert_eq!(history[2].kind, ActivityKind::PoolToCore { arrived: true });
+        assert_eq!(history[2].amount, -3);
+        assert_eq!(history[2].at, 1);
+        assert_eq!(history[2].address.as_deref(), Some("yUnlock"));
+        assert_eq!(
+            history[3].kind,
+            ActivityKind::Received {
+                from: Some(tr!("withdrawal from the pool").into())
+            }
+        );
+        assert_eq!(
+            history[4].kind,
+            ActivityKind::PoolSent,
+            "a row with no document is left as it was"
+        );
+        let mut core_row = vec![
+            line(12, ActivityKind::PoolSent, Chain::Core, None, Some("core")),
+            payout(13, "unlock", "yUnlock"),
+        ];
+        let core_spent: HashMap<u64, Vec<[u8; 32]>> = [(12, vec![nf])].into();
+        apply(&mut core_row, &docs, &[nf], &[], &core_spent);
+        assert_eq!(
+            core_row[0].kind,
+            ActivityKind::PoolSent,
+            "a Core row with the operation's id is not the Platform spend"
+        );
+        docs.insert(
+            "extra".into(),
+            StoredDoc {
+                id: "not base58!".into(),
+                owner: String::new(),
+                amount: 0,
+                created_ms: None,
+                script: String::new(),
+            },
+        );
+        let mut one = vec![payout(1, "unlock", "yA")];
+        apply(&mut one, &docs, &[nf], &[], &HashMap::new());
+        assert_eq!(
+            one[0].kind,
+            ActivityKind::Received {
+                from: Some(tr!("withdrawal from the pool").into())
+            },
+            "unlinked: the payout is named the pool's but no spend row is changed"
+        );
+    }
+
+    #[test]
+    fn missing_or_corrupt_kept_documents_read_as_empty() {
+        let dir =
+            std::env::temp_dir().join(format!("evolite-payouts-corrupt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let missing = dir.join("missing.json");
+        let mut p = Payouts {
+            candidates: vec![Candidate {
+                txid: "u".into(),
+                index: 1,
+                address: "yA".into(),
+            }],
+            ..Payouts::default()
+        };
+        assert!(p.docs(&missing).is_empty());
+        assert_eq!(
+            p.due(&missing, 0.0).len(),
+            1,
+            "a missing file reads them all"
+        );
+
+        let corrupt = dir.join("corrupt.json");
+        std::fs::write(&corrupt, b"{not json").unwrap();
+        let mut p = Payouts::default();
+        assert!(p.docs(&corrupt).is_empty());
+        assert_eq!(p.due(&corrupt, 0.0).len(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("evolite-payouts-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn unlocked() -> Unlocked {
+        Unlocked {
+            id: [0u8; 32],
+            meta: VaultMeta {
+                network: crate::network::name().into(),
+                wallet_id: "ab".repeat(32),
+                birth_height: 0,
+                word_count: 12,
+                created_at: 0,
+            },
+            keys: None,
+            seed: None,
+            passphrase: false,
+        }
+    }
+
+    fn lists_in(chain: &evolite_chain::chain::Chain) {
+        chain.set_status(|s| {
+            s.masternodes = Some(sync::Stage {
+                height: 1,
+                target: 1,
+                done: true,
+            });
+        });
+    }
+
+    async fn next_event(rx: &std::sync::mpsc::Receiver<evolite_api::Event>) -> evolite_api::Event {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            match rx.try_recv() {
+                Ok(event) => return event,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    assert!(
+                        tokio::time::Instant::now() < deadline,
+                        "no event from the background pass"
+                    );
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                Err(e) => panic!("the events channel ended: {e:?}"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_snapshot_keeps_the_kept_documents_and_its_candidates() {
+        let dir = temp_dir("seen");
+        let (out, _rx) = std::sync::mpsc::channel();
+        let core = Real::new(dir.clone(), "0000beef".into(), out, Arc::new(|| {}));
+        let nf = [9u8; 32];
+        let script = vec![0x76, 0xa9, 0x14, 5];
+        let doc = WithdrawalDoc {
+            id: pool_withdrawal_id(&nf, &script),
+            owner: withdrawals_contract::OWNER_ID,
+            amount: 2_000_000,
+            created_ms: Some(1_700_000_000_000),
+            script,
+        };
+        let kept: BTreeMap<String, StoredDoc> = [("unlock".to_owned(), StoredDoc::of(&doc))].into();
+        std::fs::create_dir_all(core.paths.pool_payouts.parent().unwrap()).unwrap();
+        evolite_local::json_file::save(&core.paths.pool_payouts, &kept).expect("saved");
+
+        let mut history = vec![payout(1, "unlock", "yA")];
+        let unlocks: HashMap<String, u64> = [("unlock".to_owned(), 4)].into();
+        let spent_by_operation: HashMap<u64, Vec<[u8; 32]>> = [(1, vec![nf])].into();
+        core.payouts_seen(&mut history, &unlocks, &[nf], &spent_by_operation, &[]);
+        assert_eq!(
+            core.payouts.lock().unwrap().candidates,
+            vec![Candidate {
+                txid: "unlock".into(),
+                index: 4,
+                address: "yA".into(),
+            }]
+        );
+        assert_eq!(
+            history[0].kind,
+            ActivityKind::Received {
+                from: Some(tr!("withdrawal from the pool").into())
+            }
+        );
+        drop(core);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_tick_skips_a_locked_wallet_and_unready_proofs() {
+        let dir = temp_dir("tick-skips");
+        let (out, rx) = std::sync::mpsc::channel();
+        let mut core = Real::new(dir.clone(), "0000beef".into(), out, Arc::new(|| {}));
+        lists_in(&core.chain);
+        core.payouts.lock().unwrap().candidates = vec![Candidate {
+            txid: "u".into(),
+            index: 1,
+            address: "yA".into(),
+        }];
+        core.payouts_tick();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(rx.try_recv().is_err(), "locked: no read");
+        assert!(!core.payouts.lock().unwrap().running);
+
+        core.unlocked = Some(unlocked());
+        core.chain.set_status(|s| s.masternodes = None);
+        core.payouts_tick();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(rx.try_recv().is_err(), "proofs not ready: no read");
+        assert!(!core.payouts.lock().unwrap().running);
+
+        lists_in(&core.chain);
+        core.payouts.lock().unwrap().running = true;
+        core.payouts_tick();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(rx.try_recv().is_err(), "one pass at a time");
+        assert!(core.payouts.lock().unwrap().running);
+
+        {
+            let mut payouts = core.payouts.lock().unwrap();
+            payouts.running = false;
+            payouts.candidates.clear();
+        }
+        core.payouts_tick();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(rx.try_recv().is_err(), "nothing due: no read");
+        assert!(!core.payouts.lock().unwrap().running);
+        drop(core);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_tick_reads_due_unlocks_and_stores_the_failed_try() {
+        let dir = temp_dir("tick-run");
+        let (out, rx) = std::sync::mpsc::channel();
+        let mut core = Real::new(dir.clone(), "0000beef".into(), out, Arc::new(|| {}));
+        core.unlocked = Some(unlocked());
+        lists_in(&core.chain);
+        std::fs::create_dir_all(core.paths.pool_payouts.parent().unwrap()).unwrap();
+        core.payouts.lock().unwrap().candidates = vec![Candidate {
+            txid: "unlock".into(),
+            index: 7,
+            address: "yA".into(),
+        }];
+        core.payouts_tick();
+        match next_event(&rx).await {
+            evolite_api::Event::Progress { what, fraction } => {
+                assert_eq!(what, "pool-payouts");
+                assert_eq!(fraction, 1.0);
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+        assert!(core.dirty.load(Ordering::Relaxed));
+        {
+            let payouts = core.payouts.lock().unwrap();
+            assert!(!payouts.running);
+            let retry = payouts.tries.get("unlock").expect("the failed try");
+            assert_eq!(retry.failures, 1);
+            assert!(!retry.asking);
+        }
+        let raw = std::fs::read(&core.paths.pool_payouts).expect("kept file saved");
+        let saved: BTreeMap<String, StoredDoc> = serde_json::from_slice(&raw).expect("json");
+        assert!(saved.is_empty(), "a failed read keeps no document");
+        drop(core);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
