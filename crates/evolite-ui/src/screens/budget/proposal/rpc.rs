@@ -74,9 +74,11 @@ impl From<&BudgetProposalSubmitState> for Settings {
             },
             Destination::Invalid | Destination::Local => Credentials::Cookie(Secret::empty()),
         };
+        let mut endpoint_secret = Secret::empty();
+        endpoint_secret.expose_mut(|s| *s = endpoint);
         Self {
             mode: saved.transport,
-            endpoint: Secret::new(endpoint),
+            endpoint: endpoint_secret,
             saved: Some(saved.clone()),
             credentials,
             ..Self::default()

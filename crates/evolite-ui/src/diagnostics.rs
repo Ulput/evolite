@@ -525,6 +525,10 @@ mod tests {
 
     #[cfg(feature = "dev-tools")]
     #[test]
+    #[allow(
+        clippy::cognitive_complexity,
+        reason = "tracing's macros expand into branches (over 30 on Linux and macOS); a test"
+    )]
     fn verbose_spv_trace_does_not_write_rpc_fields() {
         let logs = std::env::temp_dir().join(format!(
             "evolite-rpc-trace-{}-{}",
