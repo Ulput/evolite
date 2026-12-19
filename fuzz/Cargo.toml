@@ -14,7 +14,6 @@ resolver = "3"
 dashcore = { git = "https://github.com/dashpay/rust-dashcore", tag = "v0.46.1", default-features = false }
 evolite-gov = { path = "../crates/evolite-gov" }
 libfuzzer-sys = "0.4"
-sha2 = { version = "0.10", default-features = false }
 
 [[bin]]
 name = "decode_object"
