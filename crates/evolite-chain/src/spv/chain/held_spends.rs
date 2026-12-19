@@ -72,7 +72,7 @@ impl Chain {
 
     /// Our own send, marked so its time never runs out here (the architect's condition 3: the
     /// `own` set dash-spv kept is gone in 0.46).
-    pub(super) fn mark_own(&self, txid: Txid) {
+    pub(crate) fn mark_own(&self, txid: Txid) {
         let guard = self.held_since.lock().unwrap_or_else(|e| e.into_inner());
         let Some(path) = guard.as_ref() else {
             return;

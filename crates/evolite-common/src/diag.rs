@@ -494,6 +494,11 @@ pub enum Record {
         ms: u64,
         recovered: bool,
     },
+    /// Only aggregate counts from the public, validated view.
+    Budget {
+        proposals: u32,
+        votes: u64,
+    },
     /// R-7: the wallet's masternodes read again: how many, and how many are active.
     /// Never a proTxHash, an address, a collateral or an amount.
     Masternodes {
@@ -818,6 +823,9 @@ impl Record {
             }),
             Record::ContractsCached { rows, bytes } => json!({
                 "k": "contracts_cached", "rows": rows, "bytes": bytes,
+            }),
+            Record::Budget { proposals, votes } => json!({
+                "k": "budget", "proposals": proposals, "votes": votes,
             }),
             Record::Masternodes {
                 found,
@@ -1402,6 +1410,19 @@ mod tests {
         assert_eq!(names, ["k", "storageMs"], "{fields}");
         assert_eq!(fields["k"], "spv_start");
         assert_eq!(fields["storageMs"], 840);
+    }
+
+    #[test]
+    fn budget_diagnostics_are_aggregate_counts_only() {
+        let fields = Record::Budget {
+            proposals: 4,
+            votes: 87,
+        }
+        .fields();
+        assert_eq!(
+            fields,
+            serde_json::json!({"k": "budget", "proposals": 4, "votes": 87})
+        );
     }
 
     /// R-7, AC-T8: the masternodes' line is two counts — no proTxHash, address,

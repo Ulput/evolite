@@ -19,6 +19,10 @@ credit-demo = ["dep:futures-util", "dep:tokio-util", "dashcore/tokio", "drive-pr
 
 [dependencies]
 evolite-api = { path = "../evolite-api" }
+evolite-gov = { path = "../evolite-gov", features = ["bls"] }
+base64 = "0.22"
+ureq = "3"
+url = "2"
 evolite-coinjoin = { path = "../evolite-coinjoin" }
 # Signed messages in base64, our own word rather than platform-wallet's.
 dashcore = { workspace = true, features = ["base64"] }
@@ -54,7 +58,7 @@ getrandom = "0.3"
 zeroize = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-tokio = { version = "1", features = ["sync", "macros", "rt-multi-thread", "time", "net"] }
+tokio = { version = "1", features = ["sync", "macros", "rt-multi-thread", "time", "net", "io-util"] }
 sha2 = { version = "0.10", default-features = false }
 miniz_oxide = "0.8"
 # A model's SVG read as XML before it is written: already in the tree

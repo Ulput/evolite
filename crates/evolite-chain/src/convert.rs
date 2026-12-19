@@ -1498,12 +1498,25 @@ pub fn looks_like_collateral(duffs: u64) -> bool {
 /// own nodes (`known`, from the masternode list) and any coin that looks like one — and those of
 /// them the person chose on purpose, warned that the node stops (`allowed`). Asked at every
 /// build, never kept as a flag on the coin: a lock does not outlive a restart or a rescan.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Collateral {
     reserved: std::collections::BTreeSet<key_wallet::dashcore::OutPoint>,
+    proposal_reserved: std::collections::HashSet<key_wallet::dashcore::OutPoint>,
     reserve_unreadable: bool,
     known: std::collections::BTreeSet<key_wallet::dashcore::OutPoint>,
     allowed: std::collections::BTreeSet<key_wallet::dashcore::OutPoint>,
+}
+
+impl std::fmt::Debug for Collateral {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Collateral")
+            .field("shared", &self.reserved.len())
+            .field("proposal", &self.proposal_reserved.len())
+            .field("unreadable", &self.reserve_unreadable)
+            .field("known", &self.known.len())
+            .field("allowed", &self.allowed.len())
+            .finish()
+    }
 }
 
 impl Collateral {
@@ -1518,9 +1531,21 @@ impl Collateral {
         mut self,
         reserved: Option<std::collections::BTreeSet<key_wallet::dashcore::OutPoint>>,
     ) -> Self {
-        self.reserve_unreadable = reserved.is_none();
+        self.reserve_unreadable |= reserved.is_none();
         // default-ok: reserve_unreadable flags an unread reserve and stays fail-closed
         self.reserved = reserved.unwrap_or_default();
+        self
+    }
+
+    /// A signed proposal may still be relayed after a restart. Neither the explicit
+    /// collateral override nor a shared-registration return can free these inputs.
+    pub(crate) fn with_proposal_reserve(
+        mut self,
+        held: Option<std::collections::HashSet<key_wallet::dashcore::OutPoint>>,
+    ) -> Self {
+        self.reserve_unreadable |= held.is_none();
+        // default-ok: unreadable reservations block every input.
+        self.proposal_reserved = held.unwrap_or_default();
         self
     }
 
@@ -1536,7 +1561,9 @@ impl Collateral {
     }
 
     fn reserved(&self, outpoint: &key_wallet::dashcore::OutPoint) -> bool {
-        self.reserve_unreadable || self.reserved.contains(outpoint)
+        self.reserve_unreadable
+            || self.reserved.contains(outpoint)
+            || self.proposal_reserved.contains(outpoint)
     }
 
     /// The same, with `chosen` taken on purpose (`CoinChoice`'s `allowed`).

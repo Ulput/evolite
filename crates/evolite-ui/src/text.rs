@@ -1514,6 +1514,8 @@ pub fn error_text(e: &CoreError) -> String {
         }
         CoreError::Failed(why) => failure(why).into(),
         CoreError::Shared(error) => shared_error_text(error),
+        CoreError::Budget(error) => crate::screens::budget::budget_error(error),
+        CoreError::BudgetProposal(error) => crate::screens::budget::proposal_error(error),
         // Not «failed» — it may have gone through.
         CoreError::Unclear => tr!(
             "Could not find out whether the operation went through — look again before repeating it"

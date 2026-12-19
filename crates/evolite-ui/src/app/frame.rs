@@ -703,6 +703,9 @@ impl App {
             if self.drawn == Screen::Receive {
                 self.receive.leave();
             }
+            if self.drawn == Screen::Budget {
+                self.budget.leave_screen();
+            }
             self.drawn = self.screen;
         }
         // Each visit of a screen gets ids of its own: it opens at the top, not
@@ -713,6 +716,7 @@ impl App {
             let a = &mut self.a;
             match self.screen {
                 Screen::Overview => self.draw_overview(ui, cx),
+                Screen::Budget => screens::budget::budget(ui, a, cx, &mut self.budget),
                 Screen::Activity => screens::activity(ui, a, cx, &mut self.history),
                 Screen::Send => screens::send::send(ui, a, cx, &mut self.send),
                 Screen::Receive => {

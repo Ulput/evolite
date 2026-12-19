@@ -1,0 +1,20 @@
+[package]
+name = "evolite-gov"
+description = "Dash Core governance wire formats, validation and budget arithmetic."
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+bls = ["dashcore/bls"]
+
+[dependencies]
+dashcore = { workspace = true }
+hex = "0.4"
+serde = "1"
+serde_json = { version = "1", features = ["raw_value"] }
+zeroize = "1"
+
+[lints]
+workspace = true

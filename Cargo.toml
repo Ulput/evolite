@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/evolite-chain",
+    "crates/evolite-gov",
     "crates/evolite-art",
     "crates/evolite-coinjoin",
     "crates/evolite-demo",

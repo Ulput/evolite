@@ -247,18 +247,39 @@ impl Real {
             refuse(NotSent::Busy);
             return;
         };
-        let keys = match self
-            .open_vault_counted(&password)
-            .await
-            .and_then(|(_, secret)| seed_of(&secret))
-            .and_then(|seed| keys_from(seed_bytes(&seed)))
-        {
-            Ok(keys) => keys,
+        let signers = match self.voting_signers(&password, &nodes).await {
+            Ok(signers) => signers,
             Err(error) => {
                 refuse(NotSent::Password(error));
                 return;
             }
         };
+        tokio::spawn(async move {
+            let _guard = permit;
+            run_nodes(
+                nodes,
+                signers,
+                locked,
+                |node, key, attempted| {
+                    let b = &batch;
+                    async move { b.one(&node, &key, &attempted).await }
+                },
+                |node, outcome| batch.emit(node, outcome),
+            )
+            .await;
+        });
+    }
+
+    pub(in crate::real) async fn voting_signers(
+        &mut self,
+        password: &Password,
+        nodes: &[String],
+    ) -> Result<HashMap<String, (VotingKey, VotingKeySource)>, CoreError> {
+        let keys = self
+            .open_vault_counted(password)
+            .await
+            .and_then(|(_, secret)| seed_of(&secret))
+            .and_then(|seed| keys_from(seed_bytes(&seed)))?;
         let mut signers = HashMap::new();
         let network = crate::network::dash();
         for row in self
@@ -287,20 +308,7 @@ impl Real {
                 signers.insert(row.pro_tx.clone(), (key, row.can_vote));
             }
         }
-        tokio::spawn(async move {
-            let _guard = permit;
-            run_nodes(
-                nodes,
-                signers,
-                locked,
-                |node, key, attempted| {
-                    let b = &batch;
-                    async move { b.one(&node, &key, &attempted).await }
-                },
-                |node, outcome| batch.emit(node, outcome),
-            )
-            .await;
-        });
+        Ok(signers)
     }
 
     pub(in crate::real) fn recheck_pending_votes(&self) {

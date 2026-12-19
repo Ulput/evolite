@@ -95,6 +95,11 @@ pub fn declared_on(network: Network, op: &Spend, seen: &Seen, app_cost: Duffs) -
         enough,
     };
     match op {
+        Spend::CreateBudgetProposal { .. } => of(
+            "budget_proposal",
+            evolite_api::confirm::outgoing(op, fees).unwrap_or(Duffs::MAX),
+            false,
+        ),
         // The masternode's proved balance is separate from the active identity's credits.
         Spend::WithdrawRewards { .. } => of("withdraw_rewards", fees.credit_withdrawal, false),
         // At the rate the payment is signed at, not the normal one: a
@@ -436,6 +441,8 @@ pub fn reason(error: &CoreError) -> &'static str {
         | CoreError::CollateralChosen
         | CoreError::NameUnavailable(_)
         | CoreError::Shared(_)
+        | CoreError::Budget(_)
+        | CoreError::BudgetProposal(_)
         | CoreError::TokenPriceGrew => "refused",
     }
 }

@@ -54,6 +54,8 @@ mod identity_picker;
 mod identity_pool;
 mod imgur;
 // The helpers the test files share (`use super::*` brings them in with the rest).
+mod budget;
+mod budget_proposal;
 #[cfg(feature = "credit-test-transport")]
 mod credit_retry;
 mod kit;

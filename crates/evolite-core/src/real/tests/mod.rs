@@ -5,6 +5,7 @@ use crate::network::{hrp_of, platform_address_on};
 
 mod backup_tests;
 mod balance_tests;
+mod budget_tests;
 mod coinjoin_tests;
 mod dashpay_tests;
 mod default_guard;
@@ -45,7 +46,7 @@ fn has_notes(core: &Real) -> bool {
 const TEST_WALLET: &str = "0000beef";
 
 /// A core over a vault sealed with `password` in a fresh temp dir; nothing is started.
-fn core_with_vault(name: &str, password: &str) -> Real {
+pub(super) fn core_with_vault(name: &str, password: &str) -> Real {
     let dir = std::env::temp_dir().join(format!("evolite-test-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let paths = Paths::new(dir.clone(), TEST_WALLET);

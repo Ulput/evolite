@@ -16,6 +16,8 @@ mod contracts;
 #[cfg(feature = "credit-demo")]
 mod credit_demo;
 mod funding_keys;
+pub(crate) mod governance;
+mod governance_fee;
 mod held_spends;
 pub mod shared_reserve;
 pub use held_spends::unconfirmed_txids;
@@ -167,6 +169,13 @@ pub struct Chain {
     /// The coins held for shared registrations not yet sent, with when
     /// ([`shared_reserve`]); read from its file when the store opens.
     shared_reserve: Mutex<Option<Arc<shared_reserve::Reserve>>>,
+    /// Ordinary spends may overlap, but a proposal needs an exclusive input check
+    /// until its signed inputs enter the durable reservation set.
+    pub(crate) proposal_spend: tokio::sync::RwLock<()>,
+    proposal_change: std::sync::RwLock<Vec<String>>,
+    /// Signed proposal inputs must remain unavailable even before wallet relay.
+    proposal_reserve:
+        std::sync::RwLock<Option<std::collections::HashSet<key_wallet::dashcore::OutPoint>>>,
     /// A masternode list supplied by an offline test instead of the SPV client.
     #[cfg(test)]
     test_masternode_list:
@@ -274,6 +283,9 @@ impl Default for Chain {
             #[cfg(any(test, feature = "test-support"))]
             registration_prepared_for_test: Mutex::new(None),
             shared_reserve: Default::default(),
+            proposal_spend: Default::default(),
+            proposal_change: Default::default(),
+            proposal_reserve: std::sync::RwLock::new(Some(Default::default())),
             #[cfg(test)]
             test_masternode_list: Default::default(),
             contracts: Mutex::new(None),
@@ -903,6 +915,7 @@ impl Chain {
         keep_trusted: bool,
         build: impl std::future::Future<Output = T>,
     ) -> T {
+        let _spending = self.proposal_spend.read().await;
         let frozen = {
             let mut state = wallet.state_mut().await;
             let (confirmed, is_verified, is_unverified) =
@@ -1045,6 +1058,7 @@ impl Chain {
             .and_then(crate::store_refusal::refused);
         self.load_shared_reserve(&paths.held_since)
             .map_err(|_| "Shared registration reservations unavailable".to_string())?;
+        self.load_proposal_reserve(paths.core_node.parent());
         let persister = Arc::new(crate::store::Store::new(
             opened.map_err(|e| e.to_string())?,
             store.to_path_buf(),
@@ -1350,6 +1364,7 @@ impl Chain {
             self.mark_funding_keys_used(&wallet).await;
             // Held-since.json in step (platform-wallet replayed its unconfirmed sends), and what ran out expired.
             self.hold_stored_spends(&wallet).await;
+            self.hold_proposal_change(&wallet).await;
             return Ok((id, wallet));
         }
         let wallet = manager
@@ -1370,6 +1385,7 @@ impl Chain {
             .wallet_attached();
         // A wallet made now has nothing used yet; marked all the same, the one rule.
         self.mark_funding_keys_used(&wallet).await;
+        self.hold_proposal_change(&wallet).await;
         Ok((wallet.wallet_id(), wallet))
     }
 
@@ -1597,7 +1613,14 @@ impl Chain {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
-        crate::convert::Collateral::new(collateral).with_reserve(self.shared_reserved())
+        crate::convert::Collateral::new(collateral)
+            .with_reserve(self.shared_reserved())
+            .with_proposal_reserve(
+                self.proposal_reserve
+                    .read()
+                    .ok()
+                    .and_then(|held| held.clone()),
+            )
     }
 
     /// Where a withdrawal to the wallet's own Core balance goes — the next
@@ -1885,6 +1908,7 @@ impl Chain {
         chosen: Option<&evolite_api::CoinChoice>,
         (fee_rate, fee_shown): (Option<u64>, Option<u64>),
     ) -> Result<Paid, String> {
+        let _spending = self.proposal_spend.read().await;
         let signed = self
             .funded_many(wallet, keys, recipients, chosen, fee_rate)
             .await?;

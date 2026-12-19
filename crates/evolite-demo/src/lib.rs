@@ -163,6 +163,7 @@ const DEMO_CHECK: [(usize, [&str; 3], usize); 4] = [
 ];
 
 mod answers;
+mod budget_demo;
 mod demo;
 pub mod scenario;
 /// (Г): the 300 coins of the many-coins presets.
@@ -180,6 +181,7 @@ pub fn example_wallet(t: Timestamp) -> Wallet {
 }
 
 struct Mock {
+    budget: budget_demo::Session,
     platform_finish: Option<Instant>,
     scenario: scenario::Scenario,
     snapshot: Snapshot,
@@ -248,6 +250,52 @@ impl Mock {
     fn handle(&mut self, command: Command, out: &Sender<Event>) -> bool {
         let mut changed = false;
         let event = match command {
+            Command::BudgetRead { refresh, .. } => {
+                self.read_budget(refresh);
+                return true;
+            }
+            Command::BudgetRefresh { proposal, .. } => {
+                self.refresh_budget(proposal.as_deref());
+                return true;
+            }
+            Command::BudgetStop { .. } => {
+                self.clear_budget();
+                return true;
+            }
+            Command::BudgetVotePreview {
+                ask,
+                proposal,
+                outcome,
+                nodes,
+            } => self.preview_budget_vote(ask, &proposal, outcome, &nodes),
+            Command::BudgetVote {
+                ask,
+                plan,
+                password,
+            } => {
+                changed = true;
+                self.cast_budget_vote(ask, &plan, &password)
+            }
+            Command::BudgetProposalPreview { ask, draft } => {
+                changed = true;
+                self.preview_budget_proposal(ask, draft)
+            }
+            Command::BudgetProposalRetry { ask, hash } => {
+                changed = true;
+                self.retry_budget_proposal(ask, hash)
+            }
+            Command::BudgetProposalDiscardDraft { draft_id } => {
+                changed = true;
+                self.discard_budget_draft(&draft_id)
+            }
+            Command::BudgetProposalSetSubmitConfig { ask, config } => {
+                changed = true;
+                self.save_budget_config(ask, config)
+            }
+            Command::BudgetProposalCheckRpc { ask } => {
+                changed = true;
+                self.check_budget_rpc(ask)
+            }
             Command::NewPhrase { words } => {
                 let n = if words == 24 { 24 } else { 12 };
                 let phrase = Phrase::new(DEMO_PHRASE[..n].iter().map(|w| w.to_string()).collect());
@@ -1358,7 +1406,13 @@ impl Mock {
             } => {
                 self.spend_ask = ask;
                 // FR-7 (AC-T8): the real core's threshold, before the password.
-                let gate = if !op.enabled_on(self.snapshot.network) {
+                let gate = if let Spend::CreateBudgetProposal { draft, ticket } = &op
+                    && let Err(error) = self.check_budget_plan(draft, ticket)
+                {
+                    Err(error)
+                } else if !op.enabled_on(self.snapshot.network)
+                    && !matches!(op, Spend::CreateBudgetProposal { .. })
+                {
                     Err(CoreError::NotAvailable(
                         tr!("Reward withdrawals are unavailable on this network.").into(),
                     ))
@@ -1417,6 +1471,7 @@ impl Mock {
                                 ..
                             } | Event::Done {
                                 what: DoneWhat::Identity
+                                    | DoneWhat::BudgetProposal
                                     | DoneWhat::App
                                     | DoneWhat::Disconnect
                                     | DoneWhat::FundAddress
@@ -1509,6 +1564,7 @@ impl Mock {
                     Some(password) => {
                         let result = self.check_password(&id, &password);
                         if result.is_ok() {
+                            self.clear_budget();
                             for w in &mut self.snapshot.wallets {
                                 w.open = w.id == id;
                             }
@@ -1536,6 +1592,7 @@ impl Mock {
                 if self.snapshot.adding_wallet {
                     return changed;
                 }
+                self.clear_budget();
                 self.adding_from = self
                     .snapshot
                     .wallets
@@ -2085,6 +2142,7 @@ impl Mock {
 
     /// The open wallet locked, as the real core's lock: the advanced features go off with it
     fn lock_wallet(&mut self) {
+        self.clear_budget();
         self.snapshot.vault = VaultState::Locked;
         self.snapshot.advanced_features = false;
     }
@@ -2432,6 +2490,9 @@ impl Mock {
             return op.refused(CoreError::Unclear);
         }
         let why = match op {
+            Spend::CreateBudgetProposal { draft, ticket } => {
+                return self.create_budget_proposal(draft, &ticket);
+            }
             Spend::WithdrawRewards {
                 pro_tx,
                 amount,
@@ -3532,7 +3593,7 @@ impl Mock {
             self.platform_finish = None;
             self.snapshot.sync.platform.clear();
         }
-        let tokens = self.tick_tokens() || platform_finished;
+        let tokens = self.tick_tokens() | self.tick_budget() | platform_finished;
         // The proof for "Hide in the pool": about six seconds, then the honest "no wallet".
         if let Some(started) = self.shield_started {
             let fraction = (started.elapsed().as_secs_f32() / 6.0).min(1.0);
@@ -3590,6 +3651,7 @@ pub fn run(
     art: evolite_art::ArtOptions,
 ) {
     let mut mock = Mock {
+        budget: Default::default(),
         scenario,
         platform_finish: matches!(
             scenario.stall,
@@ -3654,6 +3716,8 @@ pub fn run(
 mod tests {
     use super::*;
     use std::sync::mpsc::channel;
+
+    mod budget_tests;
 
     #[test]
     fn reward_withdrawal_uses_node_balance_and_the_current_network() {
@@ -3793,11 +3857,13 @@ mod tests {
     fn mock() -> (Mock, Sender<Event>, Receiver<Event>) {
         let (tx, rx) = channel();
         let m = Mock {
+            budget: Default::default(),
             scenario: Default::default(),
             reward_history: Default::default(),
             platform_finish: None,
             snapshot: Snapshot {
                 network: evolite_common::network::current(),
+                core_budget: Default::default(),
                 sync: synced(),
                 core_v24: Default::default(),
                 vault: VaultState::Unlocked,

@@ -2690,6 +2690,7 @@ version = "1.0.0-demo.2"
 dependencies = [
  "aes-gcm",
  "async-trait",
+ "base64 0.22.1",
  "dapi-grpc",
  "dash-sdk",
  "dash-spv",
@@ -2699,6 +2700,7 @@ dependencies = [
  "evolite-api",
  "evolite-coinjoin",
  "evolite-common",
+ "evolite-gov",
  "evolite-local",
  "futures-util",
  "getrandom 0.3.4",
@@ -2719,6 +2721,8 @@ dependencies = [
  "simple-signer",
  "tokio",
  "tokio-util",
+ "ureq",
+ "url",
  "zeroize",
 ]
 
@@ -2777,8 +2781,20 @@ dependencies = [
  "evolite-api",
  "evolite-art",
  "evolite-common",
+ "evolite-gov",
  "evolite-render",
  "miniz_oxide 0.8.9",
+]
+
+[[package]]
+name = "evolite-gov"
+version = "1.0.0-demo.2"
+dependencies = [
+ "dashcore",
+ "hex",
+ "serde",
+ "serde_json",
+ "zeroize",
 ]
 
 [[package]]

@@ -4,6 +4,7 @@ pub mod mixing;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum State {
+    Budget(&'static str),
     CollateralCoins,
     SharedExit,
     Masternodes { statuses: bool },
@@ -71,6 +72,7 @@ impl Scenario {
         let now = self.frozen_now.unwrap_or(now);
         let mut snapshot = Snapshot {
             network: evolite_common::network::current(),
+            core_budget: Default::default(),
             sync: synced(),
             core_v24: Default::default(),
             vault: VaultState::Unlocked,
@@ -113,6 +115,7 @@ impl Scenario {
         }
         for &state in self.state {
             match state {
+                State::Budget(preset) => budget_state(snapshot, preset),
                 State::CollateralCoins => {
                     if let Some(wallet) = snapshot.wallet.as_mut() {
                         collateral_wallet(wallet, now);
@@ -1233,6 +1236,27 @@ fn collateral_wallet(w: &mut evolite_api::Wallet, now: i64) {
 
 const VOTING_NODES: usize = 37;
 const VOTING_EVONODES: usize = 9;
+
+fn budget_state(snapshot: &mut Snapshot, preset: &str) {
+    snapshot.network = evolite_api::Network::Testnet;
+    if let Some(wallet) = snapshot.wallet.as_mut() {
+        wallet.masternodes = demo_voting_nodes(false)
+            .into_iter()
+            .step_by(VOTING_EVONODES)
+            .take(2)
+            .rev()
+            .collect();
+        for node in &mut wallet.masternodes {
+            if node.kind == evolite_api::MasternodeKind::Evonode {
+                node.can_vote = evolite_api::VotingKeySource::Typed;
+            }
+        }
+        if preset == "budget-readonly" {
+            wallet.masternodes.clear();
+        }
+    }
+    super::budget_demo::install(snapshot, preset);
+}
 
 fn voting_state(snapshot: &mut Snapshot, fixture: VotingFixture) {
     if fixture == VotingFixture::Off {

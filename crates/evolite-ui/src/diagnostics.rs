@@ -60,13 +60,6 @@ pub fn spv_network_log(dir: &Path) {
 
 #[cfg(feature = "dev-tools")]
 fn spv_network_subscriber(dir: &Path) -> Option<impl tracing::Subscriber + Send + Sync> {
-    use tracing_subscriber::layer::SubscriberExt;
-    let _ = std::fs::create_dir_all(dir);
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(dir.join(SPV_NETWORK_LOG))
-        .ok()?;
     // `EVOLITE_SPV_LOG`'s filter when it is set (one QA run's trace), else the
     // peer lines.
     let only_network = custom_spv_filter().unwrap_or_else(|| {
@@ -76,6 +69,22 @@ fn spv_network_subscriber(dir: &Path) -> Option<impl tracing::Subscriber + Send 
             // its pipeline), which the peer lines alone did not show.
             .with_target("dash_spv::sync::block_headers", tracing::Level::WARN)
     });
+    spv_network_subscriber_with_targets(dir, only_network)
+}
+
+#[cfg(feature = "dev-tools")]
+fn spv_network_subscriber_with_targets(
+    dir: &Path,
+    only_network: tracing_subscriber::filter::Targets,
+) -> Option<impl tracing::Subscriber + Send + Sync> {
+    use tracing_subscriber::filter::{FilterExt, filter_fn};
+    use tracing_subscriber::layer::SubscriberExt;
+    let _ = std::fs::create_dir_all(dir);
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join(SPV_NETWORK_LOG))
+        .ok()?;
     let lines = tracing_subscriber::fmt::layer()
         .with_ansi(false)
         .with_writer(std::sync::Mutex::new(file));
@@ -86,8 +95,19 @@ fn spv_network_subscriber(dir: &Path) -> Option<impl tracing::Subscriber + Send 
     diag::count_stale_retries();
     Some(
         tracing_subscriber::registry()
-            .with(lines.with_filter(only_network))
+            .with(lines.with_filter(
+                only_network.and(filter_fn(|meta| safe_network_target(meta.target()))),
+            ))
             .with(StaleRetries.with_filter(stale)),
+    )
+}
+
+/// Never let a custom SPV trace capture HTTP client targets or authentication metadata.
+#[cfg(feature = "dev-tools")]
+fn safe_network_target(target: &str) -> bool {
+    !matches!(
+        target.split("::").next(),
+        Some("ureq" | "ureq_proto" | "ureq-proto")
     )
 }
 
@@ -254,6 +274,7 @@ pub fn screen_name(screen: crate::screens::Screen) -> &'static str {
         Tokens => "tokens",
         TokenPage => "token_page",
         Masternodes => "masternodes",
+        Budget => "budget",
         Workshop => "workshop",
         Settings => "settings",
         CreateIdentity => "create_identity",
@@ -493,6 +514,45 @@ pub fn channel_broken_shown(identity_id: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "dev-tools")]
+    #[test]
+    fn custom_network_logging_excludes_rpc_transport_metadata() {
+        assert!(super::safe_network_target("dash_spv::network"));
+        for target in ["ureq", "ureq::run", "ureq_proto::client", "ureq-proto"] {
+            assert!(!super::safe_network_target(target));
+        }
+    }
+
+    #[cfg(feature = "dev-tools")]
+    #[test]
+    fn verbose_spv_trace_does_not_write_rpc_fields() {
+        let logs = std::env::temp_dir().join(format!(
+            "evolite-rpc-trace-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&logs).unwrap();
+        let targets =
+            tracing_subscriber::filter::Targets::new().with_default(tracing::Level::TRACE);
+        let subscriber = super::spv_network_subscriber_with_targets(&logs, targets).unwrap();
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::info!(target: "dash_spv::network", "safe-control");
+            tracing::warn!(target: "ureq", header = "private-marker");
+            tracing::info!(target: "ureq::run", "private-marker");
+            tracing::debug!(target: "ureq_proto::client", "private-marker");
+            tracing::trace!(target: "ureq-proto", "private-marker");
+        });
+        let file = logs.join(SPV_NETWORK_LOG);
+        let report = std::fs::read_to_string(&file).unwrap();
+        std::fs::remove_file(file).unwrap();
+        std::fs::remove_dir(logs).unwrap();
+        assert!(report.contains("safe-control"));
+        assert!(!report.contains("private-marker"));
+    }
+
     use super::*;
 
     /// R-6: the refusal on Send is written once per contact in a run.

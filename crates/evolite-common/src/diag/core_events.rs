@@ -35,6 +35,16 @@ pub fn command_name(command: &Command) -> &'static str {
         Command::ReadAppBudgets { .. } => "read_app_budgets",
         Command::ForgetApp { .. } => "forget_app",
         Command::Vote { .. } => "vote",
+        Command::BudgetRead { .. } => "budget_read",
+        Command::BudgetRefresh { .. } => "budget_refresh",
+        Command::BudgetVotePreview { .. } => "budget_vote_preview",
+        Command::BudgetVote { .. } => "budget_vote",
+        Command::BudgetStop { .. } => "budget_stop",
+        Command::BudgetProposalPreview { .. } => "budget_proposal_preview",
+        Command::BudgetProposalRetry { .. } => "budget_proposal_retry",
+        Command::BudgetProposalDiscardDraft { .. } => "budget_proposal_discard",
+        Command::BudgetProposalSetSubmitConfig { .. } => "budget_proposal_config",
+        Command::BudgetProposalCheckRpc { .. } => "budget_proposal_check_rpc",
         Command::ReadVotingContests { .. } => "read_voting_contests",
         Command::ReadMasternodeUpdate { .. } => "read_masternode_update",
         Command::ReadNodeVotes { .. } => "read_node_votes",
@@ -143,6 +153,7 @@ fn spend(op: &Spend) -> &'static str {
         Spend::Send { .. } => "send",
         Spend::SendMany { .. } => "send_many",
         Spend::WithdrawRewards { .. } => "withdraw_rewards",
+        Spend::CreateBudgetProposal { .. } => "budget_proposal",
         Spend::SendMixed { .. } => "send_mixed",
         Spend::TopUpIdentity { .. } => "top_up_identity",
         Spend::ResumeTopUp => "resume_top_up",
@@ -197,6 +208,8 @@ pub fn error_kind(error: &CoreError) -> &'static str {
         CoreError::CollateralResolving => "collateral_resolving",
         CoreError::Failed(_) => "failed",
         CoreError::Shared(error) => shared_error_kind(error),
+        CoreError::Budget(_) => "budget_error",
+        CoreError::BudgetProposal(_) => "budget_proposal_error",
         CoreError::Unclear | CoreError::UnclearWhich => "unclear",
         CoreError::PaymentOnItsWay => "payment_on_its_way",
         CoreError::BadLink => "bad_link",
@@ -399,6 +412,18 @@ pub fn answer(event: &Event) -> Option<Record> {
             });
         }
         Event::NewPhrase(_) => ("new_phrase", "ok"),
+        Event::BudgetVotePreviewed { result, .. } => ("budget_vote_preview", outcome(result)),
+        Event::BudgetVoteResult { result, .. } => ("budget_vote", outcome(result)),
+        Event::BudgetProposalPreviewed { result, .. } => {
+            ("budget_proposal_preview", outcome(result))
+        }
+        Event::BudgetProposalRetried { result, .. } => ("budget_proposal_retry", outcome(result)),
+        Event::BudgetProposalConfigSaved { result, .. } => {
+            ("budget_proposal_config", outcome(result))
+        }
+        Event::BudgetProposalRpcChecked { result, .. } => {
+            ("budget_proposal_check_rpc", outcome(result))
+        }
         Event::PhraseAccepted(r) => ("phrase_accepted", outcome(r)),
         Event::NameResolved { result, .. } => ("name_resolved", outcome(result)),
         Event::ContractChecked { result, .. } => ("contract_checked", outcome(result)),
@@ -579,6 +604,7 @@ fn stage_name(stage: SyncStage) -> &'static str {
 /// The last snapshot's sync stage, peers, error and vault: a record only when one changes.
 #[derive(Default)]
 pub struct Watch {
+    budget: Option<(u32, u64)>,
     stage: Option<(SyncStage, u32)>,
     error: Option<String>,
     vault: Option<VaultState>,
@@ -588,6 +614,24 @@ impl Watch {
     pub fn snapshot(&mut self, snapshot: &evolite_api::Snapshot) -> Vec<Record> {
         let mut out = Vec::new();
         let s = &snapshot.sync;
+        let budget = &snapshot.core_budget;
+        if matches!(
+            budget.status,
+            evolite_api::CoreBudgetStatus::Ready | evolite_api::CoreBudgetStatus::Incomplete
+        ) {
+            let proposals = u32::try_from(budget.proposals.len()).unwrap_or(u32::MAX);
+            let votes = budget
+                .proposals
+                .iter()
+                .map(|p| u64::from(p.tally.voters_regular) + u64::from(p.tally.voters_evo))
+                .sum();
+            if self.budget != Some((proposals, votes)) {
+                self.budget = Some((proposals, votes));
+                out.push(Record::Budget { proposals, votes });
+            }
+        } else if budget.status == evolite_api::CoreBudgetStatus::Disabled {
+            self.budget = None;
+        }
         if self.stage != Some((s.stage, s.core_peers)) {
             self.stage = Some((s.stage, s.core_peers));
             out.push(Record::Sync {
@@ -624,6 +668,30 @@ mod tests {
     use super::*;
     use evolite_api::DoneWhat;
     use evolite_api::{NoteText, Password, Source};
+
+    #[test]
+    fn budget_diagnostics_do_not_serialize_inputs_or_identifiers() {
+        let request = Command::BudgetVotePreview {
+            ask: 31415,
+            proposal: "sensitive-proposal".into(),
+            outcome: evolite_api::BudgetOutcome::No,
+            nodes: vec!["sensitive-node".into()],
+        };
+        assert_eq!(command_name(&request), "budget_vote_preview");
+        let result = Event::BudgetProposalRetried {
+            ask: 31415,
+            hash: "sensitive-hash".into(),
+            result: Err(CoreError::BudgetProposal(
+                evolite_api::BudgetProposalError::SameNameInProgress {
+                    hash: "sensitive-conflict".into(),
+                },
+            )),
+        };
+        for line in [command(&request), answer(&result).unwrap()] {
+            let json = line.fields().to_string();
+            assert!(!json.contains("sensitive") && !json.contains("31415"));
+        }
+    }
 
     #[test]
     fn reward_diagnostics_include_only_the_operation_and_outcome() {

@@ -84,6 +84,7 @@ impl Real {
             index,
             notes: Arc::default(),
             voting: Arc::default(),
+            budget: Default::default(),
             vote_lock: watch::channel(()).0,
             vote_batch: Arc::default(),
             backup_key: Default::default(),
@@ -491,6 +492,7 @@ impl Real {
     /// The app closes: every chain of this core stops — its own and a parked one — after any
     /// start under way.
     pub(super) async fn shut_down(&mut self) {
+        self.budget.stop().await;
         if let Some(task) = self.starting.take() {
             let _ = task.await;
         }

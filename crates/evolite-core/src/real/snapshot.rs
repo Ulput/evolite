@@ -422,6 +422,7 @@ impl Real {
             .filter(|n| n.banned_until.is_none())
             .count() as u32;
         Snapshot {
+            core_budget: self.budget.view(),
             network: crate::network::current(),
             core_v24: if self.core_v24 {
                 evolite_api::ForkState::Active

@@ -250,12 +250,14 @@ fn every_catalog_covers_every_key() {
 /// more. What is kept in English on purpose is named here.
 #[test]
 fn no_catalog_keeps_an_english_sentence() {
+    const FEATURE_OFF: &str = "FeatureOff · Feature::BudgetProposal = false";
     const KEPT: &[(&str, &str)] = &[
         ("de", "Name in DPNS"),
         ("*", "dd.mm.yyyy"),
         ("*", "asset lock"),
         ("*", "dashpay://connect?…"),
         ("*", "Platform (DAPI)"),
+        ("*", FEATURE_OFF),
     ];
     let words = |s: &str| {
         s.split(|c: char| !c.is_ascii_alphabetic())
@@ -263,6 +265,7 @@ fn no_catalog_keeps_an_english_sentence() {
             .count()
     };
     let mut left = Vec::new();
+    let mut checked = 0;
     for lang in Lang::ALL {
         let Some(json) = lang.catalog_json() else {
             continue;
@@ -270,6 +273,13 @@ fn no_catalog_keeps_an_english_sentence() {
         let map: serde_json::Map<String, serde_json::Value> =
             serde_json::from_str(json).expect("a catalog");
         let code = lang.code();
+        // The technical disclosure must remain a literal, even in RTL catalogs.
+        assert_eq!(
+            map.get(FEATURE_OFF).and_then(serde_json::Value::as_str),
+            Some(FEATURE_OFF),
+            "changed or missing feature diagnostic in {code}"
+        );
+        checked += 1;
         let cyrillic = matches!(code, "ru" | "uk");
         for (key, value) in &map {
             let serde_json::Value::String(value) = value else {
@@ -290,6 +300,7 @@ fn no_catalog_keeps_an_english_sentence() {
             }
         }
     }
+    assert_eq!(checked, 14, "check every non-English catalog");
     assert!(left.is_empty(), "{}", left.join("\n"));
 }
 

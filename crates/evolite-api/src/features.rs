@@ -6,6 +6,9 @@ use crate::Network;
 /// A part of evolite that a network may not have yet.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Feature {
+    GovernanceRead,
+    GovernanceVote,
+    BudgetProposal,
     /// Keys and single-recipient payout updates.
     MasternodeUpdate,
     /// Registration starts with a read-only collateral choice.
@@ -26,7 +29,10 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Feature; 8] = [
+    pub const ALL: [Feature; 11] = [
+        Feature::GovernanceRead,
+        Feature::GovernanceVote,
+        Feature::BudgetProposal,
         Feature::MasternodeUpdate,
         Feature::MasternodeRegistration,
         Feature::Tokens,
@@ -46,6 +52,16 @@ pub fn on(feature: Feature, network: Network) -> bool {
     match network {
         Network::Testnet => true,
         Network::Mainnet => match feature {
+            Feature::GovernanceRead => {
+                GOVERNANCE_READ_TESTNET_REPORT.is_some_and(|report| !report.trim().is_empty())
+            }
+            Feature::GovernanceVote => {
+                on(Feature::GovernanceRead, network)
+                    && GOVERNANCE_VOTE_TESTNET_REPORT
+                        .is_some_and(|report| !report.trim().is_empty())
+            }
+            // Creation needs a separate mainnet decision even after voting is enabled.
+            Feature::BudgetProposal => false,
             Feature::MasternodeRegistration => false,
             Feature::MasternodeUpdate => {
                 UPDATE_TESTNET_REPORT.is_some_and(|url| !url.trim().is_empty())
@@ -63,10 +79,29 @@ pub fn on(feature: Feature, network: Network) -> bool {
 const MASTERNODE_WITHDRAWAL_TESTNET_REPORT: Option<&str> = None;
 // Requires a live testnet report and acceptance of this stage.
 const UPDATE_TESTNET_REPORT: Option<&str> = None;
+const GOVERNANCE_READ_TESTNET_REPORT: Option<&str> = None;
+const GOVERNANCE_VOTE_TESTNET_REPORT: Option<&str> = None;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mainnet_budget_stages_require_independent_evidence_and_creation_stays_closed() {
+        let read = GOVERNANCE_READ_TESTNET_REPORT.is_some_and(|s| !s.trim().is_empty());
+        let vote = GOVERNANCE_VOTE_TESTNET_REPORT.is_some_and(|s| !s.trim().is_empty());
+        assert_eq!(on(Feature::GovernanceRead, Network::Mainnet), read);
+        assert_eq!(on(Feature::GovernanceVote, Network::Mainnet), read && vote);
+        assert!(!on(Feature::BudgetProposal, Network::Mainnet));
+        for feature in [
+            Feature::GovernanceRead,
+            Feature::GovernanceVote,
+            Feature::BudgetProposal,
+        ] {
+            assert!(Feature::ALL.contains(&feature));
+            assert!(on(feature, Network::Testnet));
+        }
+    }
 
     #[test]
     fn updates_require_live_testnet_evidence_before_mainnet() {

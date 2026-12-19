@@ -150,7 +150,10 @@ impl PriceWatch {
 
     /// A spend past the password gate. Nothing is noted without a snapshot: no form was seen.
     pub(super) fn begin(&self, op: &Spend, started: Timestamp) {
-        if matches!(op, Spend::WithdrawRewards { .. }) {
+        if matches!(
+            op,
+            Spend::WithdrawRewards { .. } | Spend::CreateBudgetProposal { .. }
+        ) {
             return;
         }
         let mut watch = self.lock();

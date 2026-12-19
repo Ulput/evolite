@@ -494,6 +494,24 @@ mod tests {
 
     #[cfg(feature = "dev-tools")]
     #[test]
+    fn budget_presets_never_install_a_demo_plan_in_a_real_wallet() {
+        for name in [
+            "budget-vote",
+            "budget-proposal-review",
+            "budget-proposal-rpc-readonly",
+        ] {
+            let demo = launch(&format!("--demo --screen {name}"));
+            assert_eq!(demo.screen, Screen::Budget);
+            assert!(demo.dev.scenario().is_some());
+            let real = launch(&format!("--data-dir test-copy --demo --open {name}"));
+            assert!(matches!(real.core, CoreChoice::Real(_)));
+            assert_eq!(real.screen, Screen::Budget);
+            assert!(real.dev.scenario().is_none());
+        }
+    }
+
+    #[cfg(feature = "dev-tools")]
+    #[test]
     fn opening_a_real_wallet_never_selects_demo_data() {
         let demo = launch("--screen coins-many");
         assert!(demo.dev.scenario().is_some());

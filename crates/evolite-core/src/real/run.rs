@@ -112,6 +112,7 @@ pub fn run(
             if !said {
                 said = true;
                 let _ = out.send(snapshot_event(Snapshot {
+                    core_budget: CoreBudget::default(),
                     network: crate::network::current(),
                     sync: sync_info(&SyncStatus::default(), false),
                     core_v24: Default::default(),
@@ -298,6 +299,7 @@ pub fn run(
             core.own_contracts_tick();
             // Where the payouts to the wallet came from, read once each.
             core.payouts_tick();
+            core.budget_tick().await;
             if core.dirty.swap(false, Ordering::Relaxed) {
                 let snapshot = turn::timed("snapshot", core.snapshot()).await;
                 core.prices.saw(snapshot.wallet.as_ref());

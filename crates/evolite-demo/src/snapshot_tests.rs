@@ -12,6 +12,7 @@ use evolite_api::{
 fn snapshot() -> Snapshot {
     Snapshot {
         network: evolite_common::network::current(),
+        core_budget: Default::default(),
         sync: synced(),
         core_v24: Default::default(),
         vault: VaultState::Unlocked,

@@ -1089,6 +1089,26 @@ mod tests {
         ];
         // (file under crates/, how many, why it is not an amount typed by the person)
         const NOT_AMOUNTS: &[(&str, usize, &str)] = &[
+            (
+                "evolite-api/src/budget/proposal.rs",
+                1,
+                "proposal_outgoing decodes the machine-generated ticket fee. The core compares the entire ticket and plan before signing. Missing IDs, invalid fees and overflow use the maximum confirmation amount.",
+            ),
+            (
+                "evolite-ui/src/screens/budget/details.rs",
+                1,
+                "the optional TCP port in a proposal link",
+            ),
+            (
+                "evolite-ui/src/screens/budget/proposal/rpc.rs",
+                3,
+                "the RPC port, a bracketed IPv6 literal and the host IP address",
+            ),
+            (
+                "evolite-ui/src/screens/budget/proposal/editor.rs",
+                1,
+                "the integer number of payments (the DASH amount goes through parse_dash_field)",
+            ),
             ("evolite-ui-kit/src/format.rs", 2, "the one rule itself"),
             (
                 "evolite-ui/src/screens/workshop/model_page.rs",
@@ -1177,6 +1197,17 @@ mod tests {
             }
         }
         let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        // Bind the single machine read to this field and this function. Reuse
+        // the scanned token so this assertion does not count as another read.
+        let source = include_str!("../../evolite-api/src/budget/proposal.rs");
+        let outgoing = source
+            .split_once("fn proposal_outgoing(ticket: &str)")
+            .expect("proposal confirmation threshold")
+            .1
+            .split_once("\n}")
+            .expect("end of the function")
+            .0;
+        assert!(outgoing.contains(&format!("fee{}Duffs>()", READS[0])));
         let mut all = Vec::new();
         files(&crates.join("evolite-ui/src"), &mut all);
         files(&crates.join("evolite-ui-kit/src"), &mut all);

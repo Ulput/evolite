@@ -16,6 +16,9 @@ pub const LARGE_SPEND_DEFAULT: Duffs = 100_000_000;
 /// Exhaustive, no `_`: a new kind of spend does not build until it is placed here.
 pub fn outgoing(op: &Spend, fees: &Fees) -> Option<Duffs> {
     match op {
+        Spend::CreateBudgetProposal { ticket, .. } => {
+            Some(crate::budget::proposal_outgoing(ticket))
+        }
         Spend::WithdrawRewards { amount, .. } => {
             Some(amount.saturating_add(fees.credit_withdrawal))
         }
@@ -204,6 +207,13 @@ mod tests {
             fee_shown: None,
         };
         let cases: Vec<(Spend, Option<Duffs>)> = vec![
+            (
+                Spend::CreateBudgetProposal {
+                    draft: crate::ProposalDraft::default(),
+                    ticket: crate::proposal_ticket("review", 452).into(),
+                },
+                Some(100_000_452),
+            ),
             (
                 Spend::WithdrawRewards {
                     review: None,
@@ -420,6 +430,20 @@ mod tests {
         ];
         for (op, expected) in cases {
             assert_eq!(outgoing(&op, &f), expected, "{op:?}");
+        }
+    }
+
+    #[test]
+    fn proposal_threshold_includes_the_reviewed_fee_and_fails_closed() {
+        let spend = |ticket: &str| Spend::CreateBudgetProposal {
+            draft: crate::ProposalDraft::default(),
+            ticket: ticket.into(),
+        };
+        let op = spend(&crate::proposal_ticket("one-time", 1));
+        assert!(asks_tick(&op, &fees(), Some(100_000_000)));
+        assert!(!asks_tick(&op, &fees(), Some(100_000_001)));
+        for invalid in ["", "no-fee", "25:", "-1:id", "9223372036854775807:id"] {
+            assert_eq!(outgoing(&spend(invalid), &fees()), Some(Duffs::MAX));
         }
     }
 

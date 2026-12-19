@@ -18,6 +18,8 @@ pub mod address;
 pub mod address_fund;
 pub mod address_plan;
 pub mod backup;
+pub mod budget;
+pub use budget::*;
 pub mod coin_plan;
 pub mod confirm;
 pub mod contracts;
@@ -2549,6 +2551,7 @@ pub struct SavedAddress {
 #[derive(Clone, PartialEq, Debug)]
 pub struct Snapshot {
     pub network: Network,
+    pub core_budget: CoreBudget,
     pub sync: SyncInfo,
     /// Dash Core v24 on the network, by checked data ([`ForkState`]).
     pub core_v24: ForkState,
@@ -3179,6 +3182,48 @@ impl fmt::Debug for ContenderLink {
 
 #[derive(Debug)]
 pub enum Command {
+    BudgetRead {
+        ask: u64,
+        refresh: bool,
+    },
+    BudgetRefresh {
+        ask: u64,
+        proposal: Option<BudgetId>,
+        retry_failed_proofs: bool,
+    },
+    BudgetVotePreview {
+        ask: u64,
+        proposal: BudgetId,
+        outcome: BudgetOutcome,
+        nodes: Vec<BudgetId>,
+    },
+    BudgetVote {
+        ask: u64,
+        plan: BudgetId,
+        password: Password,
+    },
+    /// Internal lifecycle signal. The public cache survives session shutdown.
+    BudgetStop {
+        ask: u64,
+    },
+    BudgetProposalPreview {
+        ask: u64,
+        draft: ProposalDraft,
+    },
+    BudgetProposalRetry {
+        ask: u64,
+        hash: BudgetId,
+    },
+    BudgetProposalDiscardDraft {
+        draft_id: BudgetId,
+    },
+    BudgetProposalSetSubmitConfig {
+        ask: u64,
+        config: ProposalSubmitConfig,
+    },
+    BudgetProposalCheckRpc {
+        ask: u64,
+    },
     /// Review the exact unilateral dissolution terms against the verified testnet chain.
     ReviewSharedExit {
         ask: u64,
@@ -3809,6 +3854,11 @@ pub enum Command {
 /// no spend can go past the password gate (R-27).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Spend {
+    /// Authorize exactly one reviewed, irreversible proposal fee.
+    CreateBudgetProposal {
+        draft: ProposalDraft,
+        ticket: BudgetId,
+    },
     /// Withdraw EvoNode rewards with the payout key to an explicit Core destination.
     WithdrawRewards {
         review: Option<RewardReview>,
@@ -4071,6 +4121,10 @@ impl Spend {
     /// Network gates are checked before password attempts or any wallet operations.
     pub fn enabled_on(&self, network: Network) -> bool {
         match self {
+            Self::CreateBudgetProposal { .. } => {
+                features::on(features::Feature::GovernanceRead, network)
+                    && features::on(features::Feature::BudgetProposal, network)
+            }
             Self::WithdrawRewards { .. } => {
                 features::on(features::Feature::MasternodeWithdraw, network)
             }
@@ -4083,6 +4137,7 @@ impl Spend {
     pub fn asks_password_always(&self) -> bool {
         match self {
             Spend::ApproveApp { grant: Some(_), .. }
+            | Spend::CreateBudgetProposal { .. }
             | Spend::WithdrawRewards { .. }
             | Spend::UpdateKeys { .. }
             // A readonly contract: it cannot be undone or changed, and costs ≥ 0.19 DASH.
@@ -4124,6 +4179,7 @@ impl Spend {
             | Spend::CreateModel { .. }
             | Spend::ApproveApp { grant: Some(_), .. } => true,
             Spend::ApproveApp { grant: None, .. }
+            | Spend::CreateBudgetProposal { .. }
             | Spend::WithdrawRewards { .. }
             | Spend::Send { .. }
             | Spend::SendMany { .. }
@@ -4148,6 +4204,7 @@ impl Spend {
     /// The `what` of the operation's `Done` (or `"send"` for [`Event::Sent`]).
     pub fn what(&self) -> DoneWhat {
         match self {
+            Spend::CreateBudgetProposal { .. } => DoneWhat::BudgetProposal,
             Spend::WithdrawRewards { .. } => DoneWhat::WithdrawRewards,
             Spend::Send { .. } | Spend::SendMany { .. } | Spend::SendMixed { .. } => DoneWhat::Send,
             Spend::TopUpIdentity { .. } | Spend::TopUpFromMixed { .. } | Spend::ResumeTopUp => {
@@ -4208,6 +4265,8 @@ impl Spend {
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum CoreError {
+    Budget(BudgetError),
+    BudgetProposal(BudgetProposalError),
     /// The core cannot do this yet (the prototype has no wallet behind it).
     NotAvailable(String),
     WrongPassword,
@@ -4308,6 +4367,9 @@ pub enum Settled {
 /// kind of answer has to be given a place (R-10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DoneWhat {
+    BudgetProposal,
+    BudgetProposalDraft,
+    BudgetProposalConfig,
     WithdrawRewards,
     AddressBook,
     App,
@@ -4407,6 +4469,9 @@ impl DoneWhat {
             Self::Resync => "resync",
             Self::Send => "send",
             Self::WithdrawRewards => "withdraw_rewards",
+            Self::BudgetProposal => "budget-proposal",
+            Self::BudgetProposalDraft => "budget-proposal-draft",
+            Self::BudgetProposalConfig => "budget-proposal-config",
             Self::SendToken => "send-token",
             Self::TaxCategory => "tax-category",
             Self::LocalFile => "local-file",
@@ -4433,6 +4498,31 @@ impl fmt::Display for DoneWhat {
 
 #[derive(Debug)]
 pub enum Event {
+    BudgetVotePreviewed {
+        ask: u64,
+        result: Result<BudgetVotePlan, CoreError>,
+    },
+    BudgetVoteResult {
+        ask: u64,
+        result: Result<Vec<BudgetVoteCast>, CoreError>,
+    },
+    BudgetProposalPreviewed {
+        ask: u64,
+        result: Result<BudgetProposalPreview, CoreError>,
+    },
+    BudgetProposalRetried {
+        ask: u64,
+        hash: BudgetId,
+        result: Result<BudgetProposalState, CoreError>,
+    },
+    BudgetProposalConfigSaved {
+        ask: u64,
+        result: Result<BudgetProposalSubmitState, CoreError>,
+    },
+    BudgetProposalRpcChecked {
+        ask: u64,
+        result: Result<BudgetProposalSubmitState, CoreError>,
+    },
     SharedExitReviewed(u64, Result<SharedExitReview, CoreError>),
     SharedExitPrepared(u64, Result<SharedExitFile, CoreError>),
     SharedProposalOpened(u64, Result<SharedProposalReview, CoreError>),

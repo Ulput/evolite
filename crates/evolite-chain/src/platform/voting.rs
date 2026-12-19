@@ -29,16 +29,20 @@ pub struct VotingKey {
 
 impl std::fmt::Debug for VotingKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // Never the secret (R-1): only what the network sees.
-        write!(f, "VotingKey({})", hex_of(&self.hash))
+        f.debug_struct("VotingKey").finish_non_exhaustive()
     }
 }
 
-fn hex_of(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 impl VotingKey {
+    /// Sign a Core funding vote without exporting the wallet's voting secret.
+    pub(crate) fn sign_budget_vote(
+        &self,
+        network: dashcore::Network,
+        vote: evolite_gov::GovernanceVote,
+    ) -> Result<evolite_gov::GovernanceVote, evolite_gov::Error> {
+        evolite_gov::sign_funding_for_key(network, vote, &self.secret, &self.hash)
+    }
+
     /// The key of `secret`, by its compressed public key (`compressed`: false only for an old
     /// uncompressed WIF).
     fn of(secret: [u8; 32], compressed: bool) -> Option<Self> {
@@ -416,6 +420,17 @@ pub async fn signed_vote(
 mod tests {
     use super::*;
     use dpp::serialization::Signable;
+
+    #[test]
+    fn voting_key_diagnostics_hide_the_signer_and_the_secret() {
+        let key = VotingKey {
+            secret: Zeroizing::new([0xab; 32]),
+            hash: [0xcd; 20],
+        };
+        // Do not include the formatted value in assertion failure output.
+        let rendered = format!("{key:?}");
+        assert!(rendered == "VotingKey { .. }");
+    }
 
     const PHRASE: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 

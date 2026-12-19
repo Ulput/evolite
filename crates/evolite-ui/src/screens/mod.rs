@@ -3,6 +3,7 @@
 
 pub mod app_requests;
 pub mod apps;
+pub(crate) mod budget;
 pub mod collection;
 pub mod connect2;
 pub mod contacts;
@@ -78,6 +79,7 @@ pub enum Screen {
     /// The wallet's masternodes, view only; in the menu after «Tokens» only while the
     /// wallet has some.
     Masternodes,
+    Budget,
     Settings,
     /// 07: opened from Identity; the sidebar keeps Identity lit.
     CreateIdentity,
@@ -94,7 +96,7 @@ pub enum Screen {
     Probe,
 }
 
-pub const NAV: [(Screen, &str, &str); 10] = [
+pub const NAV: [(Screen, &str, &str); 11] = [
     (Screen::Overview, "home", tr!("Overview")),
     (Screen::Send, "send", tr!("Send")),
     (Screen::Receive, "receive", tr!("Receive")),
@@ -105,8 +107,8 @@ pub const NAV: [(Screen, &str, &str); 10] = [
     (Screen::Shielded, "shielded", tr!("Private pool")),
     (Screen::Apps, "apps", tr!("Apps")),
     (Screen::Collection, "nft", tr!("Collection")),
-    // Last, after «Collection» (designer-47: new items go to the end).
     (Screen::Tokens, "token", tr!("Tokens")),
+    (Screen::Budget, "vote", tr!("DAO")),
 ];
 
 /// What a menu item needs of the network matrix; `None`: every network has it.

@@ -13,6 +13,7 @@ mod apps;
 pub mod change_reserve;
 pub mod coins;
 pub mod convert;
+pub mod governance;
 pub mod kept_locks;
 pub mod key_signer;
 pub mod message;

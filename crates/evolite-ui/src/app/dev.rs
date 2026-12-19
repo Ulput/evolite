@@ -314,6 +314,11 @@ impl App {
         self.preset_identity_keys(dev);
         self.preset_masternodes(dev);
         self.preset_voting(dev);
+        if let Some(name) = dev.preset.as_deref()
+            && (name == "budget" || name.starts_with("budget-"))
+        {
+            self.budget.preset(name);
+        }
         self.preset_collection(dev);
         let report = dev.opens(Open::Report) || dev.opens(Open::ReportLetter);
         self.preset_settings_section(dev, report);

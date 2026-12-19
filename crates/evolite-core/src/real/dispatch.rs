@@ -34,6 +34,17 @@ impl Real {
     )]
     async fn spend(&mut self, op: Spend) -> (Option<Event>, bool) {
         let event = match op {
+            Spend::CreateBudgetProposal { draft, ticket } => {
+                let result = self.create_budget_proposal(draft, ticket).await;
+                if result.is_ok() {
+                    return (None, true);
+                }
+                Event::Done {
+                    what: DoneWhat::BudgetProposal,
+                    result,
+                    ask: self.spend_ask,
+                }
+            }
             Spend::WithdrawRewards {
                 pro_tx,
                 amount,
@@ -482,12 +493,21 @@ impl Real {
         large_confirmed: bool,
     ) -> (Option<Event>, bool) {
         if !op.enabled_on(crate::network::current()) {
+            if matches!(op, Spend::CreateBudgetProposal { .. }) {
+                let error = CoreError::BudgetProposal(BudgetProposalError::DisabledOnMainnet);
+                return (Some(op.refused(error)), false);
+            }
             return (
                 Some(op.refused(CoreError::NotAvailable(
                     tr!("Reward withdrawals are unavailable on this network.").into(),
                 ))),
                 false,
             );
+        }
+        if let Spend::CreateBudgetProposal { draft, ticket } = &op
+            && let Err(error) = self.check_budget_proposal(draft, ticket).await
+        {
+            return (Some(op.refused(error)), true);
         }
         // On mainnet, more than the threshold without the tick is
         // refused first — no password looked at, nothing counted, nothing locked.
@@ -787,6 +807,18 @@ impl Real {
             Err(command) => command,
         };
         let event = match command {
+            command @ (Command::BudgetRead { .. }
+            | Command::BudgetRefresh { .. }
+            | Command::BudgetStop { .. }
+            | Command::BudgetVotePreview { .. }
+            | Command::BudgetVote { .. }
+            | Command::BudgetProposalPreview { .. }
+            | Command::BudgetProposalRetry { .. }
+            | Command::BudgetProposalDiscardDraft { .. }
+            | Command::BudgetProposalSetSubmitConfig { .. }
+            | Command::BudgetProposalCheckRpc { .. }) => {
+                return (self.budget_command(command).await, true);
+            }
             Command::NewPhrase { words } => return self.new_phrase(words),
             Command::UsePhrase { phrase, dashpay } => {
                 return self.use_phrase(phrase, dashpay).await;
@@ -921,6 +953,7 @@ impl Real {
                 Event::VotingKeyChanged(self.add_voting_key(&wif).await)
             }
             Command::RemoveVotingKey { address } => {
+                self.revoke_budget_voter(&address).await;
                 Event::VotingKeyChanged(self.remove_voting_key(&address))
             }
             Command::ReadContenderLink { ask, owner, label } => {

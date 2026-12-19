@@ -17,6 +17,7 @@
 //! Calls into platform-wallet are in [`chain`] and its neighbours (`identity`, `dashpay`, `pool`,
 //! …). Tests are in `tests/`, by area.
 
+mod budget;
 mod busy;
 #[cfg(feature = "demo")]
 pub(crate) mod credit_demo;
@@ -489,6 +490,7 @@ struct Parked {
 type MasternodesKey = (Option<u32>, usize);
 
 struct Real {
+    budget: budget::Session,
     paths: Paths,
     /// This core's wallet: its folder in `wallets/<network>/`.
     wallet: String,

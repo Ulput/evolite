@@ -92,10 +92,11 @@ pub(crate) fn run(
                     };
                     run::answer(&out, &*wake, Some(event));
                 }
-                // Commands with no answer of their own: the settings, the previews and the
-                // reads that only refresh a snapshot. A command a screen waits on must be
-                // handled above or answered with a refusal, or its dialog waits for ever.
-                Ok(_) => {}
+                Ok(other) => {
+                    if let Some(event) = refuse_budget(other) {
+                        run::answer(&out, &*wake, Some(event));
+                    }
+                }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     core.chain.let_store_go().await;
                     return Some(lock);
@@ -108,6 +109,52 @@ pub(crate) fn run(
     });
     drop(runtime);
     drop(lock);
+}
+
+// The training peer cannot verify Core governance. Keep the disabled snapshot
+// and answer pending dialogs without opening a journal or contacting a peer.
+fn refuse_budget(command: Command) -> Option<Event> {
+    let disabled = CoreError::Budget(BudgetError::Disabled);
+    let off = CoreError::BudgetProposal(BudgetProposalError::FeatureOff);
+    match command {
+        Command::BudgetRead { .. } | Command::BudgetRefresh { .. } | Command::BudgetStop { .. } => {
+            None
+        }
+        Command::BudgetVotePreview { ask, .. } => Some(Event::BudgetVotePreviewed {
+            ask,
+            result: Err(disabled),
+        }),
+        Command::BudgetVote { ask, .. } => Some(Event::BudgetVoteResult {
+            ask,
+            result: Err(disabled),
+        }),
+        Command::BudgetProposalPreview { ask, .. } => Some(Event::BudgetProposalPreviewed {
+            ask,
+            result: Err(off),
+        }),
+        Command::BudgetProposalRetry { ask, hash } => Some(Event::BudgetProposalRetried {
+            ask,
+            hash,
+            result: Err(off),
+        }),
+        Command::BudgetProposalDiscardDraft { .. } => Some(Event::Done {
+            ask: None,
+            what: DoneWhat::BudgetProposalDraft,
+            result: Err(off),
+        }),
+        Command::BudgetProposalSetSubmitConfig { ask, .. } => {
+            Some(Event::BudgetProposalConfigSaved {
+                ask,
+                result: Err(off),
+            })
+        }
+        Command::BudgetProposalCheckRpc { ask } => Some(Event::BudgetProposalRpcChecked {
+            ask,
+            result: Err(off),
+        }),
+        // Other filtered commands have no separate reply.
+        _ => None,
+    }
 }
 
 // The training wallet handles local commands normally. Platform reads and credit
@@ -207,4 +254,116 @@ async fn open(
     core.chain = Arc::new(chain);
     core.dirty.store(true, Ordering::Relaxed);
     Ok((core, lock))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn filtered(command: Command) -> Option<Event> {
+        assert!(!offline_command(&command));
+        refuse_budget(command)
+    }
+
+    #[test]
+    fn training_never_opens_a_governance_session_or_accepts_a_ballot() {
+        for request in [
+            Command::BudgetRead {
+                ask: 1,
+                refresh: true,
+            },
+            Command::BudgetRefresh {
+                ask: 2,
+                proposal: None,
+                retry_failed_proofs: true,
+            },
+            Command::BudgetStop { ask: 3 },
+        ] {
+            assert!(filtered(request).is_none());
+        }
+        assert!(matches!(
+            filtered(Command::BudgetVotePreview {
+                ask: 4,
+                proposal: "object".into(),
+                outcome: BudgetOutcome::Yes,
+                nodes: vec![],
+            }),
+            Some(Event::BudgetVotePreviewed {
+                ask: 4,
+                result: Err(CoreError::Budget(BudgetError::Disabled))
+            })
+        ));
+        assert!(matches!(
+            filtered(Command::BudgetVote {
+                ask: 5,
+                plan: "plan".into(),
+                password: Password::new(String::new()),
+            }),
+            Some(Event::BudgetVoteResult {
+                ask: 5,
+                result: Err(CoreError::Budget(BudgetError::Disabled))
+            })
+        ));
+    }
+
+    #[test]
+    fn training_refuses_proposal_dialogs_with_the_original_request_numbers() {
+        use BudgetProposalError::FeatureOff;
+        assert!(matches!(
+            filtered(Command::BudgetProposalPreview {
+                ask: 6,
+                draft: ProposalDraft::default()
+            }),
+            Some(Event::BudgetProposalPreviewed {
+                ask: 6,
+                result: Err(CoreError::BudgetProposal(FeatureOff))
+            })
+        ));
+        assert!(matches!(
+            filtered(Command::BudgetProposalRetry { ask: 7, hash: "object".into() }),
+            Some(Event::BudgetProposalRetried {
+                ask: 7, hash, result: Err(CoreError::BudgetProposal(FeatureOff)),
+            }) if hash.as_str() == "object"
+        ));
+        assert!(matches!(
+            filtered(Command::BudgetProposalDiscardDraft {
+                draft_id: "draft".into()
+            }),
+            Some(Event::Done {
+                ask: None,
+                what: DoneWhat::BudgetProposalDraft,
+                result: Err(CoreError::BudgetProposal(FeatureOff))
+            })
+        ));
+        let config = ProposalSubmitConfig {
+            transport: ProposalSubmitTransport::Rpc,
+            rpc_host: None,
+            auth: None,
+            remote_consent: None,
+        };
+        assert!(matches!(
+            filtered(Command::BudgetProposalSetSubmitConfig { ask: 8, config }),
+            Some(Event::BudgetProposalConfigSaved {
+                ask: 8,
+                result: Err(CoreError::BudgetProposal(FeatureOff))
+            })
+        ));
+        assert!(matches!(
+            filtered(Command::BudgetProposalCheckRpc { ask: 9 }),
+            Some(Event::BudgetProposalRpcChecked {
+                ask: 9,
+                result: Err(CoreError::BudgetProposal(FeatureOff))
+            })
+        ));
+        // The spend dispatcher supplies its own correlated rejection.
+        assert!(!offline_command(&Command::Spend {
+            ask: 10,
+            large_confirmed: true,
+            password: None,
+            op: Spend::CreateBudgetProposal {
+                draft: ProposalDraft::default(),
+                ticket: "plan".into()
+            },
+        }));
+    }
 }

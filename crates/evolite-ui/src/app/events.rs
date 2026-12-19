@@ -127,6 +127,7 @@ impl App {
 
     #[allow(clippy::too_many_lines, reason = "one pass over core events")]
     fn hand_over(&mut self, ctx: &egui::Context, event: &Event) {
+        self.budget.on_event(event);
         if self.shared_event(event) {
             return;
         }
@@ -159,7 +160,14 @@ impl App {
                 self.voting
                     .on_node_votes_read(*ask, node.as_deref(), votes, *read, *total);
             }
-            Event::VotingKeyChanged(_) | Event::ContenderLinkRead { .. } => {}
+            Event::VotingKeyChanged(_)
+            | Event::ContenderLinkRead { .. }
+            | Event::BudgetVotePreviewed { .. }
+            | Event::BudgetVoteResult { .. }
+            | Event::BudgetProposalPreviewed { .. }
+            | Event::BudgetProposalRetried { .. }
+            | Event::BudgetProposalConfigSaved { .. }
+            | Event::BudgetProposalRpcChecked { .. } => {}
             Event::Snapshot(snapshot) => self.on_snapshot(ctx, snapshot),
             Event::Done { what, result, ask } => self.on_done(ctx, *what, result, *ask),
             Event::Progress { what, fraction } => self.on_progress(what, *fraction),
@@ -473,6 +481,9 @@ impl App {
             | DoneWhat::Rescan
             | DoneWhat::Send
             | DoneWhat::WithdrawRewards
+            | DoneWhat::BudgetProposal
+            | DoneWhat::BudgetProposalDraft
+            | DoneWhat::BudgetProposalConfig
             // The new snapshot shows what was read (its card is round 4's).
             | DoneWhat::AppBudgets
             | DoneWhat::ForgetApp => {}
