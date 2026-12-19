@@ -1072,6 +1072,114 @@ mod tests {
         set_display(Display::default());
     }
 
+    const READS: [&str; 6] = [
+        ".parse::<",
+        ".parse()",
+        "from_str_radix(",
+        "split_once('.')",
+        "split_once(',')",
+        "f64::from_str",
+    ];
+    // (file under crates/, how many, why it is not an amount typed by the person)
+    const NOT_AMOUNTS: &[(&str, usize, &str)] = &[
+        (
+            "evolite-api/src/budget/proposal.rs",
+            1,
+            "proposal_outgoing decodes the machine-generated ticket fee. The core compares the entire ticket and plan before signing. Missing IDs, invalid fees and overflow use the maximum confirmation amount.",
+        ),
+        (
+            "evolite-ui/src/screens/budget/details.rs",
+            1,
+            "the optional TCP port in a proposal link",
+        ),
+        (
+            "evolite-ui/src/screens/budget/proposal/rpc.rs",
+            3,
+            "the RPC port, a bracketed IPv6 literal and the host IP address",
+        ),
+        (
+            "evolite-ui/src/screens/budget/proposal/editor.rs",
+            1,
+            "the integer number of payments (the DASH amount goes through parse_dash_field)",
+        ),
+        ("evolite-ui-kit/src/format.rs", 2, "the one rule itself"),
+        (
+            "evolite-ui/src/screens/workshop/model_page.rs",
+            3,
+            "how many copies a series takes (W8, its button's number) and a sale puts up (W9), digits only, not an amount",
+        ),
+        (
+            "evolite-ui/src/screens/workshop/new_model.rs",
+            3,
+            "a model's supply and «Issue now» (counts of copies, digits only) and a file name's                  extension (W5), not amounts",
+        ),
+        (
+            "evolite-ui/src/diagnostics.rs",
+            1,
+            "EVOLITE_SPV_LOG's tracing filter (dev-tools trace), not a number",
+        ),
+        (
+            "evolite-api/src/tokens.rs",
+            1,
+            "a token's units from «1250.5», fed only by format::typed_parts",
+        ),
+        ("evolite-ui/src/app/dev.rs", 1, "a dev-tools flag"),
+        (
+            "evolite-ui/src/cli.rs",
+            3,
+            "--window WxH, and --zoom's factor (dev-tools, 0.5 to 4: how large the app is drawn), not amounts",
+        ),
+        (
+            "evolite-ui-kit/src/clipboard.rs",
+            1,
+            "the hex SHA-256 of the clipboard-secret mark",
+        ),
+        (
+            "evolite-ui-kit/src/components/para.rs",
+            1,
+            "an e-mail's domain, to set it in mono",
+        ),
+        (
+            "evolite-ui-kit/src/i18n/catalog.rs",
+            2,
+            "a plural form's index",
+        ),
+        ("evolite-ui/src/network_choice.rs", 1, "a node's port"),
+        ("evolite-ui/src/payment_uri.rs", 1, "a link's %XX escapes"),
+        (
+            "evolite-ui/src/screens/send/fee.rs",
+            1,
+            "a «Custom» fee rate: whole duffs per kB, digits and spaces only — a comma or a dot refused, not an amount",
+        ),
+        (
+            "evolite-ui/src/screens/tokens/state.rs",
+            1,
+            "writes an amount, does not read one",
+        ),
+        (
+            "evolite-ui/src/screens/masternodes/exit.rs",
+            1,
+            "a test decoding the fixture signed transaction's hex bytes, not an amount",
+        ),
+        (
+            "evolite-ui/src/screens/masternodes/registration.rs",
+            2,
+            "the registration service's IPv4 address and port fields, not amounts",
+        ),
+        ("evolite-setup/src/plan.rs", 1, "the installed version"),
+        ("evolite-setup/src/system.rs", 1, "a process id"),
+        (
+            "evolite-ui/src/app/ui_tests/bugs.rs",
+            1,
+            "a test reading a count",
+        ),
+        (
+            "evolite-ui/src/app/ui_tests/identity_pool.rs",
+            1,
+            "a test counting decimals",
+        ),
+    ];
+
     /// The customer: no field that takes money, tokens or anything of value may read
     /// typed text by a rule of its own. Every place in `evolite-ui` and `evolite-api` that turns
     /// text into a number is listed here with why it is not an amount; a new one fails this test
@@ -1079,113 +1187,6 @@ mod tests {
     #[test]
     fn no_amount_is_read_outside_format() {
         use std::path::{Path, PathBuf};
-        const READS: [&str; 6] = [
-            ".parse::<",
-            ".parse()",
-            "from_str_radix(",
-            "split_once('.')",
-            "split_once(',')",
-            "f64::from_str",
-        ];
-        // (file under crates/, how many, why it is not an amount typed by the person)
-        const NOT_AMOUNTS: &[(&str, usize, &str)] = &[
-            (
-                "evolite-api/src/budget/proposal.rs",
-                1,
-                "proposal_outgoing decodes the machine-generated ticket fee. The core compares the entire ticket and plan before signing. Missing IDs, invalid fees and overflow use the maximum confirmation amount.",
-            ),
-            (
-                "evolite-ui/src/screens/budget/details.rs",
-                1,
-                "the optional TCP port in a proposal link",
-            ),
-            (
-                "evolite-ui/src/screens/budget/proposal/rpc.rs",
-                3,
-                "the RPC port, a bracketed IPv6 literal and the host IP address",
-            ),
-            (
-                "evolite-ui/src/screens/budget/proposal/editor.rs",
-                1,
-                "the integer number of payments (the DASH amount goes through parse_dash_field)",
-            ),
-            ("evolite-ui-kit/src/format.rs", 2, "the one rule itself"),
-            (
-                "evolite-ui/src/screens/workshop/model_page.rs",
-                3,
-                "how many copies a series takes (W8, its button's number) and a sale puts up (W9), digits only, not an amount",
-            ),
-            (
-                "evolite-ui/src/screens/workshop/new_model.rs",
-                3,
-                "a model's supply and «Issue now» (counts of copies, digits only) and a file name's                  extension (W5), not amounts",
-            ),
-            (
-                "evolite-ui/src/diagnostics.rs",
-                1,
-                "EVOLITE_SPV_LOG's tracing filter (dev-tools trace), not a number",
-            ),
-            (
-                "evolite-api/src/tokens.rs",
-                1,
-                "a token's units from «1250.5», fed only by format::typed_parts",
-            ),
-            ("evolite-ui/src/app/dev.rs", 1, "a dev-tools flag"),
-            (
-                "evolite-ui/src/cli.rs",
-                3,
-                "--window WxH, and --zoom's factor (dev-tools, 0.5 to 4: how large the app is drawn), not amounts",
-            ),
-            (
-                "evolite-ui-kit/src/clipboard.rs",
-                1,
-                "the hex SHA-256 of the clipboard-secret mark",
-            ),
-            (
-                "evolite-ui-kit/src/components/para.rs",
-                1,
-                "an e-mail's domain, to set it in mono",
-            ),
-            (
-                "evolite-ui-kit/src/i18n/catalog.rs",
-                2,
-                "a plural form's index",
-            ),
-            ("evolite-ui/src/network_choice.rs", 1, "a node's port"),
-            ("evolite-ui/src/payment_uri.rs", 1, "a link's %XX escapes"),
-            (
-                "evolite-ui/src/screens/send/fee.rs",
-                1,
-                "a «Custom» fee rate: whole duffs per kB, digits and spaces only — a comma or a dot refused, not an amount",
-            ),
-            (
-                "evolite-ui/src/screens/tokens/state.rs",
-                1,
-                "writes an amount, does not read one",
-            ),
-            (
-                "evolite-ui/src/screens/masternodes/exit.rs",
-                1,
-                "a test decoding the fixture signed transaction's hex bytes, not an amount",
-            ),
-            (
-                "evolite-ui/src/screens/masternodes/registration.rs",
-                2,
-                "the registration service's IPv4 address and port fields, not amounts",
-            ),
-            ("evolite-setup/src/plan.rs", 1, "the installed version"),
-            ("evolite-setup/src/system.rs", 1, "a process id"),
-            (
-                "evolite-ui/src/app/ui_tests/bugs.rs",
-                1,
-                "a test reading a count",
-            ),
-            (
-                "evolite-ui/src/app/ui_tests/identity_pool.rs",
-                1,
-                "a test counting decimals",
-            ),
-        ];
         fn files(dir: &Path, out: &mut Vec<PathBuf>) {
             for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
                 let path = entry.path();

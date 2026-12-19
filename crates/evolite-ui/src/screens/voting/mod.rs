@@ -83,6 +83,7 @@ impl VoteDialog {
     }
 }
 
+#[derive(Default)]
 pub struct Voting {
     pub(super) open: bool,
     pub(super) contests: Option<Vec<Contest>>,
@@ -106,35 +107,6 @@ pub struct Voting {
     preset_applied: bool,
     #[cfg(feature = "dev-tools")]
     pending_dialog_preset: Option<&'static str>,
-}
-
-impl Default for Voting {
-    fn default() -> Self {
-        Self {
-            open: false,
-            contests: None,
-            contests_partial: false,
-            contests_error: false,
-            contests_ask: None,
-            votes: BTreeMap::new(),
-            votes_ask: None,
-            votes_read: 0,
-            votes_total: 0,
-            votes_done: false,
-            filter: Filter::default(),
-            search: String::new(),
-            updated: None,
-            dialog: None,
-            background: None,
-            pending_refresh: false,
-            #[cfg(feature = "dev-tools")]
-            preset: None,
-            #[cfg(feature = "dev-tools")]
-            preset_applied: false,
-            #[cfg(feature = "dev-tools")]
-            pending_dialog_preset: None,
-        }
-    }
 }
 
 impl ScreenState for Voting {
@@ -755,7 +727,7 @@ mod tests {
 
     #[test]
     fn contests_sort_by_deadline_with_undated_last_and_names_as_tie_break() {
-        let mut list = vec![
+        let mut list = [
             contest("a11ce", "alice", Some(11)),
             contest("sat0sh1", "satoshi", Some(13)),
             contest("b0b", "bob", Some(1)),

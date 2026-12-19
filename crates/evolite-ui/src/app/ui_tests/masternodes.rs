@@ -166,13 +166,13 @@ fn four_nodes_have_compact_status_rows_with_accessible_details() {
     assert_eq!(count(&kit, "Working"), 0);
 }
 
-/// In 800 × 600 the eleventh item is past the edge — the fade, Tab reaches it; in
-/// 1024 × 768 all fit, no fade.
+/// In 800 × 600 the eleventh item is past the edge — the fade, Tab reaches the last item
+/// (DAO); in 1024 × 768 all fit, no fade.
 #[test]
 fn in_800_by_600_the_menu_fades_and_tab_reaches_the_item() {
     let (_turn, mut kit) = at("masternodes", "en", egui::vec2(800.0, 600.0));
     assert_eq!(menu_more_below(&kit.ctx), Some(true), "the fade");
-    tab_to(&mut kit, "Masternodes");
+    tab_to(&mut kit, "DAO");
     kit.run_steps(30);
     assert_eq!(menu_more_below(&kit.ctx), Some(false), "brought into view");
     kit.set_size(egui::vec2(1024.0, 768.0));

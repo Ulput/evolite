@@ -163,7 +163,11 @@ pub fn sidebar(
         .collect();
     // «Masternodes» after «Tokens», only for a wallet with masternodes.
     if super::masternodes::shown(snap) {
-        items.push(super::masternodes::ITEM);
+        let after = items
+            .iter()
+            .position(|(screen, _, _)| *screen == Screen::Tokens)
+            .map_or(items.len(), |i| i + 1);
+        items.insert(after, super::masternodes::ITEM);
     }
     #[cfg(test)]
     items.extend(more_items(ui.ctx()));

@@ -740,11 +740,13 @@ impl App {
                     ui,
                     a,
                     cx,
-                    &mut self.shared_exit,
-                    &mut self.masternode_rewards,
-                    &mut self.masternode_updates,
-                    &mut self.masternode_registration,
-                    &mut self.voting,
+                    &mut screens::masternodes::States {
+                        flow: &mut self.shared_exit,
+                        rewards: &mut self.masternode_rewards,
+                        updates: &mut self.masternode_updates,
+                        registration: &mut self.masternode_registration,
+                        voting: &mut self.voting,
+                    },
                 ),
                 Screen::Workshop => screens::workshop::workshop(
                     ui,

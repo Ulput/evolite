@@ -36,56 +36,78 @@ pub fn shown(snap: &evolite_api::Snapshot) -> bool {
 /// What is unknown in a row: «—», never 0 or empty.
 const UNKNOWN: &str = "—";
 
-/// The header and the list remain visible under each node-specific dialog.
-pub(crate) fn masternodes(
+pub(crate) struct States<'a> {
+    pub(crate) flow: &'a mut exit::Flow,
+    pub(crate) rewards: &'a mut rewards::Rewards,
+    pub(crate) updates: &'a mut updates::Updates,
+    pub(crate) registration: &'a mut registration::Registration,
+    pub(crate) voting: &'a mut super::voting::Voting,
+}
+
+fn prepare(
     ui: &mut Ui,
     a: &mut Assets,
     cx: &mut Ctx,
-    flow: &mut exit::Flow,
-    rewards: &mut rewards::Rewards,
-    updates: &mut updates::Updates,
-    registration: &mut registration::Registration,
-    voting: &mut super::voting::Voting,
-) {
-    if voting.show(ui, a, cx) {
-        return;
+    states: &mut States<'_>,
+) -> Option<updates::Actions> {
+    if states.voting.show(ui, a, cx) {
+        return None;
     }
-    if flow.show(ui, a, cx) {
-        return;
+    if states.flow.show(ui, a, cx) {
+        return None;
     }
-    let mut request = None;
-    let testnet = cx.network() == evolite_api::Network::Testnet;
     let wallet = cx.wallet();
     let enabled = evolite_api::features::on(
         evolite_api::features::Feature::MasternodeUpdate,
         cx.snap.network,
     );
     if !enabled || wallet.masternodes.is_empty() {
-        updates.leave();
+        states.updates.leave();
     }
-    let mut actions = updates::Actions::new(enabled);
+    let actions = updates::Actions::new(enabled);
     let creation = can_register(cx.snap);
     if wallet.masternodes.is_empty() && wallet.pending_registrations.is_empty() && !creation {
-        registration.leave();
-        rewards.leave();
+        states.registration.leave();
+        states.rewards.leave();
         cx.go(super::Screen::Overview);
-        return;
+        return None;
     }
-    let p = a.p;
-    let now = cx.now;
     if evolite_api::features::on(
         evolite_api::features::Feature::MasternodeWithdraw,
         cx.snap.network,
     ) {
         for node in &wallet.masternodes {
             if node.kind == MasternodeKind::Evonode {
-                if let Some(command) = rewards.read(node, std::time::Instant::now()) {
+                if let Some(command) = states.rewards.read(node, std::time::Instant::now()) {
                     cx.send(command);
                 }
                 ui.ctx().request_repaint_after(rewards::READ_INTERVAL);
             }
         }
     }
+    Some(actions)
+}
+
+/// The header and the list remain visible under each node-specific dialog.
+pub(crate) fn masternodes(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, states: &mut States<'_>) {
+    let Some(mut actions) = prepare(ui, a, cx, states) else {
+        return;
+    };
+    let creation = can_register(cx.snap);
+    let enabled = evolite_api::features::on(
+        evolite_api::features::Feature::MasternodeUpdate,
+        cx.snap.network,
+    );
+    let testnet = cx.network() == evolite_api::Network::Testnet;
+    let flow = &mut *states.flow;
+    let rewards = &mut *states.rewards;
+    let updates = &mut *states.updates;
+    let registration = &mut *states.registration;
+    let voting = &mut *states.voting;
+    let mut request = None;
+    let wallet = cx.wallet();
+    let p = a.p;
+    let now = cx.now;
     let count = wallet.masternodes.len().to_string();
     let show_voting = !wallet.masternodes.is_empty();
     page_header(ui, a, tr!("Masternodes"), Some(&count), |ui, a| {

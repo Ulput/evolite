@@ -205,6 +205,280 @@ fn option_click(
     dialog.password_error = None;
 }
 
+fn no_nodes_notice(
+    ui: &mut Ui,
+    a: &mut Assets,
+    eligible_count: usize,
+    avail: Option<&Availability>,
+) {
+    let p = a.p;
+    attention_notice(ui, a, strings::no_node_can_vote());
+    let line = strings::all_nodes_unavailable(eligible_count);
+    ui.add(para(&line, 13.0, Weight::SemiBold, p.text));
+    if let Some(av) = avail {
+        for (why, count) in &av.reasons {
+            let line = strings::reason_line(strings::no_node_reason(*why), *count);
+            ui.add(para(&line, 12.0, Weight::Regular, p.muted));
+        }
+    }
+    ui.add_space(4.0);
+}
+
+fn draw_options(
+    ui: &mut Ui,
+    a: &mut Assets,
+    dialog: &mut VoteDialog,
+    wallet: &Wallet,
+    votes: &BTreeMap<String, VotesByNode>,
+    contest: &evolite_api::voting::Contest,
+    avail: Option<&Availability>,
+) {
+    let p = a.p;
+    let no_nodes = dialog.choice.is_some()
+        && avail.is_some_and(|av| av.ready.is_empty() && av.last.is_empty());
+    let varied: BTreeSet<&str> = contest
+        .contenders
+        .iter()
+        .map(|c| c.label.as_str())
+        .collect();
+    let varied = varied.len() > 1;
+    let caption = if varied {
+        strings::give_to_contender_spelling()
+    } else {
+        strings::give_to_contender_id()
+    };
+    ui.horizontal(|ui| {
+        ui.label(txt(caption, 12.0, Weight::Medium, p.muted));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.label(txt(strings::votes_header(), 12.0, Weight::Medium, p.muted));
+        });
+    });
+    for contender in &contest.contenders {
+        let choice = Choice::For(contender.identity.clone());
+        let on = dialog.choice.as_ref() == Some(&choice);
+        let label = if varied {
+            crate::i18n::own(&format!("{} {}", contender.label, contender.identity))
+        } else {
+            crate::i18n::own(&contender.identity)
+        };
+        let resp = option_row(ui, a, &label, contender.votes, on && !no_nodes, !no_nodes);
+        if resp.clicked() && !no_nodes {
+            option_click(dialog, wallet, votes, choice);
+        }
+    }
+    let lock = option_row(
+        ui,
+        a,
+        strings::block_name(),
+        contest.locked,
+        dialog.choice == Some(Choice::Lock) && !no_nodes,
+        !no_nodes,
+    );
+    if lock.clicked() && !no_nodes {
+        option_click(dialog, wallet, votes, Choice::Lock);
+    }
+    let abstain = option_row(
+        ui,
+        a,
+        strings::abstain(),
+        contest.abstained,
+        dialog.choice == Some(Choice::Abstain) && !no_nodes,
+        !no_nodes,
+    );
+    if abstain.clicked() && !no_nodes {
+        option_click(dialog, wallet, votes, Choice::Abstain);
+    }
+}
+
+fn draw_ready_state(
+    ui: &mut Ui,
+    a: &mut Assets,
+    dialog: &mut VoteDialog,
+    avail: Option<&Availability>,
+) -> bool {
+    let p = a.p;
+    let Some(av) = avail else {
+        ui.add(para(strings::choose_hint(), 13.0, Weight::Regular, p.muted));
+        return false;
+    };
+    let ready_count = av.ready.len();
+    let all_ready_selected =
+        ready_count > 0 && av.ready.iter().all(|id| dialog.selected.contains(id));
+    let last_unmarked = av
+        .last
+        .iter()
+        .filter(|id| !dialog.selected.contains(*id))
+        .count();
+    let selected_count = dialog
+        .selected
+        .iter()
+        .filter(|id| av.ready.contains(*id) || av.last.contains(*id))
+        .count();
+    let mut toggle = all_ready_selected;
+    let mut open_nodes = false;
+    card(&p, Margin::symmetric(12, 10)).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 4.0;
+        ui.horizontal(|ui| {
+            if ready_count > 0 {
+                let line = strings::all_ready_line(ready_count, av.ready_weight);
+                checkbox(ui, a, &mut toggle, &line);
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if text_action(ui, a, "chevron-right", strings::choose_nodes()).clicked() {
+                    open_nodes = true;
+                }
+            });
+        });
+        if last_unmarked > 0 {
+            let line = strings::not_marked_line(last_unmarked);
+            ui.add(para(&line, 12.0, Weight::Regular, p.muted));
+        }
+        if !av.reasons.is_empty() {
+            let total_reasons: usize = av.reasons.iter().map(|(_, n)| *n).sum();
+            let line = strings::unavailable_summary(total_reasons, &av.reasons);
+            ui.add(para(&line, 12.0, Weight::Regular, p.muted));
+        }
+    });
+    if toggle != all_ready_selected {
+        if toggle {
+            dialog.selected.extend(av.ready.iter().cloned());
+        } else {
+            for id in &av.ready {
+                dialog.selected.remove(id);
+            }
+        }
+    }
+    ui.add(para(strings::weight_hint(), 12.0, Weight::Regular, p.muted));
+    if selected_count > 1 {
+        attention_notice(ui, a, strings::several_nodes_warning());
+    }
+    open_nodes
+}
+
+fn send_choice(
+    cx: &mut Ctx,
+    dialog: &mut VoteDialog,
+    wallet: &Wallet,
+    votes: &BTreeMap<String, VotesByNode>,
+    contest: &evolite_api::voting::Contest,
+    choice: Choice,
+) {
+    let mut attempt_nodes = Vec::new();
+    let mut last_ok = false;
+    for node in &wallet.masternodes {
+        if !dialog.selected.contains(&node.pro_tx) {
+            continue;
+        }
+        match node_vote(votes, node, contest).ready_for(&choice) {
+            Readiness::Ready => attempt_nodes.push(node.pro_tx.clone()),
+            Readiness::Last => {
+                last_ok = true;
+                attempt_nodes.push(node.pro_tx.clone());
+            }
+            _ => {}
+        }
+    }
+    if !attempt_nodes.is_empty() && !dialog.password.is_empty() {
+        let ask = next_ask();
+        let password = dialog.password.to_password();
+        dialog.password.forget();
+        dialog.password_error = None;
+        dialog.ask = Some(ask);
+        dialog.attempt_nodes = attempt_nodes.clone();
+        dialog.outcomes.clear();
+        dialog.show_nodes = false;
+        dialog.step = Step::Sending;
+        let contest_label = dialog.contest.normalized.clone();
+        cx.send(Command::Vote {
+            ask,
+            contest: contest_label,
+            choice,
+            nodes: attempt_nodes,
+            last_ok,
+            password,
+        });
+    }
+}
+
+fn draw_vote_footer(
+    ui: &mut Ui,
+    a: &mut Assets,
+    cx: &mut Ctx,
+    dialog: &mut VoteDialog,
+    wallet: &Wallet,
+    votes: &BTreeMap<String, VotesByNode>,
+    contest: &evolite_api::voting::Contest,
+) -> bool {
+    let p = a.p;
+    let mut close_from_none = false;
+    field_label(ui, &p, strings::wallet_password());
+    let changed = text_field_secret(
+        ui,
+        &p,
+        "vote-password",
+        &mut dialog.password,
+        "",
+        FieldKind::Password,
+        |_| {},
+    )
+    .changed();
+    if changed {
+        dialog.password_error = None;
+    }
+    let refused = dialog.refused;
+    let gate = secret_password::Gate::of(
+        cx.snap.wallets.iter().find(|w| w.open),
+        refused,
+        &mut dialog.cut,
+        cx.now.timestamp(),
+    );
+    let error = match &dialog.password_error {
+        Some(CoreError::WrongPassword) => Some(strings::wrong_password().to_owned()),
+        Some(CoreError::TooManyTries { .. }) => None,
+        Some(other) => Some(crate::text::error_text(other)),
+        None => None,
+    };
+    secret_password::lines(ui, a, &gate, error.as_deref(), cx.now);
+    let choice_now = dialog.choice.clone();
+    let available_selected = match choice_now.as_ref() {
+        Some(choice) => eligible_nodes(wallet, votes)
+            .into_iter()
+            .filter(|node| {
+                dialog.selected.contains(&node.pro_tx)
+                    && matches!(
+                        node_vote(votes, node, contest).ready_for(choice),
+                        Readiness::Ready | Readiness::Last
+                    )
+            })
+            .count(),
+        None => 0,
+    };
+    let label = if available_selected == 0 {
+        strings::cast_vote().to_owned()
+    } else {
+        strings::cast_vote_nodes(available_selected)
+    };
+    let ready = choice_now.is_some()
+        && available_selected > 0
+        && !dialog.password.is_empty()
+        && !gate.paused();
+    let mut send = false;
+    button_row(ui, |ui| {
+        if button(ui, a, strings::cancel(), ButtonKind::Ghost, None).clicked() {
+            close_from_none = true;
+        }
+        if secret_password::send_button(ui, a, &label, ButtonKind::Primary, None, ready, &gate)
+            .clicked()
+        {
+            send = true;
+        }
+    });
+    if send && let Some(choice) = choice_now {
+        send_choice(cx, dialog, wallet, votes, contest, choice);
+    }
+    close_from_none
+}
+
 fn draw_vote(
     ui: &mut Ui,
     a: &mut Assets,
@@ -216,12 +490,6 @@ fn draw_vote(
     let name = display_name(&contest);
     let title = strings::name_title(&name);
     let under = strings::contest_under(&contest, cx.now.timestamp());
-    let varied: BTreeSet<&str> = contest
-        .contenders
-        .iter()
-        .map(|c| c.label.as_str())
-        .collect();
-    let varied = varied.len() > 1;
     let wallet = cx.wallet();
     let votes = &state.votes;
     let eligible_count = eligible_nodes(wallet, votes).len();
@@ -238,131 +506,14 @@ fn draw_vote(
     let closed = Dialog::titled("vote", "vote", &title, 536.0)
         .under(&under)
         .show(ui, a, |ui, a, part| {
-            let p = a.p;
             if part == Part::Middle {
                 ui.spacing_mut().item_spacing.y = 10.0;
                 if no_nodes {
-                    attention_notice(ui, a, strings::no_node_can_vote());
-                    let line = strings::all_nodes_unavailable(eligible_count);
-                    ui.add(para(&line, 13.0, Weight::SemiBold, p.text));
-                    if let Some(av) = &avail {
-                        for (why, count) in &av.reasons {
-                            let line = strings::reason_line(strings::no_node_reason(*why), *count);
-                            ui.add(para(&line, 12.0, Weight::Regular, p.muted));
-                        }
-                    }
-                    ui.add_space(4.0);
+                    no_nodes_notice(ui, a, eligible_count, avail.as_ref());
                 }
-                let caption = if varied {
-                    strings::give_to_contender_spelling()
-                } else {
-                    strings::give_to_contender_id()
-                };
-                ui.horizontal(|ui| {
-                    ui.label(txt(caption, 12.0, Weight::Medium, p.muted));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(txt(strings::votes_header(), 12.0, Weight::Medium, p.muted));
-                    });
-                });
-                for contender in &contest.contenders {
-                    let choice = Choice::For(contender.identity.clone());
-                    let on = dialog.choice.as_ref() == Some(&choice);
-                    let label = if varied {
-                        crate::i18n::own(&format!("{} {}", contender.label, contender.identity))
-                    } else {
-                        crate::i18n::own(&contender.identity)
-                    };
-                    let resp =
-                        option_row(ui, a, &label, contender.votes, on && !no_nodes, !no_nodes);
-                    if resp.clicked() && !no_nodes {
-                        option_click(dialog, wallet, votes, choice);
-                    }
-                }
-                let lock = option_row(
-                    ui,
-                    a,
-                    strings::block_name(),
-                    contest.locked,
-                    dialog.choice == Some(Choice::Lock) && !no_nodes,
-                    !no_nodes,
-                );
-                if lock.clicked() && !no_nodes {
-                    option_click(dialog, wallet, votes, Choice::Lock);
-                }
-                let abstain = option_row(
-                    ui,
-                    a,
-                    strings::abstain(),
-                    contest.abstained,
-                    dialog.choice == Some(Choice::Abstain) && !no_nodes,
-                    !no_nodes,
-                );
-                if abstain.clicked() && !no_nodes {
-                    option_click(dialog, wallet, votes, Choice::Abstain);
-                }
-
-                if !no_nodes {
-                    if let Some(av) = &avail {
-                        let ready_count = av.ready.len();
-                        let all_ready_selected = ready_count > 0
-                            && av.ready.iter().all(|id| dialog.selected.contains(id));
-                        let last_unmarked = av
-                            .last
-                            .iter()
-                            .filter(|id| !dialog.selected.contains(*id))
-                            .count();
-                        let selected_count = dialog
-                            .selected
-                            .iter()
-                            .filter(|id| av.ready.contains(*id) || av.last.contains(*id))
-                            .count();
-                        let mut toggle = all_ready_selected;
-                        let mut open_nodes = false;
-                        card(&p, Margin::symmetric(12, 10)).show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.y = 4.0;
-                            ui.horizontal(|ui| {
-                                if ready_count > 0 {
-                                    let line =
-                                        strings::all_ready_line(ready_count, av.ready_weight);
-                                    checkbox(ui, a, &mut toggle, &line);
-                                }
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if text_action(ui, a, "chevron-right", strings::choose_nodes())
-                                        .clicked()
-                                    {
-                                        open_nodes = true;
-                                    }
-                                });
-                            });
-                            if last_unmarked > 0 {
-                                let line = strings::not_marked_line(last_unmarked);
-                                ui.add(para(&line, 12.0, Weight::Regular, p.muted));
-                            }
-                            if !av.reasons.is_empty() {
-                                let total_reasons: usize = av.reasons.iter().map(|(_, n)| *n).sum();
-                                let line = strings::unavailable_summary(total_reasons, &av.reasons);
-                                ui.add(para(&line, 12.0, Weight::Regular, p.muted));
-                            }
-                        });
-                        if toggle != all_ready_selected {
-                            if toggle {
-                                dialog.selected.extend(av.ready.iter().cloned());
-                            } else {
-                                for id in &av.ready {
-                                    dialog.selected.remove(id);
-                                }
-                            }
-                        }
-                        if open_nodes {
-                            to_nodes = true;
-                        }
-                        ui.add(para(strings::weight_hint(), 12.0, Weight::Regular, p.muted));
-                        if selected_count > 1 {
-                            attention_notice(ui, a, strings::several_nodes_warning());
-                        }
-                    } else {
-                        ui.add(para(strings::choose_hint(), 13.0, Weight::Regular, p.muted));
-                    }
+                draw_options(ui, a, dialog, wallet, votes, &contest, avail.as_ref());
+                if !no_nodes && draw_ready_state(ui, a, dialog, avail.as_ref()) {
+                    to_nodes = true;
                 }
                 false
             } else if part == Part::Footer {
@@ -374,116 +525,7 @@ fn draw_vote(
                     });
                     return close_from_none;
                 }
-                field_label(ui, &p, strings::wallet_password());
-                let changed = text_field_secret(
-                    ui,
-                    &p,
-                    "vote-password",
-                    &mut dialog.password,
-                    "",
-                    FieldKind::Password,
-                    |_| {},
-                )
-                .changed();
-                if changed {
-                    dialog.password_error = None;
-                }
-                let refused = dialog.refused;
-                let gate = secret_password::Gate::of(
-                    cx.snap.wallets.iter().find(|w| w.open),
-                    refused,
-                    &mut dialog.cut,
-                    cx.now.timestamp(),
-                );
-                let error = match &dialog.password_error {
-                    Some(CoreError::WrongPassword) => Some(strings::wrong_password().to_owned()),
-                    Some(CoreError::TooManyTries { .. }) => None,
-                    Some(other) => Some(crate::text::error_text(other)),
-                    None => None,
-                };
-                secret_password::lines(ui, a, &gate, error.as_deref(), cx.now);
-                let choice_now = dialog.choice.clone();
-                let available_selected = match choice_now.as_ref() {
-                    Some(choice) => eligible_nodes(wallet, votes)
-                        .into_iter()
-                        .filter(|node| {
-                            dialog.selected.contains(&node.pro_tx)
-                                && matches!(
-                                    node_vote(votes, node, &contest).ready_for(choice),
-                                    Readiness::Ready | Readiness::Last
-                                )
-                        })
-                        .count(),
-                    None => 0,
-                };
-                let label = if available_selected == 0 {
-                    strings::cast_vote().to_owned()
-                } else {
-                    strings::cast_vote_nodes(available_selected)
-                };
-                let ready = choice_now.is_some()
-                    && available_selected > 0
-                    && !dialog.password.is_empty()
-                    && !gate.paused();
-                let mut send = false;
-                button_row(ui, |ui| {
-                    if button(ui, a, strings::cancel(), ButtonKind::Ghost, None).clicked() {
-                        close_from_none = true;
-                    }
-                    if secret_password::send_button(
-                        ui,
-                        a,
-                        &label,
-                        ButtonKind::Primary,
-                        None,
-                        ready,
-                        &gate,
-                    )
-                    .clicked()
-                    {
-                        send = true;
-                    }
-                });
-                if send {
-                    if let Some(choice) = choice_now {
-                        let mut attempt_nodes = Vec::new();
-                        let mut last_ok = false;
-                        for node in &wallet.masternodes {
-                            if !dialog.selected.contains(&node.pro_tx) {
-                                continue;
-                            }
-                            match node_vote(votes, node, &contest).ready_for(&choice) {
-                                Readiness::Ready => attempt_nodes.push(node.pro_tx.clone()),
-                                Readiness::Last => {
-                                    last_ok = true;
-                                    attempt_nodes.push(node.pro_tx.clone());
-                                }
-                                _ => {}
-                            }
-                        }
-                        if !attempt_nodes.is_empty() && !dialog.password.is_empty() {
-                            let ask = next_ask();
-                            let password = dialog.password.to_password();
-                            dialog.password.forget();
-                            dialog.password_error = None;
-                            dialog.ask = Some(ask);
-                            dialog.attempt_nodes = attempt_nodes.clone();
-                            dialog.outcomes.clear();
-                            dialog.show_nodes = false;
-                            dialog.step = Step::Sending;
-                            let contest_label = dialog.contest.normalized.clone();
-                            cx.send(Command::Vote {
-                                ask,
-                                contest: contest_label,
-                                choice,
-                                nodes: attempt_nodes,
-                                last_ok,
-                                password,
-                            });
-                        }
-                    }
-                }
-                close_from_none
+                draw_vote_footer(ui, a, cx, dialog, wallet, votes, &contest)
             } else {
                 false
             }
@@ -505,6 +547,124 @@ fn matches_search(node: &Masternode, query: &str) -> bool {
     }
     let service = node.service.as_deref().unwrap_or("");
     node.pro_tx.to_lowercase().contains(query) || service.to_lowercase().contains(query)
+}
+
+fn draw_nodes_list(
+    ui: &mut Ui,
+    a: &mut Assets,
+    dialog: &mut VoteDialog,
+    wallet: &Wallet,
+    votes: &BTreeMap<String, VotesByNode>,
+    contest: &evolite_api::voting::Contest,
+    choice: Option<&Choice>,
+) -> usize {
+    let p = a.p;
+    let query = dialog.search.trim().to_lowercase();
+    let mut visible = 0usize;
+    for node in eligible_nodes(wallet, votes) {
+        if !matches_search(node, &query) {
+            continue;
+        }
+        let vote = node_vote(votes, node, contest);
+        let readiness = choice
+            .map(|c| vote.ready_for(c))
+            .unwrap_or(Readiness::NoKey);
+        let selectable = matches!(readiness, Readiness::Ready | Readiness::Last);
+        let title = node_label(node);
+        let mut checked = dialog.selected.contains(&node.pro_tx);
+        let before = checked;
+        let (status, status_color, status_weight, status_icon) = if selectable {
+            let mut parts: Vec<String> = Vec::new();
+            if let Some(current) = &vote.current {
+                parts.push(strings::currently_line(current));
+            }
+            parts.push(strings::remaining_line(
+                vote.allowed.saturating_sub(vote.used),
+            ));
+            if readiness == Readiness::Last {
+                parts.push(strings::last_vote_line());
+            }
+            let icon = readiness == Readiness::Last;
+            (
+                parts.join(" · "),
+                if icon { attention_color(&p) } else { p.muted },
+                if icon {
+                    Weight::SemiBold
+                } else {
+                    Weight::Regular
+                },
+                icon,
+            )
+        } else {
+            (
+                strings::unavailable_line(readiness),
+                p.muted,
+                Weight::Regular,
+                false,
+            )
+        };
+        let title_w = node_text_width(
+            ui,
+            &title,
+            if selectable { 14.0 } else { 13.0 },
+            Weight::Regular,
+        );
+        let status_w = node_text_width(ui, &status, 12.0, status_weight)
+            + if status_icon { 24.0 } else { 0.0 };
+        // A checkbox has a 20 px box and a 12 px gap; the disabled row adds 22 px
+        // plus the row's 10 px gap, so both titles start 32 px in.
+        let title_left = 32.0;
+        let stacked = title_left + title_w + 10.0 + status_w + 1.0 > ui.available_width();
+        let row = ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            if stacked {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    if selectable {
+                        checkbox(ui, a, &mut checked, &title);
+                    } else {
+                        ui.add_space(22.0);
+                        ui.label(txt(&title, 13.0, Weight::Regular, p.muted));
+                    }
+                });
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    ui.add_space(22.0);
+                    if status_icon {
+                        ui.add(a.icons.icon("warning", status_color, &p, 14.0));
+                    }
+                    ui.add(para(&status, 12.0, status_weight, status_color));
+                });
+            } else {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    if selectable {
+                        checkbox(ui, a, &mut checked, &title);
+                    } else {
+                        ui.add_space(22.0);
+                        ui.label(txt(&title, 13.0, Weight::Regular, p.muted));
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if status_icon {
+                            ui.add(a.icons.icon("warning", status_color, &p, 14.0));
+                        }
+                        ui.label(txt(&status, 12.0, status_weight, status_color));
+                    });
+                });
+            }
+        });
+        if row.response.rect.intersects(ui.clip_rect()) {
+            visible += 1;
+        }
+        if selectable && checked != before {
+            if checked {
+                dialog.selected.insert(node.pro_tx.clone());
+            } else {
+                dialog.selected.remove(&node.pro_tx);
+            }
+        }
+    }
+    visible
 }
 
 fn draw_nodes(
@@ -543,125 +703,17 @@ fn draw_nodes(
                         if button(ui, a, strings::all_ready(), ButtonKind::Secondary, None)
                             .clicked()
                         {
-                            dialog.selected.extend(
-                                availability(wallet, votes, &contest, choice)
-                                    .ready
-                                    .into_iter(),
-                            );
+                            dialog
+                                .selected
+                                .extend(availability(wallet, votes, &contest, choice).ready);
                         }
                         if button(ui, a, strings::clear_all(), ButtonKind::Ghost, None).clicked() {
                             dialog.selected.clear();
                         }
                     }
                 });
-                let query = dialog.search.trim().to_lowercase();
-                let mut visible = 0usize;
-                for node in eligible_nodes(wallet, votes) {
-                    if !matches_search(node, &query) {
-                        continue;
-                    }
-                    let vote = node_vote(votes, node, &contest);
-                    let readiness = choice
-                        .as_ref()
-                        .map(|c| vote.ready_for(c))
-                        .unwrap_or(Readiness::NoKey);
-                    let selectable = matches!(readiness, Readiness::Ready | Readiness::Last);
-                    let title = node_label(node);
-                    let mut checked = dialog.selected.contains(&node.pro_tx);
-                    let before = checked;
-                    let (status, status_color, status_weight, status_icon) = if selectable {
-                        let mut parts: Vec<String> = Vec::new();
-                        if let Some(current) = &vote.current {
-                            parts.push(strings::currently_line(current));
-                        }
-                        parts.push(strings::remaining_line(
-                            vote.allowed.saturating_sub(vote.used),
-                        ));
-                        if readiness == Readiness::Last {
-                            parts.push(strings::last_vote_line());
-                        }
-                        let icon = readiness == Readiness::Last;
-                        (
-                            parts.join(" · "),
-                            if icon { attention_color(&p) } else { p.muted },
-                            if icon {
-                                Weight::SemiBold
-                            } else {
-                                Weight::Regular
-                            },
-                            icon,
-                        )
-                    } else {
-                        (
-                            strings::unavailable_line(readiness),
-                            p.muted,
-                            Weight::Regular,
-                            false,
-                        )
-                    };
-                    let title_w = node_text_width(
-                        ui,
-                        &title,
-                        if selectable { 14.0 } else { 13.0 },
-                        Weight::Regular,
-                    );
-                    let status_w = node_text_width(ui, &status, 12.0, status_weight)
-                        + if status_icon { 24.0 } else { 0.0 };
-                    // A checkbox has a 20 px box and a 12 px gap; the disabled row adds 22 px
-                    // plus the row's 10 px gap, so both titles start 32 px in.
-                    let title_left = 32.0;
-                    let stacked =
-                        title_left + title_w + 10.0 + status_w + 1.0 > ui.available_width();
-                    let row = ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        if stacked {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 10.0;
-                                if selectable {
-                                    checkbox(ui, a, &mut checked, &title);
-                                } else {
-                                    ui.add_space(22.0);
-                                    ui.label(txt(&title, 13.0, Weight::Regular, p.muted));
-                                }
-                            });
-                            ui.horizontal_top(|ui| {
-                                ui.spacing_mut().item_spacing.x = 10.0;
-                                ui.add_space(22.0);
-                                if status_icon {
-                                    ui.add(a.icons.icon("warning", status_color, &p, 14.0));
-                                }
-                                ui.add(para(&status, 12.0, status_weight, status_color));
-                            });
-                        } else {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 10.0;
-                                if selectable {
-                                    checkbox(ui, a, &mut checked, &title);
-                                } else {
-                                    ui.add_space(22.0);
-                                    ui.label(txt(&title, 13.0, Weight::Regular, p.muted));
-                                }
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if status_icon {
-                                        ui.add(a.icons.icon("warning", status_color, &p, 14.0));
-                                    }
-                                    ui.label(txt(&status, 12.0, status_weight, status_color));
-                                });
-                            });
-                        }
-                    });
-                    if row.response.rect.intersects(ui.clip_rect()) {
-                        visible += 1;
-                    }
-                    if selectable && checked != before {
-                        if checked {
-                            dialog.selected.insert(node.pro_tx.clone());
-                        } else {
-                            dialog.selected.remove(&node.pro_tx);
-                        }
-                    }
-                }
-                visible_rows = visible;
+                visible_rows =
+                    draw_nodes_list(ui, a, dialog, wallet, votes, &contest, choice.as_ref());
                 ui.add(para(
                     strings::last_vote_hint(),
                     12.0,

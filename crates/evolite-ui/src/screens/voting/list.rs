@@ -10,20 +10,24 @@ use crate::components::{
     notice_with_action, page_header, para, pill, text_field, txt, word_chip,
 };
 use crate::context::Ctx;
-use crate::theme::Weight;
+use crate::theme::{Palette, Weight};
 use egui::{Align, Layout, Margin, Sense, Ui, UiBuilder, vec2};
 use evolite_api::voting::Contest;
 
-pub(super) fn draw(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Voting) {
+fn header(ui: &mut Ui, a: &mut Assets) -> bool {
     let p = a.p;
     if back_link(ui, a, strings::place_masternodes()).clicked() {
-        state.close();
-        return;
+        return false;
     }
     page_header(ui, a, strings::title(), None, |_, _| {});
     ui.add_space(4.0);
     ui.add(para(strings::lead(), 13.0, Weight::Regular, p.muted).line_height(18.0));
     ui.add_space(12.0);
+    true
+}
+
+fn reading_or_error(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Voting) -> bool {
+    let p = a.p;
     let wallet = cx.wallet();
     if is_nodes_loading(wallet) {
         ui.add(para(
@@ -32,7 +36,7 @@ pub(super) fn draw(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Voting
             Weight::SemiBold,
             p.text,
         ));
-        return;
+        return true;
     }
     if state.contests.is_none() || !state.votes_done {
         ui.add(para(
@@ -48,7 +52,7 @@ pub(super) fn draw(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Voting
             Weight::Regular,
             p.muted,
         ));
-        return;
+        return true;
     }
     if state.contests_error {
         ui.add(para(
@@ -63,93 +67,54 @@ pub(super) fn draw(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Voting
         if button(ui, a, strings::check_again(), ButtonKind::Primary, None).clicked() {
             state.recheck(cx);
         }
-        return;
+        return true;
     }
-    let contests = match &state.contests {
-        Some(contests) => contests.clone(),
-        None => return,
-    };
-    let summaries: Vec<(Contest, ContestSummary)> = contests
-        .into_iter()
-        .map(|contest| {
-            let summary = contest_state(wallet, &state.votes, &contest);
-            (contest, summary)
-        })
-        .collect();
-    let total = summaries.len();
-    let needs = summaries.iter().filter(|(_, s)| s.needs_vote).count();
-    let all_voted = total > 0 && summaries.iter().all(|(_, s)| !s.needs_vote);
-    let partial = state.contests_partial;
-    let updated = state.updated;
-    let mut filter = state.filter;
-    let mut search = state.search.clone();
-    let mut open_contest: Option<Contest> = None;
-    let mut recheck_clicked = false;
-    let mut show_all = false;
+    false
+}
 
-    if partial {
-        let clicked = notice_with_action(
-            ui,
-            a,
-            "warning",
-            attention_color(&p),
-            strings::partial_contests(),
-            strings::check_again(),
-        );
-        if clicked {
-            recheck_clicked = true;
-        }
-        ui.add_space(10.0);
-    }
-
-    if total == 0 {
-        ui.add(para(
-            strings::no_open_contests(),
-            15.0,
-            Weight::SemiBold,
-            p.text,
-        ));
-        if let Some(updated) = updated {
-            ui.add_space(12.0);
-            let line = strings::updated_line(&updated.format("%H:%M").to_string());
-            ui.add(para(&line, 12.0, Weight::Regular, p.muted));
-        }
-        if recheck_clicked {
-            state.recheck(cx);
-        }
-        return;
-    }
-
+fn filters(
+    ui: &mut Ui,
+    p: &Palette,
+    total: usize,
+    needs: usize,
+    filter: &mut Filter,
+    search: &mut String,
+) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        if pill(ui, &p, &strings::all_pill(total), filter == Filter::All).clicked() {
-            filter = Filter::All;
+        if pill(ui, p, &strings::all_pill(total), *filter == Filter::All).clicked() {
+            *filter = Filter::All;
         }
         if pill(
             ui,
-            &p,
+            p,
             &strings::not_all_pill(needs),
-            filter == Filter::NotAllVoted,
+            *filter == Filter::NotAllVoted,
         )
         .clicked()
         {
-            filter = Filter::NotAllVoted;
+            *filter = Filter::NotAllVoted;
         }
     });
     ui.add_space(8.0);
     crate::a11y::name_next_field(ui, strings::name_hint());
     text_field(
         ui,
-        &p,
+        p,
         "voting-search",
-        &mut search,
+        search,
         strings::name_hint(),
         FieldKind::Text,
         |_| {},
     );
     ui.add_space(8.0);
+}
 
-    let query = search.trim().to_lowercase();
+fn filter_summaries<'a>(
+    summaries: &'a [(Contest, ContestSummary)],
+    filter: Filter,
+    query: &str,
+) -> Vec<&'a (Contest, ContestSummary)> {
     let mut filtered: Vec<&(Contest, ContestSummary)> = summaries
         .iter()
         .filter(|(contest, summary)| {
@@ -159,49 +124,27 @@ pub(super) fn draw(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Voting
             };
             let name = display_name(contest);
             let pass_search = query.is_empty()
-                || name.to_lowercase().contains(&query)
-                || contest.normalized.to_lowercase().contains(&query);
+                || name.to_lowercase().contains(query)
+                || contest.normalized.to_lowercase().contains(query);
             pass_filter && pass_search
         })
         .collect();
     filtered.sort_by(|(a, _), (b, _)| by_deadline(a, b));
+    filtered
+}
 
-    if filter == Filter::NotAllVoted && all_voted && filtered.is_empty() && query.is_empty() {
-        ui.add_space(8.0);
-        ui.add(para(strings::all_voted(), 15.0, Weight::SemiBold, p.text));
-        ui.add_space(4.0);
-        ui.add(para(
-            strings::no_contests_left(),
-            13.0,
-            Weight::Regular,
-            p.muted,
-        ));
-        ui.add_space(12.0);
-        if button(
-            ui,
-            a,
-            strings::show_all_contests(),
-            ButtonKind::Secondary,
-            None,
-        )
-        .clicked()
-        {
-            show_all = true;
-        }
-        if recheck_clicked {
-            state.recheck(cx);
-        }
-        state.search = search;
-        state.filter = filter;
-        if show_all {
-            state.filter = Filter::All;
-        }
-        return;
-    }
-
-    let filtered_total = filtered.len();
-    let now = cx.now.timestamp();
+fn draw_rows(
+    ui: &mut Ui,
+    p: &Palette,
+    filtered: &[&(Contest, ContestSummary)],
+    now: evolite_api::Timestamp,
+    total: usize,
+    updated: Option<chrono::DateTime<chrono::Local>>,
+    query: &str,
+) -> (usize, Option<Contest>) {
     let mut visible_rows = 0usize;
+    let mut open_contest = None;
+    let filtered_total = filtered.len();
     let footer_line_h = 8.0 + footer_line_height(ui) + ui.spacing().item_spacing.y;
     let updated_reserve = if updated.is_some() {
         footer_line_h
@@ -228,23 +171,23 @@ pub(super) fn draw(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Voting
             .auto_shrink(false)
             .max_height((full_height - footer_reserve).max(0.0))
             .show(ui, |ui| {
-                card(&p, Margin::same(0)).show(ui, |ui| {
+                card(p, Margin::same(0)).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     for (i, (contest, summary)) in filtered.iter().enumerate() {
                         if i > 0 {
-                            divider(ui, &p);
+                            divider(ui, p);
                         }
                         ui.push_id(&contest.normalized, |ui| {
                             let name = display_name(contest);
                             let (chip, chip_color, bordered) = match &summary.state {
                                 ContestState::NotConfirmed(n) => (
                                     strings::votes_not_confirmed(*n as u32),
-                                    attention_color(&p),
+                                    attention_color(p),
                                     true,
                                 ),
                                 ContestState::NotVoted => (strings::not_voted(), p.muted, true),
                                 ContestState::Differently => {
-                                    (strings::nodes_differently(), attention_color(&p), true)
+                                    (strings::nodes_differently(), attention_color(p), true)
                                 }
                                 ContestState::Voted(v, t) => {
                                     (strings::voted_line(*v, *t), p.text, false)
@@ -290,7 +233,7 @@ pub(super) fn draw(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Voting
                                 ui.label(txt(&meta, 12.0, Weight::Regular, p.muted));
                             });
                             child.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                word_chip(ui, &p, &chip, chip_color, bordered);
+                                word_chip(ui, p, &chip, chip_color, bordered);
                             });
                             if resp.clicked() {
                                 open_contest = Some(contest.clone());
@@ -300,6 +243,114 @@ pub(super) fn draw(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Voting
                 });
             });
     }
+    (visible_rows, open_contest)
+}
+
+pub(super) fn draw(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Voting) {
+    let p = a.p;
+    if !header(ui, a) {
+        state.close();
+        return;
+    }
+    if reading_or_error(ui, a, cx, state) {
+        return;
+    }
+    let wallet = cx.wallet();
+    let contests = match &state.contests {
+        Some(contests) => contests.clone(),
+        None => return,
+    };
+    let summaries: Vec<(Contest, ContestSummary)> = contests
+        .into_iter()
+        .map(|contest| {
+            let summary = contest_state(wallet, &state.votes, &contest);
+            (contest, summary)
+        })
+        .collect();
+    let total = summaries.len();
+    let needs = summaries.iter().filter(|(_, s)| s.needs_vote).count();
+    let all_voted = total > 0 && summaries.iter().all(|(_, s)| !s.needs_vote);
+    let partial = state.contests_partial;
+    let updated = state.updated;
+    let mut filter = state.filter;
+    let mut search = state.search.clone();
+    let mut recheck_clicked = false;
+    let mut show_all = false;
+
+    if partial {
+        let clicked = notice_with_action(
+            ui,
+            a,
+            "warning",
+            attention_color(&p),
+            strings::partial_contests(),
+            strings::check_again(),
+        );
+        if clicked {
+            recheck_clicked = true;
+        }
+        ui.add_space(10.0);
+    }
+
+    if total == 0 {
+        ui.add(para(
+            strings::no_open_contests(),
+            15.0,
+            Weight::SemiBold,
+            p.text,
+        ));
+        if let Some(updated) = updated {
+            ui.add_space(12.0);
+            let line = strings::updated_line(&updated.format("%H:%M").to_string());
+            ui.add(para(&line, 12.0, Weight::Regular, p.muted));
+        }
+        if recheck_clicked {
+            state.recheck(cx);
+        }
+        return;
+    }
+
+    filters(ui, &p, total, needs, &mut filter, &mut search);
+
+    let query = search.trim().to_lowercase();
+    let filtered = filter_summaries(&summaries, filter, &query);
+
+    if filter == Filter::NotAllVoted && all_voted && filtered.is_empty() && query.is_empty() {
+        ui.add_space(8.0);
+        ui.add(para(strings::all_voted(), 15.0, Weight::SemiBold, p.text));
+        ui.add_space(4.0);
+        ui.add(para(
+            strings::no_contests_left(),
+            13.0,
+            Weight::Regular,
+            p.muted,
+        ));
+        ui.add_space(12.0);
+        if button(
+            ui,
+            a,
+            strings::show_all_contests(),
+            ButtonKind::Secondary,
+            None,
+        )
+        .clicked()
+        {
+            show_all = true;
+        }
+        if recheck_clicked {
+            state.recheck(cx);
+        }
+        state.search = search;
+        state.filter = filter;
+        if show_all {
+            state.filter = Filter::All;
+        }
+        return;
+    }
+
+    let filtered_total = filtered.len();
+    let now = cx.now.timestamp();
+    let (visible_rows, open_contest) = draw_rows(ui, &p, &filtered, now, total, updated, &query);
 
     let shown_rows = if filtered_total < total {
         filtered_total
