@@ -140,8 +140,16 @@ pub(super) fn technical(ui: &mut Ui, p: &Palette, value: &str) {
 }
 
 pub(super) fn row(ui: &mut Ui, p: &Palette, label: &str, value: &str) {
+    let w = ui.available_width();
+    let size = if compact(ui) { 11.0 } else { 12.0 };
+    let label_w =
+        crate::components::text_width(ui, label, crate::theme::sans(size, Weight::Regular));
+    if w * 0.37 < label_w {
+        muted(ui, p, label);
+        line(ui, p, value);
+        return;
+    }
     ui.horizontal_top(|ui| {
-        let w = ui.available_width();
         ui.allocate_ui(vec2(w * 0.37, 0.0), |ui| muted(ui, p, label));
         ui.vertical(|ui| line(ui, p, value));
     });

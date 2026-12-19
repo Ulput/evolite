@@ -179,7 +179,7 @@ impl Edit {
         let words =
             width - 2.0 * spacing.button_padding.x - spacing.icon_spacing - spacing.icon_width;
         let font = egui::TextStyle::Button.resolve(ui.style());
-        egui::ComboBox::from_id_salt("first_payment")
+        let combo = egui::ComboBox::from_id_salt("first_payment")
             .selected_text(crate::components::lines(ui.ctx(), &title, &font, words))
             .width(width)
             .wrap()
@@ -190,6 +190,7 @@ impl Edit {
                     changed |= ui.selectable_value(height, block.height, text).changed();
                 }
             });
+        crate::a11y::take_field_name(ui, &combo.response);
         issue(ui, p, errors, Field::FirstPayment);
         changed
     }

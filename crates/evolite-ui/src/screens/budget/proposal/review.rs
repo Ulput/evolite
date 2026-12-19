@@ -3,7 +3,7 @@ use super::editor::total;
 use super::labels;
 use super::layout::*;
 use super::{ProposalState, Step};
-use crate::components::{Assets, button_row_spend, divider};
+use crate::components::{Assets, divider};
 use crate::context::Ctx;
 use crate::theme::Palette;
 use crate::{i18n, text};
@@ -377,9 +377,7 @@ impl ProposalState {
         }
         let ready =
             seen && operation.is_some() && self.flow.can_act() && self.flow.password.ready(true);
-        let pressed = button_row_spend(ui, |ui| {
-            footer(ui, a, tr!("Back"), tr!("Sign and send"), ready)
-        });
+        let pressed = footer(ui, a, tr!("Back"), tr!("Sign and send"), ready);
         match pressed {
             Press::Back => {
                 self.flow.forget();

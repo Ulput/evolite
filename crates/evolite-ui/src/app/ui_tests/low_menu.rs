@@ -210,9 +210,10 @@ fn from_640_high_the_menu_is_as_before() {
 fn right_to_left_the_fade_is_at_the_bottom_too() {
     let (_turn, mut kit) = menu_at("ar", egui::vec2(800.0, 440.0), 1);
     assert_eq!(menu_more_below(&kit.ctx), Some(true));
-    tab_to(&mut kit, "Votes");
+    let votes = crate::i18n::spoken("Votes");
+    tab_to(&mut kit, &votes);
     kit.run_steps(30);
-    assert!(item(&kit, "Votes").bottom() <= 440.0 - FOOTER_LOW + 0.5);
+    assert!(item(&kit, &votes).bottom() <= 440.0 - FOOTER_LOW + 0.5);
 }
 
 /// The designer's row 3: the fade is 24 px, its bottom on the list's bottom, and it reaches up

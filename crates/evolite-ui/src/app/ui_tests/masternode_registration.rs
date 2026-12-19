@@ -4,7 +4,7 @@
 use super::*;
 use crate::screens::Screen;
 
-fn open(preset: &str, lang: &str) -> (std::sync::MutexGuard<'static, ()>, Kit) {
+fn open_masternode(preset: &str, lang: &str) -> (std::sync::MutexGuard<'static, ()>, Kit) {
     let (turn, mut kit) = demo_app_with_args(preset, lang, &["--network", "testnet"]);
     kit.set_size(egui::vec2(1024.0, 768.0));
     wait_for(&mut kit, "the wallet snapshot", |kit| {
@@ -47,7 +47,7 @@ fn at_keys_step(kit: &Kit) -> bool {
 }
 
 fn registration_flow(lang: &str) {
-    let (turn, mut kit) = open("masternode-register-method", lang);
+    let (turn, mut kit) = open_masternode("masternode-register-method", lang);
     assert_eq!(kit.state().screen, Screen::Masternodes);
     click_spoken(&mut kit, "Choose existing collateral");
     wait_for(&mut kit, "the existing collateral step", |kit| {
@@ -82,7 +82,7 @@ fn registration_flow(lang: &str) {
     drop(kit);
     drop(turn);
 
-    let (turn, mut kit) = open("masternode-register-method", lang);
+    let (turn, mut kit) = open_masternode("masternode-register-method", lang);
     click_spoken(&mut kit, "Include collateral in registration");
     click_spoken(&mut kit, "Continue");
     wait_for(&mut kit, "the keys step", at_keys_step);
@@ -114,7 +114,7 @@ fn registration_wizard_walks_to_review_and_cancels_in_russian_and_arabic() {
 
 #[test]
 fn registration_password_steps_keep_their_footer_at_the_smallest_window() {
-    let (turn, mut kit) = open("masternode-register-method", "en");
+    let (turn, mut kit) = open_masternode("masternode-register-method", "en");
     click_spoken(&mut kit, "Choose existing collateral");
     wait_for(&mut kit, "the existing collateral step", |kit| {
         button_present(kit, "Back to collateral methods")
@@ -162,7 +162,7 @@ fn registration_password_steps_keep_their_footer_at_the_smallest_window() {
 
 #[test]
 fn registration_presets_show_transfer_and_evonode_steps() {
-    let (turn, kit) = open("masternode-register-transfer", "en");
+    let (turn, kit) = open_masternode("masternode-register-transfer", "en");
     assert!(has_words(
         &kit,
         "The wallet will send exactly 1 000 DASH from your balance to a fresh collateral address."
@@ -177,7 +177,7 @@ fn registration_presets_show_transfer_and_evonode_steps() {
     drop(kit);
     drop(turn);
 
-    let (turn, mut kit) = open("masternode-register-evonode", "en");
+    let (turn, mut kit) = open_masternode("masternode-register-evonode", "en");
     assert!(has_words(&kit, "Node type and required collateral"));
     kit.get_by_role_and_label(Role::RadioButton, "Evonode · 4 000 DASH")
         .click();
@@ -190,7 +190,7 @@ fn registration_presets_show_transfer_and_evonode_steps() {
     drop(kit);
     drop(turn);
 
-    let (turn, mut kit) = open("masternode-register-internal", "en");
+    let (turn, mut kit) = open_masternode("masternode-register-internal", "en");
     assert!(has_words(
         &kit,
         "At registration the wallet will create the collateral and protect it from ordinary payments."

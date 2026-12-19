@@ -2,7 +2,7 @@
 use super::*;
 use crate::screens::Screen;
 
-fn open(preset: &str, lang: &str) -> (std::sync::MutexGuard<'static, ()>, Kit) {
+fn open_proposal(preset: &str, lang: &str) -> (std::sync::MutexGuard<'static, ()>, Kit) {
     open_with_theme(preset, lang, "dark")
 }
 
@@ -24,7 +24,7 @@ fn open_with_theme(
     (turn, kit)
 }
 
-fn button(kit: &Kit, key: &str) -> Option<bool> {
+fn proposal_button_enabled(kit: &Kit, key: &str) -> Option<bool> {
     let label = crate::i18n::spoken(key);
     kit.query_all_by_role_and_label(Role::Button, label.as_str())
         .next()
@@ -40,19 +40,22 @@ fn click(kit: &mut Kit, key: &str) {
 
 #[test]
 fn read_only_rpc_demo_has_no_submission_or_connection_path() {
-    let (_turn, mut kit) = open("budget-proposal-rpc-readonly", "en");
+    let (_turn, mut kit) = open_proposal("budget-proposal-rpc-readonly", "en");
     kit.set_size(egui::vec2(1280.0, 1200.0));
     kit.run_steps(4);
     assert!(
         kit.query_by_label("This node is read-only and cannot submit the proposal.")
             .is_some()
     );
-    assert_eq!(button(&kit, "Test connection"), Some(false));
-    assert_eq!(button(&kit, "Save"), Some(false));
-    assert_eq!(button(&kit, "Sign and send"), None);
+    assert_eq!(
+        proposal_button_enabled(&kit, "Test connection"),
+        Some(false)
+    );
+    assert_eq!(proposal_button_enabled(&kit, "Save"), Some(false));
+    assert_eq!(proposal_button_enabled(&kit, "Sign and send"), None);
     assert_eq!(kit.query_all_by_role(Role::PasswordInput).count(), 0);
     click(&mut kit, "Cancel");
-    assert_eq!(button(&kit, "Save"), None);
+    assert_eq!(proposal_button_enabled(&kit, "Save"), None);
     assert!(
         kit.state().snapshot.as_ref().is_some_and(|s| s
             .core_budget
@@ -65,8 +68,8 @@ fn read_only_rpc_demo_has_no_submission_or_connection_path() {
 #[test]
 fn invalid_or_underfunded_drafts_cannot_reach_the_password() {
     for preset in ["budget-proposal-invalid", "budget-proposal-no-funds"] {
-        let (_turn, kit) = open(preset, "en");
-        assert_eq!(button(&kit, "Continue"), Some(false));
+        let (_turn, kit) = open_proposal(preset, "en");
+        assert_eq!(proposal_button_enabled(&kit, "Continue"), Some(false));
         assert_eq!(kit.query_all_by_role(Role::PasswordInput).count(), 0);
         assert!(
             kit.state()
@@ -84,13 +87,13 @@ fn proposal_actions_survive_compact_and_mirrored_layouts() {
         ("ar", 1024.0, 768.0),
         ("en", 1280.0, 800.0),
     ] {
-        let (_turn, mut kit) = open("budget-proposal-form", lang);
+        let (_turn, mut kit) = open_proposal("budget-proposal-form", lang);
         kit.set_size(egui::vec2(width, height));
         kit.run_steps(4);
-        assert_eq!(button(&kit, "Cancel"), Some(true));
-        assert_eq!(button(&kit, "Continue"), Some(true));
+        assert_eq!(proposal_button_enabled(&kit, "Cancel"), Some(true));
+        assert_eq!(proposal_button_enabled(&kit, "Continue"), Some(true));
         click(&mut kit, "Cancel");
-        assert_eq!(button(&kit, "Continue"), None);
+        assert_eq!(proposal_button_enabled(&kit, "Continue"), None);
     }
 }
 
@@ -110,10 +113,14 @@ fn proposal_form_and_review_keep_their_actions_in_view_in_every_language() {
         let cancel = spoken("Cancel");
         let proceed = spoken("Continue");
         check_budget_footer(&kit, size, &cancel, &proceed);
-        assert_eq!(button(&kit, "Continue"), Some(true), "{case}: form");
+        assert_eq!(
+            proposal_button_enabled(&kit, "Continue"),
+            Some(true),
+            "{case}: form"
+        );
         click(&mut kit, "Continue");
         wait_for(&mut kit, &format!("{case}: the proposal review"), |kit| {
-            button(kit, "Sign and send").is_some()
+            proposal_button_enabled(kit, "Sign and send").is_some()
         });
         kit.run_steps(3);
         check_budget_footer(&kit, size, &spoken("Back"), &spoken("Sign and send"));
@@ -123,7 +130,7 @@ fn proposal_form_and_review_keep_their_actions_in_view_in_every_language() {
                 "{case}: missing scroll hint"
             );
             assert_eq!(
-                button(&kit, "Sign and send"),
+                proposal_button_enabled(&kit, "Sign and send"),
                 Some(false),
                 "{case}: unread review"
             );
@@ -134,9 +141,17 @@ fn proposal_form_and_review_keep_their_actions_in_view_in_every_language() {
         );
         click(&mut kit, "Back");
         check_budget_footer(&kit, size, &cancel, &proceed);
-        assert_eq!(button(&kit, "Continue"), Some(true), "{case}: after Back");
+        assert_eq!(
+            proposal_button_enabled(&kit, "Continue"),
+            Some(true),
+            "{case}: after Back"
+        );
         click(&mut kit, "Cancel");
-        assert_eq!(button(&kit, "Continue"), None, "{case}: after Cancel");
+        assert_eq!(
+            proposal_button_enabled(&kit, "Continue"),
+            None,
+            "{case}: after Cancel"
+        );
         assert!(
             kit.state().snapshot.as_ref().is_some_and(|s| s
                 .core_budget
@@ -150,13 +165,13 @@ fn proposal_form_and_review_keep_their_actions_in_view_in_every_language() {
 
 #[test]
 fn backing_out_of_signing_never_creates_a_deposit() {
-    let (_turn, mut kit) = open("budget-proposal-review", "en");
+    let (_turn, mut kit) = open_proposal("budget-proposal-review", "en");
     kit.set_size(egui::vec2(1280.0, 1200.0));
     kit.run_steps(4);
-    assert_eq!(button(&kit, "Sign and send"), Some(true));
+    assert_eq!(proposal_button_enabled(&kit, "Sign and send"), Some(true));
     click(&mut kit, "Sign and send");
     assert_eq!(kit.query_all_by_role(Role::PasswordInput).count(), 1);
-    assert_eq!(button(&kit, "Sign and send"), Some(false));
+    assert_eq!(proposal_button_enabled(&kit, "Sign and send"), Some(false));
     click(&mut kit, "Back");
     assert_eq!(kit.query_all_by_role(Role::PasswordInput).count(), 0);
     assert!(
@@ -169,9 +184,9 @@ fn backing_out_of_signing_never_creates_a_deposit() {
 
 #[test]
 fn unknown_submission_stays_in_recovery_without_signing() {
-    let (_turn, kit) = open("budget-proposal-unconfirmed", "en");
-    assert_eq!(button(&kit, "Check status"), Some(true));
-    assert_eq!(button(&kit, "Sign and send"), None);
+    let (_turn, kit) = open_proposal("budget-proposal-unconfirmed", "en");
+    assert_eq!(proposal_button_enabled(&kit, "Check status"), Some(true));
+    assert_eq!(proposal_button_enabled(&kit, "Sign and send"), None);
     assert_eq!(kit.query_all_by_role(Role::PasswordInput).count(), 0);
     assert!(
         kit.state()
@@ -183,12 +198,15 @@ fn unknown_submission_stays_in_recovery_without_signing() {
 
 #[test]
 fn historic_failure_with_a_verified_payment_is_read_only() {
-    let (_turn, mut kit) = open("budget-proposal-conflict", "en");
+    let (_turn, mut kit) = open_proposal("budget-proposal-conflict", "en");
     kit.set_size(egui::vec2(1280.0, 1300.0));
     kit.run_steps(4);
     for pass in 0..2 {
-        assert_eq!(button(&kit, "Check status"), Some(true));
-        assert_eq!(button(&kit, "Create new proposal"), Some(true));
+        assert_eq!(proposal_button_enabled(&kit, "Check status"), Some(true));
+        assert_eq!(
+            proposal_button_enabled(&kit, "Create new proposal"),
+            Some(true)
+        );
         for label in [
             "Deposit: conflicting facts",
             "Previous failure",
@@ -198,7 +216,7 @@ fn historic_failure_with_a_verified_payment_is_read_only() {
             assert!(kit.query_by_label(label).is_some());
         }
         for forbidden in ["Sign and send", "Retry sending", "Try again"] {
-            assert_eq!(button(&kit, forbidden), None);
+            assert_eq!(proposal_button_enabled(&kit, forbidden), None);
         }
         assert_eq!(kit.query_all_by_role(Role::PasswordInput).count(), 0);
         let snap = kit.state().snapshot.as_ref().expect("demo snapshot");
@@ -232,7 +250,7 @@ fn historic_failure_with_a_verified_payment_is_read_only() {
             .is_some()
     );
     click(&mut kit, "Cancel");
-    assert_eq!(button(&kit, "Check status"), Some(true));
+    assert_eq!(proposal_button_enabled(&kit, "Check status"), Some(true));
     assert_eq!(
         kit.state()
             .snapshot
@@ -248,7 +266,7 @@ fn historic_failure_with_a_verified_payment_is_read_only() {
 
 #[test]
 fn discard_requires_confirmation_and_never_opens_the_password() {
-    let (_turn, mut kit) = open("budget-proposal-form", "en");
+    let (_turn, mut kit) = open_proposal("budget-proposal-form", "en");
     kit.set_size(egui::vec2(1280.0, 1400.0));
     kit.run_steps(4);
     click(&mut kit, "Discard");
@@ -269,6 +287,6 @@ fn discard_requires_confirmation_and_never_opens_the_password() {
             .as_ref()
             .is_some_and(|s| s.core_budget.proposal_creation.draft.is_none())
     });
-    assert_eq!(button(&kit, "Continue"), Some(false));
+    assert_eq!(proposal_button_enabled(&kit, "Continue"), Some(false));
     assert_eq!(kit.query_all_by_role(Role::PasswordInput).count(), 0);
 }

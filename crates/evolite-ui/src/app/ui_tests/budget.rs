@@ -5,7 +5,7 @@ use crate::screens::Screen;
 use crate::screens::settings::ThemeChoice;
 use evolite_api::budget::{BudgetVoteStatus, CoreBudget, CoreBudgetStatus};
 
-fn open(preset: &str, language: &str, size: egui::Vec2) -> (MutexGuard<'static, ()>, Kit) {
+fn open_budget(preset: &str, language: &str, size: egui::Vec2) -> (MutexGuard<'static, ()>, Kit) {
     let (turn, mut kit) = demo_app_with_args(preset, language, &["--network", "testnet"]);
     show_budget(&mut kit, size);
     (turn, kit)
@@ -47,7 +47,7 @@ fn check_choice(kit: &mut Kit) {
     assert!(button(kit, "Sign and send").accesskit_node().is_disabled());
 }
 
-fn sign(kit: &mut Kit, input: &str) {
+fn sign_password(kit: &mut Kit, input: &str) {
     kit.get_by_role(Role::PasswordInput).click();
     kit.run_steps(2);
     kit.get_by_role(Role::PasswordInput).type_text(input);
@@ -58,7 +58,7 @@ fn sign(kit: &mut Kit, input: &str) {
 
 #[test]
 fn budget_demo_vote_changes_the_tally_only_after_confirmation() {
-    let (_turn, mut kit) = open("budget-vote", "en", egui::vec2(1280.0, 800.0));
+    let (_turn, mut kit) = open_budget("budget-vote", "en", egui::vec2(1280.0, 800.0));
     let before = snapshot(&kit).proposals[0].tally;
     let weight: u32 = snapshot(&kit)
         .my_nodes
@@ -68,7 +68,7 @@ fn budget_demo_vote_changes_the_tally_only_after_confirmation() {
         .sum();
     assert!(weight > 0);
     check_choice(&mut kit);
-    sign(&mut kit, "demo");
+    sign_password(&mut kit, "demo");
     wait_for(&mut kit, "a confirmed budget vote", |k| {
         let view = snapshot(k);
         !view.my_votes.is_empty()
@@ -89,9 +89,9 @@ fn budget_demo_vote_changes_the_tally_only_after_confirmation() {
 
 #[test]
 fn wrong_password_and_back_keep_the_choice_without_casting_a_vote() {
-    let (_turn, mut kit) = open("budget-vote", "en", egui::vec2(1280.0, 800.0));
+    let (_turn, mut kit) = open_budget("budget-vote", "en", egui::vec2(1280.0, 800.0));
     check_choice(&mut kit);
-    sign(&mut kit, evolite_core::DEMO_WRONG_PASSWORD);
+    sign_password(&mut kit, evolite_core::DEMO_WRONG_PASSWORD);
     wait_for(&mut kit, "a refused password", |k| {
         has_words(k, "Wrong password")
     });
@@ -117,7 +117,7 @@ fn unverified_read_only_and_limited_views_cannot_offer_a_signature() {
         "budget-syncing",
         "budget-error",
     ] {
-        let (_turn, kit) = open(preset, "en", egui::vec2(1024.0, 768.0));
+        let (_turn, kit) = open_budget(preset, "en", egui::vec2(1024.0, 768.0));
         assert!(kit.query_by_role(Role::PasswordInput).is_none());
         assert_eq!(buttons(&kit, "Sign and send"), 0);
         match preset {
@@ -152,7 +152,7 @@ fn unverified_read_only_and_limited_views_cannot_offer_a_signature() {
 #[test]
 fn compact_creation_gate_keeps_the_exit_to_voting_in_view() {
     for language in ["en", "ar"] {
-        let (_turn, mut kit) = open("budget", language, egui::vec2(800.0, 440.0));
+        let (_turn, mut kit) = open_budget("budget", language, egui::vec2(800.0, 440.0));
         let disable = |app: &mut App| {
             let creation = &mut app
                 .snapshot
@@ -200,7 +200,7 @@ fn compact_creation_gate_keeps_the_exit_to_voting_in_view() {
 
 #[test]
 fn disabled_budget_and_missing_nodes_offer_different_next_steps() {
-    let (_turn, mut kit) = open("budget-vote", "en", egui::vec2(1024.0, 768.0));
+    let (_turn, mut kit) = open_budget("budget-vote", "en", egui::vec2(1024.0, 768.0));
     draw_edited(&mut kit, 3, |app| {
         app.snapshot
             .as_mut()
@@ -226,7 +226,7 @@ fn disabled_budget_and_missing_nodes_offer_different_next_steps() {
 
 #[test]
 fn demo_details_cannot_launch_an_external_link_even_with_verified_collateral() {
-    let (_turn, mut kit) = open("budget", "en", egui::vec2(1024.0, 768.0));
+    let (_turn, mut kit) = open_budget("budget", "en", egui::vec2(1024.0, 768.0));
     let proposal = &snapshot(&kit).proposals[0];
     assert!(proposal.verified);
     button(&kit, &proposal.name).click();
@@ -242,7 +242,7 @@ fn demo_details_cannot_launch_an_external_link_even_with_verified_collateral() {
 #[test]
 fn compact_and_rtl_selection_keep_the_exit_and_check_controls() {
     for lang in ["ru", "ar"] {
-        let (_turn, mut kit) = open("budget-vote", lang, egui::vec2(800.0, 440.0));
+        let (_turn, mut kit) = open_budget("budget-vote", lang, egui::vec2(800.0, 440.0));
         assert_eq!(kit.query_all_by_role(Role::RadioButton).count(), 3);
         let label = crate::i18n::spoken("Back to budget");
         button(&kit, &label).click();
@@ -338,7 +338,7 @@ fn vote_selection_and_review_keep_both_actions_in_view_in_every_language() {
 #[test]
 fn losing_the_verified_deposit_or_a_node_invalidates_the_visible_plan() {
     for remove_deposit in [true, false] {
-        let (_turn, mut kit) = open("budget-vote", "en", egui::vec2(1280.0, 800.0));
+        let (_turn, mut kit) = open_budget("budget-vote", "en", egui::vec2(1280.0, 800.0));
         check_choice(&mut kit);
         kit.get_by_role(Role::PasswordInput).click();
         kit.run_steps(2);
@@ -369,7 +369,7 @@ fn losing_the_verified_deposit_or_a_node_invalidates_the_visible_plan() {
 #[test]
 fn partial_delivery_and_replacement_can_be_refreshed_without_another_vote() {
     for preset in ["budget-partial", "budget-changed"] {
-        let (_turn, mut kit) = open(preset, "en", egui::vec2(1280.0, 800.0));
+        let (_turn, mut kit) = open_budget(preset, "en", egui::vec2(1280.0, 800.0));
         let before = snapshot(&kit).my_votes.clone();
         assert!(
             before
@@ -397,7 +397,7 @@ fn partial_delivery_and_replacement_can_be_refreshed_without_another_vote() {
 
 #[test]
 fn an_unselected_network_answer_is_visible_without_an_abstention_or_weight() {
-    let (_turn, mut kit) = open("budget", "en", egui::vec2(1024.0, 768.0));
+    let (_turn, mut kit) = open_budget("budget", "en", egui::vec2(1024.0, 768.0));
     kit.get_by_label("My votes").click();
     kit.run_steps(3);
     show_edited(
@@ -447,7 +447,7 @@ fn more_below_draws_the_localized_hint_with_a_supported_chevron() {
 
 #[test]
 fn read_only_proposal_detail_explains_unavailable_voting_and_hides_cast_vote() {
-    let (_turn, mut kit) = open("budget-readonly", "en", egui::vec2(1024.0, 768.0));
+    let (_turn, mut kit) = open_budget("budget-readonly", "en", egui::vec2(1024.0, 768.0));
     let first = snapshot(&kit).proposals[0].name.clone();
     button(&kit, &first).click();
     kit.run_steps(3);
@@ -476,7 +476,7 @@ fn read_only_proposal_detail_explains_unavailable_voting_and_hides_cast_vote() {
 
 #[test]
 fn proposal_detail_with_active_nodes_still_offers_cast_vote() {
-    let (_turn, mut kit) = open("budget", "en", egui::vec2(1024.0, 768.0));
+    let (_turn, mut kit) = open_budget("budget", "en", egui::vec2(1024.0, 768.0));
     let name = snapshot(&kit).proposals[0].name.clone();
     button(&kit, &name).click();
     kit.run_steps(3);

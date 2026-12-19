@@ -36,6 +36,12 @@ const LATIN: &[&str] = &[
     "bip",
     "dip",
     "spork",
+    // The masternode's protocol identifier, read out as it is named on the network.
+    "protxhash",
+    // Dash Core config directives: a file's path and a field name, kept in Latin inside a
+    // translated instruction.
+    "cookie",
+    "rpcuser",
     // Apps and services by name.
     "jembe",
     "yappr",
@@ -89,6 +95,9 @@ const NAMED_PHRASES: &[&str] = &[
     "Workshop rent",
     "Alice Payments",
     "Exchange · withdrawal",
+    // The budget demo's proposal names: a label a reader hears as written.
+    "community-tools",
+    "website-localization",
 ];
 
 /// The demo's people, by name: in a contact's line, never translated.
