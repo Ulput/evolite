@@ -669,3 +669,79 @@ fn all_hidden_shows_the_empty_list_and_the_hidden_ones() {
         "«Hidden tokens (7)» starts collapsed under the card"
     );
 }
+
+/// The expanded hidden list keeps long issuer ids clear of «Return to the list» at both
+/// window widths, in both themes and languages; short issuer names stay clear too.
+#[test]
+fn hidden_issuer_ids_stay_clear_of_return_buttons() {
+    let issuer = "5TKGz2Jm9wDqYp4rHcV8sNbE1xUa7LfQ3kRt6WhXoP2d";
+    for lang in ["ru", "en"] {
+        for theme in ["dark", "light"] {
+            for size in [egui::vec2(1024.0, 768.0), egui::vec2(1280.0, 800.0)] {
+                let (_turn, mut kit) = demo_app_with_args(
+                    "tokens-all-hidden",
+                    lang,
+                    &["--network", "testnet", "--theme", theme],
+                );
+                kit.set_size(size);
+                kit.run_steps(3);
+                let hidden = crate::i18n::t("Hidden tokens ({})").replace("{}", "7");
+                kit.query_all_by_role_and_label(Role::Button, &hidden)
+                    .next()
+                    .unwrap_or_else(|| panic!("{lang} {theme} {size:?}: «{hidden}»"))
+                    .scroll_to_me();
+                kit.run_steps(2);
+                button(&kit, &hidden).click();
+                kit.run_steps(3);
+
+                let return_label = crate::i18n::t("Return to the list").into_owned();
+                let returns: Vec<(egui::Rect, bool)> = kit
+                    .query_all_by_role_and_label(Role::Button, &return_label)
+                    .map(|n| (n.rect(), !n.accesskit_node().is_disabled()))
+                    .collect();
+                assert_eq!(
+                    returns.len(),
+                    7,
+                    "{lang} {theme} {size:?}: a return action per hidden token"
+                );
+                assert!(
+                    returns.iter().all(|(_, enabled)| *enabled),
+                    "{lang} {theme} {size:?}: return actions are reachable"
+                );
+
+                // Only Label nodes: isolated bidi runs become TextRun children inside them.
+                let mut lines: Vec<egui::Rect> = kit
+                    .query_all_by(|n| {
+                        n.role() == Role::Label && n.value().is_some_and(|s| s.contains(issuer))
+                    })
+                    .map(|n| n.rect())
+                    .collect();
+                assert_eq!(
+                    lines.len(),
+                    2,
+                    "{lang} {theme} {size:?}: both long issuer ids are shown"
+                );
+                let short: Vec<egui::Rect> = kit
+                    .query_all_by(|n| {
+                        n.role() == Role::Label && n.value().is_some_and(|s| s.contains("@evo-lab"))
+                    })
+                    .map(|n| n.rect())
+                    .collect();
+                assert_eq!(
+                    short.len(),
+                    2,
+                    "{lang} {theme} {size:?}: short issuer names are shown"
+                );
+                lines.extend(short);
+                for line in &lines {
+                    for (button, _) in &returns {
+                        assert!(
+                            !line.intersects(*button) && line.right() <= button.left(),
+                            "{lang} {theme} {size:?}: issuer line {line:?} runs under the return button {button:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

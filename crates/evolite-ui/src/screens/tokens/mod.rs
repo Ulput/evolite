@@ -946,12 +946,23 @@ fn hidden_tokens(
                             Rect::from_center_size(circle.center(), vec2(20.0, 20.0)),
                         );
                         ui.add_space(12.0);
+                        // The words leave what the right side takes the frame before, so a
+                        // long issuer id wraps before «Return to the list» instead of under it.
+                        let right_id = ui.id().with(("hidden-row-right", &token.info.token_id));
+                        let fallback =
+                            crate::components::button_width(ui, tr!("Return to the list")) + 20.0;
+                        let right = ui
+                            .data(|d| d.get_temp::<f32>(right_id))
+                            .unwrap_or(fallback);
+                        let words = (ui.available_width() - right - 12.0).max(120.0);
                         ui.vertical(|ui| {
+                            ui.set_max_width(words);
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.label(semibold_txt(&p, &state::name_in_text(&token.info), 14.0));
                             ui.label(muted_txt(&p, &id_line(&token.info, false), 12.0));
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let right_side = ui.cursor().max.x;
                             ui.add_space(20.0);
                             let waiting = state.returning.is_some();
                             if button_enabled(
@@ -971,6 +982,8 @@ fn hidden_tokens(
                                     on: true,
                                 });
                             }
+                            let used = right_side - ui.cursor().max.x;
+                            ui.data_mut(|d| d.insert_temp(right_id, used));
                         });
                     },
                 );
