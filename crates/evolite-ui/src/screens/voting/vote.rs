@@ -298,7 +298,7 @@ fn draw_ready_state(
 ) -> bool {
     let p = a.p;
     let Some(av) = avail else {
-        ui.add(para(strings::choose_hint(), 13.0, Weight::Regular, p.muted));
+        ui.add(para(strings::choose_hint(), 12.0, Weight::Regular, p.muted));
         return false;
     };
     let ready_count = av.ready.len();

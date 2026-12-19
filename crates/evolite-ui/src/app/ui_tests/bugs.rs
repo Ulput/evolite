@@ -366,6 +366,40 @@ fn the_credits_subtitle_is_one_line_in_every_language() {
     }
 }
 
+/// The Japanese vote hint stays on one line in both themes: the last kana and
+/// punctuation are not left alone on a second line.
+#[test]
+fn the_japanese_vote_hint_stays_on_one_line() {
+    for light in [false, true] {
+        let (_turn, mut kit) = if light {
+            demo_app_with_args(
+                "voting-vote",
+                "ja",
+                &["--network", "testnet", "--theme", "light"],
+            )
+        } else {
+            demo_app_with_args("voting-vote", "ja", &["--network", "testnet"])
+        };
+        let want = crate::i18n::t_in(
+            crate::i18n::Lang::Ja,
+            "Choose an option — evolite will count and mark all ready nodes.",
+        )
+        .into_owned();
+        wait_for(&mut kit, "the vote hint", |kit| has_words(kit, &want));
+        kit.run_steps(2);
+        let galley = painted_galleys(&kit)
+            .into_iter()
+            .find(|g| g.text() == want.as_str())
+            .unwrap_or_else(|| panic!("light={light}: no vote hint «{want}»"));
+        assert_eq!(
+            galley.rows.len(),
+            1,
+            "light={light}: the vote hint wraps: {:?}",
+            galley.text()
+        );
+    }
+}
+
 /// «Accept the request» says what the identity needs for the network to take the write,
 /// only while it has less; the price alone led to refusals.
 #[test]
