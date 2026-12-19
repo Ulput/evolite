@@ -343,9 +343,9 @@ impl Voting {
         if !dialog.attempt_nodes.iter().any(|n| n == node) {
             return;
         }
-        if let Outcome::NotSent(evolite_api::voting::NotSent::Password(
-            CoreError::TooManyTries { until },
-        )) = outcome
+        if let Outcome::NotSent(evolite_api::voting::NotSent::Password(CoreError::TooManyTries {
+            until,
+        })) = outcome
         {
             dialog.refused = Some(*until);
         }
@@ -452,7 +452,11 @@ pub(super) fn display_name(contest: &Contest) -> String {
 /// Soonest first; a contest without a read deadline goes last; equal deadlines fall back to the
 /// displayed name.
 pub(super) fn by_deadline(a: &Contest, b: &Contest) -> std::cmp::Ordering {
-    let by_name = || display_name(a).to_lowercase().cmp(&display_name(b).to_lowercase());
+    let by_name = || {
+        display_name(a)
+            .to_lowercase()
+            .cmp(&display_name(b).to_lowercase())
+    };
     match (a.ends_at, b.ends_at) {
         (Some(x), Some(y)) => x.cmp(&y).then_with(by_name),
         (Some(_), None) => std::cmp::Ordering::Less,
@@ -592,7 +596,9 @@ mod preset_impl {
 
     fn dialog_fixture(name: &str) -> Option<(VotingFixture, &'static str)> {
         Some(match name {
-            "voting-vote" | "voting-vote-selected" | "voting-vote-nodes"
+            "voting-vote"
+            | "voting-vote-selected"
+            | "voting-vote-nodes"
             | "voting-vote-sending" => (VotingFixture::VoteFlow, "nakam0t0-dev"),
             "voting-vote-five" => (VotingFixture::Contests, "b0b"),
             "voting-vote-result" => (VotingFixture::OutcomesMixed, "nakam0t0-dev"),
@@ -664,7 +670,9 @@ mod preset_impl {
             };
             match name {
                 "voting-vote" => {}
-                "voting-vote-selected" | "voting-vote-nodes" | "voting-vote-sending"
+                "voting-vote-selected"
+                | "voting-vote-nodes"
+                | "voting-vote-sending"
                 | "voting-vote-result" => {
                     if let Some(contender) = contest.contenders.get(1) {
                         let choice = Choice::For(contender.identity.clone());

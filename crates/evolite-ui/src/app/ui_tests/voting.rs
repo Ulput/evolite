@@ -27,12 +27,11 @@ fn contest_row<'k>(kit: &'k Kit, name: &str) -> egui_kittest::Node<'k> {
 
 fn has_contest_row(kit: &Kit, name: &str) -> bool {
     let prefix = format!("{name}, ");
-    kit.query_all_by_role(Role::Button)
-        .any(|n| {
-            n.accesskit_node()
-                .label()
-                .is_some_and(|l| l.starts_with(&prefix))
-        })
+    kit.query_all_by_role(Role::Button).any(|n| {
+        n.accesskit_node()
+            .label()
+            .is_some_and(|l| l.starts_with(&prefix))
+    })
 }
 
 /// The dialog's own «Close» button in its footer (the header cross keeps the same name).
@@ -71,7 +70,9 @@ fn list_shows_the_contests_and_the_window_sends_a_vote() {
     assert!(has_words(&kit, "37 of 37: abstained"));
     contest_row(&kit, "bob").click();
     kit.run_steps(3);
-    wait_shown(&mut kit, "the vote window", |kit| has_words(kit, "Name bob"));
+    wait_shown(&mut kit, "the vote window", |kit| {
+        has_words(kit, "Name bob")
+    });
     assert!(has_words(
         &kit,
         "Give the name to a contender (spelling · identity id)"
@@ -111,14 +112,7 @@ fn list_sorts_by_deadline_and_shows_the_time_left() {
     let (_turn, mut kit) = opened("voting-contests", "en");
     kit.set_size(egui::vec2(1024.0, 1024.0));
     wait_shown(&mut kit, "the contests", |kit| has_words(kit, "All · 6"));
-    let names = [
-        "bob",
-        "dash",
-        "nakamoto-dev",
-        "alice",
-        "carol",
-        "satoshi",
-    ];
+    let names = ["bob", "dash", "nakamoto-dev", "alice", "carol", "satoshi"];
     let tops: Vec<f32> = names
         .iter()
         .map(|name| contest_row(&kit, name).rect().top())
@@ -437,7 +431,9 @@ fn header_action_opens_voting_and_the_back_link_returns() {
     assert!(has_words(&kit, "Voting for names"));
     button(&kit, "Voting for names").click();
     kit.run_steps(3);
-    wait_shown(&mut kit, "the voting list", |kit| link_to(kit, "Masternodes"));
+    wait_shown(&mut kit, "the voting list", |kit| {
+        link_to(kit, "Masternodes")
+    });
     assert!(has_words(&kit, "Voting for names"));
     assert!(!has_words(&kit, "Create masternode"));
     kit.get_by_role_and_label(Role::Link, "Back: Masternodes")

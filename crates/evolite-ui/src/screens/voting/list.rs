@@ -11,8 +11,8 @@ use crate::components::{
 };
 use crate::context::Ctx;
 use crate::theme::Weight;
-use evolite_api::voting::Contest;
 use egui::{Align, Layout, Margin, Sense, Ui, UiBuilder, vec2};
+use evolite_api::voting::Contest;
 
 pub(super) fn draw(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Voting) {
     let p = a.p;
@@ -22,9 +22,7 @@ pub(super) fn draw(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Voting
     }
     page_header(ui, a, strings::title(), None, |_, _| {});
     ui.add_space(4.0);
-    ui.add(
-        para(strings::lead(), 13.0, Weight::Regular, p.muted).line_height(18.0),
-    );
+    ui.add(para(strings::lead(), 13.0, Weight::Regular, p.muted).line_height(18.0));
     ui.add_space(12.0);
     let wallet = cx.wallet();
     if is_nodes_loading(wallet) {
@@ -53,7 +51,12 @@ pub(super) fn draw(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Voting
         return;
     }
     if state.contests_error {
-        ui.add(para(strings::could_not_read(), 15.0, Weight::SemiBold, p.text));
+        ui.add(para(
+            strings::could_not_read(),
+            15.0,
+            Weight::SemiBold,
+            p.text,
+        ));
         ui.add_space(4.0);
         ui.add(para(strings::no_answer(), 13.0, Weight::Regular, p.muted));
         ui.add_space(12.0);
@@ -199,76 +202,74 @@ pub(super) fn draw(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Voting
     let filtered_total = filtered.len();
     let now = cx.now.timestamp();
     let mut visible_rows = 0usize;
-    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-        card(&p, Margin::same(0)).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            for (i, (contest, summary)) in filtered.iter().enumerate() {
-                if i > 0 {
-                    divider(ui, &p);
-                }
-                ui.push_id(&contest.normalized, |ui| {
-                    let name = display_name(contest);
-                    let (chip, chip_color, bordered) = match &summary.state {
-                        ContestState::NotConfirmed(n) => (
-                            strings::votes_not_confirmed(*n as u32),
-                            attention_color(&p),
-                            true,
-                        ),
-                        ContestState::NotVoted => (strings::not_voted(), p.muted, true),
-                        ContestState::Differently => (
-                            strings::nodes_differently(),
-                            attention_color(&p),
-                            true,
-                        ),
-                        ContestState::Voted(v, t) => {
-                            (strings::voted_line(*v, *t), p.text, false)
+    egui::ScrollArea::vertical()
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            card(&p, Margin::same(0)).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (i, (contest, summary)) in filtered.iter().enumerate() {
+                    if i > 0 {
+                        divider(ui, &p);
+                    }
+                    ui.push_id(&contest.normalized, |ui| {
+                        let name = display_name(contest);
+                        let (chip, chip_color, bordered) = match &summary.state {
+                            ContestState::NotConfirmed(n) => (
+                                strings::votes_not_confirmed(*n as u32),
+                                attention_color(&p),
+                                true,
+                            ),
+                            ContestState::NotVoted => (strings::not_voted(), p.muted, true),
+                            ContestState::Differently => {
+                                (strings::nodes_differently(), attention_color(&p), true)
+                            }
+                            ContestState::Voted(v, t) => {
+                                (strings::voted_line(*v, *t), p.text, false)
+                            }
+                            ContestState::Abstained(n, t) => {
+                                (strings::abstained_line(*n, *t), p.muted, true)
+                            }
+                        };
+                        let meta = contest_meta(contest, now);
+                        let accessible = format!(
+                            "{}, {}, {}",
+                            crate::i18n::spoken(&crate::i18n::own(&name)),
+                            crate::i18n::spoken(&meta),
+                            crate::i18n::spoken(&chip)
+                        );
+                        let (rect, resp) = ui
+                            .allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::click());
+                        if rect.intersects(ui.clip_rect()) {
+                            visible_rows += 1;
                         }
-                        ContestState::Abstained(n, t) => (
-                            strings::abstained_line(*n, *t),
-                            p.muted,
-                            true,
-                        ),
-                    };
-                    let meta = contest_meta(contest, now);
-                    let accessible = format!(
-                        "{}, {}, {}",
-                        crate::i18n::spoken(&crate::i18n::own(&name)),
-                        crate::i18n::spoken(&meta),
-                        crate::i18n::spoken(&chip)
-                    );
-                    let (rect, resp) =
-                        ui.allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::click());
-                    if rect.intersects(ui.clip_rect()) {
-                        visible_rows += 1;
-                    }
-                    if resp.hovered() || resp.has_focus() {
-                        ui.painter().rect_filled(rect, 4, p.raised);
-                    }
-                    resp.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &accessible)
+                        if resp.hovered() || resp.has_focus() {
+                            ui.painter().rect_filled(rect, 4, p.raised);
+                        }
+                        resp.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &accessible)
+                        });
+                        let mut child = ui.new_child(
+                            UiBuilder::new()
+                                .max_rect(rect.shrink2(vec2(16.0, 10.0)))
+                                .layout(Layout::left_to_right(Align::Center)),
+                        );
+                        child.style_mut().interaction.selectable_labels = false;
+                        child.spacing_mut().item_spacing.x = 12.0;
+                        child.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.label(txt(&name, 15.0, Weight::SemiBold, p.text));
+                            ui.label(txt(&meta, 12.0, Weight::Regular, p.muted));
+                        });
+                        child.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            word_chip(ui, &p, &chip, chip_color, bordered);
+                        });
+                        if resp.clicked() {
+                            open_contest = Some(contest.clone());
+                        }
                     });
-                    let mut child = ui.new_child(
-                        UiBuilder::new()
-                            .max_rect(rect.shrink2(vec2(16.0, 10.0)))
-                            .layout(Layout::left_to_right(Align::Center)),
-                    );
-                    child.style_mut().interaction.selectable_labels = false;
-                    child.spacing_mut().item_spacing.x = 12.0;
-                    child.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        ui.label(txt(&name, 15.0, Weight::SemiBold, p.text));
-                        ui.label(txt(&meta, 12.0, Weight::Regular, p.muted));
-                    });
-                    child.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        word_chip(ui, &p, &chip, chip_color, bordered);
-                    });
-                    if resp.clicked() {
-                        open_contest = Some(contest.clone());
-                    }
-                });
-            }
+                }
+            });
         });
-    });
 
     let shown_rows = if filtered_total < total {
         filtered_total

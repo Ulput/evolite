@@ -232,10 +232,8 @@ pub fn sidebar(
     if rail_lock {
         // The lock above Settings, 36 × 36 each, 8 apart, in the rail's middle; for
         // Tab the lock first, as read from the top.
-        let settings_at = egui::Rect::from_center_size(
-            egui::pos2(rail_axis, footer.center().y),
-            vec2(KEY, KEY),
-        );
+        let settings_at =
+            egui::Rect::from_center_size(egui::pos2(rail_axis, footer.center().y), vec2(KEY, KEY));
         let lock_at = settings_at.translate(vec2(0.0, -(KEY + KEY_GAP)));
         let mut keys_ui = ui.new_child(egui::UiBuilder::new().max_rect(lock_at.union(settings_at)));
         lock_button(&mut keys_ui, a, cx, Some(lock_at));

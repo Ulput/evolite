@@ -28,9 +28,7 @@ impl Startup {
     }
 }
 
-use evolite_core::scenario::{
-    Pause, PoolState, Scenario, Stall, State, TokenState, VotingFixture,
-};
+use evolite_core::scenario::{Pause, PoolState, Scenario, Stall, State, TokenState, VotingFixture};
 
 pub struct Preset {
     pub training_reply: Option<evolite_api::TrainingReply>,

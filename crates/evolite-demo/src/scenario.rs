@@ -1271,7 +1271,9 @@ fn demo_voting_nodes(loading: bool) -> Vec<evolite_api::Masternode> {
             collateral: Some(format!("{}:1", format!("{:02x}", i + 0x40).repeat(32))),
             last_reward: evolite_api::LastReward::NoPayments,
             voting_key: Some([(i + 1) as u8; 20]),
-            can_vote: evolite_api::VotingKeySource::FromPhrase { index: (i % 20) as u32 },
+            can_vote: evolite_api::VotingKeySource::FromPhrase {
+                index: (i % 20) as u32,
+            },
             voting_only: false,
             share: None,
         })
@@ -1412,9 +1414,7 @@ pub fn fixture_votes(
     };
     match fixture {
         VotingFixture::Off => return None,
-        VotingFixture::Contests
-        | VotingFixture::ContestsPartial
-        | VotingFixture::NodesLoading => {
+        VotingFixture::Contests | VotingFixture::ContestsPartial | VotingFixture::NodesLoading => {
             if index < 31 {
                 votes
                     .votes
@@ -1429,9 +1429,7 @@ pub fn fixture_votes(
                 Choice::Lock
             };
             votes.votes.insert("car0l".into(), (choice, 1));
-            votes
-                .votes
-                .insert("sat0sh1".into(), (Choice::Abstain, 1));
+            votes.votes.insert("sat0sh1".into(), (Choice::Abstain, 1));
         }
         VotingFixture::AllVoted => {
             for label in ["b0b", "dash", "nakam0t0-dev", "a11ce", "car0l", "sat0sh1"] {
@@ -1449,32 +1447,28 @@ pub fn fixture_votes(
             } else if index == 2 {
                 votes.votes.insert("nakam0t0-dev".into(), (Choice::Lock, 3));
             } else if index == 3 {
-                votes.votes.insert(
-                    "nakam0t0-dev".into(),
-                    (Choice::For(contest_identity(1)), 1),
-                );
+                votes
+                    .votes
+                    .insert("nakam0t0-dev".into(), (Choice::For(contest_identity(1)), 1));
             } else if index == 6 {
-                votes.votes.insert(
-                    "nakam0t0-dev".into(),
-                    (Choice::For(contest_identity(2)), 1),
-                );
+                votes
+                    .votes
+                    .insert("nakam0t0-dev".into(), (Choice::For(contest_identity(2)), 1));
             } else if index == 7 {
                 votes.unresolved.insert("nakam0t0-dev".into());
             } else if index == 8 {
                 votes.key_refused = true;
             } else if index >= 34 {
-                votes.votes.insert(
-                    "nakam0t0-dev".into(),
-                    (Choice::For(contest_identity(1)), 4),
-                );
+                votes
+                    .votes
+                    .insert("nakam0t0-dev".into(), (Choice::For(contest_identity(1)), 4));
             }
         }
         VotingFixture::NoNodes => {
             if index <= 30 {
-                votes.votes.insert(
-                    "nakam0t0-dev".into(),
-                    (Choice::For(contest_identity(1)), 1),
-                );
+                votes
+                    .votes
+                    .insert("nakam0t0-dev".into(), (Choice::For(contest_identity(1)), 1));
             } else if index <= 32 {
                 votes.unresolved.insert("nakam0t0-dev".into());
             } else {

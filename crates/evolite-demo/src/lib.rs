@@ -797,10 +797,7 @@ impl Mock {
                         let base = index
                             .and_then(|i| scenario::fixture_votes(fixture, i))
                             .unwrap_or_else(demo_node_votes);
-                        let votes = self
-                            .demo_votes
-                            .entry(node.clone())
-                            .or_insert(base);
+                        let votes = self.demo_votes.entry(node.clone()).or_insert(base);
                         votes.has_key = row.can_vote != VotingKeySource::No || votes.has_key;
                         let current = votes.for_contest(&label, false);
                         match current.ready_for(&choice) {
@@ -814,19 +811,15 @@ impl Mock {
                             .insert(label.clone(), (choice.clone(), current.used + 1));
                         Outcome::Counted
                     })();
-                    let _ = out.send(Event::VoteOutcome {
-                        ask,
-                        node,
-                        outcome,
-                    });
+                    let _ = out.send(Event::VoteOutcome { ask, node, outcome });
                 }
                 return false;
             }
             Command::ReadVotingContests { ask } => {
                 let fixture = scenario::voting_fixture(&self.scenario);
                 if fixture != scenario::VotingFixture::Off {
-                    let ended = fixture == scenario::VotingFixture::ContestEnded
-                        && self.voting_reads > 0;
+                    let ended =
+                        fixture == scenario::VotingFixture::ContestEnded && self.voting_reads > 0;
                     self.voting_reads += 1;
                     let (mut contests, partial) = match fixture {
                         scenario::VotingFixture::ContestsError => (Vec::new(), true),
@@ -932,7 +925,8 @@ impl Mock {
                                 .and_then(|index| scenario::fixture_votes(fixture, index))
                                 .unwrap_or_else(demo_node_votes);
                             if let Some(over) = self.demo_votes.get(&node.pro_tx) {
-                                base.votes.extend(over.votes.iter().map(|(k, v)| (k.clone(), v.clone())));
+                                base.votes
+                                    .extend(over.votes.iter().map(|(k, v)| (k.clone(), v.clone())));
                                 base.unresolved.extend(over.unresolved.iter().cloned());
                                 base.key_refused |= over.key_refused;
                                 base.has_key |= over.has_key;
@@ -3826,6 +3820,7 @@ mod tests {
             tokens_started: None,
             next_request: 0,
             demo_votes: HashMap::new(),
+            voting_reads: 0,
             asked_v2: None,
             gallery: demo_art(),
             artist: None,

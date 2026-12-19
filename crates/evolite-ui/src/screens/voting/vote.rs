@@ -6,18 +6,18 @@ use super::{
     short_id, weight,
 };
 use crate::components::{
-    Assets, ButtonKind, Dialog, FieldKind, Part, attention_color, attention_line,
-    attention_notice, button, button_row, card, checkbox, field_label, named_choice, para,
-    progress_bar, secret_password, text_action, text_field, text_field_secret, txt,
+    Assets, ButtonKind, Dialog, FieldKind, Part, attention_color, attention_line, attention_notice,
+    button, button_row, card, checkbox, field_label, named_choice, para, progress_bar,
+    secret_password, text_action, text_field, text_field_secret, txt,
 };
 use crate::context::Ctx;
 use crate::theme::{Weight, mono};
-use evolite_api::voting::{Choice, Outcome, Readiness, VotesByNode};
-use evolite_api::{Command, CoreError, Masternode, MasternodeKind, Wallet};
 use egui::{
     Align, Color32, CornerRadius, Layout, Margin, Rect, Response, Sense, Stroke, StrokeKind, Ui,
     UiBuilder, vec2,
 };
+use evolite_api::voting::{Choice, Outcome, Readiness, VotesByNode};
+use evolite_api::{Command, CoreError, Masternode, MasternodeKind, Wallet};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn draw(
@@ -202,7 +202,11 @@ fn draw_vote(
     let name = display_name(&contest);
     let title = strings::name_title(&name);
     let under = strings::contest_under(&contest, cx.now.timestamp());
-    let varied: BTreeSet<&str> = contest.contenders.iter().map(|c| c.label.as_str()).collect();
+    let varied: BTreeSet<&str> = contest
+        .contenders
+        .iter()
+        .map(|c| c.label.as_str())
+        .collect();
     let varied = varied.len() > 1;
     let wallet = cx.wallet();
     let votes = &state.votes;
@@ -229,8 +233,7 @@ fn draw_vote(
                     ui.add(para(&line, 13.0, Weight::SemiBold, p.text));
                     if let Some(av) = &avail {
                         for (why, count) in &av.reasons {
-                            let line =
-                                strings::reason_line(strings::no_node_reason(*why), *count);
+                            let line = strings::reason_line(strings::no_node_reason(*why), *count);
                             ui.add(para(&line, 12.0, Weight::Regular, p.muted));
                         }
                     }
@@ -244,12 +247,7 @@ fn draw_vote(
                 ui.horizontal(|ui| {
                     ui.label(txt(caption, 12.0, Weight::Medium, p.muted));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(txt(
-                            strings::votes_header(),
-                            12.0,
-                            Weight::Medium,
-                            p.muted,
-                        ));
+                        ui.label(txt(strings::votes_header(), 12.0, Weight::Medium, p.muted));
                     });
                 });
                 for contender in &contest.contenders {
@@ -260,14 +258,8 @@ fn draw_vote(
                     } else {
                         crate::i18n::own(&contender.identity)
                     };
-                    let resp = option_row(
-                        ui,
-                        a,
-                        &label,
-                        contender.votes,
-                        on && !no_nodes,
-                        !no_nodes,
-                    );
+                    let resp =
+                        option_row(ui, a, &label, contender.votes, on && !no_nodes, !no_nodes);
                     if resp.clicked() && !no_nodes {
                         option_click(dialog, wallet, votes, choice);
                     }
@@ -321,13 +313,8 @@ fn draw_vote(
                                     checkbox(ui, a, &mut toggle, &line);
                                 }
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if text_action(
-                                        ui,
-                                        a,
-                                        "chevron-right",
-                                        strings::choose_nodes(),
-                                    )
-                                    .clicked()
+                                    if text_action(ui, a, "chevron-right", strings::choose_nodes())
+                                        .clicked()
                                     {
                                         open_nodes = true;
                                     }
@@ -338,12 +325,8 @@ fn draw_vote(
                                 ui.add(para(&line, 12.0, Weight::Regular, p.muted));
                             }
                             if !av.reasons.is_empty() {
-                                let total_reasons: usize =
-                                    av.reasons.iter().map(|(_, n)| *n).sum();
-                                let line = strings::unavailable_summary(
-                                    total_reasons,
-                                    &av.reasons,
-                                );
+                                let total_reasons: usize = av.reasons.iter().map(|(_, n)| *n).sum();
+                                let line = strings::unavailable_summary(total_reasons, &av.reasons);
                                 ui.add(para(&line, 12.0, Weight::Regular, p.muted));
                             }
                         });
@@ -359,22 +342,12 @@ fn draw_vote(
                         if open_nodes {
                             to_nodes = true;
                         }
-                        ui.add(para(
-                            strings::weight_hint(),
-                            12.0,
-                            Weight::Regular,
-                            p.muted,
-                        ));
+                        ui.add(para(strings::weight_hint(), 12.0, Weight::Regular, p.muted));
                         if selected_count > 1 {
                             attention_notice(ui, a, strings::several_nodes_warning());
                         }
                     } else {
-                        ui.add(para(
-                            strings::choose_hint(),
-                            13.0,
-                            Weight::Regular,
-                            p.muted,
-                        ));
+                        ui.add(para(strings::choose_hint(), 13.0, Weight::Regular, p.muted));
                     }
                 }
                 false
@@ -562,8 +535,7 @@ fn draw_nodes(
                                     .into_iter(),
                             );
                         }
-                        if button(ui, a, strings::clear_all(), ButtonKind::Ghost, None).clicked()
-                        {
+                        if button(ui, a, strings::clear_all(), ButtonKind::Ghost, None).clicked() {
                             dialog.selected.clear();
                         }
                     }
@@ -714,12 +686,7 @@ fn hand_off(state: &mut Voting, dialog: &VoteDialog) {
     }
 }
 
-fn draw_sending(
-    ui: &mut Ui,
-    a: &mut Assets,
-    state: &mut Voting,
-    dialog: &mut VoteDialog,
-) -> bool {
+fn draw_sending(ui: &mut Ui, a: &mut Assets, state: &mut Voting, dialog: &mut VoteDialog) -> bool {
     let title = vote_title(dialog.choice.as_ref());
     let total = dialog.attempt_nodes.len();
     let processed = dialog.outcomes.len();

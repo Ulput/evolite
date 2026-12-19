@@ -367,8 +367,12 @@ pub(super) fn not_sent_reason(why: &NotSent) -> String {
 pub(super) fn unsent_line(count: usize, reasons: &str) -> String {
     let template = crate::text::plural_in(
         count as u32,
-        tr!("{} node did not reach the network: {}. The vote was not spent. To try again, reopen voting for this contest."),
-        tr!("{} nodes did not reach the network: {}. The vote was not spent. To try again, reopen voting for this contest."),
+        tr!(
+            "{} node did not reach the network: {}. The vote was not spent. To try again, reopen voting for this contest."
+        ),
+        tr!(
+            "{} nodes did not reach the network: {}. The vote was not spent. To try again, reopen voting for this contest."
+        ),
     );
     let filled = template.replacen("{}", &crate::i18n::own(reasons), 1);
     done(&filled)
@@ -418,7 +422,9 @@ pub(super) fn unavailable_line(why: Readiness) -> String {
     ))
 }
 pub(super) fn last_vote_hint() -> &'static str {
-    tr!("Checking a node with its last vote spends it: after that the node cannot vote in this contest.")
+    tr!(
+        "Checking a node with its last vote spends it: after that the node cannot vote in this contest."
+    )
 }
 pub(super) fn marked_line(selected: usize, total: usize, weight: u32) -> String {
     done(&format!(
@@ -442,7 +448,9 @@ pub(super) fn processed_line(processed: usize, total: usize) -> String {
     done(&format!(tr!("Processed {} of {}"), processed, total))
 }
 pub(super) fn sending_unclear_note() -> &'static str {
-    tr!("The vote could have passed. The check runs after a restart and by “Check again” on the result screen.")
+    tr!(
+        "The vote could have passed. The check runs after a restart and by “Check again” on the result screen."
+    )
 }
 pub(super) fn locked_note() -> &'static str {
     tr!("If the wallet locks, these votes will not be sent.")
@@ -473,7 +481,9 @@ pub(super) fn counter(label: &str, n: usize) -> String {
     ))
 }
 pub(super) fn result_unclear_note() -> &'static str {
-    tr!("Votes could have passed. evolite will check the network after a restart and by “Check again”; for now these nodes cannot vote in this contest.")
+    tr!(
+        "Votes could have passed. evolite will check the network after a restart and by “Check again”; for now these nodes cannot vote in this contest."
+    )
 }
 pub(super) fn rejected_existing() -> &'static str {
     tr!("The network rejected the vote: such a vote already exists (code 40304).")
@@ -507,7 +517,9 @@ pub(super) fn contest_ended() -> &'static str {
     tr!("The contest ended")
 }
 pub(super) fn contest_ended_body() -> &'static str {
-    tr!("This contest ended while the window was open. No vote was sent; your votes have not changed.")
+    tr!(
+        "This contest ended while the window was open. No vote was sent; your votes have not changed."
+    )
 }
 pub(super) fn choose_another() -> &'static str {
     tr!("Choose another contest in the list.")

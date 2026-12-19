@@ -139,11 +139,7 @@ impl App {
                 self.masternode_updates
                     .on_read(*ask, pro_tx, result.as_ref());
             }
-            Event::VoteOutcome {
-                ask,
-                node,
-                outcome,
-            } => {
+            Event::VoteOutcome { ask, node, outcome } => {
                 self.voting.on_vote_outcome(*ask, node, outcome);
             }
             Event::VotingContestsRead {
