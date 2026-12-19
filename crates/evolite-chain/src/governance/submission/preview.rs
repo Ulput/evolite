@@ -77,6 +77,53 @@ fn fee_error(error: FeeError) -> CoreError {
     })
 }
 
+fn preview_object(
+    preview: &mut Preview,
+    network: dashcore::Network,
+    height: u32,
+    time: i64,
+) -> std::result::Result<evolite_gov::GovernanceObject, Validation> {
+    let fields = &preview.fields;
+    match form(fields).and_then(|draft| draft.preview(network, height, time)) {
+        Ok(object) => Ok(object),
+        Err(error) => {
+            preview.field_errors.push(field_error(error, fields));
+            if error == Validation::FirstPayment {
+                preview.blocked = Some(Block::FirstPaymentDeadline);
+            }
+            Err(error)
+        }
+    }
+}
+
+fn apply_fee_preview(
+    preview: &mut Preview,
+    fee: std::result::Result<FeePlan, FeeError>,
+) -> Result<Option<(FeePlan, i64)>> {
+    let fee = match fee {
+        Ok(plan) => plan,
+        Err(FeeError::Selection(error)) => {
+            preview.selection_error = Some(error);
+            preview.blocked = Some(selection_block(error));
+            return Ok(None);
+        }
+        Err(FeeError::NoFunds { need, have }) => {
+            preview.blocked = Some(Block::NoFunds { need, have });
+            return Ok(None);
+        }
+        Err(FeeError::NotSynced) => {
+            preview.blocked = Some(Block::NotSynced);
+            return Ok(None);
+        }
+        Err(error) => return Err(fee_error(error)),
+    };
+    let network_fee = i64::try_from(fee.network_fee()).map_err(|_| failure(Error::FeeTooHigh))?;
+    preview.network_fee = Some(network_fee);
+    preview.inputs = fee.inputs();
+    preview.change = fee.change();
+    Ok(Some((fee, network_fee)))
+}
+
 fn preview_base(fields: ProposalDraft, collateral_fee: i64, transport: Transport) -> Preview {
     let mut warnings = vec![
         Warning::IrreversibleFee,
@@ -168,68 +215,55 @@ impl GovernanceService {
         anchor: Tip,
         time: i64,
     ) -> Result<()> {
-        let fields = &preview.fields;
-        let object =
-            match form(fields).and_then(|draft| draft.preview(self.network, anchor.height, time)) {
-                Ok(object) => object,
-                Err(error) => {
-                    preview.field_errors.push(field_error(error, fields));
-                    if error == Validation::FirstPayment {
-                        preview.blocked = Some(Block::FirstPaymentDeadline);
+        let fields = preview.fields.clone();
+        let prepared = match preview_object(preview, self.network, anchor.height, time) {
+            Ok(object) => {
+                let parsed = validate_proposal(&object.data, self.network, time, true, true)
+                    .map_err(|_| failure(Error::Changed))?;
+                preview.object_hash = Some(display_hash(object.hash()));
+                preview.data_hex = Some(object.data_hex());
+                preview.data_json = Some(
+                    String::from_utf8(object.data.clone()).map_err(|_| failure(Error::Changed))?,
+                );
+                preview.object_time = Some(object.time);
+                preview.start_epoch = Some(parsed.start_epoch);
+                preview.end_epoch = Some(parsed.end_epoch);
+                match self.store.active_name(&self.wallet_id, &fields.name, time) {
+                    Ok(Some(hash)) => {
+                        preview.blocked = Some(Block::SameNameInProgress {
+                            hash: display_hash(hash),
+                        });
+                        return Ok(());
                     }
-                    return Ok(());
+                    Err(error) => return Err(storage(error)),
+                    Ok(None) => {}
                 }
-            };
-        let parsed = validate_proposal(&object.data, self.network, time, true, true)
-            .map_err(|_| failure(Error::Changed))?;
-        preview.object_hash = Some(display_hash(object.hash()));
-        preview.data_hex = Some(object.data_hex());
-        preview.data_json =
-            Some(String::from_utf8(object.data.clone()).map_err(|_| failure(Error::Changed))?);
-        preview.object_time = Some(object.time);
-        preview.start_epoch = Some(parsed.start_epoch);
-        preview.end_epoch = Some(parsed.end_epoch);
-        match self.store.active_name(&self.wallet_id, &fields.name, time) {
-            Ok(Some(hash)) => {
-                preview.blocked = Some(Block::SameNameInProgress {
-                    hash: display_hash(hash),
-                });
-                return Ok(());
+                match self.check_new_object(object.hash(), time) {
+                    Err(CoreError::BudgetProposal(Error::ReconciliationConflict)) => {
+                        preview.blocked = Some(Block::ReconciliationConflict);
+                        return Ok(());
+                    }
+                    other => other?,
+                }
+                Some((object, parsed))
             }
-            Err(error) => return Err(storage(error)),
-            Ok(None) => {}
-        }
-        match self.check_new_object(object.hash(), time) {
-            Err(CoreError::BudgetProposal(Error::ReconciliationConflict)) => {
-                preview.blocked = Some(Block::ReconciliationConflict);
-                return Ok(());
-            }
-            other => other?,
-        }
-        let fee = match proposal_fee::preview(chain, wallet, object.hash(), &fields.coin_selection)
-            .await
-        {
-            Ok(plan) => plan,
-            Err(FeeError::Selection(error)) => {
-                preview.selection_error = Some(error);
-                preview.blocked = Some(selection_block(error));
-                return Ok(());
-            }
-            Err(FeeError::NoFunds { need, have }) => {
-                preview.blocked = Some(Block::NoFunds { need, have });
-                return Ok(());
-            }
-            Err(FeeError::NotSynced) => {
-                preview.blocked = Some(Block::NotSynced);
-                return Ok(());
-            }
-            Err(error) => return Err(fee_error(error)),
+            Err(_) => None,
         };
-        let network_fee =
-            i64::try_from(fee.network_fee()).map_err(|_| failure(Error::FeeTooHigh))?;
-        preview.network_fee = Some(network_fee);
-        preview.inputs = fee.inputs();
-        preview.change = fee.change();
+        // The fee depends on the fixed 32-byte object hash size, so an invalid form can still
+        // price the coin selection; its plan is discarded and never becomes a review.
+        let hash = prepared
+            .as_ref()
+            .map_or([0; 32], |(object, _)| object.hash());
+        let Some((fee, network_fee)) = apply_fee_preview(
+            preview,
+            proposal_fee::preview(chain, wallet, hash, &fields.coin_selection).await,
+        )?
+        else {
+            return Ok(());
+        };
+        let Some((object, parsed)) = prepared else {
+            return Ok(());
+        };
         let transport = self.submission.settings.transport;
         if self.transport_ready(transport).is_err() {
             preview.blocked = Some(if transport == Transport::P2p {
@@ -248,7 +282,7 @@ impl GovernanceService {
         preview.ready = true;
         self.submission.reviewed = Some(Review {
             ticket,
-            fields: fields.clone(),
+            fields,
             object,
             tip: anchor,
             fee,

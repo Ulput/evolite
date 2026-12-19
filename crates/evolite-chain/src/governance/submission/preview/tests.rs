@@ -238,3 +238,88 @@ fn selection_failures_never_authorize_automatic_coin_substitution() {
     let second = proposal_ticket(&random_id().unwrap(), 10);
     assert!(first != second);
 }
+
+#[test]
+fn invalid_fields_keep_the_selection_shortfall_without_a_review() {
+    let fee = evolite_gov::COIN as i64;
+    let fields = ProposalDraft {
+        url: "https://example.invalid/library".into(),
+        payment_amount: evolite_gov::COIN as i64,
+        payment_count: 1,
+        first_superblock_height: 4_224,
+        coin_selection: ProposalCoinSelection::Manual {
+            outpoints: vec![ProposalOutpoint {
+                txid: "11".repeat(32),
+                vout: 0,
+            }],
+        },
+        ..ProposalDraft::default()
+    };
+    let mut preview = preview_base(fields.clone(), fee, Transport::P2p);
+    assert!(
+        preview_object(
+            &mut preview,
+            dashcore::Network::Testnet,
+            4_201,
+            now().unwrap()
+        )
+        .is_err()
+    );
+    assert_eq!(preview.field_errors, vec![Field::Name]);
+    let need = fee + 452;
+    let have = 42_000_000;
+    assert!(
+        apply_fee_preview(
+            &mut preview,
+            Err(FeeError::Selection(Selection::InsufficientSelectedFunds {
+                need,
+                have
+            })),
+        )
+        .unwrap()
+        .is_none()
+    );
+    assert_eq!(preview.field_errors, vec![Field::Name]);
+    assert_eq!(
+        preview.selection_error,
+        Some(Selection::InsufficientSelectedFunds { need, have })
+    );
+    assert_eq!(
+        preview.blocked,
+        Some(Block::InsufficientSelectedFunds { need, have })
+    );
+    assert!(!preview.ready && preview.ticket.is_none());
+    assert!(
+        preview.object_hash.is_none()
+            && preview.object_time.is_none()
+            && preview.data_json.is_none()
+            && preview.data_hex.is_none()
+            && preview.start_epoch.is_none()
+            && preview.end_epoch.is_none()
+    );
+
+    let mut preview = preview_base(fields, fee, Transport::P2p);
+    preview_object(
+        &mut preview,
+        dashcore::Network::Testnet,
+        4_201,
+        now().unwrap(),
+    )
+    .unwrap_err();
+    let plan = proposal_fee::plan_fixture([9; 32]);
+    let plan_fee = plan.network_fee();
+    let plan_inputs = plan.inputs();
+    let plan_change = plan.change();
+    let (_, applied_fee) = apply_fee_preview(&mut preview, Ok(plan))
+        .unwrap()
+        .expect("fee estimate");
+    assert_eq!(applied_fee, i64::try_from(plan_fee).unwrap());
+    assert_eq!(preview.network_fee, Some(applied_fee));
+    assert_eq!(preview.inputs, plan_inputs);
+    assert_eq!(preview.change, plan_change);
+    assert_eq!(preview.field_errors, vec![Field::Name]);
+    assert!(!preview.ready && preview.ticket.is_none());
+    assert!(
+        preview.object_hash.is_none() && preview.data_json.is_none() && preview.data_hex.is_none()
+    );
+}

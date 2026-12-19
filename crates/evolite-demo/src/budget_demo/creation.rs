@@ -183,8 +183,22 @@ fn review(
         ],
         ..Default::default()
     };
-    let object = match draft.preview(NETWORK, TIP, NOW) {
-        Ok(object) => object,
+    let object_valid = match draft.preview(NETWORK, TIP, NOW) {
+        Ok(object) => match gov::validate_proposal(&object.data, NETWORK, NOW, true, true) {
+            Ok(data) => {
+                preview.start_epoch = Some(data.start_epoch);
+                preview.end_epoch = Some(data.end_epoch);
+                preview.object_hash = Some(display_hash(object.hash()));
+                preview.object_time = Some(object.time);
+                preview.data_hex = Some(object.data_hex());
+                preview.data_json = String::from_utf8(object.data).ok();
+                true
+            }
+            Err(_) => {
+                preview.field_errors.push(BudgetProposalFieldError::Json);
+                false
+            }
+        },
         Err(error) => {
             preview
                 .field_errors
@@ -192,56 +206,48 @@ fn review(
             if error == gov::Error::FirstPayment {
                 preview.blocked = Some(BudgetProposalBlock::FirstPaymentDeadline);
             }
-            return preview;
+            false
         }
     };
-    let Ok(data) = gov::validate_proposal(&object.data, NETWORK, NOW, true, true) else {
-        preview.field_errors.push(BudgetProposalFieldError::Json);
-        return preview;
-    };
-    preview.start_epoch = Some(data.start_epoch);
-    preview.end_epoch = Some(data.end_epoch);
-    preview.object_hash = Some(display_hash(object.hash()));
-    preview.object_time = Some(object.time);
-    preview.data_hex = Some(object.data_hex());
-    preview.data_json = String::from_utf8(object.data).ok();
-    if creation.my_proposals.iter().any(|own| {
-        own.reconciliation_conflict.is_some() && preview.object_hash.as_ref() == Some(&own.hash)
-    }) {
-        preview.blocked = Some(BudgetProposalBlock::ReconciliationConflict);
-        return preview;
-    }
-    if let Some(own) = creation.my_proposals.iter().find(|own| {
-        own.name.eq_ignore_ascii_case(&draft.name)
-            && own.end_epoch > NOW
-            && !matches!(
-                own.state,
-                BudgetProposalState::Expired | BudgetProposalState::FeeFailed { .. }
-            )
-    }) {
-        preview.blocked = Some(BudgetProposalBlock::SameNameInProgress {
-            hash: own.hash.clone(),
-        });
-        return preview;
-    }
-    if creation
-        .my_proposals
-        .iter()
-        .any(|own| own.name.eq_ignore_ascii_case(&draft.name))
-    {
-        preview.warnings.push(BudgetProposalWarning::HistoricalName);
-    }
-    if creation.submit.transport != ProposalSubmitTransport::P2p {
-        preview.warnings.push(BudgetProposalWarning::Rpc);
-        if !creation.submit.rpc_configured
-            || creation.submit.rpc_status != Some(ProposalRpcStatus::Ok)
+    if object_valid {
+        if creation.my_proposals.iter().any(|own| {
+            own.reconciliation_conflict.is_some() && preview.object_hash.as_ref() == Some(&own.hash)
+        }) {
+            preview.blocked = Some(BudgetProposalBlock::ReconciliationConflict);
+            return preview;
+        }
+        if let Some(own) = creation.my_proposals.iter().find(|own| {
+            own.name.eq_ignore_ascii_case(&draft.name)
+                && own.end_epoch > NOW
+                && !matches!(
+                    own.state,
+                    BudgetProposalState::Expired | BudgetProposalState::FeeFailed { .. }
+                )
+        }) {
+            preview.blocked = Some(BudgetProposalBlock::SameNameInProgress {
+                hash: own.hash.clone(),
+            });
+            return preview;
+        }
+        if creation
+            .my_proposals
+            .iter()
+            .any(|own| own.name.eq_ignore_ascii_case(&draft.name))
         {
-            preview.blocked = Some(BudgetProposalBlock::RpcNotConfigured);
-            return preview;
+            preview.warnings.push(BudgetProposalWarning::HistoricalName);
         }
-    }
-    if creation.submit.transport != ProposalSubmitTransport::Rpc {
-        preview.warnings.push(BudgetProposalWarning::PeerPrivacy);
+        if creation.submit.transport != ProposalSubmitTransport::P2p {
+            preview.warnings.push(BudgetProposalWarning::Rpc);
+            if !creation.submit.rpc_configured
+                || creation.submit.rpc_status != Some(ProposalRpcStatus::Ok)
+            {
+                preview.blocked = Some(BudgetProposalBlock::RpcNotConfigured);
+                return preview;
+            }
+        }
+        if creation.submit.transport != ProposalSubmitTransport::Rpc {
+            preview.warnings.push(BudgetProposalWarning::PeerPrivacy);
+        }
     }
     let need = preview.collateral_fee + NETWORK_FEE;
     let inputs = match select(
@@ -275,8 +281,10 @@ fn review(
         address: example_address(40),
     });
     preview.network_fee = Some(NETWORK_FEE);
-    preview.ticket = Some(proposal_ticket(id, NETWORK_FEE));
-    preview.ready = true;
+    if object_valid {
+        preview.ticket = Some(proposal_ticket(id, NETWORK_FEE));
+        preview.ready = true;
+    }
     preview
 }
 

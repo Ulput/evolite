@@ -311,6 +311,89 @@ fn proposal_reviews_bind_manual_inputs_without_silent_top_up_or_excess_money() {
 }
 
 #[test]
+fn form_errors_keep_the_selection_shortfall_without_a_ready_plan() {
+    let (mut model, tx, rx) = example(&[Budget("budget-proposal-form")]);
+    let coins = model
+        .snapshot
+        .core_budget
+        .proposal_creation
+        .eligible_coins
+        .clone();
+    let mut draft = current_draft(&model).fields;
+    draft.name.clear();
+    let need = evolite_gov::COIN as Duffs + 452;
+    draft.coin_selection = ProposalCoinSelection::Manual {
+        outpoints: vec![coins[0].outpoint.clone()],
+    };
+    model.handle(
+        Command::BudgetProposalPreview {
+            ask: 5,
+            draft: draft.clone(),
+        },
+        &tx,
+    );
+    let Event::BudgetProposalPreviewed {
+        ask: 5,
+        result: Ok(review),
+    } = rx.try_recv().unwrap()
+    else {
+        panic!("missing proposal preview");
+    };
+    assert_eq!(review.field_errors, vec![BudgetProposalFieldError::Name]);
+    assert_eq!(
+        review.selection_error,
+        Some(BudgetProposalSelectionError::InsufficientSelectedFunds {
+            need,
+            have: 42_000_000,
+        })
+    );
+    assert_eq!(
+        review.blocked,
+        Some(BudgetProposalBlock::InsufficientSelectedFunds {
+            need,
+            have: 42_000_000,
+        })
+    );
+    assert!(!review.ready && review.ticket.is_none());
+    assert!(
+        review.object_hash.is_none()
+            && review.object_time.is_none()
+            && review.data_json.is_none()
+            && review.data_hex.is_none()
+            && review.start_epoch.is_none()
+            && review.end_epoch.is_none()
+    );
+    assert!(
+        model
+            .snapshot
+            .core_budget
+            .proposal_creation
+            .my_proposals
+            .is_empty()
+    );
+
+    draft.coin_selection = ProposalCoinSelection::Manual {
+        outpoints: vec![coins[2].outpoint.clone()],
+    };
+    model.handle(Command::BudgetProposalPreview { ask: 6, draft }, &tx);
+    let Event::BudgetProposalPreviewed {
+        ask: 6,
+        result: Ok(review),
+    } = rx.try_recv().unwrap()
+    else {
+        panic!("missing proposal preview");
+    };
+    assert_eq!(review.field_errors, vec![BudgetProposalFieldError::Name]);
+    assert!(review.selection_error.is_none());
+    assert_eq!(review.network_fee, Some(452));
+    assert_eq!(review.inputs, vec![coins[2].clone()]);
+    assert!(!review.ready && review.ticket.is_none());
+    assert!(
+        review.object_hash.is_none() && review.data_json.is_none() && review.data_hex.is_none()
+    );
+}
+
+#[test]
 fn proposal_requires_a_fresh_plan_and_password_before_a_single_fee() {
     let (mut model, tx, rx) = example(&[Budget("budget-proposal-review")]);
     let initial = current_draft(&model);

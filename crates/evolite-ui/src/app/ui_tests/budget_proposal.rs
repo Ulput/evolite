@@ -290,3 +290,63 @@ fn discard_requires_confirmation_and_never_opens_the_password() {
     assert_eq!(proposal_button_enabled(&kit, "Continue"), Some(false));
     assert_eq!(kit.query_all_by_role(Role::PasswordInput).count(), 0);
 }
+
+#[test]
+fn invalid_form_fields_still_explain_the_manual_selection_shortfall() {
+    let (_turn, mut kit) = open_proposal("budget-proposal-invalid", "en");
+    kit.set_size(egui::vec2(1280.0, 1400.0));
+    kit.run_steps(4);
+    assert_eq!(proposal_button_enabled(&kit, "Continue"), Some(false));
+    click(&mut kit, "Select coins manually");
+    let selected = format!("{} DASH", crate::format::dash_field_text(42_000_000));
+    kit.get_by_role_and_label(Role::CheckBox, &selected).click();
+    kit.run_steps(2);
+    wait_for(&mut kit, "the shortfall explanation", |kit| {
+        has_words(kit, "Insufficient selected funds")
+            && kit.state().snapshot.as_ref().is_some_and(|snapshot| {
+                snapshot
+                    .core_budget
+                    .proposal_creation
+                    .draft
+                    .as_ref()
+                    .and_then(|draft| draft.preview_state.as_ref())
+                    .is_some_and(|plan| plan.selection_error.is_some())
+            })
+    });
+    assert!(has_words(&kit, "1 DASH deposit + network fee"));
+    assert!(has_words(
+        &kit,
+        &format!("Selected: {selected}. Select more inputs.")
+    ));
+    assert!(has_words(
+        &kit,
+        "Your selection is saved in the draft. No automatic substitution."
+    ));
+    assert_eq!(proposal_button_enabled(&kit, "Apply"), Some(false));
+    assert_eq!(kit.query_all_by_role(Role::PasswordInput).count(), 0);
+
+    let snapshot = kit.state().snapshot.as_ref().expect("demo snapshot");
+    let creation = &snapshot.core_budget.proposal_creation;
+    let draft = creation.draft.as_ref().expect("draft");
+    assert_eq!(
+        draft.fields.coin_selection,
+        evolite_api::ProposalCoinSelection::Manual {
+            outpoints: vec![creation.eligible_coins[0].outpoint.clone()],
+        }
+    );
+    let plan = draft.preview_state.as_ref().expect("preview");
+    assert_eq!(
+        plan.field_errors,
+        vec![evolite_api::BudgetProposalFieldError::Name]
+    );
+    assert_eq!(
+        plan.selection_error,
+        Some(
+            evolite_api::BudgetProposalSelectionError::InsufficientSelectedFunds {
+                need: 100_000_452,
+                have: 42_000_000,
+            }
+        )
+    );
+    assert!(!plan.ready && plan.ticket.is_none() && plan.object_hash.is_none());
+}
