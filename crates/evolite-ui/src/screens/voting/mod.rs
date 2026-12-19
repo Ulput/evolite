@@ -14,8 +14,10 @@ use evolite_api::voting::{Choice, Contest, NodeVote, Outcome, VotesByNode};
 use evolite_api::{Command, CoreError, Masternode, MasternodeKind, MasternodeStatus, Timestamp};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 static NEXT_ASK: AtomicU64 = AtomicU64::new(1);
+const READING_SLOW_AFTER: Duration = Duration::from_secs(60);
 
 /// The header button's text, in the masternodes screen's header.
 pub(super) fn header_title() -> &'static str {
@@ -101,6 +103,7 @@ pub struct Voting {
     pub(super) dialog: Option<VoteDialog>,
     pub(super) background: Option<Background>,
     pub(super) pending_refresh: bool,
+    reading_since: Option<Instant>,
     #[cfg(feature = "dev-tools")]
     pub(super) preset: Option<&'static str>,
     #[cfg(feature = "dev-tools")]
@@ -153,6 +156,7 @@ impl Voting {
         self.updated = None;
         self.background = None;
         self.pending_refresh = false;
+        self.reading_since = None;
     }
 
     /// The screen was left (another tab, a lock): nothing typed stays.
@@ -165,6 +169,21 @@ impl Voting {
         }
     }
 
+    fn begin_reading(&mut self) {
+        self.reading_since = Some(Instant::now());
+    }
+
+    pub(super) fn reading_slow(&self) -> bool {
+        self.reading_since
+            .is_some_and(|since| since.elapsed() >= READING_SLOW_AFTER)
+    }
+
+    pub(super) fn reading_left(&self) -> Option<Duration> {
+        let since = self.reading_since?;
+        let elapsed = since.elapsed();
+        (elapsed < READING_SLOW_AFTER).then(|| READING_SLOW_AFTER - elapsed)
+    }
+
     pub(super) fn refresh(&mut self, cx: &mut Ctx) {
         self.pending_refresh = false;
         self.contests = None;
@@ -174,6 +193,7 @@ impl Voting {
         self.votes_read = 0;
         self.votes_total = 0;
         self.votes_done = false;
+        self.begin_reading();
         let cask = next_ask();
         let vask = next_ask();
         self.contests_ask = Some(cask);
@@ -198,6 +218,7 @@ impl Voting {
 
     /// «Check again» on the result: only reads the votes and contests, sends nothing.
     pub(super) fn recheck_reads(&mut self, cx: &mut Ctx) {
+        self.begin_reading();
         let vask = next_ask();
         self.votes_ask = Some(vask);
         cx.send(Command::ReadNodeVotes {
@@ -552,6 +573,17 @@ pub(super) fn ready_nodes<'a>(
         .collect()
 }
 
+#[cfg(test)]
+impl Voting {
+    pub(crate) fn backdate_reading(&mut self, elapsed: Duration) {
+        self.reading_since = Instant::now().checked_sub(elapsed);
+    }
+
+    pub(crate) fn reading_started_ago(&self) -> Option<Duration> {
+        self.reading_since.map(|since| since.elapsed())
+    }
+}
+
 #[cfg(feature = "dev-tools")]
 mod preset_impl {
     use super::*;
@@ -601,6 +633,8 @@ mod preset_impl {
                 self.filter = filter;
                 if load {
                     self.refresh(cx);
+                } else {
+                    self.begin_reading();
                 }
                 return;
             }
@@ -770,5 +804,39 @@ mod tests {
         voting.on_vote_outcome(1, "other", &Outcome::Counted);
         assert!(voting.background.is_none());
         assert!(voting.pending_refresh);
+    }
+
+    #[test]
+    fn the_wait_changes_after_a_minute_and_a_new_read_resets_it() {
+        let mut voting = Voting::default();
+        assert!(!voting.reading_slow());
+        voting.begin_reading();
+        assert!(!voting.reading_slow());
+        voting.backdate_reading(Duration::from_secs(59));
+        assert!(!voting.reading_slow());
+        voting.backdate_reading(Duration::from_secs(60));
+        assert!(voting.reading_slow());
+        assert_eq!(voting.reading_left(), None);
+        voting.begin_reading();
+        assert!(!voting.reading_slow());
+        assert!(
+            voting
+                .reading_started_ago()
+                .is_some_and(|elapsed| elapsed < Duration::from_secs(5))
+        );
+    }
+
+    #[test]
+    fn answers_to_a_superseded_read_do_not_end_the_wait() {
+        let mut voting = Voting::default();
+        voting.contests_ask = Some(12);
+        voting.votes_ask = Some(13);
+        voting.backdate_reading(Duration::from_secs(60));
+        let contests = [contest("b0b", "bob", None)];
+        voting.on_contests_read(10, &contests, false);
+        voting.on_node_votes_read(11, None, &Default::default(), 0, 0);
+        assert!(voting.contests.is_none());
+        assert!(!voting.votes_done);
+        assert!(voting.reading_slow());
     }
 }

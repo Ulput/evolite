@@ -46,12 +46,23 @@ fn reading_or_error(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Votin
             p.text,
         ));
         ui.add_space(4.0);
-        ui.add(para(
-            strings::reading_proof(),
-            13.0,
-            Weight::Regular,
-            p.muted,
-        ));
+        if state.reading_slow() {
+            ui.add(para(strings::no_answer(), 13.0, Weight::Regular, p.muted));
+            ui.add_space(12.0);
+            if button(ui, a, strings::check_again(), ButtonKind::Primary, None).clicked() {
+                state.recheck(cx);
+            }
+        } else {
+            ui.add(para(
+                strings::reading_proof(),
+                13.0,
+                Weight::Regular,
+                p.muted,
+            ));
+            if let Some(left) = state.reading_left() {
+                ui.ctx().request_repaint_after(left);
+            }
+        }
         return true;
     }
     if state.contests_error {

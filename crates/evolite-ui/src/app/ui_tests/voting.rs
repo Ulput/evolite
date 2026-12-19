@@ -211,6 +211,58 @@ fn list_reading_failed_partial_empty_and_nodes_loading() {
     }
 }
 
+/// After a minute without an answer the promise of a minute gives way to the existing
+/// no-answer line and a read-only «Check again»; clicking it starts a fresh wait.
+#[test]
+fn a_slow_read_offers_a_read_only_check_again_after_a_minute() {
+    let (_turn, mut kit) = opened("voting-contests-loading", "en");
+    wait_for(&mut kit, "the loading words", |kit| {
+        has_words(kit, "Reading contests...")
+    });
+    let proof = "The network's answers are checked by proof, it takes up to a minute.";
+    let no_answer = "No answer from the network. Your votes have not changed.";
+    assert!(has_words(&kit, proof));
+    assert!(!has_words(&kit, "Check again"));
+
+    kit.state_mut()
+        .voting
+        .backdate_reading(Duration::from_secs(59));
+    kit.run_steps(2);
+    assert!(has_words(&kit, proof), "under a minute the promise stays");
+    assert!(!has_words(&kit, no_answer));
+    assert!(!has_words(&kit, "Check again"));
+
+    kit.state_mut()
+        .voting
+        .backdate_reading(Duration::from_secs(60));
+    kit.run_steps(2);
+    assert!(has_words(&kit, "Reading contests..."));
+    assert!(!has_words(&kit, proof));
+    assert!(has_words(&kit, no_answer));
+    assert!(enabled(&kit, "Check again"));
+    assert!(
+        !has_words(&kit, "Cast vote"),
+        "nothing to sign or vote here"
+    );
+
+    button(&kit, "Check again").click();
+    wait_for(&mut kit, "the contests read", |kit| {
+        has_words(kit, "All · 6")
+    });
+    assert!(
+        kit.state()
+            .voting
+            .reading_started_ago()
+            .is_some_and(|elapsed| elapsed < Duration::from_secs(5)),
+        "Check again starts a new read and resets the wait"
+    );
+    assert!(!has_words(&kit, no_answer));
+    assert!(
+        !has_words(&kit, "Cast vote"),
+        "checking again votes nothing"
+    );
+}
+
 #[test]
 fn all_voted_filter_offers_every_contest() {
     let (_turn, mut kit) = opened("voting-all-voted", "en");
