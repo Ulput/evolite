@@ -430,7 +430,11 @@ pub fn tokens(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut TokensState
                 searching(ui, a, cx, &search);
             }
             if rows.is_empty() && done {
-                add |= empty(ui, a, &name, &search);
+                if hidden.is_empty() {
+                    add |= empty(ui, a, &name, &search);
+                } else {
+                    all_hidden(ui, a, &search);
+                }
             }
         }
     }
@@ -836,6 +840,27 @@ fn empty(ui: &mut Ui, a: &mut Assets, name: &str, search: &TokenSearch) -> bool 
         note: checked.as_deref(),
     }
     .show(ui, a, ui.available_width())
+}
+
+/// T3, R-5: nothing in the list because every token is hidden. The card points down to
+/// «Hidden tokens» instead of offering another search or adding one by id.
+fn all_hidden(ui: &mut Ui, a: &mut Assets, search: &TokenSearch) {
+    let checked = search.done.map(|(_, checked)| {
+        format!(
+            tr!("Checked {} contracts on the network"),
+            crate::format::count(checked as u64)
+        )
+    });
+    crate::components::EmptyCard {
+        icon: Some("token"),
+        title: Some(tr!("All tokens are hidden")),
+        text: tr!(
+            "Open “Hidden tokens” below and return the ones you need. Hidden tokens are not shown in the list and the search does not bring them back. Their balance stays where it is."
+        ),
+        action: None,
+        note: checked.as_deref(),
+    }
+    .show(ui, a, ui.available_width());
 }
 
 /// R-5–R-9: «Hidden tokens (N)», a card of its own under the list (designer H2–H4):

@@ -1,4 +1,6 @@
 {
+  "All tokens are hidden": "Tous les jetons sont masqués",
+  "Open “Hidden tokens” below and return the ones you need. Hidden tokens are not shown in the list and the search does not bring them back. Their balance stays where it is.": "Ouvrez « Jetons masqués » ci-dessous et remettez ceux dont vous avez besoin dans la liste. Les jetons masqués ne s'affichent pas dans la liste et la recherche ne les ramène pas. Leur solde reste où il est.",
   "Shared masternode": "Masternode partagé",
   "Your share": "Votre part",
   "Prepare exit": "Préparer la sortie",

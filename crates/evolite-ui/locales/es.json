@@ -1,4 +1,6 @@
 {
+  "All tokens are hidden": "Todos los tokens están ocultos",
+  "Open “Hidden tokens” below and return the ones you need. Hidden tokens are not shown in the list and the search does not bring them back. Their balance stays where it is.": "Abre «Tokens ocultos» abajo y devuelve a la lista los que necesites. Los tokens ocultos no se muestran en la lista y la búsqueda no los devuelve. Su saldo sigue donde está.",
   "Shared masternode": "Masternodo compartido",
   "Your share": "Tu participación",
   "Prepare exit": "Preparar salida",

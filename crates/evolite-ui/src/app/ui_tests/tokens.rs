@@ -628,18 +628,44 @@ fn hidden_tokens_open_and_return_one() {
     assert!(coffee_rows(&kit) > 0, "the row back");
 }
 
-/// AC-A3: every token hidden — «No tokens» and «Hidden tokens (N)» under it.
+/// AC-A3: every token hidden — «All tokens are hidden», the route to «Hidden tokens (N)»,
+/// and no ordinary empty-state advice to search again or add by id.
 #[test]
 fn all_hidden_shows_the_empty_list_and_the_hidden_ones() {
     let (_turn, mut kit) = demo_app("tokens-all-hidden", "en");
     kit.run_steps(3);
     assert_eq!(coffee_rows(&kit), 0);
-    assert!(has_words(&kit, "No tokens found"), "the empty state");
     assert!(
-        kit.query_all_by(|n| n.role() == Role::Button
-            && n.label().is_some_and(|l| l.starts_with("Hidden tokens (")))
-            .next()
-            .is_some(),
-        "«Hidden tokens (N)»"
+        has_text(&kit, "All tokens are hidden"),
+        "the all-hidden state"
+    );
+    assert!(
+        has_words(
+            &kit,
+            "Open “Hidden tokens” below and return the ones you need. Hidden tokens are not shown in the list and the search does not bring them back. Their balance stays where it is."
+        ),
+        "the route to Hidden tokens and what hiding means"
+    );
+    assert!(!has_words(&kit, "No tokens found"), "not the empty state");
+    assert!(!has_words(&kit, "add it by id"), "no add-by-id advice");
+    assert!(
+        has_words(&kit, "contracts on the network"),
+        "the checked note"
+    );
+    assert_eq!(
+        buttons(&kit, "Add a token"),
+        1,
+        "only the header's «Add a token»"
+    );
+    assert_eq!(
+        buttons(&kit, "Find my tokens"),
+        1,
+        "the header's search stays"
+    );
+    let hidden = button(&kit, "Hidden tokens (7)");
+    assert_eq!(
+        hidden.accesskit_node().data().is_expanded(),
+        Some(false),
+        "«Hidden tokens (7)» starts collapsed under the card"
     );
 }

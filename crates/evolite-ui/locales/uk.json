@@ -1,4 +1,6 @@
 {
+  "All tokens are hidden": "Усі токени приховані",
+  "Open “Hidden tokens” below and return the ones you need. Hidden tokens are not shown in the list and the search does not bring them back. Their balance stays where it is.": "Відкрийте «Приховані токени» нижче та поверніть потрібні до списку. Приховані токени не показуються в списку, і пошук їх не повертає. Баланс токенів лишається на місці.",
   "Shared masternode": "Спільна мастернода",
   "Your share": "Ваша частка",
   "Prepare exit": "Підготувати вихід",

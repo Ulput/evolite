@@ -1,4 +1,6 @@
 {
+  "All tokens are hidden": "모든 토큰이 숨겨져 있습니다",
+  "Open “Hidden tokens” below and return the ones you need. Hidden tokens are not shown in the list and the search does not bring them back. Their balance stays where it is.": "아래의 “숨긴 토큰”을 열고 필요한 토큰을 목록으로 되돌리세요. 숨긴 토큰은 목록에 표시되지 않으며 검색으로도 다시 나타나지 않습니다. 잔액은 그대로 남아 있습니다.",
   "Shared masternode": "공유 마스터노드",
   "Your share": "내 지분",
   "Prepare exit": "탈퇴 준비",

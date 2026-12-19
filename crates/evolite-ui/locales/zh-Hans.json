@@ -1,4 +1,6 @@
 {
+  "All tokens are hidden": "所有代币均已隐藏",
+  "Open “Hidden tokens” below and return the ones you need. Hidden tokens are not shown in the list and the search does not bring them back. Their balance stays where it is.": "请打开下方的“已隐藏的代币”，将需要的代币移回列表。已隐藏的代币不会显示在列表中，搜索也不会让它们重新出现。它们的余额保持不变。",
   "Shared masternode": "共享主节点",
   "Your share": "您的份额",
   "Prepare exit": "准备退出",

@@ -1,4 +1,6 @@
 {
+  "All tokens are hidden": "Tüm tokenler gizli",
+  "Open “Hidden tokens” below and return the ones you need. Hidden tokens are not shown in the list and the search does not bring them back. Their balance stays where it is.": "Aşağıdaki «Gizli tokenler» bölümünü açın ve ihtiyacınız olanları listeye geri getirin. Gizli tokenler listede gösterilmez ve arama onları geri getirmez. Bakiyeleri yerinde kalır.",
   "Shared masternode": "Paylaşılan masternode",
   "Your share": "Payınız",
   "Prepare exit": "Çıkışı hazırla",

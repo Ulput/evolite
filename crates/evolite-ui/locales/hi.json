@@ -1,4 +1,6 @@
 {
+  "All tokens are hidden": "सभी टोकन छिपे हैं",
+  "Open “Hidden tokens” below and return the ones you need. Hidden tokens are not shown in the list and the search does not bring them back. Their balance stays where it is.": "नीचे «छिपे टोकन» खोलें और ज़रूरी टोकन सूची में वापस लाएँ। छिपे टोकन सूची में नहीं दिखते और खोज उन्हें वापस नहीं लाती। उनका बैलेंस अपनी जगह रहता है।",
   "Shared masternode": "साझा मास्टरनोड",
   "Your share": "आपका हिस्सा",
   "Prepare exit": "निकासी तैयार करें",

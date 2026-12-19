@@ -1,4 +1,6 @@
 {
+  "All tokens are hidden": "جميع الرموز مخفية",
+  "Open “Hidden tokens” below and return the ones you need. Hidden tokens are not shown in the list and the search does not bring them back. Their balance stays where it is.": "افتح «الرموز المخفية» أدناه وأعد الرموز التي تحتاجها إلى القائمة. الرموز المخفية لا تظهر في القائمة ولا يعيدها البحث. يبقى رصيدها كما هو.",
   "Shared masternode": "ماسترنود مشتركة",
   "Your share": "حصتك",
   "Prepare exit": "تحضير الخروج",

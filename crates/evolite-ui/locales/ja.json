@@ -1,4 +1,6 @@
 {
+  "All tokens are hidden": "すべてのトークンが非表示です",
+  "Open “Hidden tokens” below and return the ones you need. Hidden tokens are not shown in the list and the search does not bring them back. Their balance stays where it is.": "下の「非表示のトークン」を開き、必要なトークンを一覧に戻してください。非表示のトークンは一覧に表示されず、検索でも戻りません。残高はそのままです。",
   "Shared masternode": "共有マスターノード",
   "Your share": "自分の持分",
   "Prepare exit": "退出を準備",

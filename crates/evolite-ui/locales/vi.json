@@ -1,4 +1,6 @@
 {
+  "All tokens are hidden": "Tất cả token đã bị ẩn",
+  "Open “Hidden tokens” below and return the ones you need. Hidden tokens are not shown in the list and the search does not bring them back. Their balance stays where it is.": "Mở «Token đã ẩn» bên dưới và đưa những token bạn cần trở lại danh sách. Token đã ẩn không hiện trong danh sách và tìm kiếm không đưa chúng trở lại. Số dư của chúng vẫn giữ nguyên.",
   "Shared masternode": "Masternode chung",
   "Your share": "Phần góp của bạn",
   "Prepare exit": "Chuẩn bị rút",
