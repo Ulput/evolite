@@ -967,4 +967,357 @@ mod tests {
             })
         ));
     }
+
+    /// A balance change with no operation is a journal line timed at the read, keyed so the
+    /// same change at the same moment is one line; its direction is the sign.
+    #[test]
+    fn a_balance_change_is_a_keyed_line() {
+        let up = entry_of_change("ME", &meta(false), 250, 123);
+        assert_eq!(up.key.as_deref(), Some("tokbal:ME:TOK:123"));
+        assert_eq!((up.at, up.source), (123, Source::Network));
+        assert_eq!(
+            up.kind,
+            Some(Kind::TokenBalance {
+                token: "evoliteQA".into(),
+                amount: "2.50".into(),
+                units: 250,
+                up: true,
+            })
+        );
+        let down = entry_of_change("ME", &meta(false), -300, 124);
+        assert_eq!(
+            down.kind,
+            Some(Kind::TokenBalance {
+                token: "evoliteQA".into(),
+                amount: "3.00".into(),
+                units: 300,
+                up: false,
+            })
+        );
+        let none = entry_of_change("ME", &meta(false), 0, 125);
+        assert_eq!(
+            none.kind,
+            Some(Kind::TokenBalance {
+                token: "evoliteQA".into(),
+                amount: "0.00".into(),
+                units: 0,
+                up: false,
+            })
+        );
+    }
+
+    /// Each issuer action document becomes its own history kind, with the amount and whom it
+    /// names kept as the journal line has them.
+    #[test]
+    fn every_issuer_kind_is_its_history_line() {
+        use evolite_chain::chain::{IssuerDoc, IssuerDocKind};
+        let cases = [
+            (IssuerDocKind::Minted, journal::IssuerKind::Minted),
+            (IssuerDocKind::Burned, journal::IssuerKind::Burned),
+            (IssuerDocKind::Frozen, journal::IssuerKind::Frozen),
+            (IssuerDocKind::Unfrozen, journal::IssuerKind::Unfrozen),
+            (IssuerDocKind::Destroyed, journal::IssuerKind::Destroyed),
+            (IssuerDocKind::Paused, journal::IssuerKind::Paused),
+            (IssuerDocKind::Resumed, journal::IssuerKind::Resumed),
+            (
+                IssuerDocKind::PriceChanged,
+                journal::IssuerKind::PriceChanged,
+            ),
+            (
+                IssuerDocKind::SettingsChanged,
+                journal::IssuerKind::SettingsChanged,
+            ),
+        ];
+        for (kind, act) in cases {
+            let doc = IssuerDoc {
+                id: format!("Doc{kind:?}"),
+                kind,
+                amount: Some(250),
+                who: Some("Bob".into()),
+                at_ms: 1_700_000_000_000,
+            };
+            let entry = entry_of_issuer(&doc, "ME", &meta(true));
+            let key = format!("tokx:Doc{kind:?}");
+            assert_eq!(entry.key.as_deref(), Some(key.as_str()));
+            assert_eq!((entry.at, entry.source), (1_700_000_000, Source::Network));
+            assert_eq!(
+                entry.kind,
+                Some(Kind::TokenIssuer {
+                    token: "evoliteQA".into(),
+                    act,
+                    amount: Some("2.50".into()),
+                    units: Some(250),
+                    who: Some("Bob".into()),
+                }),
+                "{kind:?}"
+            );
+        }
+    }
+
+    /// Every issuer action's right is asked for, pause adds both its documents, and any setting
+    /// right adds the settings document; no right at all asks nothing.
+    #[test]
+    fn issuer_rights_cover_every_action_and_a_setting() {
+        use dpp::data_contract::associated_token::token_configuration::TokenConfiguration;
+        use dpp::data_contract::associated_token::token_configuration::accessors::v0::{
+            TokenConfigurationV0Getters, TokenConfigurationV0Setters,
+        };
+        use dpp::data_contract::associated_token::token_configuration::v0::TokenConfigurationV0;
+        use dpp::data_contract::associated_token::token_distribution_rules::accessors::v0::TokenDistributionRulesV0Setters;
+        use dpp::data_contract::change_control_rules::ChangeControlRules;
+        use dpp::data_contract::change_control_rules::authorized_action_takers::AuthorizedActionTakers;
+        use dpp::data_contract::change_control_rules::v0::ChangeControlRulesV0;
+        use dpp::prelude::Identifier;
+        let owner_rules = ChangeControlRules::V0(ChangeControlRulesV0 {
+            authorized_to_make_change: AuthorizedActionTakers::ContractOwner,
+            admin_action_takers: AuthorizedActionTakers::ContractOwner,
+            changing_authorized_action_takers_to_no_one_allowed: true,
+            changing_admin_action_takers_to_no_one_allowed: true,
+            self_changing_admin_action_takers_allowed: true,
+        });
+        let (owner, other) = (Identifier::new([1; 32]), Identifier::new([2; 32]));
+        let groups = BTreeMap::new();
+        let mut config = TokenConfiguration::V0(TokenConfigurationV0::default_most_restrictive());
+        config.set_manual_minting_rules(owner_rules.clone());
+        config.set_manual_burning_rules(owner_rules.clone());
+        config.set_freeze_rules(owner_rules.clone());
+        config.set_unfreeze_rules(owner_rules.clone());
+        config.set_destroy_frozen_funds_rules(owner_rules.clone());
+        config.set_emergency_action_rules(owner_rules.clone());
+        config
+            .distribution_rules_mut()
+            .set_change_direct_purchase_pricing_rules(owner_rules.clone());
+        config.set_conventions_change_rules(owner_rules);
+        assert_eq!(
+            issuer_kinds(&config, &owner, &groups, owner),
+            vec![
+                IssuerDocKind::Minted,
+                IssuerDocKind::Burned,
+                IssuerDocKind::Frozen,
+                IssuerDocKind::Unfrozen,
+                IssuerDocKind::Destroyed,
+                IssuerDocKind::Paused,
+                IssuerDocKind::Resumed,
+                IssuerDocKind::PriceChanged,
+                IssuerDocKind::SettingsChanged,
+            ]
+        );
+        assert!(issuer_kinds(&config, &owner, &groups, other).is_empty());
+
+        let mut reads = HashMap::new();
+        let now = Instant::now();
+        assert!(issuer_due(&mut reads, "T", "ME", now));
+        let shortly_after = now + Duration::from_secs(1);
+        assert!(
+            !issuer_due(&mut reads, "T", "ME", shortly_after),
+            "a clock shortly after the read is not due"
+        );
+    }
+
+    /// The first page notes both ends of the range; later pages move only their own direction's
+    /// cursor, and an empty page leaves it where it was.
+    #[test]
+    fn a_page_notes_both_ends_and_later_pages_follow_their_cursor() {
+        let docs = vec![
+            TransferDoc {
+                id: "B".into(),
+                from: "A".into(),
+                to: "ME".into(),
+                amount: 2,
+                at_ms: 200,
+            },
+            TransferDoc {
+                id: "A".into(),
+                from: "A".into(),
+                to: "ME".into(),
+                amount: 1,
+                at_ms: 100,
+            },
+            TransferDoc {
+                id: "C".into(),
+                from: "A".into(),
+                to: "ME".into(),
+                amount: 1,
+                at_ms: 100,
+            },
+        ];
+        let mut state = State::default();
+        note_page(
+            &mut state,
+            "ME",
+            "TOK",
+            Side::To,
+            Direction::Newer,
+            &docs,
+            Cursor::default(),
+        );
+        let newer = state
+            .cursor("ME", "TOK", Side::To, Direction::Newer)
+            .expect("newest");
+        let set = |ids: &[&str]| -> std::collections::BTreeSet<String> {
+            ids.iter().map(|id| (*id).to_owned()).collect()
+        };
+        assert_eq!(newer.at_ms, 200);
+        assert_eq!(newer.ids, set(&["B"]));
+        let older = state
+            .cursor("ME", "TOK", Side::To, Direction::Older)
+            .expect("oldest");
+        assert_eq!(older.at_ms, 100);
+        assert_eq!(older.ids, set(&["A", "C"]));
+
+        let next = Cursor {
+            at_ms: 100,
+            ids: set(&["C"]),
+        };
+        note_page(
+            &mut state,
+            "ME",
+            "TOK",
+            Side::To,
+            Direction::Older,
+            &docs[..1],
+            next.clone(),
+        );
+        assert_eq!(
+            state.cursor("ME", "TOK", Side::To, Direction::Older),
+            Some(&next)
+        );
+        assert_eq!(
+            state.cursor("ME", "TOK", Side::To, Direction::Newer),
+            Some(&Cursor {
+                at_ms: 200,
+                ids: set(&["B"]),
+            })
+        );
+        note_page(
+            &mut state,
+            "ME",
+            "TOK",
+            Side::To,
+            Direction::Older,
+            &[],
+            Cursor::default(),
+        );
+        assert_eq!(
+            state.cursor("ME", "TOK", Side::To, Direction::Older),
+            Some(&next),
+            "an empty page leaves the cursor"
+        );
+        let mut fresh = State::default();
+        note_page(
+            &mut fresh,
+            "ME",
+            "TOK",
+            Side::To,
+            Direction::Newer,
+            &[],
+            Cursor::default(),
+        );
+        assert!(fresh.cursors.is_empty(), "nothing read yet");
+    }
+
+    /// A token without history gets its balance line after the facts read, and the state keeps
+    /// the new balance.
+    #[tokio::test]
+    async fn facts_of_a_token_without_history_make_a_balance_line() {
+        let (path, journal) = folder("plain-line");
+        let metas = [meta(false)];
+        let ok = Stub { fail: false };
+        after_facts_from(&ok, &journal, &path, "ME", &metas, &tok(100)).await;
+        assert_eq!(
+            State::load(&path)
+                .unwrap()
+                .balance("ME", "TOK")
+                .map(|b| b.units),
+            Some(100)
+        );
+        after_facts_from(&ok, &journal, &path, "ME", &metas, &tok(150)).await;
+        let lines: Vec<Entry> = journal
+            .entries()
+            .into_iter()
+            .filter(|e| matches!(e.kind, Some(Kind::TokenBalance { .. })))
+            .collect();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(
+            lines[0].kind,
+            Some(Kind::TokenBalance {
+                token: "evoliteQA".into(),
+                amount: "0.50".into(),
+                units: 50,
+                up: true,
+            })
+        );
+        assert_eq!(
+            State::load(&path)
+                .unwrap()
+                .balance("ME", "TOK")
+                .map(|b| b.units),
+            Some(150)
+        );
+    }
+
+    /// With nothing running, the asked reads fail without a network and leave a usable state
+    /// file; «Show earlier» skips claims and issuer actions.
+    #[tokio::test]
+    async fn asked_reads_fail_offline_and_still_keep_their_state() {
+        let chain = std::sync::Arc::new(evolite_chain::chain::Chain::default());
+        let mut issuer = HashMap::new();
+        issuer.insert(
+            "TOK".to_owned(),
+            vec![IssuerDocKind::Minted, IssuerDocKind::Paused],
+        );
+        let (path, journal) = folder("asked");
+        let journal = std::sync::Arc::new(journal);
+        read_asked(
+            chain.clone(),
+            journal.clone(),
+            path.clone(),
+            "ME".into(),
+            vec![meta(true)],
+            false,
+            issuer,
+        )
+        .await;
+        assert!(State::load(&path).is_ok());
+        assert_eq!(received(&journal), 0);
+        read_asked(
+            chain.clone(),
+            journal.clone(),
+            path.clone(),
+            "ME".into(),
+            vec![meta(true)],
+            true,
+            HashMap::new(),
+        )
+        .await;
+        assert!(State::load(&path).is_ok());
+
+        let (other_path, other_journal) = folder("asked-no-issuer");
+        read_asked(
+            chain,
+            std::sync::Arc::new(other_journal),
+            other_path.clone(),
+            "ME".into(),
+            vec![meta(true)],
+            false,
+            HashMap::new(),
+        )
+        .await;
+        assert!(State::load(&other_path).is_ok());
+    }
+
+    /// A state that cannot be written is logged, not allowed to stop the history.
+    #[test]
+    fn a_failed_state_save_is_ignored() {
+        let dir = std::env::temp_dir().join(format!(
+            "evolite-token-history-unwritable-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let blocker = dir.join("not-a-folder");
+        std::fs::write(&blocker, b"x").unwrap();
+        keep(&blocker.join("token-history.json"), State::default(), true);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

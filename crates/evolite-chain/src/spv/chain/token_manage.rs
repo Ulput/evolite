@@ -576,3 +576,301 @@ impl Chain {
             .ok_or_else(|| "this identity has no key that may sign token actions".into())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dpp::document::DocumentV0;
+    use dpp::platform_value::Value;
+
+    const TOKEN: Identifier = Identifier::new([7; 32]);
+    const ME: Identifier = Identifier::new([9; 32]);
+
+    fn doc(id: u8, props: Vec<(&str, Value)>, created_at: Option<u64>) -> Document {
+        Document::V0(DocumentV0 {
+            id: Identifier::new([id; 32]),
+            owner_id: ME,
+            properties: props
+                .into_iter()
+                .map(|(name, value)| (name.to_owned(), value))
+                .collect(),
+            created_at,
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn each_issuer_document_kind_reads_its_fields() {
+        let who = Identifier::new([3; 32]);
+        let recipient = Identifier::new([4; 32]);
+        let full = doc(
+            2,
+            vec![
+                ("amount", Value::U64(2_500)),
+                ("recipientId", Value::Identifier(recipient.to_buffer())),
+                ("frozenIdentityId", Value::Identifier(who.to_buffer())),
+                ("destroyedAmount", Value::U64(1_700)),
+            ],
+            Some(1_700_000_000_000),
+        );
+        for kind in IssuerDocKind::ALL {
+            let read = issuer_doc(&full, kind).expect("a created document");
+            let (amount, person) = match kind {
+                IssuerDocKind::Minted => (Some(2_500), Some(recipient)),
+                IssuerDocKind::Burned => (Some(2_500), None),
+                IssuerDocKind::Frozen | IssuerDocKind::Unfrozen => (None, Some(who)),
+                IssuerDocKind::Destroyed => (Some(1_700), Some(who)),
+                IssuerDocKind::Paused
+                | IssuerDocKind::Resumed
+                | IssuerDocKind::PriceChanged
+                | IssuerDocKind::SettingsChanged => (None, None),
+            };
+            assert_eq!(read.id, doc_id(&full));
+            assert_eq!(read.kind, kind);
+            assert_eq!(read.amount, amount, "{kind:?}");
+            assert_eq!(
+                read.who,
+                person.map(|id| id.to_string(Encoding::Base58)),
+                "{kind:?}"
+            );
+            assert_eq!(read.at_ms, 1_700_000_000_000);
+        }
+    }
+
+    #[test]
+    fn an_issuer_document_without_its_time_or_fields_is_not_read() {
+        let no_time = doc(2, vec![("amount", Value::U64(1))], None);
+        assert_eq!(issuer_doc(&no_time, IssuerDocKind::Burned), None);
+        let wrong_types = doc(
+            2,
+            vec![
+                ("amount", Value::Text("many".into())),
+                ("recipientId", Value::U64(5)),
+            ],
+            Some(1),
+        );
+        let burned = issuer_doc(&wrong_types, IssuerDocKind::Burned).expect("time is there");
+        assert_eq!((burned.amount, burned.who), (None, None));
+        let minted = issuer_doc(&wrong_types, IssuerDocKind::Minted).expect("time is there");
+        assert_eq!((minted.amount, minted.who), (None, None));
+    }
+
+    #[test]
+    fn ids_are_base58_of_the_document() {
+        let id = Identifier::new([5; 32]);
+        assert_eq!(id_of(&id.to_string(Encoding::Base58)), Ok(id));
+        assert!(id_of("not an id").is_err());
+        let read = doc(6, vec![], Some(1));
+        assert_eq!(
+            doc_id(&read),
+            Identifier::new([6; 32]).to_string(Encoding::Base58)
+        );
+    }
+
+    #[tokio::test]
+    async fn reads_refuse_before_the_chain_is_running() {
+        let chain = Chain::default();
+        let token = TOKEN.to_string(Encoding::Base58);
+        let me = ME.to_string(Encoding::Base58);
+        let candidate = Identifier::new([4; 32]).to_string(Encoding::Base58);
+
+        assert_eq!(
+            chain.token_supply(&token).await,
+            Err(crate::chain::NOT_READY.to_owned())
+        );
+        assert!(chain.frozen_among(&token, &[]).await.unwrap().is_empty());
+        assert!(
+            chain
+                .frozen_among(&token, &["not an id".into()])
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            chain
+                .frozen_among(&token, std::slice::from_ref(&candidate))
+                .await,
+            Err(crate::chain::NOT_READY.to_owned())
+        );
+        for kind in IssuerDocKind::ALL {
+            let err = chain
+                .token_issuer_docs(&token, &me, kind)
+                .await
+                .unwrap_err();
+            assert!(err.contains("not started"), "{kind:?}: {err}");
+        }
+        let err = chain.freeze_targets(&token).await.unwrap_err();
+        assert!(err.contains("not started"), "{err}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn critical_key_refuses_an_identity_without_one() {
+        use crate::key_signer::KeySigner;
+        use dpp::identity::identity_public_key::v0::IdentityPublicKeyV0;
+        use dpp::identity::{Identity, IdentityPublicKey, KeyType, Purpose, SecurityLevel};
+        use std::collections::BTreeMap;
+
+        let dir = std::env::temp_dir().join(format!("evolite-token-key-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let paths = crate::chain::ChainPaths {
+            spv: dir.join("spv").join("testnet"),
+            store: dir
+                .join("wallets")
+                .join("testnet")
+                .join("platform-wallet.db"),
+            core_node: dir.join("core-node.txt"),
+            held_since: dir.join("held-since.json"),
+        };
+        let chain = Chain::default();
+        chain
+            .open_store_only(&paths)
+            .await
+            .expect("the store opens");
+        let seed = [7u8; 64];
+        let (wallet_id, wallet) = chain.open_wallet(&seed, 0).await.expect("the wallet opens");
+        let signer = KeySigner::default();
+        let me = Identifier::new([11; 32]);
+        let err = Chain::critical_key(&wallet, &me, &signer)
+            .await
+            .expect_err("no such identity");
+        assert_eq!(err, "the identity is not in the wallet");
+
+        let key = IdentityPublicKey::V0(IdentityPublicKeyV0 {
+            id: 1,
+            purpose: Purpose::AUTHENTICATION,
+            security_level: SecurityLevel::HIGH,
+            contract_bounds: None,
+            key_type: KeyType::ECDSA_SECP256K1,
+            read_only: false,
+            data: vec![1u8; 33].into(),
+            disabled_at: None,
+        });
+        let mut public_keys = BTreeMap::new();
+        public_keys.insert(1, key);
+        let identity = Identity::V0(dpp::identity::v0::IdentityV0 {
+            id: me,
+            public_keys,
+            balance: 0,
+            revision: 1,
+        });
+        {
+            let mut state = wallet.state_mut().await;
+            state
+                .identity_manager
+                .add_identity(identity, 0, wallet_id, wallet.persister())
+                .expect("the identity is added");
+        }
+        let err = Chain::critical_key(&wallet, &me, &signer)
+            .await
+            .expect_err("no critical authentication key");
+        assert_eq!(err, "this identity has no key that may sign token actions");
+        drop(wallet);
+        chain.stop().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    async fn offline_chain(
+        name: &str,
+    ) -> (
+        Chain,
+        Arc<platform_wallet::PlatformWallet>,
+        key_wallet::Wallet,
+        WriteToken,
+        std::path::PathBuf,
+    ) {
+        let dir =
+            std::env::temp_dir().join(format!("evolite-token-act-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let paths = crate::chain::ChainPaths {
+            spv: dir.join("spv").join("testnet"),
+            store: dir
+                .join("wallets")
+                .join("testnet")
+                .join("platform-wallet.db"),
+            core_node: dir.join("core-node.txt"),
+            held_since: dir.join("held-since.json"),
+        };
+        let chain = Chain::default();
+        chain
+            .open_store_only(&paths)
+            .await
+            .expect("the store opens");
+        let seed = [7u8; 64];
+        let (_, wallet) = chain.open_wallet(&seed, 0).await.expect("the wallet opens");
+        let keys = crate::keys_from(&seed).expect("synthetic keys");
+        let contract =
+            crate::platform::tokens::info::test_contract([3; 32], [9; 32], &[("coffee", 2)]);
+        let token = WriteToken::for_test(Arc::new(contract), 0);
+        (chain, wallet, keys, token, dir)
+    }
+
+    async fn add_empty_identity(wallet: &platform_wallet::PlatformWallet, me: Identifier) {
+        use dpp::identity::{Identity, v0::IdentityV0};
+        let identity = Identity::V0(IdentityV0 {
+            id: me,
+            public_keys: std::collections::BTreeMap::new(),
+            balance: 0,
+            revision: 1,
+        });
+        let mut state = wallet.state_mut().await;
+        state
+            .identity_manager
+            .add_identity(identity, 0, wallet.wallet_id(), wallet.persister())
+            .expect("the identity is added");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn issuer_act_refuses_before_any_network_write() {
+        let (chain, wallet, keys, token, dir) = offline_chain("issuer").await;
+        let me = Identifier::new([9; 32]);
+        let err = chain
+            .issuer_act(&wallet, &keys, &me, &token, IssuerOp::Pause)
+            .await
+            .expect_err("not ready");
+        assert_eq!(err, crate::chain::NOT_READY.to_owned());
+
+        chain.set_status(|status| {
+            status.masternodes = Some(crate::sync::Stage {
+                height: 1,
+                target: 1,
+                done: true,
+            });
+        });
+        let err = chain
+            .issuer_act(&wallet, &keys, &me, &token, IssuerOp::Pause)
+            .await
+            .expect_err("no identity in the wallet");
+        assert!(err.contains("identity"), "{err}");
+
+        add_empty_identity(&wallet, me).await;
+        for op in [
+            IssuerOp::Mint {
+                to: Some("not an id".into()),
+                amount: 1,
+            },
+            IssuerOp::Freeze {
+                who: "not an id".into(),
+            },
+            IssuerOp::Unfreeze {
+                who: "not an id".into(),
+            },
+            IssuerOp::DestroyFrozen {
+                who: "not an id".into(),
+            },
+        ] {
+            let err = chain
+                .issuer_act(&wallet, &keys, &me, &token, op.clone())
+                .await
+                .expect_err("the recipient id is refused before signing");
+            assert!(!err.is_empty(), "{op:?}");
+        }
+        let err = chain
+            .issuer_act(&wallet, &keys, &me, &token, IssuerOp::Price(None))
+            .await
+            .expect_err("no critical key");
+        assert_eq!(err, "this identity has no key that may sign token actions");
+
+        drop(wallet);
+        chain.stop().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

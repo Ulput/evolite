@@ -186,6 +186,11 @@ pub struct WriteToken {
 }
 
 impl WriteToken {
+    #[cfg(test)]
+    pub(crate) fn for_test(contract: Arc<DataContract>, position: u16) -> Self {
+        Self { contract, position }
+    }
+
     pub fn contract(&self) -> &Arc<DataContract> {
         &self.contract
     }

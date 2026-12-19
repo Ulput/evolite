@@ -169,6 +169,237 @@ mod tests {
         assert!(!keyword_ok(&"a".repeat(51)), "50 at most");
         assert!(!keyword_ok("Coffee"), "lower case");
     }
+
+    #[test]
+    fn found_tokens_keep_their_contract_once_and_only_the_position_asked() {
+        let contract = info::test_contract([3; 32], [9; 32], &[("coffee", 2), ("stamp", 0)]);
+        let mut found = Found::default();
+        found.add(&contract, None);
+        assert_eq!(found.tokens.len(), 2);
+        assert_eq!(found.contracts.len(), 1);
+        let contract_id = Identifier::new([3; 32]).to_string(Encoding::Base58);
+        assert_eq!(found.contracts[0].0, contract_id);
+        assert_eq!(
+            found.contracts[0].1,
+            info::contract_bytes(&contract).expect("bytes")
+        );
+        found.add(&contract, Some(1));
+        assert_eq!(found.tokens.len(), 3);
+        assert_eq!(found.tokens[2].position, 1);
+        assert_eq!(found.contracts.len(), 1, "the contract is kept once");
+
+        let mut empty = Found::default();
+        empty.add(&info::test_contract([4; 32], [9; 32], &[]), None);
+        empty.add(&contract, Some(9));
+        assert!(empty.tokens.is_empty() && empty.contracts.is_empty());
+    }
+
+    #[tokio::test]
+    async fn token_reads_refuse_bad_ids_and_an_unready_chain() {
+        let chain = Chain::default();
+        let id = Identifier::new([7; 32]).to_string(Encoding::Base58);
+        let not_ready = crate::chain::NOT_READY;
+        assert_eq!(
+            chain
+                .find_token("not an id")
+                .await
+                .err()
+                .expect("a bad id is refused"),
+            "not a token or contract id"
+        );
+        assert_eq!(
+            chain
+                .find_token(&format!(" {id} "))
+                .await
+                .err()
+                .expect("a valid id still needs the chain"),
+            not_ready
+        );
+        for keyword in ["ab", "Coffee"] {
+            let found = chain.search_tokens(keyword).await.unwrap();
+            assert!(found.tokens.is_empty() && found.contracts.is_empty());
+        }
+        assert_eq!(
+            chain
+                .search_tokens("coffee")
+                .await
+                .err()
+                .expect("the chain is not ready"),
+            not_ready
+        );
+
+        assert_eq!(chain.token_facts(&id, &[]).await, Ok(Facts::default()));
+        assert!(chain.token_facts("not an id", &[]).await.is_err());
+        assert!(chain.token_facts(&id, &["not an id".into()]).await.is_err());
+        let err = chain
+            .token_facts(&id, std::slice::from_ref(&id))
+            .await
+            .unwrap_err();
+        assert!(err.contains("not started"), "{err}");
+        assert!(
+            chain
+                .token_balances("not an id", &[], std::time::Duration::ZERO)
+                .await
+                .is_err()
+        );
+        assert!(
+            chain
+                .token_balances(&id, &["not an id".into()], std::time::Duration::ZERO)
+                .await
+                .is_err()
+        );
+        let err = chain
+            .token_balances(&id, std::slice::from_ref(&id), std::time::Duration::ZERO)
+            .await
+            .unwrap_err();
+        assert!(err.contains("not started"), "{err}");
+
+        let ask = crate::platform::tokens::crawl::Ask::Pages {
+            after: None,
+            limit: 10,
+        };
+        assert_eq!(
+            chain
+                .crawl_step(&ask)
+                .await
+                .err()
+                .expect("the chain is not ready"),
+            CrawlFailure::Failed(not_ready.to_owned())
+        );
+        let me = Identifier::new([8; 32]);
+        assert!(chain.contract_nonce(&me, "not an id").await.is_err());
+        assert_eq!(chain.contract_nonce(&me, &id).await.unwrap_err(), not_ready);
+    }
+
+    #[test]
+    fn rate_limit_text_and_timeout_text_are_recognised() {
+        let error = |text: &str| dash_sdk::Error::Generic(text.to_owned());
+        assert_eq!(slow_down(&error("HTTP 429")), Some(SLOW_DEFAULT));
+        assert_eq!(slow_down(&error("resource exhausted")), Some(SLOW_DEFAULT));
+        assert_eq!(slow_down(&error("connection refused")), None);
+        assert!(timed_out(&error("request timed out")));
+        assert!(timed_out(&error("timeout waiting")));
+        assert!(!timed_out(&error("connection refused")));
+        assert!(matches!(
+            failure(error("429: deadline")),
+            CrawlFailure::Slow(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn crawl_step_refuses_before_the_chain_runs_or_opens() {
+        let chain = Chain::default();
+        let pages = crate::platform::tokens::crawl::Ask::Pages {
+            after: None,
+            limit: 10,
+        };
+        let ids = crate::platform::tokens::crawl::Ask::Ids {
+            after: None,
+            limit: 10,
+        };
+        for ask in [&pages, &ids] {
+            assert_eq!(
+                chain
+                    .crawl_step(ask)
+                    .await
+                    .err()
+                    .expect("the chain is not ready"),
+                CrawlFailure::Failed(crate::chain::NOT_READY.to_owned())
+            );
+        }
+        chain.set_status(|status| {
+            status.masternodes = Some(crate::sync::Stage {
+                height: 1,
+                target: 1,
+                done: true,
+            });
+        });
+        for ask in [&pages, &ids] {
+            let err = chain.crawl_step(ask).await.err().expect("no manager");
+            assert_eq!(
+                err,
+                CrawlFailure::Failed("the chain is not started".to_owned())
+            );
+        }
+    }
+
+    async fn offline_send_chain(
+        name: &str,
+    ) -> (
+        Chain,
+        Arc<platform_wallet::PlatformWallet>,
+        key_wallet::Wallet,
+        WriteToken,
+        std::path::PathBuf,
+    ) {
+        let dir =
+            std::env::temp_dir().join(format!("evolite-token-send-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let paths = crate::chain::ChainPaths {
+            spv: dir.join("spv").join("testnet"),
+            store: dir
+                .join("wallets")
+                .join("testnet")
+                .join("platform-wallet.db"),
+            core_node: dir.join("core-node.txt"),
+            held_since: dir.join("held-since.json"),
+        };
+        let chain = Chain::default();
+        chain
+            .open_store_only(&paths)
+            .await
+            .expect("the store opens");
+        let seed = [7u8; 64];
+        let (_, wallet) = chain.open_wallet(&seed, 0).await.expect("the wallet opens");
+        let keys = crate::keys_from(&seed).expect("synthetic keys");
+        let contract =
+            crate::platform::tokens::info::test_contract([3; 32], [9; 32], &[("coffee", 2)]);
+        let token = WriteToken::for_test(Arc::new(contract), 0);
+        (chain, wallet, keys, token, dir)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn send_token_and_proved_contract_refuse_offline() {
+        let (chain, wallet, keys, token, dir) = offline_send_chain("send").await;
+        let me = Identifier::new([9; 32]);
+        let to = Identifier::new([8; 32]);
+        let sdk = super::super::sdk_builder(evolite_api::Network::Testnet)
+            .with_context_provider(crate::provider::NotYet)
+            .build()
+            .expect("the SDK builds offline");
+        assert_eq!(
+            chain
+                .proved_contract(&sdk, me)
+                .await
+                .expect_err("the chain is not ready"),
+            crate::chain::NOT_READY.to_owned()
+        );
+        assert_eq!(
+            chain
+                .send_token(&wallet, &keys, &me, &token, to, 1)
+                .await
+                .expect_err("the chain is not ready"),
+            crate::chain::NOT_READY.to_owned()
+        );
+
+        chain.set_status(|status| {
+            status.masternodes = Some(crate::sync::Stage {
+                height: 1,
+                target: 1,
+                done: true,
+            });
+        });
+        let err = chain
+            .send_token(&wallet, &keys, &me, &token, to, 1)
+            .await
+            .expect_err("the wallet has no identity");
+        assert!(err.contains("identity"), "{err}");
+
+        drop(sdk);
+        drop(wallet);
+        chain.stop().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 /// What Platform proves about tokens on one identity: its balance, whether the token is paused

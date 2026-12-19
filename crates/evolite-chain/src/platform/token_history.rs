@@ -483,4 +483,119 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    fn raw_doc(
+        id: u8,
+        owner: Identifier,
+        to: Option<Identifier>,
+        amount: Value,
+        created_at: Option<u64>,
+    ) -> Document {
+        use dpp::document::DocumentV0;
+        let mut properties = BTreeMap::new();
+        if let Some(to) = to {
+            properties.insert("toIdentityId".into(), Value::Identifier(to.to_buffer()));
+        }
+        properties.insert("amount".into(), amount);
+        Document::V0(DocumentV0 {
+            id: Identifier::new([id; 32]),
+            owner_id: owner,
+            properties,
+            created_at,
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn a_transfer_document_is_read_or_skipped() {
+        let from = Identifier::new([1; 32]);
+        let to = Identifier::new([2; 32]);
+        let doc = transfer_doc(&raw_doc(3, from, Some(to), Value::U64(1_234), Some(5_000)))
+            .expect("a transfer");
+        assert_eq!(
+            doc,
+            TransferDoc {
+                id: Identifier::new([3; 32]).to_string(Encoding::Base58),
+                from: from.to_string(Encoding::Base58),
+                to: to.to_string(Encoding::Base58),
+                amount: 1_234,
+                at_ms: 5_000,
+            }
+        );
+        assert_eq!(doc.at(), 5);
+        assert!(
+            transfer_doc(&raw_doc(3, from, None, Value::U64(1_234), Some(5_000))).is_none(),
+            "no recipient"
+        );
+        assert!(
+            transfer_doc(&raw_doc(
+                3,
+                from,
+                Some(to),
+                Value::Text("many".into()),
+                Some(5_000),
+            ))
+            .is_none(),
+            "amount is not a number"
+        );
+        let without_time =
+            transfer_doc(&raw_doc(3, from, Some(to), Value::U64(1_234), None)).expect("no time");
+        assert_eq!(without_time.at_ms, 0);
+    }
+
+    #[test]
+    fn an_unknown_state_version_is_not_read_and_keys_name_side_and_direction() {
+        let dir = std::env::temp_dir().join(format!(
+            "evolite-token-history-version-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("token-history.json");
+        std::fs::write(&path, br#"{"version":2}"#).unwrap();
+        assert_eq!(State::load(&path), Err(Broken));
+        std::fs::write(&path, b"{}").unwrap();
+        let mut state = State::load(&path).unwrap();
+        assert_eq!(state.version, 1);
+        let cursor = Cursor {
+            at_ms: 7,
+            ids: BTreeSet::new(),
+        };
+        for side in [Side::To, Side::From] {
+            for direction in [Direction::Newer, Direction::Older] {
+                state.set_cursor("ME", "TOK", side, direction, cursor.clone());
+            }
+        }
+        state.set_balance("ME", "TOK", Balance { units: 3, at: 4 });
+        assert!(state.cursors.contains_key("ME:TOK:to:newer"));
+        assert!(state.cursors.contains_key("ME:TOK:to:older"));
+        assert!(state.cursors.contains_key("ME:TOK:from:newer"));
+        assert!(state.cursors.contains_key("ME:TOK:from:older"));
+        assert!(state.balances.contains_key("ME:TOK"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn token_transfers_refuse_before_the_chain_runs() {
+        let chain = Chain::default();
+        let token = Identifier::new([7; 32]).to_string(Encoding::Base58);
+        let identity = Identifier::new([8; 32]).to_string(Encoding::Base58);
+        let err = chain
+            .token_transfers(&token, &identity, Side::To, Direction::Newer, None)
+            .await
+            .unwrap_err();
+        assert_eq!(err, crate::chain::NOT_READY);
+        chain.set_status(|s| {
+            s.masternodes = Some(crate::sync::Stage {
+                height: 1,
+                target: 1,
+                done: true,
+            })
+        });
+        let err = chain
+            .token_transfers(&token, &identity, Side::To, Direction::Newer, None)
+            .await
+            .unwrap_err();
+        assert!(err.contains("not started"), "{err}");
+    }
 }

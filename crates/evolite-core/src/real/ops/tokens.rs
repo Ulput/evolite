@@ -1973,3 +1973,1001 @@ mod unread_tests {
         assert!(read.of_token("me", "T").is_some());
     }
 }
+
+#[cfg(test)]
+mod coverage_tests {
+    use super::*;
+    use evolite_api::tokens::{Claims, Every, Perpetual, Scheduled};
+
+    fn token(id: &str, contract: &str, position: u16) -> TokenInfo {
+        TokenInfo {
+            token_id: id.into(),
+            contract_id: contract.into(),
+            position,
+            names: vec![("en".into(), "Coffee".into())],
+            decimals: 2,
+            issuer: "I".into(),
+            issuer_name: None,
+            transferable: true,
+            keeps_history: true,
+        }
+    }
+
+    #[test]
+    fn extras_keeps_only_contracts_the_list_knows() {
+        let infos: HashMap<String, TokenInfo> = [
+            ("T".to_owned(), token("T", "C", 3)),
+            ("U".to_owned(), token("U", "D", 0)),
+        ]
+        .into();
+        let contracts = vec![("C".to_owned(), vec![1, 2, 3])];
+        assert_eq!(
+            extras(&infos, &contracts),
+            vec![("T".to_owned(), vec![1, 2, 3], 3)]
+        );
+    }
+
+    #[test]
+    fn labels_and_meta_fall_back_to_the_id_and_skip_unread_tokens() {
+        assert_eq!(token_label(&token("ABCDEFGH1234", "C", 0)), "Coffee");
+        let mut bare = token("ABCDEFGH1234", "C", 0);
+        bare.names.clear();
+        assert_eq!(token_label(&bare), "ABCDEFGH");
+        let tracked = |id: &str, contract: &str| Tracked {
+            token_id: id.into(),
+            contract_id: contract.into(),
+            position: 0,
+            origin: Origin::ByHand,
+            contract: None,
+        };
+        let list = [tracked("T", "C"), tracked("U", "D")];
+        let infos: HashMap<String, TokenInfo> = [("T".to_owned(), token("T", "C", 0))].into();
+        let metas = metas(&list, &infos);
+        assert_eq!(metas.len(), 1);
+        assert_eq!(
+            (
+                metas[0].token_id.as_str(),
+                metas[0].label.as_str(),
+                metas[0].decimals,
+                metas[0].keeps_history
+            ),
+            ("T", "Coffee", 2, true)
+        );
+        let bare_info = bare_info(&tracked("TOKENID", "CONTRACT"));
+        assert_eq!(
+            (
+                bare_info.token_id.as_str(),
+                bare_info.contract_id.as_str(),
+                bare_info.decimals
+            ),
+            ("TOKENID", "CONTRACT", 0)
+        );
+        assert!(bare_info.names.is_empty() && !bare_info.transferable && !bare_info.keeps_history);
+    }
+
+    #[test]
+    fn claims_and_offers_map_every_interval_and_price_shape() {
+        let mut a_claim = Claims {
+            perpetual: Some(Perpetual {
+                every: Every::Blocks(10),
+                at_least: Some(7),
+                capped: Some(3),
+            }),
+            scheduled: Some(Scheduled {
+                due: Some((5, 9)),
+                more_due: 2,
+                next_at: Some(11),
+            }),
+        };
+        assert_eq!(
+            claims_of(&chain::Claimable {
+                perpetual: Some(chain::Perpetual {
+                    every: chain::Every::Blocks(10),
+                    estimate: Some(evolite_chain::tokens::claim::Estimate {
+                        at_least: 7,
+                        capped: true,
+                        max_cycles: 3,
+                    }),
+                    due: true,
+                }),
+                scheduled: Some(evolite_chain::tokens::claim::Scheduled {
+                    due: Some((5_000, 9)),
+                    due_after: 2,
+                    next_at: Some(11_000),
+                }),
+            }),
+            a_claim
+        );
+        a_claim.perpetual.as_mut().unwrap().every = Every::Millis(20);
+        assert_eq!(
+            claims_of(&chain::Claimable {
+                perpetual: Some(chain::Perpetual {
+                    every: chain::Every::Millis(20),
+                    estimate: Some(evolite_chain::tokens::claim::Estimate {
+                        at_least: 7,
+                        capped: true,
+                        max_cycles: 3,
+                    }),
+                    due: false,
+                }),
+                scheduled: Some(evolite_chain::tokens::claim::Scheduled {
+                    due: Some((5_000, 9)),
+                    due_after: 2,
+                    next_at: Some(11_000),
+                }),
+            }),
+            a_claim
+        );
+        a_claim.perpetual.as_mut().unwrap().every = Every::Epochs(4);
+        a_claim.perpetual.as_mut().unwrap().at_least = Some(1);
+        a_claim.perpetual.as_mut().unwrap().capped = None;
+        assert_eq!(
+            claims_of(&chain::Claimable {
+                perpetual: Some(chain::Perpetual {
+                    every: chain::Every::Epochs(4),
+                    estimate: Some(evolite_chain::tokens::claim::Estimate {
+                        at_least: 1,
+                        capped: false,
+                        max_cycles: 3,
+                    }),
+                    due: true,
+                }),
+                scheduled: Some(evolite_chain::tokens::claim::Scheduled {
+                    due: Some((5_000, 9)),
+                    due_after: 2,
+                    next_at: Some(11_000),
+                }),
+            }),
+            a_claim
+        );
+        assert_eq!(
+            claims_of(&chain::Claimable {
+                perpetual: Some(chain::Perpetual {
+                    every: chain::Every::Epochs(4),
+                    estimate: None,
+                    due: false,
+                }),
+                scheduled: None,
+            }),
+            Claims {
+                perpetual: Some(Perpetual {
+                    every: Every::Epochs(4),
+                    at_least: None,
+                    capped: None,
+                }),
+                scheduled: None,
+            }
+        );
+        assert_eq!(
+            offer_of(
+                &chain::Offer {
+                    price: None,
+                    left: None
+                },
+                5
+            ),
+            None
+        );
+        let single = offer_of(
+            &chain::Offer {
+                price: Some(
+                    dpp::tokens::token_pricing_schedule::TokenPricingSchedule::SinglePrice(9),
+                ),
+                left: Some(4),
+            },
+            5,
+        )
+        .expect("sold");
+        assert_eq!(
+            (single.tiers, single.single, single.read_ms, single.left),
+            (vec![(1, 9)], true, 5, Some(4))
+        );
+        let tiers = offer_of(
+            &chain::Offer {
+                price: Some(
+                    dpp::tokens::token_pricing_schedule::TokenPricingSchedule::SetPrices(
+                        std::collections::BTreeMap::from([(1, 9), (10, 7)]),
+                    ),
+                ),
+                left: None,
+            },
+            6,
+        )
+        .expect("sold");
+        assert_eq!((tiers.single, tiers.tiers.len()), (false, 2));
+    }
+
+    #[test]
+    fn making_the_facts_due_asks_for_the_next_snapshot() {
+        let at = std::time::Instant::now();
+        let could_go_back = at.checked_sub(FACTS_EVERY).is_some();
+        let facts = Mutex::new(Some(("ME".to_owned(), at, chain::TokenFacts::default())));
+        let reading = Mutex::new(FactsReading::default());
+        assert!(reading.lock().unwrap().begin());
+        make_due(&facts, &reading);
+        {
+            let facts = facts.lock().unwrap();
+            let (_, at, _) = facts.as_ref().expect("known facts");
+            if could_go_back {
+                assert!(at.elapsed() >= FACTS_EVERY);
+            } else {
+                assert!(at.elapsed() < FACTS_EVERY);
+            }
+        }
+        assert!(reading.lock().unwrap().again);
+        ask_again(&reading);
+        let empty: Mutex<KnownFacts> = Mutex::new(None);
+        reading.lock().unwrap().again = false;
+        make_due(&empty, &reading);
+        assert!(reading.lock().unwrap().again);
+    }
+
+    #[tokio::test]
+    async fn held_now_is_none_without_a_chain() {
+        let chain = Chain::default();
+        let me = Identifier::from([7u8; 32]).to_string(Encoding::Base58);
+        let token = Identifier::from([8u8; 32]).to_string(Encoding::Base58);
+        assert_eq!(held_now(&chain, &me, &token).await, None);
+    }
+
+    fn core_fixture(
+        name: &str,
+        tokens: bool,
+    ) -> (
+        Real,
+        std::path::PathBuf,
+        std::sync::mpsc::Receiver<Event>,
+        std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    ) {
+        let dir =
+            std::env::temp_dir().join(format!("evolite-tokens-cov-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (out, rx) = std::sync::mpsc::channel();
+        let wakes = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let hit = wakes.clone();
+        let mut core = Real::new(
+            dir.clone(),
+            "0000beef".into(),
+            out,
+            std::sync::Arc::new(move || {
+                hit.fetch_add(1, Ordering::Relaxed);
+            }),
+        );
+        core.tokens = TokenState::with(tokens, &core.paths.tokens, &core.paths.root);
+        (core, dir, rx, wakes)
+    }
+
+    fn lists_in(chain: &Chain) {
+        chain.set_status(|status| {
+            status.masternodes = Some(evolite_chain::sync::Stage {
+                height: 1_000,
+                target: 1_000,
+                done: true,
+            });
+        });
+    }
+
+    fn tracked_contract() -> (Vec<u8>, TokenInfo) {
+        use dpp::data_contract::DataContract;
+        use dpp::data_contract::associated_token::token_configuration::TokenConfiguration;
+        use dpp::data_contract::associated_token::token_configuration::v0::TokenConfigurationV0;
+        use dpp::data_contract::associated_token::token_configuration_convention::TokenConfigurationConvention;
+        use dpp::data_contract::associated_token::token_configuration_convention::v0::TokenConfigurationConventionV0;
+        use dpp::data_contract::associated_token::token_configuration_localization::TokenConfigurationLocalization;
+        use dpp::data_contract::associated_token::token_configuration_localization::v0::TokenConfigurationLocalizationV0;
+        use dpp::data_contract::config::DataContractConfig;
+        use dpp::data_contract::v1::DataContractV1;
+        use dpp::version::PlatformVersion;
+
+        let mut config = TokenConfigurationV0::default_most_restrictive();
+        config.conventions = TokenConfigurationConvention::V0(TokenConfigurationConventionV0 {
+            localizations: [(
+                "en".to_owned(),
+                TokenConfigurationLocalization::V0(TokenConfigurationLocalizationV0 {
+                    should_capitalize: true,
+                    singular_form: "coffee".to_owned(),
+                    plural_form: "coffees".to_owned(),
+                }),
+            )]
+            .into(),
+            decimals: 2,
+        });
+        let mut tokens = std::collections::BTreeMap::new();
+        tokens.insert(0u16, TokenConfiguration::V0(config));
+        let contract = DataContract::V1(DataContractV1 {
+            id: Identifier::new([3; 32]),
+            version: 1,
+            owner_id: Identifier::new([1; 32]),
+            document_types: Default::default(),
+            config: DataContractConfig::default_for_version(PlatformVersion::latest())
+                .expect("a config"),
+            schema_defs: None,
+            created_at: None,
+            updated_at: None,
+            created_at_block_height: None,
+            updated_at_block_height: None,
+            created_at_epoch: None,
+            updated_at_epoch: None,
+            groups: Default::default(),
+            tokens,
+            keywords: Vec::new(),
+            description: None,
+        });
+        let bytes = evolite_chain::tokens::info::contract_bytes(&contract)
+            .expect("the contract serializes");
+        let info = evolite_chain::tokens::info::tokens_of(&contract)
+            .into_iter()
+            .next()
+            .expect("one token");
+        (bytes, info)
+    }
+
+    fn follow(core: &Real, token_id: &str, contract_id: &str, bytes: Option<&[u8]>) {
+        let file = core.tokens.file.as_ref().expect("tokens on").clone();
+        file.track(Tracked {
+            token_id: token_id.to_owned(),
+            contract_id: contract_id.to_owned(),
+            position: 0,
+            origin: Origin::ByHand,
+            contract: None,
+        })
+        .expect("tracked");
+        if let Some(bytes) = bytes {
+            file.set_contract(token_id, bytes).expect("contract kept");
+        }
+    }
+
+    fn empty_page(token_id: &str) -> evolite_api::tokens::TokenPage {
+        evolite_api::tokens::TokenPage {
+            token_id: token_id.to_owned(),
+            supply: 7,
+            max_supply: None,
+            owner: "O".into(),
+            owner_is_me: false,
+            actions: Vec::new(),
+            paused: false,
+            choose_destination: false,
+            new_tokens_to: None,
+            tradeable: false,
+            names: Vec::new(),
+            frozen: Vec::new(),
+            checked: None,
+            settings: Vec::new(),
+            read_ms: 1,
+        }
+    }
+
+    async fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(tokio::time::Instant::now() < deadline, "{what}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    async fn wait_event(rx: &std::sync::mpsc::Receiver<Event>, what: &str) -> Event {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            match rx.try_recv() {
+                Ok(event) => return event,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    panic!("{what}: the event channel closed")
+                }
+            }
+            assert!(tokio::time::Instant::now() < deadline, "{what}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    fn done_token(event: Option<Event>) -> Result<(), CoreError> {
+        match event {
+            Some(Event::Done {
+                what: DoneWhat::Token,
+                result,
+                ..
+            }) => result,
+            other => panic!("unexpected token answer: {other:?}"),
+        }
+    }
+
+    fn send_result(event: Event) -> Result<(), CoreError> {
+        match event {
+            Event::Done {
+                what: DoneWhat::SendToken,
+                result,
+                ..
+            } => result,
+            other => panic!("unexpected send answer: {other:?}"),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn shown_tokens_rows_page_failures_and_selection() {
+        let (core, dir, _rx, wakes) = core_fixture("shown", true);
+        let (bytes, info) = tracked_contract();
+        let token_id = info.token_id.clone();
+        follow(&core, &token_id, &info.contract_id, Some(&bytes));
+        let me = Identifier::new([9; 32]).to_string(Encoding::Base58);
+        let other = Identifier::new([8; 32]).to_string(Encoding::Base58);
+        let mut facts = chain::TokenFacts::default();
+        facts.balances.insert(token_id.clone(), 42);
+        facts.paused.insert(token_id.clone(), true);
+        facts.frozen.insert(token_id.clone(), false);
+        *core.tokens.facts.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((me.clone(), std::time::Instant::now(), facts));
+        let page = empty_page(&token_id);
+        *core.tokens.page.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((me.clone(), page.clone()));
+        *core
+            .tokens
+            .page_failed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some((me.clone(), token_id.clone(), 2));
+
+        let shown = core.shown_tokens(Some(&me), vec![me.clone()]);
+        assert_eq!(shown.rows.len(), 1);
+        assert_eq!(shown.rows[0].balance, Some(42));
+        assert_eq!(shown.rows[0].paused, Some(true));
+        assert_eq!(shown.page.as_ref().map(|p| p.supply), Some(7));
+        let failed = shown.page_failed.expect("the page failure");
+        assert_eq!(
+            (failed.token_id.as_str(), failed.times),
+            (token_id.as_str(), 2)
+        );
+        assert!(shown.hidden.is_empty());
+
+        let file = core.tokens.file.as_ref().expect("tokens on").clone();
+        file.hide(&token_id, &me, true).expect("hidden");
+        let shown = core.shown_tokens(Some(&me), vec![me.clone()]);
+        assert!(shown.rows.is_empty(), "hidden on this identity");
+        assert_eq!(shown.hidden.len(), 1);
+        assert_eq!(shown.hidden[0].info.token_id, token_id);
+
+        let theirs = core.shown_tokens(Some(&other), vec![other.clone()]);
+        assert_eq!(theirs.rows.len(), 1);
+        assert_eq!(theirs.rows[0].balance, None, "facts of another identity");
+        assert!(theirs.hidden.is_empty());
+        assert!(theirs.page.is_none() && theirs.page_failed.is_none());
+
+        let none = core.shown_tokens(None, vec![]);
+        assert!(none.rows.is_empty() && none.hidden.is_empty());
+        assert!(none.page.is_none() && none.page_failed.is_none());
+        assert_eq!(
+            wakes.load(Ordering::Relaxed),
+            0,
+            "offline without platform_ready: no facts read"
+        );
+        drop(file);
+        drop(core);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn facts_reads_are_guarded_and_fail_offline() {
+        let (core, dir, _rx, wakes) = core_fixture("facts", true);
+        let (bytes, info) = tracked_contract();
+        let token_id = info.token_id.clone();
+        follow(&core, &token_id, &info.contract_id, Some(&bytes));
+        lists_in(&core.chain);
+        let me = Identifier::new([9; 32]).to_string(Encoding::Base58);
+
+        *core
+            .tokens
+            .reading
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = {
+            let mut reading = FactsReading::default();
+            assert!(reading.begin());
+            reading
+        };
+        let shown = core.shown_tokens(Some(&me), vec![me.clone()]);
+        assert_eq!(shown.rows.len(), 1);
+        assert!(
+            core.tokens
+                .facts
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_none(),
+            "one facts read at a time"
+        );
+        assert_eq!(wakes.load(Ordering::Relaxed), 0, "held by the guard");
+        core.tokens
+            .reading
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .finish(false);
+
+        let facts = core.tokens.facts.clone();
+        let reading = core.tokens.reading.clone();
+        let hit = wakes.clone();
+        let before = hit.load(Ordering::Relaxed);
+        let shown = core.shown_tokens(Some(&me), vec![me.clone()]);
+        assert_eq!(shown.rows.len(), 1);
+        wait_for("the facts read finishes", || {
+            !reading.lock().unwrap_or_else(|e| e.into_inner()).reading
+                && facts.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+                && hit.load(Ordering::Relaxed) > before
+        })
+        .await;
+        {
+            let facts = facts.lock().unwrap_or_else(|e| e.into_inner());
+            let (who, _, read) = facts.as_ref().expect("failed read keeps empty facts");
+            assert_eq!(who, &me);
+            assert!(read.balances.is_empty());
+        }
+        assert!(
+            core.tokens.kept_registered.load(Ordering::Relaxed),
+            "the kept contracts go to the provider once"
+        );
+        assert_eq!(
+            core.chain.proof_reads.load(Ordering::Relaxed),
+            0,
+            "the offline failure asks no proved read"
+        );
+
+        let file = core.tokens.file.as_ref().expect("tokens on").clone();
+        let hit = wakes.clone();
+        let before = hit.load(Ordering::Relaxed);
+        core.read_token_facts(
+            me.clone(),
+            vec![token_id.clone()],
+            file.clone(),
+            Vec::new(),
+            Vec::new(),
+        );
+        wait_for("the second facts read finishes", || {
+            !reading.lock().unwrap_or_else(|e| e.into_inner()).reading
+                && hit.load(Ordering::Relaxed) > before
+        })
+        .await;
+        assert!(
+            core.tokens.kept_registered.load(Ordering::Relaxed),
+            "the flag stays set for the repeat read"
+        );
+        assert_eq!(
+            core.chain.proof_reads.load(Ordering::Relaxed),
+            0,
+            "the repeat read asks no proved read either"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        drop(file);
+        drop(core);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn search_answers_not_synced_and_offline_failure() {
+        let (mut core, dir, rx, _wakes) = core_fixture("search", true);
+        let id = Identifier::new([7; 32]).to_string(Encoding::Base58);
+        let (event, changed) = core.find_token(id.clone());
+        assert!(event.is_none() && !changed);
+        match wait_event(&rx, "find_token not synced").await {
+            Event::TokenFound { query, result } => {
+                assert_eq!(query, id);
+                assert!(matches!(result, Err(CoreError::NotSynced)), "{result:?}");
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+        let (event, changed) = core.search_tokens("coffee".into());
+        assert!(event.is_none() && !changed);
+        match wait_event(&rx, "search_tokens not synced").await {
+            Event::TokenFound { query, result } => {
+                assert_eq!(query, "coffee");
+                assert!(matches!(result, Err(CoreError::NotSynced)), "{result:?}");
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+        drop(core);
+        let _ = std::fs::remove_dir_all(dir);
+
+        let (mut ready, ready_dir, ready_rx, ready_wakes) = core_fixture("search-fail", true);
+        lists_in(&ready.chain);
+        let (event, changed) = ready.find_token(id.clone());
+        assert!(event.is_none() && !changed);
+        match wait_event(&ready_rx, "find_token offline failure").await {
+            Event::TokenFound { query, result } => {
+                assert_eq!(query, id);
+                match result {
+                    Err(CoreError::Failed(message)) => {
+                        assert!(message.contains("not started"), "{message}");
+                    }
+                    other => panic!("unexpected result: {other:?}"),
+                }
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+        let (event, changed) = ready.search_tokens("coffee".into());
+        assert!(event.is_none() && !changed);
+        match wait_event(&ready_rx, "search_tokens offline failure").await {
+            Event::TokenFound { query, result } => {
+                assert_eq!(query, "coffee");
+                match result {
+                    Err(CoreError::Failed(message)) => {
+                        assert!(message.contains("not started"), "{message}");
+                    }
+                    other => panic!("unexpected result: {other:?}"),
+                }
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+        wait_for("search answers refresh", || {
+            ready_wakes.load(Ordering::Relaxed) >= 2
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        drop(ready);
+        let _ = std::fs::remove_dir_all(ready_dir);
+
+        let (mut off, off_dir, _off_rx, _off_wakes) = core_fixture("search-off", false);
+        let (event, changed) = off.find_token("T".into());
+        assert!(matches!(
+            event,
+            Some(Event::TokenFound {
+                result: Err(CoreError::NotAvailable(_)),
+                ..
+            })
+        ));
+        assert!(!changed);
+        let (event, changed) = off.search_tokens("coffee".into());
+        assert!(matches!(
+            event,
+            Some(Event::TokenFound {
+                result: Err(CoreError::NotAvailable(_)),
+                ..
+            })
+        ));
+        assert!(!changed);
+        let (event, changed) = off.track_token("T".into(), true);
+        assert!(matches!(done_token(event), Err(CoreError::NotAvailable(_))));
+        assert!(!changed);
+        drop(off);
+        let _ = std::fs::remove_dir_all(off_dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn track_token_tracks_untracks_hides_and_marks_facts_due() {
+        let (mut core, dir, _rx, _wakes) = core_fixture("track", true);
+        let (bytes, info) = tracked_contract();
+        let token_id = info.token_id.clone();
+        let file = core.tokens.file.as_ref().expect("tokens on").clone();
+        *core
+            .tokens
+            .identities
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = vec!["I1".into()];
+        let at = std::time::Instant::now();
+        let could_go_back = at.checked_sub(FACTS_EVERY).is_some();
+        *core.tokens.facts.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(("I1".into(), at, chain::TokenFacts::default()));
+        remember(
+            &core.tokens.seen,
+            &chain::FoundTokens {
+                tokens: vec![info.clone()],
+                contracts: vec![(info.contract_id.clone(), bytes.clone())],
+            },
+        );
+
+        let (event, changed) = core.track_token(token_id.clone(), true);
+        assert!(changed);
+        assert_eq!(done_token(event), Ok(()));
+        let kept = file.get(&token_id).expect("followed");
+        assert_eq!(kept.origin, Origin::ByHand);
+        assert_eq!(
+            file.contracts(),
+            vec![(info.contract_id.clone(), bytes.clone())]
+        );
+        assert!(
+            core.tokens
+                .reading
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .again
+        );
+        {
+            let facts = core.tokens.facts.lock().unwrap_or_else(|e| e.into_inner());
+            let (_, at, _) = facts.as_ref().expect("known facts");
+            if could_go_back {
+                assert!(at.elapsed() >= FACTS_EVERY);
+            }
+        }
+
+        let (event, changed) = core.track_token(token_id.clone(), false);
+        assert!(changed);
+        assert_eq!(done_token(event), Ok(()));
+        assert!(file.get(&token_id).is_none(), "one added by hand leaves");
+
+        file.track(Tracked {
+            token_id: token_id.clone(),
+            contract_id: info.contract_id.clone(),
+            position: 0,
+            origin: Origin::Found,
+            contract: None,
+        })
+        .unwrap();
+        file.hide(&token_id, "I1", true).unwrap();
+        let (event, changed) = core.track_token(token_id.clone(), true);
+        assert!(changed);
+        assert_eq!(done_token(event), Ok(()));
+        assert_eq!(
+            file.get(&token_id).map(|t| t.origin),
+            Some(Origin::Found),
+            "a hidden one keeps how it came in"
+        );
+        assert!(!file.is_hidden(&token_id, "I1"));
+
+        let (event, changed) = core.track_token(token_id.clone(), false);
+        assert!(changed);
+        assert_eq!(done_token(event), Ok(()));
+        assert!(file.get(&token_id).is_some());
+        assert!(file.is_hidden(&token_id, "I1"));
+
+        let (event, changed) = core.track_token("UNSEEN".into(), true);
+        assert!(!changed, "a token no search found is not added");
+        assert!(matches!(done_token(event), Err(CoreError::Failed(_))));
+        drop(file);
+        drop(core);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn send_token_refuses_early_offline() {
+        let (mut core, dir, _rx, wakes) = core_fixture("send", true);
+        let (bytes, info) = tracked_contract();
+        let token_id = info.token_id.clone();
+        let contract_id = info.contract_id.clone();
+        assert_eq!(
+            send_result(core.send_token(token_id.clone(), "@alice".into(), 0)),
+            Err(CoreError::BadAmount)
+        );
+        let missing = send_result(core.send_token(token_id.clone(), "@alice".into(), 1));
+        assert!(
+            matches!(&missing, Err(CoreError::Failed(m)) if m.contains("not in the list")),
+            "{missing:?}"
+        );
+        follow(&core, &token_id, &contract_id, None);
+        let unread = send_result(core.send_token(token_id.clone(), "@alice".into(), 1));
+        assert!(
+            matches!(&unread, Err(CoreError::Failed(m)) if m.contains("contract is not read")),
+            "{unread:?}"
+        );
+        follow(&core, &token_id, &contract_id, Some(&bytes));
+        assert_eq!(
+            send_result(core.send_token(token_id.clone(), String::new(), 1)),
+            Err(CoreError::BadAddress)
+        );
+        assert_eq!(
+            send_result(core.send_token(token_id.clone(), "@alice".into(), 1)),
+            Err(CoreError::NotSynced)
+        );
+        lists_in(&core.chain);
+        let meta = VaultMeta {
+            network: network().into(),
+            wallet_id: "ab".repeat(32),
+            birth_height: 1_000,
+            word_count: 12,
+            created_at: 1_793_000_000,
+        };
+        core.unlocked = Some(Unlocked {
+            id: [0; 32],
+            meta,
+            keys: None,
+            seed: None,
+            passphrase: false,
+        });
+        let locked = send_result(core.send_token(token_id.clone(), "@alice".into(), 1));
+        assert!(
+            matches!(locked, Err(CoreError::NotAvailable(_))),
+            "{locked:?}"
+        );
+        assert_eq!(
+            wakes.load(Ordering::Relaxed),
+            0,
+            "early refusals do not schedule a send"
+        );
+        drop(core);
+        let _ = std::fs::remove_dir_all(dir);
+
+        let (off, off_dir, _off_rx, off_wakes) = core_fixture("send-off", false);
+        let refused = send_result(off.send_token("T".into(), "@alice".into(), 1));
+        assert!(matches!(refused, Err(CoreError::NotAvailable(_))));
+        assert_eq!(off_wakes.load(Ordering::Relaxed), 0);
+        drop(off);
+        let _ = std::fs::remove_dir_all(off_dir);
+    }
+
+    async fn offline_wallet(
+        name: &str,
+    ) -> (
+        Arc<Chain>,
+        Arc<platform_wallet::PlatformWallet>,
+        std::path::PathBuf,
+    ) {
+        let dir = std::env::temp_dir().join(format!(
+            "evolite-tokens-wallet-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let paths = evolite_chain::chain::ChainPaths {
+            spv: dir.join("spv").join("testnet"),
+            store: dir
+                .join("wallets")
+                .join("testnet")
+                .join("platform-wallet.db"),
+            core_node: dir.join("core-node.txt"),
+            held_since: dir.join("held-since.json"),
+        };
+        let chain = Arc::new(Chain::default());
+        chain
+            .open_store_only(&paths)
+            .await
+            .expect("the store opens");
+        let seed = [7u8; 64];
+        let (_, wallet) = chain.open_wallet(&seed, 0).await.expect("the wallet opens");
+        (chain, wallet, dir)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn earlier_settled_handles_no_earlier_unread_running_and_unknown() {
+        let (chain, wallet, dir) = offline_wallet("earlier").await;
+        let history = journal::Journal::new(dir.join("history.json"));
+        let token_id = Identifier::new([7; 32]).to_string(Encoding::Base58);
+        let contract_id = Identifier::new([6; 32]).to_string(Encoding::Base58);
+        let info = token(&token_id, &contract_id, 0);
+        let me = "ME".to_owned();
+        let me_id = Identifier::new([9; 32]);
+
+        let unclear = sent::Unclear::default();
+        assert_eq!(
+            earlier_settled(&unclear, &history, &chain, &wallet, &me, me_id, &info).await,
+            Ok(())
+        );
+
+        let unread = sent::Unclear::default();
+        unread.keep(sent::Pending::new(
+            me.clone(),
+            sent::token_watch(&token_id, &contract_id, None, None),
+            None,
+            None,
+            None,
+        ));
+        assert_eq!(
+            earlier_settled(&unread, &history, &chain, &wallet, &me, me_id, &info).await,
+            Err(CoreError::Unclear)
+        );
+        assert!(unread.of_token(&me, &token_id).is_some());
+
+        let running = sent::Unclear::default();
+        let pending = sent::Pending::new(
+            me.clone(),
+            sent::token_watch(&token_id, &contract_id, Some(3), None),
+            None,
+            None,
+            None,
+        );
+        let (go, gate) = tokio::sync::oneshot::channel::<()>();
+        let late = tokio::spawn(async move {
+            let _ = gate.await;
+            Err::<u64, String>("late".into())
+        });
+        let history = Arc::new(history);
+        assert_eq!(
+            running.not_known(pending, Some(late), history.clone(), |_, _| async {
+                journal::entry_of(journal::Kind::NotDone { token: "T".into() }, 0, 0, None)
+            }),
+            CoreError::Unclear
+        );
+        assert_eq!(
+            earlier_settled(
+                &running,
+                history.as_ref(),
+                &chain,
+                &wallet,
+                &me,
+                me_id,
+                &info
+            )
+            .await,
+            Err(CoreError::Unclear)
+        );
+        assert!(
+            running
+                .of_token(&me, &token_id)
+                .is_some_and(|pending| pending.running())
+        );
+
+        let unknown = sent::Unclear::default();
+        let mut pending = sent::Pending::new(
+            me.clone(),
+            sent::token_watch(&token_id, &contract_id, Some(3), None),
+            None,
+            None,
+            None,
+        );
+        pending.aged(sent::QUIET * 3, None);
+        unknown.keep(pending);
+        assert_eq!(
+            earlier_settled(
+                &unknown,
+                history.as_ref(),
+                &chain,
+                &wallet,
+                &me,
+                me_id,
+                &info
+            )
+            .await,
+            Err(CoreError::Unclear)
+        );
+        let stuck = unknown.of_token(&me, &token_id).expect("still waiting");
+        assert!(stuck.quiet_for().is_some(), "past the quiet");
+        assert!(
+            stuck.no_for().is_none(),
+            "the failed read is not taken for a proved no"
+        );
+
+        drop(go);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        drop(unknown);
+        drop(running);
+        drop(unread);
+        drop(unclear);
+        drop(history);
+        drop(wallet);
+        chain.stop().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn read_token_history_early_paths_and_offline_page() {
+        let (core, dir, _rx, wakes) = core_fixture("history", true);
+        let (bytes, info) = tracked_contract();
+        let token_id = info.token_id.clone();
+        follow(&core, &token_id, &info.contract_id, Some(&bytes));
+        let me = Identifier::new([9; 32]).to_string(Encoding::Base58);
+
+        core.read_token_history(None, false);
+        assert!(!core.tokens.history_reading.load(Ordering::Acquire));
+        assert_eq!(wakes.load(Ordering::Relaxed), 0, "not ready: no read");
+
+        lists_in(&core.chain);
+        core.tokens.history_reading.store(true, Ordering::Release);
+        core.read_token_history(None, false);
+        assert!(
+            core.tokens.history_reading.load(Ordering::Acquire),
+            "a page under way is not started twice"
+        );
+        core.tokens.history_reading.store(false, Ordering::Release);
+
+        core.read_token_history(None, false);
+        assert!(
+            !core.tokens.history_reading.load(Ordering::Acquire),
+            "no shown identity: the flag is reset"
+        );
+        assert_eq!(wakes.load(Ordering::Relaxed), 0);
+
+        *core.tokens.shown.lock().unwrap_or_else(|e| e.into_inner()) = Some(me);
+        let reading = core.tokens.history_reading.clone();
+        let hit = wakes.clone();
+        let before = hit.load(Ordering::Relaxed);
+        core.read_token_history(None, false);
+        wait_for("the history page finishes", || {
+            !reading.load(Ordering::Acquire) && hit.load(Ordering::Relaxed) > before
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert!(
+            core.paths.token_history.exists(),
+            "the offline read still keeps its state"
+        );
+        drop(core);
+        let _ = std::fs::remove_dir_all(dir);
+
+        let (off, off_dir, _off_rx, off_wakes) = core_fixture("history-off", false);
+        off.read_token_history(None, false);
+        assert!(!off.tokens.history_reading.load(Ordering::Acquire));
+        assert_eq!(off_wakes.load(Ordering::Relaxed), 0);
+        drop(off);
+        let _ = std::fs::remove_dir_all(off_dir);
+    }
+}
