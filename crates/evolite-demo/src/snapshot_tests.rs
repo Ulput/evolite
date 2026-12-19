@@ -213,6 +213,67 @@ fn no_operation_is_in_a_block_above_the_tip() {
 }
 
 #[test]
+fn no_proof_is_ahead_before_the_sync_heights_are_known() {
+    let connecting = |s: &mut Snapshot| {
+        s.sync.stage = SyncStage::Connecting;
+        s.sync.tip_height = 0;
+        s.sync.headers_height = 0;
+    };
+    let mut block = with(|w| {
+        for a in &mut w.activity {
+            a.block = None;
+            a.detail = None;
+        }
+        w.activity[0].block = Some(100);
+    });
+    connecting(&mut block);
+    assert_eq!(problems(&block), []);
+
+    let mut chainlock = with(|w| {
+        for a in &mut w.activity {
+            a.block = None;
+            a.detail = None;
+        }
+        w.activity[0].detail = Some(Box::new(evolite_api::Detail {
+            confirm: Some(evolite_api::Confirm::ChainLock { block: 100 }),
+            ..Default::default()
+        }));
+    });
+    connecting(&mut chainlock);
+    assert_eq!(problems(&chainlock), []);
+}
+
+#[test]
+fn proofs_are_checked_once_the_sync_heights_are_known() {
+    let tip = synced().tip_height;
+    for stage in [SyncStage::Headers, SyncStage::Done] {
+        let mut ahead = with(|w| w.activity[0].block = Some(tip + 1));
+        ahead.sync.stage = stage;
+        assert_eq!(problems(&ahead), [Problem::ProofAheadOfSync], "{stage:?}");
+
+        let mut at_tip = with(|w| w.activity[0].block = Some(tip));
+        at_tip.sync.stage = stage;
+        assert_eq!(problems(&at_tip), [], "{stage:?}");
+
+        let mut known_zero = with(|w| {
+            for a in &mut w.activity {
+                a.block = None;
+                a.detail = None;
+            }
+            w.activity[0].block = Some(1);
+        });
+        known_zero.sync.stage = stage;
+        known_zero.sync.tip_height = 0;
+        known_zero.sync.headers_height = 0;
+        assert_eq!(
+            problems(&known_zero),
+            [Problem::ProofAheadOfSync],
+            "{stage:?}"
+        );
+    }
+}
+
+#[test]
 fn amounts_and_held_totals_fit_in_nonnegative_duffs() {
     let below = with(|w| w.balances.core = -1);
     assert_eq!(problems(&below), [Problem::AmountOutOfRange("core")]);

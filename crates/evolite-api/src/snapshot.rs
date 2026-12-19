@@ -25,7 +25,8 @@ pub enum Problem {
     MixedOver,
     /// A share of a shared masternode larger than the whole, or a place past the last share.
     ShareOverTotal,
-    /// An operation in a block above the chain's tip as the sync knows it.
+    /// An operation in a block above the chain's tip as the sync knows it. Not checked before
+    /// the sync knows any heights ([`SyncStage::Connecting`]).
     ProofAheadOfSync,
     /// An amount outside the nonnegative range of [`Duffs`]; which one, by name.
     AmountOutOfRange(&'static str),
@@ -136,8 +137,13 @@ fn masternodes(s: &Snapshot, w: &Wallet, found: &mut Vec<Problem>) {
     }
 }
 
-/// No operation sits in a block the sync has not heard of.
+/// No operation sits in a block the sync has not heard of. Before any heights are known
+/// (`SyncStage::Connecting`; tip and headers are the unknown-height zero), the saved history has
+/// no tip to compare against yet.
 fn proofs(s: &Snapshot, w: &Wallet, found: &mut Vec<Problem>) {
+    if s.sync.stage == SyncStage::Connecting {
+        return;
+    }
     let tip = s.sync.tip_height.max(s.sync.headers_height);
     if w.activity
         .iter()
