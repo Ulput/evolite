@@ -3822,7 +3822,7 @@
   "Submission": "Gönderim",
   "Submission is blocked after expiry": "Süre dolduktan sonra gönderim engellenir",
   "Submission outcome unknown": "Gönderim sonucu bilinmiyor",
-  "Superblock · {}": "Süper blok · {}",
+  "Next superblock ≈ {}": "Sonraki süper blok ≈ {}",
   "Technical details": "Teknik ayrıntılar",
   "Test connection": "Bağlantıyı test et",
   "The 1 DASH deposit is not refunded after it is sent and confirmed. Nothing has been sent yet.": "1 DASH katkı payı gönderilip onaylandıktan sonra iade edilmez. Henüz hiçbir şey gönderilmedi.",

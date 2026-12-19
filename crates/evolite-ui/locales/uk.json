@@ -3948,7 +3948,7 @@
   "Submission": "Надсилання",
   "Submission is blocked after expiry": "Після закінчення строку дії надсилання заблоковано",
   "Submission outcome unknown": "Результат надсилання невідомий",
-  "Superblock · {}": "Суперблок · {}",
+  "Next superblock ≈ {}": "Наступний суперблок ≈ {}",
   "Technical details": "Технічні подробиці",
   "Test connection": "Перевірити з’єднання",
   "The 1 DASH deposit is not refunded after it is sent and confirmed. Nothing has been sent yet.": "Після надсилання й підтвердження внесок 1 DASH не повертається. Ще нічого не надіслано.",

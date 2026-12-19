@@ -3759,7 +3759,7 @@
   "Submission": "提交",
   "Submission is blocked after expiry": "过期后无法提交",
   "Submission outcome unknown": "提交结果未知",
-  "Superblock · {}": "超级区块 · {}",
+  "Next superblock ≈ {}": "下一个超级区块 ≈ {}",
   "Technical details": "技术详情",
   "Test connection": "测试连接",
   "The 1 DASH deposit is not refunded after it is sent and confirmed. Nothing has been sent yet.": "1 DASH 提案费发送并确认后不予退还。目前尚未发送任何内容。",

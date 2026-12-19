@@ -553,3 +553,28 @@ fn create_proposal_and_header_keep_the_same_place_across_my_votes_and_my_proposa
         assert!(same_rect(button(&kit, &create).rect(), votes_create));
     }
 }
+
+#[test]
+fn budget_headers_mark_the_next_superblock_as_approximate() {
+    for (lang, want) in [
+        ("en", "Next superblock ≈ "),
+        ("ru", "Следующий суперблок ≈ "),
+    ] {
+        for preset in ["budget", "budget-proposal-form"] {
+            let (_turn, kit) = open_budget(preset, lang, egui::vec2(1280.0, 800.0));
+            let labels = painted_texts(&kit);
+            assert!(
+                labels.iter().any(|l| l
+                    .strip_prefix(want)
+                    .is_some_and(|date| !date.trim().is_empty())),
+                "{lang} {preset}: no approximate date starts with {want:?}: {labels:?}"
+            );
+            assert!(
+                !labels
+                    .iter()
+                    .any(|l| l.contains("Superblock ·") || l.contains("Суперблок ·")),
+                "{lang} {preset}: definite superblock label kept: {labels:?}"
+            );
+        }
+    }
+}

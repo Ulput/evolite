@@ -4074,7 +4074,7 @@
   "Submission": "الإرسال",
   "Submission is blocked after expiry": "لا يمكن الإرسال بعد انتهاء الصلاحية",
   "Submission outcome unknown": "نتيجة الإرسال غير معروفة",
-  "Superblock · {}": "الكتلة الفائقة · ⁦{}⁩",
+  "Next superblock ≈ {}": "الكتلة الفائقة التالية ≈ ⁦{}⁩",
   "Technical details": "تفاصيل تقنية",
   "Test connection": "اختبار الاتصال",
   "The 1 DASH deposit is not refunded after it is sent and confirmed. Nothing has been sent yet.": "لا يمكن استرداد المساهمة البالغة ⁦1 DASH⁩ بعد إرسالها وتأكيدها. لم يُرسَل شيء بعد.",

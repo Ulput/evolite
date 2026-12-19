@@ -185,7 +185,7 @@ pub(super) const JSON: &str = tr!("JSON");
 pub(super) const HEX: &str = tr!("Hex");
 
 pub(super) fn superblock(date: &str) -> String {
-    format!(tr!("Superblock · {}"), date)
+    format!(tr!("Next superblock ≈ {}"), date)
 }
 
 pub(super) fn threshold(votes: u32) -> String {

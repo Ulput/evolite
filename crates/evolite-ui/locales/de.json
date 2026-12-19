@@ -3822,7 +3822,7 @@
   "Submission": "Einreichung",
   "Submission is blocked after expiry": "Nach Ablauf ist die Einreichung gesperrt",
   "Submission outcome unknown": "Ergebnis der Einreichung unbekannt",
-  "Superblock · {}": "Superblock · {}",
+  "Next superblock ≈ {}": "Nächster Superblock ≈ {}",
   "Technical details": "Technische Details",
   "Test connection": "Verbindung testen",
   "The 1 DASH deposit is not refunded after it is sent and confirmed. Nothing has been sent yet.": "Nach Versand und Bestätigung wird der Beitrag von 1 DASH nicht erstattet. Bisher wurde nichts gesendet.",

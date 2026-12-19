@@ -3909,7 +3909,7 @@
   "Submission": "Отправка",
   "Submission is blocked after expiry": "После истечения срока отправка запрещена",
   "Submission outcome unknown": "Исход отправки неизвестен",
-  "Superblock · {}": "Суперблок · {}",
+  "Next superblock ≈ {}": "Следующий суперблок ≈ {}",
   "Technical details": "Технические сведения",
   "Test connection": "Проверить подключение",
   "The 1 DASH deposit is not refunded after it is sent and confirmed. Nothing has been sent yet.": "Взнос 1 DASH не возвращается после отправки и подтверждения. Сейчас ничего не отправлено.",

@@ -3759,7 +3759,7 @@
   "Submission": "제출",
   "Submission is blocked after expiry": "만료 후에는 제출할 수 없습니다",
   "Submission outcome unknown": "제출 결과를 알 수 없음",
-  "Superblock · {}": "슈퍼블록 · {}",
+  "Next superblock ≈ {}": "다음 슈퍼블록 ≈ {}",
   "Technical details": "기술 세부 정보",
   "Test connection": "연결 테스트",
   "The 1 DASH deposit is not refunded after it is sent and confirmed. Nothing has been sent yet.": "등록비 1 DASH는 전송 후 거래가 확정되면 환불되지 않습니다. 아직 아무것도 전송되지 않았습니다.",

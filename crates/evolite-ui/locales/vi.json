@@ -3759,7 +3759,7 @@
   "Submission": "Gửi đề xuất",
   "Submission is blocked after expiry": "Không thể gửi sau khi hết hạn",
   "Submission outcome unknown": "Chưa rõ kết quả gửi đề xuất",
-  "Superblock · {}": "Siêu khối · {}",
+  "Next superblock ≈ {}": "Siêu khối tiếp theo ≈ {}",
   "Technical details": "Chi tiết kỹ thuật",
   "Test connection": "Kiểm tra kết nối",
   "The 1 DASH deposit is not refunded after it is sent and confirmed. Nothing has been sent yet.": "Khoản nộp 1 DASH sẽ không được hoàn lại sau khi đã gửi và được xác nhận. Hiện chưa gửi gì.",

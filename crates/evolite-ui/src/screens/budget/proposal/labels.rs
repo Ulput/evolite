@@ -140,7 +140,7 @@ pub(super) const SUBMISSION: &str = tr!("Submission");
 pub(super) const EXPIRED_HELP: &str = tr!("Submission is blocked after expiry");
 pub(super) const SUBMISSION_OUTCOME_UNKNOWN: &str = tr!("Submission outcome unknown");
 pub(super) fn superblock(a: impl std::fmt::Display) -> String {
-    format!(tr!("Superblock · {}"), a)
+    format!(tr!("Next superblock ≈ {}"), a)
 }
 pub(super) const TEST_CONNECTION: &str = tr!("Test connection");
 pub(super) const DEPOSIT_WARNING: &str = tr!(

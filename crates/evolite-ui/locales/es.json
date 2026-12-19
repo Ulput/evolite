@@ -3869,7 +3869,7 @@
   "Submission": "Envío",
   "Submission is blocked after expiry": "El envío se bloquea al caducar la propuesta",
   "Submission outcome unknown": "Se desconoce el resultado del envío",
-  "Superblock · {}": "Superbloque · {}",
+  "Next superblock ≈ {}": "Próximo superbloque ≈ {}",
   "Technical details": "Detalles técnicos",
   "Test connection": "Probar conexión",
   "The 1 DASH deposit is not refunded after it is sent and confirmed. Nothing has been sent yet.": "Una vez enviado y confirmado, el depósito de 1 DASH no se devuelve. Aún no se ha enviado nada.",

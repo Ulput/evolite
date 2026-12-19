@@ -3759,7 +3759,7 @@
   "Submission": "提出",
   "Submission is blocked after expiry": "期限切れ後は提出できません",
   "Submission outcome unknown": "提出結果が不明です",
-  "Superblock · {}": "スーパーブロック · {}",
+  "Next superblock ≈ {}": "次のスーパーブロック ≈ {}",
   "Technical details": "技術情報",
   "Test connection": "接続をテスト",
   "The 1 DASH deposit is not refunded after it is sent and confirmed. Nothing has been sent yet.": "1 DASH の提案料は送信・承認後に返金されません。まだ何も送信していません。",
