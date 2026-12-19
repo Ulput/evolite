@@ -3483,12 +3483,12 @@
   "Hide nodes": "नोड छिपाएँ",
   "IP": "IP",
   "If the wallet locks, these votes will not be sent.": "अगर वॉलेट लॉक हो गया तो ये मत नहीं भेजे जाएँगे।",
-  "Marked {} of {} · weight {}": "{} में से {} चिह्नित · भार {}",
+  "Marked {} of {} · weight {}": "{1} में से {0} चिह्नित · भार {2}",
   "Names in dispute are decided by masternode votes. Voting is free. Soonest first.": "विवादित नाम मास्टरनोड के मतों से तय होते हैं। मत देना मुफ़्त है। पहले वे जो जल्दी खत्म होंगे।",
   "No answer from the network. Your votes have not changed.": "नेटवर्क से कोई जवाब नहीं। आपके मत नहीं बदले हैं।",
   "No node can vote": "कोई भी नोड मत नहीं दे सकता",
   "Not all contests were read": "सभी विवाद पढ़े नहीं गए",
-  "Processed {} of {}": "{} में से {} प्रोसेस हुए",
+  "Processed {} of {}": "{1} में से {0} प्रोसेस हुए",
   "Queued": "कतार में",
   "Reading contests...": "विवाद पढ़े जा रहे हैं...",
   "Rejected": "अस्वीकृत",
@@ -3550,7 +3550,7 @@
     "one": "बराबरी: हर एक को {} मत",
     "other": "बराबरी: हर एक को {} मत"
   },
-  "voted {} of {}": "{} में से {} ने मत दिया",
+  "voted {} of {}": "{1} में से {0} ने मत दिया",
   "votes": "मत",
   "wallet was locked": "वॉलेट लॉक था",
   "weight {}": "भार {}",
@@ -3562,7 +3562,7 @@
     "one": "{} चिह्नित नहीं: इसका आख़िरी मत",
     "other": "{} चिह्नित नहीं: इनके आख़िरी मत"
   },
-  "{} of {}: abstained": "{} में से {}: तटस्थ रहे",
+  "{} of {}: abstained": "{1} में से {0}: तटस्थ रहे",
   "{} vote not confirmed|{} votes not confirmed": {
     "one": "{} मत की पुष्टि नहीं हुई",
     "other": "{} मतों की पुष्टि नहीं हुई"
