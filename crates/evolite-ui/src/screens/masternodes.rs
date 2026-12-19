@@ -116,28 +116,32 @@ pub(crate) fn masternodes(
         }
     });
     ui.add_space(4.0);
-    ui.add(
-        para(
-            if wallet.masternodes.is_empty() {
-                tr!("Your masternodes will appear here automatically once your wallet syncs")
-            } else if enabled && wallet.masternodes.len() > 3 {
-                tr!("Select a node to see its details and actions.")
-            } else if enabled {
-                tr!("Choose “Actions” on a node to change its settings.")
-            } else if evolite_api::features::on(
-                evolite_api::features::Feature::MasternodeWithdraw,
-                cx.snap.network,
-            ) {
-                tr!("An EvoNode’s Platform rewards can be withdrawn with its payout key.")
-            } else {
-                tr!("View only: a node cannot be registered or its keys changed here.")
-            },
-            13.0,
-            Weight::Regular,
-            p.muted,
-        )
-        .line_height(18.0),
-    );
+    let any_actions = enabled && wallet.masternodes.iter().any(updates::offers_actions);
+    let hint = if wallet.masternodes.is_empty() {
+        Some(tr!(
+            "Your masternodes will appear here automatically once your wallet syncs"
+        ))
+    } else if any_actions && wallet.masternodes.len() > 3 {
+        Some(tr!("Select a node to see its details and actions."))
+    } else if any_actions {
+        Some(tr!("Choose “Actions” on a node to change its settings."))
+    } else if enabled {
+        None
+    } else if evolite_api::features::on(
+        evolite_api::features::Feature::MasternodeWithdraw,
+        cx.snap.network,
+    ) {
+        Some(tr!(
+            "An EvoNode’s Platform rewards can be withdrawn with its payout key."
+        ))
+    } else {
+        Some(tr!(
+            "View only: a node cannot be registered or its keys changed here."
+        ))
+    };
+    if let Some(hint) = hint {
+        ui.add(para(hint, 13.0, Weight::Regular, p.muted).line_height(18.0));
+    }
     ui.add_space(12.0);
     // S5: the cards scroll, the header stays in its place.
     let out = egui::ScrollArea::vertical()

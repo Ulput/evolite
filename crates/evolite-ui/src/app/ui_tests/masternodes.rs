@@ -304,6 +304,29 @@ fn without_masternodes_the_section_leaves_for_overview() {
     assert!(menu_item_at(&kit, "Masternodes").is_none(), "no item");
 }
 
+/// A shared-only wallet offers «Your share» and no «Actions» menu; the header must not send the
+/// user to a control the card does not have.
+#[test]
+fn a_shared_only_list_does_not_point_to_an_absent_actions_menu() {
+    let (_turn, kit) = at("masternode-share", "en", egui::vec2(1280.0, 900.0));
+    assert_eq!(kit.state().screen, Screen::Masternodes);
+    assert!(has_words(&kit, "Your share"));
+    assert!(
+        kit.query_all_by(|n| n.role() == Role::Button && n.label().as_deref() == Some("Actions"))
+            .next()
+            .is_none(),
+        "the shared card has no Actions menu"
+    );
+    assert!(!has_words(
+        &kit,
+        "Choose “Actions” on a node to change its settings."
+    ));
+    assert!(!has_words(
+        &kit,
+        "Select a node to see its details and actions."
+    ));
+}
+
 #[test]
 fn shared_exit_reviews_the_refund_before_asking_for_a_password() {
     let (_turn, mut kit) = at("masternode-share", "en", egui::vec2(1280.0, 900.0));

@@ -16,6 +16,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_READ: AtomicU64 = AtomicU64::new(1);
 
+/// Whether the card offers its «Actions» menu; any other node is view-only here.
+pub(super) fn offers_actions(node: &Masternode) -> bool {
+    !node.voting_only
+        && node.share.is_none()
+        && !matches!(
+            node.status,
+            MasternodeStatus::Dissolved | MasternodeStatus::Retired
+        )
+}
+
 pub(super) struct Actions {
     enabled: bool,
     rows: Vec<(String, Rect)>,
@@ -32,14 +42,7 @@ impl Actions {
     }
 
     pub(super) fn trigger(&mut self, ui: &mut Ui, a: &mut Assets, node: &Masternode) {
-        if !self.enabled
-            || node.voting_only
-            || node.share.is_some()
-            || matches!(
-                node.status,
-                MasternodeStatus::Dissolved | MasternodeStatus::Retired
-            )
-        {
+        if !self.enabled || !offers_actions(node) {
             return;
         }
         let response = text_action(ui, a, "chevron-down", tr!("Actions"));
