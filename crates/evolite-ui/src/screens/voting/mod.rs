@@ -10,7 +10,7 @@ use crate::context::Ctx;
 use crate::screen_state::{ScreenState, Why};
 use crate::secret::Secret;
 use egui::Ui;
-use evolite_api::voting::{Choice, Contest, NodeVote, Outcome, Readiness, VotesByNode};
+use evolite_api::voting::{Choice, Contest, NodeVote, Outcome, VotesByNode};
 use evolite_api::{Command, CoreError, Masternode, MasternodeKind, MasternodeStatus, Timestamp};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -535,6 +535,7 @@ pub(super) fn is_nodes_loading(wallet: &evolite_api::Wallet) -> bool {
         .any(|node| node.status == MasternodeStatus::Unknown)
 }
 
+#[cfg(feature = "dev-tools")]
 pub(super) fn ready_nodes<'a>(
     wallet: &'a evolite_api::Wallet,
     votes: &BTreeMap<String, VotesByNode>,
@@ -544,7 +545,10 @@ pub(super) fn ready_nodes<'a>(
     wallet
         .masternodes
         .iter()
-        .filter(|node| node_vote(votes, node, contest).ready_for(choice) == Readiness::Ready)
+        .filter(|node| {
+            node_vote(votes, node, contest).ready_for(choice)
+                == evolite_api::voting::Readiness::Ready
+        })
         .collect()
 }
 
