@@ -118,11 +118,12 @@ pub(super) fn inset(ui: &mut Ui, p: &Palette, title: &str, text: &str) {
 /// True if the end of the disclosure is in view.
 pub(super) fn scroll(
     ui: &mut Ui,
-    p: &Palette,
+    a: &mut Assets,
     id: &str,
     footer: bool,
-    draw: impl FnOnce(&mut Ui),
+    draw: impl FnOnce(&mut Ui, &mut Assets),
 ) -> bool {
+    let p = a.p;
     let room = (ui.available_height() - if footer { 84.0 } else { 24.0 }).max(48.0);
     let shown = ui
         .scope(|ui| {
@@ -133,7 +134,7 @@ pub(super) fn scroll(
                 .max_height(room)
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
-                    draw(ui);
+                    draw(ui, a);
                 })
         })
         .inner;
@@ -142,8 +143,9 @@ pub(super) fn scroll(
         fade_up(ui, shown.inner_rect, p.bg, 18.0);
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let more = crate::i18n::own(&format!("{}  ⌄", strings::say(labels::MORE_BELOW)));
-                ui.add(para(&more, 11.0, Weight::Regular, p.muted));
+                ui.add(a.icons.icon("chevron-down", p.muted, &p, 12.0));
+                let hint = crate::i18n::own(&strings::say(labels::MORE_BELOW));
+                ui.add(para(&hint, 11.0, Weight::Regular, p.muted));
             });
         });
     }

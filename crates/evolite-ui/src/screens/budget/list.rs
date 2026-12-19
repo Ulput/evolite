@@ -17,16 +17,20 @@ struct Summary<'a> {
     available: Option<(u32, u32)>,
 }
 
+pub(super) fn available_votes(budget: &CoreBudget) -> Option<(u32, u32)> {
+    let nodes = vote::eligible(budget);
+    weight(&nodes)
+        .zip(u32::try_from(nodes.len()).ok())
+        .filter(|(_, n)| *n > 0)
+}
+
 impl<'a> Summary<'a> {
     fn new(budget: &'a CoreBudget) -> Self {
         let mut counts = BTreeMap::new();
         for vote in &budget.my_votes {
             *counts.entry(vote.proposal.as_str()).or_default() += 1;
         }
-        let nodes = vote::eligible(budget);
-        let available = weight(&nodes)
-            .zip(u32::try_from(nodes.len()).ok())
-            .filter(|(_, n)| *n > 0);
+        let available = available_votes(budget);
         Self { counts, available }
     }
 
@@ -49,7 +53,7 @@ pub(super) fn title() -> String {
 pub(super) fn gate(ui: &mut Ui, a: &mut Assets, cx: &Ctx<'_>) {
     view::header(ui, a, &cx.snap.core_budget, &title());
     let p = a.p;
-    view::scroll(ui, &p, "budget-gate", false, |ui| {
+    view::scroll(ui, a, "budget-gate", false, |ui, _| {
         view::panel(ui, &p, |ui| {
             ui.vertical_centered(|ui| {
                 let gap = if view::compact(ui) { 16.0 } else { 48.0 };
@@ -82,7 +86,7 @@ pub(super) fn creation_disabled(
     }
     view::header(ui, a, budget, &title());
     let p = a.p;
-    view::scroll(ui, &p, "budget-creation-disabled", true, |ui| {
+    view::scroll(ui, a, "budget-creation-disabled", true, |ui, a| {
         view::panel(ui, &p, |ui| {
             ui.vertical_centered(|ui| {
                 let gap = if view::compact(ui) { 16.0 } else { 48.0 };
@@ -144,7 +148,7 @@ pub(super) fn show(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx<'_>, state: &mut Bu
         "budget-all"
     };
     let summary = Summary::new(budget);
-    view::scroll(ui, &p, id, false, |ui| {
+    view::scroll(ui, a, id, false, |ui, a| {
         status(ui, a, cx, &summary);
         if state.mine {
             mine(ui, a, budget, state, &summary);
@@ -393,7 +397,7 @@ fn row(
     next
 }
 
-fn align_action(ui: &mut Ui, label: &str) {
+pub(super) fn align_action(ui: &mut Ui, label: &str) {
     // In a wrapped row available_width includes the controls already placed.
     // Advancing by that much also widens the scroll area below the row.
     let remaining = ui.available_size_before_wrap().x;

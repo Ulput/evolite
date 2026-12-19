@@ -1,5 +1,5 @@
 //! A status refresh and resubmission have different effects. Never sign from a saved item.
-use super::super::vote::now;
+use super::super::{list, view, vote::now};
 use super::labels;
 use super::layout::*;
 use super::{Pending, ProposalState, Step, allowed, proposal_error};
@@ -424,14 +424,16 @@ impl ProposalState {
         let p = a.p;
         let budget = &cx.snap.core_budget;
         let proposals = &budget.proposal_creation.my_proposals;
-        header(ui, &p, &labels::breadcrumb(), "", budget);
+        view::header(ui, a, budget, &list::title());
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
             if pill(ui, &p, labels::MY_VOTES, false).clicked() {
                 self.step = Step::Votes;
             }
             if pill(ui, &p, labels::MY_PROPOSALS, true).clicked() {
                 self.step = Step::Closed;
             }
+            list::align_action(ui, labels::CREATE_PROPOSAL);
             if button(ui, a, labels::CREATE_PROPOSAL, ButtonKind::Primary, None).clicked() {
                 self.open_create();
             }

@@ -133,7 +133,7 @@ fn choose(
     view::subject(ui, &p, proposal);
     let total = weight(&nodes)?;
     let count = u32::try_from(nodes.len()).ok()?;
-    view::scroll(ui, &p, "budget-choice", true, |ui| {
+    view::scroll(ui, a, "budget-choice", true, |ui, a| {
         view::panel(ui, &p, |ui| {
             let selected = match prior {
                 Some(old) => labels::previous(&own(&strings::say(strings::answer(old)))),
@@ -278,7 +278,7 @@ fn review_plan(
         &mut review.cut,
         cx.now.timestamp(),
     );
-    let end_visible = view::scroll(ui, &p, "budget-review", true, |ui| {
+    let end_visible = view::scroll(ui, a, "budget-review", true, |ui, a| {
         view::panel(ui, &p, |ui| {
             let choice = own(&strings::say(strings::answer(plan.outcome)));
             let summary = strings::join(&[
@@ -382,7 +382,7 @@ fn problem(
     };
     view::header(ui, a, budget, title);
     view::subject(ui, &p, proposal);
-    view::scroll(ui, &p, "budget-problem", true, |ui| {
+    view::scroll(ui, a, "budget-problem", true, |ui, _| {
         view::panel(ui, &p, |ui| match error {
             BudgetError::UpdateTooSoon { retry_at } => {
                 view::heading(ui, &p, labels::TOO_EARLY);

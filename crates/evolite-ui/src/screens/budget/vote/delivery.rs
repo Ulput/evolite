@@ -71,7 +71,7 @@ pub(super) fn show(
     });
     view::header(ui, a, budget, receipt_title(count, votes.len()));
     view::subject(ui, &p, proposal);
-    view::scroll(ui, &p, "budget-delivery", true, |ui| {
+    view::scroll(ui, a, "budget-delivery", true, |ui, _| {
         view::panel(ui, &p, |ui| {
             let choice = own(&strings::say(strings::answer(plan.outcome)));
             view::pair(

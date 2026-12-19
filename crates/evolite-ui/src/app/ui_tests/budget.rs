@@ -418,3 +418,138 @@ fn an_unselected_network_answer_is_visible_without_an_abstention_or_weight() {
     assert!(!has_words(&kit, "Vote counted"));
     assert!(kit.query_by_role(Role::PasswordInput).is_none());
 }
+
+#[test]
+fn more_below_draws_the_localized_hint_with_a_supported_chevron() {
+    for lang in ["en", "ar"] {
+        for theme in ["light", "dark"] {
+            for (width, height) in [(800.0, 440.0), (1024.0, 768.0), (1280.0, 800.0)] {
+                let (_turn, mut kit) =
+                    demo_app_with_args("budget", lang, &["--network", "testnet", "--theme", theme]);
+                show_budget(&mut kit, egui::vec2(width, height));
+                let case = format!("{lang} {theme} {width}x{height}");
+                let texts = painted_texts(&kit);
+                assert!(
+                    !texts.iter().any(|text| text.contains('\u{2304}')),
+                    "{case}: unsupported chevron glyph is painted"
+                );
+                if width == 800.0 {
+                    let hint = crate::i18n::t("More below").into_owned();
+                    assert!(
+                        texts.iter().any(|text| says(text, &hint)),
+                        "{case}: localized More below hint is missing"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn read_only_proposal_detail_explains_unavailable_voting_and_hides_cast_vote() {
+    let (_turn, mut kit) = open("budget-readonly", "en", egui::vec2(1024.0, 768.0));
+    let first = snapshot(&kit).proposals[0].name.clone();
+    button(&kit, &first).click();
+    kit.run_steps(3);
+    assert!(has_text(&kit, "Check proposal"));
+    assert!(has_words(&kit, "Read only: voting unavailable"));
+    assert!(has_words(
+        &kit,
+        "You have no active masternode or voting key"
+    ));
+    assert_eq!(buttons(&kit, "Cast vote"), 0);
+
+    button(&kit, "Back").click();
+    kit.run_steps(3);
+    assert!(has_words(&kit, "Read only: voting unavailable"));
+    assert_eq!(buttons(&kit, "Create proposal"), 1);
+
+    let second = snapshot(&kit).proposals[2].name.clone();
+    button(&kit, &second).click();
+    kit.run_steps(3);
+    assert!(has_text(&kit, "Check proposal"));
+    assert_eq!(buttons(&kit, "Cast vote"), 0);
+    button(&kit, "Back").click();
+    kit.run_steps(3);
+    assert_eq!(buttons(&kit, "Create proposal"), 1);
+}
+
+#[test]
+fn proposal_detail_with_active_nodes_still_offers_cast_vote() {
+    let (_turn, mut kit) = open("budget", "en", egui::vec2(1024.0, 768.0));
+    let name = snapshot(&kit).proposals[0].name.clone();
+    button(&kit, &name).click();
+    kit.run_steps(3);
+    assert!(has_text(&kit, "Check proposal"));
+    assert_eq!(buttons(&kit, "Cast vote"), 1);
+    button(&kit, "Cast vote").click();
+    kit.run_steps(3);
+    assert_eq!(kit.query_all_by_role(Role::RadioButton).count(), 3);
+    button(&kit, "Back to budget").click();
+    kit.run_steps(3);
+    assert_eq!(buttons(&kit, "Create proposal"), 1);
+}
+
+fn painted_text_rect(kit: &Kit, parts: &[&str]) -> egui::Rect {
+    fn walk(shape: &egui::Shape, parts: &[&str], found: &mut Vec<egui::Rect>) {
+        match shape {
+            egui::Shape::Text(text) if parts.iter().any(|part| says(text.galley.text(), part)) => {
+                found.push(text.visual_bounding_rect());
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| walk(shape, parts, found)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in &kit.output().shapes {
+        walk(&clipped.shape, parts, &mut found);
+    }
+    assert!(!found.is_empty(), "missing painted text {parts:?}");
+    found.remove(0)
+}
+
+fn same_rect(left: egui::Rect, right: egui::Rect) -> bool {
+    (left.left() - right.left()).abs() < 0.5
+        && (left.top() - right.top()).abs() < 0.5
+        && (left.right() - right.right()).abs() < 0.5
+        && (left.bottom() - right.bottom()).abs() < 0.5
+}
+
+#[test]
+fn create_proposal_and_header_keep_the_same_place_across_my_votes_and_my_proposals() {
+    for (lang, size) in [
+        ("en", egui::vec2(1280.0, 800.0)),
+        ("ar", egui::vec2(800.0, 440.0)),
+    ] {
+        let (_turn, mut kit) = demo_app_with_args(
+            "budget",
+            lang,
+            &["--network", "testnet", "--theme", "light"],
+        );
+        show_budget(&mut kit, size);
+        let create = crate::i18n::spoken("Create proposal");
+        kit.get_by_label(&crate::i18n::spoken("My votes")).click();
+        kit.run_steps(3);
+        let votes_create = button(&kit, &create).rect();
+        let votes_title = painted_text_rect(&kit, &["›", "‹"]);
+
+        kit.get_by_label(&crate::i18n::spoken("My proposals"))
+            .click();
+        kit.run_steps(3);
+        let proposals_create = button(&kit, &create).rect();
+        let proposals_title = painted_text_rect(&kit, &["›", "‹"]);
+        let case = format!("{lang} {size:?}");
+        assert!(
+            same_rect(votes_create, proposals_create),
+            "{case}: Create proposal moved from {votes_create:?} to {proposals_create:?}"
+        );
+        assert!(
+            same_rect(votes_title, proposals_title),
+            "{case}: title moved from {votes_title:?} to {proposals_title:?}"
+        );
+
+        kit.get_by_label(&crate::i18n::spoken("My votes")).click();
+        kit.run_steps(3);
+        assert!(same_rect(button(&kit, &create).rect(), votes_create));
+    }
+}

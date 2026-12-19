@@ -1,6 +1,6 @@
 //! Proof details. A URL in governance data is untrusted even after the deposit is proven.
 
-use super::{Page, labels, refresh, strings, view, vote};
+use super::{Page, enabled, labels, list, refresh, strings, view, vote};
 use crate::components::{
     Assets, ButtonKind, button, button_enabled, button_row, divider, kv_row_fit,
 };
@@ -9,6 +9,7 @@ use crate::i18n::own;
 use crate::theme::{Weight, sans};
 use egui::Ui;
 use evolite_api::budget::*;
+use evolite_api::features::Feature;
 
 #[derive(Default)]
 pub(super) struct Details {
@@ -145,12 +146,15 @@ pub(super) fn show(
         state.pending_link = None;
     }
     let p = a.p;
+    let voting_enabled = enabled(cx.snap, Feature::GovernanceVote);
+    let can_vote = voting_enabled && list::available_votes(budget).is_some();
+    let read_only = voting_enabled && !can_vote;
     if proven {
         view::header(ui, a, budget, labels::DETAIL);
     } else {
-        view::header(ui, a, budget, &super::list::title());
+        view::header(ui, a, budget, &list::title());
     }
-    view::scroll(ui, &p, "budget-details", true, |ui| {
+    view::scroll(ui, a, "budget-details", true, |ui, a| {
         view::panel(ui, &p, |ui| {
             let pending = (!proven && !budget.offline).then(|| proof_text(proposal.collateral));
             if let Some((status, _, _)) = &pending {
@@ -181,6 +185,15 @@ pub(super) fn show(
                 view::hint(ui, &p, &note);
             }
         });
+        if proven && read_only {
+            view::panel(ui, &p, |ui| {
+                ui.vertical_centered(|ui| {
+                    view::heading(ui, &p, labels::READ_ONLY);
+                    view::line(ui, &p, labels::READ_ONLY_HINT);
+                    view::hint(ui, &p, labels::NEXT_VOTING_KEY);
+                });
+            });
+        }
         if proven {
             technical(ui, a, proposal, state);
         }
@@ -191,7 +204,7 @@ pub(super) fn show(
             next = Some(Page::List);
         }
         if proven {
-            if button(ui, a, labels::VOTE, ButtonKind::Primary, None).clicked() {
+            if can_vote && button(ui, a, labels::VOTE, ButtonKind::Primary, None).clicked() {
                 next = Some(Page::choose(&proposal.hash, None));
             }
         } else {
