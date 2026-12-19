@@ -128,6 +128,9 @@ pub(super) fn no_contests_left() -> &'static str {
 pub(super) fn show_all_contests() -> &'static str {
     tr!("Show all contests")
 }
+pub(super) fn no_contest_matches() -> &'static str {
+    tr!("No contests match your search. Clear the search or try another name.")
+}
 pub(super) fn no_open_contests() -> &'static str {
     tr!("There are no open name contests now")
 }

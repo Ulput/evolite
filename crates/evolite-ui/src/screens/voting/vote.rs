@@ -60,6 +60,20 @@ fn node_label(node: &Masternode) -> String {
     format!("{} · {}", node_kind(node), service)
 }
 
+/// The width of a label drawn with [`txt`] including the mono runs it gives addresses and ids.
+fn node_text_width(ui: &Ui, text: &str, size: f32, weight: Weight) -> f32 {
+    let shown = crate::i18n::t(text).into_owned();
+    crate::components::ids_galley(
+        ui.painter(),
+        &shown,
+        crate::theme::sans(size, weight),
+        Color32::WHITE,
+        f32::INFINITY,
+    )
+    .size()
+    .x
+}
+
 struct Availability {
     ready: BTreeSet<String>,
     last: BTreeSet<String>,
@@ -555,50 +569,86 @@ fn draw_nodes(
                     let title = node_label(node);
                     let mut checked = dialog.selected.contains(&node.pro_tx);
                     let before = checked;
-                    let row = ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 10.0;
-                        if selectable {
-                            checkbox(ui, a, &mut checked, &title);
-                        } else {
-                            ui.add_space(22.0);
-                            ui.label(txt(&title, 13.0, Weight::Regular, p.muted));
+                    let (status, status_color, status_weight, status_icon) = if selectable {
+                        let mut parts: Vec<String> = Vec::new();
+                        if let Some(current) = &vote.current {
+                            parts.push(strings::currently_line(current));
                         }
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if selectable {
-                                let mut parts: Vec<String> = Vec::new();
-                                if let Some(current) = &vote.current {
-                                    parts.push(strings::currently_line(current));
-                                }
-                                parts.push(strings::remaining_line(
-                                    vote.allowed.saturating_sub(vote.used),
-                                ));
-                                if readiness == Readiness::Last {
-                                    parts.push(strings::last_vote_line());
-                                }
-                                let status = parts.join(" · ");
-                                let color = if readiness == Readiness::Last {
-                                    attention_color(&p)
-                                } else {
-                                    p.muted
-                                };
-                                if readiness == Readiness::Last {
-                                    ui.add(a.icons.icon("warning", color, &p, 14.0));
-                                }
-                                ui.label(txt(
-                                    &status,
-                                    12.0,
-                                    if readiness == Readiness::Last {
-                                        Weight::SemiBold
-                                    } else {
-                                        Weight::Regular
-                                    },
-                                    color,
-                                ));
+                        parts.push(strings::remaining_line(
+                            vote.allowed.saturating_sub(vote.used),
+                        ));
+                        if readiness == Readiness::Last {
+                            parts.push(strings::last_vote_line());
+                        }
+                        let icon = readiness == Readiness::Last;
+                        (
+                            parts.join(" · "),
+                            if icon { attention_color(&p) } else { p.muted },
+                            if icon {
+                                Weight::SemiBold
                             } else {
-                                let line = strings::unavailable_line(readiness);
-                                ui.label(txt(&line, 12.0, Weight::Regular, p.muted));
-                            }
-                        });
+                                Weight::Regular
+                            },
+                            icon,
+                        )
+                    } else {
+                        (
+                            strings::unavailable_line(readiness),
+                            p.muted,
+                            Weight::Regular,
+                            false,
+                        )
+                    };
+                    let title_w = node_text_width(
+                        ui,
+                        &title,
+                        if selectable { 14.0 } else { 13.0 },
+                        Weight::Regular,
+                    );
+                    let status_w = node_text_width(ui, &status, 12.0, status_weight)
+                        + if status_icon { 24.0 } else { 0.0 };
+                    // A checkbox has a 20 px box and a 12 px gap; the disabled row adds 22 px
+                    // plus the row's 10 px gap, so both titles start 32 px in.
+                    let title_left = 32.0;
+                    let stacked =
+                        title_left + title_w + 10.0 + status_w + 1.0 > ui.available_width();
+                    let row = ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        if stacked {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 10.0;
+                                if selectable {
+                                    checkbox(ui, a, &mut checked, &title);
+                                } else {
+                                    ui.add_space(22.0);
+                                    ui.label(txt(&title, 13.0, Weight::Regular, p.muted));
+                                }
+                            });
+                            ui.horizontal_top(|ui| {
+                                ui.spacing_mut().item_spacing.x = 10.0;
+                                ui.add_space(22.0);
+                                if status_icon {
+                                    ui.add(a.icons.icon("warning", status_color, &p, 14.0));
+                                }
+                                ui.add(para(&status, 12.0, status_weight, status_color));
+                            });
+                        } else {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 10.0;
+                                if selectable {
+                                    checkbox(ui, a, &mut checked, &title);
+                                } else {
+                                    ui.add_space(22.0);
+                                    ui.label(txt(&title, 13.0, Weight::Regular, p.muted));
+                                }
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if status_icon {
+                                        ui.add(a.icons.icon("warning", status_color, &p, 14.0));
+                                    }
+                                    ui.label(txt(&status, 12.0, status_weight, status_color));
+                                });
+                            });
+                        }
                     });
                     if row.response.rect.intersects(ui.clip_rect()) {
                         visible += 1;

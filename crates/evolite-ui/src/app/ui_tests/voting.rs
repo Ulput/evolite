@@ -441,3 +441,370 @@ fn header_action_opens_voting_and_the_back_link_returns() {
     kit.run_steps(3);
     assert!(has_words(&kit, "Create masternode"));
 }
+
+fn voting_in_dialog(kit: &Kit, n: &egui_kittest::Node<'_>) -> bool {
+    let Some(dialog) = crate::components::dialog_seen(&kit.ctx) else {
+        return false;
+    };
+    let mut parent = n.accesskit_node().parent();
+    while let Some(up) = parent {
+        if dialog.nodes.contains(&up.locate().0.0) {
+            return true;
+        }
+        parent = up.parent();
+    }
+    false
+}
+
+fn voting_label_rect(kit: &Kit, part: &str) -> egui::Rect {
+    kit.query_all_by_role(Role::Label)
+        .filter(|n| voting_in_dialog(kit, n))
+        .find(|n| {
+            n.accesskit_node().label().is_some_and(|l| says(&l, part))
+                || n.value().is_some_and(|v| says(&v, part))
+        })
+        .map(|n| n.rect())
+        .unwrap_or_else(|| panic!("no label containing {part:?}"))
+}
+
+fn voting_labelled_near(kit: &Kit, title: egui::Rect) -> egui::Rect {
+    let same = |a: egui::Rect, b: egui::Rect| {
+        (a.min - b.min).length() < 0.5 && (a.max - b.max).length() < 0.5
+    };
+    let distance = |rect: egui::Rect| {
+        let dx = (rect.left() - title.right())
+            .max(0.0)
+            .max(title.left() - rect.right());
+        let dy = (rect.top() - title.bottom())
+            .max(0.0)
+            .max(title.top() - rect.bottom());
+        dx.hypot(dy)
+    };
+    kit.query_all_by_role(Role::Label)
+        .filter(|n| voting_in_dialog(kit, n))
+        .map(|n| n.rect())
+        .filter(|rect| !same(*rect, title))
+        .min_by(|a, b| distance(*a).total_cmp(&distance(*b)))
+        .unwrap_or_else(|| panic!("no label near {title:?}"))
+}
+
+fn voting_scroll_bar_rects(kit: &Kit) -> Vec<egui::Rect> {
+    let Some(dialog) = crate::components::dialog_seen(&kit.ctx) else {
+        return Vec::new();
+    };
+    kit.query_all_by_role(Role::ScrollBar)
+        .filter(|n| {
+            let mut parent = n.accesskit_node().parent();
+            while let Some(up) = parent {
+                if dialog.nodes.contains(&up.locate().0.0) {
+                    return true;
+                }
+                parent = up.parent();
+            }
+            false
+        })
+        .map(|n| n.rect())
+        .collect()
+}
+
+fn voting_has_label(kit: &Kit, text: &str) -> bool {
+    kit.query_all(By::new().role(Role::Label).value(text))
+        .next()
+        .is_some()
+}
+
+fn voting_shown_rect(kit: &Kit, lang: crate::i18n::Lang) -> egui::Rect {
+    for shown in 1..6 {
+        let key = format!("Shown {shown} of 6");
+        let translated = crate::i18n::t_in(lang, &key).into_owned();
+        let marked = crate::i18n::own(&translated);
+        let shown_text = crate::i18n::visual(&marked).replace(['\u{2068}', '\u{2069}'], "");
+        let spoken = crate::i18n::spoken(&key);
+        if let Some(node) = kit.query_all_by_role(Role::Label).find(|n| {
+            n.accesskit_node()
+                .label()
+                .is_some_and(|l| l == shown_text || l == spoken)
+                || n.value().is_some_and(|v| v == shown_text || v == spoken)
+        }) {
+            return node.rect();
+        }
+    }
+    panic!("no visible-count line for {lang:?}");
+}
+
+fn voting_updated_rect(kit: &Kit) -> egui::Rect {
+    kit.query_all_by_role(Role::Label)
+        .find(|n| n.value().is_some_and(|v| says(&v, "Platform")))
+        .map(|n| n.rect())
+        .unwrap_or_else(|| panic!("no updated line"))
+}
+
+fn voting_wheel(kit: &mut Kit, at: egui::Pos2, delta_y: f32) {
+    kit.hover_at(at);
+    kit.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, delta_y),
+        phase: egui::TouchPhase::Move,
+        modifiers: Default::default(),
+    });
+    kit.run_steps(4);
+}
+
+#[test]
+fn node_picker_rows_and_scroll_stay_inside_the_dialog_in_all_languages() {
+    let sizes = [
+        egui::vec2(800.0, 440.0),
+        egui::vec2(1024.0, 768.0),
+        egui::vec2(1280.0, 800.0),
+    ];
+    for lang in ["ru", "en", "de", "ar"] {
+        let (_turn, mut kit) = opened("voting-vote-nodes", lang);
+        wait_shown(&mut kit, "the node picker", |kit| {
+            has_words(kit, "198.51.100.4:19999") && dialog_has_words(kit, "198.51.100.4:19999")
+        });
+        for size in sizes {
+            kit.set_size(size);
+            kit.run_steps(4);
+            for _ in 0..16 {
+                let dialog = crate::components::dialog_seen(&kit.ctx)
+                    .unwrap_or_else(|| panic!("{lang} {size:?}: no dialog"));
+                let view = dialog.scrolled.unwrap_or(dialog.rect);
+                let title = voting_label_rect(&kit, "198.51.100.4:19999");
+                let status = voting_labelled_near(&kit, title);
+                if view.contains_rect(title) && view.contains_rect(status) {
+                    break;
+                }
+                voting_wheel(&mut kit, view.center(), 120.0);
+            }
+            let dialog = crate::components::dialog_seen(&kit.ctx)
+                .unwrap_or_else(|| panic!("{lang} {size:?}: no dialog"));
+            let frame = dialog.rect.expand2(egui::vec2(28.0, 24.0)).expand(1.0);
+            let title = voting_label_rect(&kit, "198.51.100.4:19999");
+            let status = voting_labelled_near(&kit, title);
+            assert!(
+                !title.intersects(status) && gap(title, status) >= 0.5,
+                "{lang} {size:?}: selected node title {title:?} and status {status:?}"
+            );
+            assert!(
+                frame.contains_rect(title) && frame.contains_rect(status),
+                "{lang} {size:?}: selected node out of dialog frame {frame:?}: {title:?} {status:?}"
+            );
+            for _ in 0..16 {
+                let dialog = crate::components::dialog_seen(&kit.ctx)
+                    .unwrap_or_else(|| panic!("{lang} {size:?}: no dialog"));
+                let view = dialog.scrolled.unwrap_or(dialog.rect);
+                let title9 = voting_label_rect(&kit, "198.51.100.9:19999");
+                let status9 = voting_labelled_near(&kit, title9);
+                if view.contains_rect(title9) && view.contains_rect(status9) {
+                    break;
+                }
+                voting_wheel(&mut kit, view.center(), -120.0);
+            }
+            let dialog = crate::components::dialog_seen(&kit.ctx)
+                .unwrap_or_else(|| panic!("{lang} {size:?}: no dialog"));
+            let frame = dialog.rect.expand2(egui::vec2(28.0, 24.0)).expand(1.0);
+            let title9 = voting_label_rect(&kit, "198.51.100.9:19999");
+            let status9 = voting_labelled_near(&kit, title9);
+            assert!(
+                !title9.intersects(status9) && gap(title9, status9) >= 0.5,
+                "{lang} {size:?}: unavailable node title {title9:?} and status {status9:?}"
+            );
+            assert!(
+                frame.contains_rect(title9) && frame.contains_rect(status9),
+                "{lang} {size:?}: unavailable node out of dialog frame {frame:?}: {title9:?} {status9:?}"
+            );
+            let bars = voting_scroll_bar_rects(&kit);
+            assert!(!bars.is_empty(), "{lang} {size:?}: no scroll bar");
+            let rtl = lang == "ar";
+            for bar in &bars {
+                assert!(
+                    frame.contains_rect(*bar),
+                    "{lang} {size:?}: scroll bar {bar:?} out of dialog frame {frame:?}"
+                );
+                let in_gutter = if rtl {
+                    bar.right() <= dialog.rect.left() + 1.0
+                        && bar.left() >= dialog.rect.left() - 10.5
+                } else {
+                    bar.left() >= dialog.rect.right() - 1.0
+                        && bar.right() <= dialog.rect.right() + 10.5
+                };
+                assert!(
+                    in_gutter,
+                    "{lang} {size:?}: scroll bar {bar:?} is not in the gutter of {:?}",
+                    dialog.rect
+                );
+            }
+            let fade = dialog
+                .fade
+                .unwrap_or_else(|| panic!("{lang} {size:?}: no bottom fade"));
+            assert!(
+                frame.contains_rect(fade),
+                "{lang} {size:?}: fade {fade:?} out of dialog frame {frame:?}"
+            );
+            let aligned = if rtl {
+                (fade.left() - bars[0].right()).abs()
+            } else {
+                (fade.right() - bars[0].left()).abs()
+            };
+            assert!(
+                aligned <= 1.0,
+                "{lang} {size:?}: fade {fade:?} not aligned with bar {:?}",
+                bars[0]
+            );
+        }
+    }
+}
+
+#[test]
+fn list_keeps_the_visible_count_inside_a_low_window_and_still_scrolls() {
+    for (lang, code) in [
+        ("ru", crate::i18n::Lang::Ru),
+        ("en", crate::i18n::Lang::En),
+        ("de", crate::i18n::Lang::De),
+        ("ar", crate::i18n::Lang::Ar),
+    ] {
+        let (_turn, mut kit) = opened("voting-contests", lang);
+        kit.set_size(egui::vec2(800.0, 440.0));
+        wait_shown(&mut kit, "the contest list", |kit| {
+            has_contest_row(kit, "bob")
+        });
+        let window = kit.ctx.content_rect();
+        let shown = voting_shown_rect(&kit, code);
+        let updated = voting_updated_rect(&kit);
+        assert!(
+            window.contains_rect(shown) && shown.bottom() <= window.bottom() - 4.0,
+            "{lang}: visible count {shown:?} is cut by {window:?}"
+        );
+        assert!(
+            window.contains_rect(updated) && updated.bottom() <= window.bottom() - 4.0,
+            "{lang}: updated line {updated:?} is cut by {window:?}"
+        );
+        assert!(
+            shown.bottom() <= updated.top(),
+            "{lang}: visible count {shown:?} overlaps the updated line {updated:?}"
+        );
+        let before = contest_row(&kit, "satoshi").rect().top();
+        let at = contest_row(&kit, "bob").rect().center();
+        kit.hover_at(at);
+        kit.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -120.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: Default::default(),
+        });
+        kit.run_steps(4);
+        let after = contest_row(&kit, "satoshi").rect().top();
+        assert!(
+            after < before - 10.0,
+            "{lang}: the list did not scroll: {before} -> {after}"
+        );
+        let shown = voting_shown_rect(&kit, code);
+        let updated = voting_updated_rect(&kit);
+        assert!(
+            window.contains_rect(shown) && window.contains_rect(updated),
+            "{lang}: footer left the window after scrolling: {shown:?} {updated:?}"
+        );
+    }
+}
+
+#[test]
+fn search_without_matches_explains_how_to_restore_the_list() {
+    let cases = [
+        (
+            "en",
+            "No contests match your search. Clear the search or try another name.",
+            "All · 6",
+            "Where not everyone voted · 5",
+            "Name",
+            "Votes proved by Platform",
+        ),
+        (
+            "ru",
+            "Нет конкурсов по вашему запросу. Очистите поиск или попробуйте другое имя.",
+            "Все · 6",
+            "Где не все голосовали · 5",
+            "Имя",
+            "Голоса проверены",
+        ),
+    ];
+    for (lang, message, all, not_all, name, footer) in cases {
+        let (_turn, mut kit) = opened("voting-contests", lang);
+        kit.set_size(egui::vec2(800.0, 440.0));
+        wait_shown(&mut kit, "the contest list", |kit| {
+            has_contest_row(kit, "bob")
+        });
+        retype(&mut kit, name, "bob");
+        wait_for(&mut kit, "one contest found", |kit| {
+            has_contest_row(kit, "bob") && !has_contest_row(kit, "alice")
+        });
+        retype(&mut kit, name, "bobzz");
+        wait_shown(&mut kit, "no matches on all contests", |kit| {
+            voting_has_label(kit, message)
+        });
+        assert!(has_words(&kit, all), "{lang}: the filter count stayed");
+        assert!(
+            has_words(&kit, not_all),
+            "{lang}: the other filter count stayed"
+        );
+        let message_rect = words(&kit, message).rect();
+        let window = kit.ctx.content_rect();
+        assert!(
+            window.contains_rect(message_rect),
+            "{lang}: no-match message {message_rect:?} is out of {window:?}"
+        );
+        let search = kit.get_by_role_and_label(Role::TextInput, name).rect();
+        assert!(
+            message_rect.top() >= search.bottom(),
+            "{lang}: no-match message {message_rect:?} overlaps the search field {search:?}"
+        );
+        if let Some(footer) = kit
+            .query_all_by_role(Role::Label)
+            .find(|n| n.value().is_some_and(|v| says(&v, footer)))
+        {
+            assert!(
+                message_rect.bottom() <= footer.rect().top(),
+                "{lang}: no-match message {message_rect:?} overlaps the footer {:?}",
+                footer.rect()
+            );
+        }
+        kit.get_by_role_and_label(Role::Button, not_all).click();
+        kit.run_steps(3);
+        wait_shown(&mut kit, "no matches on incomplete votes", |kit| {
+            voting_has_label(kit, message)
+        });
+        assert!(has_words(&kit, not_all));
+        retype(&mut kit, name, "");
+        wait_for(&mut kit, "the list returns", |kit| {
+            has_contest_row(kit, "bob") && !voting_has_label(kit, message)
+        });
+        retype(&mut kit, name, "bob");
+        wait_for(&mut kit, "the changed query finds bob", |kit| {
+            has_contest_row(kit, "bob") && !voting_has_label(kit, message)
+        });
+        retype(&mut kit, name, "bobzz");
+        wait_shown(&mut kit, "no matches again", |kit| {
+            voting_has_label(kit, message)
+        });
+        kit.get_by_role_and_label(Role::Button, all).click();
+        kit.run_steps(3);
+        wait_shown(&mut kit, "no matches on the other filter", |kit| {
+            voting_has_label(kit, message)
+        });
+    }
+    let (_turn, mut kit) = opened("voting-all-voted", "en");
+    kit.set_size(egui::vec2(800.0, 440.0));
+    wait_shown(&mut kit, "all voted", |kit| {
+        has_words(kit, "All your nodes have voted")
+    });
+    retype(&mut kit, "Name", "zzzz");
+    wait_shown(&mut kit, "no matches after all voted", |kit| {
+        voting_has_label(
+            kit,
+            "No contests match your search. Clear the search or try another name.",
+        )
+    });
+    retype(&mut kit, "Name", "");
+    wait_for(&mut kit, "all voted returns", |kit| {
+        has_words(kit, "All your nodes have voted") && has_words(kit, "Show all contests")
+    });
+}

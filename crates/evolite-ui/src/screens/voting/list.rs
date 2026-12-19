@@ -202,74 +202,104 @@ pub(super) fn draw(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Voting
     let filtered_total = filtered.len();
     let now = cx.now.timestamp();
     let mut visible_rows = 0usize;
-    egui::ScrollArea::vertical()
-        .auto_shrink(false)
-        .show(ui, |ui| {
-            card(&p, Margin::same(0)).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                for (i, (contest, summary)) in filtered.iter().enumerate() {
-                    if i > 0 {
-                        divider(ui, &p);
+    let footer_line_h = 8.0 + footer_line_height(ui) + ui.spacing().item_spacing.y;
+    let updated_reserve = if updated.is_some() {
+        footer_line_h
+    } else {
+        0.0
+    };
+    let list_height = filtered_total as f32 * 64.0 + filtered_total.saturating_sub(1) as f32;
+    let full_height = ui.available_height();
+    let reserve_shown = filtered_total < total
+        || (filtered_total > 0 && list_height > full_height - updated_reserve - 4.5);
+    let mut footer_reserve = updated_reserve + if reserve_shown { footer_line_h } else { 0.0 };
+    if footer_reserve > 0.0 {
+        footer_reserve += 4.0;
+    }
+    if !query.is_empty() && filtered.is_empty() {
+        ui.add(para(
+            strings::no_contest_matches(),
+            13.0,
+            Weight::Regular,
+            p.muted,
+        ));
+    } else {
+        egui::ScrollArea::vertical()
+            .auto_shrink(false)
+            .max_height((full_height - footer_reserve).max(0.0))
+            .show(ui, |ui| {
+                card(&p, Margin::same(0)).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for (i, (contest, summary)) in filtered.iter().enumerate() {
+                        if i > 0 {
+                            divider(ui, &p);
+                        }
+                        ui.push_id(&contest.normalized, |ui| {
+                            let name = display_name(contest);
+                            let (chip, chip_color, bordered) = match &summary.state {
+                                ContestState::NotConfirmed(n) => (
+                                    strings::votes_not_confirmed(*n as u32),
+                                    attention_color(&p),
+                                    true,
+                                ),
+                                ContestState::NotVoted => (strings::not_voted(), p.muted, true),
+                                ContestState::Differently => {
+                                    (strings::nodes_differently(), attention_color(&p), true)
+                                }
+                                ContestState::Voted(v, t) => {
+                                    (strings::voted_line(*v, *t), p.text, false)
+                                }
+                                ContestState::Abstained(n, t) => {
+                                    (strings::abstained_line(*n, *t), p.muted, true)
+                                }
+                            };
+                            let meta = contest_meta(contest, now);
+                            let accessible = format!(
+                                "{}, {}, {}",
+                                crate::i18n::spoken(&crate::i18n::own(&name)),
+                                crate::i18n::spoken(&meta),
+                                crate::i18n::spoken(&chip)
+                            );
+                            let (rect, resp) = ui.allocate_exact_size(
+                                vec2(ui.available_width(), 64.0),
+                                Sense::click(),
+                            );
+                            if rect.intersects(ui.clip_rect()) {
+                                visible_rows += 1;
+                            }
+                            if resp.hovered() || resp.has_focus() {
+                                ui.painter().rect_filled(rect, 4, p.raised);
+                            }
+                            resp.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::WidgetType::Button,
+                                    true,
+                                    &accessible,
+                                )
+                            });
+                            let mut child = ui.new_child(
+                                UiBuilder::new()
+                                    .max_rect(rect.shrink2(vec2(16.0, 10.0)))
+                                    .layout(Layout::left_to_right(Align::Center)),
+                            );
+                            child.style_mut().interaction.selectable_labels = false;
+                            child.spacing_mut().item_spacing.x = 12.0;
+                            child.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 2.0;
+                                ui.label(txt(&name, 15.0, Weight::SemiBold, p.text));
+                                ui.label(txt(&meta, 12.0, Weight::Regular, p.muted));
+                            });
+                            child.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                word_chip(ui, &p, &chip, chip_color, bordered);
+                            });
+                            if resp.clicked() {
+                                open_contest = Some(contest.clone());
+                            }
+                        });
                     }
-                    ui.push_id(&contest.normalized, |ui| {
-                        let name = display_name(contest);
-                        let (chip, chip_color, bordered) = match &summary.state {
-                            ContestState::NotConfirmed(n) => (
-                                strings::votes_not_confirmed(*n as u32),
-                                attention_color(&p),
-                                true,
-                            ),
-                            ContestState::NotVoted => (strings::not_voted(), p.muted, true),
-                            ContestState::Differently => {
-                                (strings::nodes_differently(), attention_color(&p), true)
-                            }
-                            ContestState::Voted(v, t) => {
-                                (strings::voted_line(*v, *t), p.text, false)
-                            }
-                            ContestState::Abstained(n, t) => {
-                                (strings::abstained_line(*n, *t), p.muted, true)
-                            }
-                        };
-                        let meta = contest_meta(contest, now);
-                        let accessible = format!(
-                            "{}, {}, {}",
-                            crate::i18n::spoken(&crate::i18n::own(&name)),
-                            crate::i18n::spoken(&meta),
-                            crate::i18n::spoken(&chip)
-                        );
-                        let (rect, resp) = ui
-                            .allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::click());
-                        if rect.intersects(ui.clip_rect()) {
-                            visible_rows += 1;
-                        }
-                        if resp.hovered() || resp.has_focus() {
-                            ui.painter().rect_filled(rect, 4, p.raised);
-                        }
-                        resp.widget_info(|| {
-                            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &accessible)
-                        });
-                        let mut child = ui.new_child(
-                            UiBuilder::new()
-                                .max_rect(rect.shrink2(vec2(16.0, 10.0)))
-                                .layout(Layout::left_to_right(Align::Center)),
-                        );
-                        child.style_mut().interaction.selectable_labels = false;
-                        child.spacing_mut().item_spacing.x = 12.0;
-                        child.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 2.0;
-                            ui.label(txt(&name, 15.0, Weight::SemiBold, p.text));
-                            ui.label(txt(&meta, 12.0, Weight::Regular, p.muted));
-                        });
-                        child.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            word_chip(ui, &p, &chip, chip_color, bordered);
-                        });
-                        if resp.clicked() {
-                            open_contest = Some(contest.clone());
-                        }
-                    });
-                }
+                });
             });
-        });
+    }
 
     let shown_rows = if filtered_total < total {
         filtered_total
@@ -297,6 +327,18 @@ pub(super) fn draw(ui: &mut Ui, a: &mut Assets, cx: &mut Ctx, state: &mut Voting
     if let Some(contest) = open_contest {
         state.open_dialog(contest, cx);
     }
+}
+
+fn footer_line_height(ui: &Ui) -> f32 {
+    crate::components::ids_galley(
+        ui.painter(),
+        "Ag",
+        crate::theme::sans(12.0, Weight::Regular),
+        egui::Color32::WHITE,
+        f32::INFINITY,
+    )
+    .size()
+    .y
 }
 
 fn contest_meta(contest: &Contest, now: evolite_api::Timestamp) -> String {
