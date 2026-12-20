@@ -270,6 +270,7 @@ impl Real {
             amount,
             now(),
         );
+        let pending = sending.clone();
         self.pool_job(
             "unshield",
             async move {
@@ -280,6 +281,10 @@ impl Real {
                     .own_change_address(&wallet)
                     .await
                     .map_err(CoreError::Failed)?;
+                pending
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .set_payout(key, &to);
                 let sent = chain
                     .pool_withdraw(&wallet, super::super::seed_bytes(&seed), &to, credits)
                     .await;
@@ -290,23 +295,12 @@ impl Real {
                 pool_delivery(sent)
             },
             move |result| {
-                sending.lock().unwrap_or_else(|e| e.into_inner()).answered(
+                unshield_answer(
+                    &mut sending.lock().unwrap_or_else(|e| e.into_inner()),
                     key,
-                    result.is_ok(),
-                    now(),
-                );
-                let result = result.and_then(|confirmed| {
-                    if confirmed {
-                        Ok(())
-                    } else {
-                        Err(pool_error(pool::PoolError::Unconfirmed))
-                    }
-                });
-                Event::Done {
-                    what: DoneWhat::Unshield,
                     result,
-                    ask: None,
-                }
+                    now(),
+                )
             },
         );
         Ok(())
@@ -449,6 +443,29 @@ impl Real {
     }
 }
 
+/// Keep the in-memory line for up to five minutes after an uncertain answer.
+/// Only a matching payout can replace it earlier. This is not a durable receipt.
+fn unshield_answer(
+    sending: &mut platform_sending::PlatformSending,
+    key: u64,
+    result: Result<bool, CoreError>,
+    at: Timestamp,
+) -> Event {
+    sending.answered(key, result.is_ok(), at);
+    let result = result.and_then(|confirmed| {
+        if confirmed {
+            Ok(())
+        } else {
+            Err(pool_error(pool::PoolError::Unconfirmed))
+        }
+    });
+    Event::Done {
+        what: DoneWhat::Unshield,
+        result,
+        ask: None,
+    }
+}
+
 /// Keep possibly accepted writes in the pending history, even without confirmation.
 fn pool_delivery(result: Result<(), pool::PoolError>) -> Result<bool, CoreError> {
     match result {
@@ -507,6 +524,55 @@ mod shield_tests {
         assert_eq!(pool_delivery(Err(pool::PoolError::Unconfirmed)), Ok(false));
         assert_eq!(pool_delivery(Ok(())), Ok(true));
         assert!(pool_delivery(Err(pool::PoolError::Failed("refused".into()))).is_err());
+    }
+
+    #[test]
+    fn unshield_answer_waits_for_the_matching_payout_or_timeout() {
+        let start = || {
+            let mut sending = platform_sending::PlatformSending::default();
+            let key = sending.start(ActivityKind::PoolToCore { arrived: false }, 10_000, 100);
+            sending.set_payout(key, "ours");
+            let result = pool_delivery(Err(pool::PoolError::Unconfirmed));
+            let event = unshield_answer(&mut sending, key, result, 120);
+            assert!(matches!(
+                event,
+                Event::Done {
+                    what: DoneWhat::Unshield,
+                    result: Err(_),
+                    ..
+                }
+            ));
+            sending
+        };
+        let mut sending = start();
+        let mut line = sending
+            .apply(vec![], 121)
+            .pop()
+            .expect("pending after the answer");
+        assert_eq!(line.proof, Proof::Sending);
+        assert_eq!(line.amount, -10_000);
+        line.kind = ActivityKind::PoolSent;
+        line.at = 122;
+        line.id = 1;
+        line.fee = Some(500);
+        line.amount = -10_500;
+        line.proof = Proof::Proved;
+        line.address = Some("other".into());
+        assert_eq!(sending.apply(vec![line.clone()], 123).len(), 2);
+        line.address = Some("ours".into());
+        line.amount = -11_500;
+        assert_eq!(sending.apply(vec![line.clone()], 124).len(), 2);
+        line.amount = -10_500;
+        line.kind = ActivityKind::PoolToCore { arrived: false };
+        assert_eq!(sending.apply(vec![line], 125).len(), 1);
+        assert!(sending.apply(vec![], 126).is_empty());
+        let mut waiting = start();
+        assert_eq!(waiting.apply(vec![], 419).len(), 1);
+        assert!(waiting.apply(vec![], 420).is_empty());
+        let mut refused = platform_sending::PlatformSending::default();
+        let key = refused.start(ActivityKind::PoolToCore { arrived: false }, 10_000, 100);
+        let _ = unshield_answer(&mut refused, key, Err(CoreError::BadAmount), 120);
+        assert!(refused.apply(vec![], 121).is_empty());
     }
 
     #[test]

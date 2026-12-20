@@ -21,6 +21,8 @@ struct Pending {
     at: Timestamp,
     /// When Platform took it; `None` while it has not answered.
     taken: Option<Timestamp>,
+    // Allocated before a pool withdrawal starts. A different send cannot settle it.
+    payout: Option<String>,
 }
 
 #[derive(Default)]
@@ -42,12 +44,19 @@ impl PlatformSending {
             amount,
             at,
             taken: None,
+            payout: None,
         });
         self.next
     }
 
+    pub(super) fn set_payout(&mut self, key: u64, address: &str) {
+        if let Some(p) = self.pending.iter_mut().find(|p| p.key == key) {
+            p.payout = Some(address.to_owned());
+        }
+    }
+
     /// Platform answered: refused (`taken` false) — gone at once, nothing left the wallet; taken,
-    /// or maybe taken — shown until its line is in the history.
+    /// or maybe taken — shown until its line arrives or the in-memory wait expires.
     pub fn answered(&mut self, key: u64, taken: bool, at: Timestamp) {
         if taken {
             if let Some(p) = self.pending.iter_mut().find(|p| p.key == key) {
@@ -69,6 +78,13 @@ impl PlatformSending {
                 a.chain == Chain::Platform
                     && a.at >= p.at
                     && same_kind(&p.kind, &a.kind)
+                    && (!matches!(p.kind, ActivityKind::PoolToCore { .. })
+                        || (p.payout.is_some()
+                            && p.payout == a.address
+                            && a.amount
+                                .checked_add(a.fee.unwrap_or(0))
+                                .and_then(i64::checked_neg)
+                                == Some(p.amount)))
                     && !used.contains(&a.id)
             });
             if let Some(i) = line {
@@ -130,9 +146,8 @@ pub fn credits_line(what: &What) -> ActivityKind {
     }
 }
 
-/// Whether a line of the history (`line`) is the one a send shown as `sent` becomes. The pool
-/// names no payee: any send out of it; one to the wallet's own private address is a self
-/// transfer there. Credits by the payee alone: the line may say more (a withdrawal's status).
+/// Whether a history line has a compatible kind. Core withdrawals also check the payout
+/// and amount. Credit lines can carry extra information such as a withdrawal's status.
 fn same_kind(sent: &ActivityKind, line: &ActivityKind) -> bool {
     use ActivityKind as K;
     match (sent, line) {
