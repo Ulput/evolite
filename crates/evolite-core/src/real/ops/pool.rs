@@ -284,7 +284,7 @@ impl Real {
                 if matches!(sent, Err(pool::PoolError::Failed(_))) {
                     chain.release_change_address(&wallet, &to).await;
                 }
-                sent.map_err(pool_error)
+                pool_delivery(sent)
             },
             move |result| {
                 sending.lock().unwrap_or_else(|e| e.into_inner()).answered(
@@ -292,6 +292,13 @@ impl Real {
                     result.is_ok(),
                     now(),
                 );
+                let result = result.and_then(|confirmed| {
+                    if confirmed {
+                        Ok(())
+                    } else {
+                        Err(pool_error(pool::PoolError::Unconfirmed))
+                    }
+                });
                 Event::Done {
                     what: DoneWhat::Unshield,
                     result,
@@ -400,13 +407,8 @@ impl Real {
                             .pool_withdraw(&wallet, super::super::seed_bytes(&seed), &to, credits)
                             .await
                     }
-                }
-                // Handed over but not proved: maybe gone, so "sent, no answer", never resent.
-                .map(|()| true)
-                .or_else(|e| match e {
-                    pool::PoolError::Unconfirmed => Ok(false),
-                    other => Err(pool_error(other)),
-                });
+                };
+                let sent = pool_delivery(sent);
                 // Its line (and so its key) comes with the pool's store: the note waits for it,
                 // encrypted, after a restart too.
                 if sent.is_ok() && !kept.is_empty() {
@@ -441,6 +443,15 @@ impl Real {
             },
         );
         Ok(())
+    }
+}
+
+/// Keep possibly accepted writes in the pending history, even without confirmation.
+fn pool_delivery(result: Result<(), pool::PoolError>) -> Result<bool, CoreError> {
+    match result {
+        Ok(()) => Ok(true),
+        Err(pool::PoolError::Unconfirmed) => Ok(false),
+        Err(error) => Err(pool_error(error)),
     }
 }
 
@@ -482,6 +493,13 @@ pub(in crate::real) fn positive_credits(amount: Duffs) -> Result<u64, CoreError>
 #[cfg(test)]
 mod shield_tests {
     use super::*;
+
+    #[test]
+    fn unconfirmed_pool_withdrawals_keep_the_pending_line() {
+        assert_eq!(pool_delivery(Err(pool::PoolError::Unconfirmed)), Ok(false));
+        assert_eq!(pool_delivery(Ok(())), Ok(true));
+        assert!(pool_delivery(Err(pool::PoolError::Failed("refused".into()))).is_err());
+    }
 
     /// A shield from Core waits for the sync to know the coins — before the
     /// wallet, the keys or the pool are even looked at.
