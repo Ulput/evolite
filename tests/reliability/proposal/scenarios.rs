@@ -1,9 +1,11 @@
 use super::evidence::Record;
 use super::*;
+use crate::governance::GovernanceService;
 use crate::reliability::process::{Harness, Stop};
 use crate::reliability::transport::{Counts, Fault, Receiver};
 use serde_json::json;
 use std::io;
+use std::time::{Duration, Instant};
 
 const CHILD: &str = "reliability::proposal::proposal_child";
 
@@ -23,11 +25,20 @@ impl Run {
         fs::write(root.join("object.port"), gov.port().to_string())?;
         write_blocks(root, HEIGHT, None);
         harness.run(CHILD, "fund", Stop::Finish)?;
+        assert_eq!(fee.counts()?, Counts::default());
+        assert_eq!(gov.counts()?, Counts::default());
+        evidence::empty_journals(harness.root());
         evidence::unsigned(harness.root());
         Ok(Self { fee, gov, harness })
     }
 
     fn run(&mut self, phase: &str) -> io::Result<()> {
+        if matches!(phase, "rpc" | "published_rpc") {
+            assert!(
+                fs::read(self.harness.root().join(RPC_TRACE))?.is_empty(),
+                "stale RPC submit evidence"
+            );
+        }
         let receiver = if phase == "rpc" { &self.gov } else { &self.fee };
         let mut probe = || receiver.try_suppressed(1);
         let stop = match phase {
@@ -166,6 +177,24 @@ fn paid_deposit_resumes_before_governance_submission() -> io::Result<()> {
     run.finish_p2p(false, true)
 }
 
+// A suppressed server reply alone cannot rule out a client-side timeout.
+fn verify_rpc_crash(trace: &[u8], elapsed: Duration) -> io::Result<()> {
+    match trace {
+        b"entered\n" => {}
+        b"entered\nreturned\n" => {
+            return Err(io::Error::other("RPC submit returned before kill"));
+        }
+        _ => return Err(io::Error::other("missing or unexpected RPC submit trace")),
+    }
+    if elapsed >= GovernanceService::RPC_REQUEST_TIMEOUT {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "RPC kill and wait reached the request deadline",
+        ));
+    }
+    Ok(())
+}
+
 #[test]
 fn lost_rpc_receipt_resumes_same_object_over_p2p() -> io::Result<()> {
     let mut objects = p2p_script();
@@ -173,7 +202,25 @@ fn lost_rpc_receipt_resumes_same_object_over_p2p() -> io::Result<()> {
     let mut run = Run::new(vec![(1, Fault::Reply)], objects)?;
     run.initial("sent")?;
     run.include(6)?;
+    // Include process startup and preflight. Stop::Receiver returns success
+    // only after the external commit, suppression signal and verified kill.
+    let started = Instant::now();
     run.run("rpc")?;
+    let elapsed = Instant::now()
+        .checked_duration_since(started)
+        .ok_or_else(|| io::Error::other("RPC monotonic clock moved backwards"))?;
+    let trace = fs::read(run.harness.root().join(RPC_TRACE))?;
+    verify_rpc_crash(&trace, elapsed)?;
+    // Replay the same evidence at and beyond the deadline without waiting.
+    let limit = GovernanceService::RPC_REQUEST_TIMEOUT;
+    for late in [limit, limit + Duration::from_nanos(1)] {
+        let error = verify_rpc_crash(&trace, late).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(
+            error.to_string(),
+            "RPC kill and wait reached the request deadline"
+        );
+    }
     let lost = run.audit(1, 1, true, true);
     assert!(lost.facts["payment"] == "Paid" && lost.facts["rpc_submitted"].is_null());
     assert!(lost.facts["submitted"].is_null() && lost.facts["submission_attempts"] == 0);
@@ -186,6 +233,10 @@ fn clean_rpc_receipt_is_not_independent_publication() -> io::Result<()> {
     let saved = run.initial("sent")?;
     run.include(6)?;
     run.run("published_rpc")?;
+    // Even an immediate kill could not validate a trace with a real return.
+    let trace = fs::read(run.harness.root().join(RPC_TRACE))?;
+    let error = verify_rpc_crash(&trace, Duration::ZERO).unwrap_err();
+    assert_eq!(error.to_string(), "RPC submit returned before kill");
     let sent = run.audit(1, 1, true, true);
     assert!(sent.facts["payment"] == "Paid" && sent.facts["transport"] == 2);
     assert!(sent.facts["rpc_attempts"] == 1 && sent.facts["rpc_submitted"].is_i64());

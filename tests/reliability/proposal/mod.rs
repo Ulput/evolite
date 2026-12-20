@@ -12,6 +12,7 @@ use dashcore::consensus::{Encodable, deserialize, serialize};
 use dashcore::{Block, Network, Transaction, Txid, constants::genesis_block};
 use platform_wallet::PlatformWalletError;
 use std::fs;
+use std::io::Write as _;
 use std::path::Path;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -24,6 +25,7 @@ const WALLET: &str = "wallets/testnet/00000001/platform-wallet.db";
 const JOURNAL: &str = "governance-testnet.sqlite";
 const FEE: &str = "fee.sqlite";
 const OBJECT: &str = "object.sqlite";
+const RPC_TRACE: &str = "rpc-submit.trace";
 const NETWORK_FEE: u64 = 383;
 const CHANGE: u64 = 20_000_000 - NETWORK_FEE;
 
@@ -40,6 +42,7 @@ pub(crate) struct SourceData {
     stop: Notify,
     fee: SdkAdapter,
     object: SdkAdapter,
+    rpc_trace: fs::File,
     next_object: AtomicU64,
     dispatches: AtomicU64,
 }
@@ -79,6 +82,11 @@ impl SourceData {
             stop: Notify::new(),
             fee: adapter("receiver.port"),
             object: adapter("object.port"),
+            rpc_trace: fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(root.join(RPC_TRACE))
+                .unwrap(),
             // Both the acknowledged and suppressed RPC calls use request 1.
             // Reserve 2..=4 for the three announcement peers across restarts.
             next_object: AtomicU64::new(if phase == "p2p" { 2 } else { 1 }),
@@ -182,6 +190,20 @@ pub(crate) fn accept_object(bytes: &[u8]) {
     let data = source().unwrap();
     let id = data.next_object.fetch_add(1, Ordering::SeqCst);
     assert_eq!(data.object.submit(id, bytes).unwrap(), Reply::Accepted);
+}
+
+// Keep the handle open across the await. Write directly to the file, with
+// no buffered writer or task between the client return and its observation.
+pub(crate) fn rpc_submit_entered() {
+    if let Some(data) = source() {
+        (&data.rpc_trace).write_all(b"entered\n").unwrap();
+    }
+}
+
+pub(crate) fn rpc_submit_returned() {
+    if let Some(data) = source() {
+        (&data.rpc_trace).write_all(b"returned\n").unwrap();
+    }
 }
 
 #[test]

@@ -565,7 +565,11 @@ impl GovernanceService {
         {
             return Err(RpcError::NotSynced);
         }
+        #[cfg(test)]
+        pilot::rpc_submit_entered();
         let result = client.submit(object).await;
+        #[cfg(test)]
+        pilot::rpc_submit_returned();
         if let Err(error) = result {
             if matches!(error, RpcError::CollateralNotFound | RpcError::Rejected) {
                 self.submission.settings.rpc_last_error = Some(error);

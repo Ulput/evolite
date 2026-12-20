@@ -186,6 +186,49 @@ pub(super) fn wallet(root: &Path, spent: Option<&Transaction>) {
     });
 }
 
+pub(super) fn empty_journals(root: &Path) {
+    for journal in [FEE, OBJECT] {
+        read(root, journal, |db| {
+            assert_eq!(count(db, "SELECT count(*) FROM events"), 0);
+        });
+    }
+}
+
+// Check the committed prefix even when the child signed and sent in one
+// process. Final counts alone would also accept a send before readiness.
+fn signing_order(root: &Path, signed: &[u8], sends: u64) {
+    // Wire kinds in the external transport journal.
+    const ENTERED: u8 = 1;
+    const SUBMIT: u8 = 2;
+    const COMPLETED: u8 = 5;
+    const READY: u8 = 6;
+
+    read(root, FEE, |db| {
+        let mut statement = db
+            .prepare("SELECT kind, body, accepted, valid FROM events ORDER BY seq")
+            .unwrap();
+        let mut rows = statement.query([]).unwrap();
+        let prefix = [
+            (ENTERED, &[][..], false),
+            (COMPLETED, &[][..], false),
+            (READY, signed, false),
+        ];
+        let submissions = (0..sends).map(|_| (SUBMIT, signed, true));
+        for (kind, body, accepted) in prefix.into_iter().chain(submissions) {
+            let row = rows.next().unwrap().expect("missing deposit event");
+            assert_eq!(
+                row.get::<_, u8>(0).unwrap(),
+                kind,
+                "deposit event out of order"
+            );
+            assert!(row.get::<_, Vec<u8>>(1).unwrap() == body);
+            assert_eq!(row.get::<_, bool>(2).unwrap(), accepted);
+            assert!(row.get::<_, bool>(3).unwrap());
+        }
+        assert!(rows.next().unwrap().is_none(), "unexpected deposit event");
+    });
+}
+
 pub(super) fn unsigned(root: &Path) {
     wallet(root, None);
     read(root, JOURNAL, |db| {
@@ -283,12 +326,7 @@ pub(super) fn check(
             ..Counts::default()
         }
     );
-    read(root, FEE, |db| {
-        let ready: Vec<u8> = db
-            .query_one("SELECT body FROM events WHERE kind=6", [], |r| r.get(0))
-            .unwrap();
-        assert!(ready == saved.fee);
-    });
+    signing_order(root, &saved.fee, sends);
     if sends == 1 {
         assert!(fee.accepted_bytes(1).unwrap().as_ref() == Some(&saved.fee));
     }
