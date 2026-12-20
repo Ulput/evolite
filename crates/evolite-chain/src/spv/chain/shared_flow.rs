@@ -1168,6 +1168,7 @@ mod tests {
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Case {
         Base,
+        CollateralAmount,
         HighFee,
         StrangerRefund,
         StrangerReward,
@@ -1306,6 +1307,11 @@ mod tests {
         };
         let own_reward = (case == Case::StrangerReward).then(|| p2pkh_address([0x78; 20]));
 
+        let extra = if case == Case::CollateralAmount {
+            800 * COIN
+        } else {
+            0
+        };
         let coins = vec![
             OutPoint::new(Txid::from_byte_array([0x11; 32]), 0),
             OutPoint::new(Txid::from_byte_array([0x22; 32]), 1),
@@ -1329,7 +1335,7 @@ mod tests {
                 let mut utxo = key_wallet::Utxo::new(
                     *outpoint,
                     TxOut {
-                        value: 200 * COIN as u64,
+                        value: (200 * COIN + if index == 0 { extra } else { 0 }) as u64,
                         script_pubkey: address.script_pubkey(),
                     },
                     address.clone(),
@@ -1432,7 +1438,7 @@ mod tests {
                     .collect(),
                 change: Some(Change {
                     address: own_change_address,
-                    amount: CHANGE - fee as i64,
+                    amount: CHANGE + extra - fee as i64,
                 }),
                 change_index: 1,
             },
@@ -1498,7 +1504,7 @@ mod tests {
                     script_pubkey: other_change.script_pubkey(),
                 },
                 TxOut {
-                    value: (CHANGE - fee as i64) as u64,
+                    value: (CHANGE + extra - fee as i64) as u64,
                     script_pubkey: own_change.script_pubkey(),
                 },
                 TxOut {
@@ -1640,6 +1646,55 @@ mod tests {
             Some(fixture.coins.iter().copied().collect())
         );
         fixture.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn explicit_collateral_amount_with_change_keeps_known_and_proposal_guards() {
+        let f = build_fixture("flow-amount", Case::CollateralAmount).await;
+        let point = f.coins[0];
+        let path = f.session_path(&f.frozen);
+        let review = f
+            .chain
+            .open_shared_proposal(&f.wallet, &path)
+            .await
+            .unwrap();
+        assert_eq!(review.own_inputs_value, Some(1_200 * COIN));
+        assert_eq!(review.own_fee, Some(1_000));
+        f.chain.collateral_outpoints.write().unwrap().insert(point);
+        assert_eq!(
+            f.chain
+                .sign_shared_consent(&f.wallet, &f.keys, &path, &review)
+                .await
+                .unwrap_err(),
+            SharedError::CoinUnavailable
+        );
+        f.chain.collateral_outpoints.write().unwrap().remove(&point);
+        f.chain
+            .sign_shared_consent(&f.wallet, &f.keys, &path, &review)
+            .await
+            .unwrap();
+        let path = f.session_path(&f.combined);
+        let review = f
+            .chain
+            .open_shared_proposal(&f.wallet, &path)
+            .await
+            .unwrap();
+        for held in [Some([point].into_iter().collect()), None] {
+            f.chain.set_proposal_reserve(held);
+            assert_eq!(
+                f.chain
+                    .sign_shared_funding(&f.wallet, &f.keys, &path, &review)
+                    .await
+                    .unwrap_err(),
+                SharedError::CoinUnavailable
+            );
+        }
+        f.chain.set_proposal_reserve(Some(Default::default()));
+        f.chain
+            .sign_shared_funding(&f.wallet, &f.keys, &path, &review)
+            .await
+            .unwrap();
+        f.finish().await;
     }
 
     #[tokio::test(flavor = "multi_thread")]

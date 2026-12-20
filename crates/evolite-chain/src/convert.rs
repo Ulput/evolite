@@ -1555,6 +1555,8 @@ impl Collateral {
         own: &std::collections::BTreeSet<key_wallet::dashcore::OutPoint>,
     ) -> Self {
         self.reserved.retain(|point| !own.contains(point));
+        // Explicit contributions override only the amount heuristic, never a known node.
+        self.allowed = own.difference(&self.known).copied().collect();
         self
     }
 
