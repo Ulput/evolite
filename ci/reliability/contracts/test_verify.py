@@ -100,8 +100,15 @@ def make_traces(operation):
     return traces
 
 
-def fixture(mode="pr", scope="suite", registry=None):
-    plan = gate.make_plan(registry or synthetic_registry(), MATRIX, context(mode, scope))
+def fixture(mode="pr", scope="suite", registry=None, *, with_api=True):
+    registry = deepcopy(registry) if registry else synthetic_registry()
+    api_tests = {}
+    if with_api and "payment_local" in registry["bindings"]:
+        for guard in ("global_guard", "specific_guard"):
+            api_tests[guard] = dict(registry["profiles"]["real"], name="fixture::" + guard,
+                                    platform=registry["platforms"]["linux"])
+        registry["bindings"]["payment_local"]["real"] = [t["name"] for t in api_tests.values()]
+    plan = gate.make_plan(registry, MATRIX, context(mode, scope), api_tests=api_tests)
     fact = {k: deepcopy(plan[k]) for k in (*KEYS, "version", "workspace")}
     fact.update(groups=[], duration_ms=900000, mutations=[], defects=[])
     for group in plan["groups"]:
@@ -479,6 +486,52 @@ class Comparison(unittest.TestCase):
         self.assertEqual(report["pilots"]["core_payment"]["coverage"], "INCOMPLETE")
         self.assertEqual(report["product"], "UNKNOWN")
 
+    def test_three_local_tests_cannot_attest_to_the_api(self):
+        plan, fact = fixture(with_api=False)
+        local = group(fact, "payment_local")
+        self.assertEqual(len(local["tests"]), 3)
+        self.assertTrue(all(t["binary"] == "evolite-chain:lib" for t in local["tests"]))
+        self.assertTrue(all(row["api"]["called"] for row in local["selection"].values()))
+        report = result(plan, fact)
+        self.assertEqual(report["group_results"]["payment_local"], "PASS")
+        for guard in ("global_guard", "specific_guard"):
+            self.assertEqual(report["payment_selection"][guard], "UNKNOWN")
+        self.assertEqual(report["pilots"]["core_payment"]["coverage"], "INCOMPLETE")
+
+    def test_input_reuse_needs_persisted_obligation_and_initial_controls(self):
+        for field in ("both_inputs_initially_fund", "persisted_outgoing_operation",
+                      "observation_origin", "persistence_origin"):
+            fact = deepcopy(self.fact)
+            local = group(fact, "payment_local")
+            local["selection"]["unavailable"].update(held_selectable=True, gone_for_held_input=False)
+            local["tests"][0]["status"] = "FAIL"
+            del (local if field.endswith("_origin") else local["evidence"])[field]
+            report = result(self.plan, fact)
+            self.assertEqual(report["payment_selection"]["selection_guard"], "UNKNOWN")
+            self.assertEqual(report["product"], "UNKNOWN")
+
+    def test_expired_evidence_cannot_pass_or_hide_an_independent_failure(self):
+        for duration in (900001, -1, True):
+            fact = deepcopy(self.fact)
+            group(fact, "payment_local")["duration_ms"] = duration
+            report = result(self.plan, fact)
+            self.assertEqual(report["payment_selection"]["selection_guard"], "UNKNOWN")
+            self.assertEqual(report["payment_selection"]["recovery_history"], "UNKNOWN")
+        group(self.fact, "payment_network")["duration_ms"] = 900001
+        group(self.fact, "payment_local")["selection"]["unavailable"]["held_selectable"] = True
+        report = result(self.plan, self.fact)
+        self.assertNotEqual(report["payment_selection"]["network_recovery"], "PASS")
+        self.assertEqual(report["product"], "FAIL")
+
+    def test_history_infrastructure_failure_is_not_a_payment_failure(self):
+        local = group(self.fact, "payment_local")
+        local["tests"][2]["status"] = "FAIL"
+        for state in ("FAIL", "BLOCKED", "PASS"):
+            local["infrastructure"] = state
+            report = result(self.plan, self.fact)
+            self.assertEqual(report["payment_selection"]["recovery_history"], "UNKNOWN")
+            self.assertEqual(report["product"], "UNKNOWN")
+
     def test_api_guards_need_direct_observations(self):
         for source, field, value, guard in (
                 ("unavailable", "called", False, "global_guard"),
@@ -530,7 +583,7 @@ class Comparison(unittest.TestCase):
         self.fact["groups"].remove(group(self.fact, "payment_network"))
         del local["selection"]["stale"]
         del local["evidence"]["correct_balance"]
-        local["tests"].pop()
+        local["tests"].pop(2)
         for status in ("PASS", "FAIL"):
             local["tests"][0]["status"] = status
             report = result(self.plan, self.fact)

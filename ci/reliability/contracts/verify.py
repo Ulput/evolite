@@ -69,7 +69,7 @@ def selected_areas(matrix, context, affected):
     return {area for area in areas if flags[area]} or areas
 
 
-def make_plan(registry, matrix, context, affected=None):
+def make_plan(registry, matrix, context, affected=None, *, api_tests=None):
     require(registry["version"] == matrix["version"] == 1)
     require(set(context) == set(CONTEXT))
     require(re.fullmatch(r"[a-f0-9]{40}", context["sha"]))
@@ -116,6 +116,14 @@ def make_plan(registry, matrix, context, affected=None):
                        "declaration": (registry["harness_revision"] if group in HARNESS else
                                        registry["source_revision"] if group in baseline else None),
                        "pilot": spec.get("pilot"), "tests": tests})
+        if group == "payment_local" and api_tests:
+            # Only independently bound API tests can support full-path assertions.
+            require(set(api_tests) <= {"global_guard", "specific_guard"})
+            require(len({identity(t) for t in api_tests.values()}) == len(api_tests))
+            for test in api_tests.values():
+                require(test["binary"] == "evolite-core:lib" and test["platform"] == platform)
+                require(sum(identity(t) == identity(test) for t in tests) == 1)
+            groups[-1]["api_tests"] = api_tests
         if "pending_declarations" in spec:
             groups[-1]["pending_declarations"] = spec["pending_declarations"]
     plan = {"version": 1, **context, "workspace": registry["workspace"], "groups": groups,
@@ -277,7 +285,10 @@ def payment_selection(matrix, group, statuses):
                       "one_change_output", "correct_balance")
     if statuses.get("history") == "PASS" and all(evidence.get(k) is True for k in history_checks):
         report["recovery_history"] = "PASS"
-    elif statuses.get("history") == "FAIL":
+    elif (statuses.get("history") == "FAIL" and evidence.get("late_original_detected") is True
+          and evidence.get("second_open_stable") is True
+          and any(evidence.get(k) is False for k in ("one_outgoing_operation", "one_change_output",
+                                                     "correct_balance"))):
         report["recovery_history"] = "FAIL"
 
     observations = group.get("selection")
@@ -292,26 +303,26 @@ def payment_selection(matrix, group, statuses):
         result = {"coins_known": known if type(known) is bool else None,
                   "selection_guard": "UNKNOWN", "global_guard": "UNKNOWN", "specific_guard": "UNKNOWN"}
         passed = statuses.get(source) == "PASS"
-        if all(row.get(k) is True for k in ("real_funding", "distinct_inputs", "same_observation",
-                                            "free_selectable")):
+        if (all(evidence.get(k) is True for k in local_checks)
+                and all(row.get(k) is True for k in ("real_funding", "distinct_inputs",
+                                                     "same_observation", "free_selectable"))):
             if row.get("held_selectable") is True:
                 result["selection_guard"] = "FAIL"
             elif (passed and row.get("held_selectable") is False
-                  and row.get("gone_for_held_input") is True
-                  and all(evidence.get(k) is True for k in local_checks)):
+                  and row.get("gone_for_held_input") is True):
                 result["selection_guard"] = "PASS"
 
         # Selector observations do not imply that the API was reached.
         api = row.get("api")
         if isinstance(api, dict) and api.get("called") is True:
-            if known is False and api.get("before_signing") is True:
-                if passed and api.get("error") == "NotSynced":
-                    result["global_guard"] = "PASS"
-            if known is True and all(api.get(k) is True for k in (
+            if (known is False and statuses.get("global_guard") == "PASS"
+                    and api.get("before_signing") is True and api.get("error") == "NotSynced"):
+                result["global_guard"] = "PASS"
+            if known is True and "specific_guard" in statuses and all(api.get(k) is True for k in (
                     "payment_path_reached", "distinct_inputs", "same_observation", "free_selectable")):
                 if api.get("held_selectable") is True:
                     result["specific_guard"] = "FAIL"
-                elif passed and api.get("held_selectable") is False:
+                elif statuses["specific_guard"] == "PASS" and api.get("held_selectable") is False:
                     result["specific_guard"] = "PASS"
         report[source] = result
         rows.append(result)
@@ -459,9 +470,10 @@ def compare(plan, matrix, fact):
         if not proved(group.get("evidence"), spec["checks"]):
             blocked.append(name + ".evidence")
         elapsed = group.get("duration_ms")
-        if not natural(elapsed) or (plan["mode"] == "nightly" and
-                                    elapsed > limits["nightly_section"] * 1000):
+        limit = {"nightly": limits["nightly_section"], "pr": limits["pr_after_build"]}.get(plan["mode"])
+        if not natural(elapsed) or (limit is not None and elapsed > limit * 1000):
             problems.append(name + ".duration")
+            trusted_group = False
         if "rpc_ready" in spec["checks"]:
             rpc_ms = group.get("rpc_ready_ms")
             if not natural(rpc_ms) or rpc_ms > limits["rpc_ready"] * 1000:
@@ -515,14 +527,23 @@ def compare(plan, matrix, fact):
             outcomes[name] = "FAIL" if failures != before[2] else "PASS"
         if name == "payment_local" and trusted_group:
             # One missing sibling must not erase a verified failure in a different case.
-            cases = spec["pending_declarations"]["names"]
+            declared = spec["pending_declarations"]
+            cases = declared["names"]
             statuses = {case: "PASS" if passed[key] else "FAIL"
                         for case, test_name in cases.items() for key in wanted
-                        if key[-1] == test_name and actual[key] == wanted[key] == 1}
+                        if key[0] == declared["binary"] and key[-1] == test_name
+                        and actual[key] == wanted[key] == 1}
+            for guard, test in spec.get("api_tests", {}).items():
+                key = identity(test)
+                if actual[key] == wanted[key] == 1:
+                    statuses[guard] = "PASS" if passed[key] else "FAIL"
             selection = payment_selection(matrix, group, statuses)
             local = (selection["selection_guard"], selection["recovery_history"])
-            if "FAIL" in local or "FAIL" in statuses.values():
+            if "FAIL" in local:
                 outcomes[name] = "FAIL"
+            elif outcomes[name] == "FAIL":
+                problems.append(name + ".unclassified_failure")
+                outcomes[name] = "INVALID"
             elif outcomes[name] == "PASS" and "UNKNOWN" in local:
                 blocked.append(name + ".local_evidence")
                 outcomes[name] = "BLOCKED"
