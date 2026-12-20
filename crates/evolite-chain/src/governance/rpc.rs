@@ -16,6 +16,11 @@ use zeroize::Zeroizing;
 const RESPONSE_LIMIT: u64 = 256 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
 
+#[cfg(test)]
+impl super::GovernanceService {
+    pub(crate) const RPC_REQUEST_TIMEOUT: Duration = REQUEST_TIMEOUT;
+}
+
 // Core v24.0.5, configure.ac and src/{clientversion,version}.h.
 const CORE_VERSION: u32 = 240_005;
 const PROTOCOL_VERSION: u32 = 70_242;
