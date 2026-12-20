@@ -8,6 +8,7 @@
     "recording": "dashd-v24.0.0-rc.3-recordings",
     "process": "file-sqlite-independent-receiver",
     "spv": "isolated-dash-spv-native-governance",
+    "payment_spv": "isolated-dash-spv-native-payment",
     "core": "dashd-v24.0.0-linux-x86_64-regtest",
     "sdk15": "platform-v5.1.0-3dce832c4b4e2ea1e51a89b99d2e8e315d99a4f5-pv15",
     "sdk14": "platform-v5.1.0-3dce832c4b4e2ea1e51a89b99d2e8e315d99a4f5-pv14"
@@ -16,6 +17,7 @@
     "local": [],
     "recording": ["pinned_vectors"],
     "process": ["real_wallet_path", "independent_receiver", "file_sqlite"],
+    "payment_spv": ["native_sdk", "independent_receiver", "file_sqlite"],
     "spv": ["unchanged_network_guard", "isolated_peers", "native_sdk"],
     "core": ["independently_trusted_release_signature", "pinned_sha256_before_unpack", "binary_version", "isolated_regtest", "rpc_ready"],
     "sdk15": ["locked_revision", "patched_rust_dashcore_0_46_1", "independent_expected_values", "pv15"],
@@ -118,9 +120,24 @@
     "process_windows": {"reference": "local", "platform": "windows", "checks": ["parent_observed_child", "forced_exit", "reaped"]},
     "storage": {"reference": "local", "checks": ["file_sqlite", "rollback", "commit_failure", "committed_reply_lost"]},
     "transport": {"reference": "local", "checks": ["durable_suppression", "independent_counters", "duplicate_observed", "independent_inputs", "partial_overlap", "multiple_recipients", "proposal_relay", "ambiguous_blocked"]},
-    "pilot_payment": {"reference": "process", "pilot": "core_payment", "checks": ["clean_signing_control", "normal_error_handling_control"]},
+    "payment_local": {
+      "reference": "local", "readiness": "APPROVED",
+      "checks": [
+        "clean_input_funding_control", "persisted_operation_restored", "no_injected_reservation",
+        "unavailable_source_guarded", "stale_source_guarded", "no_unauthorized_signature",
+        "no_second_payment", "late_original_detected", "second_open_stable", "history_not_duplicated"
+      ]
+    },
+    "payment_network": {
+      "reference": "payment_spv", "pilot": "core_payment", "readiness": "BLOCKED",
+      "checks": [
+        "clean_signing_control", "normal_error_handling_control", "real_funding", "real_signing",
+        "broadcast_finalized_transaction", "spv_broadcaster", "spv_and_mempool_recovery",
+        "independent_acceptance", "no_second_payment"
+      ]
+    },
     "proposal_local": {
-      "reference": "process", "pilot": "dao_proposal",
+      "reference": "process", "pilot": "dao_proposal", "readiness": "APPROVED",
       "checks": [
         "clean_signing_control", "normal_delivery_control", "real_funding", "real_signing",
         "real_store_writes", "actual_signed_bytes", "wallet_decides_payment_recovery_and_release",
@@ -129,7 +146,7 @@
       ]
     },
     "proposal_network": {
-      "reference": "spv",
+      "reference": "spv", "readiness": "BLOCKED",
       "checks": [
         "spv_broadcaster", "dash_spv_delivery", "local_mempool_changed", "balance_impact",
         "input_availability_checked", "crash_recovery_with_real_sync",
@@ -147,5 +164,88 @@
     "platform_compatibility": {"reference": "sdk14", "checks": ["explicit_compatibility_cases"]},
     "mutations": {"reference": "local", "nightly_only": true, "checks": ["isolated_runs"]}
   },
-  "bindings": {}
+  "harness_revision": "44574d5ecf88aaada1800739928e2932c650c159",
+  "bindings": {
+    "junction": {
+      "chain": [
+        "reliability::suppressed_reply_is_durable_across_two_new_clients",
+        "reliability::delivered_reply_cannot_satisfy_the_suppression_barrier"
+      ]
+    },
+    "process_linux": {
+      "chain": [
+        "reliability::process::tests::crash_then_reopen_twice",
+        "reliability::process::tests::crash_during_recovery_then_reopen_twice",
+        "reliability::process::tests::clean_close_fails_crash_check",
+        "reliability::process::tests::rejects_normal_exit_failure_and_return_racing_kill",
+        "reliability::process::tests::receiver_probe_must_confirm_before_kill",
+        "reliability::process::tests::local_barrier_cannot_replace_receiver_confirmation",
+        "reliability::process::tests::receiver_error_reaps_child_and_cleans_only_its_directory",
+        "reliability::process::tests::rejects_missing_test_and_early_return",
+        "reliability::process::tests::expired_deadline_never_confirms_a_barrier"
+      ]
+    },
+    "process_windows": {
+      "chain": [
+        "reliability::process::tests::crash_then_reopen_twice",
+        "reliability::process::tests::crash_during_recovery_then_reopen_twice",
+        "reliability::process::tests::clean_close_fails_crash_check",
+        "reliability::process::tests::rejects_normal_exit_failure_and_return_racing_kill",
+        "reliability::process::tests::receiver_probe_must_confirm_before_kill",
+        "reliability::process::tests::local_barrier_cannot_replace_receiver_confirmation",
+        "reliability::process::tests::receiver_error_reaps_child_and_cleans_only_its_directory",
+        "reliability::process::tests::rejects_missing_test_and_early_return",
+        "reliability::process::tests::expired_deadline_never_confirms_a_barrier"
+      ]
+    },
+    "storage": {
+      "chain": [
+        "reliability::storage::missing_empty_and_foreign_databases_are_not_successful_reads",
+        "reliability::storage::intact_schema_cannot_hide_missing_rows_or_a_released_hold",
+        "reliability::storage::refused_write_and_explicit_rollback_preserve_the_old_hold",
+        "reliability::storage::busy_commit_rolls_back_after_a_successful_insert",
+        "reliability::storage::sqlite_full_automatically_rolls_back_without_filling_the_disk",
+        "reliability::storage::committed_insert_survives_a_simulated_lost_reply",
+        "reliability::storage::wal_reader_sees_the_commit_while_a_second_writer_is_refused",
+        "reliability::storage::truncated_wal_loses_the_last_hold_even_when_integrity_is_ok",
+        "reliability::storage::integrity_check_rejects_a_readable_copy_with_a_broken_constraint",
+        "reliability::storage::corrupted_copy_is_not_a_valid_empty_database",
+        "reliability::storage::intact_copy_preserves_both_holds",
+        "reliability::storage::inspection_requires_each_distinct_database_under_the_root",
+        "reliability::storage::damaged_or_incomplete_journal_blocks_even_explicit_selection",
+        "reliability::storage::orphan_sidecars_do_not_authorize_an_empty_reserve",
+        "reliability::storage::wallet_persister_refuses_corruption_and_reopens_after_close",
+        "reliability::storage::failed_write_and_buffer_flush_leave_the_live_file_intact",
+        "reliability::storage::refused_rename_keeps_the_cached_value_and_cleans_up_staging",
+        "reliability::storage::replaced_file_survives_a_simulated_caller_error"
+      ]
+    },
+    "transport": {
+      "chain": [
+        "reliability::transport::tests::rejection_and_suppression_produce_zero_then_one_effect",
+        "reliability::transport::tests::signer_receipts_precede_delegation_and_survive_disconnect",
+        "reliability::transport::tests::rejected_retry_and_negative_lookups_cannot_erase_the_original",
+        "reliability::transport::tests::identical_replay_has_two_acceptances_and_one_effect",
+        "reliability::transport::tests::second_payment_to_same_destination_breaks_single_effect_guard",
+        "reliability::transport::tests::object_and_effect_counts_are_independent",
+        "reliability::transport::tests::partial_stale_and_malformed_replies_preserve_acceptance",
+        "reliability::transport::tests::later_reply_can_arrive_before_the_first",
+        "reliability::transport::tests::suppression_is_never_acknowledged_for_a_different_request",
+        "reliability::transport::tests::failed_signer_journal_blocks_delegation",
+        "reliability::transport::tests::failed_effect_write_disconnects_the_barrier",
+        "reliability::transport::tests::finish_rejects_missing_and_unread_extra_requests",
+        "reliability::transport::tests::sdk_broadcast_pv15",
+        "reliability::transport::tests::sdk_broadcast_pv14_compatibility",
+        "reliability::transport::tests::identical_payload_cannot_cross_wire_contexts_on_reopen",
+        "reliability::transport::tests::shared_and_partially_shared_inputs_keep_both_objects_visible",
+        "reliability::transport::tests::overlapping_input_sets_do_not_merge_independent_payments",
+        "reliability::transport::tests::conflicting_signature_breaks_guard_even_without_another_submission",
+        "reliability::transport::tests::unscripted_retry_is_recorded_before_failure",
+        "reliability::transport::tests::unknown_or_ambiguous_evidence_blocks_the_result",
+        "reliability::transport::tests::rejected_before_send_has_no_transmission_even_with_a_ready_object",
+        "reliability::transport::tests::endpoint_refusal_and_maybe_sent_have_distinct_external_evidence",
+        "reliability::transport::tests::suppressed_stream_has_no_reply_or_eof_at_barrier"
+      ]
+    }
+  }
 }

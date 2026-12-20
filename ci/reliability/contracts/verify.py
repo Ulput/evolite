@@ -24,6 +24,8 @@ MODES = {"pr": "pull_request", "nightly": "schedule", "release": "release"}
 MUTATIONS = ("KILLED", "SURVIVED", "INVALID", "EQUIVALENT")
 DEFECTS = ("OPEN", "FIXED", "VERIFIED")
 CONTEXT = ("sha", "mode", "trigger", "run", "scope")
+PILOTS = {"core_payment": ("payment_local", "payment_network"),
+          "dao_proposal": ("proposal_local", "proposal_network")}
 HARNESS = {"junction", "process_linux", "process_windows", "storage", "transport"}
 
 
@@ -79,7 +81,11 @@ def make_plan(registry, matrix, context, affected=None):
     require(not baseline.keys() & required.keys() and registry["bindings"].keys() <= required.keys())
     require(context["scope"] in ("suite", "harness"))
     require(HARNESS <= required.keys())
-    require(required["pilot_payment"]["pilot"] == "core_payment")
+    for local, network in PILOTS.values():
+        for name in (local, network):
+            require(required[name]["readiness"] in ("APPROVED", "BLOCKED"))
+    require(required["payment_network"]["pilot"] == "core_payment")
+    require(required["payment_network"]["reference"] == "payment_spv")
     require(required["proposal_local"]["pilot"] == "dao_proposal")
     require(required["proposal_network"]["reference"] == "spv")
     require(len({p["binary"] for p in registry["profiles"].values()}) == len(registry["profiles"]))
@@ -105,9 +111,16 @@ def make_plan(registry, matrix, context, affected=None):
                 tests.append({**registry["profiles"][profile], "platform": platform, "name": name})
         groups.append({**context, "group": group, "platform": platform,
                        "reference": registry["references"][ref], "checks": checks,
+                       "declaration": (registry["harness_revision"] if group in HARNESS else
+                                       registry["source_revision"] if group in baseline else None),
                        "pilot": spec.get("pilot"), "tests": tests})
     plan = {"version": 1, **context, "workspace": registry["workspace"], "groups": groups,
             "limits_seconds": matrix["limits_seconds"], "areas": sorted(areas)}
+    plan["pilots"] = {
+        op: {"local": required[local]["readiness"], "network": required[network]["readiness"],
+             "coverage": "INCOMPLETE", "product": "UNKNOWN"}
+        for op, (local, network) in PILOTS.items()
+    }
     canonical = json.dumps([plan, matrix, registry], sort_keys=True, separators=(",", ":"))
     plan["plan_id"] = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     for group in groups:
@@ -192,6 +205,59 @@ def pilot_matches(matrix, operation, traces):
     return True
 
 
+def payment_selection(matrix, group):
+    """Distinguish a sync-wide refusal from exclusion of a particular held input."""
+    sources = matrix["pilot"]["core_payment"]["local_selection"]["sources"]
+    observations = group.get("selection")
+    origin = group.get("state_origin")
+    if (origin not in ("wallet", "prepared") or not isinstance(observations, dict)
+            or set(observations) != set(sources)):
+        return {"specific_guard": "UNKNOWN"}
+    report = {"state_origin": origin}
+    for source in sources:
+        row = observations[source]
+        if not isinstance(row, dict):
+            return {"specific_guard": "UNKNOWN"}
+        known = row.get("coins_known")
+        global_guard = (known is False and row.get("sync_blocked") is True
+                        and set(row) == {"coins_known", "sync_blocked"})
+        specific = "UNKNOWN"
+        if (origin == "wallet" and known is True and row.get("sync_blocked") is False
+                and row.get("real_funding") is True and row.get("distinct_inputs") is True
+                and row.get("same_observation") is True):
+            if row.get("held_selectable") is True:
+                specific = "FAIL"
+            elif row.get("held_selectable") is False and row.get("free_selectable") is True:
+                specific = "PASS"
+        report[source] = {"coins_known": known if type(known) is bool else None,
+                          "global_guard": "PASS" if global_guard else "UNKNOWN",
+                          "specific_guard": specific}
+    results = [report[source] for source in sources]
+    if any(r["specific_guard"] == "FAIL" for r in results):
+        report["specific_guard"] = "FAIL"
+    elif (any(r["specific_guard"] == "PASS" for r in results)
+          and all("PASS" in (r["global_guard"], r["specific_guard"]) for r in results)):
+        report["specific_guard"] = "PASS"
+    else:
+        report["specific_guard"] = "UNKNOWN"
+    return report
+
+
+def pilot_results(plan, outcomes):
+    results = {}
+    harness_ok = all(outcomes.get(name) == "PASS" for name in HARNESS)
+    for operation, (local, network) in PILOTS.items():
+        summary = dict(plan["pilots"][operation])
+        summary["local_result"] = outcomes.get(local, "NOT_RUN")
+        summary["network_result"] = outcomes.get(network, "NOT_RUN")
+        states = (summary["local_result"], summary["network_result"])
+        if harness_ok and all(state in ("PASS", "FAIL") for state in states):
+            summary["coverage"] = "COMPLETE"
+            summary["product"] = "FAIL" if "FAIL" in states else "PASS"
+        results[operation] = summary
+    return results
+
+
 def summarize_reviews(fact, expected, outcomes, problems):
     # A runner must provide the three observations from one isolated mutation.
     mutations = Counter(dict.fromkeys(MUTATIONS, 0))
@@ -248,10 +314,16 @@ def compare(plan, matrix, fact):
     if supplied != Counter(expected.keys()):
         problems.append("group_mismatch")
     outcomes = {}
+    selection = {"specific_guard": "UNKNOWN"}
+    unavailable_levels = {group for op, pair in PILOTS.items()
+                          for level, group in zip(("local", "network"), pair)
+                          if plan["pilots"][op][level] == "BLOCKED"}
     by_group = {g["group"]: g for g in groups}
     for name, spec in expected.items():
         before = len(problems), len(blocked), failures
         wanted = Counter(map(identity, spec["tests"]))
+        if name in unavailable_levels:
+            blocked.append(name + ".not_ready")
         if not wanted:
             blocked.append(name + ".unbound")
         if supplied[name] != 1:
@@ -279,7 +351,7 @@ def compare(plan, matrix, fact):
             rpc_ms = group.get("rpc_ready_ms")
             if not natural(rpc_ms) or rpc_ms > limits["rpc_ready"] * 1000:
                 problems.append(name + ".rpc_timeout")
-        if spec["pilot"] and group.get("infrastructure") == "PASS":
+        if spec["pilot"] and group.get("infrastructure") == "PASS" and name not in unavailable_levels:
             if not pilot_matches(matrix, spec["pilot"], group.get("traces")):
                 problems.append(name + ".pilot")
             if name == "proposal_local":
@@ -316,6 +388,13 @@ def compare(plan, matrix, fact):
             outcomes[name] = "BLOCKED"
         else:
             outcomes[name] = "FAIL" if failures != before[2] else "PASS"
+            if name == "payment_local":
+                selection = payment_selection(matrix, group)
+                if selection["specific_guard"] == "UNKNOWN":
+                    blocked.append(name + ".specific_guard")
+                    outcomes[name] = "BLOCKED"
+                elif selection["specific_guard"] == "FAIL":
+                    outcomes[name] = "FAIL"
     mutations, defects = summarize_reviews(fact, expected, outcomes, problems)
     complete = not (problems or blocked)
     harness = "FAIL" if problems else "BLOCKED" if blocked else "PASS"
@@ -323,12 +402,13 @@ def compare(plan, matrix, fact):
     if plan["scope"] == "harness":
         complete = False
     elif complete:
-        if failures or defects["OPEN"]:
+        if failures or defects["OPEN"] or "FAIL" in outcomes.values():
             product = "FAIL"
         elif not defects["FIXED"]:
             product = "PASS"
     return {**{k: plan[k] for k in (*CONTEXT, "plan_id")}, "version": 1, "harness": harness,
             "workspace": plan["workspace"], "group_results": outcomes,
+            "pilots": pilot_results(plan, outcomes), "payment_selection": selection,
             "platforms": sorted({g["platform"] for g in expected.values()}),
             "required_references": sorted({g["reference"] for g in expected.values()}),
             "product": product, "coverage": "COMPLETE" if complete else "INCOMPLETE",

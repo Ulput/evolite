@@ -23,7 +23,9 @@ def synthetic_registry():
     registry = deepcopy(REGISTRY)
     registry["workspace"]["resolution"] = "confirmed"
     for name in registry["requirements"]:
-        registry["bindings"][name] = {"chain": ["fixture::" + name]}
+        registry["bindings"].setdefault(name, {"chain": ["fixture::" + name]})
+        if "readiness" in registry["requirements"][name]:
+            registry["requirements"][name]["readiness"] = "APPROVED"
     return registry
 
 
@@ -84,6 +86,14 @@ def fixture(mode="pr", scope="suite", registry=None):
             record["rpc_ready_ms"] = 120000
         if group["pilot"]:
             record["traces"] = make_traces(group["pilot"])
+        if group["group"] == "payment_local":
+            record["state_origin"] = "wallet"
+            record["selection"] = {
+                "unavailable": {"coins_known": False, "sync_blocked": True},
+                "stale": {"coins_known": True, "sync_blocked": False, "distinct_inputs": True,
+                          "same_observation": True, "real_funding": True,
+                          "held_selectable": False, "free_selectable": True},
+            }
         if group["group"] == "proposal_local":
             delivery = MATRIX["pilot"]["dao_proposal"]["delivery"]
             record["delivery"] = {k: dict.fromkeys(v, True) for k, v in delivery.items()}
@@ -141,11 +151,32 @@ class Inventory(unittest.TestCase):
         self.assertEqual(len(MATRIX["pilot"]["steps"]), 10)
         self.assertEqual(len(MATRIX["pilot"]["counter_order"]), 10)
 
+    def test_declared_parents_are_not_discovery_or_execution(self):
+        plan = gate.make_plan(REGISTRY, MATRIX, context())
+        self.assertEqual(plan["workspace"]["resolution"], "unconfirmed")
+        counts = {"junction": 2, "process_linux": 9, "process_windows": 9,
+                  "storage": 18, "transport": 23}
+        for name, count in counts.items():
+            entry = group(plan, name)
+            self.assertEqual(entry["declaration"], REGISTRY["harness_revision"])
+            self.assertRegex(entry["declaration"], r"^[a-f0-9]{40}$")
+            names = {t["name"] for t in entry["tests"]}
+            self.assertEqual(len(names), count)
+            self.assertTrue(all(n.startswith("reliability::") and not n.endswith("_child")
+                                for n in names))
+        self.assertEqual(REGISTRY["bindings"]["process_linux"], REGISTRY["bindings"]["process_windows"])
+        for operation, (local, network) in gate.PILOTS.items():
+            self.assertEqual(plan["pilots"][operation],
+                             dict(local="APPROVED", network="BLOCKED",
+                                  product="UNKNOWN", coverage="INCOMPLETE"))
+            self.assertFalse(group(plan, local)["tests"])
+            self.assertFalse(group(plan, network)["tests"])
+
     def test_unbound_groups_never_pass(self):
         plan, fact = fixture(registry=REGISTRY)
-        group(fact, "pilot_payment")["tests"] = deepcopy(group(fact, "archive")["tests"])
+        group(fact, "payment_network")["tests"] = deepcopy(group(fact, "archive")["tests"])
         report = result(plan, fact)
-        self.assertIn("pilot_payment.unbound", report["blocked"])
+        self.assertIn("payment_network.unbound", report["blocked"])
         self.assertIn("unconfirmed_features", report["blocked"])
         self.assertEqual(report["coverage"], "INCOMPLETE")
 
@@ -290,6 +321,8 @@ class Comparison(unittest.TestCase):
                 report = result(self.plan, fact)
                 self.assertEqual((report["harness"], report["product"], report["coverage"]),
                                  ("FAIL", "UNKNOWN", "INCOMPLETE"))
+                for summary in report["pilots"].values():
+                    self.assertEqual(summary["product"], "UNKNOWN")
 
     def test_product_and_defect_outcomes(self):
         group(self.fact, "tokens")["tests"][0]["status"] = "FAIL"
@@ -319,7 +352,7 @@ class Comparison(unittest.TestCase):
         self.assertEqual(report["mutations"]["INVALID"], 1)
 
     def test_pilot_order_and_crash_points_are_mandatory(self):
-        for name in ("pilot_payment", "proposal_local"):
+        for name in ("payment_network", "proposal_local"):
             traces = group(self.fact, name)["traces"]
             for variant, trace in traces.items():
                 with self.subTest(group=name, case=variant):
@@ -336,7 +369,7 @@ class Comparison(unittest.TestCase):
             cut["evidence"]["before_final_commit"] = True
 
     def test_no_counter_can_mask_another(self):
-        for name, kind in (("pilot_payment", "payment"), ("proposal_local", "collateral"),
+        for name, kind in (("payment_network", "payment"), ("proposal_local", "collateral"),
                            ("proposal_local", "proposal")):
             journal = group(self.fact, name)["traces"]["recovery_crash"]["events"][-1]["counts"][kind]
             for counter in journal:
@@ -346,18 +379,66 @@ class Comparison(unittest.TestCase):
                     journal[counter] -= 1
 
     def test_real_selection_late_confirmation_and_bounded_barrier(self):
-        trace = group(self.fact, "pilot_payment")["traces"]["lost_reply"]
+        trace = group(self.fact, "payment_network")["traces"]["lost_reply"]
         for index, key in ((8, "real_funding_path"), (8, "original_inputs_requested"),
                            (8, "source_unavailable_or_stale"), (9, "late_confirmation_after_uncertainty")):
             evidence = trace["events"][index]["evidence"]
             evidence[key] = False
-            self.incomplete(self.fact, "pilot_payment.pilot")
+            self.incomplete(self.fact, "payment_network.pilot")
             evidence[key] = True
         trace["events"][5]["wait_ms"] += 1
-        self.incomplete(self.fact, "pilot_payment.pilot")
+        self.incomplete(self.fact, "payment_network.pilot")
         trace["events"][5]["wait_ms"] -= 1
         trace["path"].remove("broadcast_finalized_transaction")
-        self.incomplete(self.fact, "pilot_payment.pilot")
+        self.incomplete(self.fact, "payment_network.pilot")
+
+    def test_local_payment_and_proposal_cannot_override_network_readiness(self):
+        registry = synthetic_registry()
+        for local, network in gate.PILOTS.values():
+            registry["requirements"][network]["readiness"] = "BLOCKED"
+        plan, fact = fixture(registry=registry)
+        report = result(plan, fact)
+        for op in gate.PILOTS:
+            summary = report["pilots"][op]
+            self.assertEqual((summary["local_result"], summary["network_result"]),
+                             ("PASS", "BLOCKED"))
+            self.assertEqual((summary["coverage"], summary["product"]), ("INCOMPLETE", "UNKNOWN"))
+        self.assertEqual(report["product"], "UNKNOWN")
+
+    def test_sync_guard_does_not_prove_a_specific_input_guard(self):
+        group_record = group(self.fact, "payment_local")
+        observations = group_record["selection"]
+        observations["stale"] = deepcopy(observations["unavailable"])
+        report = result(self.plan, self.fact)
+        self.assertEqual(report["payment_selection"]["unavailable"]["global_guard"], "PASS")
+        self.assertEqual(report["payment_selection"]["specific_guard"], "UNKNOWN")
+        self.assertEqual(report["pilots"]["core_payment"]["product"], "UNKNOWN")
+        self.incomplete(self.fact, "payment_local.specific_guard")
+
+    def test_specific_guard_requires_a_matched_free_input_control(self):
+        report = result(self.plan, self.fact)
+        self.assertEqual(report["payment_selection"]["specific_guard"], "PASS")
+        for field in ("coins_known", "distinct_inputs", "same_observation", "real_funding",
+                      "free_selectable"):
+            fact = deepcopy(self.fact)
+            group(fact, "payment_local")["selection"]["stale"][field] = False
+            self.incomplete(fact, "payment_local.specific_guard")
+        for origin in ("prepared", None):
+            fact = deepcopy(self.fact)
+            group(fact, "payment_local")["state_origin"] = origin
+            if origin == "prepared":
+                selection = result(self.plan, fact)["payment_selection"]
+                self.assertEqual(selection["stale"]["specific_guard"], "UNKNOWN")
+            self.incomplete(fact, "payment_local.specific_guard")
+        del group(self.fact, "payment_local")["selection"]["unavailable"]
+        self.incomplete(self.fact, "payment_local.specific_guard")
+
+    def test_selectable_held_input_fails_even_with_a_passing_test_label(self):
+        group(self.fact, "payment_local")["selection"]["stale"]["held_selectable"] = True
+        report = result(self.plan, self.fact)
+        self.assertEqual(report["payment_selection"]["specific_guard"], "FAIL")
+        self.assertEqual(report["group_results"]["payment_local"], "FAIL")
+        self.assertEqual(report["product"], "FAIL")
 
     def test_local_proposal_cannot_replace_network(self):
         for state in ("blocked", "omitted", "regtest", "partial"):

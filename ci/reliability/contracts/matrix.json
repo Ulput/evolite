@@ -72,6 +72,12 @@
       "ambiguous": "Block the result if classification is unknown."
     },
     "core_payment": {
+      "local_selection": {
+        "sources": ["unavailable", "stale"],
+        "global_guard": "When coins_known prevents sending, record only the general sync guard.",
+        "specific_guard": "With selection enabled, compare distinct held and free inputs through real funding under identical observations. Only the free input may be selectable.",
+        "origin": "Prepared recovery records must be identified. They do not prove that the wallet persisted a guard."
+      },
       "path": ["broadcast_finalized_transaction", "reservation_rechecked"],
       "proof": ["original_transaction", "inputs_checked", "active_chain", "conflicts_checked", "required_depth", "fee_and_change", "late_confirmation_after_uncertainty"],
       "cases": {
@@ -107,7 +113,7 @@
       "barriers": ["after_reserve", "after_sign", "after_send", "after_accept", "before_local_save", "after_confirm", "during_recovery"],
       "expected_counts": {"debits": 1, "new_signatures_while_unknown": 0},
       "expect": "A lost reply or mempool miss keeps the original payment guarded. One debit at finality.",
-      "gap": "Kill after durable acceptance and recover twice against the original database."
+      "gap": "Prove specific input exclusion separately from the sync gate. Native SPV acceptance and two crash recoveries remain unverified."
     },
     "dao_proposal": {
       "durable": ["fee journal", "reserved inputs and change", "signed burn", "paid proposal", "relay status and expiry"],
