@@ -56,12 +56,14 @@
       "reuse_attempt": ["source_unavailable_or_stale", "clean_selection_control", "real_funding_path", "original_inputs_requested", "wallet_prevented_reuse", "no_harness_guard"]
     },
     "counter_order": ["signer_entered", "signer_completed", "signed_object_ready", "transmissions", "acceptances", "unique_objects", "accepted_objects", "ready_objects", "conflicts", "effects"],
-    "counter_scope": "Single-input positive control. Count distinct transmitted objects, distinct accepted objects and compatible spends independently. No inference across signer events.",
+    "counter_scope": "Count signer wrapper calls per transaction. The proposal collateral has two inputs and one signing call. Count all deliveries, distinct objects and compatible spends independently.",
     "snapshots": {
       "paid": [1, 1, 1, 1, 1, 1, 1, 1, 0, 1],
       "signed_only": [1, 1, 1, 0, 0, 0, 0, 1, 0, 0],
       "unsubmitted": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-      "published": [0, 0, 0, 1, 1, 1, 1, 0, 0, 0]
+      "rpc": [0, 0, 0, 1, 1, 1, 1, 0, 0, 0],
+      "p2p": [0, 0, 0, 3, 3, 1, 1, 0, 0, 0],
+      "rpc_then_p2p": [0, 0, 0, 4, 4, 1, 1, 0, 0, 0]
     },
     "classification": {
       "identical_relay": "Two transmissions, one distinct object and one possible debit. Record actual acceptance count.",
@@ -74,9 +76,14 @@
     "core_payment": {
       "local_selection": {
         "sources": ["unavailable", "stale"],
-        "global_guard": "When coins_known prevents sending, record only the general sync guard.",
-        "specific_guard": "With selection enabled, compare distinct held and free inputs through real funding under identical observations. Only the free input may be selectable.",
-        "origin": "Prepared recovery records must be identified. They do not prove that the wallet persisted a guard."
+        "selection_guard": "Both inputs initially fund. Under the same observation the free input still funds and the selector reports Gone for the exact pending input, independently of coins_known.",
+        "global_guard": "With coins_known false the actual payment API must return NotSynced before signing. Reading the predicate alone proves no refusal.",
+        "specific_guard": "With coins_known true the reachable payment path must allow the free input and exclude the pending input under identical conditions.",
+        "recovery_history": "Late confirmation and two reopens preserve one outgoing operation, one change output and the expected balance.",
+        "network_recovery": "Require native delivery, independent acceptance, suppressed response, forced termination and recovery. A graceful reopen is insufficient.",
+        "observation_origin": "prepared",
+        "persistence_origin": "wallet",
+        "reopen_modes": ["graceful", "forced"]
       },
       "path": ["broadcast_finalized_transaction", "reservation_rechecked"],
       "proof": ["original_transaction", "inputs_checked", "active_chain", "conflicts_checked", "required_depth", "fee_and_change", "late_confirmation_after_uncertainty"],
@@ -96,13 +103,80 @@
       "network_limit": "Require native delivery and sync with the original network check. A regtest receipt alone cannot establish this path.",
       "stores": ["wallet_store", "governance_store", "separate_receiver_journals"],
       "proof": ["original_collateral", "fee_and_change", "real_selection_guard_checked", "status_and_expiry", "no_second_burn"],
+      "frame_columns": ["phase", "collateral", "proposal", "attempts", "payment"],
+      "frame_checks": {
+        "retry": ["fresh_reconciliation", "same_signed_bytes", "first_transmission"],
+        "cooldown": ["no_send", "unchanged_intent"],
+        "refuse_retry": ["rejected_before_send", "prior_unknown", "original_attempt_retained"],
+        "recovering": ["observed_six_confirmations", "before_local_update", "unchanged_facts"],
+        "p2p": ["fresh_reconciliation", "same_paid_object", "three_peer_requests", "valid_deadline"],
+        "stable": ["unchanged_facts", "no_new_delivery"]
+      },
+      "publication": {"submission_attempts": 1, "rpc_attempts": 0, "accepted": 3, "echoes": 2, "transport": 1, "confirmations": 6},
       "cases": {
-        "saved_signed": {"cut": "save_signed", "collateral": "signed_only", "proposal": "unsubmitted", "proof": ["saved_bytes_restored", "broadcast_not_started"]},
-        "broadcast_started": {"cut": "begin_broadcast", "collateral": "signed_only", "proposal": "unsubmitted", "proof": ["broadcast_intent_restored", "uncertainty_guarded"]},
-        "collateral_accepted": {"collateral": "paid", "proposal": "unsubmitted", "proof": ["late_collateral_confirmation", "paid_proposal_retained"]},
-        "collateral_confirmed": {"cut": "handle_result", "collateral": "paid", "proposal": "unsubmitted", "proof": ["active_chain", "same_paid_object_resumed", "proposal_accepted"]},
-        "proposal_accepted": {"collateral": "paid", "proposal": "published", "proof": ["active_chain", "same_paid_object", "publication_reconciled"]},
-        "recovery_crash": {"collateral": "paid", "proposal": "published", "proof": ["active_chain", "same_paid_object", "publication_reconciled"]}
+        "saved_signed": {
+          "parent": "reliability::proposal::scenarios::saved_signature_survives_before_first_attempt",
+          "cut": "save_signed",
+          "proof": ["saved_bytes_restored", "broadcast_not_started_at_cut"],
+          "frames": [
+            ["saved", "signed_only", "unsubmitted", 0, "NotSent"],
+            ["retry", "paid", "unsubmitted", 1, "OutcomeUnknown"],
+            ["recovering", "paid", "unsubmitted", 1, "OutcomeUnknown"],
+            ["p2p", "paid", "p2p", 1, "Paid"],
+            ["stable", "paid", "p2p", 1, "Paid"]
+          ]
+        },
+        "broadcast_started": {
+          "parent": "reliability::proposal::scenarios::interrupted_begin_requires_reconciliation_before_send",
+          "cut": "begin_broadcast",
+          "proof": ["broadcast_intent_restored", "uncertainty_guarded", "retry_after_interval_and_lookup"],
+          "frames": [
+            ["begun", "signed_only", "unsubmitted", 1, "OutcomeUnknown"],
+            ["cooldown", "signed_only", "unsubmitted", 1, "OutcomeUnknown"],
+            ["retry", "paid", "unsubmitted", 2, "OutcomeUnknown"],
+            ["recovering", "paid", "unsubmitted", 2, "OutcomeUnknown"],
+            ["p2p", "paid", "p2p", 2, "Paid"],
+            ["stable", "paid", "p2p", 2, "Paid"]
+          ]
+        },
+        "collateral_accepted": {
+          "parent": "reliability::proposal::scenarios::lost_deposit_receipt_survives_refused_retry_and_late_proof",
+          "proof": ["late_collateral_confirmation", "paid_proposal_retained"],
+          "frames": [
+            ["lost", "paid", "unsubmitted", 1, "OutcomeUnknown"],
+            ["unavailable", "paid", "unsubmitted", 1, "OutcomeUnknown"],
+            ["conflict", "paid", "unsubmitted", 1, "OutcomeUnknown"],
+            ["duplicate", "paid", "unsubmitted", 1, "OutcomeUnknown"],
+            ["refuse_retry", "paid", "unsubmitted", 2, "OutcomeUnknown"],
+            ["shallow", "paid", "unsubmitted", 2, "Confirming(1)"],
+            ["recovering", "paid", "unsubmitted", 2, "Confirming(1)"],
+            ["p2p", "paid", "p2p", 2, "Paid"],
+            ["stable", "paid", "p2p", 2, "Paid"]
+          ]
+        },
+        "collateral_confirmed": {
+          "parent": "reliability::proposal::scenarios::paid_deposit_resumes_before_governance_submission",
+          "cut": "handle_result",
+          "proof": ["active_chain", "same_paid_object_resumed", "proposal_accepted"],
+          "frames": [
+            ["sent", "paid", "unsubmitted", 1, "OutcomeUnknown"],
+            ["paid", "paid", "unsubmitted", 1, "Paid"],
+            ["recovering", "paid", "unsubmitted", 1, "Paid"],
+            ["p2p", "paid", "p2p", 1, "Paid"],
+            ["stable", "paid", "p2p", 1, "Paid"]
+          ]
+        },
+        "proposal_accepted": {
+          "parent": "reliability::proposal::scenarios::lost_rpc_receipt_resumes_same_object_over_p2p",
+          "proof": ["active_chain", "same_paid_object", "publication_reconciled", "rpc_receipt_absent_at_cut"],
+          "frames": [
+            ["sent", "paid", "unsubmitted", 1, "OutcomeUnknown"],
+            ["rpc", "paid", "rpc", 1, "Paid"],
+            ["recovering", "paid", "rpc", 1, "Paid"],
+            ["p2p", "paid", "rpc_then_p2p", 1, "Paid"],
+            ["stable", "paid", "rpc_then_p2p", 1, "Paid"]
+          ]
+        }
       }
     }
   },
@@ -113,7 +187,7 @@
       "barriers": ["after_reserve", "after_sign", "after_send", "after_accept", "before_local_save", "after_confirm", "during_recovery"],
       "expected_counts": {"debits": 1, "new_signatures_while_unknown": 0},
       "expect": "A lost reply or mempool miss keeps the original payment guarded. One debit at finality.",
-      "gap": "Prove specific input exclusion separately from the sync gate. Native SPV acceptance and two crash recoveries remain unverified."
+      "gap": "Local selection below the sync gate does not exercise the payment API. Native SPV acceptance and crash recovery remain unverified."
     },
     "dao_proposal": {
       "durable": ["fee journal", "reserved inputs and change", "signed burn", "paid proposal", "relay status and expiry"],
