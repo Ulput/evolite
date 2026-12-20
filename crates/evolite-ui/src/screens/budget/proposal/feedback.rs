@@ -12,8 +12,17 @@ use evolite_api::{
 };
 
 pub(super) fn from_core(error: &CoreError) -> Error {
+    use evolite_api::BudgetError;
     match error {
         CoreError::BudgetProposal(issue) => issue.clone(),
+        CoreError::Budget(BudgetError::Storage) => Error::Storage,
+        CoreError::Budget(
+            BudgetError::Unavailable | BudgetError::Offline | BudgetError::Malformed,
+        ) => Error::ReadUnavailable,
+        CoreError::Budget(BudgetError::Disabled) => Error::FeatureOff,
+        CoreError::Budget(BudgetError::Syncing) => Error::NotSynced,
+        CoreError::Budget(BudgetError::NoPeers) => Error::NoPeers,
+        CoreError::Budget(BudgetError::InFlight) => Error::InFlight,
         CoreError::NotSynced => Error::NotSynced,
         CoreError::NotAvailable(_) => Error::ReadUnavailable,
         CoreError::BadAmount => Error::InvalidFields(vec![Field::PaymentAmount]),
@@ -175,5 +184,18 @@ impl ProposalState {
             Press::Proceed => super::super::refresh(cx, None, false),
             Press::None => {}
         }
+    }
+}
+
+#[test]
+fn shared_budget_failures_do_not_impersonate_changed_proposal_fields() {
+    use evolite_api::BudgetError;
+    for (source, expected) in [
+        (BudgetError::Storage, Error::Storage),
+        (BudgetError::Unavailable, Error::ReadUnavailable),
+        (BudgetError::Changed, Error::Changed),
+        (BudgetError::InFlight, Error::InFlight),
+    ] {
+        assert!(from_core(&CoreError::Budget(source)) == expected);
     }
 }
