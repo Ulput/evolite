@@ -7,7 +7,7 @@ mod tests;
 
 use std::{fmt, str::FromStr};
 
-pub(crate) use shrink::{Failure, Record, ReplayError, minimize, verify};
+pub(crate) use shrink::{Failure, Outcome, Record, ReplayError, minimize, verify};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Replay {

@@ -1,3 +1,6 @@
+use std::io::ErrorKind;
+
+use super::Outcome::{Failed, Inapplicable, Passed};
 use super::Step::*;
 use super::*;
 
@@ -128,28 +131,34 @@ fn corpus_covers_amount_and_input_boundaries() {
 // Synthetic predicate only. Removing a required step changes the class;
 // dropping the second coin changes only the reason.
 type Violation = Failure<&'static str, &'static str>;
+type Evaluation = Result<Outcome<&'static str, &'static str>, ErrorKind>;
+type Trace = Record<&'static str, &'static str>;
 const TARGET: Violation = Failure {
     class: "selection",
     reason: "second slot reused",
 };
 
-fn violation(case: &Case) -> Option<Violation> {
+fn violation(case: &Case) -> Evaluation {
     if !case.steps.contains(&SuppressReply) || !case.steps.contains(&TryReuse) {
-        return Some(Failure {
+        return Ok(Failed(Failure {
             class: "delivery",
             ..TARGET
-        });
+        }));
     }
     let Some(input) = case.inputs.iter().find(|input| input.slot == 1) else {
-        return Some(Failure {
+        return Ok(Failed(Failure {
             reason: "missing second slot",
             ..TARGET
-        });
+        }));
     };
-    (case.amount >= 37 && input.value >= 50).then_some(TARGET)
+    if case.amount >= 37 && input.value >= 50 {
+        Ok(Failed(TARGET))
+    } else {
+        Ok(Passed)
+    }
 }
 
-fn baseline() -> Record<&'static str, &'static str> {
+fn baseline() -> Trace {
     minimize(FIRST, violation).unwrap()
 }
 
@@ -201,17 +210,21 @@ fn replay_enforces_probe_order_and_multiplicity() {
 #[test]
 fn replay_detects_changed_rejected_probe_even_with_same_minimum() {
     let record = baseline();
-    let changed = |case: &Case| {
-        violation(case).map(|mut failure| {
-            if failure.class == "delivery" {
-                failure.reason = "different observation";
-            }
-            failure
-        })
+    let changed = |case: &Case| -> Evaluation {
+        let mut outcome = violation(case)?;
+        if let Failed(failure) = &mut outcome
+            && failure.class == "delivery"
+        {
+            failure.reason = "different observation";
+        }
+        Ok(outcome)
     };
     assert_eq!(minimize(FIRST, changed).unwrap().minimal, record.minimal);
     assert_eq!(verify(&record, changed), Err(ReplayError::OutcomeChanged));
-    assert_eq!(verify(&record, |_| None), Err(ReplayError::OutcomeChanged));
+    assert_eq!(
+        verify(&record, |_| Ok::<_, ErrorKind>(Passed)),
+        Err(ReplayError::OutcomeChanged)
+    );
     assert_eq!(verify(&record, violation), Ok(()));
 }
 
@@ -227,20 +240,104 @@ fn replay_rejects_unreduced_example() {
 fn passing_or_unstable_cases_cannot_be_reported_as_failures() {
     let empty = Replay { index: 3, ..FIRST };
     assert_eq!(
-        minimize(empty, |_| None::<Violation>),
+        minimize(empty, |_| -> Evaluation { Ok(Passed) }),
         Err(ReplayError::NoFailure)
     );
+    assert_eq!(
+        minimize(empty, |_| -> Evaluation { Ok(Inapplicable) }),
+        Err(ReplayError::Inapplicable)
+    );
     let mut initial = true;
-    let unstable = minimize(empty, |_| std::mem::take(&mut initial).then_some(TARGET));
+    let unstable = minimize(empty, |_| -> Evaluation {
+        if std::mem::take(&mut initial) {
+            Ok(Failed(TARGET))
+        } else {
+            Ok(Passed)
+        }
+    });
     assert_eq!(unstable, Err(ReplayError::UnstableFailure));
 }
 
 #[test]
 fn probe_limit_does_not_return_a_partial_minimum() {
     // Coupled values can fall by at most two units per field per pass.
-    let result = minimize(Replay { index: 8, ..FIRST }, |case| {
-        let input = case.inputs.first()?;
-        (input.value.abs_diff(case.amount) <= 1).then_some(TARGET)
+    let result = minimize(Replay { index: 8, ..FIRST }, |case| -> Evaluation {
+        match case.inputs.first() {
+            None => Ok(Inapplicable),
+            Some(input) if input.value.abs_diff(case.amount) <= 1 => Ok(Failed(TARGET)),
+            Some(_) => Ok(Passed),
+        }
     });
     assert_eq!(result.err(), Some(ReplayError::ProbeLimit));
+}
+
+#[test]
+fn replay_distinguishes_inapplicable_from_passed_with_same_minimum() {
+    let record = baseline();
+    let skip = |case: &Case| -> Evaluation {
+        match violation(case)? {
+            Passed => Ok(Inapplicable),
+            outcome => Ok(outcome),
+        }
+    };
+    let skipped = minimize(FIRST, skip).unwrap();
+    assert_eq!(skipped.minimal, record.minimal);
+    assert_eq!(verify(&record, skip), Err(ReplayError::OutcomeChanged));
+    assert_eq!(
+        verify(&skipped, violation),
+        Err(ReplayError::OutcomeChanged)
+    );
+    assert_eq!(verify(&skipped, skip), Ok(()));
+    assert_eq!(verify(&record, violation), Ok(()));
+}
+
+// Include a passing candidate where swallowing an error could hide the fault.
+fn fault_positions(record: &Trace) -> [usize; 5] {
+    let rejected = record
+        .probes
+        .iter()
+        .position(|(_, outcome)| outcome != &Failed(TARGET))
+        .unwrap();
+    let passed = record
+        .probes
+        .iter()
+        .position(|(_, outcome)| outcome == &Passed)
+        .unwrap();
+    [0, 1, rejected, passed, record.probes.len() - 1]
+}
+
+fn fail_once(at: usize, calls: &mut usize) -> impl FnMut(&Case) -> Evaluation + '_ {
+    move |case| {
+        let index = *calls;
+        *calls += 1;
+        if index == at {
+            Err(ErrorKind::TimedOut)
+        } else {
+            violation(case)
+        }
+    }
+}
+
+#[test]
+fn minimization_aborts_on_execution_error_without_a_record() {
+    let record = baseline();
+    for at in fault_positions(&record) {
+        let mut calls = 0;
+        let result = minimize(FIRST, fail_once(at, &mut calls));
+        assert_eq!(result, Err(ReplayError::Execution(ErrorKind::TimedOut)));
+        assert_eq!(calls, at + 1);
+    }
+    assert_eq!(baseline(), record);
+}
+
+#[test]
+fn verification_aborts_on_execution_error_before_comparing_outcomes() {
+    let record = baseline();
+    for at in fault_positions(&record) {
+        let mut calls = 0;
+        let result = verify(&record, fail_once(at, &mut calls));
+        assert_eq!(result, Err(ReplayError::Execution(ErrorKind::TimedOut)));
+        assert_eq!(calls, at + 1);
+    }
+    assert_eq!(verify(&record, violation), Ok(()));
 }

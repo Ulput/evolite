@@ -10,9 +10,19 @@ pub(crate) struct Failure<C, R> {
     pub(crate) reason: R,
 }
 
+/// Only completed evaluations enter the replay trace.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Outcome<C, R> {
+    Passed,
+    Inapplicable,
+    Failed(Failure<C, R>),
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ReplayError {
+pub(crate) enum ReplayError<E> {
+    Execution(E),
     NoFailure,
+    Inapplicable,
     UnstableFailure,
     ProbeLimit,
     OrderChanged,
@@ -27,23 +37,23 @@ pub(crate) struct Record<C, R> {
     pub(crate) failure: Failure<C, R>,
     pub(crate) minimal: Case,
     // Keep rejected candidates too. Equal minima can hide different executions.
-    pub(super) probes: Vec<(Case, Option<Failure<C, R>>)>,
+    pub(super) probes: Vec<(Case, Outcome<C, R>)>,
 }
 
 /// Find a local minimum under single deletions, a reset to Fresh and subtraction
-/// of powers of two. Start each evaluation from a fresh fixture. Return None for a passing or
-/// inapplicable case. Infrastructure errors must abort the test independently.
-pub(crate) fn minimize<C: Clone + Eq, R: Clone + Eq>(
+/// of powers of two. Start each evaluation from a fresh fixture. Return Err
+/// for execution failures, using a safe error code without private context.
+pub(crate) fn minimize<C: Clone + Eq, R: Clone + Eq, E>(
     replay: Replay,
-    mut evaluate: impl FnMut(&Case) -> Option<Failure<C, R>>,
-) -> Result<Record<C, R>, ReplayError> {
+    mut evaluate: impl FnMut(&Case) -> Result<Outcome<C, R>, E>,
+) -> Result<Record<C, R>, ReplayError<E>> {
     let original = replay.generate();
     let mut probes = Vec::new();
     let (minimal, failure) = reduce(original.clone(), |case| {
         if probes.len() == MAX_PROBES {
             return Err(ReplayError::ProbeLimit);
         }
-        let outcome = evaluate(case);
+        let outcome = evaluate(case).map_err(ReplayError::Execution)?;
         probes.push((case.clone(), outcome.clone()));
         Ok(outcome)
     })?;
@@ -58,10 +68,10 @@ pub(crate) fn minimize<C: Clone + Eq, R: Clone + Eq>(
 
 /// Regenerate and reduce independently, checking the input before each call
 /// and its exact outcome before the reducer can take a different branch.
-pub(crate) fn verify<C: Eq, R: Eq>(
+pub(crate) fn verify<C: Eq, R: Eq, E>(
     record: &Record<C, R>,
-    mut evaluate: impl FnMut(&Case) -> Option<Failure<C, R>>,
-) -> Result<(), ReplayError> {
+    mut evaluate: impl FnMut(&Case) -> Result<Outcome<C, R>, E>,
+) -> Result<(), ReplayError<E>> {
     let original = record.replay.generate();
     if original != record.original {
         return Err(ReplayError::OrderChanged);
@@ -72,7 +82,7 @@ pub(crate) fn verify<C: Eq, R: Eq>(
         if case != expected {
             return Err(ReplayError::OrderChanged);
         }
-        let actual = evaluate(case);
+        let actual = evaluate(case).map_err(ReplayError::Execution)?;
         if &actual != outcome {
             return Err(ReplayError::OutcomeChanged);
         }
@@ -90,13 +100,17 @@ pub(crate) fn verify<C: Eq, R: Eq>(
     Ok(())
 }
 
-fn reduce<C: Eq, R: Eq>(
+fn reduce<C: Eq, R: Eq, E>(
     mut case: Case,
-    mut probe: impl FnMut(&Case) -> Result<Option<Failure<C, R>>, ReplayError>,
-) -> Result<(Case, Failure<C, R>), ReplayError> {
-    let failure = probe(&case)?.ok_or(ReplayError::NoFailure)?;
-    let mut accept = |current: &mut Case, candidate: Case| -> Result<bool, ReplayError> {
-        if probe(&candidate)?.as_ref() == Some(&failure) {
+    mut probe: impl FnMut(&Case) -> Result<Outcome<C, R>, ReplayError<E>>,
+) -> Result<(Case, Failure<C, R>), ReplayError<E>> {
+    let failure = match probe(&case)? {
+        Outcome::Passed => return Err(ReplayError::NoFailure),
+        Outcome::Inapplicable => return Err(ReplayError::Inapplicable),
+        Outcome::Failed(failure) => failure,
+    };
+    let mut accept = |current: &mut Case, candidate: Case| -> Result<bool, ReplayError<E>> {
+        if matches!(probe(&candidate)?, Outcome::Failed(found) if found == failure) {
             *current = candidate;
             Ok(true)
         } else {
@@ -149,7 +163,7 @@ fn reduce<C: Eq, R: Eq>(
             break;
         }
     }
-    if probe(&case)?.as_ref() != Some(&failure) {
+    if !matches!(probe(&case)?, Outcome::Failed(found) if found == failure) {
         return Err(ReplayError::UnstableFailure);
     }
     Ok((case, failure))
