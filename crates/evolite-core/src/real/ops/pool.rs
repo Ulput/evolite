@@ -188,8 +188,11 @@ impl Real {
                     // that is what was asked.
                     (ShieldSource::Core, _) => {
                         let duffs = credits / 1000;
-                        stopped_shield_first(chain.unfinished_pool_shield(&wallet).await, duffs)?;
-                        chain.shield_from_core(&wallet, &keys, duffs).await
+                        let pending = chain.unfinished_pool_input(&wallet).await;
+                        match checked_shield_input(pending, duffs)? {
+                            Some(point) => chain.shield_from_lock(&wallet, &keys, point).await,
+                            None => chain.shield_from_core(&wallet, &keys, duffs).await,
+                        }
                     }
                 }
                 .map_err(pool_error)?;
@@ -455,6 +458,11 @@ fn pool_delivery(result: Result<(), pool::PoolError>) -> Result<bool, CoreError>
     }
 }
 
+fn checked_shield_input<T>(pending: Option<(T, u64)>, duffs: u64) -> Result<Option<T>, CoreError> {
+    stopped_shield_first(pending.as_ref().map(|(_, amount)| *amount), duffs)?;
+    Ok(pending.map(|(point, _)| point))
+}
+
 /// A pool move that failed, for the screens; one that may have gone says so and is not retried.
 /// A shield from Core with a stopped one's lock still there (`locked`, duffs)
 /// finishes that lock — so only when the amount asked is that lock's, as «Continue» asks.
@@ -499,6 +507,13 @@ mod shield_tests {
         assert_eq!(pool_delivery(Err(pool::PoolError::Unconfirmed)), Ok(false));
         assert_eq!(pool_delivery(Ok(())), Ok(true));
         assert!(pool_delivery(Err(pool::PoolError::Failed("refused".into()))).is_err());
+    }
+
+    #[test]
+    fn shield_continuation_keeps_the_checked_input() {
+        assert_eq!(checked_shield_input(Some((7, 42)), 42), Ok(Some(7)));
+        assert!(checked_shield_input(Some((7, 42)), 41).is_err());
+        assert_eq!(checked_shield_input::<u8>(None, 42), Ok(None));
     }
 
     /// A shield from Core waits for the sync to know the coins — before the

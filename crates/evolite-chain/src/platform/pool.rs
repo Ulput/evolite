@@ -138,7 +138,19 @@ async fn unfinished_lock(wallet: &PlatformWallet) -> Option<platform_wallet::Tra
 impl Chain {
     /// How many duffs an unfinished shield from Core has locked, if one is waiting.
     pub async fn unfinished_pool_shield(&self, wallet: &PlatformWallet) -> Option<u64> {
-        unfinished_lock(wallet).await.map(|l| l.amount)
+        self.unfinished_pool_input(wallet)
+            .await
+            .map(|(_, amount)| amount)
+    }
+
+    /// Keep the exact outpoint paired with the amount checked by the caller.
+    pub async fn unfinished_pool_input(
+        &self,
+        wallet: &PlatformWallet,
+    ) -> Option<(key_wallet::dashcore::OutPoint, u64)> {
+        unfinished_lock(wallet)
+            .await
+            .map(|l| (l.out_point, l.amount))
     }
 
     /// The asset locks made for the pool, finished or not, by their Core transaction (txid) with
@@ -822,10 +834,7 @@ mod imp {
             Ok(())
         }
 
-        /// Shields `duffs` of Core funds: an asset lock (proved by InstantSend or ChainLock),
-        /// whose value less Platform's fee becomes a note at the wallet's own private address.
-        /// A lock that an earlier try left unfinished is finished instead and no new one is made,
-        /// whatever `duffs` says: its money is already locked.
+        /// Start a new shield only if no earlier shield needs to be resumed.
         pub async fn shield_from_core(
             &self,
             wallet: &PlatformWallet,
@@ -839,19 +848,16 @@ mod imp {
                 .ok_or(tr!("The private pool is not connected yet"))?;
             let address = dpp::address_funds::OrchardAddress::from_raw_bytes(&raw)
                 .map_err(|e| e.to_string())?;
-            let funding = match unfinished_lock(wallet).await {
-                Some(lock) => platform_wallet::AssetLockFunding::FromExistingAssetLock {
-                    out_point: lock.out_point,
-                    consume_invitation_voucher: false,
-                },
-                None => {
-                    // No new asset lock while the funding keys are unchecked.
-                    self.require_funding_keys(wallet).await?;
-                    platform_wallet::AssetLockFunding::FromWalletBalance {
-                        amount_duffs: duffs,
-                        account_index: 0,
-                    }
-                }
+            if unfinished_lock(wallet).await.is_some() {
+                return Err(tr!(
+                    "First finish the stopped transfer to the pool — its money is already locked"
+                )
+                .into());
+            }
+            self.require_funding_keys(wallet).await?;
+            let funding = platform_wallet::AssetLockFunding::FromWalletBalance {
+                amount_duffs: duffs,
+                account_index: 0,
             };
             let signer = crate::identity::AssetLockSigner(keys.clone());
             // Only final coins (SPV item 3).
