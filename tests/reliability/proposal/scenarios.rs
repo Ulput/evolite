@@ -147,6 +147,34 @@ fn interrupted_begin_requires_reconciliation_before_send() -> io::Result<()> {
 }
 
 #[test]
+fn incomplete_header_history_blocks_retry_until_the_same_chain_is_restored() -> io::Result<()> {
+    let mut run = Run::new(vec![(1, Fault::Reply)], p2p_script())?;
+    let begun = run.initial("begun")?;
+    let segment = run
+        .harness
+        .root()
+        .join("spv/testnet/block_headers/segment_000000.dat");
+    let intact = fs::read(&segment)?;
+    let mut broken = intact.clone();
+    let start = HISTORY_FLOOR as usize * HEADER_WIDTH;
+    broken[start..start + HEADER_WIDTH].fill(0);
+    assert!(broken != intact);
+    fs::write(&segment, &broken)?;
+
+    // The tip, clock, signed bytes and receiver script are identical on
+    // both retries. Only the gap below the tip prevents the first send.
+    run.run("retry")?;
+    let blocked = run.audit(0, 0, false, false);
+    assert!(blocked.facts == begun.facts);
+    assert!(blocked.fee == begun.fee && blocked.object == begun.object);
+    assert!(fs::read(&segment)? == broken);
+
+    fs::write(&segment, &intact)?;
+    run.retry(&begun)?;
+    run.finish_p2p(false, false)
+}
+
+#[test]
 fn lost_deposit_receipt_survives_refused_retry_and_late_proof() -> io::Result<()> {
     let mut run = Run::new(vec![(1, Fault::Suppress)], p2p_script())?;
     let lost = run.initial("lost")?;

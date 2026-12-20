@@ -19,6 +19,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tokio::sync::Notify;
 
 const HEIGHT: u32 = 4_201;
+const HEADER_WIDTH: usize = 112;
+const HISTORY_FLOOR: u32 = HEIGHT - 1;
 const CLOCK: i64 = 1_800_000_000;
 const END: i64 = CLOCK + 9_274;
 const WALLET: &str = "wallets/testnet/00000001/platform-wallet.db";
@@ -99,11 +101,17 @@ impl SourceData {
 /// The inexpensive work limit only applies to the synthetic header reader.
 fn write_blocks(root: &Path, height: u32, accepted: Option<&[u8]>) {
     let mut blocks = Vec::new();
-    let mut headers = vec![0; HEIGHT as usize * 112];
+    let mut headers = vec![0; HISTORY_FLOOR as usize * HEADER_WIDTH];
     let mut previous = dashcore::BlockHash::all_zeros();
-    for h in HEIGHT..=height {
+    for h in HISTORY_FLOOR..=height {
         let mut block = genesis_block(Network::Regtest);
-        block.header.time = CLOCK as u32 + h - HEIGHT;
+        // Link a real, mined parent older than all seven-day search windows
+        // and their two-hour margin. The wallet still starts at HEIGHT.
+        block.header.time = if h == HISTORY_FLOOR {
+            CLOCK as u32 - 8 * 86_400
+        } else {
+            CLOCK as u32 + h - HEIGHT
+        };
         block.header.prev_blockhash = previous;
         if h == HEIGHT {
             block.txdata.push(client::funding());
@@ -124,7 +132,9 @@ fn write_blocks(root: &Path, height: u32, accepted: Option<&[u8]>) {
         HashedBlockHeader::from(block.header)
             .consensus_encode(&mut headers)
             .unwrap();
-        blocks.push(serialize(&block));
+        if h >= HEIGHT {
+            blocks.push(serialize(&block));
+        }
     }
     let dir = root.join("spv/testnet/block_headers");
     fs::create_dir_all(&dir).unwrap();
