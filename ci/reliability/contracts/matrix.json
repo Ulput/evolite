@@ -1,0 +1,193 @@
+{
+  "version": 1,
+  "limits_seconds": {"pr_after_build": 900, "nightly_section": 3600, "barrier": 30, "rpc_ready": 120},
+  "observations": {
+    "proved_unsent": "Close this attempt only if publication is impossible. Release only otherwise unencumbered funds.",
+    "timeout_after_send": "Keep the original attempt unresolved and protected.",
+    "not_found": "Continue reconciliation. Neither repeated misses nor elapsed time prove finality.",
+    "unavailable": "Keep the last reliable evidence and protection.",
+    "partial_or_stale": "Do not replace a stronger observation or authorize another signature.",
+    "contradiction": "Retain both observations and block unsafe actions.",
+    "mempool": "Pending. Do not pay again.",
+    "active_chain": "Require current inclusion and the operation-specific confirmation depth.",
+    "reorg": "Recheck inclusion, competing spends and spendability before any release.",
+    "rebroadcast_refused": "The original remains outstanding until independently resolved.",
+    "confirmed_conflict": "Close only the defeated obligation. Never credit spent inputs as available."
+  },
+  "release_requires_any": ["proved_terminal_outcome", "protocol_proof_original_cannot_execute"],
+  "retransmit_requires_all": [
+    "operation_permits_relay", "stored_bytes_verified_identical", "same_operation_and_network",
+    "fresh_operation_specific_reconciliation", "no_proved_conflict", "within_validity_window",
+    "no_new_signature", "no_new_payment", "no_second_economic_object"
+  ],
+  "unknown_max_delta": {"signatures": 0, "new_payments": 0, "released_guards": 0},
+  "faults": {
+    "before_commit": "Rollback leaves the previous complete state and no unauthorized send.",
+    "commit_error": "Check the actual database before retry. Never infer rollback from caller error.",
+    "commit_reply_lost": "Reopen the committed record exactly once despite caller error.",
+    "after_reserve": "Restore exclusion before selecting inputs.",
+    "after_sign": "Recover original material or block, never silently sign again.",
+    "after_send": "An unobserved reply cannot release a guard.",
+    "after_accept": "Count all accepted requests independently even if the wallet saw no reply.",
+    "before_local_save": "Resolve using external evidence and durable intent.",
+    "after_local_save": "A second recovery must not duplicate history or effects.",
+    "after_confirm": "Recheck the active state after a chain change.",
+    "during_recovery": "Kill a live recovering child at an acknowledged barrier, then recover twice.",
+    "cancel_or_race": "A stale worker cannot consume a new authorization or remove another guard."
+  },
+  "pilot": {
+    "steps": [
+      "reserve_committed", "signed", "accepted", "acceptance_committed", "reply_suppressed",
+      "barrier_acknowledged", "client_killed", "database_reopened", "reconciled", "reopened_again"
+    ],
+    "evidence": {
+      "reserve_committed": ["real_wallet", "file_sqlite", "all_stores_observed", "intent_saved", "inputs_excluded"],
+      "signed": ["reviewed_bytes", "signer_observed", "matches_clean_control"],
+      "accepted": ["receiver_observed", "no_artificial_deduplication", "no_harness_guard"],
+      "acceptance_committed": ["independent_journal", "durable_acceptance", "independent_classification"],
+      "reply_suppressed": ["no_reply_bytes", "no_client_error_before_kill", "connection_held"],
+      "barrier_acknowledged": ["receiver_ack_for_attempt", "client_alive"],
+      "client_killed": ["forced_exit", "waited", "no_cleanup"],
+      "database_reopened": ["fresh_process", "same_stores", "integrity_ok", "guard_restored"],
+      "reconciled": ["unknown_guarded", "fresh_proof", "result_saved"],
+      "reopened_again": ["another_fresh_process", "same_stores", "stable_history", "stable_protection", "receiver_finished"],
+      "recovery_crash": ["fresh_process", "same_stores", "during_reconciliation", "before_final_commit", "guard_restored", "barrier_acknowledged", "forced_exit", "waited", "no_cleanup"],
+      "local_barrier": ["barrier_acknowledged", "client_alive", "no_next_action"],
+      "reuse_attempt": ["source_unavailable_or_stale", "clean_selection_control", "real_funding_path", "original_inputs_requested", "wallet_prevented_reuse", "no_harness_guard"]
+    },
+    "counter_order": ["signer_entered", "signer_completed", "signed_object_ready", "transmissions", "acceptances", "unique_objects", "accepted_objects", "ready_objects", "conflicts", "effects"],
+    "counter_scope": "Single-input positive control. Count distinct transmitted objects, distinct accepted objects and compatible spends independently. No inference across signer events.",
+    "snapshots": {
+      "paid": [1, 1, 1, 1, 1, 1, 1, 1, 0, 1],
+      "signed_only": [1, 1, 1, 0, 0, 0, 0, 1, 0, 0],
+      "unsubmitted": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "published": [0, 0, 0, 1, 1, 1, 1, 0, 0, 0]
+    },
+    "classification": {
+      "identical_relay": "Two transmissions, one distinct object and one possible debit. Record actual acceptance count.",
+      "independent_inputs": "Distinct payments can cause two debits even for the same recipient.",
+      "overlapping_inputs": "Compare all inputs. Record a conflict, at most one compatible debit and any unauthorized signature independently.",
+      "multiple_recipients": "Compare all destinations, amounts, change and fee independently for the one payment.",
+      "proposal_relay": "Publication is separate from collateral. A second burn is a second payment.",
+      "ambiguous": "Block the result if classification is unknown."
+    },
+    "core_payment": {
+      "path": ["broadcast_finalized_transaction", "reservation_rechecked"],
+      "proof": ["original_transaction", "inputs_checked", "active_chain", "conflicts_checked", "required_depth", "fee_and_change", "late_confirmation_after_uncertainty"],
+      "cases": {
+        "lost_reply": {"payment": "paid"},
+        "recovery_crash": {"payment": "paid"}
+      }
+    },
+    "dao_proposal": {
+      "path": ["prepare_change", "freshness_rechecked", "sign", "save_signed", "begin_broadcast", "transmit_collateral", "handle_result", "submit_proposal"],
+      "delivery": {
+        "Rejected": ["proved_before_send", "zero_transmissions", "zero_acceptances", "zero_effects"],
+        "MaybeSent": ["uncertain_delivery", "original_attempt_retained", "inputs_guarded", "no_new_signature", "no_second_payment"],
+        "Suppress": ["receiver_commit", "external_ack", "no_client_result_or_error", "forced_exit", "waited"]
+      },
+      "local_limit": "Injected tip, index or payment proof tests the downstream reaction only. Verification of injected facts and native transport remain outside this result.",
+      "network_limit": "Require native delivery and sync with the original network check. A regtest receipt alone cannot establish this path.",
+      "stores": ["wallet_store", "governance_store", "separate_receiver_journals"],
+      "proof": ["original_collateral", "fee_and_change", "real_selection_guard_checked", "status_and_expiry", "no_second_burn"],
+      "cases": {
+        "saved_signed": {"cut": "save_signed", "collateral": "signed_only", "proposal": "unsubmitted", "proof": ["saved_bytes_restored", "broadcast_not_started"]},
+        "broadcast_started": {"cut": "begin_broadcast", "collateral": "signed_only", "proposal": "unsubmitted", "proof": ["broadcast_intent_restored", "uncertainty_guarded"]},
+        "collateral_accepted": {"collateral": "paid", "proposal": "unsubmitted", "proof": ["late_collateral_confirmation", "paid_proposal_retained"]},
+        "collateral_confirmed": {"cut": "handle_result", "collateral": "paid", "proposal": "unsubmitted", "proof": ["active_chain", "same_paid_object_resumed", "proposal_accepted"]},
+        "proposal_accepted": {"collateral": "paid", "proposal": "published", "proof": ["active_chain", "same_paid_object", "publication_reconciled"]},
+        "recovery_crash": {"collateral": "paid", "proposal": "published", "proof": ["active_chain", "same_paid_object", "publication_reconciled"]}
+      }
+    }
+  },
+  "operations": {
+    "core_payment": {
+      "durable": ["intent", "reserved inputs", "signed transaction", "fee and change", "settlement"],
+      "oracle": ["receiver journal", "current Core chain and input spend proofs", "confirmed conflicts and depth"],
+      "barriers": ["after_reserve", "after_sign", "after_send", "after_accept", "before_local_save", "after_confirm", "during_recovery"],
+      "expected_counts": {"debits": 1, "new_signatures_while_unknown": 0},
+      "expect": "A lost reply or mempool miss keeps the original payment guarded. One debit at finality.",
+      "gap": "Kill after durable acceptance and recover twice against the original database."
+    },
+    "dao_proposal": {
+      "durable": ["fee journal", "reserved inputs and change", "signed burn", "paid proposal", "relay status and expiry"],
+      "oracle": ["Core collateral inclusion and depth", "independent governance acceptance and object fields", "receiver journal by object kind"],
+      "barriers": ["before_commit", "commit_reply_lost", "after_sign", "after_accept", "before_local_save", "during_recovery"],
+      "expected_counts": {"collateral_payments": 1, "extra_burns_on_relay": 0},
+      "expect": "An absent proposal cannot authorize a second burn. Only relay the same paid object if eligible.",
+      "gap": "Crash between collateral and relay and after acceptance. Verify fee, change, status and deadline."
+    },
+    "dao_vote": {
+      "durable": ["batch membership", "signed vote and time per node", "delivery journal"],
+      "oracle": ["Core governance votes by node, proposal, signal, value and timestamp for each item"],
+      "barriers": ["after_sign", "after_send", "before_local_save", "cancel_or_race"],
+      "expected_counts": {"duplicate_votes_per_item": 0, "unproved_items_settled": 0},
+      "expect": "A partial echo cannot settle the batch or re-sign unresolved votes.",
+      "gap": "Recover mixed delivery outcomes with independent per-voter counts."
+    },
+    "pro_reg_tx": {
+      "durable": ["registration bytes", "draft state", "collateral reservation", "submission state"],
+      "oracle": ["original Core transaction", "current deterministic masternode list", "collateral spends and competing use"],
+      "barriers": ["after_reserve", "after_send", "after_confirm"],
+      "expected_counts": {"competing_collateral_uses": 0, "new_signatures_on_resend": 0},
+      "expect": "A refused resend cannot discard the pending registration or free collateral.",
+      "gap": "Reopen during late inclusion and compare actual list entries before and after."
+    },
+    "pro_up": {
+      "durable": ["target node", "reviewed update bytes", "fee inputs", "ordered update history"],
+      "oracle": ["original Core transaction", "current target list entry and intervening updates"],
+      "barriers": ["after_sign", "after_send", "after_confirm", "cancel_or_race"],
+      "expected_counts": {"superseded_updates_replayed": 0, "unauthorized_signatures": 0},
+      "expect": "A superseding service, registrar or revocation change cannot prove the original failed.",
+      "gap": "Reconcile all update variants after a concurrent update or reorg."
+    },
+    "shared_masternodes": {
+      "durable": ["session revision", "contribution", "protected inputs", "refund and period"],
+      "oracle": ["peer session transcript", "Core registration and input spends", "verified refund eligibility and period"],
+      "barriers": ["after_reserve", "after_sign", "after_accept", "after_confirm"],
+      "expected_counts": {"duplicate_contributions": 0, "early_refunds": 0},
+      "expect": "Reject stale session history. No second contribution or early refund.",
+      "gap": "Live activation, partial contributions, late publication and refund boundaries."
+    },
+    "identity_asset_lock": {
+      "durable": ["Core lock and proof", "funding intent", "Platform consumption status"],
+      "oracle": ["Core lock proof", "Platform proof of consumption and identity funding"],
+      "barriers": ["after_confirm", "after_send", "before_local_save"],
+      "expected_counts": {"duplicate_locks": 0, "duplicate_consumptions": 0},
+      "expect": "Reuse a valid proof. A failed consumption query cannot authorize another lock.",
+      "gap": "Recover across the Core to Platform boundary and count both effects."
+    },
+    "dpns": {
+      "durable": ["contest", "voter", "signed choice", "result"],
+      "oracle": ["Platform proof for the exact contest, voter and vote", "current contest state and deadline"],
+      "barriers": ["after_sign", "after_send", "cancel_or_race"],
+      "expected_counts": {"other_votes_counted": 0, "duplicate_signatures": 0},
+      "expect": "Incomplete tallies or a different vote cannot settle the signed choice.",
+      "gap": "Restart at a contest boundary with conflicting or partial observations."
+    },
+    "tokens": {
+      "durable": ["transition bytes", "applicable nonce", "authority snapshot", "operation result"],
+      "oracle": ["confirmed Platform transition", "applicable nonce and rights", "proved resulting token state"],
+      "barriers": ["after_sign", "after_accept", "after_local_save"],
+      "expected_counts": {"unauthorized_transitions": 0, "duplicate_transfers": 0},
+      "expect": "Nonce movement alone cannot settle a transfer. Reject stale authority.",
+      "gap": "Independent transition vectors and recovery with a concurrent nonce change."
+    },
+    "shielded_pool": {
+      "durable": ["reserved notes", "spent nullifiers", "anchor", "sync cursor"],
+      "oracle": ["verified note and nullifier state", "current anchor and complete sync range"],
+      "barriers": ["after_reserve", "commit_error", "after_send", "after_confirm"],
+      "expected_counts": {"reused_notes": 0, "premature_releases": 0},
+      "expect": "A stale anchor or incomplete scan cannot release a note.",
+      "gap": "Reopen with a partial scan and a changed anchor before final settlement."
+    },
+    "coinjoin": {
+      "durable": ["session stage", "locked inputs", "signed transaction exposure"],
+      "oracle": ["coordinator transcript", "Core input spends", "protocol evidence excluding late publication"],
+      "barriers": ["after_sign", "after_send", "cancel_or_race"],
+      "expected_counts": {"unresolved_inputs_reused": 0, "duplicate_signatures": 0},
+      "expect": "A disconnected session cannot free inputs while signed publication remains possible.",
+      "gap": "Recover after signing and observe late coordinator publication."
+    }
+  }
+}
