@@ -2373,6 +2373,12 @@ mod tests {
             for mut history in [
                 vec![reg.clone(), first.clone(), second.clone()],
                 vec![reg.clone(), missing.clone(), second.clone(), first.clone()],
+                vec![record(&f.tx, 604, 2, Some(2)), record(&c, 604, 2, Some(3))],
+                vec![reg.clone(), record(&c, 604, 2, Some(0))],
+                vec![
+                    record_for(&f.tx, TransactionContext::Mempool),
+                    record(&c, 603, 1, None),
+                ],
             ] {
                 if reverse {
                     history.reverse();
@@ -2396,6 +2402,9 @@ mod tests {
                 );
             }
             for mut history in [
+                vec![reg.clone(), record(&b, 603, 1, Some(1))],
+                vec![record(&f.tx, 604, 2, Some(2)), record(&b, 604, 2, Some(2))],
+                vec![record(&f.tx, 604, 2, Some(2)), record(&b, 604, 2, Some(1))],
                 vec![reg.clone(), missing.clone(), second.clone()],
                 vec![reg.clone(), missing.clone(), record(&c, 610, 3, None)],
                 vec![reg.clone(), first.clone(), record(&c, 610, 3, Some(0))],
