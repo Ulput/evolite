@@ -344,7 +344,7 @@ fn platform_case(protocol: u32) -> io::Result<()> {
     let invalid = client.broadcast(3, version, &request).unwrap_err();
     assert_eq!(invalid.code(), Code::DataLoss);
     let db = Connection::open(temp.path()).map_err(io::Error::other)?;
-    let matching: u64 = db
+    let matching: i64 = db
         .query_row(
             "SELECT count(*) FROM events WHERE protocol = ?1 AND body = x'010701'",
             [protocol],
