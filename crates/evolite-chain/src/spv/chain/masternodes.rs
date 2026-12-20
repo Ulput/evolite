@@ -20,37 +20,45 @@ mod rewards;
 pub(super) use rewards::PayoutCache;
 pub use rewards::{RewardWithdrawalError, RewardWithdrawalOutcome};
 
-/// A provider transaction, keyed by txid: `(height, position in its block, transaction)`.
-type ProviderTxs = BTreeMap<dashcore::Txid, (u32, u32, Transaction)>;
+/// Preserve missing positions and conflicting block evidence until the consumer decides
+/// whether it has enough information to order updates.
+#[derive(Clone, Copy)]
+enum Location {
+    Pending,
+    Block(dashcore::BlockHash, Option<u32>),
+    Conflict,
+}
 
-/// The provider special transactions among `records` (both this run's and the store's), each
-/// once.
+type ProviderTxs = BTreeMap<dashcore::Txid, (u32, Location, Transaction)>;
+
 fn provider_txs<'a>(records: impl Iterator<Item = &'a TransactionRecord>) -> ProviderTxs {
     let mut txs = ProviderTxs::new();
     for r in records {
         if r.transaction.special_transaction_payload.is_none() {
             continue;
         }
-        let block = r.context.block_info();
-        if let Some((height, position, _)) = txs.get_mut(&r.txid) {
-            if *height == 0
-                && let Some(block) = block
-            {
-                *height = block.height();
-                // default-ok: a position the record does not carry is the first place in its block
-                *position = block.position().unwrap_or_default();
-            }
+        let (height, location, _) = txs
+            .entry(r.txid)
+            .or_insert_with(|| (0, Location::Pending, r.transaction.clone()));
+        let Some(block) = r.context.block_info() else {
             continue;
-        }
-        txs.insert(
-            r.txid,
-            (
-                block.map_or(0, |b| b.height()),
-                // default-ok: a position the record does not carry is the first place in its block
-                block.and_then(|b| b.position()).unwrap_or_default(),
-                r.transaction.clone(),
-            ),
-        );
+        };
+        let hash = block.block_hash();
+        let pos = block.position();
+        *location = match *location {
+            Location::Pending => {
+                *height = block.height();
+                Location::Block(hash, pos)
+            }
+            Location::Block(old_hash, old_pos)
+                if *height == block.height()
+                    && old_hash == hash
+                    && !(old_pos.is_some() && pos.is_some() && old_pos != pos) =>
+            {
+                Location::Block(hash, old_pos.or(pos))
+            }
+            _ => Location::Conflict,
+        };
     }
     txs
 }
@@ -228,7 +236,7 @@ fn last_reward<'a>(
 /// `None` before it is loaded: every status «Unknown») and its voting keys (`voting`, hash160):
 /// a node in the list voted for by one of them, with no registration of ours, is shown as
 /// «voting only». `history`: for each node's last reward.
-pub fn masternodes_of(
+fn masternodes_of(
     txs: &ProviderTxs,
     list: Option<&[MasternodeListSummary]>,
     list_height: Option<u32>,
@@ -239,9 +247,18 @@ pub fn masternodes_of(
     let voting = mine.voting;
     let valid: Option<HashMap<[u8; 32], bool>> =
         list.map(|l| l.iter().map(|s| (s.pro_tx_hash, s.is_valid)).collect());
-    let records = aggregate_masternodes(txs.values().map(|(h, p, tx)| (*h, *p, tx)), |pro_tx| {
-        membership(valid.as_ref(), pro_tx)
-    });
+    let records = aggregate_masternodes(
+        txs.values().map(|(h, location, tx)| {
+            // The SDK's list projection takes a numeric position. Never reuse that
+            // fallback to decide the reward address or authorize a share update.
+            let position = match location {
+                Location::Block(_, Some(p)) => *p,
+                _ => 0,
+            };
+            (*h, position, tx)
+        }),
+        |pro_tx| membership(valid.as_ref(), pro_tx),
+    );
     // A payout address two of the wallet's nodes share: a reward to it is not known to be this
     // node's, so none is shown for either.
     let shared_payout = |script: &[u8]| {
@@ -287,7 +304,7 @@ pub fn masternodes_of(
                     .and_then(|rows| rows.iter().find(|row| row.pro_tx_hash == r.pro_tx_hash))
                     .map(|row| row.voting_key_id),
                 can_vote: evolite_api::VotingKeySource::No,
-                share: share_of(txs, &r.pro_tx_hash, mine.scripts, network),
+                share: share_of(txs, &r.pro_tx_hash, mine.scripts, network, list_height),
             }
         })
         .map(|mut m| {
@@ -488,6 +505,103 @@ fn reward_or_refund(
     }
 }
 
+fn latest_reward(
+    txs: &ProviderTxs,
+    pro_tx: &[u8; 32],
+    index: usize,
+    tip: Option<u32>,
+) -> Result<Option<dashcore::ScriptBuf>, evolite_api::SharedError> {
+    use dashcore::transaction::TransactionPayload;
+    use evolite_api::SharedError::RegistrationConflicting;
+    let mut blocks = BTreeMap::new();
+    let mut positions: BTreeMap<u32, BTreeSet<Option<u32>>> = BTreeMap::new();
+    let mut registration = None;
+    let mut latest = None;
+    for (height, location, tx) in txs.values() {
+        let update = match &tx.special_transaction_payload {
+            Some(TransactionPayload::ProviderUpdateSharePayloadType(u))
+                if AsRef::<[u8]>::as_ref(&u.pro_tx_hash) == pro_tx.as_slice()
+                    && usize::from(u.share_index) == index =>
+            {
+                Some(u)
+            }
+            Some(TransactionPayload::ProviderRegistrationPayloadType(_))
+                if tx.txid().to_byte_array() == *pro_tx =>
+            {
+                None
+            }
+            _ => continue,
+        };
+        let (hash, pos) = match *location {
+            Location::Pending => continue,
+            Location::Conflict => return Err(RegistrationConflicting),
+            Location::Block(hash, pos) => (hash, pos),
+        };
+        if tip.is_some_and(|tip| *height > tip)
+            || blocks.insert(*height, hash).is_some_and(|old| old != hash)
+        {
+            return Err(RegistrationConflicting);
+        }
+        let Some(update) = update else {
+            registration = Some((*height, pos));
+            continue;
+        };
+        // One distinct update can stand alone without a position. A second one at
+        // that height needs two different known positions in the same block.
+        let seen = positions.entry(*height).or_default();
+        if (!seen.is_empty() && (pos.is_none() || seen.contains(&None))) || !seen.insert(pos) {
+            return Err(RegistrationConflicting);
+        }
+        let at = (*height, pos);
+        if latest.as_ref().is_none_or(|(best, _)| at > *best) {
+            latest = Some((at, &update.script_reward));
+        }
+    }
+    // The map is keyed by txid. Even a superseded update must follow registration.
+    if let (Some((registered, reg_pos)), Some((&first, seen))) =
+        (registration, positions.first_key_value())
+    {
+        let first_pos = seen.first().copied().flatten();
+        if first < registered
+            || (first == registered && first_pos.zip(reg_pos).is_some_and(|(u, r)| u <= r))
+        {
+            return Err(RegistrationConflicting);
+        }
+    }
+    Ok(latest.map(|(_, script)| script.clone()))
+}
+
+pub(super) fn confirmed_share_reward<'a>(
+    records: impl Iterator<Item = &'a TransactionRecord>,
+    hash: dashcore::Txid,
+    index: u16,
+    tip: u32,
+) -> Result<Option<dashcore::ScriptBuf>, evolite_api::SharedError> {
+    use dashcore::transaction::TransactionPayload;
+    let mut relevant = Vec::new();
+    for record in records {
+        if record.txid != hash
+            && !matches!(
+                &record.transaction.special_transaction_payload,
+                Some(TransactionPayload::ProviderUpdateSharePayloadType(update))
+                    if update.pro_tx_hash == hash && update.share_index == index
+            )
+        {
+            continue;
+        }
+        if record.transaction.txid() != record.txid {
+            return Err(evolite_api::SharedError::RegistrationConflicting);
+        }
+        relevant.push(record);
+    }
+    latest_reward(
+        &provider_txs(relevant.into_iter()),
+        &hash.to_byte_array(),
+        usize::from(index),
+        Some(tip),
+    )
+}
+
 /// Stage S: our share of the shared node `pro_tx`: the first share whose refund or
 /// reward script is one of the wallet's (`scripts`). Its reward address is the latest
 /// ProUpShareTx's of it (by height, then place in the block), else the registration's.
@@ -496,8 +610,8 @@ fn share_of(
     pro_tx: &[u8; 32],
     scripts: &HashSet<Vec<u8>>,
     network: dashcore::Network,
+    tip: Option<u32>,
 ) -> Option<evolite_api::MasternodeShare> {
-    use dashcore::transaction::TransactionPayload;
     let (height, terms) = shared_terms(txs, pro_tx)?;
     let ours = |s: &dashcore::ScriptBuf| scripts.contains(s.as_bytes());
     let index = terms
@@ -510,21 +624,14 @@ fn share_of(
             .ok()
             .map(|a| a.to_string())
     };
-    let updated = txs
-        .values()
-        .filter_map(|(h, pos, tx)| match &tx.special_transaction_payload {
-            Some(TransactionPayload::ProviderUpdateSharePayloadType(u))
-                if AsRef::<[u8]>::as_ref(&u.pro_tx_hash) == pro_tx.as_slice()
-                    && usize::from(u.share_index) == index =>
-            {
-                Some(((*h, *pos), u.script_reward.clone()))
-            }
-            _ => None,
-        })
-        .max_by_key(|(at, _)| *at)
-        .map(|(_, script)| reward_or_refund(&script, &share.script_refund));
-    let reward =
-        updated.unwrap_or_else(|| reward_or_refund(&share.script_reward, &share.script_refund));
+    let reward_address = latest_reward(txs, pro_tx, index, tip)
+        .ok()
+        .and_then(|updated| {
+            address(&reward_or_refund(
+                updated.as_ref().unwrap_or(&share.script_reward),
+                &share.script_refund,
+            ))
+        });
     Some(evolite_api::MasternodeShare {
         mine: share.amount,
         total: terms.shares.iter().map(|s| s.amount).sum(),
@@ -533,7 +640,7 @@ fn share_of(
         early_until: (terms.early_period_blocks > 0)
             .then(|| height.saturating_add(terms.early_period_blocks)),
         penalty: terms.early_penalty,
-        reward_address: address(&reward),
+        reward_address,
         refund_address: address(&share.script_refund),
         others: terms
             .shares
@@ -821,9 +928,16 @@ mod tests {
         chain.stop().await;
     }
 
+    fn placed(position: u32) -> Location {
+        Location::Block(
+            dashcore::BlockHash::from_byte_array([2; 32]),
+            Some(position),
+        )
+    }
+
     fn txs_of(tx: &Transaction) -> ProviderTxs {
         let mut txs = ProviderTxs::new();
-        txs.insert(tx.txid(), (100, 1, tx.clone()));
+        txs.insert(tx.txid(), (100, placed(1), tx.clone()));
         txs
     }
 
@@ -1035,7 +1149,7 @@ mod tests {
     fn an_unconfirmed_registration_is_pending() {
         let tx = pro_reg_tx();
         let mut txs = ProviderTxs::new();
-        txs.insert(tx.txid(), (0, 0, tx.clone()));
+        txs.insert(tx.txid(), (0, Location::Pending, tx.clone()));
         let found = masternodes_of(
             &txs,
             Some(&[]),
@@ -1113,7 +1227,7 @@ mod tests {
         // Another node of ours with the same payout address.
         let other = registration(|p| p.collateral_outpoint.vout += 1);
         let mut both = txs_of(&one);
-        both.insert(other.txid(), (101, 1, other.clone()));
+        both.insert(other.txid(), (101, placed(1), other.clone()));
         let shared = masternodes_of(
             &both,
             None,
@@ -1326,7 +1440,7 @@ mod tests {
     fn a_share_is_ours_by_its_reward_address_too() {
         let tx = shared(p2pkh(42), p2pkh(43));
         let mut txs = ProviderTxs::new();
-        txs.insert(tx.txid(), (100, 1, tx));
+        txs.insert(tx.txid(), (100, placed(1), tx));
         let scripts = ours(&[p2pkh(42)]);
         let mine = Mine {
             voting: &HashSet::new(),
@@ -1366,14 +1480,14 @@ mod tests {
             ))
         };
         let mut txs = ProviderTxs::new();
-        txs.insert(reg.txid(), (100, 1, reg));
+        txs.insert(reg.txid(), (100, placed(1), reg));
         for (at, tx) in [
             ((200, 5), update(1, p2pkh(60))),
             ((200, 2), update(1, p2pkh(61))),
             ((150, 9), update(1, p2pkh(62))),
             ((300, 0), update(0, p2pkh(63))),
         ] {
-            txs.insert(tx.txid(), (at.0, at.1, tx));
+            txs.insert(tx.txid(), (at.0, placed(at.1), tx));
         }
         let scripts = ours(&[p2pkh(42)]);
         let mine = Mine {
@@ -1385,6 +1499,33 @@ mod tests {
             .unwrap()
             .to_string();
         assert_eq!(found[0].share.as_ref().unwrap().reward_address, Some(want));
+        // A later valid update cannot make an impossible earlier update trustworthy.
+        for (height, pos) in [(99, 2), (100, 0), (100, 1)] {
+            let invalid = update(1, p2pkh(65));
+            let id = invalid.txid();
+            txs.insert(id, (height, placed(pos), invalid));
+            let nodes = masternodes_of(&txs, None, None, &mine, &[], dashcore::Network::Testnet);
+            assert!(nodes[0].share.as_ref().unwrap().reward_address.is_none());
+            txs.remove(&id);
+        }
+        let unknown = update(1, p2pkh(64));
+        txs.insert(
+            unknown.txid(),
+            (
+                200,
+                Location::Block(dashcore::BlockHash::from_byte_array([2; 32]), None),
+                unknown,
+            ),
+        );
+        let ambiguous = masternodes_of(&txs, None, None, &mine, &[], dashcore::Network::Testnet);
+        assert!(
+            ambiguous[0]
+                .share
+                .as_ref()
+                .unwrap()
+                .reward_address
+                .is_none()
+        );
     }
 
     /// AC-T3: a ProDisTx of the node: «Dissolved». Mutant: the ProDisTx ignored → red.
@@ -1402,8 +1543,8 @@ mod tests {
             },
         ));
         let mut txs = ProviderTxs::new();
-        txs.insert(reg.txid(), (100, 1, reg));
-        txs.insert(gone.txid(), (500, 1, gone));
+        txs.insert(reg.txid(), (100, placed(1), reg));
+        txs.insert(gone.txid(), (500, placed(1), gone));
         let found = masternodes_of(
             &txs,
             Some(&[]),

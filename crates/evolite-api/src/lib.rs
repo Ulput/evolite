@@ -2445,6 +2445,9 @@ pub struct Wallet {
     /// Registrations signed by this wallet and not confirmed or rejected yet. Kept across
     /// restarts; they are not part of [`Self::masternodes`] until the network confirms them.
     pub pending_registrations: Vec<registration::PendingRegistration>,
+    /// The local registration journal could not be read or saved. Pending rows may be
+    /// incomplete and registration writes stay disabled until a successful reopen.
+    pub registration_storage_unavailable: bool,
     pub voting_keys: Vec<VotingKeyRow>,
     pub balances: Balances,
     /// Newest first.

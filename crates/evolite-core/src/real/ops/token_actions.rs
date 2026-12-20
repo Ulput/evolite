@@ -9,6 +9,19 @@ use super::identity::own_line;
 use super::tokens::{make_due, token_label};
 use crate::real::*;
 
+fn balance_after_increase(
+    held: Option<u64>,
+    increase: u64,
+) -> Result<Option<sent::TokenShows>, CoreError> {
+    held.map(|balance| {
+        balance
+            .checked_add(increase)
+            .map(sent::TokenShows::BalanceAtLeast)
+            .ok_or(CoreError::BadAmount)
+    })
+    .transpose()
+}
+
 impl Real {
     /// The followed token, its kept contract read, and the open keys; or why not.
     fn token_to_act(
@@ -91,7 +104,7 @@ impl Real {
                     .map_err(read_failure)?;
                 let contract_id = target.contract_id().to_string(Encoding::Base58);
                 let n0 = chain.contract_nonce(&me_id, &contract_id).await.ok();
-                let shows = held.map(|b| sent::TokenShows::BalanceAtLeast(b + 1));
+                let shows = balance_after_increase(held, 1)?;
                 let before = chain.identity_credits(&wallet, &me_id, false).await;
                 // Never cut; without its answer, not known.
                 let claim = {
@@ -240,7 +253,7 @@ impl Real {
                 super::tokens::same_decimals(target.decimals(), info.decimals)?;
                 let contract_id = target.contract_id().to_string(Encoding::Base58);
                 let n0 = chain.contract_nonce(&me_id, &contract_id).await.ok();
-                let shows = held.map(|b| sent::TokenShows::BalanceAtLeast(b + count));
+                let shows = balance_after_increase(held, count)?;
                 let before = chain.identity_credits(&wallet, &me_id, false).await;
                 // Never cut; without its answer, not known.
                 let buy = {
@@ -370,4 +383,21 @@ fn bought_line(
         units,
     };
     (key, kind)
+}
+
+#[test]
+fn token_reconciliation_never_wraps_a_balance_increase() {
+    assert!(matches!(
+        balance_after_increase(Some(u64::MAX), 1),
+        Err(CoreError::BadAmount)
+    ));
+    assert!(matches!(
+        balance_after_increase(Some(2), u64::MAX),
+        Err(CoreError::BadAmount)
+    ));
+    assert!(matches!(
+        balance_after_increase(Some(1), u64::MAX - 1),
+        Ok(Some(sent::TokenShows::BalanceAtLeast(u64::MAX)))
+    ));
+    assert!(matches!(balance_after_increase(None, 1), Ok(None)));
 }

@@ -110,17 +110,12 @@ impl Chain {
         {
             return Err(NotSynced);
         }
-        let list = self
-            .manager()
-            .await
-            .map_err(|_| NotSynced)?
-            .spv()
-            .masternode_list_summaries()
-            .await
-            .ok_or(NotSynced)?;
+        let list = self.masternode_list_summaries().await.ok_or(NotSynced)?;
         let sml: BTreeSet<_> = list.iter().map(|node| node.pro_tx_hash).collect();
         self.registration_claims.retain(&sml);
-        self.start_registration_claims().await;
+        if !sml.is_empty() {
+            self.start_registration_claims().await;
+        }
         let mut missing = sml;
         let stored = self.stored_history();
         let manager = wallet.wallet_manager().read().await;
@@ -143,6 +138,10 @@ impl Chain {
             nodes: list.into_iter().map(Into::into).collect(),
             owners: BTreeSet::new(),
         };
+        let guards = self.collateral();
+        candidates
+            .outputs
+            .retain(|point, _| !guards.reserved(point));
         if candidates.outputs.is_empty() {
             return Ok(candidates);
         }

@@ -47,7 +47,17 @@ fn testnet() -> Result<(), SharedError> {
 }
 
 fn read_session(path: &str) -> Result<ReceivedSession, SharedError> {
-    let bytes = std::fs::read(path).map_err(|_| SharedError::FileUnreadable)?;
+    let file = std::fs::File::open(path).map_err(|_| SharedError::FileUnreadable)?;
+    read_envelope(file)
+}
+
+fn read_envelope(reader: impl std::io::Read) -> Result<ReceivedSession, SharedError> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    reader
+        .take(crate::shared_session::MAX_ENVELOPE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| SharedError::FileUnreadable)?;
     if bytes.len() > crate::shared_session::MAX_ENVELOPE_BYTES {
         return Err(SharedError::FileTooLarge);
     }
@@ -321,6 +331,7 @@ struct RewardPlanBase {
     shares: Vec<CollateralShare>,
     share_index: u16,
     share: CollateralShare,
+    confirmed_reward: Option<ScriptBuf>,
     old_reward_address: String,
     reward_address: String,
     reward_script: ScriptBuf,
@@ -519,6 +530,28 @@ impl Chain {
         summarize(&received, own, totals)
     }
 
+    fn check_contribution_coins(
+        &self,
+        info: &ManagedWalletInfo,
+        session: &str,
+        coins: &BTreeSet<OutPoint>,
+    ) -> Result<(), SharedError> {
+        self.check_shared_owner(session, coins)?;
+        let collateral = self.collateral().for_shared_signing(coins);
+        let spent = info.observed_spent_outpoints();
+        let eligible =
+            crate::convert::payable_coins(info, |id| self.instant_lock_verified(id), &collateral);
+        let allowed: BTreeSet<_> = eligible
+            .iter()
+            .filter(|coin| !coin.is_locked && !spent.contains_key(&coin.outpoint))
+            .map(|coin| coin.outpoint)
+            .collect();
+        if !coins.is_subset(&allowed) {
+            return Err(SharedError::CoinUnavailable);
+        }
+        Ok(())
+    }
+
     /// Sign the consent hash of the frozen session with this wallet's share owner key, reserve
     /// this wallet's contribution coins and return the updated envelope text.
     pub async fn sign_shared_consent(
@@ -537,6 +570,7 @@ impl Chain {
         let (tx, payload) = received.session.frozen()?;
         crate::shared_terms::check_shared_registration(&payload)?;
         received.session.verify_signatures()?;
+        let _spending = self.proposal_spend.read().await;
         let manager = wallet.wallet_manager().read().await;
         let (held, info) = manager
             .get_wallet_and_info(&wallet.wallet_id())
@@ -619,8 +653,8 @@ impl Chain {
         let owner_path =
             owner_path(held, &info.core_wallet, owner).ok_or(SharedError::NotShareOwner)?;
         let reservation = session_owner(&received.session);
+        self.check_contribution_coins(&info.core_wallet, &reservation, &coins)?;
         drop(manager);
-        self.check_shared_owner(&reservation, &coins)?;
         let sig =
             crate::shared_consent::sign_consent(keys, &owner_path, &tx, &payload, share_index)?;
         let sig_b64 = key_wallet::dashcore::sign_message::to_base64(sig);
@@ -659,6 +693,7 @@ impl Chain {
             .filter(|headers| headers.done)
             .map(|headers| headers.height)
             .ok_or(SharedError::HeadersNotSynced)?;
+        let _spending = self.proposal_spend.read().await;
         let manager = wallet.wallet_manager().read().await;
         let (held, info) = manager
             .get_wallet_and_info(&wallet.wallet_id())
@@ -758,8 +793,8 @@ impl Chain {
         let checked = crate::shared_inputs::check_offer(&tx, &info.core_wallet, &agreed)?;
         let coins: BTreeSet<OutPoint> = agreed.coins.iter().copied().collect();
         let reservation = session_owner(&received.session);
+        self.check_contribution_coins(&info.core_wallet, &reservation, &coins)?;
         drop(manager);
-        self.check_shared_owner(&reservation, &coins)?;
         let signed = crate::shared_inputs::sign_own_inputs(checked, keys).await?;
         let hex = evolite_common::hex(&serialize(&signed));
         let mut session = received.session;
@@ -830,22 +865,33 @@ impl Chain {
         &self,
         wallet: &PlatformWallet,
         pro_tx: &str,
-    ) -> Result<Transaction, SharedError> {
-        let (hash, _next_height) = self.check_shared_node_list(pro_tx).await?;
+        share_index: u16,
+    ) -> Result<(Transaction, Option<ScriptBuf>), SharedError> {
+        let (hash, next_height) = self.check_shared_node_list(pro_tx).await?;
         let manager = wallet.wallet_manager().read().await;
         let (_held, info) = manager
             .get_wallet_and_info(&wallet.wallet_id())
             .ok_or(SharedError::WalletNotReady)?;
         let stored = self.stored_history();
         let accounts = info.core_wallet.accounts.all_accounts();
-        let registration = super::masternodes::registration_transaction(
+        let records = || {
             accounts
                 .iter()
                 .flat_map(|account| account.transactions().values())
-                .chain(stored.iter()),
-            hash,
-        )?;
-        Ok(registration.clone())
+                .chain(stored.iter())
+        };
+        let registration = super::masternodes::registration_transaction(records(), hash)?;
+        let tip = next_height - 1;
+        let sync = self.status();
+        if sync.phase != crate::spv::sync::Phase::Synced
+            || !sync.headers.is_some_and(|s| s.done && s.height == tip)
+            || !sync.masternodes.is_some_and(|s| s.done && s.height == tip)
+        {
+            return Err(SharedError::MasternodeListNotSynced);
+        }
+        let updated =
+            super::masternodes::confirmed_share_reward(records(), hash, share_index, tip)?;
+        Ok((registration.clone(), updated))
     }
 
     async fn owner_path_for_node(
@@ -932,8 +978,8 @@ impl Chain {
         share_index: u16,
         reward_address: &str,
     ) -> Result<RewardPlanBase, SharedError> {
-        let registration = self
-            .load_shared_registration_for_update(wallet, pro_tx)
+        let (registration, updated) = self
+            .load_shared_registration_for_update(wallet, pro_tx, share_index)
             .await?;
         let owner_path = self
             .owner_path_for_node(wallet, &registration, share_index)
@@ -968,10 +1014,11 @@ impl Chain {
             .get(usize::from(share_index))
             .ok_or(SharedError::UnknownShare)?
             .clone();
-        let old_script = if share.script_reward.is_empty() {
+        let effective = updated.as_ref().unwrap_or(&share.script_reward);
+        let old_script = if effective.is_empty() {
             share.script_refund.clone()
         } else {
-            share.script_reward.clone()
+            effective.clone()
         };
         if reward_script == old_script {
             return Err(SharedError::RewardAddressUnchanged);
@@ -1007,6 +1054,7 @@ impl Chain {
             shares: terms.shares.clone(),
             share_index,
             share,
+            confirmed_reward: updated,
             old_reward_address,
             reward_address,
             reward_script,
@@ -1045,6 +1093,26 @@ impl Chain {
         keys: &key_wallet::Wallet,
         approved: &SharedRewardReview,
     ) -> Result<SharedRewardUpdateFile, SharedError> {
+        self.prepare_shared_reward_with(wallet, keys, approved, |path| {
+            keys.derive_private_key(path)
+                .map_err(|_| SharedError::OwnerKeyUnavailable)
+        })
+        .await
+    }
+
+    async fn prepare_shared_reward_with(
+        &self,
+        wallet: &PlatformWallet,
+        keys: &key_wallet::Wallet,
+        approved: &SharedRewardReview,
+        owner_key: impl FnOnce(
+            &DerivationPath,
+        ) -> Result<
+            key_wallet::dashcore::crypto::ecdsa::EcdsaSecretKey,
+            SharedError,
+        >,
+    ) -> Result<SharedRewardUpdateFile, SharedError> {
+        let _spending = self.proposal_spend.read().await;
         let base = self
             .reward_plan_base(
                 wallet,
@@ -1053,9 +1121,23 @@ impl Chain {
                 &approved.reward_address,
             )
             .await?;
-        let owner_key = keys
-            .derive_private_key(&base.owner_path)
-            .map_err(|_| SharedError::OwnerKeyUnavailable)?;
+        {
+            let (unsigned, _, _reservation) = base
+                .builder(None)
+                .build_unsigned_reserved()
+                .map_err(builder_error)?;
+            if derive_reward_review(&base, &unsigned)? != *approved {
+                return Err(SharedError::RewardReviewStale);
+            }
+        }
+        // The wallet reads used to build the plan can yield to a history refresh.
+        let (_, current) = self
+            .load_shared_registration_for_update(wallet, &approved.pro_tx, approved.share_index)
+            .await?;
+        if current != base.confirmed_reward {
+            return Err(SharedError::RewardReviewStale);
+        }
+        let owner_key = owner_key(&base.owner_path)?;
         let paths = base.paths.clone();
         let (signed, _fee) = base
             .builder(Some(owner_key))
@@ -1121,6 +1203,7 @@ mod tests {
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Case {
         Base,
+        CollateralAmount,
         HighFee,
         StrangerRefund,
         StrangerReward,
@@ -1259,6 +1342,11 @@ mod tests {
         };
         let own_reward = (case == Case::StrangerReward).then(|| p2pkh_address([0x78; 20]));
 
+        let extra = if case == Case::CollateralAmount {
+            800 * COIN
+        } else {
+            0
+        };
         let coins = vec![
             OutPoint::new(Txid::from_byte_array([0x11; 32]), 0),
             OutPoint::new(Txid::from_byte_array([0x22; 32]), 1),
@@ -1282,7 +1370,7 @@ mod tests {
                 let mut utxo = key_wallet::Utxo::new(
                     *outpoint,
                     TxOut {
-                        value: 200 * COIN as u64,
+                        value: (200 * COIN + if index == 0 { extra } else { 0 }) as u64,
                         script_pubkey: address.script_pubkey(),
                     },
                     address.clone(),
@@ -1385,7 +1473,7 @@ mod tests {
                     .collect(),
                 change: Some(Change {
                     address: own_change_address,
-                    amount: CHANGE - fee as i64,
+                    amount: CHANGE + extra - fee as i64,
                 }),
                 change_index: 1,
             },
@@ -1451,7 +1539,7 @@ mod tests {
                     script_pubkey: other_change.script_pubkey(),
                 },
                 TxOut {
-                    value: (CHANGE - fee as i64) as u64,
+                    value: (CHANGE + extra - fee as i64) as u64,
                     script_pubkey: own_change.script_pubkey(),
                 },
                 TxOut {
@@ -1545,6 +1633,38 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn oversized_session_stops_reading_at_the_first_excess_byte() {
+        let limit = crate::shared_session::MAX_ENVELOPE_BYTES;
+        let data = vec![0u8; limit + 32];
+        let mut input = data.as_slice();
+        assert!(matches!(
+            read_envelope(&mut input),
+            Err(SharedError::FileTooLarge)
+        ));
+        assert_eq!(input.len(), 31);
+        let exact = vec![0xff; limit];
+        assert!(matches!(
+            read_envelope(exact.as_slice()),
+            Err(SharedError::NotUtf8)
+        ));
+        struct FailedRead;
+        impl std::io::Read for FailedRead {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("interrupted session file"))
+            }
+        }
+        let interrupted = std::io::Read::chain(&data[..32], FailedRead);
+        assert!(matches!(
+            read_envelope(interrupted),
+            Err(SharedError::FileUnreadable)
+        ));
+        assert!(matches!(
+            read_envelope(&[0xff][..]),
+            Err(SharedError::NotUtf8)
+        ));
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn proposal_opens_with_own_values_and_consent_signs_and_reserves() {
         let fixture = build_fixture("flow-consent", Case::Base).await;
@@ -1576,6 +1696,191 @@ mod tests {
             fixture.chain.shared_reserved(),
             Some(fixture.coins.iter().copied().collect())
         );
+        fixture.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn explicit_collateral_amount_with_change_keeps_known_and_proposal_guards() {
+        let f = build_fixture("flow-amount", Case::CollateralAmount).await;
+        let point = f.coins[0];
+        let path = f.session_path(&f.frozen);
+        let review = f
+            .chain
+            .open_shared_proposal(&f.wallet, &path)
+            .await
+            .unwrap();
+        assert_eq!(review.own_inputs_value, Some(1_200 * COIN));
+        assert_eq!(review.own_fee, Some(1_000));
+        f.chain.collateral_outpoints.write().unwrap().insert(point);
+        assert_eq!(
+            f.chain
+                .sign_shared_consent(&f.wallet, &f.keys, &path, &review)
+                .await
+                .unwrap_err(),
+            SharedError::CoinUnavailable
+        );
+        f.chain.collateral_outpoints.write().unwrap().remove(&point);
+        f.chain
+            .sign_shared_consent(&f.wallet, &f.keys, &path, &review)
+            .await
+            .unwrap();
+        let path = f.session_path(&f.combined);
+        let review = f
+            .chain
+            .open_shared_proposal(&f.wallet, &path)
+            .await
+            .unwrap();
+        for held in [Some([point].into_iter().collect()), None] {
+            f.chain.set_proposal_reserve(held);
+            assert_eq!(
+                f.chain
+                    .sign_shared_funding(&f.wallet, &f.keys, &path, &review)
+                    .await
+                    .unwrap_err(),
+                SharedError::CoinUnavailable
+            );
+        }
+        f.chain.set_proposal_reserve(Some(Default::default()));
+        f.chain
+            .sign_shared_funding(&f.wallet, &f.keys, &path, &review)
+            .await
+            .unwrap();
+        f.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn registration_prepared_collateral_excludes_reserved_inputs() {
+        use crate::registration::CollateralLookupError;
+        use evolite_api::MasternodeKind;
+        let f = build_fixture("registration-reserves", Case::CollateralAmount).await;
+        let point = f.coins[0];
+        let kind = MasternodeKind::Regular;
+        // Only the list is synthetic. Read the actual confirmed wallet UTXO and run
+        // the production candidate and claim filters on both selection paths.
+        f.chain.set_test_masternode_list(vec![]);
+        f.chain.set_stored_history(Arc::new(vec![]));
+        f.chain.set_status(|s| {
+            s.wallet_synced = Some(700);
+            s.wallet_at_tip = Some(700);
+        });
+        let lookup = || {
+            f.chain
+                .registration_prepared_collateral(&f.wallet, kind, point)
+        };
+        let prepared = lookup().await.unwrap();
+        assert_eq!(prepared.outpoint(), point);
+        assert_eq!(
+            f.chain
+                .registration_outpoints(&f.wallet, kind)
+                .await
+                .unwrap(),
+            vec![point.to_string()]
+        );
+        for held in [Some([point].into_iter().collect()), None] {
+            f.chain.set_proposal_reserve(held);
+            assert!(
+                f.chain
+                    .registration_outpoints(&f.wallet, kind)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+            assert_eq!(
+                lookup().await,
+                Err(CollateralLookupError::IncompleteHistory)
+            );
+        }
+        f.chain.set_proposal_reserve(Some(Default::default()));
+        assert_eq!(lookup().await, Ok(prepared));
+        let path = f.session_path(&f.frozen);
+        let review = f
+            .chain
+            .open_shared_proposal(&f.wallet, &path)
+            .await
+            .unwrap();
+        f.chain
+            .sign_shared_consent(&f.wallet, &f.keys, &path, &review)
+            .await
+            .unwrap();
+        assert_eq!(
+            lookup().await,
+            Err(CollateralLookupError::IncompleteHistory)
+        );
+        assert!(
+            f.chain
+                .registration_outpoints(&f.wallet, kind)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        f.chain.set_status(|s| s.wallet_synced = Some(699));
+        assert_eq!(lookup().await, Err(CollateralLookupError::NotSynced));
+        f.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn stale_contributions_cannot_sign_after_lock_or_loss_of_finality() {
+        let f = build_fixture("stale-input", Case::Base).await;
+        let path = f.session_path(&f.frozen);
+        let review = f
+            .chain
+            .open_shared_proposal(&f.wallet, &path)
+            .await
+            .unwrap();
+        for locked in [true, false] {
+            {
+                let mut state = f.wallet.state_mut().await;
+                let account = state
+                    .core_wallet
+                    .accounts
+                    .funds_account_mut(&AccountType::Standard {
+                        index: 0,
+                        standard_account_type: StandardAccountType::BIP44Account,
+                    })
+                    .unwrap();
+                let coin = account.utxos.get_mut(&f.coins[0]).unwrap();
+                coin.is_locked = locked;
+                coin.is_confirmed = locked;
+            }
+            assert_eq!(
+                f.chain
+                    .sign_shared_consent(&f.wallet, &f.keys, &path, &review)
+                    .await
+                    .unwrap_err(),
+                SharedError::CoinUnavailable
+            );
+            assert_eq!(f.chain.shared_reserved(), Some(BTreeSet::new()));
+        }
+        f.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn proposal_reserves_block_both_shared_signatures() {
+        let fixture = build_fixture("flow-dao-reserve", Case::Base).await;
+        for held in [Some([fixture.coins[0]].into_iter().collect()), None] {
+            fixture.chain.set_proposal_reserve(held);
+            for session in [&fixture.frozen, &fixture.combined] {
+                let path = fixture.session_path(session);
+                let review = fixture
+                    .chain
+                    .open_shared_proposal(&fixture.wallet, &path)
+                    .await
+                    .unwrap();
+                let result = if review.stage == SharedProposalStage::Frozen {
+                    fixture
+                        .chain
+                        .sign_shared_consent(&fixture.wallet, &fixture.keys, &path, &review)
+                        .await
+                } else {
+                    fixture
+                        .chain
+                        .sign_shared_funding(&fixture.wallet, &fixture.keys, &path, &review)
+                        .await
+                };
+                assert_eq!(result.unwrap_err(), SharedError::CoinUnavailable);
+                assert_eq!(fixture.chain.shared_reserved(), Some(BTreeSet::new()));
+            }
+        }
         fixture.finish().await;
     }
 
@@ -2026,6 +2331,130 @@ mod tests {
         reason = "one reward test keeps the plan, stale refusal and invalid-address rules together"
     )]
     #[tokio::test(flavor = "multi_thread")]
+    async fn share_reward_requires_ordered_history_before_owner_key_access() {
+        let f = build_fixture("reward-history", Case::Base).await;
+        let hash = f.tx.txid();
+        let pro_tx = hash.to_string();
+        let target = p2pkh_address([0x88; 20]).to_string();
+        let approved = f
+            .chain
+            .review_shared_reward(&f.wallet, &pro_tx, 1, &target)
+            .await
+            .unwrap();
+        let update = |byte: u8| {
+            let mut tx = f.tx.clone();
+            tx.special_transaction_payload =
+                Some(TransactionPayload::ProviderUpdateSharePayloadType(
+                    reward_placeholder(hash, 1, p2pkh_address([byte; 20]).script_pubkey()),
+                ));
+            tx
+        };
+        let b = update(0x81);
+        let c = update(0x82);
+        let record = |tx: &Transaction, height: u32, block: u8, pos: Option<u32>| {
+            let mut info = BlockInfo::new(
+                height,
+                BlockHash::from_byte_array([block; 32]),
+                1_700_000_000,
+            );
+            if let Some(position) = pos {
+                info = info.with_position(position);
+            }
+            record_for(tx, TransactionContext::InBlock(info))
+        };
+        let reg = record(&f.tx, 604, 2, None);
+        let first = record(&b, 610, 3, Some(0));
+        let second = record(&c, 610, 3, Some(4));
+        let missing = record(&b, 610, 3, None);
+        let no_key = |_: &DerivationPath| -> Result<EcdsaSecretKey, SharedError> {
+            panic!("must refuse before loading the owner key")
+        };
+        for reverse in [false, true] {
+            for mut history in [
+                vec![reg.clone(), first.clone(), second.clone()],
+                vec![reg.clone(), missing.clone(), second.clone(), first.clone()],
+                vec![record(&f.tx, 604, 2, Some(2)), record(&c, 604, 2, Some(3))],
+                vec![reg.clone(), record(&c, 604, 2, Some(0))],
+                vec![
+                    record_for(&f.tx, TransactionContext::Mempool),
+                    record(&c, 603, 1, None),
+                ],
+            ] {
+                if reverse {
+                    history.reverse();
+                }
+                f.chain.set_stored_history(Arc::new(history));
+                let fresh = f
+                    .chain
+                    .review_shared_reward(&f.wallet, &pro_tx, 1, &target)
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    fresh.old_reward_address,
+                    p2pkh_address([0x82; 20]).to_string()
+                );
+                assert_eq!(
+                    f.chain
+                        .prepare_shared_reward_with(&f.wallet, &f.keys, &approved, no_key)
+                        .await
+                        .unwrap_err(),
+                    SharedError::RewardReviewStale
+                );
+            }
+            for mut history in [
+                vec![reg.clone(), record(&b, 603, 1, Some(1))],
+                vec![record(&f.tx, 604, 2, Some(2)), record(&b, 604, 2, Some(2))],
+                vec![record(&f.tx, 604, 2, Some(2)), record(&b, 604, 2, Some(1))],
+                vec![reg.clone(), missing.clone(), second.clone()],
+                vec![reg.clone(), missing.clone(), record(&c, 610, 3, None)],
+                vec![reg.clone(), first.clone(), record(&c, 610, 3, Some(0))],
+                vec![reg.clone(), first.clone(), record(&c, 610, 4, Some(4))],
+                vec![reg.clone(), first.clone(), record(&b, 610, 4, Some(0))],
+                vec![reg.clone(), first.clone(), record(&b, 610, 3, Some(1))],
+                vec![reg.clone(), record(&b, 701, 5, Some(1))],
+            ] {
+                if reverse {
+                    history.reverse();
+                }
+                f.chain.set_stored_history(Arc::new(history));
+                assert_eq!(
+                    f.chain
+                        .review_shared_reward(&f.wallet, &pro_tx, 1, &target)
+                        .await
+                        .unwrap_err(),
+                    SharedError::RegistrationConflicting
+                );
+                assert_eq!(
+                    f.chain
+                        .prepare_shared_reward_with(&f.wallet, &f.keys, &approved, no_key)
+                        .await
+                        .unwrap_err(),
+                    SharedError::RegistrationConflicting
+                );
+            }
+        }
+        f.chain
+            .set_stored_history(Arc::new(vec![reg, first, second]));
+        let approved = f
+            .chain
+            .review_shared_reward(&f.wallet, &pro_tx, 1, &target)
+            .await
+            .unwrap();
+        f.chain.set_status(|status| {
+            status.headers.as_mut().unwrap().height = 609;
+            status.masternodes.as_mut().unwrap().height = 609;
+        });
+        assert_eq!(
+            f.chain
+                .prepare_shared_reward_with(&f.wallet, &f.keys, &approved, no_key)
+                .await
+                .unwrap_err(),
+            SharedError::RegistrationConflicting
+        );
+        f.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn reward_update_is_built_without_chainlock_and_refuses_bad_addresses() {
         let fixture = build_fixture("flow-reward", Case::Base).await;
         let pro_tx = fixture.tx.txid().to_string();
@@ -2123,6 +2552,36 @@ mod tests {
             crate::shared_update::check_update_share_typed(&tx, payload, &update_node, true),
             None
         );
+
+        // Confirm the update, then allow returning to the original destination only.
+        let in_block = || {
+            TransactionContext::InBlock(BlockInfo::new(
+                604,
+                BlockHash::from_byte_array([2; 32]),
+                1_700_000_000,
+            ))
+        };
+        fixture.chain.set_stored_history(Arc::new(vec![
+            record_for(&fixture.tx, in_block()),
+            record_for(&tx, in_block()),
+        ]));
+        let back = fixture
+            .chain
+            .review_shared_reward(&fixture.wallet, &pro_tx, 1, &expected_old)
+            .await
+            .unwrap();
+        assert_eq!(back.old_reward_address, reward.to_string());
+        assert_eq!(
+            fixture
+                .chain
+                .review_shared_reward(&fixture.wallet, &pro_tx, 1, &reward.to_string())
+                .await
+                .unwrap_err(),
+            SharedError::RewardAddressUnchanged
+        );
+        fixture
+            .chain
+            .set_stored_history(Arc::new(vec![record_for(&fixture.tx, in_block())]));
 
         // P2SH is accepted when it is not the current reward, voting or an owner address.
         let p2sh_script = ScriptBuf::new_p2sh(&key_wallet::dashcore::ScriptHash::from_byte_array(

@@ -229,14 +229,14 @@ impl Store {
         }))
     }
 
-    pub fn discard_draft(&self, wallet: &str, id: &str) -> Result<()> {
+    pub fn discard_draft(&self, wallet: &str, id: &str) -> Result<bool> {
         valid_id(wallet)?;
         valid_id(id)?;
-        self.db.execute(
+        let removed = self.db.execute(
             "DELETE FROM proposal_drafts WHERE wallet=?1 AND draft_id=?2",
             params![wallet, id],
         )?;
-        Ok(())
+        Ok(removed == 1)
     }
 
     pub fn active_name(&self, wallet: &str, name: &str, now: i64) -> Result<Option<Id>> {
@@ -283,7 +283,9 @@ impl Store {
             return Err(StoreError::Conflict);
         }
         write_signed(&tx, wallet, signed, now)?;
-        self.discard_draft(wallet, &draft.draft_id)?;
+        if !self.discard_draft(wallet, &draft.draft_id)? {
+            return Err(StoreError::Conflict);
+        }
         tx.commit()?;
         Ok(())
     }

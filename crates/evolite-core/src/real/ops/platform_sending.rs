@@ -21,6 +21,8 @@ struct Pending {
     at: Timestamp,
     /// When Platform took it; `None` while it has not answered.
     taken: Option<Timestamp>,
+    // Allocated before a pool withdrawal starts. A different send cannot settle it.
+    payout: Option<String>,
 }
 
 #[derive(Default)]
@@ -42,12 +44,19 @@ impl PlatformSending {
             amount,
             at,
             taken: None,
+            payout: None,
         });
         self.next
     }
 
+    pub(super) fn set_payout(&mut self, key: u64, address: &str) {
+        if let Some(p) = self.pending.iter_mut().find(|p| p.key == key) {
+            p.payout = Some(address.to_owned());
+        }
+    }
+
     /// Platform answered: refused (`taken` false) — gone at once, nothing left the wallet; taken,
-    /// or maybe taken — shown until its line is in the history.
+    /// or maybe taken — shown until its line arrives or the in-memory wait expires.
     pub fn answered(&mut self, key: u64, taken: bool, at: Timestamp) {
         if taken {
             if let Some(p) = self.pending.iter_mut().find(|p| p.key == key) {
@@ -64,19 +73,33 @@ impl PlatformSending {
     /// proof is built), or — taken by Platform — [`LINE_WAIT`] after the answer with no such line.
     pub fn apply(&mut self, mut history: Vec<Activity>, now: Timestamp) -> Vec<Activity> {
         let used = &mut self.used;
-        self.pending.retain(|p| {
-            let line = history.iter().position(|a| {
-                a.chain == Chain::Platform
-                    && a.at >= p.at
-                    && same_kind(&p.kind, &a.kind)
-                    && !used.contains(&a.id)
+        // A generic pool send can also appear as PoolToCore. Reserve each exact
+        // withdrawal match before allowing a generic send to claim the same line.
+        for withdrawals in [true, false] {
+            self.pending.retain(|p| {
+                if matches!(p.kind, ActivityKind::PoolToCore { .. }) != withdrawals {
+                    return true;
+                }
+                let line = history.iter().find(|a| {
+                    a.chain == Chain::Platform
+                        && a.at >= p.at
+                        && same_kind(&p.kind, &a.kind)
+                        && (!withdrawals
+                            || (p.payout.is_some()
+                                && p.payout == a.address
+                                && a.amount
+                                    .checked_add(a.fee.unwrap_or(0))
+                                    .and_then(i64::checked_neg)
+                                    == Some(p.amount)))
+                        && !used.contains(&a.id)
+                });
+                if let Some(line) = line {
+                    used.insert(line.id);
+                    return false;
+                }
+                p.taken.is_none_or(|t| now < t + LINE_WAIT)
             });
-            if let Some(i) = line {
-                used.insert(history[i].id);
-                return false;
-            }
-            p.taken.is_none_or(|t| now < t + LINE_WAIT)
-        });
+        }
         history.extend(self.pending.iter().map(|p| Activity {
             // Below this run's Core payments' ids (`u64::MAX - key`).
             id: u64::MAX - (1 << 32) - p.key,
@@ -130,9 +153,8 @@ pub fn credits_line(what: &What) -> ActivityKind {
     }
 }
 
-/// Whether a line of the history (`line`) is the one a send shown as `sent` becomes. The pool
-/// names no payee: any send out of it; one to the wallet's own private address is a self
-/// transfer there. Credits by the payee alone: the line may say more (a withdrawal's status).
+/// Whether a history line has a compatible kind. Core withdrawals also check the payout
+/// and amount. Credit lines can carry extra information such as a withdrawal's status.
 fn same_kind(sent: &ActivityKind, line: &ActivityKind) -> bool {
     use ActivityKind as K;
     match (sent, line) {
@@ -226,6 +248,40 @@ mod tests {
             1
         );
         assert!(out.apply(Vec::new(), 2_030 + LINE_WAIT).is_empty());
+    }
+
+    #[test]
+    fn exact_payout_precedes_generic_pool_send_in_either_order() {
+        let withdrawal = ActivityKind::PoolToCore { arrived: false };
+        for withdrawal_first in [false, true] {
+            for kind in [withdrawal.clone(), ActivityKind::PoolSent] {
+                let mut out = PlatformSending::default();
+                for (at, to_core) in [(100, withdrawal_first), (110, !withdrawal_first)] {
+                    let key = if to_core {
+                        let key = out.start(withdrawal.clone(), 10_000, at);
+                        out.set_payout(key, "ours");
+                        key
+                    } else {
+                        out.start(ActivityKind::PoolSent, 20_000, at)
+                    };
+                    out.answered(key, true, at + 1);
+                }
+                let mut payout = line(7, kind, 120);
+                payout.address = Some("ours".into());
+                for now in [120, 121] {
+                    let shown = out.apply(vec![payout.clone()], now);
+                    let pending = sending(&shown);
+                    assert_eq!(pending.len(), 1);
+                    assert_eq!(pending[0].kind, ActivityKind::PoolSent);
+                    assert_eq!(pending[0].amount, -20_000);
+                }
+                let mut payment = line(8, ActivityKind::PoolSent, 122);
+                payment.amount = -20_500;
+                let shown = out.apply(vec![payout, payment], 122);
+                assert_eq!(shown.len(), 2);
+                assert!(sending(&shown).is_empty());
+            }
+        }
     }
 
     #[test]
