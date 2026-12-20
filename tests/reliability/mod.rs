@@ -1,11 +1,15 @@
 //! Check the process, storage and transport harness together. This fixture has
 //! no wallet logic and cannot establish that a payment recovered successfully.
 
+pub(crate) mod coinjoin;
+pub(crate) mod differential;
 mod generators;
 mod payment;
 mod platform;
 mod process;
+pub(crate) mod properties;
 pub(crate) mod proposal;
+pub(crate) mod reorg;
 mod storage;
 mod transport;
 
