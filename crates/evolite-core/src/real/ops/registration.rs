@@ -110,6 +110,8 @@ impl StoredTransfer {
 struct StoredFile {
     pending: Vec<StoredPending>,
     transfer: Option<StoredTransfer>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    evo_transfer: Option<StoredTransfer>,
     /// Next DIP-9 index for provider keys, so every new wizard gets a fresh registration.
     #[serde(default)]
     next_provider: u32,
@@ -138,6 +140,7 @@ pub(in crate::real) struct RegistrationState {
     previews: HashMap<[u8; 16], Previewed>,
     pending: Vec<StoredPending>,
     transfer: Option<StoredTransfer>,
+    evo_transfer: Option<StoredTransfer>,
     separate_operator: Option<bool>,
 }
 
@@ -157,7 +160,25 @@ impl RegistrationState {
         };
         let unavailable = loaded.is_none();
         // default-ok: unreadable journals disable registration and cannot be overwritten.
-        let file = loaded.unwrap_or_default();
+        let mut file = loaded.unwrap_or_default();
+        // Older files kept either kind in the single transfer slot.
+        if file
+            .transfer
+            .as_ref()
+            .is_some_and(|t| t.kind == StoredKind::Evonode)
+            && file.evo_transfer.is_none()
+        {
+            file.evo_transfer = file.transfer.take();
+        }
+        let unavailable = unavailable
+            || file
+                .transfer
+                .as_ref()
+                .is_some_and(|t| t.kind != StoredKind::Regular)
+            || file
+                .evo_transfer
+                .as_ref()
+                .is_some_and(|t| t.kind != StoredKind::Evonode);
         Self {
             path,
             unavailable,
@@ -168,6 +189,7 @@ impl RegistrationState {
             previews: HashMap::new(),
             pending: file.pending,
             transfer: file.transfer,
+            evo_transfer: file.evo_transfer,
             separate_operator: None,
         }
     }
@@ -199,6 +221,25 @@ impl RegistrationState {
             .collect()
     }
 
+    fn transfer_for(&mut self, kind: MasternodeKind) -> &mut Option<StoredTransfer> {
+        match kind {
+            MasternodeKind::Regular => &mut self.transfer,
+            MasternodeKind::Evonode => &mut self.evo_transfer,
+        }
+    }
+
+    fn consume_transfer(&mut self, kind: MasternodeKind, prepared: &PreparedCollateral) {
+        if prepared.is_internal() {
+            return;
+        }
+        let _ = self.transfer_for(kind).take_if(|saved| {
+            saved.amount == prepared.amount()
+                && (saved.txid.is_empty() || saved.txid == prepared.outpoint().txid.to_string())
+                && parse_address(&saved.address)
+                    .is_ok_and(|a| a.script_pubkey() == *prepared.script())
+        });
+    }
+
     fn ensure_available(&self) -> Result<(), CoreError> {
         if self.unavailable {
             return Err(CoreError::Failed("registration storage unavailable".into()));
@@ -211,6 +252,7 @@ impl RegistrationState {
         let file = StoredFile {
             pending: self.pending.clone(),
             transfer: self.transfer.clone(),
+            evo_transfer: self.evo_transfer.clone(),
             next_provider: self.next_provider,
         };
         evolite_local::json_file::save(&self.path, &file).map_err(|error| {
@@ -870,7 +912,7 @@ impl Real {
                 let wallet_key = hex(&id);
                 let saved_destination = self
                     .registration
-                    .transfer
+                    .transfer_for(terms.kind)
                     .as_ref()
                     .filter(|t| {
                         t.matches(&wallet_key, terms.kind) && (t.txid.is_empty() || t.txid == text)
@@ -1006,7 +1048,7 @@ impl Real {
         let wallet_key = hex(&id);
         let existing = self
             .registration
-            .transfer
+            .transfer_for(kind)
             .as_ref()
             .filter(|t| t.matches(&wallet_key, kind))
             .cloned();
@@ -1022,7 +1064,7 @@ impl Real {
                         .into(),
                     ));
                 };
-                if let Some(stored) = self.registration.transfer.as_mut() {
+                if let Some(stored) = self.registration.transfer_for(kind).as_mut() {
                     stored.txid = txid.clone();
                 }
                 self.registration.persist()?;
@@ -1059,7 +1101,7 @@ impl Real {
         let address = destination.to_string();
         // Save the intent before sending so a restart or a failed write after `pay` never
         // sends a second collateral transfer.
-        self.registration.transfer = Some(StoredTransfer {
+        *self.registration.transfer_for(kind) = Some(StoredTransfer {
             txid: String::new(),
             address: address.clone(),
             kind: StoredKind::of(kind),
@@ -1074,12 +1116,12 @@ impl Real {
         {
             Ok(paid) => paid,
             Err(error) => {
-                self.registration.transfer = None;
+                *self.registration.transfer_for(kind) = None;
                 let _ = self.registration.persist();
                 return Err(CoreError::Failed(error));
             }
         };
-        self.registration.transfer = Some(StoredTransfer {
+        *self.registration.transfer_for(kind) = Some(StoredTransfer {
             txid: paid.txid.clone(),
             address: address.clone(),
             kind: StoredKind::of(kind),
@@ -1163,8 +1205,9 @@ impl Real {
         let stored = self
             .registration
             .transfer
-            .as_ref()
-            .filter(|t| t.txid == txid)
+            .iter()
+            .chain(self.registration.evo_transfer.iter())
+            .find(|t| t.txid == txid)
             .cloned();
         let Some((transaction, confirmed)) = self.registration_transaction(&wallet, parsed).await
         else {
@@ -1301,12 +1344,15 @@ impl Real {
             collateral,
             signed_hex: hex(&bytes),
         };
+        let previous_pending = self.registration.pending.clone();
+        let previous_transfer = self.registration.transfer_for(kind).clone();
         self.registration.pending.retain(|r| r.id != txid);
         self.registration.pending.push(row);
-        // The collateral was used by this signed attempt; a later registration transfers anew.
-        let previous_transfer = self.registration.transfer.take();
+        self.registration.consume_transfer(kind, &prepared);
         if let Err(error) = self.registration.persist() {
-            self.registration.transfer = previous_transfer;
+            self.registration.pending = previous_pending;
+            *self.registration.transfer_for(kind) = previous_transfer;
+            wallet.core().abandon_transaction(&signed).await;
             return Err(error);
         }
         let send = self.chain.send_registration(&wallet, &signed).await;
@@ -1661,6 +1707,35 @@ mod tests {
         };
         assert!(current.matches(&"34".repeat(32), MasternodeKind::Regular));
         assert!(!current.matches(&"56".repeat(32), MasternodeKind::Regular));
+    }
+
+    #[test]
+    fn registration_preserves_unrelated_transfers_across_restart() {
+        let path = temp_path("transfer-kinds");
+        let mut state = RegistrationState::new(path.clone());
+        let mut saved = StoredTransfer {
+            txid: String::new(),
+            address: String::new(),
+            kind: StoredKind::Evonode,
+            amount: 1,
+            wallet_id: String::new(),
+        };
+        state.transfer = Some(saved.clone());
+        state.persist().unwrap();
+        let mut state = RegistrationState::new(path.clone());
+        assert!(state.transfer.is_none());
+        assert!(state.evo_transfer.is_some());
+        saved.kind = StoredKind::Regular;
+        state.transfer = Some(saved);
+        let kind = MasternodeKind::Regular;
+        state.consume_transfer(
+            kind,
+            &PreparedCollateral::internal([0; 32], kind, ScriptBuf::new(), 0),
+        );
+        state.persist().unwrap();
+        let state = RegistrationState::new(path.clone());
+        assert!(state.transfer.is_some() && state.evo_transfer.is_some());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     #[test]
