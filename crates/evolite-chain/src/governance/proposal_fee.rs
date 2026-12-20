@@ -29,6 +29,7 @@ pub enum FeeError {
     Selection(BudgetProposalSelectionError),
     NoFunds { need: i64, have: i64 },
     Changed,
+    Storage,
     NotSynced,
     Signing,
     InvalidTransaction,
@@ -224,10 +225,11 @@ pub(super) async fn prepare_change<'a>(
     }
     if let Some(change) = &plan.change {
         let entry = selection::change_destination(held, info)?;
-        if entry.address.to_string() != change.address
-            || !chain.persist_proposal_change(info, entry).await
-        {
+        if entry.address.to_string() != change.address {
             return Err(FeeError::Changed);
+        }
+        if !chain.persist_proposal_change(info, entry).await {
+            return Err(FeeError::Storage);
         }
     }
     Ok(PreparedFee(plan))

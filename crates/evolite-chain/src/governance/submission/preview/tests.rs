@@ -335,3 +335,9 @@ fn invalid_fields_keep_the_selection_shortfall_without_a_review() {
         preview.object_hash.is_none() && preview.data_json.is_none() && preview.data_hex.is_none()
     );
 }
+
+#[test]
+fn change_storage_errors_are_distinct_from_review_changes() {
+    assert_eq!(fee_error(FeeError::Storage), failure(Error::Storage));
+    assert_eq!(fee_error(FeeError::Changed), failure(Error::Changed));
+}

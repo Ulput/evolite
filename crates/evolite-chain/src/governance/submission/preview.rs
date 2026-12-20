@@ -70,6 +70,7 @@ fn fee_error(error: FeeError) -> CoreError {
         FeeError::Selection(Selection::SelectedCoinUnavailable) => Error::SelectedCoinUnavailable,
         FeeError::Selection(Selection::FeeTooHigh) => Error::FeeTooHigh,
         FeeError::NotSynced => Error::NotSynced,
+        FeeError::Storage => Error::Storage,
         FeeError::Signing => Error::SigningFailed,
         FeeError::WrongNetwork => Error::DisabledOnMainnet,
         FeeError::NoFunds { need, have } => Error::NoFunds { need, have },
