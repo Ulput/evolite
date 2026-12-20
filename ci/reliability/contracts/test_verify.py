@@ -24,6 +24,8 @@ def synthetic_registry():
     registry["workspace"]["resolution"] = "confirmed"
     pending = registry["requirements"]["payment_local"]["pending_declarations"]
     registry["bindings"]["payment_local"] = {"chain": list(pending["names"].values())}
+    cases = MATRIX["pilot"]["dao_proposal"]["cases"]
+    registry["bindings"]["proposal_local"] = {"chain": [case["parent"] for case in cases.values()]}
     for name in registry["requirements"]:
         registry["bindings"].setdefault(name, {"chain": ["fixture::" + name]})
         if "readiness" in registry["requirements"][name]:
@@ -47,10 +49,10 @@ def make_traces(operation):
             calls = calls[:end]
             if end in (4, 5, 7):
                 steps = steps[:2] + ["local_barrier"] + steps[6:]
-            counts = {"collateral": "signed_only" if end < 6 else "paid",
-                      "proposal": "published" if end == 8 else "unsubmitted"}
-        if variant == "recovery_crash":
-            steps.insert(7, "recovery_crash")
+            cut = {4: "saved", 5: "begun", 6: "lost", 7: "paid", 8: "rpc"}[end]
+            counts = {"collateral": "signed_only", "proposal": "unsubmitted"}
+        if operation == "dao_proposal" or variant == "recovery_crash":
+            steps.insert(steps.index("database_reopened"), "recovery_crash")
         events = []
         for step in steps:
             checks = list(pilot["evidence"][step])
@@ -59,20 +61,42 @@ def make_traces(operation):
             if step == "reconciled":
                 checks.extend(contract["proof"])
                 checks.extend(case.get("proof", []))
-                if variant == "collateral_confirmed":
-                    counts["proposal"] = "published"
+            if step == "recovery_crash" and operation == "dao_proposal":
+                checks.remove("before_final_commit")
+                checks.append("before_local_comparison")
             event = {"event": step, "evidence": dict.fromkeys(checks, True)}
             if step in ("barrier_acknowledged", "local_barrier", "recovery_crash"):
                 event["wait_ms"] = 30000
-            if step in ("acceptance_committed", "local_barrier", "recovery_crash",
-                        "database_reopened", "reuse_attempt", "reconciled", "reopened_again"):
-                event["counts"] = {kind: dict(zip(pilot["counter_order"], pilot["snapshots"][state]))
-                                   for kind, state in counts.items()}
-            if step == "signed":
-                event["counts"] = {kind: dict(zip(pilot["counter_order"], pilot["snapshots"][
-                    "unsubmitted" if kind == "proposal" else "signed_only"])) for kind in counts}
+            if operation == "dao_proposal":
+                if step in ("reserve_committed", "signed"):
+                    event["counts"] = {kind: dict(zip(pilot["counter_order"], pilot["snapshots"][
+                        state if step == "signed" else "unsubmitted"])) for kind, state in counts.items()}
+                elif step in ("acceptance_committed", "local_barrier"):
+                    event["frame"] = cut
+                elif step in ("recovery_crash", "database_reopened"):
+                    event["frame"] = "recovering"
+                elif step in ("reconciled", "reopened_again"):
+                    event["frame"] = "p2p" if step == "reconciled" else "stable"
+            elif step in ("signed", "acceptance_committed", "recovery_crash", "database_reopened",
+                          "reuse_attempt", "reconciled", "reopened_again"):
+                state = "signed_only" if step == "signed" else counts["payment"]
+                event["counts"] = {"payment": dict(zip(pilot["counter_order"], pilot["snapshots"][state]))}
             events.append(event)
         traces[variant] = {"path": calls, "events": events}
+        if operation == "dao_proposal":
+            frames = []
+            for phase, fee, obj, attempts, payment in case["frames"]:
+                checks = ["same_collateral_bytes", "same_proposal_bytes"]
+                checks.extend(contract["frame_checks"].get(phase, []))
+                frame = dict(phase=phase, attempts=attempts, payment=payment,
+                             evidence=dict.fromkeys(checks, True))
+                frame["counts"] = {k: dict(zip(pilot["counter_order"], pilot["snapshots"][v]))
+                                   for k, v in (("collateral", fee), ("proposal", obj))}
+                if phase in ("p2p", "stable"):
+                    frame["publication"] = dict(submission_attempts=1, rpc_attempts=0, accepted=3,
+                                                echoes=2, transport=1, confirmations=6)
+                frames.append(frame)
+            traces[variant].update(parent=case["parent"], frames=frames)
     return traces
 
 
@@ -381,15 +405,20 @@ class Comparison(unittest.TestCase):
                     events[0], events[1] = events[1], events[0]
                     self.incomplete(self.fact, name + ".pilot")
                     events[0], events[1] = events[1], events[0]
-            cut = traces["recovery_crash"]["events"][7]
-            cut["evidence"]["before_final_commit"] = False
+            variant = "recovery_crash" if name == "payment_network" else "proposal_accepted"
+            key = "before_final_commit" if name == "payment_network" else "before_local_comparison"
+            cut = traces[variant]["events"][7]
+            cut["evidence"][key] = False
             self.incomplete(self.fact, name + ".pilot")
-            cut["evidence"]["before_final_commit"] = True
+            cut["evidence"][key] = True
 
     def test_no_counter_can_mask_another(self):
         for name, kind in (("payment_network", "payment"), ("proposal_local", "collateral"),
                            ("proposal_local", "proposal")):
-            journal = group(self.fact, name)["traces"]["recovery_crash"]["events"][-1]["counts"][kind]
+            traces = group(self.fact, name)["traces"]
+            rows = (traces["recovery_crash"]["events"] if name == "payment_network"
+                    else traces["proposal_accepted"]["frames"])
+            journal = rows[-1]["counts"][kind]
             for counter in journal:
                 with self.subTest(group=name, kind=kind, counter=counter):
                     journal[counter] += 1
@@ -559,16 +588,61 @@ class Comparison(unittest.TestCase):
     def test_proposal_stores_and_independent_payment(self):
         traces = group(self.fact, "proposal_local")["traces"]
         self.assertEqual(set(traces), {"saved_signed", "broadcast_started", "collateral_accepted",
-                                       "collateral_confirmed", "proposal_accepted", "recovery_crash"})
+                                       "collateral_confirmed", "proposal_accepted"})
+        self.assertEqual(len({trace["parent"] for trace in traces.values()}), 5)
         trace = traces["collateral_confirmed"]["events"]
-        self.assertEqual(trace[-3]["counts"]["proposal"]["acceptances"], 0)
-        self.assertEqual(trace[-1]["counts"]["proposal"]["acceptances"], 1)
-        self.assertEqual(trace[-1]["counts"]["proposal"]["effects"], 0)
         for store in ("wallet_store", "governance_store", "separate_receiver_journals"):
             trace[0]["evidence"][store] = False
             self.incomplete(self.fact, "proposal_local.pilot")
             trace[0]["evidence"][store] = True
-        trace[-1]["counts"]["collateral"]["effects"] = 2
+        traces["collateral_confirmed"]["frames"][-1]["counts"]["collateral"]["effects"] = 2
+        self.incomplete(self.fact, "proposal_local.pilot")
+
+    def test_proposal_fanout_and_recovery_per_parent(self):
+        for name, trace in group(self.fact, "proposal_local")["traces"].items():
+            frames = trace["frames"]
+            self.assertEqual([f["phase"] for f in frames[-3:]], ["recovering", "p2p", "stable"])
+            expected = 4 if name == "proposal_accepted" else 3
+            for frame in frames[-2:]:
+                counts = frame["counts"]["proposal"]
+                self.assertEqual((counts["transmissions"], counts["acceptances"]), (expected, expected))
+                self.assertEqual((counts["unique_objects"], counts["effects"]), (1, 0))
+            for field in ("transmissions", "acceptances", "unique_objects"):
+                frames[-2]["counts"]["proposal"][field] -= 1
+                self.incomplete(self.fact, "proposal_local.pilot")
+                frames[-2]["counts"]["proposal"][field] += 1
+            interrupted = frames.pop(-3)
+            self.incomplete(self.fact, "proposal_local.pilot")
+            frames.insert(len(frames) - 2, interrupted)
+            events = trace["events"]
+            crash = next(e for e in events if e["event"] == "recovery_crash")
+            events.remove(crash)
+            self.incomplete(self.fact, "proposal_local.pilot")
+            events.insert(len(events) - 3, crash)
+
+    def test_retry_cannot_replace_bytes_or_sign_again(self):
+        for name, attempts in (("saved_signed", 1), ("broadcast_started", 2)):
+            frames = group(self.fact, "proposal_local")["traces"][name]["frames"]
+            retry = frames[-4]
+            self.assertEqual((retry["phase"], retry["attempts"]), ("retry", attempts))
+            self.assertEqual(frames[0]["counts"]["collateral"]["transmissions"], 0)
+            self.assertEqual(retry["counts"]["collateral"]["transmissions"], 1)
+            for key in ("same_proposal_bytes", "same_collateral_bytes", "fresh_reconciliation"):
+                retry["evidence"][key] = False
+                self.incomplete(self.fact, "proposal_local.pilot")
+                retry["evidence"][key] = True
+            retry["counts"]["collateral"]["signer_entered"] += 1
+            self.incomplete(self.fact, "proposal_local.pilot")
+            retry["counts"]["collateral"]["signer_entered"] -= 1
+
+    def test_rpc_loss_and_distinct_parent_executions(self):
+        traces = group(self.fact, "proposal_local")["traces"]
+        rpc = traces["proposal_accepted"]
+        self.assertEqual(rpc["frames"][-3]["counts"]["proposal"]["transmissions"], 1)
+        rpc["frames"][-2]["publication"]["rpc_attempts"] = 1
+        self.incomplete(self.fact, "proposal_local.pilot")
+        rpc["frames"][-2]["publication"]["rpc_attempts"] = 0
+        rpc["parent"] = traces["saved_signed"]["parent"]
         self.incomplete(self.fact, "proposal_local.pilot")
 
 

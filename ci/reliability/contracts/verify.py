@@ -149,6 +149,33 @@ def counters_match(actual, expected):
     return (actual == expected and all(natural(n) for row in actual.values() for n in row.values()))
 
 
+def proposal_frames(pilot, case, rows):
+    """Match cumulative journal snapshots separately from local broadcast attempts."""
+    contract = pilot["dao_proposal"]
+    frames = case["frames"]
+    if not isinstance(rows, list) or len(rows) != len(frames):
+        return False
+    for row, (phase, fee, obj, attempts, payment) in zip(records(rows), frames):
+        if (row.get("phase") != phase or row.get("payment") != payment
+                or not natural(row.get("attempts")) or row["attempts"] != attempts):
+            return False
+        checks = ["same_collateral_bytes", "same_proposal_bytes"] + contract["frame_checks"].get(phase, [])
+        if not proved(row.get("evidence"), checks):
+            return False
+        counts = {kind: dict(zip(pilot["counter_order"], pilot["snapshots"][state], strict=True))
+                  for kind, state in (("collateral", fee), ("proposal", obj))}
+        if not counters_match(row.get("counts"), counts):
+            return False
+        if phase in ("p2p", "stable"):
+            publication = row.get("publication")
+            if (publication != contract["publication"]
+                    or not all(natural(n) for n in publication.values())):
+                return False
+        elif "publication" in row:
+            return False
+    return True
+
+
 def pilot_matches(matrix, operation, traces):
     """Match each independent scenario against its own cut and external journal."""
     pilot = matrix["pilot"]
@@ -156,9 +183,16 @@ def pilot_matches(matrix, operation, traces):
     cases = contract["cases"]
     if not isinstance(traces, dict) or set(traces) != set(cases):
         return False
+    proposal = operation == "dao_proposal"
+    if proposal and len({case["parent"] for case in cases.values()}) != len(cases):
+        return False
     for variant, case in cases.items():
         trace = traces[variant]
-        if not isinstance(trace, dict) or set(trace) != {"path", "events"}:
+        fields = {"path", "events", "parent", "frames"} if proposal else {"path", "events"}
+        if not isinstance(trace, dict) or set(trace) != fields:
+            return False
+        if proposal and (trace["parent"] != case["parent"]
+                         or not proposal_frames(pilot, case, trace["frames"])):
             return False
         path = contract["path"]
         steps = pilot["steps"].copy()
@@ -169,7 +203,7 @@ def pilot_matches(matrix, operation, traces):
             path = path[:path.index("transmit_collateral") + 1]
         if trace.get("path") != path:
             return False
-        if variant == "recovery_crash":
+        if proposal or variant == "recovery_crash":
             steps.insert(steps.index("database_reopened"), "recovery_crash")
         if operation == "core_payment":
             steps.insert(steps.index("reconciled"), "reuse_attempt")
@@ -177,33 +211,43 @@ def pilot_matches(matrix, operation, traces):
         if [row.get("event") for row in rows] != steps:
             return False
         snapshots = pilot["snapshots"]
-        kinds = ("payment",) if operation == "core_payment" else ("collateral", "proposal")
-        expected = {k: dict(zip(pilot["counter_order"], snapshots[case[k]], strict=True))
-                    for k in kinds}
         for row, event in zip(rows, steps):
             checks = pilot["evidence"][event]
             if event == "reserve_committed":
                 checks = checks + contract.get("stores", [])
             if event == "reconciled":
                 checks = checks + contract["proof"] + case.get("proof", [])
-                if variant == "collateral_confirmed":
-                    expected["proposal"] = dict(zip(pilot["counter_order"], snapshots["published"],
-                                                    strict=True))
+            if proposal and event == "recovery_crash":
+                checks = ["before_local_comparison" if k == "before_final_commit" else k
+                          for k in checks]
             if not proved(row.get("evidence"), checks):
                 return False
             if "barrier_acknowledged" in (event, *checks):
                 elapsed = row.get("wait_ms")
                 if not natural(elapsed) or elapsed > 1000 * matrix["limits_seconds"]["barrier"]:
                     return False
-            if event == "signed":
-                signed = {}
-                for kind in kinds:
-                    state = "unsubmitted" if kind == "proposal" else "signed_only"
-                    signed[kind] = dict(zip(pilot["counter_order"], snapshots[state], strict=True))
-                if not counters_match(row.get("counts"), signed):
+            if proposal:
+                # These events point at snapshots, never additional test executions.
+                first_cut = {"saved_signed": "saved", "broadcast_started": "begun",
+                             "collateral_accepted": "lost", "collateral_confirmed": "paid",
+                             "proposal_accepted": "rpc"}[variant]
+                frame = {"acceptance_committed": first_cut, "local_barrier": first_cut,
+                         "recovery_crash": "recovering", "database_reopened": "recovering",
+                         "reconciled": "p2p", "reopened_again": "stable"}.get(event)
+                if row.get("frame") != frame:
                     return False
-            elif event in ("acceptance_committed", "local_barrier", "recovery_crash",
-                         "database_reopened", "reuse_attempt", "reconciled", "reopened_again"):
+                if event in ("reserve_committed", "signed"):
+                    fee = "signed_only" if event == "signed" else "unsubmitted"
+                    expected = {k: dict(zip(pilot["counter_order"], snapshots[state], strict=True))
+                                for k, state in (("collateral", fee), ("proposal", "unsubmitted"))}
+                    if not counters_match(row.get("counts"), expected):
+                        return False
+                elif "counts" in row:
+                    return False
+            elif event in ("signed", "acceptance_committed", "recovery_crash", "database_reopened",
+                           "reuse_attempt", "reconciled", "reopened_again"):
+                state = "signed_only" if event == "signed" else case["payment"]
+                expected = {"payment": dict(zip(pilot["counter_order"], snapshots[state], strict=True))}
                 if not counters_match(row.get("counts"), expected):
                     return False
     return True
@@ -426,6 +470,10 @@ def compare(plan, matrix, fact):
             if not pilot_matches(matrix, spec["pilot"], group.get("traces")):
                 problems.append(name + ".pilot")
             if name == "proposal_local":
+                parents = Counter(t["name"] for t in spec["tests"])
+                if any(parents[case["parent"]] != 1
+                       for case in matrix["pilot"]["dao_proposal"]["cases"].values()):
+                    problems.append(name + ".parents")
                 required = matrix["pilot"]["dao_proposal"]["delivery"]
                 delivery = group.get("delivery")
                 if (not isinstance(delivery, dict) or set(delivery) != set(required)
