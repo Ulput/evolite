@@ -95,7 +95,7 @@ fn one_draft_per_wallet_preserves_invalid_fields_and_manual_selection() {
         }],
     };
     db.save_draft("a", &first, 2).unwrap();
-    db.discard_draft("a", "draft").unwrap();
+    assert!(!db.discard_draft("a", "draft").unwrap());
     drop(db);
     let db = dir.open();
     assert!(db.draft("b").unwrap().is_none());
@@ -103,7 +103,7 @@ fn one_draft_per_wallet_preserves_invalid_fields_and_manual_selection() {
     assert_eq!(saved.updated_at, 2);
     assert!(saved.fields == first.fields);
     assert!(db.held_inputs_all_wallets().unwrap().is_empty());
-    db.discard_draft("a", "revised").unwrap();
+    assert!(db.discard_draft("a", "revised").unwrap());
     assert!(db.draft("a").unwrap().is_none());
 }
 

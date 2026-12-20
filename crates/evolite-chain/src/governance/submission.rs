@@ -187,9 +187,13 @@ impl GovernanceService {
 
     pub fn discard_proposal_draft(&mut self, id: &str) -> Result<()> {
         self.proposal_gate()?;
-        self.store
+        if !self
+            .store
             .discard_draft(&self.wallet_id, id)
-            .map_err(storage)?;
+            .map_err(storage)?
+        {
+            return Err(failure(Error::Changed));
+        }
         self.submission.reviewed = None;
         self.snapshot.proposal_creation.draft = None;
         Ok(())

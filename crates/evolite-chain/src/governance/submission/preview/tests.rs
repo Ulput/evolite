@@ -2,6 +2,18 @@ use super::*;
 use evolite_api::ProposalOutpoint;
 
 #[test]
+fn stale_discard_reports_changed_instead_of_success() {
+    use crate::governance::store::tests::Sandbox;
+    let sandbox = Sandbox::new();
+    let mut service =
+        GovernanceService::open(sandbox.path(), dashcore::Network::Testnet, "sample").unwrap();
+    assert_eq!(
+        service.discard_proposal_draft("obsolete"),
+        Err(failure(Error::Changed))
+    );
+}
+
+#[test]
 fn password_preflight_preserves_only_the_exact_review_and_fresh_anchor() {
     use crate::governance::store::tests::Sandbox;
     use dashcore::{Network, base58::Base58CkString};
