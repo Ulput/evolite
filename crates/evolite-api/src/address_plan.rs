@@ -29,8 +29,11 @@ pub const MIN_INPUT: u64 = 100_000;
 pub const MIN_OUTPUT: u64 = 500_000;
 /// The least a top-up of an identity may bring.
 pub const MIN_FUNDING: u64 = 200_000;
-/// The least a withdrawal may take out (`system_limits` v2).
+/// The protocol floor that must remain after Core takes its fee.
 pub const MIN_WITHDRAWAL: u64 = 1_000_000;
+/// Since protocol 14 the withdrawal itself covers the 190-byte asset unlock at one
+/// duff per byte. The Platform processing fee still comes from the payer's balance.
+const MIN_ADDRESS_WITHDRAWAL: u64 = MIN_WITHDRAWAL + 190 * CREDITS_PER_DUFF;
 /// The most inputs one transition takes.
 pub const MAX_INPUTS: usize = 16;
 
@@ -56,11 +59,11 @@ impl AddressMove {
         }
     }
 
-    /// The least the recipient may get.
+    /// The least amount the plan may move, including Core's fee for a withdrawal.
     pub fn least(self) -> u64 {
         match self {
             AddressMove::Transfer => MIN_OUTPUT,
-            AddressMove::Withdraw => MIN_WITHDRAWAL,
+            AddressMove::Withdraw => MIN_ADDRESS_WITHDRAWAL,
             AddressMove::TopUp => MIN_FUNDING,
         }
     }
@@ -507,7 +510,7 @@ mod tests {
         for (kind, least) in [
             (AddressMove::Transfer, MIN_OUTPUT),
             (AddressMove::TopUp, MIN_FUNDING),
-            (AddressMove::Withdraw, MIN_WITHDRAWAL),
+            (AddressMove::Withdraw, 1_190_000),
         ] {
             assert_eq!(
                 address_plan(kind, least - 1, false, &[DASH]),
@@ -530,6 +533,70 @@ mod tests {
             address_plan(AddressMove::Transfer, MIN_OUTPUT, false, &[MIN_INPUT - 1]),
             Err(AddressRefusal::NotEnough { most: 0 })
         );
+    }
+
+    #[test]
+    fn withdrawals_cover_the_unlock_fee_for_fixed_amounts_and_max() {
+        let kind = AddressMove::Withdraw;
+        let fee = 401_000_000;
+        for amount in [1_000_000, 1_189_000, 1_189_999] {
+            assert_eq!(
+                address_plan(kind, amount, false, &[500_000_000]),
+                Err(AddressRefusal::BelowLeast { least: 1_190_000 })
+            );
+            assert_eq!(
+                address_plan(kind, 0, true, &[fee + amount]),
+                Err(AddressRefusal::NotEnough { most: amount })
+            );
+        }
+        // Check the gross withdrawal input and the separate Platform fee.
+        // The plan alone cannot establish the net payout on Core.
+        for nominal in [1_190_000, 1_191_000] {
+            for (amount, max) in [(nominal, false), (0, true)] {
+                let plan = address_plan(kind, amount, max, &[fee + nominal]).unwrap();
+                assert_eq!(plan.inputs, [(0, nominal)]);
+                assert_eq!(plan.fee, fee);
+                assert_eq!(plan.fee_payer, Some(0));
+                assert_eq!(plan.spent(), fee + nominal);
+            }
+        }
+    }
+
+    #[test]
+    fn a_valid_withdrawal_still_needs_room_for_the_platform_fee() {
+        let balance = 402_189_999;
+        for (amount, max) in [(1_190_000, false), (0, true)] {
+            assert_eq!(
+                address_plan(AddressMove::Withdraw, amount, max, &[balance]),
+                Err(AddressRefusal::NotEnough { most: 1_189_999 })
+            );
+        }
+    }
+
+    #[test]
+    fn a_transfer_still_needs_only_the_output_floor_and_transfer_fee() {
+        let kind = AddressMove::Transfer;
+        assert_eq!(
+            address_plan(kind, 499_999, false, &[DASH]),
+            Err(AddressRefusal::BelowLeast { least: 500_000 })
+        );
+        let plan = address_plan(kind, 500_000, false, &[11_000_000]).unwrap();
+        assert_eq!(plan.receives, 500_000);
+        assert_eq!(plan.fee, 10_500_000);
+        assert_eq!(plan.spent(), 11_000_000);
+    }
+
+    #[test]
+    fn a_top_up_still_uses_the_identity_funding_floor() {
+        let kind = AddressMove::TopUp;
+        assert_eq!(
+            address_plan(kind, 199_999, false, &[DASH]),
+            Err(AddressRefusal::BelowLeast { least: 200_000 })
+        );
+        let plan = address_plan(kind, 200_000, false, &[3_700_000]).unwrap();
+        assert_eq!(plan.inputs, [(0, 200_000)]);
+        assert_eq!(plan.fee, 3_500_000);
+        assert_eq!(plan.spent(), 3_700_000);
     }
 
     #[test]
