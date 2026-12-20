@@ -77,6 +77,24 @@ fn anchor() -> Tip {
 }
 
 #[tokio::test]
+async fn interrupted_fee_relay_still_obeys_the_first_payment_deadline() {
+    let sandbox = Sandbox::new();
+    let db = sandbox.open();
+    let hash = save(&db).await;
+    db.begin_broadcast(WALLET, hash, TIME + 1).unwrap();
+    drop(db);
+    let row = read(&sandbox.open(), hash);
+    assert_eq!(row.payment_fact, Fact::OutcomeUnknown);
+    let params = evolite_gov::params(NET).unwrap();
+    let cutoff = row.signed.draft.first_superblock_height - params.maturity_window;
+    assert!(check_fee_deadline(&row, &params, cutoff - 1).is_ok());
+    assert_eq!(
+        check_fee_deadline(&row, &params, cutoff),
+        Err(failure(Error::FirstPaymentDeadline))
+    );
+}
+
+#[tokio::test]
 async fn dropping_a_prepared_relay_preserves_the_fee_and_a_late_worker_cannot_retry() {
     fn assert_send<T: Send + 'static>() {}
     assert_send::<PreparedBroadcast>();

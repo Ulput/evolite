@@ -85,6 +85,16 @@ fn check_object(signed: &SignedProposal, network: dashcore::Network, time: i64) 
     Ok(())
 }
 
+fn check_fee_deadline(
+    row: &StoredProposal,
+    params: &evolite_gov::GovernanceParams,
+    height: u32,
+) -> Result<()> {
+    // OutcomeUnknown includes a crash after begin_broadcast but before the first network write.
+    evolite_gov::validate_first_payment(params, height, row.signed.draft.first_superblock_height)
+        .map_err(|_| failure(Error::FirstPaymentDeadline))
+}
+
 fn verified_depth(anchor: Tip, height: u32, claimed: u32, required: u32) -> bool {
     anchor
         .height
@@ -206,14 +216,7 @@ impl GovernanceService {
         }
         let time = now()?;
         check_object(&row.signed, self.network, time)?;
-        if row.payment_fact == Fact::NotSent {
-            evolite_gov::validate_first_payment(
-                &self.params,
-                expected.height,
-                row.signed.draft.first_superblock_height,
-            )
-            .map_err(|_| failure(Error::FirstPaymentDeadline))?;
-        }
+        check_fee_deadline(&row, &self.params, expected.height)?;
         if row.signed.fee_tx != fee.bytes() {
             return Err(failure(Error::Storage));
         }
