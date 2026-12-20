@@ -103,6 +103,42 @@ fn network_and_schema_mismatches_fail_closed_without_reinitializing() {
     assert!(db.last_sync().unwrap().is_some());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_symlinked_parent_directory_opens_but_a_symlinked_database_file_stays_refused() {
+    use std::os::unix::fs::symlink;
+
+    let sandbox = Sandbox::new();
+    let real = sandbox.path().join("real");
+    std::fs::create_dir(&real).unwrap();
+    let alias = sandbox.path().join("alias");
+    symlink(&real, &alias).unwrap();
+    let path = real.join("governance-testnet.sqlite");
+
+    let db = Store::open(&alias, Network::Testnet).unwrap();
+    db.set_tip(7, [2; 32]).unwrap();
+    drop(db);
+    assert!(path.is_file());
+    assert!(
+        Store::open_existing(&alias, Network::Testnet)
+            .unwrap()
+            .is_some()
+    );
+
+    std::fs::remove_file(&path).unwrap();
+    let target = sandbox.path().join("target.sqlite");
+    std::fs::write(&target, b"not a database").unwrap();
+    symlink(&target, &path).unwrap();
+    assert!(matches!(
+        Store::open(&alias, Network::Testnet),
+        Err(StoreError::Unavailable)
+    ));
+    assert!(matches!(
+        Store::open_existing(&alias, Network::Testnet),
+        Err(StoreError::Unavailable)
+    ));
+}
+
 #[test]
 fn proof_amount_accepts_only_the_verified_money_range_in_both_directions() {
     let dir = Sandbox::new();
