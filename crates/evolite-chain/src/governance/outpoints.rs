@@ -15,6 +15,31 @@ pub(super) struct Tip {
     pub time: i64,
 }
 
+#[cfg(test)]
+thread_local! {
+    static SCRIPTED_TIPS: std::cell::RefCell<Option<std::collections::VecDeque<Option<Tip>>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Clears the scripted tip when the test ends, even on a panic.
+#[cfg(test)]
+pub(super) struct ScriptedTips;
+
+#[cfg(test)]
+impl Drop for ScriptedTips {
+    fn drop(&mut self) {
+        SCRIPTED_TIPS.with(|script| *script.borrow_mut() = None);
+    }
+}
+
+/// Makes [`tip`] answer from the given list, so a test can move the live anchor
+/// between two reads of the same attempt.
+#[cfg(test)]
+pub(super) fn script_tips(tips: impl IntoIterator<Item = Option<Tip>>) -> ScriptedTips {
+    SCRIPTED_TIPS.with(|script| *script.borrow_mut() = Some(tips.into_iter().collect()));
+    ScriptedTips
+}
+
 #[derive(Clone)]
 pub(super) struct Member {
     pub pro_tx_hash: [u8; 32],
@@ -107,6 +132,13 @@ fn live_anchor(progress: &SyncProgress) -> Option<(u32, dashcore::BlockHash)> {
 
 /// A signing or verification attempt must stop if the live anchor changes.
 pub(super) async fn tip(chain: &Chain) -> Option<Tip> {
+    #[cfg(test)]
+    if let Some(scripted) = SCRIPTED_TIPS.with(|script| {
+        let mut script = script.borrow_mut();
+        script.as_mut().and_then(|queue| queue.pop_front())
+    }) {
+        return scripted;
+    }
     let manager = chain.manager().await.ok()?;
     let spv = manager.spv();
     let session = spv.run_session();

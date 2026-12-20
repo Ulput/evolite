@@ -16,6 +16,7 @@ struct Synthetic {
     replace_tip: bool,
     delay: bool,
     forged_placement: bool,
+    empty: bool,
 }
 
 impl Source for Synthetic {
@@ -28,6 +29,9 @@ impl Source for Synthetic {
     }
 
     async fn placement(&self, _: Txid) -> Option<Placement> {
+        if self.empty {
+            return None;
+        }
         let block = &self.blocks[1];
         Some(Placement {
             transaction: block.txdata[0].clone(),
@@ -38,6 +42,9 @@ impl Source for Synthetic {
 
     async fn block(&self, hash: BlockHash) -> Option<Block> {
         self.requests.fetch_add(1, Ordering::Relaxed);
+        if self.empty {
+            return None;
+        }
         if self.delay {
             std::future::pending::<()>().await;
         }
@@ -60,6 +67,9 @@ impl Source for Synthetic {
     ) -> Option<Block> {
         assert_eq!(verified.len(), 1);
         self.echoes.fetch_add(1, Ordering::Relaxed);
+        if self.empty {
+            return None;
+        }
         self.blocks
             .iter()
             .find(|block| block.block_hash() == hash)
@@ -117,6 +127,7 @@ fn fixture(dir: &Sandbox) -> (Verifier, Synthetic, GovernanceObject) {
         replace_tip: false,
         delay: false,
         forged_placement: false,
+        empty: false,
     };
     verifier.set_peers(source.tip, &[SocketAddr::from(([127, 0, 0, 1], 1))]);
     (verifier, source, object)
@@ -332,6 +343,93 @@ async fn unverified_or_missing_placement_cannot_poison_a_later_valid_fee() {
             Proof::Verified(_)
         ));
     }
+}
+
+#[tokio::test]
+async fn an_empty_source_is_unavailable_and_not_a_missing_deposit() {
+    let dir = Sandbox::new();
+    let (mut verifier, mut source, object) = fixture(&dir);
+    source.empty = true;
+    assert!(
+        verifier
+            .verify_inner(&source, &object, 1_000, source.tip)
+            .await
+            == Proof::Unavailable
+    );
+}
+
+#[tokio::test]
+async fn incomplete_header_walk_without_candidates_is_unavailable_not_not_located() {
+    use dashcore::block::Header;
+
+    let dir = Sandbox::new();
+    let mut verifier = Verifier::new(dir.path());
+    let genesis = genesis_block(Network::Regtest).header;
+    let limit = genesis.target();
+    let mine = |mut header: Header| -> Header {
+        let nonce = (0..1_000)
+            .find(|nonce| {
+                let mut candidate = header;
+                candidate.nonce = *nonce;
+                candidate.target().is_met_by(candidate.block_hash())
+            })
+            .expect("synthetic regtest work");
+        header.nonce = nonce;
+        header
+    };
+    let mut anchor_header = genesis;
+    anchor_header.time = 500_000;
+    anchor_header.prev_blockhash = BlockHash::all_zeros();
+    let anchor_header = mine(anchor_header);
+    let mut tip_header = anchor_header;
+    tip_header.time = 1_006;
+    tip_header.prev_blockhash = anchor_header.block_hash();
+    let tip_header = mine(tip_header);
+    let mut bytes = Vec::new();
+    HashedBlockHeader::from(anchor_header)
+        .consensus_encode(&mut bytes)
+        .expect("anchor record");
+    HashedBlockHeader::from(tip_header)
+        .consensus_encode(&mut bytes)
+        .expect("tip record");
+    std::fs::create_dir_all(&verifier.directory).expect("isolated headers");
+    std::fs::write(verifier.directory.join("segment_000001.dat"), bytes)
+        .expect("synthetic headers");
+    verifier.history.synthetic_limit = Some(limit);
+    verifier.history.synthetic_checkpoints = vec![Anchor {
+        height: 10_000,
+        hash: anchor_header.block_hash(),
+        time: 500_000,
+    }];
+    let tip = Tip {
+        height: 10_001,
+        hash: tip_header.block_hash().to_byte_array(),
+        time: 1_006,
+    };
+    let source = Synthetic {
+        tip,
+        blocks: vec![],
+        requests: AtomicUsize::new(0),
+        echoes: AtomicUsize::new(0),
+        replace_tip: false,
+        delay: false,
+        forged_placement: false,
+        empty: true,
+    };
+    let object = candidate(1);
+    assert!(verifier.verify_inner(&source, &object, 1_000, tip).await == Proof::Unavailable);
+    assert_eq!(source.requests.load(Ordering::Relaxed), 0);
+
+    let control_dir = Sandbox::new();
+    let (mut control, control_source, control_object) = fixture(&control_dir);
+    let mut absent = control_object;
+    absent.collateral_hash[0] ^= 1;
+    assert!(
+        control
+            .verify_inner(&control_source, &absent, 1_000, control_source.tip)
+            .await
+            == Proof::NotLocated
+    );
 }
 
 #[tokio::test(start_paused = true)]

@@ -344,6 +344,21 @@ fn masternodes_of(
     shown
 }
 
+/// Whether the sync has reached the checked masternode lists: before that, a list the engine
+/// restored from an earlier run is not this run's checked list. The snapshot invariant keeps a
+/// node from being «working» during the same stages. `wallet=true`: the list is read for an
+/// open wallet, as the snapshot's `sync_info`; the four excluded stages are the same either way.
+pub fn lists_in(status: &crate::sync::SyncStatus) -> bool {
+    let stage = crate::convert::sync_info(status, true).stage;
+    !matches!(
+        stage,
+        evolite_api::SyncStage::Connecting
+            | evolite_api::SyncStage::Headers
+            | evolite_api::SyncStage::Masternodes
+            | evolite_api::SyncStage::Quorums
+    )
+}
+
 impl Chain {
     /// The wallet's masternodes now — its provider transactions of this run and of
     /// the store, against the checked masternode list. One copy of the list per call: call it
@@ -352,6 +367,19 @@ impl Chain {
         &self,
         wallet: &PlatformWallet,
         typed: &HashSet<[u8; 20]>,
+    ) -> MasternodesRead {
+        let status = self.status();
+        self.masternodes_at(wallet, typed, &status).await
+    }
+
+    /// [`Self::masternodes`] against the sync state `status` the snapshot was built from: the
+    /// gate and the list's height come from that same state, so the gate and the snapshot
+    /// invariant see the same stage even when the sync advances meanwhile.
+    pub async fn masternodes_at(
+        &self,
+        wallet: &PlatformWallet,
+        typed: &HashSet<[u8; 20]>,
+        status: &crate::sync::SyncStatus,
     ) -> MasternodesRead {
         use key_wallet::managed_account::managed_account_trait::ManagedAccountTrait;
         let stored = self.stored_history();
@@ -391,11 +419,14 @@ impl Chain {
                 .collect();
             (live, voting, scripts, phrase_indices)
         };
-        // The list's height first: a list read after it is at least as high.
-        let list_height = self.status().masternodes.map(|m| m.height);
-        let list = match self.manager().await {
-            Ok(manager) => manager.spv().masternode_list_summaries().await,
-            Err(_) => None,
+        // The list's height comes from the same status: a list read after it is at least as high.
+        let list_height = status.masternodes.map(|m| m.height);
+        // A restored engine holds a list from an earlier run; it is not this run's checked list
+        // until the sync has passed the list stages.
+        let list = if lists_in(status) {
+            self.masternode_list_summaries().await
+        } else {
+            None
         };
         if list.is_some() {
             self.start_registration_claims().await;
@@ -925,6 +956,105 @@ mod tests {
         })
         .await
         .unwrap();
+        chain.stop().await;
+    }
+
+    /// The four stages before the checked lists are in never use a list, and the first stage
+    /// past them does.
+    #[test]
+    fn the_list_is_used_only_after_the_list_stages() {
+        use crate::sync::{Stage, SyncStatus};
+        let mut status = SyncStatus::default();
+        assert!(!lists_in(&status), "connecting");
+        status.headers = Some(Stage {
+            height: 900,
+            target: 1_000,
+            done: false,
+        });
+        assert!(!lists_in(&status), "headers");
+        status.headers = Some(Stage {
+            height: 1_000,
+            target: 1_000,
+            done: true,
+        });
+        status.masternodes = Some(Stage {
+            height: 900,
+            target: 1_000,
+            done: false,
+        });
+        assert!(!lists_in(&status), "masternodes");
+        status.lists_answered = true;
+        assert!(!lists_in(&status), "quorums");
+        status.masternodes = Some(Stage {
+            height: 1_000,
+            target: 1_000,
+            done: true,
+        });
+        assert!(lists_in(&status), "past the lists");
+    }
+
+    /// A list restored from an earlier run is not this run's checked list until the sync passes
+    /// the list stages: the node stays «Unknown», its voting key unavailable and voting
+    /// ineligible; once the list stages are passed, the same list makes it «Active».
+    /// Mutant: the restored list used before the lists are in → red.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_restored_list_is_not_used_before_the_list_stages() {
+        use super::super::addresses::tests::{open_on, store_paths};
+        let paths = store_paths("masternodes-before-lists", true);
+        let (chain, wallet, _) = open_on(&paths).await;
+        let tx = pro_reg_tx();
+        let voting = [9u8; 20];
+        chain.set_stored_history(std::sync::Arc::new(vec![stored(tx.clone())]));
+        chain.set_test_masternode_list(vec![summary(tx.txid().to_byte_array(), true, voting)]);
+        chain.set_status(|s| {
+            s.headers = Some(crate::sync::Stage {
+                height: 900,
+                target: 1_000,
+                done: false,
+            });
+            s.masternodes = Some(crate::sync::Stage {
+                height: 900,
+                target: 1_000,
+                done: false,
+            });
+        });
+        let typed: HashSet<[u8; 20]> = [voting].into();
+        let before = chain.masternodes(&wallet, &typed).await;
+        assert!(!before.list_loaded, "no checked list before the stages");
+        assert_eq!(before.nodes.len(), 1);
+        assert_eq!(before.nodes[0].status, MasternodeStatus::Unknown);
+        assert_eq!(before.nodes[0].voting_key, None);
+        assert_eq!(before.nodes[0].can_vote, evolite_api::VotingKeySource::No);
+
+        // The list height does not move; only the sync passes headers and the list stages.
+        let captured_before = chain.status();
+        chain.set_status(|s| {
+            s.headers = Some(crate::sync::Stage {
+                height: 1_000,
+                target: 1_000,
+                done: true,
+            });
+            s.masternodes = Some(crate::sync::Stage {
+                height: 900,
+                target: 1_000,
+                done: true,
+            });
+        });
+        // A read against the captured status stays gated though the chain has advanced since.
+        let raced = chain
+            .masternodes_at(&wallet, &typed, &captured_before)
+            .await;
+        assert!(!raced.list_loaded);
+        assert_eq!(raced.nodes.len(), 1);
+        assert_eq!(raced.nodes[0].status, MasternodeStatus::Unknown);
+        assert_eq!(raced.nodes[0].voting_key, None);
+        assert_eq!(raced.nodes[0].can_vote, evolite_api::VotingKeySource::No);
+        let after = chain.masternodes(&wallet, &typed).await;
+        assert!(after.list_loaded);
+        assert_eq!(after.nodes.len(), 1);
+        assert_eq!(after.nodes[0].status, MasternodeStatus::Active);
+        assert_eq!(after.nodes[0].voting_key, Some(voting));
+        assert_eq!(after.nodes[0].can_vote, evolite_api::VotingKeySource::Typed);
         chain.stop().await;
     }
 

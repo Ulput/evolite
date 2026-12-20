@@ -437,3 +437,32 @@ fn retry_replies_must_match_both_the_hash_and_request_number() {
     }
     assert!(state.error == Some(BudgetProposalError::NotConfirmed));
 }
+
+#[test]
+fn a_retry_that_loses_its_anchor_reports_a_budget_read_failure() {
+    let mut state = ProposalState {
+        step: Step::Status("original".into()),
+        pending: Some(Pending::Retry {
+            ask: 17,
+            hash: "original".into(),
+        }),
+        ..Default::default()
+    };
+    state.on_event(&Event::BudgetProposalRetried {
+        ask: 17,
+        hash: "original".into(),
+        result: Err(CoreError::BudgetProposal(
+            BudgetProposalError::ReadUnavailable,
+        )),
+    });
+    let error = state.error.expect("the retry failure stays on screen");
+    assert_eq!(error, BudgetProposalError::ReadUnavailable);
+    assert_eq!(
+        proposal_error(&error),
+        crate::i18n::spoken("Could not read the Core budget")
+    );
+    assert_ne!(
+        proposal_error(&error),
+        crate::i18n::spoken("Wallet is not synced")
+    );
+}

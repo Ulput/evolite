@@ -252,6 +252,7 @@ impl Verifier {
         self.history
             .read(&self.directory, tip, Request::Height(height))
             .await?
+            .anchors
             .pop()
     }
 
@@ -296,10 +297,11 @@ impl Verifier {
         }
         let cursor = self.cursors.next(key, first_seen);
         let windows = cursor.windows(object_time, attempt.tip.time);
-        let request = Request::Window {
-            oldest: windows.oldest(),
+        let request = Request::Windows {
+            intervals: windows.intervals(),
+            turn: cursor.turn(),
         };
-        let Some(headers) = self
+        let Some(found) = self
             .history
             .read(&self.directory, attempt.tip, request)
             .await
@@ -307,9 +309,13 @@ impl Verifier {
             attempt.missed = true;
             return None;
         };
-        let candidates = cursor.pending(&headers, &windows);
+        if !found.complete {
+            attempt.missed = true;
+        }
+        let candidates = cursor.pending(&found.anchors, &windows);
         for anchor in candidates {
             if !attempt.available() {
+                attempt.missed = true;
                 break;
             }
             if let Some(result) = self.probe(attempt, anchor).await {

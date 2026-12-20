@@ -12,6 +12,10 @@ const NET: Network = Network::Testnet;
 const WALLET: &str = "sample";
 
 async fn save(db: &Store) -> Hash {
+    save_at(db, TIME).await
+}
+
+async fn save_at(db: &Store, time: i64) -> Hash {
     let mut address = [19; 21];
     address[0] = 140;
     let input = evolite_gov::ProposalDraft {
@@ -24,12 +28,12 @@ async fn save(db: &Store) -> Hash {
         first_superblock_height: 4_224,
         url: "https://example.invalid/library".into(),
     };
-    let mut object = input.preview(NET, 4_201, TIME).unwrap();
+    let mut object = input.preview(NET, 4_201, time).unwrap();
     let hash = object.hash();
     let (fee_tx, inputs, change, network_fee) = signed_fixture(hash).await;
     let tx: Transaction = deserialize(&fee_tx).unwrap();
     object.collateral_hash = tx.txid().to_byte_array();
-    let parsed = evolite_gov::validate_proposal(&object.data, NET, TIME, true, true).unwrap();
+    let parsed = evolite_gov::validate_proposal(&object.data, NET, time, true, true).unwrap();
     let fields = ProposalDraft {
         name: input.name,
         payment_address: input.payment_address,
@@ -44,7 +48,7 @@ async fn save(db: &Store) -> Hash {
         fields: fields.clone(),
         updated_at: TIME,
     };
-    db.save_draft(WALLET, &draft, TIME).unwrap();
+    db.save_draft(WALLET, &draft, time).unwrap();
     let signed = SignedProposal {
         draft: fields,
         preview_tip_height: 4_201,
@@ -60,7 +64,7 @@ async fn save(db: &Store) -> Hash {
         change_address: change.map(|coin| coin.address),
         transport: Transport::Rpc,
     };
-    db.save_signed(WALLET, &signed, TIME).unwrap();
+    db.save_signed(WALLET, &signed, time).unwrap();
     hash
 }
 
@@ -769,4 +773,114 @@ async fn contradictory_proof_keeps_both_facts_and_cannot_restart_a_failed_paymen
             .record_echo(WALLET, hash, 2, false, TIME + 90)
             .is_err()
     );
+}
+
+fn wall_clock() -> i64 {
+    i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs(),
+    )
+    .unwrap()
+}
+
+fn chain_paths(sandbox: &Sandbox) -> crate::chain::ChainPaths {
+    let dir = sandbox.path();
+    crate::chain::ChainPaths {
+        spv: dir.join("spv"),
+        store: dir
+            .join("wallets")
+            .join("testnet")
+            .join("platform-wallet.db"),
+        core_node: dir.join("core-node.txt"),
+        held_since: dir.join("held-since.json"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tip_change_during_a_retry_is_a_budget_read_error_and_stops_publication() {
+    let sandbox = Sandbox::new();
+    let mut service = GovernanceService::open(sandbox.path(), NET, WALLET).unwrap();
+    let time = wall_clock();
+    let hash = save_at(&service.store, time).await;
+    service
+        .store
+        .begin_broadcast(WALLET, hash, time + 1)
+        .unwrap();
+    service
+        .store
+        .record_payment(WALLET, hash, Fact::Paid, Some(6), time + 2)
+        .unwrap();
+    let before = service.own(hash).unwrap();
+    let chain = crate::chain::Chain::default();
+    chain.open_store_only(&chain_paths(&sandbox)).await.unwrap();
+    let (_, wallet) = chain.open_wallet(&[23; 64], 0).await.unwrap();
+    chain.set_status(|status| {
+        status.headers = Some(crate::sync::Stage {
+            height: 4_210,
+            target: 4_210,
+            done: true,
+        });
+        status.wallet_synced = Some(4_210);
+        status.wallet_at_tip = Some(4_210);
+    });
+    let first = Tip {
+        height: 4_210,
+        hash: [71; 32],
+        time: time + 1_000,
+    };
+    let next = Tip {
+        height: 4_211,
+        hash: [72; 32],
+        time: time + 1_001,
+    };
+    let _script = crate::governance::outpoints::script_tips([Some(first), Some(next)]);
+    let result = service.advance(&chain, &wallet, &before, first, true).await;
+    match result {
+        Err(CoreError::BudgetProposal(Error::ReadUnavailable)) => {}
+        other => panic!("expected a budget read failure, got {other:?}"),
+    }
+    let after = service.own(hash).unwrap();
+    assert_eq!(after.payment_fact, Fact::OutcomeUnknown);
+    assert_eq!(after.fee_attempt_count, before.fee_attempt_count);
+    assert_eq!(after.fee_attempt_count, 1);
+    assert_eq!(
+        after.submission_attempt_count,
+        before.submission_attempt_count
+    );
+    assert_eq!(after.rpc_attempt_count, before.rpc_attempt_count);
+    assert!(after.submitted_at.is_none() && after.rpc_submitted_at.is_none());
+    assert!(after.confirmed_at.is_none());
+    drop(wallet);
+    chain.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn synced_wallet_without_a_live_anchor_reports_a_budget_read_failure() {
+    let sandbox = Sandbox::new();
+    let chain = crate::chain::Chain::default();
+    chain.open_store_only(&chain_paths(&sandbox)).await.unwrap();
+    let (_, wallet) = chain.open_wallet(&[23; 64], 0).await.unwrap();
+    chain.set_status(|status| {
+        status.headers = Some(crate::sync::Stage {
+            height: 4_210,
+            target: 4_210,
+            done: true,
+        });
+        status.wallet_synced = Some(4_210);
+        status.wallet_at_tip = Some(4_210);
+    });
+    let id = evolite_common::hex(&wallet.wallet_id());
+    let mut service = GovernanceService::open(sandbox.path(), NET, &id).unwrap();
+    service.refresh_proposals(&chain, &wallet).await.unwrap();
+    let creation = &service.snapshot.proposal_creation;
+    assert!(creation.enabled);
+    assert_eq!(
+        creation.disabled_reason,
+        Some(evolite_api::BudgetProposalBlock::ReadUnavailable)
+    );
+    drop(service);
+    drop(wallet);
+    chain.stop().await;
 }

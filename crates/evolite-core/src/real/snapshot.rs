@@ -382,6 +382,17 @@ struct WalletRead {
     unlocks: HashMap<String, u64>,
 }
 
+/// Whether a cached masternode read is current: the same key, and the lists state matches what
+/// the read saw — before the lists are in it holds no list, after it holds this run's list.
+fn masternodes_cache_matches(
+    seen: &MasternodesKey,
+    key: &MasternodesKey,
+    lists_in: bool,
+    cached_list_loaded: bool,
+) -> bool {
+    seen == key && cached_list_loaded == lists_in
+}
+
 impl Real {
     pub(super) async fn snapshot(&mut self) -> Snapshot {
         // When Platform's proved reads may go, once per unlock.
@@ -397,7 +408,10 @@ impl Real {
             (None, None) => VaultState::NoWallet,
         };
         let wallet = match &self.unlocked {
-            Some(open) => Some(self.wallet(open.id, open.meta.clone()).await),
+            Some(open) => Some(
+                self.wallet_with_status(open.id, open.meta.clone(), &status)
+                    .await,
+            ),
             None => None,
         };
         // DAPI nodes the SDK may ask now (not banned for a bad answer).
@@ -581,21 +595,26 @@ impl Real {
             .map(|r| r.name.clone())
     }
 
-    /// The wallet's masternodes, read again only when the masternode list's height
-    /// or the stored history moved (one copy of the list each time); R-7: their number in the
-    /// journal, nothing else.
-    async fn shown_masternodes(&mut self, id: &WalletId) -> Vec<evolite_api::Masternode> {
+    /// The wallet's masternodes, read again only when the masternode list's height, the stored
+    /// history moved, or whether the sync has passed the list stages changed (one copy of the
+    /// list each time); R-7: their number in the journal, nothing else.
+    async fn shown_masternodes(
+        &mut self,
+        id: &WalletId,
+        status: &sync::SyncStatus,
+    ) -> Vec<evolite_api::Masternode> {
         // V24 by the newest checked coinbase, on every snapshot (it costs nothing).
-        if !self.core_v24 && chain::fork_v24(self.chain.status().masternodes_coinbase, false) {
+        if !self.core_v24 && chain::fork_v24(status.masternodes_coinbase, false) {
             self.core_v24 = true;
             crate::diag::record(crate::diag::Record::CoreV24 { by: "coinbase" });
         }
         let key = (
-            self.chain.status().masternodes.map(|m| m.height),
+            status.masternodes.map(|m| m.height),
             self.chain.stored_history().len(),
         );
+        let lists_in = chain::lists_in(status);
         if let Some((seen, found)) = &self.masternodes
-            && *seen == key
+            && masternodes_cache_matches(seen, &key, lists_in, self.voting_list_loaded)
         {
             return found.clone();
         }
@@ -604,7 +623,11 @@ impl Real {
             return Vec::new();
         };
         let typed = self.typed_voting_hashes();
-        let read = turn::timed("masternodes", self.chain.masternodes(&wallet, &typed)).await;
+        let read = turn::timed(
+            "masternodes",
+            self.chain.masternodes_at(&wallet, &typed, status),
+        )
+        .await;
         self.voting_list_loaded = read.list_loaded;
         // V24 seen once by checked data stays seen this run (a network does not
         // go back).
@@ -641,11 +664,24 @@ impl Real {
         found
     }
 
+    /// Tests open the wallet with the current status; the snapshot passes its captured status
+    /// to [`Self::wallet_with_status`] so the wallet and its sync stage see one state.
+    #[cfg(test)]
+    pub(super) async fn wallet(&mut self, id: WalletId, meta: VaultMeta) -> Wallet {
+        let status = self.chain.status();
+        self.wallet_with_status(id, meta, &status).await
+    }
+
     #[allow(
         clippy::too_many_lines,
         reason = "kept as one piece when the rule came in; split it when it next changes"
     )]
-    pub(super) async fn wallet(&mut self, id: WalletId, meta: VaultMeta) -> Wallet {
+    async fn wallet_with_status(
+        &mut self,
+        id: WalletId,
+        meta: VaultMeta,
+        snapshot_status: &sync::SyncStatus,
+    ) -> Wallet {
         // How far this wallet itself is synced — its coins are known by that, not by
         // the client's filters, which may have reached the tip before the wallet joined.
         if let Some(wallet) = turn::timed("wallet_synced", self.chain.wallet(&id)).await {
@@ -846,7 +882,7 @@ impl Real {
             count_checked(balance.is_some(), &status_before, &self.chain.status()),
             now(),
         );
-        let mut masternodes = self.shown_masternodes(&id).await;
+        let mut masternodes = self.shown_masternodes(&id, snapshot_status).await;
         self.confirm_pending_registrations(&masternodes).await;
         let pending_registrations = self.registration.pending_view();
         masternodes.retain(|node| {
@@ -3104,6 +3140,56 @@ pub(super) async fn fees_from(
         evolite_chain::convert::contest_times(&mut fees, known, mainnet);
     }
     fees
+}
+
+#[cfg(test)]
+mod masternode_cache_tests {
+    use super::*;
+
+    /// A read cached while the lists were not in is read again once the sync passes the list
+    /// stages, even though the list height and the stored history did not move. A read that
+    /// failed to load a list while the lists are in is read again, not stuck as current.
+    /// Mutant: the lists state ignored in the cache hit → red.
+    #[test]
+    fn a_list_read_before_the_lists_are_in_is_read_again_when_the_stage_passes_them() {
+        use evolite_chain::chain::lists_in;
+        use evolite_chain::sync::{Stage, SyncStatus};
+        let mut status = SyncStatus {
+            headers: Some(Stage {
+                height: 1_000,
+                target: 1_000,
+                done: true,
+            }),
+            masternodes: Some(Stage {
+                height: 900,
+                target: 1_000,
+                done: false,
+            }),
+            ..Default::default()
+        };
+        let key: MasternodesKey = (status.masternodes.map(|m| m.height), 12);
+        assert!(!lists_in(&status));
+        assert!(masternodes_cache_matches(&key, &key, false, false));
+        status.masternodes = Some(Stage {
+            height: 900,
+            target: 1_000,
+            done: true,
+        });
+        let next: MasternodesKey = (status.masternodes.map(|m| m.height), 12);
+        assert_eq!(key, next, "the list height did not move");
+        assert!(lists_in(&status));
+        assert!(!masternodes_cache_matches(&key, &next, true, false));
+        assert!(masternodes_cache_matches(&key, &next, true, true));
+        assert!(!masternodes_cache_matches(&key, &next, false, true));
+        // A failed read while the lists are in is read again rather than kept.
+        assert!(!masternodes_cache_matches(&key, &next, true, false));
+        assert!(!masternodes_cache_matches(
+            &key,
+            &(Some(1_001), 12),
+            true,
+            true
+        ));
+    }
 }
 
 #[cfg(test)]

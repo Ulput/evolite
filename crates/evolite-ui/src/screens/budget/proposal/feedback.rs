@@ -8,7 +8,7 @@ use egui::Ui;
 use evolite_api::Network;
 use evolite_api::{
     BudgetProposalBlock as Block, BudgetProposalError as Error, BudgetProposalFieldError as Field,
-    BudgetProposalSelectionError as Selection, CoreError,
+    BudgetProposalSelectionError as Selection, CoreBudgetStatus, CoreError,
 };
 
 pub(super) fn from_core(error: &CoreError) -> Error {
@@ -147,14 +147,20 @@ impl ProposalState {
     pub(super) fn gate(&mut self, ui: &mut Ui, a: &mut Assets, cx: &mut Ctx<'_>) {
         let p = a.p;
         let budget = &cx.snap.core_budget;
-        let reason = if cx.snap.network == Network::Mainnet && !crate::is_demo(cx.snap) {
+        let mainnet = cx.snap.network == Network::Mainnet && !crate::is_demo(cx.snap);
+        let syncing = !mainnet
+            && matches!(
+                budget.status,
+                CoreBudgetStatus::Idle | CoreBudgetStatus::Syncing
+            );
+        let reason = if mainnet {
             Error::DisabledOnMainnet
         } else {
-            budget
-                .proposal_creation
-                .disabled_reason
-                .as_ref()
-                .map_or(Error::FeatureOff, from_block)
+            match budget.proposal_creation.disabled_reason.as_ref() {
+                Some(block) => from_block(block),
+                None if !budget.proposal_creation.enabled => Error::ReadUnavailable,
+                None => Error::FeatureOff,
+            }
         };
         header(ui, &p, &labels::breadcrumb(), "", budget);
         body(ui, &p, "proposal_disabled", |ui| {
@@ -167,6 +173,11 @@ impl ProposalState {
                     );
                     return;
                 }
+                if syncing && reason == Error::ReadUnavailable {
+                    heading(ui, &p, tr!("Checking the masternode list…"));
+                    line(ui, &p, tr!("Data will update after verification."));
+                    return;
+                }
                 heading(ui, &p, &proposal_error(&reason));
                 let explanation = match reason {
                     Error::DisabledOnMainnet => labels::MAINNET_DETAIL,
@@ -177,11 +188,11 @@ impl ProposalState {
                 line(ui, &p, explanation);
             });
         });
-        let retry = matches!(reason, Error::ReadUnavailable | Error::NotSynced);
+        let retry = !syncing && matches!(reason, Error::ReadUnavailable | Error::NotSynced);
         let label = if retry { tr!("Try again") } else { "" };
         match footer(ui, a, labels::BACK_TO_BUDGET, label, retry) {
             Press::Back => self.step = Step::Closed,
-            Press::Proceed => super::super::refresh(cx, None, false),
+            Press::Proceed => super::super::refresh(cx, None, true),
             Press::None => {}
         }
     }
