@@ -1698,6 +1698,48 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn registration_prepared_collateral_excludes_reserved_inputs() {
+        use crate::registration::{CollateralLookupError, PreparedCollateral};
+        use evolite_api::MasternodeKind;
+        let f = build_fixture("registration-reserves", Case::CollateralAmount).await;
+        let point = f.coins[0];
+        let kind = MasternodeKind::Regular;
+        let prepared =
+            PreparedCollateral::for_test(f.wallet.wallet_id(), kind, point, ScriptBuf::new());
+        f.chain
+            .set_registration_prepared_for_test(Some(prepared.clone()));
+        let lookup = || {
+            f.chain
+                .registration_prepared_collateral(&f.wallet, kind, point)
+        };
+        assert_eq!(lookup().await, Ok(prepared.clone()));
+        for held in [Some([point].into_iter().collect()), None] {
+            f.chain.set_proposal_reserve(held);
+            assert_eq!(
+                lookup().await,
+                Err(CollateralLookupError::IncompleteHistory)
+            );
+        }
+        f.chain.set_proposal_reserve(Some(Default::default()));
+        assert_eq!(lookup().await, Ok(prepared));
+        let path = f.session_path(&f.frozen);
+        let review = f
+            .chain
+            .open_shared_proposal(&f.wallet, &path)
+            .await
+            .unwrap();
+        f.chain
+            .sign_shared_consent(&f.wallet, &f.keys, &path, &review)
+            .await
+            .unwrap();
+        assert_eq!(
+            lookup().await,
+            Err(CollateralLookupError::IncompleteHistory)
+        );
+        f.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn proposal_reserves_block_both_shared_signatures() {
         let fixture = build_fixture("flow-dao-reserve", Case::Base).await;
         for held in [Some([fixture.coins[0]].into_iter().collect()), None] {

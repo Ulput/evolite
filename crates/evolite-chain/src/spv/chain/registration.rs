@@ -36,6 +36,10 @@ pub(super) async fn write_pool_snapshot(
     .map_err(|e| e.to_string())?
 }
 
+fn exclude_reserved<T>(outputs: &mut BTreeMap<OutPoint, T>, guards: &crate::convert::Collateral) {
+    outputs.retain(|point, _| !guards.reserved(point));
+}
+
 fn discard_claimed<T>(
     candidates: &mut BTreeMap<OutPoint, T>,
     missing: &mut BTreeSet<[u8; 32]>,
@@ -143,10 +147,7 @@ impl Chain {
             nodes: list.into_iter().map(Into::into).collect(),
             owners: BTreeSet::new(),
         };
-        let guards = self.collateral();
-        candidates
-            .outputs
-            .retain(|point, _| !guards.reserved(point));
+        exclude_reserved(&mut candidates.outputs, &self.collateral());
         if candidates.outputs.is_empty() {
             return Ok(candidates);
         }
@@ -231,11 +232,11 @@ impl Chain {
             .unwrap_or_else(|e| e.into_inner())
             .clone()
         {
-            return if prepared.outpoint() == outpoint {
-                Ok(prepared)
-            } else {
-                Err(CollateralLookupError::IncompleteHistory)
-            };
+            let mut candidates = BTreeMap::from([(prepared.outpoint(), prepared)]);
+            exclude_reserved(&mut candidates, &self.collateral());
+            return candidates
+                .remove(&outpoint)
+                .ok_or(CollateralLookupError::IncompleteHistory);
         }
         let mut candidates = self.registration_candidates(wallet, kind).await?.outputs;
         candidates
