@@ -790,6 +790,17 @@ pub(super) mod tests {
         }
     }
 
+    #[test]
+    fn address_withdrawal_floor_includes_the_core_fee_on_pv14_and_pv15() {
+        for protocol in [14, 15] {
+            let version = PlatformVersion::get(protocol).expect("supported protocol");
+            let minimum =
+                dpp::withdrawal::min_withdrawal_amount_with_core_fee(CORE_FEE_PER_BYTE, version);
+            assert_eq!(minimum, 1_190_000, "protocol {protocol}");
+            assert_eq!(plan::AddressMove::Withdraw.least(), minimum);
+        }
+    }
+
     fn plans_fees_and_limits_at(version: &PlatformVersion) {
         for inputs in 1..=plan::MAX_INPUTS {
             assert!(
