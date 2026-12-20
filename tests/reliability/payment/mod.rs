@@ -193,7 +193,10 @@ impl Pending {
             .fund(occupied, &change)
             .await
             .expect("first control");
-        assert!(session.fund(free, &change).await.is_some(), "second control");
+        assert!(
+            session.fund(free, &change).await.is_some(),
+            "second control"
+        );
         let result = session
             .wallet
             .wallet_manager()
@@ -283,9 +286,11 @@ impl Pending {
         let mut history = chain::stored_history(&self.paths.store, &self.id)
             .unwrap_or_else(|_| panic!("read stored history"));
         assert_eq!(history.len(), 2);
-        assert!(history.iter().any(|r| {
-            r.transaction == self.funding.txdata[0] && r.height() == Some(1)
-        }));
+        assert!(
+            history
+                .iter()
+                .any(|r| { r.transaction == self.funding.txdata[0] && r.height() == Some(1) })
+        );
         let own = chain::stored_own(&self.paths.store, &self.id)
             .unwrap_or_else(|_| panic!("read wallet scripts"));
         convert::attribute_late_inputs(&mut history, |a| {
