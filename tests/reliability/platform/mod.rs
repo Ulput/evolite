@@ -1,6 +1,8 @@
 //! Offline checks of the SDK linked into the chain tests. A valid structure says
 //! nothing about signatures, state-dependent checks or inclusion on Platform.
 
+mod signed_withdrawal;
+
 use std::{process::Command, sync::OnceLock};
 
 use dash_sdk::dpp::version::PlatformVersion;
