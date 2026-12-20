@@ -197,7 +197,7 @@ impl GovernanceService {
             self.review_fee(chain, wallet, &mut preview, anchor, time)
                 .await?;
         } else {
-            preview.blocked = Some(Block::NotSynced);
+            preview.blocked = Some(Block::ReadUnavailable);
         }
         self.snapshot.proposal_creation.draft = Some(BudgetProposalDraftState {
             draft_id: draft.draft_id,
@@ -275,7 +275,7 @@ impl GovernanceService {
             return Ok(());
         }
         if tip(chain).await != Some(anchor) {
-            preview.blocked = Some(Block::NotSynced);
+            preview.blocked = Some(Block::ReadUnavailable);
             return Ok(());
         }
         let ticket = proposal_ticket(&random_id()?, network_fee);

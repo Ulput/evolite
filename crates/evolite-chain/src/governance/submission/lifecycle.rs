@@ -256,7 +256,9 @@ impl GovernanceService {
         let hash = hash_from_display(hash).ok_or_else(|| failure(Error::Changed))?;
         let row = self.own(hash)?;
         require_live(&row, now()?)?;
-        let anchor = tip(chain).await.ok_or_else(|| failure(Error::NotSynced))?;
+        let anchor = tip(chain)
+            .await
+            .ok_or_else(|| failure(Error::ReadUnavailable))?;
         let result = self.advance(chain, wallet, &row, anchor, true).await;
         chain.refresh_proposal_reserve(self.store.reserved().ok());
         self.update_own_view(now()?)?;
@@ -299,7 +301,10 @@ impl GovernanceService {
         // Active rows take priority. A row can become terminal in this same pass.
         if let Some(current) = tip(chain).await
             && let Err(error) = self.recover_next(chain, wallet, current, time).await
-            && !matches!(error, CoreError::BudgetProposal(Error::NotSynced))
+            && !matches!(
+                error,
+                CoreError::BudgetProposal(Error::NotSynced | Error::ReadUnavailable)
+            )
         {
             first_error = Some(error);
         }
@@ -354,7 +359,7 @@ impl GovernanceService {
         let time = now()?;
         if tip(chain).await != Some(anchor) {
             self.mark_unsynced(row, time)?;
-            return Err(failure(Error::NotSynced));
+            return Err(failure(Error::ReadUnavailable));
         }
         let (fact, count) = observe(row, anchor, proof, known, &self.params);
         if fact != row.payment_fact || count != row.fee_confirmations {
@@ -433,7 +438,7 @@ impl GovernanceService {
                 .map_err(|_| failure(Error::NoPeers))?;
             if tip(chain).await != Some(anchor) {
                 self.mark_unsynced(&self.own(hash)?, now()?)?;
-                return Err(failure(Error::NotSynced));
+                return Err(failure(Error::ReadUnavailable));
             }
             return self
                 .store
@@ -461,7 +466,7 @@ impl GovernanceService {
         {
             let peers = vote_service::announce_ids(index, &self.session, hash)?;
             if tip(chain).await != Some(anchor) {
-                return Err(failure(Error::NotSynced));
+                return Err(failure(Error::ReadUnavailable));
             }
             self.store
                 .reserve_announcements(&self.wallet_id, hash, &peers)
@@ -494,7 +499,7 @@ impl GovernanceService {
         }
         if tip(chain).await != Some(anchor) {
             self.mark_unsynced(&self.own(hash)?, now()?)?;
-            return Err(failure(Error::NotSynced));
+            return Err(failure(Error::ReadUnavailable));
         }
         let error = delivery_result(&mut delivery, listed, rpc_echo);
         self.store

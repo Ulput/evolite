@@ -208,18 +208,18 @@ impl GovernanceService {
         current.superblocks.clear();
         current.eligible_coins.clear();
         let Some(tip) = anchor else {
-            current.disabled_reason = Some(Block::NotSynced);
+            current.disabled_reason = Some(Block::ReadUnavailable);
             return Ok(());
         };
         let choices = evolite_gov::first_payment_choices(&self.params, tip.height)
-            .map_err(|_| failure(Error::NotSynced))?;
+            .map_err(|_| failure(Error::ReadUnavailable))?;
         for height in choices {
             current.superblocks.push(ProposalSuperblock {
                 height,
                 eta: evolite_gov::estimate_block_time(height, tip.height, tip.time)
-                    .map_err(|_| failure(Error::NotSynced))?,
+                    .map_err(|_| failure(Error::ReadUnavailable))?,
                 voting_cutoff: evolite_gov::voting_cutoff(&self.params, height)
-                    .map_err(|_| failure(Error::NotSynced))?,
+                    .map_err(|_| failure(Error::ReadUnavailable))?,
             });
         }
         current.eligible_coins = proposal_fee::eligible_coins(chain, wallet).await;

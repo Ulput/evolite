@@ -199,6 +199,64 @@ fn compact_creation_gate_keeps_the_exit_to_voting_in_view() {
 }
 
 #[test]
+fn proposal_gate_reports_budget_readiness_not_wallet_sync() {
+    for syncing in [false, true] {
+        let (_turn, mut kit) = open_budget("budget", "en", egui::vec2(1024.0, 768.0));
+        let edit = |app: &mut App| {
+            let snapshot = app.snapshot.as_mut().expect("budget");
+            snapshot.core_budget.status = if syncing {
+                CoreBudgetStatus::Syncing
+            } else {
+                CoreBudgetStatus::Ready
+            };
+            let creation = &mut snapshot.core_budget.proposal_creation;
+            creation.enabled = false;
+            creation.disabled_reason = if syncing {
+                Some(evolite_api::BudgetProposalBlock::ReadUnavailable)
+            } else {
+                None
+            };
+        };
+        draw_edited(&mut kit, 3, edit);
+        assert_eq!(
+            kit.state().core.proof_retry_dispatches.get(),
+            0,
+            "{syncing}: an automatic proof retry was sent before any action"
+        );
+        button(&kit, "Create proposal").click();
+        draw_edited(&mut kit, 3, edit);
+        assert!(!has_words(&kit, "Wallet is not synced"));
+        assert_eq!(
+            kit.state().core.proof_retry_dispatches.get(),
+            0,
+            "{syncing}: an automatic proof retry followed the gate"
+        );
+        if syncing {
+            assert!(has_text(
+                &kit,
+                &crate::i18n::spoken("Checking the masternode list…")
+            ));
+            assert_eq!(buttons(&kit, "Try again"), 0);
+        } else {
+            assert!(has_text(
+                &kit,
+                &crate::i18n::spoken("Could not read the Core budget")
+            ));
+            assert_eq!(buttons(&kit, "Try again"), 1);
+            button(&kit, "Try again").click();
+            draw_edited(&mut kit, 4, edit);
+            assert_eq!(kit.state().core.proof_retry_dispatches.get(), 1);
+            draw_edited(&mut kit, 4, edit);
+            assert_eq!(
+                kit.state().core.proof_retry_dispatches.get(),
+                1,
+                "a proof retry repeated without another press"
+            );
+        }
+    }
+}
+
+#[test]
 fn disabled_budget_and_missing_nodes_offer_different_next_steps() {
     let (_turn, mut kit) = open_budget("budget-vote", "en", egui::vec2(1024.0, 768.0));
     draw_edited(&mut kit, 3, |app| {

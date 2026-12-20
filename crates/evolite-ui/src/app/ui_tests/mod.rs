@@ -148,6 +148,7 @@ pub(crate) struct TestCore {
     started_operation: std::cell::Cell<bool>,
     unlock_dispatches: std::cell::Cell<u64>,
     spend_dispatches: std::cell::Cell<u64>,
+    proof_retry_dispatches: std::cell::Cell<u64>,
     #[cfg(feature = "credit-test-transport")]
     credit_transport: std::cell::RefCell<Option<evolite_core::OfflineCreditTransport>>,
 }
@@ -160,6 +161,7 @@ impl TestCore {
             started_operation: Default::default(),
             unlock_dispatches: Default::default(),
             spend_dispatches: Default::default(),
+            proof_retry_dispatches: Default::default(),
             #[cfg(feature = "credit-test-transport")]
             credit_transport: Default::default(),
         }
@@ -187,6 +189,16 @@ impl TestCore {
         }
         if matches!(command, Command::Spend { .. }) {
             self.spend_dispatches.set(self.spend_dispatches.get() + 1);
+        }
+        if matches!(
+            command,
+            Command::BudgetRefresh {
+                retry_failed_proofs: true,
+                ..
+            }
+        ) {
+            self.proof_retry_dispatches
+                .set(self.proof_retry_dispatches.get() + 1);
         }
         if matches!(
             command,

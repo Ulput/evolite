@@ -15,6 +15,7 @@ pub(super) struct Cursors(VecDeque<(Target, Cursor)>);
 pub(super) struct Cursor {
     first_seen: i64,
     attempts: u8,
+    turn: u64,
     visited: HashSet<u32>,
 }
 
@@ -34,6 +35,7 @@ impl Cursors {
             .unwrap_or_default(); // default-ok: a new scan window starts with no visited heights
         cursor.first_seen = first_seen;
         cursor.attempts = cursor.attempts.saturating_add(1).min(MAX_ATTEMPTS);
+        cursor.turn = cursor.turn.wrapping_add(1);
         if self.0.len() >= MAX_CURSORS {
             self.0.pop_back();
         }
@@ -45,6 +47,11 @@ impl Cursors {
 impl Cursor {
     pub fn mark(&mut self, height: u32) {
         self.visited.insert(height);
+    }
+
+    /// Zero-based attempt number for rotating the order of search windows.
+    pub fn turn(&self) -> u64 {
+        self.turn.saturating_sub(1)
     }
 
     pub fn windows(&self, object_time: i64, now: i64) -> Windows {
@@ -85,8 +92,13 @@ impl Cursor {
 pub(super) struct Windows([(i64, i64); 3]);
 
 impl Windows {
+    #[cfg(test)]
     pub fn oldest(&self) -> i64 {
         self.0[0].0.min(self.0[1].0).min(self.0[2].0)
+    }
+
+    pub fn intervals(&self) -> [(i64, i64); 3] {
+        self.0
     }
 }
 
@@ -120,6 +132,7 @@ mod tests {
         ];
         let mut cursors = Cursors::default();
         let cursor = cursors.next(target, first);
+        assert_eq!(cursor.turn(), 0);
         let candidates = cursor.pending(&headers, &cursor.windows(object, now));
         assert_eq!(
             candidates.iter().map(|a| a.height).collect::<Vec<_>>(),
@@ -127,6 +140,7 @@ mod tests {
         );
         cursor.mark(7);
         let cursor = cursors.next(target, first);
+        assert_eq!(cursor.turn(), 1);
         let candidates = cursor.pending(&headers, &cursor.windows(object, now));
         assert_eq!(
             candidates.iter().map(|a| a.height).collect::<Vec<_>>(),
@@ -139,6 +153,7 @@ mod tests {
         assert!(cursor.windows(object, now).oldest() >= object - 7 * DAY);
         let cursor = cursors.next(target, now);
         assert_eq!(cursor.attempts, 1);
+        assert_eq!(cursor.turn(), 0);
         assert!(cursor.visited.is_empty());
         assert_eq!(cursor.pending(&headers, &cursor.windows(now, now)).len(), 1);
     }

@@ -77,7 +77,7 @@ impl GovernanceService {
         self.store.expire(&self.wallet_id, time).map_err(storage)?;
         let Some(anchor) = tip(chain).await else {
             self.update_own_view(time)?;
-            return Err(failure(Error::NotSynced));
+            return Err(failure(Error::ReadUnavailable));
         };
         let result = self.recover_next(chain, wallet, anchor, time).await;
         if matches!(result, Ok(false)) {
@@ -124,7 +124,7 @@ impl GovernanceService {
             .verify_local_or_dapi(chain, &row.signed.object, row.created_at, anchor)
             .await;
         if tip(chain).await != Some(anchor) {
-            return Err(failure(Error::NotSynced));
+            return Err(failure(Error::ReadUnavailable));
         }
         let complete = self.reconcile_terminal(&row, anchor, proof, known, now()?)?;
         self.submission
