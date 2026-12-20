@@ -94,20 +94,26 @@ def check_deployments(info, tip, report):
         if entry["active"] is not True or not 0 <= entry["height"] <= info["height"]:
             raise Blocked
         checks[rule + "_active"] = True
+
     for rule in ("v24", "evo_shares"):
         report["stage"] = rule
-        entry = rules[rule]
-        state = entry["bip9"]
-        expect(entry["type"] == "bip9" and state["ehf"] is True)
-        expect(type(entry["active"]) is bool)
-        for field in ("status", "status_next"):
-            expect(state[field] in ("defined", "started", "locked_in", "active", "failed"))
-        expect(entry["active"] == (state["status_next"] == "active"))
+        entry = rules.get(rule)
+        state = entry.get("bip9") if isinstance(entry, dict) else None
+        if not isinstance(state, dict):
+            continue
+        states = ("defined", "started", "locked_in", "active", "failed")
+        consistent = (entry.get("type") == "bip9" and state.get("ehf") is True
+                      and type(entry.get("active")) is bool and state.get("status") in states
+                      and state.get("status_next") in states
+                      and entry["active"] == (state["status_next"] == "active"))
+        checks[rule + "_consistent"] = consistent
+        if not consistent:
+            continue
         signal = state.get("ehf_height")
-        active = (entry["active"] is True and state["status"] == "active"
-                  and state["status_next"] == "active" and type(signal) is int
-                  and 0 < signal <= info["height"])
-        checks[rule + "_active"] = active
+        checks[rule + "_active"] = (
+            entry["active"] and state["status"] == "active" and type(signal) is int
+            and 0 < signal <= info["height"]
+        )
 
 
 def check_inputs(rpc, tip):
@@ -141,20 +147,30 @@ def check_nodes(rpc, height, report):
         lists.append(set(entries))
     registered, valid = lists
     expect(valid <= registered)
-    report["checks"].update(sml_read=True, registered_count=len(registered), valid_count=len(valid))
+    report["checks"].update(sml_read=True, sml_consistent=True,
+                            registered_count=len(registered), valid_count=len(valid))
 
 
-def require_features(report, shares, valid_nodes):
+def classify(report, *, shares, valid_nodes):
+    # Called only after base checks, clean shutdown and final authorization.
+    # A missing dependent prerequisite must not erase the base observation.
     checks = report["checks"]
-    if shares and not (checks["v24_active"] and checks["evo_shares_active"]):
-        report["stage"] = "ehf_activation"
-        raise Blocked
-    if (valid_nodes or shares) and not checks["valid_count"]:
-        report["stage"] = "masternodes"
-        raise Blocked
+    valid = checks.get("sml_read") is True and checks.get("valid_count", 0) > 0
+    ehf = checks.get("v24_active") is True and checks.get("evo_shares_active") is True
+    report["readiness"] = {
+        "base": "READY",
+        "valid_nodes": "READY" if valid else "BLOCKED",
+        "shares": "READY" if valid and ehf else "BLOCKED",
+    }
+    if shares and not ehf:
+        report.update(stage="ehf_activation", infrastructure="BLOCKED")
+    elif (valid_nodes or shares) and not valid:
+        report.update(stage="masternodes", infrastructure="BLOCKED")
+    else:
+        report.update(stage="complete", infrastructure="PASS")
 
 
-def bootstrap(rpc, report, *, shares, valid_nodes):
+def bootstrap(rpc, report):
     initial = check_network(rpc, report)
     report["stage"] = "chain"
     expect(type(initial["blocks"]) is int and initial["blocks"] == 0)
@@ -177,17 +193,22 @@ def bootstrap(rpc, report, *, shares, valid_nodes):
     start = time.monotonic()
     check_deployments(rpc("getdeploymentinfo"), tip, report)
     report["activation_ms"] = elapsed(start)
-    check_nodes(rpc, tip["blocks"], report)
-    require_features(report, shares, valid_nodes)
+    try:
+        check_nodes(rpc, tip["blocks"], report)
+    except RpcUnavailable:
+        report["checks"]["sml_read"] = False
+    except (Failure, ValueError):
+        report["checks"].update(sml_read=False, sml_consistent=False)
     report["stage"] = "chain_tip"
     expect(rpc("getbestblockhash") == tip["bestblockhash"])
 
 
-def run_node(work, report, *, shares=False, valid_nodes=False, exercise=None):
+def run_node(work, report, authorize):
     data = work / "data"
     data.mkdir(mode=0o700)
     env = {"HOME": str(work), "TMPDIR": str(work), "LC_ALL": "C"}
     report["stage"] = "binary_version"
+    authorize()
     version = subprocess.run(
         [work / "dashd", "-version"], cwd=work, env=env, timeout=10,
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -205,6 +226,7 @@ def run_node(work, report, *, shares=False, valid_nodes=False, exercise=None):
     def rpc(method, *args, timeout=30):
         # dash-cli reads the random cookie from the private data directory.
         # Pass parameters through stdin, including all synthetic identifiers.
+        authorize()
         expect(method in RPC_METHODS)
         lines = [str(arg) for arg in args]
         expect(all("\n" not in line and "\r" not in line for line in lines))
@@ -221,6 +243,7 @@ def run_node(work, report, *, shares=False, valid_nodes=False, exercise=None):
             return result.stdout.decode("ascii").strip()
         return json.loads(result.stdout, parse_float=Decimal)
 
+    authorize()
     start = time.monotonic()
     process = subprocess.Popen(
         [work / "dashd", *common, *ISOLATION, "-server=1", "-daemon=0", "-printtoconsole=0"],
@@ -231,10 +254,7 @@ def run_node(work, report, *, shares=False, valid_nodes=False, exercise=None):
         report["stage"] = "rpc_ready"
         report["rpc_ready_ms"] = wait_ready(rpc, process, start)
         report["evidence"]["rpc_ready"] = True
-        bootstrap(rpc, report, shares=shares, valid_nodes=valid_nodes)
-        if exercise is not None:
-            report["stage"] = "exercise"
-            exercise(rpc)
+        bootstrap(rpc, report)
         check_network(rpc, report)
         expect(process.poll() is None)
     finally:

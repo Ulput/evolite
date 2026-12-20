@@ -1,4 +1,4 @@
-"""Run from the target checkout with python3 -I -B and pre-staged local inputs."""
+"""Run this trusted checkout with python3 -I -S -B, never from a pull request."""
 
 import argparse
 import json
@@ -13,77 +13,154 @@ import tarfile
 import tempfile
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import regtest
-import release
-
 
 EXIT = {"PASS": 0, "FAIL": 1, "BLOCKED": 2}
+SOURCE = Path("ci/reliability/dashcore")
+MODULES = ("run.py", "admission.py", "release.py", "regtest.py")
+
+
+def require(condition):
+    if not condition:
+        raise PermissionError
 
 
 class Parser(argparse.ArgumentParser):
     def error(self, message):
         # Never echo an unrecognized argument or a path into the job log.
-        raise release.Blocked
+        raise PermissionError
+
+
+def git(root, *arguments):
+    result = subprocess.run(
+        ["/usr/bin/git", "--no-replace-objects", "-C", root, *arguments],
+        env={"LC_ALL": "C", "GIT_CONFIG_NOSYSTEM": "1", "GIT_NO_LAZY_FETCH": "1"},
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10,
+    )
+    require(result.returncode == 0)
+    return result.stdout
+
+
+def check_head(root, expected):
+    require(git(root, "rev-parse", "--show-toplevel").rstrip(b"\n") == os.fsencode(root))
+    require(git(root, "rev-parse", "--verify", "HEAD").strip() == expected.encode())
+
+
+def check_revisions(args, report):
+    report["stage"] = "trust_revision"
+    directory = Path(__file__).resolve().parent
+    root = directory.parents[2]
+    require(directory == root / SOURCE and root == Path.cwd())
+    check_head(root, args.trust_revision)
+    # Check bytes against the exact commit, including the launcher. No local
+    # packages, native extensions or bytecode may shadow these source files.
+    for path in directory.iterdir():
+        require(path.is_file() and not path.is_symlink())
+        require(path.name in MODULES or path.name == "test_contract.py")
+    for filename in MODULES:
+        blob = git(root, "cat-file", "blob", f"{args.trust_revision}:{SOURCE}/{filename}")
+        require((directory / filename).read_bytes() == blob)
+    report["stage"] = "target_head"
+    require(args.target_root.is_absolute())
+    target = args.target_root.resolve(strict=True)
+    require(not target.is_relative_to(root) and not root.is_relative_to(target))
+    check_head(target, args.sha)
+    report["stage"] = "input_isolation"
+    for path in (args.assets, args.bundle, args.authorization):
+        require(path.is_absolute() and not path.resolve().is_relative_to(target))
+    require(not args.authorization.resolve().is_relative_to(root))
+    require(not args.authorization.resolve().is_relative_to(args.bundle.resolve()))
+    return directory
 
 
 def context(argv, report):
     parser = Parser(add_help=False, allow_abbrev=False)
-    parser.add_argument("--assets", required=True, type=Path)
-    parser.add_argument("--keyring", required=True, type=Path)
+    for name in ("assets", "bundle", "authorization", "target-root"):
+        parser.add_argument("--" + name, required=True, type=Path)
     parser.add_argument("--sha", required=True)
+    parser.add_argument("--trust-revision", required=True)
+    parser.add_argument("--run", required=True)
     parser.add_argument("--mode", required=True, choices=("pr", "nightly", "release"))
     parser.add_argument("--require-shares", action="store_true")
     parser.add_argument("--require-valid-nodes", action="store_true")
     args = parser.parse_args(argv)
-    release.require(re.fullmatch("[0-9a-f]{40}", args.sha))
-    report.update(sha=args.sha, mode=args.mode, stage="platform")
-    release.require(platform.machine() == "x86_64" and sys.platform == "linux")
-    release.require(platform.freedesktop_os_release().get("ID") == "ubuntu")
-    report["stage"] = "target_head"
-    head = subprocess.run(
-        ["/usr/bin/git", "rev-parse", "--verify", "HEAD"], env={"LC_ALL": "C"},
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10,
-    )
-    release.require(head.returncode == 0 and head.stdout.strip() == args.sha.encode())
+    for revision in (args.sha, args.trust_revision):
+        require(re.fullmatch("[0-9a-f]{40}", revision))
+    require(re.fullmatch("[A-Za-z0-9_-]{1,80}", args.run))
+    report.update(sha=args.sha, trust_revision=args.trust_revision, run=args.run,
+                  mode=args.mode, stage="platform")
+    require(platform.machine() == "x86_64" and sys.platform == "linux")
+    require(platform.freedesktop_os_release().get("ID") == "ubuntu")
     return args
 
 
-def execute(argv, exercise=None):
+def trusted_run(args, report):
+    directory = check_revisions(args, report)
+    report["stage"] = "trusted_imports"
+    sys.path.append(str(directory))
+    try:
+        import admission
+        import regtest
+        import release
+    finally:
+        sys.path.pop()
+    for module in (admission, release, regtest):
+        require(Path(module.__file__).resolve() == directory / (module.__name__ + ".py"))
+
+    full = args.mode in ("nightly", "release")
+    report["required"] = {
+        "shares": full or args.require_shares,
+        "valid_nodes": full or args.require_valid_nodes or args.require_shares,
+    }
+    report["reference"] = f"dashd-v{release.VERSION}-linux-x86_64-regtest"
+    report["stage"] = "workspace"
+    temporary = tempfile.TemporaryDirectory(prefix="core-regtest-", dir="/tmp")
+    try:
+        work = Path(temporary.name)
+        decision = admission.prepare(args, work, report)
+
+        def authorize():
+            saved_stage = report["stage"]
+            admission.current(args, decision, report)
+            report["stage"] = saved_stage
+
+        regtest.run_node(work, report, authorize)
+    except release.Blocked:
+        return
+    finally:
+        stage = report["stage"]
+        report["stage"] = "cleanup"
+        report["checks"]["cleaned"] = False
+        temporary.cleanup()
+        report["checks"]["cleaned"] = True
+        report["stage"] = stage
+
+    check_revisions(args, report)
+    try:
+        admission.current(args, decision, report)
+    except release.Blocked:
+        return
+    regtest.classify(report, **report["required"])
+
+
+def execute(argv):
     start = time.monotonic()
     report = {
-        "version": 1, "reference": f"dashd-v{release.VERSION}-linux-x86_64-regtest",
-        "sha": None, "mode": None, "stage": "arguments", "infrastructure": "BLOCKED",
+        "version": 2, "reference": None, "sha": None, "trust_revision": None, "run": None,
+        "mode": None, "stage": "arguments", "infrastructure": "BLOCKED",
         "product": "UNKNOWN", "coverage": "INCOMPLETE", "rpc_ready_ms": None,
         "chain_ms": None, "activation_ms": None, "checks": {}, "evidence": {},
+        "readiness": {"base": "BLOCKED", "valid_nodes": "BLOCKED", "shares": "BLOCKED"},
     }
     try:
-        args = context(argv, report)
-        full = args.mode in ("nightly", "release")
-        report["stage"] = "workspace"
-        temporary = tempfile.TemporaryDirectory(prefix="core-regtest-")
-        try:
-            work = Path(temporary.name).resolve()
-            release.prepare(args.assets, args.keyring, work, report)
-            regtest.run_node(work, report, shares=full or args.require_shares,
-                             valid_nodes=full or args.require_valid_nodes, exercise=exercise)
-        finally:
-            stage = report["stage"]
-            report["stage"] = "cleanup"
-            report["checks"]["cleaned"] = False
-            temporary.cleanup()
-            report["checks"]["cleaned"] = True
-            report["stage"] = stage
-        report["stage"] = "complete"
-        report["infrastructure"] = "PASS"
-    except (release.Blocked, OSError, subprocess.SubprocessError, tarfile.TarError):
+        trusted_run(context(argv, report), report)
+    except (OSError, subprocess.SubprocessError, tarfile.TarError):
         pass
     except (KeyboardInterrupt, Exception):
         # Only the fixed stage, never RPC payloads, argv, or tracebacks, is public.
         report["infrastructure"] = "FAIL"
     if report["stage"] == "cleanup":
         report["infrastructure"] = "FAIL"
-    report["duration_ms"] = regtest.elapsed(start)
+    report["duration_ms"] = int((time.monotonic() - start) * 1000)
     return report
 
 
@@ -93,6 +170,8 @@ def cancel(signum, frame):
 
 
 if __name__ == "__main__":
+    if not (sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode):
+        sys.exit(EXIT["BLOCKED"])
     os.umask(0o077)
     signal.signal(signal.SIGTERM, cancel)
     signal.signal(signal.SIGINT, cancel)

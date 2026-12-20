@@ -43,7 +43,7 @@ def snapshot(source, destination, expected, limit):
     require(digest.hexdigest() == expected)
 
 
-def check_signer(status, primary, signer):
+def check_signer(status, primary, signer, signature_class=b"01"):
     # VALIDSIG reports the signing subkey first and its primary key last.
     signatures = []
     for line in status.splitlines():
@@ -56,7 +56,8 @@ def check_signer(status, primary, signer):
             b"NODATA", b"FAILURE", b"ERROR", b"BADARMOR",
         })
         if kind == b"VALIDSIG":
-            require(len(fields) == 12 and fields[9:11] == [b"8", b"01"])
+            require(len(fields) == 12 and fields[10] == signature_class)
+            require(fields[9] in ((b"8",) if signature_class == b"01" else (b"8", b"9", b"10")))
             signatures.append((fields[2], fields[11]))
     require(signatures == [(signer.encode("ascii"), primary.encode("ascii"))])
 
@@ -73,19 +74,24 @@ def first_message(data):
     return message + end
 
 
-def verify_manifest(work, keyring):
-    signed = work / "release.asc"
-    signed.write_bytes(first_message((work / MANIFEST).read_bytes()))
-    plaintext = work / "verified-sums"
+def verify_signature(work, keyring, arguments, primary, signer, signature_class):
     result = subprocess.run(
         ["/usr/bin/gpgv", "--homedir", work, "--keyring", keyring.resolve(),
-         "--status-fd", "1", "--output", plaintext, signed],
+         "--status-fd", "1", *arguments],
         cwd=work, env={"HOME": str(work), "LC_ALL": "C"},
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         timeout=30, check=False,
     )
     require(result.returncode == 0)
-    check_signer(result.stdout, PRIMARY_FINGERPRINT, SIGNING_FINGERPRINT)
+    check_signer(result.stdout, primary, signer, signature_class)
+
+
+def verify_manifest(work, keyring):
+    signed = work / "release.asc"
+    signed.write_bytes(first_message((work / MANIFEST).read_bytes()))
+    plaintext = work / "verified-sums"
+    verify_signature(work, keyring, ["--output", plaintext, signed],
+                     PRIMARY_FINGERPRINT, SIGNING_FINGERPRINT, b"01")
     return plaintext.read_bytes()
 
 
@@ -118,11 +124,15 @@ def extract_binaries(archive, work):
         (work / name).chmod(0o700)
 
 
-def prepare(assets: Path, keyring: Path, work: Path, report):
-    report["stage"] = "trust_root"
+def check_pins():
     for pin in (PRIMARY_FINGERPRINT, SIGNING_FINGERPRINT):
         require(pin and re.fullmatch("[0-9A-F]{40}", pin))
     require(KEYRING_SHA256 and re.fullmatch("[0-9a-f]{64}", KEYRING_SHA256))
+
+
+def verify_release(assets: Path, keyring: Path, work: Path, report):
+    report["stage"] = "trust_root"
+    check_pins()
     report["stage"] = "keyring_digest"
     trusted = work / "release.gpg"
     snapshot(keyring, trusted, KEYRING_SHA256, 1024 * 1024)
@@ -137,5 +147,4 @@ def prepare(assets: Path, keyring: Path, work: Path, report):
     archive = work / ARCHIVE
     snapshot(assets / ARCHIVE, archive, ARCHIVE_SHA256, 512 * 1024 * 1024)
     report["evidence"]["pinned_sha256_before_unpack"] = True
-    report["stage"] = "extract"
-    extract_binaries(archive, work)
+    return archive
