@@ -268,6 +268,13 @@ impl Voting {
                     .any(|contest| contest.normalized == dialog.contest.normalized)
         }) && let Some(dialog) = &mut self.dialog
         {
+            if partial {
+                // Incomplete reads cannot establish that voting ended. Return to the
+                // partial/error list without allowing a vote on the stale dialog.
+                dialog.password.forget();
+                self.dialog = None;
+                return;
+            }
             dialog.step = Step::Ended;
             dialog.choice = None;
             dialog.selected.clear();
@@ -811,6 +818,25 @@ mod tests {
             voting.dialog.as_ref().unwrap().outcomes["node"],
             Outcome::Rejected { code: 17 }
         ));
+    }
+
+    #[test]
+    fn only_a_complete_contest_read_can_establish_that_a_vote_ended() {
+        let mut voting = Voting::default();
+        for partial in [true, false] {
+            voting.dialog = Some(VoteDialog::new(contest("name", "name", None)));
+            voting.contests_ask = Some(2);
+            voting.on_contests_read(2, &[], partial);
+            assert_eq!(voting.contests_error, partial);
+            if partial {
+                assert!(voting.dialog.is_none());
+            } else {
+                assert!(matches!(
+                    voting.dialog.as_ref().map(|d| d.step),
+                    Some(Step::Ended)
+                ));
+            }
+        }
     }
 
     #[test]
