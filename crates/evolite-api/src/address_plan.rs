@@ -541,7 +541,7 @@ mod tests {
         let fee = 401_000_000;
         for amount in [1_000_000, 1_189_000, 1_189_999] {
             assert_eq!(
-                address_plan(kind, amount, false, &[DASH]),
+                address_plan(kind, amount, false, &[500_000_000]),
                 Err(AddressRefusal::BelowLeast { least: 1_190_000 })
             );
             assert_eq!(
@@ -551,12 +551,25 @@ mod tests {
         }
         // Check the gross withdrawal input and the separate Platform fee.
         // The plan alone cannot establish the net payout on Core.
+        for nominal in [1_190_000, 1_191_000] {
+            for (amount, max) in [(nominal, false), (0, true)] {
+                let plan = address_plan(kind, amount, max, &[fee + nominal]).unwrap();
+                assert_eq!(plan.inputs, [(0, nominal)]);
+                assert_eq!(plan.fee, fee);
+                assert_eq!(plan.fee_payer, Some(0));
+                assert_eq!(plan.spent(), fee + nominal);
+            }
+        }
+    }
+
+    #[test]
+    fn a_valid_withdrawal_still_needs_room_for_the_platform_fee() {
+        let balance = 402_189_999;
         for (amount, max) in [(1_190_000, false), (0, true)] {
-            let plan = address_plan(kind, amount, max, &[fee + 1_190_000]).unwrap();
-            assert_eq!(plan.inputs, [(0, 1_190_000)]);
-            assert_eq!(plan.fee, fee);
-            assert_eq!(plan.fee_payer, Some(0));
-            assert_eq!(plan.spent(), fee + 1_190_000);
+            assert_eq!(
+                address_plan(AddressMove::Withdraw, amount, max, &[balance]),
+                Err(AddressRefusal::NotEnough { most: 1_189_999 })
+            );
         }
     }
 
@@ -571,6 +584,19 @@ mod tests {
         assert_eq!(plan.receives, 500_000);
         assert_eq!(plan.fee, 10_500_000);
         assert_eq!(plan.spent(), 11_000_000);
+    }
+
+    #[test]
+    fn a_top_up_still_uses_the_identity_funding_floor() {
+        let kind = AddressMove::TopUp;
+        assert_eq!(
+            address_plan(kind, 199_999, false, &[DASH]),
+            Err(AddressRefusal::BelowLeast { least: 200_000 })
+        );
+        let plan = address_plan(kind, 200_000, false, &[3_700_000]).unwrap();
+        assert_eq!(plan.inputs, [(0, 200_000)]);
+        assert_eq!(plan.fee, 3_500_000);
+        assert_eq!(plan.spent(), 3_700_000);
     }
 
     #[test]
