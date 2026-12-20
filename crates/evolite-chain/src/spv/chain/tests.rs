@@ -1,5 +1,7 @@
 use super::*;
 
+mod live_features;
+
 #[test]
 fn a_builder_error_cannot_unlock_a_collateral_retry() {
     use platform_wallet::PlatformWalletError;

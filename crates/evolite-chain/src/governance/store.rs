@@ -12,7 +12,7 @@ use key_wallet::dashcore::{Network, OutPoint, hashes::sha256};
 use rusqlite::{
     Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
 };
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub use cache::{OutpointRecord, ProofRecord};
@@ -74,9 +74,19 @@ impl Store {
         }
     }
 
+    fn database_path(dir: &Path, name: &str) -> Result<PathBuf> {
+        // SQLITE_OPEN_NOFOLLOW refuses a database reached through a symlinked
+        // directory, and macOS temp directories live below the /var symlink.
+        // Resolve the directory but not the file, so a symlinked database file
+        // is still refused.
+        #[cfg(unix)]
+        let dir = std::fs::canonicalize(dir).map_err(|_| StoreError::Unavailable)?;
+        Ok(dir.join(format!("governance-{name}.sqlite")))
+    }
+
     pub fn open(dir: &Path, network: Network) -> Result<Self> {
         let name = Self::name(network)?;
-        let path = dir.join(format!("governance-{name}.sqlite"));
+        let path = Self::database_path(dir, name)?;
         if Self::present(&path)? {
             return Self::initialize(&path, network, name, Access::Existing);
         }
@@ -94,7 +104,7 @@ impl Store {
     /// journal in an accessible directory means that there are no inputs to hold.
     pub(super) fn open_existing(dir: &Path, network: Network) -> Result<Option<Self>> {
         let name = Self::name(network)?;
-        let path = dir.join(format!("governance-{name}.sqlite"));
+        let path = Self::database_path(dir, name)?;
         if Self::present(&path)? {
             Self::initialize(&path, network, name, Access::ReadOnly).map(Some)
         } else {

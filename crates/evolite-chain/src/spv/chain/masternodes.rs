@@ -515,6 +515,7 @@ fn latest_reward(
     use evolite_api::SharedError::RegistrationConflicting;
     let mut blocks = BTreeMap::new();
     let mut positions: BTreeMap<u32, BTreeSet<Option<u32>>> = BTreeMap::new();
+    let mut registration = None;
     let mut latest = None;
     for (height, location, tx) in txs.values() {
         let update = match &tx.special_transaction_payload {
@@ -541,7 +542,10 @@ fn latest_reward(
         {
             return Err(RegistrationConflicting);
         }
-        let Some(update) = update else { continue };
+        let Some(update) = update else {
+            registration = Some((*height, pos));
+            continue;
+        };
         // One distinct update can stand alone without a position. A second one at
         // that height needs two different known positions in the same block.
         let seen = positions.entry(*height).or_default();
@@ -551,6 +555,17 @@ fn latest_reward(
         let at = (*height, pos);
         if latest.as_ref().is_none_or(|(best, _)| at > *best) {
             latest = Some((at, &update.script_reward));
+        }
+    }
+    // The map is keyed by txid. Even a superseded update must follow registration.
+    if let (Some((registered, reg_pos)), Some((&first, seen))) =
+        (registration, positions.first_key_value())
+    {
+        let first_pos = seen.first().copied().flatten();
+        if first < registered
+            || (first == registered && first_pos.zip(reg_pos).is_some_and(|(u, r)| u <= r))
+        {
+            return Err(RegistrationConflicting);
         }
     }
     Ok(latest.map(|(_, script)| script.clone()))
@@ -1484,6 +1499,15 @@ mod tests {
             .unwrap()
             .to_string();
         assert_eq!(found[0].share.as_ref().unwrap().reward_address, Some(want));
+        // A later valid update cannot make an impossible earlier update trustworthy.
+        for (height, pos) in [(99, 2), (100, 0), (100, 1)] {
+            let invalid = update(1, p2pkh(65));
+            let id = invalid.txid();
+            txs.insert(id, (height, placed(pos), invalid));
+            let nodes = masternodes_of(&txs, None, None, &mine, &[], dashcore::Network::Testnet);
+            assert!(nodes[0].share.as_ref().unwrap().reward_address.is_none());
+            txs.remove(&id);
+        }
         let unknown = update(1, p2pkh(64));
         txs.insert(
             unknown.txid(),

@@ -941,9 +941,11 @@ mod tests {
 
     #[test]
     fn answers_to_a_superseded_read_do_not_end_the_wait() {
-        let mut voting = Voting::default();
-        voting.contests_ask = Some(12);
-        voting.votes_ask = Some(13);
+        let mut voting = Voting {
+            contests_ask: Some(12),
+            votes_ask: Some(13),
+            ..Voting::default()
+        };
         voting.backdate_reading(Duration::from_secs(60));
         let contests = [contest("b0b", "bob", None)];
         voting.on_contests_read(10, &contests, false);
