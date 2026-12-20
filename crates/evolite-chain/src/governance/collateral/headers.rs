@@ -138,7 +138,12 @@ impl History {
             .insert(tip.height, BlockHash::from_byte_array(tip.hash));
     }
 
-    fn remember(map: &mut BTreeMap<u32, BlockHash>, height: u32, hash: BlockHash) {
+    fn remember(&mut self, canonical: bool, height: u32, hash: BlockHash) {
+        let map = if canonical {
+            &mut self.canonical
+        } else {
+            &mut self.parents
+        };
         if map.len() >= MAX_CHECKPOINTS {
             // Retain the oldest frontier and the tip for resumable deep reads.
             if let Some(key) = map.keys().nth(1).copied() {
@@ -239,33 +244,15 @@ impl History {
                         };
                         expected = header.prev_blockhash;
                         if height == wanted {
-                            Self::remember(
-                                if canonical {
-                                    &mut self.canonical
-                                } else {
-                                    &mut self.parents
-                                },
-                                height,
-                                anchor.hash,
-                            );
+                            self.remember(canonical, height, anchor.hash);
                             return Some(Found {
                                 anchors: vec![anchor],
                                 complete: true,
                             });
                         }
                     }
-                    let Some(next) = low.checked_sub(1) else {
-                        return None;
-                    };
-                    Self::remember(
-                        if canonical {
-                            &mut self.canonical
-                        } else {
-                            &mut self.parents
-                        },
-                        next,
-                        expected,
-                    );
+                    let next = low.checked_sub(1)?;
+                    self.remember(canonical, next, expected);
                     high = next;
                 }
                 None
@@ -347,15 +334,7 @@ impl History {
                         let Some(next) = low.checked_sub(1) else {
                             break;
                         };
-                        Self::remember(
-                            if canonical {
-                                &mut self.canonical
-                            } else {
-                                &mut self.parents
-                            },
-                            next,
-                            expected,
-                        );
+                        self.remember(canonical, next, expected);
                         high = next;
                     }
                 }

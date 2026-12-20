@@ -1988,6 +1988,7 @@
   "{} · block {}": "{} · khối {}",
   "{} · block {} of {} · ChainLock: {} · peers {}": "{} · khối {} / {} · ChainLock: {} · nút {}",
   "{} · credits": "{} · tín dụng",
+  "{} · example": "{} · ví dụ",
   "{} · imported from DashPay {}": "{} · nhập từ DashPay ngày {}",
   "{} · last checked {}": "{} · kiểm tra lần cuối {}",
   "{} · last {}": "{} · lần cuối {}",

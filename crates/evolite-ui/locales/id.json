@@ -1988,6 +1988,7 @@
   "{} · block {}": "{} · blok {}",
   "{} · block {} of {} · ChainLock: {} · peers {}": "{} · blok {} dari {} · ChainLock: {} · node {}",
   "{} · credits": "{} · kredit",
+  "{} · example": "{} · contoh",
   "{} · imported from DashPay {}": "{} · diimpor dari DashPay {}",
   "{} · last checked {}": "{} · terakhir diperiksa {}",
   "{} · last {}": "{} · terakhir {}",

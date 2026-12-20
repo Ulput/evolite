@@ -3,11 +3,24 @@
 use super::{labels, strings};
 use crate::components::{Assets, card, fade_up, more_below, named, para};
 use crate::theme::{Palette, Weight};
-use egui::{Color32, Margin, ScrollArea, Ui, WidgetType};
+use egui::{Align, Color32, Layout, Margin, ScrollArea, Ui, WidgetType};
+use evolite_api::Network;
 use evolite_api::budget::{BudgetProposal, CoreBudget};
 
 pub(super) fn compact(ui: &Ui) -> bool {
     ui.ctx().content_rect().height() <= 520.0
+}
+
+/// The marker under the demo budget screen: the proposals are examples, not a real wallet.
+pub(super) fn demo_marker(ui: &mut Ui, p: &Palette, network: Network) {
+    let network = match network {
+        Network::Testnet => tr!("Testnet"),
+        Network::Mainnet => tr!("Mainnet"),
+    };
+    let text = format!(tr!("{} · example"), crate::i18n::own(network));
+    ui.with_layout(Layout::top_down(Align::Max), |ui| {
+        paragraph(ui, &text, 11.0, Weight::Regular, p.muted);
+    });
 }
 
 pub(super) fn header(ui: &mut Ui, a: &mut Assets, budget: &CoreBudget, title: &str) {

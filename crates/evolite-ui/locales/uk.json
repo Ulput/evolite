@@ -2060,6 +2060,7 @@
   "{} · block {}": "{} · блок {}",
   "{} · block {} of {} · ChainLock: {} · peers {}": "{} · блок {} з {} · ChainLock: {} · вузлів {}",
   "{} · credits": "{} · кредити",
+  "{} · example": "{} · приклад",
   "{} · imported from DashPay {}": "{} · перенесено з DashPay {}",
   "{} · last checked {}": "{} · востаннє перевірено {}",
   "{} · last {}": "{} · останній {}",

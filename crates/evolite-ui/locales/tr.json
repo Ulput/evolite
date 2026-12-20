@@ -2012,6 +2012,7 @@
   "{} · block {}": "{} · blok {}",
   "{} · block {} of {} · ChainLock: {} · peers {}": "{} · blok {} / {} · ChainLock: {} · düğüm {}",
   "{} · credits": "{} · krediler",
+  "{} · example": "{} · örnek",
   "{} · imported from DashPay {}": "{} · {} tarihinde DashPay'den aktarıldı",
   "{} · last checked {}": "{} · son kontrol {}",
   "{} · last {}": "{} · son {}",

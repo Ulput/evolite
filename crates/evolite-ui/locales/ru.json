@@ -1975,6 +1975,7 @@
   "{} · block {}": "{} · блок {}",
   "{} · block {} of {} · ChainLock: {} · peers {}": "{} · блок {} из {} · ChainLock: {} · узлов {}",
   "{} · credits": "{} · кредиты",
+  "{} · example": "{} · пример",
   "{} · imported from DashPay {}": "{} · перенесена из DashPay {}",
   "{} · last checked {}": "{} · последняя проверка — {}",
   "{} · last {}": "{} · последний {}",

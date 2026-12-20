@@ -1988,6 +1988,7 @@
   "{} · block {}": "{} · 区块 {}",
   "{} · block {} of {} · ChainLock: {} · peers {}": "{} · 区块 {} / {} · ChainLock：{} · 节点 {}",
   "{} · credits": "{} · 积分",
+  "{} · example": "{} · 示例",
   "{} · imported from DashPay {}": "{} · 于 {} 从 DashPay 导入",
   "{} · last checked {}": "{} · 最后检查 {}",
   "{} · last {}": "{} · 最近 {}",
