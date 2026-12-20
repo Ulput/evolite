@@ -133,7 +133,8 @@ pub(super) fn mined(root: &Path) -> bool {
 }
 
 fn count(db: &Connection, sql: &str) -> u64 {
-    db.query_row(sql, [], |row| row.get(0)).unwrap()
+    let value: i64 = db.query_row(sql, [], |row| row.get(0)).unwrap();
+    u64::try_from(value).expect("non-negative SQLite count or total")
 }
 
 pub(super) fn wallet(root: &Path, spent: Option<&Transaction>) {
@@ -160,7 +161,7 @@ pub(super) fn wallet(root: &Path, spent: Option<&Transaction>) {
                     rusqlite::params![
                         key(source.txid(), i as u32),
                         coin.script_pubkey.as_bytes(),
-                        coin.value
+                        i64::try_from(coin.value).expect("coin value fits SQLite INTEGER")
                     ],
                     |r| r.get(0),
                 )
@@ -170,14 +171,14 @@ pub(super) fn wallet(root: &Path, spent: Option<&Transaction>) {
         let total = count(db, "SELECT sum(value) FROM core_utxos WHERE spent=0");
         if let Some(tx) = spent {
             assert_eq!(total, 140_000_000 + CHANGE);
-            let actual: u64 = db
+            let actual: i64 = db
                 .query_one(
                     "SELECT value FROM core_utxos WHERE spent=0 AND outpoint=?1 AND script=?2",
                     rusqlite::params![key(tx.txid(), 1), change.as_bytes()],
                     |r| r.get(0),
                 )
                 .unwrap();
-            assert_eq!(actual, CHANGE);
+            assert_eq!(u64::try_from(actual).expect("non-negative change"), CHANGE);
         } else {
             assert_eq!(total, 260_000_000);
         }

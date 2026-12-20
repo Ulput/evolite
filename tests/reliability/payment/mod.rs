@@ -256,7 +256,7 @@ impl Pending {
         let mut db = storage::open_existing(&self.paths.store).expect("existing wallet store");
         let read = db.transaction().expect("read snapshot");
         storage::check_integrity(&read).expect("wallet integrity");
-        let count: u64 = read
+        let count: i64 = read
             .query_row(
                 "SELECT COUNT(*) FROM core_transactions WHERE wallet_id = ?1",
                 [self.id.as_slice()],
