@@ -84,6 +84,9 @@ struct StoredPending {
     service: Option<String>,
     collateral: Option<String>,
     signed_hex: String,
+    /// Move the paid transfer with the attempt in the same journal write.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    transfer: Option<StoredTransfer>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -142,6 +145,10 @@ pub(in crate::real) struct RegistrationState {
     transfer: Option<StoredTransfer>,
     evo_transfer: Option<StoredTransfer>,
     separate_operator: Option<bool>,
+    #[cfg(test)]
+    pay_calls: usize,
+    #[cfg(test)]
+    test_send: Option<RegistrationSend>,
 }
 
 impl RegistrationState {
@@ -191,6 +198,10 @@ impl RegistrationState {
             transfer: file.transfer,
             evo_transfer: file.evo_transfer,
             separate_operator: None,
+            #[cfg(test)]
+            pay_calls: 0,
+            #[cfg(test)]
+            test_send: None,
         }
     }
 
@@ -228,16 +239,20 @@ impl RegistrationState {
         }
     }
 
-    fn consume_transfer(&mut self, kind: MasternodeKind, prepared: &PreparedCollateral) {
+    fn take_transfer(
+        &mut self,
+        kind: MasternodeKind,
+        prepared: &PreparedCollateral,
+    ) -> Option<StoredTransfer> {
         if prepared.is_internal() {
-            return;
+            return None;
         }
-        let _ = self.transfer_for(kind).take_if(|saved| {
+        self.transfer_for(kind).take_if(|saved| {
             saved.amount == prepared.amount()
                 && (saved.txid.is_empty() || saved.txid == prepared.outpoint().txid.to_string())
                 && parse_address(&saved.address)
                     .is_ok_and(|a| a.script_pubkey() == *prepared.script())
-        });
+        })
     }
 
     fn ensure_available(&self) -> Result<(), CoreError> {
@@ -296,8 +311,24 @@ impl RegistrationState {
                 Ok(RegistrationSubmitResult::Unknown { id: id.to_owned() })
             }
             RegistrationSend::Rejected(reason) => {
-                self.remove(id);
-                self.persist()?;
+                let index = self
+                    .pending
+                    .iter()
+                    .position(|row| row.id == id)
+                    .ok_or_else(|| CoreError::Failed("missing registration attempt".into()))?;
+                let row = self.pending.remove(index);
+                let kind = row.kind.api();
+                let restore = self.transfer_for(kind).is_none() && row.transfer.is_some();
+                if restore {
+                    *self.transfer_for(kind) = row.transfer.clone();
+                }
+                if let Err(error) = self.persist() {
+                    if restore {
+                        *self.transfer_for(kind) = None;
+                    }
+                    self.pending.insert(index, row);
+                    return Err(error);
+                }
                 Ok(RegistrationSubmitResult::Rejected { reason })
             }
         }
@@ -1130,6 +1161,10 @@ impl Real {
             wallet_id: wallet_key.clone(),
         });
         self.registration.persist()?;
+        #[cfg(test)]
+        {
+            self.registration.pay_calls += 1;
+        }
         let paid = match self
             .chain
             .pay(&wallet, &keys, &destination, amount, None, (None, None))
@@ -1357,7 +1392,9 @@ impl Real {
             signed.transaction(),
             prepared.outpoint(),
         );
+        let previous_transfer = self.registration.transfer_for(kind).clone();
         let row = StoredPending {
+            transfer: self.registration.take_transfer(kind, &prepared),
             id: txid.clone(),
             kind: StoredKind::of(kind),
             state: StoredState::Unknown,
@@ -1366,15 +1403,18 @@ impl Real {
             signed_hex: hex(&bytes),
         };
         let previous_pending = self.registration.pending.clone();
-        let previous_transfer = self.registration.transfer_for(kind).clone();
         self.registration.pending.retain(|r| r.id != txid);
         self.registration.pending.push(row);
-        self.registration.consume_transfer(kind, &prepared);
         if let Err(error) = self.registration.persist() {
             self.registration.pending = previous_pending;
             *self.registration.transfer_for(kind) = previous_transfer;
             wallet.core().abandon_transaction(&signed).await;
             return Err(error);
+        }
+        #[cfg(test)]
+        if let Some(send) = self.registration.test_send.take() {
+            wallet.core().abandon_transaction(&signed).await;
+            return self.registration.finish_submit(&txid, send);
         }
         let send = self.chain.send_registration(&wallet, &signed).await;
         self.registration.finish_submit(&txid, send)
@@ -1576,6 +1616,7 @@ mod tests {
         let id = "ab".repeat(32);
         let mut state = RegistrationState::new(path.clone());
         state.pending.push(StoredPending {
+            transfer: None,
             id: id.clone(),
             kind: StoredKind::Regular,
             state: StoredState::Unknown,
@@ -1589,6 +1630,10 @@ mod tests {
             kind: StoredKind::Regular,
             amount: 100_000_000_000,
             wallet_id: "12".repeat(32),
+        });
+        state.pending[0].transfer = Some(StoredTransfer {
+            txid: "cd".repeat(32),
+            ..state.transfer.clone().unwrap()
         });
         state.persist().unwrap();
 
@@ -1610,6 +1655,20 @@ mod tests {
         assert!(
             restarted.transfer.is_some(),
             "a transfer attempt is kept too"
+        );
+        assert_eq!(
+            restarted.pending[0].transfer.as_ref().unwrap().txid,
+            "cd".repeat(32)
+        );
+        restarted
+            .finish_submit(&id, RegistrationSend::Rejected("before relay".into()))
+            .unwrap();
+        let recovered = RegistrationState::new(path.clone());
+        assert!(recovered.pending.is_empty());
+        assert_eq!(
+            recovered.transfer.unwrap().txid,
+            "ef".repeat(32),
+            "keep the later transfer"
         );
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
@@ -1752,7 +1811,7 @@ mod tests {
         saved.kind = StoredKind::Regular;
         state.transfer = Some(saved);
         let kind = MasternodeKind::Regular;
-        state.consume_transfer(
+        let _ = state.take_transfer(
             kind,
             &PreparedCollateral::internal([0; 32], kind, ScriptBuf::new(), 0),
         );
@@ -1768,6 +1827,7 @@ mod tests {
         let id = "ab".repeat(32);
         let mut state = RegistrationState::new(path.clone());
         state.pending.push(StoredPending {
+            transfer: None,
             id: id.clone(),
             kind: StoredKind::Regular,
             state: StoredState::Unknown,
@@ -1875,6 +1935,7 @@ mod tests {
         let mut core = open_running_core(&dir, "0000beef").await;
         let id = "cd".repeat(32);
         core.registration.pending.push(StoredPending {
+            transfer: None,
             id: id.clone(),
             kind: StoredKind::Regular,
             state: StoredState::Unknown,
@@ -1954,6 +2015,7 @@ mod tests {
         let id = signed.txid().to_string();
         let signed_hex = hex(&key_wallet::dashcore::consensus::encode::serialize(&signed));
         core.registration.pending.push(StoredPending {
+            transfer: None,
             id: id.clone(),
             kind: StoredKind::Regular,
             state: StoredState::Pending,
@@ -2113,7 +2175,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn saved_transfer_preview_survives_lock_restart_without_a_second_payment() {
+    async fn rejected_transfer_registration_restores_the_paid_output_across_restart() {
         let dir = temp_dir("transfer-preview");
         make_vault(&dir, "0000beef");
         let mut core = open_running_core(&dir, "0000beef").await;
@@ -2134,11 +2196,44 @@ mod tests {
             amount,
             wallet_id: wallet_id.clone(),
         });
+        core.registration.evo_transfer = Some(StoredTransfer {
+            kind: StoredKind::Evonode,
+            txid: "55".repeat(32),
+            amount: evolite_chain::registration::collateral_amount(MasternodeKind::Evonode),
+            ..core.registration.transfer.clone().unwrap()
+        });
         core.registration.persist().unwrap();
+        let _ = add_confirmed_coin(&core, 1, 500_000_000).await;
+        let terms = || RegistrationTerms {
+            kind: MasternodeKind::Regular,
+            method: RegistrationCollateralMethod::Transfer,
+            collateral: Some(txid.clone()),
+            service: "8.8.8.8:19999".into(),
+            payout_address: None,
+            operator: None,
+            operator_reward: 0,
+        };
+        let viewed = core.registration_preview(terms()).await.unwrap();
+        let prepared = core.registration.previews[&viewed.ticket].prepared.clone();
+        core.chain
+            .set_registration_prepared_for_test(Some(prepared));
+        core.registration.test_send = Some(RegistrationSend::Rejected("before relay".into()));
+        let result = core
+            .registration_submit(viewed.ticket, &pw("pw"))
+            .await
+            .unwrap();
+        assert!(matches!(result, RegistrationSubmitResult::Rejected { .. }));
+        assert!(core.registration.pending.is_empty());
+        assert_eq!(core.registration.pay_calls, 0);
         core.chain.stop().await;
         drop(core);
 
         let mut again = open_running_core(&dir, "0000beef").await;
+        assert!(again.registration.pending.is_empty());
+        assert_eq!(
+            again.registration.evo_transfer.as_ref().unwrap().txid,
+            "55".repeat(32)
+        );
         again.stored_history.push(confirmed_record(payment));
         let _ = add_confirmed_coin(&again, 1, 500_000_000).await;
         let next = again
@@ -2166,6 +2261,25 @@ mod tests {
             .unwrap();
         assert_eq!(preview.method, RegistrationCollateralMethod::Transfer);
         assert_eq!(preview.collateral_outpoint, Some(format!("{txid}:0")));
+        // The output is now unavailable. The lookup must fail before signing or paying again.
+        let viewed = &again.registration.previews[&preview.ticket];
+        again
+            .chain
+            .set_registration_prepared_for_test(Some(PreparedCollateral::for_test(
+                viewed.wallet_id,
+                viewed.kind,
+                OutPoint::new(Txid::from_byte_array([3; 32]), 0),
+                viewed.prepared.script().clone(),
+            )));
+        assert!(
+            again
+                .registration_submit(preview.ticket, &pw("pw"))
+                .await
+                .is_err()
+        );
+        assert_eq!(again.registration.transfer.as_ref().unwrap().txid, txid);
+        assert!(again.registration.pending.is_empty());
+        assert_eq!(again.registration.pay_calls, 0);
         again.chain.stop().await;
         let _ = std::fs::remove_dir_all(&dir);
     }
