@@ -1232,7 +1232,16 @@ impl Real {
                 address,
             }
         } else {
-            BuildCollateral::External(previewed_prepared.clone())
+            // A confirmed transfer or a previous claim check is not proof of availability now.
+            let current = self
+                .chain
+                .registration_prepared_collateral(&wallet, kind, previewed_prepared.outpoint())
+                .await
+                .map_err(map_lookup)?;
+            if current != previewed_prepared {
+                return Err(map_plan(PlanError::Changed));
+            }
+            BuildCollateral::External(current)
         };
         let (signed, _unsigned, prepared, _available, _protected) = match build_registration(
             &self.chain,
@@ -1938,6 +1947,19 @@ mod tests {
             .unwrap();
         assert_eq!(preview.method, RegistrationCollateralMethod::Existing);
         assert_eq!(preview.collateral_outpoint, Some(outpoint.to_string()));
+        // The same reference now resolves to a different script. Do not sign the stale plan.
+        core.chain
+            .set_registration_prepared_for_test(Some(PreparedCollateral::for_test(
+                wallet_id,
+                MasternodeKind::Regular,
+                outpoint,
+                ScriptBuf::new(),
+            )));
+        assert_eq!(
+            core.registration_submit(preview.ticket, &pw("pw")).await,
+            Err(map_plan(PlanError::Changed))
+        );
+        assert!(core.registration.pending.is_empty());
         core.chain.stop().await;
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -1569,7 +1569,7 @@ impl Collateral {
         Ok(self)
     }
 
-    fn reserved(&self, outpoint: &key_wallet::dashcore::OutPoint) -> bool {
+    pub(crate) fn reserved(&self, outpoint: &key_wallet::dashcore::OutPoint) -> bool {
         self.reserve_unreadable
             || self.reserved.contains(outpoint)
             || self.proposal_reserved.contains(outpoint)

@@ -143,6 +143,10 @@ impl Chain {
             nodes: list.into_iter().map(Into::into).collect(),
             owners: BTreeSet::new(),
         };
+        let guards = self.collateral();
+        candidates
+            .outputs
+            .retain(|point, _| !guards.reserved(point));
         if candidates.outputs.is_empty() {
             return Ok(candidates);
         }
