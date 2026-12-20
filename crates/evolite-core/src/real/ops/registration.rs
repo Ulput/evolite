@@ -149,6 +149,8 @@ pub(in crate::real) struct RegistrationState {
     pay_calls: usize,
     #[cfg(test)]
     test_send: Option<RegistrationSend>,
+    #[cfg(test)]
+    relayed: Vec<Transaction>,
 }
 
 impl RegistrationState {
@@ -202,6 +204,8 @@ impl RegistrationState {
             pay_calls: 0,
             #[cfg(test)]
             test_send: None,
+            #[cfg(test)]
+            relayed: Vec::new(),
         }
     }
 
@@ -332,6 +336,19 @@ impl RegistrationState {
                 Ok(RegistrationSubmitResult::Rejected { reason })
             }
         }
+    }
+
+    fn finish_resend(
+        &mut self,
+        id: &str,
+        send: RegistrationSend,
+    ) -> Result<RegistrationSubmitResult, CoreError> {
+        // A local refusal of this relay says nothing about the original broadcast.
+        let outcome = match send {
+            RegistrationSend::Rejected(_) => RegistrationSend::Unknown,
+            other => other,
+        };
+        self.finish_send(id, outcome)
     }
 
     fn finish_submit(
@@ -1392,6 +1409,10 @@ impl Real {
             signed.transaction(),
             prepared.outpoint(),
         );
+        if self.registration.pending.iter().any(|row| row.id == txid) {
+            wallet.core().abandon_transaction(&signed).await;
+            return Err(map_plan(PlanError::Changed));
+        }
         let previous_transfer = self.registration.transfer_for(kind).clone();
         let row = StoredPending {
             transfer: self.registration.take_transfer(kind, &prepared),
@@ -1403,7 +1424,6 @@ impl Real {
             signed_hex: hex(&bytes),
         };
         let previous_pending = self.registration.pending.clone();
-        self.registration.pending.retain(|r| r.id != txid);
         self.registration.pending.push(row);
         if let Err(error) = self.registration.persist() {
             self.registration.pending = previous_pending;
@@ -1413,6 +1433,7 @@ impl Real {
         }
         #[cfg(test)]
         if let Some(send) = self.registration.test_send.take() {
+            self.registration.relayed.push(signed.transaction().clone());
             wallet.core().abandon_transaction(&signed).await;
             return self.registration.finish_submit(&txid, send);
         }
@@ -1453,11 +1474,16 @@ impl Real {
         let transaction = saved_attempt(&signed_hex, id)?;
         self.registration.set_state(id, StoredState::Unknown);
         self.registration.persist()?;
+        #[cfg(test)]
+        if let Some(send) = self.registration.test_send.take() {
+            self.registration.relayed.push(transaction);
+            return self.registration.finish_resend(id, send);
+        }
         let send = self
             .chain
             .send_registration_raw(&wallet, &transaction)
             .await;
-        self.registration.finish_send(id, send)
+        self.registration.finish_resend(id, send)
     }
 
     pub(in crate::real) async fn registration_status(
@@ -1822,7 +1848,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_rows_survive_and_synchronous_refusal_removes_the_row_and_draft() {
+    fn unknown_rows_survive_a_refused_resend_and_the_draft_is_cleared() {
         let path = temp_path("send-outcomes");
         let id = "ab".repeat(32);
         let mut state = RegistrationState::new(path.clone());
@@ -1845,13 +1871,10 @@ mod tests {
         assert!(!resend_allowed(state.pending[0].state));
         assert!(state.kind.is_none() && state.provider_index.is_none());
         let rejected = state
-            .finish_submit(&id, RegistrationSend::Rejected("bad".into()))
+            .finish_resend(&id, RegistrationSend::Rejected("bad".into()))
             .unwrap();
-        assert!(matches!(
-            rejected,
-            RegistrationSubmitResult::Rejected { .. }
-        ));
-        assert!(state.pending_view().is_empty());
+        assert!(matches!(rejected, RegistrationSubmitResult::Unknown { .. }));
+        assert_eq!(state.pending_view()[0].state, ApiState::Unknown);
         let restarted = RegistrationState::new(path.clone());
         assert_eq!(
             restarted.next_provider, 3,
@@ -1929,7 +1952,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn missing_attempt_is_not_found_unknown_keeps_row_and_rejected_removes_it() {
+    async fn resend_rechecks_the_masternode_list_before_reading_signed_bytes() {
         let dir = temp_dir("status");
         make_vault(&dir, "0000beef");
         let mut core = open_running_core(&dir, "0000beef").await;
@@ -1984,16 +2007,87 @@ mod tests {
             1,
             "listed in SML but absent from the wallet list is not confirmed"
         );
-        let refused = core
-            .registration
-            .finish_submit(
-                &id,
-                RegistrationSend::Rejected("bad-protx-collateral".into()),
-            )
-            .unwrap();
-        assert!(matches!(refused, RegistrationSubmitResult::Rejected { .. }));
-        assert!(core.registration.pending_view().is_empty());
         core.chain.stop().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn refused_resend_keeps_original_bytes_until_late_confirmation() {
+        let dir = temp_dir("late-registration");
+        make_vault(&dir, "0000beef");
+        let mut core = open_running_core(&dir, "0000beef").await;
+        let _ = add_confirmed_coin(&core, 3, 150_000_000_000).await;
+        core.registration_prepare(MasternodeKind::Regular)
+            .await
+            .unwrap();
+        let preview = core
+            .registration_preview(RegistrationTerms {
+                kind: MasternodeKind::Regular,
+                method: RegistrationCollateralMethod::Internal,
+                collateral: None,
+                service: "8.8.8.8:19999".into(),
+                payout_address: None,
+                operator: None,
+                operator_reward: 0,
+            })
+            .await
+            .unwrap();
+        core.registration.test_send = Some(RegistrationSend::Unknown);
+        let RegistrationSubmitResult::Unknown { id } = core
+            .registration_submit(preview.ticket, &pw("pw"))
+            .await
+            .unwrap()
+        else {
+            panic!("expected an uncertain broadcast")
+        };
+        let signed_hex = core.registration.pending[0].signed_hex.clone();
+        core.chain.set_registration_listed_for_test(None);
+        assert_eq!(
+            core.registration_status(&id).await.unwrap(),
+            RegistrationStatus::NotFound
+        );
+        core.registration.test_send = Some(RegistrationSend::Rejected("local refusal".into()));
+        let result = core.registration_resend(&id, &pw("pw")).await.unwrap();
+        assert!(
+            matches!(result, RegistrationSubmitResult::Unknown { id: ref saved } if saved == &id)
+        );
+        assert_eq!(core.registration.relayed.len(), 2);
+        for tx in &core.registration.relayed {
+            assert!(hex(&key_wallet::dashcore::consensus::encode::serialize(tx)) == signed_hex);
+        }
+        core.chain.stop().await;
+        drop(core);
+        let mut again = open_running_core(&dir, "0000beef").await;
+        let row = &again.registration.pending[0];
+        assert_eq!(row.id, id);
+        assert_eq!(row.state, StoredState::Unknown);
+        assert!(row.signed_hex == signed_hex);
+        again
+            .chain
+            .set_registration_listed_for_test(Some((MasternodeKind::Regular, None)));
+        again
+            .confirm_pending_registrations(&[evolite_api::Masternode {
+                pro_tx: id,
+                kind: MasternodeKind::Regular,
+                service: None,
+                status: evolite_api::MasternodeStatus::Active,
+                payout: None,
+                collateral: None,
+                last_reward: evolite_api::LastReward::Unknown,
+                voting_only: false,
+                voting_key: None,
+                can_vote: evolite_api::VotingKeySource::No,
+                share: None,
+            }])
+            .await;
+        assert!(again.registration.pending.is_empty());
+        assert!(
+            RegistrationState::new(again.registration.path.clone())
+                .pending
+                .is_empty()
+        );
+        assert!(again.registration.relayed.is_empty());
+        again.chain.stop().await;
         let _ = std::fs::remove_dir_all(&dir);
     }
 
