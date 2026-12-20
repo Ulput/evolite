@@ -47,7 +47,17 @@ fn testnet() -> Result<(), SharedError> {
 }
 
 fn read_session(path: &str) -> Result<ReceivedSession, SharedError> {
-    let bytes = std::fs::read(path).map_err(|_| SharedError::FileUnreadable)?;
+    let file = std::fs::File::open(path).map_err(|_| SharedError::FileUnreadable)?;
+    read_envelope(file)
+}
+
+fn read_envelope(reader: impl std::io::Read) -> Result<ReceivedSession, SharedError> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    reader
+        .take(crate::shared_session::MAX_ENVELOPE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| SharedError::FileUnreadable)?;
     if bytes.len() > crate::shared_session::MAX_ENVELOPE_BYTES {
         return Err(SharedError::FileTooLarge);
     }
@@ -1567,6 +1577,22 @@ mod tests {
             .step_by(2)
             .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
             .collect()
+    }
+
+    #[test]
+    fn oversized_session_stops_reading_at_the_first_excess_byte() {
+        let limit = crate::shared_session::MAX_ENVELOPE_BYTES;
+        let data = vec![0u8; limit + 32];
+        let mut input = data.as_slice();
+        assert!(matches!(
+            read_envelope(&mut input),
+            Err(SharedError::FileTooLarge)
+        ));
+        assert_eq!(input.len(), 31);
+        assert!(matches!(
+            read_envelope(&[0xff][..]),
+            Err(SharedError::NotUtf8)
+        ));
     }
 
     #[tokio::test(flavor = "multi_thread")]
