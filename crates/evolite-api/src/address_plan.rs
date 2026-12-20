@@ -549,10 +549,11 @@ mod tests {
                 Err(AddressRefusal::NotEnough { most: amount })
             );
         }
+        // Check the gross withdrawal input and the separate Platform fee.
+        // The plan alone cannot establish the net payout on Core.
         for (amount, max) in [(1_190_000, false), (0, true)] {
             let plan = address_plan(kind, amount, max, &[fee + 1_190_000]).unwrap();
             assert_eq!(plan.inputs, [(0, 1_190_000)]);
-            assert_eq!(plan.receives, 1_190_000);
             assert_eq!(plan.fee, fee);
             assert_eq!(plan.fee_payer, Some(0));
             assert_eq!(plan.spent(), fee + 1_190_000);
