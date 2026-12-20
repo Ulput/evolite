@@ -41,7 +41,7 @@ pub use contracts::WriteToken;
 pub use identities::*;
 pub use masternodes::{
     MasternodesRead, Mine, PHRASE_VOTING_KEYS, RewardWithdrawalError, RewardWithdrawalOutcome,
-    fork_v24, held_collateral, list_has_v3, our_voting_keys, same_masternode_history,
+    fork_v24, held_collateral, list_has_v3, lists_in, our_voting_keys, same_masternode_history,
     wallet_masternodes,
 };
 pub use store_read::*;
