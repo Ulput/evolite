@@ -63,6 +63,26 @@ fn refusal(why: evolite_api::address_plan::AddressRefusal) -> CoreError {
     }
 }
 
+/// Use the same fresh plan for signing and for keeping the payment.
+async fn sign_fresh_plan<T>(
+    kind: AddressMove,
+    credits: u64,
+    balances: &[u64],
+    names: &[String],
+    typed: &str,
+    shown_fee: Option<u64>,
+    sign: impl AsyncFnOnce(&AddressPlan) -> Result<T, CoreError>,
+) -> Result<(AddressPlan, T), CoreError> {
+    let plan = plan_to(kind, credits, false, balances, names, typed).map_err(refusal)?;
+    if !fee_still_shown(&plan, shown_fee) {
+        return Err(CoreError::NotAvailable(
+            tr!("The fee has grown since the last look: check the payment again").into(),
+        ));
+    }
+    let signed = sign(&plan).await?;
+    Ok((plan, signed))
+}
+
 /// The credits on the addresses, in whole duffs: what the journal's price line says the core
 /// judged a payment by. Rounded down, as a balance that covers is said.
 fn held_duffs(credits: &[u64]) -> Duffs {
@@ -253,14 +273,6 @@ impl Real {
                 // The journal's price line says what the core judged by, beside what the form
                 // planned with: only the amount.
                 prices.held(payment, held_duffs(&credits_now));
-                let plan = plan_to(kind, credits, false, &credits_now, &names_now, &typed)
-                    .map_err(refusal)?;
-                if !fee_still_shown(&plan, shown_fee) {
-                    return Err(CoreError::NotAvailable(
-                        tr!("The fee has grown since the last look: check the payment again")
-                            .into(),
-                    ));
-                }
                 // (Code review 2026-12-02 H1): by the one rule.
                 // An error after the send is not «failed»: the addresses read again, proved,
                 // lower by what the payee receives show it done; else not known — kept, its late
@@ -269,10 +281,22 @@ impl Real {
                 // signed here and kept, not inside platform-wallet: sent again
                 // it is these very bytes, the inputs' nonces the same — at most one lands. A
                 // failure to sign is a refusal before anything went out.
-                let (signed, held) = chain
-                    .sign_address_payment(&wallet, &keys, payee, &plan, &balances)
-                    .await
-                    .map_err(dashpay_failure)?;
+                let (plan, (signed, held)) = sign_fresh_plan(
+                    kind,
+                    credits,
+                    &credits_now,
+                    &names_now,
+                    &typed,
+                    shown_fee,
+                    async |plan| {
+                        let (signed, held) = chain
+                            .sign_address_payment(&wallet, &keys, payee, plan, &balances)
+                            .await
+                            .map_err(dashpay_failure)?;
+                        Ok((signed, held))
+                    },
+                )
+                .await?;
                 let signed = Arc::new(signed);
                 let evolite_chain::outcome::Payer::Addresses(inputs) = &signed.payer else {
                     return Err(CoreError::Failed("invalid address payment payer".into()));
@@ -432,6 +456,75 @@ mod tests {
         assert!(!fee_still_shown(&plan(7_000_000), Some(6_500_000)));
         // Nothing shown could be planned (a stale cache): the fresh plan decides.
         assert!(fee_still_shown(&plan(7_000_000), None));
+    }
+
+    const SIGNER_REFUSAL: &str = "test signer reached";
+
+    // Stop at delegation. No signature, network call or net payout is observed.
+    async fn withdrawal_attempt(
+        amount: u64,
+        balance: u64,
+        shown_fee: Option<u64>,
+    ) -> (CoreError, usize) {
+        let mut calls = 0;
+        let result = sign_fresh_plan(
+            AddressMove::Withdraw,
+            amount,
+            &[balance],
+            &[],
+            "",
+            shown_fee,
+            async |plan| {
+                calls += 1;
+                assert_eq!(plan.inputs, [(0, amount)]);
+                assert_eq!(plan.fee_payer, Some(0));
+                assert_eq!(plan.fee, 401_000_000);
+                assert_eq!(plan.spent(), amount + 401_000_000);
+                Err::<(), _>(CoreError::Failed(SIGNER_REFUSAL.into()))
+            },
+        )
+        .await;
+        (result.unwrap_err(), calls)
+    }
+
+    #[tokio::test]
+    async fn withdrawal_floor_is_checked_before_signing() {
+        for amount in [1_000_000, 1_189_000] {
+            assert_eq!(
+                withdrawal_attempt(amount, 500_000_000, Some(401_000_000)).await,
+                (CoreError::BadAmount, 0)
+            );
+        }
+        for amount in [1_190_000, 1_191_000] {
+            assert_eq!(
+                withdrawal_attempt(amount, 500_000_000, Some(401_000_000)).await,
+                (CoreError::Failed(SIGNER_REFUSAL.into()), 1)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn withdrawal_requires_the_platform_fee_before_signing() {
+        assert_eq!(
+            withdrawal_attempt(1_190_000, 402_189_999, Some(401_000_000)).await,
+            (CoreError::NotEnough, 0)
+        );
+        assert_eq!(
+            withdrawal_attempt(1_190_000, 402_190_000, Some(401_000_000)).await,
+            (CoreError::Failed(SIGNER_REFUSAL.into()), 1)
+        );
+    }
+
+    #[tokio::test]
+    async fn withdrawal_signing_respects_the_last_shown_fee() {
+        let dearer = withdrawal_attempt(1_190_000, 500_000_000, Some(400_999_999)).await;
+        assert!(matches!(dearer, (CoreError::NotAvailable(_), 0)));
+        for shown in [Some(401_000_000), Some(401_000_001), None] {
+            assert_eq!(
+                withdrawal_attempt(1_190_000, 500_000_000, shown).await,
+                (CoreError::Failed(SIGNER_REFUSAL.into()), 1)
+            );
+        }
     }
 }
 
