@@ -130,6 +130,7 @@ struct Previewed {
 /// Registration state of one open wallet.
 pub(in crate::real) struct RegistrationState {
     path: PathBuf,
+    unavailable: bool,
     pub(in crate::real) session: RegistrationSession,
     kind: Option<MasternodeKind>,
     provider_index: Option<u32>,
@@ -142,14 +143,24 @@ pub(in crate::real) struct RegistrationState {
 
 impl RegistrationState {
     pub(in crate::real) fn new(path: PathBuf) -> Self {
-        let file = match evolite_local::json_file::read(&path) {
-            // An unread or damaged registration file is empty.
-            Ok(bytes) => serde_json::from_slice::<StoredFile>(&bytes)
-                .unwrap_or_else(|_| StoredFile::default()),
-            Err(_) => StoredFile::default(),
+        let loaded = match evolite_local::json_file::read(&path) {
+            Ok(bytes) => serde_json::from_slice::<StoredFile>(&bytes).ok(),
+            Err(error)
+                if error.kind() == std::io::ErrorKind::NotFound
+                    && path
+                        .symlink_metadata()
+                        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+            {
+                Some(StoredFile::default())
+            }
+            Err(_) => None,
         };
+        let unavailable = loaded.is_none();
+        // default-ok: unreadable journals disable registration and cannot be overwritten.
+        let file = loaded.unwrap_or_default();
         Self {
             path,
+            unavailable,
             session: RegistrationSession::default(),
             kind: None,
             provider_index: None,
@@ -188,13 +199,25 @@ impl RegistrationState {
             .collect()
     }
 
-    fn persist(&self) -> Result<(), CoreError> {
+    fn ensure_available(&self) -> Result<(), CoreError> {
+        if self.unavailable {
+            return Err(CoreError::Failed("registration storage unavailable".into()));
+        }
+        Ok(())
+    }
+
+    fn persist(&mut self) -> Result<(), CoreError> {
+        self.ensure_available()?;
         let file = StoredFile {
             pending: self.pending.clone(),
             transfer: self.transfer.clone(),
             next_provider: self.next_provider,
         };
-        evolite_local::json_file::save(&self.path, &file).map_err(CoreError::Failed)
+        evolite_local::json_file::save(&self.path, &file).map_err(|error| {
+            // A failed flush can happen after replacement. Reopen before any further writes.
+            self.unavailable = true;
+            CoreError::Failed(error)
+        })
     }
 
     fn set_state(&mut self, id: &str, state: StoredState) -> bool {
@@ -679,6 +702,7 @@ impl Real {
         &self,
     ) -> Result<(key_wallet_manager::WalletId, key_wallet::Wallet), CoreError> {
         feature_on()?;
+        self.registration.ensure_available()?;
         let open = self
             .unlocked
             .as_ref()
@@ -1328,6 +1352,7 @@ impl Real {
         id: &str,
     ) -> Result<RegistrationStatus, CoreError> {
         feature_on()?;
+        self.registration.ensure_available()?;
         let open = self
             .unlocked
             .as_ref()
@@ -1451,6 +1476,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("registration.json")
+    }
+
+    #[test]
+    fn registration_storage_fails_closed_on_invalid_data_and_write_failure() {
+        let path = temp_path("bad-storage");
+        let mut state = RegistrationState::new(path.clone());
+        state.persist().unwrap();
+        std::fs::write(&path, b"{").unwrap();
+        let mut damaged = RegistrationState::new(path.clone());
+        assert!(damaged.ensure_available().is_err());
+        assert!(damaged.persist().is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"{");
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(state.persist().is_err());
+        std::fs::remove_dir(&path).unwrap();
+        assert!(state.persist().is_err());
+        assert!(!path.exists());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     #[test]
