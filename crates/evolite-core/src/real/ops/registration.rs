@@ -435,7 +435,7 @@ async fn collateral_signer(
 }
 
 /// Builds the registration transaction through the common Core builder, with the collateral
-/// fields frozen in the payload. `signer` attaches the collateral compact signature before the
+/// fields frozen in the payload. External collateral gets a compact signature before the
 /// inputs are signed; `auth` decides whether fee inputs are signed and verifies the preview plan
 /// before signing. Returns the transaction, its unsigned form (signatures stripped), the
 /// collateral actually used and the coins the plan checked.
@@ -445,7 +445,6 @@ async fn build_registration(
     wallet: &PlatformWallet,
     fields: &RegistrationFields,
     target: BuildCollateral,
-    signer: Option<&key_wallet::dashcore::ecdsa::EcdsaSecretKey>,
     auth: BuildAuth<'_>,
 ) -> Result<
     (
@@ -474,7 +473,14 @@ async fn build_registration(
     let mut builder = TransactionBuilder::new()
         .require_final_inputs()
         .add_inputs(coins);
-    let sign_key = signer.cloned();
+    // Internal collateral is an output of this transaction. Core requires an empty
+    // payload signature in that case, even when signing the funding inputs.
+    let sign_key = match (&target, &auth) {
+        (BuildCollateral::External(prepared), BuildAuth::Signed { keys, .. }) => {
+            Some(collateral_signer(wallet, keys, prepared.script()).await?)
+        }
+        _ => None,
+    };
     let placeholder_prepared = match &target {
         BuildCollateral::External(prepared) => prepared.clone(),
         BuildCollateral::Internal {
@@ -505,7 +511,9 @@ async fn build_registration(
     let mut placeholder = fields
         .payload_for_plan(&placeholder_prepared, &fee_plan)
         .map_err(map_registration)?;
-    placeholder.signature = vec![0u8; 65];
+    if !placeholder_prepared.is_internal() {
+        placeholder.signature = vec![0u8; 65];
+    }
     let final_fields = fields.clone();
     let final_target = match &target {
         BuildCollateral::External(prepared) => FinalTarget::External(prepared.clone()),
@@ -891,15 +899,8 @@ impl Real {
                 )
                 .map_err(map_registration)?
         };
-        let (signed, unsigned, prepared, available, protected) = build_registration(
-            &self.chain,
-            &wallet,
-            &fields,
-            target,
-            None,
-            BuildAuth::Unsigned,
-        )
-        .await?;
+        let (signed, unsigned, prepared, available, protected) =
+            build_registration(&self.chain, &wallet, &fields, target, BuildAuth::Unsigned).await?;
         wallet.core().abandon_transaction(&signed).await;
         let plan_state = PlanState {
             network: Network::Testnet,
@@ -1221,7 +1222,6 @@ impl Real {
             preview,
             ..
         } = viewed;
-        let signer = collateral_signer(&wallet, &keys, previewed_prepared.script()).await?;
         let target = if internal {
             let address = Address::from_script(previewed_prepared.script(), Network::Testnet)
                 .map_err(|_| CoreError::Failed("collateral address".into()))?;
@@ -1239,7 +1239,6 @@ impl Real {
             &wallet,
             &fields,
             target,
-            Some(&signer),
             BuildAuth::Signed {
                 keys: &keys,
                 plan,
@@ -1998,6 +1997,67 @@ mod tests {
         assert_eq!(preview.method, RegistrationCollateralMethod::Transfer);
         assert_eq!(preview.collateral_outpoint, Some(format!("{txid}:0")));
         again.chain.stop().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn internal_registration_signs_inputs_but_leaves_the_payload_unsigned() {
+        let dir = temp_dir("internal-sign");
+        make_vault(&dir, "0000beef");
+        let mut core = open_running_core(&dir, "0000beef").await;
+        let _ = add_confirmed_coin(&core, 3, 150_000_000_000).await;
+        core.registration_prepare(MasternodeKind::Regular)
+            .await
+            .unwrap();
+        let terms = || RegistrationTerms {
+            kind: MasternodeKind::Regular,
+            method: RegistrationCollateralMethod::Internal,
+            collateral: None,
+            service: "8.8.8.8:19999".into(),
+            payout_address: None,
+            operator: None,
+            operator_reward: 0,
+        };
+        let first = core.registration_preview(terms()).await.unwrap();
+
+        let (id, keys) = core.registration_open().unwrap();
+        let wallet = loaded(&core.chain, &id).await.unwrap();
+        let viewed = core.registration.previews.remove(&first.ticket).unwrap();
+        let script = viewed.prepared.script().clone();
+        let (signed, ..) = build_registration(
+            &core.chain,
+            &wallet,
+            &viewed.fields,
+            BuildCollateral::Internal {
+                wallet_id: viewed.wallet_id,
+                kind: viewed.kind,
+                address: Address::from_script(&script, Network::Testnet).unwrap(),
+                script,
+            },
+            BuildAuth::Signed {
+                keys: &keys,
+                plan: viewed.plan,
+                wallet_id: viewed.wallet_id,
+                collateral: viewed.prepared.outpoint(),
+            },
+        )
+        .await
+        .unwrap();
+        let tx = signed.transaction();
+        assert!(!tx.input.is_empty());
+        assert!(tx.input.iter().all(|i| !i.script_sig.is_empty()));
+        let Some(TransactionPayload::ProviderRegistrationPayloadType(payload)) =
+            &tx.special_transaction_payload
+        else {
+            panic!("expected registration")
+        };
+        assert!(payload.signature.is_empty());
+        assert_eq!(
+            tx.output[payload.collateral_outpoint.vout as usize].script_pubkey,
+            *viewed.prepared.script()
+        );
+        wallet.core().abandon_transaction(&signed).await;
+        core.chain.stop().await;
         let _ = std::fs::remove_dir_all(&dir);
     }
 
