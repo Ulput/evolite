@@ -1,11 +1,14 @@
 """Offline contract controls. All future bindings exist only in these in-memory fixtures."""
 
 from copy import deepcopy
+from datetime import datetime, timezone
+import hashlib
 import json
 import re
 import sys
 import unittest
 
+import admission
 import verify as gate
 
 
@@ -27,7 +30,8 @@ def synthetic_registry():
     cases = MATRIX["pilot"]["dao_proposal"]["cases"]
     registry["bindings"]["proposal_local"] = {"chain": [case["parent"] for case in cases.values()]}
     for name in registry["requirements"]:
-        registry["bindings"].setdefault(name, {"chain": ["fixture::" + name]})
+        if name != "mutations":
+            registry["bindings"].setdefault(name, {"chain": ["fixture::" + name]})
         if "readiness" in registry["requirements"][name]:
             registry["requirements"][name]["readiness"] = "APPROVED"
     return registry
@@ -100,7 +104,50 @@ def make_traces(operation):
     return traces
 
 
-def fixture(mode="pr", scope="suite", registry=None, *, with_api=True):
+def fingerprint(text):
+    return hashlib.sha256(text.encode("ascii")).hexdigest()
+
+
+def manifest():
+    entries = []
+    for slot in admission.SLOTS:
+        test = dict(REGISTRY["profiles"]["chain"], platform=REGISTRY["platforms"]["linux"],
+                    name="fixture::" + slot)
+        entry = dict(id=slot, mutation_version=1, test=test, reason="expected_assertion",
+                     panic_line=10, panic_column=4)
+        for key in ("entry", "substitution", "diff", "assertion", "review", "dependencies", "operator"):
+            entry[key + "_sha256"] = fingerprint(slot + key)
+        entries.append(entry)
+    return dict(schema_version=1, target_sha=BASE, expires_at="2030-01-01T00:00:00Z",
+                approval_evidence=fingerprint("approval"), catalog_version=2,
+                catalog_sha256=fingerprint("catalog"), open_defects=[], mutations=entries)
+
+
+def receipt(plan, entry):
+    slot = entry["id"]
+    trial = {k: plan[k] for k in (*KEYS, "catalog_sha256", "catalog_version", "manifest_sha256")}
+    trial.update({k: entry[k] for k in ("id", "mutation_version", "substitution_sha256", "review_sha256")})
+    trial.update(deepcopy(entry["test"]), execution_id="run_" + slot, group="mutations",
+                 isolated=True, cleanup_verified=True)
+    for phase in admission.PHASES:
+        trial[phase] = dict(source_delta=int(phase == "mutant"), listed=1, executed=1, ignored=0,
+                            test_exit=0, status="PASS", duration_ms=1,
+                            binary_sha256=fingerprint(slot + phase),
+                            build_receipt_sha256=fingerprint(slot + phase + "receipt"))
+    trial["mutant"].update(status="FAIL", test_exit=101,
+                           **{k: entry[k] for k in ("reason", "diff_sha256", "assertion_sha256",
+                                                    "panic_line", "panic_column")})
+    return trial
+
+
+def survive(trial):
+    mutant = trial["mutant"]
+    mutant.update(status="PASS", test_exit=0)
+    for k in ("reason", "assertion_sha256", "panic_line", "panic_column"):
+        mutant.pop(k)
+
+
+def fixture(mode="pr", scope="suite", registry=None, *, with_api=True, approved=True, data=None):
     registry = deepcopy(registry) if registry else synthetic_registry()
     api_tests = {}
     if with_api and "payment_local" in registry["bindings"]:
@@ -108,9 +155,13 @@ def fixture(mode="pr", scope="suite", registry=None, *, with_api=True):
             api_tests[guard] = dict(registry["profiles"]["real"], name="fixture::" + guard,
                                     platform=registry["platforms"]["linux"])
         registry["bindings"]["payment_local"]["real"] = [t["name"] for t in api_tests.values()]
-    plan = gate.make_plan(registry, MATRIX, context(mode, scope), api_tests=api_tests)
+    data = manifest() if data is None else data
+    pin = fingerprint(json.dumps(data, sort_keys=True))
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    snapshot = admission.snapshot(data, pin, BASE, now) if approved else None
+    plan = gate.make_plan(registry, MATRIX, context(mode, scope), api_tests=api_tests, approval=snapshot)
     fact = {k: deepcopy(plan[k]) for k in (*KEYS, "version", "workspace")}
-    fact.update(groups=[], duration_ms=900000, mutations=[], defects=[])
+    fact.update(groups=[], duration_ms=900000, mutations=[], manifest_sha256=plan["manifest_sha256"])
     for group in plan["groups"]:
         record = {k: group[k] for k in (*KEYS, "group", "platform", "reference")}
         record.update(infrastructure="PASS", duration_ms=1, evidence=dict.fromkeys(group["checks"], True),
@@ -136,10 +187,8 @@ def fixture(mode="pr", scope="suite", registry=None, *, with_api=True):
         if group["group"] == "proposal_local":
             delivery = MATRIX["pilot"]["dao_proposal"]["delivery"]
             record["delivery"] = {k: dict.fromkeys(v, True) for k, v in delivery.items()}
-        if group["group"] == "mutations":
-            for test in group["tests"]:
-                fact["mutations"].append(dict(test=deepcopy(test), isolated=True, original="PASS",
-                                              mutant="FAIL", expected_failure=True, clean="PASS"))
+        if group["group"] == "mutations" and snapshot:
+            fact["mutations"] = [receipt(plan, entry) for entry in snapshot["entries"] if entry]
         fact["groups"].append(record)
     return plan, fact
 
@@ -379,26 +428,119 @@ class Comparison(unittest.TestCase):
         self.assertEqual((report["harness"], report["product"], report["coverage"]),
                          ("PASS", "FAIL", "COMPLETE"))
         group(self.fact, "tokens")["tests"][0]["status"] = "PASS"
-        for status, expected in (("OPEN", "FAIL"), ("FIXED", "UNKNOWN"), ("VERIFIED", "PASS")):
-            self.assertEqual(result(self.plan, dict(self.fact, defects=[status]))["product"], expected)
+        for state, expected in (("OPEN", "FAIL"), ("FIXED", "UNKNOWN")):
+            data = manifest()
+            data["open_defects"] = [dict(state=state, priority="P0", impact="BLOCK")]
+            plan, fact = fixture(data=data)
+            fact["defects"] = ["VERIFIED"]
+            self.assertEqual(result(plan, fact)["product"], expected)
 
     def test_mutation_requires_expected_failure_and_clean_repeat(self):
         plan, fact = fixture("nightly")
-        trial = fact["mutations"][0]
-        for patch, expected in (({}, "KILLED"), ({"mutant": "PASS"}, "SURVIVED"),
-                                ({"mutant": "PASS", "reviewed_equivalent": True}, "EQUIVALENT"),
-                                ({"mutant": "TIMEOUT"}, "INVALID"), ({"clean": "FAIL"}, "INVALID"),
-                                ({"expected_failure": False}, "INVALID"), ({"isolated": False}, "INVALID"),
-                                ({"mutant": "BUILD_ERROR"}, "INVALID")):
-            report = result(plan, dict(fact, mutations=[dict(trial, **patch)]))
-            self.assertEqual(report["mutations"][expected], 1)
+        self.assertEqual(result(plan, fact)["mutations"]["KILLED"], 6)
+        for phase, key, value in (("mutant", "reason", "another_failure"),
+                                  ("mutant", "diff_sha256", fingerprint("different")),
+                                  ("mutant", "status", "TIMEOUT"), ("clean", "status", "FAIL"),
+                                  ("original", "executed", 0), ("mutant", "test_exit", 1),
+                                  ("mutant", "panic_line", 11), ("mutant", "ignored", 1)):
+            altered = deepcopy(fact)
+            trial = altered["mutations"][0]
+            trial["expected_failure"] = True
+            trial[phase][key] = value
+            report = result(plan, altered)
+            self.assertEqual(report["mutations"]["INVALID"], 1)
+            self.assertEqual(report["mutations"]["KILLED"], 5)
+            self.assertEqual(report["coverage"], "INCOMPLETE")
 
     def test_missing_mutation_test_is_invalid_even_with_claimed_kill(self):
         plan, fact = fixture("nightly")
         group(fact, "mutations")["tests"].clear()
         report = result(plan, fact)
         self.assertEqual(report["mutations"]["KILLED"], 0)
-        self.assertEqual(report["mutations"]["INVALID"], 1)
+        self.assertEqual(report["mutations"]["INVALID"], 6)
+
+    def test_missing_admission_cannot_be_replaced_by_target_claims(self):
+        for data in (dict(manifest(), target_sha="a" * 40), dict(manifest(), open_defects=None),
+                     dict(manifest(), approval_evidence=True),
+                     dict(manifest(), expires_at="2025-01-01T00:00:00Z")):
+            plan, fact = fixture("release", data=data)
+            fact["defects"] = []
+            report = result(plan, fact)
+            self.assertIn("missing_admission", report["blocked"])
+            self.assertEqual(report["mutations"]["BLOCKED"], 6)
+            self.assertIsNone(report["defects"])
+        plan, fact = fixture("nightly", approved=False)
+        self.assertFalse(group(plan, "mutations")["tests"])
+        self.assertTrue(all(d["original"] == "NOT_RUN" for d in result(plan, fact)["mutation_details"]))
+        plan, fact = fixture("release")
+        self.assertEqual(result(plan, fact)["product"], "PASS")
+        self.assertEqual(result(plan, fact)["defects"]["OPEN"], 0)
+
+    def test_target_cannot_pin_its_own_admission_or_mutations(self):
+        path = gate.HERE / "registry.json"
+        pin = hashlib.sha256(path.read_bytes()).hexdigest()
+        self.assertIsNone(admission.load(str(path), pin, BASE, gate.unique_fields))
+        registry = synthetic_registry()
+        registry["bindings"]["mutations"] = deepcopy(registry["baseline"]["archive"])
+        plan, fact = fixture("nightly", registry=registry, approved=False)
+        self.assertFalse(group(plan, "mutations")["tests"])
+        self.assertEqual(result(plan, fact)["mutations"]["BLOCKED"], 6)
+        trusted, clean = fixture("nightly")
+        clean["manifest_sha256"] = fingerprint("different_manifest")
+        self.assertIn("admission_mismatch", result(trusted, clean)["problems"])
+
+    def test_expired_exception_and_missing_catalog_entry_block_admission(self):
+        data = manifest()
+        data["open_defects"] = [dict(state="OPEN", impact="EXCEPTION", priority="P1",
+                                     basis_sha256=fingerprint("basis"), expires_at="2025-01-01T00:00:00Z")]
+        plan, fact = fixture("release", data=data)
+        self.assertIn("missing_admission", result(plan, fact)["blocked"])
+        data["open_defects"] = []
+        data["mutations"].pop()
+        plan, fact = fixture("release", data=data)
+        report = result(plan, fact)
+        self.assertEqual(report["mutations"]["BLOCKED"], 1)
+        self.assertEqual(report["mutations"]["KILLED"], 5)
+        self.assertEqual(report["coverage"], "INCOMPLETE")
+
+    def test_absent_phase_environment_preserves_other_results(self):
+        plan, fact = fixture("nightly")
+        fact["mutations"].pop()
+        survive(fact["mutations"][0])
+        report = result(plan, fact)
+        self.assertEqual(report["mutations"]["SURVIVED"], 1)
+        self.assertEqual(report["mutations"]["BLOCKED"], 1)
+        self.assertEqual(report["mutation_details"][-1]["mutant"], "NOT_RUN")
+
+    def test_mutation_phase_identity_and_artifact_reuse(self):
+        plan, fact = fixture("release")
+        for field in ("sha", "run", "plan_id", "catalog_sha256", "review_sha256",
+                      "manifest_sha256", "substitution_sha256", "name", "binary", "features"):
+            altered = deepcopy(fact)
+            altered["mutations"][0][field] = "wrong"
+            self.assertEqual(result(plan, altered)["mutations"]["INVALID"], 1)
+        first, second = fact["mutations"][:2]
+        first["mutant"]["binary_sha256"] = second["mutant"]["binary_sha256"]
+        self.assertEqual(result(plan, fact)["mutations"]["INVALID"], 2)
+
+    def test_equivalence_is_bound_to_the_independent_decision(self):
+        data = manifest()
+        entry = data["mutations"][0]
+        decision = {k: entry[k] for k in ("id", "mutation_version", "substitution_sha256",
+                                          "diff_sha256", "assertion_sha256")}
+        decision.update(sha=BASE, valid_for_run=context()["run"], catalog_sha256=data["catalog_sha256"],
+                        basis_code="same_behavior", review_version=1, decision_sha256=fingerprint("decision"),
+                        review_ref_digest=fingerprint("review"), rationale_ref_digest=fingerprint("basis"))
+        entry["equivalence"] = decision
+        for run, expected in ((context()["run"], "EQUIVALENT"), ("old_attempt", "SURVIVED")):
+            decision["valid_for_run"] = run
+            plan, fact = fixture("nightly", data=data)
+            trial = fact["mutations"][0]
+            survive(trial)
+            trial["reviewed_equivalent"] = True
+            report = result(plan, fact)
+            self.assertEqual(report["mutations"][expected], 1)
+            self.assertEqual(report["mutations"]["KILLED"], 5)
 
     def test_pilot_order_and_crash_points_are_mandatory(self):
         for name in ("payment_network", "proposal_local"):
@@ -595,16 +737,15 @@ class Comparison(unittest.TestCase):
         self.assertEqual(result(self.plan, self.fact)["product"], "UNKNOWN")
 
     def test_survivor_is_visible_beside_an_invalid_trial(self):
-        registry = synthetic_registry()
-        registry["bindings"]["mutations"]["chain"] = registry["baseline"]["archive"]["chain"][:2]
-        plan, fact = fixture("nightly", registry=registry)
-        fact["mutations"][0]["mutant"] = "PASS"
-        fact["mutations"][1]["mutant"] = "TIMEOUT"
-        group(fact, "mutations")["tests"].pop()
+        plan, fact = fixture("nightly")
+        survive(fact["mutations"][0])
+        fact["mutations"][0]["reviewed_equivalent"] = True
+        fact["mutations"][1]["mutant"]["status"] = "TIMEOUT"
+        group(fact, "mutations")["tests"].pop(1)
         report = result(plan, fact)
         self.assertEqual(report["mutations"]["SURVIVED"], 1)
         self.assertEqual(report["mutations"]["INVALID"], 1)
-        self.assertEqual(report["mutations"]["KILLED"], 0)
+        self.assertEqual(report["mutations"]["KILLED"], 4)
         self.assertEqual(report["coverage"], "INCOMPLETE")
 
     def test_local_proposal_cannot_replace_network(self):

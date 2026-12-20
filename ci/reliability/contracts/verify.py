@@ -18,11 +18,11 @@ from pathlib import Path
 import re
 import sys
 
+import admission
+
 
 HERE = Path(__file__).resolve().parent
 MODES = {"pr": "pull_request", "nightly": "schedule", "release": "release"}
-MUTATIONS = ("KILLED", "SURVIVED", "INVALID", "EQUIVALENT")
-DEFECTS = ("OPEN", "FIXED", "VERIFIED")
 CONTEXT = ("sha", "mode", "trigger", "run", "scope")
 PILOTS = {"core_payment": ("payment_local", "payment_network"),
           "dao_proposal": ("proposal_local", "proposal_network")}
@@ -69,7 +69,13 @@ def selected_areas(matrix, context, affected):
     return {area for area in areas if flags[area]} or areas
 
 
-def make_plan(registry, matrix, context, affected=None, *, api_tests=None):
+class Plan(dict):
+    """Keep admission evidence out of the public JSON projection."""
+
+    approval = None
+
+
+def make_plan(registry, matrix, context, affected=None, *, api_tests=None, approval=None):
     require(registry["version"] == matrix["version"] == 1)
     require(set(context) == set(CONTEXT))
     require(re.fullmatch(r"[a-f0-9]{40}", context["sha"]))
@@ -83,6 +89,8 @@ def make_plan(registry, matrix, context, affected=None, *, api_tests=None):
     require(not baseline.keys() & required.keys() and registry["bindings"].keys() <= required.keys())
     require(context["scope"] in ("suite", "harness"))
     require(HARNESS <= required.keys())
+    require(required["mutations"].get("nightly_only") is True
+            and "affected" not in required["mutations"])
     for local, network in PILOTS.values():
         for name in (local, network):
             require(required[name]["readiness"] in ("APPROVED", "BLOCKED"))
@@ -106,6 +114,18 @@ def make_plan(registry, matrix, context, affected=None, *, api_tests=None):
         platform = registry["platforms"][spec.get("platform", "linux")]
         tests = []
         binding = baseline.get(group, registry["bindings"].get(group, {}))
+        if group == "mutations":
+            # Never grant authority to names or digests supplied by the target revision.
+            binding = {}
+            if approval and registry["workspace"]["resolution"] == "confirmed":
+                for entry in approval["entries"]:
+                    if not entry:
+                        continue
+                    test = entry["test"]
+                    for profile in registry["profiles"].values():
+                        if (test["platform"] == platform and test["binary"] == profile["binary"]
+                                and sorted(test["features"]) == sorted(profile["features"])):
+                            tests.append(test)
         for profile, names in binding.items():
             require(isinstance(names, list) and names)
             for name in names:
@@ -126,8 +146,18 @@ def make_plan(registry, matrix, context, affected=None, *, api_tests=None):
             groups[-1]["api_tests"] = api_tests
         if "pending_declarations" in spec:
             groups[-1]["pending_declarations"] = spec["pending_declarations"]
-    plan = {"version": 1, **context, "workspace": registry["workspace"], "groups": groups,
-            "limits_seconds": matrix["limits_seconds"], "areas": sorted(areas)}
+    plan = Plan(version=1, **context, workspace=registry["workspace"], groups=groups,
+                limits_seconds=matrix["limits_seconds"], areas=sorted(areas))
+    plan.approval = approval
+    for field in ("manifest_sha256", "catalog_version", "catalog_sha256"):
+        plan[field] = approval[field] if approval else None
+    if any(g["group"] == "mutations" for g in groups):
+        entries = approval["entries"] if approval else [None] * len(admission.SLOTS)
+        plan["mutation_slots"] = [
+            {"slot": entry["id"], "version": entry["mutation_version"]} if entry
+            else {"slot": admission.SLOTS[i], "version": None}
+            for i, entry in enumerate(entries)
+        ]
     plan["pilots"] = {
         op: {"local": required[local]["readiness"], "network": required[network]["readiness"],
              "coverage": "INCOMPLETE", "product": "UNKNOWN"}
@@ -379,39 +409,12 @@ def pilot_results(plan, outcomes, selection):
     return results
 
 
-def summarize_reviews(fact, expected, outcomes, problems, mutation_runs):
-    # A runner must provide the three observations from one isolated mutation.
-    mutations = Counter(dict.fromkeys(MUTATIONS, 0))
-    defects = Counter(dict.fromkeys(DEFECTS, 0))
-    for state in fact["defects"]:
-        require(state in DEFECTS)
-        defects[state] += 1
-    selected = Counter(identity(t) for t in expected.get("mutations", {}).get("tests", []))
-    seen = Counter()
-    for trial in records(fact["mutations"]):
-        key = identity(trial["test"])
-        seen[key] += 1
-        status = "INVALID"
-        # A missing sibling invalidates group coverage, not an observed survivor.
-        if (seen[key] <= selected[key] and seen[key] <= mutation_runs[key]
-                and trial.get("isolated") is True
-                and trial.get("original") == trial.get("clean") == "PASS"):
-            if trial.get("mutant") == "FAIL" and trial.get("expected_failure") is True:
-                status = "KILLED"
-            elif trial.get("mutant") == "PASS":
-                status = "EQUIVALENT" if trial.get("reviewed_equivalent") is True else "SURVIVED"
-        mutations[status] += 1
-    if seen != selected or mutations["INVALID"]:
-        problems.append("invalid_mutation_evidence")
-        if "mutations" in outcomes and outcomes["mutations"] == "PASS":
-            outcomes["mutations"] = "INVALID"
-    return mutations, defects
-
-
 def compare(plan, matrix, fact):
     require(isinstance(fact, dict))
     require(type(fact["version"]) is int and fact["version"] == 1)
-    require(natural(fact["duration_ms"]) and isinstance(fact["defects"], list))
+    require(natural(fact["duration_ms"]))
+    approval = plan.approval
+    defects = approval["defects"] if approval else None
     problems = []
     blocked = []
     failures = 0
@@ -425,6 +428,10 @@ def compare(plan, matrix, fact):
     supplied = Counter(g["group"] for g in groups)
     if any(fact.get(k) != plan[k] for k in (*CONTEXT, "plan_id")):
         problems.append("run_mismatch")
+    if not approval:
+        blocked.append("missing_admission")
+    elif fact.get("manifest_sha256") != plan["manifest_sha256"]:
+        problems.append("admission_mismatch")
     if plan["workspace"]["resolution"] != "confirmed":
         blocked.append("unconfirmed_features")
     if fact.get("workspace") != plan["workspace"] or fact["workspace"]["defaults"] is not True:
@@ -439,6 +446,7 @@ def compare(plan, matrix, fact):
     selection = payment_selection(matrix, {}, {})
     network_recovery = "NOT_RUN"
     mutation_runs = Counter()
+    mutation_available = False
     unavailable_levels = {group for op, pair in PILOTS.items()
                           for level, group in zip(("local", "network"), pair)
                           if plan["pilots"][op][level] == "BLOCKED"}
@@ -518,6 +526,7 @@ def compare(plan, matrix, fact):
         if wanted != actual and not unavailable:
             problems.append(name + ".test_mismatch")
         if name == "mutations" and trusted_group and len(blocked) == before[1]:
+            mutation_available = True
             mutation_runs = Counter({k: passed[k] for k in wanted if actual[k] == wanted[k]})
         if not trusted_run or len(problems) != before[0]:
             outcomes[name] = "INVALID"
@@ -563,7 +572,20 @@ def compare(plan, matrix, fact):
             if selection[key] not in ("PASS", "FAIL"):
                 blocked.append("core_payment." + key)
     pilots = pilot_results(plan, outcomes, selection)
-    mutations, defects = summarize_reviews(fact, expected, outcomes, problems, mutation_runs)
+    trials = fact.get("mutations", [])
+    require(isinstance(trials, list))
+    mutations, details, unexpected = admission.summarize(
+        plan, trials, approval, mutation_runs, identity, mutation_available)
+    if mutations["BLOCKED"]:
+        blocked.append("mutation_admission_or_execution")
+        if outcomes.get("mutations") == "PASS":
+            outcomes["mutations"] = "BLOCKED"
+    if mutations["SURVIVED"] and outcomes.get("mutations") == "PASS":
+        outcomes["mutations"] = "FAIL"
+    if mutations["INVALID"] or unexpected:
+        problems.append("invalid_mutation_evidence")
+        if "mutations" in outcomes:
+            outcomes["mutations"] = "INVALID"
     complete = not (problems or blocked)
     harness = "FAIL" if problems else "BLOCKED" if blocked else "PASS"
     product = "UNKNOWN"
@@ -572,10 +594,12 @@ def compare(plan, matrix, fact):
     elif any(p["product"] == "FAIL" for p in pilots.values()):
         product = "FAIL"
     elif complete:
-        if failures or defects["OPEN"] or "FAIL" in outcomes.values():
+        if failures or any(v == "FAIL" for k, v in outcomes.items() if k != "mutations"):
             product = "FAIL"
-        elif not defects["FIXED"]:
+        elif not approval["blocking_defects"]:
             product = "PASS"
+        elif defects["OPEN"]:
+            product = "FAIL"
     return {**{k: plan[k] for k in (*CONTEXT, "plan_id")}, "version": 1, "harness": harness,
             "workspace": plan["workspace"], "group_results": outcomes,
             "pilots": pilots, "payment_selection": selection,
@@ -584,6 +608,8 @@ def compare(plan, matrix, fact):
             "required_references": sorted({g["reference"] for g in expected.values()}),
             "product": product, "coverage": "COMPLETE" if complete else "INCOMPLETE",
             "duration_ms": fact["duration_ms"], "mutations": mutations, "defects": defects,
+            "mutation_details": details, "manifest_sha256": plan["manifest_sha256"],
+            "catalog_version": plan["catalog_version"], "catalog_sha256": plan["catalog_sha256"],
             "planned": sum(len(g["tests"]) for g in expected.values()),
             "executed": executed, "failed": failures, "harness_failed": harness_failures,
             "ignored": ignored,
@@ -601,14 +627,17 @@ def main():
     parser.add_argument("--run", required=True)
     parser.add_argument("--scope", choices=("suite", "harness"), default="suite")
     parser.add_argument("--affected", help="Trusted complete impact map for this PR run")
+    parser.add_argument("--admission", help="External reviewed integration manifest")
+    parser.add_argument("--admission-sha256", help="Independent pin supplied by the trusted organizer")
     args = parser.parse_args()
     try:
         require(bool(args.record) == (args.command == "check"))
         matrix = read(HERE / "matrix.json")
         affected = read(args.affected) if args.affected is not None else None
         require(args.affected is None or isinstance(affected, dict))
+        approval = admission.load(args.admission, args.admission_sha256, args.sha, unique_fields)
         plan = make_plan(read(HERE / "registry.json"), matrix,
-                         {k: getattr(args, k) for k in CONTEXT}, affected)
+                         {k: getattr(args, k) for k in CONTEXT}, affected, approval=approval)
         if args.command == "plan":
             print(json.dumps(plan, sort_keys=True))
             return 0
