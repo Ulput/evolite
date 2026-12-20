@@ -107,7 +107,10 @@ fn verify_witnesses(
     let (_, amount) = other.inputs.values_mut().next().expect("signed input");
     *amount += 1_000;
     let altered = checked(changed.signable_bytes(), "changed payload");
-    assert!(bytes != altered, "withdrawal amount absent from signed data");
+    assert!(
+        bytes != altered,
+        "withdrawal amount absent from signed data"
+    );
     assert_eq!(withdrawal.input_witnesses.len(), withdrawal.inputs.len());
     for (input, witness) in withdrawal.inputs.keys().zip(&withdrawal.input_witnesses) {
         checked(
@@ -215,7 +218,11 @@ async fn check_signed_withdrawals(protocol: u32, signature_version: u16) {
     let conversion = methods.try_into_asset_unlock_base_transaction_info;
     required(method(Some(conversion), 1));
     required(method(
-        Some(pv.dpp.state_transition_method_versions.verify_hash_signature),
+        Some(
+            pv.dpp
+                .state_transition_method_versions
+                .verify_hash_signature,
+        ),
         signature_version,
     ));
     for case in CASES {
