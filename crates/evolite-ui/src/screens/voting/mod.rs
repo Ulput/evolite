@@ -798,8 +798,18 @@ mod tests {
         dialog.outcomes.insert("node".into(), Outcome::Unclear);
         let mut votes = VotesByNode::default();
         votes.results.insert(("name".into(), [1; 32]), 0);
-        dialog.remember_receipts(&BTreeMap::from([("node".into(), votes.clone())]));
+        dialog.remember_receipts(&BTreeMap::new());
         voting.dialog = Some(dialog);
+        voting.resolve_unclear("node", &votes);
+        assert!(matches!(
+            voting.dialog.as_ref().unwrap().outcomes["node"],
+            Outcome::Unclear
+        ));
+        voting
+            .dialog
+            .as_mut()
+            .unwrap()
+            .remember_receipts(&BTreeMap::from([("node".into(), votes.clone())]));
         voting.resolve_unclear("node", &votes);
         assert!(matches!(
             voting.dialog.as_ref().unwrap().outcomes["node"],
@@ -835,6 +845,33 @@ mod tests {
                     voting.dialog.as_ref().map(|d| d.step),
                     Some(Step::Ended)
                 ));
+            }
+        }
+    }
+
+    #[test]
+    fn partial_contests_respect_the_request_and_in_progress_vote() {
+        let mut voting = Voting::default();
+        let other = contest("other", "other", None);
+        let current = contest("name", "name", None);
+        for step in [Step::Vote, Step::Nodes, Step::Sending, Step::Result] {
+            let mut dialog = VoteDialog::new(current.clone());
+            dialog.step = step;
+            voting.dialog = Some(dialog);
+            voting.contests_ask = Some(7);
+            voting.on_contests_read(6, std::slice::from_ref(&other), false);
+            assert_eq!(voting.contests_ask, Some(7));
+            assert!(voting.dialog.as_ref().unwrap().step == step);
+            voting.on_contests_read(7, &[other.clone(), current.clone()], true);
+            assert!(voting.contests_partial && !voting.contests_error);
+            assert!(voting.dialog.as_ref().unwrap().step == step);
+            voting.contests_ask = Some(8);
+            voting.on_contests_read(8, std::slice::from_ref(&other), true);
+            assert!(voting.contests_partial && !voting.contests_error);
+            if matches!(step, Step::Vote | Step::Nodes) {
+                assert!(voting.dialog.is_none());
+            } else {
+                assert!(voting.dialog.as_ref().unwrap().step == step);
             }
         }
     }
