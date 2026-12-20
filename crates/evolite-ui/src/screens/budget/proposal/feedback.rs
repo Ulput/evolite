@@ -193,6 +193,11 @@ fn shared_budget_failures_do_not_impersonate_changed_proposal_fields() {
     for (source, expected) in [
         (BudgetError::Storage, Error::Storage),
         (BudgetError::Unavailable, Error::ReadUnavailable),
+        (BudgetError::Offline, Error::ReadUnavailable),
+        (BudgetError::Malformed, Error::ReadUnavailable),
+        (BudgetError::Disabled, Error::FeatureOff),
+        (BudgetError::Syncing, Error::NotSynced),
+        (BudgetError::NoPeers, Error::NoPeers),
         (BudgetError::Changed, Error::Changed),
         (BudgetError::InFlight, Error::InFlight),
     ] {

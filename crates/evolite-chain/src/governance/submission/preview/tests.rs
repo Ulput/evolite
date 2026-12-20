@@ -75,6 +75,21 @@ fn password_preflight_preserves_only_the_exact_review_and_fresh_anchor() {
         start_epoch: parsed.start_epoch,
         end_epoch: parsed.end_epoch,
     });
+    let current = BudgetProposalDraftState {
+        draft_id: draft.draft_id.clone(),
+        fields: fields.clone(),
+        updated_at: time,
+        preview_state: None,
+    };
+    service.snapshot.proposal_creation.draft = Some(current.clone());
+    assert_eq!(
+        service.discard_proposal_draft("obsolete"),
+        Err(failure(Error::Changed))
+    );
+    assert!(service.snapshot.proposal_creation.draft.as_ref() == Some(&current));
+    let saved = service.store.draft("sample").unwrap().unwrap();
+    assert_eq!(saved.draft_id, draft.draft_id);
+    assert!(saved.fields == fields);
     let plan = service.submission.reviewed.as_ref().unwrap();
     for _ in 0..2 {
         assert!(
