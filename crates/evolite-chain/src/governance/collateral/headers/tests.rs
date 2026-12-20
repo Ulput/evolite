@@ -213,8 +213,10 @@ fn deep_height_walk_reaches_past_the_old_8192_header_limit() {
     }
     folder.write(0, &bytes);
     let tip = as_tip(header, 8_200);
-    let mut history = History::default();
-    history.synthetic_limit = Some(limit);
+    let mut history = History {
+        synthetic_limit: Some(limit),
+        ..History::default()
+    };
     let found = history
         .walk(&folder.0, tip, Request::Height(1), limit)
         .expect("deep height");
@@ -249,17 +251,21 @@ fn checkpoint_anchor_reaches_past_a_damaged_tip_tail_and_old_window() {
         time: times[900],
     };
 
-    let mut tip_only = History::default();
-    tip_only.synthetic_limit = Some(limit);
+    let mut tip_only = History {
+        synthetic_limit: Some(limit),
+        ..History::default()
+    };
     assert!(
         tip_only
             .walk(&folder.0, tip, Request::Height(500), limit)
             .is_none()
     );
 
-    let mut history = History::default();
-    history.synthetic_limit = Some(limit);
-    history.synthetic_checkpoints = vec![checkpoint];
+    let mut history = History {
+        synthetic_limit: Some(limit),
+        synthetic_checkpoints: vec![checkpoint],
+        ..History::default()
+    };
     let found = history
         .walk(&folder.0, tip, Request::Height(500), limit)
         .expect("checkpoint height");
@@ -346,20 +352,22 @@ fn windows_start_above_each_interval_and_cover_later_deposits_and_fresh_heights(
     }
     folder.write(0, &records.concat());
     let tip = as_tip(header, 1_200);
-    let mut history = History::default();
-    history.synthetic_limit = Some(limit);
-    history.synthetic_checkpoints = vec![
-        Anchor {
-            height: 930,
-            hash: hashes[930],
-            time: times[930],
-        },
-        Anchor {
-            height: 1_200,
-            hash: hashes[1_200],
-            time: times[1_200],
-        },
-    ];
+    let mut history = History {
+        synthetic_limit: Some(limit),
+        synthetic_checkpoints: vec![
+            Anchor {
+                height: 930,
+                hash: hashes[930],
+                time: times[930],
+            },
+            Anchor {
+                height: 1_200,
+                hash: hashes[1_200],
+                time: times[1_200],
+            },
+        ],
+        ..History::default()
+    };
     let object_time = times[950];
     let found = history
         .walk(
@@ -398,21 +406,23 @@ fn windows_rotate_between_retries_so_a_starved_checkpoint_is_reached() {
     }
     folder.write(0, &records.concat());
     let tip = as_tip(header, 2_500);
-    let mut history = History::default();
-    history.synthetic_limit = Some(limit);
-    history.synthetic_batches = Some(2);
-    history.synthetic_checkpoints = vec![
-        Anchor {
-            height: 1_000,
-            hash: hashes[1_000],
-            time: times[1_000],
-        },
-        Anchor {
-            height: 2_000,
-            hash: hashes[2_000],
-            time: times[2_000],
-        },
-    ];
+    let mut history = History {
+        synthetic_limit: Some(limit),
+        synthetic_batches: Some(2),
+        synthetic_checkpoints: vec![
+            Anchor {
+                height: 1_000,
+                hash: hashes[1_000],
+                time: times[1_000],
+            },
+            Anchor {
+                height: 2_000,
+                hash: hashes[2_000],
+                time: times[2_000],
+            },
+        ],
+        ..History::default()
+    };
     let intervals = [
         (times[100], times[1_000]),
         (times[1_600], times[1_700]),

@@ -2583,72 +2583,15 @@ mod tests {
             .chain
             .set_stored_history(Arc::new(vec![record_for(&fixture.tx, in_block())]));
 
-        // P2SH is accepted when it is not the current reward, voting or an owner address.
-        let p2sh_script = ScriptBuf::new_p2sh(&key_wallet::dashcore::ScriptHash::from_byte_array(
-            [0x66; 20],
-        ));
-        let p2sh = Address::from_script(&p2sh_script, Network::Testnet).unwrap();
-        let p2sh_review = fixture
-            .chain
-            .review_shared_reward(&fixture.wallet, &pro_tx, 1, &p2sh.to_string())
-            .await
-            .unwrap();
-        assert_eq!(p2sh_review.reward_address, p2sh.to_string());
+        assert_reward_address_rules(
+            &fixture,
+            &pro_tx,
+            &terms,
+            &reward,
+            &review.old_reward_address,
+        )
+        .await;
 
-        let voting_address = p2pkh_address([0x99; 20]).to_string();
-        assert_eq!(
-            fixture
-                .chain
-                .review_shared_reward(&fixture.wallet, &pro_tx, 1, &voting_address)
-                .await
-                .unwrap_err(),
-            SharedError::RewardAddressReused
-        );
-        let owner_address =
-            p2pkh_address(terms.shares[1].owner_key_hash.to_byte_array()).to_string();
-        assert_eq!(
-            fixture
-                .chain
-                .review_shared_reward(&fixture.wallet, &pro_tx, 1, &owner_address)
-                .await
-                .unwrap_err(),
-            SharedError::RewardAddressReused
-        );
-        assert_eq!(
-            fixture
-                .chain
-                .review_shared_reward(&fixture.wallet, &pro_tx, 1, &review.old_reward_address,)
-                .await
-                .unwrap_err(),
-            SharedError::RewardAddressUnchanged
-        );
-        assert_eq!(
-            fixture
-                .chain
-                .review_shared_reward(&fixture.wallet, &pro_tx, 1, "not-an-address")
-                .await
-                .unwrap_err(),
-            SharedError::RewardAddressInvalid
-        );
-        let mainnet_reward = Address::from_script(&reward.script_pubkey(), Network::Mainnet)
-            .unwrap()
-            .to_string();
-        assert_eq!(
-            fixture
-                .chain
-                .review_shared_reward(&fixture.wallet, &pro_tx, 1, &mainnet_reward)
-                .await
-                .unwrap_err(),
-            SharedError::RewardAddressInvalid
-        );
-        assert_eq!(
-            fixture
-                .chain
-                .review_shared_reward(&fixture.wallet, &pro_tx, 2, &reward.to_string())
-                .await
-                .unwrap_err(),
-            SharedError::UnknownShare
-        );
         // A changed wallet snapshot after review makes the approved plan stale.
         {
             let mut state = fixture.wallet.state_mut().await;
@@ -2672,6 +2615,81 @@ mod tests {
             SharedError::RewardReviewStale
         );
         fixture.finish().await;
+    }
+
+    async fn assert_reward_address_rules(
+        fixture: &Fixture,
+        pro_tx: &str,
+        terms: &SharedCollateral,
+        reward: &Address,
+        old_reward_address: &str,
+    ) {
+        // P2SH is accepted when it is not the current reward, voting or an owner address.
+        let p2sh_script = ScriptBuf::new_p2sh(&key_wallet::dashcore::ScriptHash::from_byte_array(
+            [0x66; 20],
+        ));
+        let p2sh = Address::from_script(&p2sh_script, Network::Testnet).unwrap();
+        let p2sh_review = fixture
+            .chain
+            .review_shared_reward(&fixture.wallet, pro_tx, 1, &p2sh.to_string())
+            .await
+            .unwrap();
+        assert_eq!(p2sh_review.reward_address, p2sh.to_string());
+
+        let voting_address = p2pkh_address([0x99; 20]).to_string();
+        assert_eq!(
+            fixture
+                .chain
+                .review_shared_reward(&fixture.wallet, pro_tx, 1, &voting_address)
+                .await
+                .unwrap_err(),
+            SharedError::RewardAddressReused
+        );
+        let owner_address =
+            p2pkh_address(terms.shares[1].owner_key_hash.to_byte_array()).to_string();
+        assert_eq!(
+            fixture
+                .chain
+                .review_shared_reward(&fixture.wallet, pro_tx, 1, &owner_address)
+                .await
+                .unwrap_err(),
+            SharedError::RewardAddressReused
+        );
+        assert_eq!(
+            fixture
+                .chain
+                .review_shared_reward(&fixture.wallet, pro_tx, 1, old_reward_address)
+                .await
+                .unwrap_err(),
+            SharedError::RewardAddressUnchanged
+        );
+        assert_eq!(
+            fixture
+                .chain
+                .review_shared_reward(&fixture.wallet, pro_tx, 1, "not-an-address")
+                .await
+                .unwrap_err(),
+            SharedError::RewardAddressInvalid
+        );
+        let mainnet_reward = Address::from_script(&reward.script_pubkey(), Network::Mainnet)
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            fixture
+                .chain
+                .review_shared_reward(&fixture.wallet, pro_tx, 1, &mainnet_reward)
+                .await
+                .unwrap_err(),
+            SharedError::RewardAddressInvalid
+        );
+        assert_eq!(
+            fixture
+                .chain
+                .review_shared_reward(&fixture.wallet, pro_tx, 2, &reward.to_string())
+                .await
+                .unwrap_err(),
+            SharedError::UnknownShare
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
