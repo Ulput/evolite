@@ -385,6 +385,7 @@ fn send_choice(
         dialog.password_error = None;
         dialog.ask = Some(ask);
         dialog.attempt_nodes = attempt_nodes.clone();
+        dialog.remember_receipts(votes);
         dialog.outcomes.clear();
         dialog.show_nodes = false;
         dialog.step = Step::Sending;

@@ -50,6 +50,7 @@ pub(super) struct VoteDialog {
     pub(super) show_nodes: bool,
     pub(super) attempt_nodes: Vec<String>,
     pub(super) outcomes: BTreeMap<String, Outcome>,
+    prior_results: BTreeMap<String, BTreeSet<[u8; 32]>>,
     pub(super) ask: Option<u64>,
     pub(super) cut: crate::screens::pause::Cut,
     pub(super) refused: Option<Timestamp>,
@@ -66,6 +67,20 @@ pub(super) enum Step {
 }
 
 impl VoteDialog {
+    fn remember_receipts(&mut self, votes: &BTreeMap<String, VotesByNode>) {
+        self.prior_results.clear();
+        for node in &self.attempt_nodes {
+            if let Some(view) = votes.get(node) {
+                let hashes = view
+                    .results
+                    .keys()
+                    .filter_map(|(name, hash)| (name == &self.contest.normalized).then_some(*hash))
+                    .collect();
+                self.prior_results.insert(node.clone(), hashes);
+            }
+        }
+    }
+
     pub(super) fn new(contest: Contest) -> Self {
         Self {
             contest,
@@ -77,6 +92,7 @@ impl VoteDialog {
             show_nodes: false,
             attempt_nodes: Vec::new(),
             outcomes: BTreeMap::new(),
+            prior_results: BTreeMap::new(),
             ask: None,
             cut: Default::default(),
             refused: None,
@@ -302,11 +318,14 @@ impl Voting {
         if votes.unresolved.contains(label) {
             return;
         }
-        if let Some(code) = votes
-            .results
-            .iter()
-            .find_map(|((name, _), code)| (name == label).then_some(*code))
-        {
+        let Some(prior) = dialog.prior_results.get(node) else {
+            return;
+        };
+        // Map order is hash order, not submission order. Only one new receipt is unambiguous.
+        let mut fresh = votes.results.iter().filter_map(|((name, hash), code)| {
+            (name == label && !prior.contains(hash)).then_some(*code)
+        });
+        if let (Some(code), None) = (fresh.next(), fresh.next()) {
             let outcome = if code == 0 {
                 Outcome::Counted
             } else {
@@ -761,6 +780,37 @@ mod tests {
             abstained: 0,
             ends_at,
         }
+    }
+
+    #[test]
+    fn only_a_single_new_vote_receipt_can_resolve_an_unknown_outcome() {
+        let mut voting = Voting::default();
+        let mut dialog = VoteDialog::new(contest("name", "name", None));
+        dialog.step = Step::Result;
+        dialog.attempt_nodes.push("node".into());
+        dialog.outcomes.insert("node".into(), Outcome::Unclear);
+        let mut votes = VotesByNode::default();
+        votes.results.insert(("name".into(), [1; 32]), 0);
+        dialog.remember_receipts(&BTreeMap::from([("node".into(), votes.clone())]));
+        voting.dialog = Some(dialog);
+        voting.resolve_unclear("node", &votes);
+        assert!(matches!(
+            voting.dialog.as_ref().unwrap().outcomes["node"],
+            Outcome::Unclear
+        ));
+        votes.results.insert(("name".into(), [2; 32]), 17);
+        votes.results.insert(("name".into(), [3; 32]), 0);
+        voting.resolve_unclear("node", &votes);
+        assert!(matches!(
+            voting.dialog.as_ref().unwrap().outcomes["node"],
+            Outcome::Unclear
+        ));
+        votes.results.remove(&("name".into(), [3; 32]));
+        voting.resolve_unclear("node", &votes);
+        assert!(matches!(
+            voting.dialog.as_ref().unwrap().outcomes["node"],
+            Outcome::Rejected { code: 17 }
+        ));
     }
 
     #[test]
