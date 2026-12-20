@@ -864,7 +864,8 @@ impl Chain {
         &self,
         wallet: &PlatformWallet,
         pro_tx: &str,
-    ) -> Result<Transaction, SharedError> {
+        share_index: u16,
+    ) -> Result<(Transaction, Option<ScriptBuf>), SharedError> {
         let (hash, _next_height) = self.check_shared_node_list(pro_tx).await?;
         let manager = wallet.wallet_manager().read().await;
         let (_held, info) = manager
@@ -872,14 +873,15 @@ impl Chain {
             .ok_or(SharedError::WalletNotReady)?;
         let stored = self.stored_history();
         let accounts = info.core_wallet.accounts.all_accounts();
-        let registration = super::masternodes::registration_transaction(
+        let records = || {
             accounts
                 .iter()
                 .flat_map(|account| account.transactions().values())
-                .chain(stored.iter()),
-            hash,
-        )?;
-        Ok(registration.clone())
+                .chain(stored.iter())
+        };
+        let registration = super::masternodes::registration_transaction(records(), hash)?;
+        let updated = super::masternodes::confirmed_share_reward(records(), hash, share_index);
+        Ok((registration.clone(), updated))
     }
 
     async fn owner_path_for_node(
@@ -966,8 +968,8 @@ impl Chain {
         share_index: u16,
         reward_address: &str,
     ) -> Result<RewardPlanBase, SharedError> {
-        let registration = self
-            .load_shared_registration_for_update(wallet, pro_tx)
+        let (registration, updated) = self
+            .load_shared_registration_for_update(wallet, pro_tx, share_index)
             .await?;
         let owner_path = self
             .owner_path_for_node(wallet, &registration, share_index)
@@ -1002,10 +1004,11 @@ impl Chain {
             .get(usize::from(share_index))
             .ok_or(SharedError::UnknownShare)?
             .clone();
-        let old_script = if share.script_reward.is_empty() {
+        let effective = updated.as_ref().unwrap_or(&share.script_reward);
+        let old_script = if effective.is_empty() {
             share.script_refund.clone()
         } else {
-            share.script_reward.clone()
+            effective.clone()
         };
         if reward_script == old_script {
             return Err(SharedError::RewardAddressUnchanged);
@@ -1079,6 +1082,7 @@ impl Chain {
         keys: &key_wallet::Wallet,
         approved: &SharedRewardReview,
     ) -> Result<SharedRewardUpdateFile, SharedError> {
+        let _spending = self.proposal_spend.read().await;
         let base = self
             .reward_plan_base(
                 wallet,
@@ -1087,6 +1091,15 @@ impl Chain {
                 &approved.reward_address,
             )
             .await?;
+        {
+            let (unsigned, _, _reservation) = base
+                .builder(None)
+                .build_unsigned_reserved()
+                .map_err(builder_error)?;
+            if derive_reward_review(&base, &unsigned)? != *approved {
+                return Err(SharedError::RewardReviewStale);
+            }
+        }
         let owner_key = keys
             .derive_private_key(&base.owner_path)
             .map_err(|_| SharedError::OwnerKeyUnavailable)?;
@@ -2203,6 +2216,36 @@ mod tests {
             crate::shared_update::check_update_share_typed(&tx, payload, &update_node, true),
             None
         );
+
+        // Confirm the update, then allow returning to the original destination only.
+        let in_block = || {
+            TransactionContext::InBlock(BlockInfo::new(
+                604,
+                BlockHash::from_byte_array([2; 32]),
+                1_700_000_000,
+            ))
+        };
+        fixture.chain.set_stored_history(Arc::new(vec![
+            record_for(&fixture.tx, in_block()),
+            record_for(&tx, in_block()),
+        ]));
+        let back = fixture
+            .chain
+            .review_shared_reward(&fixture.wallet, &pro_tx, 1, &expected_old)
+            .await
+            .unwrap();
+        assert_eq!(back.old_reward_address, reward.to_string());
+        assert_eq!(
+            fixture
+                .chain
+                .review_shared_reward(&fixture.wallet, &pro_tx, 1, &reward.to_string())
+                .await
+                .unwrap_err(),
+            SharedError::RewardAddressUnchanged
+        );
+        fixture
+            .chain
+            .set_stored_history(Arc::new(vec![record_for(&fixture.tx, in_block())]));
 
         // P2SH is accepted when it is not the current reward, voting or an owner address.
         let p2sh_script = ScriptBuf::new_p2sh(&key_wallet::dashcore::ScriptHash::from_byte_array(

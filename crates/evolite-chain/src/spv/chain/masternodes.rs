@@ -488,6 +488,43 @@ fn reward_or_refund(
     }
 }
 
+fn latest_reward(
+    txs: &ProviderTxs,
+    pro_tx: &[u8; 32],
+    index: usize,
+) -> Option<dashcore::ScriptBuf> {
+    use dashcore::transaction::TransactionPayload;
+    txs.values()
+        .filter_map(|(h, pos, tx)| match &tx.special_transaction_payload {
+            Some(TransactionPayload::ProviderUpdateSharePayloadType(u))
+                if AsRef::<[u8]>::as_ref(&u.pro_tx_hash) == pro_tx.as_slice()
+                    && usize::from(u.share_index) == index =>
+            {
+                Some(((*h, *pos), u.script_reward.clone()))
+            }
+            _ => None,
+        })
+        .max_by_key(|(at, _)| *at)
+        .map(|(_, script)| script)
+}
+
+pub(super) fn confirmed_share_reward<'a>(
+    records: impl Iterator<Item = &'a TransactionRecord>,
+    hash: dashcore::Txid,
+    index: u16,
+) -> Option<dashcore::ScriptBuf> {
+    use dashcore::transaction::TransactionPayload;
+    let txs = provider_txs(records.filter(|record| {
+        matches!(
+            &record.transaction.special_transaction_payload,
+            Some(TransactionPayload::ProviderUpdateSharePayloadType(update))
+                if update.pro_tx_hash == hash && update.share_index == index
+        ) && record.context.block_info().is_some()
+            && record.transaction.txid() == record.txid
+    }));
+    latest_reward(&txs, &hash.to_byte_array(), usize::from(index))
+}
+
 /// Stage S: our share of the shared node `pro_tx`: the first share whose refund or
 /// reward script is one of the wallet's (`scripts`). Its reward address is the latest
 /// ProUpShareTx's of it (by height, then place in the block), else the registration's.
@@ -497,7 +534,6 @@ fn share_of(
     scripts: &HashSet<Vec<u8>>,
     network: dashcore::Network,
 ) -> Option<evolite_api::MasternodeShare> {
-    use dashcore::transaction::TransactionPayload;
     let (height, terms) = shared_terms(txs, pro_tx)?;
     let ours = |s: &dashcore::ScriptBuf| scripts.contains(s.as_bytes());
     let index = terms
@@ -510,19 +546,8 @@ fn share_of(
             .ok()
             .map(|a| a.to_string())
     };
-    let updated = txs
-        .values()
-        .filter_map(|(h, pos, tx)| match &tx.special_transaction_payload {
-            Some(TransactionPayload::ProviderUpdateSharePayloadType(u))
-                if AsRef::<[u8]>::as_ref(&u.pro_tx_hash) == pro_tx.as_slice()
-                    && usize::from(u.share_index) == index =>
-            {
-                Some(((*h, *pos), u.script_reward.clone()))
-            }
-            _ => None,
-        })
-        .max_by_key(|(at, _)| *at)
-        .map(|(_, script)| reward_or_refund(&script, &share.script_refund));
+    let updated = latest_reward(txs, pro_tx, index)
+        .map(|script| reward_or_refund(&script, &share.script_refund));
     let reward =
         updated.unwrap_or_else(|| reward_or_refund(&share.script_reward, &share.script_refund));
     Some(evolite_api::MasternodeShare {
