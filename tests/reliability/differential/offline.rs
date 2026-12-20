@@ -8,19 +8,28 @@ const WHEN: i64 = 1_800_000_000;
 fn payment_projection_binds_bytes_amounts_and_duplicate() {
     let payload = include_bytes!("payment.json").trim_ascii_end();
     let expected = [
-        51, 53, 14, 185, 24, 81, 208, 3, 3, 13, 183, 176, 133, 98, 109, 223, 238, 78, 240, 38, 80,
-        163, 242, 4, 252, 45, 123, 74, 229, 177, 196, 76,
+        80, 222, 174, 158, 91, 192, 63, 38, 215, 30, 179, 144, 117, 177, 90, 171, 21, 189, 17, 163,
+        0, 100, 131, 231, 228, 145, 202, 214, 75, 197, 238, 177,
     ];
-    assert_eq!(project(payload), expected);
-    let (_, Request::Payment { spend, bad }) =
-        serde_json::from_slice::<(String, Request)>(payload).unwrap()
+    let (
+        _,
+        Request::Payment {
+            spend,
+            bad,
+            selected,
+        },
+    ) = serde_json::from_slice::<(String, Request)>(payload).unwrap()
     else {
         panic!("payment fixture")
     };
-    let observed = payment(spend, &bad);
-    assert_eq!(observed[0][2], 1000);
-    assert_eq!(observed[1], false);
     assert!(deserialize::<Transaction>(&bad[..bad.len() - 1]).is_err());
+    let wrong = (selected.0, selected.1 + 1);
+    assert_eq!(payment(&spend, &bad, wrong)[1], json!([false, false]));
+    let observed = payment(&spend, &bad, selected);
+    assert_eq!(observed[0][2], 1000);
+    assert_eq!(observed[1][0], true, "selection guard refused original");
+    assert_eq!(observed[1][1], false, "selection guard accepted duplicate");
+    assert_eq!(project(payload), expected);
 }
 
 #[test]

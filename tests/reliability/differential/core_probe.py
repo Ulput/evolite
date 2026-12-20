@@ -17,6 +17,10 @@ class Unavailable(Exception):
     """A prerequisite is missing. Never count this as rejection."""
 
 
+class SelectionOnly(Unavailable):
+    """The selection guard is not a full wallet admission decision."""
+
+
 class Rejection(Exception):
     """Only for a decoded JSON-RPC error from the requested operation."""
 
@@ -58,6 +62,12 @@ class Probe:
         return payload
 
     def verify(self, attempt, exit_code, private_stdout):
+        self.verify_projection(attempt, exit_code, private_stdout)
+        if self.request["kind"] == "payment":
+            # Even a match cannot establish full wallet admission.
+            raise SelectionOnly
+
+    def verify_projection(self, attempt, exit_code, private_stdout):
         require(type(exit_code) is int and exit_code == 0 and len(private_stdout) <= 8192)
         lines = [line for line in private_stdout.splitlines() if b"projection=" in line]
         payload = self.encode(attempt)
@@ -100,9 +110,17 @@ def tip(rpc):
     return chain
 
 
-def owned(rpc, address):
-    info = rpc("getaddressinfo", address)
-    require(info["address"] == address and info["ismine"] is True)
+def owned(rpc, address, *, voter=False):
+    try:
+        info = rpc("getaddressinfo", address)
+    except Rejection:
+        if voter:
+            raise Unavailable from None
+        raise
+    require(info["address"] == address)
+    if voter and info["ismine"] is not True:
+        raise Unavailable
+    require(info["ismine"] is True)
     script = info["scriptPubKey"]
     require(re.fullmatch("76a914[0-9a-f]{40}88ac", script))
     return bytes.fromhex(script)
@@ -151,10 +169,22 @@ def check_decode(tx, raw, coin, outputs):
             vin["sequence"], actual]
 
 
+def submit(rpc, raw):
+    try:
+        receipt = rpc("sendrawtransaction", raw.hex())
+    except Rejection as error:
+        require(type(error.code) is int and error.code == -26
+                and error.message == "bad-txns-inputs-duplicate")
+        return False
+    require(receipt == digest(raw)[::-1].hex())
+    return True
+
+
 def spend(rpc, commitment=None):
     chain = tip(rpc)
     require(rpc("getrawmempool") == [])
     coin = funding(rpc, chain)
+    selected = [list(wire(coin["txid"])), coin["vout"]]
     value = duffs(coin["amount"])
     destination, change = rpc("getnewaddress"), rpc("getnewaddress")
     require(destination != change and change != coin["address"])
@@ -177,9 +207,11 @@ def spend(rpc, commitment=None):
     decoded = check_decode(rpc("decoderawtransaction", raw.hex()), raw, coin, outputs)
     txid = decoded[0]
     bad = duplicate_input(raw)
-    rejected(rpc, ("sendrawtransaction", bad.hex()), -26, "bad-txns-inputs-duplicate")
+    duplicate_accepted = submit(rpc, bad)
+    require(not duplicate_accepted)
     require(rpc("getrawmempool") == [] and rpc("getbestblockhash") == chain["bestblockhash"])
-    require(rpc("sendrawtransaction", raw.hex()) == txid and rpc("getrawmempool") == [txid])
+    original_accepted = submit(rpc, raw)
+    require(original_accepted and rpc("getrawmempool") == [txid])
     paid = duffs(rpc("getmempoolentry", txid)["fees"]["base"])
     require(paid == fee and paid == value - sum(n for n, _ in decoded[-1]))
     blocks = rpc("generatetoaddress", depth, destination)
@@ -198,12 +230,14 @@ def spend(rpc, commitment=None):
             and mined["confirmations"] == depth and rpc("getrawmempool") == [])
     require(check_decode(mined, raw, coin, outputs) == decoded)
     request = dict(raw=list(raw), value=value, source=coin["address"], change=change)
-    return request, [decoded, value, paid, depth], bad
+    if not burn:
+        request.update(bad=list(bad), selected=selected)
+    return request, [decoded, value, paid, depth], [original_accepted, duplicate_accepted]
 
 
 def payment(rpc):
-    request, observed, bad = spend(rpc)
-    return Probe(dict(kind="payment", bad=list(bad), **request), [observed, False])
+    request, observed, decisions = spend(rpc)
+    return Probe(dict(kind="payment", **request), [observed, decisions])
 
 
 def proposal_hash(data, when):
@@ -249,35 +283,58 @@ def proposal(rpc):
     return Probe(dict(kind="proposal", data=list(data), when=when, **request), expected), accepted
 
 
+def roster(entries):
+    require(isinstance(entries, list))
+    ids, points, rows = set(), set(), []
+    for row in entries:
+        require(isinstance(row, dict) and isinstance(row.get("state"), dict))
+        require({"proTxHash", "collateralHash", "collateralIndex", "type"} <= row.keys())
+        identity, tx, index = row["proTxHash"], row["collateralHash"], row["collateralIndex"]
+        wire(identity)
+        wire(tx)
+        require(type(index) is int and 0 <= index < 2**31)
+        require(identity not in ids and (tx, index) not in points)
+        ids.add(identity)
+        points.add((tx, index))
+        address = row["state"].get("votingAddress")
+        require(isinstance(address, str) and re.fullmatch("[1-9A-HJ-NP-Za-km-z]{26,35}", address))
+        require(row["type"] in ("Regular", "Evo"))
+        rows.append((identity, tx, index, address, row["type"]))
+    return tuple(sorted(rows))
+
+
 def members(rpc):
     chain = tip(rpc)
-    entries = rpc("protx", "list", "valid", "true", chain["blocks"])
-    if not entries:
-        raise Unavailable
-    registered = rpc("protx", "list", "registered", "false", chain["blocks"])
-    ids = [row["proTxHash"] for row in entries]
-    require(len(set(registered)) == len(registered))
-    require(len(set(ids)) == len(ids) and set(ids) <= set(registered))
-    for row in entries:
-        wire(row["proTxHash"])
-        wire(row["collateralHash"])
-        require(type(row["collateralIndex"]) is int and 0 <= row["collateralIndex"] < 2**31)
-        require(row["type"] in ("Regular", "Evo"))
+    valid = roster(rpc("protx", "list", "valid", "true", chain["blocks"]))
+    registered = roster(rpc("protx", "list", "registered", "true", chain["blocks"]))
+    require(set(valid) <= set(registered))
     require(rpc("getbestblockhash") == chain["bestblockhash"])
-    return sorted((e["proTxHash"], e["collateralHash"], e["collateralIndex"],
-                   e["state"]["votingAddress"], e["type"]) for e in entries)
+    if not valid:
+        raise Unavailable
+    return registered, valid
 
 
-def voting(rpc, parent, before):
-    # The fixture provisions a wallet-owned synthetic voter before the burn.
-    voters = members(rpc)
-    require(voters == before)
-    _, tx, index, address, kind = voters[0]
-    key_id = owned(rpc, address)[3:23]
+def voting(rpc, parent, before, prepared):
+    # Only the voter provisioned by the trusted fixture may sign.
+    wire(parent)
+    if prepared is None:
+        raise Unavailable
+    wire(prepared)
+    current = members(rpc)
+    require(current == before)
+    _, valid = current
+    voter = next((entry for entry in valid if entry[0] == prepared), None)
+    if voter is None:
+        raise Unavailable
+    _, tx, index, address, kind = voter
+    key_id = owned(rpc, address, voter=True)[3:23]
     weight = 4 if kind == "Evo" else 1
     when = rpc("gobject", "get", parent)["CreationTime"]
     point = f"{tx}-{index}"
-    signature = rpc("signmessage", address, f"{point}|{parent}|1|1|{when}")
+    try:
+        signature = rpc("signmessage", address, f"{point}|{parent}|1|1|{when}")
+    except Rejection:
+        raise Unavailable from None
     sig = base64.b64decode(signature, validate=True)
     require(len(sig) == 65)
 

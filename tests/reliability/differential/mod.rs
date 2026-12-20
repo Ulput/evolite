@@ -9,7 +9,7 @@ use evolite_gov::{
     VoteSignal, params, validate_proposal,
 };
 use key_wallet::dashcore::{
-    OutPoint, Transaction,
+    OutPoint, Transaction, Txid,
     consensus::{deserialize, serialize},
 };
 use serde::Deserialize;
@@ -32,6 +32,7 @@ enum Request {
         #[serde(flatten)]
         spend: Spend,
         bad: Vec<u8>,
+        selected: ([u8; 32], u32),
     },
     Proposal {
         #[serde(flatten)]
@@ -79,14 +80,30 @@ fn transaction(tx: &Transaction, value: u64, depth: u32) -> (Value, u64) {
     (json!([decoded, value, fee, depth]), fee)
 }
 
-fn payment(spend: Spend, bad: &[u8]) -> Value {
+fn payment(spend: &Spend, bad: &[u8], selected: ([u8; 32], u32)) -> Value {
     let tx = decode(&spend.raw);
     let other = decode(bad);
+    // Validate the mutation separately from the wallet's decision.
+    let (observed, _) = transaction(&tx, spend.value, 1);
     let mut duplicate = tx.clone();
     duplicate.input.push(tx.input[0].clone());
     assert!(duplicate == other);
-    let unique = other.input[0].previous_output != other.input[1].previous_output;
-    json!([transaction(&tx, spend.value, 1).0, unique])
+
+    // The supervisor chooses the coin before either transaction exists.
+    // This is the production selection guard, not full wallet admission.
+    let chosen = [format!(
+        "{}:{}",
+        Txid::from_byte_array(selected.0),
+        selected.1
+    )];
+    let kept = |candidate: &Transaction| {
+        crate::coins::inputs_kept(
+            candidate.input.iter().map(|input| &input.previous_output),
+            &chosen,
+            true,
+        )
+    };
+    json!([observed, [kept(&tx), kept(&other)]])
 }
 
 fn object(data: Vec<u8>, when: i64, collateral_hash: [u8; 32]) -> GovernanceObject {
@@ -173,7 +190,11 @@ fn vote(raw: &[u8], bad: &[u8], key_id: &[u8; 20], now: i64, evo: bool) -> Value
 fn project(payload: &[u8]) -> [u8; 32] {
     let (_, request): (String, Request) = serde_json::from_slice(payload).expect("private request");
     let result = match request {
-        Request::Payment { spend, bad } => payment(spend, &bad),
+        Request::Payment {
+            spend,
+            bad,
+            selected,
+        } => payment(&spend, &bad, selected),
         Request::Proposal { spend, data, when } => proposal(spend, data, when),
         Request::Vote {
             raw,
