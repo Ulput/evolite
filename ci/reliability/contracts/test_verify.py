@@ -1,0 +1,420 @@
+"""Offline contract controls. All future bindings exist only in these in-memory fixtures."""
+
+from copy import deepcopy
+import json
+import re
+import sys
+import unittest
+
+import verify as gate
+
+
+MATRIX = gate.read(gate.HERE / "matrix.json")
+REGISTRY = gate.read(gate.HERE / "registry.json")
+BASE = REGISTRY["source_revision"]
+KEYS = (*gate.CONTEXT, "plan_id")
+
+
+def context(mode="pr", scope="suite"):
+    return dict(sha=BASE, mode=mode, trigger=gate.MODES[mode], run="synthetic_1", scope=scope)
+
+
+def synthetic_registry():
+    registry = deepcopy(REGISTRY)
+    registry["workspace"]["resolution"] = "confirmed"
+    for name in registry["requirements"]:
+        registry["bindings"][name] = {"chain": ["fixture::" + name]}
+    return registry
+
+
+def make_traces(operation):
+    pilot = MATRIX["pilot"]
+    contract = pilot[operation]
+    traces = {}
+    for variant, case in contract["cases"].items():
+        steps = list(pilot["steps"])
+        calls = contract["path"].copy()
+        if operation == "core_payment":
+            steps.insert(8, "reuse_attempt")
+            counts = {"payment": "paid"}
+        else:
+            end = {"saved_signed": 4, "broadcast_started": 5, "collateral_accepted": 6,
+                   "collateral_confirmed": 7}.get(variant, 8)
+            calls = calls[:end]
+            if end in (4, 5, 7):
+                steps = steps[:2] + ["local_barrier"] + steps[6:]
+            counts = {"collateral": "signed_only" if end < 6 else "paid",
+                      "proposal": "published" if end == 8 else "unsubmitted"}
+        if variant == "recovery_crash":
+            steps.insert(7, "recovery_crash")
+        events = []
+        for step in steps:
+            checks = list(pilot["evidence"][step])
+            if step == "reserve_committed":
+                checks.extend(contract.get("stores", []))
+            if step == "reconciled":
+                checks.extend(contract["proof"])
+                checks.extend(case.get("proof", []))
+                if variant == "collateral_confirmed":
+                    counts["proposal"] = "published"
+            event = {"event": step, "evidence": dict.fromkeys(checks, True)}
+            if step in ("barrier_acknowledged", "local_barrier", "recovery_crash"):
+                event["wait_ms"] = 30000
+            if step in ("acceptance_committed", "local_barrier", "recovery_crash",
+                        "database_reopened", "reuse_attempt", "reconciled", "reopened_again"):
+                event["counts"] = {kind: dict(zip(pilot["counter_order"], pilot["snapshots"][state]))
+                                   for kind, state in counts.items()}
+            if step == "signed":
+                event["counts"] = {kind: dict(zip(pilot["counter_order"], pilot["snapshots"][
+                    "unsubmitted" if kind == "proposal" else "signed_only"])) for kind in counts}
+            events.append(event)
+        traces[variant] = {"path": calls, "events": events}
+    return traces
+
+
+def fixture(mode="pr", scope="suite", registry=None):
+    plan = gate.make_plan(registry or synthetic_registry(), MATRIX, context(mode, scope))
+    fact = {k: deepcopy(plan[k]) for k in (*KEYS, "version", "workspace")}
+    fact.update(groups=[], duration_ms=900000, mutations=[], defects=[])
+    for group in plan["groups"]:
+        record = {k: group[k] for k in (*KEYS, "group", "platform", "reference")}
+        record.update(infrastructure="PASS", duration_ms=1, evidence=dict.fromkeys(group["checks"], True),
+                      tests=[dict(deepcopy(t), status="PASS") for t in group["tests"]])
+        if "rpc_ready" in group["checks"]:
+            record["rpc_ready_ms"] = 120000
+        if group["pilot"]:
+            record["traces"] = make_traces(group["pilot"])
+        if group["group"] == "proposal_local":
+            delivery = MATRIX["pilot"]["dao_proposal"]["delivery"]
+            record["delivery"] = {k: dict.fromkeys(v, True) for k, v in delivery.items()}
+        if group["group"] == "mutations":
+            for test in group["tests"]:
+                fact["mutations"].append(dict(test=deepcopy(test), isolated=True, original="PASS",
+                                              mutant="FAIL", expected_failure=True, clean="PASS"))
+        fact["groups"].append(record)
+    return plan, fact
+
+
+def group(fact, name):
+    return next(g for g in fact["groups"] if g["group"] == name)
+
+
+def result(plan, fact):
+    return gate.compare(plan, MATRIX, fact)
+
+
+class Inventory(unittest.TestCase):
+    def test_baseline_names_resolve_to_test_declarations(self):
+        # A declaration check only. Runtime discovery must still confirm each binary.
+        root = gate.HERE.parents[2] / "crates"
+        for binding in REGISTRY["baseline"].values():
+            for profile, names in binding.items():
+                crate = REGISTRY["profiles"][profile]["binary"].split(":")[0]
+                for name in names:
+                    with self.subTest(name=name):
+                        *modules, function = name.split("::")
+                        folder = root / crate / "src"
+                        text = (folder / "lib.rs").read_text(encoding="utf-8")
+                        for module in modules:
+                            match = re.search(rf"\bmod {module}\s*([;{{])", text)
+                            self.assertIsNotNone(match, module)
+                            if match[1] == "{":
+                                text = text[match.end():]
+                            else:
+                                folder /= module
+                                path = folder.with_suffix(".rs")
+                                if not path.exists():
+                                    path = folder / "mod.rs"
+                                text = path.read_text(encoding="utf-8")
+                        self.assertRegex(text, rf"#\[(?:tokio::)?test(?:\([^]]*\))?\]\s+"
+                                               rf"(?:async )?fn {function}\(")
+
+    def test_operation_coverage(self):
+        self.assertEqual(set(MATRIX["operations"]), set(
+            "core_payment dao_proposal dao_vote pro_reg_tx pro_up shared_masternodes "
+            "identity_asset_lock dpns tokens shielded_pool coinjoin".split()))
+        for name, row in MATRIX["operations"].items():
+            for field in ("durable", "oracle", "barriers", "expected_counts", "expect", "gap"):
+                self.assertTrue(row[field], name)
+            self.assertTrue(set(row["barriers"]) <= MATRIX["faults"].keys())
+            self.assertTrue(REGISTRY["baseline"][name])
+        self.assertEqual(len(MATRIX["pilot"]["steps"]), 10)
+        self.assertEqual(len(MATRIX["pilot"]["counter_order"]), 10)
+
+    def test_unbound_groups_never_pass(self):
+        plan, fact = fixture(registry=REGISTRY)
+        group(fact, "pilot_payment")["tests"] = deepcopy(group(fact, "archive")["tests"])
+        report = result(plan, fact)
+        self.assertIn("pilot_payment.unbound", report["blocked"])
+        self.assertIn("unconfirmed_features", report["blocked"])
+        self.assertEqual(report["coverage"], "INCOMPLETE")
+
+    def test_complete_impact_map_required(self):
+        ctx = context()
+        areas = gate.selected_areas(MATRIX, ctx, None)
+        flags = dict.fromkeys(areas, False)
+        impact = dict(sha=BASE, run=ctx["run"], areas=flags)
+        for bad in ({}, {"unknown": True}, {**flags, "other": False}, {**flags, "dpns": 0}):
+            with self.assertRaises(ValueError):
+                gate.make_plan(REGISTRY, MATRIX, ctx, dict(impact, areas=bad))
+        for bad in (dict(impact, run="old"), dict(impact, sha="a" * 40)):
+            with self.assertRaises(ValueError):
+                gate.make_plan(REGISTRY, MATRIX, ctx, bad)
+        self.assertEqual(gate.make_plan(REGISTRY, MATRIX, ctx, impact),
+                         gate.make_plan(REGISTRY, MATRIX, ctx))
+        flags["dao_vote"] = True
+        selected = gate.make_plan(REGISTRY, MATRIX, ctx, impact)
+        names = {g["group"] for g in selected["groups"]}
+        self.assertTrue({"dip3", "governance", "voting", "node", "archive"} <= names)
+        self.assertNotIn("shares", names)
+        with self.assertRaises(ValueError):
+            gate.make_plan(REGISTRY, MATRIX, context("nightly"), impact)
+
+    def test_dispatch_does_not_replace_mode(self):
+        for mode in gate.MODES:
+            plan = gate.make_plan(REGISTRY, MATRIX, dict(context(mode), trigger="dispatch"))
+            self.assertEqual(plan["mode"], mode)
+            self.assertEqual("mutations" in {g["group"] for g in plan["groups"]}, mode != "pr")
+        with self.assertRaises(ValueError):
+            gate.make_plan(REGISTRY, MATRIX, dict(context(), trigger="schedule"))
+
+    def test_duplicate_json_fields_rejected(self):
+        with self.assertRaises(ValueError):
+            json.loads('{"tests":[],"tests":[]}', object_pairs_hook=gate.unique_fields)
+
+
+class Comparison(unittest.TestCase):
+    def setUp(self):
+        self.plan, self.fact = fixture()
+
+    def incomplete(self, fact, reason):
+        report = result(self.plan, fact)
+        self.assertEqual((report["coverage"], report["product"]), ("INCOMPLETE", "UNKNOWN"))
+        self.assertIn(reason, report["problems"] + report["blocked"])
+
+    def test_missing_group_and_clean_repeat(self):
+        for mode in gate.MODES:
+            plan, clean = fixture(mode)
+            self.assertEqual(result(plan, clean)["product"], "PASS")
+            bad = deepcopy(clean)
+            bad["groups"].remove(group(bad, "node"))
+            self.assertIn("node.missing_or_duplicate", result(plan, bad)["problems"])
+            self.assertEqual(result(plan, clean)["coverage"], "COMPLETE")
+
+    def test_zero_duplicate_substitution_ignore_and_invented_name(self):
+        for change in ("empty", "duplicate", "ignore", "invented"):
+            fact = deepcopy(self.fact)
+            tests = group(fact, "archive")["tests"]
+            if change == "empty":
+                tests.clear()
+            elif change == "duplicate":
+                tests[1] = tests[0]
+            elif change == "ignore":
+                tests[0]["status"] = "IGNORED"
+            else:
+                tests[0]["name"] = "fixture::child"
+            self.incomplete(fact, "archive.test_mismatch")
+        self.fact["groups"].clear()
+        self.incomplete(self.fact, "group_mismatch")
+
+    def test_ignored_child_cannot_replace_parent(self):
+        parent = group(self.fact, "process_windows")
+        parent["tests"][0]["status"] = "IGNORED"
+        parent["tests"].append(dict(parent["tests"][0], name="fixture::child", status="PASS"))
+        self.incomplete(self.fact, "process_windows.ignored")
+
+    def test_multiplicity_and_feature_order(self):
+        registry = synthetic_registry()
+        registry["bindings"]["junction"]["chain"] *= 2
+        plan, fact = fixture(registry=registry)
+        tests = group(fact, "junction")["tests"]
+        tests[0]["features"].reverse()
+        self.assertEqual(result(plan, fact)["coverage"], "COMPLETE")
+        tests.pop()
+        self.assertEqual(result(plan, fact)["missing"], 1)
+
+    def test_binary_platform_and_features(self):
+        for field, wrong in (("binary", "other:lib"), ("platform", REGISTRY["platforms"]["linux"]),
+                             ("features", ["pool"])):
+            fact = deepcopy(self.fact)
+            group(fact, "process_windows")["tests"][0][field] = wrong
+            self.incomplete(fact, "process_windows.test_mismatch")
+        self.fact["workspace"]["requested_features"] = ["dev-tools"]
+        self.incomplete(self.fact, "workspace_mismatch")
+
+    def test_plan_content_sha_mode_and_replay(self):
+        for field, wrong in (("sha", "a" * 40), ("mode", "nightly"), ("run", "previous"),
+                             ("plan_id", "old"), ("trigger", "dispatch")):
+            self.incomplete(dict(self.fact, **{field: wrong}), "run_mismatch")
+            fact = deepcopy(self.fact)
+            group(fact, "archive")[field] = wrong
+            self.incomplete(fact, "archive.context")
+        changed = deepcopy(MATRIX)
+        changed["operations"]["tokens"]["gap"] += " changed"
+        other = gate.make_plan(synthetic_registry(), changed, context())
+        self.assertNotEqual(other["plan_id"], self.plan["plan_id"])
+        self.assertIn("run_mismatch", result(other, self.fact)["problems"])
+
+    def test_reference_evidence_and_infrastructure(self):
+        for field, value, reason in (("reference", None, "reference"),
+                                     ("reference", REGISTRY["references"]["recording"], "reference"),
+                                     ("evidence", {}, "evidence"),
+                                     ("infrastructure", "FAIL", "infrastructure"),
+                                     ("infrastructure", "BLOCKED", "unavailable")):
+            fact = deepcopy(self.fact)
+            group(fact, "node")[field] = value
+            self.incomplete(fact, "node." + reason)
+        group(self.fact, "platform_current")["reference"] = REGISTRY["references"]["sdk14"]
+        self.incomplete(self.fact, "platform_current.reference")
+
+    def test_timeouts(self):
+        self.incomplete(dict(self.fact, duration_ms=900001), "pr_timeout")
+        group(self.fact, "node")["rpc_ready_ms"] += 1
+        self.incomplete(self.fact, "node.rpc_timeout")
+        plan, fact = fixture("nightly")
+        group(fact, "archive")["duration_ms"] = 3600001
+        self.assertIn("archive.duration", result(plan, fact)["problems"])
+
+    def test_harness_success_is_not_product_success(self):
+        plan, fact = fixture(scope="harness")
+        report = result(plan, fact)
+        self.assertEqual((report["harness"], report["product"], report["coverage"]),
+                         ("PASS", "UNKNOWN", "INCOMPLETE"))
+        self.incomplete(fact, "run_mismatch")
+
+    def test_harness_failure_in_full_suite(self):
+        for name in gate.HARNESS:
+            with self.subTest(group=name):
+                fact = deepcopy(self.fact)
+                group(fact, name)["tests"][0]["status"] = "FAIL"
+                report = result(self.plan, fact)
+                self.assertEqual((report["harness"], report["product"], report["coverage"]),
+                                 ("FAIL", "UNKNOWN", "INCOMPLETE"))
+
+    def test_product_and_defect_outcomes(self):
+        group(self.fact, "tokens")["tests"][0]["status"] = "FAIL"
+        report = result(self.plan, self.fact)
+        self.assertEqual((report["harness"], report["product"], report["coverage"]),
+                         ("PASS", "FAIL", "COMPLETE"))
+        group(self.fact, "tokens")["tests"][0]["status"] = "PASS"
+        for status, expected in (("OPEN", "FAIL"), ("FIXED", "UNKNOWN"), ("VERIFIED", "PASS")):
+            self.assertEqual(result(self.plan, dict(self.fact, defects=[status]))["product"], expected)
+
+    def test_mutation_requires_expected_failure_and_clean_repeat(self):
+        plan, fact = fixture("nightly")
+        trial = fact["mutations"][0]
+        for patch, expected in (({}, "KILLED"), ({"mutant": "PASS"}, "SURVIVED"),
+                                ({"mutant": "PASS", "reviewed_equivalent": True}, "EQUIVALENT"),
+                                ({"mutant": "TIMEOUT"}, "INVALID"), ({"clean": "FAIL"}, "INVALID"),
+                                ({"expected_failure": False}, "INVALID"), ({"isolated": False}, "INVALID"),
+                                ({"mutant": "BUILD_ERROR"}, "INVALID")):
+            report = result(plan, dict(fact, mutations=[dict(trial, **patch)]))
+            self.assertEqual(report["mutations"][expected], 1)
+
+    def test_missing_mutation_test_is_invalid_even_with_claimed_kill(self):
+        plan, fact = fixture("nightly")
+        group(fact, "mutations")["tests"].clear()
+        report = result(plan, fact)
+        self.assertEqual(report["mutations"]["KILLED"], 0)
+        self.assertEqual(report["mutations"]["INVALID"], 1)
+
+    def test_pilot_order_and_crash_points_are_mandatory(self):
+        for name in ("pilot_payment", "proposal_local"):
+            traces = group(self.fact, name)["traces"]
+            for variant, trace in traces.items():
+                with self.subTest(group=name, case=variant):
+                    fact = deepcopy(self.fact)
+                    del group(fact, name)["traces"][variant]
+                    self.incomplete(fact, name + ".pilot")
+                    events = trace["events"]
+                    events[0], events[1] = events[1], events[0]
+                    self.incomplete(self.fact, name + ".pilot")
+                    events[0], events[1] = events[1], events[0]
+            cut = traces["recovery_crash"]["events"][7]
+            cut["evidence"]["before_final_commit"] = False
+            self.incomplete(self.fact, name + ".pilot")
+            cut["evidence"]["before_final_commit"] = True
+
+    def test_no_counter_can_mask_another(self):
+        for name, kind in (("pilot_payment", "payment"), ("proposal_local", "collateral"),
+                           ("proposal_local", "proposal")):
+            journal = group(self.fact, name)["traces"]["recovery_crash"]["events"][-1]["counts"][kind]
+            for counter in journal:
+                with self.subTest(group=name, kind=kind, counter=counter):
+                    journal[counter] += 1
+                    self.incomplete(self.fact, name + ".pilot")
+                    journal[counter] -= 1
+
+    def test_real_selection_late_confirmation_and_bounded_barrier(self):
+        trace = group(self.fact, "pilot_payment")["traces"]["lost_reply"]
+        for index, key in ((8, "real_funding_path"), (8, "original_inputs_requested"),
+                           (8, "source_unavailable_or_stale"), (9, "late_confirmation_after_uncertainty")):
+            evidence = trace["events"][index]["evidence"]
+            evidence[key] = False
+            self.incomplete(self.fact, "pilot_payment.pilot")
+            evidence[key] = True
+        trace["events"][5]["wait_ms"] += 1
+        self.incomplete(self.fact, "pilot_payment.pilot")
+        trace["events"][5]["wait_ms"] -= 1
+        trace["path"].remove("broadcast_finalized_transaction")
+        self.incomplete(self.fact, "pilot_payment.pilot")
+
+    def test_local_proposal_cannot_replace_network(self):
+        for state in ("blocked", "omitted", "regtest", "partial"):
+            fact = deepcopy(self.fact)
+            network = group(fact, "proposal_network")
+            if state == "blocked":
+                network.update(infrastructure="BLOCKED", tests=[], evidence={})
+            elif state == "omitted":
+                fact["groups"].remove(network)
+            elif state == "regtest":
+                network["reference"] = REGISTRY["references"]["core"]
+            else:
+                del network["evidence"]["local_mempool_changed"]
+            report = result(self.plan, fact)
+            self.assertEqual(report["group_results"]["proposal_local"], "PASS")
+            self.assertEqual(report["group_results"]["proposal_network"],
+                             "NOT_RUN" if state == "omitted" else "BLOCKED")
+            self.assertEqual((report["product"], report["coverage"]), ("UNKNOWN", "INCOMPLETE"))
+
+    def test_delivery_outcomes_cannot_be_substituted(self):
+        local = group(self.fact, "proposal_local")
+        for state in ("Rejected", "MaybeSent", "Suppress"):
+            evidence = local["delivery"].pop(state)
+            self.incomplete(self.fact, "proposal_local.delivery")
+            local["delivery"][state] = evidence
+        local["delivery"]["MaybeSent"] = local["delivery"]["Rejected"]
+        self.incomplete(self.fact, "proposal_local.delivery")
+        fact = deepcopy(self.fact)
+        group(fact, "proposal_local")["traces"]["proposal_accepted"]["events"][4][
+            "evidence"]["no_client_error_before_kill"] = False
+        self.incomplete(fact, "proposal_local.pilot")
+
+    def test_proposal_stores_and_independent_payment(self):
+        traces = group(self.fact, "proposal_local")["traces"]
+        self.assertEqual(set(traces), {"saved_signed", "broadcast_started", "collateral_accepted",
+                                       "collateral_confirmed", "proposal_accepted", "recovery_crash"})
+        trace = traces["collateral_confirmed"]["events"]
+        self.assertEqual(trace[-3]["counts"]["proposal"]["acceptances"], 0)
+        self.assertEqual(trace[-1]["counts"]["proposal"]["acceptances"], 1)
+        self.assertEqual(trace[-1]["counts"]["proposal"]["effects"], 0)
+        for store in ("wallet_store", "governance_store", "separate_receiver_journals"):
+            trace[0]["evidence"][store] = False
+            self.incomplete(self.fact, "proposal_local.pilot")
+            trace[0]["evidence"][store] = True
+        trace[-1]["counts"]["collateral"]["effects"] = 2
+        self.incomplete(self.fact, "proposal_local.pilot")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--probe"]:
+        mode, action = sys.argv[2:]
+        plan, fact = fixture(mode)
+        if action == "omit":
+            fact["groups"].remove(group(fact, "node"))
+        elif action != "clean":
+            raise ValueError("expected clean or omit")
+        report = result(plan, fact)
+        print(json.dumps({"synthetic": True, **report}, sort_keys=True))
+        sys.exit(int(report["coverage"] != "COMPLETE"))
+    unittest.main()
