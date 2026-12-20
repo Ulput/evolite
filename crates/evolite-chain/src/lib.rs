@@ -82,6 +82,10 @@ pub fn keys_of(phrase: &str) -> Result<key_wallet::Wallet, CoreError> {
 }
 
 #[cfg(test)]
+#[path = "../../../tests/reliability/mod.rs"]
+mod reliability;
+
+#[cfg(test)]
 mod seed_tests;
 
 #[cfg(test)]
