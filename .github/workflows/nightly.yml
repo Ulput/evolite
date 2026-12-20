@@ -281,7 +281,9 @@ jobs:
           path: evolite-rust
           ref: ${{ needs.which.outputs.sha }}
           persist-credentials: false
-          sparse-checkout: ci
+          sparse-checkout: |
+            ci
+            scripts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: reports-*
@@ -291,6 +293,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SHA: ${{ needs.which.outputs.sha }}
+          NIGHTLY_JOBS: ${{ needs.windows.result }} ${{ needs.linux.result }} ${{ needs.security.result }}
           # Off only when asked by hand: on the schedule `inputs` is empty.
           READ_CI: ${{ (github.event_name == 'workflow_dispatch' && inputs.ci == false && '--no-ci') || '--ci' }}
         run: |

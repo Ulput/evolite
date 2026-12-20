@@ -23,11 +23,14 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import time
 import urllib.request
 
 KNOWN = pathlib.Path(__file__).with_name("known-red.txt")
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+GUARDS = ("internal-doc-refs", "lint-allows", "file-length", "no-todo")
 CI_WAIT_SECONDS = 90 * 60
 CI_POLL_SECONDS = 60
 
@@ -71,31 +74,104 @@ def counts(text):
 
 
 class Step:
-    def __init__(self, name, ok, seconds, tests, log_tail, note=""):
+    def __init__(self, name, ok, seconds, tests, log_tail, note="", *, invalid=False):
         self.name, self.ok, self.seconds = name, ok, seconds
         self.tests, self.log_tail, self.note = tests, log_tail, note
+        self.invalid = invalid
 
 
-def nightly_steps(dirs):
+class InvalidReport(ValueError):
+    """Only fixed diagnostic strings may be forwarded to the job summary."""
+
+
+def required_steps(sha):
+    """Derive conditional steps from the checked commit, independently of artifacts."""
+    head = subprocess.check_output(["git", "rev-parse", "--verify", "HEAD"], cwd=ROOT, text=True).strip()
+    if not re.fullmatch(r"[a-f0-9]{40}", sha) or head != sha:
+        raise InvalidReport("wrong checkout")
+    paths = [f"scripts/{guard}.sh" for guard in GUARDS]
+    tracked = subprocess.check_output(
+        ["git", "ls-tree", "--name-only", sha, "--", *paths], cwd=ROOT, text=True
+    ).splitlines()
+    if set(tracked) != {p for p in paths if (ROOT / p).is_file()}:
+        raise InvalidReport("incomplete guard checkout")
+    return {
+        "reports-windows": [
+            "tests: class sweeps (ignored)",
+            "clippy: real without the pool",
+            "clippy: demo core only",
+            "tests: the demo-only build's command line",
+        ],
+        "reports-linux": [
+            "translation keys",
+            "duplicate keys in catalogs",
+            "ui-tests-for: self-test",
+            *(f"guard: {guard}" for guard, path in zip(GUARDS, paths) if path in tracked),
+        ],
+        "reports-security": [
+            "security: cargo-deny (RustSec advisories, licences, sources, bans)",
+            "security: cargo-audit (RustSec advisories)",
+        ],
+    }
+
+
+def report_steps(directory, names, seen_logs):
+    table = directory / "steps.tsv"
+    if directory.is_symlink() or table.is_symlink() or not table.is_file():
+        raise InvalidReport("missing step table")
+    data = table.read_text(encoding="utf-8")
+    rows = data.splitlines()
+    if not data.endswith("\n") or len(rows) != len(names):
+        raise InvalidReport("incomplete step table")
     steps = []
-    for d in dirs:
-        d = pathlib.Path(d)
-        table = d / "steps.tsv"
-        if not table.exists():
-            steps.append(Step(f"nightly: {d.name}", False, 0, [], "", "no steps.tsv: the job did not run"))
-            continue
-        for line in table.read_text(encoding="utf-8").splitlines():
-            name, rc, seconds, log = line.split("\t")
-            text = (d / log).read_text(encoding="utf-8", errors="replace")
-            ok, note = rc == "0", ""
-            c = counts(text)
-            if c is not None:
-                note = f"passed {c[0]} failed {c[1]}"
-            if name.startswith("tests:") and (c is None or c[0] + c[1] == 0):
-                ok, note = False, "0 tests"
-            tail = "\n".join(text.splitlines()[-30:])
-            steps.append(Step(name, ok, int(seconds), failed_tests(text) if not ok else [], tail, note))
+    for index, (line, expected) in enumerate(zip(rows, names), 1):
+        name, rc, seconds, log = line.split("\t")
+        if name != expected or log != f"{index}.log":
+            raise InvalidReport(f"wrong step or log at row {index}")
+        if not re.fullmatch(r"0|[1-9][0-9]{0,2}", rc) or int(rc) > 255 or not re.fullmatch(r"[0-9]+", seconds):
+            raise InvalidReport(f"invalid step result at row {index}")
+        path = directory / log
+        if path.is_symlink() or not path.is_file():
+            raise InvalidReport(f"missing step log at row {index}")
+        info = path.stat()
+        identity = (info.st_dev, info.st_ino)
+        if identity in seen_logs:
+            raise InvalidReport(f"reused step log at row {index}")
+        seen_logs.add(identity)
+        text = path.read_text(encoding="utf-8", errors="replace")
+        ok, note = rc == "0", ""
+        tests = failed_tests(text) if name.startswith("tests:") or not ok else []
+        if name.startswith("tests:"):
+            result = counts(text)
+            if not result or sum(result) == 0:
+                raise InvalidReport(f"missing test results at row {index}")
+            passed, failed = result
+            if ok != (failed == 0) or failed != len(tests) or int(rc) >= 126:
+                raise InvalidReport(f"inconsistent test results at row {index}")
+            note = f"passed {passed} failed {failed}"
+        tail = "\n".join(text.splitlines()[-30:])
+        steps.append(Step(name, ok, int(seconds), tests, tail, note))
     return steps
+
+
+def nightly_steps(dirs, sha):
+    job = "nightly"
+    try:
+        jobs = os.environ.get("NIGHTLY_JOBS")
+        if (os.environ.get("GITHUB_ACTIONS") == "true" or jobs is not None) and jobs != "success success success":
+            raise InvalidReport("missing or unsuccessful nightly jobs")
+        plan = required_steps(sha)
+        reports = [pathlib.Path(d) for d in dirs]
+        if sorted(d.name for d in reports) != sorted(plan):
+            raise InvalidReport("wrong job set")
+        steps, seen_logs = [], set()
+        for directory in reports:
+            job = directory.name
+            steps.extend(report_steps(directory, plan[job], seen_logs))
+        return steps
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        note = str(error) if isinstance(error, InvalidReport) else "unreadable checkout or step evidence"
+        return [Step(job, False, 0, [], "", note, invalid=True)]
 
 
 def api(path, raw=False):
@@ -142,6 +218,8 @@ def ci_steps(sha):
 
 
 def verdict(steps):
+    if not steps:
+        return "RED", ["no nightly steps"], []
     today = datetime.date.today()
     lines = known_red()
     live = [l for l in lines if l[2] >= today]
@@ -152,6 +230,9 @@ def verdict(steps):
 
     unexplained, used = [], set()
     for s in steps:
+        if s.invalid:
+            unexplained.append(f"{s.name}: {s.note}")
+            continue
         if s.ok:
             continue
         for name in s.tests or [s.name]:
@@ -174,11 +255,12 @@ def main(argv):
     sha = argv[argv.index("--sha") + 1]
     out = pathlib.Path(argv[argv.index("--out") + 1])
     dirs = [a for i, a in enumerate(argv) if not a.startswith("--") and argv[i - 1] not in ("--sha", "--out")]
-    steps = nightly_steps(dirs)
-    if "--ci" in argv:
-        steps += ci_steps(sha)
-    else:
-        steps.append(Step("ci.yml", True, 0, [], "", "not read (--no-ci)"))
+    steps = nightly_steps(dirs, sha)
+    if not any(s.invalid for s in steps):
+        if "--ci" in argv:
+            steps += ci_steps(sha)
+        else:
+            steps.append(Step("ci.yml", True, 0, [], "", "not read (--no-ci)"))
     result, why, notes = verdict(steps)
 
     report = [f"nightly check of {sha}", f"date: {datetime.datetime.now(datetime.timezone.utc):%Y-%m-%d %H:%M} UTC", ""]
