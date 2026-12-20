@@ -18,15 +18,27 @@ fn invalid() -> io::Error {
 // inputs or amount differ from the approved transaction. Audit that later.
 pub(super) fn payment(raw: &[u8]) -> io::Result<Effect> {
     let tx: Transaction = deserialize(raw).map_err(|_| invalid())?;
-    if serialize(&tx) != raw || tx.input.is_empty() || tx.output.is_empty()
+    if serialize(&tx) != raw
+        || tx.input.is_empty()
+        || tx.output.is_empty()
         || tx.special_transaction_payload.is_some()
-        || tx.input.iter().any(|i| i.previous_output.is_null() || i.script_sig.is_empty())
-        || tx.output.iter().any(|o| !o.script_pubkey.is_p2pkh() && !o.script_pubkey.is_op_return())
+        || tx
+            .input
+            .iter()
+            .any(|i| i.previous_output.is_null() || i.script_sig.is_empty())
+        || tx
+            .output
+            .iter()
+            .any(|o| !o.script_pubkey.is_p2pkh() && !o.script_pubkey.is_op_return())
     {
         return Err(invalid());
     }
     Ok(Effect::Payment {
-        inputs: tx.input.iter().map(|i| serialize(&i.previous_output)).collect(),
+        inputs: tx
+            .input
+            .iter()
+            .map(|i| serialize(&i.previous_output))
+            .collect(),
     })
 }
 
@@ -56,33 +68,50 @@ fn amounts(tx: &Transaction, hash: [u8; 32], fee: u64, change: u64) -> bool {
     script.extend(hash);
     let mut inputs = 0_u64;
     for (index, input) in tx.input.iter().enumerate() {
-        if index > 1 || input.previous_output != OutPoint::new(source.txid(), index as u32)
+        if index > 1
+            || input.previous_output != OutPoint::new(source.txid(), index as u32)
             || input.sequence != u32::MAX
-            || input.script_sig.is_empty() || !input.witness.is_empty()
+            || input.script_sig.is_empty()
+            || !input.witness.is_empty()
         {
             return false;
         }
         inputs += source.output[index].value;
     }
-    tx.version == 3 && tx.lock_time == 0 && tx.special_transaction_payload.is_none()
-        && tx.input.len() == 2 && tx.output.len() == 2
+    tx.version == 3
+        && tx.lock_time == 0
+        && tx.special_transaction_payload.is_none()
+        && tx.input.len() == 2
+        && tx.output.len() == 2
         && tx.output[0].script_pubkey == ScriptBuf::from_bytes(script)
         && tx.output[0].value == 100_000_000
         && tx.output[1].script_pubkey == client::scripts().1
-        && tx.output[1].value == change && change == CHANGE
+        && tx.output[1].value == change
+        && change == CHANGE
         && inputs.checked_sub(tx.output[0].value + change) == Some(fee)
         && fee == NETWORK_FEE
 }
 
 fn schedule(item: &GovernanceObject, end: i64) -> bool {
-    let Ok(data) = serde_json::from_slice::<Value>(&item.data) else { return false };
+    let Ok(data) = serde_json::from_slice::<Value>(&item.data) else {
+        return false;
+    };
     let fields = client::draft();
-    item.time == CLOCK && item.parent_hash == [0; 32] && item.revision == 1
-        && item.outpoint.is_null() && item.signature.is_empty() && item.is_proposal()
-        && end == END && data["end_epoch"] == end && data["start_epoch"] == CLOCK + 1729
-        && data["name"] == fields.name && data["payment_address"] == fields.payment_address
-        && data["url"] == fields.url && data["payment_amount"].as_f64() == Some(3.0)
-        && data["type"] == 1 && data.as_object().is_some_and(|obj| obj.len() == 7)
+    item.time == CLOCK
+        && item.parent_hash == [0; 32]
+        && item.revision == 1
+        && item.outpoint.is_null()
+        && item.signature.is_empty()
+        && item.is_proposal()
+        && end == END
+        && data["end_epoch"] == end
+        && data["start_epoch"] == CLOCK + 1729
+        && data["name"] == fields.name
+        && data["payment_address"] == fields.payment_address
+        && data["url"] == fields.url
+        && data["payment_amount"].as_f64() == Some(3.0)
+        && data["type"] == 1
+        && data.as_object().is_some_and(|obj| obj.len() == 7)
 }
 
 fn read<T>(root: &Path, file: &str, inspect: impl FnOnce(&Connection) -> T) -> T {
@@ -93,10 +122,14 @@ fn read<T>(root: &Path, file: &str, inspect: impl FnOnce(&Connection) -> T) -> T
 }
 
 pub(super) fn mined(root: &Path) -> bool {
-    read(root, WALLET, |db| db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM core_transactions WHERE height=?1)",
-        [HEIGHT + 1], |row| row.get(0),
-    ).unwrap())
+    read(root, WALLET, |db| {
+        db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM core_transactions WHERE height=?1)",
+            [HEIGHT + 1],
+            |row| row.get(0),
+        )
+        .unwrap()
+    })
 }
 
 fn count(db: &Connection, sql: &str) -> u64 {
@@ -112,28 +145,38 @@ pub(super) fn wallet(root: &Path, spent: Option<&Transaction>) {
         };
         let source = client::funding();
         let change = client::scripts().1;
-        let stored: u32 = db.query_row(
-            "SELECT count(*) FROM core_address_pool WHERE pool_type=1 AND script=?1",
-            [change.as_bytes()], |r| r.get(0),
-        ).unwrap();
+        let stored: u32 = db
+            .query_row(
+                "SELECT count(*) FROM core_address_pool WHERE pool_type=1 AND script=?1",
+                [change.as_bytes()],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(stored, 1);
         for (i, coin) in source.output.iter().enumerate() {
-            let spent_flag: bool = db.query_one(
-                "SELECT spent FROM core_utxos WHERE outpoint=?1 AND script=?2 AND value=?3",
-                rusqlite::params![
-                    key(source.txid(), i as u32), coin.script_pubkey.as_bytes(), coin.value
-                ],
-                |r| r.get(0),
-            ).unwrap();
+            let spent_flag: bool = db
+                .query_one(
+                    "SELECT spent FROM core_utxos WHERE outpoint=?1 AND script=?2 AND value=?3",
+                    rusqlite::params![
+                        key(source.txid(), i as u32),
+                        coin.script_pubkey.as_bytes(),
+                        coin.value
+                    ],
+                    |r| r.get(0),
+                )
+                .unwrap();
             assert_eq!(spent_flag, spent.is_some() && i < 2);
         }
         let total = count(db, "SELECT sum(value) FROM core_utxos WHERE spent=0");
         if let Some(tx) = spent {
             assert_eq!(total, 140_000_000 + CHANGE);
-            let actual: u64 = db.query_one(
-                "SELECT value FROM core_utxos WHERE spent=0 AND outpoint=?1 AND script=?2",
-                rusqlite::params![key(tx.txid(), 1), change.as_bytes()], |r| r.get(0),
-            ).unwrap();
+            let actual: u64 = db
+                .query_one(
+                    "SELECT value FROM core_utxos WHERE spent=0 AND outpoint=?1 AND script=?2",
+                    rusqlite::params![key(tx.txid(), 1), change.as_bytes()],
+                    |r| r.get(0),
+                )
+                .unwrap();
             assert_eq!(actual, CHANGE);
         } else {
             assert_eq!(total, 260_000_000);
@@ -145,7 +188,9 @@ pub(super) fn wallet(root: &Path, spent: Option<&Transaction>) {
 
 pub(super) fn unsigned(root: &Path) {
     wallet(root, None);
-    read(root, JOURNAL, |db| assert_eq!(count(db, "SELECT count(*) FROM own_proposals"), 0));
+    read(root, JOURNAL, |db| {
+        assert_eq!(count(db, "SELECT count(*) FROM own_proposals"), 0)
+    });
 }
 
 pub(super) struct Record {
@@ -156,14 +201,23 @@ pub(super) struct Record {
 
 pub(super) fn record(root: &Path) -> Record {
     read(root, JOURNAL, |db| {
-        let (fee, object, plan, facts, end, hash, collateral) = db.query_one(
-            "SELECT fee_tx,object_raw,plan,facts,end_epoch,hash,fee_txid FROM own_proposals",
-            [], |r| Ok((
-                r.get::<_, Vec<u8>>(0)?, r.get::<_, Vec<u8>>(1)?,
-                r.get::<_, Vec<u8>>(2)?, r.get::<_, Vec<u8>>(3)?,
-                r.get::<_, i64>(4)?, r.get::<_, [u8; 32]>(5)?, r.get::<_, [u8; 32]>(6)?,
-            )),
-        ).unwrap();
+        let (fee, object, plan, facts, end, hash, collateral) = db
+            .query_one(
+                "SELECT fee_tx,object_raw,plan,facts,end_epoch,hash,fee_txid FROM own_proposals",
+                [],
+                |r| {
+                    Ok((
+                        r.get::<_, Vec<u8>>(0)?,
+                        r.get::<_, Vec<u8>>(1)?,
+                        r.get::<_, Vec<u8>>(2)?,
+                        r.get::<_, Vec<u8>>(3)?,
+                        r.get::<_, i64>(4)?,
+                        r.get::<_, [u8; 32]>(5)?,
+                        r.get::<_, [u8; 32]>(6)?,
+                    ))
+                },
+            )
+            .unwrap();
         let tx: Transaction = deserialize(&fee).unwrap();
         let item = GovernanceObject::decode(&object).unwrap();
         let plan: Value = serde_json::from_slice(&plan).unwrap();
@@ -182,27 +236,53 @@ pub(super) fn record(root: &Path) -> Record {
         assert!(plan["inputs"].as_array().unwrap().len() == 2);
         for (i, input) in tx.input.iter().enumerate() {
             let stored = &plan["inputs"][i];
-            assert!(stored[0] == input.previous_output.txid.to_string()
-                    && stored[1] == input.previous_output.vout && stored[2] == 60_000_000);
+            assert!(
+                stored[0] == input.previous_output.txid.to_string()
+                    && stored[1] == input.previous_output.vout
+                    && stored[2] == 60_000_000
+            );
         }
         Record { fee, object, facts }
     })
 }
 
-pub(super) fn check(root: &Path, fee: &Receiver, gov: &Receiver, sends: u64,
-                    objects: u64, rpc: bool, spent: bool) -> Record {
+pub(super) fn check(
+    root: &Path,
+    fee: &Receiver,
+    gov: &Receiver,
+    sends: u64,
+    objects: u64,
+    rpc: bool,
+    spent: bool,
+) -> Record {
     let saved = record(root);
     let tx: Transaction = deserialize(&saved.fee).unwrap();
     wallet(root, spent.then_some(&tx));
-    assert_eq!(fee.counts().unwrap(), Counts {
-        signer_entered: 1, signer_completed: 1, signed_object_ready: 1, ready_objects: 1,
-        transmissions: sends, acceptances: sends, unique_objects: sends.min(1),
-        accepted_objects: sends.min(1), effects: sends.min(1), conflicts: 0,
-    });
-    assert_eq!(gov.counts().unwrap(), Counts {
-        transmissions: objects, acceptances: objects, unique_objects: objects.min(1),
-        accepted_objects: objects.min(1), ..Counts::default()
-    });
+    assert_eq!(
+        fee.counts().unwrap(),
+        Counts {
+            signer_entered: 1,
+            signer_completed: 1,
+            signed_object_ready: 1,
+            ready_objects: 1,
+            transmissions: sends,
+            acceptances: sends,
+            unique_objects: sends.min(1),
+            accepted_objects: sends.min(1),
+            effects: sends.min(1),
+            conflicts: 0,
+        }
+    );
+    assert_eq!(
+        gov.counts().unwrap(),
+        Counts {
+            transmissions: objects,
+            acceptances: objects,
+            unique_objects: objects.min(1),
+            accepted_objects: objects.min(1),
+            ..Counts::default()
+        }
+    );
     read(root, FEE, |db| {
         let ready: Vec<u8> = db
             .query_one("SELECT body FROM events WHERE kind=6", [], |r| r.get(0))
@@ -221,9 +301,8 @@ pub(super) fn check(root: &Path, fee: &Receiver, gov: &Receiver, sends: u64,
         assert!(spent && held.0.is_empty() && held.1.is_empty());
     } else {
         assert!(held.0.len() == 2 && tx.input.iter().all(|i| held.0.contains(&i.previous_output)));
-        let change = dashcore::Address::from_script(
-            &tx.output[1].script_pubkey, Network::Testnet,
-        ).unwrap();
+        let change =
+            dashcore::Address::from_script(&tx.output[1].script_pubkey, Network::Testnet).unwrap();
         assert!(held.1.len() == 1 && held.1[0] == change.to_string());
     }
     saved

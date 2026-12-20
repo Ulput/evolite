@@ -19,8 +19,14 @@ fn submit(params: &Value) -> Value {
         parent_hash: [0; 32],
         revision: 1,
         time: params[3].as_i64().unwrap(),
-        collateral_hash: params[5].as_str().unwrap().parse::<Txid>().unwrap().to_byte_array(),
-        data: (0..hex.len()).step_by(2)
+        collateral_hash: params[5]
+            .as_str()
+            .unwrap()
+            .parse::<Txid>()
+            .unwrap()
+            .to_byte_array(),
+        data: (0..hex.len())
+            .step_by(2)
             .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
             .collect(),
         kind: ObjectKind::Proposal,
@@ -59,22 +65,31 @@ async fn answer(socket: TcpStream) {
     };
     let body = json!({"result":result,"error":null,"id":request["id"]}).to_string();
     let response = format!(
-        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()
+        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
     );
-    reader.get_mut().write_all(response.as_bytes()).await.unwrap();
+    reader
+        .get_mut()
+        .write_all(response.as_bytes())
+        .await
+        .unwrap();
 }
 
 pub(super) async fn configure(service: &mut GovernanceService) -> JoinHandle<()> {
-    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-    service.set_submit_config(ProposalSubmitConfig {
-        transport: ProposalSubmitTransport::Rpc,
-        rpc_host: Some(listener.local_addr().unwrap().to_string()),
-        auth: Some(ProposalRpcAuth::Basic {
-            username: Password::new("offline".into()),
-            password: Password::new("synthetic".into()),
-        }),
-        remote_consent: None,
-    }).unwrap();
+    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    service
+        .set_submit_config(ProposalSubmitConfig {
+            transport: ProposalSubmitTransport::Rpc,
+            rpc_host: Some(listener.local_addr().unwrap().to_string()),
+            auth: Some(ProposalRpcAuth::Basic {
+                username: Password::new("offline".into()),
+                password: Password::new("synthetic".into()),
+            }),
+            remote_consent: None,
+        })
+        .unwrap();
     let task = tokio::spawn(async move {
         loop {
             let (socket, _) = listener.accept().await.unwrap();

@@ -1,7 +1,8 @@
 //! Offline inputs to the normal governance commands. Only the isolated child
 //! installs a source. Other unit tests keep the usual clock and live anchor.
 use crate::governance::{
-    GovernanceService, outpoints::{Index, Member, Tip},
+    GovernanceService,
+    outpoints::{Index, Member, Tip},
     peer::tests::{answer_probe, pair},
     peers::Role,
     runtime, wire,
@@ -39,15 +40,21 @@ impl GovernanceService {
         if !self.session.ready() || proposal::source()?.anchor() != anchor {
             return None;
         }
-        let members = self.session.peers.iter().enumerate().map(|(i, peer)| Member {
-            pro_tx_hash: [i as u8 + 1; 32],
-            voting_key_id: [i as u8 + 1; 20],
-            operator_key: [i as u8 + 1; 48],
-            active: true,
-            is_evonode: false,
-            outpoint: None,
-            endpoint: Some(peer.addr),
-        }).collect();
+        let members = self
+            .session
+            .peers
+            .iter()
+            .enumerate()
+            .map(|(i, peer)| Member {
+                pro_tx_hash: [i as u8 + 1; 32],
+                voting_key_id: [i as u8 + 1; 20],
+                operator_key: [i as u8 + 1; 48],
+                active: true,
+                is_evonode: false,
+                outpoint: None,
+                endpoint: Some(peer.addr),
+            })
+            .collect();
         Index::new(anchor, members)
     }
 
@@ -90,7 +97,9 @@ impl GovernanceService {
                 peer.send("inv", &inv).await.unwrap();
                 let request = peer.receive().await.unwrap();
                 assert!(request.command == "getdata" && request.payload == inv);
-                peer.send(wire::Kind::Object.command(), &bytes).await.unwrap();
+                peer.send(wire::Kind::Object.command(), &bytes)
+                    .await
+                    .unwrap();
             }));
         }
         tasks

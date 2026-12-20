@@ -1,6 +1,6 @@
-use super::*;
 #[cfg(test)]
 use super::lifecycle::tip;
+use super::*;
 #[cfg(test)]
 use crate::governance::proposal_fee::pilot::now;
 use evolite_api::{

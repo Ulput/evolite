@@ -56,7 +56,10 @@ impl SourceData {
         };
         let raw = fs::read(root.join("blocks")).unwrap();
         let encoded: Vec<Vec<u8>> = deserialize(&raw).unwrap();
-        let blocks: Vec<Block> = encoded.iter().map(|bytes| deserialize(bytes).unwrap()).collect();
+        let blocks: Vec<Block> = encoded
+            .iter()
+            .map(|bytes| deserialize(bytes).unwrap())
+            .collect();
         let height = HEIGHT - 1 + u32::try_from(blocks.len()).unwrap();
         let time = match phase {
             "expired" => END,
@@ -96,17 +99,23 @@ fn write_blocks(root: &Path, height: u32, accepted: Option<&[u8]>) {
         block.header.prev_blockhash = previous;
         if h == HEIGHT {
             block.txdata.push(client::funding());
-        } else if h == HEIGHT + 1 && let Some(bytes) = accepted {
+        } else if h == HEIGHT + 1
+            && let Some(bytes) = accepted
+        {
             block.txdata.push(deserialize(bytes).unwrap());
         }
         block.header.merkle_root = block.compute_merkle_root().unwrap();
-        block.header.nonce = (0..4096).find(|n| {
-            let mut header = block.header;
-            header.nonce = *n;
-            header.target().is_met_by(header.block_hash())
-        }).unwrap();
+        block.header.nonce = (0..4096)
+            .find(|n| {
+                let mut header = block.header;
+                header.nonce = *n;
+                header.target().is_met_by(header.block_hash())
+            })
+            .unwrap();
         previous = block.block_hash();
-        HashedBlockHeader::from(block.header).consensus_encode(&mut headers).unwrap();
+        HashedBlockHeader::from(block.header)
+            .consensus_encode(&mut headers)
+            .unwrap();
         blocks.push(serialize(&block));
     }
     let dir = root.join("spv/testnet/block_headers");
@@ -120,13 +129,17 @@ pub(crate) fn source() -> Option<&'static SourceData> {
 }
 
 pub(crate) fn after_change() {
-    if let Some(data) = source() && data.phase == "fork" {
+    if let Some(data) = source()
+        && data.phase == "fork"
+    {
         data.fork.store(true, Ordering::SeqCst);
     }
 }
 
 pub(crate) async fn barrier(phase: &str) {
-    if let Some(data) = source() && data.phase == phase {
+    if let Some(data) = source()
+        && data.phase == phase
+    {
         data.stop.notify_one();
         std::future::pending::<()>().await;
     }

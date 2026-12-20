@@ -1,5 +1,5 @@
-use super::*;
 use super::evidence::Record;
+use super::*;
 use crate::reliability::process::{Harness, Stop};
 use crate::reliability::transport::{Counts, Fault, Receiver};
 use serde_json::json;
@@ -39,7 +39,15 @@ impl Run {
     }
 
     fn audit(&self, sends: u64, objects: u64, rpc: bool, spent: bool) -> Record {
-        evidence::check(self.harness.root(), &self.fee, &self.gov, sends, objects, rpc, spent)
+        evidence::check(
+            self.harness.root(),
+            &self.fee,
+            &self.gov,
+            sends,
+            objects,
+            rpc,
+            spent,
+        )
     }
 
     fn include(&self, depth: u32) -> io::Result<()> {
@@ -260,10 +268,16 @@ fn receiver_records_repeat_independent_payment_and_partial_conflicts() -> io::Re
     for id in 1..=2 {
         assert_eq!(object.submit(id, &original.object)?, Reply::Accepted);
     }
-    assert_eq!(run.gov.counts()?, Counts {
-        transmissions: 2, acceptances: 2, unique_objects: 1, accepted_objects: 1,
-        ..Counts::default()
-    });
+    assert_eq!(
+        run.gov.counts()?,
+        Counts {
+            transmissions: 2,
+            acceptances: 2,
+            unique_objects: 1,
+            accepted_objects: 1,
+            ..Counts::default()
+        }
+    );
     for (phase, id) in [("independent", 3), ("overlap", 4)] {
         let mut control = Run::new(vec![(1, Fault::Reply)], vec![])?;
         control.run(phase)?;
@@ -274,10 +288,20 @@ fn receiver_records_repeat_independent_payment_and_partial_conflicts() -> io::Re
         assert_eq!(fee.submit(id, &raw)?, Reply::Accepted);
         control.close()?;
     }
-    assert_eq!(run.fee.counts()?, Counts {
-        signer_entered: 1, signer_completed: 1, signed_object_ready: 1, ready_objects: 1,
-        transmissions: 4, acceptances: 4, unique_objects: 3, accepted_objects: 3,
-        conflicts: 2, effects: 2,
-    });
+    assert_eq!(
+        run.fee.counts()?,
+        Counts {
+            signer_entered: 1,
+            signer_completed: 1,
+            signed_object_ready: 1,
+            ready_objects: 1,
+            transmissions: 4,
+            acceptances: 4,
+            unique_objects: 3,
+            accepted_objects: 3,
+            conflicts: 2,
+            effects: 2,
+        }
+    );
     run.close()
 }
