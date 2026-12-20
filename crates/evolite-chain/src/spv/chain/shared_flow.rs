@@ -519,6 +519,28 @@ impl Chain {
         summarize(&received, own, totals)
     }
 
+    fn check_contribution_coins(
+        &self,
+        info: &ManagedWalletInfo,
+        session: &str,
+        coins: &BTreeSet<OutPoint>,
+    ) -> Result<(), SharedError> {
+        self.check_shared_owner(session, coins)?;
+        let collateral = self.collateral().for_shared_signing(coins);
+        let spent = info.observed_spent_outpoints();
+        let eligible =
+            crate::convert::payable_coins(info, |id| self.instant_lock_verified(id), &collateral);
+        let allowed: BTreeSet<_> = eligible
+            .iter()
+            .filter(|coin| !coin.is_locked && !spent.contains_key(&coin.outpoint))
+            .map(|coin| coin.outpoint)
+            .collect();
+        if !coins.is_subset(&allowed) {
+            return Err(SharedError::CoinUnavailable);
+        }
+        Ok(())
+    }
+
     /// Sign the consent hash of the frozen session with this wallet's share owner key, reserve
     /// this wallet's contribution coins and return the updated envelope text.
     pub async fn sign_shared_consent(
@@ -537,6 +559,7 @@ impl Chain {
         let (tx, payload) = received.session.frozen()?;
         crate::shared_terms::check_shared_registration(&payload)?;
         received.session.verify_signatures()?;
+        let _spending = self.proposal_spend.read().await;
         let manager = wallet.wallet_manager().read().await;
         let (held, info) = manager
             .get_wallet_and_info(&wallet.wallet_id())
@@ -619,8 +642,8 @@ impl Chain {
         let owner_path =
             owner_path(held, &info.core_wallet, owner).ok_or(SharedError::NotShareOwner)?;
         let reservation = session_owner(&received.session);
+        self.check_contribution_coins(&info.core_wallet, &reservation, &coins)?;
         drop(manager);
-        self.check_shared_owner(&reservation, &coins)?;
         let sig =
             crate::shared_consent::sign_consent(keys, &owner_path, &tx, &payload, share_index)?;
         let sig_b64 = key_wallet::dashcore::sign_message::to_base64(sig);
@@ -659,6 +682,7 @@ impl Chain {
             .filter(|headers| headers.done)
             .map(|headers| headers.height)
             .ok_or(SharedError::HeadersNotSynced)?;
+        let _spending = self.proposal_spend.read().await;
         let manager = wallet.wallet_manager().read().await;
         let (held, info) = manager
             .get_wallet_and_info(&wallet.wallet_id())
@@ -758,8 +782,8 @@ impl Chain {
         let checked = crate::shared_inputs::check_offer(&tx, &info.core_wallet, &agreed)?;
         let coins: BTreeSet<OutPoint> = agreed.coins.iter().copied().collect();
         let reservation = session_owner(&received.session);
+        self.check_contribution_coins(&info.core_wallet, &reservation, &coins)?;
         drop(manager);
-        self.check_shared_owner(&reservation, &coins)?;
         let signed = crate::shared_inputs::sign_own_inputs(checked, keys).await?;
         let hex = evolite_common::hex(&serialize(&signed));
         let mut session = received.session;
@@ -1576,6 +1600,36 @@ mod tests {
             fixture.chain.shared_reserved(),
             Some(fixture.coins.iter().copied().collect())
         );
+        fixture.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn proposal_reserves_block_both_shared_signatures() {
+        let fixture = build_fixture("flow-dao-reserve", Case::Base).await;
+        for held in [Some([fixture.coins[0]].into_iter().collect()), None] {
+            fixture.chain.set_proposal_reserve(held);
+            for session in [&fixture.frozen, &fixture.combined] {
+                let path = fixture.session_path(session);
+                let review = fixture
+                    .chain
+                    .open_shared_proposal(&fixture.wallet, &path)
+                    .await
+                    .unwrap();
+                let result = if review.stage == SharedProposalStage::Frozen {
+                    fixture
+                        .chain
+                        .sign_shared_consent(&fixture.wallet, &fixture.keys, &path, &review)
+                        .await
+                } else {
+                    fixture
+                        .chain
+                        .sign_shared_funding(&fixture.wallet, &fixture.keys, &path, &review)
+                        .await
+                };
+                assert_eq!(result.unwrap_err(), SharedError::CoinUnavailable);
+                assert_eq!(fixture.chain.shared_reserved(), Some(BTreeSet::new()));
+            }
+        }
         fixture.finish().await;
     }
 

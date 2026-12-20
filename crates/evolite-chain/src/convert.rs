@@ -1549,6 +1549,15 @@ impl Collateral {
         self
     }
 
+    /// Only after checking session ownership. Keep all other protections, including DAO holds.
+    pub(crate) fn for_shared_signing(
+        mut self,
+        own: &std::collections::BTreeSet<key_wallet::dashcore::OutPoint>,
+    ) -> Self {
+        self.reserved.retain(|point| !own.contains(point));
+        self
+    }
+
     pub(super) fn for_self_return(
         mut self,
         coins: &std::collections::BTreeSet<key_wallet::dashcore::OutPoint>,
