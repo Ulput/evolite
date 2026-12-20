@@ -405,12 +405,35 @@ fn integrity_check_rejects_a_readable_copy_with_a_broken_constraint() {
         .unwrap();
     drop(db);
     let reader = open_existing(&copy).unwrap();
-    let status: String = reader
+    let value: i64 = reader
+        .query_one("SELECT protected FROM holds WHERE slot = 1", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(value, 2);
+    assert!(!rows_match(&reader, FIRST).unwrap());
+    drop(reader);
+
+    // SQLite skips CHECK expressions when loading a read-only B-tree. Inspect
+    // only the disposable copy through a fresh connection with writes disabled.
+    let checker = Connection::open_with_flags(
+        &copy,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )
+    .unwrap();
+    checker.execute_batch("PRAGMA query_only = ON;").unwrap();
+    assert_eq!(
+        checker
+            .query_one("PRAGMA query_only", [], |row| row.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    let status: String = checker
         .query_one("PRAGMA integrity_check", [], |r| r.get(0))
         .unwrap();
     assert!(status.contains("CHECK constraint failed in holds"));
-    assert!(check_integrity(&reader).is_err());
-    assert!(!rows_match(&reader, FIRST).unwrap());
+    assert!(check_integrity(&checker).is_err());
+    drop(checker);
     assert!(snapshot_matches(&path, FIRST).unwrap());
 }
 
