@@ -412,7 +412,28 @@ fn saved_attempt(signed_hex: &str, id: &str) -> Result<Transaction, CoreError> {
     let bytes = hex_decode(signed_hex).ok_or_else(|| CoreError::Failed("saved attempt".into()))?;
     let transaction: Transaction = key_wallet::dashcore::consensus::encode::deserialize(&bytes)
         .map_err(|e| CoreError::Failed(e.to_string()))?;
-    if transaction.txid().to_string() != id {
+    let Some(TransactionPayload::ProviderRegistrationPayloadType(payload)) =
+        &transaction.special_transaction_payload
+    else {
+        return Err(CoreError::Failed("saved attempt".into()));
+    };
+    let internal = payload.collateral_outpoint.txid == Txid::all_zeros();
+    if transaction.txid().to_string() != id
+        || transaction.version != 3
+        || payload.version != 2
+        || payload.shared_collateral.is_some()
+        || transaction.input.is_empty()
+        || transaction.input.iter().any(|i| i.script_sig.is_empty())
+        || payload.inputs_hash != transaction.hash_inputs()
+        || (internal
+            && (!payload.signature.is_empty()
+                || transaction
+                    .output
+                    .get(payload.collateral_outpoint.vout as usize)
+                    .is_none()))
+        || (!internal && payload.signature.len() != 65)
+        || key_wallet::dashcore::consensus::encode::serialize(&transaction) != bytes
+    {
         return Err(CoreError::Failed("saved attempt".into()));
     }
     Ok(transaction)
@@ -1383,6 +1404,12 @@ impl Real {
             ));
         }
         self.open_vault_counted(password).await?;
+        // A persisted negative observation may refer to a different tip.
+        if self.registration_status(id).await? != RegistrationStatus::NotFound {
+            return Err(CoreError::NotAvailable(
+                tr!("Resending becomes available only after the network confirms the transaction is not found.").into(),
+            ));
+        }
         let transaction = saved_attempt(&signed_hex, id)?;
         self.registration.set_state(id, StoredState::Unknown);
         self.registration.persist()?;
@@ -1606,13 +1633,10 @@ mod tests {
         let id = tx.txid().to_string();
         let bytes = key_wallet::dashcore::consensus::encode::serialize(&tx);
         let hexed = hex(&bytes);
-        let restored = saved_attempt(&hexed, &id).unwrap();
-        assert_eq!(
-            key_wallet::dashcore::consensus::encode::serialize(&restored),
-            bytes,
-            "the same attempt is sent again"
+        assert!(
+            saved_attempt(&hexed, &id).is_err(),
+            "ordinary transactions are not registration attempts"
         );
-        assert_eq!(restored.txid().to_string(), id);
         assert!(saved_attempt(&hexed, &"00".repeat(32)).is_err());
         assert!(saved_attempt("zz", &id).is_err());
     }
@@ -1885,6 +1909,11 @@ mod tests {
             MasternodeKind::Regular,
             Some("203.0.113.7:19999".into()),
         )));
+        assert!(matches!(
+            core.registration_resend(&id, &pw("pw")).await,
+            Err(CoreError::NotAvailable(_))
+        ));
+        assert_eq!(core.registration.pending_view()[0].state, ApiState::Pending);
         assert_eq!(
             core.registration_status(&id).await.unwrap(),
             RegistrationStatus::Pending
@@ -2197,6 +2226,14 @@ mod tests {
             tx.output[payload.collateral_outpoint.vout as usize].script_pubkey,
             *viewed.prepared.script()
         );
+        let bytes = key_wallet::dashcore::consensus::encode::serialize(tx);
+        let restored = saved_attempt(&hex(&bytes), &tx.txid().to_string()).unwrap();
+        assert!(key_wallet::dashcore::consensus::encode::serialize(&restored) == bytes);
+        let mut changed = tx.clone();
+        changed.input[0].previous_output.vout =
+            changed.input[0].previous_output.vout.wrapping_add(1);
+        let altered = key_wallet::dashcore::consensus::encode::serialize(&changed);
+        assert!(saved_attempt(&hex(&altered), &changed.txid().to_string()).is_err());
         wallet.core().abandon_transaction(&signed).await;
         core.chain.stop().await;
         let _ = std::fs::remove_dir_all(&dir);
